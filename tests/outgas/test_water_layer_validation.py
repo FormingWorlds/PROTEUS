@@ -130,10 +130,12 @@ def test_melting_line_of_the_table_is_the_line_that_built_it(validation_plot):
 def test_melting_line_obeys_clapeyron_with_the_table(validation_plot):
     """Latent heat of ice VI from 280 to 350 K: T (s_liquid - s_ice) from the entropies equals
     T (1/rho_liquid - 1/rho_ice) dP/dT from the densities and the slope of the line, to 5 %.
-    With the density of ice Ih the volume term changes sign."""
+    The slope is that of a parabola in ln T through the points of the line, since a straight
+    piece between 2 points can be 25 % off. The ice is carried to the line from its 3 warmest
+    pure nodes. With the density of ice Ih the volume term changes sign."""
     data, table = excerpt(), water()
     ice = np.char.startswith(data['phase'], 'solid')
-    pure = ice & ~wl._grow(~ice, *wl.MIXED)
+    pure = ice & ~wl._grow(~ice)
     VI = (table.line_P > 0.63e9) & (table.line_P < 2.2e9)
     slope = np.polyder(fit := np.polyfit(np.log(table.line_T[VI]), np.log(table.line_P[VI]), 2))
     T = np.arange(280.0, 351.0, 5.0)
@@ -235,7 +237,7 @@ def test_water_for_ice_matches_nakayama_2019(validation_plot):
     """Nakayama et al. (2019), Fig. 1: water mass that brings the first ice below an ocean of
     constant temperature on the Earth, to 5 % from 276 to 390 K and 6 % to 398 K. With the
     melting line of the paper in place of the line of the table the whole curve agrees to 3 %.
-    An adiabatic ocean needs 1.5 to 2.5 times the water."""
+    An adiabatic ocean needs 1.5 to 2.5 times the water to 366 K and up to 6 times above."""
     paper = pd.read_csv(DATA / 'nakayama2019_fig1.csv', comment='#')
     T, M = paper['T_K'].to_numpy(float), paper['M_ocean_vector'].to_numpy()
     np.testing.assert_allclose(paper['M_ocean_pixels'], M, rtol=0.005)
@@ -244,19 +246,15 @@ def test_water_for_ice_matches_nakayama_2019(validation_plot):
     cold = dataclasses.replace(table, s_liquid=np.broadcast_to(table.T, table.s_liquid.shape))
     runs = {'table': cold, 'paper line': _dunaeva_line(cold), 'adiabat': table}
     code = {
-        key: np.array(
-            [
-                _first_ice(tab, 1.0e5, t, G_EARTH)[0]
-                for t in T[: 16 if key == 'adiabat' else None]
-            ]
-        )
-        / 1.37e21
+        key: np.array([_first_ice(tab, 1.0e5, t, G_EARTH)[0] for t in T]) / 1.37e21
         for key, tab in runs.items()
     }
     np.testing.assert_allclose(code['table'][T <= 390], M[T <= 390], rtol=0.05)
     np.testing.assert_allclose(code['table'], M, rtol=0.06)
     np.testing.assert_allclose(code['paper line'], M, rtol=0.03)
-    assert np.all((code['adiabat'] > 1.5 * M[:16]) & (code['adiabat'] < 2.5 * M[:16]))
+    ratio = code['adiabat'] / M
+    assert np.all((ratio[T <= 366] > 1.5) & (ratio[T <= 366] < 2.5))
+    assert np.all((ratio[T > 366] > 2.5) & (ratio[T > 366] < 6.0))
 
     def figure():
         fig, (ax, low) = _axes()

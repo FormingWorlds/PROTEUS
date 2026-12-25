@@ -25,7 +25,7 @@ The table gives this pressure for an ocean below 100 bar of gas on an Earth-mass
 
 | Sea surface \[K\] | Top of the ice \[GPa\] | Temperature there \[K\] | Water for the first ice \[Earth oceans\] | Depth \[km\] |
 |---|---|---|---|---|
-| 275 | 0.99 | 300 | 37 | 87 |
+| 275 | 0.99 | 300 | 37 | 88 |
 | 300 | 2.27 | 363 | 87 | 189 |
 | 325 | 2.65 | 407 | 102 | 220 |
 | 350 | 3.92 | 473 | 153 | 316 |
@@ -37,9 +37,9 @@ A planet with less water has an ocean that is liquid down to the rock. An ocean 
 
 After each atmosphere step `proteus.outgas.water_layer` does 4 steps:
 
-1. It takes the condensed water, `H2O_ocean` times the area of the rock surface. This mass is at most `H2O_kg_atm`, the water outside the interior.
+1. It takes the condensed water, `H2O_ocean` times the area of the rock surface. This mass is at most `H2O_kg_atm`, the water outside the interior. AGNI can report more of a condensate than the row holds; the excess then counts neither in the split nor in the weight of the condensed layers.
 2. It follows the isentrope from the sea surface down to the melting line.
-3. It lays the water on the rock as a spherical shell. The pressure rises by $\mathrm{d}P = \rho\, g\, \mathrm{d}z$, with the density $\rho$ of the liquid above the top of the ice and of the ice below it. The ice has its density at the melting line. The gravity $g$ is the surface gravity of the row.
+3. It lays the water on the rock as a spherical shell. The pressure rises by $\mathrm{d}P = \rho\, g\, \mathrm{d}z$, with the density $\rho$ of the liquid above the top of the ice and of the ice below it. At each pressure the ice has the density of its warmest node in the table that holds no liquid. The gravity $g$ is the surface gravity of the row.
 4. It finds the pressure at the rock at which the shell holds the condensed water, $M = \int 4 \pi r^2 \rho\, \mathrm{d}z$, and adds up the mass above and below the top of the ice.
 
 If the water at the sea surface is ice itself, the whole layer counts as ice directly under the gas.
@@ -50,15 +50,17 @@ If the water at the sea surface is ice itself, the whole layer counts as ice dir
 
 Density, entropy and phase come from the PALEOS water table by Attia et al. (2026)[^cite-attia2026], which Zalmoxis uses for the water in a planet. This table is a finer grid of the AQUA equation of state by Haldemann et al. (2020)[^cite-haldemann2020].
 
-The melting line comes from the same table. For each temperature the code finds the 2 neighbouring pressures where the phase changes from liquid to solid, and it puts the line between them. For ice VII this is Eq. 23 of Haldemann et al. (2020), to 2.5 % in pressure at any temperature. No second melting curve is in the model, so the ice always has the density and entropy of the line that defines it.
+The melting line comes from the same table. For each temperature the code finds the 2 neighbouring pressures where the phase changes from liquid to solid, and it puts the line between them. For ice VII this is Eq. 23 of Haldemann et al. (2020), to 2.5 % in pressure at any temperature. No second melting curve is in the model.
 
-The line starts at 257 K and 0.35 GPa, where the liquid meets ice V. It differs from the international standard IAPWS R14-08[^cite-iapws2011]:
+The line starts at 257 K and 0.35 GPa, where the liquid meets ice V. Colder liquid exists at lower pressure, between ice Ih and the ices II, III and V: down to 253 K from 0.16 to 0.35 GPa. There the code takes the warmest ice node at each pressure as the limit. In this small region the table has 1 temperature for the edge of ice III, where the laboratory curve rises from 251 to 256 K.
 
-- from 257 to 350 K by at most 1.7 %;
+The line differs from the international standard IAPWS R14-08[^cite-iapws2011]:
+
+- from 257 to 350 K by at most 1.9 %;
 - from 360 to 600 K the standard is 0 to 11 % higher;
 - at 650 K it is 30 % higher and at 700 K 47 % higher.
 
-Two laboratory fits of ice VII, by Frank et al. (2004)[^cite-frank2004] and Lin et al. (2004)[^cite-lin2004], lie about 20 % above and 20 % below the line of the table at 700 K. The standard lies above both. The measurements therefore do not favour the standard over the table, and the model uses the line of the table without a correction.
+Two laboratory fits of ice VII, by Frank et al. (2004)[^cite-frank2004] and Lin et al. (2004)[^cite-lin2004], lie about 20 % above and 20 % below the line of the table at 700 K. The standard lies above both. These fits do not show in which direction a correction of the table would go, so the model uses the line of the table without one.
 
 This table gives the water for the first ice, in Earth oceans, for the planet of the table above when each of these laws replaces the line of the table for ice VII. The law of Dunaeva et al. (2010)[^cite-dunaeva2010], which other models of ocean planets use, replaces it for ice VI too:
 
@@ -70,26 +72,26 @@ This table gives the water for the first ice, in Earth oceans, for the planet of
 | 380 | 335 | 202 | 200 | 459 | no ice |
 | 400 | 578 | 288 | 251 | no ice | no ice |
 
-"No ice" means that the ocean stays liquid to 715 K, where the standard ends, or to 40 GPa. Up to 350 K the laws agree to 16 % with the table. For a warmer sea surface the isentrope and the melting line cross at a small angle, and a small change of the line moves the crossing far. The start of the ice is then uncertain by a factor of about 2.
+"No ice" means that the ocean stays liquid to 715 K, where the standard ends, or to 38 GPa. Up to 350 K the laws agree to 16 % with the table. For a warmer sea surface the isentrope and the melting line cross at a small angle, and a small change of the line moves the crossing far. At 380 and 400 K the laws that give ice differ by a factor of 2.3, and others give no ice at all.
 
 ## Limits
 
-- **Report only.** No other module reads the columns. The option changes no other result of a run.
+- **Report only.** No other module reads the columns. The option changes no other result of a run. The time that it takes, about 5 s for the first row with condensed water, is part of the wall-clock time in `runtime`, which `params.stop.clock` limits.
 - **AGNI only.** JANUS and the dummy atmosphere return no condensed water. The columns stay 0, and `water_state` is 0.
-- **Rejected atmosphere solve.** On a row with `atm_converged` = -1 the split uses the condensed water and the sea-surface temperature of that row, as the rest of the run does.
+- **Rejected atmosphere solve.** On a row with `atm_converged` = -1 the split uses the condensed water and the sea-surface temperature of that row, as the rest of the run does. The warning waits for a row with a converged solve.
 - **Contact with the rock.** The report gives the thickness and the state of the ice. It does not say if the ice separates the ocean from the rock. Heat from the rock can melt the base of the ice, and this melt is not in the model.
 - **Well-mixed ocean.** The whole ocean has the entropy of the mean sea surface. On a planet with cold poles the deep water can be colder, and then ice starts with less water.
 - **Warm sea surface.** Above 350 K the pressure and the mass at which the ice starts depend strongly on the melting line of ice VII, which laboratory data do not fix. See [the melting line](#the-melting-line).
-- **Cold sea surface.** Below about 273 K the sea surface is ice, and all condensed water counts as ice. This is an upper limit, because an ocean can lie under a lid of ice Ih. The heat flow that sets the thickness of this lid is not in the model.
+- **Cold sea surface.** Below about 273 K the sea surface is ice, or below 253 to 273 K under 10 MPa to 0.35 GPa of gas, and all condensed water counts as ice. This is an upper limit, because an ocean can lie under a lid of ice Ih. The heat flow that sets the thickness of this lid is not in the model.
 - **Dissolved gas and salt** do not change the density or the melting line. Other condensates, such as a CO$_2$ ocean, count in the weight on the gas side only.
 - **Pressure of the gas.** `P_gas` is the weight of the gas that stays above the ocean. `P_surf_clim`, the surface pressure of the AGNI column, can be lower or higher: when water condenses, AGNI keeps the partial pressure of the other gases and not their mass.
 - **Constant gravity** over the layer. The real gravity falls with height above the rock. The first ice then needs 1 to 3 % more water for a sea surface of 275 to 350 K and 8 % more at 400 K, and the ice layer of the example above has 29 Earth oceans and not 32.
-- **Deep water.** The table is used up to 40 GPa. For water that goes deeper the columns are 0, and the run warns once.
+- **Deep or hot water.** The melting line of the table ends at 38 GPa and 1096 K. For water that goes deeper the columns are 0, and the run warns once. The same holds for a sea surface at which water is less dense than at its critical point, 322 kg m$^{-3}$: it is not a liquid there. AGNI condenses no water above the critical temperature, 647 K.
 - **Trace of water.** Less than 1 kg on the planet counts as no water.
 
 ## Settings and output
 
-`outgas.water_layer` is `"report"` or `"off"`. With `"report"` a run reads the PALEOS water table when water first condenses, once and in about 5 s. The table has 240 MB; a run with a network connection fetches it at this point. An offline run without the table goes on, warns once and names the command that gets it:
+`outgas.water_layer` is `"report"` or `"off"`. With `"report"` a run reads the PALEOS water table when water first condenses, once and in about 5 s. The table has 240 MB; a run with a network connection fetches it at this point. An offline run without the table, or with a file that is not the release that PROTEUS needs, goes on, warns once and names the command that gets it:
 
 ```console
 fwl-io fetch --key interior.eos.paleos_h2o

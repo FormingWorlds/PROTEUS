@@ -117,14 +117,14 @@ fig.savefig('output/tutorial_ocean_ice/ice.png', dpi=150)
 ```
 
 The upper panel shows the sea surface that cools.
-The lower panel shows no ice at first, and then a layer of ice that grows while the ocean loses the same mass.
+The lower panel shows no ice at first, and then a layer of ice that grows. The condensed water stays at 119.5 Earth oceans in this run, so the ocean loses the mass that the ice gains.
 The curves bend near 1.2 Myr, where the top of the ice changes from ice VII to ice VI at about 355 K.
 
 ## Step 6: try it yourself
 
 - Set `H_budget` to 30 and run again. `water_state` stays 2, and the log has no warning: the pressure at the rock is too low for ice.
 - Set `water_layer = "off"`. The 9 columns of the report are 0, and every other column keeps its value.
-- Set `maximum` in `[params.stop.time]` to `2.5e6`, and find the row on which the sea surface itself freezes. `water_state` is 4 from that row on, and all the condensed water counts as ice.
+- Set `water_layer` back to `"report"` and `maximum` in `[params.stop.time]` to `2.5e6`, and find the row on which the sea surface itself freezes. `water_state` is 4 from that row on, and all the condensed water counts as ice.
 
 ## Where to go next
 

@@ -1923,6 +1923,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "utils"
       ],
       "consumers_possible": []

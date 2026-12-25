@@ -73,7 +73,7 @@ The 3 values are the open circles in the plot of the next case.
 
 **Why this check exists.** The code reads the entropy of the liquid, the density of the 2 phases and the melting line from different columns and nodes. A shifted column, a node with a mix of 2 phases, or the density of another ice breaks the relation between them.
 
-**What it tests.** The latent heat of ice VI from 280 to 350 K in 2 ways. The first is $T\,(s_\mathrm{liquid} - s_\mathrm{ice})$. The second is $T\,(1/\rho_\mathrm{liquid} - 1/\rho_\mathrm{ice})\,\mathrm{d}P/\mathrm{d}T$ with the slope of the melting line.
+**What it tests.** The latent heat of ice VI from 280 to 350 K in 2 ways. The first is $T\,(s_\mathrm{liquid} - s_\mathrm{ice})$. The second is $T\,(1/\rho_\mathrm{liquid} - 1/\rho_\mathrm{ice})\,\mathrm{d}P/\mathrm{d}T$ with the slope of the melting line. The slope is that of a smooth curve, a parabola in $\ln T$, through the points of the line. The test carries the entropy and density of the ice to the line from the 3 warmest nodes that hold ice only.
 
 **How we know the right answer.** On a melting line both phases have the same Gibbs energy. The Clapeyron equation follows from this alone, so the 2 values must be equal.
 
@@ -86,7 +86,7 @@ The 3 values are the open circles in the plot of the next case.
 
 **How to read the plot.** The upper panel shows the latent heat in kJ kg$^{-1}$ against the melting temperature in K. The lower panel shows the difference of the 2 ways in %. The circles must lie in the grey band of 5 %.
 
-**Known limit.** Within a few K of the point where ice VI, ice VII and the liquid meet (355 K) the nodes of the coarse AQUA grid mix the phases. The case stops at 350 K.
+**Known limit.** The line itself is straight between its points in $\ln T$ and $\ln P$. The slope of one such piece differs from the smooth curve by up to 25 %, so this case tests the entropies, the densities and the mean slope, and the case before tests the line. Within a few K of the point where ice VI, ice VII and the liquid meet (355 K) the nodes of the coarse AQUA grid mix the phases. The case stops at 350 K.
 
 ??? info "Test details"
     - Reference: the Clapeyron equation; both sides come from the PALEOS table.
@@ -98,22 +98,22 @@ The 3 values are the open circles in the plot of the next case.
 
 **Why this check exists.** The code finds the temperature at depth by looking for equal entropy. Near the melting line it continues the liquid past the last pure liquid node. An error in the entropy column or in this extrapolation bends the profile.
 
-**What it tests.** The slope $\mathrm{d}\ln T/\mathrm{d}\ln P$ of 5 isentropes, with 280, 300, 350, 400 and 500 K at 100 bar, from 30 MPa to 97 % of the melting temperature.
+**What it tests.** The slope $\mathrm{d}\ln T/\mathrm{d}\ln P$ of 5 isentropes, with 280, 300, 350, 400 and 500 K at 100 bar, from 30 MPa down to the depth where the water is 3 % warmer than its melting temperature. It uses the pressures at which both neighbouring temperature nodes hold liquid only.
 
 **How we know the right answer.** The table has this slope in a column of its own, `nabla_ad`. Zalmoxis integrates this column through a water layer, so both codes must give the same ocean.
 
-**Why it matters.** The warming with depth decides where the ocean meets the melting line. For an ocean of constant temperature the first ice needs 1.5 to 2.5 times less water.
+**Why it matters.** The warming with depth decides where the ocean meets the melting line. For an ocean of constant temperature the first ice needs 1.5 to 2.5 times less water for a sea surface of 276 to 366 K, and 5.4 times less at 398 K.
 
 ![Adiabatic gradient of water against pressure for 5 sea-surface temperatures, from the isentropes of the code and from the nabla_ad column of the table](../../assets/validation/outgas_water_layer_adiabat.svg#only-light){ width="80%" }
 ![Adiabatic gradient of water against pressure for 5 sea-surface temperatures, from the isentropes of the code and from the nabla_ad column of the table](../../assets/validation/outgas_water_layer_adiabat_dark.svg#only-dark){ width="80%" }
 
 *Slope of the isentropes of the code and the adiabatic gradient of the table.*
 
-**How to read the plot.** The axes show the pressure in GPa and the slope, which has no unit. Lines are the isentropes of the code; circles are the column of the table at the same pressure and temperature. The circles must lie on the lines. The test compares the integrals of both over $\ln P$.
+**How to read the plot.** The axes show the pressure in GPa and the slope, which has no unit. Lines are the isentropes of the code; circles are the column of the table at the same pressure and temperature. The circles must lie on the lines. The test compares both at each circle, and their integrals over $\ln P$.
 
 ??? info "Test details"
     - Reference: column `nabla_ad` of the PALEOS water table v2.0.0.
-    - Tolerance: 0.5 % on the integral over ln P for each isentrope.
+    - Tolerance: 5 % at each pressure and 0.5 % on the integral over ln P, for each isentrope.
     - Test id: `tests/outgas/test_slow_water_layer.py::test_isentrope_has_the_adiabatic_gradient_of_the_table`
     - Command: `pytest tests/outgas/test_slow_water_layer.py` (needs the full table, 240 MB)
 
@@ -157,11 +157,11 @@ The 3 values are the open circles in the plot of the next case.
 
 **How to read the plot.** The upper panel shows the water mass in Earth oceans against the temperature of the ocean in K. The lower panel shows the difference to the paper in %. Circles are the code. Triangles are the code with the melting line of the paper, by Dunaeva et al. (2010)[^cite-dunaeva2010], in place of the line of the table. The grey band is 5 %.
 
-**Known limit.** The code gives 4 to 6 % less water from 390 K. With the melting line of the paper the whole curve agrees to 3 %, so this difference comes from the melting line of ice VII alone.
+**Known limit.** The code gives 4 to 6 % less water from 390 K. With the melting line of the paper the whole curve agrees to 3 %, so this difference comes mostly from the melting line of ice VII.
 
 ??? info "Test details"
     - Reference: Nakayama et al. (2019), Fig. 1 (p. 3), isothermal line; `tests/validation/data/water_layer/nakayama2019_fig1.csv`.
-    - Tolerance: 5 % from 276 to 390 K and 6 % to 398 K; 3 % at all temperatures with the melting line of the paper (Eq. 5 and Table 1, p. 4). An ocean on the isentrope needs 1.5 to 2.5 times the water.
+    - Tolerance: 5 % from 276 to 390 K and 6 % to 398 K; 3 % at all temperatures with the melting line of the paper (Eq. 5 and Table 1, p. 4). An ocean on the isentrope needs 1.5 to 2.5 times the water up to 366 K, and 2.5 to 6 times from 372 to 398 K.
     - Test id: `tests/outgas/test_water_layer_validation.py::test_water_for_ice_matches_nakayama_2019`
     - Command: `pytest tests/outgas/test_water_layer_validation.py -k nakayama`
 
@@ -182,7 +182,7 @@ The 3 values are the open circles in the plot of the next case.
 
 **How to read the plot.** The upper panel shows the depth in km against the temperature at 100 bar in K. Lines are the paper, with 1 colour for each gravity. Circles are the code. Triangles are the code with the melting line of the paper. The lower panel shows the difference in %. The triangles must lie within 2 % of 0. The circles must lie in the grey band of 10 % up to 350 K.
 
-**Known limit.** Above 350 K the code gives deeper oceans than the paper: 15 % at 360 K, 34 % at 370 K and 52 % at 380 K. The triangles show that this difference comes from the melting line of ice VII alone. The isentrope and the melting line cross at a small angle there, so a small change of the line moves the crossing far. The test asserts the difference at 380 K, so a change of the line shows. The [Explanation](../../Explanations/water_layer.md#the-melting-line) gives the effect on the water for the first ice.
+**Known limit.** Above 350 K the code gives deeper oceans than the paper: 15 % at 360 K, 34 % at 370 K and 52 % at 380 K. With the melting line of the paper the difference is at most 2 %, so it comes mostly from the melting line of ice VII. The isentrope and the melting line cross at a small angle there, so a small change of the line moves the crossing far. The test asserts the difference at 380 K, so a change of the line shows. The [Explanation](../../Explanations/water_layer.md#the-melting-line) gives the effect on the water for the first ice.
 
 ??? info "Test details"
     - Reference: Nixon & Madhusudhan (2021), Fig. 10 right (p. 11); `tests/validation/data/water_layer/nixon2021_fig10.csv`.

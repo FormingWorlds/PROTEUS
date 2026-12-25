@@ -61,24 +61,33 @@ def test_excerpt_holds_the_nodes_of_the_table(nodes):
 @pytest.mark.physics_invariant
 def test_full_table_and_excerpt_start_the_ice_at_the_same_pressure(path):
     """From 276 to 400 K the ice starts at the same pressure to 0.1 %, and the full table
-    follows the ocean at 420 K, whose ice starts below the excerpt, to the ice at 18 GPa."""
+    follows the ocean at 420 K, whose ice starts below the excerpt, to the ice at 18 GPa. The
+    full table ends at 38 GPa: an ocean at 481 K stays liquid to there, and water that goes
+    deeper, where its isentrope meets the melting line, is not evaluated."""
     full = wl.read_water_table(str(path))
     T = np.arange(276.0, 401.0, 4.0)
     a, b = (np.array([wl._column(table, 1.0e7, t)[2] for t in T]) for table in (full, water()))
     np.testing.assert_allclose(b, a, rtol=1e-3)
     assert np.all(np.diff(a) > 0.0)
     assert wl._column(full, 1.0e7, 420.0)[2] == pytest.approx(18.5e9, rel=0.02)
+    assert 37.5e9 < full.P[-1] < full.line_P[-1] < 38.5e9
+    deep, deeper = (
+        wl.split_water(full, M, 1e7, 481.0, 6.371e6, 9.82) for M in (2.6e24, 2.7e24)
+    )
+    assert deep.state == wl.OCEAN and deep.P_base == pytest.approx(37.5e9, rel=0.01)
+    assert deeper is None
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_isentrope_has_the_adiabatic_gradient_of_the_table(path, nodes, validation_plot):
     """From 30 MPa to 97 % of the melting temperature, d ln T / d ln P of the isentrope is the
-    ``nabla_ad`` column: the integrals over ln P agree to 0.5 % for 280 to 500 K. An
+    ``nabla_ad`` column at each pressure node that has 2 pure liquid neighbours in temperature:
+    to 5 % at each node, and to 0.5 % for the integral over ln P, for 280 to 500 K. An
     isothermal ocean has the slope 0."""
     table = wl.read_water_table(str(path))
     wet = np.isin(nodes['phase'], ('liquid', 'supercritical'))
-    pure = wet & ~wl._grow(~wet, *wl.MIXED)
+    pure = wet & ~wl._grow(~wet)
     lnP, lnT = np.log(nodes['P'][:, 0]), np.log(nodes['T'][0])
     curves, ratio = {}, {}
     for T_surf in (280.0, 300.0, 350.0, 400.0, 500.0):
@@ -89,12 +98,13 @@ def test_isentrope_has_the_adiabatic_gradient_of_the_table(path, nodes, validati
         for p, t, d in zip(P[use], T[use], slope[use]):
             i = np.argmin(np.abs(lnP - np.log(p)))
             j = np.searchsorted(lnT, np.log(t)) - 1
-            if pure[i, j : j + 2].all():
+            if j + 1 < lnT.size and pure[i, j : j + 2].all():
                 gradient = np.interp(np.log(t), lnT[j : j + 2], nodes['nabla_ad'][i, j : j + 2])
                 rows.append((p, d, gradient))
         curves[T_surf] = np.array(rows).T
         ratio[T_surf] = curves[T_surf][1].sum() / curves[T_surf][2].sum()
         assert curves[T_surf].shape[1] > 100
+        np.testing.assert_allclose(curves[T_surf][1], curves[T_surf][2], rtol=0.05)
     np.testing.assert_allclose(list(ratio.values()), 1.0, atol=0.005)
     assert min(c[2].min() for c in curves.values()) > 0.0
 
