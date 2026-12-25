@@ -545,7 +545,7 @@ to conserve `C_int * Omega_p` (angular momentum).
 
 With `ps0d`, the mantle can release enough tidal heat in one interior step to change the orbit appreciably.
 PROTEUS estimates the power $P$ (W) from the current heat per unit mass and the mass of each mantle shell.
-If a restart lacks shell masses, it uses the largest heat rate per kg times the mantle mass as an upper bound.
+If a restart lacks shell masses, it uses the tidal power of the last row, `Q_tidal_W`.
 Zero power imposes no time limit.
 
 Let $x$ be the fractional change in orbital angular momentum $h$ after the [mass adjustment](#how-a-change-in-planet-mass-affects-the-moon).
