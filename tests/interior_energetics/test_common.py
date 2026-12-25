@@ -18,6 +18,7 @@ Functions tested:
 - melt_fraction_linear(): Linear-in-temperature melt fraction, clipped to [0, 1]
 - solidification_radius(): Position of the crystallisation front
 - d_solidification_radius_dT(): Front migration rate with temperature
+- warn_mixing_flux(): Warning of an Aragog run with the separate mixing flux
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from proteus.interior_energetics.common import (
     d_solidification_radius_dT,
     melt_fraction_linear,
     solidification_radius,
+    warn_mixing_flux,
 )
 
 # Each test patches FWL_DATA and the import-time constant proteus.utils.data.FWL_DATA_DIR,
@@ -1700,3 +1702,33 @@ def test_layer_snapshot_uses_the_file_after_the_redox_append(tmp_path, caplog):
     finish_snapshot(config, dirs, row['Time'], interior, row)
     assert interior.trap_snapshot is None
     assert str(path) in caplog.text
+
+
+@pytest.mark.parametrize(
+    ('settings', 'warned'),
+    [
+        ({'module': 'aragog', 'trans_mixing': True}, True),
+        ({'module': 'aragog', 'trans_mixing': False}, False),
+        ({'module': 'aragog'}, False),
+        ({'module': 'aragog', 'trans_mixing': True, 'eddy_diffusivity_chemical': 0.0}, False),
+        ({'module': 'aragog', 'trans_mixing': True, 'eddy_diffusivity_chemical': -1.0}, True),
+        ({'module': 'spider'}, False),
+        ({'module': 'spider', 'trans_mixing': True}, False),
+        ({'module': 'dummy', 'trans_mixing': True}, False),
+    ],
+)
+def test_only_an_aragog_run_with_a_mixing_flux_warns(caplog, settings, warned):
+    """The warning comes for Aragog with a mixing flux above 0 and names the setting, the latent
+    heat and the default; a flux of 0, SPIDER and the other modules are silent."""
+    from types import SimpleNamespace
+
+    from proteus.config._interior import Interior
+
+    config = SimpleNamespace(interior_energetics=Interior(**settings))
+    with caplog.at_level('WARNING', logger='fwl'):
+        message = warn_mixing_flux(config)
+    assert (message is not None) is warned
+    assert [m for m in caplog.messages if 'trans_mixing' in m] == ([message] if warned else [])
+    if warned:
+        assert 'interior_energetics.trans_mixing = true' in message
+        assert 'latent heat' in message and 'default for Aragog is false' in message

@@ -872,12 +872,6 @@ class AragogRunner:
         if interior_o.aragog_solver is None:
             require_cvode(config)
             log.info('[BACKEND] aragog solver=%s', ode_solver_name(config).lower())
-            if config.interior_energetics.effective_trans_mixing:
-                log.warning(
-                    'interior_energetics.trans_mixing = true adds the mixing flux of Bower et '
-                    'al. (2018), Eq. 9, which counts the latent heat of the mush a second time '
-                    '(the default is false)'
-                )
             _maybe_log_solver_environment(config)
             _t_setup = time.perf_counter()
             # A resume builds the solver on the structure of its snapshot; the update to

@@ -18,6 +18,26 @@ if TYPE_CHECKING:
 log = logging.getLogger('fwl.' + __name__)
 
 
+def warn_mixing_flux(config: Config) -> str | None:
+    """Warn that Aragog runs with the separate mixing flux, and return the warning.
+
+    Silent for SPIDER, which has this flux on by default, and with
+    ``eddy_diffusivity_chemical = 0``, which sets the flux to 0.
+    """
+    interior = config.interior_energetics
+    if interior.module != 'aragog' or not interior.effective_trans_mixing:
+        return None
+    if interior.eddy_diffusivity_chemical == 0:
+        return None
+    message = (
+        'interior_energetics.trans_mixing = true adds the mixing flux of Bower et al. (2018), '
+        'Eq. 9, to the convective flux, which already carries the latent heat of the mush, so '
+        'the run counts that heat twice (the default for Aragog is false)'
+    )
+    log.warning(message)
+    return message
+
+
 def melt_fraction_linear(tmp: float, tmp_sol: float, tmp_liq: float) -> float:
     """
     Mantle melt fraction under a linear-in-temperature melting parameterisation.

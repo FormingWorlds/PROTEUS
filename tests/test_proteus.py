@@ -4089,8 +4089,8 @@ def test_main_loop_archives_only_old_snapshots_until_the_final_pass(tmp_path):
 _SETUP_CALLS = """
     CleanDir CleanDir CleanDir CleanDir CleanDir UpdateStatusfile print_header
     print_system_configuration print_module_configuration validate_module_versions
-    print_termination_criteria warn_tidal_rheology warn_continuum_off warn_janus_bands
-    CreateLockFile download_sufficient_data require_paleos_tables update_stellar_mass
+    print_termination_criteria warn_tidal_rheology warn_mixing_flux warn_continuum_off
+    warn_janus_bands CreateLockFile download_sufficient_data require_paleos_tables update_stellar_mass
     solve_structure init_star init_orbit init_accretion restore_accretion_state UpdateStatusfile
 """.split()
 _END_CALLS = """
@@ -4155,6 +4155,7 @@ _FRESH_TARGETS = _COMMON_TARGETS + [
     'proteus.atmos_clim.common.warn_janus_bands',
     'proteus.atmos_clim.surface_skin.update_surface_skin',
     'proteus.atmos_clim.wrapper.write_atmosphere_snapshot',
+    'proteus.interior_energetics.common.warn_mixing_flux',
     'proteus.interior_energetics.rheology_prf.warn_tidal_rheology',
     'proteus.interior_energetics.wrapper.update_structure_from_interior',
     'proteus.outgas.fo2_warnings.check_fo2_warnings',

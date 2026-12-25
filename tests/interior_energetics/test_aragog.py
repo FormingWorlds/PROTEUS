@@ -2866,51 +2866,6 @@ def test_first_solver_build_logs_the_integrator(cvode_missing, caplog, solver_me
     assert lines == [f'[BACKEND] aragog solver={logged}']
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ('text', 'expected'),
-    [('trans_mixing = true', 1), ('trans_mixing = false', 0), ('', 0)],
-    ids=['set_true', 'set_false', 'unset'],
-)
-def test_first_solver_build_says_what_the_mixing_flux_does(tmp_path, caplog, text, expected):
-    """An Aragog run with the mixing flux on names, once, the setting, its effect on the
-    latent heat and the default; a run without the flux logs nothing about it.
-    """
-    from proteus.config import read_config_object
-    from proteus.interior_energetics.aragog import AragogRunner
-
-    path = tmp_path / 'run.toml'
-    source = (Path(__file__).parents[2] / 'input' / 'minimal.toml').read_text()
-    path.write_text(f'{source}\n[interior_energetics]\n{text}\n')
-    config = read_config_object(path)
-    interior_o = MagicMock(aragog_solver=None)
-
-    def _build(cfg, hf_row, interior, outdir):
-        interior.aragog_solver = MagicMock()
-
-    with (
-        caplog.at_level(logging.INFO),
-        patch.object(AragogRunner, 'setup_solver', side_effect=_build),
-        patch.object(AragogRunner, 'update_solver'),
-        patch.object(AragogRunner, '_apply_structure_update'),
-        patch.object(AragogRunner, '_maybe_install_jax_cvode_factory'),
-        patch.object(AragogRunner, '_set_entropy_ic'),
-        patch.object(AragogRunner, '_verify_entropy_ic'),
-        patch('proteus.interior_energetics.aragog.check_solver_buoyancy'),
-    ):
-        for _ in range(2):
-            AragogRunner.setup_or_update_solver(
-                config, {'R_int': 1.0e6}, interior_o, 1.0, {'output': str(tmp_path)}
-            )
-
-    lines = [r for r in caplog.records if 'trans_mixing' in r.message]
-    assert len(lines) == expected
-    for line in lines:
-        assert line.levelno == logging.WARNING
-        assert 'interior_energetics.trans_mixing = true' in line.message
-        assert 'latent heat' in line.message and 'default is false' in line.message
-
-
 # --- Failure-mode-branched retry ladder ------------------------------------
 #
 # _solve_with_retry branches its recovery on the CVODE failure mode. A

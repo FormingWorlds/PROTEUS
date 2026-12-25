@@ -31,8 +31,8 @@ convection does not. Such a record without ``trans_mixing`` ran with the mixing 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
 aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no
 Aragog law but the core temperature law, which a Zalmoxis structure reads for every interior module.
-Any other separation law, or a mixing length, that the record does not hold must be set in the
-config file of the resume; the allow switch does not stand in for a missing record.
+Any other separation law, a mixing length, or the ``trans_mixing`` of a missing or unreadable
+record or of a module without convection, must be set in the config file of the resume; the allow switch does not stand in for a missing record.
 """
 
 from __future__ import annotations

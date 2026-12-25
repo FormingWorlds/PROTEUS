@@ -786,7 +786,7 @@ class Proteus:
         from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
-        from proteus.interior_energetics.common import Interior_t
+        from proteus.interior_energetics.common import Interior_t, warn_mixing_flux
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
             get_nlevb,
@@ -904,8 +904,9 @@ class Proteus:
         # Print termination criteria
         print_termination_criteria(self.config)
 
-        # Warn about the tidal moduli and the opacity settings of the atmosphere
+        # Warn about the tidal moduli, the mixing flux and the opacity settings of the atmosphere
         warn_tidal_rheology(self.config)
+        warn_mixing_flux(self.config)
         warn_continuum_off(self.config)
         warn_janus_bands(self.config)
         PrintHalfSeparator()
