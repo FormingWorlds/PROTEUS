@@ -154,8 +154,8 @@ entropy that is
 A state just outside the tables is accepted, for example a hot magma ocean or a cold surface:
 SPIDER then uses the properties of the table edge. The lower limit leaves room for cold rock:
 MgSiO3 that cools from 300 K to 0 K loses 680 J/kg/K, and a quarter of the range of the default
-tables is 830 J/kg/K. The limits catch a solver that fails, not a small error: a surface that
-loses heat for a long time at the temperature of the table edge can still pass the lower one.
+tables is 830 J/kg/K. SPIDER holds a colder surface at the temperature of the table edge. If it
+loses heat for a long time, its entropy can still fall below the lower limit and is then refused.
 
 A refused state counts as a failed attempt. PROTEUS deletes its snapshot, restores the snapshot
 at the start of the call, and tries again with 0.3 times the time step and 5 times the
