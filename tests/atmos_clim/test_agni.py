@@ -822,6 +822,21 @@ def test_gas_data_line_without_any_file(caplog, tmp_path):
 
 
 @pytest.mark.unit
+def test_gas_data_line_without_s2(caplog, tmp_path):
+    """A column without S2 gets its line too: a log line never stops a run."""
+    atmos = _FakeAtmosphere()
+    atmos.THERMO_DIR = str(tmp_path)
+    atmos.gas_names = ['H2O']
+    atmos.gas_dat = {'H2O': SimpleNamespace(T_crit=647.1)}
+    with caplog.at_level(logging.INFO, logger=agni_mod.log.name):
+        agni_mod._log_gas_data(atmos)
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 1
+    assert 'S2 not loaded' in lines[0]
+    assert '647.1' not in lines[0]
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ('chemistry', 'requested', 'continua'),
     [
