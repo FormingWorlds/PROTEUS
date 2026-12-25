@@ -111,12 +111,9 @@ def test_agni_transparency_pairs(validation_plot):
 @pytest.mark.skipif(
     os.environ.get('PROTEUS_CI_NIGHTLY') != '1', reason='AGNI needs its Julia build (nightly)'
 )
-@pytest.mark.skipif(
-    os.environ.get('RUNNER_OS') == 'macOS', reason='The macOS runners hold no PHOENIX spectrum'
-)
 def test_live_steam_column_matches_its_stored_row():
     """AGNI solves steam at 0.01 bar above an 800 K reference with the default limit and gives
-    the stored flux of the full column, 1501.6 W/m2. Without opacity it is 7805.1 W/m2.
+    the stored flux of the full column, 2193.4 W/m2. Without opacity it is 7823.0 W/m2.
     The flux at the top equals the heat conducted through the skin."""
     spec = importlib.util.spec_from_file_location('solve_pairs', SOLVER)
     solver = importlib.util.module_from_spec(spec)
