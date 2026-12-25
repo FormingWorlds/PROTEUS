@@ -133,10 +133,6 @@ def _legend(fig, ax, **options):
 def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, mass, tracks):
     """The integral of the spectrum file is L / (4 pi a^2) within 1e-6 at 3 ages, with L from the
     track itself. F_ins of the same row agrees with it."""
-    if tracks == 'baraffe':  # the CI data set holds the Spada tracks only
-        from proteus.utils.data import download_stellar_tracks
-
-        download_stellar_tracks('Baraffe')
     run = make_run(mass, tracks=tracks, orbit=0.3)
     for age in (5e6, 1e8, 4.567e9):
         wl, fl = _spectrum(run, age)
