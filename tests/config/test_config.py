@@ -1380,6 +1380,30 @@ def test_spada_zephyrus_only_warns_under_the_dispatcher(caplog):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('escape', ['zephyrus', 'boreas', 'dummy'])
+@pytest.mark.parametrize(
+    'star, has_xuv',
+    [
+        (SimpleNamespace(module='dummy'), False),
+        (SimpleNamespace(module='mors', mors=SimpleNamespace(tracks='baraffe')), False),
+        (SimpleNamespace(module='mors', mors=SimpleNamespace(tracks='spada')), True),
+    ],
+    ids=['dummy-star', 'baraffe', 'spada'],
+)
+def test_escape_driven_by_xuv_warns_that_the_star_has_none(star, has_xuv, escape, caplog):
+    """One warning says that the XUV flux is zero when ZEPHYRUS or BOREAS runs with a star
+    that has none. The Spada tracks and the constant rate of the dummy escape need no warning."""
+    inst = SimpleNamespace(
+        escape=SimpleNamespace(module=escape, uses_dispatcher=escape == 'zephyrus'), star=star
+    )
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        spada_zephyrus(inst, None, None)
+    expected = 0 if has_xuv or escape == 'dummy' else 1
+    assert len(caplog.messages) == expected
+    assert all('F_xuv = 0' in m and escape in m.lower() for m in caplog.messages)
+
+
+@pytest.mark.unit
 def test_janus_escape_requires_escape_stop_flag():
     """Janus escape needs stop.escape.enabled=True to prevent runaway mass loss."""
     inst = SimpleNamespace(

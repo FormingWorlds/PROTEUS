@@ -1557,6 +1557,28 @@ def test_trap_mode_accepts_the_three_schemes_and_rejects_others():
         Outgas(trap_mode='Layers')
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize('stop', [True, False], ids=['stop-on', 'stop-off'])
+@pytest.mark.parametrize('freeze', [True, False], ids=['freeze-on', 'freeze-off'])
+def test_freeze_volatiles_warns_when_the_run_stops_at_the_same_melt_fraction(
+    freeze, stop, tmp_path, caplog
+):
+    """A run that freezes its volatiles at `phi_crit` and also stops there never uses the
+    frozen state. The config loads with one warning that names the switch to change; every
+    other pair of the 2 switches loads without it."""
+    path = tmp_path / 'config.toml'
+    path.write_text(
+        'config_version = "3.4"\n[params.stop.solid]\n'
+        f'enabled = {str(stop).lower()}\nfreeze_volatiles = {str(freeze).lower()}\n'
+    )
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        config = read_config_object(str(path))
+    assert config.params.stop.solid.freeze_volatiles is freeze
+    warnings = [m for m in caplog.messages if 'freeze_volatiles' in m]
+    assert len(warnings) == int(freeze and stop)
+    assert all('params.stop.solid.enabled = false' in m for m in warnings)
+
+
 def _desaturation_config(module: str, include_condensates: bool, prevent: bool):
     """Stand-in config carrying the outgassing settings the condensate rule reads."""
     instance = _make_config_instance(

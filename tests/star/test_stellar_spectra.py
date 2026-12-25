@@ -363,6 +363,34 @@ def test_init_star_source_none_prefers_muscles_when_available(tmp_path, monkeypa
 
 
 @pytest.mark.unit
+def test_init_star_finds_every_solar_file_by_its_name_in_lower_case(
+    tmp_path, monkeypatch, caplog
+):
+    """Each solar spectrum of the dataset is read under its exact file name when the config
+    gives the name in lower case, as `proteus get solar` lists it. A disk that ignores case
+    opens a wrong name too, so the test compares the name in the log."""
+    from proteus.data import STELLAR_SPECTRA_SOLAR, _dataset
+    from proteus.star.wrapper import init_star
+
+    _install_fake_mors(monkeypatch)
+    files = [f for f in _dataset(STELLAR_SPECTRA_SOLAR).registry() if f.endswith('.txt')]
+    for i, name in enumerate(files):
+        _write_spectrum_file(_solar_dir(tmp_path) / name, fl=(10.0 + i, 20.0))
+
+    for i, name in enumerate(files):
+        handler = _make_handler_for_init_star(tmp_path, spectrum_source='solar')
+        handler.config.star.mors.star_name = name.removesuffix('.txt').lower()
+        caplog.clear()
+        with caplog.at_level('INFO'):
+            init_star(handler)
+        used = [m for m in caplog.messages if m.startswith('Using stellar spectrum file')]
+        assert [m.rsplit('/', 1)[-1] for m in used] == [name]
+        flux = np.loadtxt(tmp_path / 'out' / 'data' / '-1.sflux')[:, 1]
+        np.testing.assert_allclose(flux, [10.0 + i, 20.0])
+    assert len(files) == 9
+
+
+@pytest.mark.unit
 def test_init_star_source_none_uses_muscles_when_solar_missing(tmp_path, monkeypatch):
     """With ``spectrum_source=None`` and no solar file on disk,
     ``init_star`` falls through to MUSCLES rather than raising. Pairs
