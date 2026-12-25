@@ -14,9 +14,12 @@ Contract clauses checked:
   - the structure on the fully molten mantle misses R_int by more, after a partial re-melt
   - pressure and temperature of the interior profiles are those of the reference at the same
     share of the mantle mass, and the triggers of the next structure update start from the row
+  - the stored curves of the plot are those of this run; ``--validation-plots`` stores them again
 """
 
 from __future__ import annotations
+
+import json
 
 import numpy as np
 import pytest
@@ -36,6 +39,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 CONFIG = PROTEUS_ROOT / 'input' / 'dummy.toml'
 F_MELT = (0.1, 0.3, 1.0)
 GROWTH = 0.1  # mass of each impactor [M_earth]
+STORE = PROTEUS_ROOT / 'tests' / 'data' / 'integration' / 'impact_structure.json'
 S_COOLED = 3600.0  # entropy of the cooled mantle [J kg-1 K-1], a mush of low melt fraction
 
 
@@ -170,25 +174,37 @@ def impacts(tmp_path_factory):
     return results
 
 
-def _figure(impacts):
+def _drawn(impacts):
+    """Values of the plot: radius offsets [%] of each impact, and the mantle temperature [K] and
+    pressure [GPa] after the first one."""
+    drawn = {
+        f'offset_{key}': [
+            100 * (c[key]['R_int'] / c['reference']['R_int'] - 1) for c in impacts
+        ]
+        for key in ('row', 'molten')
+    }
+    case, share = impacts[0], np.linspace(0, 1, 81)
+    for key in ('reference', 'molten'):
+        for name, unit in (('T', 1.0), ('P', 1e9)):
+            values = np.interp(share, case[key]['share'], case[key][name])
+            drawn[f'{name}_{key}'] = (values / unit).tolist()
+    drawn |= {'T_cells': case['temp'].tolist(), 'P_cells': (case['pres'] / 1e9).tolist()}
+    return {key: [round(float(v), 4) for v in values] for key, values in drawn.items()}
+
+
+def _figure(drawn):
     """Radius against the reference for each impact; temperature profile of the first one."""
     import matplotlib.pyplot as plt
 
     fig, (left, right) = plt.subplots(1, 2, figsize=(8, 4), layout='constrained')
-    offset = {
-        key: [100 * (c[key]['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
-        for key in ('row', 'molten')
-    }
-    labels, case = [f'{c["f"]:g}' for c in impacts], impacts[0]
+    labels = [f'{f:g}' for f in F_MELT]
     band = left.axhspan(-0.1, 0.1, alpha=0.3)
-    (code,) = left.plot(labels, offset['row'], 'o', color='C0')
-    (molten,) = left.plot(labels, offset['molten'], 's--', color='C1', mfc='none')
-    share = np.linspace(0, 1, 81)
+    (code,) = left.plot(labels, drawn['offset_row'], 'o', color='C0')
+    (molten,) = left.plot(labels, drawn['offset_molten'], 's--', color='C1', mfc='none')
     curves = {}
     for key, style in (('reference', {'color': 'C2'}), ('molten', {'color': 'C1', 'ls': '--'})):
-        T, P = (np.interp(share, case[key]['share'], case[key][name]) for name in 'TP')
-        (curves[key],) = right.plot(T, P / 1e9, **style)
-    right.plot(case['temp'][::2], case['pres'][::2] / 1e9, 'o', ms=3, color='C0')
+        (curves[key],) = right.plot(drawn[f'T_{key}'], drawn[f'P_{key}'], **style)
+    right.plot(drawn['T_cells'][::2], drawn['P_cells'][::2], 'o', ms=3, color='C0')
     right.invert_yaxis()
     left.set(xlabel='Melted share of the mantle', ylabel='Radius offset (%)')
     right.set(xlabel='Temperature (K)', ylabel='Pressure (GPa)')
@@ -204,7 +220,9 @@ def _figure(impacts):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, validation_plot):
+def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(
+    impacts, validation_plot, request
+):
     """R_int and R_core within 0.1 % and P_cmb within 1 % of the independent solution on the
     re-melted entropy, for melted shares of 0.1, 0.3 and 1. The interior profiles agree with it
     within 1 % of P_cmb in pressure and 0.5 % in temperature (mean over the mass). A fully molten
@@ -228,4 +246,14 @@ def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, v
     # Only without a mush, where the entropy tables give a density 0.4 % below that of the structure
     assert np.sum(case['mass']) == pytest.approx(row['M_mantle'], rel=2e-3)
 
-    validation_plot(lambda: _figure(impacts), 'accretion_impact_structure')
+    # The plot draws stored values, as the solves differ between platforms in the 5th digit
+    drawn = _drawn(impacts)
+    if request.config.getoption('validation_plots') is not None:
+        body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in drawn.items())
+        STORE.write_text('{\n' + body + '\n}\n')
+    stored = json.loads(STORE.read_text())
+    assert stored.keys() == drawn.keys()
+    for key, values in drawn.items():
+        atol = 0.01 if key.startswith('offset') else 1e-3 * max(stored[key])
+        np.testing.assert_allclose(values, stored[key], rtol=0.0, atol=atol, err_msg=key)
+    validation_plot(lambda: _figure(stored), 'accretion_impact_structure')

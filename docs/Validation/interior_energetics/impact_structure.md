@@ -37,6 +37,8 @@ If this part of the code (`src/proteus/interior_energetics/impact_structure.py`)
 
 **How to read the plot.** Left: the radius after each impact minus the radius of the independent solution, as a percentage. The circles are PROTEUS, and the grey band is the tolerance of 0.1 %. The squares are a planet with a fully molten mantle, as the first solve of the impact assumes: it is 3.5 % too large after the impact with $f$ = 0.1. Right: the temperature in the mantle after the impact with $f$ = 0.1. The outer 10 % of the mantle mass is molten and hot, the mantle below it is colder. The circles are cells of PROTEUS (every second one) and the solid line is the independent solution. The test compares the mean difference of all cells with its tolerance of 0.5 %, not each circle.
 
+The plot draws stored values, because the solves differ a little between computers. The test compares its own values with them: within 0.01 % for the radius offsets, and within 0.1 % of the largest value for the temperatures and pressures.
+
 **Known limit.** The test does not check the inputs that the 2 solutions share. It does check that the temperature at the core-mantle boundary is that of the lowest cells at the new pressure. The [core temperature page](../interior_struct/core_temperature.md) checks the core table. Aragog reads the density of its cells from its entropy tables. In a partly solid mantle this density is 0.4 % lower than that of the structure, so the test compares the total mass of the cells only after the impact with $f$ = 1.
 
 ??? info "Test details"
