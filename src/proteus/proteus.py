@@ -334,6 +334,9 @@ class Proteus:
     def _check_atmosphere_deadlock(self) -> None:
         """Detect and abort on an atmosphere-interior coupling deadlock.
 
+        Without this check, a run whose solver fails on a frozen state keeps
+        advancing ``Time`` until the stall limit, although nothing changes.
+
         Behaviour:
 
         - If the most recent atmosphere solve converged, reset

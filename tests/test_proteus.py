@@ -2577,22 +2577,31 @@ def test_check_atmosphere_deadlock_and_a_carried_flux_on_a_frozen_interior(
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'moving, change, moves, counts',
+    'interior, moving, change, moves, counts',
     [
-        ('T_magma', 1.0e-5, range(1, 31), [0] * 30),
-        ('Phi_global', 1.0e-12, range(1, 31), [0] * 30),
-        ('T_magma', 1.0e-5, [6], [0, 0, 0, 1, 2, 0, 1, 2, 3]),
-        ('T_magma', 1.0e-5, [], [0, 0, 0, 1, 2, 3]),
+        ('aragog', 'T_magma', 1.0e-5, range(1, 31), [0] * 30),
+        ('aragog', 'Phi_global', 1.0e-12, range(1, 31), [0] * 30),
+        ('aragog', 'T_magma', 1.0e-5, [6], [0, 0, 0, 1, 2, 0, 1, 2, 3]),
+        ('aragog', 'T_magma', 1.0e-5, [], [0, 0, 0, 1, 2, 3]),
+        ('boundary', 'T_surf', 1.0e-5, range(1, 31), [0] * 30),
+        ('boundary', 'T_surf', 1.0e-5, [], [0, 0, 0, 1, 2, 3]),
     ],
-    ids=['t-magma-falls', 'melt-freezes', 'moves-once', 'frozen'],
+    ids=[
+        't-magma-falls',
+        'melt-freezes',
+        'moves-once',
+        'frozen',
+        'surface-cools',
+        'boundary-frozen',
+    ],
 )
-@pytest.mark.parametrize('interior', ['aragog', 'boundary'])
 def test_check_atmosphere_deadlock_over_a_long_carried_gap(
-    tmp_path, moving, change, moves, counts, interior
+    tmp_path, interior, moving, change, moves, counts
 ):
     """Rows that carry the same F_atm while T_magma falls by 1e-5 K per row, or the melt fraction by
-    1e-12, are not stuck: the counter stays at 0 and the run goes on. When neither moves, the count
-    starts at the fourth row and stops the run at the third in a row; 1 change starts it again."""
+    1e-12, are not stuck: the counter stays at 0 and the run goes on. The same holds for the T_surf
+    of the boundary interior. When nothing moves, the count starts at the fourth row and stops the
+    run at the third in a row; 1 change starts it again."""
     row = {'F_atm': 13.66, 'T_magma': 1671.96, 'Phi_global': 0.0575}
     row |= {'atm_fluxes_carried': 1.0, 'atm_nonphysical_iters': 0.0}
     row['T_surf'] = 1550.0

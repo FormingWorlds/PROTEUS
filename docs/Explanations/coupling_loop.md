@@ -331,13 +331,12 @@ A larger difference, or a value that is not finite, raises a `RuntimeError` and 
 ## Deadlock detection
 
 When using the AGNI atmosphere module, the Newton solver can occasionally fail
-to converge while the interior state is effectively frozen (bit-exact
-`T_magma` and `Phi_global` between iterations). PROTEUS detects this deadlock
+to converge while the interior state is frozen. PROTEUS detects this deadlock
 by tracking consecutive iterations where:
 
 - The atmosphere solver did not converge
-- The interior state has not changed (within machine precision). For the `boundary`
-  interior this includes `T_surf`, which it steps by its own equation
+- `T_magma` and `Phi_global` are equal to the last bit. For the `boundary` interior,
+  `T_surf` must be equal too, because this interior steps it by its own equation
 - The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$)
 
 After three consecutive deadlocked iterations, PROTEUS aborts with a
