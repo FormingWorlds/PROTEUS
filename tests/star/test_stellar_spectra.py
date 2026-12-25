@@ -450,21 +450,26 @@ def test_two_phoenix_stars_on_one_grid_point_keep_their_own_flux(tmp_path, star_
 
 
 @pytest.mark.physics_invariant
-def test_the_composition_of_a_phoenix_star_fits_its_own_teff(
-    tmp_path, star_data, phoenix_files
+@pytest.mark.parametrize('case', ['own Teff', 'spada', 'baraffe'])
+def test_the_composition_of_a_phoenix_star_fits_each_of_its_teffs(
+    tmp_path, star_data, phoenix_files, monkeypatch, case
 ):
-    """A `phoenix_Teff` of 8500 K is outside the files with [alpha/M] = 0.4, although the track of
-    the star is inside, so the star of today and at each age has [alpha/M] = 0."""
+    """The files with [alpha/M] = 0.4 end below 8500 K. A star that has this Teff once, from
+    `phoenix_Teff` or on its track, has [alpha/M] = 0 today and at each age."""
     from proteus.star.wrapper import init_star
 
     phoenix_files(alpha=0.4)
     phoenix_files(teffs=(8400, 8600))
-    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix')
+    tracks = 'baraffe' if case == 'baraffe' else 'spada'
+    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix', tracks=tracks)
     mors_cfg = handler.config.star.mors
     mors_cfg.phoenix_alpha = 0.4
     init_star(handler)
     assert handler.star_light.grid.alpha == pytest.approx(0.4)
-    mors_cfg.phoenix_Teff, mors_cfg.phoenix_log_g = 8500.0, 4.5
+    if case == 'own Teff':
+        mors_cfg.phoenix_Teff, mors_cfg.phoenix_log_g = 8500.0, 4.5
+    else:
+        monkeypatch.setitem(star_data.Star.Tracks, 'Teff', np.array([4400.0, 8500.0]))
     init_star(handler)
     assert handler.star_light.grid.alpha == 0
 
@@ -506,13 +511,31 @@ def test_only_a_solar_phoenix_star_of_the_track_must_have_its_light(
         assert np.trapezoid(fl, wl) == pytest.approx(flux, rel=1e-6)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('tracks', ['spada', 'baraffe'])
+def test_a_young_star_has_the_light_of_its_age(tmp_path, star_data, phoenix_files, tracks):
+    """`age_now` is in Gyr and the age of a new spectrum in years: a star of 0.1 Gyr has the
+    Teff of its track at 100 Myr, and at 1e7 years the light of its track at 10 Myr."""
+    from proteus.star.wrapper import get_new_spectrum, init_star
+
+    phoenix_files(teffs=(4400, 5100, 5800))
+    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix', tracks=tracks)
+    handler.config.star.mors.age_now = 0.1
+    init_star(handler)
+    assert handler.star_light.now.teff == pytest.approx(5100.0, rel=1e-12)
+    wl, fl = get_new_spectrum(1e7, handler.config, star_light=handler.star_light)
+    young, old = (toy_star_at(age)[2] / (4 * np.pi * 1.495978707e13**2) for age in (10, 100))
+    assert np.trapezoid(fl, wl) == pytest.approx(young, rel=1e-6)
+    assert old > 1.3 * young  # an age 10 times too large is far outside the tolerance
+
+
 @pytest.mark.parametrize('pcntle, period, age', [(50.0, 7.0, 1.0), (None, 7.0, 4600.0)])
 def test_init_star_gives_the_track_its_mass_and_rotation(
     tmp_path, star_data, caplog, pcntle, period, age
 ):
     """A star above the mass range gets the track of the largest mass, with a warning. A rotation
     percentile applies at 1 Myr and replaces the period; a period applies at `age_now`."""
-    from proteus.star.wrapper import get_new_spectrum, init_star
+    from proteus.star.wrapper import init_star
 
     calls = []
     track_class = star_data.Star
@@ -529,8 +552,11 @@ def test_init_star_gives_the_track_its_mass_and_rotation(
     assert calls == [{'Mstar': 1.25, 'Age': pytest.approx(age), **expected}]
     assert 'Clipped to 1.25 Msun' in caplog.text
     assert handler.star_light.track.Mstar == pytest.approx(1.25, rel=1e-12)
-    got = get_new_spectrum(3e9, handler.config, star_light=handler.star_light)
-    np.testing.assert_array_equal(got, handler.star_light.spectrum(3000.0))
+    handler.config.star.mors.tracks = 'baraffe'
+    handler.config.star.mass = 1.5
+    init_star(handler)
+    assert 'Clipped to 1.4 Msun' in caplog.text
+    assert handler.star_light.track.mstar == pytest.approx(1.4, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -587,8 +613,8 @@ def test_init_star_reports_a_star_without_a_spectrum(tmp_path, star_data, case):
 
 @pytest.mark.parametrize('wl_black_body, start', [(2499.776, 2499.776), (None, np.inf)])
 def test_the_spectrum_file_names_the_start_of_its_black_body(tmp_path, wl_black_body, start):
-    """The header line of a .sflux file names the wavelength above which its light is a black
-    body, exactly as the file holds that wavelength; without one the reader gets infinity."""
+    """The header line of a .sflux file names the age of the star and the wavelength above which
+    its light is a black body, exactly as in the file; without one the reader gets infinity."""
     from proteus.observe.common import black_body_start, read_spectrum
     from proteus.star.wrapper import write_spectrum
 
@@ -597,5 +623,6 @@ def test_the_spectrum_file_names_the_start_of_its_black_body(tmp_path, wl_black_
     row = {'star_spec_time': 12.0, 'star_spec_age': 1e7}
     write_spectrum(wl, np.ones(3), row, str(tmp_path), wl_black_body=wl_black_body)
     path = tmp_path / 'data' / '12p000.sflux'
+    assert 't_star = 1.00e+07 yr' in path.read_text().splitlines()[0]
     assert black_body_start(path) == start
     assert (read_spectrum(path)[0] <= black_body_start(path)).sum() == (2 if start < 5e3 else 3)
