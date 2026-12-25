@@ -4302,6 +4302,7 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
     'proteus.atmos_clim.escape_profile.restore_escape_profile',
     'proteus.atmos_clim.wrapper.restore_atmos_counts',
     'proteus.interior_chem.redox.restore_tracker_state',
+    'proteus.interior_energetics.common.warn_mixing_flux',
     'proteus.interior_struct.zalmoxis.require_paleos_tables',
     'proteus.interior_struct.zalmoxis.restore_dissolved_target',
     'proteus.orbit.resume.restore_orbit',
@@ -4313,6 +4314,7 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
     'proteus.utils.data.download_sufficient_data',
 ]
 _RESUME_CALLS = """
+    warn_mixing_flux
     download_sufficient_data require_paleos_tables select_resumable_snapshot
     restore_dissolved_target restore_seed restore_node_record check_desiccation
     restore_seal_state restore_atmos_counts restore_escape_profile restore_tracker_state
@@ -4671,10 +4673,13 @@ def test_a_run_says_once_what_the_mixing_flux_does(tmp_path):
     names the setting, the latent heat that it counts again and the default."""
     import logging
 
-    from proteus.config._interior import Interior
+    from proteus.config._interior import Aragog, Interior
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
-    p.config.interior_energetics = Interior(module='aragog', trans_mixing=True)
+    # 'radau' needs no SUNDIALS binding
+    p.config.interior_energetics = Interior(
+        module='aragog', trans_mixing=True, aragog=Aragog(solver_method='radau')
+    )
     log = logging.getLogger('fwl.proteus.interior_energetics.common')
     with patch.object(log, 'warning') as warning:
         _run_main_loop_capturing_plots(p, stop_at_loop=4)

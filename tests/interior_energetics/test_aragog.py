@@ -2884,6 +2884,9 @@ def test_first_solver_build_logs_the_integrator(cvode_missing, caplog, solver_me
 
     lines = [r.message for r in caplog.records if r.message.startswith('[BACKEND]')]
     assert lines == [f'[BACKEND] aragog solver={logged}']
+    # a run builds the solver more than once, so the warning of the mixing flux stands elsewhere
+    assert config.interior_energetics.effective_trans_mixing
+    assert not [r.message for r in caplog.records if 'trans_mixing' in r.message]
 
 
 # --- Failure-mode-branched retry ladder ------------------------------------

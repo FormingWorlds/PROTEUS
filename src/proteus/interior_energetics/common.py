@@ -31,8 +31,8 @@ def warn_mixing_flux(config: Config) -> str | None:
         return None
     message = (
         'interior_energetics.trans_mixing = true adds the mixing flux of Bower et al. (2018), '
-        'Eq. 9, to the convective flux, which already carries the latent heat of the mush, so '
-        'the run counts that heat twice (the default for Aragog is false)'
+        'Eq. 9. The convective flux already carries the latent heat of the mush, so the two '
+        'fluxes together count that heat twice (the default for Aragog is false)'
     )
     log.warning(message)
     return message

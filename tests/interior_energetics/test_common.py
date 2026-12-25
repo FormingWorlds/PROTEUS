@@ -1715,6 +1715,7 @@ def test_layer_snapshot_uses_the_file_after_the_redox_append(tmp_path, caplog):
         ({'module': 'spider'}, False),
         ({'module': 'spider', 'trans_mixing': True}, False),
         ({'module': 'dummy', 'trans_mixing': True}, False),
+        ({'module': 'boundary', 'trans_mixing': True}, False),
     ],
 )
 def test_only_an_aragog_run_with_a_mixing_flux_warns(caplog, settings, warned):
@@ -1728,7 +1729,8 @@ def test_only_an_aragog_run_with_a_mixing_flux_warns(caplog, settings, warned):
     with caplog.at_level('WARNING', logger='fwl'):
         message = warn_mixing_flux(config)
     assert (message is not None) is warned
-    assert [m for m in caplog.messages if 'trans_mixing' in m] == ([message] if warned else [])
+    lines = [(r.levelname, r.message) for r in caplog.records if 'trans_mixing' in r.message]
+    assert lines == ([('WARNING', message)] if warned else [])
     if warned:
         assert 'interior_energetics.trans_mixing = true' in message
         assert 'latent heat' in message and 'default for Aragog is false' in message

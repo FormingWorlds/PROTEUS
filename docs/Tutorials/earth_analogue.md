@@ -264,7 +264,8 @@ to ~0.5%.
   (`input/tutorials/tutorial_venus.toml`), which sets `planet.mass_tot = 0.815`
   and `orbit.semimajoraxis = 0.723`, to explore the effect of higher
   instellation on solidification. The config stops that run at 3 Myr, where
-  its mantle is still ~9% molten in a run with the mixing flux on.
+  its mantle is still ~9% molten in a run with the mixing flux on and the oxygen fugacity
+  held at IW+2.
   The reference solve at IW+2 sets the initial oxygen budget, which the Venus run
   conserves apart from oxygen lost to space.
 - **CHILI comparison**: See the

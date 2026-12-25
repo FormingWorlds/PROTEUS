@@ -657,11 +657,12 @@ class Aragog:
     interior_struct.module = 'zalmoxis', for every interior module and core_bc, the mixing
     length and trans_mixing for Aragog and SPIDER, and the other laws for Aragog. A
     separation law or a mixing length the record does not hold must be set in the config
-    file either way; a record that names the Aragog module and lacks separation_viscosity
-    counts as 'melt', and one that lacks the rheology or lid_mush_base counts as off. A
-    record that names any interior module or holds an Aragog table, and lacks the core
-    temperature law, counts as 'exact'. A record of Aragog, of SPIDER or of no named module
-    that lacks trans_mixing counts as on. A SPIDER record holds only the mixing length,
+    file either way, and so must trans_mixing where the record holds no setting of Aragog or
+    SPIDER. A record that names the Aragog module and lacks separation_viscosity counts as
+    'melt', and one that lacks the rheology or lid_mush_base counts as off. A record that
+    names any interior module or holds an Aragog table, and lacks the core temperature law,
+    counts as 'exact'. A record with settings of Aragog, of SPIDER or of no named module,
+    but without trans_mixing, counts as on. A SPIDER record holds only the mixing length,
     trans_mixing and the core temperature law, a record that names no module the mixing
     length, trans_mixing and the laws of its Aragog table; from a record of another interior
     module a resume reads only the core temperature law. A missing record, or one that names
