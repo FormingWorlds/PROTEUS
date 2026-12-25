@@ -21,9 +21,9 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
 # Appends all snapshots of the folder; SIGTERM ends it with SystemExit, as in a PROTEUS run.
 _APPEND = """
-import signal, sys
-from proteus.utils import archive
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+import sys
+from proteus.utils import archive, julia_env
+assert julia_env.exit_on_sigterm()
 print('append', flush=True)
 archive.archive_old(sys.argv[1], 1e9)
 print('finished', flush=True)
@@ -50,8 +50,10 @@ def test_a_signal_during_the_append_costs_no_snapshot(tmp_path, stop):
     for name, content in new.items():
         (data / name).write_bytes(content)
 
+    # With this setting, as in CI, Julia takes SIGTERM and PROTEUS installs no handler
+    env = {k: v for k, v in os.environ.items() if k != 'PYTHON_JULIACALL_HANDLE_SIGNALS'}
     child = subprocess.Popen(
-        [sys.executable, '-c', _APPEND, str(data)], stdout=subprocess.PIPE, text=True
+        [sys.executable, '-c', _APPEND, str(data)], env=env, stdout=subprocess.PIPE, text=True
     )
     assert child.stdout.readline() == 'append\n'
     while tar.stat().st_size < before + 4 * 10**7 and child.poll() is None:
