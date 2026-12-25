@@ -3227,6 +3227,25 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
     return r_asc, T_asc, temperature_function
 
 
+def _restore_spider_mesh(dirs: dict) -> None:
+    """Put the last accepted mesh back into the SPIDER mesh file after a refused solve.
+
+    A solve can write the file before it is refused, and a resume reads the file. The run
+    goes on with the same file, so both use the accepted mesh.
+
+    Parameters
+    ----------
+    dirs : dict
+        Directory paths; ``spider_mesh`` and its accepted copy ``spider_mesh_prev``, which
+        a run without SPIDER does not have.
+    """
+    from proteus.interior_struct.zalmoxis import copy_zalmoxis_output
+
+    accepted = dirs.get('spider_mesh_prev')
+    if accepted and os.path.isfile(accepted):
+        copy_zalmoxis_output(accepted, dirs['spider_mesh'])
+
+
 def update_structure_from_interior(
     dirs: dict,
     config: Config,
@@ -3667,11 +3686,7 @@ def update_structure_from_interior(
                     'monotonic-radius no-op: %s',
                     _exc,
                 )
-            # Keep dirs['spider_mesh'] pointing at the retained previous mesh
-            # (mirror the mass-anchor fallback's mesh handling) and clear any
-            # in-flight convergence state so the next trigger evaluates cleanly.
-            if prev_path and os.path.isfile(prev_path):
-                dirs['spider_mesh'] = prev_path
+            # The super-liquidus guard excludes SPIDER, so there is no mesh to restore.
             dirs['mesh_shift_active'] = False
             dirs['mesh_convergence_steps'] = 0
             del _r_asc, _T_asc, temperature_function
@@ -3730,23 +3745,10 @@ def update_structure_from_interior(
             _ZALMOXIS_MAX_CONSECUTIVE_FAILS,
             str(e)[:200],
         )
-        if interior_o.zalmoxis_fail_count >= _ZALMOXIS_MAX_CONSECUTIVE_FAILS:
-            log.error(
-                'Zalmoxis failed %d consecutive times. Aborting.',
-                interior_o.zalmoxis_fail_count,
-            )
-            raise
         # Restore previous structure values
         hf_row.update(_saved_structure)
         interior_o.structure_stale = True
         interior_o.write_structure_stale(dirs['output'])
-        # Prefer the .prev snapshot written before the failed Zalmoxis
-        # call (line ~1232) rather than dirs['spider_mesh'], which may
-        # point to the partial file Zalmoxis was writing when it
-        # raised. Falls back to dirs['spider_mesh'] only if no .prev
-        # exists (first Zalmoxis failure of the run before any
-        # snapshot was saved).
-        spider_mesh_file = prev_path or dirs.get('spider_mesh')
         _cmb_radius = float(hf_row.get('R_core', 0.0))
         # Also restore zalmoxis_output.dat from
         # its .prev backup when the wrapper-level mass-anchor check (or
@@ -3771,6 +3773,15 @@ def update_structure_from_interior(
                 'Could not restore zalmoxis_output.dat from .prev on fall-back: %s',
                 _exc,
             )
+        _restore_spider_mesh(dirs)
+        spider_mesh_file = None  # no new mesh to blend or to remap the entropy to
+        # Last, so the row and the files hold the accepted structure when the run ends here.
+        if interior_o.zalmoxis_fail_count >= _ZALMOXIS_MAX_CONSECUTIVE_FAILS:
+            log.error(
+                'Zalmoxis failed %d consecutive times. Aborting.',
+                interior_o.zalmoxis_fail_count,
+            )
+            raise
 
     if spider_mesh_file:
         dirs['spider_mesh'] = spider_mesh_file
@@ -3836,18 +3847,11 @@ def update_structure_from_interior(
         dirs['mesh_shift_active'] = still_converging
         dirs['mesh_convergence_steps'] = n_conv
 
-        # Update .prev for next iteration. Skip the copy when src and dst
-        # already point to the same file, which happens on the
-        # Zalmoxis-failure fallback path: the fallback sets
-        # `spider_mesh_file = prev_path`, so the usual "save current to
-        # .prev" becomes a self copy and shutil.copy2 raises
-        # SameFileError. The abspath guard below skips the copy in that
-        # case.
+        # Update .prev for next iteration
         if not prev_path:
             prev_path = spider_mesh_file + '.prev'
             dirs['spider_mesh_prev'] = prev_path
-        if os.path.abspath(spider_mesh_file) != os.path.abspath(prev_path):
-            shutil.copy2(spider_mesh_file, prev_path)
+        shutil.copy2(spider_mesh_file, prev_path)
 
         # Remap entropy in the latest SPIDER JSON to match the new mesh.
         # Without this, the old dS/dxi applied on the new xi grid produces
@@ -3887,7 +3891,7 @@ def update_structure_from_interior(
                     radius_phys=remap_radius,
                 )
     else:
-        # No mesh file produced: reset convergence state
+        # No new mesh: reset convergence state
         dirs['mesh_shift_active'] = False
         dirs['mesh_convergence_steps'] = 0
 
