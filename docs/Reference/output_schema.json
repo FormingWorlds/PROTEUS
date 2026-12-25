@@ -4034,7 +4034,6 @@
         }
       ],
       "consumers": [
-        "main loop",
         "outgas"
       ],
       "consumers_possible": []

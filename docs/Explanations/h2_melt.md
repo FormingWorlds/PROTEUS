@@ -47,7 +47,7 @@ At 2 GPa and more, H$_2$ and silicate melt mix in any proportion above a critica
 
 With `"basalt_gilmore26"` the output column `H2_miscible` is 1 in such a row if the melt holds H$_2$. The column is 0 in a step without a chemistry solve, for example after the mantle is solid.
 
-The run goes on, and the element budgets stay closed. PROTEUS logs 1 warning when the state begins, and 1 when you resume a run inside it, with the time, temperature, pressure and share of H$_2$ in the gas. CALLIOPE adds a shorter warning at the first such solve, which can be a solve for the oxygen budget and not a row of the run.
+The run goes on, and the element budgets stay closed. PROTEUS logs 1 warning at the first row of the state, and 1 when you resume a run inside it. The warning gives the time, `T_magma` and `P_vol`, the gas pressure without rock vapour. CALLIOPE adds a shorter warning at the first such solve, which can be a solve for the oxygen budget and not a row of the run.
 
 Where H$_2$ is a large part of the gas, the surface pressure, the radius and the gas loss of these rows rest on the convention, so they are uncertain. This line leaves the rows out of a figure, with the helpfile in the pandas table `run`:
 
