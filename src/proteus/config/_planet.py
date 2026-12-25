@@ -54,8 +54,9 @@ class Elements:
             fO2-buffered equilibrium given the H/C/N/S budgets at IC.
             The O inventory is then defined entirely by the chemistry
             solver rather than a user-supplied budget. With
-            ``fO2_source = 'from_O_budget'`` the O of that first call is
-            the O budget of the run (the fO2 start mode).
+            ``fO2_source = 'from_O_budget'`` that O is the O budget of the
+            run (the fO2 start mode). It is made again when the gas mass
+            factor changes in the initialisation stage.
 
     use_metallicity: when True, C/N/S are scaled from solar metallicity
     relative to H, overriding C_mode/N_mode/S_mode settings.
@@ -81,8 +82,8 @@ class Elements:
     O_mode: str
         How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct',
         'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at
-        outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing
-        call sets the O budget.
+        outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the initialisation
+        stage sets the O budget.
     O_budget: float
         Oxygen inventory value (units depend on O_mode). Ignored when
         O_mode = 'ic_chemistry'.
@@ -498,7 +499,7 @@ class Planet:
             offset that produces the supplied O inventory. Use this when
             you want whole-planet O accounting to drive the redox state
             instead of buffering to a fixed IW offset. With
-            ``O_mode = 'ic_chemistry'`` the first outgassing call solves at
+            ``O_mode = 'ic_chemistry'`` the initialisation stage solves at
             ``outgas.fO2_shift_IW`` and its free O [kg] is the budget from
             then on (``O_kg_seed``); the fO2 then follows that budget less
             the escaped O. With atmodeller, escape can take

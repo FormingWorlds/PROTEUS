@@ -82,7 +82,9 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
     """
     old = _valid_factor(hf_row.get('atm_mass_factor_used', 0.0))
     new = column_factor(config, hf_row)
-    if not (initial or hf_row.get('atm_mass_factor_used') or _flat_layer_reason(config)):
+    # After the init stage each row of this version holds a factor
+    older_row = not (initial or hf_row.get('atm_mass_factor_used'))
+    if older_row and not _flat_layer_reason(config):
         log.warning(
             'The resumed run took the gas mass of a flat layer. It goes on with the shell of '
             'the AGNI column, so the pressure changes; outgas.spherical_mass = false keeps '

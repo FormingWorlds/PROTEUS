@@ -62,7 +62,7 @@ The shell ends at the outermost bound level, not at the first level that is not 
 PROTEUS measures how much the choice matters: the relative change of $c$ for a relative change of the outer radius. The rules are:
 
 - Above 0.01, the column gets the flag `atm_extended`, the run logs a warning, and the outgassing step keeps the flat mass. A gas of one temperature gets the flag below $\lambda \approx 15$.
-- The flag goes off below 0.005, half of the limit. The flag changes the pressure, and the pressure changes the pull of the gas on itself. With one limit for both directions, the flag could change in every row.
+- The flag goes off below 0.005, half of the limit. The flag changes the pressure, and the pressure changes the pull of the gas on itself. With one limit for both directions, the flag could change in every row. Between the 2 limits, 2 runs with the same atmosphere can therefore have a different flag: the run that had it before keeps it.
 - The column `atm_mass_factor` still records the $c$ of the bound part of a flagged column. If no level is bound, it records 1.
 
 The factor in use does not go smoothly to 1. For a gas of one temperature it is about 1.4 near $\lambda = 15$. When such an atmosphere cools and the flag goes off, the surface pressure falls by about a third in one step, at the same gas mass.

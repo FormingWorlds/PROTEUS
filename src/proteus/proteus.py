@@ -812,6 +812,7 @@ class Proteus:
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
         from proteus.outgas.common import OxygenTraceSpent
+        from proteus.outgas.fo2_start import seed_due
         from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
         from proteus.outgas.mass_factor import log_mass_rule, update_mass_factor
         from proteus.outgas.trapping import run_trapping
@@ -1581,7 +1582,7 @@ class Proteus:
             PrintHalfSeparator()
             _t0_outgas = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             update_mass_factor(self.config, self.hf_row, initial=self.init_stage)
-            new_o_seed = not self.hf_row['O_kg_seed']  # row 0 and init rows with a new factor
+            o_seed_due = seed_due(self.config, self.hf_row)  # row 0, or a new factor
 
             # Recalculate mass targets during init phase, since these will be adjusted
             #    depending on the true melt fraction and T_magma found by SPIDER at runtime.
@@ -1645,7 +1646,7 @@ class Proteus:
                 import proteus.interior_struct.dummy as dummy_struct
 
                 def _inventory():
-                    if new_o_seed:  # the outgassing seeds O anew with each trial
+                    if o_seed_due:  # the outgassing seeds O anew with each trial
                         self.hf_row['O_kg_seed'] = 0.0
                     calc_target_elemental_inventories(
                         self.directories, self.config, self.hf_row

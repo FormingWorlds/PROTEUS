@@ -7502,6 +7502,8 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
     p.config.interior_energetics.module = energetics
     p.config.interior_struct.module = struct
+    p.config.planet.fO2_source = 'from_O_budget'
+    p.config.planet.elements.O_mode = 'ic_chemistry'
     outgas, target, check = MagicMock(), MagicMock(), MagicMock()
     stages, trial, after, seeds = [], [], [], []
 
@@ -7554,22 +7556,25 @@ def test_dummy_init_rows_seed_oxygen_anew_in_each_trial_after_a_new_mass_factor(
     that row then each seed it anew, as on the first row, so the seed fits the last one."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
     p.config.interior_struct.module = 'dummy'
-    new, fresh = [], {}
+    p.config.planet.fO2_source = 'from_O_budget'
+    p.config.planet.elements.O_mode = 'ic_chemistry'
+    made, made_per_row = [], {}  # seeds made in the current row, and their count per row
 
     def _factor(config, row, initial):
-        new.clear()
+        made.clear()
         if p.loops['total'] in (0, 2):
             row['O_kg_seed'] = 0.0
 
     def _solve(dirs, config, row, initial):  # makes a new seed when the row holds none
         if not row.get('O_kg_seed'):
-            new.append(1.0e21)
-            row['O_kg_seed'] = 1.0e21
+            made.append(1.0e21 * (len(made) + 1))
+            row['O_kg_seed'] = made[-1]
 
     def _trials(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
         solve_inventory()
         solve_inventory()
-        fresh[p.loops['total']] = len(new)
+        made_per_row[p.loops['total']] = len(made)
+        assert hf_row['O_kg_seed'] == (made[-1] if made else 3.0e21)  # of the last trial
         return [0.0]
 
     _run_main_loop_capturing_plots(
@@ -7585,7 +7590,9 @@ def test_dummy_init_rows_seed_oxygen_anew_in_each_trial_after_a_new_mass_factor(
     )
     assert p.loops['init_loops'] >= 3
     # The first solve of the row and both trials
-    assert fresh == {n: 3 if n in (0, 2) else 0 for n in range(p.loops['init_loops'] + 1)}
+    assert made_per_row == {
+        n: 3 if n in (0, 2) else 0 for n in range(p.loops['init_loops'] + 1)
+    }
 
 
 @pytest.mark.parametrize(

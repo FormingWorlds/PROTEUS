@@ -376,9 +376,10 @@ def test_estimate_escape_returns_inf_when_pressure_flat():
 @pytest.mark.physics_invariant
 def test_estimate_escape_ignores_a_change_of_the_mass_factor():
     """A new gas mass factor moves the pressure and no gas. Only the pressure times the
-    factor in use follows the gas mass, so a factor of 1.5 at constant mass is no escape."""
-    hf_all = _long_hf(n_rows=4, p_surf=3.0e3)
-    hf_all['atm_mass_factor_used'] = 1.0
+    factor in use follows the gas mass, so a factor from 1.2 to 1.5 at constant mass is no
+    escape."""
+    hf_all = _long_hf(n_rows=4, p_surf=2.5e3)
+    hf_all['atm_mass_factor_used'] = 1.2
     hf_all.loc[3, ['P_surf', 'atm_mass_factor_used']] = 2.0e3, 1.5
     assert _estimate_escape(hf_all, i1=-2, i2=-1) == np.inf
     # A tenth of the gas lost over the same step is seen, at 9 steps to the end
