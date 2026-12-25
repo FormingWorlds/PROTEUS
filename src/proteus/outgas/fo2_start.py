@@ -7,8 +7,8 @@ as ``O_kg_seed`` [kg]. With ``planet.elements.O_seed_at = 'reference'`` (the def
 seed is made on the start row at ``O_seed_T``, fully molten and without condensates; with
 ``'start'`` on the start row as it is. In the init stage a new gas mass factor
 (``outgas.mass_factor``) clears the seed, and the next call makes it again. Every later call
-takes the O budget as input: the seed less the escaped O. The derived offset ``fO2_shift_IW_derived`` then moves as the
-planet cools, the melt freezes and the gas escapes.
+takes the O budget as input: the seed less the escaped O. The derived offset
+``fO2_shift_IW_derived`` then moves as the planet cools, the melt freezes and the gas escapes.
 """
 
 from __future__ import annotations
