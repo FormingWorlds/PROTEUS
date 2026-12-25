@@ -15,6 +15,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -33,6 +34,7 @@ from proteus.utils.helper import (
     natural_sort,
     netcdf_digest,
     recursive_get,
+    shared_target,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1136,6 +1138,80 @@ def test_atomic_target_leaves_no_file_and_keeps_the_old_one_when_the_write_fails
             [] if old is None else [final.name]
         )
     assert final.read_bytes() == b'old complete file'
+
+
+def test_shared_target_keeps_the_temporary_file_of_another_writer(tmp_path, monkeypatch):
+    """A writer that cannot create its temporary file leaves the file of the first writer."""
+    final = tmp_path / 'table.npz'
+    monkeypatch.setattr('uuid.uuid4', lambda: SimpleNamespace(hex='0' * 32))
+    with shared_target(final) as first:
+        first.write(b'first ')
+        with pytest.raises(FileExistsError):
+            with shared_target(final):
+                pytest.fail('two writers share one temporary file')
+        assert not final.exists()
+        first.write(b'writer')
+    assert final.read_bytes() == b'first writer'
+    assert list(tmp_path.iterdir()) == [final]
+
+
+def test_shared_target_publishes_one_complete_file(tmp_path, monkeypatch):
+    """Two writers with different bytes never mix, and none changes the umask of the process."""
+    final = tmp_path / 'table.npz'
+    monkeypatch.setattr(os, 'umask', lambda _: pytest.fail('umask changed'))
+    with shared_target(final) as first:
+        first.write(b'a' * 5)
+        with shared_target(final) as second:
+            second.write(b'b' * 9)
+        assert final.read_bytes() == b'b' * 9
+        first.write(b'a' * 5)
+    assert final.read_bytes() == b'a' * 10
+    assert list(tmp_path.iterdir()) == [final]
+
+
+@pytest.mark.parametrize('error', [OSError, KeyboardInterrupt])
+def test_shared_target_keeps_the_old_file_when_the_write_fails(tmp_path, error):
+    """A failed or interrupted write removes its temporary file and keeps the earlier file."""
+    final = tmp_path / 'table.npz'
+    final.write_bytes(b'old')
+    with pytest.raises(error):
+        with shared_target(final) as file:
+            file.write(b'part')
+            raise error
+    assert final.read_bytes() == b'old'
+    assert list(tmp_path.iterdir()) == [final]
+
+
+def test_shared_target_saves_all_bytes_before_the_move(tmp_path, monkeypatch):
+    """The complete file is on the disk before it gets its final name."""
+    final = tmp_path / 'table.npz'
+    replace, seen = os.replace, []
+
+    def sync(descriptor):
+        """Record the size of the file that is saved."""
+        seen.append(('fsync', os.fstat(descriptor).st_size))
+
+    def move(source, target):
+        """Record the size of the file that is moved."""
+        seen.append(('replace', os.stat(source).st_size))
+        replace(source, target)
+
+    monkeypatch.setattr(os, 'fsync', sync)
+    monkeypatch.setattr(os, 'replace', move)
+    with shared_target(final) as file:
+        file.write(b'12345')
+    assert seen == [('fsync', 5), ('replace', 5)]
+    assert final.read_bytes() == b'12345'
+
+
+def test_shared_target_accepts_the_longest_file_name(tmp_path):
+    """Every name that a plain write accepts also works through the temporary file."""
+    final = tmp_path / ('n' * os.pathconf(tmp_path, 'PC_NAME_MAX'))
+    final.write_bytes(b'old')
+    with shared_target(final) as file:
+        file.write(b'new')
+    assert final.read_bytes() == b'new'
+    assert list(tmp_path.iterdir()) == [final]
 
 
 def test_atomic_target_replaces_the_old_file_on_success(tmp_path):
