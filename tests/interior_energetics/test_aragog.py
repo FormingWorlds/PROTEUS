@@ -818,6 +818,26 @@ def test_any_float_eddy_diffusivity_reaches_both_paths_unchanged(thermal, chemic
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('setting, held', [(None, 0.0), (False, 0.0), (True, 1.0)])
+def test_the_mixing_flux_in_use_reaches_the_numpy_and_the_jax_path(tmp_path, setting, held):
+    """Both paths of Aragog leave the mixing flux out by default and with ``trans_mixing =
+    false``, and add it with ``true``."""
+    from proteus.config._interior import Interior
+
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
+    ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = 1.0, 1.0
+    ie.trans_mixing = setting
+    ie.effective_trans_mixing = Interior(
+        module='aragog', trans_mixing=setting
+    ).effective_trans_mixing
+    numpy_kwargs, jax_params = _numpy_and_jax_params(tmp_path, config)
+    assert float(numpy_kwargs['energy'].mixing) == held
+    assert float(jax_params.mixing) == held
+
+
+@pytest.mark.unit
 def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     """Each interior_energetics field that both the numpy parameters and the JAX PhaseParams
     read holds its configured value on both paths. The values differ from the Aragog
