@@ -181,7 +181,8 @@ with $\Phi_\mathrm{global}$ and the atmospheric fraction with
 $1 - \Phi_\mathrm{global}$. Species mapping uses fixed stoichiometry
 (H $\to$ H$_2$O, C $\to$ CO$_2$, N $\to$ N$_2$, S $\to$ SO$_2$).
 Surface pressure is computed from the thin-atmosphere approximation
-$P = mg / (4\pi R^2)$.
+$P = mg / (4\pi R^2)$. With AGNI, $g$ is divided by the mass factor of the
+column ([Gas mass of an extended atmosphere](gas_mass.md)).
 
 No chemical equilibrium, no solubility laws, no fO$_2$ buffer, no
 real-gas equation of state. The dummy preserves the correct qualitative

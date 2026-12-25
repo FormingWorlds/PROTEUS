@@ -102,6 +102,8 @@ upstream modules.
    element inventories, mantle temperature, and melt fraction, computes the thermodynamic
    equilibrium partitioning of volatiles between atmosphere, melt, and solid.
    Writes partial pressures, mixing ratios, and atmospheric mass to `hf_row`.
+   The surface pressure uses the gas mass of the last AGNI column, one row late
+   (see [Gas mass of an extended atmosphere](gas_mass.md)).
    After this step, on each of the 3 outgassing paths (see
    [the order of the volatile steps](outgas.md#the-order-of-the-volatile-steps)),
    the loop calls `update_planet_mass` and `assert_mass_conservation` to

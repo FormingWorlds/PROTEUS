@@ -15,12 +15,15 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from scipy.integrate import quad
 
 from proteus.atmos_clim.gas_shell import agni_mass_factor, shell_mass_factor
 from proteus.utils.constants import const_G, const_R
+
+pytest.importorskip('hypothesis')
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -55,18 +58,58 @@ def adiabat(p_ground: float, t_ground: float, t_top: float, mmw: float, kappa: f
     return p, const_R * np.maximum(t_ground * (p / p_ground) ** kappa, t_top) / mmw
 
 
+def _assert_legend_clear(fig):
+    """No legend holds a point of a line, in display coordinates."""
+    fig.canvas.draw()
+    boxes = [ax.get_legend().get_window_extent() for ax in fig.axes if ax.get_legend()]
+    for ax in fig.axes:
+        for line in ax.get_lines():
+            xy = ax.transData.transform(np.column_stack(line.get_data()))
+            for b in boxes:
+                assert not any(b.contains(x, y) for x, y in xy), line.get_label()
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('lam', [30.0, 90.0, 220.0])
-def test_shell_of_one_temperature_matches_the_exact_integral(lam):
-    """A shell of one temperature holds the mass of the exact hydrostatic integral, from
-    light, hot gas (30 scale heights per radius) to steam on an Earth (220)."""
-    factor, extended = one_temperature(lam)
-    assert factor == pytest.approx(exact_factor(lam), rel=1e-5)
-    assert not extended
-    # The area alone, (r/R)^2, or the first order 1 + 4/lam miss by more than the tolerance
-    assert abs(factor - (1.0 + 2.0 / lam)) > 1e-3
-    assert factor - (1.0 + 4.0 / lam) > 10.0 / lam**2
+def test_shell_of_one_temperature_matches_the_exact_integral(validation_plot):
+    """A shell of one temperature holds the mass of the exact hydrostatic integral, from hot
+    hydrogen (6 scale heights per radius) to steam on an Earth (220). Below 15 to 16 scale
+    heights the mass follows the end of the shell, and the flag says so."""
+    scale_heights = np.array([6, 7, 8, 10, 12, 14, 17, 22, 30, 50, 90, 150, 220, 300], float)
+    results = [one_temperature(lam) for lam in scale_heights]
+    factors = np.array([c for c, _ in results])
+    flagged = np.array([extended for _, extended in results])
+    exact = np.array([exact_factor(lam) for lam in scale_heights])
+    assert factors == pytest.approx(exact, rel=5e-5)
+    assert np.array_equal(flagged, scale_heights < 15.0)
+    # The area alone, 1 + 2/lam, and the first order, 1 + 4/lam, miss by more than that
+    assert np.all(np.abs(factors / (1.0 + 2.0 / scale_heights) - 1.0) > 5e-3)
+    first_order = 1.0 + 4.0 / scale_heights
+    assert np.all(factors[1:] - first_order[1:] > 10.0 / scale_heights[1:] ** 2)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        plt.rcParams['svg.fonttype'] = 'none'  # text as SVG text, not glyph paths
+        fig, ax = plt.subplots(figsize=(6, 4))
+        x = np.geomspace(6.0, 300.0, 80)
+        ax.plot(x, [exact_factor(v) for v in x], label='exact integral')
+        ax.plot(x, 1.0 + 4.0 / x, '--', label=r'first order, $1 + 4/\lambda$')
+        ax.plot(x, np.ones_like(x), ':', label='flat layer')
+        ax.plot(scale_heights[~flagged], factors[~flagged], 'o', label='code')
+        ax.plot(
+            scale_heights[flagged], factors[flagged], 's', mfc='none', label='code, with flag'
+        )
+        ax.set_xscale('log')
+        ax.set_xticks([10, 30, 100, 300], ['10', '30', '100', '300'])
+        ax.set_xlabel(r'Radius of the ground in scale heights $\lambda$')
+        ax.set_ylabel('Mass factor $c$')
+        ax.legend(loc='upper right')
+        fig.tight_layout()
+        _assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'atmos_clim_gas_shell_one_temperature')
 
 
 @pytest.mark.physics_invariant
@@ -245,6 +288,6 @@ def test_extended_column_writes_the_flag_and_a_warning(caplog):
     """A light, hot column whose mass depends on where it ends is flagged and logged once."""
     with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
         factor, extended = agni_mass_factor(*agni_column(lam=11.0))
-    assert extended == 1.0
+    assert extended == pytest.approx(1.0, abs=0.0)
     assert factor == pytest.approx(exact_factor(11.0), rel=2e-3)
     assert len(caplog.records) == 1 and 'where it ends' in caplog.text

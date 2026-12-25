@@ -18,8 +18,6 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from proteus.atmos_clim.gas_shell import shell_mass_factor
 from proteus.outgas.binodal import apply_binodal_h2
@@ -36,6 +34,11 @@ from proteus.utils.constants import const_G, const_R, element_list, gas_list
 from proteus.utils.coupler import ReadHelpfileFromCSV, ZeroHelpfileRow
 
 from ._calliope_helpers import _element_mode_config, _surface_pressure_hf_row
+
+pytest.importorskip('hypothesis')
+
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -257,7 +260,8 @@ def test_resumed_run_takes_the_factor_of_the_last_row(tmp_path, stored):
         resumed = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
         for r in (row, resumed):
             update_mass_factor(_config(), r, initial=False)
-        expected = (row['atm_mass_used'], row['P_surf']) if stored else (1.0, 400.0)
-        assert (resumed['atm_mass_used'], resumed['P_surf']) == expected
+        factor, pressure = (row['atm_mass_used'], row['P_surf']) if stored else (1.0, 400.0)
+        assert resumed['atm_mass_used'] == factor
+        assert resumed['P_surf'] == pressure
 
     check()
