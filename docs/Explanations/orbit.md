@@ -352,16 +352,24 @@ model reads the scalar path, a `1d` model reads `tides_o` directly.
 | Model | Reads | Compatible `orbit.module` |
 |---|---|---|
 | `sp0d` | `hf_row['Imk2']` | `dummy`, `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) |
-| `sp1d` | `tides_o`, (`primary='planet', perturber='star'`) | `lovepy`, `obliqua` |
+| `sp1d` | `tides_o`, (`primary='planet', perturber='star'`) | `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) |
 | `parameterized` | -- | none (`orbit.module = 'none'` is required) |
 | `ps0d` | `hf_row['F_tidal']` | `dummy`, `lovepy`, `obliqua` |
-| `ps1d` | `tides_o`, (both `primary='planet', perturber='satellite'` and `primary='satellite', perturber='planet'`) | `lovepy`, `obliqua` |
-| `ps1d_evec` | Same as `ps1d`, plus `evection_angle` | `lovepy`, `obliqua` (Note that `lovepy` breaks down at high eccentricities, so it is not recommended for this case) |
+| `ps1d` | `tides_o`, (both `primary='planet', perturber='satellite'` and `primary='satellite', perturber='planet'`) | `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) |
+| `ps1d_evec` | Same as `ps1d`, plus `evection_angle` | `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) (Note that `lovepy` breaks down at high eccentricities, so it is not recommended for this case) |
 
 !!! warning "Note on `*1d` models"
     `sp1d`, `ps1d`, and `ps1d_evec` are rejected at config load when
     `orbit.module` is not `'obliqua'` or `'lovepy'`. Prefer
     `orbit.module='obliqua'` for any `*1d` orbit model.
+
+!!! note "Tides of other degrees"
+    The rate equations of `sp0d`, `sp1d`, `ps1d` and `ps1d_evec` hold for
+    degree 2 only, so PROTEUS refuses any other `orbit.obliqua.n` for them.
+    `ps0d` and a fixed orbit read only the tidal heat, which Obliqua adds over
+    all degrees. For an orbit in the equatorial plane of the planet,
+    degree 3 has only the orders 1 and 3. To include its heat, set `orbit.obliqua.n = [2, 3]` and
+    `orbit.obliqua.m = [0, 1, 2, 3]`.
 
 ---
 
@@ -420,13 +428,14 @@ precession.
 </p>
 </div>
 
-While in or near the band, two additional controls apply:
+Two controls can limit the time step while the satellite is in or near the
+band. Both are off by default:
 
-- **Rate cap** (`params.dt.evection_*`): bounds the next PROTEUS coupling
+- **Rate cap** (on when `params.dt.evection_maximum` is set): bounds the next PROTEUS coupling
   step so the fractional change in `eccentricity_sat` stays near
   `evection_target_rel_de`, since Obliqua's own adaptive spectrum window
   is chosen once per step from the eccentricity at that step's start.
-- **Growth limiter**: caps how fast the step size can grow relative to
+- **Growth limiter** (on when `params.dt.evection_growth_factor` is set): caps how fast the step size can grow relative to
   the previous step while inside the band, or for `evection_cooldown_iters`
   iterations after leaving it, so the coupling step does not snap back to
   its ordinary size the instant the band is exited.
@@ -435,13 +444,14 @@ Both are folded into the single exported column `evection_dt_cap_yr`,
 which `interior_energetics.timestep.next_step` applies as one of several
 caps on the next main-loop step.
 
-**Reproducing capture and peak eccentricity** against Rufu & Canup (2020)
-Figure 3 is validated in
+**Comparison with Rufu & Canup (2020), Figure 3.**
 [`tests/integration/test_slow_orbit_evection_ctl.py`](../../tests/integration/test_slow_orbit_evection_ctl.py)
-(`@pytest.mark.slow`): the real `ps1d_evec` model, driven by a Mignard
-constant-time-lag tidal spectrum, reproduces the paper's resonance-capture
-timing window and peak-eccentricity location to better than 0.1% in
-semi-major axis.
+(`@pytest.mark.slow`) runs the real `ps1d_evec` model with a Mignard
+constant-time-lag tidal spectrum. In the recorded run, the eccentricity
+passes 0.1 at `a' = 7.90`; the paper gives the capture at `a' = 7.77`. The
+eccentricity peaks at 0.744 at `a' = 12.33`. In the paper, the orbit stops
+expanding at `a'` of about 11.4 with an eccentricity of about 0.7, so the
+peak of PROTEUS lies about 8% farther out.
 
 ### The "three clocks"
 
