@@ -3845,6 +3845,7 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     config.interior_energetics.module = 'dummy'
     config.interior_energetics.flux_guess = 100.0  # >=0: skips sigma*T^4 branch
     config.orbit.module = None
+    config.orbit.semimajoraxis, config.orbit.eccentricity = 1.0, 0.0  # au, 1
     config.observe.module = None
     config.accretion.module = None
     config.atmos_chem.mode = None
@@ -4093,7 +4094,8 @@ _SETUP_CALLS = """
     print_system_configuration print_module_configuration validate_module_versions
     print_termination_criteria warn_tidal_rheology warn_continuum_off warn_janus_bands
     CreateLockFile download_sufficient_data require_paleos_tables update_stellar_mass
-    solve_structure init_star init_orbit init_accretion restore_accretion_state UpdateStatusfile
+    init_star update_stellar_quantities solve_structure init_orbit init_accretion
+    restore_accretion_state UpdateStatusfile
 """.split()
 _END_CALLS = """
     _save_orbit WriteHelpfileToCSV summarise_trace_oxygen warn_continuum_off
@@ -4979,7 +4981,7 @@ def test_it_timing_records_orbit_module_wall_time(tmp_path, monkeypatch, caplog)
 
 
 # Step names proteus-bench turns into series; a renamed or dropped name splits a series
-INIT_TIMING_KEYS = ['data', 'structure', 'equilibrate', 'stellar', 'orbit', 'other', 'total']
+INIT_TIMING_KEYS = ['data', 'stellar', 'structure', 'equilibrate', 'orbit', 'other', 'total']
 IT_TIMING_KEYS = {
     'interior',
     'structure',

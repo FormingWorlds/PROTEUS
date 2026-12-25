@@ -2117,6 +2117,32 @@ def energetics_entry(mantle_eos: str, mat_dicts: dict) -> tuple[str | None, dict
     return key, mat_dicts.get(key or '', {})
 
 
+def require_accretion_table(mantle_eos: str) -> None:
+    """Refuse the accretion start for a PALEOS mantle without one table of its own.
+
+    The start reads the heat capacity and the adiabatic gradient of the mantle from one table
+    that covers solid and melt. A mantle that is not from PALEOS uses constants for both.
+
+    Parameters
+    ----------
+    mantle_eos : str
+        ``interior_struct.zalmoxis.mantle_eos``.
+
+    Raises
+    ------
+    ValueError
+        If ``mantle_eos`` has a PALEOS component and no table file of its own.
+    """
+    entry = load_zalmoxis_material_dictionaries().get(mantle_eos, {})
+    if 'PALEOS' in mantle_eos and 'eos_file' not in entry:
+        raise ValueError(
+            "planet.temperature_mode = 'accretion' cannot start from "
+            f'interior_struct.zalmoxis.mantle_eos = {mantle_eos!r}: it needs the heat capacity '
+            'and the adiabatic gradient of the mantle from one table for solid and melt, and '
+            "this mantle has none. Set mantle_eos = 'PALEOS:MgSiO3'."
+        )
+
+
 def require_paleos_tables(config: Config, outdir: str) -> None:
     """Stop the run before any solve when a table of its EOS set is missing.
 
@@ -4083,7 +4109,7 @@ def zalmoxis_solver(
         thermal = initial_thermal_state(
             model_results,
             core_mass_fraction=cmf,
-            T_radiative_eq=hf_row.get('T_eqm', 255.0),
+            T_radiative_eq=hf_row['T_eqm'],
             f_accretion=config.planet.f_accretion,
             f_differentiation=config.planet.f_differentiation,
             C_iron=C_iron,

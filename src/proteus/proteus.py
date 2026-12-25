@@ -808,7 +808,12 @@ class Proteus:
         #    orbit
         from proteus.orbit.common import Tides_t
         from proteus.orbit.resume import restore_orbit
-        from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
+        from proteus.orbit.wrapper import (
+            init_orbit,
+            refresh_mass_dependent_orbit,
+            run_orbit,
+            set_initial_orbit,
+        )
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
         from proteus.outgas.common import OxygenTraceSpent
@@ -829,6 +834,7 @@ class Proteus:
         from proteus.star.wrapper import (
             init_star,
             update_stellar_mass,
+            update_stellar_quantities,
         )
 
         #   other utilities
@@ -1050,7 +1056,16 @@ class Proteus:
                 )
             self.hf_row['F_atm'] = flux_guess
             self.hf_row['F_int'] = self.hf_row['F_atm']
-            self.hf_row['T_eqm'] = 2000.0
+
+            _t0 = time.perf_counter()
+            init_star(self)
+            _t_init['stellar'] = time.perf_counter() - _t0
+
+            # Radiative equilibrium temperature of the start orbit, the base of the accretion start
+            set_initial_orbit(self.hf_row, self.config)
+            update_stellar_quantities(
+                self.hf_row, self.config, stellar_track=self.stellar_track
+            )
 
             # Validate cross-config constraints
             if (
@@ -1062,6 +1077,13 @@ class Proteus:
                     "interior_struct.module='zalmoxis' (needs Zalmoxis "
                     'structure for gravitational energy computation)'
                 )
+            if (
+                self.config.planet.temperature_mode == 'accretion'
+                and self.config.interior_struct.module == 'zalmoxis'
+            ):
+                from proteus.interior_struct.zalmoxis import require_accretion_table
+
+                require_accretion_table(self.config.interior_struct.zalmoxis.mantle_eos)
 
             # Solve interior structure
             _t0 = time.perf_counter()
@@ -1353,10 +1375,11 @@ class Proteus:
 
         log.info(' ')
 
-        # Prepare star stuff
-        _t0 = time.perf_counter()
-        init_star(self)
-        _t_init['stellar'] = time.perf_counter() - _t0
+        # A new run prepares the star before its first structure solve
+        if self.config.params.resume:
+            _t0 = time.perf_counter()
+            init_star(self)
+            _t_init['stellar'] = time.perf_counter() - _t0
 
         # Prepare orbit stuff
         _t0 = time.perf_counter()

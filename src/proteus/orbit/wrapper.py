@@ -304,6 +304,25 @@ def sma_for_instellation(config: Config, ecc: float) -> float:
     return np.sqrt(Lbol / (4 * np.pi * S_0)) / (1.0 - ecc * ecc) ** 0.25
 
 
+def set_initial_orbit(hf_row: dict, config: Config):
+    """Set the semi-major axis and the eccentricity of the start orbit from the config.
+
+    With ``orbit.instellation_method = 'inst'`` and the dummy star, the semi-major axis is the
+    one that delivers ``orbit.instellationflux``.
+
+    Parameters
+    ----------
+        hf_row : dict
+            Current helpfile row; ``semimajorax`` [m] and ``eccentricity`` [1] are written.
+        config : Config
+            Model configuration.
+    """
+    hf_row['semimajorax'] = config.orbit.semimajoraxis * AU
+    hf_row['eccentricity'] = config.orbit.eccentricity
+    if config.orbit.instellation_method == 'inst' and config.star.module == 'dummy':
+        hf_row['semimajorax'] = sma_for_instellation(config, hf_row['eccentricity'])
+
+
 def refresh_mass_dependent_orbit(hf_row: dict, config: Config):
     """Recompute the Hill radius, Roche limits and breakup period from ``M_int`` and ``R_int``.
 
@@ -360,13 +379,7 @@ def run_orbit(
 
     # Use config parameters as initial guess
     if current_time <= 1:
-        # Set independent orbital parameters from config.
-        hf_row['semimajorax'] = config.orbit.semimajoraxis * AU
-        hf_row['eccentricity'] = config.orbit.eccentricity
-
-        # set semi-major axis to obtain a particular bolometric instellation flux
-        if config.orbit.instellation_method == 'inst' and config.star.module == 'dummy':
-            hf_row['semimajorax'] = sma_for_instellation(config, hf_row['eccentricity'])
+        set_initial_orbit(hf_row, config)
 
         # Update orbital period (dependent)
         update_period(hf_row)
