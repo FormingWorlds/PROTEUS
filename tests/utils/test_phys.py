@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
+pytest.importorskip('hypothesis')
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -143,7 +145,7 @@ def test_absorbed_stellar_flux_gives_the_share_of_the_geometry(
     assert absorbed == pytest.approx(1361.0 * 0.7 * share, rel=tol)
     # Arrays of rows give the same numbers, as the flux plots need.
     rows = phys_mod.absorbed_stellar_flux(np.array([1361.0, 0.0]), np.array([0.3, 0.9]), orbit)
-    assert rows[0] == absorbed and rows[1] == 0.0
+    np.testing.assert_array_equal(rows, [absorbed, 0.0])
 
 
 @given(
@@ -163,4 +165,4 @@ def test_absorbed_stellar_flux_stays_between_zero_and_the_incoming_flux(
         for angle in sorted(angles)
     )
     assert 0.0 <= low <= high <= F_ins
-    assert (low == 0.0) == (albedo == 1.0)
+    assert (low > 0.0) == (albedo < 1.0)

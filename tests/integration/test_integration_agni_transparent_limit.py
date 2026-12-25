@@ -12,12 +12,10 @@
 #   instellation a black surface emits the analytical limit
 #   `F_olr = sigma * T_surf**4` and a surface of albedo a emits
 #   `sigma * T_surf**4 * (1 - a)`, unattenuated between surface and TOA.
-# - With instellation, the starlight absorbed above a black surface is
-#   `sigma * T_eqm**4` for each zenith angle and scale factor.
 #
 # Invariants asserted: analytical limit (Stefan-Boltzmann), positivity,
-# monotonicity in T_surf, radiative energy balance at zero instellation,
-# and one absorbed stellar flux in the star and atmosphere steps.
+# monotonicity in T_surf, and radiative energy balance at zero
+# instellation.
 #
 # Integration tier: the Julia runtime boot, the AGNI package load, and the
 # SOCRATES spectral-file build dominate the wall time; each transparent
