@@ -320,6 +320,11 @@ def _impact_accretion(
     )
 
 
+def _stub_interior(**fields):
+    """Interior state of the dummy module, without the rheology that the tides read."""
+    return SimpleNamespace(impact_reset=False, update_rheology=lambda **_: None, **fields)
+
+
 def _impact_handler(
     mass_tot=1.0,
     semimajoraxis=0.5,
@@ -367,7 +372,7 @@ def _impact_handler(
         }
         | ({'M_int_struct': mass_tot * 5.9736e24} if structure == 'dummy' else {}),
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False),
+        interior_o=_stub_interior(),
         crystallized=crystallized,
         desiccated=desiccated,
         directories={'output': '/tmp/unused'},
@@ -5050,7 +5055,7 @@ def test_dummy_structure_in_apply_impact_preserves_rock_elements_and_user_ic(tmp
         config=config,
         hf_row=hf_row,
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False),
+        interior_o=_stub_interior(),
         crystallized=False,
         desiccated=False,
         directories={'output': str(tmp_path)},
@@ -5129,7 +5134,7 @@ def test_apply_impact_rock_remainder_value_error_and_tolerance_clamp(tmp_path):
         config=config,
         hf_row=hf_row,
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False),
+        interior_o=_stub_interior(),
         crystallized=False,
         desiccated=False,
         directories={'output': str(tmp_path)},
@@ -5229,7 +5234,7 @@ def test_multiple_impacts_in_one_step_applied_in_time_order(tmp_path):
         config=config,
         hf_row=hf_row,
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False, dt=100.0),
+        interior_o=_stub_interior(dt=100.0),
         crystallized=False,
         desiccated=False,
         directories={'output': str(tmp_path)},
@@ -5438,7 +5443,7 @@ def test_resume_then_impact_records_k_plus_one_in_hf_all(tmp_path):
         tmp_path, [ev1, ev2], hf_row=hf_all.iloc[-1].to_dict(), hf_all=hf_all
     )
     handler.config = config
-    handler.interior_o = SimpleNamespace(impact_reset=False, dt=100.0)
+    handler.interior_o = _stub_interior(dt=100.0)
     handler.crystallized = handler.desiccated = False
 
     restore_accretion_state(handler)
