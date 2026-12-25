@@ -142,8 +142,10 @@ is estimated from a single scale height above the surface.
 
 An alternative **fixed-flux mode** (`dummy.fixed_flux > 0`) bypasses
 the grey-body computation entirely and returns a constant atmospheric
-flux. This is useful for testing the interior module's response to a
-prescribed boundary condition.
+flux. The surface temperature is then the magma temperature, the reported
+albedo is 0, and the transit radius and gravity follow from the same scale
+height as in the grey-body mode. This is useful for testing the interior
+module's response to a prescribed boundary condition.
 
 ### Atmosphere chemistry: dummy (`atmos_chem.module = 'dummy'`)
 
