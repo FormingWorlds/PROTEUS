@@ -1200,8 +1200,8 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
 
     clamped = not reached_delta
     if clamped and selected_value(MELT_HEAT) != AS_IN_FILE:
-        limit = 'the search window' if window_limited else f'the melt table {liquid_eos}'
-        raise unreachable_superheat(delta, d_best['superheat'], P_cmb, T_best, limit)
+        table = None if window_limited else liquid_eos
+        raise unreachable_superheat(delta, d_best['superheat'], P_cmb, T_best, table)
     if clamped:
         T_solved = T_best
         if window_limited:

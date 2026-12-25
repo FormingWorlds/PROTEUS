@@ -286,7 +286,7 @@ class InitialConditionError(RuntimeError):
 
 
 def unreachable_superheat(
-    wanted: float, possible: float, P_cmb: float, T_surf: float, limit: str
+    wanted: float, possible: float, P_cmb: float, T_surf: float, table: str | None
 ) -> InitialConditionError:
     """The error of a ``liquidus_super`` start that must not take a lower superheat.
 
@@ -298,14 +298,15 @@ def unreachable_superheat(
         Pressure at the core-mantle boundary [Pa].
     T_surf : float
         Surface temperature of the start with the largest superheat [K].
-    limit : str
-        What ends there, with the file or folder.
+    table : str or None
+        File or folder of the melt table that ends there; None for the search window.
     """
+    end = f'melt table {table}' if table else 'search window'
     return InitialConditionError(
         f'liquidus_super: a superheat of {wanted:.0f} K is not possible at P_cmb='
-        f'{P_cmb / 1e9:.0f} GPa, the largest one is {possible:.0f} K: {limit} ends at a surface '
-        f'temperature of {T_surf:.0f} K. With melt_heat = {selected_value(MELT_HEAT)!r} the '
-        'start takes no lower superheat; lower planet.delta_T_super.'
+        f'{P_cmb / 1e9:.0f} GPa, the largest one is {possible:.0f} K: the {end} ends at a '
+        f'surface temperature of {T_surf:.0f} K. With melt_heat = {selected_value(MELT_HEAT)!r} '
+        'the start takes no lower superheat; lower planet.delta_T_super.'
     )
 
 
@@ -763,9 +764,8 @@ def solve_superliquidus_entropy_from_tables(
     if selected_value(MELT_HEAT) != AS_IN_FILE:
         S_valid = min(S, _last_melt_entropy(eos, P_surf))
         if clamped or S_valid < S:
-            T_end = float(np.asarray(eos.temperature(P[:1], np.array([S_valid])))[0])
-            limit = f'the melt table in {eos_dir}'
-            raise unreachable_superheat(delta, _probe(S_valid)[0], P_cmb, T_end, limit)
+            T_end = float(eos.temperature(P[:1], np.array([S_valid]))[0])
+            raise unreachable_superheat(delta, _probe(S_valid)[0], P_cmb, T_end, eos_dir)
 
     achieved, P_bind = _probe(S)
     T_prof = np.asarray(eos.temperature(P, np.full_like(P, S)), dtype=float)
