@@ -7266,12 +7266,12 @@ def test_a_resume_from_a_helpfile_without_the_spectrum_columns_computes_a_new_sp
     tmp_path,
 ):
     """A helpfile written before the spectrum columns reads them as 0, so the resume
-    computes and writes the spectrum of its own row and updates the stellar quantities,
-    as resumes did before."""
+    computes and writes the spectrum of its own row and updates the stellar quantities. On an
+    orbit with eccentricity e the light is that at the distance a (1 - e^2)^(1/4)."""
     from proteus.utils.coupler import ZeroHelpfileRow
 
     row = ZeroHelpfileRow()
-    row.update(Time=300.0, age_star=_AGE_INI_YR + 300.0, semimajorax=1.0e11, eccentricity=0.0)
+    row.update(Time=300.0, age_star=_AGE_INI_YR + 300.0, semimajorax=1.0e11, eccentricity=0.6)
     p = _stellar_proteus(tmp_path, starspec=1.0e9, starinst=150.0)
     p.loops['total'] = 4
 
@@ -7279,9 +7279,10 @@ def test_a_resume_from_a_helpfile_without_the_spectrum_columns_computes_a_new_sp
 
     assert (changed, quantities) == (True, 1)
     assert p.hf_row['star_spec_time'] == pytest.approx(400.0, rel=1e-15)
-    assert p.hf_row['star_spec_dist'] == pytest.approx(1.001e11, rel=1e-12)
+    distance = 1.001e11 * 0.8**0.5  # 1 - 0.6^2 = 0.8^2
+    assert p.hf_row['star_spec_dist'] == pytest.approx(distance, rel=1e-12)
     _, fl_now = _toy_spectrum(_AGE_INI_YR + 400.0, None)
-    np.testing.assert_allclose(fl, _at_toa(fl_now, 1.001e11), rtol=1e-12)
+    np.testing.assert_allclose(fl, _at_toa(fl_now, distance), rtol=1e-12)
 
 
 @pytest.mark.unit

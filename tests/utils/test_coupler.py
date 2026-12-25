@@ -4782,6 +4782,7 @@ def test_a_resume_keeps_the_spectra_up_to_that_of_the_row_at_any_time():
     @settings(deadline=None, max_examples=50)
     @given(st.floats(0.0, 1e9), st.lists(steps, max_size=6), st.integers(0, 6))
     @example(884.6996, [0.01, 0.01], 1)
+    @example(0.0005, [1.0], 0)  # the name rounds up by exactly half a unit
     def check(start, gaps, i):
         """Write one file for each spectrum and resume from the row of number `i`."""
         times = np.cumsum([start, *gaps])
