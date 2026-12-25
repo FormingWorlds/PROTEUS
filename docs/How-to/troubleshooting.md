@@ -27,6 +27,7 @@ step-by-step guide or the advice below,
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
+| `SPIDER ended with an impossible entropy` | [SPIDER ends with an impossible entropy](#spider-ends-with-an-impossible-entropy) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
 | `Out-of-date modules detected` | [Module updates](#out-of-date-modules-detected) |
@@ -138,6 +139,29 @@ If the run accepts a new step before the failure, PROTEUS writes the history
 through the last accepted step.
 Keep the status file, the run log and the configuration with the last snapshots.
 Report the failed interval and step count with these files so the solver call can be reproduced.
+
+### SPIDER ends with an impossible entropy {#spider-ends-with-an-impossible-entropy}
+
+SPIDER can report success although the entropy of a node is far outside its P-S tables, because
+it reads the edge of the table there. PROTEUS checks every node after each SPIDER call, unless
+`interior_energetics.const_properties = true`, which uses no tables. It refuses a state with an
+entropy that is
+
+- not a finite number,
+- below the lowest entropy of the density tables of the run, or
+- above their highest entropy by more than the full range of the tables.
+
+A state just above the melt table is accepted: SPIDER then uses the properties of the table edge.
+
+A refused state counts as a failed attempt. PROTEUS deletes its snapshot, restores the snapshot
+at the start of the call, and tries again with 0.3 times the time step and 5 times the
+tolerance. After 8 failed attempts it keeps the interior state of the previous step and goes on;
+3 failed calls in a row stop the run with status 21.
+
+A single warning needs no action, because the next attempt replaced the state. When the run
+stops, read the message: it names the node (node 0 is at the surface), its pressure, its entropy
+and the range of the tables. Then try a smaller `params.dt.maximum`, so that a call covers less
+time, or a tighter `interior_energetics.rtol`.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 

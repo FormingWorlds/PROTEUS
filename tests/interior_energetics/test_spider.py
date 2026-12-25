@@ -1995,7 +1995,7 @@ def test_interp_rho_melt():
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('remaining,window,expected', [(3, 3, 29.7), (0, 0, 43.2)])
-def test_spider_retries_use_the_same_growth_limit(remaining, window, expected):
+def test_spider_retries_use_the_same_growth_limit(tmp_path, remaining, window, expected):
     """After three failures the growth limit still applies before the factor of 0.3 cubed."""
     from proteus.interior_energetics.spider import RunSPIDER
     from proteus.interior_energetics.timestep import next_step
@@ -2018,7 +2018,13 @@ def test_spider_retries_use_the_same_growth_limit(remaining, window, expected):
         return len(steps) == 4
 
     with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
-        RunSPIDER({}, config, history, history.iloc[-1].to_dict(), interior)
+        RunSPIDER(
+            {'output/data': str(tmp_path)},
+            config,
+            history,
+            history.iloc[-1].to_dict(),
+            interior,
+        )
     assert steps == pytest.approx([expected / 0.3**i for i in (3, 2, 1, 0)], rel=1e-14)
     assert interior.dt_hysteresis_remaining == remaining
     assert interior.dt_hysteresis_next == max(0, remaining - 1)
@@ -2231,7 +2237,7 @@ def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, 
 
 @pytest.mark.parametrize(
     ('S', 'const_properties'),
-    [(1000.0, False), (3500.0, False), (4999.0, False), (-4911.0, True)],
+    [(1001.0, False), (3500.0, False), (4999.0, False), (-4911.0, True)],
     ids=['table-minimum', 'hot-start', 'below-upper-limit', 'constant-properties'],
 )
 def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, const_properties):

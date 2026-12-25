@@ -7,6 +7,7 @@ import logging
 import os
 import platform
 import subprocess as sp
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -60,6 +61,23 @@ def _coresize_from_mesh(mesh_file: str) -> float:
     return r_cmb / r_surface
 
 
+def _read_entropy_range(filepath: str) -> tuple[float, float]:
+    """Read the lowest and highest entropy [J/kg/K] of a P-S table."""
+    with open(filepath) as f:
+        head, nx, ny = map(int, f.readline().strip('# \n').split()[:3])
+        # The second column is the entropy; the last header line holds the scaling factors
+        for _ in range(head - 2):
+            f.readline()
+        y_scale = float(f.readline().strip('# \n').split()[1])
+
+        y_min = float(f.readline().split()[1]) * y_scale
+        # Each entropy is a block of nx rows; the first row of the table is already read
+        for _ in range((ny - 1) * nx - 1):
+            f.readline()
+        y_max = float(f.readline().split()[1]) * y_scale
+    return y_min, y_max
+
+
 def _check_eos_table_range(eos_dir: str, mesh_file: str | None, P_cmb: float):
     """Warn if CMB pressure approaches EOS table limits.
 
@@ -82,33 +100,6 @@ def _check_eos_table_range(eos_dir: str, mesh_file: str | None, P_cmb: float):
     melt_file = os.path.join(eos_dir, 'density_melt.dat')
     if not os.path.isfile(solid_file) or not os.path.isfile(melt_file):
         return
-
-    def _read_entropy_range(filepath):
-        """Read the entropy axis scaling and bounds from a P-S table header."""
-        with open(filepath) as f:
-            header = f.readline()  # "# HEAD NX NY"
-            tokens = header.strip('# \n').split()
-            head = int(tokens[0])
-            nx = int(tokens[1])
-            ny = int(tokens[2])
-            # Skip to the scaling-factor line (last header line)
-            for _ in range(head - 2):
-                f.readline()
-            scales = f.readline().strip('# \n').split()
-            y_scale = float(scales[1])  # entropy scaling factor
-
-            # First data line gives y_min
-            first_data = f.readline().split()
-            y_min = float(first_data[1]) * y_scale
-
-            # Last unique y value is at the start of the last block:
-            # skip (ny-1)*nx - 1 lines to reach it
-            skip = (ny - 1) * nx - 1
-            for _ in range(skip):
-                f.readline()
-            last_data = f.readline().split()
-            y_max = float(last_data[1]) * y_scale
-        return y_min, y_max
 
     try:
         s_min_solid, s_max_solid = _read_entropy_range(solid_file)
@@ -1186,6 +1177,61 @@ def _try_spider(
     return spider_succ
 
 
+def _newest_snapshot(dirs: dict) -> str | None:
+    """Path of the newest SPIDER JSON file, from which SPIDER starts; None without one."""
+    snapshots = natural_sort(glob.glob(os.path.join(dirs['output/data'], '*.json')))
+    return snapshots[-1] if snapshots else None
+
+
+def _entropy_refusal(snapshot: str | None, dirs: dict, config: Config) -> str | None:
+    """Say which node of a SPIDER state has an impossible entropy.
+
+    SPIDER clamps its table lookups, so a node far outside the tables does not stop it. The
+    limits come from the P-S density tables of the run. The lower one is their lowest entropy.
+    The upper one is their highest entropy plus their span: a hot magma ocean is above the melt
+    table and stays valid, with properties held at the table edge.
+
+    Parameters
+    ----------
+    snapshot : str or None
+        Path of the SPIDER JSON file with the state.
+    dirs : dict
+        Directories of the run.
+    config : Config
+        PROTEUS configuration.
+
+    Returns
+    -------
+    str or None
+        Text that names the node furthest outside the limits, its pressure [Pa], its entropy
+        [J/kg/K] and the limits. None for a valid state, for a run with
+        ``interior_energetics.const_properties``, which has no tables, and without a snapshot.
+    """
+    if snapshot is None or config.interior_energetics.const_properties:
+        return None
+    eos_dir = _resolve_spider_eos_dir(dirs, config)
+    ranges = [
+        _read_entropy_range(os.path.join(eos_dir, f'density_{phase}.dat'))
+        for phase in ('solid', 'melt')
+    ]
+    S_min, S_max = min(r[0] for r in ranges), max(r[1] for r in ranges)
+    upper = S_max + (S_max - S_min)
+
+    state = MyJSON(snapshot)
+    S = np.concatenate([state.get_dict_values(['data', key]) for key in ('S_b', 'S_s')])
+    excess = np.where(np.isfinite(S), np.maximum(S_min - S, S - upper), np.inf)
+    worst = int(np.argmax(excess))
+    if excess[worst] <= 0:
+        return None
+    P_b, P_s = (state.get_dict_values(['data', f'pressure_{grid}']) for grid in 'bs')
+    grid, node = ('basic', worst) if worst < len(P_b) else ('staggered', worst - len(P_b))
+    return (
+        f'SPIDER ended with an impossible entropy: {grid} node {node} at '
+        f'{np.concatenate([P_b, P_s])[worst]:.3e} Pa has {S[worst]:.1f} J/kg/K. The tables hold '
+        f'{S_min:.1f} to {S_max:.1f} J/kg/K ({eos_dir}), and PROTEUS accepts up to {upper:.1f}.'
+    )
+
+
 def RunSPIDER(
     dirs: dict,
     config: Config,
@@ -1196,7 +1242,8 @@ def RunSPIDER(
 ):
     """
     Wrapper function for running SPIDER.
-    This wrapper handles cases where SPIDER fails to find a solution.
+    This wrapper handles cases where SPIDER fails to find a solution. A solution with an
+    impossible entropy (`_entropy_refusal`) counts as a failed attempt.
     """
 
     # parameters
@@ -1207,6 +1254,11 @@ def RunSPIDER(
     # tracking
     spider_success = False  # success?
     attempts = 0  # number of attempts so far
+    refusal = None  # why the last solution was refused
+
+    # state at the start of the call, to put back after a refused solution
+    start = _newest_snapshot(dirs)
+    start_content = Path(start).read_bytes() if start else None
 
     # make attempts
     while not spider_success:
@@ -1225,6 +1277,17 @@ def RunSPIDER(
             mesh_file=mesh_file,
             interior_o=interior_o,
         )
+
+        if spider_success:
+            newest = _newest_snapshot(dirs)
+            refusal = _entropy_refusal(newest, dirs, config)
+            if refusal:
+                log.warning(refusal)
+                # the retry starts from the newest file, which can have the name of the start
+                os.remove(newest)
+                if start:
+                    Path(start).write_bytes(start_content)
+                spider_success = False
 
         if spider_success:
             # success
@@ -1258,6 +1321,7 @@ def RunSPIDER(
         UpdateStatusfile(dirs, 21)
         raise RuntimeError(
             'An error occurred when executing SPIDER (made %d attempts)' % attempts
+            + (f'. {refusal}' if refusal else '')
         )
 
 
