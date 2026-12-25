@@ -14477,7 +14477,10 @@
         "orbit"
       ],
       "touches": [
-        "orbit"
+        "orbit.module",
+        "orbit.obliqua.n",
+        "orbit.planet_satellite_model",
+        "orbit.star_planet_model"
       ],
       "doc": "sp0d, sp1d, ps1d and ps1d_evec use the degree-2 tide only, so Obliqua must compute degree 2 alone. ps0d and a fixed orbit read only the tidal heat, which Obliqua adds over all degrees."
     },

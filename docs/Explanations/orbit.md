@@ -351,7 +351,7 @@ model reads the scalar path, a `1d` model reads `tides_o` directly.
 
 | Model | Reads | Compatible `orbit.module` |
 |---|---|---|
-| `sp0d` | `hf_row['Imk2']` | `dummy`, `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) |
+| `sp0d` | `hf_row['Imk2']` | `dummy`, `lovepy`, `obliqua` |
 | `sp1d` | `tides_o`, (`primary='planet', perturber='star'`) | `lovepy`, `obliqua` |
 | `parameterized` | -- | none (`orbit.module = 'none'` is required) |
 | `ps0d` | `hf_row['F_tidal']` | `dummy`, `lovepy`, `obliqua` |
@@ -367,9 +367,11 @@ model reads the scalar path, a `1d` model reads `tides_o` directly.
     The rate equations of `sp0d`, `sp1d`, `ps1d` and `ps1d_evec` hold for
     degree 2 only, so PROTEUS refuses any other `orbit.obliqua.n` for them.
     `ps0d` and a fixed orbit read only the tidal heat, which Obliqua adds over
-    all degrees. For an orbit in the equatorial plane of the planet,
-    degree 3 has only the orders 1 and 3. To include its heat, set `orbit.obliqua.n = [2, 3]` and
-    `orbit.obliqua.m = [0, 1, 2, 3]`.
+    all degrees. `ps0d` turns this heat into a torque, which holds on a
+    circular orbit only: on an eccentric orbit part of the heat comes with no
+    torque. For an orbit in the equatorial plane of the planet, degree 3 has
+    only the orders 1 and 3. To include its heat, set
+    `orbit.obliqua.n = [2, 3]` and `orbit.obliqua.m = [0, 1, 2, 3]`.
 
 ---
 

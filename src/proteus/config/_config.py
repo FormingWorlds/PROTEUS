@@ -117,20 +117,21 @@ def obliqua_orbit_needs_degree_two(instance, attribute, value):
     compute degree 2 alone. ps0d and a fixed orbit read only the tidal heat, which
     Obliqua adds over all degrees.
     """
-    orbit = instance.orbit
-    model = orbit.star_planet_model or orbit.planet_satellite_model
-    if orbit.module != 'obliqua' or model not in ('sp0d', 'sp1d', 'ps1d', 'ps1d_evec'):
+    model = instance.orbit.star_planet_model or instance.orbit.planet_satellite_model
+    needs_degree_two = model in ('sp0d', 'sp1d', 'ps1d', 'ps1d_evec')
+    if instance.orbit.module != 'obliqua' or not needs_degree_two:
         return
-    if orbit.obliqua.n != [2]:
+    degrees = instance.orbit.obliqua.n
+    if degrees != [2] or not isinstance(degrees[0], int):
         other = (
             "orbit.star_planet_model = 'none' (fixed orbit)"
-            if orbit.star_planet_model
+            if instance.orbit.star_planet_model
             else "orbit.planet_satellite_model = 'ps0d'"
         )
         raise ValueError(
             f'orbit model {model!r} uses the degree-2 tide only and requires '
-            f'orbit.obliqua.n = [2], got {orbit.obliqua.n}. For the heat of other degrees '
-            f'use {other}'
+            f'orbit.obliqua.n = [2], got {degrees!r}. For the heat of other degrees '
+            f'use {other}.'
         )
     if model == 'sp0d':
         log.warning(

@@ -487,6 +487,7 @@ def lookup_from_interior(dirs: dict, config: Config):
         'orbit': {
             'obliqua': {
                 **obliqua_cfg,
+                'n': [2],  # the satellite models read degree 2 only
                 'store_3D': False,
                 'enforce_ec': False,
                 'optimize_scales': False,
