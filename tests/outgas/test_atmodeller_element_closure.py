@@ -145,7 +145,7 @@ def test_nitrogen_below_the_threshold_beside_trapped_nitrogen_closes(escape, rat
     runner = SimpleNamespace(
         config=config, hf_row=row, loops={'total': 100, 'init_loops': 2}, crystallized=False,
         desiccated=False, lid_sealed=False, directories={}, atmos_o=None,
-        interior_o=SimpleNamespace(dt=1.0),
+        interior_o=SimpleNamespace(dt=1.0), escape_energy_warned=False,
     )  # fmt: skip
     Proteus._run_escape_step(runner)
     left = row['N_kg_total'] - 2e15
