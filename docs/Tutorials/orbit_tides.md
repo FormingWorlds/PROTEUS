@@ -1,9 +1,9 @@
 # Orbit and tides
 
-This tutorial demonstrates how to use PROTEUS to model the orbital and 
-tidal evolution of a planet with a satellite. It covers the setup of the 
-planet-satellite system, the configuration of tidal parameters, and the 
-execution of simulations to study the effects of tides on planetary orbits.
+This tutorial models the orbital and tidal evolution of a planet with a satellite, here the
+Earth and the Moon, over 8 &times; 10<sup>5</sup> yr. Tides move the satellite outward, slow the spin of
+the planet and heat its mantle. You set up the pair and its tidal parameters, run the
+simulation, and read the results.
 
 ## Prerequisites
 
@@ -126,7 +126,7 @@ Monitor progress with `tail -f output/tutorial_earth_moon/proteus_00.log`
 
 The config at `input/tutorials/tutorial_earth_moon.toml` sets:
 
-- **Star**: Sun on Spada [^cite-spada2013] tracks starting at 50 Myr. The solar
+- **Star**: Sun on the stellar tracks of Spada et al. (2013)[^cite-spada2013], starting at 50 Myr. The solar
   spectrum is used for radiative transfer. Stellar luminosity, radius, and
   XUV flux evolve with age.
 - **Interior**: SPIDER solves the mantle energy equation on an 80-node radial
@@ -168,9 +168,9 @@ from a sample of 8 snapshots.
     | Spectral file (`atmos_clim.spectral_group`, `spectral_bands`) | Proudspire, 64 bands | Dayspring, 48 bands |
     | Gas continuum (`atmos_clim.continua`) | on | off |
 
-    The reference run started above the melt table of SPIDER, so its magma ocean stays at the
-    temperature of the table edge at first. A new run with that entropy stops at the start;
-    see [Keep a SPIDER start inside its melt table](../How-to/usage_initial_conditions.md#keep-a-spider-start-inside-its-melt-table).
+    The reference run started above the melt table of SPIDER, which ends at 3236 J/kg/K, so its
+    magma ocean stayed at the temperature of the table edge at first. A new run with that
+    entropy stops at the start; see [Keep a SPIDER start inside its melt table](../How-to/usage_initial_conditions.md#keep-a-spider-start-inside-its-melt-table).
 
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time
