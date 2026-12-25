@@ -26,14 +26,14 @@ An observed star has the colours of its known spectrum today, but its total is t
 
 ## What the colour does to a magma ocean
 
-The figure shows 2 runs of one planet: 0.5 Earth masses at 1 au from a star of 1 solar mass, which starts 10 Myr old. The atmosphere starts with 104 bar, mostly He, CO$_2$, CO and O$_2$. It grows to about 380 bar, mostly H$_2$O. AGNI solves it with Rayleigh scattering. One run gets the spectrum of this page. The other gets the spectrum of the star today up to 2.5 μm, made fainter as a whole, and above 2.5 μm the light of the Sun today. The total light of the star is the same in both runs.
+The figure shows 2 runs of one planet: 0.5 Earth masses at 1 au from a star of 1 solar mass, which starts 10 Myr old. The atmosphere grows from 104 bar, mostly He, CO$_2$, CO and O$_2$, to about 380 bar, mostly H$_2$O. AGNI solves it with Rayleigh scattering. One run gets the spectrum of this page. The other gets the spectrum of the star today up to 2.5 μm, made fainter as a whole, and above 2.5 μm the light of the Sun today. The total light of the star is the same in both runs.
 
 ![Melt in the mantle and reflected share of the light against time for 2 colours of the star](../assets/star/star_light_melt.avif#only-light){ width="100%" }
 ![Melt in the mantle and reflected share of the light against time for 2 colours of the star](../assets/star/star_light_melt_dark.avif#only-dark){ width="100%" }
 
 *(a) Share of the mantle that is melt. (b) Share of the light of the star that the planet reflects. Each small step of the solid line in (b) is a new spectrum.*
 
-The gas scatters less of the redder light back to space, so the planet absorbs more of it and its magma ocean lives longer. The effect grows with time, because the heat from the interior falls and the light of the star becomes a larger part of the energy budget:
+The gas scatters less of the redder light back to space, so the planet absorbs more of it and its magma ocean lives longer. The effect grows with time, because the interior gives off less and less heat, so the light of the star counts more:
 
 | Melt in the mantle | Time with the colour of today (Myr) | Time with the colour at its age (Myr) | Ratio |
 |---|---|---|---|
@@ -43,7 +43,7 @@ The gas scatters less of the redder light back to space, so the planet absorbs m
 | 5 % | 5.619 | 7.727 | 1.38 |
 | 4 % | 6.115 | 9.543 | 1.56 |
 
-These numbers hold for this planet and this atmosphere. A clear atmosphere without Rayleigh scattering reacts in another way, because redder light is also absorbed higher up. The same planet with a fixed albedo of 10 % in place of the scattering has 10 % melt after 4.02 Myr with the colour at its age, and after 4.14 Myr with the colour of today.
+These numbers hold for this planet and this atmosphere. With a fixed albedo of 10 % in place of the scattering, the same planet has 10 % melt slightly earlier, after 4.02 in place of 4.14 Myr, because redder light is also absorbed higher up.
 
 ## When a run makes a new spectrum
 
