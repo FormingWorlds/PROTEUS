@@ -216,8 +216,9 @@ def main(argv: list[str] | None = None) -> int:
     dropped = drop_retired(doc)
     problems = check(text, tomlkit.dumps(doc))
     if problems:
+        keys = [path.split('.') for path in pins_from(version)]
         tables = ', '.join(
-            sorted({path.rpartition('.')[0] for path in pins_from(OLDEST_VERSION)})
+            sorted({'.'.join(key[:n]) for key in keys for n in range(1, len(key))})
         )
         print(
             f'{args.input}: the translation would change the file, so nothing was written. '

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 log = logging.getLogger('fwl.' + __name__)
 
 
-def _flat_layer_reason(config: Config) -> str:
+def flat_layer_reason(config: Config) -> str:
     """Why every row of this run uses a flat layer; empty when the run uses the shell."""
     if not config.outgas.spherical_mass:
         return 'outgas.spherical_mass = false'
@@ -34,7 +34,7 @@ def _flat_layer_reason(config: Config) -> str:
 
 def log_mass_rule(config: Config) -> None:
     """Log which gas mass per surface pressure the run uses."""
-    reason = _flat_layer_reason(config)
+    reason = flat_layer_reason(config)
     log.info(
         'Gas mass per surface pressure: %s',
         f'a flat layer ({reason})'
@@ -55,10 +55,10 @@ def _valid_factor(factor: float) -> float:
 def column_factor(config: Config, hf_row: dict) -> float:
     """Mass factor [1] that the outgassing takes from the last AGNI column.
 
-    It is 1, the flat layer, for the settings of ``_flat_layer_reason`` and before the first
+    It is 1, the flat layer, for the settings of ``flat_layer_reason`` and before the first
     column. A column whose mass depends on where it ends (``atm_extended``) also gives 1.
     """
-    if _flat_layer_reason(config) or hf_row.get('atm_extended', 0.0) != 0.0:
+    if flat_layer_reason(config) or hf_row.get('atm_extended', 0.0) != 0.0:
         return 1.0
     return _valid_factor(hf_row.get('atm_mass_factor', 0.0))
 
@@ -84,7 +84,7 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
     new = column_factor(config, hf_row)
     # After the init stage each row of this version holds a factor
     older_row = not (initial or hf_row.get('atm_mass_factor_used'))
-    if older_row and not _flat_layer_reason(config):
+    if older_row and not flat_layer_reason(config):
         log.warning(
             'The resumed run took the gas mass of a flat layer. It goes on with the shell of '
             'the AGNI column, which can change the pressure; outgas.spherical_mass = false keeps '

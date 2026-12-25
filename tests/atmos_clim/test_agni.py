@@ -2658,7 +2658,9 @@ def _make_run_agni_config(
 ):
     """Build the config namespace run_agni reads."""
     return SimpleNamespace(
+        outgas=SimpleNamespace(spherical_mass=True, module='calliope'),
         atmos_clim=SimpleNamespace(
+            module='agni',
             p_obs=p_obs,
             p_top=1e-5,
             cloud_enabled=cloud_enabled,
@@ -3210,7 +3212,6 @@ def test_run_agni_tells_whether_the_outgassing_takes_the_shell_mass(
     mass of the shell. The call says so, and the row gets the values that it returns."""
     config = _make_run_agni_config(solve_energy=False)
     config.outgas = SimpleNamespace(spherical_mass=spherical, module=outgas)
-    config.atmos_clim.module = 'agni'
     calls = []
     monkeypatch.setattr(
         agni_mod, 'agni_mass_factor', lambda *a, **kw: calls.append(kw) or (1.3, 1.0)

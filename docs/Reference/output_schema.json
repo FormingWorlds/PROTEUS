@@ -3852,7 +3852,7 @@
     {
       "name": "atm_extended",
       "unit": "1",
-      "description": "1 when the gas mass of the last converged AGNI column depends on where it ends",
+      "description": "1 when the gas mass of the last converged AGNI column depends on where it ends, here or at the pressures without this flag",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -3874,7 +3874,7 @@
     {
       "name": "atm_mass_factor",
       "unit": "1",
-      "description": "gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity",
+      "description": "gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity, P_surf in Pa",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

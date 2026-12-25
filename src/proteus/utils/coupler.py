@@ -1343,8 +1343,8 @@ def GetHelpfileKeys():
         'P_vap',            # rock vapour surface pressure [bar]
         'P_vol',            # volatiles surface pressure [bar]
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
-        'atm_extended',     # 1 when the gas mass of the last converged AGNI column depends on where it ends [1]
-        'atm_mass_factor',  # gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity [1]
+        'atm_extended',     # 1 when the gas mass of the last converged AGNI column depends on where it ends, here or at the pressures without this flag [1]
+        'atm_mass_factor',  # gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity, P_surf in Pa [1]
         'atm_mass_factor_used',  # mass factor in the pressures of this row, from the column of the row before [1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 

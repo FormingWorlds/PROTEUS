@@ -123,16 +123,17 @@ def test_a_refused_file_loads_after_the_named_tables_are_sections(
     """The message names each table that a pin of this file goes into, and the tables around
     it. With these as sections the same settings translate and load."""
     head = f'config_version = "{version}"\n'
-    dotted = 'escape.module = "zephyrus"\natmos_clim.module = "janus"\n'
+    modules = {'escape': 'zephyrus', 'atmos_clim': 'janus', 'outgas': 'calliope'}
+    dotted = ''.join(f'{table}.module = "{name}"\n' for table, name in modules.items())
     out = tmp_path / 'out.toml'
     assert mig.main([str(_write(tmp_path, head + dotted)), '-o', str(out)]) == 1
     assert f'Write {tables} as [section] tables' in capsys.readouterr().err
     assert not out.exists()
 
-    sections = '[escape]\nmodule = "zephyrus"\n[atmos_clim]\nmodule = "janus"\n'
+    sections = ''.join(f'[{table}]\nmodule = "{name}"\n' for table, name in modules.items())
     assert mig.main([str(_write(tmp_path, head + sections)), '-o', str(out)]) == 0
     config = read_config_object(out)
-    assert (config.escape.module, config.atmos_clim.module) == ('zephyrus', 'janus')
+    assert {table: getattr(config, table).module for table in modules} == modules
     assert config.outgas.spherical_mass is False
 
 

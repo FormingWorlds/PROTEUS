@@ -494,7 +494,7 @@ class Outgas:
         A shell usually holds more gas than a flat layer at the same pressure, so `true` usually
         lowers the surface pressure. A column whose mass depends on where it ends
         (`atm_extended`) keeps the flat layer. Used with `atmos_clim.module = 'agni'`;
-        atmodeller keeps a flat layer.
+        atmodeller keeps a flat layer. `atm_mass_factor_used` gives the factor of each row.
     trap_mode: str
         Solid-phase volatile trapping during mantle crystallisation.
         Choices: 'none' (off), 'front' (F_tl from the drainage of melt

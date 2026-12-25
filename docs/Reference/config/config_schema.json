@@ -8293,7 +8293,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Whether the gas mass per surface pressure is that of the hydrostatic shell of the last AGNI column (`atm_mass_factor` in the helpfile) or, with `false`, that of a flat layer. A shell usually holds more gas than a flat layer at the same pressure, so `true` usually lowers the surface pressure. A column whose mass depends on where it ends (`atm_extended`) keeps the flat layer. Used with `atmos_clim.module = 'agni'`; atmodeller keeps a flat layer.",
+      "description": "Whether the gas mass per surface pressure is that of the hydrostatic shell of the last AGNI column (`atm_mass_factor` in the helpfile) or, with `false`, that of a flat layer. A shell usually holds more gas than a flat layer at the same pressure, so `true` usually lowers the surface pressure. A column whose mass depends on where it ends (`atm_extended`) keeps the flat layer. Used with `atmos_clim.module = 'agni'`; atmodeller keeps a flat layer. `atm_mass_factor_used` gives the factor of each row.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
