@@ -853,6 +853,23 @@ def test_compute_initial_entropy_isentropic_mode_returns_user_value():
     assert S != pytest.approx(3200.0, rel=1e-3)
 
 
+def test_compute_initial_entropy_isentropic_mode_needs_a_value():
+    """Without ini_entropy the isentropic mode stops with the name of the setting: no number
+    suits all table sets, because their entropy zero differs."""
+    from types import SimpleNamespace
+
+    from proteus.interior_energetics.common import (
+        InitialConditionError,
+        compute_initial_entropy,
+    )
+
+    planet = SimpleNamespace(temperature_mode='isentropic', ini_entropy=None)
+    with pytest.raises(InitialConditionError, match='needs planet.ini_entropy'):
+        compute_initial_entropy(SimpleNamespace(planet=planet))
+    planet.ini_entropy = 3000.0
+    assert compute_initial_entropy(SimpleNamespace(planet=planet)) == pytest.approx(3000.0)
+
+
 def test_compute_initial_entropy_isentropic_does_not_call_eos(monkeypatch):
     """Isentropic mode must not invoke any EOS lookup. Guard against a
     regression that re-evaluated the EOS even when temperature_mode was

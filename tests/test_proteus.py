@@ -1428,6 +1428,51 @@ def test_resume_reads_the_stale_sidecar_of_the_output_folder(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('ini_entropy, refused', [(3500.0, True), (2900.0, False)])
+def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, ini_entropy, refused):
+    """A new run with a start entropy above the melt table stops after its structure solve and
+    does not read as running. A resume of the same config goes on, whatever its start entropy.
+    """
+    from proteus.interior_energetics.common import InitialConditionError
+
+    p = _make_proteus_instance(tmp_path, struct_module='spider', interior_module='spider')
+    p.directories.update(
+        {k: str(tmp_path / k) for k in ('output/observe', 'output/offchem', 'output/plots')}
+    )
+    p.config.interior_energetics.flux_guess = 100.0
+    p.config.interior_energetics.const_properties = False
+    p.config.star.age_ini = 0.1
+    p.config.planet.temperature_mode = 'isentropic'
+    p.config.planet.ini_entropy = ini_entropy
+    p.config.planet.ini_dsdr = -5e-6
+    # A melt table of 2 pressures and 2 entropies, 1000 and 3000 J/kg/K
+    table = '# 5 2 2\n# \n# \n# \n# 1e9 1.0 1.0\n0 1000 1\n1 1000 1\n0 3000 1\n1 3000 1\n'
+    (tmp_path / 'temperature_melt.dat').write_text(table)
+    p.directories['spider_eos_dir'] = str(tmp_path)
+
+    # The solve gives the mantle depth, over which ini_dsdr adds 15 J/kg/K
+    def solve(_dirs, _config, _hf_all, hf_row, _outdir):
+        hf_row.update(R_int=6.4e6, R_core=3.4e6)
+
+    with ExitStack() as stack:
+        for target in _START_PATCHES:
+            stack.enter_context(patch(target))
+        stack.enter_context(patch('proteus.proteus.CleanDir'))
+        stack.enter_context(patch('proteus.star.wrapper.init_star', side_effect=_StopHere))
+        stack.enter_context(
+            patch('proteus.interior_energetics.wrapper.solve_structure', side_effect=solve)
+        )
+        with pytest.raises(InitialConditionError if refused else _StopHere) as stop:
+            p.start(resume=False, offline=True)
+    if refused:
+        assert 'at most 2985 J/kg/K' in str(stop.value)
+        assert (tmp_path / 'status').read_text().splitlines()[0] == '20'
+
+    _resume_with_patches(p, _make_hf_df())
+    assert p.config.params.resume is True
+
+
+@pytest.mark.unit
 def test_proteus_resume_no_mesh_file(tmp_path):
     """start(resume=True) skips mesh restoration when mesh file absent."""
     p = _make_proteus_instance(tmp_path)

@@ -3289,7 +3289,7 @@ def test_planet_liquidus_super_does_not_disturb_other_defaults():
     p = Planet(temperature_mode='liquidus_super', delta_T_super=750.0)
     assert p.temperature_mode == 'liquidus_super'
     assert p.delta_T_super == pytest.approx(750.0)
-    assert p.ini_entropy == pytest.approx(3900.0)
+    assert p.ini_entropy is None
     assert p.tsurf_init == pytest.approx(4000.0)
     assert p.tcmb_init == pytest.approx(6000.0)
 
@@ -3594,7 +3594,8 @@ def test_planet_config_directory_is_populated():
     assert len(PLANET_PATHS) > 0
     assert 'toi561b' in {path.stem for path in PLANET_PATHS}
     # The check of the SPIDER start entropy below needs cases too
-    assert {'mercury', 'toi561b'} <= {case.id for case in _spider_planet_configs()}
+    found = {path.stem for path in _spider_isentropic_configs()}
+    assert {'mercury', 'toi561b', 'tutorial_earth_moon'} <= found
 
 
 def _planet_configs_with_a_migration_block():
@@ -3646,31 +3647,26 @@ def test_planet_config_parses_on_the_current_schema(path):
 # own structure. Above the top, SPIDER keeps the temperature of the table edge.
 SPIDER_MELT_ENTROPY = (445.98, 3236.04)
 
-_ABOVE_THE_TABLE = pytest.mark.xfail(
-    strict=True, reason='ini_entropy 4000 J/kg/K lies above the melt table (top 3236 J/kg/K)'
-)
 
-
-def _spider_planet_configs():
-    """Planet configs that give SPIDER its start entropy directly, as parametrize cases."""
-    cases = []
-    for path in PLANET_PATHS:
+def _spider_isentropic_configs():
+    """Shipped configs that give SPIDER its start entropy directly."""
+    paths = []
+    for path in sorted((PROTEUS_ROOT / 'input').rglob('*.toml')):
         raw = read_config(path)
-        if raw['interior_energetics']['module'] != 'spider':
+        if raw.get('interior_energetics', {}).get('module') != 'spider':
             continue
-        if raw['planet'].get('temperature_mode') == 'isentropic':
-            marks = [_ABOVE_THE_TABLE] if path.stem == 'toi561b' else []
-            cases.append(pytest.param(path, id=path.stem, marks=marks))
-    return cases
+        if raw.get('planet', {}).get('temperature_mode') == 'isentropic':
+            paths.append(path)
+    return paths
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('path', _spider_planet_configs())
+@pytest.mark.parametrize('path', _spider_isentropic_configs(), ids=lambda p: p.stem)
 def test_spider_starts_inside_its_melt_table(path):
-    """The start entropy of a planet config lies inside the melt table of SPIDER.
+    """The start entropy of a shipped config lies inside the melt table of SPIDER.
 
     Above the table SPIDER holds the temperature of the edge until the entropy falls below it,
-    so a run starts with a magma ocean that does not cool."""
+    so a run would start with a magma ocean that does not cool."""
     raw = read_config(path)
     # Another structure module can give SPIDER other tables, with another range
     assert raw['interior_struct']['module'] == 'spider'

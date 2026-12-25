@@ -2,7 +2,7 @@
 
 Covers the initial entropy gradient rules: ini_dsdr must be finite in every
 temperature mode, and a liquidus_super initial condition takes no positive
-gradient.
+gradient. The initial entropy itself is a finite number above 0, or not set.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -10,6 +10,8 @@ Testing standards:
 """
 
 from __future__ import annotations
+
+import math
 
 import pytest
 
@@ -293,3 +295,32 @@ def test_invalid_oxygen_source(valid, value):
         assert planet.fO2_source == valid
         with pytest.raises((TypeError, ValueError), match='fO2_source'):
             Planet(fO2_source=value)
+
+
+@pytest.mark.parametrize(
+    'value', [True, False, '3000', 0, 0.0, -1.0, float('nan'), float('inf'), float('-inf')]
+)
+def test_ini_entropy_refuses_a_value_that_is_not_a_positive_number(value):
+    """A TOML true would start the mantle at 1 J/kg/K, and inf passes a plain lower bound."""
+    with pytest.raises((TypeError, ValueError), match='ini_entropy'):
+        Planet(temperature_mode='isentropic', ini_entropy=value)
+
+
+@given(value=st.floats() | st.integers(-(10**6), 10**6) | st.booleans() | st.text())
+@settings(max_examples=200, deadline=None)
+def test_ini_entropy_keeps_exactly_the_finite_positive_numbers(value):
+    """Every input is stored unchanged, stands for "not set", or is refused."""
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if value == 'none':
+        assert Planet(ini_entropy=value).ini_entropy is None
+    elif number and math.isfinite(value) and value > 0:
+        assert Planet(ini_entropy=value).ini_entropy == value
+    else:
+        with pytest.raises((TypeError, ValueError), match='ini_entropy'):
+            Planet(ini_entropy=value)
+
+
+def test_ini_entropy_has_no_default_value():
+    """The entropy zero differs between the table sets, so no number suits all of them."""
+    assert Planet().ini_entropy is None
+    assert Planet(temperature_mode='isentropic').ini_entropy is None

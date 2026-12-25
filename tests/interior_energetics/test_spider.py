@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -33,8 +34,13 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from proteus.config import read_config_object
-from proteus.interior_energetics.spider import (
+pytest.importorskip('hypothesis')
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.config import read_config_object  # noqa: E402
+from proteus.interior_energetics.spider import (  # noqa: E402
     RADIUS0,
     _check_eos_table_range,
     _coresize_from_mesh,
@@ -913,6 +919,136 @@ def test_check_eos_range_parse_failure(spider_json_dir):
     # only the except-branch can produce a silent pass on this row.
     assert os.path.exists(os.path.join(eos_dir, 'density_solid.dat'))
     assert os.path.exists(os.path.join(eos_dir, 'density_melt.dat'))
+
+
+# ============================================================================
+# test check_initial_entropy_in_table: the start entropy against the melt table
+# ============================================================================
+
+_TABLE_TOP = 3000.0
+_MANTLE_DEPTH = 2.0e6
+
+
+def _start_case(
+    tmp_path, *, mode='isentropic', ini_entropy=2500.0, ini_dsdr=-5e-6, **energetics
+):
+    """Folders, config and row of a SPIDER start on a melt table from 1000 to 3000 J/kg/K."""
+    from types import SimpleNamespace as NS
+
+    _make_eos_table(str(tmp_path / 'temperature_melt.dat'), y_scale=2.5, y_max=_TABLE_TOP)
+    dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
+    config = NS(
+        interior_energetics=NS(**{'module': 'spider', 'const_properties': False} | energetics),
+        interior_struct=NS(module='spider', eos_dir='test'),
+        planet=NS(temperature_mode=mode, ini_entropy=ini_entropy, ini_dsdr=ini_dsdr),
+    )
+    return dirs, config, {'R_int': 5.0e6, 'R_core': 5.0e6 - _MANTLE_DEPTH}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('ini_entropy', 'ini_dsdr', 'refused'),
+    [
+        (3500.0, 0.0, True),
+        (3500.0, 5e-6, True),  # above the top at the surface, below it at the base
+        (2995.0, -5e-6, True),  # inside at the surface, 3005 at the base
+        (2990.0, -5e-6, False),  # 3000 at the base, the top of the table
+        (2995.0, 5e-6, False),
+        (3000.0, 0.0, False),
+    ],
+)
+def test_a_start_entropy_above_the_melt_table_is_refused(
+    tmp_path, ini_entropy, ini_dsdr, refused
+):
+    """The highest entropy of the start profile stays inside the melt table, at the surface
+    or, with ini_dsdr, at the base of the mantle."""
+    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.spider import check_initial_entropy_in_table
+
+    case = _start_case(tmp_path, ini_entropy=ini_entropy, ini_dsdr=ini_dsdr)
+    if not refused:
+        assert check_initial_entropy_in_table(*case) is None
+        return
+    with pytest.raises(InitialConditionError, match='above the melt table'):
+        check_initial_entropy_in_table(*case)
+
+
+@pytest.mark.unit
+def test_the_refusal_gives_the_range_the_value_and_the_largest_entropy_that_passes(tmp_path):
+    """The message holds all numbers that a user needs to repair the config."""
+    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.spider import check_initial_entropy_in_table
+
+    dirs, config, hf_row = _start_case(tmp_path, ini_entropy=3500.0, ini_dsdr=-5e-6)
+    with pytest.raises(InitialConditionError) as exc:
+        check_initial_entropy_in_table(dirs, config, hf_row)
+    message = str(exc.value)
+    for text in ('1000.0 to 3000.0', '3500.0', '3510.0', 'ini_dsdr = -5e-06', '2990 J/kg/K'):
+        assert text in message
+    assert 'planet.ini_entropy' in message
+
+
+@pytest.mark.unit
+@given(
+    ini_dsdr=st.floats(-5e-4, 5e-4),
+    depth=st.floats(1e5, 4.9e6),
+    top=st.floats(2600.0, 9000.0),
+)
+@settings(max_examples=60, deadline=None)
+def test_the_largest_entropy_of_the_refusal_passes_and_1_more_does_not(ini_dsdr, depth, top):
+    """For any gradient, mantle depth and table, the value that the message names is accepted
+    and the next whole number is refused."""
+    import tempfile
+    from pathlib import Path
+
+    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.spider import check_initial_entropy_in_table
+
+    with tempfile.TemporaryDirectory() as folder:
+        dirs, config, hf_row = _start_case(Path(folder), ini_entropy=1e5, ini_dsdr=ini_dsdr)
+        hf_row['R_core'] = hf_row['R_int'] - depth
+        _make_eos_table(os.path.join(folder, 'temperature_melt.dat'), y_max=top)
+        with pytest.raises(InitialConditionError) as exc:
+            check_initial_entropy_in_table(dirs, config, hf_row)
+        largest = int(re.search(r'at most (-?\d+) J/kg/K', str(exc.value)).group(1))
+        config.planet.ini_entropy = float(largest)
+        check_initial_entropy_in_table(dirs, config, hf_row)
+        config.planet.ini_entropy = float(largest + 1)
+        with pytest.raises(InitialConditionError):
+            check_initial_entropy_in_table(dirs, config, hf_row)
+
+
+@pytest.mark.unit
+def test_a_start_temperature_beyond_the_melt_table_is_refused(tmp_path):
+    """A start from a temperature is refused on the entropy it gives, and the message does not
+    send the user to ini_entropy, which that mode does not read."""
+    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.spider import check_initial_entropy_in_table
+
+    case = _start_case(tmp_path, mode='adiabatic', ini_entropy=None)
+    source = 'proteus.interior_energetics.common.compute_initial_entropy'
+    with patch(source, return_value=5121.7):
+        with pytest.raises(InitialConditionError, match='cooler start') as exc:
+            check_initial_entropy_in_table(*case)
+    assert '5121.7' in str(exc.value)
+    assert 'planet.ini_entropy' not in str(exc.value)
+    with patch(source, return_value=2794.3) as start:
+        assert check_initial_entropy_in_table(*case) is None
+    assert start.call_args.kwargs['spider_eos_dir'] == str(tmp_path)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'energetics', [{'module': 'aragog'}, {'module': 'dummy'}, {'const_properties': True}]
+)
+def test_a_start_that_reads_no_spider_table_is_not_checked(tmp_path, energetics):
+    """Only SPIDER with tables is checked: the other modules, and constant properties, do not
+    read the melt table."""
+    from proteus.interior_energetics.spider import check_initial_entropy_in_table
+
+    case = _start_case(tmp_path, ini_entropy=3500.0, **energetics)
+    os.remove(tmp_path / 'temperature_melt.dat')
+    assert check_initial_entropy_in_table(*case) is None
 
 
 # ============================================================================
