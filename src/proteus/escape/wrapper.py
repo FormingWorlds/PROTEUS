@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.escape.common import calc_unfract_fluxes
+from proteus.escape.common import calc_unfract_fluxes, mass_threshold
 from proteus.utils.constants import (
     M_sun,
     element_list,
@@ -134,6 +134,30 @@ def readable_total(hf_row: dict) -> float:
     return total
 
 
+def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -> float:
+    """Mass [kg] the escape rates of the row ask for over ``dt`` [yr].
+
+    The bulk rate counts, or with ``elements`` the sum of their positive rates.
+    """
+    if elements is None:
+        rate = float(hf_row.get('esc_rate_total', 0.0))
+    else:
+        rate = sum(
+            max(0.0, float(hf_row.get(f'esc_rate_{e}', 0.0)))
+            for e in element_list
+            if e in elements
+        )
+    return rate * secs_per_year * float(dt)
+
+
+def clear_escape_rates(hf_row: dict) -> None:
+    """Record a step on which escape removes nothing: zero rates and clamp fraction."""
+    hf_row['esc_clamp_frac'] = 0.0
+    hf_row['esc_rate_total'] = 0.0
+    for e in element_list:
+        hf_row[f'esc_rate_{e}'] = 0.0
+
+
 def limit_escape_step(
     hf_row: dict,
     dt: float,
@@ -154,64 +178,69 @@ def limit_escape_step(
 
     Parameters
     ----------
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only. Gains
-            ``esc_clamp_frac``, the requested loss as a fraction of the
-            reservoir, which stays above ``max_frac`` on a capped step.
-        dt : float
-            Time interval over which escape is occuring [yr]
-        reservoir : str
-            Reservoir the per-element loss is drawn from.
-        max_frac : float
-            Largest share of the reservoir one step may remove.
-        config : Config or None
-            Run configuration; with ``outgas.prevent_desaturation`` on, condensed
-            mass is excluded from what escape can reach. None excludes only
-            trapped mass.
-        elements : list of str or None
-            Elements escape can remove. None means all of them, and the request
-            is the bulk rate; otherwise it is the sum of their rates.
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only. Gains
+        ``esc_clamp_frac``, the requested loss as a fraction of the
+        reservoir, which stays above ``max_frac`` on a capped step. Its
+        escape rates become 0 when the step is refused.
+    dt : float
+        Time interval over which escape is occuring [yr]
+    reservoir : str
+        Reservoir the per-element loss is drawn from.
+    max_frac : float
+        Largest share of the reservoir one step may remove.
+    min_thresh : float
+        Reservoir mass [kg] below which the step is refused.
+    config : Config or None
+        Run configuration; with ``outgas.prevent_desaturation`` on, condensed
+        mass is excluded from what escape can reach. None excludes only
+        trapped mass.
+    elements : list of str or None
+        Elements escape can remove. None means all of them, and the request
+        is the bulk rate; otherwise it is the sum of their rates.
 
     Returns
     -------
-        esc_mass : float
-            Mass to remove over this step [kg], capped at ``max_frac`` of the
-            reservoir.
+    esc_mass : float
+        Mass to remove over this step [kg], capped at ``max_frac`` of the
+        reservoir.
     """
-    if elements is None:
-        rate = float(hf_row.get('esc_rate_total', 0.0))
-    else:
-        rate = sum(
-            max(0.0, float(hf_row.get(f'esc_rate_{e}', 0.0)))
-            for e in element_list
-            if e in elements
-        )
-    requested = rate * secs_per_year * float(dt)
-    if not np.isfinite(requested) or requested <= 0.0:
-        hf_row['esc_clamp_frac'] = 0.0
-        return 0.0
-
     escapable = escapable_mass(hf_row, reservoir, config, elements)
     if not np.isfinite(escapable):
         # An upstream failure has left the reservoir unreadable. Sizing a loss
         # against it would spread the non-finite value through every inventory.
-        hf_row['esc_clamp_frac'] = 0.0
+        clear_escape_rates(hf_row)
         log.warning(
             'Escapable reservoir is not finite, so this step removes nothing; '
             'the inventories it is drawn from need checking.'
         )
         return 0.0
-    if escapable < min_thresh:
-        # calc_new_elements declines the debit below this same threshold, over
-        # the same reservoir sum. Recording a clamp fraction here would arm the
-        # step-shortening throttle on a step that provably removes nothing.
-        hf_row['esc_clamp_frac'] = 0.0
-        log.debug('Escapable reservoir is below the mass threshold, so nothing leaves')
+
+    requested = requested_loss(hf_row, dt, elements)
+    bulk = float(hf_row.get('esc_rate_total', 0.0))
+    rates = [bulk, *(float(hf_row.get(f'esc_rate_{e}', 0.0)) for e in element_list)]
+    unreadable = bulk < 0.0 or not np.all(np.isfinite([requested, *rates]))
+    if unreadable or requested <= 0.0:
+        if unreadable:
+            log.warning(
+                'Escape removes nothing: the bulk rate, %.3e kg s-1, is negative, or a rate or '
+                'the loss it asks for is not finite. The reported rate is 0.',
+                bulk,
+            )
+        clear_escape_rates(hf_row)
         return 0.0
-    if escapable <= 0.0:
-        # Nothing left to draw on, so nothing can leave.
-        hf_row['esc_clamp_frac'] = 0.0
-        log.debug('Escapable reservoir is empty, so this step removes nothing')
+
+    if escapable <= 0.0 or escapable < min_thresh:
+        # calc_new_elements declines the debit below the same threshold. A clamp
+        # fraction here would shorten the next step for a loss of nothing.
+        clear_escape_rates(hf_row)
+        log.warning(
+            "Escape removes nothing: the '%s' reservoir holds %.3e kg, and escape stops "
+            'below %.3e kg. The reported rate is 0.',
+            reservoir,
+            escapable,
+            min_thresh,
+        )
         return 0.0
 
     frac = requested / escapable
@@ -364,10 +393,7 @@ def run_escape(
         # Keep a minimal, dependency-free disabled path for unit tests. The
         # per-step records are cleared alongside the rates so a step that ran
         # before escape was switched off cannot read as the current one.
-        hf_row['esc_rate_total'] = 0.0
-        for e in element_list:
-            hf_row[f'esc_rate_{e}'] = 0.0
-        hf_row['esc_clamp_frac'] = 0.0
+        clear_escape_rates(hf_row)
         hf_row['esc_step_kg'] = 0.0
         if interior_o is not None:
             interior_o.escape_dt_limit = float('inf')
@@ -425,6 +451,7 @@ def run_escape(
     elements = [e for e in element_list if e not in vap_element_list] if frozen_pxuv else None
 
     max_frac = float(config.escape.step_max_frac)
+    threshold = mass_threshold(config, hf_row)
 
     # Cap what one step may remove before anything acts on it.
     esc_step_kg = limit_escape_step(
@@ -432,7 +459,7 @@ def run_escape(
         dt,
         reservoir,
         max_frac=max_frac,
-        min_thresh=config.outgas.mass_thresh,
+        min_thresh=threshold,
         config=config,
         elements=elements,
     )
@@ -458,7 +485,7 @@ def run_escape(
         hf_row,
         dt,
         reservoir,
-        min_thresh=config.outgas.mass_thresh,
+        min_thresh=threshold,
         esc_mass=esc_step_kg,
         floor=floor,
         config=config,
@@ -480,19 +507,18 @@ def run_escape(
     from proteus.outgas.common import o_is_trace_constraint
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
-    thresh = config.outgas.mass_thresh
-    if o_is_trace_constraint(config) and before['O'] > thresh >= o_after:
+    if o_is_trace_constraint(config) and before['O'] > threshold >= o_after:
         from proteus.outgas.atmodeller import element_mass_threshold
 
         o_seen = seen_by_solve(hf_row, config)['O']
-        o_stop = element_mass_threshold(config, 'O', initial=False, others=True)
+        o_stop = element_mass_threshold(config, 'O', threshold, initial=False, others=True)
         log.warning(
-            'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh %.3e kg; '
+            'Escape takes O_kg_total from %.3e to %.3e kg, below the mass threshold %.3e kg; '
             'escape floor %s for this step, O it deleted %.3e kg; O a solve would see %.3e kg, '
             '%s the stop value %.3e kg.',
             before['O'],
             o_after,
-            thresh,
+            threshold,
             'on' if floor else 'off',
             parts.get('O', (0.0, 0.0))[1],
             o_seen,
@@ -517,8 +543,35 @@ def run_escape(
 
     # `outgas.wrapper.run_crystallized` rescales a frozen atmosphere by this value.
     hf_row['esc_step_kg'] = removed_kg
+    check_reported_loss(hf_row, dt, max_frac, before_kg, elements)
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
+
+
+def check_reported_loss(
+    hf_row: dict,
+    dt: float,
+    max_frac: float,
+    before_kg: float,
+    elements: list[str] | None = None,
+) -> None:
+    """Raise RuntimeError if more mass left on a step than the reported rates give.
+
+    The mass that left, ``esc_step_kg``, is at most :func:`requested_loss` over ``dt`` [yr],
+    times ``max_frac / esc_clamp_frac`` [1] on a capped step. It can be smaller, because an
+    element gives no more than escape can reach of it. The slack for round-off is 1 kg plus
+    1e-12 of the sum of ``before_kg``, the element totals before the step [kg], and that loss.
+    """
+    asked = requested_loss(hf_row, dt, elements)
+    clamp = float(hf_row['esc_clamp_frac'])
+    allowed = asked * max_frac / clamp if clamp > max_frac else asked
+    limit = allowed + 1.0 + 1e-12 * (abs(before_kg) + abs(allowed))
+    step = float(hf_row['esc_step_kg'])
+    if not (np.all(np.isfinite([limit, clamp, step])) and step <= limit):
+        raise RuntimeError(
+            f'Escape removed {step:.6e} kg on this step, above the reported '
+            f'rate, which gives {allowed:.6e} kg.'
+        )
 
 
 def seen_by_solve(hf_row: dict, config: Config, totals: dict | None = None) -> dict:
@@ -686,7 +739,7 @@ def run_dummy(config: Config, hf_row: dict, atmosphere_only: bool = False):
             calc_unfract_fluxes(
                 hf_row,
                 reservoir=reservoir,
-                min_thresh=config.outgas.mass_thresh,
+                min_thresh=mass_threshold(config, hf_row),
             )
     except (KeyError, ValueError, TypeError) as exc:
         # calc_unfract_fluxes needs a fully-populated hf_row; a partial row
@@ -751,7 +804,7 @@ def run_zephyrus(
             calc_unfract_fluxes(
                 hf_row,
                 reservoir=reservoir,
-                min_thresh=config.outgas.mass_thresh,
+                min_thresh=mass_threshold(config, hf_row),
             )
     except (KeyError, ValueError, TypeError) as exc:
         # calc_unfract_fluxes needs a fully-populated hf_row; a partial row
@@ -937,7 +990,7 @@ def calc_new_elements(
         locked = unreachable_mass(hf_row, e, config)
         exempt = e in noble_gases
         if e == 'O' and o_is_trace_constraint(config):
-            exempt = o_trace_others(config, seen_by_solve(hf_row, config, tgt))
+            exempt = o_trace_others(seen_by_solve(hf_row, config, tgt), min_thresh)
         # A volatile whose reachable mass falls below min_thresh is depleted, as
         # check_desiccation reads it, and goes to its unreachable mass.
         escaped_to = max(locked, new_total)

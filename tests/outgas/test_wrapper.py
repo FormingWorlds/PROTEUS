@@ -106,6 +106,37 @@ def test_calc_target_elemental_inventories_always_calls_calc_target_masses():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ('p_stop', 'reachable', 'desiccated'),
+    [
+        (1.0e-3, 7.0e15, False),
+        (1.0e-3, 6.0e12, False),
+        (1.0e-3, 4.0e12, True),
+        (3.0, 7.0e15, True),
+    ],
+)
+@pytest.mark.parametrize('trapped', [0.0, 5.0e19])
+@pytest.mark.physics_invariant
+def test_desiccation_follows_the_mass_threshold_of_a_thin_atmosphere(
+    p_stop, reachable, desiccated, trapped
+):
+    """With a stop at 0.001 bar a planet keeps its volatiles down to 4.92e12 kg of reachable
+    H, 1e-3 of the atmosphere at the stop; with the stop at 3 bar 7e15 kg counts as gone.
+    Trapped H does not count in either case."""
+    config = MagicMock()
+    config.outgas.mass_thresh = 1e16
+    config.params.stop.escape.p_stop = p_stop
+    hf_row = {f'{e}_kg_total': 0.0 for e in element_list}
+    hf_row.update(H_kg_total=reachable + trapped, H_kg_solid=trapped, H_kg_trapped=trapped)
+    hf_row.update(M_atm=reachable, R_int=6.284777e6, gravity=10.091238)
+    before = dict(hf_row)
+    if trapped and reachable < 1e13:  # round-off of the sum
+        assert hf_row['H_kg_total'] - trapped == pytest.approx(reachable, rel=1e-3)
+    assert check_desiccation(config, hf_row) is desiccated
+    assert hf_row == before
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_check_desiccation_not_desiccated():
     """

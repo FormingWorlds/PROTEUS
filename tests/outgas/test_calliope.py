@@ -1005,3 +1005,44 @@ def test_reference_oxygen_start_retries_each_search():
     ]
     assert row['T_O_seed'] == 2173
     assert row['O_kg_total'] == row['O_kg_seed'] == seed_kg
+
+
+@pytest.mark.physics_invariant
+def test_a_species_returns_to_the_solve_with_its_element():
+    """S below the mass threshold takes S2, SO2 and H2S out of the solve. When the threshold
+    falls below the S mass they come back, except a species the config leaves out."""
+    row = {'Time': 100.0} | {f'{s}_bar': 10.0 for s in vol_list}
+    target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list} | {'S': 8e12}
+    config = MagicMock()
+    config.outgas.calliope.include_H2S = False
+
+    guess = construct_guess(row, target, mass_thresh=9e12)
+    assert {guess[s] for s in ('S2', 'SO2', 'H2S')} == {0.0}
+    row.update({f'{s}_bar': p for s, p in guess.items()})  # the pressures of that solve
+    guess = construct_guess(row, target, mass_thresh=7e12)
+    assert all(0.0 < guess[s] < 1e-15 for s in ('S2', 'SO2', 'H2S'))
+    assert guess['CO2'] == pytest.approx(10.0, rel=1e-15)
+    included = flag_included_volatiles(guess, config)
+    assert included['SO2'] and included['S2'] and not included['H2S']
+    # An unreadable pressure is not taken for an absent species.
+    assert np.isnan(construct_guess(row | {'SO2_bar': np.nan}, target, 7e12)['SO2'])
+
+
+@pytest.mark.parametrize(('p_stop', 'included'), [(1.0e-3, 1), (3.0, 0)])
+def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, included):
+    """1e13 kg of S beside 7e15 kg of gas stays in the solve with a stop at 0.001 bar
+    (threshold 7e12 kg) and is left out with the stop at 3 bar (1e16 kg). The absolute
+    mass tolerance of CALLIOPE is mass_thresh in both cases."""
+    config = _cold_start_config()
+    config.outgas.mass_thresh = 1.0e16
+    config.params.stop.escape.p_stop = p_stop
+    row = dict(_surface_pressure_hf_row(), Time=1e3, M_atm=7e15, R_int=6.284777e6)
+    row.update({f'{s}_bar': 1e-4 for s in vol_list}, gravity=10.091238)
+    row.update({f'{e}_kg_total': 0.0 for e in element_list})
+    row.update({f'{e}_kg_total': 2e16 for e in 'HCN'}, S_kg_total=1e13)
+    with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value={}) as solve:
+        calc_surface_pressures({'output': '/tmp/test'}, config, row)
+    opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
+    assert opts['SO2_included'] == opts['S2_included'] == included
+    assert kwargs['p_guess']['S2'] == 1e-4 * included
+    assert opts['CO2_included'] == 1 and kwargs['atol'] == config.outgas.mass_thresh

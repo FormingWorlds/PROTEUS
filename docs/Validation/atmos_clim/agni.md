@@ -138,7 +138,7 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 **What it tests.** Each pair compares a full column with a transparent column at the same gravity, stellar spectrum and magma temperature. The reference temperature is the surface temperature of the transparent solution, either 800 K or 1680 K. The three gases are water vapour, carbon dioxide and hydrogen. Each full column uses 64 Proudspire bands and continuum absorption. Each column starts isothermal. Rayleigh scattering, rainout and oceans are off.
 
-**How we know the right answer.** The heat through the surface layer is its conductivity times the temperature drop divided by its thickness. The outgoing net flux at the top must agree with this heat flux within the accumulated solver residuals. The [skin balance check](#energy-balance-of-a-hot-thick-column) gives the bound. The test checks the stored fluxes against this bound. It does not repeat the radiative transfer calculation. The separate grid test runs AGNI at the limit and on either side of it.
+**How we know the right answer.** The heat through the surface layer is its conductivity times the temperature drop divided by its thickness. The outgoing net flux at the top must agree with this heat flux within the accumulated solver residuals. The [skin balance check](#energy-balance-of-a-hot-thick-column) gives the bound. One test checks the stored fluxes against this bound. A second test runs AGNI again for one of the 30 full columns, steam at 800 K and 0.01 bar, and compares the net flux with the stored one. There the full column has a net flux of 1.50 kW/m² and the transparent column 7.81 kW/m², so a solve that ignores the opacity fails. The separate grid test runs AGNI at the limit and on either side of it.
 
 **Why it matters.** At 0.0001 bar, steam reduces the net outward flux by 7.79% at 800 K and 3.75% at 1680 K. Carbon dioxide reduces it by 9.66% and 1.77%. The resulting surface temperature affects the heat loss from the interior.
 
@@ -161,8 +161,9 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
     - Boundary condition: a fixed surface temperature gives the transparent flux. Add this flux times 0.01 m divided by 2 W/(m K) to the reference temperature to obtain the magma temperature. Solve both columns with this magma temperature.
     - Planet: mass 5.97e24 kg, radius 6798 km, surface gravity 8.62 m/s², instellation 6.46e4 W/m², zenith angle 48.19°, instellation factor 0.375, albedo and surface albedo 0.1. The spectrum is a PHOENIX model of a star of 1 solar mass at an age of 10 Myr.
     - Tolerance: the recorded residual $r$ must be below 0.5 W/m² plus 0.003 times the largest absolute net flux at the deepest 4 levels. For a full column, $r$ is the fourth norm of the 50 flux differences and the lower boundary residual, and the mismatch between the top flux and the skin flux must be at most $51^{3/4}\,r$. For a transparent column, the mismatch must equal $r$ to 1e-6 W/m². The transparent surface must recover its reference temperature to 0.001 K.
-    - Test id: `test_agni_transparency_pairs` checks the stored columns. `test_real_agni_grid_at_transparency_limit` checks the live solver selection and grid at 10 Pa and the adjacent pressures.
-    - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_transparent_limit.py tests/integration/test_integration_agni_transparency_pairs.py --validation-plots`
+    - Tolerance of the live column: 96 W/m² for the net flux. This is the largest mismatch between the top flux and the skin flux that AGNI can accept in 1 solve of this column, $51^{3/4}\,r$ with $r$ = 5.0 W/m². It is 1.5% of the difference between the full and the transparent flux. The skin flux of the solve must agree with its top flux to $51^{3/4}\,r$, with the residual $r$ of that solve. The scatter between solves was measured and is smaller. In single solves on macOS, AGNI 1.15.0, 1.15.1 and 1.15.2 gave the stored flux to 0.001 W/m², a tolerance 25 times smaller moved it by 1.1 W/m², and first surface temperatures of 750 to 900 K moved it by at most 14 W/m².
+    - Test id: `test_agni_transparency_pairs` checks the stored columns. `test_live_steam_column_matches_its_stored_row` solves one of them. `test_real_agni_grid_at_transparency_limit` checks the live solver selection and grid at 10 Pa and the adjacent pressures.
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_transparent_limit.py tests/integration/test_integration_agni_transparency_pairs.py --validation-plots`. The live column needs the PHOENIX spectra (`proteus get phoenix --feh 0.0 --alpha 0.0`). The nightly tests run it on Linux only.
 
 ### Coupled runs across the limit
 
@@ -213,6 +214,7 @@ FWL_DATA and skips when that file is absent.
 ## Last verified
 
 - Transparent emission, pressure grid and paired columns, 2026-12-20.
+- Live steam column at 0.01 bar, 2026-12-24.
 - Hot, thick column, 2026-12-04.
 
 [^cite-nicholls2025]: H. Nicholls, R. T. Pierrehumbert, T. Lichtenberg, L. Soucasse, S. Smeets, *[Convective shutdown in the atmospheres of lava worlds](https://doi.org/10.1093/mnras/stae2772)*, Monthly Notices of the Royal Astronomical Society, 536, 2957-2971, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.536.2957N/abstract).
