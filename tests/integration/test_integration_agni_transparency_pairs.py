@@ -58,10 +58,13 @@ def _plot_pairs(pairs):
     return fig
 
 
-@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_agni_transparency_pairs(validation_plot):
-    """The skin flux constrains the flux at the top for each of 60 stored solves."""
+    """The skin flux constrains the flux at the top for each of 60 stored solves.
+
+    This checks the stored file and draws its plot. It runs no AGNI solve;
+    `tools/verification/agni_transparency/solve_pairs.py` solves the columns.
+    """
     pairs = pd.read_csv(PAIRS)
     keys = ['gas', 'reference_K', 'pressure_bar']
     expected = pd.MultiIndex.from_product([GASES, (800, 1680), PRESSURES], names=keys)
