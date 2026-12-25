@@ -71,8 +71,9 @@ class WaterTable:
     line_T, line_P : np.ndarray
         Melting line of the ices III, V, VI and VII: temperature [K] and pressure [Pa].
     cold_T : np.ndarray
-        Temperature [K] below which water is ice at each pressure node: ice Ih, and ice II or
-        III above 0.21 GPa. Below the start of the melting line it is the first ``line_T``.
+        Temperature [K] below which water is ice at each pressure node: ice Ih, ice III above
+        0.21 GPa and the first ``line_T`` from the start of the melting line. Below the triple
+        point, where the ice of the table borders the vapour, it is the value at that point.
     """
 
     P: np.ndarray
@@ -230,8 +231,10 @@ def build_water_table(P, T, rho, s, phase) -> WaterTable:
         T.size - 1 - np.argmax(ice[:, ::-1], axis=1) for ice in (solid, solid & ~_grow(~solid))
     )
     cold_T = np.where(P < line_P[0], 0.0, line_T[0])
-    cold = (P < line_P[0]) & solid.any(axis=1)
+    cold = np.flatnonzero((P < line_P[0]) & solid.any(axis=1) & liquid.any(axis=1))
     cold_T[cold] = np.sqrt(T[warmest_ice[cold]] * T[warmest_ice[cold] + 1])
+    if cold.size:
+        cold_T[: cold[0]] = cold_T[cold[0]]
     T_liquid = np.append(T_RANGE[0], T[wet])
     slope = np.log(T_liquid[0] / T_liquid[1]) / np.log(T_liquid[2] / T_liquid[1])
 
@@ -270,10 +273,10 @@ def _shell(load, volume, base: float, radius: float, gravity: float):
     level returned. A load that stands twice is a phase change, and a shell that ends there has
     the volume of the upper phase. Exact where the volume is constant between levels.
     """
-    n = max(int(np.searchsorted(load, base)), 1)
+    n = int(np.searchsorted(load, base))
     x = np.append(load[:n], base)
-    w = (base - load[n - 1]) / (load[n] - load[n - 1])
-    v = np.append(volume[:n], (1.0 - w) * volume[n - 1] + w * volume[n])
+    last = slice(max(n - 1, 0), n + 1)
+    v = np.append(volume[:n], np.interp(base, load[last], volume[last]))
     dP = np.diff(x)
     depth = np.append(0.0, np.cumsum(0.5 * dP * (v[1:] + v[:-1]))) / gravity
     r = radius + depth[-1] - depth
@@ -341,8 +344,6 @@ def split_water(
     if mass < 1.0:
         return WaterLayer(state=NO_WATER)
     P_top = max(P_gas, table.P[0])
-    if P_top >= table.P[-1]:
-        return None
     P, volume, P_ice, T_ice = _column(table, P_top, T_surf)
     if not 0.0 < volume[0] < 1.0 / RHO_CRITICAL:
         return None
@@ -380,23 +381,25 @@ def _assert_layer(layer: WaterLayer, mass: float, P_top: float) -> None:
     P_ice = layer.P_ice_top if layer.M_ice > 0.0 else P_top
     closed = abs(layer.M_ocean + layer.M_ice - mass) <= 1e-9 * mass
     parts = layer.M_ocean, layer.M_ice, layer.D_ocean, layer.D_ice
-    if not (closed and P_top <= P_ice <= layer.P_base and min(parts) >= 0.0):
+    if not (
+        closed and P_top <= P_ice <= layer.P_base and all(0.0 <= x < np.inf for x in parts)
+    ):
         raise RuntimeError(f'Inconsistent water layer for {mass:.6e} kg of water: {layer}')
 
 
 def _condensed_water(hf_row: dict) -> tuple[float, float]:
     """Condensed water [kg] and the pressure of the gas above it [Pa] of a solved row.
 
-    AGNI gives each condensate as mass per area on ``R_int`` [kg m-2]. It is at most the mass
-    of the species outside the interior. ``P_surf`` [bar] is the weight of all volatiles, so
-    the gas has this pressure less the weight of the condensates.
+    AGNI gives each condensate as mass per area on ``R_int`` [kg m-2]. It is at least 0 and at
+    most the mass of the species outside the interior. ``P_surf`` [bar] is the weight of all
+    volatiles, so the gas has this pressure less the weight of the condensates.
     """
     area = 4.0 * np.pi * hf_row['R_int'] ** 2
     load = {
-        gas: np.minimum(hf_row[f'{gas}_ocean'], hf_row[f'{gas}_kg_atm'] / area)
+        gas: max(0.0, min(hf_row[f'{gas}_ocean'], hf_row[f'{gas}_kg_atm'] / area))
         for gas in gas_list
     }
-    P_gas = np.maximum(hf_row['P_surf'] * 1e5 - hf_row['gravity'] * sum(load.values()), 0.0)
+    P_gas = max(0.0, hf_row['P_surf'] * 1e5 - hf_row['gravity'] * sum(load.values()))
     return float(load['H2O'] * area), float(P_gas)
 
 
@@ -460,11 +463,12 @@ def _split_row(config: Config, hf_row: dict, warned: set) -> tuple[WaterLayer, f
     if config.outgas.water_layer == 'off' or config.atmos_clim.module != 'agni':
         return skipped
     positive = [hf_row[key] for key in ('T_surf', 'R_int', 'gravity')]
-    if not (np.all(np.isfinite([*positive, hf_row['P_surf']])) and min(positive) > 0.0):
+    masses = [hf_row[f'{gas}_{part}'] for gas in gas_list for part in ('ocean', 'kg_atm')]
+    if not np.all(np.isfinite([*positive, hf_row['P_surf'], *masses])):
+        return skipped
+    if min(positive) <= 0.0 or hf_row['P_surf'] < 0.0:
         return skipped
     mass, P_gas = _condensed_water(hf_row)
-    if not np.all(np.isfinite([mass, P_gas])):
-        return skipped
     if mass < 1.0:
         return WaterLayer(state=NO_WATER), P_gas
     table = _load_table(config.params.offline, warned)
@@ -473,14 +477,13 @@ def _split_row(config: Config, hf_row: dict, warned: set) -> tuple[WaterLayer, f
     layer = split_water(
         table, mass, P_gas, hf_row['T_surf'], hf_row['R_int'], hf_row['gravity']
     )
-    if layer is None:
+    if layer is None and hf_row['atm_converged'] == 1.0:
         text = (
             'The condensed water is outside the range of the water table: deeper than 38 GPa, '
             'or not liquid at the sea surface. Its ice is not reported.'
         )
         _warn_once(warned, 'range', text)
-        return skipped
-    return layer, P_gas
+    return skipped if layer is None else (layer, P_gas)
 
 
 def report_water_layer(config: Config, hf_row: dict, warned: set) -> None:
@@ -495,7 +498,8 @@ def report_water_layer(config: Config, hf_row: dict, warned: set) -> None:
         Current helpfile row. Read: the ``<gas>_ocean`` [kg m-2] and ``<gas>_kg_atm`` [kg] columns,
         ``P_surf`` [bar], ``T_surf`` [K], ``R_int`` [m], ``gravity`` [m s-2] and
         ``atm_converged``. Written: the 9 columns below. They are 0 in a row that the report
-        does not evaluate. A rejected atmosphere solve gets its columns but no warning of ice.
+        does not evaluate. A rejected atmosphere solve gets its columns but no warning of ice
+        or of water outside the table.
     warned : set
         Names of the warnings that this run has logged; new names are added.
     """
@@ -509,7 +513,7 @@ def report_water_layer(config: Config, hf_row: dict, warned: set) -> None:
     hf_row['T_ice_top'] = layer.T_ice_top
     hf_row['D_ice_layer'] = layer.D_ice
     hf_row['water_state'] = float(layer.state)
-    if layer.M_ice > 0.0 and hf_row['atm_converged'] != -1.0:
+    if layer.M_ice > 0.0 and hf_row['atm_converged'] == 1.0:
         under_gas = layer.state == ICE_UNDER_GAS
         place = 'directly under the gas' if under_gas else 'below the ocean'
         text = (

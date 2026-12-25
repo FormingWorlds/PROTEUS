@@ -52,7 +52,7 @@ Density, entropy and phase come from the PALEOS water table by Attia et al. (202
 
 The melting line comes from the same table. For each temperature the code finds the 2 neighbouring pressures where the phase changes from liquid to solid, and it puts the line between them. For ice VII this is Eq. 23 of Haldemann et al. (2020), to 2.5 % in pressure at any temperature. No second melting curve is in the model.
 
-The line starts at 257 K and 0.35 GPa, where the liquid meets ice V. Colder liquid exists at lower pressure, between ice Ih and the ices II, III and V: down to 253 K from 0.16 to 0.35 GPa. There the code takes the warmest ice node at each pressure as the limit. In this small region the table has 1 temperature for the edge of ice III, where the laboratory curve rises from 251 to 256 K.
+The line starts at 257 K and 0.35 GPa, where the liquid meets ice V. Colder liquid exists at lower pressure, between ice Ih and the ices III and V: down to 253 K from 0.16 to 0.35 GPa. There the code takes the warmest ice node at each pressure as the limit. In this small region the table has 1 temperature for the edge of ice III, where the laboratory curve rises from 251 to 256 K. Under less than 611 Pa of gas the ice of the table borders the vapour and not the liquid. There the code keeps the melting temperature of the triple point, 273 K.
 
 The line differs from the international standard IAPWS R14-08[^cite-iapws2011]:
 
@@ -78,7 +78,7 @@ This table gives the water for the first ice, in Earth oceans, for the planet of
 
 - **Report only.** No other module reads the columns. The option changes no other result of a run. The time that it takes, about 5 s for the first row with condensed water, is part of the wall-clock time in `runtime`, which `params.stop.clock` limits.
 - **AGNI only.** JANUS and the dummy atmosphere return no condensed water. The columns stay 0, and `water_state` is 0.
-- **Rejected atmosphere solve.** On a row with `atm_converged` = -1 the split uses the condensed water and the sea-surface temperature of that row, as the rest of the run does. The warning waits for a row with a converged solve.
+- **Rejected atmosphere solve.** On a row with `atm_converged` = -1 the split uses the condensed water and the sea-surface temperature of that row, as the rest of the run does. The warnings of ice and of water outside the table wait for a row with a converged solve.
 - **Contact with the rock.** The report gives the thickness and the state of the ice. It does not say if the ice separates the ocean from the rock. Heat from the rock can melt the base of the ice, and this melt is not in the model.
 - **Well-mixed ocean.** The whole ocean has the entropy of the mean sea surface. On a planet with cold poles the deep water can be colder, and then ice starts with less water.
 - **Warm sea surface.** Above 350 K the pressure and the mass at which the ice starts depend strongly on the melting line of ice VII, which laboratory data do not fix. See [the melting line](#the-melting-line).
