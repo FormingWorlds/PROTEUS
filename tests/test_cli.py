@@ -4607,3 +4607,178 @@ def test_a_sigterm_during_the_error_status_write_ends_with_143(monkeypatch, tmp_
     assert ReadStatus(tmp_path) == 20
     assert julia_env.STOP_SIGNAL == signal.SIGTERM
     assert res.exit_code == 143
+
+
+def _run_config(tmp_path, status, *, atmosphere='dummy', **planet):
+    """Config file of a run in ``tmp_path / 'run'``, whose status file holds ``status``.
+
+    ``planet`` goes into the [planet] section over the values of ``input/dummy.toml``.
+    """
+    import tomllib
+
+    import tomlkit
+    from helpers import PROTEUS_ROOT
+
+    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
+    raw['params']['out'] |= {'path': str(tmp_path / 'run'), 'plot_mod': 0}
+    raw['atmos_clim']['module'] = atmosphere
+    raw['planet'] |= planet
+    (tmp_path / 'run').mkdir()
+    (tmp_path / 'run' / 'status').write_text(status)
+    cfg = tmp_path / 'run.toml'
+    cfg.write_text(tomlkit.dumps(raw))
+    return cfg
+
+
+@pytest.mark.parametrize(
+    'command', ['plot', 'offchem', 'observe', 'create-archives', 'extract-archives']
+)
+@pytest.mark.parametrize(
+    ('atmosphere', 'planet', 'unset', 'message'),
+    [
+        ('dummy', {'mass_totl': 1.0}, None, 'planet.mass_totl'),
+        ('dummy', {}, 'FWL_DATA', 'FWL_DATA'),
+        ('janus', {}, 'RAD_DIR', 'RAD_DIR'),
+    ],
+    ids=['unknown-key', 'no-fwl-data', 'no-rad-dir'],
+)
+def test_a_command_that_reads_a_run_keeps_its_status(
+    monkeypatch, tmp_path, caplog, command, atmosphere, planet, unset, message
+):
+    """A command that cannot load the stored config of a running run stops with the reason
+    and leaves status 1 (running): only `proteus start` writes the status of a run."""
+    cfg = _run_config(tmp_path, '1\nRunning\n', atmosphere=atmosphere, **planet)
+    monkeypatch.setenv('FWL_DATA', str(tmp_path / 'fwl'))
+    monkeypatch.setenv('RAD_DIR', str(tmp_path / 'rad'))
+    if unset:
+        monkeypatch.delenv(unset)
+    args = [command, 'all'] if command == 'plot' else [command]
+    file = (tmp_path / 'run' / 'status').stat().st_ino
+    res = runner.invoke(cli.cli, [*args, '-c', str(cfg)])
+    assert res.exit_code == 1
+    assert message in f'{res.exception} {res.output} {caplog.text}'
+    assert (tmp_path / 'run' / 'status').read_text() == '1\nRunning\n'
+    assert (tmp_path / 'run' / 'status').stat().st_ino == file  # a write makes a new file
+
+
+@pytest.mark.parametrize('resume', [[], ['--resume']], ids=['fresh', 'resume'])
+@pytest.mark.parametrize(
+    ('planet', 'unset', 'message'),
+    [
+        ({'mass_tot': -5.0}, None, 'planet.mass_tot'),
+        ({'mass_totl': 1.0}, None, 'planet.mass_totl'),
+        ({}, 'FWL_DATA', 'FWL_DATA'),
+    ],
+    ids=['refused-value', 'unknown-key', 'no-fwl-data'],
+)
+def test_a_start_whose_config_does_not_load_records_status_20(
+    monkeypatch, tmp_path, caplog, planet, unset, message, resume
+):
+    """`proteus start` on the folder of a completed run replaces the status by 20 (error) when
+    its config does not load, so the failed start does not count as done. The earlier output
+    stays."""
+    from proteus.utils.helper import ReadStatus
+
+    cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n', **planet)
+    helpfile = tmp_path / 'run' / 'runtime_helpfile.csv'
+    helpfile.write_text('Time\n0.0\n')
+    monkeypatch.setenv('FWL_DATA', str(tmp_path / 'fwl'))
+    if unset:
+        monkeypatch.delenv(unset)
+    res = runner.invoke(cli.cli, ['start', '--offline', *resume, '-c', str(cfg)])
+    assert res.exit_code == 1
+    assert message in f'{res.exception} {res.output} {caplog.text}'
+    assert ReadStatus(tmp_path / 'run') == 20
+    assert helpfile.read_text() == 'Time\n0.0\n'
+
+
+def _caused_by(cause):
+    """The error that a solver raises in place of ``cause``."""
+    error = RuntimeError('the callback of the solver failed')
+    error.__cause__ = cause
+    return error
+
+
+def _interior_errors():
+    """Errors of an interior step with the status that each one leaves."""
+    from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    return {
+        'solver error': (RuntimeError('mantle mass is not finite and positive'), 21),
+        'bad value': (ValueError('entropy outside the table'), 21),
+        'missing file': (FileNotFoundError('no melting curve'), 20),
+        'full disk': (OSError(28, 'No space left on device'), 20),
+        'missing package': (ImportError('no module aragog'), 20),
+        'missing table': (ZalmoxisMissingEOSFilesError('no table'), 20),
+        'refused resume': (ResumeSeparationLawError('another mesh'), 20),
+        'own status 20': (RuntimeError('no surface flux'), 20),
+        'own status 28': (RuntimeError('no escape rate'), 28),
+        'ctrl-c': (KeyboardInterrupt(), 25),
+        'wrapped ctrl-c': (_caused_by(KeyboardInterrupt()), 25),
+    }
+
+
+@pytest.mark.parametrize(('call', 'before'), [(1, 0), (4, 1)], ids=['set-up', 'loop'])
+@pytest.mark.parametrize('case', list(_interior_errors()))
+def test_an_error_of_the_interior_step_records_status_21(
+    monkeypatch, tmp_path, case, call, before
+):
+    """An error that ends `proteus start` in the interior step, in the structure solve of the
+    set-up or in the main loop, leaves status 21 (interior model). Missing data, a full
+    disk, a missing package and a resume with another settling law leave 20, a stop leaves 25,
+    and an error status that the step wrote itself stays."""
+    from proteus.interior_energetics.dummy import run_dummy_int
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    error, status = _interior_errors()[case]
+    cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n')
+    monkeypatch.setenv('FWL_DATA', str(tmp_path / 'fwl'))
+    found = []
+
+    def fail(*args, **kwargs):
+        found.append(ReadStatus(tmp_path / 'run'))
+        if len(found) < call:
+            return run_dummy_int(*args, **kwargs)
+        if case.startswith('own status'):
+            UpdateStatusfile({'output': str(tmp_path / 'run')}, status)
+        raise error
+
+    monkeypatch.setattr('proteus.interior_energetics.dummy.run_dummy_int', fail)
+    res = runner.invoke(cli.cli, ['start', '--offline', '-c', str(cfg)])
+    assert res.exit_code == 1
+    assert len(found) == call and found[-1] == before
+    assert ReadStatus(tmp_path / 'run') == status
+    if case != 'ctrl-c':  # click turns it into its own exit
+        assert res.exception is error
+
+
+def test_offline_chemistry_keeps_the_status_of_a_completed_run(monkeypatch, tmp_path):
+    """`proteus offchem` on a completed run whose atmosphere set-up fails leaves the status
+    'Completed', although that set-up writes status 20 inside a run. A later start of the
+    same object writes the status again."""
+    import pandas as pd
+
+    from proteus.atmos_clim.agni import _construct_voldict
+    from proteus.utils.constants import gas_list
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n')
+    monkeypatch.setenv('FWL_DATA', str(tmp_path / 'fwl'))
+    row = {f'{gas}_vmr': 0.0 for gas in gas_list}
+    runs = []
+
+    def set_up(self, _hf_all, _network_compiled):
+        runs.append(self)
+        _construct_voldict(self.config, row, self.directories)
+
+    monkeypatch.setattr(
+        'proteus.utils.coupler.ReadHelpfileFromCSV', lambda *_a, **_k: pd.DataFrame([row])
+    )
+    monkeypatch.setattr(cli.Proteus, '_postprocess_chemistry', set_up)
+    res = runner.invoke(cli.cli, ['offchem', '-c', str(cfg)])
+    assert res.exit_code == 1
+    assert 'mixing ratio of zero' in str(res.exception)
+    assert ReadStatus(tmp_path / 'run') == 10
+    UpdateStatusfile(runs[0].directories, 1)
+    assert ReadStatus(tmp_path / 'run') == 1

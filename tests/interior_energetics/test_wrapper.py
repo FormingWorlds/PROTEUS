@@ -9890,6 +9890,67 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
     assert saved.Time.tolist() == [80.0, 90.0]
 
 
+@pytest.mark.parametrize(
+    ('failing', 'status'),
+    [
+        ('zalmoxis_solver', 21),
+        ('generate_spider_tables', 21),
+        ('first adiabat', 21),
+        ('adiabat of a higher P_cmb', 21),
+        ('run_outgassing', 1),
+    ],
+)
+def test_an_error_of_the_initial_equilibration_records_the_interior_status(
+    tmp_path, failing, status
+):
+    """A structure solve, an entropy table or a super-liquidus adiabat that fails in the
+    equilibration before the main loop leaves status 21 (interior model). An error of the
+    outgassing in the same loop does not: ``Proteus.start`` gives its status."""
+    from proteus.interior_energetics.wrapper import equilibrate_initial_state
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    config = MagicMock()
+    config.interior_energetics.module = 'aragog'
+    config.interior_struct.zalmoxis.equilibrate_max_iter = 1
+    config.interior_struct.zalmoxis.equilibrate_tol = 1e-3
+    hf_row = {'R_int': 6.371e6, 'P_surf': 100.0, 'M_int': 5.972e24, 'M_core': 1.9e24}
+    hf_row |= {'M_mantle': 4.0e24, 'T_magma': 3000.0, 'Phi_global': 1.0, 'gravity': 9.8}
+    hf_row['P_cmb'] = 1.36e11
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    error = RuntimeError(f'{failing} failed')
+    module = 'proteus.interior_energetics.wrapper'
+
+    def solve_on_adiabat(config, outdir, hf_row, *args):
+        hf_row['P_cmb'] *= 3.0  # past the pressures of the first adiabat
+        return None, True
+
+    with (
+        patch(f'{module}._use_superliquidus_adiabat_ic', return_value='adiabat' in failing),
+        patch(f'{module}._build_superliquidus_adiabat_tp') as adiabat,
+        patch(f'{module}._solve_structure_with_adiabat_or_rollback', solve_on_adiabat),
+        patch('proteus.interior_struct.zalmoxis.zalmoxis_solver') as solve,
+        patch('proteus.interior_struct.zalmoxis.generate_spider_tables') as tables,
+        patch('proteus.outgas.wrapper.calc_target_elemental_inventories'),
+        patch('proteus.outgas.wrapper.run_outgassing') as outgas,
+    ):
+        solve.return_value, tables.return_value = (3.504e6, None), None
+        steps = {
+            'zalmoxis_solver': solve,
+            'generate_spider_tables': tables,
+            'first adiabat': adiabat,
+            'run_outgassing': outgas,
+        }
+        if failing in steps:
+            steps[failing].side_effect = error
+        else:
+            adiabat.side_effect = [(MagicMock(), None, None), error]
+        with pytest.raises(RuntimeError) as caught:
+            equilibrate_initial_state(dirs, config, hf_row, str(tmp_path))
+    assert caught.value is error
+    assert ReadStatus(tmp_path) == status
+
+
 # ============================================================================
 # Outcome columns of the interior and structure solves
 # ============================================================================

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import os
@@ -132,6 +133,32 @@ def _status_on_exit(start):
     return wrapper
 
 
+@contextlib.contextmanager
+def failed_load_status(config_path: Path | str):
+    """Record status 20 for a run to start when the block cannot load its config.
+
+    Only a caller that starts a run uses this: a command that reads a run leaves its status
+    alone. The output folder comes from the TOML text, because the config object is what
+    failed. A file that is not TOML, or that names no folder of its own, records nothing.
+    The error of the block goes on in every case.
+
+    Parameters
+    ----------
+    config_path : Path | str
+        Config file that the block loads.
+    """
+    try:
+        yield
+    except Exception:
+        from proteus.utils.coupler import get_proteus_directories
+
+        with contextlib.suppress(Exception):
+            outdir = str(read_config(config_path)['params']['out']['path'])
+            if outdir.strip() and outdir != 'auto':  # as `set_directories` reads it
+                UpdateStatusfile(get_proteus_directories(outdir), 20)
+        raise
+
+
 def _run_temp_dir(start):
     """Give ``start`` its own temporary folder as ``directories['temp']`` and remove it after.
 
@@ -207,19 +234,11 @@ class Proteus:
 
     def __init__(self, *, config_path: Path | str) -> None:
         # Read and parse configuration file. Keys the schema cannot accept are
-        # collected here but reported further down: resolving the output
-        # directory needs a structured config, and the refusal is recorded in a
-        # status file under that directory.
+        # collected here but reported further down, with any other failure.
         self.config_path = config_path
 
-        # The keys are checked before the config is structured, because a
-        # misspelling is usually what makes a value fail validation and is the
-        # more useful of the two to report. This reads the raw TOML itself and
-        # structures it separately, rather than going through the checked
-        # loader, so that a refusal can still be recorded under the output
-        # directory named inside the file. It applies only when the path
-        # resolves to a file: a caller that substitutes the loader supplies the
-        # parsed config by other means and leaves nothing here to read.
+        # The keys are checked first, because a misspelling is usually what makes a value
+        # fail validation. A caller that substitutes the loader has no file to check.
         orphans: list[str] = []
         mistyped: list[str] = []
         raw: dict | None = None
@@ -239,12 +258,8 @@ class Proteus:
                 else read_config_object(config_path)
             )
         except ValueError as exc:
-            # An unrecognised key is reported first because it is often what
-            # made the rest of the file fail, but the other complaint is kept
-            # alongside it: it may name a missing package or an unreadable
-            # path, which the key on its own does not explain. There is no
-            # output directory to record this in, since resolving one needs the
-            # config that just failed to structure.
+            # The unrecognised key comes first, as it is often the cause; the other
+            # complaint can name a missing package or an unreadable path.
             if orphan_error:
                 raise UnknownConfigKeyError(
                     f'{orphan_error}\nLoading the file also reported:\n{exc}'
@@ -268,9 +283,7 @@ class Proteus:
                 ) from None
             raise
 
-        # Reject unrecognised keys now that the failure can be recorded.
         if orphan_error:
-            UpdateStatusfile(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
         if raw is not None:
             self.none_warning = none_warning(raw, self.config, config_path)
@@ -507,6 +520,7 @@ class Proteus:
 
         from proteus.interior_energetics.wrapper import (
             _use_superliquidus_adiabat_ic,
+            interior_error_status,
             update_structure_from_interior,
         )
 
@@ -515,9 +529,10 @@ class Proteus:
             return
 
         ref_time, ref_T_magma, ref_Phi = (self.hf_row[k] for k in _STRUCT_REF_KEYS)
-        update_structure_from_interior(
-            self.directories, self.config, self.hf_row, self.interior_o, force=True
-        )
+        with interior_error_status(self.directories):
+            update_structure_from_interior(
+                self.directories, self.config, self.hf_row, self.interior_o, force=True
+            )
 
         # Commit the baseline only when the solve converged. On a fall-back the
         # structure is the stale initial-condition one; retry on the next step.
@@ -545,9 +560,11 @@ class Proteus:
             or 'spider_eos_dir' not in dirs
         ):
             return
+        from proteus.interior_energetics.wrapper import interior_error_status
         from proteus.interior_struct.zalmoxis import generate_spider_tables
 
-        tables = generate_spider_tables(self.config, dirs['output'])
+        with interior_error_status(dirs):
+            tables = generate_spider_tables(self.config, dirs['output'])
         if tables is not None:
             dirs['spider_eos_dir'] = tables['eos_dir']
             dirs['spider_solidus_ps'] = tables['solidus_path']
@@ -852,6 +869,7 @@ class Proteus:
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
             get_nlevb,
+            interior_error_status,
             run_interior,
             solve_structure,
             update_planet_mass,
@@ -1123,13 +1141,14 @@ class Proteus:
 
             # Solve interior structure
             _t0 = time.perf_counter()
-            solve_structure(
-                self.directories,
-                self.config,
-                self.hf_all,
-                self.hf_row,
-                self.directories['output'],
-            )
+            with interior_error_status(self.directories):
+                solve_structure(
+                    self.directories,
+                    self.config,
+                    self.hf_all,
+                    self.hf_row,
+                    self.directories['output'],
+                )
             _t_init['structure'] = time.perf_counter() - _t0
 
             # The first dynamic structure update compares with the state after init
@@ -1533,18 +1552,19 @@ class Proteus:
             # Evolve interior
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             self.interior_o.dt_hysteresis_next = self.interior_o.dt_hysteresis_remaining
-            run_interior(
-                self.directories,
-                self.config,
-                self.hf_all,
-                self.hf_row,
-                self.interior_o,
-                atmos_o=self.atmos_o,
-                write_data=is_snapshot,
-                save_history_on_error=pending_record is None,
-            )
-            solver = self.interior_o.aragog_solver
-            check_solver(self.directories, self.hf_row, self.config, solver)
+            with interior_error_status(self.directories):
+                run_interior(
+                    self.directories,
+                    self.config,
+                    self.hf_all,
+                    self.hf_row,
+                    self.interior_o,
+                    atmos_o=self.atmos_o,
+                    write_data=is_snapshot,
+                    save_history_on_error=pending_record is None,
+                )
+                solver = self.interior_o.aragog_solver
+                check_solver(self.directories, self.hf_row, self.config, solver)
             self.interior_o.dt_hysteresis_remaining = self.interior_o.dt_hysteresis_next
             self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:
@@ -1579,9 +1599,10 @@ class Proteus:
                 from proteus.interior_energetics.wrapper import update_structure_from_interior
 
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-                update_structure_from_interior(
-                    self.directories, self.config, self.hf_row, self.interior_o
-                )
+                with interior_error_status(self.directories):
+                    update_structure_from_interior(
+                        self.directories, self.config, self.hf_row, self.interior_o
+                    )
                 if _IT_TIMING_ENABLED:
                     _t_mod['structure'] = time.perf_counter() - _t0
                 # gc.collect() already called inside update_structure_from_interior()
@@ -2109,8 +2130,13 @@ class Proteus:
         if len(hf_all) < 1:
             raise Exception('Simulation is too short to be postprocessed')
 
-        # Run offline chemistry at atmos_chem.times, whatever atmos_chem.mode is
-        result = self._postprocess_chemistry(hf_all, network_compiled)
+        # Run offline chemistry at atmos_chem.times, whatever atmos_chem.mode is; its
+        # atmosphere solves must not change the status of the run
+        self.directories['keep_status'] = 'true'
+        try:
+            result = self._postprocess_chemistry(hf_all, network_compiled)
+        finally:
+            del self.directories['keep_status']
 
         # Refresh the chemistry plot
         if result is not None:

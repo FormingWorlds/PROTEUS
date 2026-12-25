@@ -2046,7 +2046,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         P_cmb_seed = float(hf_row.get('P_cmb', 0.0) or 0.0)
         if P_cmb_seed > 0.0:
             P_cmb_grid = P_cmb_seed * _ADIABAT_IC_PCMB_MARGIN
-            built = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid)
+            with interior_error_status(dirs):
+                built = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid)
             if built is not None:
                 adiabat_tfunc = built[0]
 
@@ -2066,21 +2067,24 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         #    to the linear-guess solve so init never aborts where the linear
         #    path would have converged. SPIDER and non-liquidus_super runs take
         #    the linear-guess solve unchanged.
-        if adiabat_tfunc is not None:
-            spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
-                config,
-                outdir,
-                hf_row,
-                num_spider_nodes,
-                adiabat_tfunc,
-            )
-            if not ok:
-                log.warning(
-                    'Equilibration iter %d/%d: adiabat re-solve failed; '
-                    'falling back to the linear-guess solve for this iteration.',
-                    i + 1,
-                    max_iter,
+        with interior_error_status(dirs):
+            ok = False
+            if adiabat_tfunc is not None:
+                spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
+                    config,
+                    outdir,
+                    hf_row,
+                    num_spider_nodes,
+                    adiabat_tfunc,
                 )
+                if not ok:
+                    log.warning(
+                        'Equilibration iter %d/%d: adiabat re-solve failed; '
+                        'falling back to the linear-guess solve for this iteration.',
+                        i + 1,
+                        max_iter,
+                    )
+            if not ok:
                 _cmb_radius, spider_mesh_file = zalmoxis_solver(
                     config,
                     outdir,
@@ -2088,16 +2092,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
                     num_spider_nodes=num_spider_nodes,
                     temperature_function=None,
                 )
-        else:
-            _cmb_radius, spider_mesh_file = zalmoxis_solver(
-                config,
-                outdir,
-                hf_row,
-                num_spider_nodes=num_spider_nodes,
-                temperature_function=None,
-            )
 
-        _require_finite_structure(hf_row, f'equilibration iter {i + 1}/{max_iter} solve')
+            _require_finite_structure(hf_row, f'equilibration iter {i + 1}/{max_iter} solve')
 
         # Update M_mantle from Zalmoxis results (M_int and M_core are set
         # by zalmoxis_solver, but M_mantle is not). run_outgassing needs
@@ -2121,7 +2117,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
                     P_cmb_grid / 1e9,
                     P_cmb_grid_new / 1e9,
                 )
-                rebuilt = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid_new)
+                with interior_error_status(dirs):
+                    rebuilt = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid_new)
                 if rebuilt is not None:
                     adiabat_tfunc = rebuilt[0]
                     P_cmb_grid = P_cmb_grid_new
@@ -2163,7 +2160,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
 
     # 4. Regenerate SPIDER EOS tables with final composition
     if config.interior_energetics.module in ('spider', 'aragog'):
-        spider_tables = generate_spider_tables(config, outdir)
+        with interior_error_status(dirs):
+            spider_tables = generate_spider_tables(config, outdir)
         if spider_tables is not None:
             dirs['spider_eos_dir'] = spider_tables['eos_dir']
             dirs['spider_solidus_ps'] = spider_tables['solidus_path']
@@ -2591,11 +2589,13 @@ def _skip_aragog_call_energy(hf_row: dict) -> None:
 
 
 def _start_sets_status(exc: BaseException) -> bool:
-    """Whether ``Proteus.start`` gives the status: missing data (20) or a stopped run (25)."""
+    """Whether ``Proteus.start`` gives the status: 20 for missing data, an error of the file
+    system, a missing package or a resume with another settling law, 25 for a stopped run."""
+    from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
     from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
 
-    missing = isinstance(exc, (FileNotFoundError, ZalmoxisMissingEOSFilesError))
-    return missing or run_was_stopped(exc)
+    other = (OSError, ImportError, ZalmoxisMissingEOSFilesError, ResumeSeparationLawError)
+    return isinstance(exc, other) or run_was_stopped(exc)
 
 
 @contextmanager

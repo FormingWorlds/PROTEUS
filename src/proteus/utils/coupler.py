@@ -3453,7 +3453,6 @@ def set_directories(config: Config) -> dict[str, str]:
 
     # FWL data folder
     if os.environ.get('FWL_DATA') is None:
-        UpdateStatusfile(dirs, 20)
         raise EnvironmentError(
             'The FWL_DATA environment variable has not been set. '
             'See https://proteus-framework.org/PROTEUS/How-to/installation.html'
@@ -3466,7 +3465,6 @@ def set_directories(config: Config) -> dict[str, str]:
         # needed for atmosphere models 0 and 1
 
         if os.environ.get('RAD_DIR') is None:
-            UpdateStatusfile(dirs, 20)
             raise EnvironmentError(
                 'The RAD_DIR environment variable has not been set (required by AGNI/JANUS). '
                 'See https://proteus-framework.org/PROTEUS/How-to/installation.html'

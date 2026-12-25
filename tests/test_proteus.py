@@ -1132,6 +1132,24 @@ def test_match_ps_tables_to_mass_uses_the_tables_of_the_current_mass(
     assert p.directories.get('spider_liquidus_ps') == ('new/liq' if new else None)
 
 
+@pytest.mark.unit
+def test_an_error_of_the_tables_of_a_resumed_mass_records_status_21(tmp_path):
+    """Entropy tables that cannot be made for the restored planet mass leave status 21
+    (interior model), and the error goes on unchanged."""
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    p = _make_proteus_instance(tmp_path, struct_module='zalmoxis', interior_module='aragog')
+    p.directories['spider_eos_dir'] = 'old'
+    UpdateStatusfile(p.directories, 1)
+    error = RuntimeError('no entropy table for this mass')
+    tables = 'proteus.interior_struct.zalmoxis.generate_spider_tables'
+    with patch(tables, side_effect=error), pytest.raises(RuntimeError) as caught:
+        p._match_ps_tables_to_mass()
+    assert caught.value is error
+    assert ReadStatus(p.directories['output']) == 21
+    assert p.directories['spider_eos_dir'] == 'old'
+
+
 def _make_hf_df():
     """Minimal helpfile DataFrame for resume tests (>init_loops+1 rows)."""
     return pd.DataFrame(
@@ -1972,6 +1990,50 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
     gaps = zalmoxis_mesh_gaps(str(_saved_copy(tmp_path, row['Time'])), row)
     assert row['R_int'] == pytest.approx(6.4e6 + 50.0)
     assert gaps[:2] == pytest.approx((0.0, 0.0), abs=1e-6)
+
+
+@pytest.mark.unit
+def test_a_structure_update_of_the_loop_that_fails_records_status_21(tmp_path):
+    """An error that the structure update does not absorb ends the run, unchanged, with status
+    21: the structure belongs to the interior model."""
+    from proteus.utils.helper import ReadStatus
+
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.update_interval = 1.0
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['R_core'], hf_df['R_int'] = 3.4e6, 6.4e6
+    mesh = tmp_path / 'data' / 'zalmoxis_output.dat'
+    _write_mesh(mesh, 3.4e6, 6.4e6)
+    error = RuntimeError('Zalmoxis failed 3 times in a row')
+    stop = _stop_on_second_atmosphere_call()
+    with patch(_BASELINE_TARGET, side_effect=error) as update:
+        with pytest.raises(RuntimeError) as caught:
+            _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), stop)
+    assert caught.value is error
+    assert 'force' not in update.call_args.kwargs  # the update of the loop, not the baseline
+    assert ReadStatus(tmp_path) == 21
+
+
+@pytest.mark.unit
+def test_a_mantle_beyond_its_melting_curves_records_status_21(tmp_path):
+    """The check of the solver pressure after an interior step ends the run, unchanged, with the
+    status of the interior model."""
+    from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
+    from proteus.utils.helper import ReadStatus
+
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['R_core'], hf_df['R_int'] = 3.4e6, 6.4e6
+    mesh = tmp_path / 'data' / 'zalmoxis_output.dat'
+    _write_mesh(mesh, 3.4e6, 6.4e6)
+    error, stop = MeltingCurveRangeError('beyond'), _stop_on_second_atmosphere_call()
+    with patch('proteus.proteus.check_solver', side_effect=error) as check:
+        with pytest.raises(MeltingCurveRangeError) as caught:
+            _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), stop)
+    assert caught.value is error
+    assert check.call_count == 1
+    assert ReadStatus(tmp_path) == 21
 
 
 @pytest.mark.unit
@@ -3513,6 +3575,19 @@ _INIT_REFS = (0.0, 3000.0, 0.9)
 def _commit_refs(hf_row, refs):
     """Stand-in for the reference commit at the end of the structure update."""
     hf_row.update(zip(_STRUCT_REF_KEYS, refs))
+
+
+def test_a_structure_baseline_that_fails_records_status_21(tmp_path):
+    """An error of the one-time baseline solve goes on unchanged and leaves status 21."""
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    p = _make_baseline_proteus(tmp_path)
+    UpdateStatusfile(p.directories, 1)
+    error = RuntimeError('Zalmoxis failed 3 times in a row')
+    with patch(_BASELINE_TARGET, side_effect=error), pytest.raises(RuntimeError) as caught:
+        p._solve_structure_baseline_if_needed()
+    assert caught.value is error
+    assert ReadStatus(p.directories['output']) == 21
 
 
 def test_structure_baseline_fires_once_with_force_then_is_idempotent(tmp_path):
@@ -8441,3 +8516,86 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, s
         assert ds.dt_yr == pytest.approx(0.5)
         assert ds['planet_imag' if star else 'satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)
+
+
+@pytest.mark.unit
+def test_a_failed_load_records_status_20_only_in_a_named_folder(tmp_path):
+    """Over every type that `params.out.path` can have in a TOML file, or without the key,
+    the load error goes on unchanged, and status 20 goes to the folder that the run would use.
+    The path 'auto' (a new folder per run) and a path that the config refuses name none."""
+    import contextlib
+    import tomllib
+
+    import tomlkit
+    from helpers import PROTEUS_ROOT
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.config import structure_config
+    from proteus.proteus import failed_load_status
+    from proteus.utils.coupler import get_proteus_directories
+
+    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
+    config = tmp_path / 'run.toml'
+    name = st.text(st.characters(codec='utf-8', exclude_categories=['Cc', 'Cs']))
+    other = st.one_of(st.booleans(), st.integers(-9, 9), st.floats(), st.lists(name))
+
+    @settings(max_examples=150, deadline=None)
+    @given(out=st.one_of(name, other).map(lambda v: {'path': v}) | st.just({}) | other)
+    @example(out={'path': 'auto'})
+    @example(out={'path': ' '})
+    @example(out={'path': ' auto '})
+    @example(out={'path': '/data/run'})
+    @example(out={'path': True})
+    def check(out):
+        config.write_text(tomlkit.dumps({'params': {'out': out}}), encoding='utf-8')
+        error = ValueError('refused')
+        with patch('proteus.proteus.UpdateStatusfile') as write:
+            with pytest.raises(ValueError) as caught:
+                with failed_load_status(config):
+                    raise error
+        assert caught.value is error
+        folders = []
+        if isinstance(out, dict) and 'path' in out:
+            raw['params']['out']['path'] = out['path']
+            with contextlib.suppress(ValueError):
+                path = structure_config(raw, config).params.out.path
+                folders = [] if path == 'auto' else [get_proteus_directories(path)['output']]
+        written = [(c.args[0]['output'], c.args[1]) for c in write.call_args_list]
+        assert written == [(folder, 20) for folder in folders]
+
+    check()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('text', ['path = ', None], ids=['not-toml', 'no-file'])
+def test_a_failed_load_without_a_readable_config_keeps_its_error(tmp_path, text):
+    """A config file that is not TOML, or that is gone, names no folder: the error of the load
+    goes on and no status is written. A load that works writes none either."""
+    from proteus.proteus import failed_load_status
+
+    config = tmp_path / 'run.toml'
+    if text is not None:
+        config.write_text(text)
+    with patch('proteus.proteus.UpdateStatusfile') as write:
+        with pytest.raises(OSError, match='the load failed'):
+            with failed_load_status(config):
+                raise OSError('the load failed')
+        with failed_load_status(config):
+            pass
+    write.assert_not_called()
+
+
+@pytest.mark.unit
+def test_a_failed_load_reports_its_own_error_when_the_status_cannot_be_written(tmp_path):
+    """An output folder that cannot be written does not hide why the config was refused."""
+    from proteus.proteus import failed_load_status
+
+    config = tmp_path / 'run.toml'
+    config.write_text(f'[params.out]\npath = "{tmp_path / "run"}"\n')
+    denied = PermissionError(13, 'read-only folder')
+    with patch('proteus.proteus.UpdateStatusfile', side_effect=denied) as write:
+        with pytest.raises(ValueError, match='mass_tot must be > 0'):
+            with failed_load_status(config):
+                raise ValueError('mass_tot must be > 0')
+    assert write.call_count == 1

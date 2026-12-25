@@ -553,6 +553,22 @@ def test_serve_records_status_25_when_sigterm_stops_a_run(monkeypatch, tmp_path)
     assert ReadStatus(tmp_path) == 25
 
 
+def test_serve_records_status_20_when_the_config_does_not_load(tmp_path):
+    """A job whose config is refused leaves status 20 in its output folder, as `proteus start`
+    does, and the process answers with the reason."""
+    config = tmp_path / 'bad.toml'
+    config.write_text(f'[params.out]\npath = "{tmp_path / "run"}"\n')  # no config_version
+    request_r, request_w = os.pipe()
+    reply_r, reply_w = os.pipe()
+    with os.fdopen(request_w, 'w') as requests:
+        requests.write(json.dumps({'config': str(config)}) + '\n')
+    serve(request_r, reply_w)
+    with os.fdopen(reply_r) as replies:
+        answer = json.loads(replies.read())
+    assert 'Invalid configuration' in answer['error']
+    assert ReadStatus(tmp_path / 'run') == 20
+
+
 def _serve_jobs(monkeypatch, tmp_path, start, names, replies=None):
     """Run `serve` over one job per name with `start` as the run; return the folders run.
     ``replies``, when given, receives each reply `serve` wrote, read without waiting."""
