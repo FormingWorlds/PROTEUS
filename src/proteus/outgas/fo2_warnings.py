@@ -119,7 +119,7 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     if module not in ('calliope', 'atmodeller'):
         return
     called = _column(hf_all.get('outgas_called'), len(hf_all)) > 0
-    if buffer not in BUFFER_T_RANGE_K:
+    if buffer == 'oneill':
         if called[-1] and not called[:-1].any():
             log.warning(
                 "outgas.iw_buffer = 'oneill' is O'Neill & Eggins (2002, Chem. Geol. 186, 151), "

@@ -671,26 +671,31 @@ def restore_vapour_offset(config: Config, hf_all: pd.DataFrame) -> None:
 
     ``fO2_vapourise_shift_IW_derived`` is ``fO2_vapourise_derived`` [log10 bar] less the
     buffer at ``T_magma`` of the solve [K]. A row without a new solve carries both columns
-    of an earlier row, so it takes the temperature of the row where that fO2 first stands.
+    of an earlier row. A row is a new solve when its fO2 changes or when its offset fits a
+    buffer at its own ``T_magma``; any other row takes the temperature of the solve before it.
     Rows more than ``IW_OFFSET_ATOL_DEX`` from ``outgas.iw_buffer`` are replaced in place,
     with 1 log line that names the buffer they were relative to. The absolute fO2 and the
     rows without rock vapour do not change, and a second call finds nothing to replace.
     """
-    column, fO2 = 'fO2_vapourise_shift_IW_derived', hf_all['fO2_vapourise_derived']
-    vapour = fO2 != 0.0
-    T = hf_all['T_magma'].where(fO2 != fO2.shift()).ffill()[vapour]
+    column = 'fO2_vapourise_shift_IW_derived'
+    vapour = (hf_all['fO2_vapourise_derived'] != 0.0) | (hf_all[column] != 0.0)
+    fO2, stored, T = hf_all.loc[vapour, ['fO2_vapourise_derived', column, 'T_magma']].T.values
 
-    def offsets(model: str) -> pd.Series:
-        return fO2[vapour] - T.map(OxygenFugacity(model))
+    def offsets(buffer: str) -> np.ndarray:
+        return fO2 - [OxygenFugacity(buffer)(t) for t in T]
 
-    def off(model: str) -> pd.Series:
-        return (hf_all.loc[vapour, column] - offsets(model)).abs() > IW_OFFSET_ATOL_DEX
+    def fits(buffer: str) -> np.ndarray:
+        return np.abs(stored - offsets(buffer)) <= IW_OFFSET_ATOL_DEX
 
-    stale = off(config.outgas.iw_buffer)
+    solve = np.diff(fO2, prepend=np.nan) != 0.0
+    solve |= np.any([fits(buffer) for buffer in IW_BUFFERS], axis=0)
+    T = pd.Series(T).where(solve).ffill().to_numpy()
+    stale = ~fits(config.outgas.iw_buffer)
     if not stale.any():
         return
-    held = next((m for m in IW_BUFFERS if not off(m)[stale].any()), 'an unknown buffer')
-    hf_all.loc[stale.index[stale], column] = offsets(config.outgas.iw_buffer)[stale]
+    unknown = 'a buffer that this CALLIOPE does not have'
+    held = next((b for b in IW_BUFFERS if fits(b)[stale].all()), unknown)
+    hf_all.loc[vapour, column] = np.where(stale, offsets(config.outgas.iw_buffer), stored)
     log.info(
         'Resume: fO2_vapourise_shift_IW_derived of %d rows changed from %s to %s',
         stale.sum(),

@@ -11,10 +11,10 @@ from ._converters import none_if_none
 # atmodeller names a species by its Hill formula; these PROTEUS gases differ.
 _ATMODELLER_NAME = {'NH3': 'H3N', 'SO2': 'O2S'}
 
-# Iron-wüstite buffers of CALLIOPE for outgas.iw_buffer; the first 2 are the Hirschmann (2021)
-# fit and equal each other at 1 bar.
-IW_BUFFERS = ('sastre27', 'hirschmann', 'fischer', 'oneill')
-H21_BUFFERS = IW_BUFFERS[:2]
+# Iron-wüstite buffers of CALLIOPE for outgas.iw_buffer; both names of H21_BUFFERS give the
+# Hirschmann (2021) fit at 1 bar.
+H21_BUFFERS = ('sastre27', 'hirschmann')
+IW_BUFFERS = (*H21_BUFFERS, 'fischer', 'oneill')
 
 
 def _key(default=None):

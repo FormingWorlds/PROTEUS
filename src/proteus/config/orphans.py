@@ -181,7 +181,7 @@ def find_key_problems(
         # Build a dotted path
         full_path = f'{path}.{key}' if path else key
 
-        if full_path in IGNORED_KEYS:
+        if full_path in IGNORED_KEYS and '.' not in key:
             warnings.warn(
                 f'{full_path} is ignored: {IGNORED_KEYS[full_path]}; remove the key.',
                 FutureWarning,

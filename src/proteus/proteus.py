@@ -85,7 +85,7 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _check_resume_oxygen(start):
+def _check_resume_redox(start):
     """Refuse a change of oxygen law or IW buffer before the run can overwrite its saved status."""
 
     @functools.wraps(start)
@@ -747,7 +747,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_check_resume_oxygen
+    @_check_resume_redox
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
