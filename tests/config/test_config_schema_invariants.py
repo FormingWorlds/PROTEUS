@@ -31,13 +31,17 @@ validator had ZERO test coverage at the time.
 
 from __future__ import annotations
 
+import copy
 import importlib
 import logging
 import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import attrs
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.config._config import (
@@ -1263,32 +1267,9 @@ def test_parameterized_excludes_accretion_ignores_other_orbit_models(model):
 
 
 # ---------------------------------------------------------------------------
-# sp0d_obliqua_degree_mismatch: sp0d's scalar Imk2 is only ever meaningful
-# for Obliqua's degree-2 output; run_orbit zeroes it for any other degree.
+# sp0d_obliqua_degree_mismatch: sp0d reads the degree-2 scalar Imk2, and the
+# 1-D models apply degree-2 rates to every Love number that they select.
 # ---------------------------------------------------------------------------
-@pytest.mark.unit
-def test_sp0d_obliqua_degree_mismatch_rejects_higher_degree():
-    """sp0d + Obliqua configured for a non-degree-2 spectrum must raise:
-    run_orbit would silently zero hf_row['Imk2'] every iteration, freezing
-    sp0d's eccentricity evolution rather than reflecting the requested
-    degree(s)."""
-    instance = _make_config_instance(
-        **{
-            'orbit.module': 'obliqua',
-            'orbit.star_planet_model': 'sp0d',
-        }
-    )
-    instance.orbit.obliqua = SimpleNamespace(n=[2, 3])
-    with pytest.raises(ValueError, match=r'sp0d') as excinfo:
-        sp0d_obliqua_degree_mismatch(instance, None, None)
-    # Discrimination: the message must name obliqua.n == [2] as the reason,
-    # not just "sp0d is bad", so the user knows what to change (n, or the
-    # model), and must name sp1d as the alternative to switch to.
-    msg = str(excinfo.value).lower()
-    assert 'n == [2]' in msg
-    assert 'sp1d' in msg  # names the model to switch to
-
-
 @pytest.mark.unit
 def test_sp0d_obliqua_degree_mismatch_warns_but_passes_for_degree_two(caplog):
     """sp0d + Obliqua configured for exactly n=[2] is accepted (Imk2 is a
@@ -1308,29 +1289,82 @@ def test_sp0d_obliqua_degree_mismatch_warns_but_passes_for_degree_two(caplog):
     assert any('sp1d' in rec.message.lower() for rec in caplog.records)
 
 
+_DEGREE_TWO_MODELS = ('sp0d', 'sp1d', 'ps1d', 'ps1d_evec')
+_OTHER_ENTRIES = st.one_of(
+    st.integers(), st.floats(allow_nan=True), st.booleans(), st.text(max_size=3), st.none()
+)
+
+
+@pytest.fixture(scope='module')
+def obliqua_config():
+    """Config of the Earth-Moon tutorial, which has an Obliqua orbit."""
+    return read_config_object('input/tutorials/tutorial_earth_moon.toml')
+
+
+def _with_obliqua_orbit(config, model, degrees):
+    """Return a validated copy of the config with this Obliqua orbit."""
+    star = model in ('sp0d', 'sp1d')
+    config = copy.deepcopy(config)
+    orbit = config.orbit
+    orbit.module, orbit.perturber = 'obliqua', 'star' if star else 'satellite'
+    orbit.star_planet_model = model if star else None
+    orbit.planet_satellite_model = None if star else model
+    orbit.axial_period = None if model == 'sp0d' else 10.0
+    orbit.obliqua.n = degrees
+    attrs.validate(config)
+    return config
+
+
 @pytest.mark.unit
-def test_sp0d_obliqua_degree_mismatch_passes_for_sp1d_regardless_of_degree():
-    """The restriction is sp0d-specific: sp1d consumes Obliqua's per-mode
-    Love-number spectrum directly (not a collapsed scalar Imk2), so a
-    non-degree-2 configuration is fine there. Discriminates that the
-    validator keys on star_planet_model=='sp0d', not merely on
-    module=='obliqua'."""
-    instance = _make_config_instance(
-        **{
-            'orbit.module': 'obliqua',
-            'orbit.star_planet_model': 'sp1d',
-        }
-    )
-    instance.orbit.obliqua = SimpleNamespace(n=[2, 3])
-    sp0d_obliqua_degree_mismatch(instance, None, None)
-    assert instance.orbit.star_planet_model == 'sp1d'
+@pytest.mark.parametrize('model', _DEGREE_TWO_MODELS)
+@pytest.mark.parametrize('degrees', [[3], [2, 3], [3, 2], [2, 2], []])
+def test_degree_two_models_refuse_other_tidal_degrees(obliqua_config, model, degrees):
+    """sp0d loses its Imk2, and a 1-D model puts a degree-3 Love number in its degree-2 rates.
+
+    The message names the setting, the model and an orbit choice that takes every degree.
+    """
+    star = model in ('sp0d', 'sp1d')
+    choice = 'star_planet_model' if star else 'planet_satellite_model'
+    other = 'none' if star else 'ps0d'
+    with pytest.raises(ValueError) as excinfo:
+        _with_obliqua_orbit(obliqua_config, model, degrees)
+    message = str(excinfo.value)
+    assert f'{model!r}' in message
+    assert 'orbit.obliqua.n = [2]' in message
+    assert f'got {degrees}' in message
+    assert f"orbit.{choice} = '{other}'" in message
+
+
+@pytest.mark.unit
+@settings(derandomize=True, deadline=None)
+@given(
+    model=st.sampled_from(_DEGREE_TWO_MODELS),
+    degrees=st.lists(st.one_of(st.just(2), _OTHER_ENTRIES), max_size=3),
+)
+def test_degree_two_models_accept_degree_two_alone(obliqua_config, model, degrees):
+    """Only a list with the single entry 2 loads, whatever the type of the entries."""
+    if len(degrees) == 1 and degrees[0] == 2:
+        config = _with_obliqua_orbit(obliqua_config, model, degrees)
+        assert config.orbit.obliqua.n == [2]
+    else:
+        with pytest.raises(ValueError, match='degree-2'):
+            _with_obliqua_orbit(obliqua_config, model, degrees)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('model', ['ps0d', None])
+def test_orbits_that_read_only_the_heat_accept_other_degrees(obliqua_config, model):
+    """ps0d and a fixed orbit take the heat of Obliqua, which adds all degrees."""
+    config = _with_obliqua_orbit(obliqua_config, model, [2, 3])
+    assert config.orbit.obliqua.n == [2, 3]
+    assert config.orbit.planet_satellite_model == model
 
 
 @pytest.mark.unit
 def test_sp0d_obliqua_degree_mismatch_passes_when_module_is_not_obliqua():
     """sp0d with a non-Obliqua tides module (e.g. lovepy) never reads
     orbit.obliqua.n at all -- must not raise regardless of its value,
-    confirming the check is gated on module=='obliqua' first."""
+    confirming that the check depends on module=='obliqua' first."""
     instance = _make_config_instance(
         **{
             'orbit.module': 'lovepy',
