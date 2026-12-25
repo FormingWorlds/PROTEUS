@@ -30,6 +30,7 @@ import logging
 import numpy as np
 
 from proteus.outgas.common import VOLATILE_ELEMENT_STOICH, set_element_ratios
+from proteus.outgas.trap_bookkeeping import set_species_totals
 from proteus.utils.constants import (
     element_list,
     element_mmw,
@@ -242,6 +243,7 @@ def apply_frozen_debit(hf_row: dict) -> None:
         hf_row[f'{g}_mol_atm'] = mol[g]
         hf_row[f'{g}_vmr'] = x
         hf_row[f'{g}_bar'] = x * hf_row['P_surf']
+    set_species_totals(hf_row)
     graphite = float(debit.get('graphite_kg', 0.0))
     applied = debit.get('applied_kg', {})
     for e in vol_element_list:

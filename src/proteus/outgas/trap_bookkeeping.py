@@ -18,7 +18,7 @@ import numpy as np
 
 from proteus.outgas.common import VOLATILE_ELEMENT_STOICH, element_masses_from_species
 from proteus.outgas.compaction import BRANCH_GUARD, BRANCH_NONE
-from proteus.utils.constants import noble_gases, vol_element_list, vol_list
+from proteus.utils.constants import noble_gases, vol_element_list, vol_gas_list, vol_list
 from proteus.utils.helper import eval_gas_mmw
 
 if TYPE_CHECKING:
@@ -276,8 +276,21 @@ def shift_reservoir(hf_row: dict, key: str, delta: float) -> None:
 
 
 def reservoir_sum(hf_row: dict, name: str, unit: str) -> float:
-    """Atmosphere plus melt plus solid for one species, in ``kg`` or ``mol``."""
-    return sum(float(hf_row.get(f'{name}_{unit}_{r}', 0.0)) for r in ('atm', 'liquid', 'solid'))
+    """Atmosphere, melt, solid and sealed inventory of one species, in ``kg`` or ``mol``."""
+    reservoirs = ('atm', 'liquid', 'solid', 'sealed')
+    return sum(float(hf_row.get(f'{name}_{unit}_{r}', 0.0)) for r in reservoirs)
+
+
+def set_species_totals(hf_row: dict) -> None:
+    """Set the totals [kg, mol] of each volatile and noble gas to the sum of its reservoirs.
+
+    Rock vapour keeps totals of 0, because its mass is in ``M_vaps``. The mass total of a
+    noble gas is also its element total, which escape sets.
+    """
+    for s in vol_gas_list:
+        hf_row[f'{s}_mol_total'] = reservoir_sum(hf_row, s, 'mol')
+        if s not in noble_gases:
+            hf_row[f'{s}_kg_total'] = reservoir_sum(hf_row, s, 'kg')
 
 
 def species_carried(hf_row: dict, species: str) -> bool:
