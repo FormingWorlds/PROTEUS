@@ -503,6 +503,36 @@ def test_impact_grows_the_planet_by_the_impactor_mass_and_re_solves(monkeypatch)
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_tides_of_the_impact_step_see_the_molten_mantle(monkeypatch):
+    """The tidal call of the impact step reads the porosity, the moduli, the viscosity and the
+    permeability of the mantle. They are those of the melt, not of the solid mantle that the
+    impact melted."""
+    from proteus.accretion.wrapper import apply_impact
+    from proteus.interior_energetics.common import Interior_t
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    handler = _impact_handler()
+    config = handler.config
+    config.interior_energetics.rheology_elastic_prf = 'kervazo'
+    config.interior_energetics.grain_size = 1e-3
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua = SimpleNamespace(solid=SimpleNamespace(porosity_thresh=0.03))
+    mantle, melt = Interior_t(2), Interior_t(2)
+    melt.phi[:] = 1.0
+    for interior in (mantle, melt):
+        interior.update_rheology(visc=True, config=config)
+    assert mantle.shear[0] > 1e6 * melt.shear[0]
+    handler.interior_o = mantle
+
+    apply_impact(handler, _impact_event())
+    for name in ('phi', 'porosity', 'visc', 'shear', 'bulk', 'bulk_visc', 'perm'):
+        assert getattr(mantle, name) == pytest.approx(getattr(melt, name), rel=1e-12), name
+
+
+@pytest.mark.unit
 def test_impact_on_a_crystallised_planet_reopens_outgassing(monkeypatch):
     """A re-melting impact clears the one-way solidification latch.
 
