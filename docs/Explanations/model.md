@@ -105,7 +105,7 @@ Bower et al. (2018)[^cite-bower2018] add a second flux for the melt that the sam
 
 The setting `interior_energetics.trans_mixing` adds the mixing flux. When you leave it unset, the value depends on the module:
 
-- **Aragog**: `false`. The heat flux is the law above.
+- **Aragog**: `false`. The heat flux is the law above. A file with `trans_mixing = true` still runs with the mixing flux, and the log of the run gives 1 warning that says so.
 - **SPIDER**: `true`. SPIDER keeps the sum of both fluxes by default, because its runs reproduce Bower et al. (2018).
 
 So an Aragog run and a SPIDER run with default settings do not have the same heat flux in the mush. Set the same value in both to compare the 2 codes. A resumed run must keep the value that it was written with ([Resume stops on a separation law](../How-to/troubleshooting.md#resume-stops-on-a-separation-law)).
