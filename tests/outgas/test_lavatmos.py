@@ -246,6 +246,38 @@ def test_run_vapourisation_combines_into_single_composition(tmp_path, monkeypatc
 
 
 @pytest.mark.physics_invariant
+def test_run_vapourisation_gas_moles_follow_the_molar_mass_of_each_gas(tmp_path, monkeypatch):
+    """Each gas holds its mass over its own molar mass, and its mole share is its mixing ratio.
+
+    The gas has a mean molar mass of 30 g/mol. The mean in place of the molar mass of the
+    gas gives 1.47 times the CO2 and 0.6 times the H2O. The melt holds CO2 as well, so the
+    planet total must be the sum of the gas and the melt.
+    """
+    (tmp_path / 'input' / 'lava_compositions').mkdir(parents=True)
+    hf_row = _make_hf_row()
+    hf_row['CO2_kg_liquid'], hf_row['CO2_mol_liquid'] = 4.4e18, 1.0e20
+    fracs = {'H': 0.0, 'C': 0.0, 'N': 0.0, 'S': 0.0, 'O': 0.1, 'Fe': 0.6, 'Mg': 0.3}
+    _install_common_mocks(monkeypatch, fracs, tmp_path)
+    vmr = {'CO2': 0.45, 'H2O': 0.5, 'O2': 0.05}
+    fake = _fake_run_lavatmos_factory(2.0, 30.0, vmr['CO2'], vmr['H2O'], vmr['O2'])
+    monkeypatch.setattr(lavatmos_mod, 'run_lavatmos', fake)
+
+    lavatmos_mod.run_vapourisation(
+        {'output': str(tmp_path)}, config=_magma_config(), hf_row=hf_row, first_iter=True
+    )
+
+    column = 2.0e5 * 4.0 * np.pi * hf_row['R_int'] ** 2 / hf_row['gravity']  # kg
+    moles = column / 0.030
+    for gas, molar_mass in (('CO2', 0.044), ('H2O', 0.018), ('O2', 0.032)):
+        assert hf_row[f'{gas}_mol_atm'] == pytest.approx(vmr[gas] * moles, rel=1e-12), gas
+        assert hf_row[f'{gas}_kg_atm'] / hf_row[f'{gas}_mol_atm'] == pytest.approx(
+            molar_mass, rel=1e-12
+        ), gas
+    assert hf_row['CO2_mol_total'] == pytest.approx(0.45 * moles + 1.0e20, rel=1e-12)
+    assert hf_row['H2O_mol_total'] == 0.0  # the rock vapour of this roster
+
+
+@pytest.mark.physics_invariant
 def test_run_vapourisation_clamps_negative_P_vap(tmp_path, monkeypatch):
     """When the FastChem total falls below the volatile input pressure, the
     rock-vapour pressure would be negative; it is clamped to zero and P_vol is

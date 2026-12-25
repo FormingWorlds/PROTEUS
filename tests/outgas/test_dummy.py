@@ -245,6 +245,33 @@ def test_dummy_outgas_vmr_single_species():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('melt', [0.0, 0.3, 1.0])
+def test_dummy_outgas_mixing_ratios_are_mole_shares(melt):
+    """Each mixing ratio is the share of the moles, and the pressures follow Dalton's law.
+
+    5 mol of H per mol of C, 0.5 of N and 0.25 of S make 2.5 : 1 : 0.25 : 0.25 mol of
+    H2O, CO2, N2 and SO2. The share of the mass would give CO2 0.39 in place of 0.25.
+    """
+    c_mol = 1.0e21
+    budget = {'H': 5 * 1.008e-3, 'C': 12.011e-3, 'N': 0.5 * 14.007e-3, 'S': 0.25 * 32.060e-3}
+    hf_row = _make_hf_row(
+        **{f'{e}_kg': kg * c_mol for e, kg in budget.items()}, Phi_global=melt
+    )
+    _run(hf_row)
+
+    moles = {'H2O': 2.5, 'CO2': 1.0, 'N2': 0.25, 'SO2': 0.25}
+    column = sum(hf_row[f'{s}_kg_atm'] for s in moles)
+    assert hf_row['P_surf'] == pytest.approx(column * _g / _area * 1e-5, rel=1e-12)
+    for s, n in moles.items():
+        assert hf_row[f'{s}_vmr'] == pytest.approx(n / 4.0, rel=1e-4), s
+        assert hf_row[f'{s}_bar'] == pytest.approx(n / 4.0 * hf_row['P_surf'], rel=1e-4), s
+    assert hf_row['atm_kg_per_mol'] == pytest.approx(
+        column / sum(hf_row[f'{s}_mol_atm'] for s in moles), rel=1e-12
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_dummy_outgas_vmr_sum_to_one():
     """VMRs must sum to 1.0 when P_surf > 0.
 
@@ -301,24 +328,19 @@ def test_dummy_outgas_mmw_single_species():
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_dummy_outgas_mmw_multi_species():
-    """Multi-species atmosphere: MMW = sum(VMR_i * M_i), analytically verified.
+    """Multi-species atmosphere: MMW = mass of the gas over its moles.
 
-    Two-species mixture: closed-form linear combination of molar masses
-    weighted by VMR. The result must lie between the lightest and
-    heaviest component (boundedness invariant).
+    Two-species mixture, worked out from the element budgets. The result must lie
+    between the lightest and heaviest component (boundedness invariant).
     """
     hf_row = _make_hf_row(H_kg=1e20, C_kg=1e19, N_kg=0, S_kg=0, Phi_global=0.0)
     _run(hf_row)
 
-    # With H and C only (Phi=0): H2O + CO2
+    # With H and C only (Phi=0): the mass of H2O + CO2 over their moles
     _, H2O_kg = _expected_species_kg(1e20, 'H')
     _, CO2_kg = _expected_species_kg(1e19, 'C')
-    P_H2O = H2O_kg * _g / _area * 1e-5
-    P_CO2 = CO2_kg * _g / _area * 1e-5
-    P_total = P_H2O + P_CO2
-    vmr_H2O = P_H2O / P_total
-    vmr_CO2 = P_CO2 / P_total
-    expected_mmw = vmr_H2O * eval_gas_mmw('H2O') + vmr_CO2 * eval_gas_mmw('CO2')
+    n_H2O, n_CO2 = H2O_kg / eval_gas_mmw('H2O'), CO2_kg / eval_gas_mmw('CO2')
+    expected_mmw = (H2O_kg + CO2_kg) / (n_H2O + n_CO2)
     assert hf_row['atm_kg_per_mol'] == pytest.approx(expected_mmw, rel=1e-8)
     # Boundedness invariant: the MMW of a mixture is bracketed by the
     # endmember molar masses. A regression that summed without weighting
