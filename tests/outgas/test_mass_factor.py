@@ -126,7 +126,7 @@ def test_a_row_without_the_columns_reads_as_a_flat_layer():
 @example(value=-1.0)
 def test_a_stored_factor_that_is_no_factor_stops_the_run(key, value):
     """A negative or non-finite factor of a damaged helpfile would give negative or undefined
-    pressures. The step stops with the name of the column and leaves the row as it was."""
+    pressures. The step stops, names the 2 columns and leaves the row as it was."""
     row = _row() | {key: value}
     before = dict(row)
     with pytest.raises(ValueError, match=key):

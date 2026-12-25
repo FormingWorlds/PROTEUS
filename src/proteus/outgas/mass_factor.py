@@ -20,8 +20,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-_PRESSURES = ('P_surf', 'P_vol', 'P_vap', *(f'{s}_bar' for s in gas_list))
-
 
 def _flat_layer_reason(config: Config) -> str:
     """Why every row of this run uses a flat layer; empty when the run uses the shell."""
@@ -45,12 +43,13 @@ def log_mass_rule(config: Config) -> None:
     )
 
 
-def _stored_factor(hf_row: dict, key: str) -> float:
-    """Factor [1] of a helpfile row; a missing value or 0 is no record, the flat layer."""
-    factor = float(hf_row.get(key, 0.0))
+def _valid_factor(factor: float) -> float:
+    """Check a mass factor [1] of the helpfile; 0 is no record and gives 1, the flat layer."""
     if not 0.0 <= factor < math.inf:
-        raise ValueError(f'{key} = {factor} in the helpfile is not a gas mass factor')
-    return factor or 1.0
+        raise ValueError(
+            f'atm_mass_factor or atm_mass_factor_used is {factor} in the helpfile, no gas mass factor'
+        )
+    return float(factor) or 1.0
 
 
 def column_factor(config: Config, hf_row: dict) -> float:
@@ -61,7 +60,7 @@ def column_factor(config: Config, hf_row: dict) -> float:
     """
     if _flat_layer_reason(config) or hf_row.get('atm_extended', 0.0) != 0.0:
         return 1.0
-    return _stored_factor(hf_row, 'atm_mass_factor')
+    return _valid_factor(hf_row.get('atm_mass_factor', 0.0))
 
 
 def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
@@ -81,7 +80,7 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
         Whether the run is in its init stage. A new factor then clears ``O_kg_seed``: the
         oxygen budget is seeded again, and the run starts at the configured fO2.
     """
-    old = _stored_factor(hf_row, 'atm_mass_factor_used')
+    old = _valid_factor(hf_row.get('atm_mass_factor_used', 0.0))
     new = column_factor(config, hf_row)
     if not (initial or hf_row.get('atm_mass_factor_used') or _flat_layer_reason(config)):
         log.warning(
@@ -92,8 +91,10 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
     hf_row['atm_mass_factor_used'] = new
     if new == old:
         return
-    for key in _PRESSURES:
+    for key in ('P_surf', 'P_vol', 'P_vap'):
         hf_row[key] = float(hf_row.get(key, 0.0)) * old / new
+    for s in gas_list:
+        hf_row[f'{s}_bar'] = float(hf_row.get(f'{s}_bar', 0.0)) * old / new
     if initial:
         hf_row['O_kg_seed'] = 0.0
 
@@ -103,4 +104,4 @@ def gas_gravity(hf_row: dict) -> float:
 
     ``gravity`` over the mass factor of this step (``atm_mass_factor_used``).
     """
-    return float(hf_row['gravity']) / _stored_factor(hf_row, 'atm_mass_factor_used')
+    return float(hf_row['gravity']) / _valid_factor(hf_row.get('atm_mass_factor_used', 0.0))

@@ -6,7 +6,7 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.0 to 3.1: ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces. ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
 - 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum by default. If an AGNI or grid file omits ``atmos_clim.continua``, the tool writes nothing for it and prints a notice that AGNI results change.
 - 3.2 to 3.3: pin the fixed IW offset with ``planet.fO2_source = "user_constant"``.
-- 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
+- 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar. It also writes ``outgas.spherical_mass = false``, the gas mass of a flat layer, which every earlier version used.
 
 The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
@@ -40,7 +40,11 @@ STEPS = (
         {'atmos_clim.spectral_group': 'Honeyside', 'atmos_clim.spectral_bands': '48'},
     ),
     ('3.2', '3.3', {'planet.fO2_source': 'user_constant'}),
-    ('3.3', '3.4', {'atmos_clim.agni.psurf_thresh': 0.1}),
+    (
+        '3.3',
+        '3.4',
+        {'atmos_clim.agni.psurf_thresh': 0.1, 'outgas.spherical_mass': False},
+    ),
 )
 OLDEST_VERSION, NEW_VERSION = STEPS[0][0], STEPS[-1][1]
 
