@@ -131,6 +131,7 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         'src/proteus/orbit/resume.py::save_orbit:dynamic key key',
         "src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key f'{el}_kg_{r}'",
         'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key k',
+        "src/proteus/outgas/water_layer.py::_split_row:dynamic key f'{gas}_{part}'",
         'src/proteus/plot/cpl_global.py::plot_global:dynamic key k',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key ecc_col',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key sma_col',
