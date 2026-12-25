@@ -198,8 +198,8 @@ for arbitrary eccentricity and tidal mode.
 | `visc_sus` | float | `500000.0` | Solidus viscosity \[Pa s\]. Must be > 0. |
 | `n` | list | `[2]` | Power of the radial factor (r/a)^n. |
 | `m` | list | `[0, 2]` | Tidal harmonic (m=2 semidiurnal, m=1 diurnal). |
-| `k_min` | int or Literal | `"none"` | Minimum Fourier index in mean anomaly (adaptive spectrum). |
-| `k_max` | int or Literal | `"none"` | Maximum Fourier index in mean anomaly (adaptive spectrum). |
+| `k_min` | int or Literal | `"none"` | Lowest harmonic index k of the response. With "none", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key. |
+| `k_max` | int or Literal | `"none"` | Highest harmonic index k of the response. With "none", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key. |
 | `evection_padding_factor` | float | `2.0` | Safety multiplier on the linear look-ahead eccentricity padding applied to Obliqua's own adaptive k-range selection. Must be >= 0. |
 | `material_mu` | str | `"andrade"` | Rheology model for complex shear modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |
 | `material_k` | str | `"andrade"` | Rheology model for complex bulk modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |
@@ -210,7 +210,7 @@ for arbitrary eccentricity and tidal mode.
 | `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). The two-phase "fluid1d-relax" is not available yet. Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"`. |
 <!-- END GENERATED: config-table [orbit.obliqua] -->
 
-A wider [Hansen range](../../Explanations/orbit.md#hansen-coefficients) increases the cost of the Obliqua response.
+A wider [harmonic range](../../Explanations/orbit.md#harmonics-in-the-tidal-response) increases the cost of the Obliqua response.
 At eccentricity 0.95, orders 0 and 2 over $-1062 \leq k \leq 1432$ give 4990 modes.
 For a uniform sphere with 3 solid layers, one `solid1d` call took 43.9 s on a Mac Studio (median of 3 calls after initialisation).
 With 99 layers, 5 maps of 64-bit values on a $10 \times 18$ grid would require $5 \times 4990 \times 99 \times 10 \times 18 \times 8$ bytes (3.31 GiB) for the maps alone.
@@ -270,6 +270,7 @@ Cross-field constraints enforced when the config file loads:
 - The high-eccentricity law circularises at fixed orbital angular momentum, which can only shrink the orbit, so its final semi-major axis must not exceed the initial one, orbit.semimajoraxis.
 - Star-planet orbital evolution and the planet-satellite model are mutually exclusive.
 - sp0d's closed-form is by definition the n=2 Love number. Obliqua can compute arbitrary tidal degree(s), block the mismatch.
+- The planet's tidal spectrum must be forced by the body whose orbit it evolves.
 - sp0d and parameterized evolve no spin, so the planet stays synchronous and orbit.axial_period must be unset; see "Star-planet models" in docs/Explanations/orbit.md.
 - A bolometric scaling other than 1 requires bol_scale_start and a positive duration.
 - Validate MORS settings: positive age, spectrum-source requirements, and rotation set by exactly one of percentile or period.

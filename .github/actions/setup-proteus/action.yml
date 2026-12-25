@@ -746,11 +746,11 @@ runs:
     # 9. FWL_DATA cache + smoke / full data download
     # ------------------------------------------------------------------
 
-    - name: Read the shared data pins from the installed fwl-io
+    - name: Read the shared, MORS and PROTEUS data pins
       id: data-key
       shell: bash -el {0}
       run: |
-        fwl-io cache key --provider fwl-io-shared --prefix pins-
+        fwl-io cache key --provider fwl-io-shared --provider mors --provider proteus --prefix pins-
         grep -q '^key=pins-.' "$GITHUB_OUTPUT"
 
     # The key combines the OS, smoke or full data, both PROTEUS manifests and
