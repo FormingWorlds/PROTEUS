@@ -84,6 +84,10 @@ def test_a_thin_atmosphere_ends_at_the_stop_pressure(run, name):
     gone = deleted * (1.0 + 2.0 * 15.999 / 32.06)
     closed = held + hf['esc_kg_cumulative'].to_numpy() + gone
     np.testing.assert_allclose(closed, closed[0], rtol=1e-12)
+    # Each step credits what it adds to the cumulative loss, no more and no less.
+    credit, total = hf['esc_step_kg'].to_numpy(), hf['esc_kg_cumulative'].to_numpy()
+    assert credit.max() > 0.0
+    np.testing.assert_allclose(np.diff(total), credit[1:], rtol=0, atol=np.spacing(total[-1]))
     m_atm = hf['M_atm'].to_numpy()
     assert (np.diff(gone) / m_atm[:-1]).max() <= 0.01
     if name != 'molten':  # no melt gives gas back

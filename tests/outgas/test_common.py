@@ -21,8 +21,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from proteus.outgas.common import expected_keys, set_element_ratios
-from proteus.utils.constants import element_list, gas_list, noble_gases
+from proteus.outgas.common import (
+    RETURN_FACTOR,
+    VOLATILE_ELEMENT_STOICH,
+    expected_keys,
+    set_element_ratios,
+    solve_threshold,
+)
+from proteus.utils.constants import element_list, element_mmw, gas_list, noble_gases
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -259,3 +265,41 @@ def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget():
         assert got == (module == 'atmodeller' and source == 'from_O_budget')
 
     check()
+
+
+@pytest.mark.parametrize('element', 'HCNSO')
+def test_an_element_returns_above_a_higher_threshold_than_it_leaves(element):
+    """An element with any gas in the last row leaves at the threshold itself; without one it
+    returns above ``RETURN_FACTOR`` times the threshold. A gas of another element does not
+    count, nor does a gas that the caller names as no sign of the element."""
+    gases = [s for s, atoms in VOLATILE_ELEMENT_STOICH.items() if element in atoms]
+    row = {f'{s}_bar': 0.0 if s in gases else 10.0 for s in VOLATILE_ELEMENT_STOICH}
+    assert solve_threshold(row, element, 1.0e15) == RETURN_FACTOR * 1.0e15
+    assert solve_threshold({}, element, 1.0e15) == RETURN_FACTOR * 1.0e15
+    for s in gases:
+        for bar in (1.0e-300, 5.0, float('nan')):  # an unreadable pressure is no absence
+            assert solve_threshold(row | {f'{s}_bar': bar}, element, 1.0e15) == 1.0e15
+        assert solve_threshold(row | {f'{s}_bar': 5.0}, element, 1.0e15, skip=(s,)) > 1.0e15
+
+
+@pytest.mark.physics_invariant
+def test_the_return_factor_covers_the_gas_that_a_returning_element_adds():
+    """An element of 1e-3 F of the atmosphere returns in the gas that holds the most mass per kg
+    of it, with every other atom of that gas from the melt. F must exceed the rise of the
+    threshold: for the worst element, H in H2S, and for H, C, N and S that return together."""
+    from proteus.escape.common import THIN_THRESHOLD_FRAC
+
+    def gas_per_kg(element):
+        return max(
+            sum(n * element_mmw[e] for e, n in atoms.items())
+            / (atoms[element] * element_mmw[element])
+            for atoms in VOLATILE_ELEMENT_STOICH.values()
+            if element in atoms
+        )
+
+    worst = {e: gas_per_kg(e) for e in 'HCNS'}
+    assert max(worst, key=worst.get) == 'H'
+    assert worst['H'] == pytest.approx(16.9, abs=0.05)  # H2S
+    for share in (worst['H'], sum(worst.values())):
+        assert RETURN_FACTOR > 1.0 + THIN_THRESHOLD_FRAC * RETURN_FACTOR * share
+    assert RETURN_FACTOR < 1.05  # an element is not held back for long

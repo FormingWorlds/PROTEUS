@@ -24,6 +24,7 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.config import read_config_object
 from proteus.interior_chem.redox import IW_BUFFER
+from proteus.outgas.common import RETURN_FACTOR
 from proteus.outgas.trapping import derived_total_elements, trapping_active
 from proteus.outgas.wrapper import check_desiccation, run_outgassing_and_vapourisation
 from proteus.utils.constants import noble_gases, vol_element_list
@@ -41,7 +42,9 @@ from tests.outgas._atmodeller_fake import _GASES, FakeModel, solved  # noqa: E40
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
 
 THRESH_KG = 1.0e16  # outgas.mass_thresh, which applies with the escape stop at 3 bar
+RETURN_KG = RETURN_FACTOR * THRESH_KG  # for an element that the last solve left out
 T_MAGMA = 2200.0  # K
+_OWN_GAS = {'H': 'H2', 'C': 'CO', 'N': 'N2', 'S': 'S2', 'O': 'O2'}  # CO also holds O
 
 
 def _config(source='user_constant', escape='none', rate=0.0, hold=False):
@@ -62,8 +65,9 @@ def _config(source='user_constant', escape='none', rate=0.0, hold=False):
     return config
 
 
-def _row(seen, trapped, held=0.0, phi=0.7):
-    """Row whose solve sees ``seen`` [kg], beside trapped and held condensed mass [kg]."""
+def _row(seen, trapped, held=0.0, phi=0.7, there='HCNSO'):
+    """Row whose solve sees ``seen`` [kg], beside trapped and held condensed mass [kg]. The
+    last solve held the elements ``there``."""
     row = ZeroHelpfileRow()
     row.update(Time=10.0, T_magma=T_MAGMA, Phi_global=phi, M_mantle=4e24, M_core=2e24)
     row.update(M_int=6e24, M_planet=6.01e24, R_int=6.3e6, gravity=10.0, P_surf=200.0)
@@ -75,6 +79,7 @@ def _row(seen, trapped, held=0.0, phi=0.7):
         row[f'{e}_kg_total'] = kg + solid + cd
     row.update(C_kg_condensed=held, C_cd_kg=held, fO2_shift_IW_derived=0.0)
     row['M_atm'] = sum(seen.values())
+    row.update({f'{_OWN_GAS[e]}_bar': 1.0 for e in there})
     return row
 
 
@@ -179,6 +184,7 @@ def test_an_unexplained_loss_of_every_volatile_stops_at_the_closure_check():
 
 _SEEN = st.one_of(
     st.sampled_from([0.0, THRESH_KG * (1 - 1e-6), THRESH_KG, THRESH_KG * (1 + 1e-6)]),
+    st.sampled_from([RETURN_KG * (1 - 1e-6), RETURN_KG * (1 + 1e-6)]),
     st.floats(min_value=1.0e7, max_value=1.0e21),
 )
 
@@ -187,7 +193,7 @@ _SEEN = st.one_of(
 @settings(max_examples=150, deadline=None)
 @example(  # 3e16 kg of trapped mass rounds the H that the solve sees to the threshold itself
     drawn=dict.fromkeys('CNSO', 0.0) | {'H': THRESH_KG + 2.0},
-    he=0.0, trapped=3.0e16, held=0.0, phi=0.4, source='user_constant',
+    he=0.0, trapped=3.0e16, held=0.0, phi=0.4, source='user_constant', there=set('HO'),
 )  # fmt: skip
 @given(
     drawn=st.fixed_dictionaries({e: _SEEN for e in 'HCNSO'}),
@@ -196,21 +202,26 @@ _SEEN = st.one_of(
     held=st.sampled_from([0.0, 2.0e16]),
     phi=st.sampled_from([0.0, 0.4, 1.0]),
     source=st.sampled_from(['user_constant', 'from_O_budget']),
+    there=st.sets(st.sampled_from('HCNSO')),
 )
 def test_every_element_closes_on_both_sides_of_the_threshold(
-    drawn, he, trapped, held, phi, source
+    drawn, he, trapped, held, phi, source, there
 ):
     """Every total is gas plus melt plus solid plus condensed mass. An element that the solve
-    sees at or below the threshold is in the melt, also at a melt fraction of 0; one above it
-    is where the solve puts it. O below it is solved beside H, C, N or S."""
+    sees at or below its threshold, the higher one if the last solve left it out, is in the
+    melt, also at a melt fraction of 0; one above it is where the solve puts it. O below it is solved beside H, C, N or S."""
     budget = source == 'from_O_budget'
     config = _config(source, hold=held > 0.0)
-    row = _row(drawn | {'He': he}, trapped, held, phi)
+    row = _row(drawn | {'He': he}, trapped, held, phi, there)
     totals = {e: row[f'{e}_kg_total'] for e in (*vol_element_list, *noble_gases)}
     # What the solve sees of each total, with its round-off.
     seen = {e: totals[e] - (held if e == 'C' else 0.0) - trapped for e in 'HCNSO'}
-    mass = {e: kg for e, kg in seen.items() if e != 'O' and kg > THRESH_KG}
-    if budget and seen['O'] > (1.0e6 if mass else THRESH_KG):
+    there = there | ({'O'} if 'C' in there else set())
+    least = {e: THRESH_KG if e in there else RETURN_KG for e in seen}
+    if budget and not he and all(seen[e] <= least[e] for e in seen):
+        least = dict.fromkeys(seen, THRESH_KG)  # no gas is left to hold the threshold up
+    mass = {e: kg for e, kg in seen.items() if e != 'O' and kg > least[e]}
+    if budget and seen['O'] > (1.0e6 if mass else least['O']):
         mass['O'] = seen['O']
     if budget and 'O' not in mass and (mass or not he):
         return  # the run stops: no oxygen for the oxygen law, or an unexplained loss

@@ -33,6 +33,10 @@ assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list), (
 # mean molar mass is zero.
 EMPTY_ATMOSPHERE_KEPT_KEYS = ('atm_kg_per_mol', *(f'{g}_vmr' for g in gas_list))
 
+# An element without a gas in the last row takes part in the solve above this multiple of the
+# mass threshold [1]; see :func:`solve_threshold`.
+RETURN_FACTOR = 1.01
+
 # Lowest O budget atmodeller takes as a trace constraint [kg]; the run stops at it.
 O_TRACE_MIN_KG = 1.0e6
 
@@ -66,6 +70,11 @@ def o_trace_others(totals: dict, threshold: float) -> bool:
         not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > threshold
         for e in ('H', 'C', 'N', 'S')
     )
+
+
+def solve_threshold(hf_row: dict, element: str, threshold: float, skip: tuple = ()) -> float:
+    """Mass at which ``element`` leaves the next chemistry solve [kg]."""
+    return threshold
 
 
 class OxygenTraceSpent(Exception):

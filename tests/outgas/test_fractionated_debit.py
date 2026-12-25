@@ -522,3 +522,43 @@ def test_an_element_column_never_goes_below_zero():
     apply_frozen_debit(row)
     assert row['H_kg_atm'] == pytest.approx(0.0, abs=0.0)
     assert row['H2O_kg_atm'] == pytest.approx(0.0, abs=0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('gases', 'left_kg'), [({'CH4': 1.0e18}, 4.0e17), ({'H2': 1.0e18}, None)]
+)
+def test_the_next_step_counts_only_the_gas_that_the_frozen_debit_leaves(gases, left_kg):
+    """A frozen methane atmosphere of 1e18 kg loses 60 % of its H in 1 yr. The carbon of that
+    methane becomes graphite, so 4e17 kg of gas are left, and the next step lasts at most the
+    time in which the wind takes 1/4 of them, 0.663 yr. Without carbon no graphite forms and
+    the gas left is the gas before less the loss."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import secs_per_year
+
+    row = _frozen_row(gases)
+    row.update({f'esc_rate_{e}': 0.0 for e in element_list})
+    lost = 0.6 * 4.0 * element_mmw['H'] / eval_gas_mmw('CH4') * 1.0e18
+
+    def wind(config, hf_row, *args, **kwargs):
+        hf_row['esc_rate_total'] = hf_row['esc_rate_H'] = lost / secs_per_year
+
+    config = SimpleNamespace(
+        escape=SimpleNamespace(
+            module='zephyrus', effective_reservoir='pxuv', step_max_frac=0.25
+        ),
+        outgas=SimpleNamespace(mass_thresh=1e10, prevent_desaturation=False),
+    )
+    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
+    with patch('proteus.escape.wrapper.run_escape_module', side_effect=wind):
+        run_escape(config, row, dt=1.0, atmosphere_only=True, interior_o=interior_o)
+    apply_frozen_debit(row)
+    assert row['esc_step_kg'] == pytest.approx(lost, rel=1e-9)
+    left = sum(row[f'{g}_kg_atm'] for g in gas_list)
+    assert left == pytest.approx(left_kg or 1.0e18 - lost, rel=1e-4)
+    assert interior_o.escape_dt_limit == pytest.approx(0.25 * left / lost, rel=1e-4)
+    if left_kg:
+        assert interior_o.escape_dt_limit == pytest.approx(0.663, abs=1e-3)

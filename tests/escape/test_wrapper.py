@@ -2702,9 +2702,11 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(
     before = sum(hf[f'{e}_kg_total'] for e in element_list)
     run_escape(config, hf, dt=100.0)
     asked = 1.0e5 * 100.0 * secs_per_year
-    assert hf['esc_step_kg'] == pytest.approx(asked, rel=1e-3)
+    round_off = 10.0 * np.spacing(before)  # kg; the loss is a difference of the totals
+    assert round_off < 1.0e-12 * asked
+    assert hf['esc_step_kg'] == pytest.approx(asked, rel=0.0, abs=round_off)
     assert before - sum(hf[f'{e}_kg_total'] for e in element_list) == pytest.approx(
-        asked, rel=1e-3
+        asked, rel=0.0, abs=round_off
     )
     assert hf['esc_kg_floor_deleted'] == 0.0
     assert hf['esc_rate_total'] == pytest.approx(1.0e5, rel=1e-15)

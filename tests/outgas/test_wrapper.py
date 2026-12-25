@@ -40,6 +40,8 @@ from proteus.outgas.wrapper import (
     check_ic_oxygen_budget,
     condensed_mass_withheld,
     desiccated_after_trapping,
+    restored_desiccation,
+    run_crystallized,
     run_desiccated,
     run_outgassing,
     run_outgassing_and_vapourisation,
@@ -3302,3 +3304,102 @@ def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
             run_desiccated({'output': str(tmp_path)}, config, hf, False)
     assert not solve.called
     assert hf['O_kg_total'] <= 5.0e5
+
+
+def _thin_config(**outgas):
+    """Dummy planet that stops at 0.001 bar, with front trapping."""
+    from helpers import PROTEUS_ROOT
+
+    from proteus.config import read_config_object
+
+    config = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    config.params.stop.escape.enabled = True
+    config.params.stop.escape.p_stop = 1.0e-3
+    config.escape.step_max_frac = 1.0
+    config.escape.dummy.rate = 1.0e12  # empties the gas in one step
+    config.outgas.trap_mode = 'front'
+    for key, value in outgas.items():
+        setattr(config.outgas, key, value)
+    return config
+
+
+def _nitrogen_row(gas, melt):
+    """Molten row with ``gas`` and ``melt`` [kg] of N, part of which trapping just returned."""
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    row = ZeroHelpfileRow()
+    row.update(Time=1.0e4, R_int=6.284777e6, gravity=10.091238, M_int=5.9e24, M_mantle=4.0e24)
+    row.update(M_planet=5.9e24, T_magma=2500.0, Phi_global=0.5, atm_kg_per_mol=0.028)
+    row.update(N2_kg_atm=gas, N2_mol_atm=gas / 0.028, N2_vmr=1.0, N2_bar=1.0, P_surf=1.0)
+    row.update(N2_kg_liquid=melt, N2_mol_liquid=melt / 0.028, M_atm=gas, M_vol_atm=gas)
+    row.update(N_kg_atm=gas, N_kg_liquid=melt, N_kg_total=gas + melt, N2_kg_total=gas + melt)
+    row.update(trap_kg_returned=melt, outgas_called=1.0, fO2_shift_IW_derived=4.0)
+    return row
+
+
+@pytest.mark.physics_invariant
+def test_a_resumed_run_keeps_a_desiccated_planet_without_its_atmosphere(tmp_path):
+    """Escape takes 1e18 kg of N from the gas while 5e14 kg, below the threshold of 1e15 kg,
+    stay in the melt: the planet is desiccated. Its stored row has no atmosphere, so the
+    threshold is 4.9e12 kg, below the N in the melt. A resumed run still gives the next row of
+    the continued run, without an atmosphere."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+    )
+
+    config, row = _thin_config(), _nitrogen_row(gas=1.0e18, melt=5.0e14)
+    run_escape(config, row, dt=1.0)
+    row['outgas_called'] = 0.0
+    assert check_desiccation(config, row)
+    run_desiccated({}, config, row, False)
+    WriteHelpfileToCSV(str(tmp_path), CreateHelpfileFromDict(row))
+    stored = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
+    # The check alone takes the N in the melt for a planet with volatiles.
+    assert not check_desiccation(config, stored)
+
+    def next_row(row, desiccated):
+        row = dict(row)
+        if desiccated:
+            run_desiccated({}, config, row, False)
+        else:
+            run_outgassing({}, config, row, initial=False)
+        return row
+
+    continued, resumed = (
+        next_row(row, True),
+        next_row(stored, restored_desiccation(config, stored)),
+    )
+    assert resumed == pytest.approx(continued, rel=1e-9, abs=0.0)
+    assert resumed['M_atm'] == 0.0 and resumed['N_kg_liquid'] == pytest.approx(5.0e14, rel=1e-9)
+    # Discrimination: a solve would give the planet an atmosphere again.
+    assert next_row(stored, False)['M_atm'] > 1.0e14
+
+
+def test_only_a_row_of_run_desiccated_restores_the_desiccated_state():
+    """Rows without an atmosphere for another reason resume without the state: a frozen planet
+    whose gas escaped, a planet whose loss escape does not explain, a row of a solve and a row
+    that lacks the columns."""
+    config = _thin_config(trap_mode='none')
+    row = _nitrogen_row(gas=1.0e14, melt=5.0e14)
+    assert not restored_desiccation(config, row)
+    assert not restored_desiccation(config, {})
+
+    dry = dict(row, outgas_called=0.0)
+    run_desiccated({}, config, dry, False)
+    assert restored_desiccation(config, dry)
+    assert not restored_desiccation(config, dict(dry, outgas_called=1.0))
+    # An atmosphere that vanished without escape is a fault upstream, which the check refuses.
+    assert not restored_desiccation(config, dict(dry, M_vol_initial=1.0e18, M_desiccated=0.0))
+    # Rock vapour on top changes the total pressure, not the volatiles.
+    vapour = dict(dry, P_surf=0.1, M_atm=5.0e16, SiO_kg_atm=5.0e16, SiO_mol_atm=1.1e18)
+    assert restored_desiccation(config, vapour | {'O2_mol_atm': 1.0e10, 'O2_kg_atm': 3.2e8})
+
+    frozen = dict(row, outgas_called=0.0, esc_rate_total=1.0, esc_step_kg=1.0e14)
+    run_crystallized(config, frozen, dt=1.0)
+    assert frozen['M_atm'] == 0.0
+    assert not restored_desiccation(config, frozen)
+    # An offset of 0 dex, exactly IW, is no sign of a desiccated row.
+    assert not restored_desiccation(config, frozen | {'fO2_shift_IW_derived': 0.0})

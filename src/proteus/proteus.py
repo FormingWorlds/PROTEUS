@@ -808,6 +808,7 @@ class Proteus:
             calc_target_elemental_inventories,
             check_desiccation,
             desiccated_after_trapping,
+            restored_desiccation,
             run_crystallized,
             run_desiccated,
             run_outgassing_and_vapourisation,
@@ -1200,8 +1201,8 @@ class Proteus:
             )
             log.info('')
 
-            # Check if the planet is desiccated
-            self.desiccated = check_desiccation(self.config, self.hf_row)
+            # Restore the desiccated state as the run held it at this row
+            self.desiccated = restored_desiccation(self.config, self.hf_row)
 
             # Restore the crystallization latch as the run set it: a row at or below
             # phi_crit sets it; an impact row clears it unless a partial re-melt left it solid.

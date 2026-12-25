@@ -4262,13 +4262,13 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
     'proteus.outgas.fo2_start.restore_seed',
     'proteus.outgas.layer_trapping.restore_node_record',
     'proteus.outgas.lid_seal.restore_seal_state',
-    'proteus.outgas.wrapper.check_desiccation',
+    'proteus.outgas.wrapper.restored_desiccation',
     'proteus.utils.coupler.select_resumable_snapshot',
     'proteus.utils.data.download_sufficient_data',
 ]
 _RESUME_CALLS = """
     download_sufficient_data require_paleos_tables select_resumable_snapshot
-    restore_dissolved_target restore_seed restore_node_record check_desiccation
+    restore_dissolved_target restore_seed restore_node_record restored_desiccation
     restore_seal_state restore_atmos_counts restore_escape_profile restore_tracker_state
     restore_orbit resume_structure_stale init_star init_orbit init_accretion
     restore_accretion_state
@@ -6469,7 +6469,7 @@ def test_the_main_loop_latches_desiccation_and_switches_to_run_desiccated(tmp_pa
 @pytest.mark.unit
 @pytest.mark.parametrize('verdict', [True, False])
 def test_resume_takes_the_desiccated_latch_from_the_restored_row(tmp_path, verdict):
-    """start(resume=True) sets the desiccated flag from check_desiccation on the
+    """start(resume=True) sets the desiccated flag from restored_desiccation on the
     restored last row, so a desiccated run resumes desiccated."""
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
@@ -6482,7 +6482,7 @@ def test_resume_takes_the_desiccated_latch_from_the_restored_row(tmp_path, verdi
 
     p.desiccated = not verdict
     _resume_with_patches(
-        p, hf, patch('proteus.outgas.wrapper.check_desiccation', side_effect=check)
+        p, hf, patch('proteus.outgas.wrapper.restored_desiccation', side_effect=check)
     )
     assert p.desiccated is verdict
     assert rows == [float(hf['Time'].iloc[-1])]

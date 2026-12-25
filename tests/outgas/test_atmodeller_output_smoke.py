@@ -24,6 +24,7 @@ pytest.importorskip('atmodeller')
 from jax import monitoring  # noqa: E402
 
 import proteus.outgas.atmodeller as wrapper  # noqa: E402
+from proteus.outgas.common import RETURN_FACTOR  # noqa: E402
 from proteus.utils.constants import noble_gases, vol_list  # noqa: E402
 from tests.outgas._atmodeller_fake import FIELDS as _FIELDS  # noqa: E402
 from tests.outgas._atmodeller_fake import make_config, make_row  # noqa: E402
@@ -120,3 +121,32 @@ def test_empty_constraints_user_constant_solves_o2_only():
     assert others == dict.fromkeys(others, 0.0)
     assert hf_row['C_kg_atm'] == 0.0
     assert hf_row['O_kg_total'] == pytest.approx(hf_row['O_kg_atm'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_nitrogen_near_the_moving_threshold_does_not_alternate():
+    """1.0005e15 kg of N beside 1e18 kg of O raises the mass threshold by 0.1 %, to above the N
+    mass. At constant totals N then stays in the melt and closes; it comes back once it is above
+    ``RETURN_FACTOR`` times the threshold, and stays."""
+    config = make_config('from_O_budget')
+    config.outgas.mass_thresh, config.params.stop.escape.p_stop = 1.0e16, 1.0e-3
+    row = make_row(T=2100.0, phi=0.3, O=1.0e18, N=1.0005e15) | {'M_atm': 1.0e18}
+    row |= {'O2_bar': 1.0, 'N2_bar': 1.0}
+
+    def steps(n):
+        gas = []
+        for _ in range(n):
+            wrapper.calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
+            row['M_atm'] = sum(row[f'{s}_kg_atm'] for s in vol_list)
+            gas.append(row['N_kg_atm'])
+            assert row['N_kg_atm'] + row['N_kg_liquid'] == pytest.approx(row['N_kg_total'])
+        return gas
+
+    first, *later = steps(5)
+    assert first == pytest.approx(1.0005e15, rel=1e-3)
+    assert later == [0.0] * 4
+    threshold = 1.0e-3 * row['M_atm']
+    row['N_kg_total'] = 0.999 * RETURN_FACTOR * threshold
+    assert steps(1) == [0.0]
+    row['N_kg_total'] = 1.001 * RETURN_FACTOR * threshold
+    assert min(steps(3)) > 0.9e15

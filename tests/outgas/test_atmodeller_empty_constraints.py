@@ -30,6 +30,7 @@ from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas.atmodeller import _MODEL_CACHE, NOBLE_MOL_FLOOR  # noqa: E402
+from proteus.outgas.common import RETURN_FACTOR  # noqa: E402
 from proteus.utils.constants import noble_gases, vol_list  # noqa: E402
 from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 from tests.outgas._atmodeller_fake import FIELDS as _FIELDS  # noqa: E402
@@ -388,3 +389,57 @@ def test_noble_gases_alone_need_a_readable_planet(planet):
     with pytest.raises(ValueError, match=f'{next(iter(planet))} = .* not positive and finite'):
         run(make_config('from_O_budget'), hf_row, FakeModel(), initial=False)
     assert str(hf_row) == str(before)
+
+
+_BAND = 0.5 * (1.0 + RETURN_FACTOR)  # a mass between the 2 thresholds, over the threshold
+
+
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
+@pytest.mark.parametrize(
+    ('last_bar', 'share', 'solved'),
+    [
+        (1.0, _BAND, True),
+        (1.0, 1.0, False),
+        (0.0, _BAND, False),
+        (0.0, RETURN_FACTOR * 1.001, True),
+    ],
+)
+def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
+    source, last_bar, share, solved
+):
+    """N leaves the solve at the threshold and returns above ``RETURN_FACTOR`` times it. Trace O
+    beside H stays a constraint in both cases, also when the last row holds no gas of it."""
+    row = make_row(2200.0, H=1e12, N=share * _THRESH, O=5e7) | {
+        'N2_bar': last_bar,
+        'H2_bar': 1.0,
+    }
+    _, k_spy = run(make_config(source), row, FakeModel())
+    trace = {'O'} if source == 'from_O_budget' else set()
+    expected = {'H'} | trace | ({'N'} if solved else set())
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
+
+
+@pytest.mark.parametrize('he', [0.0, 1.0e12])
+@pytest.mark.parametrize('element', 'HO')
+def test_an_empty_atmosphere_is_refilled_at_the_threshold_itself(he, element):
+    """A remelt gives a desiccated planet a mass between the 2 thresholds. The desiccation check
+    calls it a planet with volatiles, so without a noble gas the solve takes the element: no
+    reservoir would hold it otherwise. Beside He the element stays in the melt."""
+    row = make_row(2200.0, He=he) | {f'{element}_kg_total': _BAND * _THRESH, 'O_kg_total': 5e7}
+    if element == 'O':
+        row['O_kg_total'] = _BAND * _THRESH
+    model = FakeModel()
+    _, k_spy = run(make_config('from_O_budget'), row, model)
+    assert model.solves == (0 if he else 1)
+    if he:
+        assert row[f'{element}_kg_liquid'] == row[f'{element}_kg_total'] == _BAND * _THRESH
+    else:
+        assert set(k_spy.call_args.kwargs['mass_constraints']) == {element, 'O'}
+
+
+def test_the_init_stage_has_one_threshold():
+    """The init stage solves the same start state again: a mass above the threshold takes part,
+    whatever the row held before."""
+    row = make_row(2200.0, H=1e12, N=_BAND * _THRESH) | {'N2_bar': 0.0, 'H2_bar': 1.0}
+    _, k_spy = run(make_config(), row, FakeModel(), initial=True)
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'N'}

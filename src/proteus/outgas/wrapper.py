@@ -376,6 +376,11 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     return True
 
 
+def restored_desiccation(config: Config, hf_row: dict) -> bool:
+    """Whether the run held the planet as desiccated at the stored row ``hf_row``."""
+    return check_desiccation(config, hf_row)
+
+
 def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, step) -> bool:
     """Whether a desiccated planet is still desiccated after this step's trapping.
 
