@@ -77,6 +77,7 @@ def init_star(handler: Proteus):
                 'sun': 'sun.txt',
                 'sun0.6ga': 'Sun0.6Ga.txt',
                 'sun1.8ga': 'Sun1.8Ga.txt',
+                'sun2.4ga': 'Sun2.4Ga.txt',
                 'sun2.7ga': 'Sun2.7Ga.txt',
                 'sun3.8ga': 'Sun3.8Ga.txt',
                 'sun4.4ga': 'Sun4.4Ga.txt',

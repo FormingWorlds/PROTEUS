@@ -296,10 +296,11 @@ Cross-field constraints enforced when the config file loads:
 - outgas.lid_seal.phi_open \[1\]: None (then phi_close + 0.05 must be below 1), or a number in \[phi_close, 1).
 - outgas.lid_seal.phi_solid \[1\]: a real number in (0, phi_close).
 - BOREAS escape requires a radiative atmosphere (not dummy).
+- Frozen volatiles need `params.stop.solid.enabled = false`, or the run stops as they freeze.
 - ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled.
 - The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds, and applies unfractionated escape; it handles front trapping but not the layer scheme.
 - prevent_desaturation holds nothing unless atmodeller forms condensates.
-- ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks.
+- ZEPHYRUS and BOREAS escape need the MORS star module with the Spada tracks for XUV flux.
 - The front and layer trapping schemes read the profiles the Aragog interior exports.
 - Dummy escape requires a non-negative escape rate.
 - Check the escape reservoir against the escape model.

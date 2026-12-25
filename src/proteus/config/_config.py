@@ -24,22 +24,23 @@ log = logging.getLogger('fwl.' + __name__)
 
 
 def spada_zephyrus(instance, attribute, value):
-    """ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks.
+    """ZEPHYRUS and BOREAS escape need the MORS star module with the Spada tracks for XUV flux.
 
-    Energy-limited escape needs the XUV flux those tracks provide, so the "el"
-    scheme requires them. The dispatcher stays meaningful without XUV (boil-off
-    and Jeans escape do not need it), so it only warns.
+    With every other star `F_xuv` is 0. The energy-limited "el" scheme of ZEPHYRUS then
+    has no escape, so it is refused. The dispatcher still has boil-off and Jeans escape,
+    so it only warns, as BOREAS does.
     """
-    if (instance.escape.module == 'zephyrus') and not (
-        (instance.star.module == 'mors') and (instance.star.mors.tracks == 'spada')
-    ):
-        if instance.escape.uses_dispatcher:
-            log.warning(
-                'ZEPHYRUS without MORS and the Spada tracks: the XUV-driven escape '
-                'branches see the XUV flux of the configured star model.'
-            )
-            return
+    has_xuv = (instance.star.module == 'mors') and (instance.star.mors.tracks == 'spada')
+    escape = instance.escape.module
+    if has_xuv or escape not in ('zephyrus', 'boreas'):
+        return
+    if escape == 'zephyrus' and not instance.escape.uses_dispatcher:
         raise ValueError('ZEPHYRUS must be used with MORS and the Spada evolution tracks')
+    log.warning(
+        '%s without MORS and the Spada tracks: the star has no XUV flux (F_xuv = 0), '
+        'so no escape is driven by XUV in this run.',
+        escape.upper(),
+    )
 
 
 def instmethod_dummy(instance, attribute, value):
@@ -657,6 +658,18 @@ def lid_seal_requirements(instance, attribute, value):
         )
 
 
+def freeze_volatiles_warns_with_the_solid_stop(instance, attribute, value):
+    """Frozen volatiles need `params.stop.solid.enabled = false`, or the run stops as they freeze."""
+    solid = instance.params.stop.solid
+    if solid.freeze_volatiles and solid.enabled:
+        log.warning(
+            'params.stop.solid.freeze_volatiles = true: the run stops at the same melt '
+            'fraction (phi_crit = %g). Set params.stop.solid.enabled = false to continue '
+            'after the mantle solidifies.',
+            solid.phi_crit,
+        )
+
+
 def prevent_desaturation_warns_without_condensates(instance, attribute, value):
     """prevent_desaturation holds nothing unless atmodeller forms condensates."""
     outgas = instance.outgas
@@ -1151,6 +1164,7 @@ class Config:
         validator=(
             trapping_requires_aragog,
             lid_seal_requirements,
+            freeze_volatiles_warns_with_the_solid_stop,
             prevent_desaturation_warns_without_condensates,
         ),
     )
