@@ -171,7 +171,7 @@ The cosine of 48.19° is 2/3, the mean over the day side when each place counts 
 
 For Earth, $S$ = 1361 W m$^{-2}$ and $A$ = 0.3 give $F_\mathrm{abs}$ = 238 W m$^{-2}$ and $T_\mathrm{eqm}$ = 255 K.
 
-`T_eqm` decides whether [escape](#atmospheric-escape-zephyrus) is a boil-off, and sets the space temperature of the grey-body surface (`interior_energetics.surface_bc_mode`). JANUS takes `T_skin`, $2^{-1/4}\,T_\mathrm{eqm}$, for the top of its column when `atmos_clim.janus.tropopause = "skin"`. The star step updates both at the start, when more than `params.dt.starinst` years passed since the last update, and at the start and the end of a `star.bol_scale` interval.
+`T_eqm` decides whether [escape](#atmospheric-escape-zephyrus) is a boil-off, and sets the space temperature of the grey-body surface (`interior_energetics.surface_bc_mode`). JANUS takes `T_skin`, $2^{-1/4}\,T_\mathrm{eqm}$, for the top of its column when `atmos_clim.janus.tropopause = "skin"`. The star step updates both at the start, when more than `params.dt.starinst` years passed since the last update, and after a time step that PROTEUS cuts at an edge of a `star.bol_scale` interval.
 
 The Bond albedo $A$ is the only reflection in $F_\mathrm{abs}$. When the gas or the surface (`atmos_clim.surf_greyalbedo`) reflects more light in the atmosphere module, the column absorbs less than $F_\mathrm{abs}$, and `T_eqm` does not change.
 

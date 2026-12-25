@@ -22,11 +22,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
     step=st.floats(0.1, 0.99),
 )
 @hypothesis.example(F_ins=1361.0, albedo=1.0, s0_factor=1.0, zenith_angle=0.0, step=0.5)
+@hypothesis.example(F_ins=1361.0, albedo=0.3, s0_factor=1.0, zenith_angle=89.0, step=0.99)
 def test_absorbed_stellar_flux_stays_in_bounds_and_falls_with_the_zenith_angle(
     F_ins, albedo, s0_factor, zenith_angle, step
 ):
-    """For s0_factor up to 1 the flux is in [0, F_ins] and 0 only at an albedo of 1. A star
-    that stands lower by 0.1 to 0.99 degrees heats less."""
+    """For s0_factor up to 1 the flux is in [0, F_ins] and 0 only at an albedo of 1. Below
+    that albedo, a star that stands lower by 0.1 to 0.99 degrees heats less."""
     high, low = (
         absorbed_stellar_flux(F_ins, albedo, Orbit(zenith_angle=angle, s0_factor=s0_factor))
         for angle in (zenith_angle, zenith_angle + step)

@@ -158,9 +158,9 @@ series. Key columns:
     ```
 
     It prints 1231.2 W m$^{-2}$, the blue dashed line of panel (a), and 383.9 K twice.
-    To heat the column like the mean day side, set `orbit.s0_factor = 0.75` and run again.
-    Read the table of the new run folder into `df` and put 0.75 in the line `share`: both
-    temperatures are then 456.5 K.
+    To heat the column like the mean day side, add the line `s0_factor = 0.75` below
+    `[orbit]` in `input/dummy.toml` and run again. Read the table of the new run folder into
+    `df` and replace 0.375 by 0.75 in the line `share`: both temperatures are then 456.5 K.
 
 ## Next steps
 
