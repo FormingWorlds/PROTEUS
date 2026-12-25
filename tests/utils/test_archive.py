@@ -1064,7 +1064,7 @@ _READERS = {
 _CHANGERS = {
     'append': archive_mod.append,
     'archive_old': lambda folder: archive_mod.archive_old(folder, 1e9),
-    'repair': lambda folder: archive_mod.repair(folder),
+    'repair': archive_mod.repair,
 }
 
 
@@ -1116,36 +1116,85 @@ def test_the_append_refuses_a_cut_archive_whose_last_file_is_not_loose(tmp_path,
     assert _loose_files(data_dir) == {'4p000_int.nc': files['4p000_int.nc']}
 
 
-@pytest.mark.parametrize('loose', [True, False])
-def test_a_full_unpack_removes_a_cut_archive_only_with_its_last_file_loose(
-    tmp_path, caplog, loose
-):
-    """The archive holds an older complete copy of the file that is cut at its end. Without the
-    loose file the archive stays, although the unpack puts the older copy in its place."""
-    data_dir = tmp_path / 'data'
+def _older_copy_and_a_cut_newer_one(data_dir):
+    """An archive with a whole copy of 1p000_int.nc, written at 1000.5 s, and at its end a cut
+    copy that was written at 2000.5 s. Returns its bytes."""
     data_dir.mkdir()
-    name = '1p000_int.nc'
-    (data_dir / name).write_bytes(b'old' * 300)
-    archive_mod.archive_old(str(data_dir), 1e9)
+    path = data_dir / '1p000_int.nc'
+    for content, time in ((b'old' * 300, 1000.5), (b'newer' * 300, 2000.5)):
+        path.write_bytes(content)
+        os.utime(path, (time, time))
+        archive_mod.archive_old(str(data_dir), 1e9)
     tar = data_dir / 'data.tar'
-    (data_dir / name).write_bytes(b'newer' * 300)
-    archive_mod.archive_old(str(data_dir), 1e9)
     with tarfile.open(tar) as archive:
         cut_at = archive.getmembers()[-1].offset_data + 700
     cut = tar.read_bytes()[:cut_at]
     tar.write_bytes(cut)
-    if loose:
-        (data_dir / name).write_bytes(b'newer' * 300)
+    return cut
 
-    archive_mod.extract(str(data_dir), remove_tar=True)
 
-    if loose:
-        assert _loose_files(data_dir) == {name: b'newer' * 300}
-        assert not tar.exists()
-    else:
-        assert _loose_files(data_dir) == {name: b'old' * 300}
-        assert tar.read_bytes() == cut
+@pytest.mark.parametrize('use', _READERS)
+def test_an_unpacked_older_copy_does_not_replace_the_cut_file(tmp_path, caplog, use):
+    """Every reader puts the older copy into the folder. It is not the file that was cut: a full
+    unpack keeps the archive, also the second time, and the repair refuses it."""
+    data_dir = tmp_path / 'data'
+    cut = _older_copy_and_a_cut_newer_one(data_dir)
+    _READERS[use](str(data_dir))
+    assert _loose_files(data_dir) == {'1p000_int.nc': b'old' * 300}
+
+    for _ in range(2):
+        caplog.clear()
+        archive_mod.extract(str(data_dir), remove_tar=True)
         assert 'Kept' in caplog.text
+        assert (data_dir / 'data.tar').read_bytes() == cut
+    with pytest.raises(tarfile.ReadError, match='1p000_int.nc'):
+        archive_mod.repair(str(data_dir))
+    assert (data_dir / 'data.tar').read_bytes() == cut
+
+
+@pytest.mark.parametrize(
+    'time, taken', [(2000.5, True), (2000, True), (9e8, True), (1999, False)]
+)
+def test_the_loose_copy_is_at_least_as_new_as_the_cut_file(tmp_path, time, taken):
+    """The loose file of a stopped append has the time of the cut file. A copy of the run folder
+    can round it down to a whole second or give a later time. An earlier one is another file."""
+    results = []
+    for use in ('repair', 'full_unpack'):
+        data_dir = tmp_path / use
+        data_dir.mkdir()
+        cut = _older_copy_and_a_cut_newer_one(data_dir / 'data')
+        path, tar = data_dir / 'data' / '1p000_int.nc', data_dir / 'data' / 'data.tar'
+        path.write_bytes(b'newer' * 300)
+        os.utime(path, (time, time))
+        if use == 'full_unpack':
+            archive_mod.extract(str(tar.parent), remove_tar=True)
+            results.append(not tar.exists())
+        elif taken:
+            archive_mod.repair(str(tar.parent))
+            results.append(_tar_contents(tar) == {'1p000_int.nc': b'old' * 300})
+        else:
+            with pytest.raises(tarfile.ReadError):
+                archive_mod.repair(str(tar.parent))
+            results.append(tar.read_bytes() != cut)
+        assert path.read_bytes() == b'newer' * 300
+    assert results == [taken, taken]
+
+
+def test_the_repair_is_on_disk_before_the_resume_goes_on(tmp_path, monkeypatch):
+    """The resume can delete the loose copy of a dropped row soon after the repair. After a crash
+    of the machine the archive must then not be cut again, so the repair is flushed to disk."""
+    data_dir = tmp_path / 'data'
+    _, full, start = _stopped_append(data_dir)
+    tar = data_dir / 'data.tar'
+    tar.write_bytes(full[: start + 1600])
+    flushed = []
+    monkeypatch.setattr(
+        archive_mod, '_fsync', lambda path, **_: flushed.append((path, tar.read_bytes()))
+    )
+
+    archive_mod.repair(str(data_dir))
+
+    assert flushed == [(str(tar), full[:start] + bytes(1024))]
 
 
 def test_a_cut_before_the_name_of_the_next_file_loses_no_file(tmp_path, caplog):
