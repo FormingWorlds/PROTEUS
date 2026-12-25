@@ -161,27 +161,6 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
         )
 
 
-def _check_moist_convection(agni):
-    """Refuse moist convection with options that contradict it, and a coefficient without it."""
-    if not agni.convection_moist:
-        if agni.convection_kstop is not None:
-            raise ValueError(
-                '`atmos_clim.agni.convection_kstop` requires `convection_moist = true`'
-            )
-        return
-    needs = {
-        'convection = true': agni.convection,
-        'rainout = true': agni.rainout,
-        'latent_heat = false': not agni.latent_heat,
-        'mlt_criterion = "s"': agni.mlt_criterion == 's',
-    }
-    missing = [option for option, met in needs.items() if not met]
-    if missing:
-        raise ValueError(
-            f'`atmos_clim.agni.convection_moist = true` requires {" and ".join(missing)}'
-        )
-
-
 def valid_agni(instance, attribute, value):
     """Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."""
     if instance.module != 'agni':
@@ -207,8 +186,6 @@ def valid_agni(instance, attribute, value):
         raise ValueError(
             '`atmos_clim.agni`: Must set `rainout=true` if setting `latent_heat=true`'
         )
-
-    _check_moist_convection(instance.agni)
 
     # set spectral files?
     if instance.agni.spectral_file is not None:
@@ -242,6 +219,31 @@ def valid_agni(instance, attribute, value):
             raise EnvironmentError(
                 'Chemistry is enabled but environment variable `FC_DIR` is not set'
             )
+
+
+def valid_moist_convection(instance, attribute, value):
+    """AGNI combines `convection_moist` only with `convection = true`, `rainout = true`,
+    `latent_heat = false` and `mlt_criterion = "s"`, and `convection_kstop` only with
+    `convection_moist = true`."""
+    if instance.module != 'agni':
+        return
+    if not instance.agni.convection_moist:
+        if instance.agni.convection_kstop is not None:
+            raise ValueError(
+                '`atmos_clim.agni.convection_kstop` requires `convection_moist = true`'
+            )
+        return
+    needs = {
+        'convection = true': instance.agni.convection,
+        'rainout = true': instance.agni.rainout,
+        'latent_heat = false': not instance.agni.latent_heat,
+        'mlt_criterion = "s"': instance.agni.mlt_criterion == 's',
+    }
+    missing = [option for option, met in needs.items() if not met]
+    if missing:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_moist = true` requires {" and ".join(missing)}'
+        )
 
 
 def _moist_convection_valid(instance, attribute, value):
@@ -619,7 +621,7 @@ class AtmosClim:
 
     module: str = field(default='agni', validator=in_(('dummy', 'agni', 'janus')))
 
-    agni: Agni = field(factory=Agni, validator=valid_agni)
+    agni: Agni = field(factory=Agni, validator=(valid_agni, valid_moist_convection))
     janus: Janus = field(factory=Janus, validator=valid_janus)
     dummy: Dummy = field(factory=Dummy)
 

@@ -14198,6 +14198,23 @@
       "doc": "Validate JANUS settings: spectral file selection and temperature-bound ordering."
     },
     {
+      "validator": "valid_moist_convection",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.agni"
+      ],
+      "touches": [
+        "agni.convection",
+        "agni.convection_kstop",
+        "agni.convection_moist",
+        "agni.latent_heat",
+        "agni.mlt_criterion",
+        "agni.rainout",
+        "module"
+      ],
+      "doc": "AGNI combines `convection_moist` only with `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = \"s\"`, and `convection_kstop` only with `convection_moist = true`."
+    },
+    {
       "validator": "valid_p_obs",
       "module": "_atmos_clim.py",
       "attached_to": [
