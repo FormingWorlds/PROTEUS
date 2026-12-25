@@ -2,8 +2,8 @@
 
 This tutorial models the orbital and tidal evolution of a planet with a satellite, here the
 Earth and the Moon, over 8 &times; 10<sup>5</sup> yr. Tides move the satellite outward, slow the spin of
-the planet and heat its mantle. You set up the pair and its tidal parameters, run the
-simulation, and read the results.
+the planet and heat its mantle. You run a prepared config, see where its orbit and tidal
+settings are, and read the results.
 
 ## Prerequisites
 
@@ -126,6 +126,10 @@ Monitor progress with `tail -f output/tutorial_earth_moon/proteus_00.log`
 
 The config at `input/tutorials/tutorial_earth_moon.toml` sets:
 
+- **Orbit and tides**: Obliqua computes the tides that the satellite raises in the planet,
+  and `ps1d` evolves the pair. The planet starts with a 4 h day. The satellite has 0.012 Earth
+  masses and starts at 3.5 Earth radii with an eccentricity of 0.05. The star-planet orbit
+  does not evolve (`orbit.star_planet_model = "none"`).
 - **Star**: Sun on the stellar tracks of Spada et al. (2013)[^cite-spada2013], starting at 50 Myr. The solar
   spectrum is used for radiative transfer. Stellar luminosity, radius, and
   XUV flux evolve with age.

@@ -66,7 +66,7 @@ def _read_entropy_range(filepath: str) -> tuple[float, float]:
     """Read the lowest and highest entropy [J/kg/K] of a P-S table."""
     with open(filepath) as f:
         head, nx, ny = map(int, f.readline().strip('# \n').split()[:3])
-        # Column 1 is the entropy; the last header line holds the scaling factors
+        # The second column is the entropy; the last header line holds the scaling factors
         for _ in range(head - 2):
             f.readline()
         y_scale = float(f.readline().strip('# \n').split()[1])
@@ -703,6 +703,7 @@ def check_initial_entropy_in_table(dirs: dict, config: Config, hf_row: dict):
     if S_surf <= S_surf_max:
         return
 
+    # The message names a whole number, and only one inside the table
     if S_surf_max < math.ceil(S_min):
         advice = 'The gradient leaves no room in the table: set planet.ini_dsdr closer to 0.'
     else:

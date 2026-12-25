@@ -272,11 +272,11 @@ Use `isentropic` when you know the specific entropy at which the mantle starts:
 ```
 
 SPIDER and Aragog need `ini_entropy` in this mode, and it has no default. The zero of entropy
-differs between the table sets, so a value for one set is wrong for another. The example is a
-molten start with the Wolf & Bower (2018)[^cite-wolf2018] tables, but not with the tables that
-PROTEUS generates for a PALEOS mantle. Compare your value with the solidus and liquidus
-entropies of the tables you use. This mode does not use the melting curves to find the start,
-but they still set the initial melt fraction.
+differs between the table sets, so a value for one set is wrong for another. The 3000 J/kg/K of
+the example melts the mantle of a planet of 1 Earth mass with the Wolf & Bower (2018)[^cite-wolf2018]
+tables, but not with the tables that PROTEUS generates for a PALEOS mantle. A more massive planet
+needs a higher value, because the liquidus entropy rises with pressure. Compare your value with
+the solidus and liquidus entropies of your tables at the base of the mantle.
 
 ## Keep a SPIDER start inside its melt table
 
@@ -289,17 +289,21 @@ with `interior_energetics.const_properties = true`.
 
 The Wolf & Bower (2018) melt table ends at 3236 J/kg/K, which is 3820 K at 1 bar. A negative
 `ini_dsdr` makes the entropy highest at the base of the mantle, so the surface has to start
-lower: with the default `ini_dsdr`, at about 3222 J/kg/K or 3794 K for a mantle of 3000 km.
-A thicker mantle lowers this limit.
+lower: by the size of `ini_dsdr` times the thickness of the mantle in metres. With the default
+`ini_dsdr` and a mantle 3000 km thick, the highest whole numbers that pass are 3221 J/kg/K and
+3793 K at the surface.
 
 The message gives the range of the table, the start entropy at the surface and at its highest,
 and the repair:
 
 - When the message names the largest start entropy, lower the start of your temperature mode:
-  `ini_entropy` with `isentropic`, `tcmb_init` with `adiabatic_from_cmb`, and `tsurf_init` with
-  `adiabatic`, `isothermal` or `linear`. The default `tsurf_init` of 4000 K is too hot for the
-  Wolf & Bower (2018) table.
-- When the gradient alone fills the table, set `ini_dsdr` closer to 0.
+  `ini_entropy` with `isentropic`, `tcmb_init` with `adiabatic_from_cmb`, `f_accretion` with
+  `accretion`, and `tsurf_init` with `adiabatic`, `isothermal` or `linear`. The default
+  `tsurf_init` of 4000 K is too hot for the Wolf & Bower (2018) table.
+- When the message says that the gradient leaves no room in the table, set `ini_dsdr` closer
+  to 0.
+
+The default mode, `liquidus_super`, lowers its own start entropy to fit the table.
 
 ---
 

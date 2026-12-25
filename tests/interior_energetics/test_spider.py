@@ -931,7 +931,7 @@ def test_check_eos_range_parse_failure(spider_json_dir):
 @pytest.fixture
 def melt_dir(tmp_path):
     """Folder with a melt table from 1000 to 3000 J/kg/K."""
-    _make_eos_table(str(tmp_path / 'temperature_melt.dat'), nx=7, ny=4, y_scale=2.5)
+    _make_eos_table(str(tmp_path / 'temperature_melt.dat'), nx=4, ny=7, y_scale=2.5)
     return tmp_path
 
 
@@ -992,12 +992,13 @@ def test_a_gradient_as_wide_as_the_table_leaves_one_start_entropy(melt_dir):
         check_initial_entropy_in_table(dirs, config, hf_row)
 
 
-def test_the_refusal_names_no_entropy_below_the_table(tmp_path):
-    """When less than 1 J/kg/K is left above a table bottom of 445.98, the whole number below
-    lies outside the table, so the message names the gradient."""
-    case = _start_case(tmp_path, ini_entropy=2500.0, ini_dsdr=-1.395025e-3)
+@pytest.mark.parametrize('bottom, highest', [(445.98, 445.99), (445.2, 445.5)])
+def test_the_refusal_names_no_entropy_below_the_table(tmp_path, bottom, highest):
+    """When no whole number lies between the bottom of the table and the highest start at the
+    surface, the one below is outside the table, so the message names the gradient."""
+    case = _start_case(tmp_path, ini_entropy=2500.0, ini_dsdr=(highest - 3236.04) / 2e6)
     source = 'proteus.interior_energetics.spider._read_entropy_range'
-    with patch(source, return_value=(445.98, 3236.04)):
+    with patch(source, return_value=(bottom, 3236.04)):
         with pytest.raises(InitialConditionError, match='planet.ini_dsdr closer to 0') as exc:
             check_initial_entropy_in_table(*case)
     assert 'at most' not in str(exc.value)
@@ -1056,6 +1057,7 @@ def test_a_start_temperature_beyond_the_melt_table_is_refused(melt_dir):
             check_initial_entropy_in_table(*case)
     with patch(source, return_value=2990.0) as start:
         assert check_initial_entropy_in_table(*case) is None
+    assert start.call_args.args == case[1:]
     assert start.call_args.kwargs['spider_eos_dir'] == str(melt_dir)
 
 

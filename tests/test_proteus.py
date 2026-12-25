@@ -1457,11 +1457,11 @@ def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, struct, ini_en
     p.config.planet.ini_dsdr = -5e-6
 
     def write_melt_table(name, top):
-        """Use a table of 3 pressures and 2 entropies, 1000 and top J/kg/K."""
-        rows = [f'{P} {S} 1\n' for S in (1000, top) for P in range(3)]
+        """Use a table of 2 pressures and 3 entropies from 1000 to top J/kg/K."""
+        rows = [f'{P} {S} 1\n' for S in (1000, 2000, top) for P in range(2)]
         (tmp_path / name).mkdir()
         (tmp_path / name / 'temperature_melt.dat').write_text(
-            '# 5 3 2\n# \n# \n# \n# 1e9 1.0 1.0\n' + ''.join(rows)
+            '# 5 2 3\n# \n# \n# \n# 1e9 1.0 1.0\n' + ''.join(rows)
         )
         p.directories['spider_eos_dir'] = str(tmp_path / name)
 
