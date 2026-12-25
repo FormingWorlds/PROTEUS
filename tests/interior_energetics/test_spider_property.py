@@ -100,5 +100,8 @@ def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power):
     """Without a finite heat there is no limit, so the state is refused and not accepted."""
     dirs, config = _entropy_refusal_env(tmp_path)
     start = Path(dirs['output/data'], '100.json')
-    _write_entropy_snapshot(Path(dirs['output/data'], '120.json'), power=power)
+    end = Path(dirs['output/data'], '120.json')
+    _write_entropy_snapshot(end)
+    assert _entropy_refusal(dirs, config, start.read_bytes()) is None
+    _write_entropy_snapshot(end, power=power)
     assert 'impossible entropy' in _entropy_refusal(dirs, config, start.read_bytes())

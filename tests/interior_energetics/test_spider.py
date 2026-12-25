@@ -2403,6 +2403,9 @@ def test_read_entropy_range_takes_the_first_and_the_last_entropy(tmp_path):
     table = tmp_path / 'density.dat'
     table.write_text('# 5 1 3\n#\n#\n#\n# 1.0 2.0 1.0\n0 10 1\n0 20 1\n0 30 1\n')
     assert _read_entropy_range(str(table)) == (20.0, 60.0)
+    # 3 pressures and 1 entropy: every row of the block has the same entropy
+    table.write_text('# 5 3 1\n#\n#\n#\n# 1.0 2.0 1.0\n0 10 1\n1 10 1\n2 10 1\n')
+    assert _read_entropy_range(str(table)) == (20.0, 20.0)
 
 
 @pytest.mark.parametrize(
