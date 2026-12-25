@@ -44,8 +44,8 @@ SETTLED = {
         _tau_drain_invalid_warned dt dt_hysteresis_next
         dt_hysteresis_remaining escape_dt_limit ic lid_cap_resolve_wall lid_cap_resolves
         lookup_cp_melt lookup_cp_solid lookup_rho_melt nlev_b nlev_s
-        remelt_pending_reset t_next_impact temp_profile timestep_clamped
-        trap_seed_snapshot trap_snapshot
+        remelt_pending_reset structure_core_table t_next_impact temp_profile
+        timestep_clamped trap_seed_snapshot trap_snapshot
     """,
     'Atmos_t': """
         _atm_janus_last converged escape_profile_current fluxes_converged
