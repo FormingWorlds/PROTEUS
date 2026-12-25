@@ -3086,6 +3086,7 @@ def test_each_clipped_row_books_the_melt_change_of_its_own_step():
 
         assert hf_row['T_magma_clipped'] == 1
         assert hf_row['T_magma'] == pytest.approx(3000.0 + 20.0 * i, rel=1e-12)
+        assert hf_row['Phi_global'] == pytest.approx(phi, rel=1e-12)
         ratio = hf_row['M_mantle_liquid'] / hf_row['M_mantle']
         assert hf_row['Phi_global'] == pytest.approx(ratio, rel=1e-12)
         dm = crystallised_mass_from_phi(4.0e24, phi_prev, hf_row['Phi_global'])
@@ -3174,6 +3175,7 @@ def test_run_interior_prevent_warming_clamp_skipped_when_ic_not_2():
     assert hf_row['F_int'] == pytest.approx(2.0)
     # The runaway-T limiter is NOT gated on ic so it still fires here.
     assert hf_row['T_magma'] == pytest.approx(3020.0)
+    assert hf_row['Phi_global'] == pytest.approx(0.7)
     assert hf_row['T_surf'] == pytest.approx(2805.0)
 
 
@@ -8957,16 +8959,7 @@ def test_run_interior_top_cell_dt_limit_on_skips_tmagma_clip_but_keeps_prevent_w
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     config.interior_energetics.aragog = Aragog(top_cell_dt_limit=True)
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.2)
-    out = {
-        'T_magma': 3050.0,
-        'T_surf': 2850.0,
-        'Phi_global': 0.7,
-        'F_int': 0.15,
-        'M_mantle': 4.0e24,
-        'M_mantle_liquid': 1.0e24,
-        'M_mantle_solid': 3.0e24,
-        'M_core': 2.0e24,
-    }
+    out = _solver_output(3050.0, 2850.0, 0.7)
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
     interior_o.dt = 10.0
