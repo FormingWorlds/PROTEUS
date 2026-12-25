@@ -116,7 +116,10 @@ def test_config_option_refuses_every_other_value():
 def test_config_options_are_the_ones_of_zalmoxis():
     """The config accepts the same names and default as the installed Zalmoxis."""
     # A new instance of the module holds the default, also after a run in this process.
-    spec = pytest.importorskip('zalmoxis.eos.paleos_overlay').__spec__
+    pytest.importorskip('zalmoxis')
+    from zalmoxis.eos import paleos_overlay
+
+    spec = paleos_overlay.__spec__
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     field = attrs.fields(Zalmoxis).brg_entropy
@@ -796,7 +799,9 @@ def test_the_accretion_gradient_falls_back_where_the_table_has_no_positive_value
 ):
     """A missing, zero or negative gradient in the table gives 0.3, and so does a state without a
     logarithm. Outside the table the gradient is that of the nearest edge."""
-    overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
+    pytest.importorskip('zalmoxis')
+    from zalmoxis.eos import paleos_overlay as overlay
+
     monkeypatch.setattr(overlay, '_selected', 'paleos')
     gradient = {(0, 0): np.nan, (3, 0): 0.0, (3, 2): -0.1}
     nabla_ad, *_ = _accretion_functions(tmp_path, monkeypatch, gradient)
@@ -825,7 +830,9 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
     of 2 Debye solids at each temperature, and the adiabatic gradient falls by the same factor
     (nabla_ad = alpha P / (rho cp)). Pyroxene, iron and ``paleos`` keep the values of the files.
     Between the nodes the gradient is bilinear in log P and log T."""
-    overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
+    pytest.importorskip('zalmoxis')
+    from zalmoxis.eos import paleos_overlay as overlay
+
     # Pyroxene, the 4 corners of a bridgmanite cell, post-perovskite; last a point in the cell.
     nodes = [(0, 0), (1, 0), (1, 1), (2, 0), (2, 1), (3, 2)]
     log_p, log_t = (9.5, 10.5, 11.0, 11.3), (3.0, 3.3, 3.4)

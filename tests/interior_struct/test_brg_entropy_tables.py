@@ -21,7 +21,9 @@ from proteus.config import read_config_object
 from proteus.interior_struct import zalmoxis as zmod
 
 pytest.importorskip('aragog')
-overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
+pytest.importorskip('zalmoxis')
+
+from zalmoxis.eos import paleos_overlay as overlay  # noqa: E402
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
