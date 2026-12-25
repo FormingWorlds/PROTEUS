@@ -72,8 +72,9 @@ class WaterTable:
         Melting line of the ices III, V, VI and VII: temperature [K] and pressure [Pa].
     cold_T : np.ndarray
         Temperature [K] below which water is ice at each pressure node: ice Ih, ice III above
-        0.21 GPa and the first ``line_T`` from the start of the melting line. Below the triple
-        point, where the ice of the table borders the vapour, it is the value at that point.
+        0.21 GPa and the first ``line_T`` from the start of the melting line. At low pressure,
+        where the ice of the table borders the vapour, it is the value of the first pressure
+        node with both ice and liquid.
     """
 
     P: np.ndarray

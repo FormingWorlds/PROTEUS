@@ -108,20 +108,19 @@ def test_water_that_is_ice_at_the_sea_surface_counts_as_ice(P_gas, T_surf, state
 
 
 @pytest.mark.physics_invariant
-def test_each_node_of_the_table_is_ice_or_liquid_as_its_phase_says():
+def test_nodes_beside_the_melting_line_are_ice_or_liquid_as_their_phase_says():
     """The melting line joins the middles of the steps between the nodes, so only nodes within
-    7.2 % in pressure of it can have the other phase: under 0.3 % of them."""
+    7.2 % in pressure of it can have the other phase: under 0.3 % of the nodes that are not
+    vapour, below the end of the line in pressure and temperature."""
     data, table = excerpt(), water()
-    wrong = []
-    P, T = data['P'][data['P'] < table.P[-1]], data['T'][:-3]
-    for i, p in zip(np.searchsorted(data['P'], P), P):
-        for j, t in enumerate(T):
-            if data['phase'][i, j] != 'vapor' and t < table.line_T[-1]:
-                solid = data['phase'][i, j].startswith('solid')
-                if table.is_frozen(p, t) != solid:
-                    wrong.append(abs(np.log(p / table.melting_pressure(t))))
-    assert P.size * T.size > 50_000
-    assert len(wrong) < 0.003 * P.size * T.size and max(wrong) < 0.07
+    P, T = np.meshgrid(data['P'], data['T'], indexing='ij')
+    judged = (data['phase'] != 'vapor') & (P < table.P[-1]) & (T < table.line_T[-1])
+    solid = np.char.startswith(data['phase'][judged], 'solid')
+    frozen = np.array([table.is_frozen(p, t) for p, t in zip(P[judged], T[judged])])
+    wrong = np.flatnonzero(frozen != solid)
+    off = np.log(P[judged][wrong] / table.melting_pressure(T[judged][wrong]))
+    assert solid.size > 50_000 and 0.2 < solid.mean() < 0.8
+    assert wrong.size < 0.003 * solid.size and np.abs(off).max() < 0.07
 
 
 @pytest.mark.physics_invariant
