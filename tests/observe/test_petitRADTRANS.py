@@ -1022,7 +1022,9 @@ def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
     mod = _import_backend(monkeypatch)
     data_dir = tmp_path / 'data'
     data_dir.mkdir()
-    _write_helpfile(tmp_path, [0.0, 1.0, 50.0, 100.0], [4000.0, 3000.0, 2000.0, 1000.0])
+    _write_helpfile(
+        tmp_path, [0.0, 1.0, 50.0, 99.9, 100.0], [4000.0, 3000.0, 2000.0, 1600.0, 1000.0]
+    )
     now = {'F_ins': 1000.0}
 
     (data_dir / '-1.sflux').write_text('400 1\n500 1\n')
@@ -1030,7 +1032,7 @@ def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
     (data_dir / '60.sflux').write_text('400 1\n500 1\n')
     assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.5, rel=1e-12)
     (data_dir / '99p999.sflux').write_text('400 1\n500 1\n')
-    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.5, rel=1e-12)
+    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.625, rel=1e-12)
     (data_dir / '100.sflux').write_text('400 1\n500 1\n')
     assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(1.0, rel=1e-12)
 

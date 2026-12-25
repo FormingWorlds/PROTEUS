@@ -97,7 +97,7 @@ def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(
 ):
     """The spectrum of today, a copy of the file of the user with tabs or spaces, can end before
     those of the run, which go on to 1 mm. Each mark has its flux at the plotted wavelength, and
-    none where it has no light."""
+    none where it has no light. The lines over time hold the spectra of the run only."""
     _, _, ax = _install_mock_plt(monkeypatch)
     data = tmp_path / 'data'
     data.mkdir()
@@ -114,6 +114,7 @@ def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(
     marks = [call.args for call in ax.scatter.call_args_list]
     assert [age for age, _ in marks] == [4.6e9, 4.6e9]
     np.testing.assert_allclose([flux for _, flux in marks], [4.0, np.nan], rtol=1e-12)
+    assert [list(call.args[0]) for call in ax.plot.call_args_list] == [[100, 200]] * 2
 
 
 def test_the_files_of_a_run_can_have_other_wavelengths(monkeypatch, tmp_path):

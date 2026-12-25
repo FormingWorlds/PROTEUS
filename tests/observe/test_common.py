@@ -105,12 +105,15 @@ def test_planck_lambda_obeys_wien_and_stefan_boltzmann():
 
 def test_stellar_spectrum_unchanged_when_file_covers_range(tmp_path, caplog):
     """A file that reaches past the wavelength asked for is returned as written, with no
-    Planck warning."""
+    Planck warning, also when a separate spectrum that goes further is given."""
     wl, flux = _write_planck_sflux(tmp_path, 3.0e4)
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
-        wl_out, flux_out = stellar_spectrum(str(tmp_path), None, T_STAR, 2.0e4, 'Test')
-    np.testing.assert_allclose(wl_out, wl)
-    np.testing.assert_allclose(flux_out, flux)
+    longer = tmp_path / 'model.txt'
+    np.savetxt(longer, np.column_stack([2 * wl, flux]))
+    for extension in (None, str(longer)):
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
+            got = stellar_spectrum(str(tmp_path), extension, T_STAR, 2.0e4, 'Test')
+        assert got[0].size == wl.size
+        np.testing.assert_allclose(got, [wl, flux])
     assert 'Planck' not in caplog.text
 
 
