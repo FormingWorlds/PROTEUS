@@ -2305,6 +2305,83 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
     }
 
 
+@pytest.mark.parametrize('content', ['', '{"data": {"S_b": ', '{"data": {}}'])
+@pytest.mark.parametrize('const_properties', [False, True])
+def test_run_spider_retries_after_a_snapshot_that_is_not_complete(
+    tmp_path, caplog, content, const_properties
+):
+    """An empty, a cut and an incomplete snapshot fail the attempt and are removed."""
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    config.interior_energetics.const_properties = const_properties
+    data_dir, found = Path(dirs['output/data']), []
+
+    def attempt(*args, **kwargs):
+        found.append(sorted(f.name for f in data_dir.iterdir()))
+        if len(found) == 1:
+            (data_dir / '120.json').write_text(content)
+        else:
+            _write_entropy_snapshot(data_dir / '106.json')
+        return True
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=2)) is True
+    assert found == [['100.json']] * 2
+    assert sorted(f.name for f in data_dir.iterdir()) == ['100.json', '106.json']
+    assert '120.json' in caplog.text
+
+
+def test_run_spider_moves_the_whole_start_snapshot_into_place(tmp_path):
+    """A stop of PROTEUS during the restore leaves a complete start snapshot."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json')
+    content, moves, replace = start.read_text(), [], os.replace
+
+    def record(source, target):
+        moves.append((Path(source).read_text(), str(target), Path(target).read_text()))
+        replace(source, target)
+
+    # The first attempt writes over the start file and fails
+    states = [('100.json', [2900.0] * 11, None, False), ('106.json', None, None)]
+    with patch('os.replace', side_effect=record):
+        result, found = _run_spider_with_states(dirs, config, states)
+
+    assert result is True
+    assert found == [{'100.json': content}] * 2
+    ((moved, target, overwritten),) = moves
+    assert (moved, target) == (content, str(start))
+    # The changed file stays whole until the move
+    assert json.loads(overwritten)['data']['S_b']['values'] == ['1450.0'] * 11
+
+
+def test_run_spider_removes_every_snapshot_of_a_failed_attempt(tmp_path):
+    """SPIDER can write more than 1 snapshot in a call; none of a failed attempt stays."""
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    data_dir, found = Path(dirs['output/data']), []
+
+    def attempt(*args, **kwargs):
+        found.append(sorted(f.name for f in data_dir.iterdir()))
+        for name in ('103.json', '110.json', '120.json') if len(found) == 1 else ('106.json',):
+            _write_entropy_snapshot(data_dir / name)
+        return len(found) > 1
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=2)) is True
+    assert found == [['100.json']] * 2
+
+
+def test_read_entropy_range_takes_the_first_and_the_last_entropy(tmp_path):
+    """With 1 pressure per entropy the highest entropy stands only in the last row."""
+    from proteus.interior_energetics.spider import _read_entropy_range
+
+    table = tmp_path / 'density.dat'
+    table.write_text('# 5 1 3\n#\n#\n#\n# 1.0 2.0 1.0\n0 10 1\n0 20 1\n0 30 1\n')
+    assert _read_entropy_range(str(table)) == (20.0, 60.0)
+
+
 @pytest.mark.parametrize(
     ('S_b', 'S_s', 'named'),
     [
