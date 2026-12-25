@@ -6,8 +6,8 @@ melt-fraction-dependent partition coefficient. No chemical equilibrium,
 no solubility laws, no real gas EOS.
 
 Physics (0th order):
-- Dissolved fraction scales with melt fraction: f_dissolved = Phi_global
-- Atmospheric fraction: f_atm = 1 - Phi_global
+- Dissolved fraction scales with melt fraction: f_dissolved = 0.9 * Phi_global
+- Atmospheric fraction: f_atm = 1 - 0.9 * Phi_global
 - Species mapping: H -> H2O, C -> CO2, N -> N2, S -> SO2 (fixed stoichiometry)
 - Pressure: thin-atmosphere P = m*g / (4*pi*R^2)
 - MMW: mass-weighted mean from partial pressures

@@ -1380,7 +1380,7 @@ def test_spada_zephyrus_only_warns_under_the_dispatcher(caplog):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('escape', ['zephyrus', 'boreas', 'dummy'])
+@pytest.mark.parametrize('escape', ['zephyrus', 'boreas', 'dummy', None])
 @pytest.mark.parametrize(
     'star, has_xuv',
     [
@@ -1398,7 +1398,7 @@ def test_escape_driven_by_xuv_warns_that_the_star_has_none(star, has_xuv, escape
     )
     with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
         spada_zephyrus(inst, None, None)
-    expected = 0 if has_xuv or escape == 'dummy' else 1
+    expected = 0 if has_xuv or escape in ('dummy', None) else 1
     assert len(caplog.messages) == expected
     assert all('F_xuv = 0' in m and escape in m.lower() for m in caplog.messages)
 

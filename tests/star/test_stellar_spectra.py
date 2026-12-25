@@ -420,7 +420,7 @@ def test_init_star_finds_every_solar_file_by_its_name_in_lower_case(
     tmp_path, monkeypatch, caplog
 ):
     """Each solar spectrum of the dataset is read under its exact file name when the config
-    gives the name in lower case, as `proteus get solar` lists it. A disk that ignores case
+    gives the name in lower case. A disk that ignores case
     opens a wrong name too, so the test compares the name in the log."""
     from proteus.data import STELLAR_SPECTRA_SOLAR, _dataset
     from proteus.star.wrapper import init_star

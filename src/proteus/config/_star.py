@@ -51,7 +51,7 @@ class Mors:
     rot_period: float
         Rotation rate [days].
     tracks: str
-        Stellar evolution track to be used. Choices: 'spada', 'baraffe'. The Baraffe tracks have no XUV flux: F_xuv is 0.
+        Stellar evolution track to be used. The Baraffe tracks have no XUV flux (F_xuv = 0), so XUV drives no escape with them.
     age_now: float
         Observed estimated age of the star [Gyr].
     star_name: str

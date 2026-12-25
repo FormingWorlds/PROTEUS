@@ -60,10 +60,11 @@ Available `star_name` values for the solar source (case-insensitive):
 | `Sun5.6Gyr` | Future Sun | 5.6 |
 
 Set `star.mors.age_now` to the age in this table. PROTEUS takes the file as the
-star at `age_now` and changes the light from there with the age of the star. With
+star at `age_now` and scales the spectrum from there to the age of the star. With
 the default of 4.567 Gyr, a young file is made young a second time: `Sun3.8Ga` at
-its own age then has X-rays about 8 times too strong, and 26 % too little light
-in total. If you set `rot_period`, give the rotation period at `age_now`.
+its own age then has X-rays about 8 times too strong, and about a quarter too
+little light in total. The fluxes `F_ins` and `F_xuv` come from the stellar track,
+not from this file. If you set `rot_period`, give the rotation period at `age_now`.
 
 ### Downloading solar spectra
 

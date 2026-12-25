@@ -178,9 +178,9 @@ For dummy outgassing, set `planet.fO2_source = "user_constant"`. The default req
 
 Parameterised volatile partitioning without a thermodynamic solver.
 Elemental budgets are split between atmosphere and melt using the global
-melt fraction as a partition coefficient: the dissolved fraction scales
-with $\Phi_\mathrm{global}$ and the atmospheric fraction with
-$1 - \Phi_\mathrm{global}$. Species mapping uses fixed stoichiometry
+melt fraction as a partition coefficient: the dissolved fraction
+is $0.9\,\Phi_\mathrm{global}$ and the atmospheric fraction is
+$1 - 0.9\,\Phi_\mathrm{global}$. Species mapping uses fixed stoichiometry
 (H $\to$ H$_2$O, C $\to$ CO$_2$, N $\to$ N$_2$, S $\to$ SO$_2$).
 Surface pressure is computed from the thin-atmosphere approximation
 $P = mg / (4\pi R^2)$.

@@ -46,7 +46,7 @@ parameter:
 | `liquidus_super` (default) | a fully molten adiabat, superheated above the liquidus | `delta_T_super` |
 | `adiabatic_from_cmb` | an adiabat anchored at a fixed CMB temperature | `tcmb_init` |
 | `adiabatic` | an adiabat anchored at the surface | `tsurf_init` |
-| `isothermal` | a uniform temperature in the structure solve; Aragog and SPIDER start as with `adiabatic` | `tsurf_init` |
+| `isothermal` | a uniform temperature in the structure solve (as `adiabatic` with SPIDER and a `WolfBower2018` or `RTPress100TPa` mantle); Aragog and SPIDER start as with `adiabatic` | `tsurf_init` |
 | `linear` | a surface-to-centre gradient in the structure solve; Aragog and SPIDER start as with `adiabatic` | `tsurf_init`, `tcenter_init` |
 | `accretion` | accretion energetics | `f_accretion`, `f_differentiation` |
 | `isentropic` | the specific entropy directly | `ini_entropy`, `ini_dsdr` |

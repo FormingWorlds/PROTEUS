@@ -537,7 +537,7 @@ class AtmosClim:
     cloud_enabled: bool
         Enable water cloud radiative effects (AGNI, JANUS only).
     surf_state: str
-        Surface energy balance scheme. Choices: 'mixed_layer', 'fixed', 'skin'. Use 'fixed' or 'skin': no atmosphere module runs with 'mixed_layer'.
+        Surface energy balance scheme. Use 'fixed' or 'skin': no atmosphere module supports 'mixed_layer'.
     surf_greyalbedo: float
         Grey surface albedo.
     albedo_pl: float

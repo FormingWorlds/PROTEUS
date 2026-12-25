@@ -397,7 +397,8 @@ class Planet:
         Total planet mass (interior + atmosphere) in Earth masses [M_earth].
     temperature_mode: str
         How to set the initial mantle thermal state.
-        'isothermal': T = tsurf_init everywhere in the structure solve.
+        'isothermal': T = tsurf_init everywhere in the structure solve (as
+            'adiabatic' with SPIDER and a WolfBower2018 or RTPress100TPa mantle).
         'linear': T from tsurf_init (surface) to tcenter_init (center) in the
             structure solve. With both modes Aragog and SPIDER start on the
             adiabat of 'adiabatic', which gets hotter with depth.

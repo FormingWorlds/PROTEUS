@@ -28,7 +28,7 @@ def spada_zephyrus(instance, attribute, value):
 
     With every other star `F_xuv` is 0. The energy-limited "el" scheme of ZEPHYRUS then
     has no escape, so it is refused. The dispatcher still has boil-off and Jeans escape,
-    so it only warns, as BOREAS does.
+    so it only warns. BOREAS also only warns.
     """
     has_xuv = (instance.star.module == 'mors') and (instance.star.mors.tracks == 'spada')
     escape = instance.escape.module
@@ -1114,7 +1114,7 @@ class Config:
         Synthetic observations.
     """
 
-    params: Params = field(factory=Params)
+    params: Params = field(factory=Params, validator=freeze_volatiles_warns_with_the_solid_stop)
     star: Star = field(factory=Star)
     orbit: Orbit = field(
         factory=Orbit,
@@ -1164,7 +1164,6 @@ class Config:
         validator=(
             trapping_requires_aragog,
             lid_seal_requirements,
-            freeze_volatiles_warns_with_the_solid_stop,
             prevent_desaturation_warns_without_condensates,
         ),
     )
