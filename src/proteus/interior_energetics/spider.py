@@ -1193,31 +1193,25 @@ def _field(state: dict, *names: str) -> np.ndarray:
     )
 
 
-def _start_entropy_and_fall(state: dict, start: dict) -> tuple[np.ndarray, float]:
-    """Entropy at the start of a SPIDER call, and the fall that its heat loss can explain.
+def _entropy_fall(state: dict, start: dict) -> float:
+    """Fall of the entropy [J/kg/K] that the heat loss of a SPIDER call can explain.
 
-    SPIDER holds a surface colder than its tables at the temperature of their edge, where it
-    radiates on without cooling, so its entropy falls without a lower limit in time. A cell that
-    gives all the heat falls by heat / capacity, and the surface node by 1.5 times this value,
-    because SPIDER extrapolates it from the 2 cells below. The fall returned here is 2 times this
-    value for the cell with the lowest capacity. The capacity comes from the start, because a
-    fault changes it in the end state.
+    SPIDER reads the properties of a surface colder than its tables at the table edge, so a
+    surface that goes on losing heat there falls in entropy without a lower limit in time. A cell
+    that gives all the heat falls by heat / (mass * temperature), and the surface node by up to
+    1.5 times this value, because SPIDER extrapolates it from the 2 uppermost cells. The fall
+    returned here is 2 times this value for the cell with the lowest mass * temperature. This
+    product comes from the start, because a fault changes it in the end state.
 
     Parameters
     ----------
     state, start : dict
-        SPIDER snapshots at the end and at the start of the call.
-
-    Returns
-    -------
-    S_start : ndarray
-        Entropy at the basic nodes, then at the staggered nodes [J/kg/K].
-    fall : float
-        Largest fall of the entropy [J/kg/K].
+        SPIDER snapshots at the end and at the start of the call. The same snapshot twice gives
+        no fall, or NaN when its surface power is not finite.
     """
     seconds = (float(state['time_years']) - float(start['time_years'])) * secs_per_year
     heat = abs(_field(state, 'Etot_b')[0] * seconds)  # [J], basic node 0 is the surface
-    return _field(start, 'S_b', 'S_s'), 2 * heat / _field(start, 'capacitance_s').min()
+    return 2 * heat / _field(start, 'capacitance_s').min()
 
 
 def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> str | None:
@@ -1228,8 +1222,9 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     the melt table and stays valid up to 1 span above it. The lower limit is 1/4 of the span
     below the tables, which leaves room for cold rock: from 300 K to 0 K, MgSiO3 loses
     680 J/kg/K (its entropy at 300 K from the coefficients of NASA CEA, after Chase 1998).
-    With a start snapshot this limit, or the entropy at the start when that is lower, falls by
-    the heat that leaves the surface in the call (`_start_entropy_and_fall`).
+    With a start snapshot this 1/4 counts from the lowest entropy at the start minus the fall by
+    the heat loss of the call (`_entropy_fall`), when that is below the tables. It is 1 limit for
+    all nodes, because a new mesh moves the start entropy between them.
 
     Parameters
     ----------
@@ -1255,9 +1250,9 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     try:
         state = json.loads(Path(snapshots[-1]).read_bytes())
         S, pressure = (_field(state, f'{name}_b', f'{name}_s') for name in ('S', 'pressure'))
-        S_start, fall = np.full_like(S, np.inf), 0.0
-        if start:
-            S_start, fall = _start_entropy_and_fall(state, json.loads(start))
+        origin = json.loads(start) if start else state
+        fall = _entropy_fall(state, origin)
+        S_start = _field(origin, 'S_b', 'S_s').min() if start else np.inf
     except (ValueError, KeyError, TypeError, IndexError) as error:
         return f'SPIDER wrote an incomplete snapshot {snapshots[-1]}: {error!r}'
     if config.interior_energetics.const_properties:
@@ -1270,9 +1265,9 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     ]
     S_min, S_max = min(r[0] for r in ranges), max(r[1] for r in ranges)
     span = S_max - S_min
-    lower = np.minimum(S_min - 0.25 * span, S_start) - fall
-    upper = S_max + span
-    excess = np.where(np.isfinite(lower - S), np.maximum(lower - S, S - upper), np.inf)
+    lower, upper = np.minimum(S_min, S_start - fall) - 0.25 * span, S_max + span
+    below = lower - S
+    excess = np.where(np.isfinite(below), np.maximum(below, S - upper), np.inf)
     worst = int(np.argmax(excess))
     if excess[worst] <= 0:
         return None
@@ -1281,7 +1276,7 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     return (
         f'SPIDER ended with an impossible entropy: {grid} node {node} at '
         f'{pressure[worst]:.3e} Pa has {S[worst]:.1f} J/kg/K. PROTEUS accepts '
-        f'{lower[worst]:.1f} to {upper:.1f} there, and the tables hold '
+        f'{lower:.1f} to {upper:.1f}, and the tables hold '
         f'{S_min:.1f} to {S_max:.1f} J/kg/K ({eos_dir}).'
     )
 

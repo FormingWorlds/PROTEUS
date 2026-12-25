@@ -156,13 +156,13 @@ SPIDER then uses the properties of the table edge. The lower limit leaves room f
 MgSiO3 that cools from 300 K to 0 K loses 680 J/kg/K, and a quarter of the range is 830 J/kg/K
 for the tables of Wolf & Bower (2018)[^cite-wolf2018].
 
-The lower limit is wider when SPIDER continues from an earlier snapshot. SPIDER holds a surface
-colder than the tables at the temperature of their edge (260 K for Wolf & Bower 2018), where the
-surface goes on losing heat. The entropy of such a surface falls as long as the run lasts, and
-says nothing about its temperature. PROTEUS therefore starts from the limit above, or from the
-entropy at the start of the call if that is lower, and allows a further fall of 2 times the heat
-that leaves the surface in the call, divided by the lowest heat capacity (mass times temperature)
-of a cell at the start of the call.
+The lower limit can be lower when SPIDER continues from an earlier snapshot. For a surface colder
+than the tables, SPIDER uses the properties at their edge (260 K for Wolf & Bower 2018). While
+such a surface goes on losing heat, its entropy falls without end and says nothing about its
+temperature. PROTEUS therefore takes the lowest entropy at the start of the call and subtracts the
+fall that the heat loss can explain: 2 times the heat flow through the surface at the end of the
+call, times the length of the call, divided by the lowest product of mass and temperature of a
+cell at the start. If the result is below the tables, the quarter of the range counts from there.
 
 A refused state counts as a failed attempt, and so does a snapshot that SPIDER did not write
 completely. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries
