@@ -1470,6 +1470,9 @@ class Proteus:
             t_next_impact = landing_time(self.impact_events, self.hf_row['Time'])
             self.interior_o.t_next_impact = t_next_impact
 
+            # The dissolved masses belong to this melt fraction until the outgassing of the step
+            self.hf_row['_Phi_global_prev'] = self.hf_row['Phi_global']
+
             # Evolve interior
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             self.interior_o.dt_hysteresis_next = self.interior_o.dt_hysteresis_remaining
