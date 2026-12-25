@@ -5067,7 +5067,7 @@ def _agni_site(tmp_path: Path, work: str = '') -> dict:
         git(agni, 'checkout', '-q', '--detach')
     if work in ('modified file', 'modified at the pin'):
         (agni / 'src' / 'get_agni.sh').write_text('julia "mine $1"\n')
-    elif work not in ('', 'pin not fetched'):
+    elif work not in ('', 'pin not fetched', 'pin only on the remote'):
         (agni / 'mine.txt').write_text('my work\n')
         git(agni, 'add', 'mine.txt')
     if 'commit' in work or 'branch' in work or 'clone' in work:
@@ -5082,6 +5082,10 @@ def _agni_site(tmp_path: Path, work: str = '') -> dict:
         remote = str(tmp_path / 'remotes' / 'AGNI.git')
         git(source, 'push', '-q', remote, 'HEAD:refs/heads/next', 'v2.0.0')
         site['env']['AGNI_GIT_REF'] = 'v2.0.0'
+    if work == 'pin only on the remote':
+        git(source, 'commit', '-q', '--allow-empty', '-m', 'a new branch')
+        git(source, 'push', '-q', str(tmp_path / 'remotes' / 'AGNI.git'), 'HEAD:refs/heads/new')
+        site['env']['AGNI_GIT_REF'] = 'new'
     return site
 
 
@@ -5129,7 +5133,14 @@ def test_get_agni_leaves_a_clone_with_local_work_where_it_is(tmp_path, work):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'work',
-    ['', 'pin not fetched', 'tagged commit', 'pushed branch', 'modified at the pin'],
+    [
+        '',
+        'pin not fetched',
+        'pin only on the remote',
+        'tagged commit',
+        'pushed branch',
+        'modified at the pin',
+    ],
     ids=lambda w: w or 'clean',
 )
 def test_get_agni_moves_a_clone_whose_work_is_safe(tmp_path, work):
@@ -5149,6 +5160,43 @@ def test_get_agni_moves_a_clone_whose_work_is_safe(tmp_path, work):
     assert res.returncode == 0, res.stdout + res.stderr
     assert (git(agni, 'rev-parse', 'HEAD'), git(agni, 'status', '--porcelain')) == (pin, status)
     assert len(_julia_calls(site, 'path-julia')) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('arg', ['--check', '0'])
+def test_get_agni_stops_when_the_remote_lacks_the_pinned_commit(tmp_path, arg):
+    """A clone without the pinned commit after the fetch stays as it is, no Julia runs, and the
+    message names the commit and the remote."""
+    site = _agni_site(tmp_path)
+    agni, pin = site['root'] / 'AGNI', 'a' * 40
+    site['env']['AGNI_GIT_REF'] = pin
+    head = git(agni, 'rev-parse', 'HEAD')
+
+    res = _run_julia_script(site, 'get_agni.sh', (arg,))
+
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert pin in res.stderr and str(tmp_path / 'remotes' / 'AGNI.git') in res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), _julia_calls(site, 'path-julia')) == (head, [])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('arg', ['--check', '0'])
+def test_get_agni_needs_the_remote_only_for_a_clone_off_the_pin(tmp_path, arg):
+    """With the remote out of reach, a clone at the pin passes and builds; a clone off the pin
+    stops and stays."""
+    site = _agni_site(tmp_path)
+    agni = site['root'] / 'AGNI'
+    head = git(agni, 'rev-parse', 'HEAD')
+    (tmp_path / 'remotes' / 'AGNI.git').rename(tmp_path / 'out of reach')
+
+    res = _run_julia_script(site, 'get_agni.sh', (arg,))
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), _julia_calls(site, 'path-julia')) == (head, [])
+
+    git(agni, 'checkout', '-q', 'v1.0.0')
+    res = _run_julia_script(site, 'get_agni.sh', (arg,))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert len(_julia_calls(site, 'path-julia')) == (arg == '0')
 
 
 @pytest.mark.unit
