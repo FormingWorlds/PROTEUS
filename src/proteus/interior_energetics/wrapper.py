@@ -33,8 +33,13 @@ from proteus.utils.constants import (
     noble_gases,
     vol_element_list,
 )
-from proteus.utils.helper import MissingDataError, UpdateStatusfile, energetics_eos_key
-from proteus.utils.julia_env import exit_if_stopped
+from proteus.utils.helper import (
+    MissingDataError,
+    ReadStatus,
+    UpdateStatusfile,
+    energetics_eos_key,
+)
+from proteus.utils.julia_env import exit_if_stopped, run_was_stopped
 from proteus.utils.phys import surface_gravity
 
 if TYPE_CHECKING:
@@ -2474,6 +2479,29 @@ def _skip_aragog_call_energy(hf_row: dict) -> None:
         hf_row[key] = 0.0
 
 
+def _start_sets_status(exc: BaseException) -> bool:
+    """Whether ``Proteus.start`` gives the status: missing data (20) or a stopped run (25)."""
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    missing = isinstance(exc, (FileNotFoundError, ZalmoxisMissingEOSFilesError))
+    return missing or run_was_stopped(exc)
+
+
+@contextmanager
+def interior_error_status(dirs: dict):
+    """Record status 21 (interior model) when the block fails; the exception goes on unchanged.
+
+    Missing data and a stopped run keep the status that ``Proteus.start`` gives them, and an
+    error status that the failed call wrote stays.
+    """
+    try:
+        yield
+    except Exception as exc:
+        if not _start_sets_status(exc) and ReadStatus(dirs['output']) < 20:
+            UpdateStatusfile(dirs, 21)
+        raise
+
+
 def remelt_mantle(
     dirs: dict, config: Config, hf_row: dict, interior_o, event=None, f: float = 1.0
 ) -> None:
@@ -2504,7 +2532,7 @@ def remelt_mantle(
     Every error of the backend re-melt, at any f, and an f that is not a valid fraction
     (for any module) write interior status 21 before the error reaches the caller, so a run
     that stops here does not read as running; SPIDER and an unknown module write status 20.
-    For missing reference data, ``Proteus.start`` writes status 20 over the 21.
+    Missing reference data and a stopped run get their status in ``Proteus.start``.
 
     Parameters
     ----------
@@ -2552,11 +2580,8 @@ def remelt_mantle(
     match module:
         case 'dummy' | 'boundary' | 'aragog':
             backend = _remelt_aragog if module == 'aragog' else _remelt_scalar_backend
-            try:
+            with interior_error_status(dirs):
                 backend(config, dirs, hf_row, interior_o, f)
-            except Exception:
-                UpdateStatusfile(dirs, 21)
-                raise
         case 'spider':
             UpdateStatusfile(dirs, 20)
             raise NotImplementedError(
@@ -3780,6 +3805,8 @@ def update_structure_from_interior(
         )
         _clear_jax_caches_after_resolve(config)
     except RuntimeError as e:
+        if _start_sets_status(e):  # no other structure helps
+            raise
         interior_o.zalmoxis_fail_count += 1
         log.warning(
             'Zalmoxis convergence failure #%d/%d during time evolution. '

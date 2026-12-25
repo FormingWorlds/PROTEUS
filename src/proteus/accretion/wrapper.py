@@ -1,7 +1,6 @@
 # Generic accretion wrapper
 from __future__ import annotations
 
-import contextlib
 import logging
 import math
 import os
@@ -11,7 +10,6 @@ from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import UpdateStatusfile
-from proteus.utils.julia_env import run_was_stopped
 
 if TYPE_CHECKING:
     from proteus.accretion.common import ImpactEvent
@@ -553,24 +551,6 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
         )
 
 
-@contextlib.contextmanager
-def _interior_error_status(dirs: dict):
-    """Record status 21 (interior model) when the block fails; the exception goes on unchanged.
-
-    A stopped run and a missing data file keep the status that ``Proteus.start`` gives them.
-    """
-    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
-
-    try:
-        yield
-    except (FileNotFoundError, ZalmoxisMissingEOSFilesError):
-        raise
-    except Exception as exc:
-        if not run_was_stopped(exc):
-            UpdateStatusfile(dirs, 21)
-        raise
-
-
 def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     """Apply one giant impact's consequences to the running planet.
 
@@ -596,7 +576,11 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     """
     from proteus.accretion.common import MASS_CLOSURE_RTOL
     from proteus.interior_energetics.impact_structure import settle_structure_after_impact
-    from proteus.interior_energetics.wrapper import remelt_mantle, solve_structure
+    from proteus.interior_energetics.wrapper import (
+        interior_error_status,
+        remelt_mantle,
+        solve_structure,
+    )
     from proteus.interior_struct.common import (
         record_volatile_change,
         stored_core_target,
@@ -707,7 +691,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     if core_target > 0.0:
         hf_row['M_core_target'] += config.interior_struct.core_frac * impactor_rock
     hf_row['n_impacts_applied'] = int(float(hf_row.get('n_impacts_applied') or 0.0)) + 1
-    with _interior_error_status(handler.directories):
+    with interior_error_status(handler.directories):
         solve_structure(
             handler.directories,
             config,
