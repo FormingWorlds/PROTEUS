@@ -1922,7 +1922,8 @@
         }
       ],
       "consumers": [
-        "atmos_clim"
+        "atmos_clim",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -1976,8 +1977,7 @@
       "consumers": [
         "atmos_clim",
         "interior_energetics",
-        "main loop",
-        "utils"
+        "main loop"
       ],
       "consumers_possible": []
     },
