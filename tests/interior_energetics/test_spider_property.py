@@ -54,11 +54,19 @@ def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
         assert f'basic node {node} ' in refusal
 
 
+def _entropies(node, S):
+    """S_b and S_s at 2800 J/kg/K, with ``S`` at node 0 to 10 (basic) or 11 to 20 (staggered)."""
+    values = [2800.0] * 21
+    values[node] = S
+    return values[:11], values[11:]
+
+
 @pytest.mark.physics_invariant
 @settings(max_examples=150, deadline=None)
 @given(
     S_start=st.floats(-1e5, 2800.0),
-    node=st.integers(0, 10),
+    coldest=st.integers(0, 9),
+    node=st.integers(0, 20),
     capacity=st.floats(1e24, 1e28),
     lightest=st.integers(0, 9),
     power=st.floats(-1e20, 1e20),
@@ -66,38 +74,64 @@ def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
     share=st.one_of(st.floats(0.0, 1.5), st.floats(2.01, 10.0)),
 )
 def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
-    S_start, node, capacity, lightest, power, years, share
+    S_start, coldest, node, capacity, lightest, power, years, share
 ):
-    """A node can fall by up to 1.5 times the heat over the capacity of the start, wherever the
-    lightest cell is.
+    """A node can fall by up to 1.5 times the heat over the mass times temperature of the lightest
+    cell, wherever the node, the coldest node and the lightest cell are.
 
     SPIDER extrapolates the surface node from the 2 uppermost cells, so a loss of heat lowers it
     by up to 1.5 times the fall of the uppermost cell. A fall above 2 times is refused below the
     tables. Both come on top of 1/4 of the span of the tables (500 J/kg/K).
     """
     # Julian year of 3.15576e7 s
-    heat = abs(power) * years * 3.15576e7 / capacity
-    S = min(S_start - share * heat, 1000.0) - 500.0
+    unit_fall = abs(power) * years * 3.15576e7 / capacity
+    S = min(1.5 * S_start - 0.5 * 2800.0 - share * unit_fall, 1000.0) - 500.0
     room = 1e-6 * max(1.0, abs(S))  # round-off of the tables and of the snapshot
     with tempfile.TemporaryDirectory() as folder:
         dirs, config = _entropy_refusal_env(Path(folder))
         data_dir = Path(dirs['output/data'])
         start, end = data_dir / '100.json', data_dir / f'{100 + years}.json'
         _write_entropy_snapshot(
-            start, [S_start] + [2800.0] * 10, None, 7e21, capacity, lightest
+            start, *_entropies(11 + coldest, S_start), 7e21, capacity, lightest
         )
         content = start.read_bytes()
-        S_b = [2800.0] * 11
-        S_b[node] = S + room if share <= 1.5 else S
         # A fault can lower the capacity of the end state, which must not widen the limit
-        _write_entropy_snapshot(end, S_b, None, power, 1e-3 * capacity)
+        S_end = _entropies(node, S + room if share <= 1.5 else S)
+        _write_entropy_snapshot(end, *S_end, power, 1e-3 * capacity)
         refusal = _entropy_refusal(dirs, config, content)
 
     if share <= 1.5:
         assert refusal is None
     else:
-        assume((share - 2.0) * heat > 10 * room and S < 499.0)
-        assert f'basic node {node} ' in refusal
+        assume((share - 2.0) * unit_fall > 10 * room and S < 499.0)
+        name = f'basic node {node} ' if node < 11 else f'staggered node {node - 11} '
+        assert name in refusal
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@given(
+    S_s=st.lists(st.floats(-1e5, 2800.0), min_size=10, max_size=10),
+    shift=st.floats(-3.0, 3.0),
+    stretch=st.floats(0.5, 1.5),
+)
+def test_entropy_refusal_accepts_the_start_entropy_on_each_new_mesh(S_s, shift, stretch):
+    """A new mesh interpolates the entropy of the cells, and SPIDER extrapolates the 2 end nodes."""
+
+    def basic(cells):
+        ends = 1.5 * cells[[0, -1]] - 0.5 * cells[[1, -2]]
+        return [ends[0], *(0.5 * (cells[1:] + cells[:-1])), ends[1]]
+
+    S_s = np.array(S_s)
+    moved = np.interp(stretch * np.arange(10) + shift, np.arange(10), S_s)
+    with tempfile.TemporaryDirectory() as folder:
+        dirs, config = _entropy_refusal_env(Path(folder))
+        start, end = (Path(dirs['output/data'], f'{year}.json') for year in (100, 101))
+        _write_entropy_snapshot(start, basic(S_s), list(S_s))
+        _write_entropy_snapshot(end, basic(moved), list(moved))
+        refusal = _entropy_refusal(dirs, config, start.read_bytes())
+    assume(max(basic(moved)) < 5000.0)
+    assert refusal is None
 
 
 @pytest.mark.parametrize('power', [np.nan, np.inf, -np.inf])

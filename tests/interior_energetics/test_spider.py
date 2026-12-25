@@ -2155,12 +2155,12 @@ def _write_entropy_snapshot(
     """Write a snapshot with 11 basic and 10 staggered nodes at 2800 J/kg/K by default.
 
     The file name gives the time without ``years``, ``power`` [W] leaves the surface, and
-    ``capacity`` [kg K] is the lowest mass times temperature of a cell, in cell ``lightest``.
+    ``capacity`` [kg K] is the mass times temperature of cell ``lightest``, 1/100 of the others.
     """
     _make_spider_json(str(path), sim_time=float(Path(path).stem) if years is None else years)
     data = json.loads(Path(path).read_text())
     data['data']['Etot_b'] = {'scaling': 0.5, 'values': [2 * power] + [1e30] * 10}
-    capacities = [capacity] * 10
+    capacities = [50 * capacity] * 10
     capacities[lightest] = capacity / 2
     data['data']['capacitance_s'] = {'scaling': 2.0, 'values': capacities}
     for name, values, size in (('S_b', S_b, 11), ('S_s', S_s, 10)):
@@ -2438,14 +2438,15 @@ def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, 
 @pytest.mark.parametrize(
     ('S_start', 'S_end', 'end', 'accepted'),
     [
-        # The tables hold 1000 to 3000 J/kg/K. In 1 Myr (3.15576e13 s) 2 times the heat of 1e17 W
-        # over 5e26 kg K is 12623.0 J/kg/K, and 1/4 span of the tables is 500 J/kg/K.
-        (-2900.0, -16022.0, '1000100.json', True),
-        (-2900.0, -16024.0, '1000100.json', False),
-        (2700.0, -10422.0, '1000100.json', True),
-        (2700.0, -10424.0, '1000100.json', False),
-        (-2900.0, -3400.2, '120.json', True),
-        (-2900.0, -3401.0, '120.json', False),
+        # The tables hold 1000 to 3000 J/kg/K, so 1/4 span is 500 J/kg/K. In 1 Myr
+        # (3.15576e13 s) 2 times the heat of 1e17 W over 5e26 kg K is 12623.0 J/kg/K. The
+        # lowest surface on a new mesh is 1.5 * S_start - 0.5 * 2800 J/kg/K.
+        (-2900.0, -18872.0, '1000100.json', True),
+        (-2900.0, -18874.0, '1000100.json', False),
+        (2700.0, -10472.0, '1000100.json', True),
+        (2700.0, -10474.0, '1000100.json', False),
+        (-2900.0, -6250.1, '120.json', True),
+        (-2900.0, -6251.0, '120.json', False),
         (2700.0, 500.1, '120.json', True),
         (2700.0, 499.0, '120.json', False),
         (-2900.0, 4999.0, '120.json', True),
@@ -2474,7 +2475,7 @@ def test_run_spider_lets_the_entropy_fall_with_the_heat_that_leaves_the_surface(
     """
     dirs, config = _entropy_refusal_env(tmp_path)
     start = Path(dirs['output/data'], '100.json')
-    _write_entropy_snapshot(start, [S_start] + [2800.0] * 10)
+    _write_entropy_snapshot(start, None, [S_start] + [2800.0] * 9)
 
     result, found = _run_spider_with_states(
         dirs, config, [(end, [S_end] + [2800.0] * 10, None)]
@@ -2488,6 +2489,16 @@ def test_run_spider_lets_the_entropy_fall_with_the_heat_that_leaves_the_surface(
         assert f' has {S_end:.1f} J/kg/K' in str(result)
 
 
+def test_run_spider_does_not_compare_a_new_entropy_with_an_old_snapshot(tmp_path):
+    """SPIDER does not start from the snapshot with ic 1, so a cold one widens no limit."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    _write_entropy_snapshot(Path(dirs['output/data'], '100.json'), None, [-2900.0] * 10)
+    states = [('120.json', [-2900.0] * 11, None)]
+    error, _ = _run_spider_with_states(dirs, config, states, ic=1)
+    assert 'PROTEUS accepts 500.0 to 5000.0' in str(error)
+    assert _run_spider_with_states(dirs, config, states, ic=2)[0] is True
+
+
 @pytest.mark.physics_invariant
 def test_entropy_refusal_counts_the_heat_of_a_part_of_a_year(tmp_path):
     """A call from 100.3 to 100.7 yr writes over its start file and counts for 0.4 yr of heat."""
@@ -2495,13 +2506,13 @@ def test_entropy_refusal_counts_the_heat_of_a_part_of_a_year(tmp_path):
 
     dirs, config = _entropy_refusal_env(tmp_path)
     path = Path(dirs['output/data'], '100.json')
-    _write_entropy_snapshot(path, [-2900.0] * 11, years=100.3)
+    _write_entropy_snapshot(path, None, [-2900.0] + [2800.0] * 9, years=100.3)
     start = path.read_bytes()
-    # 2 * 1e22 W * 0.4 yr / 5e26 kg K = 504.9 J/kg/K below -2900 - 500
-    _write_entropy_snapshot(path, [-3904.0] * 11, power=1e22, years=100.7)
+    # 2 * 1e22 W * 0.4 yr / 5e26 kg K = 504.9 J/kg/K below 1.5 * -2900 - 0.5 * 2800 - 500
+    _write_entropy_snapshot(path, [-6754.0] * 11, power=1e22, years=100.7)
     assert _entropy_refusal(dirs, config, start) is None
-    _write_entropy_snapshot(path, [-3906.0] * 11, power=1e22, years=100.7)
-    assert '-3904.9 to 5000.0' in _entropy_refusal(dirs, config, start)
+    _write_entropy_snapshot(path, [-6756.0] * 11, power=1e22, years=100.7)
+    assert '-6754.9 to 5000.0' in _entropy_refusal(dirs, config, start)
 
 
 @pytest.mark.parametrize(
