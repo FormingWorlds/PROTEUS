@@ -2757,8 +2757,9 @@ def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
 
     Without all files and both phase masks, RuntimeError, or without ``cache_key`` in
     ``.cache_info.txt``, the set in ``eos_dir`` stays. In a ``shared`` folder the files are
-    replaced one by one under a lock, the key last, so no reader finds the folder absent. The folder of 1 run is replaced as a whole: the earlier set
-    waits in ``<eos_dir>.old``, where a resume finds it when a signal ends the job in between.
+    replaced one by one under a lock, the key last, so no reader finds the folder absent. The
+    folder of 1 run is replaced as a whole: the earlier set waits in ``<eos_dir>.old``, where a
+    resume finds it when a signal ends the job in between.
     """
     parent = os.path.dirname(eos_dir)
     os.makedirs(parent, exist_ok=True)
