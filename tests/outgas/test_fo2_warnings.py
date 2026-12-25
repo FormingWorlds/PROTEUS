@@ -511,11 +511,12 @@ def test_run_outgassing_records_a_solve_that_runs(tmp_path):
     config.outgas.h2_binodal = False
     config.outgas.fO2_shift_IW = 2.0
     hf_row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
-    hf_row.update(P_surf=0.0, atm_kg_per_mol=0.018, outgas_called=0.0)
+    hf_row.update(P_surf=0.0, atm_kg_per_mol=0.018, outgas_called=0.0, outgas_converged=0.0)
     with patch('proteus.outgas.calliope.calc_surface_pressures') as solve:
         run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
     solve.assert_called_once()
     assert hf_row['outgas_called'] == pytest.approx(1.0, rel=0, abs=0)
+    assert hf_row['outgas_converged'] == 1
     assert hf_row['fO2_shift_IW_derived'] == pytest.approx(2.0, rel=0, abs=0)
 
 
