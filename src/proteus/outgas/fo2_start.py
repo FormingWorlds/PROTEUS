@@ -164,7 +164,7 @@ def check_resume_buffer(
         except (OSError, ValueError):
             return {}, None
         outgas = doc.get('outgas', {})
-        return doc, outgas.get('iw_buffer') if isinstance(outgas, dict) else None
+        return doc, outgas.get('iw_buffer') if isinstance(outgas, dict) else 'damaged'
 
     record, requested = Path(output_dir) / 'init_coupler.toml', config.outgas.iw_buffer
     saved, stored = stated(record)

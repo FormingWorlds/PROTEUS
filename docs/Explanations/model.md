@@ -337,7 +337,7 @@ The nitrogen law of CALLIOPE, Dasgupta et al. (2022)[^cite-dasgupta2022], takes 
 
 The atmodeller wrapper takes the buffer from CALLIOPE, adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. It makes an exception where all 3 of these hold:
 
-- `planet.fO2_source = "user_constant"`;
+- `planet.fO2_source = "user_constant"`, or the solve makes the [oxygen seed](fo2_start.md) of `"from_O_budget"`;
 - the temperature is below 1000 K, where the Hirschmann (2021) fit has no data;
 - `outgas.iw_buffer` is `"sastre27"` or `"hirschmann"`.
 
