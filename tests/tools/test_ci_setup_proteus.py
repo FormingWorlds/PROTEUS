@@ -240,6 +240,15 @@ def test_full_data_step_fetches_every_track_family_of_the_manifest(monkeypatch, 
     assert 'warning: download_stellar_tracks -> no route' in capsys.readouterr().out
 
 
+def test_the_star_light_test_runs_on_both_systems():
+    """One slow shard per runner system lists the test that reads the tracks of both families."""
+    nightly = yaml.safe_load((ROOT / '.github/workflows/ci-nightly.yml').read_text())
+    slow = nightly['jobs']['slow-tier']['strategy']['matrix']['include']
+    shards = [s for s in slow if 'tests/star/test_slow_star_light.py' in s['files'].split()]
+    assert sorted(s['os'] for s in shards) == ['macos-latest', 'ubuntu-latest']
+    assert all('select' not in s for s in shards)
+
+
 def test_paired_branch_step_installs_modules_whose_script_follows_the_branch():
     """The step that installs module branches named like the PROTEUS branch lists MORS, Aragog and
     Zalmoxis, each with a script of ``tools/`` that checks out that branch and not only a tag."""
