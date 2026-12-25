@@ -1968,8 +1968,8 @@ def test_mass_anchor_violation_triggers_fallback(tmp_path):
 
 @pytest.mark.unit
 def test_the_structure_update_after_a_failed_one_solves_again_on_the_kept_mesh(tmp_path):
-    """After a failed solve SPIDER runs on the saved copy of its mesh. The next update starts
-    from this copy and calls the solver again; the copy keeps its content."""
+    """A failed solve that wrote over the SPIDER mesh leaves the accepted mesh in this file.
+    The next update calls the solver again, and the saved copy keeps its content."""
     mesh, saved = tmp_path / 'spider_mesh.dat', tmp_path / 'spider_mesh.dat.prev'
     mesh.write_text('good mesh')
     dirs = _mock_dirs() | {'output': str(tmp_path), 'spider_mesh': str(mesh)}
@@ -1979,18 +1979,22 @@ def test_the_structure_update_after_a_failed_one_solves_again_on_the_kept_mesh(t
     hf_row['gravity'] = 9.81
     config = _mock_config(update_interval=1000.0, update_min_interval=100.0)
     interior_o = _mock_interior_o()
-    failure = RuntimeError('no convergence')
+
+    def refused(*args, **kwargs):
+        mesh.write_text('refused mesh')
+        raise RuntimeError('no convergence')
+
     with (
         patch(
-            'proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=failure
+            'proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=refused
         ) as solver,
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
     ):
         for n_failed in (1, 2):
             _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
             assert solver.call_count == interior_o.zalmoxis_fail_count == n_failed
-            assert dirs['spider_mesh'] == str(saved)
-    assert saved.read_text() == 'good mesh'
+            assert dirs['spider_mesh'] == str(mesh)
+            assert mesh.read_text() == saved.read_text() == 'good mesh'
     assert interior_o.structure_stale is True
 
 
