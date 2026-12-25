@@ -158,15 +158,19 @@ The run also writes these plots by itself when it ends. Its Love number
 figure, shown below, holds every snapshot; `proteus plot` draws that figure
 from a sample of 8 snapshots.
 
-!!! note "Settings of the reference run"
-    The results below use a fixed IW+2 offset (`planet.fO2_source = "user_constant"`).
-    The reference run below used the Dayspring spectral file with 48 bands
-    (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
-    and no gas continuum (`atmos_clim.continua = false`).
-    It started at an entropy of 3500 J/kg/K, above the melt table of SPIDER, so its magma ocean
-    stays at the temperature of the table edge at first.
-    The config sets Proudspire with 64 bands, keeps the continuum (the PROTEUS defaults), and starts
-    at 3000 J/kg/K, so a run of it gives numbers and figures that differ from those below.
+!!! note "The figures below come from a run with other settings"
+    Your run gives other numbers and figures than the reference run shown here:
+
+    | Setting | Config of this tutorial | Reference run |
+    |---|---|---|
+    | Entropy at the start (`planet.ini_entropy`) | 3000 J/kg/K | 3500 J/kg/K |
+    | Oxygen fugacity (`planet.fO2_source`) | from the oxygen budget | fixed at IW+2 (`"user_constant"`) |
+    | Spectral file (`atmos_clim.spectral_group`, `spectral_bands`) | Proudspire, 64 bands | Dayspring, 48 bands |
+    | Gas continuum (`atmos_clim.continua`) | on | off |
+
+    The reference run started above the melt table of SPIDER, so its magma ocean stays at the
+    temperature of the table edge at first. A new run with that entropy stops at the start;
+    see [Keep a SPIDER start inside its melt table](../How-to/usage_initial_conditions.md#keep-a-spider-start-inside-its-melt-table).
 
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time

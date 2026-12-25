@@ -260,23 +260,41 @@ partially solid base that is not a clean magma-ocean start. The default
 `linear` mode is intended for controlled tests where you set the surface and
 centre temperatures directly.
 
-!!! note "Starting from a given entropy"
-    The `isentropic` mode sets the initial specific entropy directly through
-    `ini_entropy` and `ini_dsdr`, bypassing the melting-curve lookup. SPIDER and
-    Aragog need `ini_entropy` in this mode, and it has no default: the zero of
-    entropy differs between the table sets, so a value for one set is wrong for
-    another. Check the solidus and liquidus entropies of the chosen tables. At fixed
-    `ini_entropy`, a change in either curve can change the initial melt fraction.
+### Start from a given entropy
 
-!!! warning "SPIDER starts inside its melt table"
-    The Wolf and Bower (2018)[^cite-wolf2018] melt table ends at 3236 J/kg/K, which
-    is 3820 K at 1 bar. Above it, SPIDER would hold the temperature at the edge of
-    the table until the entropy falls below the top, so the magma ocean would lose
-    heat but not cool. A new run therefore stops after the structure solve when its
-    start entropy lies above the table, in every temperature mode. The message gives
-    the range of the table, the start entropy, and the largest entropy that passes
-    with the `ini_dsdr` of the run. With the surface-anchored modes, set `tsurf_init`
-    below 3820 K for these tables. A resumed run is not checked.
+Use `isentropic` when you know the specific entropy at which the mantle starts:
+
+```toml
+[planet]
+    temperature_mode = "isentropic"
+    ini_entropy      = 3000.0     # [J/kg/K] at the surface; this value suits the SPIDER tables
+    ini_dsdr         = -4.698e-6  # [J/kg/K/m] change with radius
+```
+
+This mode does not read the melting curves. SPIDER and Aragog need `ini_entropy` here, and it
+has no default: the zero of entropy differs between the table sets, so a value for one set is
+wrong for another. Compare your value with the solidus and liquidus entropies of the tables
+you use. At fixed `ini_entropy`, a change in either curve can change the initial melt fraction.
+
+### Keep a SPIDER start inside its melt table
+
+The Wolf & Bower (2018)[^cite-wolf2018] melt table ends at 3236 J/kg/K, which is 3820 K at
+1 bar. Above that entropy, SPIDER would hold the temperature at the edge of the table, so the
+magma ocean would lose heat but not cool. PROTEUS therefore stops a new SPIDER run whose start
+entropy lies above the table, in every temperature mode. It checks this once, when the initial
+structure is final. It does not check a resumed run, or a run with constant properties.
+
+A negative `ini_dsdr` makes the entropy highest at the base of the mantle, so the surface has
+to start below the end of the table. For 1 Earth mass and the default `ini_dsdr`, the highest
+start at the surface is 3222 J/kg/K, or 3794 K at 1 bar.
+
+The message gives the range of the table, the start entropy at the surface and at its highest,
+and the largest whole number that passes. To repair the config:
+
+- With `isentropic`, lower `ini_entropy` to that number or below.
+- With `adiabatic`, `isothermal` or `linear`, lower `tsurf_init`. Its default of 4000 K is above
+  the end of the table.
+- With `adiabatic_from_cmb`, lower `tcmb_init`.
 
 ---
 

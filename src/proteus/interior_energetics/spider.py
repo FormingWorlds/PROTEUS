@@ -65,28 +65,17 @@ def _coresize_from_mesh(mesh_file: str) -> float:
 def _read_entropy_range(filepath: str) -> tuple[float, float]:
     """Read the lowest and highest entropy [J/kg/K] of a P-S table."""
     with open(filepath) as f:
-        header = f.readline()  # "# HEAD NX NY"
-        tokens = header.strip('# \n').split()
-        head = int(tokens[0])
-        nx = int(tokens[1])
-        ny = int(tokens[2])
-        # Skip to the scaling-factor line (last header line)
+        head, nx, ny = map(int, f.readline().strip('# \n').split()[:3])
+        # The last header line holds the scaling factors of the columns
         for _ in range(head - 2):
             f.readline()
-        scales = f.readline().strip('# \n').split()
-        y_scale = float(scales[1])  # entropy scaling factor
+        y_scale = float(f.readline().strip('# \n').split()[1])
 
-        # First data line gives y_min
-        first_data = f.readline().split()
-        y_min = float(first_data[1]) * y_scale
-
-        # Last unique y value is at the start of the last block:
-        # skip (ny-1)*nx - 1 lines to reach it
-        skip = (ny - 1) * nx - 1
-        for _ in range(skip):
+        y_min = float(f.readline().split()[1]) * y_scale
+        # Each entropy is a block of nx rows; the first row of the table is already read
+        for _ in range((ny - 1) * nx - 1):
             f.readline()
-        last_data = f.readline().split()
-        y_max = float(last_data[1]) * y_scale
+        y_max = float(f.readline().split()[1]) * y_scale
     return y_min, y_max
 
 
@@ -685,8 +674,8 @@ def check_initial_entropy_in_table(dirs: dict, config: Config, hf_row: dict):
 
     SPIDER holds the temperature of the table edge above the table, so the magma ocean would
     lose heat and not cool. The start entropy is ``S(r) = S_surf + ini_dsdr * (r - R_int)``,
-    highest at the base of the mantle for a negative ``ini_dsdr``. Needs the radii of the
-    solved structure; a resumed run is not checked.
+    highest at the base of the mantle for a negative ``ini_dsdr``. Needs the radii and the
+    tables of the final initial structure; a resumed run is not checked.
 
     Parameters
     ----------
@@ -709,20 +698,31 @@ def check_initial_entropy_in_table(dirs: dict, config: Config, hf_row: dict):
     table = os.path.join(eos_dir, 'temperature_melt.dat')
     S_min, S_max = _read_entropy_range(table)
     S_surf = _compute_spider_initial_entropy(config, hf_row, eos_dir)
-    dS_base = max(0.0, -planet.ini_dsdr * (hf_row['R_int'] - hf_row['R_core']))
-    if S_surf <= S_max - dS_base:
+    dS_peak = max(0.0, -planet.ini_dsdr * (hf_row['R_int'] - hf_row['R_core']))
+    S_surf_max = S_max - dS_peak
+    if S_surf <= S_surf_max:
         return
 
-    if planet.temperature_mode == 'isentropic':
-        advice = 'Lower planet.ini_entropy.'
+    if S_surf_max < S_min:
+        advice = (
+            'The gradient alone spans more than the table: set planet.ini_dsdr closer to 0.'
+        )
     else:
-        advice = f'Choose a cooler start for temperature_mode = "{planet.temperature_mode}".'
+        advice = (
+            'With this ini_dsdr the start entropy at the surface can be at most '
+            f'{math.floor(S_surf_max)} J/kg/K. '
+        )
+        if planet.temperature_mode == 'isentropic':
+            advice += 'Lower planet.ini_entropy.'
+        else:
+            advice += (
+                f'Choose a cooler start for temperature_mode = "{planet.temperature_mode}".'
+            )
     raise InitialConditionError(
         f'The start entropy of SPIDER lies above the melt table: {S_surf:.1f} J/kg/K at the '
-        f'surface and {S_surf + dS_base:.1f} J/kg/K at its highest, with planet.ini_dsdr = '
+        f'surface and {S_surf + dS_peak:.1f} J/kg/K at its highest, with planet.ini_dsdr = '
         f'{planet.ini_dsdr:g} J/kg/K/m. The table holds {S_min:.1f} to {S_max:.1f} J/kg/K '
-        f'({table}). With this ini_dsdr the start entropy at the surface can be at most '
-        f'{math.floor(S_max - dS_base)} J/kg/K. {advice}'
+        f'({table}). {advice}'
     )
 
 

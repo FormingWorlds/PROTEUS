@@ -1050,7 +1050,8 @@ def test_only_spider_with_tables_is_checked(tmp_path, energetics, reads):
     case = _start_case(tmp_path, ini_entropy=2500.0, **energetics)
     source = 'proteus.interior_energetics.spider._read_entropy_range'
     with patch(source, return_value=(1000.0, 3000.0)) as read:
-        check_initial_entropy_in_table(*case)
+        outcome = check_initial_entropy_in_table(*case)
+    assert outcome is None
     assert read.call_count == reads
 
 

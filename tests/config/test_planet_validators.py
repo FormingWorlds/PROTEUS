@@ -304,6 +304,8 @@ def test_ini_entropy_refuses_a_value_that_is_not_a_positive_number(value):
     """A TOML true would start the mantle at 1 J/kg/K, and inf passes a plain lower bound."""
     with pytest.raises((TypeError, ValueError), match='ini_entropy'):
         Planet(temperature_mode='isentropic', ini_entropy=value)
+    accepted = Planet(temperature_mode='isentropic', ini_entropy=3000.0)
+    assert accepted.ini_entropy == pytest.approx(3000.0)
 
 
 @given(value=st.floats() | st.integers(-(10**6), 10**6) | st.booleans() | st.text())

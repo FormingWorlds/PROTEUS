@@ -1055,7 +1055,6 @@ class Proteus:
                 self.directories['output'],
             )
             _t_init['structure'] = time.perf_counter() - _t0
-            check_initial_entropy_in_table(self.directories, self.config, self.hf_row)
 
             # The first dynamic structure update compares with the state after init
             self.hf_row['struct_ref_time'] = 0.0
@@ -1124,6 +1123,8 @@ class Proteus:
                 _t_init['equilibrate'] = time.perf_counter() - _t0
                 self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
                 self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
+
+            check_initial_entropy_in_table(self.directories, self.config, self.hf_row)
 
         else:
             # Resuming from disk
