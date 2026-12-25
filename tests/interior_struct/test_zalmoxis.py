@@ -5488,7 +5488,7 @@ def test_a_key_that_goes_while_it_is_read_counts_as_no_key(tmp_path, monkeypatch
 
     from proteus.interior_struct import zalmoxis as zmod
 
-    (tmp_path / '.cache_info.txt').write_text('KEY')
+    (tmp_path / '.cache_info.txt').write_text('KEY\n')
     assert zmod._stored_ps_key(str(tmp_path)) == 'KEY'
 
     def read_text(self):
