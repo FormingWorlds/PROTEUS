@@ -296,6 +296,9 @@ class Proteus:
         # been solved (set once at the init/evolution boundary, see main loop)
         self._baseline_structure_done = False
 
+        # Whether row 0 has been checked for a second start under the gas mass of the shell
+        self._shell_start_checked = False
+
         # Interior
         self.interior_o = None  # Interior object from interior/common.py
 
@@ -419,6 +422,56 @@ class Proteus:
 
         # Conductive skin for the atmosphere step, from the condensates just solved for
         update_surface_skin(self.config, self.hf_row)
+
+    def _new_interior(self):
+        """Interior object of a run, without a solver state."""
+        from proteus.interior_energetics.common import Interior_t
+        from proteus.interior_energetics.wrapper import get_nlevb
+
+        spider = self.config.interior_energetics.module == 'spider'
+        return Interior_t(
+            get_nlevb(self.config),
+            spider_dir=self.directories['spider'] if spider else None,
+            eos_dir=self.config.interior_struct.eos_dir,
+        )
+
+    def _has_start_loop(self) -> bool:
+        """Whether the run brings its start structure and gas into balance before row 0."""
+        struct = self.config.interior_struct
+        return bool(struct.module == 'zalmoxis' and struct.zalmoxis.equilibrate_init)
+
+    def _equilibrate_start(self) -> None:
+        """Bring the start structure and its gas into balance (:meth:`_has_start_loop`)."""
+        from proteus.interior_energetics.wrapper import equilibrate_initial_state
+
+        equilibrate_initial_state(
+            self.directories, self.config, self.hf_row, self.directories['output']
+        )
+        self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
+        self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
+
+    def _repeat_start(self) -> bool:
+        """Start again under the gas mass of the shell; return whether row 0 is solved again.
+
+        The start loop runs before any atmosphere column exists, with the gas mass of a flat
+        layer. When the mass factor of row 0 moves the pressure by more than the tolerance of
+        that loop, the loop runs once more with this factor. The interior then gets its initial
+        state on the new structure.
+        """
+        first_check = self.loops['total'] == 0 and not self._shell_start_checked
+        if not (first_check and self._has_start_loop()):
+            return False
+        self._shell_start_checked = True
+        factor = self.hf_row['atm_mass_factor_used']
+        if abs(factor - 1.0) <= self.config.interior_struct.zalmoxis.equilibrate_tol:
+            return False
+        self._equilibrate_start()
+        self.interior_o = self._new_interior()
+        self.interior_o.ic = 1
+        logging.getLogger('fwl.' + __name__).info(
+            'Row 0 starts again on the structure under the shell (mass factor %.3f)', factor
+        )
+        return True
 
     def _solve_atmosphere(self, update_stellar_spectrum: bool, write_data: bool) -> None:
         """Solve the atmosphere column of the row, above the solvus where there is one."""
@@ -945,10 +998,8 @@ class Proteus:
         from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
-        from proteus.interior_energetics.common import Interior_t
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
-            get_nlevb,
             run_interior,
             solve_structure,
         )
@@ -1153,15 +1204,7 @@ class Proteus:
         _t_init['data'] = time.perf_counter() - _t0
 
         # Initialise interior object
-        if self.config.interior_energetics.module == 'spider':
-            spider_dir = self.directories['spider']
-        else:
-            spider_dir = None
-        self.interior_o = Interior_t(
-            get_nlevb(self.config),
-            spider_dir=spider_dir,
-            eos_dir=self.config.interior_struct.eos_dir,
-        )
+        self.interior_o = self._new_interior()
 
         # Initialise atmosphere object
         self.atmos_o = Atmos_t()
@@ -1282,22 +1325,10 @@ class Proteus:
             # Equilibrate structure + composition before main loop.
             # Iterates CALLIOPE + Zalmoxis (no SPIDER) until R_int and
             # P_surf converge. Only active when config flag is set.
-            if (
-                self.config.interior_struct.zalmoxis.equilibrate_init
-                and self.config.interior_struct.module == 'zalmoxis'
-            ):
-                from proteus.interior_energetics.wrapper import equilibrate_initial_state
-
+            if self._has_start_loop():
                 _t0 = time.perf_counter()
-                equilibrate_initial_state(
-                    self.directories,
-                    self.config,
-                    self.hf_row,
-                    self.directories['output'],
-                )
+                self._equilibrate_start()
                 _t_init['equilibrate'] = time.perf_counter() - _t0
-                self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
-                self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
 
         else:
             # Resuming from disk
@@ -1839,6 +1870,9 @@ class Proteus:
             # deadlock detector cannot fire yet, so count the failure but do
             # not abort.
             self._check_atmosphere_deadlock()
+
+            if self._repeat_start():
+                continue
 
             if _IT_TIMING_ENABLED:
                 _t_mod['atmos'] = time.perf_counter() - _t0_atmos
