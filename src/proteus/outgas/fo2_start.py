@@ -98,7 +98,7 @@ def check_resume_oxygen(
     if isinstance(planet, dict):
         if version in ('3.0', '3.1', '3.2'):
             default = 'user_constant'
-        elif version == '3.3':
+        elif version in ('3.3', '3.4'):
             default = 'from_O_budget'
         source = planet.get('fO2_source', default)
         if isinstance(elements, dict):

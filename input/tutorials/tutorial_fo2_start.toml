@@ -2,7 +2,7 @@
 # An Earth-mass planet at 1 AU cools from a magma ocean; the first chemistry solve at IW-2 sets the O budget.
 # Every option that is not set here takes its default (see all_options.toml).
 
-config_version = "3.3"
+config_version = "3.4"
 
 [params]
     [params.out]
@@ -36,7 +36,7 @@ config_version = "3.3"
         C_budget = 2.73e18           # [kg]
 
 [interior_struct.zalmoxis]
-    lowt_extension = true
+    lowt_extension = false
     update_interval = 0.0            # [yr]; 0 keeps the structure of the initial state
 
 [interior_energetics]
