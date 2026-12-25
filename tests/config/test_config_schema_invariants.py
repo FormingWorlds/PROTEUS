@@ -1579,6 +1579,38 @@ def test_freeze_volatiles_warns_when_the_run_stops_at_the_same_melt_fraction(
     assert all('params.stop.solid.enabled = false' in m for m in warnings)
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_volatiles_freeze_at_every_melt_fraction_at_which_the_run_stops(tmp_path):
+    """The warning on `freeze_volatiles` holds for each limit: the check that freezes the
+    volatiles and the check that stops the run agree at any melt fraction, the limit included."""
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus import Proteus
+    from proteus.config._params import StopSolid
+    from proteus.utils.terminate import _check_solid
+
+    limit = st.floats(0, 1, exclude_min=True, exclude_max=True)
+
+    @settings(max_examples=200, deadline=None)
+    @example(phi=0.05, phi_crit=0.05)
+    @given(phi=st.floats(0, 1), phi_crit=limit)
+    def check(phi, phi_crit):
+        solid = StopSolid(phi_crit=phi_crit, freeze_volatiles=True)
+        run = SimpleNamespace(
+            config=SimpleNamespace(params=SimpleNamespace(stop=SimpleNamespace(solid=solid))),
+            crystallized=False,
+            directories={'output': str(tmp_path)},
+            hf_row={'Phi_global': phi},
+            interior_o=None,
+        )
+        Proteus._check_crystallization(run)
+        assert run.crystallized is _check_solid(run) is (phi <= phi_crit)
+
+    check()
+
+
 def _desaturation_config(module: str, include_condensates: bool, prevent: bool):
     """Stand-in config carrying the outgassing settings the condensate rule reads."""
     instance = _make_config_instance(
