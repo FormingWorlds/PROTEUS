@@ -67,18 +67,18 @@ def _column(folder):
 def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     tmp_path, monkeypatch, validation_plot
 ):
-    """A solid mantle that loses 40 W/m2 cools from 400 K to 184-266 K in 7e5 yr.
+    """A solid mantle that loses 40 W/m2 cools from 400 K to 223-276 K in 7e5 yr.
 
     The heat that leaves equals the integral of Cp dT over the PALEOS solid rows, times the mass
-    of each cell, within 0.2 % every 0.02 Myr. At these times the temperature of each level is
-    that of the PALEOS rows at its entropy, within 0.1 K below 11.8 GPa, 1.7 K to 113 GPa and
-    7.5 K above.
-    With the temperatures that Aragog returns the heat agrees within 0.5 %. Tables without the
-    states below 297 K begin at 309 K at the pressure of the top level, 1.8 GPa. The run on them
-    stops when the top level of the first run cools to that temperature.
+    of each cell, within 0.2 % every 0.02 Myr, for the temperatures of the rows and for those
+    that Aragog returns. At these times the temperature of each level is that of the PALEOS rows
+    at its entropy, within 0.1 K below 11.8 GPa, 1.7 K to 113 GPa and 3 K above.
+    Tables without the states below 297 K begin at about 308 K between the 2 top levels. The run
+    on them stops there, when the first run cools to that temperature.
 
     Reference: the PALEOS MgSiO3 solid table (Attia et al. 2026,
-    https://doi.org/10.1051/0004-6361/202660790).
+    https://doi.org/10.1051/0004-6361/202660790), with the entropy and the heat capacity of
+    bridgmanite that Zalmoxis uses.
     """
     from aragog.solver.entropy_solver import AcceptedStateRangeError
     from scipy.interpolate import CubicSpline
@@ -111,9 +111,9 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     S = CubicSpline(steps, solver._solution.y[: P.size, first], axis=1)(t)
     T = np.array([np.ravel(solver.entropy_eos.temperature(P, s)) for s in S.T]).T
     T_rows = np.array([np.interp(s, s_rows, T_axis) for s, s_rows in zip(S, S_rows)])
-    tol = np.select([P < 11.8e9, P < 113e9], [0.1, 1.7], 7.5)
+    tol = np.select([P < 11.8e9, P < 113e9], [0.1, 1.7], 3.0)
     assert (np.abs(T - T_rows).max(axis=1) < tol).all()
-    assert 180.0 < T[:, -1].min() and T[:, -1].max() < 270.0
+    assert 215.0 < T[:, -1].min() and T[:, -1].max() < 285.0
 
     # Heat content per level above 100 K [J/kg], on T_axis
     cp = rows('cp')
@@ -124,15 +124,15 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     out = FLUX * area * t * Julian_year
 
     def lost(temperature):
-        """Heat [J] that the column has lost at each time, from its temperatures [K]."""
+        """Heat [J] that the column has lost since the first of its temperatures [K]."""
         kept = np.array([np.interp(T_i, T_axis, c) for T_i, c in zip(temperature, content)])
-        return mass @ (content[:, [at_start]] - kept)
+        return mass @ (kept[:, [0]] - kept)
 
     lost_rows = lost(T_rows)
     np.testing.assert_allclose(lost_rows[1:], out[1:], rtol=2e-3)
-    np.testing.assert_allclose(lost(T)[1:], out[1:], rtol=5e-3)
+    np.testing.assert_allclose(lost(T)[1:], out[1:], rtol=2e-3)
 
-    # Without the states below 297 K the top level leaves the tables, and the run stops
+    # Without the states below 297 K the top of the column leaves the tables, and the run stops
     pair = (str(cut), str(paths['liquid']))
     monkeypatch.setattr(zalmoxis, 'resolve_2phase_mgsio3_paths', lambda *a: pair)
     solver = _column(tmp_path / 'warm')
@@ -140,12 +140,14 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
         solver.solve()
     assert err.value.limit_kind == 'cold'
-    P_top, eos = err.value.pressure_pa, solver.entropy_eos
-    assert P_top == pytest.approx(P.min(), rel=1e-9)
-    T_low = eos.temperature(P_top, eos.domain.solid.ends(P_top)[0]).item()
-    assert T_low == pytest.approx(309.0, abs=2.0)
+    P_stop, eos = err.value.pressure_pa, solver.entropy_eos
+    assert P.min() <= P_stop <= np.sort(P)[1]
+    T_low = eos.temperature(P_stop, eos.domain.solid.ends(P_stop)[0]).item()
+    assert T_low == pytest.approx(308.0, abs=3.0)
     t_stop = float(re.search(r't=(\S+) yr', str(err.value))[1])
-    assert np.interp(t_stop, t, T[P.argmin()]) == pytest.approx(T_low, abs=2.0)
+    order = np.argsort(P)
+    T_first = np.array([np.interp(t_stop, t, T_i) for T_i in T[order]])
+    assert np.interp(P_stop, P[order], T_first) == pytest.approx(T_low, abs=2.0)
 
     def figure():
         import matplotlib.pyplot as plt
