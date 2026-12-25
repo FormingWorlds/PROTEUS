@@ -224,9 +224,11 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.atol_temperature_equivalent',
         'interior_energetics.aragog.backend',
         'interior_energetics.aragog.core_bc',
-        # The core budget is read only when core_bc = "core_module",
-        # and a migrated config keeps core_bc at its default, so none of
-        # these values reaches the run.
+        # A migrated config keeps core_bc and adiabat_mode at their defaults, so the
+        # core budget is off and the adiabat keys leave the structure table unchanged.
+        'interior_energetics.aragog.core_module.adiabat_exponent',
+        'interior_energetics.aragog.core_module.adiabat_mode',
+        'interior_energetics.aragog.core_module.adiabat_pressure_shift',
         'interior_energetics.aragog.core_module.alpha',
         'interior_energetics.aragog.core_module.alpha_c',
         'interior_energetics.aragog.core_module.c_light',
