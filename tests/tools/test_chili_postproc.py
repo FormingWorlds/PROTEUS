@@ -38,6 +38,7 @@ def _make_runtime_helpfile(path: Path, gas_list: list[str]):
         'F_int': [100.0],
         'F_olr': [220.0],
         'F_ins': [340.0],
+        'F_sct': [5.0],
         'Phi_global_vol': [0.2],
         'O2_bar': [1.0e-3],
         'C_kg_solid': [1.0e17],
@@ -138,10 +139,10 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
     # Column mapping: helpfile values land under the protocol names.
     assert out['T_surf(K)'].iloc[0] == pytest.approx(300.0, rel=1e-12)
     assert out['p_surf(bar)'].iloc[0] == pytest.approx(1.0, rel=1e-12)
-    # Derived absorbed flux: F_ins * s0_factor * cos(zenith_angle) * (1 - albedo) = 76.5.
-    # A dropped cosine gives 114.75, a dropped albedo 85.0 and a dropped s0_factor 204.0.
+    # Derived absorbed flux: F_ins * s0_factor * cos(zenith_angle) * (1 - albedo) - F_sct = 71.5.
+    # A dropped cosine gives 109.75, a dropped albedo 80.0, a dropped s0_factor 199.0.
     assert out['flux_ASR(W/m2)'].iloc[0] == pytest.approx(
-        340.0 * 0.375 * np.cos(np.radians(48.19)) * 0.9, rel=1e-9
+        340.0 * 0.375 * np.cos(np.radians(48.19)) * 0.9 - 5.0, rel=1e-9
     )
     # Derived solid radius: R_int * (1 - RF_depth) = 6.3e6 * 0.99.
     assert out['R_solid(m)'].iloc[0] == pytest.approx(6.237e6, rel=1e-9)
@@ -152,27 +153,30 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('s0_factor', 'zenith_angle', 'albedo', 'expected'),
+    ('s0_factor', 'zenith_angle', 'albedo', 'scattered', 'expected'),
     [
-        (0.375, 48.19, 0.0, 340.25),
-        (0.375, 48.19, 0.3, 238.175),
-        (0.25, 0.0, 0.0, 340.25),
-        (1.0, 0.0, 0.0, 1361.0),
-        (1.0, 60.0, 0.0, 680.5),
+        (0.375, 48.19, 0.0, 0.0, 340.25),
+        (0.375, 48.19, 0.3, 0.0, 238.175),
+        (0.375, 48.19, 0.0, 68.05, 272.2),
+        (0.5, 60.0, 0.3, 0.0, 238.175),
+        (1.0, 60.0, 0.2, 50.0, 494.4),
+        (1.0, 60.0, 1.0, 0.0, 0.0),
     ],
     ids=[
         'sphere-mean',
         'sphere-mean-albedo',
-        'quarter-overhead',
-        'substellar',
-        'sixty-degrees',
+        'sphere-mean-bare-rock',
+        'quarter-at-sixty-degrees-albedo',
+        'sixty-degrees-albedo-and-scattering',
+        'all-reflected',
     ],
 )
 def test_postproc_once_writes_the_absorbed_flux_of_the_known_geometries(
-    tmp_path, monkeypatch, s0_factor, zenith_angle, albedo, expected
+    tmp_path, monkeypatch, s0_factor, zenith_angle, albedo, scattered, expected
 ):
     """For the solar constant of the Earth, 1361 W m-2, the CHILI column holds the flux that the
-    column absorbs: a quarter of it, 340 W m-2, for the mean over the planet."""
+    planet absorbs: a quarter of it, 340 W m-2, for the mean over the planet, less the light
+    that the albedo and the atmosphere module (``F_sct``) reflect."""
     import types
 
     chili_postproc = _load_chili_postproc_module()
@@ -182,6 +186,7 @@ def test_postproc_once_writes_the_absorbed_flux_of_the_known_geometries(
     _make_runtime_helpfile(helpfile, chili_postproc.vol_list)
     df = pd.read_csv(helpfile, sep=' ')
     df['F_ins'] = [1361.0]  # W m-2
+    df['F_sct'] = [scattered]
     df.to_csv(helpfile, sep=' ', index=False)
     (simdir / 'init_coupler.toml').write_text('unused')
     fake_config = types.SimpleNamespace(
@@ -197,9 +202,9 @@ def test_postproc_once_writes_the_absorbed_flux_of_the_known_geometries(
     absorbed = pd.read_csv(simdir / 'chili' / 'evolution-proteus-earth-data.csv')[
         'flux_ASR(W/m2)'
     ]
-    # 48.19 deg is rounded: 0.375 * cos(48.19 deg) = 0.249996
-    assert absorbed.iloc[0] == pytest.approx(expected, rel=1e-4)
-    assert 0.0 < absorbed.iloc[0] <= 1361.0
+    # 48.19 deg is rounded: 4 * 0.375 * cos(48.19 deg) = 0.999994
+    assert absorbed.iloc[0] == pytest.approx(expected, rel=1e-5, abs=1e-9)
+    assert 0.0 <= absorbed.iloc[0] <= 1361.0
 
 
 @pytest.mark.unit
