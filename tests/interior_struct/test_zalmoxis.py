@@ -5823,10 +5823,10 @@ class _Table:
         monkeypatch.setattr(Path, 'read_bytes', counted_read)
         monkeypatch.setattr('time.time_ns', lambda: now)
 
-    def write(self, row, replace=False):
-        """Write 1 data row, in place or with os.replace, under a fixed modification time."""
+    def write(self, rows, replace=False):
+        """Write the data rows, in place or with os.replace, under a fixed modification time."""
         target = self.path.with_name('new.dat') if replace else self.path
-        target.write_text(f'# header\n{row}\n')
+        target.write_text(f'# header\n{rows}\n')
         os.utime(target, ns=(10**18, 10**18))
         if replace:
             os.replace(target, self.path)
@@ -5871,17 +5871,13 @@ def test_data_digest_of_a_table_younger_than_1_s_is_not_kept(digest_table, age):
 
 
 def test_data_digest_property_gives_the_digest_of_the_current_data_lines():
-    """Over any two data contents of one size, the second written in place or with os.replace
-    under the old modification time, the memo gives the SHA-1 of the current data lines."""
+    """Over any two data contents of one size in a table older than 1 s, the second written in
+    place at a later change time or with os.replace, both under one modification time, the
+    kept digest is the SHA-1 of the current data lines."""
     hypothesis = pytest.importorskip('hypothesis')
     given, settings = hypothesis.given, hypothesis.settings
     st = pytest.importorskip('hypothesis.strategies')
-    import hashlib
-    import os
     import tempfile
-    from pathlib import Path
-
-    from proteus.interior_struct import zalmoxis as zmod
 
     chars = '0123456789 .e+-'
     lines = st.lists(st.text(alphabet=chars, min_size=1, max_size=12), min_size=1, max_size=6)
@@ -5894,18 +5890,15 @@ def test_data_digest_property_gives_the_digest_of_the_current_data_lines():
     def _check(first, data, replace):
         same = [st.text(alphabet=chars, min_size=len(x), max_size=len(x)) for x in first]
         second = data.draw(st.tuples(*same).map(list))
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d) / 't.dat'
-            f.write_text('# header\n' + '\n'.join(first) + '\n')
-            assert zmod._data_digest(str(f)) == want(first)
-            old = f.stat()
-            new = Path(d) / 'new.dat' if replace else f
-            new.write_text('# header\n' + '\n'.join(second) + '\n')
-            os.utime(new, ns=(old.st_atime_ns, old.st_mtime_ns))
-            if replace:
-                os.replace(new, f)
-            assert (f.stat().st_size, f.stat().st_mtime_ns) == (old.st_size, old.st_mtime_ns)
-            assert zmod._data_digest(str(f)) == want(second)
+        with tempfile.TemporaryDirectory() as d, pytest.MonkeyPatch.context() as patched:
+            table = _Table(Path(d).resolve() / 't.dat', patched)
+            table.age = 10**9 + (not replace)
+            table.write('\n'.join(first))
+            assert table.digest() == table.digest() == want(first)
+            table.write('\n'.join(second), replace)
+            table.age = 10**9
+            assert table.digest() == table.digest() == want(second)
+            assert table.reads == 2
 
     _check()
 
