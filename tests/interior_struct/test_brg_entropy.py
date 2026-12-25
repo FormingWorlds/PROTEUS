@@ -196,7 +196,7 @@ def test_a_reader_without_paleos_ps_tables_keeps_the_entropy(
 def test_resume_of_tables_without_an_option_keeps_the_file_entropy(tmp_path, overlay, caplog):
     """Tables whose key names no option hold the PALEOS entropy: the resumed run stays on it
     and says so, although the config asks for the shift."""
-    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos'))
+    _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + MAIN_GEN)
     _write_record(tmp_path, 'lowt_extension = false')
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         kept = brg.select_brg_entropy(_config('debye893', resume=True), str(tmp_path))
@@ -409,6 +409,22 @@ def test_a_key_that_a_writer_replaces_leaves_the_entropy_to_the_run_record(
     brg.check_table_brg_entropy(str(run_eos))
 
 
+def test_the_choice_of_a_resume_uses_one_read_of_the_key(tmp_path, monkeypatch, overlay):
+    """A key that disappears after the first read still gives the entropy of the kept tables,
+    also when the config names another mantle EOS."""
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos'))
+    _write_record(tmp_path, 'brg_entropy = "debye893"')
+    keys, stored = [], zmod._stored_ps_key
+    monkeypatch.setattr(
+        zmod,
+        '_stored_ps_key',
+        lambda f: keys.append(f) or (stored(f) if len(keys) == 1 else None),
+    )
+    config = _config('debye893', resume=True, eos='WolfBower2018:MgSiO3')
+    assert brg.select_brg_entropy(config, str(tmp_path)) == 'paleos'
+    assert overlay.get_brg_entropy() == 'paleos'
+
+
 def test_a_zalmoxis_without_the_option_reads_only_the_file_entropy(tmp_path, monkeypatch):
     """Without the Zalmoxis module, ``paleos`` runs and ``debye893`` stops with the remedy."""
     monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
@@ -494,8 +510,8 @@ def test_tables_that_differ_only_in_the_name_of_the_entropy_give_no_warning(capl
     now = f'{MAIN_KEY}_brg=paleos{MAIN_GEN}'
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         zmod._report_kept_ps_tables('folder', MAIN_KEY + name + MAIN_GEN, lambda: now)
-    assert caplog.text == ''
-    zmod._report_kept_ps_tables('folder', MAIN_KEY + name + '_gen=27-1-2-b', lambda: now)
+        assert caplog.text == ''
+        zmod._report_kept_ps_tables('folder', MAIN_KEY + name + '_gen=27-1-2-b', lambda: now)
     assert 'ignores the new table generator' in caplog.text
 
 
