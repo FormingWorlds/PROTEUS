@@ -312,11 +312,11 @@ The last column compares the sums over all cells.
 
 **What it tests.** A coupled run of a planet of 0.1 Earth masses with a core of 60 % of its radius. The mantle starts almost solid (entropy 2500 J kg$^{-1}$ K$^{-1}$), the top mantle cell is 100 m thick, and the atmosphere is transparent, so the crust passes the top cell within a few hundred years. The run goes from its start to 4000 years. The lid fills 0.7 of the top cell at 323 years and reaches its growth stop of 80 m at 365 years. The test reads stored rows of the run and does not run PROTEUS. From 0.7 of the top cell on it asserts:
 
-- a fall of at most 10 % or a rise of at most 3 % in each step, for the mean flux of the step, `F_int`, and for the flux at its end, `F_atm`;
+- a fall of at most 10 % or a rise of at most 1 % in each step, for the mean flux of the step, `F_int`, and for the flux at its end, `F_atm`;
 - at most 1 step in which the flux rises;
 - a lid that never gets thinner, with weight 1, and that ends at 0.8 of the top cell.
 
-**How we know the right answer.** A crust that thickens by conduction, with less and less melt below it, loses less heat with time. The flux of a step then lies below that of the step before. The limit of 10 % allows for the length of a step, up to 4 % of the time, and for the change of the conduction path when the front enters a new cell. The limit of 3 % allows for 1 short rise that the crust law itself gives.
+**How we know the right answer.** A crust that thickens by conduction, with less and less melt below it, loses less heat with time. The flux of a step then lies below that of the step before. The limit of 10 % allows for the length of a step, up to 4 % of the time, and for the change of the conduction path when the front enters a new cell. The limit of 1 % allows for 1 short rise that the crust law itself gives.
 
 The mean flux falls in 81 of the 82 steps, by at most 6.9 %, in the step to 554 years. The flux at the end of a step falls in 82 of 82 steps, by 0.4 to 7.0 %. The mean flux rises by 0.6 % in the step to 376 years. We infer the cause from a column in Aragog alone, also with cells of 100 m. Once the last melt of its top cell is frozen, the rock between the lid and the front cools by 91 K within 16 years and gives this heat to the lid: the surface flux rises by 3.6 % in these years and falls after that (see [A crust in cells far thicker than it](https://proteus-framework.org/aragog/Validation/surface_lid.html#a-crust-in-cells-far-thicker-than-it) in the Aragog documentation). The same run with a lid that is handed over to the mesh at 0.7 of the cell goes from 56 to 28,601 W m$^{-2}$ at 323 years, a factor of 511.
 
@@ -325,13 +325,13 @@ The mean flux falls in 81 of the 82 steps, by at most 6.9 %, in the step to 554 
 ![Interior heat flux against time for a lid that stays and a lid that is handed over to the mesh, and the change of the flux per step for the lid that stays](../../assets/validation/interior_energetics_lid_crust_coupled.svg#only-light){ width="80%" }
 ![Interior heat flux against time for a lid that stays and a lid that is handed over to the mesh, and the change of the flux per step for the lid that stays](../../assets/validation/interior_energetics_lid_crust_coupled_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is time in years on a log scale. The top panel shows the interior heat flux. The dotted line is the run whose lid is handed over: it follows the solid line and then leaves the panel range of a cooling crust in 1 step. The bottom panel shows the change of the flux in each step from 0.7 of the top cell on. A pass is a line that stays inside the grey band, between -10 and +3 %.
+**How to read the plot.** The horizontal axis is time in years on a log scale. The top panel shows the interior heat flux. The dotted line is the run whose lid is handed over: it follows the solid line and then leaves the panel range of a cooling crust in 1 step. The bottom panel shows the change of the flux in each step from 0.7 of the top cell on. A pass is a line that stays inside the grey band, between -10 and +1 %.
 
 **Known limit.** The planet is small and its mantle holds almost no melt, so that the crust passes the top cell in a run of a few hours. A run of a planet of 0.7 Earth masses with a top cell of about 40 km and a transparent atmosphere did not get there: its crust was 9.1 m thick after 138,000 years. The largest energy residual of the stored rows is 1.8 $\times 10^{-4}$ of the heat content, and the run with the lid that is handed over has 1.8 $\times 10^{-4}$: it does not come from the crust.
 
 ??? info "Test details"
     - Reference: the sign of the change of the flux of a crust that thickens by conduction; the run with a lid that is handed over shows what the test refuses.
-    - Tolerance: a change of `F_int` and of `F_atm` between -10 and +3 % per step, with at most 1 rise; an energy residual below $2 \times 10^{-4}$ of the heat content.
+    - Tolerance: a change of `F_int` and of `F_atm` between -10 and +1 % per step, with at most 1 rise; an energy residual below $2 \times 10^{-4}$ of the heat content.
     - Data: `tests/data/lid_crust/coupled_rows.json`; its `provenance` entry gives the code versions and the configuration.
     - Test id: `tests/interior_energetics/test_lid_crust_coupled.py::test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell`; the test that ties the numbers of this case to the stored rows: `tests/interior_energetics/test_lid_crust_coupled.py::test_the_page_states_the_numbers_of_the_stored_crust_rows`
     - Command: `pytest tests/interior_energetics/test_lid_crust_coupled.py` (add `--validation-plots` to write the plot pair)

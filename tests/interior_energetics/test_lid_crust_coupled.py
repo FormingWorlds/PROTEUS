@@ -3,7 +3,7 @@
 Invariant: a crust that thickens by conduction loses less heat with time. In a coupled run with
 ``lid_mush_base`` the mean interior flux of a step falls once the lid fills 0.7 of its cell, also
 when the crust enters the cell below; only the step in which the last melt of the top cell is
-gone can raise it, by at most 3 %. The rows are in
+gone can raise it, by at most 1 %. The rows are in
 ``tests/data/lid_crust/coupled_rows.json``; see
 ``docs/Validation/interior_energetics/aragog.md``.
 """
@@ -28,7 +28,7 @@ OVER = {k: np.array(v) for k, v in RUNS['handed_over'].items()}
 TOP_CELL = 100.0  # m
 # Largest fall and rise of the flux in a step from the lid at 0.7 of the cell on.
 FALL_LIMIT = 0.10
-RISE_LIMIT = 0.03
+RISE_LIMIT = 0.01
 # Largest energy residual, as a fraction of the heat content.
 RESIDUAL_LIMIT = 2e-4
 
@@ -72,7 +72,7 @@ def _facts():
 @pytest.mark.physics_invariant
 def test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell(validation_plot):
     """From the lid at 0.7 of its cell on, the mean flux of a step and the flux at its end fall by
-    at most 10 % or rise by at most 3 %, with 1 rise in the run. The lid reaches its growth
+    at most 10 % or rise by at most 1 %, with 1 rise in the run. The lid reaches its growth
     stop, so the crust goes on into the next cell inside this span. The same run with a lid that
     is handed over to the mesh breaks the limit by more than a factor of 1000."""
     dF, t = _changes(STAYS, 'F_int')

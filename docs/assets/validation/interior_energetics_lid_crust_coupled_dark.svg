@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/interior_energetics/test_lid_crust_coupled.py::test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell; command: pytest tests/interior_energetics/test_lid_crust_coupled.py::test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[10, 2.4037367197235264, 2.5096192058932743, 2.4619888778676584, 0.02292882476104405, 1.747700915122276, 4.4563847133823105, 2.0611907825525173, 0.24933332730024305], [91, 2.403742620628105, 3.6020599913279625, 3.037356896616675, 0.21404254316448373, 0.7764045219894867, 1.845784926359989, 1.2159591315845335, -0.19123924159950453]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["log", "linear"], "categories": [null, null], "lines": [[82, 2.522810061681592, 3.6020599913279625, 3.1010872072005835, 0.192090567111294, -6.8989027781348184, 0.5698246861752798, -2.664752281829485, 0.5543201281972779]], "collections": [], "values": [], "value_scales": [], "patches": [[2, 0.0, 0.0, 0.0, 0.0, -10.0, 3.0, -3.5, 6.5]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/interior_energetics/test_lid_crust_coupled.py::test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell; command: pytest tests/interior_energetics/test_lid_crust_coupled.py::test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[10, 2.4037367197235264, 2.5096192058932743, 2.4619888778676584, 0.02292882476104405, 1.747700915122276, 4.4563847133823105, 2.0611907825525173, 0.24933332730024305], [91, 2.403742620628105, 3.6020599913279625, 3.037356896616675, 0.21404254316448373, 0.7764045219894867, 1.845784926359989, 1.2159591315845335, -0.19123924159950453]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["log", "linear"], "categories": [null, null], "lines": [[82, 2.522810061681592, 3.6020599913279625, 3.1010872072005835, 0.192090567111294, -6.8989027781348184, 0.5698246861752798, -2.664752281829485, 0.5543201281972779]], "collections": [], "values": [], "value_scales": [], "patches": [[2, 0.0, 0.0, 0.0, 0.0, -10.0, 1.0, -4.5, 5.5]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1615,8 +1615,8 @@ z
    <g id="patch_6">
     <path d="M 62.2 357.635 
 L 433.174318 357.635 
-L 433.174318 234.59 
-L 62.2 234.59 
+L 433.174318 253.52 
+L 62.2 253.52 
 z
 " clip-path="url(#p53f5ea1998)" style="fill: #808080; opacity: 0.2"/>
    </g>
