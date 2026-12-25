@@ -40,7 +40,6 @@ from proteus.utils.constants import (
     vol_list,
 )
 from proteus.utils.helper import (
-    SUBYEAR_TIME_RESOLUTION,
     UpdateStatusfile,
     format_subyear_time,
     get_proteus_dir,
@@ -2669,16 +2668,21 @@ def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: s
         set_aside_after(data_dir, kept_time, suffix, names)
 
 
+def spectrum_time(row) -> float:
+    """Time [yr] of the stellar spectrum of a helpfile row, a dict or a Series.
+
+    The helpfile of an older run does not hold it (``star_spec_dist`` 0); the time of the row
+    then stands for it, as no spectrum of the run up to that row is later.
+    """
+    return row['star_spec_time'] if row.get('star_spec_dist', 0.0) > 0 else row['Time']
+
+
 def _later_spectra(data_dir: str, row: pd.Series) -> list[str]:
     """Paths of the ``.sflux`` files written after the stellar spectrum of a helpfile row.
 
-    No row up to ``row`` used them, and `latest_sflux_path` would take one of them. A helpfile
-    that holds no spectrum time (``star_spec_dist`` 0) counts from the time of the row.
+    No row up to ``row`` used them, and `latest_sflux_path` would take one of them.
     """
-    known = row.get('star_spec_dist', 0.0) > 0
-    last = row['star_spec_time'] if known else row['Time']
-    # The name of the row's own spectrum can be rounded up.
-    last += 0.5 * SUBYEAR_TIME_RESOLUTION
+    last = parse_subyear_time(format_subyear_time(spectrum_time(row)))  # as in its file name
     return [path for time, path in spectrum_files(data_dir) if time > last]
 
 

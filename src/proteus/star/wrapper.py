@@ -267,10 +267,11 @@ def _init_star_light(handler: Proteus, path: str | None) -> StarLight:
 
     if path is not None:
         log.info(f'Using stellar spectrum file: {path}')
-        shutil.copyfile(path, backup)
-        return mors.StarLight(
+        light = mors.StarLight(
             track, _phoenix_grid(handler, teffs), age_now, *read_spectrum(path)
         )
+        shutil.copyfile(path, backup)
+        return light
 
     params = phoenix_params(handler, stellar_track=track)
     grid = _phoenix_grid(handler, np.append(teffs, params['Teff']))

@@ -126,7 +126,11 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     the dropped step (``<year>_obliqua.nc``) moves aside too, unless it has the whole-year
     name of the kept row.
     """
-    from proteus.utils.coupler import set_aside_after, set_aside_interior_after
+    from proteus.utils.coupler import (
+        set_aside_after,
+        set_aside_interior_after,
+        spectrum_time,
+    )
 
     log.warning(
         'The O budget the solve sees (the total less trapped mass, and less held '
@@ -144,7 +148,7 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     handler.finished_both = True
     data, kept = handler.directories['output/data'], handler.hf_row['Time']
     set_aside_interior_after(data, kept, handler.config.interior_energetics.module)
-    spec = float(handler.hf_row.get('star_spec_time', kept))  # the kept row's spectrum
+    spec = spectrum_time(handler.hf_row)
     set_aside_after(data, spec, '.sflux', [format_subyear_time(spec) + '.sflux'])
     set_aside_after(data, kept, '_obliqua.nc', ['%.0f_obliqua.nc' % kept])
 
