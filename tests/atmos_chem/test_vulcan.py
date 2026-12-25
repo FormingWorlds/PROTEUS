@@ -1591,6 +1591,19 @@ def test_a_coupled_run_limits_the_step_of_the_chemistry(tmp_path, coupled, runti
 
 
 @pytest.mark.unit
+def test_each_step_of_the_chemistry_has_its_own_light_and_keeps_its_atoms(tmp_path):
+    """Light and layer heights are renewed in each step, and a step loses at most 1e-6 of the atoms.
+
+    Near the steady state a step lasts 1e6 s and more, so an interval of 100 steps would hold the
+    light of an older composition.
+    """
+    result, vcfg, _ = _run(tmp_path, _make_mock_config(), _make_mock_hf_row(year=700.0))
+    assert result is True
+    assert (vcfg.ini_update_photo_frq, vcfg.final_update_photo_frq, vcfg.update_frq) == (1, 1, 1)
+    assert vcfg.loss_eps == pytest.approx(1e-6, rel=1e-12)
+
+
+@pytest.mark.unit
 def test_run_vulcan_frees_the_climate_when_vulcan_fails_and_runs_uncoupled_by_default(tmp_path):
     """A VULCAN failure still frees the AGNI atmosphere and writes no coupled climate; an
     uncoupled run passes no hook and keeps VULCAN's own AGNI hook off (agni_call_frq = 0)."""
