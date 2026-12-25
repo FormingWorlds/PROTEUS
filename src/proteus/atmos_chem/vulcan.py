@@ -201,24 +201,25 @@ def _warn_unsettled_gases(state, result: dict) -> None:
     if state is None:
         return
     times = np.asarray(state.t_time)
-    late = np.asarray(state.y_time)[np.searchsorted(times, 0.5 * times.max(initial=0.0)) :]
+    first = np.searchsorted(times, 0.5 * times.max(initial=0.0))  # the times increase
+    late = np.asarray(state.y_time[first:])
     if len(late) < 4:
         return
     gases = {gas: i for i, gas in enumerate(result['species']) if '_' not in gas}
     total = sum(late[:, :, i] for i in gases.values())
-    changed, pressures = [], []
+    changed = []
     for gas, i in gases.items():
         vmr = late[:, :, i] / total
-        high, low = vmr.max(axis=0), vmr.min(axis=0)
+        high, low = np.fmax.reduce(vmr), np.fmin.reduce(vmr)  # leaves out a step with NaN
         layers = (high > 1e-12) & (high > 2 * low)
         if layers.any():
-            changed.append((min(low[layers] / high[layers]), gas))
-            pressures.extend(result['p'][layers] / 1e3)  # mbar
+            p = result['p'][layers] / 1e3  # mbar
+            name = f'{gas} ({p.max():.3g} to {p.min():.3g} mbar)'
+            changed.append((min(low[layers] / high[layers]), name))
     if changed:
         log.warning(
-            f'{", ".join(gas for _, gas in sorted(changed))} ({max(pressures):.3g} to '
-            f'{min(pressures):.3g} mbar) still changed by more than a factor of 2 in the last '
-            'half of the chemistry time. Do not use their last values'
+            f'{", ".join(name for _, name in sorted(changed))} still changed by more than a '
+            'factor of 2 in the last half of the chemistry time. Do not use their last values'
         )
 
 
@@ -876,6 +877,7 @@ def run_vulcan(
     csv_file = os.path.join(vulcan_out, vulcan_csv)
     log.debug(f'Writing to {csv_file}')
     result = read_vulcan_netcdf(vulcan_cdf_dst)
+    _write_result_csv(csv_file, result)
     if result['end_case'] in (2, 3, 4):
         # 2: runtime limit, 3: count_max limit, 4: climate still changing at agni_max_calls
         log.warning(
@@ -893,7 +895,6 @@ def run_vulcan(
             change = (1.0 + loss[e]) / (1.0 + loss['O']) - 1.0
             if abs(change) > 0.01:
                 log.warning(f'VULCAN changed {e}/O by {100 * change:.1f} % in a closed column')
-    _write_result_csv(csv_file, result)
 
     log.info('    done')
     return success
