@@ -84,7 +84,7 @@ Only 75 % of the mass that moves is H$_2$. The rest is mainly water, because the
         - planet mass and core mass of each solve: 10$^{-5}$ of the planet mass, the tolerance of the structure solve in this test;
         - gain of the melt against the loss of the gas: 10$^{-8}$, relative;
         - gain of the mantle against the loss of the gas: 4 $\times$ 10$^{-5}$ of the planet mass, because 2 planet masses and 2 core masses enter it;
-        - mass fraction of the dissolved water: 10$^{-12}$, relative, at the mantle mass from before the solve, as in 1 step of a run;
+        - mass fraction of the dissolved water: 10$^{-4}$, relative, against the water mass of the row over the melt of the solved mantle;
         - integral of the written density against the mantle mass: 5 $\times$ 10$^{-4}$, relative; without the water in the density the integral is wrong by more than 1 %.
     - Test id: `tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses`
     - Command: `pytest tests/interior_struct/test_slow_structure_h2.py -m reference_pinned`

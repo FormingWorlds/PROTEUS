@@ -114,9 +114,10 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
         run_outgassing(dirs, config, row, initial=True)
         seed = {key: row[key] for key in ('O_kg_seed', 'T_O_seed')}
         row['Time'] = start['Time']  # after the start the structure keeps the core mass
-        water = row['H2O_kg_liquid'] / (row['M_mantle'] * row['Phi_global'])
         dissolved, mass = _structure(config, state, row, tmp_path / law, monkeypatch)
-        assert dissolved == {'PALEOS:H2O': pytest.approx(water, rel=1e-12)}
+        # the booked water over the melt of the solved mantle; both masses are solved to MASS_REL
+        water = row['H2O_kg_liquid'] / (row['M_mantle'] * row['Phi_global'])
+        assert dissolved == {'PALEOS:H2O': pytest.approx(water, rel=10 * MASS_REL)}
         assert _mantle_mass(tmp_path / law) == pytest.approx(row['M_mantle'], rel=5e-4)
         assert row['M_int'] == pytest.approx(mass, rel=1e-12)
         assert row['M_core'] == pytest.approx(start['M_core_target'], abs=MASS_REL * M_earth)
