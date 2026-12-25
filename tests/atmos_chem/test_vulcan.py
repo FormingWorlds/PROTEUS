@@ -21,8 +21,8 @@ Contracts and invariants tested:
   the column up, interpolated in log pressure; the mixing ratios on each row
   keep their sum; ini_mix = 'previous' starts from the latest earlier
   data/<time>_chem.nc and falls back to the climate profile
-- Stellar input closure: star.dat and orbit_radius share the flux-weighted
-  distance a (1 - e^2)^(1/4)
+- Stellar input closure: star.dat is undone at the flux-weighted distance
+  a (1 - e^2)^(1/4) of the spectrum file, orbit_radius is the present one
 - Config contract: PROTEUS sets every field that `vulcan.Config.__init__`
   defines in the installed VULCAN, and no field VULCAN does not define
 - Boundary files hold the surface VMRs with zero fluxes, and VULCAN reads
