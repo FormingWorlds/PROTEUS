@@ -48,7 +48,7 @@ dependencies = [
     "fwl-mors>=26.10.6",
     "fwl-calliope>=26.12.23",
     "fwl-zephyrus>=26.11.14",
-    "fwl-aragog>=26.12.21",
+    "fwl-aragog>=26.12.22",
 
     # 26.12.10: the SPIDER phase tables hold PALEOS states at the written liquidus and solidus (#143);
     # 26.11.22: the structure solve takes core_temperature_arrays (#135); 26.11.14 adds adiabat_seed,
@@ -269,10 +269,10 @@ directory = "htmlcov"
 
 [tool.proteus.modules.agni]
 # Radiative-convective atmosphere module (Julia, with juliacall bridge).
-# Tracks nichollsh/AGNI main. Bump after every AGNI release that
-# PROTEUS depends on.
+# Commit on branch tl/proteus-pin: AGNI main with the faster rainout loop of
+# nichollsh/AGNI#266. After #266 merges, pin a commit of AGNI main again.
 url = "https://github.com/nichollsh/AGNI.git"
-ref = "861d7a3375185b503f22cc6e0d6c4db2a920b46b"
+ref = "ecf205c50b742fa8ebdd8f77dd0dc747416caa3c"
 
 [tool.proteus.modules.socrates]
 # Spectral radiative transfer library (Fortran). Compiled in-place
