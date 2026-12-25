@@ -8,7 +8,7 @@ solution. The curve from the gas data ends at 717.15 K, where S2 has a pressure 
 condensation out from 1263 K on.
 
 The tests compare the curve with published S2 pressures, and solve stored columns whose layers
-pass 717 K and 1313 K. They start each solve from the solution before it, as a run does.
+pass 717 K, 1313 K and the fade. They start each solve from the solution before it, as a run does.
 
 Data: tests/data/atmos_clim/s2_columns.json holds the helpfile rows, the start profiles and the
 stored results that the plots draw. `_write_results()` makes the results again; call it with
@@ -52,6 +52,7 @@ MEASURED = TESTS / 'validation' / 'data' / 's2_saturation' / 's2_over_liquid_sul
 
 LOOP = 5  # a later row of a run: the solver settings of the config from attempt 1 on
 T_DATA = 717.15  # [K] end of the S2 curve in the gas data
+T_FADE = 1263.0  # [K] the fade begins; S2 rain evaporates only in colder layers
 T_CRIT = 1313.0  # [K] critical temperature of sulfur, Rau et al. (1973)
 FLUX_TOL = 1.0  # [W m-2] 2 solves accepted at solution_atol = 0.5 W m-2
 TMP_TOL = 0.5  # [K] the same for the temperature of a layer
@@ -105,11 +106,13 @@ def _row(name, **values):
 
 
 def _column(setup, row, case):
-    """AGNI struct for a row, with the star of a stored `case` ('passage' or 'end') and its
-    start profile, which goes on the struct as a resume puts it there."""
+    """AGNI struct for a row, with the start profile of a stored `case` ('passage', 'end' or
+    'fade') and the star of its planet. The profile goes on the struct as a resume puts it
+    there."""
     cfg, dirs = setup
     store = json.loads(STORE.read_text())
-    star, profile = store[f'{case}_star'], store[f'{case}_column']
+    star = store['passage_star' if case == 'passage' else 'end_star']
+    profile = store[f'{case}_column']
     wavelength = np.geomspace(star['first_nm'], star['last_nm'], len(star['flux']))
     ages = {'Time': 0.0, 'age_star': 2e7}
     write_spectrum(wavelength, np.array(star['flux']), ages, dirs['output'])
@@ -176,11 +179,12 @@ def _passage(setup):
     return there, back[::-1] + there[-1:]
 
 
-def _end(setup):
-    """Solve the column whose layer passes 1313 K, from the hottest surface to the coldest."""
-    surfaces = json.loads(STORE.read_text())['end_T_surf']
+def _cooling(setup, case):
+    """Solve the planet of 'end_row' from the hottest surface of a stored `case` to the coldest:
+    a layer passes 1313 K ('end'), or condenses in the fade and passes 1263 K ('fade')."""
+    surfaces = json.loads(STORE.read_text())[f'{case}_T_surf']
     rows = [_row('end_row', T_surf=T, T_magma=T) for T in surfaces]
-    atmos = _column(setup, rows[0], 'end')
+    atmos = _column(setup, rows[0], case)
     solves = [_solve(setup, atmos, row) for row in rows]
     agni_mod.deallocate_atmos(atmos)
     return solves
@@ -298,7 +302,7 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
     while the surface goes from 1498 to 1486 K in steps of 2 K. Each step has a solution, and the
     net flux changes by less than 1 W m-2 per step. The layer temperature depends on the
     condensation of S2 above it: without the longer curve it is up to 3.8 K higher."""
-    solves = _end(setup)
+    solves = _cooling(setup, 'end')
     assert len(solves) == 7
     assert all(solve['ok'] for solve in solves)
     i = _layer(solves, T_CRIT)
@@ -310,6 +314,39 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
     tmp = [solve['tmp'][i] for solve in solves]
     np.testing.assert_allclose(tmp, stored['layer_tmp'], rtol=0, atol=TMP_TOL)
     validation_plot(_end_figure, 'atmos_clim_agni_s2_end')
+
+
+@nightly
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_layer_loses_its_sulfur_gradually_in_the_fade(setup, validation_plot):
+    """The layer at 661 bar cools from 1277 K to below 1263 K, while the surface goes from 1446 to
+    1406 K in steps of 4 K. It begins to condense S2 near 1274 K, inside the fade, and holds
+    about a third of the S2 of the gas below at 1263 K. The heat loss changes by less than
+    0.25 W m-2 per K of the surface. Without the fade the layer keeps all its S2 down to 1263 K."""
+    solves = _cooling(setup, 'fade')
+    store = json.loads(STORE.read_text())
+    assert len(solves) == 11
+    assert all(solve['ok'] for solve in solves)
+    i = _layer(solves, T_FADE)
+    tmp, share = (np.array([solve[k][i] for solve in solves]) for k in ('tmp', 'x_S2'))
+    below = np.array([solve['x_S2'][i + 1] for solve in solves])
+    np.testing.assert_allclose(below, store['end_row']['S2_vmr'], rtol=1e-6)
+    np.testing.assert_allclose(share[0], below[0], rtol=1e-6)
+
+    cloud = (tmp > T_FADE) & (tmp < T_CRIT) & (share < 0.99 * below)
+    assert cloud.sum() >= 5
+    assert np.all(np.diff(share[cloud]) < 0)
+    assert share[cloud][-1] < 0.5 * below[0]
+
+    flux = np.array([solve['flux'] for solve in solves])
+    slope = np.diff(flux) / np.diff(store['fade_T_surf'])
+    assert np.all((slope > 0) & (slope < 0.25))
+    stored = store['fade_result']
+    np.testing.assert_allclose(flux, stored['flux'], rtol=0, atol=FLUX_TOL)
+    np.testing.assert_allclose(tmp, stored['layer_tmp'], rtol=0, atol=TMP_TOL)
+    np.testing.assert_allclose(share, stored['layer_S2'], rtol=0, atol=0.01)
+    validation_plot(_fade_figure, 'atmos_clim_agni_s2_fade')
 
 
 def _legend_below(fig, ncol):
@@ -410,16 +447,37 @@ def _end_figure():
     return _legend_below(fig, 3)
 
 
+def _fade_figure():
+    """Stored net flux against the surface temperature (left) and S2 share of the layer at 661 bar
+    against its temperature (right), with the fade and with condensation up to 1263 K only."""
+    store = json.loads(STORE.read_text())
+    fig, (ax, ax_x) = plt.subplots(1, 2, figsize=(9, 4.4))
+    fade, sharp = store['fade_result'], store['fade_result_sharp']
+    style = dict(color='C0', marker='o', mfc='none', label='With the fade')
+    ax.plot(store['fade_T_surf'], fade['flux'], **style)
+    ax_x.plot(fade['layer_tmp'], fade['layer_S2'], **style)
+    style = dict(color='C1', marker='x', ls='', label='No condensation above 1263 K')
+    ax.plot(sharp['T_surf'], sharp['flux'], **style)
+    ax_x.plot(sharp['layer_tmp'], sharp['layer_S2'], **style)
+    ax_x.axvline(T_FADE, ls=':', color='C3', label='1263 K')
+    ax.set(xlabel='Surface temperature [K]', ylabel='Net flux [W m$^{-2}$]')
+    ax_x.set(xlabel='Layer temperature [K]', ylabel='S$_2$ share of the layer', ylim=(0, 0.36))
+    ax.invert_xaxis()
+    ax_x.invert_xaxis()
+    return _legend_below(fig, 3)
+
+
 def _write_results():
-    """Solve the 2 series and write their results into the store."""
+    """Solve the 3 series and write their results into the store. The controls without the fade keep
+    their stored values: they need AGNI with a lower critical temperature of S2."""
     store = json.loads(STORE.read_text())
     with _agni_setup() as setup:
         there, back = _passage(setup)
-        end = _end(setup)
-    assert all(solve['ok'] for solve in there + back + end)
+        end, fade = _cooling(setup, 'end'), _cooling(setup, 'fade')
+    assert all(solve['ok'] for solve in there + back + end + fade)
     surface = store['passage_row']['T_surf']
     dT = store['passage_change']['T_surf']
-    i, j = _layer(there, T_DATA), _layer(end, T_CRIT)
+    i, j, m = _layer(there, T_DATA), _layer(end, T_CRIT), _layer(fade, T_FADE)
     fluxes = lambda solves: [round(s['flux'], 3) for s in solves]  # noqa: E731
     layer = lambda solves, k: [round(float(s['tmp'][k]), 3) for s in solves]  # noqa: E731
     store['passage_result'] = {
@@ -430,5 +488,10 @@ def _write_results():
         'layer_tmp_back': layer(back, i),
     }
     store['end_result'] = {'flux': fluxes(end), 'layer_tmp': layer(end, j)}
+    store['fade_result'] = {
+        'flux': fluxes(fade),
+        'layer_tmp': layer(fade, m),
+        'layer_S2': [round(float(s['x_S2'][m]), 5) for s in fade],
+    }
     body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in store.items())
     STORE.write_text('{\n' + body + '\n}\n')
