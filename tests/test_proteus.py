@@ -7308,6 +7308,29 @@ def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path, sta
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('time, changed', [(0.75, False), (0.25, True)])
+def test_a_first_loop_that_ends_before_the_last_spectrum_counts_the_time_between(
+    tmp_path, time, changed
+):
+    """Each of the first loops starts at 0 yr, so a shorter one ends before the time of the last
+    spectrum (1 yr). With an interval of 0.5 yr, a spectrum that lies 0.75 yr ahead is replaced and
+    one that lies 0.25 yr ahead stays."""
+    p = _stellar_proteus(tmp_path, starspec=0.5, starinst=1.0e9)
+    rows, _ = _run_in_one_go(p, 0)
+    p.hf_row = dict(rows[0], Time=time, age_star=_AGE_INI_YR + time)
+
+    with (
+        patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum),
+        patch('proteus.star.wrapper.update_stellar_quantities') as quantities,
+        patch('proteus.star.wrapper.write_spectrum') as write,
+    ):
+        assert p._run_stellar_step() is changed
+
+    assert (quantities.call_count, write.call_count) == (int(changed), int(changed))
+    assert p.hf_row['star_spec_time'] == (time if changed else 1.0)
+
+
+@pytest.mark.unit
 def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(tmp_path):
     """With an interval of 1 Gyr, a star that is outdated after 250 yr gets a new spectrum at
     every third row of 100 yr, counted from the age of its last spectrum. A resumed run
