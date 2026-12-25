@@ -52,6 +52,12 @@ from proteus.utils.logs import (
     GetLogfilePath,
     setup_logger,
 )
+from proteus.utils.solve_outcomes import (
+    check_outcomes,
+    reset_outcomes,
+    restore_fail_counts,
+    summarise_outcomes,
+)
 
 
 def _timing_enabled(environ: Mapping[str, str]) -> bool:
@@ -1277,6 +1283,7 @@ class Proteus:
             # fall-back Zalmoxis mesh keeps the stale-step accounting instead of
             # silently reading fresh.
             self.interior_o.resume_structure_stale(self.directories['output'])
+            restore_fail_counts(self.interior_o, self.hf_all)
 
             # Set loop counters
             self.loops['total'] = len(self.hf_all)
@@ -1424,6 +1431,7 @@ class Proteus:
                 self.hf_row['step_dE_impact_core_J'] = 0.0
                 self.hf_row['step_dE_impact_core_refit_J'] = 0.0
                 self.hf_row['f_remelt'] = 0.0
+            reset_outcomes(self.hf_row)
             log.info(' ')
             PrintSeparator()
             log.info('Loop counters')
@@ -1786,6 +1794,7 @@ class Proteus:
 
             # The solvus R_int of the atmosphere step is restored; the row must follow M_int.
             assert_gravity_follows_mass(self.hf_row)
+            check_outcomes(self.hf_row)
 
             # Update full helpfile
             if self.loops['total'] > 1:
@@ -1869,6 +1878,7 @@ class Proteus:
         from proteus.outgas.fo2_warnings import summarise_trace_oxygen
 
         summarise_trace_oxygen(self.config, self.hf_all)
+        summarise_outcomes(self.hf_all)
         warn_continuum_off(self.config)
 
         # Ensure the final interior state is on disk so resume can find it.

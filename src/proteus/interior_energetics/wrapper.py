@@ -2736,6 +2736,7 @@ def run_interior(
             raise
         except RuntimeError as e:
             interior_o.spider_fail_count += 1
+            hf_row['interior_converged'] = -1.0
             log.warning(
                 'SPIDER CVode failure #%d/%d. '
                 'Keeping previous interior state for this step. Error: %s',
@@ -2815,6 +2816,7 @@ def run_interior(
         except RuntimeError as e:
             exit_if_stopped()
             interior_o.aragog_fail_count += 1
+            hf_row['interior_converged'] = -1.0
             cause = _aragog_failure_cause(e)
             log.warning(
                 '%s #%d/%d. Keeping previous interior state for this step. Error: %s',
@@ -2862,6 +2864,7 @@ def run_interior(
         # Run dummy interior
         sim_time, output = run_dummy_int(config, dirs, hf_row, hf_all, interior_o)
 
+    hf_row['interior_converged'] = 1.0  # the boundary interior writes its own outcome
     # Read output
     for k in output.keys():
         if k in hf_row.keys():
@@ -3705,6 +3708,7 @@ def update_structure_from_interior(
                 reason,
             )
         interior_o.zalmoxis_fail_count = 0  # Reset on success
+        hf_row['struct_converged'] = 1.0
         # Clear the stale-structure flag so downstream consumers
         # (Aragog setup_or_update_solver) can rely on it. The flag is
         # set to True on fall-back and cleared here on success, so
@@ -3723,6 +3727,8 @@ def update_structure_from_interior(
         _clear_jax_caches_after_resolve(config)
     except RuntimeError as e:
         interior_o.zalmoxis_fail_count += 1
+        # -2 when the baseline solve of this row failed too
+        hf_row['struct_converged'] = min(hf_row['struct_converged'], 0.0) - 1.0
         log.warning(
             'Zalmoxis convergence failure #%d/%d during time evolution. '
             'Falling back to previous structure. Error: %s',
