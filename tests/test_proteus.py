@@ -3862,6 +3862,7 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     config.interior_struct.eos_dir = None
     config.interior_energetics.module = 'dummy'
     config.interior_energetics.flux_guess = 100.0  # >=0: skips sigma*T^4 branch
+    config.interior_energetics.heat_tidal = False
     config.orbit.module = None
     config.observe.module = None
     config.accretion.module = None
@@ -6935,11 +6936,6 @@ def test_a_resume_restores_the_lid_seal_state_from_the_last_row(tmp_path, caplog
     assert logged is sealed
 
 
-# ---------------------------------------------------------------------------
-# Atmosphere snapshots at chemistry targets
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('heated', [True, False])
 def test_saved_row_has_the_heating_of_the_next_step(tmp_path, heated):
     """The tidal call at the end of a step gives the heating that the next interior step takes.
@@ -6961,9 +6957,15 @@ def test_saved_row_has_the_heating_of_the_next_step(tmp_path, heated):
     assert (tmp_path / 'data' / 'tides_recent.dat').is_file() == heated
 
 
+# ---------------------------------------------------------------------------
+# Atmosphere snapshots at chemistry targets
+# ---------------------------------------------------------------------------
+
+
 def _chemistry_target_proteus(tmp_path, times, *, module='vulcan', init_stage=False):
     """A Proteus instance whose helpfile cools past 2000 K between its last two rows."""
     p = _make_proteus_instance(tmp_path)
+    p.config.interior_energetics.heat_tidal = False
     p.config.atmos_chem.module = module
     p.config.atmos_chem.times = times
     p.init_stage = init_stage
