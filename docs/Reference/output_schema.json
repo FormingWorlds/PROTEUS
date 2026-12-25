@@ -3349,6 +3349,7 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "main loop",
         "observe",
         "utils"
