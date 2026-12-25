@@ -31,7 +31,6 @@ pytest.importorskip('hypothesis')
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from proteus.outgas import fo2_warnings
 from proteus.outgas.fo2_warnings import (
     BUFFER_T_RANGE_K,
     O_RISE_WARN_FRAC,
@@ -46,14 +45,6 @@ T_MSG = 'outside the calibrated temperature range'
 M_MANTLE = 3.46e25  # kg, mantle of an 8.6 M_E planet
 O0 = 1.6e23  # kg, derived O at the first row
 QUICK = Path(__file__).parents[2] / 'input' / 'minimal_quick.toml'
-
-
-@pytest.fixture(autouse=True)
-def _fresh_calliope_default():
-    """Each test reads the CALLIOPE default buffer again."""
-    fo2_warnings._calliope_default_buffer.cache_clear()
-    yield
-    fo2_warnings._calliope_default_buffer.cache_clear()
 
 
 def _config(
@@ -373,19 +364,16 @@ def test_buffer_warning_counts_only_rows_that_ran_an_outgassing_call(caplog):
 
 
 @pytest.mark.physics_invariant
-def test_buffer_warning_needs_the_hirschmann_default_of_calliope(caplog, monkeypatch):
-    """A CALLIOPE whose default buffer is Fischer (2011) has no stated range: no buffer warning."""
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+def test_the_library_default_does_not_change_the_buffer_warnings(caplog, monkeypatch, module):
+    """The solves name their buffer: a CALLIOPE with Fischer (2011) as its default still warns
+    for a row and for an O seed at 3500 K."""
     import calliope.oxygen_fugacity as fug
 
     monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
-    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 0
-    assert (
-        _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
-        == 1
-    )
-    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'hirschmann')
-    fo2_warnings._calliope_default_buffer.cache_clear()
-    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 1
+    rows = _rows([0.0, 0.0], T=[2000.0, 3500.0]).assign(T_O_seed=3500.0)
+    assert _run(_config(module=module), rows, caplog)[1] == 1
+    assert caplog.text.count('The O seed is made') == 1
 
 
 _FIXED = 'its fO2 there is an extrapolation'
@@ -446,22 +434,6 @@ def test_a_seed_outside_its_buffer_data_warns_once_at_the_first_row(
     assert len(first) == (named is not None) and (named is None or named in first[0])
     _run(config, hf, caplog)
     assert [m for m in caplog.messages if 'The O seed is made' in m] == first
-
-
-@pytest.mark.physics_invariant
-def test_calliope_without_a_named_default_buffer_skips_the_check_with_one_line(
-    caplog, monkeypatch
-):
-    """A CALLIOPE that names no DEFAULT_FO2_MODEL logs one line for the run and no buffer warning."""
-    import calliope.oxygen_fugacity as fug
-
-    monkeypatch.delattr(fug, 'DEFAULT_FO2_MODEL')
-    assert _run(_config(), _rows([0.0] * 3, T=[3500.0, 3600.0, 800.0]), caplog)[1] == 0
-    assert caplog.text.count('names no DEFAULT_FO2_MODEL') == 1
-    assert (
-        _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
-        == 1
-    )
 
 
 @pytest.mark.physics_invariant

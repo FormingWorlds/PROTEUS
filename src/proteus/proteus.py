@@ -1201,6 +1201,10 @@ class Proteus:
                 float(self.hf_row.get('Phi_global', float('nan'))),
             )
             log.info('')
+            if self.hf_row.get('H2_miscible'):
+                from proteus.outgas.calliope import warn_h2_miscible
+
+                warn_h2_miscible(self.hf_row)
 
             # The check can differ at this row: without an atmosphere the mass threshold is lower.
             self.desiccated = self.hf_row.get('desiccated') == 1.0

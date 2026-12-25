@@ -9,6 +9,7 @@ import numpy as np
 if TYPE_CHECKING:
     from proteus.config import Config
 
+import calliope.solubility
 from calliope.constants import molar_mass, ocean_moles
 from calliope.solve import (
     equilibrium_atmosphere,
@@ -43,6 +44,36 @@ mass_ocean = ocean_moles * molar_mass['H2']
 RANDOM_SEED = 42
 
 
+def _h2_law(config: Config) -> str:
+    """The H2 law of a CALLIOPE run, 'none' for another outgassing module, whose element
+    budgets CALLIOPE computes too; RuntimeError if the installed CALLIOPE lacks the law.
+
+    CALLIOPE before 26.12.23 ignores the option, so its solve would leave all H2 in the gas.
+    """
+    if config.outgas.module != 'calliope':
+        return 'none'
+    law = config.outgas.calliope.solubility_H2
+    if law != 'none' and law not in getattr(calliope.solubility, 'H2_LAWS', ()):
+        raise RuntimeError(
+            f'outgas.calliope.solubility_H2 = {law!r} needs fwl-calliope 26.12.23 or newer, '
+            f'not the installed {calliope.__version__}. Update with: '
+            'pip install -U "fwl-calliope>=26.12.23"'
+        )
+    return law
+
+
+def warn_h2_miscible(hf_row: dict):
+    """Log the state of a row in which H2 and melt are 1 fluid: when it begins, and on a resume."""
+    log.warning(
+        'H2 and melt are 1 fluid at t = %.4g yr (%.0f K, %.5g bar, H2 is %.2g %% of the gas): '
+        'the split of the H2 into gas and melt is a convention while H2_miscible is 1',
+        hf_row['Time'],
+        hf_row['T_magma'],
+        hf_row['P_surf'],
+        100 * hf_row['H2_vmr'],
+    )
+
+
 def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = True):
     """Construct the CALLIOPE options dictionary, with T_magma clipped to outgas.T_floor.
 
@@ -75,6 +106,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
         solvevol_inp['Phi_global'] = hf_row['Phi_global']
     else:
         solvevol_inp['Phi_global'] = 0.0
+    solvevol_inp['solubility_H2'] = _h2_law(config)
 
     # Surface properties; the target masses and the solve both use the floored temperature
     solvevol_inp['T_magma'] = max(hf_row['T_magma'], config.outgas.T_floor)
@@ -85,6 +117,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
         solvevol_inp['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_mantle'])
     else:
         solvevol_inp['fO2_shift_IW'] = config.outgas.fO2_shift_IW
+    solvevol_inp['fO2_model'] = IW_BUFFER
 
     # Volatile inventory
     for s in vol_list:
@@ -491,7 +524,6 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
                 random_seed=RANDOM_SEED,
                 print_result=False,
                 opt_solver=False,
-                fO2_model=IW_BUFFER,
             )
         else:
             # equilibrium_atmosphere takes no seed and draws from the global stream.
@@ -508,15 +540,19 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
                 p_guess_max=config.outgas.calliope.p_guess_max,
                 print_result=False,
                 opt_solver=False,
-                fO2_model=IW_BUFFER,
             )
     finally:
         np.random.set_state(state)
 
     # Get result
+    was_miscible = hf_row.get('H2_miscible', 0.0)
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
+    # CALLIOPE gives the flag only with the law that has a critical temperature
+    hf_row['H2_miscible'] = float(solvevol_result.get('H2_miscible', 0))
+    if hf_row['H2_miscible'] and not was_miscible:
+        warn_h2_miscible(hf_row)
 
     # Invariant for the 'from_O_budget' source: the user-supplied O budget
     # is the authoritative

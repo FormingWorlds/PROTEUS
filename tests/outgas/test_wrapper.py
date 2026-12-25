@@ -490,13 +490,13 @@ def test_run_desiccated_skips_vapourisation_for_a_crystallised_mantle():
 
 
 @pytest.mark.unit
-def test_run_desiccated_clears_the_fo2_uncertainty_and_keeps_the_o_seed():
-    """The uncertainty belongs to the solve of an atmosphere that is gone; the seed and its
-    temperature describe the start of the run."""
+def test_run_desiccated_clears_the_state_of_the_last_solve_and_keeps_the_o_seed():
+    """The fO2 uncertainty and the H2 flag belong to the solve of an atmosphere that is gone;
+    the seed and its temperature describe the start of the run."""
     row = {'atm_kg_per_mol': 0.029, 'Phi_global': 0.5, 'fO2_shift_uncertainty': 2e-3}
-    row |= {'O_kg_seed': 1.2e21, 'T_O_seed': 2173.0, 'P_surf': 5.0}
+    row |= {'O_kg_seed': 1.2e21, 'T_O_seed': 2173.0, 'P_surf': 5.0, 'H2_miscible': 1.0}
     run_desiccated({}, _vapourise_config(False), row, False)
-    assert (row['fO2_shift_uncertainty'], row['P_surf']) == (0.0, 0.0)
+    assert [row[k] for k in ('fO2_shift_uncertainty', 'P_surf', 'H2_miscible')] == [0.0] * 3
     assert (row['O_kg_seed'], row['T_O_seed']) == (1.2e21, 2173.0)
 
 
@@ -2391,6 +2391,18 @@ def test_run_crystallized_without_escape_preserves_atmosphere():
     assert hf_row['M_atm'] == pytest.approx(50.0)
     assert hf_row['H2O_kg_atm'] == pytest.approx(50.0)
     assert hf_row['P_surf'] == pytest.approx(5.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('reservoir', ['outgas', 'bulk', 'pxuv'])
+def test_run_crystallized_clears_the_h2_flag_of_the_last_solve(reservoir):
+    """A frozen step has no gas and melt in equilibrium, so it cannot mark them as 1 fluid."""
+    from proteus.outgas.wrapper import run_crystallized
+
+    row = {'M_atm': 50.0, 'esc_rate_total': 0.0, 'H2O_kg_atm': 50.0, 'H2_miscible': 1.0}
+    run_crystallized(_cryst_cfg(reservoir), row, dt=1.0)
+    assert row['H2_miscible'] == 0.0
+    assert row['M_atm'] == pytest.approx(50.0)
 
 
 @pytest.mark.unit

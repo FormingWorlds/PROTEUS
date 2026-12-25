@@ -25,6 +25,7 @@ pytest.importorskip('calliope')
 import calliope.constants as _cal_constants
 from calliope.solve import equilibrium_atmosphere, get_target_from_params
 
+from proteus.interior_chem.redox import IW_BUFFER
 from proteus.utils.constants import noble_gases
 
 # Skip the whole module on a CALLIOPE that predates noble gas support, so the
@@ -47,6 +48,7 @@ def _base_ddict():
         'gravity': 9.81,
         'radius': 6.37e6,
         'fO2_shift_IW': 0.0,
+        'fO2_model': IW_BUFFER,
         'hydrogen_earth_oceans': 1.0,
         'CH_ratio': 0.1,
         'nitrogen_ppmw': 2.0,

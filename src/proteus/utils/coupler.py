@@ -1054,6 +1054,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'desiccated',
         # fO2 start mode: zero is no uncertainty computed
         'fO2_shift_uncertainty',
+        # zero is a gas and a melt apart; each outgassing solve writes it
+        'H2_miscible',
         # the escape-floor ledger: zero is no mass the floor removed
         'H_kg_floor_deleted',
         'O_kg_floor_deleted',
@@ -1343,12 +1345,13 @@ def GetHelpfileKeys():
         # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
         # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
+        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [dex]
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
-        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
+        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [dex]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
+        'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 
@@ -1356,7 +1359,7 @@ def GetHelpfileKeys():
         # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
         'a_fe_max_mantle',  # Fe-metal activity of the tested cell (base or largest) [1]
         'a_fe_max_cell_mantle',  # index of the tested cell (-1: none tested) [1]
-        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [log10 bar]
+        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [dex]
         'fe_metal_kg_mantle',  # cumulative Fe metal formed in the mantle [kg]
         'ferric_frac_mantle',  # global melt Fe3+/FeT from the tracker [1]
         'n_fe_metal_mantle',  # cumulative Fe metal formed in the mantle [mol]

@@ -38,6 +38,7 @@ from proteus.outgas.calliope import (
     _resolve_element,
     absent_elements,
     calc_surface_pressures,
+    calc_target_masses,
     construct_guess,
     construct_options,
     flag_included_volatiles,
@@ -424,6 +425,79 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
 
 
 # -----------------------------------------------------------------------
+# solubility_H2: the law in the options, the CALLIOPE version, the flag column
+# -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('law', ['none', 'basalt_chaudhari25', 'basalt_gilmore26'])
+@pytest.mark.parametrize('volatile_mode', ['elements', 'gas_prs'])
+def test_construct_options_carries_the_h2_law_in_both_volatile_modes(law, volatile_mode):
+    """The law reaches CALLIOPE from an element budget and from start pressures."""
+    config = _element_mode_config({})
+    config.planet.volatile_mode = volatile_mode
+    config.outgas.calliope.solubility_H2 = law
+    opts = construct_options({}, config, dict(_HF_ROW))
+    assert opts['solubility_H2'] == law
+    assert opts['Phi_global'] == _HF_ROW['Phi_global']  # the melt that dissolves the H2
+
+
+@pytest.mark.parametrize('laws', [None, ('none',), ('none', 'basalt_chaudhari25')])
+def test_a_calliope_without_the_h2_law_is_refused(monkeypatch, laws):
+    """An older CALLIOPE ignores the option, so a law it lacks stops the run; 'none' does not."""
+    from calliope import solubility
+
+    if laws is None:
+        monkeypatch.delattr(solubility, 'H2_LAWS', raising=False)
+    else:
+        monkeypatch.setattr(solubility, 'H2_LAWS', laws, raising=False)
+    config = _element_mode_config({})
+    config.outgas.calliope.solubility_H2 = 'basalt_gilmore26'
+    with pytest.raises(
+        RuntimeError, match=r'basalt_gilmore26.*fwl-calliope 26\.12\.23 or newer'
+    ):
+        construct_options({}, config, dict(_HF_ROW))
+    config.outgas.module = 'atmodeller'  # the law of a CALLIOPE run does not act there
+    assert construct_options({}, config, dict(_HF_ROW))['solubility_H2'] == 'none'
+    config.outgas.module, config.outgas.calliope.solubility_H2 = 'calliope', 'none'
+    assert construct_options({}, config, dict(_HF_ROW))['solubility_H2'] == 'none'
+
+
+@pytest.mark.parametrize(
+    'result, flag', [({'H2_miscible': 1}, 1.0), ({'H2_miscible': 0}, 0.0), ({}, 0.0)]
+)
+def test_h2_miscible_follows_the_last_solve(result, flag):
+    """The flag of a solve replaces that of the step before, also where CALLIOPE gives none."""
+    for before in (0.0, 1.0):
+        hf_row = _surface_pressure_hf_row() | {'H2_miscible': before}
+        hf_row |= {'P_surf': 2.5e4, 'H2_vmr': 0.03}
+        with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result):
+            calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
+        assert hf_row['H2_miscible'] == flag
+        assert isinstance(hf_row['H2_miscible'], float)
+
+
+def test_each_begin_of_the_miscible_state_logs_1_warning(caplog):
+    """Steps of 1 run that enter, keep, leave and enter the state: 2 warnings, each with the
+    time, temperature, pressure and H2 share of the solve that begins it."""
+    hf_row = _surface_pressure_hf_row()
+    logged = []
+    for time, flag in ((10.0, 0), (20.0, 1), (30.0, 1), (40.0, 0), (50.0, 1)):
+        hf_row.update(Time=time, T_magma=3500.0 + time)
+        result = {'H2_miscible': flag, 'P_surf': 2.5e4 + time, 'H2_vmr': 0.031}
+        caplog.clear()
+        with (
+            caplog.at_level('WARNING', logger='fwl.proteus.outgas.calliope'),
+            patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result),
+        ):
+            calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
+        logged.append([r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()])
+    assert [len(messages) for messages in logged] == [0, 1, 0, 0, 1]
+    for value in ('t = 20 yr', '3520 K', '25020 bar', '3.1 %'):
+        assert value in logged[1][0]
+    assert 't = 50 yr' in logged[4][0]
+
+
+# -----------------------------------------------------------------------
 # calc_surface_pressures :: element target passed to CALLIOPE
 # -----------------------------------------------------------------------
 
@@ -632,7 +706,38 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
         pytest.raises(RuntimeError, match='stop'),
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
-    assert solve.call_args.kwargs.get('fO2_model') == 'sastre27'
+    assert solve.call_args.args[1].get('fO2_model') == 'sastre27'
+
+
+@pytest.mark.physics_invariant
+def test_pressure_targets_use_the_iw_buffer_of_proteus(monkeypatch):
+    """The element masses [kg] from initial partial pressures do not depend on the default
+    buffer of CALLIOPE, which gets the buffer name and the configured IW offset. Guard: the
+    Fischer buffer gives 18% more S at 1800 K and IW+1.5."""
+    import calliope.solve as solve
+
+    config = _element_mode_config({})
+    config.planet.fO2_source = 'user_constant'
+    config.outgas.fO2_shift_IW = 1.5
+    config.planet.volatile_mode = 'gas_prs'
+    pressures = {'H2O': 20.0, 'CO2': 30.0, 'N2': 1.0, 'S2': 1.0}  # bar
+    config.planet.gas_prs.get_pressure = lambda s: pressures.get(s, 0.0)
+
+    def masses():
+        row = dict(_HF_ROW)
+        calc_target_masses({}, config, row)
+        return {e: row[f'{e}_kg_total'] for e in 'HCNS'}
+
+    expected = masses()
+    monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', 'fischer')
+    target = 'proteus.outgas.calliope.get_target_from_pressures'
+    with patch(target, wraps=solve.get_target_from_pressures) as pressure_targets:
+        assert masses() == expected
+    opts = pressure_targets.call_args.args[0]
+    assert (opts['fO2_model'], opts['fO2_shift_IW']) == ('sastre27', 1.5)
+
+    fischer = solve.get_target_from_pressures(opts | {'fO2_model': 'fischer'})
+    assert fischer['S'] > 1.1 * expected['S'] > 0
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
@@ -691,8 +796,8 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
         with pytest.raises(RuntimeError, match='stop after the call'):
             calc_surface_pressures({'output': str(tmp_path)}, config, hf_row)
 
-    opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
-    fO2_calliope = OxygenFugacity(kwargs['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
+    opts = solve.call_args.args[1]
+    fO2_calliope = OxygenFugacity(opts['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
     fO2_fischer = OxygenFugacity('fischer')(opts['T_magma'], opts['fO2_shift_IW'])
 
     assert opts['T_magma'] == pytest.approx(T_magma)

@@ -8,7 +8,7 @@ The first section gives the order of the steps. The later sections explain these
 
 - what escape does to the element totals: the mass that the escape floor removes beyond escape, the escape credit and how the desiccation check uses it, and what happens when escape drains the oxygen budget that sets fO$_2$;
 - the species-to-element split;
-- the H$_2$ binodal;
+- hydrogen dissolved in the melt, and the H$_2$ binodal;
 - rock vapour;
 - trapping, melt drainage, the layer scheme and the burial ledger;
 - the seal of the melt under a closed crust, in short; [Volatiles held under a closed crust](lid_seal.md) has the full account;
@@ -298,11 +298,19 @@ CALLIOPE and atmodeller give their own element masses. The atmodeller module tak
 
 **Where this is checked.** [Element budgets close on real solves](../Validation/outgas/atmodeller.md#element-budgets-close-on-real-solves) checks that the element masses that atmodeller returns sum to the budget. No validation case checks `element_masses_from_species` itself.
 
+## Hydrogen dissolved in the melt
+
+**Question.** Does the magma ocean dissolve hydrogen gas (H$_2$)?
+
+**Short answer.** With CALLIOPE not by default. The setting `outgas.calliope.solubility_H2` names a law that dissolves H$_2$ in the melt. On a hydrogen-rich planet this can lower the surface pressure by more than half and leave a more oxidised gas. [Hydrogen dissolved in the melt](h2_melt.md) explains the laws, their effect and their limits.
+
+**Where this is checked.** [Validation: hydrogen dissolved in the melt](../Validation/outgas/h2_melt.md).
+
 ## Hydrogen and silicate melt: the binodal
 
 **Question.** Hot hydrogen and silicate melt can mix completely. Does PROTEUS include that?
 
-**Short answer.** Not in a run. The config loader rejects both switches for it: `outgas.h2_binodal = true` and `interior_struct.zalmoxis.global_miscibility = true` ([config](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis)). The rest of this section describes the code that these switches would use.
+**Short answer.** The solubility law `"basalt_gilmore26"` of the [melt laws](h2_melt.md) includes the pressure and temperature where they mix. PROTEUS also has a separate model of this mixing, and it is not used in a run. The config loader rejects both switches for it: `outgas.h2_binodal = true` and `interior_struct.zalmoxis.global_miscibility = true` ([config](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis)). The rest of this section describes the code that these switches would use.
 
 H$_2$ and silicate melt are **miscible** when they form 1 phase. Where they separate into a hydrogen-rich gas and a silicate melt, they are immiscible. The line in pressure and temperature where they separate is the **binodal**.
 

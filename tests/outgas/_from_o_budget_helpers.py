@@ -39,6 +39,7 @@ def _make_from_o_budget_config(fO2_shift_IW: float = 4.0):
     config.outgas.calliope.nsolve = 500
     config.outgas.calliope.p_guess_max = 5.0e6  # distinctive (non-default) for forwarding test
     config.outgas.calliope.solubility = True
+    config.outgas.calliope.solubility_H2 = 'none'
     for s in vol_list:
         setattr(config.outgas.calliope, f'include_{s}', True)
     # Noble gases are opt-in and off in this fixture, so is_included is true
