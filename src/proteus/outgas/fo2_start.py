@@ -170,7 +170,7 @@ def check_resume_buffer(
     saved, stored = stated(record)
     if stored is None and str(saved.get('config_version')) in ('3.1', '3.2', '3.3', '3.4'):
         stored = 'sastre27'
-    if stored not in IW_BUFFERS and stated(config_path)[1] is None:
+    if stored not in IW_BUFFERS and stated(config_path)[1] not in IW_BUFFERS:
         raise ValueError(
             f'Cannot determine the IW buffer from {record}. Set the original outgas.iw_buffer '
             'explicitly to resume.'

@@ -464,8 +464,9 @@ class Outgas:
         The nitrogen law of CALLIOPE reads the offset itself: at equal absolute fO2 and
         3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.54
         ('fischer') times that of 'sastre27'.
-        With 'atmodeller' and planet.fO2_source = 'user_constant', a solve below 1000 K
-        uses the buffer of atmodeller in place of 'sastre27' or 'hirschmann'.
+        With 'atmodeller', a solve below 1000 K uses the buffer of atmodeller in place of
+        'sastre27' or 'hirschmann' in 2 cases: planet.fO2_source = 'user_constant', and the
+        oxygen seed of 'from_O_budget'.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
         as absent. Escape sets a non-noble element whose reachable mass is below it to its
