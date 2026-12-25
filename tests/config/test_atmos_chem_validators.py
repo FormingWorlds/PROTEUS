@@ -3,8 +3,9 @@
 Covers `proteus.config._atmos_chem`: each VULCAN solver option, the
 scheduling keys `mode` and `times` (including its table of helpfile keys), and the
 initial composition `ini_mix` and the upper boundary `escape_bc`
-accept a valid value and refuse an invalid one at construction. Settling of particles
-needs molecular diffusion, at construction and through the reader of config files.
+accept a valid value and refuse an invalid one at construction. Condensation, with or
+without settling, needs molecular diffusion, at construction and through the reader of
+config files.
 """
 
 from __future__ import annotations
@@ -268,13 +269,22 @@ def test_vulcan_escape_bc_requires_a_fixed_surface():
 
 
 @pytest.mark.parametrize('module', ['vulcan', 'dummy', 'none'])
-def test_a_config_file_with_settling_needs_molecular_diffusion(tmp_path, monkeypatch, module):
-    """VULCAN applies the settling velocity only with molecular diffusion. Of the 8 combinations
-    of condensation, settling and diffusion in a config file, the reader refuses the one with
-    particles that cannot fall, with one line that names both keys and what to change; without
-    VULCAN, or without condensation, the settings go unused and the file loads as written."""
+def test_a_config_file_with_condensation_needs_molecular_diffusion(
+    tmp_path, monkeypatch, module
+):
+    """VULCAN condenses gas, and applies the settling velocity, only with molecular diffusion. Of
+    the 8 combinations of condensation, settling and diffusion in a config file, the reader
+    refuses the two that condense without diffusion, each with one line that names both keys and
+    what to change; without VULCAN, or without condensation, the file loads as written."""
     monkeypatch.setitem(sys.modules, 'vulcan', object())  # the package can be absent
     raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    advice = {
+        True: (
+            'use_settling',
+            'switch molecular diffusion on, which condensation needs too, or',
+        ),
+        False: ('use_condense', 'switch molecular diffusion on or condensation off'),
+    }
     refused = []
     for condense, settling, diffusion in itertools.product((True, False), repeat=3):
         raw['atmos_chem'] = {
@@ -289,33 +299,40 @@ def test_a_config_file_with_settling_needs_molecular_diffusion(tmp_path, monkeyp
         except ValueError as err:
             refused.append((condense, settling, diffusion))
             _, reason, _ = str(err).splitlines()  # between the file name and the reference
-            assert reason.startswith('  atmos_chem.vulcan.use_settling = true needs')
+            key, change = advice[settling]
+            assert reason.startswith(f'  atmos_chem.vulcan.{key} = true needs')
             assert 'atmos_chem.moldiff_on = true' in reason
-            assert 'switch molecular diffusion on, which condensation needs too, or' in reason
+            assert change in reason
         else:
             read = (chem.vulcan.use_condense, chem.vulcan.use_settling, chem.moldiff_on)
             assert read == (condense, settling, diffusion)
-    assert refused == ([(True, True, False)] if module == 'vulcan' else [])
+    pairs = [(True, True, False), (True, False, False)]
+    assert refused == (pairs if module == 'vulcan' else [])
 
 
-def test_switching_molecular_diffusion_off_is_refused_while_particles_settle():
+@pytest.mark.parametrize(
+    'settling, key',
+    [(True, 'use_settling'), (False, 'use_condense')],
+    ids=['settling', 'no-settling'],
+)
+def test_switching_molecular_diffusion_off_is_refused_while_gas_condenses(settling, key):
     """The rule holds when a section is built and when moldiff_on is set on an existing one: the
-    assignment is refused and the value stays true; with settling off it is accepted."""
-    vulcan = Vulcan(use_condense=True, use_settling=True)
-    with pytest.raises(ValueError, match='use_settling = true needs'):
+    assignment is refused and the value stays true; with condensation off it is accepted."""
+    vulcan = Vulcan(use_condense=True, use_settling=settling)
+    with pytest.raises(ValueError, match=f'{key} = true needs'):
         AtmosChem(module='vulcan', vulcan=vulcan, moldiff_on=False)
     chem = AtmosChem(module='vulcan', vulcan=vulcan)
-    with pytest.raises(ValueError, match='use_settling = true needs'):
+    with pytest.raises(ValueError, match=f'{key} = true needs'):
         chem.moldiff_on = False
     assert chem.moldiff_on is True
-    chem.vulcan.use_settling = False
+    chem.vulcan.use_condense = False
     chem.moldiff_on = False
     assert chem.moldiff_on is False
 
 
-def test_only_booleans_without_the_refused_combination_build_a_vulcan_section():
+def test_only_booleans_without_a_refused_combination_build_a_vulcan_section():
     """Over TOML values of any type for the 3 settings, the section builds exactly when all are
-    booleans and settling particles have molecular diffusion; it then holds them as written."""
+    booleans and condensation has molecular diffusion; it then holds them as written."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
     value = (
@@ -325,6 +342,7 @@ def test_only_booleans_without_the_refused_combination_build_a_vulcan_section():
     @hypothesis.settings(max_examples=200, deadline=None)
     @hypothesis.given(condense=value, settling=value, diffusion=value)
     @hypothesis.example(condense=True, settling=True, diffusion=False)
+    @hypothesis.example(condense=True, settling=False, diffusion=False)
     @hypothesis.example(condense=False, settling=True, diffusion=False)
     @hypothesis.example(condense=True, settling=True, diffusion=0)
     def check(condense, settling, diffusion):
@@ -335,14 +353,16 @@ def test_only_booleans_without_the_refused_combination_build_a_vulcan_section():
             'vulcan': {'use_condense': condense, 'use_settling': settling},
         }
         booleans = all(isinstance(f, bool) for f in flags)
-        if booleans and flags != (True, True, False):
+        if booleans and (diffusion or not condense):
             chem = converter.structure(section, AtmosChem)
             read = (chem.vulcan.use_condense, chem.vulcan.use_settling, chem.moldiff_on)
             assert read == flags
         else:
             with pytest.raises(cattrs.ClassValidationError) as refusal:
                 converter.structure(section, AtmosChem)
-            by_rule = refusal.group_contains(ValueError, match='use_settling = true needs')
+            by_rule = refusal.group_contains(
+                ValueError, match='needs atmos_chem.moldiff_on = true'
+            )
             assert by_rule == booleans
 
     check()
