@@ -54,6 +54,7 @@ from proteus.outgas.trap_bookkeeping import (
     critical_melt_fraction,
     front_speed,
     melt_concentration,
+    mixing_diffusivity,
     mush_viscosity,
     partition_coefficients,
     record_step,
@@ -367,7 +368,7 @@ def _log(step: TrappingStep, layers) -> None:
     """Report one layer step, and every node it could not drain."""
     log.info(
         '    layers     = %d mush nodes, %d entered, %d at the floor, %d remelted, '
-        '%d sub-steps; buried %.3e kg, returned %.3e kg, net %.3e kg',
+        '%d sub-steps; buried %.3e kg, returned %.3e kg, mixed in %.3e kg, net %.3e kg',
         layers.n_mush,
         layers.n_entered,
         step.n_exited,
@@ -375,6 +376,7 @@ def _log(step: TrappingStep, layers) -> None:
         step.n_substeps,
         sum(layers.buried_kg.values()),
         sum(layers.released_kg.values()),
+        sum(layers.mixed_kg.values()),
         step.total_trapped,
     )
     if layers.n_dense:
@@ -566,12 +568,21 @@ def run_layer_trapping(
         adopt_unrecorded(record, profiles['mass'], trapped)
     # The melt concentrations of the previous chemistry solve, on the melt it
     # dissolved into; a species whose elements the run does not carry is not buried.
-    liquid = {sp: float(hf_row.get(f'{sp}_kg_liquid', 0.0)) for sp in RECORD_SPECIES}
-    concentration = {
-        sp: melt_concentration(kg, melt_mass)
-        for sp, kg in liquid.items()
-        if kg > 0.0 and species_carried(hf_row, sp)
+    liquid = {
+        sp: float(hf_row.get(f'{sp}_kg_liquid', 0.0))
+        for sp in RECORD_SPECIES
+        if species_carried(hf_row, sp)
     }
+    concentration = {
+        sp: melt_concentration(kg, melt_mass) for sp, kg in liquid.items() if kg > 0.0
+    }
+    # The mush mixes with the ocean of this step, which can hold less melt than that solve.
+    phi_ocean = ocean_melt_fraction(
+        float(hf_row.get('Phi_global', 0.0)),
+        profiles['melt_fraction'],
+        profiles['mass'],
+        rfront_loc,
+    )
     new_record, layers = advance_record(
         record,
         time_prev=float(prev['Time']),
@@ -593,15 +604,14 @@ def run_layer_trapping(
         liquid=liquid,
         # Mush found by a new record on a run that has trapped mass holds that mass.
         bury_found_mush=not any(kg > 0.0 for kg in trapped.values()),
+        eddy_diff=mixing_diffusivity(
+            config, getattr(interior_o, 'eddy_diff_b', None), profiles['n'] + 1
+        ),
+        ocean_melt=float(hf_row.get('M_mantle', prev.get('M_mantle', 0.0))) * phi_ocean,
     )
     step = TrappingStep(mode='layers', dm_rm=dm_rm, f_tl=0.0, melt_mass=melt_mass)
     _describe(step, layers, hf_row, prev, profiles['mass'])
-    step.phi_ocean = ocean_melt_fraction(
-        float(hf_row.get('Phi_global', 0.0)),
-        profiles['melt_fraction'],
-        profiles['mass'],
-        rfront_loc,
-    )
+    step.phi_ocean = phi_ocean
     step.trapped_kg = _capped_moves(hf_row, layers.moved_kg)
     # Every return counts, also on a step whose burials outweigh it.
     step.returned = dict(layers.released_kg)
