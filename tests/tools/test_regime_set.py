@@ -270,7 +270,7 @@ def test_inventory_and_energy():
 
 
 def test_event_windows():
-    """Require the physical trigger and 4 earlier advances."""
+    """Find the first step with the physical trigger of each case."""
     i = np.arange(15)
     frame = pd.DataFrame(
         dict(
@@ -305,13 +305,20 @@ def test_event_windows():
     )
 
 
-def test_an_event_leaves_enough_rows_for_the_restart():
+@pytest.mark.parametrize('first', [0, 1, 4, 5, 6])
+def test_an_event_leaves_enough_rows_for_the_restart(tmp_path, monkeypatch, first):
     """The restart comes 4 steps before the event and needs 5 rows, 3 of them at age 0."""
-    frame = pd.DataFrame(dict(evection_zone=np.arange(15) >= 6))
-    assert suite.event_index(20, frame) == 6
-    for first in (0, 1, 4, 5):
-        with pytest.raises(ValueError, match='usable event for case 20'):
-            suite.event_index(20, pd.DataFrame(dict(evection_zone=np.arange(15) >= first)))
+    monkeypatch.setenv('PROTEUS_DIR', str(tmp_path))
+    frame = pd.DataFrame(dict(evection_zone=np.arange(15) >= first))
+    # A replay can reach its event earlier than the control, so the search has no limit.
+    assert suite.event_index(20, frame) == first
+    monkeypatch.setattr(suite, 'leg', lambda config, name: (frame, 13))
+    config = tomllib.loads(CASES[20].read_text())
+    if first == 6:
+        assert suite.prepare(config, 20) == 2
+    else:
+        with pytest.raises(ValueError, match=f'case 20 comes at step {first}'):
+            suite.prepare(config, 20)
 
 
 def test_radius_event():
@@ -335,6 +342,7 @@ def test_radius_event():
         (['1', '10'], 'prepare'),
         (['22', '2', '--positive'], 'positive'),
         (['1', '2', '--restart', '8'], 'restart'),
+        (['1', '--restart', '1'], 'restart variants'),
         (['1', '1'], 'duplicate'),
     ],
 )
@@ -369,7 +377,7 @@ def test_moon_input_in_job_folder(tmp_path, monkeypatch):
     assert source.is_file()
 
     def control(options, name):
-        """Locate evection after the first four advances."""
+        """Locate evection in the sixth advance."""
         assert name == 'control'
         assert Path(options['orbit']['satellite']['love_number_sat']) == source
         return pd.DataFrame(dict(evection_zone=[0] * 6 + [1], evection_dt_cap_yr=np.inf)), 13
