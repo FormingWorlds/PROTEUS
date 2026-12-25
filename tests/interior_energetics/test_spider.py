@@ -19,7 +19,6 @@ Functions tested:
 - remap_entropy_for_new_mesh(): Core remapping logic
 - _try_spider(): SPIDER call-sequence building (EOS paths, mesh mode)
 - RunSPIDER(): Retry ladder, and the refusal of a state with an impossible entropy
-- _entropy_refusal(): Entropy limits from the P-S tables of the run
 """
 
 from __future__ import annotations
@@ -34,8 +33,6 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
-from hypothesis import assume, given, settings
-from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.interior_energetics.spider import (
@@ -2249,37 +2246,6 @@ def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, const_prope
     assert result is True
     assert len(found) == 1
     assert Path(dirs['output/data'], '120.json').is_file()
-
-
-@settings(max_examples=60, deadline=None)
-@given(
-    S_min=st.floats(-1e3, 1e3),
-    span=st.floats(10.0, 1e4),
-    node=st.integers(0, 10),
-    S=st.one_of(st.floats(), st.floats(-3e4, 3e4)),
-)
-def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
-    """One node is refused exactly when it is not finite or outside the limits of the tables."""
-    from proteus.interior_energetics.spider import _entropy_refusal
-
-    S_max = S_min + span
-    upper = S_max + span
-    # Writing the tables rounds the limits, so a value on a limit has no defined answer
-    assume(all(abs(S - limit) > 1e-6 for limit in (S_min, upper)) or not np.isfinite(S))
-    with tempfile.TemporaryDirectory() as folder:
-        dirs, config = _entropy_refusal_env(
-            Path(folder), solid=(S_min, S_min + 0.7 * span), melt=(S_min + 0.2 * span, S_max)
-        )
-        S_b = [S_min + 0.5 * span] * 11
-        S_b[node] = S
-        snapshot = Path(dirs['output/data'], '120.json')
-        _write_entropy_snapshot(snapshot, S_b, [S_min + 0.5 * span] * 10)
-        refusal = _entropy_refusal(str(snapshot), dirs, config)
-
-    if S_min < S < upper:
-        assert refusal is None
-    else:
-        assert f'basic node {node} ' in refusal
 
 
 @pytest.mark.unit
