@@ -3391,6 +3391,9 @@ def test_only_a_row_of_run_desiccated_restores_the_desiccated_state():
     run_desiccated({}, config, dry, False)
     assert restored_desiccation(config, dry)
     assert not restored_desiccation(config, dict(dry, outgas_called=1.0))
+    # A sealed lid, or an fO2 kept from the last solve, over a melt whose gas escaped.
+    assert not restored_desiccation(config, dict(dry, seal_active=1.0))
+    assert not restored_desiccation(config, dict(dry, fO2_shift_IW_derived=-2.0))
     # An atmosphere that vanished without escape is a fault upstream, which the check refuses.
     assert not restored_desiccation(config, dict(dry, M_vol_initial=1.0e18, M_desiccated=0.0))
     # Rock vapour on top changes the total pressure, not the volatiles.
