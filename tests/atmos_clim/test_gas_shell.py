@@ -1,0 +1,250 @@
+"""Tests for ``proteus.atmos_clim.gas_shell``, the gas mass of an extended atmosphere.
+
+Invariants: the factor of a shell with one temperature equals its exact integral; it follows
+the scale height, not the pressure, for a thin gas; the gas mass itself pulls it below 1; it
+depends on the pressure, temperature and density of an AGNI column alone.
+
+See also:
+  - docs/How-to/testing.md
+  - docs/Explanations/test_framework.md
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from scipy.integrate import quad
+
+from proteus.atmos_clim.gas_shell import agni_mass_factor, shell_mass_factor
+from proteus.utils.constants import const_G, const_R
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+R_EARTH = 6.371e6  # m
+M_EARTH = 5.972e24  # kg
+G_EARTH = const_G * M_EARTH / R_EARTH**2  # m s-2
+R_HILL = 1.5e9  # m
+STRONG_G = 1.0e4  # m s-2; the gas mass is then below 1e-8 of the planet mass
+
+
+def exact_factor(lam: float, p_ground: float = 1e8, p_top: float = 1.0) -> float:
+    """Factor of a shell of one temperature without the pull of its own gas.
+
+    ``lam`` is the ground radius in scale heights, so ``r / R = 1 / (1 - x / lam)`` at ``x``
+    e-folds of pressure above the ground, and the shell ends at ``r = lam R / 4`` at the
+    latest. The weight ``(r/R)^4`` is written out here, apart from the source.
+    """
+    efolds = min(np.log(p_ground / p_top), lam - 4.0)
+    return quad(lambda x: (1.0 - x / lam) ** -4 * np.exp(-x), 0.0, efolds, epsrel=1e-12)[0]
+
+
+def one_temperature(lam: float, p_ground: float = 1e8, p_top: float = 1.0, n: int = 51):
+    """Factor and flag of the source for a shell of one temperature under ``STRONG_G``."""
+    p = np.geomspace(p_ground, p_top, n)
+    p_over_rho = np.full(n, STRONG_G * R_EARTH / lam)
+    return shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+
+
+def adiabat(p_ground: float, t_ground: float, t_top: float, mmw: float, kappa: float):
+    """Pressure [Pa] and p/rho [J kg-1] of an ideal gas on an adiabat above ``t_top`` [K]."""
+    p = np.geomspace(p_ground, 1.0, 400)
+    return p, const_R * np.maximum(t_ground * (p / p_ground) ** kappa, t_top) / mmw
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('lam', [30.0, 90.0, 220.0])
+def test_shell_of_one_temperature_matches_the_exact_integral(lam):
+    """A shell of one temperature holds the mass of the exact hydrostatic integral, from
+    light, hot gas (30 scale heights per radius) to steam on an Earth (220)."""
+    factor, extended = one_temperature(lam)
+    assert factor == pytest.approx(exact_factor(lam), rel=1e-5)
+    assert not extended
+    # The area alone, (r/R)^2, or the first order 1 + 4/lam miss by more than the tolerance
+    assert abs(factor - (1.0 + 2.0 / lam)) > 1e-3
+    assert factor - (1.0 + 4.0 / lam) > 10.0 / lam**2
+
+
+@pytest.mark.physics_invariant
+def test_thin_gas_follows_the_scale_height_and_not_the_pressure():
+    """Carbon dioxide at 1 bar and at 0.01 bar has the same factor 1 + 4h + 20h^2, not 1."""
+    factors = []
+    for p_ground in (1e5, 1e3):
+        p, p_over_rho = adiabat(p_ground, 1500.0, 1500.0, 0.04401, 0.2)
+        factors.append(shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)[0])
+    h = const_R * 1500.0 / (0.04401 * G_EARTH * R_EARTH)
+    assert factors == pytest.approx([1.0 + 4.0 * h + 20.0 * h**2] * 2, rel=1e-4)
+    assert factors[0] - 1.0 > 0.018  # the flat layer is outside the tolerance
+
+
+@pytest.mark.physics_invariant
+def test_heavy_gas_layer_pulls_itself_below_the_flat_mass():
+    """50,000 bar of CO2 on an Earth adds to the gravity, so the factor falls below 1."""
+    p, p_over_rho = adiabat(5e9, 1500.0, 1500.0, 0.04401, 0.2)
+    factor, extended = shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
+    assert factor == pytest.approx(0.9965, abs=1e-3)
+    assert not extended
+    assert 1.0185 - factor > 0.02  # without the pull of the gas
+
+
+@pytest.mark.physics_invariant
+def test_steam_adiabat_uses_the_temperature_of_each_level():
+    """1000 bar of steam from 3000 K at the ground to 1000 K aloft: the cooler gas above
+    holds less than a column that keeps the ground temperature."""
+    p, p_over_rho = adiabat(1e8, 3000.0, 1000.0, 0.018015, 0.1627)
+    factor, _ = shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
+    assert factor == pytest.approx(1.0826, rel=1e-3)
+    hot, _ = shell_mass_factor(p, np.full(p.size, p_over_rho[0]), R_EARTH, G_EARTH, R_HILL)
+    assert hot - factor > 0.01
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lam, extended', [(26.0, False), (17.0, False), (13.0, True)])
+def test_factor_does_not_depend_on_the_top_pressure_of_the_column(lam, extended):
+    """The gas goes on above the top of the column, so 1e-5, 1e-8 and 1e-10 bar give the same
+    factor; the flag marks the light gas whose mass depends on where the shell ends."""
+    results = [one_temperature(lam, p_top=p_top) for p_top in (1.0, 1e-3, 1e-5)]
+    factors = [r[0] for r in results]
+    assert factors == pytest.approx([exact_factor(lam, p_top=1e-30)] * 3, rel=1e-4)
+    assert [r[1] for r in results] == [extended] * 3
+
+
+@pytest.mark.physics_invariant
+def test_flag_marks_a_mass_that_follows_the_end_of_the_shell():
+    """A shell cut at 1.6 radii by the Hill sphere holds less than the whole one; the flag
+    is on only when the gas there still adds more than 1 % per e-fold of the radius."""
+    p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 12.0)
+    cut, flag_cut = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1.6 * R_EARTH)
+    whole, flag_whole = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+    # At 1.6 radii the pressure is down by x = 12 (1 - 1/1.6) = 4.5 e-folds
+    expected = quad(lambda x: (1.0 - x / 12.0) ** -4 * np.exp(-x), 0.0, 4.5)[0]
+    assert cut == pytest.approx(expected, rel=1e-4)
+    assert whole - cut > 0.05
+    assert flag_cut and flag_whole
+    cold, flag_cold = shell_mass_factor(p, p_over_rho / 10.0, R_EARTH, STRONG_G, 1.6 * R_EARTH)
+    assert cold == pytest.approx(exact_factor(120.0), rel=1e-4) and not flag_cold
+
+
+@pytest.mark.physics_invariant
+def test_unbound_gas_gives_the_flat_mass_and_the_flag():
+    """Gas with fewer than 4 scale heights per radius at every level has no static shell, and
+    a Hill radius inside the planet leaves no room for one: factor 1, flagged."""
+    assert one_temperature(3.0) == (1.0, True)
+    p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 90.0)
+    for r_max in (0.5 * R_EARTH, R_EARTH, float('nan')):
+        assert shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, r_max) == (1.0, True)
+    bound, flag = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+    assert bound > 1.04 and not flag
+
+
+@pytest.mark.physics_invariant
+def test_dense_gas_near_the_ground_does_not_end_the_shell():
+    """Compressed gas near the ground can have p/rho above g r / 4 although the lighter gas
+    above it is bound. The shell ends at its outermost bound level, not at the first loose one."""
+    p = np.geomspace(1e10, 1.0, 200)
+    p_over_rho = np.where(p > 1e9, STRONG_G * R_EARTH / 3.0, STRONG_G * R_EARTH / 100.0)
+    factor, extended = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+    assert factor > 2.0
+    assert not extended
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=40, deadline=None)
+@given(
+    lam=st.floats(16.0, 500.0),
+    p_ground=st.floats(1e3, 1e10),
+    gravity=st.floats(1.0, 60.0),
+    radius=st.floats(2e6, 2e7),
+)
+def test_factor_is_finite_and_grows_with_temperature(lam, p_ground, gravity, radius):
+    """Over the range of rocky planets the factor is finite and positive, a hotter gas holds
+    more mass at the same pressure, and no column gets the value 0 that means no record."""
+    p = np.geomspace(p_ground, 1e-5, 60)
+    cool, hot = (
+        shell_mass_factor(p, np.full(60, gravity * radius / x), radius, gravity, 100 * radius)
+        for x in (lam, 0.9 * lam)
+    )
+    assert np.isfinite(cool[0]) and cool[0] > 0.0
+    assert hot[0] > cool[0] or hot[1]
+    assert cool[0] < exact_factor(lam) + 1e-4  # the pull of the gas only lowers it
+
+
+def agni_column(p_ground=1e8, lam=60.0, density_factor=1.0, n=50, **changes):
+    """AGNI struct stub: a column of one temperature, ground last, and its helpfile row."""
+    edge = np.geomspace(1.0, p_ground, n + 1)
+    centre = np.sqrt(edge[1:] * edge[:-1])
+    p_over_rho = G_EARTH * R_EARTH / lam
+    atmos = SimpleNamespace(
+        transparent=False,
+        p=centre,
+        pl=edge,
+        tmp=np.full(n, 1500.0),
+        tmpl=np.full(n + 1, 1500.0),
+        layer_ρ=density_factor * centre / p_over_rho,
+        p_boa=p_ground,
+    )
+    for key, value in changes.items():
+        setattr(atmos, key, value)
+    row = {'P_surf': p_ground * 1e-5, 'R_int': R_EARTH, 'gravity': G_EARTH}
+    return atmos, row | {'hill_radius': R_HILL}
+
+
+@pytest.mark.physics_invariant
+def test_agni_column_gives_the_mass_of_its_own_density():
+    """The factor of an AGNI column follows its stored density: a real gas at 1/2 of the ideal
+    density is taller and holds more mass, whatever its molar mass says."""
+    p = np.geomspace(1e8, 1.0, 400)
+    for density_factor in (1.0, 0.5):
+        atmos, row = agni_column(density_factor=density_factor)
+        factor, extended = agni_mass_factor(atmos, row)
+        p_over_rho = np.full(p.size, G_EARTH * R_EARTH / 60.0 / density_factor)
+        expected, _ = shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
+        assert factor == pytest.approx(expected, rel=1e-6)
+        assert extended == 0.0
+    assert expected > 1.15  # against 1.07 at the ideal density
+
+
+@pytest.mark.physics_invariant
+def test_agni_gravity_and_layer_masses_do_not_enter():
+    """AGNI stores a lower limit of the gravity and masses with the rotation in them where a
+    layer is not bound; the factor stays the one of the pressure, temperature and density."""
+    clean = agni_mass_factor(*agni_column())
+    limited = agni_mass_factor(
+        *agni_column(g=np.full(50, 1e-4), ml=np.full(51, 1e40), layer_σ=np.full(50, 1e30))
+    )
+    assert limited == clean
+    assert 1.05 < clean[0] < 1.1
+
+
+@pytest.mark.physics_invariant
+def test_water_on_the_ground_keeps_the_flat_mass():
+    """With 270 bar of steam condensed to 1 bar of gas, the water lies flat and only the gas
+    gets its factor, so the factor of the whole is near 1 and not 1/270 of the gas."""
+    atmos, row = agni_column(p_ground=1e5)
+    gas = agni_mass_factor(atmos, row)[0]
+    row['P_surf'] = 270.0
+    whole = agni_mass_factor(atmos, row)[0]
+    assert whole == pytest.approx(1.0 + (gas - 1.0) / 270.0, rel=1e-12)
+    assert 1.0 < whole < 1.001 < gas
+
+
+def test_transparent_column_keeps_the_row_and_a_lost_atmosphere_resets_it():
+    """A transparent column with gas leaves the last factor in the row, so the gas does not
+    cross the limit of the transparent solver in every step; without gas the factor is 1."""
+    atmos, row = agni_column(transparent=True)
+    assert agni_mass_factor(atmos, row) is None
+    row['P_surf'] = 0.0
+    assert agni_mass_factor(atmos, row) == (1.0, 0.0)
+
+
+def test_extended_column_writes_the_flag_and_a_warning(caplog):
+    """A light, hot column whose mass depends on where it ends is flagged and logged once."""
+    with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
+        factor, extended = agni_mass_factor(*agni_column(lam=11.0))
+    assert extended == 1.0
+    assert factor == pytest.approx(exact_factor(11.0), rel=2e-3)
+    assert len(caplog.records) == 1 and 'where it ends' in caplog.text

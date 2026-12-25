@@ -19,6 +19,7 @@ from proteus.atmos_clim.common import (
     lid_boundary,
     require_spfile_path,
 )
+from proteus.atmos_clim.gas_shell import agni_mass_factor
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
@@ -69,7 +70,10 @@ _REQUIRED_ATMOS_FIELDS = (
     # Pressure-temperature state
     'tmp',
     'tmpl',
+    'p',
     'pl',
+    # Mass density of the cells, read for the gas mass of the shell
+    'layer_ρ',
     'p_boa',
     'p_oboa',
     'p_toa',
@@ -1881,6 +1885,9 @@ def run_agni(
     output['ocean_areacov'] = float(atmos.ocean_areacov)
     output['ocean_maxdepth'] = float(atmos.ocean_maxdepth)
     output['P_surf_clim'] = float(atmos.p_boa) / 1e5  # Calculated Psurf [bar]
+    shell = agni_mass_factor(atmos, hf_row) if agni_converged and not nonphysical else None
+    if shell is not None:  # else the row keeps the factor of the last converged column
+        output['atm_mass_factor'], output['atm_mass_extended'] = shell
     output['longitude'] = float(atmos.col_lon)
     output['latitude'] = float(atmos.col_lat)
 

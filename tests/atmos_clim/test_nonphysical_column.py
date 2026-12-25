@@ -248,6 +248,22 @@ def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
     assert 'atm_nonphysical' not in hf_row
 
 
+@pytest.mark.physics_invariant
+def test_rows_keep_the_mass_factor_of_the_last_converged_column(tmp_path):
+    """The gas mass factor is 1 until a column has converged. A row with a rejected column
+    keeps the factor and the flag of the last converged one, also over several steps."""
+    atmos_o, hf_row = _atmos(), _row() | {'atm_mass_factor': 0.0, 'atm_mass_extended': 0.0}
+    seen = []
+    for factor, extended in ((None, 0.0), (1.42, 1.0), (None, 0.0), (None, 0.0), (0.97, 0.0)):
+        out = _solve(243.93, converged=factor is not None)
+        if factor is not None:
+            out |= {'atm_mass_factor': factor, 'atm_mass_extended': extended}
+        _run(atmos_o, hf_row, out, tmp_path)
+        seen.append((hf_row['atm_mass_factor'], hf_row['atm_mass_extended']))
+        assert hf_row['atm_converged'] == (1.0 if factor is not None else -1.0)
+    assert seen == [(1.0, 0.0), (1.42, 1.0), (1.42, 1.0), (1.42, 1.0), (0.97, 0.0)]
+
+
 def test_run_atmosphere_surface_follows_t_magma_over_carried_rows(tmp_path):
     """Over 2 carried rows the surface keeps the recorded offset while
     T_magma moves, so it stays continuous with the converged rows."""

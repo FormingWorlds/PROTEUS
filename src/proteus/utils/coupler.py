@@ -1025,6 +1025,9 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
         # zero is a row with the fluxes of its own solve
         'atm_fluxes_carried',
+        # the gas mass of the shell: zero is no column yet, which reads as the factor 1
+        'atm_mass_extended',
+        'atm_mass_factor',
         # zero is no column since the last converged solve that could not set the energy balance
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
@@ -1339,6 +1342,8 @@ def GetHelpfileKeys():
         'P_vap',            # rock vapour surface pressure [bar]
         'P_vol',            # volatiles surface pressure [bar]
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
+        'atm_mass_factor',  # gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity [1]
+        'atm_mass_extended',  # 1 when the gas mass of that column depends on where it ends [1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
         # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K

@@ -640,6 +640,9 @@ def run_atmosphere(
         if np.isfinite(clipped) and clipped != carried:
             realign_xuv_gravity(hf_row, clipped)
 
+    # 1 until an AGNI column sets it, and always with JANUS and the dummy
+    hf_row['atm_mass_factor'] = hf_row.get('atm_mass_factor') or 1.0
+
     # Persist the solve outcome, so a row whose levels were carried can be
     # identified from the output alone rather than from the log.
     hf_row['atm_converged'] = 1.0 if atmos_o.converged else -1.0

@@ -3838,6 +3838,42 @@
       "consumers_possible": []
     },
     {
+      "name": "atm_mass_factor",
+      "unit": "1",
+      "description": "gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        },
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_extended",
+      "unit": "1",
+      "description": "1 when the gas mass of that column depends on where it ends",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "M_vol_atm",
       "unit": "kg",
       "description": "atmospheric mass of volatiles and noble gases; rock vapour excluded",
