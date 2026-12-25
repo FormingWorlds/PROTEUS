@@ -4,18 +4,21 @@ the evection-resonance-capture case from Rufu & Canup (2020) Figure 3.
 
 Match against the reference case
 ---------------------------------
-Rufu & Canup (2020) Figure 3 shows capture at t~2.4e4 yr, a peak
-e~0.72 at a'~11.89 R_earth at t~5.2e4 yr, then contraction to a'~10.2
-R_earth, e~0.67 by t=1e5 yr. One run of this test's driver (t=0 to
-5.2e4 yr, 628 s wall-clock, single run on one machine) gave:
+Rufu & Canup (2020), Section 3.1 (pp. 7-8, DOI 10.1029/2019je006312):
+capture at a'=7.77 R_earth, and an orbit that stops growing at a'~11.4
+R_earth and e~0.7. Read from their Figure 3, this is at t~2.4e4 yr and
+t~4.6e4 yr. One run of this test's driver (t=0 to 5.2e4 yr) gave:
 
 - Pre-resonance: e stays below 0.004 while a' < 7.5 R_earth (a' rises
   from 3.5 R_earth).
-- Capture timing: e crosses 0.02 at t=2.5e4 yr (a'=7.86 R_earth) and 0.1
+- Capture timing: e crosses 0.02 at t=2.50e4 yr (a'=7.86 R_earth) and 0.1
   at t=2.58e4 yr (a'=7.90 R_earth).
-- Peak: e=0.743 at t=5.18e4 yr, a'=12.32 R_earth. The peak e is within
-  ~3% of the reference; the peak a' is ~4% above it.
-- ``plan_sat_am`` drifts by -4.2% at most relative to its initial value.
+- Peak: e=0.746 at t=5.20e4 yr (the last step), a'=12.14 R_earth, about 6%
+  farther out than in the paper. Near the peak a' alternates between
+  about 12.1 and 12.3 from one 200 yr step to the next, because the tidal
+  response stays fixed within a step. With 50 yr or 25 yr steps from
+  t=4e4 yr the orbit stops growing at a'=12.04, e~0.73, t=5.12e4 yr.
+- ``plan_sat_am`` drifts by -4.3% at most relative to its initial value.
 
 The post-peak contraction phase is not simulated: the run ends at
 t=5.2e4 yr, and this test makes no assertion about contraction. Which
@@ -24,9 +27,8 @@ initial resonance angle phi(0) (0.3 rad here); see Rufu & Canup (2020)
 Section 3.1.
 
 The test targets only the resonance-entry and peak-eccentricity portion
-(through t=5.2e4 yr). A 2200 s internal cutoff is ~3.5x the measured
-628 s, with further headroom under the 3600 s pytest-timeout ceiling.
-That ratio is from one run and was not measured on slower hardware. If
+(through t=5.2e4 yr). The run took between 10 and 26 min, below the
+internal cutoff of 2200 s and the 3600 s pytest timeout. If
 the internal cutoff is hit well short of the target, the driver raises
 RuntimeError rather than returning a truncated trajectory silently, so
 that failure mode is distinguishable from an actual physics regression.
@@ -39,15 +41,15 @@ Invariants asserted:
 - Resonance capture occurs within a physically reasonable window
   (e crosses 0.1 between t=2e4 and t=4e4 yr), not immediately and not
   never.
-- Peak eccentricity reaches at least 0.6 (below the measured 0.743,
+- Peak eccentricity reaches at least 0.6 (below the measured 0.746,
   allowing for run-to-run solver variance) at a semimajor axis
-  within [10, 13] R_earth, bracketing the reference's peak location.
+  within [10, 13] R_earth, bracketing the location in the paper.
 - The 2-body (planet spin + satellite spin + orbital) angular momentum
   diagnostic ``hf_row['plan_sat_am']`` stays finite, positive, and within
   +/-10% of its initial value throughout -- a boundedness check, not an
   exact-conservation one: ps1d_evec's in-band evection coupling
   physically exchanges angular momentum with the star, so this quantity
-  is expected to drift (-4.2% at most in the run above), not be exactly
+  is expected to drift (-4.3% at most in the run above), not be exactly
   conserved.
 
 See also:
@@ -92,10 +94,8 @@ _K2_P, _DT_P = 0.3, 5.98
 _K2_S, _DT_S = 1.5, 1.20
 _KMIN, _KMAX = -50, 200
 
-# Target: through the peak (measured at t=5.18e4 yr), not the full 1e5 yr
-# case, to keep the test inside the slow-tier timeout budget. The run
-# took 628 s; 2200 s is ~3.5x that, and the 3600 s pytest-timeout ceiling
-# (which also covers Hansen-table construction, ~5 s) leaves more.
+# Target: through the growth of e, not the contraction after it, to keep the
+# test inside the slow-tier timeout budget (run time: see the file docstring).
 _T_TARGET_YR = 52000.0
 _DT_OUTER_YR = 200.0
 _MAX_WALL_SECONDS = 2200.0
@@ -274,10 +274,10 @@ def test_resonance_capture_occurs_within_expected_time_window(
     _ctl_reference_trajectory, validation_plot
 ):
     """Pins the resonance-capture timing against Rufu & Canup (2020)
-    Figure 3 / the reference notebook's real-Hansen run (capture at
-    t~2.4e4 yr): e must cross 0.1 somewhere in [2e4, 4e4] yr, not
-    immediately (which would indicate the CTL spectrum or Hansen table
-    is wrong) and not never (which would indicate no capture at all).
+    Figure 3 (capture at t~2.4e4 yr, read from the figure): e must cross
+    0.1 somewhere in [2e4, 4e4] yr, not immediately (which would indicate
+    the CTL spectrum or Hansen table is wrong) and not never (which would
+    indicate no capture at all).
     """
     e_capture, t_lo, t_hi = 0.1, 2.0e4, 4.0e4
     crossing = next((row for row in _ctl_reference_trajectory if row['ecc'] > e_capture), None)
@@ -314,9 +314,10 @@ def test_peak_eccentricity_matches_reference_location(
     _ctl_reference_trajectory, validation_plot
 ):
     """Pins the peak-eccentricity magnitude and location against the
-    reference (e_peak~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr).
+    end of the orbital growth in Rufu & Canup (2020), Section 3.1, p. 8
+    (e~0.7 at a'~11.4 R_earth).
     Tolerance is loose (e >= 0.6, a' in [10, 13]) relative to the
-    measured value (e_peak=0.743 at a'=12.32 R_earth) to absorb run-to-
+    measured value (e_peak=0.746 at a'=12.14 R_earth) to absorb run-to-
     run Radau solver variance without becoming a trivial pass -- 0.6 is
     still far above the ~0.02-0.06 eccentricity anywhere outside the
     resonance, so this discriminates a genuine capture-and-pump event
@@ -334,7 +335,7 @@ def test_peak_eccentricity_matches_reference_location(
 
         fig, ax = plt.subplots(figsize=(6, 4))
         ax.fill_between([a_lo, a_hi], e_min, 1.0, alpha=0.15, label='Asserted region')
-        ax.plot([11.89], [0.72], 's', mfc='none', ms=10, label='Reference peak (notebook run)')
+        ax.plot([11.4], [0.7], 's', mfc='none', ms=10, label='Rufu & Canup (2020)')
         a_shown, e_shown = float(f'{peak["a_prime"]:.3g}'), float(f'{peak["ecc"]:.2g}')
         ax.plot([a_shown], [e_shown], 'o', zorder=3, label='Peak of this run')
         ax.set_xlim(6.0, 16.0)

@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window; command: pytest tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.1, 0.1, 0.1, 0.0], [1, 25800.0, 25800.0, 25800.0, 0.0, 0.10773417689513813, 0.10773417689513813, 0.10773417689513813, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[5, 20000.0, 40000.0, 28000.0, -2000.0, 0.0, 1.0, 0.4, 0.1]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window; command: pytest tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.1, 0.1, 0.1, 0.0], [1, 25800.0, 25800.0, 25800.0, 0.0, 0.10749664070885351, 0.10749664070885351, 0.10749664070885351, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[5, 20000.0, 40000.0, 28000.0, -2000.0, 0.0, 1.0, 0.4, 0.1]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -856,7 +856,7 @@ z
 " style="stroke: #f2f5f7"/>
     </defs>
     <g clip-path="url(#p3d223efc37)">
-     <use xlink:href="#m25a5a5b916" x="232.229865" y="141.767227" style="fill: #f2f5f7; stroke: #f2f5f7"/>
+     <use xlink:href="#m25a5a5b916" x="232.229865" y="141.924791" style="fill: #f2f5f7; stroke: #f2f5f7"/>
     </g>
    </g>
    <g id="legend_1">

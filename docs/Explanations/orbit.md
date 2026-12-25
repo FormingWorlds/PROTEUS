@@ -451,9 +451,12 @@ caps on the next main-loop step.
 (`@pytest.mark.slow`) runs the real `ps1d_evec` model with a Mignard
 constant-time-lag tidal spectrum. In the recorded run, the eccentricity
 passes 0.1 at `a' = 7.90`; the paper gives the capture at `a' = 7.77`. The
-eccentricity peaks at 0.744 at `a' = 12.33`. In the paper, the orbit stops
-expanding at `a'` of about 11.4 with an eccentricity of about 0.7, so the
-peak of PROTEUS lies about 8% farther out.
+highest eccentricity is 0.746 at `a' = 12.14`, at the last step of the run. In
+the paper (Section 3.1, p. 8), the orbit stops expanding at `a'` of about 11.4
+with an eccentricity of about 0.7. The run updates the tidal response every
+200 yr. With 50 yr or 25 yr, the orbit of PROTEUS stops expanding at
+`a' = 12.04` with an eccentricity of about 0.73, about 6% farther out than in
+the paper.
 
 ### The "three clocks"
 
