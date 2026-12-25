@@ -37,6 +37,7 @@ ANNOTATION_OVERRIDES = {
     'atmos_clim.surface_d': 'float | str',
     'atmos_clim.surface_k': 'float | str',
     'planet.R_int_override': 'float',
+    'planet.ini_entropy': 'float',
     'observe.pandexo.n_occultations': 'int',
     'orbit.axial_period': 'float',
     'orbit.parameterized.sma_final': 'float',

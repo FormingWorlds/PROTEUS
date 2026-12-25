@@ -163,8 +163,10 @@ from a sample of 8 snapshots.
     The reference run below used the Dayspring spectral file with 48 bands
     (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
     and no gas continuum (`atmos_clim.continua = false`).
-    The config sets Proudspire with 64 bands and keeps the continuum, the PROTEUS defaults, so a run of it gives
-    numbers and figures that differ from those below.
+    It started at an entropy of 3500 J/kg/K, above the melt table of SPIDER, so its magma ocean
+    stays at the temperature of the table edge at first.
+    The config sets Proudspire with 64 bands, keeps the continuum (the PROTEUS defaults), and starts
+    at 3000 J/kg/K, so a run of it gives numbers and figures that differ from those below.
 
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time

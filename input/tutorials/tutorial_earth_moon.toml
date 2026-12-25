@@ -142,7 +142,7 @@ config_version = "3.4"
     mass_tot         = 1.0
     prevent_warming  = false
     temperature_mode = "isentropic"
-    ini_entropy               = 3500.0       # initial specific entropy [J/kg/K] (isentropic only)
+    ini_entropy               = 3000.0       # initial specific entropy [J/kg/K] (isentropic only); 3360 K at the surface, inside the SPIDER melt table (top 3236)
     ini_dsdr                  = -4.698e-6    # initial entropy gradient [J/kg/K/m] (<= 0 with liquidus_super)
     volatile_mode    = "elements"
     [planet.elements]

@@ -782,6 +782,7 @@ class Proteus:
         #    interior
         from proteus.interior_energetics.common import Interior_t
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
+        from proteus.interior_energetics.spider import check_initial_entropy_in_table
         from proteus.interior_energetics.wrapper import (
             get_nlevb,
             run_interior,
@@ -1054,6 +1055,7 @@ class Proteus:
                 self.directories['output'],
             )
             _t_init['structure'] = time.perf_counter() - _t0
+            check_initial_entropy_in_table(self.directories, self.config, self.hf_row)
 
             # The first dynamic structure update compares with the state after init
             self.hf_row['struct_ref_time'] = 0.0

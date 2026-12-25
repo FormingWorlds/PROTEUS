@@ -6,6 +6,7 @@ from attr.validators import ge, gt, in_, lt, optional
 from attrs import define, field
 
 from ._converters import none_if_none
+from ._interior import _finite_number
 
 # Range [K] of the reference seed temperature: the calibrated range of the IW buffer fit.
 O_SEED_T_RANGE = (1000.0, 3000.0)
@@ -454,8 +455,10 @@ class Planet:
     f_differentiation: float
         Differentiation heat retention [0-1] (accretion mode).
     ini_entropy: float
-        Initial specific entropy at the surface [J/kg/K] (isentropic mode).
-        CHILI Earth-SPIDER reference: 3900.0.
+        Initial specific entropy at the surface [J/kg/K], required by SPIDER and
+        Aragog in isentropic mode and 'none' by default. The zero of entropy differs
+        between the table sets, so a value suits only one of them. SPIDER refuses a
+        start above its melt table, 3236 J/kg/K for Wolf and Bower (2018).
     ini_dsdr: float
         Initial entropy gradient with radius [J/kg/K/m], added to the uniform
         initial entropy by SPIDER and Aragog in every temperature mode; must
@@ -561,7 +564,9 @@ class Planet:
     # Isentropic IC: set the initial specific entropy directly. Used when
     # temperature_mode = 'isentropic' (CHILI protocol). The interior solver
     # maps S -> T(P) via its own EOS table.
-    ini_entropy: float = field(default=3900.0, validator=gt(0))
+    ini_entropy = field(
+        default='none', converter=none_if_none, validator=optional([_finite_number, gt(0)])
+    )
     ini_dsdr: float = field(default=-4.698e-6, validator=_validate_ini_dsdr)
 
     # Minimum superheat above the liquidus for temperature_mode =

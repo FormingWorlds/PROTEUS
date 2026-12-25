@@ -4,6 +4,7 @@ from __future__ import annotations
 import glob
 import json
 import logging
+import math
 import os
 import platform
 import subprocess as sp
@@ -14,6 +15,7 @@ import pandas as pd
 from scipy.interpolate import RegularGridInterpolator
 
 from proteus.interior_energetics.common import (
+    InitialConditionError,
     Interior_t,
     MissingMeltingCurveError,
     _mantle_note,
@@ -60,6 +62,34 @@ def _coresize_from_mesh(mesh_file: str) -> float:
     return r_cmb / r_surface
 
 
+def _read_entropy_range(filepath: str) -> tuple[float, float]:
+    """Read the lowest and highest entropy [J/kg/K] of a P-S table."""
+    with open(filepath) as f:
+        header = f.readline()  # "# HEAD NX NY"
+        tokens = header.strip('# \n').split()
+        head = int(tokens[0])
+        nx = int(tokens[1])
+        ny = int(tokens[2])
+        # Skip to the scaling-factor line (last header line)
+        for _ in range(head - 2):
+            f.readline()
+        scales = f.readline().strip('# \n').split()
+        y_scale = float(scales[1])  # entropy scaling factor
+
+        # First data line gives y_min
+        first_data = f.readline().split()
+        y_min = float(first_data[1]) * y_scale
+
+        # Last unique y value is at the start of the last block:
+        # skip (ny-1)*nx - 1 lines to reach it
+        skip = (ny - 1) * nx - 1
+        for _ in range(skip):
+            f.readline()
+        last_data = f.readline().split()
+        y_max = float(last_data[1]) * y_scale
+    return y_min, y_max
+
+
 def _check_eos_table_range(eos_dir: str, mesh_file: str | None, P_cmb: float):
     """Warn if CMB pressure approaches EOS table limits.
 
@@ -82,33 +112,6 @@ def _check_eos_table_range(eos_dir: str, mesh_file: str | None, P_cmb: float):
     melt_file = os.path.join(eos_dir, 'density_melt.dat')
     if not os.path.isfile(solid_file) or not os.path.isfile(melt_file):
         return
-
-    def _read_entropy_range(filepath):
-        """Read the entropy axis scaling and bounds from a P-S table header."""
-        with open(filepath) as f:
-            header = f.readline()  # "# HEAD NX NY"
-            tokens = header.strip('# \n').split()
-            head = int(tokens[0])
-            nx = int(tokens[1])
-            ny = int(tokens[2])
-            # Skip to the scaling-factor line (last header line)
-            for _ in range(head - 2):
-                f.readline()
-            scales = f.readline().strip('# \n').split()
-            y_scale = float(scales[1])  # entropy scaling factor
-
-            # First data line gives y_min
-            first_data = f.readline().split()
-            y_min = float(first_data[1]) * y_scale
-
-            # Last unique y value is at the start of the last block:
-            # skip (ny-1)*nx - 1 lines to reach it
-            skip = (ny - 1) * nx - 1
-            for _ in range(skip):
-                f.readline()
-            last_data = f.readline().split()
-            y_max = float(last_data[1]) * y_scale
-        return y_min, y_max
 
     try:
         s_min_solid, s_max_solid = _read_entropy_range(solid_file)
@@ -674,6 +677,52 @@ def _compute_spider_initial_entropy(config: Config, hf_row: dict, spider_eos_dir
         config,
         hf_row,
         spider_eos_dir=spider_eos_dir,
+    )
+
+
+def check_initial_entropy_in_table(dirs: dict, config: Config, hf_row: dict):
+    """Refuse a new SPIDER run whose start entropy lies above the melt table.
+
+    SPIDER holds the temperature of the table edge above the table, so the magma ocean would
+    lose heat and not cool. The start entropy is ``S(r) = S_surf + ini_dsdr * (r - R_int)``,
+    highest at the base of the mantle for a negative ``ini_dsdr``. Needs the radii of the
+    solved structure; a resumed run is not checked.
+
+    Parameters
+    ----------
+    dirs : dict
+        Directories of the run.
+    config : Config
+        PROTEUS configuration.
+    hf_row : dict
+        Helpfile row with the radii ``R_int`` and ``R_core`` [m].
+
+    Raises
+    ------
+    InitialConditionError
+        If the highest entropy of the start profile is above the melt table.
+    """
+    energetics, planet = config.interior_energetics, config.planet
+    if energetics.module != 'spider' or energetics.const_properties:
+        return
+    eos_dir = _resolve_spider_eos_dir(dirs, config)
+    table = os.path.join(eos_dir, 'temperature_melt.dat')
+    S_min, S_max = _read_entropy_range(table)
+    S_surf = _compute_spider_initial_entropy(config, hf_row, eos_dir)
+    dS_base = max(0.0, -planet.ini_dsdr * (hf_row['R_int'] - hf_row['R_core']))
+    if S_surf <= S_max - dS_base:
+        return
+
+    if planet.temperature_mode == 'isentropic':
+        advice = 'Lower planet.ini_entropy.'
+    else:
+        advice = f'Choose a cooler start for temperature_mode = "{planet.temperature_mode}".'
+    raise InitialConditionError(
+        f'The start entropy of SPIDER lies above the melt table: {S_surf:.1f} J/kg/K at the '
+        f'surface and {S_surf + dS_base:.1f} J/kg/K at its highest, with planet.ini_dsdr = '
+        f'{planet.ini_dsdr:g} J/kg/K/m. The table holds {S_min:.1f} to {S_max:.1f} J/kg/K '
+        f'({table}). With this ini_dsdr the start entropy at the surface can be at most '
+        f'{math.floor(S_max - dS_base)} J/kg/K. {advice}'
     )
 
 

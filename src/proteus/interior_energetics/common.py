@@ -812,6 +812,7 @@ def compute_initial_entropy(
     Raises
     ------
     InitialConditionError
+        In ``isentropic`` mode without ``planet.ini_entropy``.
         In ``liquidus_super`` mode, when no fully molten entropy exists in the
         tables. With the Zalmoxis structure also when ``spider_eos_dir`` or
         the ``interior_struct.zalmoxis`` section is missing, when the PALEOS
@@ -828,6 +829,11 @@ def compute_initial_entropy(
     # This is the CHILI-compatible path for SPIDER (and, once the "self" mode
     # for Aragog lands, for Aragog too).
     if config.planet.temperature_mode == 'isentropic':
+        if config.planet.ini_entropy is None:
+            raise InitialConditionError(
+                'temperature_mode = "isentropic" needs planet.ini_entropy, the start entropy '
+                'at the surface [J/kg/K] on the entropy scale of the interior tables.'
+            )
         S = float(config.planet.ini_entropy)
         log.info(
             'Initial entropy from planet.ini_entropy (isentropic mode): %.1f J/kg/K',

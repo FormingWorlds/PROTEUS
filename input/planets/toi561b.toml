@@ -76,7 +76,7 @@ prevent_warming = true
 volatile_mode = "elements"
 mass_tot = 2.24  # [M_earth] Brinkman et al. 2023
 temperature_mode = "isentropic"
-ini_entropy = 4000.0
+ini_entropy = 3100.0  # [J/kg/K] about 3553 K at the surface; molten to the core and inside the SPIDER melt table (top 3236)
 ini_dsdr = -4.698e-06
 
 [planet.elements]

@@ -260,17 +260,23 @@ partially solid base that is not a clean magma-ocean start. The default
 `linear` mode is intended for controlled tests where you set the surface and
 centre temperatures directly.
 
-!!! note "Matching a published interior protocol"
+!!! note "Starting from a given entropy"
     The `isentropic` mode sets the initial specific entropy directly through
-    `ini_entropy` and `ini_dsdr`, bypassing the melting-curve lookup. Use it
-    when reproducing a reference protocol that specifies the entropy IC, such
-    as the [Solar System CHILI intercomparison](../Tutorials/chili_intercomparison.md).
-    Check the solidus and liquidus entropies for the chosen tables. At fixed
+    `ini_entropy` and `ini_dsdr`, bypassing the melting-curve lookup. SPIDER and
+    Aragog need `ini_entropy` in this mode, and it has no default: the zero of
+    entropy differs between the table sets, so a value for one set is wrong for
+    another. Check the solidus and liquidus entropies of the chosen tables. At fixed
     `ini_entropy`, a change in either curve can change the initial melt fraction.
-    With SPIDER, keep `ini_entropy` below the top of the melt table, 3236 J/kg/K
-    for the Wolf and Bower (2018) tables. Above it, SPIDER holds the temperature
-    at the edge of the table until the entropy falls below the top, so the magma
-    ocean loses heat but does not cool.
+
+!!! warning "SPIDER starts inside its melt table"
+    The Wolf and Bower (2018)[^cite-wolf2018] melt table ends at 3236 J/kg/K, which
+    is 3820 K at 1 bar. Above it, SPIDER would hold the temperature at the edge of
+    the table until the entropy falls below the top, so the magma ocean would lose
+    heat but not cool. A new run therefore stops after the structure solve when its
+    start entropy lies above the table, in every temperature mode. The message gives
+    the range of the table, the start entropy, and the largest entropy that passes
+    with the `ini_dsdr` of the run. With the surface-anchored modes, set `tsurf_init`
+    below 3820 K for these tables. A resumed run is not checked.
 
 ---
 
