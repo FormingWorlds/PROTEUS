@@ -198,21 +198,21 @@ def ode_factor(p, p_over_rho, r_int, gravity):
     mass = gravity * r_int**2 / const_G
     efolds, state = np.log(p[0] / p), [1.0, 0.0]
     x = np.r_[efolds, efolds[-1] + np.arange(1.0, 21.0)]
+
+    def slope(v, y):
+        enclosed = mass + y[1]
+        ratio = np.interp(v, efolds, p_over_rho)
+        return [
+            -ratio * r_int / (const_G * enclosed),
+            4.0 * np.pi * r_int**4 * p[0] * np.exp(-v) / (const_G * enclosed * y[0] ** 4),
+        ]
+
+    def bound(v, y):  # radius over the scale height, less 4
+        ratio = np.interp(v, efolds, p_over_rho)
+        return const_G * (mass + y[1]) * y[0] / (r_int * ratio) - 4.0
+
     total = 0.0
     for lower, upper in zip(x[:-1], x[1:]):
-
-        def slope(v, y):
-            enclosed = mass + y[1]
-            ratio = np.interp(v, efolds, p_over_rho)
-            return [
-                -ratio * r_int / (const_G * enclosed),
-                4.0 * np.pi * r_int**4 * p[0] * np.exp(-v) / (const_G * enclosed * y[0] ** 4),
-            ]
-
-        def bound(v, y):  # radius over the scale height, less 4
-            ratio = np.interp(v, efolds, p_over_rho)
-            return const_G * (mass + y[1]) * y[0] / (r_int * ratio) - 4.0
-
         path = solve_ivp(slope, (lower, upper), state, events=bound, rtol=1e-9, atol=1e-6)
         if path.t_events[0].size:
             total = path.y_events[0][-1][1]

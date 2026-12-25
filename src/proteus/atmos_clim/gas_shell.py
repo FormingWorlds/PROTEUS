@@ -91,16 +91,41 @@ def shell_mass_factor(
     if bound.size == 0:
         return 1.0, np.inf
     top = bound[-1]
-    d_gas_top, gas_top, r_over_h_top = levels = np.array([d_gas, gas, r_over_h])[:, top]
+    levels = np.array([d_gas, gas, r_over_h])
+    end = levels[:, top]
     if top + 1 < x.size and r_over_h[top + 1] < BOUND_SCALE_HEIGHTS:
         # The shell ends between two levels, at BOUND_SCALE_HEIGHTS
-        above = np.array([d_gas, gas, r_over_h])[:, top + 1]
-        part = (r_over_h_top - BOUND_SCALE_HEIGHTS) / (r_over_h_top - above[2])
-        d_gas_top, gas_top, r_over_h_top = levels + part * (above - levels)
+        part = (end[2] - BOUND_SCALE_HEIGHTS) / (end[2] - levels[2, top + 1])
+        end = end + part * (levels[:, top + 1] - end)
+    d_gas_top, gas_top, r_over_h_top = end
     if gas_top == 0.0:  # bound at the ground only
         return 1.0, np.inf
     # dx = r/H dln(r)
     return float(gas_top / flat), float(r_over_h_top * d_gas_top / gas_top)
+
+
+def _column_profile(atmos) -> tuple[np.ndarray, np.ndarray, float] | None:
+    """Pressure [Pa] and p/rho [J kg-1] of the edges and cells of an AGNI column, ground first,
+    and the gas pressure on the ground [Pa]; None if a value is no state of a gas."""
+    # AGNI lists the ground last
+    p_edge, t_edge = np.array(atmos.pl)[::-1], np.array(atmos.tmpl)[::-1]
+    p_cell, t_cell = np.array(atmos.p)[::-1], np.array(atmos.tmp)[::-1]
+    density = np.array(atmos.layer_ρ)[::-1]
+    p_gas = float(atmos.p_boa)  # pressure on the ground without a condensed layer [Pa]
+    state = np.concatenate([p_edge, t_edge, p_cell, t_cell, density, [p_gas]])
+    if not np.all((state > 0.0) & (state < np.inf)):
+        log.warning(
+            'The AGNI column has a pressure, temperature or density that is not positive and '
+            'finite: mass factor kept'
+        )
+        return None
+    p = np.concatenate([p_edge, p_cell])
+    order = np.argsort(-p, kind='stable')  # edges and cells in one profile, ground first
+    p = p[order]
+    r_specific = p_cell / (density * t_cell)  # R_gas/mu [J kg-1 K-1], known in the cells only
+    p_over_rho = np.concatenate([t_edge, t_cell])[order]
+    p_over_rho *= np.interp(-np.log(p), -np.log(p_cell), r_specific)
+    return p, p_over_rho, p_gas
 
 
 def agni_mass_factor(atmos, hf_row: dict, *, solved: bool = True) -> tuple[float, float] | None:
@@ -140,40 +165,27 @@ def agni_mass_factor(atmos, hf_row: dict, *, solved: bool = True) -> tuple[float
     if not solved or bool(atmos.transparent):
         return None
 
-    # AGNI lists the ground last
-    names = ('pl', 'tmpl', 'p', 'tmp', 'layer_ρ')
-    p_edge, t_edge, p_cell, t_cell, density = (np.array(getattr(atmos, n))[::-1] for n in names)
-    p_gas = float(atmos.p_boa)  # pressure on the ground without a condensed layer [Pa]
-    state = np.concatenate([p_edge, t_edge, p_cell, t_cell, density, [p_gas]])
-    if not np.all((state > 0.0) & (state < np.inf)):
-        log.warning(
-            'The AGNI column has a pressure, temperature or density that is not positive and '
-            'finite: mass factor kept'
-        )
+    column = _column_profile(atmos)
+    if column is None:
         return None
-    p = np.concatenate([p_edge, p_cell])
-    order = np.argsort(-p, kind='stable')  # edges and cells in one profile, ground first
-    p = p[order]
-    r_specific = p_cell / (density * t_cell)  # R_gas/mu [J kg-1 K-1], known in the cells only
-    p_over_rho = np.concatenate([t_edge, t_cell])[order]
-    p_over_rho *= np.interp(-np.log(p), -np.log(p_cell), r_specific)
-
+    p, p_over_rho, p_gas = column
     planet = [float(hf_row[key]) for key in ('R_int', 'gravity', 'hill_radius')]
     gas_share = p_gas / (float(hf_row['P_surf']) * 1e5)
 
-    def whole(pressure):
+    def factor_and_growth(pressure):
         """Factor of the gas and the flat layer below it, and its growth at the top."""
         c_gas, growth = shell_mass_factor(pressure, p_over_rho, *planet)
         factor = 1.0 + (c_gas - 1.0) * gas_share
+        # d ln(factor) / d ln(r), from dfactor = gas_share * dc_gas
         return factor, growth * c_gas * gas_share / factor
 
-    factor, growth = whole(p)
+    factor, growth = factor_and_growth(p)
     was_extended = float(hf_row.get('atm_extended', 0.0)) != 0.0
     extended = growth > EXTENDED_SLOPE
     if was_extended and not extended:
         # Without the flag the pressure goes down by the factor, and the gas pulls less on itself
-        p_next = p / whole(p / factor)[0]
-        extended = whole(p_next)[1] > EXTENDED_HOLD * EXTENDED_SLOPE
+        p_next = p / factor_and_growth(p / factor)[0]
+        extended = factor_and_growth(p_next)[1] > EXTENDED_HOLD * EXTENDED_SLOPE
     if extended and not was_extended:
         log.warning(
             'The atmosphere is so extended that its mass depends on where it ends '

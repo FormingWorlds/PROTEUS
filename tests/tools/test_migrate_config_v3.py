@@ -7,6 +7,7 @@ continuum default.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import types
@@ -196,9 +197,7 @@ def test_the_steps_of_the_tool_match_the_loader():
         assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
         assert pins['outgas.spherical_mass'] is False
         for path, value in pins.items():
-            text = {False: 'false', 1.0e-6: '1e-6'}.get(
-                value, f'"{value}"' if isinstance(value, str) else value
-            )
+            text = json.dumps(value).replace('e-0', 'e-')  # as the loader writes it
             assert f'{path} = {text}' in str(excinfo.value)
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
 
