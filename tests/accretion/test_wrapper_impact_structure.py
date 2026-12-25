@@ -23,6 +23,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+pytest.importorskip('zalmoxis')
+
 from zalmoxis.invariants import StructureInvariantError
 
 from proteus.accretion.wrapper import apply_impact
@@ -542,7 +545,7 @@ def test_the_solves_of_an_impact_know_if_the_outgassing_of_the_step_runs(
     monkeypatch.setattr('proteus.interior_struct.zalmoxis.zalmoxis_solver', spy)
     run.impact()
     assert seen and set(seen) == {frozen_below}
-    assert run.handler.crystallized is (frozen_below == 1.0)
+    assert run.handler.crystallized is (frozen_below > 0.0)
 
 
 def test_an_impact_keeps_the_status_that_the_failed_call_wrote(monkeypatch, tmp_path):
