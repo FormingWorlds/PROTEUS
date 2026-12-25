@@ -1089,11 +1089,12 @@ def test_a_record_without_the_buffer_key_counts_as_sastre27(tmp_path, version, t
     (2021) fit at 1 bar, which is sastre27: the default resumes it, another buffer does not."""
     paths = _resume_files(tmp_path, f'config_version = "{version}"\n{table}', '')
     config = _config()
-    fo2_start.check_resume_buffer(config, *paths)
     config.outgas.iw_buffer = 'fischer'
     with pytest.raises(ValueError, match='set outgas.iw_buffer = "sastre27"') as exc:
         fo2_start.check_resume_buffer(config, *paths)
     assert 'requests "fischer"' in str(exc.value)
+    config.outgas.iw_buffer = 'sastre27'
+    assert fo2_start.check_resume_buffer(config, *paths) is None
 
 
 @pytest.mark.parametrize(
@@ -1119,3 +1120,18 @@ def test_a_record_with_an_unknown_buffer_needs_the_key_in_the_input_file(tmp_pat
     assert str(tmp_path / 'init_coupler.toml') in str(exc.value)
     stated = _resume_files(tmp_path, record, 'outgas.iw_buffer = "oneill"\n')
     assert fo2_start.check_resume_buffer(config, *stated) is None
+
+
+@pytest.mark.parametrize(
+    'request_text', ['outgas = 1\n', 'outgas.iw_buffer = "bogus"\n', '[bad']
+)
+def test_a_damaged_input_file_cannot_name_the_buffer_of_an_unknown_record(
+    tmp_path, request_text
+):
+    """Only a valid ``outgas.iw_buffer`` in the input file replaces a buffer that the record
+    does not name: a damaged table, an unknown name and an unreadable file stop the resume."""
+    record = 'config_version = "3.0"\n'
+    paths = _resume_files(tmp_path, record, request_text)
+    with pytest.raises(ValueError, match='Cannot determine the IW buffer'):
+        fo2_start.check_resume_buffer(_config(), *paths)
+    assert (tmp_path / 'init_coupler.toml').read_text() == record

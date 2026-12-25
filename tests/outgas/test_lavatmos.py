@@ -705,10 +705,11 @@ def test_a_carried_row_at_the_value_of_another_buffer_stays_carried(caplog):
     T = brentq(lambda T: other(T) - iw(1600.0), 1500.0, 1650.0, xtol=1e-10)
     offset = [-9.0 - iw(1600.0)] * 3
     hf = _vapour_history([1600.0, T, 1300.0], [-9.0] * 3, offset)
-    lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
+    with caplog.at_level('INFO', logger='fwl.proteus.outgas.lavatmos'):
+        lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
     assert list(hf['fO2_vapourise_shift_IW_derived']) == offset
     assert abs(iw(T) - iw(1600.0)) > 0.05  # the offset at its own T_magma lies far off
-    assert 'changed from' not in caplog.text
+    assert not caplog.records
 
 
 def test_a_stored_offset_from_no_known_buffer_is_replaced_and_named_so(caplog):
