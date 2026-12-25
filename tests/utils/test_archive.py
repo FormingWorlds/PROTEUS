@@ -1195,6 +1195,7 @@ def test_the_repair_is_on_disk_before_the_resume_goes_on(tmp_path, monkeypatch):
     archive_mod.repair(str(data_dir))
 
     assert flushed == [(str(tar), full[:start] + bytes(1024))]
+    assert (data_dir / '3p000_int.nc').is_file()
 
 
 def test_a_cut_before_the_name_of_the_next_file_loses_no_file(tmp_path, caplog):
