@@ -66,7 +66,13 @@ def blend(tmp_path_factory):
 
     from proteus.config import read_config_object
     from proteus.interior_energetics.aragog_phase import _phase_params_from_config
-    from proteus.interior_struct import brg_entropy as brg
+    from proteus.interior_struct.table_options import (
+        BRG_ENTROPY,
+        select_value,
+        selected_value,
+        table_value,
+        zalmoxis_module,
+    )
     from proteus.interior_struct.zalmoxis import generate_spider_tables
 
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'all_options.toml')
@@ -83,11 +89,11 @@ def blend(tmp_path_factory):
     assert np.log10([inp.viscosity_solid, inp.viscosity_liquid]) == pytest.approx(
         [ie.solid_log10visc, ie.melt_log10visc], rel=1e-12
     )
-    outdir, before = str(tmp_path_factory.mktemp('eos')), brg.selected_brg_entropy()
-    brg.select_brg_entropy(cfg, outdir)
+    outdir, before = str(tmp_path_factory.mktemp('eos')), selected_value(BRG_ENTROPY)
+    select_value(BRG_ENTROPY, cfg, outdir)
     eos_dir = generate_spider_tables(cfg, outdir)['eos_dir']
-    brg.paleos_overlay().set_brg_entropy(before)
-    assert brg.table_brg_entropy(eos_dir) == cfg.interior_struct.zalmoxis.brg_entropy
+    zalmoxis_module(BRG_ENTROPY).set_brg_entropy(before)
+    assert table_value(BRG_ENTROPY, eos_dir) == cfg.interior_struct.zalmoxis.brg_entropy
     eos = EntropyEOS(eos_dir)
 
     def make_evaluator(width, P_gpa, phi_m, viscosity_liquid=inp.viscosity_liquid):

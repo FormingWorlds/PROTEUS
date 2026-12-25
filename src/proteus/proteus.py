@@ -800,11 +800,8 @@ class Proteus:
             solve_structure,
             update_planet_mass,
         )
-        from proteus.interior_struct.brg_entropy import (
-            check_table_brg_entropy,
-            select_brg_entropy,
-        )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
+        from proteus.interior_struct.table_options import check_tables, select_table_options
 
         #    synthetic observations
         from proteus.observe.wrapper import run_observe
@@ -1014,7 +1011,7 @@ class Proteus:
         # Is the model resuming from a previous state?
         if not self.config.params.resume:
             # New simulation
-            select_brg_entropy(self.config, self.directories['output'])
+            select_table_options(self.config, self.directories['output'])
             self._require_paleos_tables()
 
             # SPIDER initial condition
@@ -1169,9 +1166,7 @@ class Proteus:
             # Unpack the latest snapshots and the runtime files before choosing a
             # resume point; the older snapshots stay in the archive.
             archive.extract_latest(self.directories['output/data'])
-            overrides['interior_struct.zalmoxis.brg_entropy'] = select_brg_entropy(
-                self.config, self.directories['output']
-            )
+            overrides |= select_table_options(self.config, self.directories['output'])
             self._require_paleos_tables()
 
             # Resume from the latest snapshot pair that is complete and belongs
@@ -1332,7 +1327,7 @@ class Proteus:
             # Runs launched with PROTEUS_PS_CACHE_DIR keep the tables in the shared cache.
             eos_dir_restored = restored_ps_tables(self.directories['output'])
             if eos_dir_restored:
-                check_table_brg_entropy(eos_dir_restored)
+                check_tables(eos_dir_restored)
                 self.directories['spider_eos_dir'] = eos_dir_restored
                 for curve in ('solidus', 'liquidus'):
                     self.directories[f'spider_{curve}_ps'] = os.path.join(

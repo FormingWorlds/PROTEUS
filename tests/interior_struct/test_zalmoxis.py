@@ -4800,15 +4800,15 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 
 
 @pytest.fixture(autouse=True)
-def _keep_brg_entropy():
-    """Set the bridgmanite entropy of the process back: Proteus.start chooses it for its run."""
-    from proteus.interior_struct import brg_entropy as brg
+def _keep_table_options():
+    """Set the table options of the process back: Proteus.start chooses them for its run."""
+    from proteus.interior_struct.table_options import OPTIONS, selected_value, zalmoxis_module
 
-    overlay = brg.paleos_overlay()
-    before = overlay.get_brg_entropy() if overlay else None
+    before = {option: selected_value(option) for option in OPTIONS}
     yield
-    if overlay:
-        overlay.set_brg_entropy(before)
+    for option, value in before.items():
+        if module := zalmoxis_module(option):
+            getattr(module, f'set_{option.name}')(value)
 
 
 _UNIFIED = object()
@@ -4925,7 +4925,7 @@ def _generate_tables_stubbed(
         eos_file=str(eos),
         solid_eos=phases[0],
         liquid_eos=phases[1],
-        brg_entropy=zmod.selected_brg_entropy() if zmod.paleos_overlay() else None,
+        options=zmod.key_parts(),
     )
     out = zmod.generate_spider_tables(config, str(tmp_path / 'run')) if run else None
     return out, bounds, tables, key
@@ -4943,11 +4943,11 @@ def _resume_stubbed(tmp_path, monkeypatch, seed=None, brg_entropy=('debye893', '
     stubbed table generators; ``seed`` gets the current key first and sets up the tables.
     ``brg_entropy`` gives the entropy in the run record and in the config.
     Return the run, the mock of the phase-boundary build and the key."""
-    from proteus.interior_struct import brg_entropy as brg
+    from proteus.interior_struct.table_options import BRG_ENTROPY, zalmoxis_module
     from tests.test_proteus import _make_proteus_instance, _resume_to_main_loop
 
     recorded, option = brg_entropy
-    if overlay := brg.paleos_overlay():
+    if overlay := zalmoxis_module(BRG_ENTROPY):
         overlay.set_brg_entropy(recorded)
     run = tmp_path / 'run'
     (run / 'data').mkdir(parents=True, exist_ok=True)
@@ -5086,7 +5086,9 @@ def test_resume_keeps_run_tables_whose_marker_names_no_p_max(tmp_path, monkeypat
     """A marker without a P_max field gives no mass to compare, so its tables are kept."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     # Such a marker names no bridgmanite entropy, so its run uses the one of the files.
-    monkeypatch.setattr('proteus.interior_struct.brg_entropy.paleos_overlay', lambda: None)
+    monkeypatch.setattr(
+        'proteus.interior_struct.table_options.zalmoxis_module', lambda option: None
+    )
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
     _seed_tables(run_eos, 'old-key')
 

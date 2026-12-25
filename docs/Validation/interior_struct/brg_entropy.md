@@ -1,4 +1,4 @@
-# brg_entropy.py Validation
+# Validation: the bridgmanite entropy of the tables
 
 ## What this page checks
 
@@ -14,7 +14,7 @@ The choice changes how fast a magma ocean freezes. A coupled run of 1 Earth mass
 Zalmoxis makes the correction, and [its own page](https://proteus-framework.org/Zalmoxis/Validation/bridgmanite_entropy.html) compares the entropy with laboratory data. The cases below check what Aragog computes from the tables.
 
 ## Source under test
-In a run, `src/proteus/interior_struct/brg_entropy.py` sets the option before the first table is read. The cases below set it directly in Zalmoxis, let `generate_spider_tables` in `src/proteus/interior_struct/zalmoxis.py` write the tables and read them with Aragog.
+In a run, `src/proteus/interior_struct/table_options.py` sets the option before the first table is read. The cases below set it directly in Zalmoxis, let `generate_spider_tables` in `src/proteus/interior_struct/zalmoxis.py` write the tables and read them with Aragog.
 
 ## Reference-pinned tests
 
@@ -83,7 +83,7 @@ The false flux is negative, downwards, and largest at the node at 12.3 GPa:
 
 ## Coverage
 
-The unit tests in `tests/interior_struct/test_brg_entropy.py` check that:
+The unit tests in `tests/interior_struct/test_table_options.py` check that:
 
 - a new run and a resumed run use the intended entropy, and a resume records the entropy it keeps;
 - a resume passes over an incomplete table folder, and stops when no recorded folder is complete, when the recorded shared folder is gone, on tables of the other entropy and on a broken run record that it needs;

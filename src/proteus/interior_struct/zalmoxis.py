@@ -33,13 +33,14 @@ from proteus.data import (
     EOS_WOLF_BOWER_2018,
     dataset_dir,
 )
-from proteus.interior_struct.brg_entropy import (
-    check_table_brg_entropy,
-    paleos_overlay,
-    selected_brg_entropy,
-)
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
+from proteus.interior_struct.table_options import (
+    OPTIONS,
+    check_tables,
+    key_parts,
+    zalmoxis_module,
+)
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -2698,7 +2699,7 @@ def _report_kept_ps_tables(eos_dir: str, stored: str, current_key) -> None:
         return
     want_base, _, want_gen = cache_key.partition('_gen=')
     base, has_gen, gen = stored.partition('_gen=')
-    # An older key does not name the entropy; check_table_brg_entropy compares that part.
+    # An older key does not name the entropy; check_tables compares that part.
     if re.sub(r'_brg=[^_]+', '', base) == re.sub(r'_brg=[^_]+', '', want_base):
         if gen == want_gen:
             return
@@ -2814,7 +2815,7 @@ def _ps_cache_key(
     solid_eos: str | None,
     liquid_eos: str | None,
     generator: str | None = None,
-    brg_entropy: str | None = None,
+    options: str = '',
 ) -> str:
     """Build the identity string for a generated P-S EOS table set.
 
@@ -2846,9 +2847,8 @@ def _ps_cache_key(
         Identity of the Zalmoxis table generator; defaults to
         :func:`_ps_generator_identity`, so tables built by a different
         Zalmoxis release or source land on a distinct key.
-    brg_entropy : str or None
-        Bridgmanite entropy of the tables; None, for a Zalmoxis without the option, adds nothing
-        to the key.
+    options : str
+        The options of the tables, from :func:`proteus.interior_struct.table_options.key_parts`.
 
     Returns
     -------
@@ -2859,10 +2859,9 @@ def _ps_cache_key(
     eos_digest = hashlib.sha1(eos_identity.encode()).hexdigest()[:12]
     if generator is None:
         generator = _ps_generator_identity()
-    brg = f'_brg={brg_entropy}' if brg_entropy else ''
     return (
         f'P_max={P_max:.6e}_nP={nP}_nS={nS}_mzf={mzf}'
-        f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{brg}_gen={_key_part(generator)}'
+        f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{options}_gen={_key_part(generator)}'
     )
 
 
@@ -2872,9 +2871,9 @@ def _ps_generator_identity() -> str:
 
     The installed Zalmoxis version plus a digest of the table generator
     (``zalmoxis.eos_export``), the melting curves it reads
-    (``zalmoxis.melting_curves``) and the entropy shift it applies
-    (``zalmoxis.eos.paleos_overlay``, where installed). The digest covers editable installs, whose
-    version metadata is fixed at install time while the source moves on.
+    (``zalmoxis.melting_curves``) and the modules of the table options
+    (:data:`proteus.interior_struct.table_options.OPTIONS`, where installed). The digest covers
+    editable installs, whose version metadata is fixed at install time while the source moves on.
 
     Returns
     -------
@@ -2888,7 +2887,7 @@ def _ps_generator_identity() -> str:
 
     version = str(getattr(zalmoxis, '__version__', 'unknown'))
     h = hashlib.sha1()
-    modules = [zalmoxis.eos_export, zalmoxis.melting_curves, paleos_overlay()]
+    modules = [zalmoxis.eos_export, zalmoxis.melting_curves, *map(zalmoxis_module, OPTIONS)]
     try:
         for mod in filter(None, modules):
             h.update(Path(mod.__file__).read_bytes())
@@ -3011,7 +3010,7 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         eos_file=eos_file,
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
-        brg_entropy=selected_brg_entropy() if paleos_overlay() else None,
+        options=key_parts(),
     )
 
     return eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key
@@ -3081,7 +3080,7 @@ def generate_spider_tables(config: Config, outdir: str):
     ZalmoxisMissingEOSFilesError
         When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
     RuntimeError
-        When the kept tables of a resumed run hold another bridgmanite entropy than the run,
+        When the kept tables of a resumed run hold another table option than the run,
         or when Zalmoxis does not write each file of the table set.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
@@ -3106,7 +3105,7 @@ def generate_spider_tables(config: Config, outdir: str):
             faults,
         )
         if resumed is not None:
-            check_table_brg_entropy(resumed['eos_dir'])
+            check_tables(resumed['eos_dir'])
             return resumed
 
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:

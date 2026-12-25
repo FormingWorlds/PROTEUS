@@ -1,4 +1,4 @@
-# `proteus.interior_struct.brg_entropy`
+# `proteus.interior_struct.table_options`
 
 This module selects the entropy of bridgmanite and post-perovskite that Zalmoxis uses when it reads the PALEOS MgSiO$_3$ tables. The choice holds for the whole Python process. PROTEUS makes it before it reads a table, so that the structure and the interior solver use one entropy:
 
@@ -9,7 +9,7 @@ This module selects the entropy of bridgmanite and post-perovskite that Zalmoxis
 
 Zalmoxis explains [why it corrects the entropy](https://proteus-framework.org/Zalmoxis/Explanations/bridgmanite_entropy.html).
 
-::: proteus.interior_struct.brg_entropy
+::: proteus.interior_struct.table_options
     options:
       show_source: true
       show_root_heading: false
