@@ -59,6 +59,10 @@ _DROP_PREFIXES = (
 # appear here or in OVERRIDES for test_new_field_classified to pass.
 _REVIEWED_NEUTRAL = frozenset(
     {
+        # Moist convection of AGNI. Inert on a migrated config: convection_moist defaults
+        # to false, and convection_kstop is read only when it is true.
+        'atmos_clim.agni.convection_moist',
+        'atmos_clim.agni.convection_kstop',
         # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
         # and bulk moduli from the Kervazo et al. (2021) fits, as 2.0 always did.
         'interior_energetics.rheology_elastic_prf',
