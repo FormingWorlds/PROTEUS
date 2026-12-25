@@ -534,9 +534,10 @@ class Proteus:
         self.hf_row['age_star'] += t_end - self.hf_row['Time']
         self.hf_row['Time'] = t_end
 
-    def _run_stellar_step(self) -> bool:
+    def _run_stellar_step(self, *, impact_applied: bool = False) -> bool:
         """Update the stellar quantities and the spectrum when their time intervals have passed.
 
+        An impact can change the orbit, so update the stellar fluxes on the impact row.
         The row keeps the times of the last updates and the star age and distance of the
         last spectrum, so a resumed run computes that spectrum again and updates at the same
         rows as a run that goes through in one go. Returns whether the spectrum changed.
@@ -552,6 +553,7 @@ class Proteus:
         # Stellar quantities are also updated when the time-step is clamped.
         if (
             self.loops['total'] == 0
+            or impact_applied
             or getattr(self.interior_o, 'timestep_clamped', False)
             or abs(self.hf_row['Time'] - self.hf_row['star_inst_time'])
             > self.config.params.dt.starinst
@@ -568,9 +570,16 @@ class Proteus:
             )
             self.star_wl, self.star_fl = self._stellar_spectrum()
 
-        if self.star_wl is not None and (
-            abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
-            <= self.config.params.dt.starspec
+        new_distance = impact_applied and (
+            flux_weighted_distance(self.hf_row) != self.hf_row['star_spec_dist']
+        )
+        if (
+            self.star_wl is not None
+            and not new_distance
+            and (
+                abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
+                <= self.config.params.dt.starspec
+            )
         ):
             log.info('Updated spectrum not required')
             return False
@@ -1499,10 +1508,11 @@ class Proteus:
 
             # Apply giant impacts due in this step. Remove applied events
             # so each fires exactly once, including across init iterations.
+            impact_applied = False
             if self.impact_events:
                 from proteus.accretion.wrapper import apply_due_impacts
 
-                apply_due_impacts(self, is_snapshot)
+                impact_applied = bool(apply_due_impacts(self, is_snapshot))
 
             # One-time structure baseline in the interior-fed callable
             # representation (dynamic and static runs share an identical start).
@@ -1564,7 +1574,7 @@ class Proteus:
             PrintHalfSeparator()
             log.info('Stellar flux management...')
             _t0_stellar = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-            update_stellar_spectrum = self._run_stellar_step()
+            update_stellar_spectrum = self._run_stellar_step(impact_applied=impact_applied)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['stellar'] = time.perf_counter() - _t0_stellar

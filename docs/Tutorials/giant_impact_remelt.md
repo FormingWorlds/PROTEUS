@@ -31,7 +31,7 @@ Four names on this page belong to the same quantity:
 Run the Python blocks from the PROTEUS folder in one Python session, in the order of the steps.
 Steps 4 and 6 use `out`, `runs` and `write_config` from Steps 1 and 2, and Steps 5 and 6 use `tables` from Step 4, so keep the session open during Step 3.
 Run the commands of Step 3 in a second terminal, with the same environment and from the PROTEUS folder.
-The 4 runs took about 8 minutes in total on a busy workstation.
+The 4 runs took about 4 minutes in total on a workstation.
 
 ## Step 1: write an impact timeline with a melt fraction
 
@@ -114,14 +114,21 @@ Its first row in our run has `T_magma`, the temperature at the top of the mantle
 The temperatures of that row come from a trial structure with the whole planet mass; from the second row on, they belong to an interior that holds the planet mass less the volatiles ([why](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)), and `T_cmb` is 6083 K.
 Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the mantle starts fully molten.
 The run stops at 1500 yr, 500 yr after the impact.
-The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` (10 yr here) and `params.dt.maximum` (100 yr here, plus the model time, since `params.dt.maximum_rel` is 1 by default) bound the time step after the start-up steps.
+The stop at solidification is off.
+The first 2 model years use 1 yr steps (`static`).
+After that, while the history has at most `params.dt.window` + 3 rows, the controller requests `params.dt.initial` (10 yr here).
+An impact starts this count again, including the impact row, even when a row carries an earlier atmospheric flux.
+The hot surface loses heat fast, and the interior keeps the surface flux of a row over the whole next step ([coupling loop](../Explanations/coupling_loop.md)).
+Only the later, dynamic steps use the floor set by `params.dt.minimum` (10 yr here) and `params.dt.minimum_rel`.
+The upper limit is `params.dt.maximum` (100 yr here) plus `params.dt.maximum_rel` times the model time.
+Other limits can still shorten a step, for example to reach the impact time.
 The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
 The numbers on this page come from runs on the PALEOS tables [v1.3.0](https://doi.org/10.5281/zenodo.22776069), with the separate solid and liquid MgSiO3 tables [v1.1.0](https://doi.org/10.5281/zenodo.19680050); with other versions, such as the [current defaults](../Reference/data.md#equations-of-state), your numbers differ.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
 The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set, and the dummy structure generates none.
 Aragog then reads the melting curves from the PALEOS EOS table and not from this folder, and the run prints a warning that you can ignore.
-Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; the known limit at the end of Step 3 says why.
+Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; the end of Step 3 compares the 2 meshes.
 The block writes 4 configuration files: `full`, `f03` (`computed` with $f = 0.3$), `f00` (`computed` with $f = 0$) and `dummy_f03` (the dummy interior with $f = 0.3$).
 The `full` run reads the $f = 0.3$ timeline but ignores its `f_melt` value.
 
@@ -142,7 +149,7 @@ def write_config(name, remelt, timeline, interior='aragog'):
     cfg['params']['out']['archive_mod'] = 'none'
     cfg['params']['stop']['time']['maximum'] = 1500.0
     cfg['params']['stop']['solid']['enabled'] = False
-    cfg['params']['dt'].update(minimum=10.0, maximum=100.0)
+    cfg['params']['dt'].update(initial=10.0, minimum=10.0, maximum=100.0)
     cfg['accretion'] = {
         'module': 'timeline',
         'remelt': remelt,
@@ -177,7 +184,7 @@ Download the interior data once; the command reads `f03.toml` from Step 2:
 proteus get interiordata --config-path output/tutorial_remelt/f03.toml
 ```
 
-Then run the 4 configurations one after the other in the second terminal; together they take about 8 minutes.
+Then run the 4 configurations one after the other in the second terminal; together they take about 4 minutes.
 Each run writes its output table `runtime_helpfile.csv` (the helpfile) into its output folder, and the last command shows how each run ended.
 
 ```console
@@ -188,10 +195,10 @@ proteus start --offline -c output/tutorial_remelt/dummy_f03.toml
 cat output/tutorial_remelt/*/status
 ```
 
-In our run of this page on a busy workstation, the full re-melt took about 1 minute, the run with $f = 0.3$ about 3 minutes, the run with $f = 0$ about 4 minutes, and the dummy run 10 seconds.
+In our run of this page on a workstation, each Aragog run took about 1 minute, and the dummy run 8 seconds.
 Each Aragog run warns that an isothermal initial condition is not guaranteed to be fully molten.
 Only `planet.temperature_mode = "liquidus_super"` starts above the liquidus, the temperature above which the mantle is fully molten, for any mantle.
-Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.980 at 925 yr).
+Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.974 at 952 yr).
 On our run all 4 ended with the status `Completed (target time)`, as the last command shows.
 
 **Known limit.** After the impact the Aragog solves of this case are stiff: on the uniform mesh the slowest solve takes 33,810 steps of CVODE, the time integrator inside Aragog, in the run with $f = 0.3$, and 85,540 steps in the run with $f = 0$.
@@ -318,13 +325,13 @@ On our run this printed:
 Phi_global at the impact: f = 0.3 0.976100, f = 0 0.976413
 ```
 
-At the impact, the run with $f = 0.3$ has the lower `Phi_global`, by 0.0003.
+At the impact, the run with $f = 0.3$ has the lower `Phi_global`, by 0.0004.
 The difference is small, but its sign is the opposite of what a hotter mantle suggests.
 The top is 503 K hotter (`T_magma` 4000 K against 3497 K), and the re-melt added $2.5 \times 10^{30}$ J.
 The reason is how `Phi_global` weights the cells.
 Each cell counts with its mass $\rho V$, and $\rho$ is the density at the current entropy.
 The re-melt heats a cell, so its density falls and it counts for less.
-In this planet the re-melted outer 30 % of the mantle mass is already fully molten before the impact, so the re-melt adds heat there but no melt.
+In this planet the re-melted outer 30 % of the mantle mass is already fully molten before the impact, so the re-melt adds heat there but no melt: the re-melt acts on 17 cells (the log of the run gives this number), and at 952 yr the outer 20 cells have $\phi = 1$.
 These hotter molten cells count for less in the average.
 Some deeper cells are not fully molten ($\phi < 1$); they now count for more, and the mean drops.
 No heated cell becomes less molten: the [cell-by-cell check](#step-4-read-the-impact-row) of Step 4 found the 17 re-melted cells fully molten ($\phi = 1$) in both runs, with a mass $\rho V$ 0.3 to 5.6 % lower at $f = 0.3$.

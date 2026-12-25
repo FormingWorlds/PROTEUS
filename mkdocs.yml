@@ -101,6 +101,7 @@ nav:
           - Valid pressure range of the melting curves (melting_guard.py): Validation/interior_energetics/melting_guard.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Structure after a giant impact (impact_structure.py): Validation/interior_energetics/impact_structure.md
+          - Time step after a giant impact (timestep.py): Validation/interior_energetics/timestep.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
           - Mush end members (rheology_paleos.py): Validation/interior_energetics/rheology_paleos.md
           - Rheological transition (aragog_phase.py): Validation/interior_energetics/aragog_phase.md
