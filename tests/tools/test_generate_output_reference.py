@@ -122,6 +122,8 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         'src/proteus/escape/common.py::calc_unfract_fluxes:dynamic key e + key',
         "src/proteus/escape/wrapper.py::reservoir_mass:dynamic key f'{element}{key}'",
         "src/proteus/interior_struct/common.py::warn_dry_gravity:dynamic key f'{e}_kg_{r}'",
+        # the saved core values that a resumed dummy structure must match
+        'src/proteus/interior_struct/dummy.py::rewrite_structure_profile:dynamic key key',
         'src/proteus/observe/petitRADTRANS.py::_get_mix:dynamic key key',
         # each orbit model lists the columns that identify its orbit snapshot
         'src/proteus/orbit/resume.py::_coordinate_error:dynamic key key',

@@ -897,6 +897,7 @@
       ],
       "consumers": [
         "interior_energetics",
+        "interior_struct",
         "orbit"
       ],
       "consumers_possible": []
@@ -2354,6 +2355,7 @@
       ],
       "consumers": [
         "accretion",
+        "interior_energetics",
         "interior_struct"
       ],
       "consumers_possible": []
@@ -31516,6 +31518,12 @@
       "kind": "read",
       "reason": "dynamic key f'{e}_kg_{r}'",
       "function": "warn_dry_gravity"
+    },
+    {
+      "file": "src/proteus/interior_struct/dummy.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "rewrite_structure_profile"
     },
     {
       "file": "src/proteus/observe/petitRADTRANS.py",

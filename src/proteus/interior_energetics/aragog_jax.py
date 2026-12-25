@@ -260,7 +260,10 @@ class AragogJAXRunner:
             np.asarray(eos.temperature(mesh.P_basic[:1], jnp.asarray(S_basic[:1])))[0]
         )
         mass = rho * vol
-        M_mantle = float(mass.sum())
+        # Structural mass of the solver mesh, as in EntropySolver.get_state()
+        radii = np.asarray(mesh.radii_basic)[[0, -1]]
+        mesh_eos = self.aragog_solver.evaluator.mesh.eos
+        M_mantle = float(np.diff(mesh_eos.get_mass_within_radii(radii))[0])
         # Mass-weighted melt fraction = M_mantle_liquid / M_mantle.
         # Matches the formulation in aragog/src/aragog/solver/
         # entropy_solver.py:get_state(). Mass-weighting (not
@@ -293,7 +296,7 @@ class AragogJAXRunner:
         props = evaluate_phase(eos, self._params_jax, P, S)
         visc = np.asarray(props.viscosity)
         Cp_arr = np.asarray(props.heat_capacity)
-        Cp_eff = float(np.sum(mass * Cp_arr)) / max(M_mantle, 1.0)
+        Cp_eff = float(np.sum(mass * Cp_arr)) / max(float(mass.sum()), 1.0)
 
         # Thermal energy: E_th = sum(mass_i * Cp_i * T_i)
         E_th = float(np.sum(mass * Cp_arr * T))
@@ -334,8 +337,8 @@ class AragogJAXRunner:
             'Phi_global': Phi_global,
             'RF_depth': RF_depth,
             'F_int': hf_row['F_atm'],
-            'M_mantle_liquid': float(np.sum(phi * mass)),
-            'M_mantle_solid': float(M_mantle - np.sum(phi * mass)),
+            'M_mantle_liquid': Phi_global * M_mantle,
+            'M_mantle_solid': (1.0 - Phi_global) * M_mantle,
             'Phi_global_vol': Phi_global,  # simplified (same as mass-weighted)
             'T_pot': T_magma,
             'T_cmb': T_core,
