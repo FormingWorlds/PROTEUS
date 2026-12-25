@@ -207,6 +207,13 @@ def main(argv: list[str] | None = None) -> int:
 
     text = args.input.read_text()
     doc = tomlkit.parse(text)
+    if 'version' in doc and 'config_version' not in doc:
+        print(
+            f'{args.input}: a file with version and without config_version is from before 3.0. '
+            'Run tools/migrate_config_v2_to_v3.py first. Nothing was written.',
+            file=sys.stderr,
+        )
+        return 1
     version = str(doc.get('config_version', OLDEST_VERSION))
     if problem := wrong_type(doc):
         print(f'{args.input}: {problem}. Nothing was written.', file=sys.stderr)

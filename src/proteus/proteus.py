@@ -495,24 +495,24 @@ class Proteus:
         self._baseline_structure_done = True
 
     def _match_ps_tables_to_mass(self):
-        """Point a resumed run at the P-S tables of its restored planet mass.
+        """Point a resumed run at a complete P-S table set of its restored planet mass.
 
         The resume restores ``spider_eos_dir`` before the accreted mass is
         restored; tables built for another mass (a walk-back past an impact) are
-        replaced by the tables of the current one.
+        replaced by the tables of the current one. A PALEOS set that is absent or
+        lacks a file is built again. A run without accretion keeps a complete set.
         """
         dirs = self.directories
         struct = self.config.interior_struct.module
         energetics = self.config.interior_energetics.module
         # The SPIDER structure keeps the static tables, which do not depend on mass.
-        if (
-            struct == 'spider'
-            or energetics not in ('spider', 'aragog')
-            or 'spider_eos_dir' not in dirs
-        ):
+        if struct == 'spider' or energetics not in ('spider', 'aragog'):
             return
-        from proteus.interior_struct.zalmoxis import generate_spider_tables
+        from proteus.interior_struct.zalmoxis import checked_ps_key, generate_spider_tables
 
+        restored = dirs.get('spider_eos_dir')
+        if self.config.accretion.module is None and restored and checked_ps_key(restored)[0]:
+            return
         tables = generate_spider_tables(self.config, dirs['output'])
         if tables is not None:
             dirs['spider_eos_dir'] = tables['eos_dir']
@@ -1367,7 +1367,7 @@ class Proteus:
                 change,
                 self.config.interior_struct.module,
             )
-        if resume and self.config.accretion.module is not None:
+        if resume:
             self._match_ps_tables_to_mass()
 
         # Track the last simulation time at which data was written to disk.

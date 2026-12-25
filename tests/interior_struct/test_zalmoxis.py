@@ -4683,11 +4683,11 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
             'zalmoxis.melting_curves.get_solidus_liquidus_functions',
             lambda solidus_id, liquidus_id: (None, liquidus),
         )
-        phase_writer = MagicMock()
+        phase_writer = MagicMock(side_effect=_write_tables)
         monkeypatch.setattr(
             'zalmoxis.eos_export.generate_spider_phase_boundaries', phase_writer
         )
-        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', _write_tables)
+        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', MagicMock())
 
         result = zalmoxis_wrapper.generate_spider_tables(config, str(outdir))
         assert result is not None
@@ -4833,10 +4833,10 @@ _PS_FILES = _SPIDER_EOS_MELTING_CURVES + _SPIDER_EOS_PHASE_FILES + EOS_MASK_FILE
 
 
 def _write_tables(**kw):
-    """Write the property tables and both phase masks."""
+    """Write the 14 files of a table set."""
     from pathlib import Path
 
-    for name in _SPIDER_EOS_PHASE_FILES + EOS_MASK_FILES:
+    for name in _PS_FILES:
         (Path(kw['output_dir']) / name).write_text('NEW')
 
 
@@ -4895,9 +4895,6 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
-        Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
-        for name in _SPIDER_EOS_MELTING_CURVES:
-            (Path(kw['output_dir']) / name).write_text('NEW')
 
     def _write_rest(**kw):
         _write_tables(**kw)
@@ -5713,7 +5710,8 @@ def test_resume_reports_a_missing_shared_mask_once(tmp_path, monkeypatch, caplog
     if not pointer:
         (tmp_path / 'run' / 'data' / zmod.PS_CACHE_POINTER_NAME).unlink()
     caplog.clear()
-    _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
+    with caplog.at_level('INFO', logger='fwl.proteus'):
+        _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
     tables.assert_called_once()
     assert mask.is_file()
     assert caplog.text.count(mask.name) == 1
@@ -5795,8 +5793,9 @@ def test_shared_grid_replacement_excludes_other_writers(tmp_path, monkeypatch):
 
     def check_write(path, text):
         """Check that the marker still belongs to this writer."""
-        assert locked()
-        checks.append('write')
+        if Path(path) == marker:
+            assert locked()
+            checks.append('write')
         write(path, text)
 
     monkeypatch.setattr(Path, 'read_text', check_read)
