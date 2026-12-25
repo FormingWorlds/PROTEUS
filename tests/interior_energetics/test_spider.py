@@ -2303,7 +2303,7 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
 
     assert isinstance(error, RuntimeError)
     assert len(found) == 8
-    for text in ('basic node 10', '1.500e+11 Pa', '-4911.0 J/kg/K', '800.0 to 4800.0'):
+    for text in ('basic node 10', '1.500e+11 Pa', '-4911.0 J/kg/K', '799.9 to 4800.1'):
         assert text in str(error)
     # The refused state does not stay on disk as the newest snapshot
     assert {f.name: f.read_text() for f in Path(dirs['output/data']).glob('*.json')} == {
