@@ -35,6 +35,8 @@ Contracts and invariants tested:
 - Network filter and background gas; a warning when the gases outside the
   network exceed NETWORK_DROPPED_VMR_WARN of the surface composition
 - Condensation of every gas of the network that VULCAN can condense
+- A run that did not settle names the gases that still changed by more than a factor of 2 in
+  the last half of the chemistry time; the warning changes no result file
 
 Mocking strategy:
 - The `vulcan` package is a MagicMock (not available in CI); its solver is
@@ -53,6 +55,7 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import netCDF4
@@ -1830,5 +1833,136 @@ def test_rained_out_gases_names_the_gas_that_gains_less_than_the_dry_gases():
             assert _vulcan_mod.rained_out_gases(steam, ['H', 'O']) == (
                 ['H2O'] if kept < 0.99 else []
             )
+
+    check()
+
+
+# Gases of the stored histories below; H2O_l_s is a condensate
+_HISTORY_SPECIES = ['H2', 'S4', 'COS', 'CS', 'H2O_l_s']
+
+
+def _history(swings=None, *, t=None):
+    """VULCAN state with the number densities [cm-3] of 40 stored steps on 6 layers.
+
+    `swings` maps a gas to (layers, factor by step); every other value stays at its start.
+    """
+    t = np.linspace(1.0, 100.0, 40) if t is None else np.asarray(t, dtype=float)
+    y = np.ones((len(t), 6, 5)) * [1.0, 1e-9, 1e-6, 1e-15, 0.1]
+    for gas, (layers, factor) in (swings or {}).items():
+        y[:, layers, _HISTORY_SPECIES.index(gas)] *= np.asarray(factor)[:, None]
+    return SimpleNamespace(y_time=1e15 * y, t_time=t)
+
+
+def _late_warning(caplog, state) -> str:
+    """Text of the warning for one stored history; '' without a warning."""
+    caplog.clear()
+    result = {'species': _HISTORY_SPECIES, 'p': vulcan_layers(nz=6)['p']}
+    with caplog.at_level('WARNING'):
+        _vulcan_mod._warn_unsettled_gases(state, result)
+    return caplog.text
+
+
+# Up and down by a factor of 50 in each 4 stored steps
+_SWING = np.tile([1.0, 50.0, 50.0, 1.0], 10)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('end_case', 'named'), [(1, False), (2, True), (3, True)], ids=['steady', 'time', 'steps']
+)
+def test_run_vulcan_names_the_gases_that_still_swing(tmp_path, caplog, end_case, named):
+    """A run that did not settle names each gas that still changed by more than a factor of
+    2, with its pressures; a settled run does not, and the result files stay the same."""
+    config = _make_mock_config()
+    config.atmos_chem.vulcan.make_funs = False
+    solve = _netcdf_solver(end_case=end_case)
+    # Columns H2, H2O, CO2, H2O_l_s: only CO2 swings, at 25 and 1.6 mbar
+    y = np.ones((40, 6, 4)) * [1.0, 1e-3, 1e-3, 1e-3]
+    y[:, 3:5, 2] *= _SWING[:, None]
+    state = SimpleNamespace(y_time=1e15 * y, t_time=np.linspace(1.0, 100.0, 40))
+
+    def solve_with_history(*args, **kwargs):
+        solve(*args, **kwargs)
+        return state
+
+    csv = {}
+    for name, solver in (('plain', solve), ('history', solve_with_history)):
+        caplog.clear()
+        (tmp_path / name).mkdir()
+        with caplog.at_level('WARNING'):
+            result, _, _ = _run(
+                tmp_path / name, config, _make_mock_hf_row(year=700.0), solver=solver
+            )
+        assert result is True
+        csv[name] = (tmp_path / name / 'offchem' / 'vulcan_700p000.csv').read_bytes()
+        assert ('last half of the chemistry time' in caplog.text) is (
+            named and name == 'history'
+        )
+    assert csv['history'] == csv['plain']
+    if named:
+        assert ' CO2 (25 to 1.6 mbar) still changed by more than a factor of 2' in caplog.text
+
+
+@pytest.mark.unit
+def test_warn_unsettled_gases_leaves_out_what_did_not_change_late(caplog):
+    """Not named: a steady column, a trace gas below 1e-12, a condensate, a change in the
+    first half of the time only, and a density change common to all gases."""
+    early = np.where(np.linspace(1.0, 100.0, 40) < 49.0, 50.0, 1.0)
+    everywhere = slice(None)
+    assert _late_warning(caplog, _history()) == ''
+    for gas, factor in (('CS', _SWING), ('H2O_l_s', _SWING), ('S4', early)):
+        assert _late_warning(caplog, _history({gas: (everywhere, factor)})) == '', gas
+    denser = _history()
+    denser.y_time *= _SWING[:, None, None]
+    assert _late_warning(caplog, denser) == ''
+
+    both = _history({'S4': ([3, 4], _SWING), 'COS': ([5], _SWING)})
+    text = _late_warning(caplog, both)
+    assert ' COS, S4 (25 to 0.1 mbar) still changed' in text
+    assert 'steady' not in text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('steps', [0, 1, 3])
+def test_warn_unsettled_gases_needs_4_stored_steps(caplog, steps):
+    """With fewer than 4 stored steps in the last half of the time, or from a VULCAN that
+    returns no history, there is no warning; with 4 there is one."""
+    assert _late_warning(caplog, None) == ''
+    late = np.linspace(60.0, 100.0, steps)
+    state = _history({'S4': ([3], [1.0, 50.0, 1.0][:steps])}, t=late)
+    assert _late_warning(caplog, state) == ''
+
+    # Many early steps do not help; the fourth late step does
+    t = [*np.linspace(1.0, 40.0, 20), 60.0, 70.0, 100.0]
+    assert _late_warning(caplog, _history({'S4': ([3], np.geomspace(1, 1e4, 23))}, t=t)) == ''
+    t = [*np.linspace(1.0, 40.0, 20), 60.0, 70.0, 80.0, 100.0]
+    state = _history({'S4': ([3], np.geomspace(1, 1e4, 24))}, t=t)
+    assert ' S4 (25 to 25 mbar)' in _late_warning(caplog, state)
+
+
+@pytest.mark.unit
+def test_warn_unsettled_gases_names_a_change_above_a_factor_of_2(caplog):
+    """One late value of S4 that is `factor` times lower, down to zero, is named exactly
+    when the factor is above 2; a NaN there is not named and raises no error."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.example(factor=1.99, layer=0, step=39)
+    @hypothesis.example(factor=2.01, layer=5, step=20)
+    @hypothesis.example(factor=np.inf, layer=3, step=30)
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=60)
+    @hypothesis.given(
+        factor=st.one_of(st.floats(1.0, 1.99), st.floats(2.01, 1e6)),
+        layer=st.integers(0, 5),
+        step=st.integers(20, 39),
+    )
+    def check(factor, layer, step):
+        change = np.ones(40)
+        change[step] = 1.0 / factor
+        text = _late_warning(caplog, _history({'S4': ([layer], change)}))
+        assert (' S4 (' in text) is (factor > 2.0)
+        assert 'COS' not in text
+        change[step] = np.nan
+        assert _late_warning(caplog, _history({'S4': ([layer], change)})) == ''
 
     check()
