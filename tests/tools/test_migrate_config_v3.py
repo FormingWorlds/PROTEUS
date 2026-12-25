@@ -1,13 +1,16 @@
 """Tests for the 3.x config migration tool.
 
 Check that the tool preserves explicit values and pins omitted escape,
-pressure, spectral and oxygen settings. AGNI keeps the continuum default.
+pressure, spectral, oxygen and AGNI pressure limit settings. AGNI keeps the
+continuum default.
 """
 
 from __future__ import annotations
 
+import re
 import sys
 import types
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -66,7 +69,7 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     """A file with no config_version is refused as a 3.0 file, the version that allowed it.
 
     Without this, a 3.0 file that never stated its version would load under the
-    3.3 defaults with no message. The same file with the 3.3 version loads, and
+    3.4 defaults with no message. The same file with the 3.4 version loads, and
     the migration tool translates the version-less file.
     """
     body = '[escape]\n    module = "zephyrus"\n'
@@ -76,10 +79,10 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     assert 'no config_version, read as "3.0"' in str(excinfo.value)
     assert 'migrate_config_v3.py' in str(excinfo.value)
 
-    stated = _write(tmp_path, 'config_version = "3.3"\n' + body, name='stated.toml')
+    stated = _write(tmp_path, 'config_version = "3.4"\n' + body, name='stated.toml')
     assert read_config_object(stated).escape.uses_dispatcher is True
 
-    out = tmp_path / 'bare.v3_3.toml'
+    out = tmp_path / 'bare.v3_4.toml'
     assert mig.main([str(bare), '-o', str(out)]) == 0
     assert read_config_object(out).escape.zephyrus.scheme == 'el'
 
@@ -117,7 +120,7 @@ def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
     assert '# kept' in text
 
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.3'
+    assert cfg.config_version == '3.4'
     esc = cfg.escape
     assert esc.zephyrus.scheme == 'el' and esc.uses_dispatcher is False
     assert esc.effective_reservoir == 'outgas'
@@ -158,7 +161,7 @@ def test_a_3_1_file_keeps_its_spectral_file_and_takes_the_continuum(
     assert atm.continua is True
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4'])
 def test_a_version_written_as_a_number_is_translated(tmp_path, version):
     """The loader sends a file with `config_version = 3.1` (no quotes) to the tool, which reads
     it as the same version in quotes and writes the same file."""
@@ -168,7 +171,7 @@ def test_a_version_written_as_a_number_is_translated(tmp_path, version):
         out = tmp_path / f'out{len(outs)}.toml'
         assert mig.main([str(src), '-o', str(out)]) == 0
         outs.append(out.read_text())
-    assert outs[0] == outs[1] and 'config_version = "3.3"' in outs[0]
+    assert outs[0] == outs[1] and 'config_version = "3.4"' in outs[0]
     assert ('spectral_group = "Honeyside"' in outs[0]) is (version in ('3.0', '3.1'))
 
 
@@ -183,7 +186,7 @@ def test_the_steps_of_the_tool_match_the_loader():
         with pytest.raises(ValueError, match='predates') as excinfo:
             valid_config_version(None, None, old)
         pins = mig.pins_from(old)
-        assert pins
+        assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
         assert not [path for path in pins if path not in str(excinfo.value)]
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
 
@@ -195,7 +198,7 @@ def test_stated_values_are_never_replaced():
         '[planet]\nfO2_source = "from_O_budget"\n'
         '[escape.zephyrus]\nscheme = "dispatcher"\n'
         '[atmos_clim]\np_top = 2e-4\nspectral_group = "Dayspring"\nspectral_bands = "16"\n'
-        '[atmos_clim.agni]\nconduction = true\n'
+        '[atmos_clim.agni]\npsurf_thresh = 0.01\nconduction = true\n'
     )
     assert mig.migrate(doc) == []
     assert doc['planet']['fO2_source'] == 'from_O_budget'
@@ -204,7 +207,7 @@ def test_stated_values_are_never_replaced():
     assert doc['atmos_clim']['agni']['conduction'] is True
     assert doc['atmos_clim']['spectral_group'] == 'Dayspring'
     assert doc['atmos_clim']['spectral_bands'] == '16'
-    assert doc['config_version'] == '3.3'
+    assert doc['config_version'] == '3.4'
 
 
 def test_a_grid_file_only_changes_its_version(tmp_path):
@@ -212,9 +215,9 @@ def test_a_grid_file_only_changes_its_version(tmp_path):
     is next to the input, with the new version in its name."""
     src = _write(tmp_path, 'config_version = "3.0"\nref_config = "base.toml"\n')
     assert mig.main([str(src)]) == 0
-    out = src.with_suffix('.v3_3.toml')
+    out = src.with_suffix('.v3_4.toml')
     assert out.exists()
-    assert out.read_text() == 'config_version = "3.3"\nref_config = "base.toml"\n'
+    assert out.read_text() == 'config_version = "3.4"\nref_config = "base.toml"\n'
 
 
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
@@ -227,7 +230,7 @@ def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     assert mig.main([str(src), '-o', str(taken)]) == 1
     assert src.read_text() == before and taken.read_text() == 'x = 1\n'
 
-    newer = _write(tmp_path, 'config_version = "3.4"\n', name='newer.toml')
+    newer = _write(tmp_path, 'config_version = "3.5"\n', name='newer.toml')
     assert mig.main([str(newer), '-o', str(tmp_path / 'out.toml')]) == 1
     assert not (tmp_path / 'out.toml').exists()
 
@@ -243,7 +246,7 @@ _SOLID = """
 """
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4'])
 def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     """bulk_l and dbulk_power, which the loader refuses as unknown, are removed from a
     file of any 3.x version; the other solid keys and their comments stay, and the output loads.
@@ -259,7 +262,7 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert 'bulk_l' not in text and 'dbulk_power' not in text
     assert '# kept' in text
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.3'
+    assert cfg.config_version == '3.4'
     assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
     assert ('p_top' in text) is (version == '3.0')
     assert ('spectral_group' in text) is (version in ('3.0', '3.1'))
@@ -282,9 +285,137 @@ def test_oxygen_migration(tmp_path, version, source):
     mig.migrate(doc)
     text = tomlkit.dumps(doc)
     assert doc['planet']['fO2_source'] == (source or 'user_constant')
-    assert doc['config_version'] == '3.3'
+    assert doc['config_version'] == '3.4'
     assert mig.migrate(doc) == []
     assert tomlkit.dumps(doc) == text
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
+@pytest.mark.parametrize('limit', [None, 0.1, 0.001])
+def test_migrate_agni_limit(tmp_path, version, limit):
+    """Keep the original pressure limit in bar and the oxygen law of the version."""
+    body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\np_top = 0.0001\n'
+    if limit is not None:
+        body += f'[atmos_clim.agni]\npsurf_thresh = {limit}\n'
+    target = tmp_path / 'current.toml'
+    assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
+    config = read_config_object(target)
+    law = 'from_O_budget' if version == '3.3' else 'user_constant'
+    assert config.planet.fO2_source == law
+    atm = config.atmos_clim
+    expected = 0.1 if limit is None else limit
+    assert atm.agni.psurf_thresh == pytest.approx(expected, rel=1e-12)
+    assert 'psurf_thresh' in target.read_text()
+    if version == '3.1':
+        assert (atm.spectral_group, atm.spectral_bands) == ('Honeyside', '48')
+
+
+@pytest.mark.parametrize(
+    'keys, top, refused',
+    [
+        ('module = "agni"', 0.1, True),
+        ('', 0.1, True),
+        ('module = "agni"', 0.09, False),
+        ('module = "agni"\nnum_levels = 500', 0.09, True),
+        ('module = "agni"\nnum_levels = "50"', 0.09, False),
+        ('module = "janus"', 0.1, False),
+    ],
+)
+def test_migration_names_a_limit_that_leaves_no_room(tmp_path, capsys, keys, top, refused):
+    """The tool translates a 3.3 file with p_top at or near the pinned limit of 0.1 bar. Where
+    AGNI has no room for its grid, the tool says so and gives the smallest limit that loads."""
+    body = f'config_version = "3.3"\n[atmos_clim]\n{keys}\np_top = {top}\np_obs = 1.0\n'
+    target = tmp_path / 'current.toml'
+    assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
+    printed = capsys.readouterr().out
+    assert ('PROTEUS refuses the new file' in printed) is refused
+    if refused:
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            read_config_object(target)
+        smallest = float(re.search(r'psurf_thresh above ([\d.e-]+) bar', printed)[1])
+        text = target.read_text().replace('thresh = 0.1', f'thresh = {smallest * 1.000001}')
+        target.write_text(text)
+    assert read_config_object(target).atmos_clim.p_top == pytest.approx(top, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    'module, limit, refused',
+    [
+        ('agni', '0', True),
+        ('agni', '1e-4', False),
+        ('agni', 'inf', True),
+        ('agni', 'nan', True),
+        ('agni', 'true', True),
+        ('agni', '"0.1"', True),
+        ('janus', '0', False),
+        ('janus', '-1.0', True),
+    ],
+)
+def test_migration_keeps_a_stated_limit_and_names_one_that_does_not_load(
+    tmp_path, capsys, module, limit, refused
+):
+    """The tool writes the stated value, and names the limit exactly when PROTEUS refuses it."""
+    body = f'[atmos_clim]\nmodule = "{module}"\n[atmos_clim.agni]\npsurf_thresh = {limit}'
+    target = tmp_path / 'current.toml'
+    source = _write(tmp_path, f'config_version = "3.3"\n{body}\n')
+    assert mig.main([str(source), '-o', str(target)]) == 0
+    assert f'psurf_thresh = {limit}\n' in target.read_text()
+    notice = re.search('refuses the new file: .*psurf_thresh', capsys.readouterr().out)
+    assert (notice is not None) is refused
+    with pytest.raises(Exception, match='psurf_thresh') if refused else nullcontext():
+        read_config_object(target)
+
+
+@pytest.mark.parametrize(
+    'version, key',
+    [('3.4', 'p_top = 0.01'), ('3.3', 'p_top = "1e-10"'), ('3.3', 'num_levels = inf')],
+)
+def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, version, key):
+    """The tool reports a p_top above the default limit of a current file, a quoted p_top and
+    an infinite number of levels."""
+    body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\n{key}\n'
+    target = tmp_path / 'current.toml'
+    assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
+    assert 'PROTEUS refuses the new file' in capsys.readouterr().out
+    with pytest.raises((TypeError, ValueError, OverflowError)):
+        read_config_object(target)
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.3', '3.4'])
+@pytest.mark.parametrize(
+    'body, key',
+    [
+        ('atmos_clim = 1', 'atmos_clim '),
+        ('[atmos_clim]\nagni = 1', 'atmos_clim.agni '),
+        ('planet = "earth"', 'planet '),
+        ('escape = 1', 'escape '),
+        ('[escape]\nzephyrus = [1]', 'escape.zephyrus '),
+        ('orbit = 1', 'orbit '),
+        ('[orbit]\nobliqua = 1', 'orbit.obliqua '),
+        ('[orbit.obliqua]\nsolid = false', 'orbit.obliqua.solid '),
+        ('[atmos_clim]\np_top = true', 'atmos_clim.p_top '),
+        ('[atmos_clim]\nmodule = "janus"\np_top = false', 'atmos_clim.p_top '),
+    ],
+)
+def test_migration_refuses_a_key_of_the_wrong_type(tmp_path, capsys, version, body, key):
+    """The tool names a value that stands where a section belongs and writes no file. The same
+    holds for a boolean top pressure, which would count as 1 bar or 0 bar."""
+    target = tmp_path / 'current.toml'
+    source = _write(tmp_path, f'config_version = "{version}"\n{body}\n')
+    assert mig.main([str(source), '-o', str(target)]) == 1
+    assert f'old.toml: {key}must be' in capsys.readouterr().err
+    assert not target.exists()
+
+
+@pytest.mark.parametrize('version', ['3.1', '3.2', '3.3'])
+def test_version_error_names_the_old_limit(tmp_path, version):
+    """The version error gives the command and the limit of older files in bar."""
+    with pytest.raises(ValueError, match='migrate_config_v3.py.*psurf_thresh = 0.1 '):
+        read_config_object(_write(tmp_path, f'config_version = "{version}"\n'))
+    current = _write(tmp_path, 'config_version = "3.4"\n', name='current.toml')
+    assert read_config_object(current).atmos_clim.agni.psurf_thresh == pytest.approx(
+        1e-4, rel=1e-12
+    )
 
 
 @pytest.mark.parametrize(

@@ -70,6 +70,23 @@ def test_update_wtg_surf_closed_form_at_unit_inputs():
 
 
 @pytest.mark.physics_invariant
+def test_update_wtg_surf_is_0_without_gas_and_grows_with_a_lighter_gas():
+    """Without gas (mean molar mass 0) there is no pressure wave to spread heat, so the
+    parameter is 0 and the run goes on. With gas it follows the inverse square root of the
+    molar mass, and a NaN molar mass stays visible."""
+    row = {'axial_period': 86400.0, 'T_surf': 300.0, 'R_int': 6.371e6}
+
+    def wtg(mmw):
+        hf_row = row | {'atm_kg_per_mol': mmw}
+        atmos_wrapper.update_wtg_surf(hf_row)
+        return hf_row['wtg_surf']
+
+    assert wtg(0.0) == 0.0
+    assert wtg(0.002) == pytest.approx(4.0 * wtg(0.032), rel=1e-12) and wtg(0.032) > 0.0
+    assert math.isnan(wtg(float('nan')))
+
+
+@pytest.mark.physics_invariant
 def test_update_wtg_surf_scales_inversely_with_planet_rotation_rate():
     """A slower-rotating planet (larger axial_period -> smaller omega)
     has a LARGER wtg_surf, because the WTG approximation is more valid
@@ -689,22 +706,30 @@ class _StopAfterInit(Exception):
 
 
 @pytest.mark.parametrize(
-    ('first_build', 'resume', 'use_cache'),
+    ('first_build', 'resume', 'use_cache', 'recover', 'limit', 'p_surf'),
     [
-        (True, False, True),
-        (False, False, False),
-        (True, True, True),
-        (False, True, False),
+        (True, False, True, False, 1e-4, 1e-4),
+        (False, False, False, False, 1e-4, 1e-4),
+        (True, True, True, False, 1e-4, 1e-4),
+        (False, True, False, False, 1e-4, 1e-4),
+        (False, False, False, True, 1e-4, 1e-4),
+        (False, False, False, True, 0.1, 0.3),
+        (True, False, True, False, 1e-4, 2e-5),
+        (False, False, False, False, 1e-4, 2e-5),
     ],
     ids=[
         'first-build-uses-cache',
         'spectrum-update-bypasses-it',
         'resumed-first-build-keeps-the-restored-surface-temperature',
         'spectrum-update-after-a-resume-keeps-the-surface-temperature',
+        'full-column-after-transparency',
+        'full-column-far-above-a-stated-limit',
+        'first-build-below-the-limit',
+        'spectrum-update-below-the-limit',
     ],
 )
 def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
-    tmp_path, first_build, resume, use_cache
+    tmp_path, first_build, resume, use_cache, recover, limit, p_surf
 ):
     """The first AGNI build of a run may use the spectral-file cache, because
     its stellar spectrum can match another run's. A rebuild after a spectrum
@@ -718,7 +743,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     run keeps the T_surf of its restored row.
     """
     atmos_o = Atmos_t()
-    previous = None if first_build else object()
+    previous = None if first_build else SimpleNamespace(transparent=recover)
     atmos_o._atm = previous
     config = SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -729,12 +754,12 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             surf_state='skin',  # T_surf is then set only by the first-build rule
             surface_d=0.01,  # m
             surface_k=2.0,  # W m-1 K-1
-            agni=SimpleNamespace(verbosity=0),
+            agni=SimpleNamespace(verbosity=0, psurf_thresh=limit),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(resume=resume),
     )
-    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7}
+    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
 
     seen = {}
     dirs = {'output': str(tmp_path), 'fwl': str(tmp_path)}
@@ -748,6 +773,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         seen['run'] = (_dirs, _config, _hf_row) == (dirs, config, hf_row)
         seen['row_times'] = list(row_times)
         seen['T_surf'] = _hf_row['T_surf']
+        seen['P_surf'] = _hf_row['P_surf']
         seen['use_cache'] = use_cache
         seen['star_file'] = star_file and os.path.relpath(star_file, tmp_path / 'data')
         raise _StopAfterInit
@@ -756,6 +782,10 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         patch('proteus.atmos_clim.agni.activate_julia'),
         patch('proteus.atmos_clim.agni.deallocate_atmos') as deallocate,
         patch('proteus.atmos_clim.agni.init_agni_atmos', side_effect=_init),
+        patch(
+            'proteus.atmos_clim.agni.update_agni_atmos',
+            side_effect=AssertionError('stale column'),
+        ),
         pytest.raises(_StopAfterInit),
     ):
         atmos_wrapper.run_atmosphere(
@@ -765,7 +795,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             {'total': 0 if first_build else 7},
             [1.0],
             [1.0],
-            not first_build,
+            not first_build and not recover,
             hf_all,
             hf_row,
         )
@@ -774,11 +804,29 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         'run': True,
         'row_times': [1000.0, 1200.7],
         'T_surf': 1800.0 if first_build and not resume else 0.0,
+        'P_surf': p_surf,
         'use_cache': use_cache,
         'star_file': '1200.sflux',
     }
     # A rebuild frees the struct it replaces; the first build has none to free.
     assert [c.args for c in deallocate.call_args_list] == ([] if first_build else [(previous,)])
+
+    if not first_build:
+        hf_row['P_surf'] = math.nextafter(limit, 0) if recover else 0.01
+        with (
+            patch('proteus.atmos_clim.agni.deallocate_atmos') as free,
+            patch('proteus.atmos_clim.agni.init_agni_atmos') as build,
+            patch(
+                'proteus.atmos_clim.agni.update_agni_atmos', side_effect=_StopAfterInit
+            ) as update,
+            pytest.raises(_StopAfterInit),
+        ):
+            atmos_wrapper.run_atmosphere(
+                atmos_o, config, dirs, {'total': 7}, [1.0], [1.0], False, hf_all, hf_row
+            )
+        update.assert_called_once_with(previous, hf_row, dirs, config)
+        free.assert_not_called()
+        build.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

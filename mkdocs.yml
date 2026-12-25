@@ -87,6 +87,7 @@ nav:
       - Escape:
           - Coupling to the ZEPHYRUS dispatcher (dispatcher.py): Validation/escape/dispatcher.md
           - Power that a gas loss needs (energy.py): Validation/escape/energy.md
+          - Loss of a thin atmosphere (wrapper.py): Validation/escape/wrapper.md
       - Interior chemistry:
               - Pressure term of the Fe3+/Fe2+ equilibria (eos_deng.py): Validation/interior_chem/eos_deng.md
               - Melt Fe3+/Fe2+ against Schaefer et al. 2024 (redox.py): Validation/interior_chem/redox.md
@@ -122,6 +123,7 @@ nav:
           - Burial ledger for remelting (burial_ledger.py): Validation/outgas/burial_ledger.md
           - Solid-phase volatile trapping (trapping.py): Validation/outgas/trapping.md
           - Pore-melt drainage of the layer scheme (layer_drainage.py): Validation/outgas/layer_drainage.md
+          - Mixing of the mush with the ocean (layer_mixing.py): Validation/outgas/layer_mixing.md
           - Per-node record of the layer scheme (node_record.py): Validation/outgas/node_record.md
           - Layer trapping step (layer_trapping.py): Validation/outgas/layer_trapping.md
           - Volatiles under a closed crust (lid_seal.py): Validation/outgas/lid_seal.md
@@ -152,6 +154,9 @@ nav:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
+          - Escape:
+              - Wrapper: Reference/api/escape_wrapper.md
+              - Shared code: Reference/api/escape_common.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md
@@ -174,6 +179,7 @@ nav:
   - Community:
       - Contact: Community/contact.md
       - Contributing: Community/CONTRIBUTING.md
+      - Writing docs: Community/writing_docs.md
       - Code of Conduct: Community/CODE_OF_CONDUCT.md
       - Developers: https://proteus-framework.org/people
       - Issues: https://github.com/FormingWorlds/PROTEUS/issues

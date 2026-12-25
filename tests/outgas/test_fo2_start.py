@@ -18,6 +18,7 @@ pytest.importorskip('hypothesis')
 from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
+from proteus.config._config import CURRENT_CONFIG_VERSION
 from proteus.outgas import fo2_start
 from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 from proteus.utils.constants import gas_list
@@ -44,6 +45,7 @@ def _config(source='from_O_budget', O_mode='ic_chemistry', module='calliope', se
     config.outgas.fO2_shift_IW = -4.0
     config.outgas.solver_rtol = 1e-4
     config.outgas.mass_thresh = 1e16
+    config.params.stop.escape.p_stop = 3.0
     config.interior_struct.zalmoxis.global_miscibility = False
     config.outgas.h2_binodal = False
     return config
@@ -822,7 +824,7 @@ def test_resume_requires_the_original_implicit_source(tmp_path, version):
     record = tmp_path / 'init_coupler.toml'
     record.write_text(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
     path = tmp_path / 'config.toml'
-    path.write_text('config_version = "3.3"\n')
+    path.write_text('config_version = "3.4"\n')
     with pytest.raises(ValueError, match='user_constant') as exc:
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
     assert 'O_mode' not in str(exc.value)
@@ -850,7 +852,7 @@ def test_resume_requires_explicit_oxygen_when_record_is_ambiguous(tmp_path, reco
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
 
-@pytest.mark.parametrize('version', ['3.2', '3.3'])
+@pytest.mark.parametrize('version', ['3.2', '3.3', '3.4'])
 def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     """An explicit oxygen mass must not turn into a chemistry seed by omission."""
     saved = tmp_path / 'init_coupler.toml'
@@ -864,7 +866,7 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
     with pytest.raises(ValueError, match='O_kg_seed'):
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
-    saved.write_text('config_version = "3.3"\n')
+    saved.write_text('config_version = "3.4"\n')
     path.write_text('')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
@@ -881,7 +883,7 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
     def compare(old, old_mode, new, new_mode, set_source, set_mode):
         """Compare a saved law with the choices in a resume file."""
         record.write_text(
-            f'config_version = "3.3"\nplanet.fO2_source = "{old}"\n'
+            f'config_version = "3.4"\nplanet.fO2_source = "{old}"\n'
             f'planet.elements.O_mode = "{old_mode}"\n'
         )
         source = f'planet.fO2_source = "{new}"\n' if set_source else ''
@@ -911,7 +913,19 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
     compare()
 
 
-@pytest.mark.parametrize('header', ['', 'config_version = "3.4"\n'])
+@pytest.mark.parametrize('version', ['3.3', CURRENT_CONFIG_VERSION])
+def test_a_record_without_oxygen_settings_uses_the_budget(tmp_path, version):
+    """From 3.3 to the current version an omitted source means the free oxygen budget."""
+    (tmp_path / 'init_coupler.toml').write_text(f'config_version = "{version}"\n')
+    request = tmp_path / 'request.toml'
+    request.write_text('')
+    fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    with pytest.raises(ValueError, match='from_O_budget') as exc:
+        fo2_start.check_resume_oxygen(_config(source='user_constant'), request, tmp_path)
+    assert 'O_mode' not in str(exc.value)
+
+
+@pytest.mark.parametrize('header', ['', 'config_version = "9.9"\n'])
 def test_recorded_oxygen_choices_do_not_need_a_version(tmp_path, header):
     """The version supplies missing values only."""
     saved = tmp_path / 'init_coupler.toml'
@@ -953,7 +967,7 @@ def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, key, value):
     saved = tmp_path / 'init_coupler.toml'
     request = tmp_path / 'request.toml'
     request.write_text('')
-    saved.write_text(f'config_version = "3.3"\nplanet.{key} = {value}\n')
+    saved.write_text(f'config_version = "3.4"\nplanet.{key} = {value}\n')
     with pytest.raises(ValueError, match='Cannot determine') as exc:
         fo2_start.check_resume_oxygen(_config(), request, tmp_path)
     message = str(exc.value).replace(str(saved), '')

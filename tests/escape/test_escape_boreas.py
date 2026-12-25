@@ -343,3 +343,32 @@ def test_bound_escape_level_scales_the_rate_with_the_clipped_area():
     r_off = bound_escape_level(config, hf_row, 5.0e8)
     assert r_off == pytest.approx(5.0e8, rel=1e-12)
     assert hf_row['esc_rate_total'] == pytest.approx(2.5e10, rel=1e-12)
+
+
+def test_the_split_of_the_boreas_rate_takes_the_mass_threshold_of_a_thin_atmosphere(
+    monkeypatch,
+):
+    """7e15 kg of H, C and N (1:3:1), below mass_thresh, with a stop at 0.001 bar: each element
+    reports its share of the bulk rate. The solver is a stand-in, so BOREAS is not needed."""
+    from unittest.mock import MagicMock
+
+    from proteus.escape import boreas as wrapper
+
+    cfg = read_config_object(Path('input/dummy.toml'))
+    cfg.escape.module, cfg.escape.boreas.fractionate = 'boreas', False
+    cfg.params.stop.escape.enabled, cfg.params.stop.escape.p_stop = True, 1.0e-3
+    out = {'regime': 'EL', 'Mdot': 1e8, 'cs': 1e6, 'RXUV': 7e8}
+    solver = MagicMock()
+    solver.MassLoss.return_value.compute_mass_loss_parameters.return_value = [out]
+    solver.Fractionation.return_value.execute.return_value = [out]
+    monkeypatch.setattr(wrapper, 'boreas', solver)
+    monkeypatch.setattr(wrapper, 'bound_escape_level', lambda config, hf_row, r: r)
+
+    row = _make_minimal_hf_row() | {f'{e}_kg_atm': 0.0 for e in element_list}
+    row.update(H_kg_atm=1.4e15, C_kg_atm=4.2e15, N_kg_atm=1.4e15)
+    row.update({f'esc_rate_{e}': 7.0 for e in element_list})  # rates of the step before
+    row.update(M_atm=7.0e15, R_int=6.284777e6, gravity=10.091238)
+    wrapper.run_boreas(cfg, row, {'output': '/tmp'})
+    assert row['esc_rate_total'] == pytest.approx(1.0e5, rel=1e-12)
+    rates = {e: row[f'esc_rate_{e}'] for e in ('H', 'C', 'N', 'S')}
+    assert rates == pytest.approx({'H': 2.0e4, 'C': 6.0e4, 'N': 2.0e4, 'S': 0.0}, rel=1e-12)

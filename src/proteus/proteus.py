@@ -614,12 +614,12 @@ class Proteus:
         so last step's request does not carry forward. Returns whether escape ran.
         """
         from proteus.escape.energy import warn_energy_ratio
-        from proteus.escape.wrapper import readable_total, run_escape
+        from proteus.escape.wrapper import clear_escape_rates, readable_total, run_escape
         from proteus.interior_struct.common import debit_escaped_mass
 
         if self.loops['total'] <= self.loops['init_loops'] + 2 or self.desiccated:
             self.interior_o.escape_dt_limit = np.inf
-            self.hf_row['esc_clamp_frac'] = 0.0
+            clear_escape_rates(self.hf_row)
             self.hf_row['esc_step_kg'] = 0.0
             self.hf_row['esc_energy_ratio'] = 0.0
             return False
@@ -649,7 +649,7 @@ class Proteus:
         return True
 
     def _save_orbit(self):
-        """Keep the satellite response with the snapshot for this helpfile row."""
+        """Keep the tidal response with the snapshot for this helpfile row."""
         from proteus.orbit.resume import save_orbit
 
         save_orbit(
@@ -1208,8 +1208,8 @@ class Proteus:
             )
             log.info('')
 
-            # Check if the planet is desiccated
-            self.desiccated = check_desiccation(self.config, self.hf_row)
+            # The check can differ at this row: without an atmosphere the mass threshold is lower.
+            self.desiccated = self.hf_row.get('desiccated') == 1.0
 
             # Restore the crystallization latch as the run set it: a row at or below
             # phi_crit sets it; an impact row clears it unless a partial re-melt left it solid.
@@ -1583,6 +1583,7 @@ class Proteus:
             # Handle volatile exchange
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
+            self.hf_row['desiccated'] = float(self.desiccated)
             self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
             try:
                 if self.desiccated:

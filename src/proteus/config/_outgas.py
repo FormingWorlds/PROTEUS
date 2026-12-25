@@ -455,10 +455,14 @@ class Outgas:
         With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio
         in the melt sets the offset. Dummy outgassing imposes no buffer.
     mass_thresh: float
-        Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
-        as absent. Escape sets a non-noble element whose reachable mass is below it to its
-        unreachable mass; noble gases are exempt. The steps on which this escape floor is
-        off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in
+        Minimum threshold for element mass [kg]. atmodeller leaves H, C, N or S at or
+        below it out of its solve and books them in the melt. Escape sets a non-noble
+        element whose reachable mass is below it to its unreachable mass; noble gases are
+        exempt. A run with a low
+        params.stop.escape.p_stop uses a lower threshold for a thin atmosphere
+        ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).
+        The steps on which this escape floor is off, and the exemption of O under
+        planet.fO2_source = 'from_O_budget', are in
         [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes).
         CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
@@ -513,6 +517,11 @@ class Outgas:
         solver's does. The layer scheme compacts each node with its own value; the front
         scheme takes their harmonic mean over the front, weighted by
         thickness.
+    trap_mixing: bool
+        Mix the volatiles buried in the mush of the layer scheme with each
+        other and with the magma ocean, with the eddy diffusivity of the
+        interior solver, after the drainage of each step. Off leaves the
+        drainage alone to move them. Used with `trap_mode = 'layers'` only.
     trap_n_front_min: int
         Fewest nodes a freezing front must span before its drainage is
         integrated rather than bounded above.
@@ -597,6 +606,7 @@ class Outgas:
         default=0.01, validator=[validators.gt(0.0), validators.lt(1.0)]
     )
     trap_mush_log10visc: float = field(default=-1.0)
+    trap_mixing: bool = field(default=True)
     trap_n_front_min: int = field(default=3, validator=validators.ge(2))
     trap_max_front_fraction: float = field(
         default=1.0, validator=[validators.gt(0.0), validators.le(1.0)]

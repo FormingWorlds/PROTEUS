@@ -244,8 +244,9 @@ def test_the_stop_names_mass_thresh_when_it_is_below_the_trace_minimum(tmp_path)
 
     config = make_config('from_O_budget')
     config.outgas.mass_thresh = 1.0e5
+    row = _trace_row(5.0e4) | {'H2O_bar': 1.0e-3}  # O took part in the last solve
     with pytest.raises(OxygenTraceSpent) as err:
-        calc_surface_pressures_atmodeller({'output': str(tmp_path)}, config, _trace_row(5.0e4))
+        calc_surface_pressures_atmodeller({'output': str(tmp_path)}, config, row)
     assert (err.value.o_kg, err.value.o_min) == (5.0e4, 1.0e5)
 
 
@@ -365,6 +366,29 @@ def test_the_trace_log_reads_the_oxygen_the_solve_sees(tmp_path, caplog):
     assert '5.000e+07' in caplog.text
     assert 'trace mass constraint' in caplog.text
     assert hf_row['O_kg_total'] == pytest.approx(1.5e8, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_the_trace_log_takes_the_threshold_of_the_atmosphere_before_the_solve(tmp_path, caplog):
+    """9e14 kg of O beside 1e18 kg of gas is below the threshold of the solve, 1e15 kg, also
+    when the solve leaves 1e17 kg of gas."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    config = make_config('from_O_budget')
+    config.outgas.mass_thresh = 1.0e16
+    config.params.stop.escape.p_stop = 1.0e-3
+    hf_row = _trace_row(9.0e14)
+    hf_row.update(M_atm=1.0e18, gravity=9.81, P_surf=0.0, atm_kg_per_mol=0.0)
+    with (
+        patch(
+            'proteus.outgas.wrapper._solve_chemistry',
+            side_effect=lambda d, c, row, **k: row.update(H2_kg_atm=1.0e17),
+        ),
+        caplog.at_level('INFO', logger='fwl.proteus.outgas.wrapper'),
+    ):
+        run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
+    assert hf_row['M_atm'] == pytest.approx(1.0e17, rel=1e-12)
+    assert '9.000e+14 kg, is at or below the mass threshold 1.0e+15 kg' in caplog.text
 
 
 @pytest.mark.unit

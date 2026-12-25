@@ -315,21 +315,24 @@ class Escape:
     step_max_frac: float
         Largest share of the escapable reservoir a single step may remove. The
         bulk rate is sized without reference to how much mass remains, so over
-        a long step it can ask for many times the reservoir.
+        a long step it can ask for many times the reservoir. The share is of the
+        whole escaping reservoir, so a light element that leaves alone can go
+        completely in one step.
 
         The default guards reduced compositions rather than limiting the grid.
         Measured on production cases, every one at IW-5 asks for more than it at
         some step and the worst for eighty times the reservoir, while cases from
         IW-1 to IW+5 stay under a thousandth of it and never meet the cap at
         all. A larger value lets one step take more of what is left, so a
-        reduced case draws its reservoir down in fewer and coarser steps. The
-        cap keeps binding at every setting in this range, because an unchanged
-        rate settles at ``max_frac / (1 - max_frac)``, which is above the cap
-        for every value it accepts.
+        reduced case draws its reservoir down in fewer and coarser steps. Each
+        step with escape also limits the next one to the time in which its rate
+        removes this share of the mass left, down to the floor that
+        ``step_dt_floor_frac`` sets. The first step with escape, or one on which
+        the rate jumps, can still ask for more; the cap holds that excess back.
     step_dt_floor_frac: float
-        How far below ``params.dt.minimum`` a capped step may shorten the next
-        one. The floor otherwise overrides the shortened step on 94 % of the
-        steps the cap binds on, leaving the reduction inert where it is needed.
+        How far below ``params.dt.minimum`` escape may shorten a step. Where the
+        rate asks for a step below this floor, the cap holds the loss back and it
+        takes longer than the rate gives.
     """
 
     module: str | None = field(

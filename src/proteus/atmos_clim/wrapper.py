@@ -547,7 +547,13 @@ def run_atmosphere(
         # Run AGNI
         # Initialise atmosphere struct
         no_atm = bool(atmos_o._atm is None)
-        if no_atm or update_stellar_spectrum:
+        # AGNI disables gas opacity on a transparent column. Allocate it again
+        # when the surface pressure returns to the full regime.
+        restore_column = (
+            getattr(atmos_o._atm, 'transparent', False)
+            and hf_row['P_surf'] >= config.atmos_clim.agni.psurf_thresh
+        )
+        if no_atm or update_stellar_spectrum or restore_column:
             log.debug('Initialise new atmosphere struct')
 
             # first run?
@@ -714,11 +720,14 @@ def write_atmosphere_snapshot(atmos_o: Atmos_t, config: Config, dirs: dict, hf_r
 
 def update_wtg_surf(hf_row: dict):
     """
-    Update WTG parameter.
+    Update WTG parameter [1]; 0 for a planet without gas, whose mean molar mass is 0.
 
     https://royalsocietypublishing.org/doi/full/10.1098/rspa.2016.0107
     """
 
+    if hf_row['atm_kg_per_mol'] == 0.0:
+        hf_row['wtg_surf'] = 0.0
+        return
     omega = 2 * pi / hf_row['axial_period']  # Angular rotation rate
     R_mix = const_R / hf_row['atm_kg_per_mol']  # Specific gas constant
     hf_row['wtg_surf'] = (R_mix * hf_row['T_surf']) ** 0.5 / (omega * hf_row['R_int'])
