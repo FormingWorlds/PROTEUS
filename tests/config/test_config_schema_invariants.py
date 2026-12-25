@@ -1267,8 +1267,7 @@ def test_parameterized_excludes_accretion_ignores_other_orbit_models(model):
 
 
 # ---------------------------------------------------------------------------
-# obliqua_orbit_needs_degree_two: sp0d reads the degree-2 scalar Imk2, and the
-# 1-D models apply degree-2 rates to every Love number that they select.
+# obliqua_orbit_needs_degree_two: these orbit models hold for the degree-2 tide only.
 # ---------------------------------------------------------------------------
 @pytest.mark.unit
 def test_obliqua_orbit_needs_degree_two_warns_but_passes_for_degree_two(caplog):
