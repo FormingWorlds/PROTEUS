@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from proteus.atmos_clim.gas_shell import shell_mass_factor
+from proteus.atmos_clim.gas_shell import agni_mass_factor, shell_mass_factor
 from proteus.outgas.binodal import apply_binodal_h2
 from proteus.outgas.calliope import construct_options
 from proteus.outgas.dummy import calc_surface_pressures_dummy
@@ -32,6 +32,7 @@ from proteus.outgas.mass_factor import (
 from proteus.outgas.wrapper import run_crystallized
 from proteus.utils.constants import const_G, const_R, element_list, gas_list
 from proteus.utils.coupler import ReadHelpfileFromCSV, ZeroHelpfileRow
+from tests.atmos_clim.test_gas_shell import agni_column
 
 from ._calliope_helpers import _element_mode_config, _surface_pressure_hf_row
 
@@ -77,14 +78,28 @@ def _row(**over):
         (_config(spherical=False), {}, 1.0),
         (_config(outgas='atmodeller'), {}, 1.0),
         (_config(outgas='dummy'), {}, 1.7),
+        (_config(atmos='janus'), {}, 1.0),
+        (_config(atmos='dummy'), {}, 1.0),
         (_config(), {'atm_extended': 1.0}, 1.0),
+        (_config(), {'atm_extended': math.nan}, 1.0),
         (_config(), {'atm_mass_factor': 0.0}, 1.0),
     ],
-    ids=['shell', 'switched-off', 'atmodeller', 'dummy', 'open-end', 'no-column-yet'],
+    ids=[
+        'shell',
+        'switched-off',
+        'atmodeller',
+        'simple-outgassing',
+        'janus-after-agni',
+        'simple-atmosphere-after-agni',
+        'open-end',
+        'unreadable-flag',
+        'no-column-yet',
+    ],
 )
 def test_factor_of_the_column_is_used_only_where_it_applies(config, column, expected):
     """The outgassing takes the factor of the last column, and 1 with the setting off, with
-    atmodeller, for a column without a clear end and before the first column."""
+    atmodeller, with an atmosphere module other than AGNI (also when a resumed row holds a
+    factor of AGNI), for a column without a clear end and before the first column."""
     row = _row(atm_mass_factor=1.7) | column
     assert column_factor(config, row) == pytest.approx(expected, rel=1e-15)
     update_mass_factor(config, row, initial=False)
@@ -102,6 +117,21 @@ def test_a_row_without_the_columns_reads_as_a_flat_layer():
     assert gas_gravity(row) == pytest.approx(GRAVITY, rel=1e-15)
     update_mass_factor(_config(), row, initial=True)
     assert row == before | {'atm_mass_factor_used': 1.0}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('key', ['atm_mass_factor', 'atm_mass_factor_used'])
+@settings(max_examples=30, deadline=None)
+@given(value=st.floats(max_value=0.0, exclude_max=True) | st.sampled_from([math.nan, math.inf]))
+@example(value=-1.0)
+def test_a_stored_factor_that_is_no_factor_stops_the_run(key, value):
+    """A negative or non-finite factor of a damaged helpfile would give negative or undefined
+    pressures. The step stops with the name of the column and leaves the row as it was."""
+    row = _row() | {key: value}
+    before = dict(row)
+    with pytest.raises(ValueError, match=key):
+        update_mass_factor(_config(), row, initial=False)
+    assert repr(row) == repr(before)
 
 
 @pytest.mark.physics_invariant
@@ -225,6 +255,36 @@ def test_pressure_settles_although_the_factor_is_one_row_late(mass_earth, mmw, p
     assert pressures[-1] < 0.9 * pressures[0]
     assert np.all(steps[5:] < 1e-4)
     assert np.all(steps[1:5] < 0.5 * steps[:4])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('p_flat, lam', [(5e3, 14.83), (5e4, 14.2), (5e4, 14.3)])
+def test_flag_does_not_alternate_at_its_limit(p_flat, lam):
+    """A light gas near the limit of the flag: at the lower pressure of the shell the gas
+    pulls less on itself, which puts the flag back on. The run then keeps one state, so the
+    pressure settles and does not swing by a factor of 1.4 in every second row."""
+    row = _row(P_surf=p_flat, P_vol=p_flat)
+    pressures = []
+    for _ in range(8):
+        update_mass_factor(_config(), row, initial=False)
+        pressures.append(row['P_surf'])
+        atmos, column_row = agni_column(p_ground=row['P_surf'] * 1e5, lam=lam)
+        row['atm_mass_factor'], row['atm_extended'] = agni_mass_factor(atmos, column_row | row)
+    assert pressures[3:] == pytest.approx([pressures[2]] * 5, rel=1e-3)
+    assert np.sum(np.abs(np.diff(np.log(pressures))) > 0.1) <= 2
+
+
+def test_resume_of_an_older_run_says_that_the_pressure_changes(caplog):
+    """A helpfile without the columns continues on the shell mass. The log names the change
+    of the law once, and stays silent when the run keeps the flat layer."""
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.mass_factor'):
+        for config in (_config(), _config(spherical=False), _config(atmos='janus')):
+            row = _row(atm_mass_factor=0.0, atm_mass_factor_used=0.0)
+            for _ in range(2):
+                update_mass_factor(config, row, initial=False)
+        update_mass_factor(_config(), _row(atm_mass_factor_used=0.0), initial=True)
+    assert len(caplog.records) == 1
+    assert 'spherical_mass = false' in caplog.text
 
 
 def test_h2_from_an_unmixed_melt_uses_the_mass_of_the_shell(monkeypatch):

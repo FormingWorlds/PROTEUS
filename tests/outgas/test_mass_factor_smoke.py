@@ -15,9 +15,12 @@ from scipy.integrate import solve_ivp
 from proteus.atmos_clim.gas_shell import shell_mass_factor
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.outgas.mass_factor import update_mass_factor
+from proteus.outgas.wrapper import run_outgassing
 from proteus.utils.constants import const_G, const_R, vol_gas_list
+from proteus.utils.coupler import ZeroHelpfileRow
 
 from ._from_o_budget_helpers import _earth_hf_row, _make_from_o_budget_config
+from .test_fo2_start_smoke import _assert_legend_clear
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
@@ -60,41 +63,40 @@ def _shell_mass(p_ground, row):
     return path.y[1, -1]
 
 
+def _config(spherical):
+    """CALLIOPE at 2 log units below the iron-wüstite buffer, below an AGNI atmosphere."""
+    config = _make_from_o_budget_config(fO2_shift_IW=-2.0)
+    config.atmos_clim.module = 'agni'
+    config.outgas.spherical_mass = spherical
+    return config
+
+
+def _column(row):
+    """Put the factor and the flag of the column above the row into it, as AGNI does."""
+    p = np.geomspace(row['P_surf'] * 1e5, P_TOP, 300)
+    p_over_rho = const_R * _temperature(p, p[0]) / row['atm_kg_per_mol']
+    row['atm_mass_factor'], extended = shell_mass_factor(
+        p, p_over_rho, row['R_int'], row['gravity'], R_HILL
+    )
+    assert not extended
+
+
 def _solve(h_budget, spherical):
     """Row after 8 steps of chemistry and column, each with the factor of the step before."""
-    config = _make_from_o_budget_config(fO2_shift_IW=-2.0)
+    config = _config(spherical)
     config.planet.fO2_source = 'user_constant'
-    config.outgas.spherical_mass = spherical
     row = _earth_hf_row() | {'H_kg_total': h_budget, 'T_magma': T_GROUND}
     for _ in range(8):
         update_mass_factor(config, row, initial=False)
         np.random.seed(1)
         calc_surface_pressures({'output': '/tmp/test'}, config, row)
-        p = np.geomspace(row['P_surf'] * 1e5, P_TOP, 300)
-        p_over_rho = const_R * _temperature(p, p[0]) / row['atm_kg_per_mol']
-        row['atm_mass_factor'], extended = shell_mass_factor(
-            p, p_over_rho, row['R_int'], row['gravity'], R_HILL
-        )
-        assert not extended
+        _column(row)
     return row
 
 
 def _gas_mass(row):
     """Gas mass [kg] of the chemistry solve."""
     return sum(row.get(f'{s}_kg_atm', 0.0) for s in vol_gas_list)
-
-
-def _assert_legend_clear(fig):
-    """No legend holds a point of a line and no 2 axis labels overlap, on the display."""
-    fig.canvas.draw()
-    top, low = (ax.yaxis.label.get_window_extent() for ax in fig.axes)
-    assert not top.overlaps(low), 'axis labels overlap'
-    boxes = [ax.get_legend().get_window_extent() for ax in fig.axes if ax.get_legend()]
-    for ax in fig.axes:
-        for line in ax.get_lines():
-            xy = ax.transData.transform(np.column_stack(line.get_data()))
-            for b in boxes:
-                assert not any(b.contains(x, y) for x, y in xy), line.get_label()
 
 
 @pytest.mark.physics_invariant
@@ -132,3 +134,46 @@ def test_chemistry_holds_the_gas_mass_of_the_shell(validation_plot):
         return fig
 
     validation_plot(figure, 'outgas_mass_factor_calliope')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed_at', ['start', 'reference'])
+def test_run_starts_at_the_configured_fo2_of_the_shell(seed_at):
+    """The first row has no column, so it seeds the oxygen for a flat layer. The init rows
+    seed it again for the shell, which holds less gas pressure and here a fifth less oxygen.
+    The seed made last is then held. A start seed gives the configured offset of -2."""
+    config = _config(spherical=True)
+    config.params.resume = False
+    config.planet.elements.O_mode = 'ic_chemistry'
+    config.planet.elements.O_seed_at = seed_at
+    config.planet.elements.O_seed_T = 2173.0
+    config.outgas.solver_rtol, config.outgas.solver_atol = 1e-8, 1e-10
+    row = ZeroHelpfileRow() | _earth_hf_row(O_kg_total=0.0)
+    row |= {'H_kg_total': 1.0e22, 'T_magma': T_GROUND}
+    seeds, offsets = [], []
+    for step in range(6):
+        initial = step < 4
+        update_mass_factor(config, row, initial=initial)
+        np.random.seed(1)
+        run_outgassing({'output': '/tmp/test'}, config, row, initial=initial)
+        assert row['O_kg_total'] == pytest.approx(row['O_kg_seed'], rel=1e-12)
+        seeds.append(row['O_kg_seed'])
+        offsets.append(row['fO2_shift_IW_derived'])
+        _column(row)
+    assert row['atm_mass_factor_used'] > 1.4
+    assert seeds[1] < 0.9 * seeds[0]
+    assert seeds[2:4] == pytest.approx([seeds[1]] * 2, rel=1e-2)
+    assert seeds[4:] == [seeds[3]] * 2
+    held = _solve_with(config, row, seeds[0])
+    assert abs(offsets[-1] - held) > 0.05  # what the seed of the flat layer would give
+    if seed_at == 'start':
+        assert offsets[3:] == pytest.approx([-2.0] * 3, abs=1e-2)
+        assert abs(held + 2.0) > 0.05
+
+
+def _solve_with(config, row, seed):
+    """Offset from the iron-wüstite buffer [dex] of ``row`` with the oxygen budget ``seed``."""
+    row = row | {'O_kg_seed': seed, 'O_kg_total': seed}
+    np.random.seed(1)
+    run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
+    return row['fO2_shift_IW_derived']

@@ -19,6 +19,7 @@ from scipy.integrate import quad
 
 from proteus.atmos_clim.gas_shell import agni_mass_factor, shell_mass_factor
 from proteus.utils.constants import const_G, const_R
+from tests.outgas.test_lid_seal import _assert_legend_clear
 
 pytest.importorskip('hypothesis')
 
@@ -56,17 +57,6 @@ def adiabat(p_ground: float, t_ground: float, t_top: float, mmw: float, kappa: f
     """Pressure [Pa] and p/rho [J kg-1] of an ideal gas on an adiabat above ``t_top`` [K]."""
     p = np.geomspace(p_ground, 1.0, 400)
     return p, const_R * np.maximum(t_ground * (p / p_ground) ** kappa, t_top) / mmw
-
-
-def _assert_legend_clear(fig):
-    """No legend holds a point of a line, in display coordinates."""
-    fig.canvas.draw()
-    boxes = [ax.get_legend().get_window_extent() for ax in fig.axes if ax.get_legend()]
-    for ax in fig.axes:
-        for line in ax.get_lines():
-            xy = ax.transData.transform(np.column_stack(line.get_data()))
-            for b in boxes:
-                assert not any(b.contains(x, y) for x, y in xy), line.get_label()
 
 
 @pytest.mark.physics_invariant
@@ -176,12 +166,43 @@ def test_flag_marks_a_mass_that_follows_the_end_of_the_shell():
 def test_unbound_gas_gives_the_flat_mass_and_the_flag():
     """Gas with fewer than 4 scale heights per radius at every level has no static shell, and
     a Hill radius inside the planet leaves no room for one: factor 1, flagged."""
-    assert one_temperature(3.0) == (1.0, True)
+    assert one_temperature(3.0) == one_temperature(3.999) == (1.0, True)
     p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 90.0)
     for r_max in (0.5 * R_EARTH, R_EARTH, float('nan')):
         assert shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, r_max) == (1.0, True)
     bound, flag = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
     assert bound > 1.04 and not flag
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lam', [4.0, 4.0001, 4.001, 4.01, 4.1, 5.0])
+def test_barely_bound_gas_gets_the_flag(lam):
+    """At 4 scale heights per radius the bound shell has no thickness and holds almost no gas.
+    Its factor near 0 would multiply the pressure by up to 1e4, so the column has the flag."""
+    factor, extended = one_temperature(lam)
+    assert extended
+    assert 0.0 < factor <= 1.0
+
+
+@pytest.mark.physics_invariant
+def test_factor_holds_a_thin_warm_layer_between_two_steps():
+    """A layer of 0.08 e-folds with twice the scale height adds 0.7 % to the mass. The
+    integral must sample each level of the column and not step over it."""
+    x = np.unique(np.r_[np.linspace(0.0, 30.0, 61), 0.81, 0.85, 0.89])
+    warm = np.interp(x, [0.81, 0.85, 0.89], [1.0, 2.0, 1.0])
+    p_over_rho = STRONG_G * R_EARTH / 17.0 * warm
+    factor, _ = shell_mass_factor(1e8 * np.exp(-x), p_over_rho, R_EARTH, STRONG_G, 1e12)
+
+    def radius(v):  # ground radius over the radius, by the area under p/rho
+        inner = np.clip(v, 0.81, 0.89)
+        area = quad(lambda u: np.interp(u, [0.81, 0.85, 0.89], [0.0, 1.0, 0.0]), 0.81, inner)
+        return 1.0 - (v + area[0]) / 17.0
+
+    grid = np.linspace(0.0, 12.0, 4001)
+    weight = np.array([radius(v) ** -4 for v in grid]) * np.exp(-grid)
+    assert factor == pytest.approx(np.trapezoid(weight, grid), rel=3e-4)
+    plain = one_temperature(17.0)[0]
+    assert factor / plain - 1.0 > 5e-3
 
 
 @pytest.mark.physics_invariant
@@ -252,6 +273,54 @@ def test_agni_column_gives_the_mass_of_its_own_density():
 
 
 @pytest.mark.physics_invariant
+def test_agni_column_uses_the_state_of_each_level():
+    """A column whose temperature and molar mass both fall with height, ground last. The
+    factor equals the integral of the same profile, and not that of a column upside down, of
+    one temperature or of one molar mass."""
+    edge = np.geomspace(1.0, 1e8, 401)
+    centre = np.sqrt(edge[1:] * edge[:-1])
+
+    def temp(p):
+        return 600.0 + 2400.0 * (p / 1e8) ** 0.25
+
+    def mmw(p):
+        return 0.004 + 0.006 * (p / 1e8) ** 0.1
+
+    atmos, row = agni_column(
+        p=centre,
+        pl=edge,
+        tmp=temp(centre),
+        tmpl=temp(edge),
+        n=400,
+        layer_ρ=centre * mmw(centre) / (const_R * temp(centre)),
+    )
+    factor, _ = agni_mass_factor(atmos, row)
+    p = np.geomspace(1e8, 1.0, 2000)
+
+    def shell(p_over_rho):
+        return shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)[0]
+
+    assert factor == pytest.approx(shell(const_R * temp(p) / mmw(p)), rel=2e-4)
+    for wrong in (
+        temp(p[::-1]) / mmw(p[::-1]),
+        temp(1e8) / mmw(p),
+        temp(p) / mmw(1e8),
+    ):
+        assert abs(shell(const_R * wrong) / factor - 1.0) > 5e-3
+
+
+@pytest.mark.parametrize('bad', [float('nan'), 0.0, -1.0], ids=['nan', 'zero', 'negative'])
+def test_column_with_a_density_that_is_no_density_keeps_the_row(bad, caplog):
+    """A density that is not positive and finite gives no mass. The row keeps the factor of
+    the last column, and the log names the cause."""
+    atmos, row = agni_column()
+    atmos.layer_ρ[20] = bad
+    with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
+        assert agni_mass_factor(atmos, row) is None
+    assert 'density' in caplog.text
+
+
+@pytest.mark.physics_invariant
 def test_agni_gravity_and_layer_masses_do_not_enter():
     """AGNI stores a lower limit of the gravity and masses with the rotation in them where a
     layer is not bound; the factor stays the one of the pressure, temperature and density."""
@@ -275,19 +344,35 @@ def test_water_on_the_ground_keeps_the_flat_mass():
     assert 1.0 < whole < 1.001 < gas
 
 
-def test_transparent_column_keeps_the_row_and_a_lost_atmosphere_resets_it():
-    """A transparent column with gas leaves the last factor in the row, so the gas does not
-    cross the limit of the transparent solver in every step; without gas the factor is 1."""
-    atmos, row = agni_column(transparent=True)
-    assert agni_mass_factor(atmos, row) is None
-    row['P_surf'] = 0.0
-    assert agni_mass_factor(atmos, row) == (1.0, 0.0)
+@pytest.mark.physics_invariant
+def test_flag_goes_off_only_well_below_the_limit_that_sets_it():
+    """The pressure depends on the flag and the flag on the pressure. A column between half
+    the limit and the limit keeps the flag that the last column had."""
+    seen = {}
+    for lam in (14.0, 15.3, 17.0):
+        atmos, row = agni_column(lam=lam)
+        seen[lam] = [agni_mass_factor(atmos, row | {'atm_extended': f})[1] for f in (0.0, 1.0)]
+    assert seen == {14.0: [1.0, 1.0], 15.3: [0.0, 1.0], 17.0: [0.0, 0.0]}
 
 
-def test_extended_column_writes_the_flag_and_a_warning(caplog):
-    """A light, hot column whose mass depends on where it ends is flagged and logged once."""
+def test_column_without_a_solution_keeps_the_row_and_a_lost_atmosphere_resets_it():
+    """A transparent or rejected column with gas leaves the last factor in the row, so the gas
+    does not cross the limit of the transparent solver in every step. Without gas the factor
+    is 1, also when the column was rejected."""
+    for transparent, solved in ((True, True), (True, False), (False, False)):
+        atmos, row = agni_column(transparent=transparent)
+        assert agni_mass_factor(atmos, row, solved=solved) is None
+        row['P_surf'] = 0.0
+        assert agni_mass_factor(atmos, row, solved=solved) == (1.0, 0.0)
+
+
+def test_warning_names_a_column_that_becomes_extended(caplog):
+    """A light, hot column whose mass depends on where it ends is flagged. The log says so
+    when the flag goes on, and not again in the rows after."""
+    atmos, row = agni_column(lam=11.0)
     with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
-        factor, extended = agni_mass_factor(*agni_column(lam=11.0))
-    assert extended == pytest.approx(1.0, abs=0.0)
-    assert factor == pytest.approx(exact_factor(11.0), rel=2e-3)
+        for _ in range(3):
+            row['atm_mass_factor'], row['atm_extended'] = agni_mass_factor(atmos, row)
+    assert row['atm_extended'] == pytest.approx(1.0, abs=0.0)
+    assert row['atm_mass_factor'] == pytest.approx(exact_factor(11.0), rel=2e-3)
     assert len(caplog.records) == 1 and 'where it ends' in caplog.text

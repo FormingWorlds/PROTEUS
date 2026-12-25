@@ -7549,6 +7549,45 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     assert target.call_count >= 2 * rows
 
 
+def test_dummy_init_rows_seed_oxygen_anew_in_each_trial_after_a_new_mass_factor(tmp_path):
+    """A new gas mass factor clears the oxygen seed of an init row. The trial structures of
+    that row then each seed it anew, as on the first row, so the seed fits the last one."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    p.config.interior_struct.module = 'dummy'
+    new, fresh = [], {}
+
+    def _factor(config, row, initial):
+        new.clear()
+        if p.loops['total'] in (0, 2):
+            row['O_kg_seed'] = 0.0
+
+    def _solve(dirs, config, row, initial):  # makes a new seed when the row holds none
+        if not row.get('O_kg_seed'):
+            new.append(1.0e21)
+            row['O_kg_seed'] = 1.0e21
+
+    def _trials(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
+        solve_inventory()
+        solve_inventory()
+        fresh[p.loops['total']] = len(new)
+        return [0.0]
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.interior_struct.dummy.equilibrate_dummy_structure', side_effect=_trials),
+        patch('proteus.outgas.mass_factor.update_mass_factor', side_effect=_factor),
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', side_effect=_solve),
+        patch('proteus.outgas.wrapper.calc_target_elemental_inventories'),
+        patch('proteus.interior_struct.dummy.check_planet_mass'),
+        patch('proteus.interior_struct.dummy.rescale_mantle_split'),
+        patch('proteus.orbit.wrapper.refresh_mass_dependent_orbit'),
+        stop_at_loop=5,
+    )
+    assert p.loops['init_loops'] >= 3
+    # The first solve of the row and both trials
+    assert fresh == {n: 3 if n in (0, 2) else 0 for n in range(p.loops['init_loops'] + 1)}
+
+
 @pytest.mark.parametrize(
     'resume, struct', [(True, 'dummy'), (True, 'spider'), (False, 'dummy')]
 )

@@ -3162,22 +3162,26 @@ def test_run_agni_clip_disabled_leaves_the_level_alone(monkeypatch):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('case', ['converged', 'rejected', 'fill-value', 'transparent'])
+@pytest.mark.parametrize(
+    'case', ['converged', 'rejected', 'fill-value', 'transparent', 'fill-value without gas']
+)
 def test_run_agni_reports_the_gas_mass_of_a_converged_column_only(monkeypatch, case):
     """The mass factor of the shell comes from a converged, physical column. A rejected
     column, one at the AGNI fill value and a transparent one with gas report none, so the
-    row keeps the factor of the last converged column."""
+    row keeps the factor of the last converged column. Without gas the factor is always 1."""
     atmos = _make_run_agni_atmos(transparent=case == 'transparent')
     atmos.pl, atmos.p_boa = [5e2, 1e4, 1e7], 1e7  # the ground pressure of the row
     config = _make_run_agni_config(solve_energy=True)
     hf_row = _clip_test_hf_row() | {'hill_radius': 1.5e9}
+    if case == 'fill-value without gas':
+        hf_row['P_surf'] = 0.0
     monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
     monkeypatch.setattr(
         agni_mod, '_solve_energy', lambda atm, *a, **kw: (atm, case != 'rejected')
     )
     monkeypatch.setattr(agni_mod, '_solve_transparent', lambda atm, *a, **kw: atm)
-    reason = 'fill value' if case == 'fill-value' else ''
+    reason = 'fill value' if case.startswith('fill-value') else ''
     monkeypatch.setattr(agni_mod, 'nonphysical_column', lambda *a: reason)
 
     dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
@@ -3187,6 +3191,8 @@ def test_run_agni_reports_the_gas_mass_of_a_converged_column_only(monkeypatch, c
         # A steam-like gas at 1000 K on an Earth holds about 3 % more than a flat layer
         assert 1.01 < output['atm_mass_factor'] < 1.05
         assert output['atm_extended'] == 0.0
+    elif case == 'fill-value without gas':
+        assert (output['atm_mass_factor'], output['atm_extended']) == (1.0, 0.0)
     else:
         assert not keys
     assert output['agni_converged'] is (case != 'rejected')

@@ -373,6 +373,20 @@ def test_estimate_escape_returns_inf_when_pressure_flat():
     assert _estimate_escape(hf_all_high, i1=-2, i2=-1) == np.inf
 
 
+@pytest.mark.physics_invariant
+def test_estimate_escape_ignores_a_change_of_the_mass_factor():
+    """A new gas mass factor moves the pressure and no gas. Only the pressure times the
+    factor in use follows the gas mass, so a factor of 1.5 at constant mass is no escape."""
+    hf_all = _long_hf(n_rows=4, p_surf=3.0e3)
+    hf_all['atm_mass_factor_used'] = 1.0
+    hf_all.loc[3, ['P_surf', 'atm_mass_factor_used']] = 2.0e3, 1.5
+    assert _estimate_escape(hf_all, i1=-2, i2=-1) == np.inf
+    # A tenth of the gas lost over the same step is seen, at 9 steps to the end
+    hf_all.loc[3, 'P_surf'] = 1.8e3
+    step = hf_all['Time'].iloc[-1] - hf_all['Time'].iloc[-2]
+    assert _estimate_escape(hf_all, i1=-2, i2=-1) == pytest.approx(9.0 * step, rel=1e-9)
+
+
 def test_estimate_escape_extrapolates_to_zero_pressure():
     """Linear extrapolation: P drops from 2e5 to 1e5 Pa in 1000 yr,
     so time to P=0 is 1000 yr (slope = -100 Pa/yr; -P2 / slope).
