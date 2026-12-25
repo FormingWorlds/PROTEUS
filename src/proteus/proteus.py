@@ -627,7 +627,6 @@ class Proteus:
             self.interior_o.escape_dt_limit = np.inf
             clear_escape_rates(self.hf_row)
             self.hf_row['esc_step_kg'] = 0.0
-            self.hf_row['esc_energy_ratio'] = 0.0
             return False
         PrintHalfSeparator()
         stop = self.config.params.stop.solid
