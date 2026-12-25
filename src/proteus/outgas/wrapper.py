@@ -558,6 +558,8 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     hf_row['fO2_shift_uncertainty'] = np.nan
     hf_row['outgas_called'] = 1.0
     was_miscible = hf_row.get('H2_miscible', 0.0)
+    # CALLIOPE writes -1 for a fallback, atmodeller 0 where it does not solve
+    hf_row['outgas_converged'] = 1.0
 
     # The solve rewrites every `_kg_solid` column, so trapped and kept condensed mass
     # are withheld and put back; with the layer scheme it sees the ocean melt alone.
