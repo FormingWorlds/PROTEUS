@@ -340,16 +340,19 @@ class _MaskedEOS(tables._FakeEOS):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('limited_by', ['mask', 'table'])
+@pytest.mark.parametrize('limited_by', ['mask', 'table', 'table_without_masks'])
 def test_a_superheat_above_the_entropy_table_stops_the_start(
     tmp_path, monkeypatch, process, limited_by
 ):
     """The start entropy must be a state of the melt at the surface: above the last valid entropy
     of the table at 1 bar the tables hold filled cells of one temperature. The same holds above
-    the end of the table. The error names the superheat at the last valid entropy."""
+    the end of the table, also for a table set without validity masks. The error names the
+    superheat at the last valid entropy."""
     monkeypatch.setattr(common, '_load_entropy_eos', lambda folder: _MaskedEOS())
     end = 2400.0 if limited_by == 'mask' else 1700.0
     monkeypatch.setattr(_MaskedEOS, 'S_max', tables.S_MAX if limited_by == 'mask' else end)
+    if limited_by == 'table_without_masks':
+        monkeypatch.setattr(_MaskedEOS, 'domain', None)
     possible = tables.A * end + tables.T0 - tables.L0 - (tables.L1 - tables.B) * 1.0
     row = {'P_cmb': 1.0e9}
 
