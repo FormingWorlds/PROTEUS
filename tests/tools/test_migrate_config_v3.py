@@ -187,6 +187,7 @@ def test_the_steps_of_the_tool_match_the_loader():
             valid_config_version(None, None, old)
         pins = mig.pins_from(old)
         assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
+        assert pins['outgas.spherical_mass'] is False
         assert not [path for path in pins if path not in str(excinfo.value)]
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
 
@@ -199,8 +200,10 @@ def test_stated_values_are_never_replaced():
         '[escape.zephyrus]\nscheme = "dispatcher"\n'
         '[atmos_clim]\np_top = 2e-4\nspectral_group = "Dayspring"\nspectral_bands = "16"\n'
         '[atmos_clim.agni]\npsurf_thresh = 0.01\nconduction = true\n'
+        '[outgas]\nspherical_mass = true\n'
     )
     assert mig.migrate(doc) == []
+    assert doc['outgas']['spherical_mass'] is True
     assert doc['planet']['fO2_source'] == 'from_O_budget'
     assert doc['escape']['zephyrus']['scheme'] == 'dispatcher'
     assert doc['atmos_clim']['p_top'] == pytest.approx(2.0e-4, rel=1e-12)
@@ -413,9 +416,9 @@ def test_version_error_names_the_old_limit(tmp_path, version):
     with pytest.raises(ValueError, match='migrate_config_v3.py.*psurf_thresh = 0.1 '):
         read_config_object(_write(tmp_path, f'config_version = "{version}"\n'))
     current = _write(tmp_path, 'config_version = "3.4"\n', name='current.toml')
-    assert read_config_object(current).atmos_clim.agni.psurf_thresh == pytest.approx(
-        1e-4, rel=1e-12
-    )
+    config = read_config_object(current)
+    assert config.atmos_clim.agni.psurf_thresh == pytest.approx(1e-4, rel=1e-12)
+    assert config.outgas.spherical_mass is True
 
 
 @pytest.mark.parametrize(

@@ -541,7 +541,9 @@ def test_every_chili_config_resolves_the_atmosphere_as_the_submitted_runs():
     files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
     assert len(files) == 14
     for path in files:
-        atm = _read_config(str(path)).atmos_clim
+        config = _read_config(str(path))
+        assert config.outgas.spherical_mass is False, path.name
+        atm = config.atmos_clim
         assert atm.num_levels == 45, path.name
         assert atm.p_top == pytest.approx(1e-4, rel=1e-12), path.name
         assert atm.agni.psurf_thresh == pytest.approx(0.1, rel=1e-12), path.name

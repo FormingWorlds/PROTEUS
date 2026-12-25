@@ -1358,6 +1358,15 @@ def test_agni_solver_keeps_its_2_0_jacobian_and_linesearch_when_migrated():
     assert flat_explicit['atmos_clim.agni.ls_default'] == 1
 
 
+def test_a_migrated_config_keeps_the_gas_mass_of_a_flat_layer():
+    """2.0 took a flat layer for the gas mass above the ground. The 3.4 default takes the
+    shell of the AGNI column, so a migrated config pins it off."""
+    v3_defaults, _ = _v3()
+    assert v3_defaults['outgas.spherical_mass'] is True
+    flat, _ = _translate(_minimal_spider_v2())
+    assert flat['outgas.spherical_mass'] is False
+
+
 def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():
     """2.0 always ran VULCAN with vertical advection at updraft_const. The 3.0
     default turns it off, so a migrated config pins it on and keeps a nonzero
