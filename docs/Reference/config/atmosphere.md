@@ -275,7 +275,7 @@ Cross-field constraints enforced when the config file loads:
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
 - Refuse coupled chemistry, and automatic chemistry without a module.
-- AGNI combines `convection_moist` only with `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = "s"`, and `convection_kstop` only with `convection_moist = true`.
+- AGNI combines `convection_moist = true` only with `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = "s"`, and `convection_kstop` only with `convection_moist = true`.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
 - Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.

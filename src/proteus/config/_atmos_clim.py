@@ -222,7 +222,7 @@ def valid_agni(instance, attribute, value):
 
 
 def valid_moist_convection(instance, attribute, value):
-    """AGNI combines `convection_moist` only with `convection = true`, `rainout = true`,
+    """AGNI combines `convection_moist = true` only with `convection = true`, `rainout = true`,
     `latent_heat = false` and `mlt_criterion = "s"`, and `convection_kstop` only with
     `convection_moist = true`."""
     if instance.module != 'agni':

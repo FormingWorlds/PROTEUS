@@ -122,9 +122,16 @@ def test_the_rules_between_the_moist_convection_options_are_listed(schema):
     options that must fit them, so a reader finds it without a failed config load."""
     rules = [c for c in schema['constraints'] if 'agni.convection_kstop' in c['touches']]
     assert len(rules) == 1
-    needs = {'convection_moist', 'convection', 'rainout', 'latent_heat', 'mlt_criterion'}
+    needs = {
+        'convection_moist': 'true',
+        'convection': 'true',
+        'rainout': 'true',
+        'latent_heat': 'false',
+        'mlt_criterion': '"s"',
+    }
     assert {f'agni.{name}' for name in needs} <= set(rules[0]['touches'])
-    assert 'convection_moist' in rules[0]['doc']
+    unstated = [n for n, v in needs.items() if f'`{n} = {v}`' not in rules[0]['doc']]
+    assert unstated == []
 
 
 def test_post_init_cross_field_checks_are_listed(schema, monkeypatch):
