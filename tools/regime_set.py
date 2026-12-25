@@ -524,8 +524,7 @@ def event_index(case, frame):
     else:
         mask = frame.Phi_global < 0.4
     indices = np.flatnonzero(mask)
-    # The restart is 4 steps before the event and needs 5 rows, 3 of them at age 0.
-    if not len(indices) or indices[0] <= 5:
+    if not len(indices):
         raise ValueError(f'no usable event for case {case}')
     return int(indices[0])
 
@@ -872,6 +871,9 @@ def prepare(config, case):
     if code not in (10, 13, 15):
         raise ValueError(f'control failed: {code}')
     index = event_index(case, track)
+    # The restart is 4 steps before the event and needs 5 rows, 3 of them at age 0.
+    if index < 6:
+        raise ValueError(f'event of case {case} comes at step {index}, before step 6')
     if case == 21:
         timeline = pd.read_csv('impact.csv', dtype={'time': float})
         timeline.loc[0, 'time'] = float(track.Time[index])
@@ -1058,8 +1060,8 @@ def submission_plan(args):
         (path,) = INPUT.glob(f'{case:02}_*.toml')
         if (case in EVENTS) != args.prepare:
             raise ValueError('submit late cases separately with --prepare')
-        if args.restart and (case not in (1, 4, 9, 17) or args.restart < 1):
-            raise ValueError('restart variants require a positive step in 1, 4, 9 or 17')
+        if args.restart and (case not in (1, 4, 9, 17) or args.restart < 2):
+            raise ValueError('restart variants require step 2 or later in 1, 4, 9 or 17')
         key = case_key(args, case)
         folder = args.ledger / f'{key}-s{args.seed}'
         name = f'{args.ledger.name}-{folder.name}-{uuid.uuid4().hex[:12]}'
