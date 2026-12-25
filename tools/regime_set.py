@@ -524,7 +524,8 @@ def event_index(case, frame):
     else:
         mask = frame.Phi_global < 0.4
     indices = np.flatnonzero(mask)
-    if not len(indices) or indices[0] <= 4:
+    # The restart is 4 steps before the event and needs 5 rows, 3 of them at age 0.
+    if not len(indices) or indices[0] <= 5:
         raise ValueError(f'no usable event for case {case}')
     return int(indices[0])
 

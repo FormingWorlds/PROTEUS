@@ -200,7 +200,8 @@ Submit 10, 11, 15, 18, 20 and 21 separately from the other cases. Add
 `--prepare` to the submission. A control run locates the event. The tool
 replays the input to 4 advances before the event, then resumes from the
 saved files. For 21 it schedules the impact from `impact.csv` at the first
-control row below 40% melt. An absent event fails the check. Regenerate
+control row below 40% melt. An absent event, or an event in the first 5 steps,
+fails the check: PROTEUS needs 5 rows to resume, and 3 of them have age 0. Regenerate
 these states on the target installation whenever the model or tables change.
 
 For case 20, the tool reads the satellite file from the target checkout.
@@ -257,15 +258,18 @@ escape radius `R_xuv` at the Hill radius, and a restart shortly before the
 update. It does not test a partly solid mantle, because the melt fraction
 stays above 0.999 in the 12 steps. It also does not test a minimum of the
 planet radius, the loss of the atmosphere by escape, or the approach to
-radiative balance. The event lies before 6,486 yr, because the atmosphere solve
-at that age failed in the trial runs.
+radiative balance. The control run ends well before 6,486 yr, because the
+atmosphere solve at that age failed in the trial runs.
 
-Check `atm_converged` in the first rows of the control before you use a result of
-case 18. In 2 starts the first atmosphere solves failed on a time limit of 900 s,
-which PROTEUS does not set. These rows lost 1.6 to 3.5 MW m⁻², against
-0.08 MW m⁻² after a converged solve of the same start. The first update that
-shrinks the planet then came at 122 yr, and the restart failed because it had too
-few rows.
+Check `atm_converged` in the first rows of `control/runtime_helpfile.csv` before you
+use a result of case 18; −1 marks a failed solve. The collector does not fetch this
+file, so read it in the job folder on the cluster. In 2 trial starts with a time
+limit of 900 s for each AGNI attempt, the first 8 and 9 rows of the control failed,
+most attempts on that limit. These rows lost 1.6 to 3.5 MW m⁻². A converged solve
+at the same initial temperature gives 0.08 MW m⁻². The planet therefore cooled too
+fast and shrank at 122 yr, in step 5, which is too early for a restart. PROTEUS
+limits the number of steps of an attempt, not its time, and case 18 has no start
+with this step limit alone.
 
 No case reaches model times of 1e10 yr. The unit test
 `test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of
