@@ -53,7 +53,7 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 
 **How to read the plot.** The x-axis is the time since the loss began, in years. The upper panel shows the gas that is lost, in 10$^{22}$ kg. The lower panel shows the power ratio: the power that the loss needs over the power of star and interior. Circles are the run with the limit, and squares the run without it. A pass means that the circles reach the dotted line of the upper panel between 30 and 130 years, and never lie above 1 in the lower panel. With the limit the gas lasts 67 years. Without it the gas is gone after 11 years, and 10 of them are the first time step of the loss.
 
-**Known limit.** The test reads stored steps and does not run the interior or the radiative transfer again. In the run the interior does not lose the heat that lifts the gas, so the loss is an upper bound. The run has 1 planet on a circular orbit.
+**Known limit.** The test reads stored steps and does not run the interior or the radiative transfer again. In the run the interior does not lose the heat that lifts the gas, so the gas leaves too fast. The run has 1 planet on a circular orbit.
 
 ??? info "Test details"
     - Reference: first law of a steady stream, with the potential of planet and star of Erkaev et al. (2007), for each step; an estimate from the first step for the time.
