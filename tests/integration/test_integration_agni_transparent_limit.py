@@ -566,13 +566,14 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
             """Net downward starlight at the top in AGNI, and `sigma * T_eqm**4` [W m-2]."""
             cfg.orbit.zenith_angle, cfg.orbit.s0_factor = angle, s0_factor
             hf_row = _make_hf_row(300.0) | {'F_ins': 1361.0, 'albedo_pl': 0.3}
-            update_equilibrium_temperature(hf_row, cfg)
+            star_row = dict(hf_row)  # AGNI does not see this T_eqm
+            update_equilibrium_temperature(star_row, cfg)
             atmos = init_agni_atmos(dirs, cfg, hf_row, '')
             try:
                 atmos = update_agni_atmos(atmos, hf_row, dirs, cfg)
-                assert bool(atmos.transparent)
+                assert atmos.transparent
                 atmos, _ = run_agni(atmos, 1, dirs, cfg, hf_row, write_data=False)
-                return atmos.flux_d_sw[0] - atmos.flux_u_sw[0], _grey_law(hf_row['T_eqm'])
+                return atmos.flux_d_sw[0] - atmos.flux_u_sw[0], _grey_law(star_row['T_eqm'])
             finally:
                 deallocate_atmos(atmos)
 

@@ -94,7 +94,7 @@ A separate test checks the pressure grid at the [transparent limit](../../Explan
 
 **What it tests.** The test gives AGNI a stellar flux of 1361 W m$^{-2}$, a planet albedo (`albedo_pl`) of 0.3 and a transparent column above a black surface, which absorbs all the light that enters. It solves the column at zenith angles of 0°, 48.19°, 54.74° and 75°, each with a scale factor `s0_factor` of 0.375 and 0.25. At each pair the net downward starlight at the top must equal $\sigma T_\mathrm{eqm}^4$, with $\sigma$ the Stefan-Boltzmann constant, and it must fall as the angle grows. The case does not cover a gas or a surface that reflects light.
 
-**How we know the right answer.** The planet catches light on a disk and has the area of a sphere, so the mean over the planet is 1/4 of 1361 × 0.7 = 952.7 W m$^{-2}$, which is 238.2 W m$^{-2}$. The default pair, 48.19° and 0.375, must give this value. At other angles the light spreads over a larger area, and the flux falls with the cosine.
+**How we know the right answer.** The planet catches light on a disk and has the area of a sphere, so the mean over the planet is 1/4 of 1361 × 0.7 = 952.7 W m$^{-2}$, which is 238.175 W m$^{-2}$. The default pair, 48.19° and 0.375, must give this value. At other angles the light spreads over a larger area, and the flux falls with the cosine.
 
 **Why it matters.** AGNI calculates the cooling of the planet from this flux, and [escape](../../Explanations/model.md#how-much-starlight-the-planet-absorbs) decides from `T_eqm` whether the atmosphere boils off.
 

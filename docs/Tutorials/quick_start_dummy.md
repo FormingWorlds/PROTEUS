@@ -148,16 +148,19 @@ series. Key columns:
 
     ```python
     from math import cos, radians
+    from proteus.utils.constants import const_sigma
 
     row = df.iloc[-1]
     share = 0.375 * cos(radians(48.19))  # orbit.s0_factor and orbit.zenith_angle
     starlight = row['F_ins'] * (1 - row['albedo_pl']) * share  # W m-2
-    print(round(starlight, 1), round((starlight / 5.67e-8) ** 0.25, 1), round(row['T_eqm'], 1))
+    temperature = (starlight / const_sigma) ** 0.25  # K
+    print(round(starlight, 1), round(temperature, 1), round(row['T_eqm'], 1))
     ```
 
     It prints 1231.2 W m$^{-2}$, the blue dashed line of panel (a), and 383.9 K twice.
     To heat the column like the mean day side, set `orbit.s0_factor = 0.75` and run again.
-    With 0.75 in the line `share` too, both temperatures are 456.5 K.
+    Read the table of the new run folder into `df` and put 0.75 in the line `share`: both
+    temperatures are then 456.5 K.
 
 ## Next steps
 

@@ -126,7 +126,7 @@ def test_planck_wav_hemispheric_integration_multiplies_by_pi():
         (54.7356103172, 0.4330127019, 0.25, 1e-9),  # planet mean at arccos(1/sqrt 3)
         (0.0, 1.0, 1.0, 1e-15),  # point below the star
         (60.0, 1.0, 0.5, 1e-15),  # day side mean of a planet that keeps 1 face to the star
-        (89.0, 1.0, 0.0174524064, 1e-8),  # star near the horizon
+        (89.9, 1.0, 0.00174532836590, 1e-11),  # star near the horizon
     ],
 )
 def test_absorbed_stellar_flux_gives_the_share_of_the_geometry(
@@ -136,8 +136,8 @@ def test_absorbed_stellar_flux_gives_the_share_of_the_geometry(
     orbit = Orbit(zenith_angle=zenith_angle, s0_factor=s0_factor)
     absorbed = phys_mod.absorbed_stellar_flux(1361.0, 0.3, orbit)
     assert absorbed == pytest.approx(1361.0 * 0.7 * share, rel=tol)
-    # Rows of a run, as in the flux plots: half the flux and half of 1 - albedo in the 2nd.
+    # Rows of a run, as in the flux plots: the 2nd has half the flux and half of 1 - albedo.
     rows = phys_mod.absorbed_stellar_flux(
-        np.array([1361.0, 680.5]), np.array([0.3, 0.65]), orbit
+        np.array([1361.0, 680.5, 0.0]), np.array([0.3, 0.65, 0.3]), orbit
     )
-    np.testing.assert_allclose(rows, [absorbed, absorbed / 4], rtol=1e-14)
+    np.testing.assert_allclose(rows, [absorbed, absorbed / 4, 0.0], rtol=1e-14)

@@ -31,9 +31,9 @@ def absorbed_stellar_flux(F_ins, albedo_pl, orbit):
     """Stellar flux [W m-2] that the atmosphere column absorbs, per unit area of the planet.
 
     ``F_ins * (1 - albedo_pl) * s0_factor * cos(zenith_angle)``. The product of the last
-    2 factors is the share of ``F_ins`` that the column gets: 1/4 is the mean over the whole
-    planet (disk over sphere). Light that the gas or the surface reflects in the atmosphere
-    module, on top of ``albedo_pl``, is not taken off.
+    2 factors is the share of the geometry: 1/4 is the mean over the whole planet (disk over
+    sphere). ``albedo_pl`` is the only reflection in this flux; light that the gas or the
+    surface reflects in the atmosphere module is not taken off.
 
     Parameters
     ----------
