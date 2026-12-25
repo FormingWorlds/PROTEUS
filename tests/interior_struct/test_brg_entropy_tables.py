@@ -154,9 +154,9 @@ def test_aragog_reads_the_solidus_at_the_written_solidus(tables, validation_plot
 
         fig, ax = plt.subplots(figsize=(6.5, 4.2))
         for name, e in error.items():
-            # The largest error of each 100 pressures, at the pressure where it occurs.
-            largest = e.reshape(-1, 100).argmax(axis=1) + np.arange(0, P.size, 100)
-            ax.plot(P[largest] / 1e9, e[largest], label=name)
+            # The largest error of each 100 pressures, at their middle: round-off can move the
+            # pressure of the largest error between 2 almost equal ones.
+            ax.plot(P[50::100] / 1e9, e.reshape(-1, 100).max(axis=1), label=name)
         ax.axhline(5.0, color=plt.rcParams['text.color'], alpha=0.5, lw=0.8, label='limit')
         ax.set_xscale('log')
         return _labelled(fig, ax, 'Solidus error [K]')
