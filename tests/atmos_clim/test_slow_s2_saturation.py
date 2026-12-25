@@ -114,9 +114,9 @@ def _column(setup, row, case):
     star = store['passage_star' if case == 'passage' else 'end_star']
     profile = store[f'{case}_column']
     wavelength = np.geomspace(star['first_nm'], star['last_nm'], len(star['flux']))
-    ages = {'Time': 0.0, 'age_star': 2e7}
-    write_spectrum(wavelength, np.array(star['flux']), ages, dirs['output'])
-    star_file = os.path.join(dirs['output/data'], '0.sflux')
+    spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 2e7}
+    write_spectrum(wavelength, np.array(star['flux']), spectrum_row, dirs['output'])
+    star_file = os.path.join(dirs['output/data'], '0p000.sflux')
     atmos = agni_mod.init_agni_atmos(dirs, cfg, row, star_file, use_cache=False)
     assert len(atmos.p) == len(profile['p_Pa'])
     for i, (p, t) in enumerate(zip(profile['p_Pa'], profile['tmp_K'])):
