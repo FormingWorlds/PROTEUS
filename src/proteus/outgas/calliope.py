@@ -259,11 +259,14 @@ def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
         hf_row[e + '_kg_total'] = solvevol_target[e]
 
 
-def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | None:
+def construct_guess(
+    hf_row: dict, target: dict, mass_thresh: float, noble: list[str]
+) -> dict | None:
     """
     Construct initial guess for CALLIOPE.
 
-    Returns None for time=0, otherwise returns a dictionary of partial pressures.
+    Returns None for time=0 and while a noble gas of the solve has mass left, otherwise a
+    dictionary of partial pressures.
 
     Parameters
     ----------
@@ -273,8 +276,9 @@ def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | No
         Dictionary containing the target elemental inventories [kg]
     mass_thresh : float
         Minimum threshold for element mass [kg]. A species with an element other than O
-        whose target is below this gets a zero guess; any positive noble-gas target
-        returns None instead.
+        whose target is below this gets a zero guess. It does not apply to noble gases.
+    noble : list[str]
+        Noble gases that the CALLIOPE options include. With 0 kg left each starts at 0 bar.
 
     Returns
     -------
@@ -289,21 +293,13 @@ def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | No
         log.debug('    providing None, allowing CALLIOPE to guess')
         return None
 
-    # Noble gas partial pressures are not carried in the helpfile (the noble
-    # gases are tracked as element masses, not as radiative gas species), so a
-    # warm guess cannot supply them. When any noble gas is active, defer to
-    # CALLIOPE's own two-stage cold start rather than hand it an incomplete
-    # guess that would omit the required noble pressures. The trigger is any
-    # positive noble inventory, not a mass_thresh comparison: noble budgets are
-    # intrinsically trace and routinely sit below the major-volatile threshold,
-    # so a threshold test would miss an active noble gas and let an incomplete
-    # warm guess reach CALLIOPE.
-    if any(target.get(gas, 0.0) > 0.0 for gas in noble_gases):
+    # A noble gas with any mass left, also below mass_thresh, gets CALLIOPE's own cold start
+    if any(target[gas] > 0.0 for gas in noble):
         log.debug('    noble gas active; providing None for a full cold start')
         return None
 
-    # Dictionary of partial pressures [bar] for H2O, CO2, N2, S2
-    p_guess = {}
+    # Partial pressures [bar]; the noble gases of the solve have no mass left here
+    p_guess = dict.fromkeys(noble, 0.0)
 
     # Use previous value from hf_row
     log.debug('    using previous partial pressures from hf_row')
@@ -461,7 +457,8 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         target['O'] = hf_row['O_kg_total']
 
     # construct guess for CALLIOPE
-    p_guess = construct_guess(hf_row, target, config.outgas.mass_thresh)
+    noble = [gas for gas in noble_gases if opts[f'{gas}_included']]
+    p_guess = construct_guess(hf_row, target, config.outgas.mass_thresh, noble)
 
     # check if gas is included or not
     p_incl = flag_included_volatiles(p_guess, config)

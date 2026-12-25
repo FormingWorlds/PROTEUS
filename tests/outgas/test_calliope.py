@@ -137,7 +137,7 @@ def test_construct_guess_returns_none_at_time_zero():
     """
     hf_row = {'Time': 0.0}
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, mass_thresh=1.0, noble=[])
     assert result is None
     assert hf_row['Time'] == pytest.approx(0.0, abs=1e-12)  # hf_row untouched
 
@@ -154,7 +154,7 @@ def test_construct_guess_uses_previous_pressures():
         hf_row[f'{s}_bar'] = 10.0
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
 
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, mass_thresh=1.0, noble=[])
     assert result is not None
     assert isinstance(result, dict)
     # All volatiles should have the previous pressure
@@ -178,7 +178,7 @@ def test_construct_guess_zeros_depleted_element():
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
     target['H'] = 0.1  # below mass_thresh=1.0
 
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, mass_thresh=1.0, noble=[])
     assert result is not None
     # H-bearing volatiles must have zero guess
     for s in ('H2O', 'H2', 'H2S', 'NH3', 'CH4'):
@@ -390,31 +390,23 @@ def test_construct_options_ppmw_mode_uses_selected_reservoir():
 
 
 def test_construct_guess_defers_to_cold_start_when_noble_active():
-    """When a noble gas has a positive target, construct_guess returns None
-    so CALLIOPE runs its own cold start, because the helpfile does not carry
-    a noble partial pressure to warm-start from.
-    """
-    hf_row = {'Time': 100.0}
-    for s in vol_list:
-        hf_row[f'{s}_bar'] = 10.0
+    """While a noble gas of the solve has mass left, construct_guess returns None and CALLIOPE
+    runs its own cold start, also for 3e12 kg of He, far below ``mass_thresh``. With 0 kg left
+    the gas gets a guess of 0 bar and the volatiles keep their last pressures. A noble gas
+    outside the solve gets no guess and does not force a cold start."""
+    hf_row = {'Time': 100.0} | {f'{s}_bar': 10.0 for s in vol_list} | {'He_bar': 5.0}
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
-    target['He'] = 3.0e16  # He is active
 
-    assert construct_guess(hf_row, target, mass_thresh=1.0) is None
+    for left in (3.0e16, 3.0e12):
+        assert construct_guess(hf_row, target | {'He': left}, 1.0e16, ['He', 'Ar']) is None
 
-    # A trace noble inventory, far below the major-volatile mass threshold,
-    # still defers to the cold start. This is the realistic regime (Earth-like
-    # helium is orders of magnitude below the 1e16 kg threshold); a condition
-    # that keyed on mass_thresh would miss it and hand CALLIOPE a warm guess
-    # with no helium pressure.
-    target['He'] = 3.0e12
-    assert construct_guess(hf_row, target, mass_thresh=1.0e16) is None
-
-    # Discrimination: with no active noble gas the same call returns a dict.
-    target['He'] = 0.0
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
-    assert isinstance(result, dict)
-    assert result['CO2'] == pytest.approx(10.0, rel=1e-12)
+    volatiles = dict.fromkeys(vol_list, 10.0)
+    assert construct_guess(hf_row, target, 1.0e16, ['He', 'Ar']) == pytest.approx(
+        volatiles | {'He': 0.0, 'Ar': 0.0}, rel=1e-12
+    )
+    assert construct_guess(hf_row, target | {'He': 3.0e16}, 1.0e16, []) == pytest.approx(
+        volatiles, rel=1e-12
+    )
 
 
 # -----------------------------------------------------------------------
