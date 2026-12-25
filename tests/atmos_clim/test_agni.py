@@ -4350,6 +4350,7 @@ def test_pressure_drop_keeps_the_hot_bottom_cell(
     )
     a.pl[-1] = 11368.555
     a.p_boa = a.pl[-1]
+    a.p_toa = 5500.0  # top of the new grid below [Pa]
     row = _saturation_update_row(0.01, 2.0) | {
         'P_surf': 0.11368555,
         'T_surf': surface,
