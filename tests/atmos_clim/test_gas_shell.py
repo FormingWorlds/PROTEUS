@@ -17,7 +17,12 @@ import numpy as np
 import pytest
 from scipy.integrate import quad, solve_ivp
 
-from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, agni_mass_factor, shell_mass_factor
+from proteus.atmos_clim.gas_shell import (
+    EXTENDED_SLOPE,
+    _settles_unflagged,
+    agni_mass_factor,
+    shell_mass_factor,
+)
 from proteus.utils.constants import const_G, const_R
 from tests.outgas.test_lid_seal import _assert_legend_clear
 
@@ -498,6 +503,21 @@ def test_flag_goes_off_only_well_below_the_limit_that_sets_it():
         seen[lam] = [off[1], on[1]]
         assert agni_mass_factor(atmos, row | {'atm_extended': 1.0}, coupled=False) == off
     assert seen == {14.0: [1.0, 1.0], 15.3: [0.0, 1.0], 16.2: [0.0, 1.0], 17.0: [0.0, 0.0]}
+
+
+def test_flag_stays_on_where_the_pressure_never_settles():
+    """Growth far below the limit is not enough to lose the flag. A factor that answers each
+    pressure with another one leaves the pressure alternating between 2 values for ever."""
+    flat = np.array([4.0e9, 1.0e5])  # [Pa]
+
+    def alternating(p):  # 2 at the flat pressure, 1 at half of it
+        return (2.0 if p[0] > 3.0e9 else 1.0), 0.0
+
+    def settling(p):  # the pressure ends at flat / sqrt(2)
+        return (p[0] / flat[0]) ** -0.5 * 2.0**0.25, 0.0
+
+    assert _settles_unflagged(flat, alternating) is False
+    assert _settles_unflagged(flat, settling) is True
 
 
 def test_column_without_a_solution_keeps_the_row_and_a_lost_atmosphere_resets_it():
