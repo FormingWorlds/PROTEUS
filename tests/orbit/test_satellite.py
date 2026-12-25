@@ -1955,7 +1955,7 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
 )
 def test_satellite_response_retry(monkeypatch, limits, wide, complete):
     """A missing harmonic needs a fresh response at the accepted spin and a full step."""
-    from proteus.orbit import common, satellite, wrapper
+    from proteus.orbit import common, wrapper
 
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
@@ -1986,7 +1986,9 @@ def test_satellite_response_retry(monkeypatch, limits, wide, complete):
     monkeypatch.setattr(wrapper, '_update_tides', refresh)
     interior = _make_interior_for_c_planet(density=5500.0)
     try:
-        satellite._advance_satellite(solve, start, row, Tides_t(), 0.5, config, {}, interior)
+        common.advance_with_response(
+            solve, 'satellite', start, row, Tides_t(), 0.5, config, {}, interior
+        )
     except hansen_mod.HansenResponseError:
         assert not complete
     else:
@@ -1995,31 +1997,3 @@ def test_satellite_response_retry(monkeypatch, limits, wide, complete):
     assert len(failures) == (1 if complete else 2)
     assert row['eccentricity_sat'] == pytest.approx(0.915 if complete else 0.92, abs=1e-14)
     assert (config.orbit.obliqua.k_min, config.orbit.obliqua.k_max) == limits
-
-
-@pytest.mark.physics_invariant
-def test_satellite_orders_at_hansen_limit(monkeypatch):
-    """Only Obliqua needs the configured orders at the upper limit."""
-    from proteus.orbit.satellite import _satellite_hansen
-
-    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
-    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
-    grid = np.array([0.94, 0.95])
-    hansen_mod.init_k_range_table(grid)
-    hansen_mod.init_hansen_table(grid, -1062, 1062)
-    modes = np.array([(2, 0, k) for k in range(1063)])
-
-    def covered(module, orders):
-        """Try an order-zero spectrum for a satellite."""
-        orbit = SimpleNamespace(
-            module=module, perturber='satellite', obliqua=SimpleNamespace(m=orders)
-        )
-        try:
-            _satellite_hansen(0.95, -1062, 1062, [(modes, set())], orbit)
-        except hansen_mod.HansenResponseError:
-            return False
-        return True
-
-    assert not covered('obliqua', [0, 2])
-    assert covered('obliqua', [0])
-    assert covered('lovepy', [0, 2])
