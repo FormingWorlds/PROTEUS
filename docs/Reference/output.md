@@ -1351,6 +1351,8 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/orbit/resume.py::restore_orbit`: `dynamic key spec.eccentricity`
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
+- `src/proteus/outgas/common.py::solve_threshold`: `template <s>_bar`
+- `src/proteus/outgas/wrapper.py::restored_desiccation`: `dynamic key k`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)

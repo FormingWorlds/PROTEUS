@@ -31549,6 +31549,18 @@
       "function": "calc_surface_pressures_atmodeller"
     },
     {
+      "file": "src/proteus/outgas/common.py",
+      "kind": "read",
+      "reason": "template <s>_bar",
+      "function": "solve_threshold"
+    },
+    {
+      "file": "src/proteus/outgas/wrapper.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "restored_desiccation"
+    },
+    {
       "file": "src/proteus/plot/cpl_global.py",
       "kind": "read",
       "reason": "dynamic key k",
