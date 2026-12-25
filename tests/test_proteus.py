@@ -6895,6 +6895,27 @@ def test_a_resume_restores_the_lid_seal_state_from_the_last_row(tmp_path, caplog
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize('heated', [True, False])
+def test_saved_row_has_the_heating_of_the_next_step(tmp_path, heated):
+    """The tidal call at the end of a step gives the heating that the next interior step takes.
+    A restart from the row reads that heating, not the one of the step before."""
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.orbit.common import Tides_t
+
+    p = _make_proteus_instance(tmp_path)
+    p.config.orbit.star_planet_model = p.config.orbit.planet_satellite_model = None
+    p.config.interior_energetics.heat_tidal = heated
+    p.hf_row, p.tides_o, p.interior_o = {'Time': 3.0}, Tides_t(), Interior_t(3)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    restarted = Interior_t(3)
+    for heating in ([2e-9, 1e-9], [5e-9, 4e-9]):
+        p.interior_o.tides = np.array(heating)
+        p._save_orbit()
+        restarted.resume_tides(str(tmp_path))
+        np.testing.assert_array_equal(restarted.tides, heating if heated else [0, 0])
+    assert (tmp_path / 'data' / 'tides_recent.dat').is_file() == heated
+
+
 def _chemistry_target_proteus(tmp_path, times, *, module='vulcan', init_stage=False):
     """A Proteus instance whose helpfile cools past 2000 K between its last two rows."""
     p = _make_proteus_instance(tmp_path)
