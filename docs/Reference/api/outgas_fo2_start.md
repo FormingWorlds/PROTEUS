@@ -6,7 +6,7 @@ For how this part works, see [Start at a buffer offset and keep the oxygen](../.
 
 ## Details of the solves
 
-- **First guess.** From $t$ = 1 yr, when the solve holds no noble gas mass, CALLIOPE starts its search at the offset of the solve before. In all other cases it starts at `outgas.fO2_shift_IW`, or at IW$-$6 or IW+8 when the set offset lies beyond these values. The search itself covers IW$-$12 up to the offset at which O$_2$ reaches $10^7$ bar ([Limits](../../Explanations/fo2_start.md#limits)).
+- **First guess.** From $t$ = 1 yr, when the solve holds some H, C, N or S and no noble gas, CALLIOPE starts its search at the offset of the solve before. In all other cases it starts at `outgas.fO2_shift_IW`, or at IW$-$6 or IW+8 when the set offset lies beyond these values. The search itself covers IW$-$12 up to the offset at which O$_2$ reaches $10^7$ bar ([Limits](../../Explanations/fo2_start.md#limits)).
 - **Dummy structure.** The first row makes the seed again for each trial of the planet structure; the seed of the last trial then stays.
 
 ## The start offset warning

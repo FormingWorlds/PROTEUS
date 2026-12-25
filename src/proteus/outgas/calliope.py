@@ -265,8 +265,8 @@ def construct_guess(
     """
     Construct initial guess for CALLIOPE.
 
-    Returns None for time=0 and while a noble gas of the solve has mass left, otherwise a
-    dictionary of partial pressures.
+    Returns None before 1 yr and while a noble gas has mass left, otherwise a dictionary of
+    partial pressures.
 
     Parameters
     ----------
@@ -294,11 +294,11 @@ def construct_guess(
         return None
 
     # A noble gas with any mass left, also below mass_thresh, gets CALLIOPE's own cold start
-    if any(target[gas] > 0.0 for gas in noble):
+    if any(target.get(gas, 0.0) > 0.0 for gas in noble_gases):
         log.debug('    noble gas active; providing None for a full cold start')
         return None
 
-    # Partial pressures [bar]; the noble gases of the solve have no mass left here
+    # Partial pressures [bar]; no noble gas has mass left here
     p_guess = dict.fromkeys(noble, 0.0)
 
     # Use previous value from hf_row
