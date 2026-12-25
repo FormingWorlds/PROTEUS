@@ -697,6 +697,7 @@ def test_helpfile_cut_at_any_byte_reads_whole_rows_or_refuses(tmp_path, line_end
         ('"NA"\tNA\tR_int', 1, 'NA'),
         ('"Time" Time Time.1', 1, 'Time'),
     ],
+    ids=['spaces', 'blank-first-line', 'bom-quoted', 'bom-bare', 'quoted-na', 'before-suffix'],
 )
 @pytest.mark.parametrize('ending', ['\n', '\r\n'], ids=['lf', 'crlf'])
 def test_duplicate_helpfile_columns_report_the_header(tmp_path, header, line, name, ending):
@@ -719,10 +720,25 @@ def test_duplicate_helpfile_columns_report_the_header(tmp_path, header, line, na
         ('"NA"\t"nan"\tTime', ['NA', 'nan', 'Time']),
         ('"1"\t"1.0"\tTime', ['1', '1.0', 'Time']),
         ('Time\tR_int\tR_int"', ['Time', 'R_int', 'R_int"']),
+        ('Time\ta R\tb R', ['Time', 'a R', 'b R']),
+        ('"Time"\ta R\tb R', ['Time', 'a R', 'b R']),
+        ('Time\tCO\tCo', ['Time', 'CO', 'Co']),
+        ('Time\tR_int\tR_int ', ['Time', 'R_int', 'R_int ']),
+    ],
+    ids=[
+        'literal-suffix',
+        'empty-names',
+        'na-and-nan',
+        'numeric-names',
+        'stray-quote',
+        'spaces-inside-tabs',
+        'quoted-spaces-inside-tabs',
+        'letter-case',
+        'trailing-space',
     ],
 )
 def test_helpfile_preserves_distinct_column_names(tmp_path, header, names):
-    """Only empty names get positional labels, even if a name looks like a number or NaN."""
+    """Distinct names are read as written; only empty names get positional labels."""
     path = tmp_path / 'runtime_helpfile.csv'
     sep = '\t' if '\t' in header else ' '
     path.write_text(header + '\n' + sep.join(['1', '2', '3']) + '\n')
