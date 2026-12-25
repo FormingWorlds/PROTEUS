@@ -1106,6 +1106,7 @@ def test_a_record_without_the_buffer_key_counts_as_sastre27(tmp_path, version, t
         'config_version = "9"\n',
         'config_version = "3.4"\noutgas.iw_buffer = "bogus"\n',
         'config_version = "3.4"\noutgas.iw_buffer = 999\n',
+        'config_version = "3.4"\noutgas = 1\n',
     ],
 )
 def test_a_record_with_an_unknown_buffer_needs_the_key_in_the_input_file(tmp_path, record):

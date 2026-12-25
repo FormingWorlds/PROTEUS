@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from calliope.oxygen_fugacity import FO2_MODELS, OxygenFugacity
+from scipy.optimize import brentq
 
 import proteus.outgas.lavatmos as lavatmos_mod
 from proteus.utils.coupler import (
@@ -664,17 +665,34 @@ def test_a_solve_at_1_bar_of_oxygen_is_a_solve():
     assert hf['fO2_vapourise_derived'][1] == 0
 
 
+@pytest.mark.parametrize('fO2', [-5.0, -4.0], ids=['new-fO2', 'fO2-of-the-row-before'])
 @pytest.mark.parametrize('error', [float('nan'), 1.0e-4, -1.0e-4])
-def test_a_missing_or_slightly_wrong_offset_is_replaced(error):
+def test_a_missing_or_slightly_wrong_offset_is_replaced(error, fO2):
     """A stored offset that is NaN, or 1e-4 dex from the one of the config, as where 2 buffers
-    cross, is computed again; the row beside it, which fits, keeps its bits."""
+    cross, is computed again at the T_magma of its own solve, also when the solve before it has
+    the same fO2; the row beside it, which fits, keeps its bits."""
     iw = OxygenFugacity('sastre27')
-    offset = [-4.0 - iw(2600.0), -5.0 - iw(2100.0) + error]
-    hf = _vapour_history([2600.0, 2100.0], [-4.0, -5.0], offset)
+    offset = [-4.0 - iw(2600.0), fO2 - iw(2100.0) + error]
+    hf = _vapour_history([2600.0, 2100.0], [-4.0, fO2], offset)
     lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
     got = hf['fO2_vapourise_shift_IW_derived']
-    assert got[1] == pytest.approx(-5.0 - iw(2100.0), abs=1e-12)
+    assert got[1] == pytest.approx(fO2 - iw(2100.0), abs=1e-12)
     assert got[0] == offset[0]
+
+
+@pytest.mark.physics_invariant
+def test_a_carried_row_at_the_value_of_another_buffer_stays_carried(caplog):
+    """A row without a new solve carries the offset of the solve at 1600 K. It cools to the
+    T_magma where the O'Neill & Eggins (2002) buffer equals the default at 1600 K, so its offset
+    fits that buffer by chance: a resume with the buffer of the run still changes no row."""
+    iw, other = OxygenFugacity('sastre27'), OxygenFugacity('oneill')
+    T = brentq(lambda T: other(T) - iw(1600.0), 1500.0, 1650.0, xtol=1e-10)
+    offset = [-9.0 - iw(1600.0)] * 3
+    hf = _vapour_history([1600.0, T, 1300.0], [-9.0] * 3, offset)
+    lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
+    assert list(hf['fO2_vapourise_shift_IW_derived']) == offset
+    assert abs(iw(T) - iw(1600.0)) > 0.05  # the offset at its own T_magma lies far off
+    assert 'changed from' not in caplog.text
 
 
 def test_a_stored_offset_from_no_known_buffer_is_replaced_and_named_so(caplog):
