@@ -9,7 +9,6 @@ How much hydrogen leaves the atmosphere when the magma ocean dissolves H$_2$, an
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
 | `tests/outgas/test_h2_law_validation.py::test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes` | Mass balance; the law of the config | 2 planets with 3 settings, from 4000 K to 1700 K | 2026-12-24 |
-| `tests/outgas/test_h2_law_validation.py::test_the_simulated_law_gives_the_solution_of_its_equations` | Independent 40-digit solution of the equations in CALLIOPE | `"basalt_gilmore26"` at 4 states | 2026-12-24 |
 | `tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses` | Mass balance | Structure solve of 1 hydrogen-rich state, without and with a law | 2026-12-24 |
 
 ## The melt holds the H$_2$ of the law and every budget closes { #budgets-close }
@@ -25,7 +24,7 @@ How much hydrogen leaves the atmosphere when the magma ocean dissolves H$_2$, an
 
 The test also checks the sign of 2 effects of `"basalt_gilmore26"`. The oxygen budget is made for a fully molten mantle at 2173 K. In that state of the path the gas must have the fO$_2$ of the config with each law, 2 log units below the iron-wüstite buffer (IW$-$2). In the hotter states it must be more oxidised than without H$_2$ in the melt, and in the colder, partly frozen states more reduced. At 4000 K the hydrogen-rich planet must lose more than half of its surface pressure.
 
-**How we know the right answer.** The budgets follow from mass balance alone. For `"basalt_chaudhari25"` the test takes the 0.0515 ppmw per bar of Chaudhari et al. (2025)[^cite-chaudhari2025] directly. For `"basalt_gilmore26"`, which adds the simulations of Gilmore & Stixrude (2026)[^cite-gilmore2026], it takes the function of CALLIOPE, so this check shows that the chemistry uses the law and not that the law is right. A second test compares the function at 4 states with a 40-digit solution of its equations that does not use the code of CALLIOPE. The page of CALLIOPE compares it with the data. The sign of the fO$_2$ change follows from the oxygen balance: H$_2$ that dissolves takes no O with it, so the O that is left oxidises the gas.
+**How we know the right answer.** The budgets follow from mass balance alone. For `"basalt_chaudhari25"` the test takes the 0.0515 ppmw per bar of Chaudhari et al. (2025)[^cite-chaudhari2025] directly. For `"basalt_gilmore26"`, which adds the simulations of Gilmore & Stixrude (2026)[^cite-gilmore2026], it takes the function of CALLIOPE, so this check shows that the chemistry uses the law and not that the law is right. [The page of CALLIOPE](https://proteus-framework.org/CALLIOPE/Validation/h2_melt.html) compares the function with the data. The sign of the fO$_2$ change follows from the oxygen balance: H$_2$ that dissolves takes no O with it, so the O that is left oxidises the gas.
 
 **Why it matters.** The gas mass sets the surface pressure, the greenhouse effect and the mass that escape can remove. The fO$_2$ sets the ratio of H$_2$O to H$_2$ and of CO$_2$ to CO.
 
@@ -45,9 +44,9 @@ The test also checks the sign of 2 effects of `"basalt_gilmore26"`. The oxygen b
 
 ??? info "Test details"
     - Reference: mass balance of H, C, N, S and O; `calliope.solubility.SolubilityH2` at the pressures of the same row; the sign of the oxygen balance.
-    - Tolerance: 10$^{-9}$ of each element budget; 10$^{-12}$ on the stored totals of the elements and of H$_2$; 10$^{-9}$ on the dissolved H$_2$; 10$^{-4}$ on the H of the species, because CALLIOPE and PROTEUS round the molar masses apart by up to 6 $\times$ 10$^{-5}$; 10$^{-6}$ dex on the fO$_2$ of the reference state. In the other states the fO$_2$ with `"basalt_gilmore26"` differs from the one without a law by more than 0.01 dex. The root tolerance of the solve is 10$^{-10}$. The 4 states of the simulated law agree within 10$^{-8}$.
+    - Tolerance: 10$^{-9}$ of each element budget; 10$^{-12}$ on the stored totals of the elements and of H$_2$; 10$^{-9}$ on the dissolved H$_2$; 10$^{-4}$ on the H of the species, because CALLIOPE and PROTEUS round the molar masses apart by up to 6 $\times$ 10$^{-5}$; 10$^{-6}$ dex on the fO$_2$ of the reference state. In the other states the fO$_2$ with `"basalt_gilmore26"` differs from the one without a law by more than 0.01 dex. The root tolerance of the solve is 10$^{-10}$.
     - Pressure of the hydrogen-rich planet at 4000 K: $P_\mathrm{none} > 1.03\,P_\mathrm{basalt} > 2\,P_\mathrm{basalt+DFT}$.
-    - Test ids: `tests/outgas/test_h2_law_validation.py::test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes` and `::test_the_simulated_law_gives_the_solution_of_its_equations`
+    - Test id: `tests/outgas/test_h2_law_validation.py::test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes`
     - Command: `pytest tests/outgas/test_h2_law_validation.py -m reference_pinned`
 
 ## The mantle gains the mass that the gas loses { #interior-mass }

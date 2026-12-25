@@ -867,6 +867,7 @@ class Proteus:
         from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
+        from proteus.outgas.calliope import warn_h2_miscible
         from proteus.outgas.common import OxygenTraceSpent
         from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
         from proteus.outgas.trapping import run_trapping
@@ -1279,10 +1280,7 @@ class Proteus:
                 float(self.hf_row.get('Phi_global', float('nan'))),
             )
             log.info('')
-            if self.hf_row.get('H2_miscible'):
-                from proteus.outgas.calliope import warn_h2_miscible
-
-                warn_h2_miscible(self.hf_row)
+            warn_h2_miscible(self.hf_all.iloc[-1:])
 
             # The check can differ at this row: without an atmosphere the mass threshold is lower.
             self.desiccated = self.hf_row.get('desiccated') == 1.0
@@ -1860,6 +1858,7 @@ class Proteus:
             from proteus.outgas.fo2_warnings import check_fo2_warnings
 
             check_fo2_warnings(self.config, self.hf_all)
+            warn_h2_miscible(self.hf_all)
 
             # Write helpfile to disk (gated by is_snapshot, which
             # combines write_mod iteration check and dt_write time check)

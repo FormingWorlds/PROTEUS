@@ -242,6 +242,32 @@ def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
     assert [law in r.getMessage() for r in caplog.records] == [True] * warns
 
 
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
+@pytest.mark.parametrize('law', _H2_LAWS)
+def test_h2_law_of_another_outgassing_module_warns_that_it_has_no_effect(
+    tmp_path, caplog, module, law
+):
+    """The config load names the law and the module once where the module does not read it."""
+    import tomlkit
+
+    from proteus.config import read_config_object
+
+    body = tomlkit.parse((_ROOT / 'input' / 'dummy.toml').read_text())
+    body['outgas']['module'] = module
+    body['outgas']['calliope'] = {'solubility_H2': law}
+    path = tmp_path / 'case.toml'
+    path.write_text(tomlkit.dumps(body))
+    with caplog.at_level('WARNING'):
+        assert read_config_object(path).outgas.module == module
+    told = [m for m in caplog.messages if 'solubility_H2' in m and 'no effect' in m]
+    assert len(told) == int(module != 'calliope' and law != 'none')
+    assert all(law in m and f'outgas.module = "{module}"' in m for m in told)
+    # atmodeller has a setting of its own to name, the dummy has none
+    assert all(
+        ('outgas.atmodeller.solubility_H2' in m) == (module == 'atmodeller') for m in told
+    )
+
+
 @pytest.mark.parametrize('dry, warns', [(False, 1), (True, 0)])
 def test_h2_law_of_a_config_file_with_a_wet_structure_warns(tmp_path, caplog, dry, warns):
     """The config load itself gives the warning, once, and keeps the law and the wet mantle."""

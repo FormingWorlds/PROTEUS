@@ -26,7 +26,7 @@ IW = -2.0  # start offset [dex]: a reduced planet, so that H2 is a main gas
 MASS_REL = 1e-5  # tolerance of the structure solve on the planet mass
 
 
-def _config(law):
+def _config(law, dry_mantle=False):
     from proteus.config import read_config_object
 
     config = read_config_object(CONFIG)
@@ -34,14 +34,14 @@ def _config(law):
     config.planet.fO2_source, config.outgas.fO2_shift_IW = 'from_O_budget', IW
     config.outgas.calliope.solubility_H2 = law
     zalmoxis = config.interior_struct.zalmoxis
-    zalmoxis.dry_mantle = False
+    zalmoxis.dry_mantle = dry_mantle
     zalmoxis.solver_tol_outer = zalmoxis.newton_tol = MASS_REL
     return config
 
 
 def _structure(config, state, row, folder, monkeypatch):
-    """Solve the wet structure of ``row`` in place at the core mass that the row stores; returns
-    the dissolved fractions of the melt that Zalmoxis got and the mass that it found."""
+    """Solve the structure of ``row`` in place at the core mass that the row stores; returns the
+    volatile profile that Zalmoxis got (None with a dry mantle) and the mass that it found."""
     from proteus.interior_struct import zalmoxis as Z
 
     seen, solve = {}, Z.main
@@ -66,7 +66,7 @@ def _structure(config, state, row, folder, monkeypatch):
             core_temperature_arrays=(state['table_P'], state['table_T']),
         )
     row['M_mantle'] = row['M_int'] - row['M_core']  # the coupled caller sets it after a solve
-    return seen['profile'].w_liquid, seen['mass']
+    return seen['profile'], seen['mass']
 
 
 def _mantle_mass(folder):
@@ -114,10 +114,10 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
         run_outgassing(dirs, config, row, initial=True)
         seed = {key: row[key] for key in ('O_kg_seed', 'T_O_seed')}
         row['Time'] = start['Time']  # after the start the structure keeps the core mass
-        dissolved, mass = _structure(config, state, row, tmp_path / law, monkeypatch)
+        profile, mass = _structure(config, state, row, tmp_path / law, monkeypatch)
         # the booked water over the melt of the solved mantle; both masses are solved to MASS_REL
         water = row['H2O_kg_liquid'] / (row['M_mantle'] * row['Phi_global'])
-        assert dissolved == {'PALEOS:H2O': pytest.approx(water, rel=10 * MASS_REL)}
+        assert profile.w_liquid == {'PALEOS:H2O': pytest.approx(water, rel=10 * MASS_REL)}
         assert _mantle_mass(tmp_path / law) == pytest.approx(row['M_mantle'], rel=5e-4)
         assert row['M_int'] == pytest.approx(mass, rel=1e-12)
         assert row['M_core'] == pytest.approx(start['M_core_target'], abs=MASS_REL * M_earth)
@@ -139,3 +139,36 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
     validation_plot(
         lambda: _figure(gas_loss, melt_gain, mantle_gain), 'outgas_h2_melt_interior_mass'
     )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dry_mantle', [True, False])
+def test_h2_that_dissolves_changes_a_wet_structure_only(tmp_path, monkeypatch, dry_mantle):
+    """Move 6e21 kg of H as H2 from the gas into the melt at a fixed budget. A dry structure takes
+    the full budget off the planet mass, so its profile stays equal and a new solve is not
+    needed; a wet one takes the gas only, and its mantle gains the mass that dissolves."""
+    from proteus.utils.constants import M_earth
+    from proteus.utils.data import download_zalmoxis_eos_for_config
+
+    config = _config(LAWS[1], dry_mantle)
+    download_zalmoxis_eos_for_config(config)
+    with np.load(STATE) as stored:
+        state = dict(stored)
+    start = json.loads(str(state['row']))
+    moved = 6e21  # of the 8.7e21 kg of H in the gas
+    tables, mantle = [], []
+    for name, mass in (('gas', 0.0), ('melt', moved)):
+        row = dict(start)
+        row['H2_kg_liquid'] += mass
+        row['H_kg_liquid'] += mass
+        row['H_kg_atm'] -= mass
+        profile, _ = _structure(config, state, row, tmp_path / name, monkeypatch)
+        assert (profile is None) == dry_mantle
+        tables.append(np.loadtxt(tmp_path / name / 'data' / 'zalmoxis_output.dat'))
+        mantle.append(row['M_mantle'])
+    if dry_mantle:
+        np.testing.assert_array_equal(tables[1], tables[0])
+        assert mantle[1] == mantle[0]
+    else:
+        gain = mantle[1] - mantle[0]
+        assert gain == pytest.approx(moved, rel=0.0, abs=4 * MASS_REL * M_earth)

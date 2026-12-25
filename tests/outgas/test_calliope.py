@@ -28,6 +28,7 @@ from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pandas as pd
 import pytest
 
 # calliope is an optional dependency; skip if not installed
@@ -42,14 +43,17 @@ from proteus.outgas.calliope import (
     construct_guess,
     construct_options,
     flag_included_volatiles,
+    warn_h2_miscible,
 )
 from proteus.outgas.common import RETURN_FACTOR
+from proteus.outgas.wrapper import run_outgassing
 from proteus.utils.constants import (
     element_list,
     noble_gases,
     noble_solar_mass_ratio,
     vol_list,
 )
+from proteus.utils.coupler import ZeroHelpfileRow
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _HF_ROW,
     _cold_start_config,
@@ -476,25 +480,48 @@ def test_h2_miscible_follows_the_last_solve(result, flag):
         assert isinstance(hf_row['H2_miscible'], float)
 
 
+def _miscible_logs(caplog):
+    """Return the 1-fluid warnings logged since the last call."""
+    messages = [r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()]
+    caplog.clear()
+    return messages
+
+
 def test_each_begin_of_the_miscible_state_logs_1_warning(caplog):
-    """Steps of 1 run that enter, keep, leave and enter the state: 2 warnings, each with the
-    time, temperature, pressure and H2 share of the solve that begins it."""
-    hf_row = _surface_pressure_hf_row()
+    """The helpfile after each row of 1 run: a row that starts in the state, or enters it from a
+    row outside it or without a readable flag, logs its own time, temperature and pressure."""
+    flags = [1.0, 1.0, 0.0, 1.0, 1.0, np.nan, 1.0]
+    hf_all = pd.DataFrame({'Time': 10.0 * np.arange(7), 'H2_miscible': flags})
+    hf_all = hf_all.assign(T_magma=3500.0 + hf_all['Time'], P_vol=2.5e4 + hf_all['Time'])
     logged = []
-    for time, flag in ((10.0, 0), (20.0, 1), (30.0, 1), (40.0, 0), (50.0, 1)):
-        hf_row.update(Time=time, T_magma=3500.0 + time)
-        result = {'H2_miscible': flag, 'P_surf': 2.5e4 + time, 'H2_vmr': 0.031}
-        caplog.clear()
+    for n in range(1, len(flags) + 1):
+        warn_h2_miscible(hf_all.iloc[:n])
+        logged.append(_miscible_logs(caplog))
+    assert [len(messages) for messages in logged] == [1, 0, 0, 1, 0, 0, 1]
+    assert 't = 30 yr (T_magma = 3530 K, P_vol = 25030 bar)' in logged[3][0]
+    assert 't = 60 yr' in logged[6][0]
+
+
+def test_an_outgassing_solve_logs_no_miscible_state(caplog):
+    """A solve of the structure loops or of the oxygen seed is not a row, so run_outgassing sets
+    the flag of its last solve and leaves the warning to the helpfile."""
+    config = _cold_start_config()
+    config.params.resume = config.outgas.h2_binodal = False
+    config.planet.fO2_source = 'from_O_budget'
+    elements = config.planet.elements
+    elements.O_mode, elements.O_seed_at, elements.O_seed_T = 'ic_chemistry', 'reference', 3000.0
+    result = {'O_kg_total': 7e21, 'O_res': 0.0, 'fO2_shift_derived': 4.0, 'P_surf': 2.5e4}
+    for flags in ([1, 1, 0], [0, 0, 1]):  # seed, its check, the start row
+        solve = MagicMock(side_effect=[result | {'H2_miscible': flag} for flag in flags])
+        hf_row = ZeroHelpfileRow() | _surface_pressure_hf_row()
         with (
-            caplog.at_level('WARNING', logger='fwl.proteus.outgas.calliope'),
-            patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result),
+            patch('proteus.outgas.calliope.equilibrium_atmosphere', solve),
+            patch('proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O', solve),
         ):
-            calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
-        logged.append([r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()])
-    assert [len(messages) for messages in logged] == [0, 1, 0, 0, 1]
-    for value in ('t = 20 yr', '3520 K', '25020 bar', '3.1 %'):
-        assert value in logged[1][0]
-    assert 't = 50 yr' in logged[4][0]
+            run_outgassing({}, config, hf_row, initial=True)
+        assert solve.call_count == 3
+        assert hf_row['H2_miscible'] == flags[-1]
+        assert _miscible_logs(caplog) == []
 
 
 # -----------------------------------------------------------------------

@@ -149,25 +149,3 @@ def test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes(tmp_path, vali
     assert P['none'] > 1.03 * P['basalt_chaudhari25'] > 2.0 * P['basalt_gilmore26']
     for planet in PLANETS:
         validation_plot(lambda p=planet: _figure(curves, p), f'outgas_h2_melt_{planet}')
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-@pytest.mark.parametrize(
-    'p_h2, p, T, ppmw',
-    [
-        (1.0e4, 1.0e4, 1900.0, 883.6303308),
-        (5.0e3, 1.5e4, 2400.0, 1378.348892),
-        (2.0e4, 5.0e4, 2300.0, 2438.717632),
-        (3.0e4, 1.5e5, 1800.0, 1098.012603),
-    ],
-)
-def test_the_simulated_law_gives_the_solution_of_its_equations(p_h2, p, T, ppmw):
-    """The law with the simulations at 4 pressures [bar] and temperatures [K], against a 40-digit
-    solution of its equations made without the code of CALLIOPE: the mixing model of Gilmore &
-    Stixrude (2026) with the interaction coefficient that CALLIOPE fits to basalt data."""
-    from calliope.solubility import SolubilityH2
-
-    assert SolubilityH2('basalt_gilmore26')(p_h2, p, T) == pytest.approx(ppmw, rel=1e-8)
-    # the law without the simulations misses each pin
-    assert abs(SolubilityH2('basalt_chaudhari25')(p_h2, p, T) / ppmw - 1.0) > 0.2

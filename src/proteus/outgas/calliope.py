@@ -5,6 +5,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pandas as pd
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -62,15 +63,20 @@ def _h2_law(config: Config) -> str:
     return law
 
 
-def warn_h2_miscible(hf_row: dict):
-    """Log the state of a row in which H2 and melt are 1 fluid: when it begins, and on a resume."""
+def warn_h2_miscible(hf_all: pd.DataFrame):
+    """Log the last row of a helpfile when H2 and melt begin to be 1 fluid in it.
+
+    Only rows count, not the solves at trial masses of the structure or for the oxygen seed.
+    A first row in this state begins it, and so does the 1 row that a run resumes at. A flag
+    that is absent or NaN counts as outside the state.
+    """
+    miscible = hf_all.get('H2_miscible', pd.Series(0.0, hf_all.index)) == 1.0
+    if not miscible.iloc[-1] or miscible.iloc[-2:-1].any():
+        return
     log.warning(
-        'H2 and melt are 1 fluid at t = %.4g yr (%.0f K, %.5g bar, H2 is %.2g %% of the gas): '
+        'H2 and melt are 1 fluid at t = %.4g yr (T_magma = %.0f K, P_vol = %.5g bar): '
         'the split of the H2 into gas and melt is a convention while H2_miscible is 1',
-        hf_row['Time'],
-        hf_row['T_magma'],
-        hf_row['P_surf'],
-        100 * hf_row['H2_vmr'],
+        *hf_all.iloc[-1][['Time', 'T_magma', 'P_vol']],
     )
 
 
@@ -545,14 +551,11 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         np.random.set_state(state)
 
     # Get result
-    was_miscible = hf_row.get('H2_miscible', 0.0)
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
     # CALLIOPE gives the flag only with the law that has a critical temperature
     hf_row['H2_miscible'] = float(solvevol_result.get('H2_miscible', 0))
-    if hf_row['H2_miscible'] and not was_miscible:
-        warn_h2_miscible(hf_row)
 
     # Invariant for the 'from_O_budget' source: the user-supplied O budget
     # is the authoritative

@@ -9,6 +9,7 @@ Contract clauses checked:
   - H2_miscible goes 0, 1, 0, and the run goes on past both changes
   - a leg in the state logs 1 warning, not 1 per step, and a leg after it logs none
   - the resumed run keeps the flag of the stored rows
+  - a planet that starts in the state logs its first row, not a trial of the structure solve
 
 See also:
 - docs/How-to/testing.md
@@ -28,7 +29,7 @@ pytest.importorskip('calliope')
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 
-def _leg(output, stop_time, resume):
+def _leg(output, stop_time, resume, H_ppmw=1.0e5):
     """Run the planet to ``stop_time`` [yr]; return the helpfile and the warnings of this leg."""
     runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
     config = runner.config
@@ -40,7 +41,7 @@ def _leg(output, stop_time, resume):
     config.params.dt.maximum = 200.0
     config.outgas.module, config.outgas.fO2_shift_IW = 'calliope', -3.0
     config.outgas.calliope.solubility_H2 = 'basalt_gilmore26'
-    config.planet.elements.H_budget = 1.0e5
+    config.planet.elements.H_budget = H_ppmw
     before = {p: p.stat().st_size for p in output.glob('proteus_*.log')}
     runner.start(resume=resume, offline=True)
     text = ''.join(p.read_text()[before.get(p, 0) :] for p in output.glob('proteus_*.log'))
@@ -65,3 +66,14 @@ def test_a_miscible_run_goes_on_and_keeps_its_marks_after_a_resume(tmp_path):
 
     _, warned = _leg(tmp_path / 'run', 2.8e3, resume=True)  # resumed after the state ended
     assert warned == []
+
+
+def test_a_planet_that_starts_miscible_logs_its_first_row(tmp_path):
+    """The start of the dummy structure solves the chemistry at trial masses of the interior,
+    at other pressures than row 0; the log holds the pressure of row 0 only."""
+    rows, warned = _leg(tmp_path / 'run', 50.0, resume=False, H_ppmw=3.0e5)
+    assert rows['H2_miscible'].iloc[:2].tolist() == [1.0, 1.0]
+    assert len(warned) == 1
+    first = rows.iloc[0]
+    place = f't = 0 yr (T_magma = {first.T_magma:.0f} K, P_vol = {first.P_vol:.5g} bar)'
+    assert place in warned[0]

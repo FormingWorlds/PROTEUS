@@ -218,7 +218,9 @@ class Zalmoxis:
         Re-solve the structure when T_magma changes by this fraction.
     update_dw_comp_abs: float
         Re-solve when the relative dissolved-volatile (H2O or H2) mantle
-        mass fraction changes by this amount.
+        mass fraction changes by this amount. H2 does not count with
+        outgas.module = 'calliope' and dry_mantle = true, where the
+        structure does not depend on it.
     update_interval: float
         Maximum time between structure updates [yr]; effectively disabled
         at the default.
@@ -284,10 +286,8 @@ class Zalmoxis:
     update_min_interval: float = field(default=0, validator=ge(0))
     update_dtmagma_frac: float = field(default=0.05, validator=(gt(0), lt(1)))
     update_dphi_abs: float = field(default=0.05, validator=(gt(0), lt(1)))
-    # Dissolved-volatile composition trigger: fires when the relative
-    # change in H2O or H2 mass fraction in the liquid mantle exceeds
-    # this threshold between consecutive iterations. Pairs with the
-    # T_magma and Phi triggers above.
+    # Composition trigger: relative change of the dissolved H2O or H2 mass fraction of the
+    # mantle since the last structure update. Pairs with the T_magma and Phi triggers above.
     update_dw_comp_abs: float = field(default=0.05, validator=(gt(0), lt(1)))
     update_stale_ceiling: float = field(default=2.5e4, validator=ge(0))
 

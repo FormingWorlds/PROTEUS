@@ -560,6 +560,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     prev_uncertainty = float(hf_row.get('fO2_shift_uncertainty', np.nan))
     hf_row['fO2_shift_uncertainty'] = np.nan
     hf_row['outgas_called'] = 1.0
+    hf_row['H2_miscible'] = 0.0  # CALLIOPE sets it, atmodeller does not
     # CALLIOPE writes -1 for a fallback, atmodeller 0 where it does not solve
     hf_row['outgas_converged'] = 1.0
 
