@@ -53,8 +53,6 @@ See also:
 
 from __future__ import annotations
 
-import shutil
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -137,29 +135,11 @@ PARITY_SKIP = ('runtime',)
 MIN_COLUMNS_COMPARED = 400
 
 
-# Scratch directories created by Proteus construction, cleared after each
-# test. ``set_directories`` allocates one unconditionally and nothing in the
-# framework removes it, so a file that builds a dozen runners would otherwise
-# leave a dozen empty directories behind on every run.
-_RUNNER_TEMP_DIRS: list[str] = []
-
-
-@pytest.fixture(autouse=True)
-def _remove_runner_temp_dirs():
-    """Delete the scratch directories this file's runners allocate."""
-    _RUNNER_TEMP_DIRS.clear()
-    yield
-    for path in _RUNNER_TEMP_DIRS:
-        shutil.rmtree(path, ignore_errors=True)
-    _RUNNER_TEMP_DIRS.clear()
-
-
 def _config_with_output_path(output_dir):
     """Write a copy of the dummy config with the output path already set.
 
     Building the runner straight from a config that names its output
-    directory avoids a second ``init_directories`` call, and with it a second
-    scratch directory per runner.
+    directory avoids a second ``init_directories`` call.
     """
     text = CONFIG.read_text()
     patched = text.replace('path = "auto"', f'path = "{output_dir}"', 1)
@@ -197,7 +177,6 @@ def _make_runner(output_dir, stop_time, *, iters_max=None, min_time=MIN_STOP_TIM
         Configured runner; the caller starts it.
     """
     runner = Proteus(config_path=_config_with_output_path(output_dir))
-    _RUNNER_TEMP_DIRS.append(runner.directories['temp'])
 
     runner.config.params.dt.initial = DT_INITIAL
     runner.config.params.dt.minimum = DT_MINIMUM
@@ -742,6 +721,69 @@ def test_resume_reproduces_uninterrupted_run(tmp_path):
         f'only {compared} of the {len(reference.columns)} columns written were '
         'compared; the parity check is not covering the helpfile'
     )
+
+
+def _run_with_satellite(output_dir, iters_max, *, resume=False):
+    """Run a planet with a circular satellite and constant escape to ``iters_max``; return
+    the helpfile."""
+    runner = _make_runner(output_dir, LEG2_STOP_TIME, iters_max=iters_max, min_time=0.0)
+    runner.config.orbit.planet_satellite_model = 'ps0d'
+    runner.config.orbit.satellite.include_satellite = True
+    runner.config.orbit.dummy.Phi_tide = '>0.0'  # tides heat the melt and move the satellite
+    runner.config.interior_energetics.heat_tidal = True
+    runner.config.escape.dummy.rate = CRYST_ESCAPE_RATE
+    runner.start(resume=resume, offline=True)
+    return runner.hf_all
+
+
+# The orbit and spin columns of the satellite, and the atmosphere column that reads the spin
+ORBIT_STEP_COLUMNS = [
+    'axial_period',
+    'orbital_period_sat',
+    'perigee',
+    'semimajorax_sat',
+    'separation_sat',
+    'wtg_surf',
+]
+
+
+class OrbitStepNotRestored(Exception):
+    """The resumed orbit solver took another substep, so its columns differ at round-off."""
+
+
+@pytest.mark.integration
+@pytest.mark.physics_invariant
+@pytest.mark.xfail(
+    raises=OrbitStepNotRestored,
+    strict=True,
+    reason='restore_orbit does not restore the orbit substep tides_o.dt_yr of ps0d',
+)
+def test_resume_reproduces_uninterrupted_run_with_a_satellite(tmp_path):
+    """A stop and a resume leave the orbit of a satellite, the spin of the planet and every
+    other helpfile column except ``runtime`` exactly equal to the uninterrupted run.
+
+    Tides must move the satellite in each step after the resume: a constant distance would
+    agree even if the resume lost the state of the orbit solver. The expected failure covers
+    a difference below 1e-12 in ORBIT_STEP_COLUMNS alone; any other one fails the test.
+    """
+    reference = _run_with_satellite(tmp_path / 'uninterrupted', 16)
+    first = _run_with_satellite(tmp_path / 'restarted', 9)
+    resumed = _run_with_satellite(tmp_path / 'restarted', 16, resume=True)
+
+    assert (len(first), len(reference), len(resumed)) == (10, 17, 17)
+    assert reference.notna().all(axis=None)
+    moves = resumed['semimajorax_sat'].diff().iloc[len(first) :]
+    assert (moves.abs() > 0.0).all(), 'the satellite does not move'
+    # The resumed run keeps the rows of the first leg, with their wall-clock times
+    pd.testing.assert_frame_equal(resumed.iloc[: len(first)], first, check_exact=True)
+
+    resumed, reference = (df.drop(columns='runtime') for df in (resumed, reference))
+    others = reference.columns.drop(ORBIT_STEP_COLUMNS)
+    pd.testing.assert_frame_equal(resumed[others], reference[others], check_exact=True)
+    orbit, expected = resumed[ORBIT_STEP_COLUMNS], reference[ORBIT_STEP_COLUMNS]
+    pd.testing.assert_frame_equal(orbit, expected, rtol=1e-12, atol=0.0)
+    if not orbit.equals(expected):
+        raise OrbitStepNotRestored
 
 
 @pytest.mark.integration

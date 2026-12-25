@@ -23,6 +23,7 @@ Functions tested:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -340,7 +341,7 @@ def test_mesh_convergence_trigger():
     """
     from unittest.mock import MagicMock, patch
 
-    from proteus.interior_energetics.wrapper import update_structure_from_interior
+    from tests.interior_energetics.test_wrapper import _update_from_refs
 
     # Create minimal config mock
     config = MagicMock()
@@ -385,10 +386,11 @@ def test_mesh_convergence_trigger():
     # Patch zalmoxis_solver at its source module (locally imported)
     with (
         patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', return_value=(3.504e6, None)),
+        patch('proteus.interior_energetics.wrapper._structure_core_table', return_value=None),
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        result = update_structure_from_interior(
+        result = _update_from_refs(
             dirs, config, hf_row, interior_o, last_struct_time, last_Tmagma, last_Phi
         )
     # Should have triggered (returned updated values)
@@ -398,7 +400,7 @@ def test_mesh_convergence_trigger():
     # Should NOT trigger (floor blocks)
     dirs['mesh_shift_active'] = False
     last_struct_time = 35.0
-    result = update_structure_from_interior(
+    result = _update_from_refs(
         dirs, config, hf_row, interior_o, last_struct_time, last_Tmagma, last_Phi
     )
     assert result[0] == last_struct_time
@@ -407,7 +409,7 @@ def test_mesh_convergence_trigger():
     # Should NOT trigger (below convergence interval)
     dirs['mesh_shift_active'] = True
     last_struct_time = 45.0  # elapsed = 50 - 45 = 5 yr
-    result = update_structure_from_interior(
+    result = _update_from_refs(
         dirs, config, hf_row, interior_o, last_struct_time, last_Tmagma, last_Phi
     )
     assert result[0] == last_struct_time
@@ -1090,6 +1092,58 @@ def test_try_spider_init_with_mesh(tmp_path):
     idx = call_args.index('-rho_core')
     rho_val = float(call_args[idx + 1])
     assert rho_val == pytest.approx(config.interior_struct.core_density, rel=1e-3)
+
+
+@pytest.mark.unit
+def test_try_spider_uses_provisioned_phase_boundaries(tmp_path, caplog):
+    """P-S curves derived for the run replace the melting_dir files, logged at DEBUG.
+
+    The run's derived solidus and liquidus in dirs are passed to SPIDER rather
+    than the Melting_curves/<melting_dir> pair, and the choice is a debug line
+    only, so it adds nothing to an INFO log on each step.
+    """
+    from proteus.interior_energetics.spider import _try_spider
+
+    dirs, config, hf_row, eos_base, mc_base, mesh_path = _setup_spider_env(
+        tmp_path, with_mesh=True
+    )
+    derived = tmp_path / 'output' / 'data' / 'spider_eos'
+    derived.mkdir(parents=True)
+    for name in ('liquidus_P-S.dat', 'solidus_P-S.dat'):
+        (derived / name).write_text('dummy')
+    dirs['spider_liquidus_ps'] = str(derived / 'liquidus_P-S.dat')
+    dirs['spider_solidus_ps'] = str(derived / 'solidus_P-S.dat')
+
+    with (
+        patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
+        patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
+        patch('proteus.interior_energetics.spider.sp.run') as mock_run,
+        patch(
+            'proteus.interior_energetics.common.compute_initial_entropy',
+            return_value=3000.0,
+        ),
+        caplog.at_level(logging.DEBUG, logger='fwl.proteus.interior_energetics.spider'),
+    ):
+        mock_run.return_value = MagicMock(returncode=0)
+        _try_spider(
+            dirs,
+            config,
+            IC_INTERIOR=1,
+            hf_all=None,
+            hf_row=hf_row,
+            step_sf=1.0,
+            atol_sf=1.0,
+            mesh_file=mesh_path,
+        )
+
+    call_args = mock_run.call_args[0][0]
+    liquidus = call_args[call_args.index('-melt_phase_boundary_filename') + 1]
+    solidus = call_args[call_args.index('-solid_phase_boundary_filename') + 1]
+    # Discrimination: the melting_dir pair also exists, so a fall-through would pass it.
+    assert (liquidus, solidus) == (dirs['spider_liquidus_ps'], dirs['spider_solidus_ps'])
+    assert os.path.isfile(os.path.join(mc_base, 'Wolf_Bower+2018', 'liquidus_P-S.dat'))
+    levels = [r.levelno for r in caplog.records if r.getMessage().startswith('Using P-S phase')]
+    assert levels == [logging.DEBUG]
 
 
 @pytest.mark.unit
@@ -1935,6 +1989,37 @@ def test_interp_rho_melt():
 # ============================================================================
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('remaining,window,expected', [(3, 3, 29.7), (0, 0, 43.2)])
+def test_spider_retries_use_the_same_growth_limit(remaining, window, expected):
+    """After three failures the growth limit still applies before the factor of 0.3 cubed."""
+    from proteus.interior_energetics.spider import RunSPIDER
+    from proteus.interior_energetics.timestep import next_step
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    config = _make_config(hysteresis_iters=window)
+    history = _make_hf_all()
+    interior = _make_interior_o()
+    interior.ic = 2
+    interior.dt_hysteresis_remaining = remaining
+    steps = []
+
+    def attempt(dirs, cfg, ic, frame, row, scale, atol, *, mesh_file, interior_o):
+        """Use the adaptive controller on each attempt and accept the fourth."""
+        steps.append(next_step(cfg, dirs, row, frame, scale, interior_o=interior_o))
+        return len(steps) == 4
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        RunSPIDER({}, config, history, history.iloc[-1].to_dict(), interior)
+    assert steps == pytest.approx([expected / 0.3**i for i in (3, 2, 1, 0)], rel=1e-14)
+    assert interior.dt_hysteresis_remaining == remaining
+    assert interior.dt_hysteresis_next == max(0, remaining - 1)
+
+
 @pytest.mark.unit
 def test_run_spider_success_first_attempt():
     """RunSPIDER returns True when _try_spider succeeds on first attempt."""
@@ -2166,6 +2251,58 @@ def test_read_spider_basic(tmp_path):
     assert 0 <= output['Phi_global_vol'] <= 1.0
     assert len(interior_o.phi) == 10
     assert len(interior_o.radius) == 11
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_read_spider_solver_power_uses_rho_s_volume_s(tmp_path):
+    """Each source heats rho times volume in each shell, with flux at the outer face."""
+    import json
+
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.spider import ReadSPIDER
+
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    path = data_dir / '0.json'
+    _make_spider_json(str(path), step=0, num_stag=10, num_basic=11)
+    doc = json.loads(path.read_text())
+    n = np.arange(10)
+    fields = {
+        'mass_s': 4.0e23 * (1.0 + 0.05 * n),
+        'rho_s': 3000.0 + 250.0 * n,
+        'volume_s': 1.2e20 * (1.0 - 0.04 * n),
+        'Hradio_s': 1.0e-12 * (1.0 + 0.1 * n),
+        'Htidal_s': 6.0e-9 * (1.0 + 0.3 * n) / (3000.0 + 250.0 * n),  # q_vol / rho_s
+        'phi_s': 0.1 + 0.05 * n,
+    }
+    radius_b = np.linspace(6.4e6, 3.5e6, 11)  # surface to CMB, as SPIDER orders them
+    fields_b = {'area_b': 4.0 * np.pi * radius_b**2, 'radius_b': radius_b}
+    for key, values in {**fields, **fields_b}.items():
+        doc['data'][key]['values'] = values.tolist()
+    path.write_text(json.dumps(doc))
+    rho_vol = fields['rho_s'] * fields['volume_s']
+    assert not np.allclose(rho_vol, fields['mass_s'], rtol=0.05)
+
+    interior_o = Interior_t(11)
+    P_vals, S_vals = np.linspace(0, 135e9, 3), np.linspace(2000, 3200, 4)
+    lookup = np.zeros((4, 3, 3))
+    lookup[:, :, 0], lookup[:, :, 1], lookup[:, :, 2] = P_vals, S_vals[:, None], 4000.0
+    interior_o.lookup_rho_melt = lookup
+    config = MagicMock()
+    config.planet.prevent_warming = False
+    dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
+    _, output = ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o)
+
+    assert output['Q_radio_W'] == pytest.approx(np.dot(fields['Hradio_s'], rho_vol), rel=1e-12)
+    assert output['Q_tidal_W'] == pytest.approx(np.dot(fields['Htidal_s'], rho_vol), rel=1e-12)
+    area = fields_b['area_b'][0]  # the surface node
+    assert output['F_radio'] * area == pytest.approx(output['Q_radio_W'], rel=1e-12)
+    assert output['F_tidal'] * area == pytest.approx(output['Q_tidal_W'], rel=1e-12)
+    melt_volume = fields['phi_s'] * rho_vol / 4000.0  # the fixture's melt density
+    assert output['Phi_global_vol'] == pytest.approx(
+        melt_volume.sum() / fields['volume_s'].sum()
+    )
 
 
 @pytest.mark.unit
@@ -2546,6 +2683,50 @@ def test_try_spider_resume_ic2(tmp_path):
     assert call_args[idx + 1] == '6'
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('remaining', 'expected_dt', 'expected_next'),
+    [(3, 1100.0, 2), (0, 1600.0, 0)],
+    ids=['after-slow-down', 'no-recent-slow-down'],
+)
+def test_try_spider_limits_the_growth_after_a_slow_down(
+    tmp_path, remaining, expected_dt, expected_next
+):
+    """SPIDER receives a step that grows by 1.1 while the count of the last slow-down
+    is active, and by 1.6 without it. The previous step is 1000 yr."""
+    from proteus.interior_energetics.spider import _try_spider
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
+    controller = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1)
+    for section in ('params', 'star', 'escape', 'planet'):
+        setattr(config, section, getattr(controller, section))
+    history = _make_hf_all(dt_prev=1000.0)
+    hf_row.update(history.iloc[-1].to_dict())
+    _make_spider_json(str(tmp_path / 'output' / 'data' / '9000.json'), step=5)
+    interior = _make_interior_o()
+    interior.dt_hysteresis_remaining = remaining
+    interior.dt_hysteresis_next = 9  # stale proposal that this attempt must replace
+
+    with (
+        patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
+        patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
+        patch('proteus.interior_energetics.spider.sp.run') as mock_run,
+    ):
+        mock_run.return_value = MagicMock(returncode=0)
+        assert _try_spider(dirs, config, 2, history, hf_row, 1.0, 1.0, interior_o=interior)
+
+    command = mock_run.call_args[0][0]
+    # SPIDER reads the step with 7 significant digits.
+    step = float(command[command.index('-dtmacro') + 1])
+    assert step == pytest.approx(expected_dt, rel=1e-6)
+    assert interior.dt_hysteresis_next == expected_next
+
+
 # ============================================================================
 # _try_spider with heat_radiogen=True
 # ============================================================================
@@ -2553,20 +2734,24 @@ def test_try_spider_resume_ic2(tmp_path):
 
 @pytest.mark.unit
 def test_try_spider_heat_radiogen(tmp_path):
-    """_try_spider adds radionuclide flags when heat_radiogenic is True."""
+    """_try_spider adds radionuclide flags when heat_radiogenic is True: the Mercury
+    inputs at Solar System formation reach SPIDER with 6 significant digits and a
+    negative t0, 8 Myr before the model start."""
     from proteus.interior_energetics.spider import _try_spider
 
     dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
 
     # Enable radiogenic heat
     config.interior_energetics.heat_radiogenic = True
-    config.interior_energetics.radio_tref = 4.5  # Gyr
-    config.star.age_ini = 0.1  # Gyr
-    config.interior_energetics.radio_Al = 0.0
-    config.interior_energetics.radio_Fe = 0.0
-    config.interior_energetics.radio_K = 240e-9  # ppm
-    config.interior_energetics.radio_Th = 80e-9
-    config.interior_energetics.radio_U = 20e-9
+    config.interior_energetics.radio_tref = 0.0  # Gyr
+    config.star.age_ini = 0.008  # Gyr
+    ie = config.interior_energetics
+    ie.radio_Al, ie.radio_Al26_abund = 1.95e4, 0.0  # ppmw, kg/kg: no 26Al
+    ie.radio_Fe, ie.radio_Fe60_abund = 0.0, 9.8472e-9  # no Fe: no 60Fe
+    # input/planets/mercury.toml: K, Th, U [ppmw] and mass ratios at formation
+    ie.radio_K, ie.radio_K40_abund = 403.56, 1.5090e-3
+    ie.radio_Th, ie.radio_Th232_abund = 0.061432, 1.0
+    ie.radio_U, ie.radio_U235_abund, ie.radio_U238_abund = 0.073836, 0.23515, 0.76485
 
     with (
         patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
@@ -2579,10 +2764,10 @@ def test_try_spider_heat_radiogen(tmp_path):
         patch(
             'proteus.interior_energetics.spider.radnuc_data',
             {
-                'k40': {'abundance': 1.17e-4, 'heatprod': 2.92e-5, 'halflife': 1.25e9},
-                'th232': {'abundance': 1.0, 'heatprod': 2.64e-5, 'halflife': 1.40e10},
-                'u235': {'abundance': 7.2e-3, 'heatprod': 5.69e-4, 'halflife': 7.04e8},
-                'u238': {'abundance': 0.9928, 'heatprod': 9.46e-5, 'halflife': 4.47e9},
+                'k40': {'heatprod': 2.92e-5, 'halflife': 1.25e9},
+                'th232': {'heatprod': 2.64e-5, 'halflife': 1.40e10},
+                'u235': {'heatprod': 5.69e-4, 'halflife': 7.04e8},
+                'u238': {'heatprod': 9.46e-5, 'halflife': 4.47e9},
             },
         ),
     ):
@@ -2605,3 +2790,96 @@ def test_try_spider_heat_radiogen(tmp_path):
     assert '-k40_t0' in call_args
     assert '-th232_t0' in call_args
     assert '-u235_t0' in call_args
+    # Isotopes with a zero element total or a zero ratio are not passed
+    assert '-al26_t0' not in call_args
+    assert '-fe60_t0' not in call_args
+
+    def _flag(name):
+        return float(call_args[call_args.index(name) + 1])
+
+    assert call_args[call_args.index('-radionuclide_names') + 1] == 'k40,th232,u235,u238'
+    # Ratios come from the config and concentrations keep their significant digits;
+    # '%.5f' would send U as 0.07384, 5e-5 off
+    assert _flag('-k40_abundance') == pytest.approx(1.5090e-3, rel=1e-6)
+    assert _flag('-th232_abundance') == pytest.approx(1.0, rel=1e-6)
+    assert _flag('-u235_abundance') == pytest.approx(0.23515, rel=1e-6)
+    assert _flag('-u238_abundance') == pytest.approx(0.76485, rel=1e-6)
+    assert _flag('-k40_concentration') == pytest.approx(403.56, rel=1e-6)
+    assert _flag('-th232_concentration') == pytest.approx(0.061432, rel=1e-6)
+    assert _flag('-u235_concentration') == pytest.approx(0.073836, rel=1e-6)
+    assert _flag('-u238_concentration') == pytest.approx(0.073836, rel=1e-6)
+    # Model time of the inputs: (0 - 0.008) Gyr, 8 Myr before the start, in yr
+    assert _flag('-k40_t0') == pytest.approx(-8.0e6, rel=1e-6)
+    assert _flag('-u235_t0') == pytest.approx(-8.0e6, rel=1e-6)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_read_spider_records_the_skin_thickness_in_effect(tmp_path):
+    """boundary_layer_thickness is the skin thickness passed in (5.9 m of graphite
+    under 'saturation'), and without one it falls back to the numeric config value;
+    the config string 'saturation' never reaches the numeric column."""
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.spider import ReadSPIDER
+
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    _make_spider_json(str(data_dir / '0.json'), step=0, num_stag=10, num_basic=11)
+    lookup = np.zeros((4, 3, 3))
+    lookup[:, :, 0] = np.linspace(0, 135e9, 3)[None, :]
+    lookup[:, :, 1] = np.linspace(2000, 3200, 4)[:, None]
+    lookup[:, :, 2] = 4000.0
+    dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
+
+    def _read(surface_d_config, **kwargs):
+        interior_o = Interior_t(11)
+        interior_o.lookup_rho_melt = lookup
+        config = MagicMock()
+        config.planet.prevent_warming = False
+        config.atmos_clim.surface_d = surface_d_config
+        return ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o, **kwargs)[1]
+
+    passed = _read('saturation', surface_d=5.9)
+    assert passed['boundary_layer_thickness'] == pytest.approx(5.9, rel=1e-12)
+    fallback = _read(0.01)
+    assert fallback['boundary_layer_thickness'] == pytest.approx(0.01, rel=1e-12)
+    assert isinstance(passed['boundary_layer_thickness'], float)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'mixing_length, flag',
+    [(None, '2'), ('constant', '2'), ('nearest', '1')],
+    ids=['default', 'constant', 'nearest'],
+)
+def test_try_spider_passes_the_mixing_length(tmp_path, mixing_length, flag):
+    """SPIDER gets -mixing_length 2 (0.25 of the mantle depth) for 'constant', the default,
+    and 1 (the distance to the nearest boundary) for 'nearest'."""
+    from proteus.config._interior import Interior, Spider
+    from proteus.interior_energetics.spider import _try_spider
+
+    dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
+    config.interior_energetics.mixing_length = (
+        mixing_length or Interior(module='spider', spider=Spider()).mixing_length
+    )
+    with (
+        patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
+        patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
+        patch('proteus.interior_energetics.spider.sp.run') as mock_run,
+        patch(
+            'proteus.interior_energetics.common.compute_initial_entropy',
+            return_value=3000.0,
+        ),
+    ):
+        mock_run.return_value = MagicMock(returncode=0)
+        assert _try_spider(
+            dirs,
+            config,
+            IC_INTERIOR=1,
+            hf_all=None,
+            hf_row=hf_row,
+            step_sf=1.0,
+            atol_sf=1.0,
+        )
+    call_args = mock_run.call_args[0][0]
+    assert call_args[call_args.index('-mixing_length') + 1] == flag

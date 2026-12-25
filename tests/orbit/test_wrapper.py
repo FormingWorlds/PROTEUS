@@ -133,7 +133,7 @@ def test_update_separation_sat_perigee_uses_eccentric_periapsis_formula():
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_period_matches_keplers_third_law_for_earth_around_sun():
+def test_period_matches_keplers_third_law_for_earth_around_sun(validation_plot):
     """Kepler's third law (Kepler 1619, Harmonices Mundi Book V):
     ``T = 2 pi sqrt(a**3 / (G (M_star + M_planet)))``. For Earth at
     1 AU around the Sun, the period must come within 0.5% of the
@@ -144,14 +144,50 @@ def test_period_matches_keplers_third_law_for_earth_around_sun():
     """
     hf_row = {'semimajorax': AU, 'M_star': M_sun, 'M_planet': M_earth}
     update_period(hf_row)
-    expected = 2.0 * np.pi * (AU**3 / (const_G * (M_sun + M_earth))) ** 0.5
+
+    def kepler(a):
+        return 2.0 * np.pi * (a**3 / (const_G * (M_sun + M_earth))) ** 0.5
+
+    expected = kepler(AU)
     assert hf_row['orbital_period'] == pytest.approx(expected, rel=1e-12)
     # Sign guard: orbital period is always positive.
     assert hf_row['orbital_period'] > 0.0
     # Scale guard: 1 sidereal year = 3.156e7 s. Bracket the order of
     # magnitude to catch any AU-vs-m or M_sun-in-kg-vs-g unit slip.
-    sidereal_year_s = 365.256 * 86400
-    assert hf_row['orbital_period'] == pytest.approx(sidereal_year_s, rel=5e-3)
+    year_days, rtol_year = 365.256, 5e-3
+    sidereal_year_s = year_days * 86400
+    assert hf_row['orbital_period'] == pytest.approx(sidereal_year_s, rel=rtol_year)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        sma = np.geomspace(0.3, 3.0, 31)
+        code = []
+        for a in sma:
+            row = {'semimajorax': a * AU, 'M_star': M_sun, 'M_planet': M_earth}
+            update_period(row)
+            code.append(row['orbital_period'] / 86400)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.plot(sma, code, label='update_period')
+        ax.plot(
+            sma[::5],
+            kepler(sma[::5] * AU) / 86400,
+            's',
+            mfc='none',
+            ms=9,
+            label="Kepler's third law",
+        )
+        ax.plot([1.0], [year_days], 'D', mfc='none', ms=10, label='Sidereal year')
+        ax.plot([1.0], [hf_row['orbital_period'] / 86400], 'o', zorder=3, label='Code at 1 AU')
+        ax.set_xscale('log')
+        ax.set_yscale('log')
+        ax.set_xlabel('Semi-major axis [AU]')
+        ax.set_ylabel('Orbital period [days]')
+        ax.legend()
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'orbit_wrapper_period')
 
 
 @pytest.mark.physics_invariant
@@ -611,31 +647,33 @@ def test_init_orbit_invokes_obliqua_import_when_module_is_obliqua():
     mock_setup_logging.assert_called_once_with(handler.directories, 2)
 
 
-def test_init_orbit_also_imports_obliqua_for_lovepy_ps1d():
-    """orbit.module='lovepy' with planet_satellite_model in ('ps1d',
-    'ps1d_evec') is a valid, supported combination (``orbit_requires_tides``
-    in config/_config.py accepts either 'lovepy' or 'obliqua' for those
-    models). ps1d/ps1d_evec read the satellite's tidal response from
-    Obliqua's lookup table regardless of which module handles the
-    planet's own tides, so init_orbit must import BOTH lovepy (for the
-    planet) and Obliqua (for the satellite) in this combination, not
-    lovepy alone.
-    """
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+@pytest.mark.parametrize('enabled', [False, True])
+def test_init_orbit_also_imports_obliqua_for_lovepy_ps1d(enabled, model):
+    """Initialise the Obliqua table for LovePy only when the satellite is active."""
     from unittest.mock import MagicMock
 
     from proteus.orbit.wrapper import init_orbit
 
     handler = MagicMock()
     handler.config.orbit.module = 'lovepy'
-    handler.config.orbit.planet_satellite_model = 'ps1d'
+    handler.config.orbit.planet_satellite_model = model
+    handler.config.orbit.satellite.include_satellite = enabled
     handler.config.interior_energetics.heat_tidal = True
     with (
+        patch('proteus.orbit.hansen.init_hansen_table') as table,
         patch('proteus.orbit.lovepy.import_lovepy') as mock_lovepy_import,
         patch('proteus.orbit.obliqua.import_obliqua') as mock_obliqua_import,
         patch('proteus.orbit.obliqua.setup_logging') as mock_obliqua_setup_logging,
     ):
         init_orbit(handler)
     assert mock_lovepy_import.call_count == 1
+    if not enabled:
+        table.assert_not_called()
+        mock_obliqua_import.assert_not_called()
+        mock_obliqua_setup_logging.assert_not_called()
+        return
+    table.assert_called_once_with()
     mock_obliqua_import.assert_called_once_with(handler.directories)
     mock_obliqua_setup_logging.assert_called_once_with(
         handler.directories, handler.config.orbit.obliqua.verbosity
@@ -841,16 +879,44 @@ def _make_init_branch_hf_row():
     }
 
 
-def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d():
-    """Time<=1 init branch, with a satellite configured and
-    ``planet_satellite_model='ps1d'``: run_orbit must (a) set every
-    independent satellite orbital parameter from config in SI units,
-    (b) put the satellite spin into 1:1 spin-orbit resonance when
-    ``axial_period_sat`` is unset, and (c) trigger the one-time
-    Hansen-coefficient table setup (patched here -- the real sweep is
-    a ~minute one-time cost, out of the unit tier's budget) and the
-    Love-number lookup extraction (patched -- reads an external file).
-    """
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+def test_satellite_and_lazy_hansen_tables_share_the_fine_grid(monkeypatch, model):
+    """Check both entry points without computing the full Fourier spectrum."""
+    from proteus.orbit import hansen
+    from proteus.orbit.wrapper import init_orbit
+
+    def spectrum(n, m, e, kmin, kmax):
+        """Return the two end modes so the real table builder visits each node."""
+        return np.array([kmin, kmax]), np.array([e, e])
+
+    monkeypatch.setattr(hansen, 'hansen_fft', spectrum)
+    monkeypatch.setattr(hansen, 'default_k_limits', lambda **kw: (0, 1))
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.get_all_m_hansen(0.5, 2, 0, 1)
+    lazy = hansen._hansen_table.e_grid
+    expected = np.r_[np.arange(0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003), 0.9]
+    np.testing.assert_array_equal(lazy, expected)
+
+    handler = MagicMock()
+    handler.config.orbit.module = 'obliqua'
+    handler.config.orbit.planet_satellite_model = model
+    handler.config.orbit.satellite.include_satellite = True
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    with (
+        patch('proteus.orbit.obliqua.import_obliqua'),
+        patch('proteus.orbit.obliqua.setup_logging'),
+    ):
+        init_orbit(handler)
+    assert hansen._hansen_table is not None
+    np.testing.assert_array_equal(hansen._hansen_table.e_grid, lazy)
+
+
+@pytest.mark.parametrize(('time_yr', 'needs_response'), [(0.0, False), (1.0, True)])
+@pytest.mark.parametrize('model', ['ps0d', 'ps1d', 'ps1d_evec'])
+def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
+    time_yr, needs_response, model
+):
+    """The first orbit step uses the table from orbit initialisation."""
     from unittest.mock import MagicMock
 
     from proteus.orbit.wrapper import run_orbit
@@ -865,22 +931,27 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d():
         evection_angle=10.0,
         axial_period_sat=None,
     )
-    config = _make_init_branch_config(planet_satellite_model='ps1d', satellite=satellite)
+    config = _make_init_branch_config(planet_satellite_model=model, satellite=satellite)
     hf_row = _make_init_branch_hf_row()
+    hf_row['Time'] = time_yr
+    tides = MagicMock(needs_response=needs_response)
     interior_o = MagicMock()
     interior_o.dt = 1.0
     interior_o.phi = np.zeros(3)
 
     with (
         patch('proteus.orbit.hansen.init_hansen_table') as mock_init_hansen,
-        patch('proteus.orbit.hansen.init_k_range_table') as mock_init_krange,
         patch('proteus.orbit.obliqua.LN_from_lookup') as mock_ln_lookup,
     ):
-        run_orbit(hf_row, config, dirs={}, tides_o=MagicMock(), interior_o=interior_o)
+        run_orbit(hf_row, config, dirs={}, tides_o=tides, interior_o=interior_o)
 
-    assert mock_init_krange.call_count == 1
-    assert mock_init_hansen.call_count == 1
-    assert mock_ln_lookup.call_count == 1
+    mock_init_hansen.assert_not_called()
+    if model == 'ps0d':
+        mock_ln_lookup.assert_not_called()
+        assert tides.needs_response is needs_response
+    else:
+        assert not tides.needs_response
+        mock_ln_lookup.assert_called_once()
 
     assert hf_row['M_sat'] == pytest.approx(0.0123 * M_earth, rel=1e-12)
     assert hf_row['R_sat'] == pytest.approx(0.273 * R_earth, rel=1e-12)
@@ -1521,3 +1592,119 @@ def test_sma_for_instellation_rejects_an_unphysical_eccentricity(ecc):
     with pytest.raises(ValueError, match='Eccentricity') as excinfo:
         sma_for_instellation(config, ecc)
     assert str(ecc) in str(excinfo.value)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('satellite', [False, True])
+def test_the_mass_dependent_orbit_follows_a_new_interior_mass(satellite):
+    """After M_int changes, the Hill radius scales as M_int^(1/3), the Roche limit as
+    M_int^(-1/3) and the breakup period as M_int^(-1/2); a satellite's Roche limit as M_int^(1/3)."""
+    from proteus.orbit.wrapper import refresh_mass_dependent_orbit
+
+    sat = _make_satellite_config_stub()
+    sat.include_satellite = satellite
+    config = types.SimpleNamespace(orbit=types.SimpleNamespace(satellite=sat))
+    row = {'semimajorax': AU, 'eccentricity': 0.0, 'M_star': M_sun, 'M_int': M_earth}
+    row |= {'R_int': R_earth, 'R_sat': 0.273 * R_earth, 'M_sat': 0.012 * M_earth}
+    row |= dict.fromkeys(('hill_radius', 'roche_limit', 'breakup_period'), np.nan)
+    refresh_mass_dependent_orbit(row, config)
+    before = dict(row, roche_limit_sat=row.get('roche_limit_sat', np.nan))
+    row['M_int'] = 8.0 * M_earth
+    refresh_mass_dependent_orbit(row, config)
+    ratios = [row[k] / before[k] for k in ('hill_radius', 'roche_limit', 'breakup_period')]
+    assert ratios == pytest.approx([2.0, 0.5, 8.0**-0.5], rel=1e-12)
+    sat_ratio = row.get('roche_limit_sat', np.nan) / before['roche_limit_sat']
+    assert sat_ratio == pytest.approx(2.0, rel=1e-12) if satellite else np.isnan(sat_ratio)
+
+
+def test_star_response_at_initial_time_is_computed_once():
+    """The initial step sets up the orbit without an advance."""
+    from proteus.orbit.common import Tides_t
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.star_planet_model = 'sp1d'
+    config.orbit.semimajoraxis = 1.0
+    config.orbit.axial_period = None
+    config.orbit.eccentricity = 0.1
+    row = dict(_make_obliqua_hf_row(), Time=1.0)
+    tides = Tides_t(needs_response=True)
+    with patch('proteus.orbit.obliqua.run_obliqua', return_value=0.01) as response:
+        run_orbit(row, config, {}, tides, MagicMock(phi=np.ones(2)))
+    response.assert_called_once()
+    assert not tides.needs_response
+    assert row['eccentricity'] == pytest.approx(0.1)
+
+
+@pytest.mark.physics_invariant
+def test_sp0d_stops_without_applying_a_partial_orbit():
+    """A failed direct solve must leave both orbital elements unchanged."""
+    from proteus.orbit.common import Tides_t
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.star_planet_model = 'sp0d'
+    row = dict(_make_obliqua_hf_row(), Imk2=0.01, eccentricity=0.1)
+    before = row.copy()
+    failure = types.SimpleNamespace(
+        success=False, status=-1, message='step too small', y=[[0.9 * AU], [0.05]]
+    )
+    with (
+        patch('proteus.orbit.common.integrate.solve_ivp', return_value=failure) as solve,
+        patch('proteus.orbit.wrapper.UpdateStatusfile') as status,
+        patch('proteus.orbit.wrapper._update_tides') as response,
+        pytest.raises(RuntimeError, match='model=sp0d') as error,
+    ):
+        run_orbit(row, config, {}, Tides_t(), MagicMock(dt=1.0))
+    solve.assert_called_once()
+    status.assert_called_once_with({}, 26)
+    response.assert_not_called()
+    assert isinstance(error.value.__cause__, FloatingPointError)
+    assert str(error.value.__cause__) == failure.message
+    assert row == before
+
+
+def test_satellite_recomputes_a_missing_response_once():
+    """Only a missing response adds a tidal calculation before the orbit advances."""
+    from proteus.orbit.common import Tides_t
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.planet_satellite_model = 'ps1d'
+    config.orbit.satellite.include_satellite = True
+    row = dict(
+        _make_obliqua_hf_row(),
+        R_sat=0.27 * R_earth,
+        eccentricity_sat=0.02,
+        axial_period_sat=2e6,
+    )
+    tides = Tides_t()
+    with (
+        patch('proteus.orbit.hansen.init_hansen_table'),
+        patch('proteus.orbit.satellite.evolve_orbit_satellite'),
+        patch('proteus.orbit.wrapper._update_tides') as response,
+    ):
+        for step, expected in enumerate((1, 2, 1)):
+            if step == 1:
+                tides.needs_response = True
+            response.reset_mock()
+            run_orbit(row, config, {}, tides, MagicMock())
+            assert response.call_count == expected
+            assert not tides.needs_response
+            row['Time'] += 1
+
+
+def test_disabled_satellite_skips_hansen_and_initial_response():
+    """A disabled satellite requires only the normal heat update at the end of the step."""
+    from proteus.orbit.common import Tides_t
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.planet_satellite_model = 'ps1d'
+    config.orbit.satellite.include_satellite = False
+    tides = Tides_t(needs_response=True)
+    with (
+        patch('proteus.orbit.hansen.init_hansen_table') as table,
+        patch('proteus.orbit.satellite.evolve_orbit_satellite'),
+        patch('proteus.orbit.wrapper._update_tides') as response,
+    ):
+        run_orbit(_make_obliqua_hf_row(), config, {}, tides, MagicMock())
+    table.assert_not_called()
+    response.assert_called_once()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -17,6 +18,20 @@ log = logging.getLogger('fwl.' + __name__)
 _REAP_TIMEOUT_S = 10.0
 
 _CRASHED = 'the simulator exited with an error'
+
+
+def _close_stream(stream, quiet: bool) -> None:
+    """Close `stream` and log a failure in place of raising it.
+
+    With `quiet`, an OSError is logged at debug level: closing a request pipe flushes
+    a request that a broken pipe left in the buffer, which fails again. Any other
+    failure is logged as a warning with its type.
+    """
+    try:
+        stream.close()
+    except Exception as err:
+        level = logging.DEBUG if quiet and isinstance(err, OSError) else logging.WARNING
+        log.log(level, 'Closing a stream of the reused PROTEUS process failed: %r', err)
 
 
 class ProteusRunner:
@@ -91,17 +106,24 @@ class ProteusRunner:
         return _CRASHED, 1
 
     def stop(self) -> None:
-        """Kill the process. The next `run` starts a fresh one."""
+        """Kill the process and close its streams. The next `run` starts a fresh one.
+
+        A failing close is logged, not raised. The streams close and the state clears
+        even when the kill, the reap or an interruption of a close raises.
+        """
         if self._proc is None:
             return
-        self._proc.kill()
-        if self._reap() is None:
-            log.warning('Reused PROTEUS process did not exit after being killed')
-        for stream in (self._requests, self._replies, self._out):
-            if stream is not None:
-                stream.close()
-        self._proc = None
-        self._requests = self._replies = self._out = None
+        try:
+            with contextlib.ExitStack() as streams:
+                for stream in (self._requests, self._replies, self._out):
+                    if stream is not None:
+                        streams.callback(_close_stream, stream, stream is not self._out)
+                self._proc.kill()
+                if self._reap() is None:
+                    log.warning('Reused PROTEUS process did not exit after being killed')
+        finally:
+            self._proc = None
+            self._requests = self._replies = self._out = None
 
     def _reap(self) -> int | None:
         """Exit code of the process, or None if it has yet to produce one.
@@ -153,13 +175,19 @@ def handle_job(job: dict, run_simulation) -> dict:
 def serve(request_fd: int, reply_fd: int) -> None:
     """Serve simulation requests on the inherited pipes until they close."""
     from proteus.proteus import Proteus
+    from proteus.utils.julia_env import exit_if_stopped, exit_on_sigterm
+
+    exit_on_sigterm()
 
     def run_simulation(config_path: str) -> None:
         Proteus(config_path=config_path).start(offline=True)
 
     reply = os.fdopen(reply_fd, 'w')
     for line in os.fdopen(request_fd, 'r'):
-        reply.write(json.dumps(handle_job(json.loads(line), run_simulation)) + '\n')
+        result = handle_job(json.loads(line), run_simulation)
+        # A stopped worker ends without a reply: the parent fails this job and starts anew.
+        exit_if_stopped()
+        reply.write(json.dumps(result) + '\n')
         reply.flush()
 
 

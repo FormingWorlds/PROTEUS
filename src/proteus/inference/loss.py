@@ -1,0 +1,320 @@
+"""Fit quality of simulated observables against their targets: the comparison space of
+each observable, the chi-squared, correlated and robust losses, upper limits, and the
+check of the configured sigmas.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+
+import torch
+from numpy import log10
+
+from proteus.inference.correlation import is_element_ratio
+from proteus.utils.coupler import variable_is_logarithmic
+
+dtype = torch.double
+EPS_CLIP = 1e-10
+LOG_CLIP = 1e-20
+# Lowest value, in dex below the target, at which the observable GPs fit an observable compared in log10
+LOG_FLOOR_DEX = 3.0
+# Above this fraction of the value, a linear sigma converts poorly to dex
+SIGMA_LINEAR_MAX_FRAC = 0.3
+log = logging.getLogger('fwl.' + __name__)
+
+
+def log_warp(sq_dist):
+    """Map squared distances to the optimization objective scale.
+
+    Parameters
+    ----------
+    - sq_dist (torch.Tensor): Non-negative squared distance tensor.
+
+    Returns
+    ----------
+    - torch.Tensor: Warped score, larger for closer matches.
+    """
+    warped_dist = -torch.log10(sq_dist + EPS_CLIP)
+    return warped_dist
+
+
+class Sigma(dict):
+    """Sigma of each observable in its own units, as `validate_sigma` returns it. `log` names
+    the observables compared in log10 only because their sigma was given in dex, and `upper`
+    those whose value is an upper limit."""
+
+    def __init__(self, values=(), log=(), upper=()):
+        super().__init__(values)
+        self.log = frozenset(log)
+        self.upper = frozenset(upper)
+
+
+def upper_mask(names, sigma) -> torch.Tensor | None:
+    """Which of the observables `names` are upper limits, shape (m,), or None if none is."""
+    upper = getattr(sigma, 'upper', frozenset())
+    if not upper:
+        return None
+    return torch.tensor([k in upper for k in names])
+
+
+def compared_in_log(k: str, sigma=None) -> bool:
+    """Whether eval_obj compares observable k in log10."""
+    if variable_is_logarithmic(k):
+        return True
+    return sigma is not None and (is_element_ratio(k) or k in getattr(sigma, 'log', ()))
+
+
+def observable_space(sim_dict, tru_dict, sigma=None):
+    """Simulated values, targets and sigmas, keyed like sim_dict, in the space eval_obj compares
+    them in: log10 for logarithmic variables and, with sigma, element ratios; linear otherwise."""
+    sim_vals = []
+    tru_vals = []
+    sig_vals = []
+    for k in sim_dict.keys():
+        # some variables scale logarithmically
+        if compared_in_log(k, sigma):
+            tru_k = max(tru_dict[k], LOG_CLIP)
+            sim_vals.append(log10(max(sim_dict[k], LOG_CLIP)))
+            tru_vals.append(log10(tru_k))
+            if sigma is not None:
+                # First-order conversion to dex, sigma / (x ln 10), only accurate while sigma << x.
+                sig_vals.append(sigma[k] / (tru_k * math.log(10.0)))
+        # others are just linear
+        else:
+            sim_vals.append(sim_dict[k])
+            tru_vals.append(tru_dict[k])
+            if sigma is not None:
+                sig_vals.append(sigma[k])
+
+    return sim_vals, tru_vals, sig_vals
+
+
+def _loss_terms(diff, name, param):
+    """Loss of each normalised difference: squared, Student-t or Huber."""
+    if name == 'student-t':
+        return (param + 1.0) * torch.log1p(diff**2 / param)
+    if name == 'huber':
+        return torch.where(diff.abs() <= param, diff**2, 2.0 * param * diff.abs() - param**2)
+    return diff**2
+
+
+def squared_distance(diff, names, whitener=None, loss=None, upper=None):
+    """Sum over observables `names` of the loss of each row of normalised differences diff
+    (m, len(names)), shape (m, 1): squared, correlated through whitener, or robust `loss`.
+    With both, the robust loss applies to the whitened residuals, so it keeps the correlation.
+
+    An observable in the boolean mask `upper` (shape (len(names),)) is an upper limit: its term
+    is -2 ln Phi(-diff), the censored Gaussian, which is 0 far below the limit, 2 ln 2 at it,
+    and tends to diff**2 above it. With chi-squared, a limit can be correlated
+    (`CorrelationWhitener.chi_squared`); with a robust loss it must be correlated with none.
+    """
+    name, param = loss if loss is not None else (None, None)
+    limits = {k for k, f in zip(names, upper.tolist()) if f} if upper is not None else set()
+    if whitener is not None and name is None:
+        return whitener.chi_squared(names, diff, limits)
+    if whitener is not None:
+        # A limit correlated with none keeps its own residual under the symmetric root
+        if limits & whitener.correlated:
+            raise ValueError(f'objective {name!r} takes no correlated upper limit')
+        diff = whitener.whiten(names, diff)
+        upper = torch.tensor([k in limits for k in whitener.names])
+    terms = _loss_terms(diff, name, param)
+    if limits:
+        terms = torch.where(upper, -2.0 * torch.special.log_ndtr(-diff), terms)
+    return terms.sum(dim=1, keepdim=True)
+
+
+def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
+    """Evaluate objective value from simulated and target observables.
+
+    The metric compares each observable in either linear or log space,
+    accumulates squared normalized differences, and applies `log_warp`.
+    A small offset is applied to the denominator to avoid division by zero.
+
+    With `whitener`, the sum of squares becomes the correlated chi-squared
+    u^T R^-1 u; R applies unchanged to log-space observables.
+
+    With `loss`, the objective function can be changed to a robust loss function.
+    With `loss` and `whitener` together, the loss applies to the whitened residuals
+    R^(-1/2) u, which is minus twice the log-likelihood of correlated robust errors.
+
+    Parameters
+    ----------
+    - sim_dict (dict): Simulated observable values.
+    - tru_dict (dict): Target (reference) observable values.
+    - sigma (dict, optional): 1-sigma uncertainty of each observable, keyed
+      like `sim_dict` and in the same units as the observable. If None, the
+      relative-difference objective is used.
+    - whitener (CorrelationWhitener, optional): Observable correlations; needs `sigma`.
+    - loss (tuple[str, float], optional): Loss function to use. If None, the
+      squared-error loss is used. Supported options are:
+        - ('student-t', nu): Student-t loss with degrees of freedom nu.
+        - ('huber', delta): Huber loss with threshold delta.
+
+    Returns
+    ----------
+    - torch.Tensor: Objective tensor of shape (1, 1).
+    """
+
+    # Looked up by name, so the order of `sigma` does not have to match `sim_dict`
+    if sigma is not None:
+        missing = [k for k in sim_dict.keys() if k not in sigma]
+        if missing:
+            raise KeyError(f'No sigma given for observables: {missing}')
+    if whitener is not None and sigma is None:
+        raise ValueError('correlation needs sigma: the correlation matrix scales sigma')
+    if loss is not None and sigma is None:
+        raise ValueError(f'objective {loss[0]!r} needs sigma: sigma is the scale of each error')
+
+    sim_vals, tru_vals, sig_vals = observable_space(sim_dict, tru_dict, sigma)
+    sim = torch.tensor(sim_vals, dtype=dtype).reshape(1, -1)
+    true_y = torch.tensor(tru_vals, dtype=dtype)
+    sig = torch.tensor(sig_vals, dtype=dtype) if sigma is not None else None
+    names = list(sim_dict.keys())
+    return objective_from_observables(
+        sim, true_y, sig, names, whitener, loss, upper_mask(names, sigma)
+    )
+
+
+def objective_from_observables(sim, tru, sig, names, whitener=None, loss=None, upper=None):
+    """Objective of each row of simulated observables, in the space `observable_space` gives.
+
+    Parameters
+    ----------
+    - sim (torch.Tensor): Simulated observables, shape (..., m), log10 or linear per observable.
+    - tru (torch.Tensor): Targets in the same space, shape (m,).
+    - sig (torch.Tensor | None): Sigmas in the same space, shape (m,); None for the
+      relative-difference objective.
+    - names (list[str]): Observable names, in column order.
+    - whitener (CorrelationWhitener | None): Observable correlations.
+    - loss (tuple[str, float] | None): Robust loss; None for chi-squared.
+    - upper (torch.Tensor | None): Boolean mask (m,) of the observables that are upper limits.
+
+    Returns
+    ----------
+    - torch.Tensor: Objective, shape (..., 1).
+    """
+    if sig is None and upper is not None:
+        raise ValueError('upper limits need sigma: sigma sets how sharply the limit cuts off')
+    if sig is None:
+        # reproduces the original objective function
+        denom = torch.where(tru >= 0, tru + EPS_CLIP, tru - EPS_CLIP)
+        diff = 1.0 - sim / denom
+    else:
+        diff = (sim - tru) / sig
+    flat = diff.reshape(-1, diff.shape[-1])
+    sq_dist = squared_distance(flat, names, whitener, loss, upper)
+    return log_warp(sq_dist).reshape(*diff.shape[:-1], 1)
+
+
+def observable_values(sim_dict, tru_dict, sigma=None) -> list[float]:
+    """Simulated observables in the space eval_obj compares them in, as the observable GPs fit them.
+
+    An observable compared in log10 enters at no less than LOG_FLOOR_DEX below its target, so a
+    run without that species (a ratio of 0) counts as far off rather than as missing; the clip
+    value LOG_CLIP would dominate the GP fit. A non-finite value is NaN, and the GP leaves it out.
+    """
+    sim_vals, tru_vals, _ = observable_space(sim_dict, tru_dict, sigma)
+    out = []
+    for k, s, t in zip(sim_dict.keys(), sim_vals, tru_vals, strict=True):
+        if not math.isfinite(float(sim_dict[k])):
+            out.append(float('nan'))
+        elif compared_in_log(k, sigma):
+            out.append(max(s, t - LOG_FLOOR_DEX))
+        else:
+            out.append(s)
+    return out
+
+
+def observable_row(sim_dict, tru_dict, sigma=None) -> torch.Tensor:
+    """observable_values of one run, shape (1, m)."""
+    return torch.tensor(observable_values(sim_dict, tru_dict, sigma), dtype=dtype).reshape(
+        1, -1
+    )
+
+
+def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> dict | None:
+    """Check the observable uncertainties given in the inference config.
+
+    Parameters
+    ----------
+    - observables (dict): Target observable values.
+    - sigma (dict | None): 1-sigma uncertainty of each observable, in the same
+      units as the observable, or None to use the relative-difference objective.
+      Any observable also takes a string such as '0.1 dex', which makes the
+      objective compare it in log10.
+    - upper_limits (list[str] | None): Observables whose value in `observables` is an upper
+      limit, with sigma the 1-sigma uncertainty of that limit.
+
+    Returns
+    ----------
+    - Sigma | None: The uncertainties in the observables' units, or None. A dex
+      entry becomes dex * true * ln 10, which `eval_obj` converts back exactly.
+
+    Raises:
+        ValueError: If an entry is missing, names no observable, is not a positive
+            finite number or '<number> dex', or belongs to a log-compared
+            observable whose value is not positive, or if `upper_limits` is not a list of
+            distinct observable names or is given without sigma.
+    """
+    upper = _validate_upper_limits(observables, upper_limits, sigma)
+    if sigma is None:
+        return None
+
+    missing = sorted(set(observables) - set(sigma))
+    if missing:
+        raise ValueError(f'No sigma given for observables: {missing}')
+    unknown = sorted(set(sigma) - set(observables))
+    if unknown:
+        raise ValueError(f'sigma given for names that are not observables: {unknown}')
+
+    out, dex_log = {}, set()
+    for k, given in sigma.items():
+        dex = isinstance(given, str) and given.strip().endswith('dex')
+        try:
+            v = float(given.strip().removesuffix('dex') if dex else given)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"sigma for '{k}' must be a number, or a string such as '0.1 dex', "
+                f'got {given!r}'
+            ) from None
+        if not (math.isfinite(v) and v > 0):
+            raise ValueError(f"sigma for '{k}' must be a positive finite number, got {given!r}")
+        log_space = variable_is_logarithmic(k) or is_element_ratio(k)
+        if dex and not log_space:
+            dex_log.add(k)
+        if log_space or dex:
+            x = float(observables[k])
+            if x <= 0:
+                raise ValueError(
+                    f"Observable '{k}' is compared in log space, so its value must be "
+                    f'positive when a sigma is given, got {x!r}'
+                )
+            if dex:
+                v *= x * math.log(10.0)
+            elif v > SIGMA_LINEAR_MAX_FRAC * x:
+                log.warning(
+                    f"sigma for '{k}' is {v / x:.0%} of its value; the conversion to dex "
+                    "is first order, so give it in dex instead (e.g. '0.1 dex')"
+                )
+        out[k] = v
+    return Sigma(out, dex_log, upper)
+
+
+def _validate_upper_limits(observables: dict, upper_limits, sigma) -> list[str]:
+    """Names in the config's `upper_limits` list, checked against the observables and sigma."""
+    if upper_limits is None:
+        return []
+    if not isinstance(upper_limits, list) or not all(isinstance(k, str) for k in upper_limits):
+        raise ValueError(
+            f'upper_limits must be a list of observable names, got {upper_limits!r}'
+        )
+    unknown = sorted(set(upper_limits) - set(observables))
+    if unknown:
+        raise ValueError(f'upper_limits names that are not observables: {unknown}')
+    if len(set(upper_limits)) != len(upper_limits):
+        raise ValueError(f'upper_limits names an observable twice: {upper_limits}')
+    if upper_limits and sigma is None:
+        raise ValueError('upper_limits need [sigma]: sigma sets how sharply a limit cuts off')
+    return list(upper_limits)

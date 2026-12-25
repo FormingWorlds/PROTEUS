@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -21,6 +22,8 @@ from _smoke_invariants import assert_smoke_conservation_invariants
 from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
+from proteus.atmos_clim import agni as agni_mod
+from proteus.utils.coupler import ZeroHelpfileRow
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
@@ -53,8 +56,10 @@ def test_agni_greygas_dummy_interior_coupling():
       silently running the dummy module instead of AGNI
     - Conservation invariants across the coupled step
 
-    Integration tier: the Julia runtime boot and AGNI package load
-    dominate the wall time; the grey-gas solve itself is seconds.
+    Integration tier: the first AGNI solve dominates the wall time, so it
+    starts from the analytic T(p) guess with a 200 K step cap for the first
+    3 loops. The default isothermal start runs on Linux in
+    test_slow_agni_aragog.py.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         config_path = PROTEUS_ROOT / 'input' / 'dummy.toml'
@@ -76,6 +81,8 @@ def test_agni_greygas_dummy_interior_coupling():
 
         # Moderate initial temperature to keep AGNI in a convergent regime
         runner.config.planet.tsurf_init = 2000.0
+        runner.config.atmos_clim.agni.ini_profile = 'analytic'
+        runner.config.atmos_clim.agni.dx_max_ini = 200.0
 
         # The dummy interior does not advance model time, so cap the
         # iteration count to bound the number of AGNI solves (init
@@ -138,3 +145,76 @@ def test_agni_greygas_dummy_interior_coupling():
 
         # Conservation invariants across the coupled step
         assert_smoke_conservation_invariants(runner.hf_all)
+
+        # No AGNI solve was rejected (-1) or skipped (0)
+        converged = runner.hf_all['atm_converged']
+        assert converged.gt(0.0).all(), f'atm_converged per row: {converged.tolist()}'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE,
+    reason='AGNI solver test requires Julia/AGNI binaries (nightly only)',
+)
+def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
+    """The real AGNI solver gives the same grey-gas column when the clock jumps by 1e6 s.
+
+    AGNI stops a solve when ``runtime > max_runtime``, so a clock that jumps by J at the start
+    of a solve acts as a limit that is J shorter; the wrapper below shortens the limit by J.
+    A finite limit then ends every attempt on its first step. The last solve shows that this
+    stand-in reaches AGNI: with a limit of 900 s, the same jump ends each of the 3 attempts
+    without an exception, unconverged.
+    """
+    runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
+    cfg = runner.config
+    cfg.atmos_clim.module = 'agni'
+    cfg.atmos_clim.surf_state = 'fixed'
+    cfg.atmos_clim.agni.spectral_file = 'greygas'
+    cfg.atmos_clim.agni.ini_profile = 'analytic'
+    cfg.atmos_clim.agni.rainout = False
+    cfg.atmos_clim.agni.oceans = False
+    cfg.params.out.path = str(tmp_path / 'output')
+    cfg.params.out.plot_mod = 0
+    runner.init_directories()
+    dirs = runner.directories
+    hf_row = ZeroHelpfileRow() | {
+        'T_surf': 1500.0,
+        'T_magma': 1500.0,
+        'P_surf': 100.0,
+        'gravity': 9.81,
+        'R_int': 6.371e6,
+        'R_xuv': 6.371e6,
+        'p_xuv': 1.0e-5,
+        'H2O_vmr': 1.0,
+    }
+    agni_mod.activate_julia(dirs, 0)
+    real_solve = agni_mod.jl.AGNI.solver.solve_energy_b
+
+    def _solve(jump, limit=None):
+        """Column and fluxes of a cold start on a clock that jumps by ``jump`` s."""
+        ends = []  # what each call of the real solver returns, None after an exception
+
+        def _jumping(atmos, **kwargs):
+            ends.append(None)
+            kwargs['max_runtime'] = (limit or kwargs['max_runtime']) - jump
+            ends[-1] = bool(real_solve(atmos, **kwargs))
+            return ends[-1]
+
+        agni = SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_jumping))
+        with monkeypatch.context() as patch:
+            atmos = agni_mod.init_agni_atmos(dirs, cfg, dict(hf_row), '')
+            atmos = agni_mod.update_agni_atmos(atmos, dict(hf_row), dirs, cfg)
+            assert not bool(atmos.transparent)
+            patch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=agni))
+            atmos, success = agni_mod._solve_energy(atmos, 5, dirs, cfg)
+        return success, ends, np.array(atmos.tmp), np.array(atmos.flux_tot)
+
+    still, jump = _solve(0.0), _solve(1e6)
+    assert still[:2] == (True, [True])
+    assert jump[:2] == still[:2]
+    np.testing.assert_array_equal(jump[2], still[2])
+    np.testing.assert_array_equal(jump[3], still[3])
+    assert np.all(still[2] > 0.0)
+
+    timed = _solve(1e6, limit=900.0)
+    assert timed[:2] == (False, [False] * 3)

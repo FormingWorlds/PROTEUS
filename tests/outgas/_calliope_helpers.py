@@ -28,6 +28,7 @@ def _element_mode_config(noble_included, He_mode='kg', He_budget=0.0, reservoir=
     """
     config = MagicMock()
     config.outgas.fO2_shift_IW = 4.0
+    config.outgas.T_floor = 700.0
     config.outgas.calliope.solubility = True
     config.planet.volatile_mode = 'elements'
     config.planet.volatile_reservoir = reservoir
@@ -92,6 +93,13 @@ def _restore_global_rng():
     state = np.random.get_state()
     yield
     np.random.set_state(state)
+
+
+def _without_root_search(monkeypatch):
+    """Let CALLIOPE's root search in log pressure find no start, so its random starts act."""
+    import calliope.solve as calliope_solve
+
+    monkeypatch.setattr(calliope_solve, '_log_pressure_start', lambda *a, **k: None)
 
 
 def _cold_start_config(noble_included=None, He_budget=0.0):

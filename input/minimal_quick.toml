@@ -3,7 +3,7 @@
 # For an install check in under 1 min use input/dummy.toml, which replaces every module by its dummy.
 
 # Config file format version
-config_version = "3.0"
+config_version = "3.4"
 
 [params]
     [params.dt]
@@ -36,4 +36,4 @@ config_version = "3.0"
 
 [outgas]
     module       = "calliope"        # explicit pin so the file is robust to schema-default changes
-    fO2_shift_IW = 2                 # offset from IW [log10 units]
+    fO2_shift_IW = 2  # Offset from IW [dex] used to set the oxygen budget, by default at the fully molten reference state.

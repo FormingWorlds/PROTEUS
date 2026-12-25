@@ -105,6 +105,28 @@ def test_download_spectral_files_dispatch(mock_single):
         download_spectral_files('NoSuchGroup', '48')
 
 
+@pytest.mark.parametrize(
+    'group, counts',
+    [
+        ('Honeyside', ('16', '48', '256', '4096')),
+        ('Proudspire', ('32', '64', '128', '256', '2048')),
+        ('Oak', ('318',)),
+        ('NoSuchGroup', ()),
+        ('Honey', ()),
+    ],
+)
+def test_spectral_band_counts_follow_the_manifest_order(monkeypatch, group, counts):
+    """The band counts of a group come in the order of the manifest; an unknown group, also
+    the start of a known name, has none."""
+    from proteus.utils.data import spectral_band_counts
+
+    assert spectral_band_counts(group) == counts
+    monkeypatch.setattr(
+        'proteus.utils.data.SPECTRAL_FILE_FOLDERS', ('Oak/64', 'Honeyside/48', 'Oak/16')
+    )
+    assert spectral_band_counts('Oak') == ('64', '16')
+
+
 @pytest.mark.unit
 def test_spectral_folder_registry_matches_manifest():
     """Every spectral folder is a distinct manifest dataset.
@@ -615,7 +637,7 @@ def test_resolve_melting_curve_files_manifest_layout(tmp_path):
     from proteus.utils.data import resolve_melting_curve_files
 
     expected = {
-        'Monteux+600': ('monteux_plus_600', 'r15728091'),
+        'Monteux+600': ('monteux_plus_600', 'r25570486'),
         'Monteux-600': ('monteux_minus_600', 'r15728138'),
         'Wolf_Bower+2018': ('wolf_bower_2018', 'r15728072'),
     }
@@ -918,7 +940,7 @@ def test_required_dataset_failure_does_not_stop_later_fetches(monkeypatch, tmp_p
     data_mod.download_sufficient_data(cfg)
 
     assert attempted[:3] == ['star.spectra.named', 'star.spectra.solar', 'star.spectra.muscles']
-    assert 'atmos_clim.spectral_files.honeyside.48' in attempted
+    assert 'atmos_clim.spectral_files.proudspire.64' in attempted
     assert 'interior.melting_curves.wolf_bower_2018' in attempted
     # A failed file inside the EOS step does not stop the next one.
     assert {
@@ -1476,6 +1498,7 @@ def test_get_sufficient_zalmoxis_wolf_bower(
         ice_layer_eos='',
         volatile_eos='',
         anchor_pair=False,
+        rheology_pair=False,
     )
     # SPIDER dynamic EOS still downloaded separately
     mock_dyn.assert_called_once()
@@ -1603,6 +1626,7 @@ def test_get_sufficient_zalmoxis_seager_only(
         ice_layer_eos='',
         volatile_eos='',
         anchor_pair=False,
+        rheology_pair=False,
     )
     mock_dyn.assert_not_called()
 
@@ -1650,6 +1674,7 @@ def test_get_sufficient_zalmoxis_paleos(
         ice_layer_eos='PALEOS:H2O',
         volatile_eos='',
         anchor_pair=False,
+        rheology_pair=False,
     )
     mock_dyn.assert_not_called()
 
@@ -1993,8 +2018,56 @@ def test_download_zalmoxis_eos_for_config_adds_the_volatiles_of_a_wet_mantle(
             ice_layer_eos='',
             volatile_eos=volatiles,
             anchor_pair=pair,
+            rheology_pair=False,
         )
     ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('struct', 'mantle'),
+    [
+        ('zalmoxis', 'PALEOS-2phase:MgSiO3-highres'),
+        ('zalmoxis', 'PALEOS-API:MgSiO3'),
+        ('dummy', 'PALEOS-2phase:MgSiO3-highres'),
+        ('dummy', 'WolfBower2018:MgSiO3'),  # a dummy structure that builds no PALEOS set
+        ('spider', 'PALEOS-2phase:MgSiO3'),
+    ],
+)
+@patch('proteus.data.fetch_dataset_file')
+@patch('proteus.data.fetch_dataset')
+@patch('proteus.utils.data.download_eos_static')
+def test_nur_rheology_fetches_the_standard_two_phase_pair(
+    mock_static, mock_fetch, mock_file, struct, mantle
+):
+    """The 'nur' rheology reads the standard-resolution MgSiO3 2-phase pair whatever the
+    mantle EOS and structure. A highres or PALEOS-API mantle, or a structure that fetches
+    no EOS, does not fetch that pair by itself; with 'nur' it is added and nothing else
+    changes, with 'kervazo' it is not."""
+    from types import SimpleNamespace
+
+    from proteus.data import EOS_PALEOS_MGSIO3
+    from proteus.utils.data import _PALEOS_2PHASE_FILES, download_zalmoxis_eos_for_config
+
+    def _cfg(prf):
+        zconf = SimpleNamespace(
+            mantle_eos=mantle, core_eos='PALEOS:iron', ice_layer_eos=None, dry_mantle=True
+        )
+        return SimpleNamespace(
+            interior_struct=SimpleNamespace(module=struct, zalmoxis=zconf),
+            interior_energetics=SimpleNamespace(module='aragog', rheology_elastic_prf=prf),
+            planet=SimpleNamespace(temperature_mode='isothermal'),
+        )
+
+    download_zalmoxis_eos_for_config(_cfg('kervazo'))
+    without = set(_fetched_files(mock_file))
+    mock_file.reset_mock()
+    download_zalmoxis_eos_for_config(_cfg('nur'))
+    with_nur = set(_fetched_files(mock_file))
+    pair = {(EOS_PALEOS_MGSIO3, name) for name in _PALEOS_2PHASE_FILES}
+    assert not pair & without
+    assert pair <= with_nur
+    assert with_nur - pair == without
 
 
 @pytest.mark.unit
@@ -2295,7 +2368,7 @@ def test_get_sufficient_agni_skips_group_band_lookup_when_spectral_file_set(monk
     """When AGNI receives a user-supplied spectral_file (either a custom
     path or 'greygas'), _get_sufficient must NOT call
     get_spfile_name_and_bands or queue a second download_spectral_file
-    call. The Honeyside post-processing file is always downloaded.
+    call. The Proudspire 2048 post-processing file is always downloaded.
     """
     from types import SimpleNamespace
 
@@ -2339,8 +2412,8 @@ def test_get_sufficient_agni_skips_group_band_lookup_when_spectral_file_set(monk
 
     data_mod._get_sufficient(config)
 
-    # Only the Honeyside high-res post-processing file gets downloaded.
-    assert spectral_calls == [('Honeyside', '4096')]
+    # Only the Proudspire 2048 high-res post-processing file gets downloaded.
+    assert spectral_calls == [('Proudspire', '2048')]
     # The group/bands lookup was bypassed.
     assert lookup_calls == []
 
@@ -2391,12 +2464,7 @@ def test_get_sufficient_agni_downloads_group_and_bands_when_no_spectral_file(mon
 
     data_mod._get_sufficient(config)
 
-    # Honeyside post-processing file + the resolved group/bands file.
-    assert spectral_calls == [('Honeyside', '4096'), ('Frostflow', '256')]
-    # Discrimination: confirm the resolved group/bands entry came second
-    # (the Honeyside post-processing download always runs first); a
-    # regression that swapped the call order or replayed Honeyside twice
-    # would still produce a 2-element list but break this pin.
+    assert spectral_calls == [('Proudspire', '2048'), ('Frostflow', '256')]
     assert spectral_calls[-1] == ('Frostflow', '256')
 
 
@@ -2453,7 +2521,7 @@ def test_get_sufficient_janus_always_downloads_group_and_bands(monkeypatch):
     monkeypatch.setattr(atmos_common, 'get_spfile_name_and_bands', lambda *_: ('MyGroup', '48'))
     spectral_calls.clear()
     data_mod._get_sufficient(config)
-    assert spectral_calls == [('Honeyside', '4096')]
+    assert spectral_calls == [('Proudspire', '2048')]
 
 
 # ============================================================================
@@ -3364,3 +3432,45 @@ def test_download_zalmoxis_eos_for_config_fetches_the_paleos_mantle_of_a_dummy_s
     mock_fetch.assert_not_called()
     fetched = {name for _, name in _fetched_files(mock_file)}
     assert fetched == (set() if files is None else files | set(_PALEOS_2PHASE_FILES))
+
+
+def test_postprocess_script_defaults_to_the_high_res_file_that_the_download_fetches():
+    """tools/postprocess.jl reads Proudspire 2048 by default, the high-resolution
+    spectral file that download_sufficient_data fetches for every AGNI or JANUS run."""
+    import re
+
+    src = (Path(__file__).parents[2] / 'tools' / 'postprocess.jl').read_text()
+    paths = re.findall(
+        r'glob\("r\*/(\w+)\.sf",\s*joinpath\([^)]*"spectral_files", "(\w+)", "(\d+)"\)', src
+    )
+    assert paths == [('Proudspire', 'proudspire', '2048')]
+    from proteus.utils.data import spectral_band_counts
+
+    assert paths[0][2] in spectral_band_counts(paths[0][0])
+
+
+def test_get_sufficient_names_the_band_counts_of_a_known_group(monkeypatch, caplog):
+    """A known group at a band count it lacks downloads nothing for that pair and logs the
+    band counts of the group, not that the group is in no manifest."""
+    import proteus.utils.data as data_mod
+
+    download = MagicMock(return_value=None)
+    monkeypatch.setattr(data_mod, 'download_spectral_file', download)
+    for name in ('download_exoplanet_data', 'download_massradius_data'):
+        monkeypatch.setattr(data_mod, name, lambda: None)
+    config = SimpleNamespace(
+        star=SimpleNamespace(module='dummy'),
+        atmos_clim=SimpleNamespace(
+            module='janus', spectral_group='Honeyside', spectral_bands='64'
+        ),
+        interior_energetics=SimpleNamespace(module='dummy'),
+        interior_struct=SimpleNamespace(module='dummy'),
+    )
+    with caplog.at_level('INFO', logger='fwl.proteus.utils.data'):
+        data_mod._get_sufficient(config)
+    download.assert_called_once_with('Proudspire', '2048')
+    assert (
+        'Honeyside has no 64-band file in the manifest (it has 16, 48, 256, 4096 bands)'
+        in caplog.text
+    )
+    assert 'is in no manifest' not in caplog.text

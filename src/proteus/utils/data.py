@@ -41,6 +41,21 @@ log.debug(f'FWL data location: {FWL_DATA_DIR}')
 # line, grouped by k-table set, ordered by band count. Every entry must
 # have a matching manifest table (see proteus.data.spectral_file_key).
 SPECTRAL_FILE_FOLDERS: tuple[str, ...] = (
+    'Atmora/32',
+    'Atmora/64',
+    'Atmora/128',
+    'Atmora/256',
+    'Atmora/2048',
+    'Breezehome/32',
+    'Breezehome/64',
+    'Breezehome/128',
+    'Breezehome/256',
+    'Breezehome/2048',
+    'Cliffshade/32',
+    'Cliffshade/64',
+    'Cliffshade/128',
+    'Cliffshade/256',
+    'Cliffshade/2048',
     'Dayspring/16',
     'Dayspring/48',
     'Dayspring/256',
@@ -54,7 +69,47 @@ SPECTRAL_FILE_FOLDERS: tuple[str, ...] = (
     'Honeyside/256',
     'Honeyside/4096',
     'Oak/318',
+    'Proudspire/32',
+    'Proudspire/64',
+    'Proudspire/128',
+    'Proudspire/256',
+    'Proudspire/2048',
+    'Skyborn/32',
+    'Skyborn/64',
+    'Skyborn/128',
+    'Skyborn/256',
+    'Skyborn/2048',
+    'Snowline/32',
+    'Snowline/64',
+    'Snowline/128',
+    'Snowline/256',
+    'Snowline/2048',
+    'Sovngarde/32',
+    'Sovngarde/64',
+    'Sovngarde/128',
+    'Sovngarde/256',
+    'Sovngarde/2048',
+    'Volenfell/32',
+    'Volenfell/64',
+    'Volenfell/128',
+    'Volenfell/256',
+    'Volenfell/2048',
 )
+
+
+def spectral_band_counts(group: str) -> tuple[str, ...]:
+    """Band counts of a spectral file group in the order of the manifest; empty for an
+    unknown group."""
+    return tuple(f.split('/')[1] for f in SPECTRAL_FILE_FOLDERS if f.split('/')[0] == group)
+
+
+def spectral_pair_note(group: str, bands: str) -> str:
+    """Describe a group and band count that no manifest declares, naming the band counts
+    of a known group."""
+    counts = spectral_band_counts(group)
+    if counts:
+        return f'{group} has no {bands}-band file in the manifest (it has {", ".join(counts)} bands)'
+    return f'Spectral file {group}/{bands} is in no manifest'
 
 
 def GetFWLData() -> Path:
@@ -151,9 +206,7 @@ def download_spectral_files(name: str | None = None, bands: str | None = None):
     else:
         key = f'{name}/{bands}'
         if key not in SPECTRAL_FILE_FOLDERS:
-            known_bands = sorted(
-                f.split('/')[1] for f in SPECTRAL_FILE_FOLDERS if f.split('/')[0] == name
-            )
+            known_bands = list(spectral_band_counts(name))
             if not known_bands:
                 known = sorted({f.split('/')[0] for f in SPECTRAL_FILE_FOLDERS})
                 raise ValueError(f'Unknown spectral file group: {name}. Known groups: {known}')
@@ -724,7 +777,7 @@ def _get_sufficient(config: Config):
     # Spectral files
     if config.atmos_clim.module in ('janus', 'agni'):
         # High-res file often used for post-processing
-        _attempt('spectral file Honeyside/4096', download_spectral_file, 'Honeyside', '4096')
+        _attempt('spectral file Proudspire/2048', download_spectral_file, 'Proudspire', '2048')
 
         # Skip the group/bands download when AGNI takes its spectral file
         # directly from the user (a custom path, or 'greygas').
@@ -738,9 +791,7 @@ def _get_sufficient(config: Config):
             if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS:
                 _attempt(f'spectral file {group}/{bands}', download_spectral_file, group, bands)
             else:
-                log.info(
-                    'Spectral file %s/%s is in no manifest; it is read locally', group, bands
-                )
+                log.info('%s; it is read locally', spectral_pair_note(group, bands))
 
     # Surface single-scattering data
     if config.atmos_clim.module == 'agni':
@@ -781,10 +832,14 @@ def download_zalmoxis_eos_for_config(config) -> None:
     volatiles that the structure solve adds to the mantle EOS. When the dummy
     structure builds a PALEOS P-S set it fetches the tables of every mantle
     component (the table check requires them) and the 2-phase pair, but no
-    core tables; other dummy runs and structures need nothing.
+    core tables; other dummy runs and structures need nothing. The 'nur'
+    crystal-melt rheology reads the standard-resolution MgSiO3 2-phase pair
+    whatever the mantle EOS, so with it that pair is fetched for every structure.
     """
     struct_cfg = getattr(config, 'interior_struct', None)
     module = getattr(struct_cfg, 'module', None)
+    energetics_cfg = getattr(config, 'interior_energetics', None)
+    rheology_pair = getattr(energetics_cfg, 'rheology_elastic_prf', None) == 'nur'
     anchor_pair = getattr(getattr(config, 'planet', None), 'temperature_mode', None) in (
         'liquidus_super',
         'adiabatic_from_cmb',
@@ -795,9 +850,15 @@ def download_zalmoxis_eos_for_config(config) -> None:
         if energetics in ('spider', 'aragog') and energetics_eos_key(mantle) in (
             PALEOS_REGISTRY_KEYS
         ):
-            download_zalmoxis_eos(mantle_eos=mantle, with_core=False)
+            download_zalmoxis_eos(
+                mantle_eos=mantle, with_core=False, rheology_pair=rheology_pair
+            )
+        elif rheology_pair:
+            download_zalmoxis_eos(mantle_eos='', with_core=False, rheology_pair=True)
         return
     if module != 'zalmoxis':
+        if rheology_pair:
+            download_zalmoxis_eos(mantle_eos='', with_core=False, rheology_pair=True)
         return
     zconf = struct_cfg.zalmoxis
     ice = getattr(zconf, 'ice_layer_eos', None)
@@ -809,6 +870,7 @@ def download_zalmoxis_eos_for_config(config) -> None:
         if getattr(zconf, 'dry_mantle', True)
         else '+'.join(VOLATILE_EOS_MAP.values()),
         anchor_pair=anchor_pair,
+        rheology_pair=rheology_pair,
     )
 
 
@@ -1054,6 +1116,7 @@ def download_zalmoxis_eos(
     volatile_eos: str = '',
     anchor_pair: bool = False,
     with_core: bool = True,
+    rheology_pair: bool = False,
 ):
     """Download Zalmoxis EOS data required for the given EOS configuration.
 
@@ -1077,6 +1140,9 @@ def download_zalmoxis_eos(
     with_core : bool
         Whether a structure solve reads a core EOS. False skips the Seager 2007
         iron core default and fallback; a Seager component is still fetched.
+    rheology_pair : bool
+        Also fetch the standard-resolution MgSiO3 2-phase pair, from which the 'nur'
+        crystal-melt rheology reads its end members whatever the mantle EOS.
     """
     from proteus.data import (
         EOS_CHABRIER_2021,
@@ -1121,6 +1187,8 @@ def download_zalmoxis_eos(
     components.update(paleos_companion_keys(mantle_eos))
     if anchor_pair:
         components.add(twophase_registry_key(mantle_eos))
+    if rheology_pair:
+        components.add('PALEOS-2phase:MgSiO3')
 
     # WolfBower2018 T-dependent MgSiO3. The RTPress mantle pairs its melt tables
     # with the Wolf & Bower solid tables, so those files are needed for both.

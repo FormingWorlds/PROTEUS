@@ -26,6 +26,22 @@ NEGLECT = [
 ]
 
 
+def julia_problem(exe: str | None) -> str | None:
+    """Return why ``exe`` cannot run the real depot checks: no binary, a launcher, another version."""
+    if exe is None:
+        return 'no Julia binary found'
+    real = Path(exe).resolve()
+    if real.name == 'julialauncher' or (real.parent / 'juliaup').exists():
+        return f'{exe} is the juliaup launcher, which does not see a scratch HOME'
+    try:
+        done = subprocess.run([exe, '--version'], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f'{exe} --version did not answer: {exc}'
+    if not done.stdout.startswith('julia version 1.13'):
+        return f'{exe} is {done.stdout.strip()}; these checks need 1.13'
+    return None
+
+
 def resize_to_match(image1_path, image2_path):
     img1 = Image.open(image1_path)
     img2 = Image.open(image2_path)
@@ -293,3 +309,19 @@ def tree_snapshot(root: Path) -> dict[str, tuple]:
                 data = path.read_bytes()
                 snap[rel] = ('file', len(data), hashlib.sha256(data).hexdigest())
     return snap
+
+
+def assert_legend_clear(fig):
+    """Assert that the legend overlaps neither the axes, the x label nor an x tick label, and
+    that no 2 x tick labels overlap; close the figure."""
+    import matplotlib.pyplot as plt
+
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    box = ax.get_legend().get_window_extent()
+    ticks = [t.get_window_extent() for t in ax.get_xticklabels()]
+    for other in (ax.get_window_extent(), ax.xaxis.label.get_window_extent(), *ticks):
+        assert not box.overlaps(other), other
+    for a, b in zip(ticks, ticks[1:]):
+        assert not a.overlaps(b), (a, b)
+    plt.close(fig)

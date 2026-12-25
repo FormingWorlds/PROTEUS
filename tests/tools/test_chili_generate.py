@@ -22,6 +22,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import re
+import tomllib
 from pathlib import Path
 
 import attrs
@@ -66,12 +67,9 @@ def _diff_paths(a, b, path=''):
 def test_generated_cases_match_tutorials_outside_their_deltas():
     """Every case equals its tutorial base except the declared deltas.
 
-    The contract that keeps the intercomparison and the tutorials in
-    lockstep: a physics field changed in only one of the two surfaces
-    appears here as an undeclared difference. The nominal cases also pin
-    the boundary from the other side: they differ from their tutorial in
-    the output path, the redox state and the stop rule only, and the redox
-    state differs in every case.
+    The nominal cases set the output path, redox state, stop rule and RUN_SETTINGS.
+    PROTOCOL_ATMOSPHERE sets 3 more fields and PROTOCOL_ESCAPE sets 4.
+    The redox state differs from the tutorial in every case.
     """
     gen = _load_generator()
     for name, spec in gen.CASE_DELTAS.items():
@@ -99,7 +97,15 @@ def test_generated_cases_match_tutorials_outside_their_deltas():
             else:
                 assert got == want, f'{name}: {dotted}={got!r}, want {want!r}'
     # Discrimination: the nominal cases carry these deltas and no other.
-    nominal = {'params.out.path', 'outgas.fO2_shift_IW', *gen.PROTOCOL_STOP}
+    nominal = {
+        'params.out.path',
+        'outgas.fO2_shift_IW',
+        'planet.fO2_source',
+        *gen.PROTOCOL_STOP,
+        *gen.RUN_SETTINGS,
+        *gen.PROTOCOL_ATMOSPHERE,
+        *gen.PROTOCOL_ESCAPE,
+    }
     assert set(gen.case_deltas('earth')) == nominal
     assert set(gen.case_deltas('venus')) == nominal
     assert set(gen.CASE_DELTAS) == {'earth', 'venus', 'tr1b', 'tr1e', 'tr1a'}
@@ -109,6 +115,7 @@ def test_a_case_cannot_set_its_own_redox_state():
     """The redox state of the protocol is one value for all cases."""
     gen = _load_generator()
     assert 'outgas.fO2_shift_IW' not in gen.CASE_DELTAS['tr1a']['set']
+    assert gen.case_deltas('tr1a')['planet.fO2_source'] == 'user_constant'
     assert gen.case_deltas('tr1a')['outgas.fO2_shift_IW'] == pytest.approx(4.0)
     gen.CASE_DELTAS['tr1a']['set']['outgas.fO2_shift_IW'] = 3.0
     with pytest.raises(ValueError, match='tr1a: PROTOCOL_FO2_SHIFT_IW'):
@@ -156,6 +163,109 @@ def test_every_chili_config_stops_only_by_the_protocol_rule():
     assert len(files) == 14
     for path in files:
         assert attrs.asdict(_read_config(str(path)).params.stop) == want, path.name
+
+
+def test_every_chili_config_takes_the_buoyancy_against_the_solid():
+    """The generator sets solid buoyancy and indents the key with its table."""
+    gen = _load_generator()
+    assert gen.RUN_SETTINGS['interior_energetics.aragog.separation_buoyancy'] == 'solid'
+    for name in gen.CASE_DELTAS:
+        text = (REPO / 'input' / 'chili' / 'intercomp' / f'{name}.toml').read_text()
+        assert '\n        separation_buoyancy = "solid"\n' in text, name
+
+
+@pytest.mark.parametrize('dotted', _load_generator().RUN_SETTINGS)
+def test_every_chili_config_writes_each_run_setting(dotted):
+    """The 5 cases and the 9 grid configs write each RUN_SETTINGS value in the file itself, so a
+    PROTEUS default with the same value cannot hide a missing pin, and no case can set its own."""
+    gen = _load_generator()
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        node = tomllib.loads(path.read_text())
+        for key in dotted.split('.'):
+            assert key in node, f'{path.name}: {dotted}'
+            node = node[key]
+        assert node == gen.RUN_SETTINGS[dotted], f'{path.name}: {dotted}'
+    gen.CASE_DELTAS['tr1e']['set'][dotted] = 'clash'
+    with pytest.raises(ValueError, match=rf'tr1e: .*{dotted.split(".")[-1]}'):
+        gen.generate_case('tr1e')
+
+
+def test_tutorials_and_chili_runs_keep_their_settings():
+    """Both tutorials write Proudspire 64 and no solution_rtol; RUN_SETTINGS holds the values that the CHILI cases keep from the runs on the docs page
+    (PROTEUS d0c7f080). The AGNI tolerance is not one of them: every case takes the PROTEUS default."""
+    for name in ('tutorial_earth', 'tutorial_venus'):
+        path = REPO / 'input' / 'tutorials' / f'{name}.toml'
+        a = tomllib.loads(path.read_text())['atmos_clim']
+        got = (a['spectral_group'], a['spectral_bands'], a['agni'].get('solution_rtol'))
+        assert got == ('Proudspire', '64', None), name
+    gen = _load_generator()
+    assert gen.RUN_SETTINGS == {
+        'atmos_clim.spectral_bands': '48',
+        'atmos_clim.spectral_group': 'Dayspring',
+        'interior_energetics.aragog.separation_buoyancy': 'solid',
+    }
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        written = tomllib.loads(path.read_text())['atmos_clim'].get('agni', {})
+        assert 'solution_rtol' not in written, path.name
+        assert _read_config(str(path)).atmos_clim.agni.solution_rtol == pytest.approx(3e-3), (
+            path.name
+        )
+
+
+@pytest.mark.parametrize(
+    ('text', 'dotted', 'want'),
+    [
+        ('a = 1\n', 'b', 'a = 1\nb = 4\n'),
+        (
+            '[x]\n    k = 1\n[y]\n    j = 2\n[x.z]\n    m = 3\n',
+            'x.s',
+            '[x]\n    k = 1\ns = 4\n[y]\n    j = 2\n[x.z]\n    m = 3\n',
+        ),
+        (
+            '[x]\n    k = 1\n    [x.t]\n        u = 1\n',
+            'x.t.v',
+            '[x]\n    k = 1\n    [x.t]\n        u = 1\n        v = 4\n',
+        ),
+        ('[x]\n  k = 1\n      l = 2\n', 'x.v', '[x]\n  k = 1\n      l = 2\n      v = 4\n'),
+        (
+            '[x]\n   k = 1\n    [x.t]\n        u = 1\n',
+            'x.v',
+            '[x]\n   k = 1\n   v = 4\n\n    [x.t]\n        u = 1\n',
+        ),
+        ('[x]\n    k = 1\n', 'x.k', '[x]\n    k = 4\n'),
+    ],
+    ids=[
+        'top_level_key',
+        'split_table_takes_no_indent',
+        'new_key_at_table_indent',
+        'indent_of_the_last_key',
+        'plain_key_before_a_subtable',
+        'existing_key_keeps_indent',
+    ],
+)
+def test_set_dotted_writes_a_key_at_any_depth(text, dotted, want):
+    """A top-level key, a key in a table that another table splits (no indent: the split table
+    has no body), a new key at the indent of the last plain key of its table, and a replaced key
+    at its own indent are all written as the expected text."""
+    import tomllib
+
+    import tomlkit
+
+    gen = _load_generator()
+    doc = tomlkit.parse(text)
+    gen._set_dotted(doc, dotted, 4)
+    out = tomlkit.dumps(doc)
+    assert out == want
+    node = tomllib.loads(out)
+    for part in dotted.split('.'):
+        node = node[part]
+    assert node == 4
 
 
 def test_protocol_values_are_fresh_items_in_each_case(tmp_path, monkeypatch):
@@ -212,6 +322,7 @@ def test_grid_axes_match_standalone_grid_configs():
     for f in files:
         with open(f, 'rb') as hdl:
             cfg = tomllib.load(hdl)
+        assert cfg['planet']['fO2_source'] == 'user_constant', f.name
         assert cfg['outgas']['fO2_shift_IW'] == pytest.approx(gen.PROTOCOL_FO2_SHIFT_IW), f.name
         ele = cfg['planet']['elements']
         budgets.add((float(ele['H_budget']), float(ele['C_budget'])))
@@ -387,3 +498,51 @@ def test_readme_and_page_name_the_stall_and_iteration_limits_of_the_configs():
         for c in cfgs
     }
     assert loaded == {(True, 150, 1000000)}
+
+
+def test_every_chili_config_runs_energy_limited_escape():
+    """The 5 cases and the 9 grid configs use the escape of the submitted runs.
+
+    The submitted CHILI runs used energy-limited escape split by atmospheric
+    abundance, clipped at the Hill radius and without the tidal factor. The
+    PROTEUS default is the ZEPHYRUS dispatcher, which differs in all four, so
+    each config states the energy-limited scheme and resolves to that split.
+    """
+    gen = _load_generator()
+    assert gen.PROTOCOL_ESCAPE['escape.zephyrus.scheme'] == 'el'
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        esc = _read_config(str(path)).escape
+        assert esc.zephyrus.scheme == 'el', path.name
+        assert (
+            esc.effective_reservoir,
+            esc.effective_hill_clamp,
+            esc.zephyrus.effective_tidal,
+        ) == (
+            'outgas',
+            True,
+            False,
+        )
+        assert esc.uses_dispatcher is False, path.name
+
+
+def test_every_chili_config_resolves_the_atmosphere_as_the_submitted_runs():
+    """The 5 cases and the 9 grid configs keep the atmosphere of the submitted runs.
+
+    The submitted runs resolved the atmosphere on 45 levels up to 1e-4 bar, without
+    conduction in AGNI. The tutorials the cases derive from now reach 1e-10 bar and AGNI
+    conducts by default, so the cases state the protocol grid and switch conduction off.
+    """
+    gen = _load_generator()
+    assert gen.PROTOCOL_ATMOSPHERE['atmos_clim.num_levels'] == 45
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        atm = _read_config(str(path)).atmos_clim
+        assert atm.num_levels == 45, path.name
+        assert atm.p_top == pytest.approx(1e-4, rel=1e-12), path.name
+        assert atm.agni.psurf_thresh == pytest.approx(0.1, rel=1e-12), path.name
+        assert atm.agni.conduction is False, path.name

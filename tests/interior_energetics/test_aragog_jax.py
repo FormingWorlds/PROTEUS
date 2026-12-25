@@ -61,6 +61,7 @@ def _make_config(*, heat_radiogenic: bool = False, heat_tidal: bool = False):
     config.interior_energetics.spider.matprop_smooth_width = 0.02
     config.interior_energetics.aragog.phase_smoothing = 'tanh'
     config.interior_energetics.aragog.separation_viscosity = 'mixture'
+    config.interior_energetics.aragog.separation_buoyancy = 'mixture'
     config.interior_energetics.aragog.atol_temperature_equivalent = 1.0
     config.interior_energetics.rtol = 1e-4
     config.interior_energetics.heat_radiogenic = heat_radiogenic
@@ -187,10 +188,11 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
     Contract from ``aragog_jax.py:224-230``: when diffrax reports failure
     (typically a max_steps exhaustion in the kvaerno3 path or an
     optx.Newton blow-up in the implicit_euler path), the dispatcher must
-    raise RuntimeError so the upstream wrapper's retry ladder can engage
-    instead of silently producing nonsense output.
+    raise RuntimeError so the wrapper skips the step instead of silently
+    producing nonsense output.
 
     Verifies:
+    - The accepted tidal, radiogenic and total heating rates in W/kg survive a failure.
     - ``solve_entropy`` mocked to return ``success=False`` triggers
       RuntimeError.
     - The error message names the relevant diagnostics (final time,
@@ -201,8 +203,9 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
       regression that changed this default would alter the error
       message and fail the regex match below.
     """
-    config = _make_config()
+    config = _make_config(heat_tidal=True)
     interior_o = _make_interior_o(spider_eos_dir=str(tmp_path), prepopulate_jax=True)
+    interior_o.tides = [2e-10]
 
     # Mock _build_mesh_arrays so __init__ doesn't try to call the real
     # MeshArrays.from_numpy_mesh on the MagicMock solver.
@@ -211,11 +214,18 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
             config, {'output': str(tmp_path)}, {'F_atm': 1e5}, None, interior_o
         )
 
+    accepted_tides = np.full_like(runner.aragog_solver._S0, 1e-10)
+    runner._last_tidal = accepted_tides.copy()
+    accepted_radio = np.full_like(accepted_tides, 3e-12)
+    runner._last_radio = accepted_radio.copy()
+    runner._last_heating = accepted_tides + accepted_radio
     failed_result = SimpleNamespace(success=False, t_final=0.5, n_steps=12345, S_final=None)
     # Sentinel: confirm interior_o._last_entropy is not set before the call.
     interior_o._last_entropy = None
     with patch('aragog.jax.solver.solve_entropy', return_value=failed_result):
-        with pytest.raises(RuntimeError, match=r'JAX Aragog solver failed.*t_final.*steps'):
+        with pytest.raises(
+            RuntimeError, match=r'JAX Aragog solver failed.*t_final.*steps.*skips this step\.$'
+        ):
             runner.run_solver(
                 {'F_atm': 1e5, 'Time': 1.0e3},
                 interior_o,
@@ -223,13 +233,9 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
                 write_data=False,
             )
 
-    # Discrimination: side effects must not have run after a failed solve.
-    # The contract at aragog_jax.py:223-233 raises BEFORE the
-    # ``interior_o._last_entropy = np.asarray(result.S_final)`` line, so a
-    # failed solve must leave _last_entropy untouched. A regression that
-    # moved the assignment above the success check would update the
-    # entropy IC with garbage from the failed result and silently corrupt
-    # the next coupling step.
+    np.testing.assert_array_equal(runner._last_tidal, accepted_tides)
+    np.testing.assert_array_equal(runner._last_radio, accepted_radio)
+    np.testing.assert_array_equal(runner._last_heating, accepted_tides + accepted_radio)
     assert interior_o._last_entropy is None, (
         '_last_entropy was written despite the failed solve; '
         'side effect leaked from a failed solver result'
@@ -554,3 +560,96 @@ def test_run_solver_ends_a_step_short_of_an_impact_on_the_impact(tmp_path):
     assert short < t_impact
     assert sim_time == t_impact
     assert written == [t_impact]
+
+
+def _jax_writer_runner(n=4):
+    """AragogJAXRunner with the EOS, mesh and solver state that ``_write_ncdf`` reads."""
+    runner = AragogJAXRunner.__new__(AragogJAXRunner)
+    runner._eos_jax = SimpleNamespace(
+        temperature=lambda P, S: np.linspace(4000.0, 3000.0, n),
+        melt_fraction=lambda P, S: np.linspace(1.0, 0.5, n),
+        density=lambda P, S: np.linspace(5000.0, 3000.0, n),
+    )
+    runner._mesh_jax = SimpleNamespace(
+        P_stag=np.linspace(1.0e11, 1.0e5, n),
+        radii_stag=np.linspace(3.6e6, 6.3e6, n),
+        radii_basic=np.linspace(3.5e6, 6.371e6, n + 1),
+        volume=np.full(n, 1.0e19),
+    )
+    runner._params_jax = None
+    runner._last_heating = np.zeros(n)
+    return runner, SimpleNamespace(S_final=np.linspace(3100.0, 3000.0, n))
+
+
+def test_jax_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
+    """A JAX interior snapshot write that fails after several variables (the viscosity step)
+    leaves no file under ``data/<time>_int.nc``; a complete write leaves the readable file and
+    its mass column (density times cell volume)."""
+    from netCDF4 import Dataset
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    runner, result = _jax_writer_runner()
+    with patch('aragog.jax.phase.evaluate_phase', side_effect=RuntimeError('phase failed')):
+        with pytest.raises(RuntimeError, match='phase failed'):
+            runner._write_ncdf(str(tmp_path), 500.0, result)
+    assert list(data.iterdir()) == []
+
+    props = SimpleNamespace(viscosity=np.full(4, 1.0e2))
+    fluxes = SimpleNamespace(heat_flux=np.full(5, 1.0e3), heating=np.zeros(4))
+    with (
+        patch('aragog.jax.phase.evaluate_phase', return_value=props),
+        patch('aragog.jax.phase.compute_fluxes', return_value=fluxes),
+    ):
+        runner._write_ncdf(str(tmp_path), 500.0, result)
+    assert [p.name for p in data.iterdir()] == ['500p000_int.nc']
+    with Dataset(str(data / '500p000_int.nc')) as ds:
+        np.testing.assert_allclose(
+            ds['mass_s'][:], np.linspace(5000.0, 3000.0, 4) * 1.0e19, rtol=1e-15
+        )
+        assert float(ds['phi_global'][0]) == pytest.approx(0.75, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
+    """Over one half-life the final radiogenic power halves at fixed cell mass."""
+    runner, result = _jax_writer_runner()
+    runner._config = _make_config(heat_radiogenic=True, heat_tidal=True)
+    interior = _make_interior_o(spider_eos_dir=str(tmp_path), prepopulate_jax=True)
+    runner.aragog_solver = interior.aragog_solver
+    runner._bc_jax = interior._jax_bc
+    runner.aragog_solver._S0 = result.S_final
+    # A nonuniform test source distinguishes the cell integral from a mean rate.
+    rates = np.array([4.0, 4.0, 4.0, 8.0]) * 1e-12
+    source = SimpleNamespace(get_heating=lambda t: rates * 2.0 ** (-t))
+    runner.aragog_solver.parameters.radionuclides = [source]
+    interior.tides = [1e-12, 0.0, 0.0, 0.0]
+    mesh = runner._mesh_jax
+    mesh.P_basic = np.linspace(1.1e11, 0, 5)
+    mesh.quantity_matrix = np.eye(5, 4)
+    result.success, result.t_final, result.n_steps = True, 1.0, 1
+    props = SimpleNamespace(
+        viscosity=np.ones(4), heat_capacity=np.array([900.0, 1100.0, 1300.0, 1500.0])
+    )
+    with (
+        patch('aragog.jax.solver.solve_entropy', return_value=result) as solve,
+        patch('aragog.jax.phase.evaluate_phase', return_value=props),
+    ):
+        _, out = runner.run_solver({'F_atm': 1e5}, interior, {}, write_data=False)
+    # The integrator holds the initial rate constant through the step.
+    np.testing.assert_allclose(
+        solve.call_args.args[7], [5e-12, 4e-12, 4e-12, 8e-12], rtol=1e-7, atol=0
+    )
+    # Equal volumes and densities from 5000 to 3000 kg/m³ at four evenly spaced nodes.
+    assert out['Cp_eff'] == pytest.approx(
+        np.average(props.heat_capacity, weights=[15, 13, 11, 9]), rel=1e-12
+    )
+    area = 4 * np.pi * mesh.radii_basic[-1] ** 2
+    assert {'Q_radio_W', 'Q_tidal_W'} <= out.keys()
+    for name, power in [
+        ('radio', 2e-12 * (4 * 4000 + 3000) * 1e19),
+        ('tidal', 1e-12 * 5000 * 1e19),
+    ]:
+        assert out[f'F_{name}'] * area == pytest.approx(power, rel=1e-12)
+        assert out[f'Q_{name}_W'] == pytest.approx(power, rel=1e-12)
+    np.testing.assert_allclose(runner._last_heating, [3e-12, 2e-12, 2e-12, 4e-12], atol=0)

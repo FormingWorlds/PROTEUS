@@ -3,9 +3,11 @@ Unit tests for the PROTEUS process that inference workers reuse.
 
 Covers the contract of `proteus.inference.runner`: one process serving many
 evaluations, the reason and exit code reported for a run that overran, for one
-whose process died without replying and for one that raised, replacement after
-`max_jobs`, the console file a process shares across its simulations, and an
-import path that leaves out the working directory.
+whose process died without replying, for one whose request pipe broke and for
+one that raised, replacement after `max_jobs` and of a process that died while
+idle, the console file a process shares across its simulations, the streams
+that `stop` closes when the reap or a close fails, and an import path that
+leaves out the working directory.
 
 References:
   - docs/How-to/testing.md
@@ -14,16 +16,24 @@ References:
 
 from __future__ import annotations
 
+import errno
 import json
+import logging
 import os
+import select
+import signal
 import subprocess
 import sys
 import textwrap
 import time
+from pathlib import Path
+from unittest import mock
 
 import pytest
 
 from proteus.inference.runner import ProteusRunner, handle_job, serve
+from proteus.proteus import _status_on_exit
+from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -185,21 +195,179 @@ def test_process_is_replaced_after_max_jobs(runner_factory, tmp_path):
     assert runner._proc.pid != first_pid
 
 
-def test_write_to_a_dead_pipe_is_reported_as_a_crash(runner_factory, tmp_path):
-    """A process whose request pipe is gone fails the sample instead of raising
-    out of the worker, and the next evaluation starts a fresh process.
+@pytest.mark.parametrize('parent_closes', [True, False], ids=['parent_end', 'child_end'])
+def test_a_broken_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path, parent_closes):
+    """A live process whose request pipe is closed at either end fails the sample
+    instead of raising out of the worker, the process is killed, its streams are
+    closed, and the next evaluation starts a fresh process.
+
+    child_end guards the fix: the child closed its end, so writing the request
+    raises BrokenPipeError in the parent. parent_end, with the parent's own end
+    closed, is a regression guard of the crash report.
+    """
+    # The child closes its end and sleeps, so the next run finds it alive with a dead pipe.
+    runner = runner_factory(
+        _reply() + "\nrequests.close()\nprint('closed', flush=True)\ntime.sleep(60)"
+    )
+    cfg = tmp_path / 'in.toml'
+    assert runner.run(cfg, timeout=20) is None
+    first_pid = runner._proc.pid
+    console = tmp_path / 'runner_console.log'
+    deadline = time.monotonic() + 10
+    while 'closed' not in console.read_text() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert 'closed' in console.read_text()
+    assert runner._proc.poll() is None
+    proc = runner._proc
+    streams = [runner._requests, runner._replies, runner._out]
+    if parent_closes:
+        runner._requests.close()
+
+    assert runner.run(cfg, timeout=20) == ('the simulator exited with an error', None)
+    assert runner._proc is None
+    assert proc.poll() is not None
+    assert all(stream.closed for stream in streams)
+    assert runner.run(cfg, timeout=20) is None
+    assert runner._proc.pid != first_pid
+
+
+def test_a_process_that_died_between_evaluations_is_replaced(runner_factory, tmp_path):
+    """A process that died while idle is replaced at the next evaluation, which runs
+    normally instead of reporting a crash. A regression guard of the liveness check
+    before a request.
     """
     runner = runner_factory(_reply())
     cfg = tmp_path / 'in.toml'
     assert runner.run(cfg, timeout=20) is None
-    first_pid = runner._proc.pid
+    first = runner._proc
+    first.kill()
+    first.wait(timeout=10)
 
-    runner._requests.close()
-
-    assert runner.run(cfg, timeout=20) == ('the simulator exited with an error', None)
-    assert runner._proc is None
     assert runner.run(cfg, timeout=20) is None
-    assert runner._proc.pid != first_pid
+    assert runner._proc.pid != first.pid
+
+
+def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
+    runner_factory, tmp_path, monkeypatch
+):
+    """When the reap raises, stop() still kills the process, closes the streams and
+    clears the state before the error leaves it."""
+    runner = runner_factory(_reply())
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc = runner._proc
+    streams = [runner._requests, runner._replies, runner._out]
+
+    monkeypatch.setattr(runner, '_reap', mock.Mock(side_effect=RuntimeError('reap failed')))
+    with pytest.raises(RuntimeError, match='reap failed'):
+        runner.stop()
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in streams)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+
+
+def test_stop_warns_when_the_killed_process_gives_no_exit_code(
+    runner_factory, tmp_path, monkeypatch, caplog
+):
+    """When the reap times out after the kill, stop() logs a warning, closes the
+    streams and clears the state."""
+    runner = runner_factory(_reply())
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc = runner._proc
+    streams = [runner._requests, runner._replies, runner._out]
+
+    monkeypatch.setattr(runner, '_reap', mock.Mock(return_value=None))
+    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
+        runner.stop()
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ('WARNING', 'Reused PROTEUS process did not exit after being killed')
+    ]
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in streams)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+
+
+_STREAMS = ['_requests', '_replies', '_out']
+
+
+class _Interrupt(BaseException):
+    """An interruption, such as KeyboardInterrupt, that no cleanup may swallow."""
+
+
+def _stop_with_failing_close(runner, tmp_path, name, error):
+    """Run once, make the close of stream `name` raise `error`, call stop().
+
+    Returns the process, the other streams and what left stop().
+    """
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc, real = runner._proc, getattr(runner, name)
+    others = [getattr(runner, n) for n in _STREAMS if n != name]
+    setattr(runner, name, mock.Mock(close=mock.Mock(side_effect=error)))
+    escaped = []
+    try:
+        runner.stop()
+    except BaseException as err:
+        escaped.append(err)
+    finally:
+        real.close()
+    return proc, others, escaped
+
+
+@pytest.mark.parametrize('name', _STREAMS)
+@pytest.mark.parametrize(
+    'error',
+    [
+        BrokenPipeError(errno.EPIPE, 'Broken pipe'),
+        OSError(errno.EIO, 'Input/output error'),
+        ValueError('close failed'),
+    ],
+    ids=['broken_pipe', 'other_os_error', 'not_os_error'],
+)
+def test_stop_logs_a_close_that_fails_and_closes_the_other_streams(
+    runner_factory, tmp_path, caplog, name, error
+):
+    """A failing close leaves no error from stop(); the other streams close and
+    the state clears. An OSError of a pipe is logged at debug level, an OSError
+    of the console file and any other error as a warning with the error type."""
+    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
+        proc, others, escaped = _stop_with_failing_close(
+            runner_factory(_reply()), tmp_path, name, error
+        )
+    assert escaped == []
+    assert all(stream.closed for stream in others)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+    quiet = isinstance(error, OSError) and name != '_out'
+    assert [r.levelname for r in caplog.records if repr(error) in r.getMessage()] == [
+        'DEBUG' if quiet else 'WARNING'
+    ]
+
+
+@pytest.mark.parametrize('name', _STREAMS)
+def test_stop_closes_the_other_streams_and_clears_the_state_when_a_close_is_interrupted(
+    runner_factory, tmp_path, name
+):
+    """An interruption during a close leaves stop() only after the other streams
+    are closed and the state cleared."""
+    runner = runner_factory(_reply())
+    proc, others, escaped = _stop_with_failing_close(runner, tmp_path, name, _Interrupt())
+    assert [type(err) for err in escaped] == [_Interrupt]
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in others)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+
+
+def test_stop_skips_a_stream_that_was_never_opened(runner_factory, tmp_path, caplog):
+    """A stream left None by a partial start is skipped without a warning."""
+    runner = runner_factory(_reply())
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc, replies, others = runner._proc, runner._replies, [runner._requests, runner._out]
+    replies.close()
+    runner._replies = None
+    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
+        runner.stop()
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in others)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
 @pytest.mark.parametrize(
@@ -351,3 +519,139 @@ def test_serve_answers_each_request_in_order_until_the_pipe_closes(monkeypatch, 
     ]
     # Every run is offline, as `proteus start --offline` is on the default dispatch.
     assert ran == [(str(tmp_path / n), True) for n in ('a.toml', 'bad.toml', 'b.toml')]
+
+
+def test_serve_records_status_25_when_sigterm_stops_a_run(monkeypatch, tmp_path):
+    """SLURM sends SIGTERM at the time limit. In the reused process it ends the run through
+    the status guard of `Proteus.start`, which records status 25, and the process exits
+    with code 143; without the handler the run would keep status 1 (running). The stub
+    calls the installed handler instead of sending a real SIGTERM, because with
+    PYTHON_JULIACALL_HANDLE_SIGNALS=yes (as in CI) Julia takes the signal and ends pytest."""
+
+    class _Proteus:
+        def __init__(self, config_path):
+            self.directories = {'output': str(tmp_path)}
+
+        @_status_on_exit
+        def start(self, offline):
+            UpdateStatusfile(self.directories, 1)
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+    monkeypatch.setattr('proteus.proteus.Proteus', _Proteus)
+    monkeypatch.setattr('proteus.utils.julia_env.julia_handles_signals', lambda: False)
+    request_r, request_w = os.pipe()
+    reply_r, reply_w = os.pipe()
+    with os.fdopen(request_w, 'w') as requests:
+        requests.write(json.dumps({'config': str(tmp_path / 'a.toml')}) + '\n')
+
+    # Without the handler under test, the stub calls this one and the run keeps status 1.
+    signal.signal(signal.SIGTERM, lambda *_: None)
+    with pytest.raises(SystemExit) as stopped:
+        serve(request_r, reply_w)
+    os.close(reply_r)
+    assert stopped.value.code == 143
+    assert ReadStatus(tmp_path) == 25
+
+
+def _serve_jobs(monkeypatch, tmp_path, start, names, replies=None):
+    """Run `serve` over one job per name with `start` as the run; return the folders run.
+    ``replies``, when given, receives each reply `serve` wrote, read without waiting."""
+    ran = []
+
+    class _Proteus:
+        def __init__(self, config_path):
+            self.directories = {'output': str(tmp_path / Path(config_path).stem)}
+
+        @_status_on_exit
+        def start(self, offline):
+            ran.append(self.directories['output'])
+            UpdateStatusfile(self.directories, 1)
+            start()
+
+    monkeypatch.setattr('proteus.proteus.Proteus', _Proteus)
+    monkeypatch.setattr('proteus.utils.julia_env.julia_handles_signals', lambda: False)
+    request_r, request_w = os.pipe()
+    reply_r, reply_w = os.pipe()
+    with os.fdopen(request_w, 'w') as requests:
+        for name in names:
+            requests.write(json.dumps({'config': str(tmp_path / f'{name}.toml')}) + '\n')
+    try:
+        serve(request_r, reply_w)
+    finally:
+        if replies is not None and select.select([reply_r], [], [], 0)[0]:
+            replies += [json.loads(r) for r in os.read(reply_r, 65536).decode().splitlines()]
+        os.close(reply_r)
+    return ran
+
+
+def test_serve_ends_when_a_solver_drops_the_stop(monkeypatch, tmp_path):
+    """CVODE can drop the SystemExit that the SIGTERM handler raises in its callback; the run
+    then ends with an error of its own, which `handle_job` would answer. The recorded stop
+    ends the worker with 143 after the status 25 write, and no later job runs."""
+
+    def dropped():
+        try:
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        except SystemExit:
+            pass
+        raise RuntimeError('CVODE step failed')
+
+    with pytest.raises(SystemExit) as stopped:
+        _serve_jobs(monkeypatch, tmp_path, dropped, ['a', 'b'])
+    assert stopped.value.code == 143
+    assert ReadStatus(tmp_path / 'a') == 25
+    assert not (tmp_path / 'b').exists()
+
+
+@pytest.mark.usefixtures('signals_unblocked')
+def test_a_sigterm_during_an_error_status_write_ends_serve_before_the_next_job(
+    monkeypatch, tmp_path
+):
+    """A SIGTERM while the guard writes 20 for a failed job is recorded, so the worker ends
+    with 143 before its reply and before the next job."""
+    import proteus.utils.helper as helper
+
+    real = helper.CommentFromStatus
+
+    def comment(code):
+        if code == 20:
+            signal.raise_signal(signal.SIGTERM)
+        return real(code)
+
+    def fails():
+        raise RuntimeError('solver failed')
+
+    monkeypatch.setattr(helper, 'CommentFromStatus', comment)
+    replies = []
+    with pytest.raises(SystemExit) as stop:
+        _serve_jobs(monkeypatch, tmp_path, fails, ['a', 'b'], replies)
+    assert stop.value.code == 143
+    assert replies == []
+    assert ReadStatus(tmp_path / 'a') == 20
+    assert not (tmp_path / 'b').exists()
+
+
+@pytest.mark.parametrize('names', [['a'], ['a', 'b']])
+def test_serve_ends_after_the_job_that_recorded_a_stop(monkeypatch, tmp_path, names):
+    """A job that drops a stop and returns ends the worker with 128 + signal before its reply,
+    also as the last job; the next job is left for a new worker."""
+    from proteus.utils import julia_env
+
+    def drops_a_stop():
+        julia_env.STOP_SIGNAL = signal.SIGTERM
+
+    replies = []
+    with pytest.raises(SystemExit) as stop:
+        _serve_jobs(monkeypatch, tmp_path, drops_a_stop, names, replies)
+    assert stop.value.code == 143
+    assert replies == []
+    assert (tmp_path / 'a').exists() and not (tmp_path / 'b').exists()
+
+
+def test_serve_replies_once_per_job_without_a_stop(monkeypatch, tmp_path):
+    """Without a stop, `serve` writes one reply per job, so the stop test reads a reply
+    pipe that a reply would reach."""
+    replies = []
+    ran = _serve_jobs(monkeypatch, tmp_path, lambda: None, ['a', 'b'], replies)
+    assert ran == [str(tmp_path / 'a'), str(tmp_path / 'b')]
+    assert replies == [{'error': None}, {'error': None}]

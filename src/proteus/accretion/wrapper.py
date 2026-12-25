@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
+from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
     from proteus.accretion.common import ImpactEvent
@@ -16,6 +17,9 @@ if TYPE_CHECKING:
     from proteus.proteus import Proteus
 
 log = logging.getLogger('fwl.' + __name__)
+
+# Config fields that apply_impact and restore_accretion_state change during a run.
+IMPACT_CONFIG_FIELDS = ('planet.mass_tot', 'orbit.semimajoraxis', 'orbit.eccentricity')
 
 # Volatile elements whose whole-planet budgets are conserved across impact mass
 # growth. This set matches what update_planet_mass sums into M_ele.
@@ -80,8 +84,8 @@ def init_accretion(handler: Proteus) -> list[ImpactEvent]:
         and config.planet.temperature_mode not in _GUARANTEED_MOLTEN_MODES
     ):
         log.warning(
-            "Accretion on Aragog with temperature_mode='%s': each impact re-melts "
-            'the mantle by raising it to this initial condition, which is not guaranteed '
+            "Accretion on Aragog with temperature_mode='%s': an impact raises the melted "
+            'share of the mantle to this initial condition, which is not guaranteed '
             "fully molten. Use temperature_mode='liquidus_super' for a molten re-melt, "
             'or confirm the initial melt fraction is what you intend.',
             config.planet.temperature_mode,
@@ -98,6 +102,7 @@ def init_accretion(handler: Proteus) -> list[ImpactEvent]:
         # Written on the PROTEUS axis with the offset already applied, so it
         # must not be offset a second time.
         events = read_timeline(resolved_path, time_offset=0.0)
+        _require_melt_fractions(config, events, resolved=resolved_path)
         log.info('Replaying the impact timeline resolved at the start of this run')
     else:
         match module:
@@ -111,6 +116,7 @@ def init_accretion(handler: Proteus) -> list[ImpactEvent]:
                 raise ValueError(f"Invalid accretion module: '{module}'")
 
         events = get_timeline(config)
+        _require_melt_fractions(config, events)
         write_timeline(events, resolved_path)
 
     if not events and module in ('timeline', 'morrigan'):
@@ -129,6 +135,69 @@ def init_accretion(handler: Proteus) -> list[ImpactEvent]:
     if kept and not resumed and module in ('timeline', 'morrigan'):
         _warn_target_mass_mismatch(kept[0], config.planet.mass_tot * M_earth, 'configured')
     return kept
+
+
+def _require_melt_fractions(
+    config: Config, events: list[ImpactEvent], resolved: str | None = None
+) -> None:
+    """Refuse a 'computed' re-melt when an impact carries no melt fraction.
+
+    ``resolved`` is the resolved timeline a resume reads, which names the source of f.
+
+    Raises
+    ------
+    ValueError
+        Naming the impacts without f_melt and where the value comes from.
+    """
+    if config.accretion.remelt_mode != 'computed':
+        return
+    missing = [i for i, event in enumerate(events) if event.f_melt is None]
+    if not missing:
+        return
+    named = ', '.join(str(i) for i in missing[:10]) + (', ...' if len(missing) > 10 else '')
+    if resolved is not None:
+        source = (
+            f'the resolved timeline {resolved} has no f_melt; resume with '
+            "accretion.remelt = 'full' to keep the re-melt of the run's start"
+        )
+    elif config.accretion.module == 'morrigan':
+        source = (
+            'fwl-morrigan >= 26.10.23 reports the f_melt of each merger; the installed '
+            'version does not'
+        )
+    else:
+        source = 'the impact timeline file needs an f_melt column with a value for every impact'
+    raise ValueError(
+        f"accretion.remelt = 'computed' needs the melt fraction f_melt of each impact, "
+        f'but impacts {named} have none: {source}'
+    )
+
+
+def remelt_keeps_latch(f: float, phi: float, phi_crit: float) -> bool:
+    """Does a re-melt of share f that leaves Phi_global = phi keep the solidification latch?
+
+    A partial re-melt (f < 1) that does not leave Phi_global above phi_crit keeps it; a
+    full re-melt, or one that leaves melt, clears it. A NaN phi keeps it.
+    """
+    return f < 1.0 and not phi > phi_crit
+
+
+def remelt_fraction(config: Config, event: ImpactEvent) -> float:
+    """Melt mass fraction of the mantle this impact re-melts [1].
+
+    Raises
+    ------
+    RuntimeError
+        If the mode is 'computed' and the event carries no f_melt.
+    """
+    if config.accretion.remelt_mode == 'full':
+        return 1.0
+    if event.f_melt is None:
+        raise RuntimeError(
+            f"accretion.remelt = 'computed' but the impact at t = {event.time:.4e} yr "
+            'carries no f_melt'
+        )
+    return float(event.f_melt)
 
 
 def _warn_target_mass_mismatch(event: ImpactEvent, m_planet: float, which: str) -> None:
@@ -429,22 +498,13 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
     both writes a snapshot and lands an impact, the snapshot therefore holds
     the mantle from before the re-melt while the helpfile row it shares a time
     with already carries the impact's mass, orbit and volatile budgets.
-    Resuming from that pair would restore a mantle the impact had melted while
-    treating the impact as already applied, so the re-melt would be lost with
-    nothing to signal it.
 
-    Removing the snapshot leaves the row without a complete pair, so
-    :func:`proteus.utils.coupler.select_resumable_snapshot` walks back to the
-    last step that has one and truncates the helpfile to it. The impact then
-    falls after the resume point and is applied again in full. The cost is the
-    steps between the two snapshots, which are recomputed.
-
-    The snapshot is only removed when an older one survives it. Removing the
-    last one would leave a run with no interior state on disk at all: a resume
-    would find no complete pair and refuse, and the run's own interior history
-    would end at the impact. That case is reported instead, since the snapshot
-    it keeps describes the mantle from before the re-melt and a resume from it
-    would carry that inconsistency.
+    Keep the only snapshot on disk for the interior history. If an earlier
+    snapshot exists, remove the unusable pre-impact file to save space.
+    On resume, :func:`proteus.utils.coupler.select_resumable_snapshot`
+    skips any impact row it reaches, even if the snapshot exists.
+    PROTEUS replays the impact from an earlier usable pair or refuses
+    the restart if replay is impossible.
 
     Only the interior modules that write a snapshot need this. The dummy and
     boundary interiors carry their state in the helpfile row itself, which is
@@ -468,11 +528,13 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
     output = handler.directories['output']
     time = float(handler.hf_row['Time'])
 
+    handler.interior_o.trap_snapshot = None
+    handler.interior_o.trap_seed_snapshot = None
     if not earlier_snapshot_exists(output, time):
         log.warning(
-            '    the interior snapshot at %.4e yr predates this step re-melt and '
-            'is the only one on disk, so it is kept: resuming from it would start '
-            'from a mantle this impact had already melted',
+            '    the interior snapshot at %.4e yr predates the re-melt and is the '
+            'only one on disk. PROTEUS keeps it for the record. A restart needs '
+            'an earlier snapshot to replay the impact.',
             time,
         )
         return
@@ -494,9 +556,9 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
 
     The impactor's rock is added to the planet's total mass and the interior
     structure is re-solved, so the radius, gravity and the core/mantle split
-    follow the new mass at the configured core fraction. With the Zalmoxis
-    structure the delivered volatiles minus the stripped atmosphere are added
-    to ``M_volatile_change``, which the Zalmoxis target adds to ``mass_tot``.
+    follow the new mass at the configured core fraction. With the Zalmoxis or
+    the dummy structure the delivered volatiles minus the stripped atmosphere
+    are added to ``M_volatile_change``, which their target adds to ``mass_tot``.
     The orbit change updates the running row base (which tides evolve) and the
     configuration reflects the current post-impact orbit.
 
@@ -525,6 +587,11 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             f'Impact event at t = {event.time:.4e} yr has non-positive or non-finite '
             f'semimajoraxis_ratio = {ratio!r}'
         )
+    try:
+        f_remelt = remelt_fraction(config, event)
+    except RuntimeError:
+        UpdateStatusfile(handler.directories, 21)
+        raise
 
     log.info(
         'Giant impact at t = %.4e yr: target %d struck by %d, adding %.4f M_earth',
@@ -593,6 +660,18 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             )
         )
     impactor_rock = max(impactor_rock, 0.0)
+    _check_impact_split(content, o_rock, delivered, impactor_lost)
+    # After the init stage the dummy structure grows by the rock alone, so the inventory
+    # the fO2 buffer moved since its last solve stays out of the interior.
+    struct_mass = None
+    if config.interior_struct.module == 'dummy' and not getattr(handler, 'init_stage', False):
+        struct_mass = _as_float(hf_row.get('M_int_struct'))
+        if not 0.0 < struct_mass < math.inf:
+            raise RuntimeError(
+                f'impact on a dummy structure with M_int_struct = {struct_mass!r} kg; a row '
+                'without the structure mass cannot take the impactor rock'
+            )
+        struct_mass += impactor_rock
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -609,6 +688,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         hf_row,
         handler.directories['output'],
         thermal_solve=False,
+        mass=struct_mass,
     )
 
     # Restore the conserved volatile budgets over the mass-scaled values the
@@ -619,20 +699,28 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # the tracked-element total the budgets aggregate into.
     _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
 
-    # The Zalmoxis target follows the volatile change; not in the init stage,
+    # The Zalmoxis and dummy targets follow the volatile change; not in the init stage,
     # which rebuilds the budgets from config this iteration.
     if not getattr(handler, 'init_stage', False):
         record_volatile_change(config, hf_row, net_volatiles)
 
-    # Raise the mantle to its initial condition; hotter parts keep their state.
-    remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event)
+    # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
+    log.info('    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt)
+    remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt)
+    phi = float(hf_row.get('Phi_global', 1.0))
+    if f_remelt < 1.0:
+        _warn_solid_after_partial_remelt(config, phi)
 
-    # A mantle that had crystallised is now a magma ocean again, so lift the
-    # one-way solidification latch; otherwise outgassing would stay frozen and
-    # the volatiles would be treated as locked in a solid mantle for good.
+    # A full re-melt, or a partial one that leaves melt above stop.solid.phi_crit,
+    # lifts the one-way solidification latch, so outgassing resumes.
     if getattr(handler, 'crystallized', False):
-        handler.crystallized = False
-        log.info('    solidification latch cleared: the mantle is molten again')
+        if f_remelt >= 1.0 or not remelt_keeps_latch(
+            f_remelt, phi, config.params.stop.solid.phi_crit
+        ):
+            handler.crystallized = False
+            log.info('    solidification latch cleared: the mantle is molten again')
+        else:
+            log.info('    solidification latch kept: Phi_global = %.3g after the re-melt', phi)
 
     # Clear the desiccation latch if volatiles were delivered to allow
     # outgassing to resume. The latch will re-evaluate on the next step.
@@ -678,6 +766,18 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             config.planet.mass_tot,
             config.orbit.semimajoraxis,
             config.orbit.eccentricity,
+        )
+
+
+def _warn_solid_after_partial_remelt(config: Config, phi: float) -> None:
+    """Warn when a partial re-melt leaves Phi_global = phi low enough for stop.solid to end the run."""
+    solid = config.params.stop.solid
+    if solid.enabled and phi <= solid.phi_crit:
+        log.warning(
+            '    the partial re-melt leaves Phi_global = %.3g <= stop.solid.phi_crit = %.3g: '
+            'stop.solid can end the run at the end of this step, with later impacts not applied',
+            phi,
+            solid.phi_crit,
         )
 
 
@@ -740,7 +840,7 @@ def _apply_volatile_consequences(
         )
 
     # Refresh tracked-element total and whole-planet mass from updated budgets
-    # so M_planet remains consistent with M_int + M_ele for subsequent modules.
+    # so M_planet follows the new element totals for subsequent modules.
     from proteus.interior_energetics.wrapper import update_planet_mass
 
     update_planet_mass(hf_row)
@@ -830,6 +930,48 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
                 content[e] = event.M_impactor * ppmw / 1.0e6
 
     return content
+
+
+def _check_impact_split(content: dict, o_rock: float, delivered: dict, lost: dict) -> None:
+    """Refuse an impact split that loses or creates mass.
+
+    Per element, the delivered and the lost impactor volatiles plus, for oxygen, the
+    oxygen put into the rock ``o_rock`` [kg] must equal the impactor content [kg] within
+    1e-12 of it, and every part must be >= 0. An element with no content, or a content
+    of exactly 0, has a tolerance of 0: its parts must all be 0. Where ``mass_delta`` is
+    below the content less ``o_rock``, the rock clamps to 0 and ``o_rock`` is booked
+    nowhere; the clamp admits at most ``MASS_CLOSURE_RTOL`` (1e-6) of the target plus
+    impactor mass.
+
+    Raises
+    ------
+    RuntimeError
+        If a part is negative or an element does not close; nothing has moved yet.
+    """
+    total: dict[str, float] = {}
+    bad_parts = []
+    for name, part in (('delivered', delivered), ('lost', lost), ('rock', {'O': o_rock})):
+        for e, m in part.items():
+            if not m >= 0.0:
+                bad_parts.append(f'{name} {e} {m:.6e} kg')
+            total[e] = total.get(e, 0.0) + m
+    bad = [
+        e
+        for e in sorted(set(total) | set(content))
+        if not abs(total.get(e, 0.0) - content.get(e, 0.0)) <= 1e-12 * content.get(e, 0.0)
+    ]
+    if bad or bad_parts:
+        raise RuntimeError(
+            'impact split does not close: '
+            + ', '.join(
+                bad_parts
+                + [
+                    f'{e} parts {total.get(e, 0.0):.6e} kg against content '
+                    f'{content.get(e, 0.0):.6e} kg'
+                    for e in bad
+                ]
+            )
+        )
 
 
 def _partition_impactor_content(

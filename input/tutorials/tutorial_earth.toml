@@ -1,24 +1,13 @@
-# PROTEUS Tutorial: Earth
-#
-# An Earth-mass planet based on the nominal Earth case of the CHILI
-# intercomparison (Lichtenberg et al. 2026, PSJ 7:108, Table 2), at the
-# PROTEUS default redox state (IW+2). The protocol case at IW+4 is
-# input/chili/intercomp/earth.toml.
-#
-# Planet: 1 M_Earth, BSE composition, 3 Earth oceans of H2O + 1e21 kg CO2
-# Star: Sun at 50 Myr (Spada tracks, solar spectrum)
-# Orbit: 1 AU, no tides
-# Interior: Aragog + Zalmoxis (PALEOS EOS)
-# Atmosphere: AGNI (correlated-k, Dayspring 48 bands)
-# Outgassing: CALLIOPE (C-H-O equilibrium, IW+2)
-# Escape: ZEPHYRUS (energy-limited, 30% efficiency)
-#
-# Run: proteus start -c input/tutorials/tutorial_earth.toml
-# The first run downloads all required reference data (spectral files,
-# stellar tracks and spectra, interior EOS tables). Add --offline on
-# later runs to skip the reference-data check.
+# Earth at IW+2, based on Lichtenberg et al. (2026, PSJ 7:108, Table 2).
+# The CHILI protocol case at IW+4 is input/chili/intercomp/earth.toml.
 
-config_version = "3.0"
+# The mantle uses two-phase MgSiO3. The volatile budgets are 4.7e20 kg H and 2.73e20 kg C.
+# The ZEPHYRUS dispatcher selects the escape regime. The efficiency parameter is 0.3.
+
+# Run proteus start -c input/tutorials/tutorial_earth.toml
+# Add --offline when all reference data are on disk.
+
+config_version = "3.4"
 
 [params.out]
     path    = "tutorial_earth"
@@ -134,10 +123,10 @@ config_version = "3.0"
     surface_k      = 2.0
     rayleigh       = false
     albedo_pl      = 0.1
-    spectral_group = "Dayspring"
-    spectral_bands = "48"
-    num_levels     = 45
-    p_top          = 1e-4
+    spectral_group = "Proudspire"
+    spectral_bands = "64"
+    num_levels     = 50
+    p_top          = 1e-10
     [atmos_clim.agni]
         chemistry    = "none"
         solve_energy = true

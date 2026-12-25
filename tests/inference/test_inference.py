@@ -13,6 +13,7 @@ import inspect
 import math
 import multiprocessing as mp
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -29,13 +30,9 @@ import proteus.inference.async_BO as async_BO  # noqa: E402
 import proteus.inference.inference as inference_mod  # noqa: E402
 from proteus.config import UnknownConfigKeyError  # noqa: E402
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV  # noqa: E402
-from proteus.inference.objective import (  # noqa: E402
-    _CHILD_TIMEOUT_ENV as CHILD_TIMEOUT_ENV,
-)
-from proteus.inference.objective import (  # noqa: E402
-    SPECTRAL_CACHE_DIR,
-    SPECTRAL_CACHE_ENV,
-)
+from proteus.inference.posterior import DEFAULT_POSTERIOR_SAMPLES  # noqa: E402
+from proteus.inference.objective import _CHILD_TIMEOUT_ENV as CHILD_TIMEOUT_ENV  # noqa: E402
+from proteus.inference.objective import SPECTRAL_CACHE_DIR, SPECTRAL_CACHE_ENV  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -220,6 +217,19 @@ def test_parameter_bounds_rejects_a_log_scaled_range_that_reaches_zero():
     assert linear['outgas.fO2_shift_IW'] == (pytest.approx(-4.0), pytest.approx(0.0))
     assert inference_mod.variable_is_logarithmic('outgas.fO2_shift_IW') is False
     assert inference_mod.variable_is_logarithmic('planet.elements.H_budget') is True
+    with pytest.raises(ValueError, match='log scale'):
+        inference_mod.parameter_bounds({'planet.elements.O_budget': [0.0, 1e21]})
+
+
+def test_the_config_check_refuses_a_number_for_a_bool_field():
+    """The inference check of a raw config refuses ``1`` for a bool field, naming it,
+    instead of reading it as true; ``true`` passes."""
+    raw = toml.load(BASE_CONFIG)
+    raw.setdefault('outgas', {}).setdefault('calliope', {})['include_H2O'] = 1
+    with pytest.raises(ValueError, match='outgas.calliope.include_H2O: must be true or false'):
+        inference_mod._reject_bad_config(raw, 'ref.toml')
+    raw['outgas']['calliope']['include_H2O'] = True
+    assert inference_mod._reject_bad_config(raw, 'ref.toml') is None
 
 
 @pytest.mark.parametrize('enabled', [True, False], ids=['cache-on', 'cache-off'])
@@ -346,8 +356,37 @@ def test_validate_reference_config_rejects_a_faulty_reference_file(tmp_path):
         ({'planet.elements.H_budget': [0.0, 2e4]}, {}, ValueError, 'log scale'),
         # A quoted "false" is truthy, so it would silently leave the cache on.
         ({'planet.mass_tot': [0.7, 3.0]}, {'spectral_cache': 'false'}, ValueError, 'true or'),
+        # The same for abort_on_failure, where "false" would stop the study on a failed run.
+        (
+            {'planet.mass_tot': [0.7, 3.0]},
+            {'abort_on_failure': 'false'},
+            ValueError,
+            "abort_on_failure must be true or false, got 'false'",
+        ),
+        (
+            {'planet.mass_tot': [0.7, 3.0]},
+            {'abort_on_failure': 1},
+            ValueError,
+            'abort_on_failure must be true or false, got 1',
+        ),
+        (
+            {'planet.mass_tot': [0.7, 3.0]},
+            {'correlate_ratios': 'false'},
+            ValueError,
+            "correlate_ratios must be true or false, got 'false'",
+        ),
+        # Thompson sampling was removed; an old config would otherwise fail after its initial runs.
+        ({'planet.mass_tot': [0.7, 3.0]}, {'acqf': 'TS'}, ValueError, 'acqf must be one of'),
     ],
-    ids=['misspelt_parameter', 'log_scaled_range_reaching_zero', 'spectral_cache_not_bool'],
+    ids=[
+        'misspelt_parameter',
+        'log_scaled_range_reaching_zero',
+        'spectral_cache_not_bool',
+        'abort_on_failure_string',
+        'abort_on_failure_int',
+        'correlate_ratios_string',
+        'removed_acquisition',
+    ],
 )
 def test_run_inference_validates_reference_config_before_emptying_output(
     monkeypatch, tmp_path, parameters, extra, error, match
@@ -393,8 +432,9 @@ def test_run_inference_validates_reference_config_before_emptying_output(
         inference_mod, 'create_init', lambda *a, **kw: create_init_calls.append((a, kw))
     )
 
-    with pytest.raises(error, match=match):
+    with pytest.raises(Exception) as exc:  # an escape of any other type fails the assert
         inference_mod.run_inference(config)
+    assert exc.type is error and re.search(match, str(exc.value)), repr(exc.value)
     # Ordering: the guard must fire before the initial design is generated.
     assert create_init_calls == []
     # ...and before the output folder is emptied. A guard placed after the
@@ -460,6 +500,101 @@ def test_run_inference_reports_the_spectral_cache_the_study_uses(
     else:
         assert lines[0].endswith(f'unit_inference/{SPECTRAL_CACHE_DIR}')
         assert os.environ[SPECTRAL_CACHE_ENV] == '1'
+
+
+def test_run_inference_copies_the_config_as_given(monkeypatch, tmp_path):
+    """copy.infer.toml holds the config before validation: a sigma in dex stays a dex string and
+    the noise-free observables stay, so a rerun from the copy compares and draws the same, while
+    the study itself runs on the converted sigma and the noisy observables."""
+    config = {
+        'output': 'unit_inference',
+        'logging': 'INFO',
+        'n_workers': 1,
+        'ref_config': BASE_CONFIG,
+        'n_steps': 1,
+        'kernel': 'MAT3/2',
+        'acqf': 'LogEI',
+        'seed': 1,
+        'noise': True,
+        'observables': {'P_surf': 50.0, 'T_surf': 1500.0},
+        'sigma': {'P_surf': '0.1 dex', 'T_surf': 30.0},
+        'parameters': {'planet.mass_tot': [0.7, 3.0]},
+    }
+    output_root = tmp_path / 'output'
+    monkeypatch.setattr(
+        inference_mod,
+        'get_proteus_directories',
+        lambda _output: {'output': str(output_root), 'proteus': ''},
+    )
+    monkeypatch.setattr(inference_mod, 'setup_logger', lambda **_kwargs: None)
+    monkeypatch.setattr(inference_mod.os, 'cpu_count', lambda: 8)
+    seen = {}
+
+    def _stop(cfg):
+        seen.update(cfg)
+        raise _StopAfterSetup
+
+    monkeypatch.setattr(inference_mod, 'create_init', _stop)
+    for env in (SPECTRAL_CACHE_ENV, ABORT_ON_FAILURE_ENV, CHILD_TIMEOUT_ENV):
+        monkeypatch.setenv(env, 'unset')
+
+    with pytest.raises(_StopAfterSetup):
+        inference_mod.run_inference(config)
+
+    copied = toml.load(output_root / 'copy.infer.toml')
+    assert copied['sigma'] == {'P_surf': '0.1 dex', 'T_surf': 30.0}
+    assert copied['observables'] == {'P_surf': 50.0, 'T_surf': 1500.0}
+    assert 'observables_true' not in copied and 'loss' not in copied
+    # The study itself: sigma converted from dex, observables drawn with noise
+    # 0.1 dex is sigma = 0.1 ln(10) P at the noisy P, so the dex error survives the draw
+    P = seen['observables']['P_surf']
+    assert seen['sigma']['P_surf'] == pytest.approx(0.1 * math.log(10) * P, rel=1e-12)
+    assert seen['observables'] != copied['observables']
+    # Not the sigma at the noise-free P of 50 bar, which an unrescaled sigma would keep
+    assert abs(P - 50.0) > 1e-6 * 50.0
+
+
+@pytest.mark.parametrize(
+    ('switch', 'env'), [(None, '0'), (True, '1'), (False, '0')], ids=['default', 'on', 'off']
+)
+def test_run_inference_passes_abort_on_failure_to_the_workers(
+    monkeypatch, tmp_path, switch, env
+):
+    """abort_on_failure reaches the workers through the environment as written: '1' for
+    true, '0' for false or an absent key; the spectral cache setting stays on."""
+    config = {
+        'output': 'unit_inference',
+        'logging': 'INFO',
+        'n_workers': 1,
+        'ref_config': BASE_CONFIG,
+        'n_steps': 1,
+        'kernel': 'MAT3/2',
+        'acqf': 'LogEI',
+        'seed': 1,
+        'observables': {'P_surf': 1.0},
+        'parameters': {'planet.mass_tot': [0.7, 3.0]},
+    }
+    if switch is not None:
+        config['abort_on_failure'] = switch
+    monkeypatch.setattr(
+        inference_mod,
+        'get_proteus_directories',
+        lambda _output: {'output': str(tmp_path / 'output'), 'proteus': ''},
+    )
+    monkeypatch.setattr(inference_mod, 'setup_logger', lambda **_kwargs: None)
+    monkeypatch.setattr(inference_mod.os, 'cpu_count', lambda: 8)
+    monkeypatch.setattr(inference_mod, 'create_init', lambda *a, **kw: _raise(_StopAfterSetup))
+    for name in (SPECTRAL_CACHE_ENV, ABORT_ON_FAILURE_ENV, CHILD_TIMEOUT_ENV):
+        monkeypatch.setenv(name, 'unset')
+
+    with pytest.raises(_StopAfterSetup):
+        inference_mod.run_inference(config)
+    assert os.environ[ABORT_ON_FAILURE_ENV] == env
+    assert os.environ[SPECTRAL_CACHE_ENV] == '1'
+
+
+def _raise(exc):
+    raise exc
 
 
 def _validation_study(monkeypatch, tmp_path, **config):
@@ -648,10 +783,30 @@ def test_run_inference_validates_and_derives_correlation_tables(monkeypatch, tmp
         'observables': {'R_obs': 6.0e6, 'C/O_atm': 0.62},
     }
     single['sigma'] = {'R_obs': 1.0e5, 'C/O_atm': 0.1}
+    del single['loss']  # set by the run above; a config as read from a file has no such key
     with pytest.raises(RuntimeError, match='stop after validation'):
         inference_mod.run_inference(single)
     assert single['correlation'] == {}
     assert 'share no element' in caplog.text
+
+
+def _worker_arguments(monkeypatch, config) -> dict:
+    """Run the study up to the workers and return the arguments they receive."""
+    monkeypatch.setattr(inference_mod, 'create_init', lambda cfg: 2)
+    received = {}
+
+    class _StopAtWorkers(Exception):
+        pass
+
+    def _capture(*args, **kwargs):
+        sig = inspect.signature(async_BO.parallel_process)
+        received.update(sig.bind(*args, **kwargs).arguments)
+        raise _StopAtWorkers
+
+    monkeypatch.setattr(inference_mod, 'parallel_process', _capture)
+    with pytest.raises(_StopAtWorkers):
+        inference_mod.run_inference(config)
+    return received
 
 
 def test_run_inference_passes_the_validated_tables_to_the_workers(monkeypatch, tmp_path):
@@ -667,20 +822,7 @@ def test_run_inference_passes_the_validated_tables_to_the_workers(monkeypatch, t
         correlate_ratios=True,
         patience=7,
     )
-    monkeypatch.setattr(inference_mod, 'create_init', lambda cfg: 2)
-    received = {}
-
-    class _StopAtWorkers(Exception):
-        pass
-
-    def _capture(*args, **kwargs):
-        sig = inspect.signature(async_BO.parallel_process)
-        received.update(sig.bind(*args, **kwargs).arguments)
-        raise _StopAtWorkers
-
-    monkeypatch.setattr(inference_mod, 'parallel_process', _capture)
-    with pytest.raises(_StopAtWorkers):
-        inference_mod.run_inference(config)
+    received = _worker_arguments(monkeypatch, config)
 
     # A dex sigma reaches the workers in the observable's units: 0.1 * true * ln 10.
     assert received['sigma'] == pytest.approx(
@@ -696,6 +838,96 @@ def test_run_inference_passes_the_validated_tables_to_the_workers(monkeypatch, t
     assert received['patience'] == 7
     # n_steps on top of the initial samples
     assert received['max_len'] == 5
+
+
+@pytest.mark.parametrize(
+    'objective, key, expected',
+    [('student-t', 'student_t_dof', 4.0), ('huber', 'huber_k', 1.345)],
+)
+def test_run_inference_passes_the_loss_to_the_workers(
+    monkeypatch, tmp_path, objective, key, expected
+):
+    """objective = "student-t" or "huber" reaches the workers as (name, parameter),
+    with the parameter's default when the config leaves it out.
+    """
+    config, _ = _validation_study(
+        monkeypatch,
+        tmp_path,
+        observables=_THREE_OBS,
+        sigma=_THREE_SIGMA,
+        objective=objective,
+    )
+    assert key not in config
+    received = _worker_arguments(monkeypatch, config)
+
+    name, param = received['loss']
+    assert name == objective
+    assert param == pytest.approx(expected, rel=1e-12)
+    assert type(param) is float
+
+
+def test_validate_objective_refuses_a_robust_loss_with_a_correlated_upper_limit():
+    """Chi-2 takes a correlated upper limit; Student-t and Huber take only limits correlated with
+    none."""
+    from proteus.inference.loss import Sigma
+
+    sigma = Sigma({'T_obs': 20.0, 'C/O_atm': 0.02, 'R_obs': 1e5}, upper=['C/O_atm'])
+    paired = {'T_obs': {'C/O_atm': 0.4}}
+    validate = inference_mod.validate_objective
+    assert validate('chi-2', {}, sigma, paired) is None
+    assert validate('huber', {}, sigma, {'T_obs': {'R_obs': 0.4}}) == ('huber', 1.345)
+    for name in ('huber', 'student-t'):
+        with pytest.raises(ValueError, match=r"no correlated upper limit: \['C/O_atm'\]"):
+            validate(name, {}, sigma, paired)
+
+
+def test_validate_objective_accepts_each_objective_and_rejects_misuse():
+    """chi-2 (the default) gives None; student-t and huber give (name, float parameter)
+    with their defaults. An unknown objective, a parameter of another objective, a
+    bad parameter and a missing sigma are refused.
+    """
+    sigma = {'R_obs': 1.0e5}
+    validate = inference_mod.validate_objective
+    assert validate(None, {}, None) is None
+    assert validate('chi-2', {}, sigma) is None
+    assert validate('student-t', {}, sigma) == ('student-t', 4.0)
+    assert validate('student-t', {'student_t_dof': 0.5}, sigma) == ('student-t', 0.5)
+    assert validate('huber', {}, sigma) == ('huber', 1.345)
+    assert validate('huber', {'huber_k': 2}, sigma) == ('huber', 2.0)
+    for bad in ('gaussian', 'Student-t', 'chi2', 'Huber'):
+        with pytest.raises(ValueError, match='objective must be one of'):
+            validate(bad, {}, sigma)
+    with pytest.raises(ValueError, match='student_t_dof needs objective'):
+        validate('chi-2', {'student_t_dof': 4}, sigma)
+    with pytest.raises(ValueError, match='huber_k needs objective'):
+        validate('student-t', {'huber_k': 1.0}, sigma)
+    for name, key in (('student-t', 'student_t_dof'), ('huber', 'huber_k')):
+        for bad in (True, '4', 0, -1.0, math.inf, math.nan):
+            with pytest.raises(ValueError, match=f'{key} must be a positive'):
+                validate(name, {key: bad}, sigma)
+        with pytest.raises(ValueError, match='needs \\[sigma\\]'):
+            validate(name, {}, None)
+
+
+@pytest.mark.parametrize('objective', ['student-t', 'huber'])
+def test_run_inference_passes_robust_loss_and_correlation_together(
+    monkeypatch, tmp_path, objective
+):
+    """correlate_ratios with a robust objective reaches the workers with both the
+    derived ratio correlation and the loss, instead of being refused.
+    """
+    config, _ = _validation_study(
+        monkeypatch,
+        tmp_path,
+        observables={'R_obs': 6.0e6, 'C/O_atm': 0.62, 'O/H_atm': 5.4},
+        sigma={'R_obs': 1.0e5, 'C/O_atm': '0.1 dex', 'O/H_atm': '0.1 dex'},
+        correlate_ratios=True,
+        objective=objective,
+    )
+    received = _worker_arguments(monkeypatch, config)
+
+    assert received['correlation'] == {'C/O_atm': {'O/H_atm': pytest.approx(-0.5)}}
+    assert received['loss'][0] == objective
 
 
 def test_validate_truth_returns_ordered_floats_and_rejects_bad_tables():
@@ -822,3 +1054,73 @@ def test_validate_patience_accepts_whole_numbers_and_rejects_others():
     for bad in (-1, 2.5, True, '50'):
         with pytest.raises(ValueError, match='patience must be a whole number'):
             inference_mod.validate_patience(bad)
+
+
+def test_run_inference_sets_posterior_samples_before_emptying_output(monkeypatch, tmp_path):
+    """posterior_samples without [sigma] is refused before the output is emptied;
+    with [sigma] it defaults on.
+    """
+    config, previous = _validation_study(
+        monkeypatch, tmp_path, observables={'R_obs': 6.0e6}, posterior_samples=500
+    )
+    with pytest.raises(ValueError, match=r'needs \[sigma\]'):
+        inference_mod.run_inference(config)
+    assert previous.read_text(encoding='utf-8') == 'x_0,y\n0.5,1.0\n'
+
+    del config['posterior_samples']
+    del config['loss']  # set by the run above; a config as read from a file has no such key
+    config['sigma'] = {'R_obs': 1.0e5}
+    with pytest.raises(RuntimeError, match='stop after validation'):
+        inference_mod.run_inference(config)
+    assert config['posterior_samples'] == DEFAULT_POSTERIOR_SAMPLES
+
+
+def test_validate_keys_names_each_unknown_key_with_the_closest_known_one():
+    """Misspelled keys stop the study with the nearest valid name; a key with no near
+    valid name is named alone; every known key passes."""
+    with pytest.raises(ValueError) as exc:
+        inference_mod.validate_keys({'seed': 1, 'noize': True, 'upper_limit': ['C/O_atm']})
+    assert str(exc.value) == (
+        "Unknown keys in the inference config: 'noize' (did you mean 'noise'?), "
+        "'upper_limit' (did you mean 'upper_limits'?)"
+    )
+    with pytest.raises(ValueError, match=r"'zzz'$"):
+        inference_mod.validate_keys({'zzz': 1})
+    assert inference_mod.validate_keys(dict.fromkeys(inference_mod.INFER_KEYS)) is None
+
+
+def test_run_inference_refuses_an_unknown_key_before_emptying_output(monkeypatch, tmp_path):
+    """A misspelled key is refused before the output folder of an earlier study is emptied."""
+    config, previous = _validation_study(monkeypatch, tmp_path, observables={'R_obs': 6.0e6})
+    config['noize'] = True
+    with pytest.raises(ValueError, match="'noize' \\(did you mean 'noise'\\?\\)"):
+        inference_mod.run_inference(config)
+    assert previous.read_text(encoding='utf-8') == 'x_0,y\n0.5,1.0\n'
+
+
+def test_infer_keys_match_the_config_keys_table_of_the_how_to():
+    """INFER_KEYS holds exactly the keys of the "Config keys" table in the inference how-to,
+    so a documented key is never refused and an accepted key is documented."""
+    doc = Path(__file__).parents[2] / 'docs' / 'How-to' / 'inference.md'
+    table = doc.read_text(encoding='utf-8').split('### Config keys')[1].split('\n\n')[1]
+    rows = [line.split('|')[1] for line in table.splitlines()[2:]]
+    documented = {k.strip('[]') for row in rows for k in re.findall(r'`([^`]+)`', row)}
+    assert documented == set(inference_mod.INFER_KEYS)
+    assert len(documented) > 25  # the table was found and read, not an empty slice
+
+
+def test_objective_label_names_the_objective_as_the_log_reports_it():
+    """Relative without sigma, chi-squared with it and a correlation suffix; a robust loss
+    replaces the whole label, correlation included."""
+    base = {'loss': None, 'sigma': None, 'correlation': {}}
+    assert inference_mod.objective_label(base) == 'relative'
+    chi2 = base | {'sigma': {'R_obs': 1.0}, 'correlation': {'a': {'b': 0.5}}}
+    assert inference_mod.objective_label(chi2) == 'chi-squared, correlated'
+    shared = chi2 | {'correlate_ratios': True}
+    assert inference_mod.objective_label(shared) == 'chi-squared, correlated (shared elements)'
+    assert (
+        inference_mod.objective_label(chi2 | {'loss': ('huber', 1.345)}) == 'Huber (k = 1.345)'
+    )
+    assert inference_mod.objective_label(chi2 | {'loss': ('student-t', 4.0)}) == (
+        'Student-t (dof = 4)'
+    )

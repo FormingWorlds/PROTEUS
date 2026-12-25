@@ -69,6 +69,11 @@ def _check_solid(handler: Proteus) -> bool:
 def _check_radeqm(handler: Proteus) -> bool:
     log.debug('Check energy balance / radeqm')
 
+    # The fluxes of a rejected solve, its own or carried ones, cannot show a balance.
+    if handler.hf_row.get('atm_converged', 1.0) == -1.0:
+        log.debug('    skipped: the atmosphere solve of this row did not converge')
+        return False
+
     # Radiative equilibrium nominally occurs when F_atm is zero.
     # However, with tidal heating included, this is offset by the interior
     #   heat production of the planet. Energy balance is instead achieved
@@ -109,6 +114,39 @@ def _check_escape(handler: Proteus) -> bool:
         return True
 
     return False
+
+
+def stop_o_trace_spent(handler: Proteus, exc) -> None:
+    """End the run with status 19 on an ``OxygenTraceSpent`` from the outgassing solve.
+
+    The step that raised is dropped: ``hf_row`` returns to the last helpfile row, which
+    the end-of-run snapshots then carry. The interior snapshots and stellar spectra the
+    step wrote move to ``.incomplete`` names, and ``o_trace_stop`` tells the end of the
+    run not to write the interior state, which is a step ahead of that row. A tides file of
+    the dropped step (``<year>_obliqua.nc``) moves aside too, unless it has the whole-year
+    name of the kept row.
+    """
+    from proteus.utils.coupler import set_aside_after, set_aside_interior_after
+
+    log.warning(
+        'The O budget the solve sees (the total less trapped mass, and less held '
+        'condensate under outgas.prevent_desaturation) is %.3e kg, at or below %.1e kg, '
+        'under planet.fO2_source = "from_O_budget"; the run stops before the outgassing '
+        'solve.',
+        exc.o_kg,
+        exc.o_min,
+    )
+    handler.hf_row = handler.hf_all.iloc[-1].to_dict()
+    handler.o_trace_stop = True
+    UpdateStatusfile(handler.directories, 19)
+    _msg_termination('Volatile oxygen is spent')
+    handler.finished_prev = True
+    handler.finished_both = True
+    data, kept = handler.directories['output/data'], handler.hf_row['Time']
+    set_aside_interior_after(data, kept, handler.config.interior_energetics.module)
+    spec = float(handler.hf_row.get('star_spec_time', kept))  # the kept row's spectrum
+    set_aside_after(data, spec, '.sflux', ['%d.sflux' % spec])
+    set_aside_after(data, kept, '_obliqua.nc', ['%.0f_obliqua.nc' % kept])
 
 
 # Planet has disintegrated

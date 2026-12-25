@@ -24,7 +24,7 @@ def valid_mod(instance, attribute, value):
     if value is None:
         return
     if value < 0:
-        raise ValueError(f"Parameter '{attribute}' must be None or greater than 0.")
+        raise ValueError(f"Parameter '{attribute.name}' must be None or at least 0.")
 
 
 @define
@@ -80,7 +80,10 @@ class TimeStepParams:
     Attributes
     ----------
     minimum: float
-        Minimum absolute time-step size [yr].
+        Minimum absolute time-step size [yr]; escape and the drain cap stop at
+        ``minimum * escape.step_dt_floor_frac``, and other caps, among them
+        growth, evection, bolometric clamp, the final-time cap, solver retries,
+        mushy-zone limiting, and impact landing steps, can go lower.
     minimum_rel: float
         Minimum relative time-step size [dimensionless].
     maximum: float
@@ -133,6 +136,17 @@ class TimeStepParams:
         cap, in which case ``maximum`` applies throughout. A
         typical value for Aragog at 1 M_E is ~4e3 yr; see
         ``input/tutorials/tutorial_earth.toml``.
+    afe_max_rel_change: float
+        Largest relative change of the Fe-metal activity
+        (``a_fe_max_mantle``, melt-redox tracker) allowed between two
+        consecutive steps [dimensionless]. The next step is capped at
+        ``dt_prev * afe_max_rel_change / |Δa_Fe / a_Fe|``, the change of
+        the last step extrapolated at its own rate, and not below
+        ``minimum + minimum_rel * Time``. Applies only while both of the
+        last two steps tested a cell (``a_fe_max_mantle > 0``), i.e. under
+        ``planet.fO2_source = "from_mantle_redox"`` with
+        ``planet.interior_chem.metal_saturation = true``. Default 0.03; 0 disables the
+        cap.
     mushy_upper: float
         Upper bound of the mushy regime [dimensionless melt
         fraction]. When ``Phi_global < mushy_upper`` AND
@@ -178,15 +192,14 @@ class TimeStepParams:
         before exit. Must be > 0 when set. Default ``'none'`` (no cooldown
         tail; growth limiting turns off the instant the zone is left).
     hysteresis_iters: int
-        Number of PROTEUS iterations after an adaptive "slow down"
-        decision during which the speed-up factor is suppressed.
-        Prevents the controller from ramping dt straight back into
-        the same stiffness cliff it just escaped from. Default 3;
-        set to 0 to disable.
+        Number of accepted steps that limit a requested increase to the
+        factor ``hysteresis_sfinc`` after a slowdown. Retries use no extra counts.
+        A hold leaves the count unchanged. Another slowdown resets it to
+        this value. Zero disables the limit.
     hysteresis_sfinc: float
-        Replacement speed-up factor applied while the hysteresis
-        counter is active. Must be ``>= 1.0`` and ``<= SFINC``
-        (1.6). Default 1.1 (gentle ramp-up).
+        Upper bound on the adaptive growth factor while the counter
+        is positive. The controller uses the smaller of this value
+        and ``scale_incr``.
     impact_maximum: float
         Ceiling [yr] for the step that reaches a scheduled giant
         impact. Such a step is otherwise clamped only to the time left
@@ -260,6 +273,10 @@ class TimeStepParams:
     # stability-sensitive runs is 3.0; CHILI Aragog
     # sets this to smooth the initial 10x dt jump that can wedge CVODE.
     max_growth_factor: float = field(default=0.0, validator=ge(0))
+
+    # Cap on the relative change of the Fe-metal activity between steps
+    # (melt-redox tracker, a_fe_max_mantle). 0 disables it.
+    afe_max_rel_change: float = field(default=0.03, validator=ge(0))
 
 
 @define

@@ -15,7 +15,15 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from proteus.interior_struct.common import solvus_radius, stored_core_target
+from proteus.interior_struct.common import (
+    DRY_GRAVITY_WARN_SHARE,
+    solvus_radius,
+    stored_core_target,
+    stored_dissolved_target,
+    warn_dry_gravity,
+)
+from proteus.outgas.lid_seal import close_seal
+from proteus.utils.constants import noble_gases, vol_element_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -116,3 +124,112 @@ def test_stored_core_target_returns_a_mass_or_zero_and_refuses_the_rest():
         with pytest.raises(ValueError, match='M_core_target is not a core mass') as err:
             stored_core_target({'M_core_target': bad})
         assert repr(bad) in str(err.value)
+
+
+@pytest.mark.physics_invariant
+def test_stored_dissolved_target_returns_a_mass_or_zero_and_refuses_the_rest():
+    """The stored dissolved target is a mass: an absent key, None, and 0 read as 0 kg (a
+    dry mantle, another structure module), a positive value is returned to the last bit, and
+    NaN, an infinite value, and a negative value raise an error that names the column and the
+    value, so a corrupt row cannot move M_planet."""
+    assert stored_dissolved_target({}) == pytest.approx(0.0, abs=0.0)
+    assert stored_dissolved_target({'M_dissolved_target': None}) == pytest.approx(0.0, abs=0.0)
+    assert stored_dissolved_target({'M_dissolved_target': 0.0}) == pytest.approx(0.0, abs=0.0)
+    assert stored_dissolved_target({'M_dissolved_target': 4.29e21}) == pytest.approx(
+        4.29e21, rel=1e-15
+    )
+    for bad in (float('nan'), float('inf'), float('-inf'), -4.29e21, -1.0e-300):
+        with pytest.raises(
+            ValueError, match='M_dissolved_target is not a dissolved mass'
+        ) as err:
+            stored_dissolved_target({'M_dissolved_target': bad})
+        assert repr(bad) in str(err.value)
+
+
+def _structure(module, dry_mantle=True):
+    """Stub config exposing the structure module and the mantle of the Zalmoxis solve."""
+    config = MagicMock()
+    config.interior_struct.module = module
+    config.interior_struct.zalmoxis.dry_mantle = dry_mantle
+    return config
+
+
+def _melt_row(share):
+    """Row of a 1 Earth mass interior whose melt holds ``share`` of ``M_int``: 60 % O, 30 % H
+    and 10 % He, and 1 Earth mass of Si that is rock vapour and not a volatile."""
+    m = 5.972e24
+    parts = {'O': 0.6, 'H': 0.3, 'He': 0.1}
+    row = {f'{e}_kg_liquid': x * share * m for e, x in parts.items()}
+    return {'M_int': m, 'Si_kg_liquid': m, **row}
+
+
+@pytest.mark.parametrize(
+    ('module', 'share', 'warns'),
+    [
+        ('dummy', 0.0041, True),
+        ('spider', 0.0041, True),
+        ('zalmoxis', 0.0041, True),
+        ('zalmoxis', 0.0039, False),
+    ],
+)
+def test_a_dry_structure_warns_above_0_4_percent_of_dissolved_volatiles(
+    module, share, warns, caplog
+):
+    """With a dry structure the warning starts at 0.4 % of M_int, counts the volatile elements
+    and noble gases in the melt, and leaves the row as it was. The log names the share, the
+    direction and the docs page, and no factor, as the factors depend on the planet."""
+    row = _melt_row(share)
+    before = dict(row)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
+        assert warn_dry_gravity(_structure(module), row) is warns
+    assert row == before
+    assert ('0.41 % of M_int' in caplog.text) is warns
+    assert ('gravity and P_surf are too high' in caplog.text) is warns
+    assert ('/model.html#the-gravity-with-dissolved-volatiles' in caplog.text) is warns
+    assert 'times' not in caplog.text
+    # Only the Zalmoxis structure has a wet option to name.
+    assert ('dry_mantle = false' in caplog.text) is (warns and module == 'zalmoxis')
+
+
+def test_the_dry_gravity_warning_starts_above_its_threshold_and_counts_the_sealed_melt():
+    """A share equal to the threshold does not warn and the next larger number does. A lid that
+    closes over the same melt changes neither answer, so the sealed melt counts once."""
+    m = 5.972e24
+    at = DRY_GRAVITY_WARN_SHARE * m
+    assert warn_dry_gravity(_structure('dummy'), {'M_int': m, 'H_kg_liquid': at}) is False
+    row = {'M_int': m, 'H_kg_liquid': float(np.nextafter(at, np.inf))}
+    assert warn_dry_gravity(_structure('dummy'), row) is True
+    close_seal(row)
+    assert row['H_kg_liquid'] == pytest.approx(0.0, abs=0.0)
+    assert warn_dry_gravity(_structure('dummy'), row) is True
+    below = {'M_int': m, 'H_kg_liquid': 0.003 * m}
+    close_seal(below)
+    assert below['H_kg_sealed'] == pytest.approx(0.003 * m, rel=1e-12)
+    assert warn_dry_gravity(_structure('dummy'), below) is False
+
+
+@pytest.mark.parametrize('element', [*vol_element_list, *noble_gases])
+def test_each_volatile_element_counts_in_the_dry_gravity_warning(element, caplog):
+    """One element above the threshold warns and the log gives its mass; a column that the row
+    lacks counts as 0. A NaN mass and a mass in the solid mantle or the atmosphere give none."""
+    key = f'{element}_kg_liquid'
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
+        for mass in (4000.0, float('nan')):
+            row = {'M_int': 1e6, 'M_atm': 4100.0, key: mass}
+            row |= {f'{element}_kg_{r}': 4100.0 for r in ('solid', 'atm')}
+            assert warn_dry_gravity(_structure('dummy'), row) is False
+        assert caplog.text == ''
+        assert warn_dry_gravity(_structure('dummy'), {'M_int': 1e6, key: 4100.0}) is True
+    assert 'The melt holds 4.100e+03 kg' in caplog.text
+    assert [r.levelname for r in caplog.records] == ['WARNING']
+
+
+def test_a_wet_zalmoxis_mantle_does_not_warn(caplog):
+    """A wet Zalmoxis solve holds the dissolved mass and its volume; the dry_mantle value has
+    no meaning for the dummy structure, which warns."""
+    row = _melt_row(0.05)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
+        assert warn_dry_gravity(_structure('zalmoxis', dry_mantle=False), row) is False
+        assert caplog.text == ''
+        assert warn_dry_gravity(_structure('dummy', dry_mantle=False), row) is True
+    assert caplog.text.count('5.00 % of M_int') == 1

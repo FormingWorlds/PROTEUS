@@ -4,8 +4,8 @@ Unit tests for the best-fit plots in ``src/proteus/inference/plot_fit.py``.
 A utility module (see ``tests/AGENTS.md``, "Physics modules"), so exempt from
 the physics-invariant requirement. Covers the case scoring that feeds both
 plots, ``plot_result_observables`` with the failure-table exclusion and the
-named-best-case override and fallback, its two panel builders, and
-``plot_result_parameters``.
+named-best-case override and fallback, its two panel builders,
+and ``plot_result_parameters``.
 
 Matplotlib is mocked at the module-attribute level (``plot_fit_mod.plt``).
 """
@@ -103,6 +103,21 @@ def test_collect_case_observables_scores_with_observable_correlation(tmp_path):
     assert df.loc[0, 'J'] == pytest.approx(-np.log10(5.0 + 1e-10), rel=1e-9)
     independent = plot_fit_mod.collect_case_observables(tmp_path, obs, sigma)
     assert independent.loc[0, 'J'] == pytest.approx(-np.log10(8.0 + 1e-10), rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_collect_case_observables_scores_with_student_t(tmp_path):
+    """The plotted J uses the optimiser's Student-t: u = (2, 2), nu = 3 gives
+    8 ln(7/3) = 6.78, not the Gaussian 8.
+    """
+    obs = {'R_obs': 6.0e6, 'T_obs': 400.0}
+    sigma = {'R_obs': 5.0e5, 'T_obs': 25.0}
+    _write_case(tmp_path, 0, 0, {'R_obs': 7.0e6, 'T_obs': 450.0})
+
+    df = plot_fit_mod.collect_case_observables(tmp_path, obs, sigma, None, ('student-t', 3.0))
+
+    assert df.loc[0, 'J'] == pytest.approx(-np.log10(8.0 * np.log(7.0 / 3.0) + 1e-10), rel=1e-9)
+    assert abs(df.loc[0, 'J'] + np.log10(8.0)) > 0.05
 
 
 def test_collect_case_observables_marks_recorded_failures_as_excluded(tmp_path):
@@ -383,3 +398,39 @@ def test_plot_result_parameters_skips_when_nothing_is_scored(monkeypatch, tmp_pa
     assert 'No scored case to compare with the true parameters' in caplog.text
     assert mock_plt.subplots.call_count == 0
     assert not list((tmp_path / 'plots').glob('*.png'))
+
+
+def test_collect_grid_observables_excludes_cases_as_j_does(tmp_path):
+    """Each grid case is excluded by its status file under the rule of J: an error, a missing
+    status, status 29 and a status in `failure_codes` are left out; other completions stay.
+    All cases match the target, so only the status can exclude them."""
+    statuses = {
+        'case_000': 10,
+        'case_001': 11,
+        'case_002': 29,
+        'case_003': 25,
+        'case_004': None,
+        'case_005': 13,
+    }
+    for name, status in statuses.items():
+        case = tmp_path / name
+        case.mkdir()
+        pd.DataFrame([{'R_obs': 6.4e6, 'P_surf': 1.0e5}]).to_csv(
+            case / 'runtime_helpfile.csv', sep=' ', index=False
+        )
+        if status is not None:
+            (case / 'status').write_text(f'{status}\n')
+    rows = plot_fit_mod.collect_grid_observables(
+        tmp_path, {'R_obs': 6.4e6}, {'R_obs': 1.0e5}, failure_codes=[11]
+    )
+    # every case scores the same J, so only the status can tell them apart
+    assert rows['J'].nunique() == 1
+    excluded = dict(zip(rows['case'], rows['excluded'], strict=True))
+    assert excluded == {
+        'case_000': False,
+        'case_001': True,
+        'case_002': True,
+        'case_003': True,
+        'case_004': True,
+        'case_005': False,
+    }

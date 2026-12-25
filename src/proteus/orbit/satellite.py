@@ -5,12 +5,17 @@ import os
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror, run_adaptive_orbit_substeps
-from proteus.orbit.hansen import get_all_m_hansen
+from proteus.orbit.common import (
+    Tides_t,
+    advance_with_response,
+    kmin_kmax_for_m0_mirror,
+    run_adaptive_orbit_substeps,
+    solve_ivp,
+)
+from proteus.orbit.hansen import hansen_for_response
 from proteus.orbit.timestep import _estimate_evection_dt_cap_yr
 from proteus.utils.constants import R_earth, const_G, secs_per_year
 from proteus.utils.helper import UpdateStatusfile
@@ -19,6 +24,8 @@ if TYPE_CHECKING:
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
+
+EVECTION_NEIGHBOURHOOD_FACTOR = 1.5
 
 
 def _state_is_valid(hf_row):
@@ -91,8 +98,8 @@ def _in_evection_band(hf_row, resonance_state, margin_enter=0.10, margin_exit=0.
 
     # If we have two history points...
     if len(hist) == 2:
-        # ...check if both history points are within 1.5 times the margin
-        both_in_neighbourhood = all(abs(v) <= margin * 1.5 for v in hist)
+        limit = margin * EVECTION_NEIGHBOURHOOD_FACTOR
+        both_in_neighbourhood = all(abs(v) <= limit for v in hist)
     else:
         # ...if we have only one history point, just check that point
         both_in_neighbourhood = smoothed_inside
@@ -232,6 +239,8 @@ def evolve_orbit_satellite(
     model = config.orbit.planet_satellite_model
     solver = config.orbit.solver
 
+    # The controller updates this row in place after each accepted substep.
+    accepted_row = hf_row
     # Get the evection resonance state from tides_o
     resonance_state = tides_o.resonance_state
 
@@ -256,7 +265,17 @@ def evolve_orbit_satellite(
     elif model == 'ps1d':
         # Define the integrator: ps1d
         def step_fn(hf_row, dt_yr, t_elapsed_yr):
-            ps1d(hf_row, tides_o, dt_yr, config)
+            advance_with_response(
+                ps1d,
+                'satellite',
+                accepted_row,
+                hf_row,
+                tides_o,
+                dt_yr,
+                config,
+                dirs,
+                interior_o,
+            )
             return None
 
         # No extra action on accept for ps1d
@@ -308,11 +327,16 @@ def evolve_orbit_satellite(
             fine_sink = [] if (in_band or might_cross_target) else None
 
             # Run the Planet-Satellite-1D model with evection resonance
-            ps1d_evec(
+            advance_with_response(
+                ps1d_evec,
+                'satellite',
+                accepted_row,
                 hf_row,
                 tides_o,
                 dt_yr,
                 config,
+                dirs,
+                interior_o,
                 fine_sink,
                 20,
                 filter_value,
@@ -602,6 +626,7 @@ def ps0d(hf_row, dt, config):
         [0, dt],
         [sma, omega],
         args=(params,),
+        model='ps0d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,
@@ -693,6 +718,7 @@ def ps1d(hf_row, tides_o, dt, config):
     LNk_p_m2 = _dense_love(nmk_p, LNk_p, 2)
     LNk_s_m0 = _dense_love(nmk_s, LNk_s, 0)
     LNk_s_m2 = _dense_love(nmk_s, LNk_s, 2)
+    spectra = ((nmk_p, set()), (nmk_s, set()))
 
     def domega_dt(I_j, C_j, sum_dOmega):
         """Planar secular tidal spin"""
@@ -714,7 +740,7 @@ def ps1d(hf_row, tides_o, dt, config):
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -749,7 +775,7 @@ def ps1d(hf_row, tides_o, dt, config):
         E_s = n_mm * (p['M_p'] / p['M_s']) * (p['R_s'] / a) ** 5
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)
         sigma_0 = -s_arr * n_mm
@@ -803,6 +829,7 @@ def ps1d(hf_row, tides_o, dt, config):
         fun=lambda t, y: orbitals(t, y, params),
         t_span=(0, dt),
         y0=y0,
+        model='ps1d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,
@@ -962,6 +989,7 @@ def ps1d_evec(
     LNk_p_m2 = _dense_love(nmk_p, LNk_p, 2)
     LNk_s_m0 = _dense_love(nmk_s, LNk_s, 0)
     LNk_s_m2 = _dense_love(nmk_s, LNk_s, 2)
+    spectra = ((nmk_p, set()), (nmk_s, set()))
 
     def domega_dt(I_j, C_j, sum_dOmega):
         """Planar secular tidal spin"""
@@ -1010,7 +1038,7 @@ def ps1d_evec(
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -1050,7 +1078,7 @@ def ps1d_evec(
         J2 = p['J_struc'] * (Omega_p / Omega_b) ** 2
         dw_J2 = 1.5 * J2 * n_mm * (p['R_p'] / a) ** 2 / (1.0 - e_safe**2) ** 2
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
 
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)
@@ -1146,6 +1174,7 @@ def ps1d_evec(
         fun=lambda t, y: orbitals(t, y, params),
         t_span=(0, dt),
         y0=y0,
+        model='ps1d_evec',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,

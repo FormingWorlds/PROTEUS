@@ -22,7 +22,7 @@ A grid is described by its own TOML file, separate from a normal run config.
 The one used here is committed at `input/tutorials/tutorial_grid.toml`:
 
 ```toml
-config_version = "3.0"
+config_version = "3.4"
 
 # Base config: each grid point starts from this all-dummy file
 ref_config = "input/dummy.toml"
@@ -32,8 +32,8 @@ symlink = ""                # redirect output elsewhere (absolute path), or ""
 
 use_slurm = false
 max_jobs  = 8               # max concurrent cases (local)
-max_days  = 1               # per-job walltime [days] (Slurm)
-max_mem   = 12              # per-CPU memory [GB] (Slurm)
+max_days  = 1               # walltime per case [days] (Slurm)
+max_mem   = 12              # memory per case [GB] (Slurm)
 
 # Stop every case at solidification (already on in the base) or at energy
 # balance, whichever comes first. A single value sets the field for all cases.
@@ -64,7 +64,9 @@ max_mem   = 12              # per-CPU memory [GB] (Slurm)
 !!! warning "Required top-level keys"
     `output`, `symlink`, `use_slurm`, `max_jobs`, `max_days`, and `max_mem` are
     all read unconditionally, even for local (non-Slurm) runs. Omitting any of
-    them raises a `KeyError` before the grid starts.
+    them raises a `KeyError` before the grid starts. `use_slurm`, and the optional
+    `jax_cache`, take only `true` or `false`, without quotes. The optional
+    `cores_per_job` takes an integer of at least 1.
 
 ### Sweep methods
 
@@ -149,9 +151,13 @@ In words, for this dummy setup:
   takes longer to solidify (roughly 17, 23, and 30 kyr at 0.5 AU for 0.5, 1.0,
   and 2.0 M_earth).
 - **Hydrogen budget raises the surface pressure.** More hydrogen outgasses a
-  thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw),
-  but in this dummy setup it does not change the cooling rate or the thermal
-  endpoint.
+  thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw).
+- **Hydrogen budget changes the cooling time only through the interior mass.**
+  A larger inventory leaves a lighter interior
+  ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
+  Its heat capacity falls by a larger fraction than its surface area, so it cools faster. In 2 single runs
+  of `input/dummy.toml` (1 M_earth, 0.5 AU), outside this grid, the planet
+  solidifies at 22,594 yr with 1,000 ppmw H and at 21,768 yr with 10,000 ppmw H.
 
 ## Monitoring progress
 
@@ -196,19 +202,21 @@ grid = Path('output/tutorial_grid')
 rows = []
 for case in sorted(grid.glob('case_*')):
     code = int((case / 'status').read_text().splitlines()[0])
-    if not (10 <= code <= 19):        # keep only completed cases
+    if not (10 <= code <= 19):  # keep only completed cases
         continue
     cfg = toml.load(case / 'init_coupler.toml')
     df = pd.read_csv(case / 'runtime_helpfile.csv', sep='\t')
     last = df.iloc[-1]
-    rows.append({
-        'mass': cfg['planet']['mass_tot'],
-        'sma': cfg['orbit']['semimajoraxis'],
-        'H_ppmw': cfg['planet']['elements']['H_budget'],
-        't_stop': last['Time'],
-        'Phi_final': last['Phi_global'],
-        'P_surf': last['P_surf'],
-    })
+    rows.append(
+        {
+            'mass': cfg['planet']['mass_tot'],
+            'sma': cfg['orbit']['semimajoraxis'],
+            'H_ppmw': cfg['planet']['elements']['H_budget'],
+            't_stop': last['Time'],
+            'Phi_final': last['Phi_global'],
+            'P_surf': last['P_surf'],
+        }
+    )
 summary = pd.DataFrame(rows)
 print(summary)
 ```
@@ -219,14 +227,15 @@ For large grids on HPC clusters, set `use_slurm = true` and raise the limits:
 
 ```toml
 use_slurm = true
-max_jobs  = 500      # max concurrent Slurm array tasks
+max_jobs  = 500      # max cases running at once
 max_days  = 2        # walltime per case [days]
-max_mem   = 12       # memory per CPU [GB]
+max_mem   = 12       # memory per case [GB]
+cores_per_job = 1    # cores per Slurm job, one case per core
 jax_cache = true     # share compiled JAX kernels across array tasks
 ```
 
 The grid manager then writes a Slurm job-array script and prints the `sbatch`
-command to submit it. Each case runs as an independent array task. See the
+command to submit it. Each array task runs `cores_per_job` cases at a time. The [grid how-to](../How-to/usage_grids.md#how-the-grid-settings-become-slurm-settings) explains how each grid setting becomes a Slurm setting. See the
 cluster guides ([Habrok](../How-to/habrok_cluster_guide.md), [Snellius](../How-to/snellius_cluster_guide.md)).
 
 Setting `jax_cache = true` makes the dispatch script export `JAX_COMPILATION_CACHE_DIR` (a `jax_cache/` subdirectory of the grid output) so array tasks reuse each other's compiled interior-solver kernels rather than recompiling per task. The cache is bounded at 80 GiB (`JAX_COMPILATION_CACHE_MAX_SIZE`), with a 1 s minimum compile time and a 4 KiB minimum entry size. These exports are added to the Slurm script only; local runs (`use_slurm = false`) do not set them.
@@ -235,7 +244,7 @@ Setting `jax_cache = true` makes the dispatch script export `JAX_COMPILATION_CAC
 
 The all-dummy base makes the grid fast but parameterises the physics. In
 particular: the grey atmosphere uses a fixed greenhouse factor, so the hydrogen
-budget does not feed back on the cooling rate; the surface temperature is set
+budget changes the cooling rate only through the interior mass; the surface temperature is set
 equal to the mantle temperature; and the solidified surface temperature is
 pinned to the mantle solidus by construction. The 0.03 AU axis endpoint is an
 extreme close-in orbit, chosen so the grid brackets the molten-to-solidified

@@ -70,11 +70,11 @@ MUSCLES_RECORD = '17802209'
 PHOENIX_RECORD = '17674612'
 WOLF_BOWER_RECORD = '17417017'
 RTPRESS_RECORD = '18822022'
-PALEOS_2PHASE_RECORD = '19680050'
-PALEOS_UNIFIED_RECORD = '22776069'
+PALEOS_2PHASE_RECORD = '25242964'
+PALEOS_UNIFIED_RECORD = '24929219'
 CHABRIER_RECORD = '19135021'
 LOOKUP_WOLF_BOWER_2018_1TPA_RECORD = '19473625'
-MELTING_MONTEUX_PLUS600_RECORD = '15728091'
+MELTING_MONTEUX_PLUS600_RECORD = '25570486'
 MELTING_MONTEUX_MINUS600_RECORD = '15728138'
 MELTING_WOLF_BOWER_2018_RECORD = '15728072'
 
@@ -128,6 +128,46 @@ SPECTRAL_RECORDS = {
     ('Honeyside', '256'): '15799731',
     ('Honeyside', '4096'): '15696457',
     ('Oak', '318'): '15743843',
+    ('Atmora', '32'): '23837505',
+    ('Atmora', '64'): '23837520',
+    ('Atmora', '128'): '23837548',
+    ('Atmora', '256'): '23837583',
+    ('Atmora', '2048'): '23837640',
+    ('Breezehome', '32'): '23808218',
+    ('Breezehome', '64'): '23808200',
+    ('Breezehome', '128'): '23808184',
+    ('Breezehome', '256'): '23808153',
+    ('Breezehome', '2048'): '23808117',
+    ('Cliffshade', '32'): '23836927',
+    ('Cliffshade', '64'): '23836953',
+    ('Cliffshade', '128'): '23837412',
+    ('Cliffshade', '256'): '23837359',
+    ('Cliffshade', '2048'): '23836979',
+    ('Proudspire', '32'): '23837929',
+    ('Proudspire', '64'): '23838157',
+    ('Proudspire', '128'): '23838187',
+    ('Proudspire', '256'): '23838213',
+    ('Proudspire', '2048'): '23838267',
+    ('Skyborn', '32'): '23838451',
+    ('Skyborn', '64'): '23838469',
+    ('Skyborn', '128'): '23838482',
+    ('Skyborn', '256'): '23838507',
+    ('Skyborn', '2048'): '23838562',
+    ('Snowline', '32'): '23806138',
+    ('Snowline', '64'): '23806186',
+    ('Snowline', '128'): '23806166',
+    ('Snowline', '256'): '23806212',
+    ('Snowline', '2048'): '23806236',
+    ('Sovngarde', '32'): '23838860',
+    ('Sovngarde', '64'): '23838886',
+    ('Sovngarde', '128'): '23838924',
+    ('Sovngarde', '256'): '23838984',
+    ('Sovngarde', '2048'): '23839054',
+    ('Volenfell', '32'): '23808230',
+    ('Volenfell', '64'): '23808244',
+    ('Volenfell', '128'): '23808253',
+    ('Volenfell', '256'): '23808259',
+    ('Volenfell', '2048'): '23808275',
 }
 
 # Datasets declared in proteus_manifest.toml: only data PROTEUS alone reads.
@@ -291,7 +331,7 @@ def test_registries_pin_committed_checksums():
     )
     assert refractive['SiO2_amorph.txt'] == 'md5:f52766cbc3679f973184cc3cb5ca7e30'
     assert len(zeng) == 57, 'the Zeng-2019 grid ships 57 curve files'
-    assert len(hammond) == 26, 'the Hammond-2024 record ships 25 spectra and a readme'
+    assert len(hammond) == 26, 'the Hammond et al. (2024) record ships 25 spectra and a readme'
     assert set(seager) == {
         'eos_seager07_iron.txt',
         'eos_seager07_silicate.txt',
@@ -321,12 +361,14 @@ def test_registries_pin_committed_checksums():
     assert set(chabrier) == {'EOS_Chabrier2021_HHe.tar.gz'}
     assert chabrier['EOS_Chabrier2021_HHe.tar.gz'] == 'md5:18ce96ed0526d4ade283807a7da2e091'
     assert len(lookup) == 14, 'the Wolf-Bower lookup-table record ships 14 files'
-    assert set(monteux_plus600) == {'liquidus.dat', 'solidus.dat'}
+    assert monteux_plus600 == {
+        'liquidus.dat': 'md5:e70660c7ff400609fc3ed442ea0eac84',
+        'solidus.dat': 'md5:7d652243d6b167a323ba5886fdde5d21',
+    }, 'record 15728091 holds the same two files with the names exchanged'
     assert set(monteux_minus600) == {'liquidus.dat', 'solidus.dat'}
     assert set(melting_wolf_bower) == {'liquidus.dat', 'solidus.dat'}
     assert lookup['thermal_exp_melt.dat'] == 'md5:f2983441e654c4d4285f9a0e563247da'
     assert lookup['density_melt.dat'] == 'md5:8aaa37a5ac723e248895e0e6eb609046'
-    assert monteux_plus600['solidus.dat'] == 'md5:e70660c7ff400609fc3ed442ea0eac84'
     assert monteux_minus600['solidus.dat'] == 'md5:6d48d841639c06f61a872656fc9a5b11'
     assert melting_wolf_bower['solidus.dat'] == 'md5:66b297a120c79e7e58de5761ac40f4c4'
     assert solar['sun.txt'] == 'md5:6e4b6540d952cf3c01a3bd0511aa6c10'
@@ -644,6 +686,33 @@ def test_every_spectral_folder_has_a_dataset():
     for folder in SPECTRAL_FILE_FOLDERS:
         group, bands = folder.split('/')
         assert _dataset(spectral_file_key(group, bands)).registry()
+
+
+def test_every_spectral_folder_ships_the_files_its_readers_open(tmp_path):
+    """Each listed (group, bands) dataset holds ``<Group>.sf`` and ``<Group>.sf_k``.
+
+    The manifest key lowercases the group, but AGNI and JANUS open the file named
+    with the group exactly as configured, so a deposit with other file names or
+    another case would download and then be reported missing at the run.
+    """
+    from types import SimpleNamespace
+
+    from proteus.atmos_clim.common import get_spfile_path
+    from proteus.utils.data import SPECTRAL_FILE_FOLDERS
+
+    for folder in SPECTRAL_FILE_FOLDERS:
+        group, bands = folder.split('/')
+        names = set(_dataset(spectral_file_key(group, bands)).registry())
+        assert {f'{group}.sf', f'{group}.sf_k'} <= names, folder
+        # Discrimination: the lowercased key segment is not the file name.
+        assert f'{group.lower()}.sf' not in names, folder
+        config = SimpleNamespace(
+            atmos_clim=SimpleNamespace(
+                module='agni', spectral_group=group, spectral_bands=bands
+            )
+        )
+        path = Path(get_spfile_path(str(tmp_path), config))
+        assert path.name in names and path.parent.name == f'r{SPECTRAL_RECORDS[(group, bands)]}'
 
 
 def test_get_spfile_path_resolves_into_the_versioned_dataset_dir(tmp_path):

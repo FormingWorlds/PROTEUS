@@ -5,7 +5,7 @@
 
 The CHILI (Coupled atmospHere Interior modeL Intercomparison) project is a
 community benchmark that fixes shared initial and boundary conditions for
-magma ocean evolution codes [^cite-lichtenberg2026]. Its first
+magma ocean evolution codes, as described by Lichtenberg et al. (2026)[^cite-lichtenberg2026]. Its first
 intercomparison applies that protocol to the inner Solar System,
 modelling the primordial magma oceans of Earth and Venus.
 
@@ -15,8 +15,7 @@ models: GOOEY, NEONGOOEY, PACMAN, LINCS, MOAI, and PlanAtMO. The figures
 below reproduce the intercomparison plots: each one overlays the current
 PROTEUS run on the results submitted by every participating model. Those
 submitted results, and the figure layouts they follow, are drawn from the
-Solar System CHILI intercomparison paper (Nicholls et al. 2026)
-[^cite-nicholls2026].
+Solar System CHILI intercomparison paper by Nicholls et al. (2026)[^cite-nicholls2026].
 
 !!! info "CHILI data and code"
     The simulation output of every participating model is openly available
@@ -76,6 +75,9 @@ volume.
     was stopped by hand at 12.1 Myr, before it reached 5% melt or 1 Gyr, with 55.7%
     of melt: over its last 5 Myr its melt fraction decreased by about 0.002
     percentage points per Myr, and its atmospheric flux $F_\mathrm{atm}$ was 0.24 W m$^{-2}$.
+    The PROTEUS runs shown here used PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
+    All PROTEUS runs on this page leave out the
+    [gas continuum](../Explanations/model.md#the-gas-continuum); a run of the configs includes it.
     The runs do not follow the long-term solid-state evolution of the mantle or
     the loss of the atmosphere after their end. The PROTEUS results in the CHILI
     paper and the results shown here come from different versions of the code and
@@ -127,10 +129,13 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     `tools/chili_generate.py` derives the full intercomparison set
     under `input/chili/intercomp/` from the tutorial configs (nominal
     Earth and Venus, TRAPPIST-1 b/e/&alpha;, and the H/C inventory grid
-    specs). A nominal case equals its tutorial config in every field
-    except the output path, the redox state, which the generator sets to
-    the protocol value IW+4, and the stop rule above, which the generator
-    sets for every case; unit tests keep the two in lockstep.
+    specs).
+    The generator changes the output path and holds the offset at IW+4
+    (`planet.fO2_source = "user_constant"`). It sets the stop rule above,
+    the separation buoyancy below and energy-limited escape.
+    It selects Dayspring 48 and 45 atmospheric levels up to 10$^{-4}$ bar
+    without atmospheric conduction. Tests compare all other settings of
+    each nominal case with the tutorial configuration.
     TRAPPIST-1 &alpha; is the extreme case of the protocol, a fictitious
     lava world at 6.75 $\times$ 10$^{-4}$ AU, inside the Roche limit of
     the star [^cite-lichtenberg2026]. PROTEUS runs this case and warns
@@ -197,7 +202,7 @@ figure and style. The script is version-general:
   plot the intercomparison models alone.
 
 Up to two PROTEUS results appear on each plot. The results submitted to the
-intercomparison (Nicholls et al. 2026) are labelled "PROTEUS CHILI". In the
+intercomparison, as reported by Nicholls et al. (2026), are labelled "PROTEUS CHILI". In the
 figures with curves they are a thin orange line, dashed except in Figure 1,
 where the line style tells the planets apart; in Figures 3, 4 and 5 they
 are a bar. The current run is drawn in the same orange with thick lines
@@ -251,7 +256,7 @@ comparison stays reproducible without editing the script.
 <figure markdown="span">
   ![CHILI Fig 6](../assets/tutorials/chili/fig6_fO2_vs_T.avif#only-light){ width="100%" }
   ![CHILI Fig 6](../assets/tutorials/chili/fig6_fO2_vs_T_dark.avif#only-dark){ width="100%" }
-  <figcaption><strong>Figure 6.</strong> Oxygen fugacity of the Nominal Venus simulations of the four intercomparison models whose files give a value (GOOEY, PROTEUS CHILI, PACMAN, MOAI) and of the current PROTEUS run, plotted as a function of degassing temperature. The intercomparison curves are drawn against the surface temperature. (a) Absolute fO<sub>2</sub> compared to the iron-wustite buffer parameterizations of Fischer et al. (2011, dotted) and O'Neill & Eggins (2002, dashed). (b) Relative fO<sub>2</sub> as delta-IW referenced to O'Neill+02. Circular markers indicate, for each intercomparison model that reaches a melt fraction of 7% or less, its row closest to 5%. The curve of the current PROTEUS run (orange, thick line) is the O<sub>2</sub> partial pressure of the run, which CALLIOPE sets equal to the oxygen fugacity, against the magma temperature at which the run degasses; it equals IW+4 on the buffer of Fischer et al. (2011) at that temperature. Referenced to O'Neill & Eggins (2002) in panel (b) it lies at 5.2 at 3300 K, where the axis starts, and at 4.0 at 1776 K, where it reaches 5% melt; the hotter rows of the run, up to 4272 K, lie before the axis. An orange circular marker marks its 5% melt row at 1776 K. The orange circle at 1692 K is the marker of the submitted PROTEUS CHILI run, whose thin dashed curve has the colour of the current run. In panel (b) the GOOEY curve lies below the buffer between 3299 and 3182 K, down to -0.20, and the MOAI curve between 2968 and 2942 K, down to -0.06. The legend below the panels holds for both.</figcaption>
+  <figcaption markdown="span"><strong>Figure 6.</strong> Oxygen fugacity of the Nominal Venus simulations of the four intercomparison models whose files give a value (GOOEY, PROTEUS CHILI, PACMAN, MOAI) and of the current PROTEUS run, plotted as a function of degassing temperature. The intercomparison curves are drawn against the surface temperature. (a) Absolute fO<sub>2</sub> compared to the iron-wüstite buffer of Fischer et al. (2011)[^cite-fischer2011] (dotted) and the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002] (dashed). (b) The axis labelled ΔIW (O'Neill+02) shows the offset in log<sub>10</sub> fO<sub>2</sub> from the liquid FeO reference. Circular markers indicate, for each intercomparison model that reaches a melt fraction of 7% or less, its row closest to 5%. The curve of the current PROTEUS run (orange, thick line) is the O<sub>2</sub> partial pressure of the run, which CALLIOPE sets equal to the oxygen fugacity, against the magma temperature at which the run degasses; it equals IW+4 on the buffer of Fischer et al. (2011) at that temperature. In panel (b) its offset is 5.2 at 3300 K, where the axis starts, and 4.0 at 1776 K, where it reaches 5% melt; the hotter rows of the run, up to 4272 K, lie before the axis. An orange circular marker marks its 5% melt row at 1776 K. The orange circle at 1692 K is the marker of the submitted PROTEUS CHILI run, whose thin dashed curve has the colour of the current run. In panel (b) the GOOEY curve lies below the liquid FeO reference between 3299 and 3182 K, down to -0.20, and the MOAI curve between 2968 and 2942 K, down to -0.06. The legend below the panels holds for both.</figcaption>
 </figure>
 
 ## Volatile retention
@@ -267,7 +272,7 @@ comparison stays reproducible without editing the script.
 <figure markdown="span">
   ![CHILI Fig 8](../assets/tutorials/chili/fig8_olr.avif#only-light){ width="100%" }
   ![CHILI Fig 8](../assets/tutorials/chili/fig8_olr_dark.avif#only-dark){ width="100%" }
-  <figcaption><strong>Figure 8.</strong> Outgoing longwave radiation flux from Nominal Earth, plotted as a function of (a) melt fraction and (b) surface temperature. The melt fraction is by volume for the intercomparison models and by mass for the current PROTEUS run. In panel (a) the dashed line marks the absorbed stellar radiation (ASR = 208 W/m<sup>2</sup>) at 50 Myr stellar age with the CHILI protocol parameters. In panel (b) the dash-dot line marks the Simpson-Nakajima steam runaway limit (293 W/m<sup>2</sup>; Nakajima et al. 1992). OLR controls the cooling rate. The OLR of the current PROTEUS run decreases from 2.2 x 10<sup>5</sup> W/m<sup>2</sup> in its first row, at 1 yr, to 405 W/m<sup>2</sup> at a melt fraction of 5%; its absorbed stellar flux is 226 to 227 W/m<sup>2</sup>. The curve of the current run is a centred mean over 9 rows, which differs from a single row by about 8% at most.</figcaption>
+  <figcaption markdown="span"><strong>Figure 8.</strong> Outgoing longwave radiation flux from Nominal Earth, plotted as a function of (a) melt fraction and (b) surface temperature. The melt fraction is by volume for the intercomparison models and by mass for the current PROTEUS run. In panel (a) the dashed line marks the absorbed stellar radiation (ASR = 208 W/m<sup>2</sup>) at 50 Myr stellar age with the CHILI protocol parameters. In panel (b) the dash-dot line marks the Simpson-Nakajima steam runaway limit (293 W/m<sup>2</sup>; Nakajima et al. (1992)[^cite-nakajima1992]). OLR controls the cooling rate. The OLR of the current PROTEUS run decreases from 2.2 x 10<sup>5</sup> W/m<sup>2</sup> in its first row, at 1 yr, to 405 W/m<sup>2</sup> at a melt fraction of 5%; its absorbed stellar flux is 226 to 227 W/m<sup>2</sup>. The curve of the current run is a centred mean over 9 rows, which differs from a single row by about 8% at most.</figcaption>
 </figure>
 
 ## Geodynamics diagnostics
@@ -381,8 +386,8 @@ ZEPHYRUS and MORS. It names VULCAN for the atmospheric chemistry, set to
 run only on request (`atmos_chem.when = "manually"` in that version,
 `atmos_chem.mode = "none"` now). Its energy balance
 stop criterion is switched off. See
-Lichtenberg et al. (2026) [^cite-lichtenberg2026] and Nicholls et al.
-(2026) [^cite-nicholls2026] for further details.
+Lichtenberg et al. (2026)[^cite-lichtenberg2026] and Nicholls et al.
+(2026)[^cite-nicholls2026] for further details.
 
 The configuration documented on this page uses **Aragog** for the
 interior thermal evolution and **Zalmoxis** for the interior structure,
@@ -416,7 +421,11 @@ intercomparison ends at 39 Myr with a melt fraction of 0.062 by volume
 For the melt-solid separation in the interior module, the configuration
 uses a grain size of 1 mm (`interior_energetics.grain_size = 1e-3`) and
 the viscosity of the melt-solid mixture
-(`interior_energetics.aragog.separation_viscosity = "mixture"`). In this
+(`interior_energetics.aragog.separation_viscosity = "mixture"`), with the
+buoyancy taken against the solid
+(`interior_energetics.aragog.separation_buoyancy = "solid"`), the form of
+the submitted runs; the PROTEUS default takes it against the mixture on
+the Blake-Kozeny-Carman and Rumpf-Gupte regimes. In this
 run the mantle crystallises as a mush with melt at all depths: at its last
 row every node of the mantle still holds melt, between 1% and 31%.
 
@@ -445,6 +454,12 @@ lies relative to the other community codes.
 
 **See also:** [Earth analogue](earth_analogue.md) | [Model description](../Explanations/model.md) | [Output format](../Reference/output.md)
 
- [^cite-lichtenberg2026]: Lichtenberg, T., Schaefer, L., Krissansen-Totton, J., et al., *[Coupled atmospHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0](https://doi.org/10.3847/PSJ/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
+[^cite-lichtenberg2026]: T. Lichtenberg, L. Schaefer, J. Krissansen-Totton, Y. Miguel, D. E. Sergeev, P. Baumeister, J. Cmiel, L. J. Janssen, T. G. Nguyen, Y. Miyazaki, H. Nicholls, A. Papesh, H. Pelissard, B. Peng, J. Perez, E. Postolec, M. Sastre, A. Salvador, H. Spreeuw, A. Zorzi, T. J. Fauchez, K. Hamano, J. Leconte, M. Maurice, L. Noack, L. Soucasse, *[Coupled atmospHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0: A CUISINES Intercomparison Project of Magma Ocean Models](https://doi.org/10.3847/psj/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
 
- [^cite-nicholls2026]: Nicholls, H., Krissansen-Totton, J., Lichtenberg, T., et al., *[Coupled atmospHere Interior modeL Intercomparison (CHILI). I. Evolutionary Modelling: Primordial Magma Oceans of Earth and Venus](https://doi.org/10.48550/arXiv.2606.24757)*, arXiv:2606.24757, submitted to The Planetary Science Journal, 2026.
+[^cite-nicholls2026]: H. Nicholls, J. Krissansen-Totton, T. Lichtenberg, L. Schaefer, K. Hamano, M. Maurice, H. Samuel, A. Papesh, C. Ortiz-Quintana, J. Perez, Y. Miguel, D. E. Sergeev, P. Baumeister, S. Dash, L. Janssen, J. W. Keathley, A. de Larminat, E. Marcq, L. Noack, H. Pelissard, B. Peng, E. Postolec, R. Ramirez, M. Sastre, A. Zorzi, *[Coupled atmospHere Interior modeL Intercomparison (CHILI). I. Evolutionary Modelling - Primordial Magma Oceans of Earth and Venus](https://doi.org/10.48550/arXiv.2606.24757)*, arXiv:2606.24757, 2026. Accepted for publication in The Planetary Science Journal. [SciX](https://scixplorer.org/abs/2026arXiv260624757N/abstract).
+
+[^cite-fischer2011]: R. A. Fischer, A. J. Campbell, G. A. Shofner, O. T. Lord, P. Dera, V. B. Prakapenka, *[Equation of state and phase diagram of FeO](https://doi.org/10.1016/j.epsl.2011.02.025)*, Earth and Planetary Science Letters, 304, 496-502, 2011. [SciX](https://scixplorer.org/abs/2011E%26PSL.304..496F/abstract).
+
+[^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
+
+[^cite-nakajima1992]: S. Nakajima, Y.-Y. Hayashi, Y. Abe, *[A Study on the “Runaway Greenhouse Effect” with a One-Dimensional Radiative-Convective Equilibrium Model](https://doi.org/10.1175/1520-0469%281992%29049%3C2256%3Aasotge%3E2.0.co%3B2)*, Journal of the Atmospheric Sciences, 49, 2256-2266, 1992. [SciX](https://scixplorer.org/abs/1992JAtS...49.2256N/abstract).

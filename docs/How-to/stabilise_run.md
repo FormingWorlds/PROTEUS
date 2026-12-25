@@ -1,6 +1,6 @@
 # Stabilising PROTEUS simulations
 
-As new regimes of planetary physics are explored, many research projects push the PROTEUS code to its limits. For science, this is great – but sometimes the code struggles with numerical issues. When a simulation fails to converge, systematic adjustments to numerical
+As new regimes of planetary physics are explored, many research projects push the PROTEUS code to its limits. For science, this is great, but sometimes the code struggles with numerical issues. When a simulation fails to converge, systematic adjustments to numerical
 settings, module complexity, or initial conditions usually resolve it. This
 page contains some tips to help stabilise your simulations.
 
@@ -45,8 +45,10 @@ Giving AGNI more room to converge might resolve edge cases:
 ```toml
 [atmos_clim.agni]
     solution_atol = 1.0    # default: 0.5  [W m^-2]
-    solution_rtol = 0.2    # default: 0.15
+    solution_rtol = 0.1    # default: 3e-3
 ```
+
+A larger `solution_rtol` lets AGNI accept a profile whose level fluxes are further from the skin flux. With 50 layers, a level flux can differ from the skin flux by up to $0.057\,c_\mathrm{max}$ at 3e-3 and $1.9\,c_\mathrm{max}$ at 0.1, plus $51^{3/4}$ times `solution_atol` (51 is the number of levels, the layers plus 1), which is 19 W m$^{-2}$ at 1.0. Here $c_\mathrm{max}$ is the largest absolute net flux of the 4 deepest levels (see [Atmosphere climate](../Explanations/model.md#atmosphere-climate-agni-janus)). After you relax the tolerances, check the result. With a skin surface and no lid ([Sub-grid lid and the surface skin](../Explanations/lid_coupling.md)), compare `F_atm` in the helpfile with the skin flux $k\,(T_\mathrm{magma} - T_\mathrm{surf})/d$. Take $k$ and $d$ from the helpfile columns `boundary_layer_conductivity` and `boundary_layer_thickness`.
 
 **4. Increase spectral resolution**
 
@@ -56,8 +58,11 @@ longer runtimes:
 
 ```toml
 [atmos_clim]
-    spectral_bands = "256"    # or "4096" for maximum resolution
+    spectral_group = "Proudspire"
+    spectral_bands = "256"    # or "2048" for maximum resolution
 ```
+
+Not every group has every band count; [The spectral file](../Explanations/model.md#the-spectral-file) explains how to choose them.
 
 ---
 
@@ -107,7 +112,7 @@ timesteps, by limiting the overall tidal response:
 
 **Use the `--deterministic` flag**
 
-If a simulation fails on noise-floor floating-point divergence, for example when you get the message `RuntimeError: Aragog retry ladder exhausted` or with T_core jumping warnings, the `--deterministic` flag enforces stricter numerical reproducibility via JAX and XLA settings:
+If a simulation fails on noise-floor floating-point divergence, for example when you get the message `proteus.interior_energetics.aragog.RetryLadderExhaustedError: Aragog retry ladder exhausted` or with T_core jumping warnings, the `--deterministic` flag enforces stricter numerical reproducibility via JAX and XLA settings:
 
 ```console
 proteus start -c my_config.toml --deterministic

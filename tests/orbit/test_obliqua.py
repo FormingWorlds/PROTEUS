@@ -112,9 +112,15 @@ def _make_interior_t(nlev_s: int):
     interior_o.nlev_s = nlev_s
     interior_o.density = np.linspace(3000.0, 5000.0, nlev_s)
     interior_o.visc = np.full(nlev_s, 1e20)
+    interior_o.bulk_visc = np.full(nlev_s, 3e21)
     interior_o.shear = np.full(nlev_s, 6e10)
     interior_o.bulk = np.full(nlev_s, 2e11)
     interior_o.phi = np.zeros(nlev_s)
+    interior_o.perm = np.full(nlev_s, 1e-12)
+    # bulk modulus profiles the interior rheology sets: drained and melt
+    interior_o.bulkd = np.full(nlev_s, 1.5e11)
+    interior_o.bulk_liq = np.full(nlev_s, 2e10)  # a PALEOS-like melt bulk modulus ('nur')
+    interior_o.porosity = None  # the melt mass fraction phi stands in
     interior_o.mass = np.full(nlev_s, 1e20)
     interior_o.radius = np.linspace(3.0e6, 6.4e6, nlev_s + 1)
     interior_o.tides = np.zeros(nlev_s)
@@ -189,8 +195,12 @@ def _make_fake_jl(power_prf, power_blk, nmk, sigma, lnk):
     """
     fake_jl = MagicMock(name='jl')
     fake_jl.Obliqua.interior.get_permeability = MagicMock(return_value='perm')
+    # Scaled copies, so each limited profile is told apart from its input and from the other
     fake_jl.Obliqua.interior.limit_porosity = MagicMock(
-        return_value=('perm_limited', 'phi_limited')
+        side_effect=lambda perm, phi, cfg: (
+            np.asarray(perm, float) * 7.0,
+            np.asarray(phi, float) * 0.5,
+        )
     )
     fake_jl.Obliqua.interior.get_drained_bulk = MagicMock(return_value='bulkd')
     fake_jl.Obliqua.run_tides = MagicMock(return_value=(power_prf, power_blk, nmk, sigma, lnk))
@@ -312,6 +322,158 @@ def test_run_obliqua_spectrum_is_legacy_only_for_sp0d(
 
     cfg_arg = fake_jl.Obliqua.run_tides.call_args[0][-1]
     assert cfg_arg['orbit']['obliqua']['spectrum'] == expected_spectrum
+
+
+def test_run_obliqua_passes_the_interior_drained_bulk_profile(monkeypatch, tmp_path):
+    """The drained bulk modulus of each layer comes from the interior rheology and reaches
+    run_tides as given; Obliqua's own drained law is not called."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    interior_o = _make_interior_t(3)
+    interior_o.bulkd = np.array([2e11, 5e10, 0.0])
+    cfg = _make_config(module='aragog', perturber='star', star_planet_model='sp1d')
+    hf_row = {
+        'Time': 10.0,
+        'axial_period': 86400.0,
+        'orbital_period': 86400.0 * 365.0,
+        'eccentricity': 0.1,
+        'semimajorax': 1.5e11,
+        'M_star': 2.0e30,
+    }
+    fake_jl = _make_fake_jl(
+        power_prf=np.array([1e-7, 2e-7, 3e-7]), power_blk=1.0, nmk=[(2, 0, 1)], sigma=[1e-6],
+        lnk=[0.01 - 0.02j],
+    )  # fmt: skip
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    obliqua_mod.run_obliqua(
+        hf_row,
+        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o=interior_o,
+        tides_o=Tides_t(),
+        config=cfg,
+    )
+    args = fake_jl.Obliqua.run_tides.call_args[0]
+    # bulk viscosity right after the shear viscosity, then shear and grain bulk moduli
+    np.testing.assert_allclose(args[7], 1e20)
+    np.testing.assert_allclose(args[8], 3e21)
+    np.testing.assert_allclose(args[9], 6e10)
+    np.testing.assert_allclose(args[11], [2e11, 5e10, 0.0])
+    fake_jl.Obliqua.interior.get_drained_bulk.assert_not_called()
+    # the permeability profile is the interior's, passed through Obliqua's porosity limit
+    np.testing.assert_allclose(fake_jl.Obliqua.interior.limit_porosity.call_args[0][0], 1e-12)
+    fake_jl.Obliqua.interior.get_permeability.assert_not_called()
+
+
+def _run_args(monkeypatch, tmp_path, interior_o, module='aragog'):
+    """Run ``run_obliqua`` for the star perturber; return the run_tides arguments and the
+    fake Julia namespace."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    cfg = _make_config(module=module, perturber='star', star_planet_model='sp1d')
+    hf_row = {'Time': 10.0, 'axial_period': 86400.0, 'orbital_period': 86400.0 * 365.0,
+              'eccentricity': 0.1, 'semimajorax': 1.5e11, 'M_star': 2.0e30}  # fmt: skip
+    fake_jl = _make_fake_jl(
+        power_prf=np.zeros(3), power_blk=1.0, nmk=[(2, 0, 1)], sigma=[1e-6], lnk=[0.01 - 0.02j]
+    )
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    dirs = {'output/data': str(tmp_path), 'output': str(tmp_path)}
+    obliqua_mod.run_obliqua(
+        hf_row, dirs=dirs, interior_o=interior_o, tides_o=Tides_t(), config=cfg
+    )
+    return fake_jl.Obliqua.run_tides.call_args[0], fake_jl
+
+
+def test_run_obliqua_passes_the_interior_melt_bulk_profile(monkeypatch, tmp_path):
+    """The melt bulk modulus of each layer comes from the interior rheology (PALEOS for
+    'nur', zero for the one-phase 'kervazo' fits) and reaches run_tides after the drained
+    bulk modulus; Obliqua's config carries no scalar melt bulk modulus."""
+    interior_o = _make_interior_t(3)
+    interior_o.bulk_liq = np.array([500e9, 100e9, 300e9])
+    args, _ = _run_args(monkeypatch, tmp_path, interior_o)
+    np.testing.assert_allclose(args[12], [500e9, 100e9, 300e9])
+    assert not np.allclose(args[12], args[10])  # not the grain bulk modulus
+    assert 'bulk_l' not in args[-1]['orbit']['obliqua']['solid']
+
+
+@pytest.mark.parametrize('profile', ['bulkd', 'bulk_liq'])
+def test_run_obliqua_without_a_rheology_profile_raises(monkeypatch, tmp_path, profile):
+    """An interior whose rheology set no drained or melt bulk modulus (the
+    'none' profile) is refused with the tides error status (26), naming the missing profile
+    and the elastic profiles that set it; with the profile back, the run proceeds."""
+    from proteus.utils.helper import ReadStatus
+
+    interior_o = _make_interior_t(3)
+    kept = getattr(interior_o, profile)
+    setattr(interior_o, profile, None)
+    with pytest.raises(ValueError, match=f"{profile} profile.*'nur' or 'kervazo'"):
+        _run_args(monkeypatch, tmp_path, interior_o)
+    assert ReadStatus(tmp_path) == 26
+    setattr(interior_o, profile, kept)
+    args, _ = _run_args(monkeypatch, tmp_path, interior_o)
+    assert len(args) == 16
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_run_obliqua_passes_the_bulk_profiles_in_order(monkeypatch, tmp_path, module):
+    """Drained and melt bulk moduli reach run_tides in that order after the
+    grain bulk modulus, each from its own interior profile, and are reversed with the other
+    arrays for SPIDER (centre first)."""
+    interior_o = _make_interior_t(3)
+    interior_o.bulk = np.array([3.0e11, 2.9e11, 2.8e11])
+    interior_o.bulkd = np.array([2.0e11, 5.0e10, 0.0])
+    interior_o.bulk_liq = np.array([2.0e10, 2.1e10, 2.2e10])
+    args, _ = _run_args(monkeypatch, tmp_path, interior_o, module=module)
+    order = slice(None, None, -1) if module == 'spider' else slice(None)
+    for slot, name in ((10, 'bulk'), (11, 'bulkd'), (12, 'bulk_liq')):
+        np.testing.assert_allclose(args[slot], getattr(interior_o, name)[order], err_msg=name)
+    assert not np.allclose(args[12], args[11]) and not np.allclose(args[11], args[10])
+    # 16 arguments: no undrained modulus between the melt bulk modulus and the porosity
+    assert len(args) == 16
+
+
+def test_run_obliqua_passes_the_limited_porosity_and_permeability_in_their_slots(
+    monkeypatch, tmp_path
+):
+    """Obliqua's porosity limit returns the permeability first and the porosity second;
+    run_tides takes the porosity at slot 13 and the permeability at slot 14. The fake limit
+    halves the porosity and multiplies the permeability by 7, so a swap of either pair is
+    caught, also in a layer without melt."""
+    interior_o = _make_interior_t(3)
+    interior_o.porosity = np.array([0.0, 0.12, 0.35])
+    interior_o.perm = np.array([0.0, 2e-12, 3e-12])
+    args, fake_jl = _run_args(monkeypatch, tmp_path, interior_o)
+    sent_perm, sent_phi = fake_jl.Obliqua.interior.limit_porosity.call_args[0][:2]
+    np.testing.assert_allclose(sent_perm, interior_o.perm, rtol=1e-12)
+    np.testing.assert_allclose(sent_phi, interior_o.porosity, rtol=1e-12)
+    np.testing.assert_allclose(args[13], [0.0, 0.06, 0.175], rtol=1e-12)
+    np.testing.assert_allclose(args[14], [0.0, 1.4e-11, 2.1e-11], rtol=1e-12)
+    # porosity and permeability differ by ten orders of magnitude: a swap cannot pass
+    assert np.max(args[14]) < 1e-9 < np.max(args[13])
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_run_obliqua_hands_the_melt_volume_fraction_to_obliqua(monkeypatch, tmp_path, module):
+    """Obliqua takes the melt volume fraction (porosity) as phi: the interior's porosity
+    replaces its mass fraction phi, and is reversed with the other arrays for SPIDER.
+
+    A melt 20 % lighter than the crystals makes the volume fraction exceed the mass
+    fraction (0.12 against 0.1 at phi = 0.1); without a porosity, phi is passed.
+    """
+    interior_o = _make_interior_t(3)
+    interior_o.phi = np.array([0.0, 0.1, 0.3])
+    interior_o.porosity = np.array([0.0, 0.1 / 0.82, 0.3 / 0.86])  # rho_liq = 0.8 rho_sol
+    _, fake_jl = _run_args(monkeypatch, tmp_path, interior_o, module=module)
+    sent = np.asarray(fake_jl.Obliqua.interior.limit_porosity.call_args[0][1])
+    expect = interior_o.porosity[::-1] if module == 'spider' else interior_o.porosity
+    np.testing.assert_allclose(sent, expect, rtol=1e-12)
+    assert sent[1] > 0.12 - 1e-3 and not np.allclose(sent, interior_o.phi)
+    np.testing.assert_allclose(interior_o.phi, [0.0, 0.1, 0.3])  # the interior is unchanged
+    interior_o.porosity = None
+    _, fake_jl = _run_args(monkeypatch, tmp_path, interior_o)
+    sent = np.asarray(fake_jl.Obliqua.interior.limit_porosity.call_args[0][1])
+    np.testing.assert_allclose(sent, interior_o.phi, rtol=1e-12)
 
 
 def test_run_obliqua_stores_lnk_and_sigma_as_real_numpy_arrays(monkeypatch, tmp_path):
@@ -1203,7 +1365,7 @@ def test_run_obliqua_stores_love_spectrum_keyed_by_configured_perturber(monkeypa
 # ---------------------------------------------------------------------------
 
 
-def _write_interior_json(path, density, radius, visc, shear, bulk, phi):
+def _write_interior_json(path, density, radius, visc, shear, bulk, phi, **extra):
     payload = {
         'omega': 1e-6,
         'axial': 7e-5,
@@ -1216,6 +1378,7 @@ def _write_interior_json(path, density, radius, visc, shear, bulk, phi):
         'shear': shear,
         'bulk': bulk,
         'phi': phi,
+        **extra,
     }
     with open(path, 'w') as f:
         json.dump(payload, f)
@@ -1279,7 +1442,7 @@ def test_lookup_from_interior_splits_core_density_from_mantle_profile(monkeypatc
     obliqua_mod.lookup_from_interior(dirs={'output/data': str(tmp_path)}, config=cfg)
 
     call_args = fake_jl.Obliqua.run_tides.call_args[0]
-    rho_passed, cfg_passed = call_args[5], call_args[13]
+    rho_passed, cfg_passed = call_args[5], call_args[-1]
 
     np.testing.assert_allclose(rho_passed, [4000.0, 4200.0, 4500.0], rtol=1e-12)
     # Discrimination: the core entry must not leak into rho.
@@ -1327,6 +1490,108 @@ def test_lookup_from_interior_writes_netcdf_matching_run_tides_output(monkeypatc
     np.testing.assert_allclose(out['sigma'], sigma, rtol=1e-12)
     np.testing.assert_allclose(out['LNk_real'], np.real(lnk), rtol=1e-12)
     np.testing.assert_allclose(out['LNk_imag'], np.imag(lnk), rtol=1e-12)
+
+
+def _lookup_args(monkeypatch, tmp_path, cfg, **extra):
+    """Run ``lookup_from_interior`` on a three-layer interior; return the run_tides arguments.
+
+    Layers of 4000, 4200 and 4500 kg/m3 between radii 3.0, 3.8, 4.6 and 5.4 Mm, with melt
+    fractions 0, 0.1 and 0.3.
+    """
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    json_path = tmp_path / 'interior.json'
+    _write_interior_json(
+        json_path,
+        density=[8000.0, 4000.0, 4200.0, 4500.0],
+        radius=[3.0e6, 3.8e6, 4.6e6, 5.4e6],
+        visc=[1e20, 1e19, 1e18],
+        shear=[6e10, 5e10, 4e10],
+        bulk=[2e11, 1.9e11, 1.8e11],
+        phi=[0.0, 0.1, 0.3],
+        **extra,
+    )
+    cfg.orbit.satellite = types.SimpleNamespace(love_number_sat=str(json_path))
+    fake_jl = _make_fake_jl(
+        power_prf=np.array([1e-6]), power_blk=1.0, nmk=[(2, 0, 1)], sigma=[1e-6],
+        lnk=[0.01 - 0.02j],
+    )  # fmt: skip
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    dirs = {'output/data': str(tmp_path), 'output': str(tmp_path)}
+    obliqua_mod.lookup_from_interior(dirs=dirs, config=cfg)
+    return fake_jl.Obliqua.run_tides.call_args[0]
+
+
+def test_lookup_keeps_the_segment_viscosities_when_the_run_uses_fluid1d_relax(
+    monkeypatch, tmp_path
+):
+    """The lookup runs the 0-D models, which split the interior into solid and fluid layers
+    by viscosity, so it keeps the configured hand-off (5e5 Pa s) even when the run itself
+    uses fluid1d-relax. Infinite thresholds would make every layer fluid and leave solid0d
+    without a layer."""
+    cfg = _make_satellite_config(love_number_sat=None)
+    cfg.orbit.obliqua.module_fluid = 'fluid1d-relax'
+    sent = _lookup_args(monkeypatch, tmp_path, cfg)[-1]['orbit']['obliqua']
+    assert sent['visc_lus'] == pytest.approx(5e5) and sent['visc_sus'] == pytest.approx(5e5)
+    assert np.isfinite(sent['visc_lus']) and np.isfinite(sent['visc_sus'])
+    assert sent['module_solid'] == 'solid0d' and sent['module_fluid'] == 'fluid0d'
+    # the mantle viscosities 1e20, 1e19 and 1e18 Pa s all lie above the hand-off: solid
+    assert min(1e20, 1e19, 1e18) > sent['visc_sus']
+
+
+def test_lookup_passes_zero_profiles_the_0d_models_do_not_read(monkeypatch, tmp_path):
+    """solid0d reads only the shear modulus and viscosity, fluid0d only the density and
+    radius, so the lookup hands Obliqua zero drained and melt bulk moduli and a
+    zero permeability, one per layer, and computes none of them.
+
+    Melt profiles in the interior file are ignored, and the file's porosity and grain bulk
+    modulus reach run_tides unchanged; Obliqua's config carries no scalar melt bulk modulus.
+    """
+    cfg = _make_satellite_config(love_number_sat=None)
+    args = _lookup_args(
+        monkeypatch, tmp_path, cfg,
+        bulk_liq=[500e9, 100e9, 300e9], bulkd=[2.1e11, 1.2e11, 6.0e10],
+    )  # fmt: skip
+    for slot, name in ((11, 'bulkd'), (12, 'bulk_liq'), (14, 'perm')):
+        assert np.shape(args[slot]) == (3,), name
+        np.testing.assert_array_equal(args[slot], 0.0, err_msg=name)
+    np.testing.assert_allclose(args[10], [2e11, 1.9e11, 1.8e11], rtol=1e-12)  # grain bulk
+    np.testing.assert_allclose(args[13], [0.0, 0.1, 0.3], rtol=1e-12)  # file porosity
+    # distinct arrays: an in-place change Obliqua makes to one profile reaches no other
+    assert len({id(args[k]) for k in (11, 12, 14)}) == 3
+    assert 'bulk_l' not in args[-1]['orbit']['obliqua']['solid']
+
+
+def test_lookup_takes_the_bulk_viscosity_from_the_file_else_eta_over_phi(monkeypatch, tmp_path):
+    """A bulk viscosity in the interior file reaches run_tides as given. Without one, the
+    lookup uses eta / phi: 1e20 / 1e-15 in the layer without melt, 1e19 / 0.1 and
+    1e18 / 0.3 above it. The Simpson et al. form (4/3) eta (1 - phi) / phi would give 1.2e20
+    in the middle layer, 20 % above eta / phi."""
+    cfg = _make_satellite_config(love_number_sat=None)
+    args = _lookup_args(monkeypatch, tmp_path, cfg, bulk_visc=[7e35, 3e21, 2e20])
+    np.testing.assert_allclose(args[8], [7e35, 3e21, 2e20], rtol=1e-12)
+    args = _lookup_args(monkeypatch, tmp_path, cfg)
+    expect = np.array([1e20 / 1e-15, 1e19 / 0.1, 1e18 / 0.3])
+    np.testing.assert_allclose(args[8], expect, rtol=1e-12)
+    simpson = 4.0 / 3.0 * 1e19 * 0.9 / 0.1
+    assert abs(simpson - args[8][1]) > 0.1 * args[8][1]
+    assert np.all(np.asarray(args[8]) > 0)
+
+
+def test_lookup_calls_no_obliqua_interior_law(monkeypatch, tmp_path):
+    """The lookup leaves Obliqua's permeability, porosity-limit and drained laws uncalled:
+    the fake porosity limit would replace phi with a placeholder, so the file porosity
+    reaching run_tides as given shows it was not applied."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    cfg = _make_satellite_config(love_number_sat=None)
+    args = _lookup_args(monkeypatch, tmp_path, cfg)
+    fake_interior = obliqua_mod.jl.Obliqua.interior
+    fake_interior.get_permeability.assert_not_called()
+    fake_interior.limit_porosity.assert_not_called()
+    fake_interior.get_drained_bulk.assert_not_called()
+    np.testing.assert_allclose(args[13], [0.0, 0.1, 0.3], rtol=1e-12)
 
 
 def test_lookup_from_interior_julia_error_wrapped_into_runtime_error(monkeypatch, tmp_path):
@@ -1420,7 +1685,7 @@ def test_ln_from_lookup_interpolates_exact_value_at_lookup_node():
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_ln_from_lookup_enforces_love_number_reality_symmetry():
+def test_ln_from_lookup_enforces_love_number_reality_symmetry(validation_plot):
     """Physical invariant: the tidal Love number is the frequency
     response of a real-valued physical system, so it must satisfy
     the reality/symmetry condition ``LNk(-sigma) == conj(LNk(sigma))``.
@@ -1444,11 +1709,46 @@ def test_ln_from_lookup_enforces_love_number_reality_symmetry():
     obliqua_mod.LN_from_lookup(hf_row, dirs={}, tides_o=tides_o, config=cfg)
 
     storage = tides_o.get(primary='satellite', perturber='planet')
-    expected = np.conj(0.02 - 0.03j)
+    node = lnk_lookup[1]
+    expected = np.conj(node)
     assert storage.LNk[0] == pytest.approx(expected, rel=1e-9)
     # Discrimination: not the un-conjugated value (sign of imaginary
     # part flipped relative to a same-sigma, no-symmetry bug).
     assert storage.LNk[0].imag > 0.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        got = complex(storage.LNk[0])
+        fig, ax = plt.subplots(figsize=(5, 4))
+        ax.axhline(0.0, ls='--', label='Real axis, the mirror line')
+        ax.plot(
+            [node.real],
+            [node.imag],
+            'x',
+            ms=10,
+            label='Table node, $\\sigma = +2\\times10^{-6}$',
+        )
+        ax.plot(
+            [expected.real],
+            [expected.imag],
+            's',
+            mfc='none',
+            ms=12,
+            label='Conjugate of the node',
+        )
+        ax.plot(
+            [got.real], [got.imag], 'o', zorder=3, label='Code at $\\sigma = -2\\times10^{-6}$'
+        )
+        ax.set_xlim(0.0, 0.07)
+        ax.set_ylim(-0.05, 0.05)
+        ax.set_xlabel('Re $k$')
+        ax.set_ylabel('Im $k$')
+        ax.legend(fontsize=8, loc='center right')
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'orbit_obliqua_love_number_symmetry')
 
 
 def test_ln_from_lookup_raises_for_degree_missing_from_lookup_table(tmp_path):
@@ -1813,3 +2113,336 @@ def test_sync_log_files_copies_first_line_unchanged_when_no_bracket_present(tmp_
     # Obliqua's own logfile is cleared after the copy, same as the
     # bracket-present case.
     assert obliqua_log.read_text() == ''
+
+
+def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise():
+    """fluid1d-relax needs one fluid segment: the cfg dict gets infinite visc_lus/visc_sus.
+
+    The segment models keep the configured hand-off viscosities, the Config itself is not
+    changed, and the fluid1d-relax options (n_sub, loss criterion) reach Obliqua unchanged.
+    """
+    from proteus.orbit.obliqua import _obliqua_module_cfg
+
+    cfg = _make_config('dummy', 'none')
+    seg = _obliqua_module_cfg(cfg)
+    assert seg['visc_lus'] == pytest.approx(5e5) and seg['visc_sus'] == pytest.approx(5e5)
+
+    cfg.orbit.obliqua.module_fluid = 'fluid1d-relax'
+    col = _obliqua_module_cfg(cfg)
+    assert np.isposinf(col['visc_lus']) and np.isposinf(col['visc_sus'])
+    # any finite mantle viscosity lies below the hand-off, so every layer is one fluid segment
+    assert 1e30 < col['visc_lus']
+    assert cfg.orbit.obliqua.visc_lus == pytest.approx(5e5)  # Config untouched
+    assert col['fluid']['n_sub'] == 10
+    assert col['fluid']['visc_fluid'] == pytest.approx(1e8)
+    assert 'loss_tan' not in col['fluid']
+    assert 'mu_reg' not in col['fluid'] and 'K_min' not in col['fluid']
+    # sigma_R_inf is still derived as sigma_R_factor * sigma_R
+    assert col['fluid']['sigma_R_inf'] == pytest.approx(0.5 * 1e-3)
+    # a call that runs another fluid model (the 0-D lookup) keeps the configured hand-off
+    lookup = _obliqua_module_cfg(cfg, module_fluid='fluid0d')
+    assert lookup['visc_lus'] == pytest.approx(5e5) and lookup['visc_sus'] == pytest.approx(5e5)
+    assert lookup['module_fluid'] == 'fluid1d-relax'  # the configured name is not rewritten
+
+
+def test_high_eccentricity_needs_both_orders_without_evection_padding(monkeypatch):
+    """Use the current orbit even when there is no forecast."""
+    from proteus.orbit import hansen
+    from proteus.orbit.obliqua import _padded_obliqua_k_range
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    config = _make_config(module='aragog', perturber='satellite')
+    config.orbit.planet_satellite_model = 'ps1d_evec'
+    interior = types.SimpleNamespace(dt=1.0)
+    tides = Tides_t(evection_zone_active=False)
+    row = {'eccentricity_sat': 0.95, '_obliqua_prev_ecc': np.nan}
+    assert _padded_obliqua_k_range(row, interior, tides, config) == (-1062, 1432)
+    assert np.isnan(row['_obliqua_prev_ecc'])
+    row['eccentricity_sat'] = np.nextafter(0.95, 1)
+    with pytest.raises(hansen.HansenEccentricityError, match='Hansen limit 0.95'):
+        _padded_obliqua_k_range(row, interior, tides, config)
+    row['eccentricity_sat'] = 0.9
+    assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
+    config.orbit.planet_satellite_model = 'ps0d'
+    row['eccentricity_sat'] = 0.95
+    assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
+
+
+@pytest.fixture
+def _high_k_range_table(monkeypatch):
+    """Build the harmonic ranges only at the grid nodes that the tests above 0.9 use."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.92, 0.95]))
+
+
+def _tidal_call(monkeypatch, folder, model, nmk=((2, 0, 1),), **orbit_state):
+    """Prepare one Obliqua call for an orbit model and return its config, a runner and the tides."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    star = model == 'sp1d'
+    config = _make_config('dummy', 'star' if star else 'satellite', model if star else None)
+    config.orbit.planet_satellite_model = None if star else model
+    row = dict(
+        Time=10.0,
+        axial_period=8.64e4,
+        orbital_period=2.8e6,
+        semimajorax=3.0e10,
+        M_star=2.0e30,
+        orbital_period_sat=2.4e6,
+        semimajorax_sat=3.8e8,
+        M_sat=7.3e22,
+    )
+    row.update(orbit_state)
+    fake = _make_fake_jl(
+        np.array([0.0, 5e-7]), 1.0, list(nmk), [1e-6] * len(nmk), [0.01 - 0.02j] * len(nmk)
+    )
+    monkeypatch.setattr(obliqua_mod, 'jl', fake)
+    tides = Tides_t()
+    dirs = {'output/data': str(folder), 'output': str(folder)}
+
+    def run():
+        """Return the harmonic limits that Obliqua received."""
+        obliqua_mod.run_obliqua(row, dirs, _make_interior_t(3), tides, config)
+        options = fake.Obliqua.run_tides.call_args[0][-1]['orbit']['obliqua']
+        return options['s_min'], options['s_max']
+
+    return config, run, tides
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'eccentricity,expected',
+    [
+        (0.9, ('none', 'none')),
+        (np.nextafter(0.9, 1), (-485, 664)),
+        (0.92, (-485, 664)),
+        (0.95, (-1062, 1432)),
+        # The orbit step reports an orbit outside the grid, not the tidal call.
+        (np.nextafter(0.95, 1), ('none', 'none')),
+    ],
+)
+def test_star_orbit_requests_the_harmonics_of_the_orbit_step(
+    monkeypatch, tmp_path, _high_k_range_table, eccentricity, expected
+):
+    """Above 0.9 each sp1d call asks Obliqua for all harmonics that the orbit step sums."""
+    config, run, _ = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', eccentricity=eccentricity, eccentricity_sat=0.0
+    )
+    assert run() == expected
+    # Without a harmonic sum the star orbit keeps the range of Obliqua.
+    for other in (None, 'sp0d'):
+        config.orbit.star_planet_model = other
+        assert run() == ('none', 'none')
+
+
+@pytest.mark.physics_invariant
+def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
+    """No integer bound removes a required harmonic, and none changes below the threshold."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.orbit.hansen import kmin_kmax_for_e
+    from proteus.orbit.obliqua import _star_k_range
+
+    config = _make_config('dummy', 'star', 'sp1d')
+    options = config.orbit.obliqua
+    bound = st.one_of(st.just('none'), st.integers(-3000, 3000))
+    either_side = st.one_of(st.floats(0.0, 0.9), st.floats(0.9, 0.95, exclude_min=True))
+
+    @settings(max_examples=60, deadline=None)
+    @example(0.92, 0, 0)
+    @example(0.92, -3000, 3000)
+    @given(either_side, bound, bound)
+    def check(eccentricity, low, high):
+        """Compare the request with the table and with the bounds of the user."""
+        options.k_min, options.k_max = low, high
+        requested = _star_k_range({'eccentricity': eccentricity}, config)
+        assert (options.k_min, options.k_max) == (low, high)
+        if eccentricity <= 0.9:
+            assert requested == (low, high)
+            return
+        need = kmin_kmax_for_e(eccentricity)
+        assert requested[0] == (need[0] if low == 'none' else min(low, need[0]))
+        assert requested[1] == (need[1] if high == 'none' else max(high, need[1]))
+        assert all(type(k) is int for k in requested)
+
+    check()
+
+
+@pytest.mark.parametrize(
+    'bounds,expected',
+    [
+        ((0, 0), (-485, 664)),
+        ((-3000, 3000), (-3000, 3000)),
+        ((-3000, 'none'), (-3000, 664)),
+    ],
+)
+def test_integer_bounds_only_widen_a_star_call(
+    monkeypatch, tmp_path, _high_k_range_table, bounds, expected
+):
+    """Above 0.9 Obliqua receives the wider of the configured and the required range."""
+    config, run, _ = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', eccentricity=0.92, eccentricity_sat=0.95
+    )
+    options = config.orbit.obliqua
+    options.k_min, options.k_max = bounds
+    assert run() == expected
+    assert (options.k_min, options.k_max) == bounds
+
+
+@pytest.mark.parametrize('model', ['sp1d', 'ps1d', 'ps1d_evec'])
+@pytest.mark.parametrize('eccentricity', [0.0, 0.42, 0.9])
+@pytest.mark.parametrize('bounds', [('none', 'none'), (-7, 'none'), (-20, 35)])
+def test_orbits_through_090_keep_the_configured_range(
+    monkeypatch, tmp_path, model, eccentricity, bounds
+):
+    """Through 0.9 every orbit model passes the bounds of the config to Obliqua unchanged.
+
+    The other orbit has a high eccentricity, so a mixed-up field changes the request.
+    The harmonic table must stay unused: its construction alone takes seconds.
+    """
+    from proteus.orbit import hansen
+
+    def unexpected(*args, **kwargs):
+        """Fail if a call through 0.9 needs the table."""
+        raise AssertionError('the harmonic table was read')
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, 'init_k_range_table', unexpected)
+    star = model == 'sp1d'
+    config, run, tides = _tidal_call(
+        monkeypatch,
+        tmp_path,
+        model,
+        eccentricity=eccentricity if star else 0.95,
+        eccentricity_sat=0.95 if star else eccentricity,
+    )
+    config.orbit.obliqua.k_min, config.orbit.obliqua.k_max = bounds
+    assert run() == bounds
+    assert tides.get('planet', 'star' if star else 'satellite').nmk.tolist() == [[2, 0, 1]]
+
+
+def test_short_star_spectrum_gives_one_warning(
+    monkeypatch, tmp_path, caplog, _high_k_range_table
+):
+    """A response without 1 requested harmonic is stored, and the log says so 1 time."""
+    modes = [(2, 0, k) for k in range(665)] + [(2, 2, k) for k in range(-485, 665)]
+    modes.remove((2, 2, -300))
+    _, run, tides = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', modes, eccentricity=0.92, eccentricity_sat=0.0
+    )
+    run()
+    # Order 2 needs k = -258 to 664 at this eccentricity, so the spectrum is complete.
+    assert not caplog.messages and not tides.short_response_warned
+    modes.remove((2, 2, -121))
+    _, run, tides = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', modes, eccentricity=0.92, eccentricity_sat=0.0
+    )
+    run()
+    run()
+    assert len(caplog.messages) == 1
+    text = caplog.messages[0]
+    assert '0.92' in text and '-485' in text and '664' in text and str(len(modes)) in text
+    np.testing.assert_array_equal(tides.get('planet', 'star').nmk, modes)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validation_plot):
+    """The request holds the harmonics of the step and all but a millionth of the tidal power.
+
+    Correia & Laskar (2010), Eqs. 39, 41, 42, 46 and 48 with the energy balance of their
+    Sect. 3.2.3, give the power of a planet with a constant time lag without a sum over
+    harmonics: K n**2 (f3 - 2 f2 w + f1 w**2) for the spin w in units of the mean motion n.
+    The range that Obliqua selects by itself fails both conditions at every eccentricity.
+    """
+    from pathlib import Path
+
+    from proteus.orbit import hansen
+    from proteus.orbit.obliqua import _star_k_range
+
+    path = Path(__file__).parents[1] / 'validation/data/obliqua_harmonics/limits.csv'
+    data = np.loadtxt(path, delimiter=',', skiprows=5)
+    zonal, sectoral = (data[data[:, 1] == m] for m in (0, 2))
+    e = zonal[:, 0]
+    assert np.array_equal(e, sectoral[:, 0])
+    assert e.min() > 0.9 and e.max() == hansen.HANSEN_LIMIT
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(hansen._FULL_GRID[hansen._FULL_GRID >= 0.9])
+    config = _make_config('aragog', 'star', 'sp1d')
+    requested = np.array([_star_k_range({'eccentricity': x}, config) for x in e])
+    assert (requested[:, 0] < sectoral[:, 2]).all()
+    assert (requested[:, 1] > np.maximum(zonal[:, 3], sectoral[:, 3])).all()
+
+    share = {}
+    for i, x in enumerate(e):
+        q = 1 - x**2
+        f1 = (1 + 3 * x**2 + 3 / 8 * x**4) / q**4.5
+        f2 = (1 + 15 / 2 * x**2 + 45 / 8 * x**4 + 5 / 16 * x**6) / q**6
+        f3 = (1 + 31 / 2 * x**2 + 255 / 8 * x**4 + 185 / 16 * x**6 + 25 / 64 * x**8) / q**7.5
+        k0, x0 = hansen._resolved_spectrum(-3, 0, x)
+        k2, x2 = hansen._resolved_spectrum(-3, 2, x)
+        # Highest index of order 0, then the lowest and the highest index of order 2
+        ranges = {
+            'PROTEUS': (requested[i, 1], *requested[i]),
+            'Obliqua': (zonal[i, 3], *sectoral[i, 2:]),
+        }
+        for name, (top, low, high) in ranges.items():
+            nmk = [(2, 0, k) for k in range(int(top) + 1)]
+            nmk += [(2, 2, k) for k in range(int(low), int(high) + 1)]
+            held = hansen.response_covers(x, np.array(nmk), [0, 2])
+            assert held is (name == 'PROTEUS')
+        for spin, w in (('synchronous', 1.0), ('equilibrium', f2 / f1)):
+            order0, order2 = (k0 * x0) ** 2 / 12, ((2 * w - k2) * x2) ** 2 / 4
+            power = f3 - 2 * f2 * w + f1 * w**2
+            assert order0.sum() + order2.sum() == pytest.approx(power, rel=1e-13)
+            for name, (top, low, high) in ranges.items():
+                left = order0[abs(k0) > top].sum() + order2[(k2 < low) | (k2 > high)].sum()
+                share.setdefault((name, spin), []).append(left / power)
+    for (name, spin), values in share.items():
+        if name == 'PROTEUS':
+            assert max(values) < 1e-6
+        else:
+            assert 1e-6 < min(values) and max(values) < 1e-4
+
+    def chart(ylabel, scale, lines):
+        """Return a figure factory for lines over the eccentricity."""
+
+        def figure():
+            import matplotlib.pyplot as plt
+
+            fig, ax = plt.subplots(figsize=(8, 5.5), layout='constrained')
+            for label, values, style in lines:
+                ax.plot(e[::5], values[::5], style, label=label)
+            ax.set(xlabel='Eccentricity', ylabel=ylabel, yscale=scale)
+            ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=2)
+            fig.canvas.draw()
+            box, legend = ax.get_window_extent(), ax.get_legend().get_window_extent()
+            assert legend.y0 > box.y1 and box.x0 < legend.x0 < legend.x1 < box.x1
+            return fig
+
+        return figure
+
+    limits = [
+        (['PROTEUS, both orders', None], requested, 'C0-'),
+        (['Obliqua, order 2', None], sectoral[:, 2:], 'C1-'),
+        (['Obliqua, order 0', None], zonal[:, 2:], 'C1:'),
+    ]
+    validation_plot(
+        chart('Lowest and highest harmonic index k', 'linear', limits),
+        'orbit_obliqua_star_limits',
+    )
+    styles = {'PROTEUS': 'C0', 'Obliqua': 'C1', 'synchronous': '-', 'equilibrium': ':'}
+    shares = [
+        (f'{name}, {spin}', values, styles[name] + styles[spin])
+        for (name, spin), values in share.items()
+    ]
+    shares.append(('Limit of the test', np.full(len(e), 1e-6), 'C2--'))
+    validation_plot(
+        chart('Share of tidal power left out', 'log', shares), 'orbit_obliqua_star_harmonics'
+    )

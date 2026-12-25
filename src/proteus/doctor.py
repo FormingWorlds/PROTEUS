@@ -39,6 +39,13 @@ from proteus.utils.coupler import (
     get_proteus_directories,
 )
 from proteus.utils.helper import git_env, proteus_julia_exe
+from proteus.utils.install_env import (
+    depot_of_other_install,
+    depot_value_is_unusable,
+    julia_depot_entries,
+    missing_julia_packages,
+    other_depot_words,
+)
 
 # ─── Check result types ──────────────────────────────────────────────
 
@@ -110,6 +117,11 @@ def _module_pins() -> dict[str, dict]:
     """Return [tool.proteus.modules] from pyproject.toml."""
     cfg = _read_pyproject()
     return cfg.get('tool', {}).get('proteus', {}).get('modules', {})
+
+
+def _module_pin(dist_name: str) -> dict:
+    """Return the [tool.proteus.modules] entry of a distribution; ``fwl-<name>`` reads ``<name>``."""
+    return _module_pins().get(dist_name.lower().removeprefix('fwl-'), {})
 
 
 def _dependency_specs() -> dict[str, Requirement | None]:
@@ -303,7 +315,7 @@ _MODULE_FOLDERS = {
     'fwl-zalmoxis': 'Zalmoxis',
     'fwl-morrigan': 'Morrigan',
     'fwl-vulcan': 'VULCAN',
-    'atmodeller': 'Atmodeller',
+    'fwl-atmodeller': 'Atmodeller',
 }
 
 # The modules whose setup script gives a new clone the branch named like the PROTEUS feature branch.
@@ -506,11 +518,7 @@ def _release_tag_note(checkout: str, short: str | None, spec: Requirement | None
         branch, without a single ``>=`` floor, or when the checkout is not a
         clone of its own that git can read.
     """
-    if (
-        _floor_version(spec) is None
-        or not _is_own_clone(checkout)
-        or spec.name.lower() in _module_pins()
-    ):
+    if _floor_version(spec) is None or not _is_own_clone(checkout) or _module_pin(spec.name):
         return ''
     branch = _git_note_output(checkout, 'symbolic-ref', '-q', '--short', 'HEAD')
     if branch is None or branch[0] not in (0, 1):
@@ -610,7 +618,7 @@ def _below_floor_advice(
     folder = _MODULE_FOLDERS.get(dist_name.lower())
     in_folder = bool(folder) and os.path.realpath(checkout) == os.path.realpath(root / folder)
     replace = f'cd {shlex.quote(str(root))} && bash {setup}'
-    ref = _module_pins().get(dist_name.lower(), {}).get('ref')
+    ref = _module_pin(dist_name).get('ref')
     if not _is_own_clone(checkout):
         if in_folder:
             if ref:
@@ -825,8 +833,8 @@ def check_julia() -> CheckResult:
     because juliacall does not fall back to the ``julia`` on ``PATH``. Julia
     1.13.x passes; any other version warns, because PROTEUS is tested on 1.13
     and Obliqua resolves only on 1.11 or 1.13. The advice adds 1.13 beside the
-    default Julia and points ``PYTHON_JULIAPKG_EXE`` at it, as ``install.sh``
-    does.
+    default Julia and points ``PYTHON_JULIAPKG_EXE`` at it; ``install.sh``
+    selects that Julia and does not install it.
     """
     path = '<the path that julia +1.13 -e \'print(joinpath(Sys.BINDIR, "julia"))\' prints>'
     fix = 'juliaup add 1.13, then ' + _set_var_advice('PYTHON_JULIAPKG_EXE', path)
@@ -882,48 +890,95 @@ def check_julia() -> CheckResult:
     )
 
 
-def check_cvode() -> CheckResult:
-    """Check that the SUNDIALS CVODE solver is available to Aragog.
+def check_julia_depot() -> CheckResult:
+    """Check the Julia depot of this install and name the one in use.
 
-    Aragog integrates the interior with CVODE when
-    ``interior_energetics.aragog.solver_method = "cvode"``, the production
-    setting and the same solver SPIDER uses. Without the wrapper it falls
-    back to scipy Radau, which stops on its own melt-fraction cap at the
-    crystallization front and so takes far shorter steps through it. The
-    fallback is reported here rather than only in the run log, where it is
-    a per-solve warning that is easy to miss until a long coupled run has
-    already spent hours on it.
+    A depot of its own per install is the rule of ``install.sh``. No variable
+    warns, because such an install works on the default depot that it shares.
+    An empty value, a first entry with no fixed folder or that cannot be
+    written, the depot of another install, and direct dependencies of the AGNI
+    or juliacall project that the depot does not hold fail, because Pkg or a
+    run then stops. The last check does not read the indirect dependencies.
+
+    Returns
+    -------
+    CheckResult
+        Result named ``julia depot``.
     """
-    if importlib.util.find_spec('scikits_odes_sundials') is None:
-        return CheckResult(
-            name='cvode',
-            category='environment',
-            status=WARN,
-            message='not installed; Aragog integrates with scipy Radau instead',
-            fix_cmd='bash tools/get_cvode.sh',
-        )
-    try:
-        importlib.import_module('scikits_odes_sundials.cvode')
-    except Exception as exc:
-        # Installed but not loadable is its own failure: the wrapper is
-        # compiled against the SUNDIALS C library, so a version or ABI
-        # mismatch imports the package and then fails on the extension.
-        return CheckResult(
-            name='cvode',
-            category='environment',
-            status=WARN,
-            message=(
-                f'installed but does not load ({type(exc).__name__}); '
-                'Aragog integrates with scipy Radau instead'
-            ),
-            fix_cmd='bash tools/get_cvode.sh',
-        )
-    return CheckResult(
-        name='cvode',
-        category='environment',
-        status=PASS,
-        message='available for the Aragog interior',
+    raw = os.environ.get('JULIA_DEPOT_PATH')
+    active = os.environ.get('CONDA_DEFAULT_ENV') not in (None, '', 'base')
+    target = (
+        '"$CONDA_PREFIX/julia_depot:"'
+        if active
+        else '<path of your PROTEUS environment>/julia_depot:'
     )
+    fix = _set_var_advice('JULIA_DEPOT_PATH', target)
+    entries = julia_depot_entries(raw)
+
+    def result(status: str, message: str, fix_cmd: str | None = None) -> CheckResult:
+        return CheckResult(
+            name='julia depot',
+            category='environment',
+            status=status,
+            message=message,
+            fix_cmd=fix_cmd,
+            auto_fixable=False,
+        )
+
+    if not entries:
+        return result(FAIL, 'JULIA_DEPOT_PATH is empty: no depot, and Pkg stops', fix)
+    if depot_value_is_unusable(raw):
+        return result(FAIL, f'{raw}: name an absolute folder, with no literal $', fix)
+    first = Path(entries[0])
+    shown = ', '.join(entries)
+    nearest = next(p for p in (first, *first.parents) if p.exists())
+    if not nearest.is_dir() or not os.access(nearest, os.W_OK):
+        return result(FAIL, f'{first} cannot be written; Pkg writes to the first entry', fix)
+    root = _repo_root()
+    if depot_of_other_install(raw, root):
+        return result(FAIL, other_depot_words(raw), fix)
+    projects = [root / 'AGNI']
+    if os.environ.get('CONDA_PREFIX'):
+        projects.append(Path(os.environ['CONDA_PREFIX']) / 'julia_env')
+    for project in projects:
+        try:
+            missing = missing_julia_packages(project, entries)
+        except ValueError as exc:
+            return result(FAIL, f'{exc}; restore the file', 'bash install.sh')
+        if missing:
+            return result(
+                FAIL,
+                f'{shown} does not hold {", ".join(missing)}, so Julia stops at that package',
+                f'LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --project={shlex.quote(str(project))} '
+                '-e "using Pkg; Pkg.instantiate()"',
+            )
+    if raw is None:
+        return result(WARN, f'{shown} (default, shared with every install with no depot)', fix)
+    return result(PASS, shown)
+
+
+def check_cvode() -> CheckResult:
+    """Report whether Aragog can use its default solver."""
+    # Run the helper by path so the fresh interpreter does not start Julia.
+    probe = Path(__file__).parent / 'utils' / 'install_env.py'
+    try:
+        result = subprocess.run(
+            [sys.executable, '-P', str(probe)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return CheckResult('cvode', 'environment', WARN, f'CVODE check failed: {exc}')
+    if result.returncode == 0:
+        return CheckResult('cvode', 'environment', PASS, 'available for the Aragog interior')
+    if result.returncode == 3 and result.stdout.strip():
+        return CheckResult(
+            'cvode', 'environment', WARN, result.stdout.strip(), 'bash tools/get_cvode.sh'
+        )
+    message = result.stderr.strip() or f'exit code {result.returncode}'
+    return CheckResult('cvode', 'environment', WARN, f'CVODE check failed: {message}')
 
 
 def _installed_version(name: str) -> Version | None:
@@ -1224,7 +1279,7 @@ def check_git_module(name: str, dirs: dict, required: bool = True) -> CheckResul
 _STANDARD_DISTRIBUTIONS = {
     'morrigan': 'fwl-morrigan',
     'vulcan': 'fwl-vulcan',
-    'atmodeller': 'atmodeller',
+    'atmodeller': 'fwl-atmodeller',
 }
 
 
@@ -1256,6 +1311,88 @@ def is_standard_module_installed(name: str, root: Path | str) -> bool:
     return False
 
 
+def _direct_url_info(dist_name: str) -> dict:
+    """Return the ``direct_url.json`` record of an installed distribution, or ``{}``."""
+    try:
+        info = json.loads(
+            importlib.metadata.distribution(dist_name).read_text('direct_url.json') or '{}'
+        )
+    except (PackageNotFoundError, json.JSONDecodeError):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+def _fork_requirement(info: dict) -> str:
+    """Return the pip requirement that reinstalls fwl-atmodeller from where it came.
+
+    That is the git commit or the URL of ``info`` (a ``direct_url.json`` record), with a
+    local source only while it exists; else the installed release when it is a public release
+    that meets the pyproject requirement, else that requirement.
+    """
+    url, vcs, sub = info.get('url'), info.get('vcs_info'), info.get('subdirectory')
+    if isinstance(url, str) and url.startswith('file://'):
+        url = url if os.path.exists(unquote(url.removeprefix('file://'))) else None
+    src = None
+    if isinstance(url, str) and 'vcs_info' in info:
+        vcs = vcs if isinstance(vcs, dict) else {}
+        if isinstance(vcs.get('vcs'), str) and isinstance(vcs.get('commit_id'), str):
+            src = f'{vcs["vcs"]}+{url}@{vcs["commit_id"]}'
+    elif isinstance(url, str):
+        src = url
+    if src and isinstance(sub, str) and sub:
+        src += f'#subdirectory={sub}'
+    if src:
+        return f'fwl-atmodeller @ {src}'
+    spec = _dependency_specs().get('fwl-atmodeller') or Requirement('fwl-atmodeller')
+    try:
+        version = Version(importlib.metadata.version('fwl-atmodeller'))
+    except InvalidVersion:
+        return str(spec)
+    if (
+        version.local
+        or version.is_devrelease
+        or not spec.specifier.contains(version, prereleases=True)
+    ):
+        return str(spec)
+    return f'fwl-atmodeller=={version}'
+
+
+def check_atmodeller_source() -> CheckResult | None:
+    """Check that only fwl-atmodeller provides the ``atmodeller`` import package.
+
+    The upstream distribution ``atmodeller`` installs the same package, so with both
+    installed ``import atmodeller`` can load the upstream code.
+
+    Returns
+    -------
+    CheckResult or None
+        WARN when the upstream distribution is installed next to fwl-atmodeller, PASS when
+        only fwl-atmodeller is, None without fwl-atmodeller (its own check gives the fix).
+    """
+    name = 'atmodeller source'
+    if not _is_installed('fwl-atmodeller'):
+        return None
+    if not _is_installed('atmodeller'):
+        return CheckResult(name, 'versions', PASS, 'only fwl-atmodeller provides atmodeller')
+    # An editable clone keeps its files outside site-packages; other installs share them with upstream.
+    fix = 'pip uninstall -y atmodeller'
+    info = _direct_url_info('fwl-atmodeller')
+    dir_info = info.get('dir_info')
+    if not (isinstance(dir_info, dict) and dir_info.get('editable')):
+        fix += ' && pip install --force-reinstall --no-deps ' + shlex.quote(
+            _fork_requirement(info)
+        )
+    upstream = importlib.metadata.version('atmodeller')
+    return CheckResult(
+        name,
+        'versions',
+        WARN,
+        f'the upstream distribution atmodeller {upstream} is installed, and '
+        'import atmodeller can load it instead of fwl-atmodeller',
+        fix_cmd=fix,
+    )
+
+
 # ─── Main entry points ──────────────────────────────────────────────
 
 
@@ -1284,7 +1421,7 @@ PYTHON_PACKAGES = [
 STANDARD_MODULE_PACKAGES = [
     'fwl-morrigan',
     'fwl-vulcan',
-    'atmodeller',
+    'fwl-atmodeller',
 ]
 
 GIT_MODULES = ['AGNI', 'SOCRATES']
@@ -1356,6 +1493,17 @@ def run_all_checks() -> list[CheckResult]:
             )
         )
     try:
+        results.append(check_julia_depot())
+    except Exception as exc:
+        results.append(
+            CheckResult(
+                name='julia depot',
+                category='environment',
+                status=FAIL,
+                message=f'check error: {exc}',
+            )
+        )
+    try:
         results.append(check_cvode())
     except Exception as exc:
         results.append(
@@ -1393,6 +1541,19 @@ def run_all_checks() -> list[CheckResult]:
                     message=f'check error: {exc}',
                 )
             )
+
+    try:
+        if (source := check_atmodeller_source()) is not None:
+            results.append(source)
+    except Exception as exc:
+        results.append(
+            CheckResult(
+                name='atmodeller source',
+                category='versions',
+                status=FAIL,
+                message=f'check error: {exc}',
+            )
+        )
 
     # Git module versions (against pyproject.toml commit pins)
     for mod in (*GIT_MODULES, *STANDARD_GIT_MODULES):
@@ -1456,6 +1617,7 @@ _ENV_PACKAGES = (
     'fwl-zalmoxis',
     'fwl-vulcan',
     'fwl-morrigan',
+    'fwl-atmodeller',
     'atmodeller',
     'juliacall',
     'juliapkg',
@@ -1472,6 +1634,8 @@ _ENV_VARS = (
     'PETSC_DIR',
     'PYTHON_JULIAPKG_EXE',
     'PYTHON_JULIACALL_BINDIR',
+    'JULIA_DEPOT_PATH',
+    'JULIAUP_DEPOT_PATH',
     'CONDA_DEFAULT_ENV',
     'CONDA_PREFIX',
 )

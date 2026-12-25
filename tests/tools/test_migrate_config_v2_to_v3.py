@@ -1,24 +1,7 @@
-"""Tests for the 2.0 -> 3.0 config migration tool.
+"""Check the migration from 2.0 to 3.4 against the 2.0 defaults and the live schema.
 
-Three guarantees are checked without any external dependency, using the baked
-2.0 default snapshot and the live 3.0 schema:
-
-* map completeness: every 2.0 field is either copied (identical path), renamed,
-  consumed by a special handler, removed deliberately, or droppable as an
-  inactive-module sub-block. A 2.0 field matching none of these would be lost
-  silently, so the test fails if one appears.
-* new-field classification: the set of 3.0-only fields equals the reviewed
-  union of OVERRIDES (pinned for backwards-compatibility) and a hard-coded
-  reviewed-neutral allowlist. A field added to the 3.0 schema later lands in
-  neither set and fails the test, forcing a conscious classification.
-* regression: representative 2.0 inputs translate to a validated 3.0 config with
-  the expected field placements, units, and values.
-
-A separate developer harness (tools/migrate_data is the data; the harness lives
-under output_files and is not committed) resolves each 2.0 input through main's
-loader and the 3.0 output through the PR loader and asserts field-by-field
-equivalence; it needs both schema revisions importable from two checkouts, so it
-is run manually rather than in this unit suite.
+Account for each source field, classify fields absent from 2.0 and check
+the values and units of the translated configurations.
 """
 
 from __future__ import annotations
@@ -72,19 +55,28 @@ _DROP_PREFIXES = (
     'outgas.atmodeller.',
 )
 
-# Hard-coded list of 3.0-only fields whose 3.0 default reproduces the 2.0
-# behaviour (no field present), reviewed once by hand. A new 3.0 field not in
-# this set and not in OVERRIDES fails test_new_field_classified, forcing a
-# decision: pin it (OVERRIDES) or certify it neutral (add it here).
+# These defaults preserve 2.0 behaviour. Each field absent from 2.0 must
+# appear here or in OVERRIDES for test_new_field_classified to pass.
 _REVIEWED_NEUTRAL = frozenset(
     {
+        # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
+        # and bulk moduli from the Kervazo et al. (2021) fits, as 2.0 always did.
+        'interior_energetics.rheology_elastic_prf',
+        # Crystal-melt mush rheology. Inert on a migrated config: only the 'nur'
+        # elastic profile reads it, and the default profile is 'kervazo'.
+        'interior_energetics.rheology.nur_critical_melt_volume_fraction',
+        # Column fluid solver of Obliqua. Inert on a migrated config: only
+        # orbit.obliqua.module_fluid = 'fluid1d-relax' reads them, a 3.x-only option.
+        'orbit.obliqua.fluid.n_sub',
+        'orbit.obliqua.fluid.visc_fluid',
         # Solid-phase volatile trapping. Inert on a migrated config:
         # trap_mode defaults to 'none', so the partition coefficients and
-        # the front parameters are never read and behaviour is unchanged.
+        # the front and mixing parameters are never read and behaviour is unchanged.
         'outgas.trap_phi_min',
         'outgas.trap_mush_log10visc',
         'outgas.trap_n_front_min',
         'outgas.trap_max_front_fraction',
+        'outgas.trap_mixing',
         'outgas.trap_mode',
         'outgas.D_const_CH4',
         'outgas.D_const_CO',
@@ -97,6 +89,19 @@ _REVIEWED_NEUTRAL = frozenset(
         'outgas.D_const_O2',
         'outgas.D_const_S2',
         'outgas.D_const_SO2',
+        # prevent_desaturation defaults to false: condensates re-equilibrate each
+        # solve, as before the flag existed, so behaviour is unchanged.
+        'outgas.prevent_desaturation',
+        # The lid seal defaults to off; its parameters are read only when it is on.
+        'outgas.lid_seal.chi_d',
+        'outgas.lid_seal.crust_rate',
+        'outgas.lid_seal.delta_close',
+        'outgas.lid_seal.delta_open',
+        'outgas.lid_seal.enabled',
+        'outgas.lid_seal.phi_close',
+        'outgas.lid_seal.phi_open',
+        'outgas.lid_seal.phi_solid',
+        'outgas.lid_seal.tau_leak',
         # Accretion defaults to inactive with zero impactor budgets, zero
         # loss fractions, and unread dummy/morrigan sub-blocks.
         'accretion.atmloss_frac',
@@ -129,6 +134,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'accretion.morrigan.selector',
         'accretion.morrigan.selector_value',
         'accretion.morrigan.spacing',
+        'accretion.remelt',
         'accretion.time_offset',
         'atmos_clim.aerosols_enabled',
         'atmos_clim.agni.aerosol_r_eff',
@@ -142,17 +148,28 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_clim.agni.hydrograv_ming',
         'atmos_clim.agni.hydrograv_selfg',
         'atmos_clim.agni.hydrograv_steps',
+        # The default loads every gas of the spectral file, as 2.0 did.
+        'atmos_clim.agni.load_all_opacities',
+        # Not neutral for the fluxes: a migrated config runs with the gas continuum on.
+        'atmos_clim.continua',
         'atmos_clim.agni.spectral_file',
         'atmos_clim.agni.tau_obs',
         'atmos_clim.agni.wl_obs',
         'atmos_clim.dummy.fixed_flux',
         'atmos_clim.janus.cloud_alpha',
+        # Chemistry coupled to the climate is off by default, so a migrated config runs the
+        # chemistry as before; the other three act only with couple_agni.
+        'atmos_chem.vulcan.agni_T_rtol',
+        'atmos_chem.vulcan.agni_call_frq',
+        'atmos_chem.vulcan.agni_max_calls',
+        'atmos_chem.vulcan.couple_agni',
         # VULCAN options keep the values it ran with, except dttry and dt_min (100x smaller,
         # the adaptive step's start and floor); r_p acts only with use_condense.
         'atmos_chem.vulcan.atol',
         'atmos_chem.vulcan.conv_step',
         'atmos_chem.vulcan.dt_min',
         'atmos_chem.vulcan.dttry',
+        'atmos_chem.vulcan.escape_bc',  # default false keeps the zero-flux top boundary
         'atmos_chem.vulcan.flux_atol',
         'atmos_chem.vulcan.mtol',
         'atmos_chem.vulcan.mtol_conv',
@@ -167,6 +184,33 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_chem.vulcan.yconv_min',
         # Inert while escape.hill_clamp is pinned off for migrated configs.
         'escape.hill_clamp_frac',
+        # ZEPHYRUS dispatcher settings: inert under the energy-limited scheme
+        # that the escape.zephyrus.scheme override pins.
+        'escape.zephyrus.P_photo',
+        'escape.zephyrus.T_exo',
+        'escape.zephyrus.T_anchor_decades',
+        'escape.zephyrus.T_exo_mode',
+        'escape.zephyrus.base_method',
+        'escape.zephyrus.base_out_of_range',
+        'escape.zephyrus.cool_atomic',
+        'escape.zephyrus.cool_co2_band',
+        'escape.zephyrus.cool_o_finestructure',
+        'escape.zephyrus.cool_recombination',
+        'escape.zephyrus.efficiency_mode',
+        'escape.zephyrus.fractionate',
+        'escape.zephyrus.gate',
+        'escape.zephyrus.hydrostatic_levels_max',
+        'escape.zephyrus.hydrostatic_levels_min',
+        'escape.zephyrus.hydrostatic_rtol',
+        'escape.zephyrus.kappa_photo',
+        'escape.zephyrus.kn_crit',
+        'escape.zephyrus.kn_hysteresis',
+        'escape.zephyrus.kzz',
+        'escape.zephyrus.lambda_crit',
+        'escape.zephyrus.nozzle_temperature',
+        'escape.zephyrus.photon_limit',
+        'escape.zephyrus.recombination_limit',
+        'escape.zephyrus.residual_mode',
         # The per-step escape cap and its step floor apply at their measured
         # defaults, so a migrated config needs no explicit value for either.
         'escape.step_dt_floor_frac',
@@ -174,12 +218,15 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.adams_williamson_beta',
         'interior_energetics.adams_williamson_rhos',
         'interior_energetics.adiabatic_bulk_modulus',
+        'interior_energetics.aragog.allow_resume_law_change',
         'interior_energetics.aragog.atol_temperature_equivalent',
         'interior_energetics.aragog.backend',
         'interior_energetics.aragog.core_bc',
-        # The core budget is read only when core_bc = "core_module",
-        # and a migrated config keeps core_bc at its default, so none of
-        # these values reaches the run.
+        # A migrated config keeps core_bc and adiabat_mode at their defaults, so the
+        # core budget is off and the adiabat keys leave the structure table unchanged.
+        'interior_energetics.aragog.core_module.adiabat_exponent',
+        'interior_energetics.aragog.core_module.adiabat_mode',
+        'interior_energetics.aragog.core_module.adiabat_pressure_shift',
         'interior_energetics.aragog.core_module.alpha',
         'interior_energetics.aragog.core_module.alpha_c',
         'interior_energetics.aragog.core_module.c_light',
@@ -201,35 +248,51 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.core_module.t_m1',
         'interior_energetics.aragog.core_module.t_m2',
         'interior_energetics.aragog.entropy_step_cap',
+        # Off by default, so a migrated config runs without the lid.
+        'interior_energetics.aragog.lid_mush_base',
+        # None derives the lid onset thickness from the skin; read only with the lid on.
+        'interior_energetics.aragog.lid_delta_on',
         'interior_energetics.aragog.phase_boundary_entropy_margin',
         'interior_energetics.aragog.phase_boundary_cap',
         'interior_energetics.aragog.phase_smoothing',
         'interior_energetics.aragog.phi_step_cap',
         'interior_energetics.aragog.scalar_gravity_override',
+        'interior_energetics.aragog.separation_buoyancy',
+        'interior_energetics.aragog.rheology.enabled',
+        # Read only with the rheology on, which a migrated config keeps off.
+        'interior_energetics.aragog.rheology.mlt_bottom_slope',
         'interior_energetics.aragog.separation_viscosity',
         'interior_energetics.aragog.solver_method',
         'interior_energetics.aragog.temperature_step_cap',
         'interior_energetics.aragog.tolerance_struct',
+        'interior_energetics.aragog.top_cell_dt_limit',
+        'interior_energetics.aragog.top_cell_dt_rel_dT',
+        'interior_energetics.aragog.top_cell_dt_rel_dT_solid',
         'interior_energetics.boundary.T_liquidus',
         'interior_energetics.boundary.T_solidus',
         'interior_energetics.boundary.activation_energy',
         'interior_energetics.boundary.atm_heat_capacity',
         'interior_energetics.boundary.atm_heat_capacity_const',
-        'interior_energetics.boundary.creep_parameter',
-        'interior_energetics.boundary.critical_rayleigh_number',
-        'interior_energetics.boundary.dynamic_viscosity',
-        'interior_energetics.boundary.logging',
-        'interior_energetics.boundary.nusselt_exponent',
-        'interior_energetics.boundary.silicate_density',
         'interior_energetics.boundary.core_bulk',
         'interior_energetics.boundary.core_density',
         'interior_energetics.boundary.core_shear',
+        'interior_energetics.boundary.creep_parameter',
+        'interior_energetics.boundary.critical_rayleigh_number',
+        'interior_energetics.boundary.dynamic_viscosity',
+        'interior_energetics.boundary.include_core_heat_capacity',
+        'interior_energetics.boundary.logging',
+        'interior_energetics.boundary.melt_model',
+        'interior_energetics.boundary.nusselt_exponent',
+        'interior_energetics.boundary.sensible_heat',
+        'interior_energetics.boundary.silicate_density',
         'interior_energetics.boundary.silicate_heat_capacity',
         'interior_energetics.boundary.thermal_conductivity',
         'interior_energetics.boundary.thermal_diffusivity',
         'interior_energetics.boundary.thermal_expansivity',
+        'interior_energetics.boundary.tidal_viscosity',
         'interior_energetics.boundary.viscosity_activation_temp',
         'interior_energetics.boundary.viscosity_model',
+        'interior_energetics.boundary.viscosity_phi',
         'interior_energetics.boundary.viscosity_prefactor',
         'interior_energetics.const_Cp',
         'interior_energetics.const_S_ref',
@@ -240,6 +303,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.const_properties',
         'interior_energetics.const_rho',
         'interior_energetics.core_tfac_avg',
+        # Deprecated and ignored; the dummy interior derives its density.
+        'interior_energetics.dummy.mantle_rho',
         'interior_energetics.eddy_diffusivity_chemical',
         'interior_energetics.eddy_diffusivity_thermal',
         'interior_energetics.latent_heat_of_fusion',
@@ -250,7 +315,13 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.param_utbl_const',
         'interior_energetics.phase_transition_width',
         'interior_energetics.radio_Al',
+        'interior_energetics.radio_Al26_abund',
         'interior_energetics.radio_Fe',
+        'interior_energetics.radio_Fe60_abund',
+        'interior_energetics.radio_K40_abund',
+        'interior_energetics.radio_Th232_abund',
+        'interior_energetics.radio_U235_abund',
+        'interior_energetics.radio_U238_abund',
         'interior_energetics.solid_cond',
         'interior_energetics.solid_log10visc',
         'interior_energetics.spider.log_output',
@@ -338,9 +409,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'orbit.obliqua.solid.core',
         'orbit.obliqua.solid.core_props',
         'orbit.obliqua.solid.inertial_terms',
-        'orbit.obliqua.solid.bulk_l',
         'orbit.obliqua.solid.porosity_thresh',
-        'orbit.obliqua.solid.dbulk_power',
         'orbit.obliqua.mushy.b_width',
         'orbit.obliqua.mushy.t_width',
         'orbit.obliqua.fluid.sigma_R',
@@ -376,11 +445,22 @@ _REVIEWED_NEUTRAL = frozenset(
         'params.stop.disint_sat.offset_roche',
         'params.stop.disint_sat.spin_enabled',
         'params.stop.disint_sat.offset_spin',
+        'outgas.atmodeller.eos_Ar',
         'outgas.atmodeller.eos_CH4',
         'outgas.atmodeller.eos_CO',
         'outgas.atmodeller.eos_CO2',
         'outgas.atmodeller.eos_H2',
         'outgas.atmodeller.eos_H2O',
+        'outgas.atmodeller.eos_H2S',
+        'outgas.atmodeller.eos_He',
+        'outgas.atmodeller.eos_Kr',
+        'outgas.atmodeller.eos_N2',
+        'outgas.atmodeller.eos_NH3',
+        'outgas.atmodeller.eos_Ne',
+        'outgas.atmodeller.eos_O2',
+        'outgas.atmodeller.eos_S2',
+        'outgas.atmodeller.eos_SO2',
+        'outgas.atmodeller.eos_Xe',
         'outgas.atmodeller.include_condensates',
         'outgas.atmodeller.solubility_CH4',
         'outgas.atmodeller.solubility_CO',
@@ -431,12 +511,44 @@ _REVIEWED_NEUTRAL = frozenset(
         'params.out.dt_write_rel',
         'params.stop.solid.freeze_volatiles',
         'planet.delta_T_super',
-        'planet.fO2_source',
+        # Default 0.1 is the value previously hard-coded in the redox
+        # tracker, so a migrated 2.0 config keeps its existing behaviour.
+        'planet.interior_chem.ferric_fraction_initial',
+        # Read only under from_mantle_redox, which no 2.0 config can select,
+        # and its default True is the tracker's previous unconditional step.
+        'planet.interior_chem.metal_saturation',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.partition_coefficients',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.redox_dV_eos',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.fO2_pressure_term',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.metal_saturation_cell',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.metal_saturation_relaxation',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.feo_volume',
+        # Acts only when a_fe_max_mantle > 0, i.e. under from_mantle_redox,
+        # which no 2.0 config can select; a migrated config is unaffected.
+        'params.dt.afe_max_rel_change',
         'planet.f_accretion',
         'planet.f_differentiation',
         'planet.tcenter_init',
         'planet.tcmb_init',
         'planet.volatile_reservoir',
+        # Telescope noise defaults to 'none', so the PandExo parameters are never read;
+        # stellar_spectrum 'none' has no setting that differs from leaving it unset.
+        'observe.noise',
+        'observe.pandexo.baseline',
+        'observe.pandexo.instruments',
+        'observe.pandexo.n_occultations',
+        'observe.pandexo.noise_floor',
+        'observe.pandexo.ref_wave',
+        'observe.pandexo.sat_level',
+        'observe.pandexo.seed',
+        'observe.pandexo.star_mag',
+        'observe.stellar_spectrum',
     }
 )
 
@@ -474,6 +586,19 @@ def _unhandled_v2_fields(paths):
     return unhandled
 
 
+def test_the_migrated_config_check_refuses_a_string_for_a_bool_field():
+    """The schema check of a migrated config refuses ``"false"`` for a bool field,
+    naming it, instead of reading it as true; minimal.toml as written passes."""
+    from proteus.config import _error_lines, read_config
+
+    nested = read_config(Path(__file__).resolve().parents[2] / 'input' / 'minimal.toml')
+    mig._validate(nested)
+    nested.setdefault('params', {}).setdefault('out', {})['remove_sf'] = 'false'
+    with pytest.raises(Exception) as err:
+        mig._validate(nested)
+    assert "params.out.remove_sf: must be true or false, got 'false'" in _error_lines(err.value)
+
+
 def test_map_completeness():
     """Every 2.0 field has a destination, a handler, a removal, or a drop rule."""
     v2 = mig._load_v2_defaults()
@@ -491,7 +616,7 @@ def test_map_completeness():
 
 
 def _compute_pm(v3_defaults):
-    """3.0-only field paths (not reachable from any 2.0 field)."""
+    """3.x-only field paths (not reachable from any 2.0 field)."""
     v2 = mig._load_v2_defaults()
     interior_all = {}
     for d in mig.INTERIOR_RENAMES.values():
@@ -534,9 +659,9 @@ def _compute_pm(v3_defaults):
 
 
 def test_new_field_classified():
-    """Every 3.0-only field is an override or in the reviewed-neutral allowlist.
+    """Every 3.x-only field is an override or in the reviewed-neutral allowlist.
 
-    Exact set equality (both directions): a new 3.0 schema field lands in neither
+    Exact set equality (both directions): a new 3.4 schema field lands in neither
     set and fails here, and a removed field leaves a stale allowlist entry that
     also fails, so the classification cannot silently drift.
     """
@@ -544,7 +669,7 @@ def test_new_field_classified():
     pm = _compute_pm(v3_defaults)
     overridden = set(mig.OVERRIDES)
     assert (pm - overridden) == _REVIEWED_NEUTRAL, (
-        '3.0-only fields changed; classify the difference as override or neutral. '
+        '3.x-only fields changed; classify the difference as override or neutral. '
         f'new (unclassified): {sorted((pm - overridden) - _REVIEWED_NEUTRAL)}; '
         f'stale allowlist entries: {sorted(_REVIEWED_NEUTRAL - (pm - overridden))}'
     )
@@ -561,21 +686,39 @@ def test_kappah_floor_and_maximum_rel_overrides():
 
 
 def test_hill_clamp_override_reproduces_unclipped_2_0_escape():
-    """2.0 sized escape from the unmodified XUV radius; the 3.0 default clips
+    """2.0 sized escape from the unmodified XUV radius; the 3.4 default clips
     it to the Hill radius. The override pins the clip off, so a migrated
     config keeps its 2.0 escape rates rather than silently gaining the bound.
     """
     assert mig.OVERRIDES['escape.hill_clamp'] is False
-    # The live 3.0 default is the opposite; that difference is what the pin
-    # exists to bridge, so it is asserted here too.
-    from proteus.config._escape import Escape
+    # The live 3.0 default under the pinned energy-limited scheme is the
+    # opposite; that difference is what the pin exists to bridge.
+    from proteus.config._escape import Escape, Zephyrus
 
-    assert Escape(module='zephyrus').hill_clamp is True
+    assert (
+        Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')).effective_hill_clamp is True
+    )
+
+
+def test_scheme_override_reproduces_energy_limited_2_0_escape():
+    """2.0 computed energy-limited escape only; the 3.4 default is the dispatcher.
+
+    The override pins the energy-limited scheme, under which the reservoir and
+    the tidal factor resolve to the 2.0 defaults, so a migrated config keeps
+    its 2.0 escape rates.
+    """
+    from proteus.config._escape import Escape, Zephyrus
+
+    assert mig.OVERRIDES['escape.zephyrus.scheme'] == 'el'
+    assert Escape(module='zephyrus').uses_dispatcher is True
+    pinned = Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el'))
+    assert pinned.uses_dispatcher is False
+    assert (pinned.effective_reservoir, pinned.zephyrus.effective_tidal) == ('outgas', False)
 
 
 def test_bol_scale_window_override_reproduces_unwindowed_2_0_scaling():
     """2.0 had no time-gating on bol_scale: a non-unity factor applied for
-    the whole run. The live 3.0 default (bol_scale_start=None) disables
+    the whole run. The live 3.4 default (bol_scale_start=None) disables
     scaling outright regardless of bol_scale, so a naive migration would
     silently turn off any bol_scale a 2.0 config had set. The override
     must pin an always-open window: start at t=0 and a duration far
@@ -598,7 +741,7 @@ def test_bol_scale_window_override_reproduces_unwindowed_2_0_scaling():
 
 def test_tmagma_tides_step_override_reproduces_hardcoded_2_0_cap():
     """2.0 hardcoded a 4.0 K poststep-change cap whenever tidal heating was
-    active (not user-configurable). The live 3.0 default of 10.0 K would
+    active (not user-configurable). The live 3.4 default of 10.0 K would
     relax that cap for a migrated tidal-heating run, so the override must
     pin the field to the stricter 2.0 value rather than let it default.
     """
@@ -696,7 +839,8 @@ def _minimal_spider_v2():
 def test_spider_interior_split_and_renames():
     """The interior splits cleanly and the SPIDER renames map correctly."""
     flat, _ = _translate(_minimal_spider_v2())
-    assert flat['config_version'] == '3.0'
+    assert flat['planet.fO2_source'] == 'user_constant'
+    assert flat['config_version'] == '3.4'
     assert flat['interior_struct.module'] == 'spider'
     assert flat['interior_struct.core_frac_mode'] == 'radius'
     assert flat['interior_struct.core_frac'] == pytest.approx(0.55)
@@ -705,6 +849,47 @@ def test_spider_interior_split_and_renames():
     assert flat['interior_energetics.num_levels'] == 190
     assert flat['interior_energetics.mixing_length'] == 'constant'  # 2 -> "constant"
     assert flat['interior_energetics.flux_guess'] == pytest.approx(1000.0)
+
+
+@pytest.mark.parametrize('module', ['agni', 'janus'])
+@pytest.mark.parametrize(
+    'stated',
+    [
+        {},
+        {'spectral_group': 'Dayspring'},
+        {'spectral_bands': '16'},
+        {'spectral_group': 'Dayspring', 'spectral_bands': '16'},
+        {'spectral_group': 'none', 'spectral_bands': 'none'},
+    ],
+)
+def test_an_unset_spectral_key_of_a_2_0_file_takes_the_old_file(module, stated):
+    """Each spectral key that a 2.0 file leaves unset or as "none" becomes Honeyside or 48, the
+    pins of a 3.1 file, and a stated one is kept. Nothing is written for the continuum, which is then on."""
+    v2 = _minimal_spider_v2()
+    v2['atmos_clim'] = {'module': module, 'surf_state': 'skin', module: dict(stated)}
+    clim = mig.translate(v2)[0]['atmos_clim']
+    stated = {k: v for k, v in stated.items() if v != 'none'}
+    want = {'spectral_group': 'Honeyside', 'spectral_bands': '48', **stated}
+    assert {k: clim.get(k) for k in want} == want
+    assert 'continua' not in clim
+
+
+def test_dummy_mantle_rho_is_dropped():
+    """A 2.0 dummy interior's mantle_rho is dropped, because 3.0 derives the density.
+
+    An explicit value is reported as dropped and reaches no 3.0 field: const_rho keeps
+    its 3.4 default (4000), not the 2.0 value (3300) or the 2.0 default (4550).
+    """
+    v2 = _minimal_spider_v2()
+    # The SPIDER structure needs a mantle mass from the interior, which the dummy lacks.
+    v2['struct']['module'] = 'dummy'
+    v2['interior']['module'] = 'dummy'
+    v2['interior']['dummy'] = {'mantle_rho': 3300.0}
+    flat, report = _translate(v2)
+    assert flat['interior_energetics.module'] == 'dummy'
+    assert not any(key.endswith('mantle_rho') for key in flat)
+    assert 'interior.dummy.mantle_rho' in report.dropped_removed
+    assert flat.get('interior_energetics.const_rho', 4000.0) == pytest.approx(4000.0)
 
 
 def test_tolerance_atol_rtol_not_swapped():
@@ -916,10 +1101,10 @@ def test_orbit_satellite_sma_converts_metres_to_earth_radii():
 
 def test_albedo_lookup_table_is_dropped_with_a_warning():
     """A 2.0 config whose ``albedo_pl`` names a CSV lookup table migrates to a
-    valid 3.0 config, leaving the field at its default and saying so.
+    valid 3.4 config, leaving the field at its default and saying so.
 
     2.0 accepted either a constant or a path; 3.0 narrowed the field to a float
-    and removed the lookup. Copying the path through would emit a 3.0 config
+    and removed the lookup. Copying the path through would emit a 3.4 config
     that fails validation, and quietly substituting a number would change the
     physics without telling the user. Edge case: a numeric ``albedo_pl`` is
     unaffected and must still be copied verbatim.
@@ -962,7 +1147,7 @@ def test_clean_spider_config_warns_only_about_legacy_observe_synthesis():
 
 
 def test_grid_axis_renames():
-    """Grid axis table names map to 3.0 Config paths and config_version is set."""
+    """Grid axis table names map to 3.4 Config paths and config_version is set."""
     grid = {
         'version': '2.0',
         'output': 'g/',
@@ -981,7 +1166,7 @@ def test_grid_axis_renames():
         'delivery.elements.SH_ratio': {'method': 'direct', 'values': [1, 2]},
     }
     out, report = mig.translate_grid(grid)
-    assert out['config_version'] == '3.0'
+    assert out['config_version'] == '3.4'
     assert 'planet.elements.H_budget' in out
     assert 'planet.elements.S_budget' in out
     assert 'outgas.fO2_shift_IW' in out  # unchanged axis
@@ -991,13 +1176,13 @@ def test_grid_axis_renames():
 
 
 def test_translated_key_outside_the_schema_is_refused_by_name(monkeypatch):
-    """A 3.0 path the translation emits but the schema lacks stops the migration and is named."""
+    """A 3.4 path the translation emits but the schema lacks stops the migration and is named."""
     from proteus.config.orphans import UnknownConfigKeyError
 
     monkeypatch.setitem(mig.OVERRIDES, 'planet.mass_totl', 2.0)
     with pytest.raises(UnknownConfigKeyError, match=r'"planet\.mass_totl"') as exc:
         mig.translate(_minimal_spider_v2())
-    assert 'in the migrated 3.0 config' in str(exc.value)
+    assert 'in the migrated 3.4 config' in str(exc.value)
 
 
 def test_main_writes_nothing_when_a_translated_key_is_refused(monkeypatch, tmp_path, capsys):
@@ -1105,7 +1290,7 @@ def test_main_prints_the_left_out_keys(tmp_path, capsys):
 
 @pytest.mark.parametrize('field, value', [('mass', 'heavy'), ('age_ini', [1, 2])])
 def test_wrong_typed_value_is_refused_by_the_schema(field, value, tmp_path):
-    """A 2.0 field holding a value of the wrong type fails 3.0 structuring and nothing is written."""
+    """A 2.0 field holding a value of the wrong type fails 3.4 structuring and nothing is written."""
     import cattrs
 
     v2 = _minimal_spider_v2()
@@ -1151,6 +1336,28 @@ def test_chem_when_maps_to_mode_and_times(module, when, mode, times):
     assert all('can differ' in w for w in online_warnings)
 
 
+def test_agni_solver_keeps_its_2_0_jacobian_and_linesearch_when_migrated():
+    """2.0 finite-differenced the AGNI jacobian at every step with the
+    backtracking linesearch. The 3.4 defaults are Broyden updates with the
+    non-monotone Armijo linesearch, so a migrated config pins broyden off (a
+    new field, through OVERRIDES) and keeps the 2.0 ls_default of 2 (a changed
+    default, which the migration writes out because it differs)."""
+    v3_defaults, _ = _v3()
+    assert v3_defaults['atmos_clim.agni.broyden'] is True
+    assert v3_defaults['atmos_clim.agni.ls_default'] == 3
+    assert mig.OVERRIDES['atmos_clim.agni.broyden'] is False
+
+    v2 = _minimal_spider_v2()
+    flat, _ = _translate(v2)
+    assert flat['atmos_clim.agni.broyden'] is False
+    assert flat['atmos_clim.agni.ls_default'] == 2
+
+    # An explicit 2.0 linesearch still wins over the 2.0 default.
+    v2['atmos_clim']['agni'] = {**v2['atmos_clim'].get('agni', {}), 'ls_default': 1}
+    flat_explicit, _ = _translate(v2)
+    assert flat_explicit['atmos_clim.agni.ls_default'] == 1
+
+
 def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():
     """2.0 always ran VULCAN with vertical advection at updraft_const. The 3.0
     default turns it off, so a migrated config pins it on and keeps a nonzero
@@ -1164,3 +1371,56 @@ def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():
     flat, _ = _translate(v2)
     assert flat['atmos_chem.vulcan.use_vz'] is True
     assert flat['atmos_chem.updraft_const'] == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize('limit', [None, 0.001, 0.1])
+def test_migrate_agni_limit_v2(limit):
+    """The version 2 default of 0.1 bar leaves room above a 0.0001 bar model top."""
+    config = _minimal_spider_v2()
+    agni = config['atmos_clim']['agni']
+    agni['p_top'] = 1e-4
+    if limit is not None:
+        agni['psurf_thresh'] = limit
+    flat, _ = _translate(config)
+    assert flat['atmos_clim.p_top'] == pytest.approx(1e-4, rel=1e-12)
+    assert flat['atmos_clim.agni.psurf_thresh'] == pytest.approx(
+        0.1 if limit is None else limit, rel=1e-12
+    )
+
+
+@pytest.mark.parametrize(
+    'module, setting, warn',
+    [
+        ('agni', None, True),
+        ('agni', False, False),
+        ('agni', True, False),
+        ('janus', None, False),
+        ('grid', None, True),
+        ('grid', False, False),
+    ],
+)
+def test_continuum_notice(tmp_path, capsys, module, setting, warn):
+    """The notice follows the output path unless the file sets the flag or uses JANUS."""
+    src = tmp_path / 'old.toml'
+    args = [str(src)]
+    if module == 'grid':
+        args.append('--grid')
+        data = {'ref_config': 'base.toml'}
+        if setting is not None:
+            data['atmos_clim.continua'] = {'method': 'direct', 'values': [setting]}
+    else:
+        data = _minimal_spider_v2()
+        data['atmos_clim'] = {'module': module, 'surf_state': 'skin'}
+        if setting is not None:
+            data['atmos_clim']['continua'] = setting
+    mig._dump_toml(data, src)
+    assert mig.main(args) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith('Wrote ')
+    notices = [i for i, line in enumerate(lines) if 'atmos_clim.continua' in line]
+    assert notices == ([1] if warn else [])
+    if warn:
+        assert lines[1] == (
+            'AGNI now includes the gas continuum by default (atmos_clim.continua), '
+            'so AGNI runs with a spectral file give different results.'
+        )

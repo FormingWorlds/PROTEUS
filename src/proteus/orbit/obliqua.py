@@ -15,7 +15,12 @@ from scipy.interpolate import interp1d
 
 from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import Tides_t
-from proteus.orbit.hansen import padded_k_range_for_evection
+from proteus.orbit.hansen import (
+    HANSEN_LIMIT,
+    kmin_kmax_for_e,
+    padded_k_range_for_evection,
+    response_covers,
+)
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_common import make_julia_converters, make_log_syncer, to_julia_dict
 
@@ -41,6 +46,48 @@ def import_obliqua(dirs: dict):
     jl.seval('using Obliqua')
 
 
+def _join_user_bounds(k_min: int, k_max: int, config: Config) -> tuple[int, int]:
+    """Widen a harmonic range to the integer ``k_min`` and ``k_max`` of the config."""
+    user_min, user_max = config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
+    if isinstance(user_min, int):
+        k_min = min(k_min, user_min)
+    if isinstance(user_max, int):
+        k_max = max(k_max, user_max)
+    return k_min, k_max
+
+
+def _sp1d_checks_harmonics(hf_row: dict, config: Config) -> bool:
+    """Whether ``sp1d`` checks the response: above 0.9, up to the end of the Hansen grid."""
+    e = hf_row['eccentricity']
+    return config.orbit.star_planet_model == 'sp1d' and 0.9 < e <= HANSEN_LIMIT
+
+
+def _star_k_range(hf_row: dict, config: Config) -> tuple:
+    """(s_min, s_max) to pass to Obliqua's 'adaptive' spectrum for the star orbit."""
+    if not _sp1d_checks_harmonics(hf_row, config):
+        return config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
+    return _join_user_bounds(*kmin_kmax_for_e(hf_row['eccentricity']), config)
+
+
+def _warn_short_star_response(hf_row: dict, tides_o: Tides_t, config: Config) -> None:
+    """Report 1 time per run that Obliqua returned fewer harmonics than the star orbit needs."""
+    if tides_o.short_response_warned or not _sp1d_checks_harmonics(hf_row, config):
+        return
+    nmk, e = tides_o.get('planet', 'star').nmk, hf_row['eccentricity']
+    if not response_covers(e, nmk, config.orbit.obliqua.m):
+        tides_o.short_response_warned = True
+        log.warning(
+            'At eccentricity %g the orbit step needs harmonics from k = %d to %d, and some are '
+            'missing in the %d that Obliqua returned (k = %d to %d). The next orbit step repeats '
+            'the tidal response. A restart from this state begins with an approximate orbit step.',
+            e,
+            *kmin_kmax_for_e(e),
+            len(nmk),
+            nmk[:, 2].min(),
+            nmk[:, 2].max(),
+        )
+
+
 def _padded_obliqua_k_range(
     hf_row: dict, interior_o: Interior_t, tides_o: Tides_t, config: Config
 ) -> tuple:
@@ -51,48 +98,26 @@ def _padded_obliqua_k_range(
     is only ever WIDENED by the padding, never narrowed past what the user
     configured.
     """
-    k_min_cfg = config.orbit.obliqua.k_min
-    k_max_cfg = config.orbit.obliqua.k_max
-
-    # In/near evection band, as judged by evolve_orbit_satellite at the end
-    # of its own last call -- internal-only orbit state (see Tides_t's own
-    # docstring), not exported to hf_row.
-    if not tides_o.evection_zone_active:
-        return k_min_cfg, k_max_cfg
-
-    # Padding factor for the look-ahead window
-    padding_factor = float(config.orbit.obliqua.evection_padding_factor)
-    if padding_factor <= 0.0:
-        return k_min_cfg, k_max_cfg
-
-    # Compute the rate of change of eccentricity (de/dt) over the last macro-step
     e_now = float(hf_row['eccentricity_sat'])
-    t_now = float(hf_row['Time'])
-    e_prev = hf_row.get('_obliqua_prev_ecc')
-    t_prev = hf_row.get('_obliqua_prev_time')
+    padding_factor = float(config.orbit.obliqua.evection_padding_factor)
+    if tides_o.evection_zone_active and padding_factor > 0:
+        t_now = float(hf_row['Time'])
+        e_prev = hf_row.get('_obliqua_prev_ecc')
+        t_prev = hf_row.get('_obliqua_prev_time')
+        de_dt_yr = 0.0
+        if e_prev is not None and t_prev is not None and t_now > t_prev:
+            de_dt_yr = (e_now - float(e_prev)) / (t_now - float(t_prev))
+        k_min_pad, k_max_pad = padded_k_range_for_evection(
+            e_now, de_dt_yr, float(interior_o.dt), padding_factor=padding_factor
+        )
+        hf_row['_obliqua_prev_ecc'] = e_now
+        hf_row['_obliqua_prev_time'] = t_now
+    elif e_now > 0.9 and config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
+        k_min_pad, k_max_pad = kmin_kmax_for_e(e_now)
+    else:
+        return config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
 
-    de_dt_yr = 0.0
-    if e_prev is not None and t_prev is not None and t_now > t_prev:
-        de_dt_yr = (e_now - float(e_prev)) / (t_now - float(t_prev))
-
-    # Persist the cursor for the next call
-    hf_row['_obliqua_prev_ecc'] = e_now
-    hf_row['_obliqua_prev_time'] = t_now
-
-    dt_next_yr = float(getattr(interior_o, 'dt', 0.0))
-
-    # Compute the padded k-range for the next macro-step
-    k_min_pad, k_max_pad = padded_k_range_for_evection(
-        e_now, de_dt_yr, dt_next_yr, padding_factor=padding_factor
-    )
-
-    # Enforce user-supplied k_min/k_max
-    if isinstance(k_min_cfg, int):
-        k_min_pad = min(k_min_pad, k_min_cfg)
-    if isinstance(k_max_cfg, int):
-        k_max_pad = max(k_max_pad, k_max_cfg)
-
-    return int(k_min_pad), int(k_max_pad)
+    return _join_user_bounds(k_min_pad, k_max_pad, config)
 
 
 # Config fields that must NOT pass straight through into Obliqua's cfg dict:
@@ -103,16 +128,34 @@ def _padded_obliqua_k_range(
 _OBLIQUA_CFG_EXCLUDE = ('k_min', 'k_max', 'evection_padding_factor', 'verbosity')
 
 
-def _obliqua_module_cfg(config: Config) -> dict:
-    """Build the ``cfg['orbit']['obliqua']`` sub-dict from
-    ``config.orbit.obliqua`` dynamically (via ``attrs.asdict``), so a new
-    config field flows through without this function needing an update.
-    Excludes PROTEUS-only bookkeeping (``_OBLIQUA_CFG_EXCLUDE``) and patches
-    in ``visc_l``/``visc_s`` (from the interior's own log10-viscosity) and
-    ``fluid.sigma_R_inf`` (Obliqua's name for ``sigma_R_factor *
-    sigma_R``). Callers still set their own ``s_min``/``s_max`` (or
-    ``k_min``/``k_max``) and any call-specific keys (``spectrum``,
+def _obliqua_module_cfg(config: Config, module_fluid: str | None = None) -> dict:
+    """Obliqua options for ``cfg['orbit']['obliqua']``, built from ``config.orbit.obliqua``.
+
+    Every config field is copied (``attrs.asdict``), so a new field reaches Obliqua
+    without a change here. Then:
+
+    - the PROTEUS-only fields in ``_OBLIQUA_CFG_EXCLUDE`` are dropped;
+    - ``visc_l`` and ``visc_s`` are added, from the interior's melt and solid viscosity;
+    - ``fluid.sigma_R_factor`` is replaced by ``fluid.sigma_R_inf``
+      (= ``sigma_R_factor * sigma_R``), the name Obliqua reads;
+    - if the fluid model that runs is ``fluid1d-relax``, ``visc_lus`` and ``visc_sus``
+      become infinite, so Obliqua treats the whole interior as one fluid segment.
+
+    The caller adds its own ``s_min``/``s_max`` and call-specific keys (``spectrum``,
     ``store_3D``, ...).
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS config.
+    module_fluid : str, optional
+        Fluid model of this call when it differs from the configured one (the 0-D
+        satellite lookup passes ``'fluid0d'``). Default: the configured model.
+
+    Returns
+    -------
+    dict
+        The Obliqua options.
     """
     obliqua_cfg = asdict(config.orbit.obliqua)
     for key in _OBLIQUA_CFG_EXCLUDE:
@@ -124,7 +167,17 @@ def _obliqua_module_cfg(config: Config) -> dict:
     fluid = obliqua_cfg['fluid']
     fluid['sigma_R_inf'] = fluid.pop('sigma_R_factor') * fluid['sigma_R']
 
+    # fluid1d-relax solves the whole column and classifies the layers itself: one fluid
+    # segment. A call running another fluid model keeps the configured hand-off viscosities.
+    runs = obliqua_cfg['module_fluid'] if module_fluid is None else module_fluid
+    if runs == 'fluid1d-relax':
+        obliqua_cfg['visc_lus'] = obliqua_cfg['visc_sus'] = float('inf')
+
     return obliqua_cfg
+
+
+# Bulk modulus profiles the interior rheology sets for run_obliqua
+_RHEOLOGY_PROFILES = ('bulkd', 'bulk_liq')
 
 
 def run_obliqua(
@@ -138,7 +191,8 @@ def run_obliqua(
     For the satellite perturber, the adaptive k-range window handed to
     Obliqua is padded ahead of where eccentricity is headed over the next
     macro-step while ``tides_o.evection_zone_active`` is set -- see
-    ``_padded_obliqua_k_range``.
+    ``_padded_obliqua_k_range``. For the star perturber above eccentricity
+    0.9 it holds every harmonic of the ``sp1d`` step -- see ``_star_k_range``.
 
     Parameters
     ----------
@@ -161,10 +215,6 @@ def run_obliqua(
     # Calculate axial frequency of rotation
     axial = _jlsca_prec(2 * np.pi / hf_row['axial_period'])
 
-    # Adaptive k-range window passed to Obliqua below
-    s_min_eff = config.orbit.obliqua.k_min
-    s_max_eff = config.orbit.obliqua.k_max
-
     if config.orbit.perturber == 'star':
         log.debug('Running Obliqua for star-planet tides...')
 
@@ -175,6 +225,8 @@ def run_obliqua(
         ecc = _jlsca_float(hf_row['eccentricity'])
         sma = _jlsca_float(hf_row['semimajorax'])
         M_pert = _jlsca_float(hf_row['M_star'])
+
+        s_min_eff, s_max_eff = _star_k_range(hf_row, config)
 
     elif config.orbit.perturber == 'satellite':
         log.debug('Running Obliqua for satellite-planet tides...')
@@ -197,9 +249,34 @@ def run_obliqua(
             f'got {config.orbit.perturber!r}'
         )
 
-    # Copy arrays
-    arr_keys = ('density', 'visc', 'shear', 'bulk', 'phi', 'mass', 'radius')
+    # The interior rheology ('nur' or 'kervazo') sets every modulus profile Obliqua takes;
+    # the one-phase Kervazo fits leave the two-phase ones at zero
+    missing = [k for k in _RHEOLOGY_PROFILES if getattr(interior_o, k, None) is None]
+    if missing:
+        UpdateStatusfile(dirs, 26)
+        raise ValueError(
+            f'Obliqua needs the {", ".join(missing)} profile of the interior, which '
+            "interior_energetics.rheology_elastic_prf = 'nur' or 'kervazo' sets"
+        )
+
+    # Copy the interior arrays
+    arr_keys = (
+        'density',
+        'visc',
+        'bulk_visc',
+        'shear',
+        'bulk',
+        *_RHEOLOGY_PROFILES,
+        'phi',
+        'perm',
+        'mass',
+        'radius',
+    )
     lov = {k: np.array(getattr(interior_o, k), copy=True, dtype=float) for k in arr_keys}
+    # Obliqua takes the melt volume fraction (porosity) as phi; the interior's phi is by mass
+    porosity = getattr(interior_o, 'porosity', None)
+    if porosity is not None:
+        lov['phi'] = np.array(porosity, copy=True, dtype=float)
 
     # Reverse arrays if using SPIDER
     #  Such that i=0 is at the CMB
@@ -237,6 +314,8 @@ def run_obliqua(
     spectrum = 'legacy' if config.orbit.star_planet_model == 'sp0d' else 'adaptive'
 
     # Create configuration dictionary for Obliqua
+    obliqua_cfg = _obliqua_module_cfg(config)
+
     cfg = {
         'title': 'PROTEUS_run_' + str(round(hf_row['Time'])),
         'params': {
@@ -247,7 +326,7 @@ def run_obliqua(
         },
         'orbit': {
             'obliqua': {
-                **_obliqua_module_cfg(config),
+                **obliqua_cfg,
                 'spectrum': spectrum,
                 's_min': s_min_eff,
                 's_max': s_max_eff,
@@ -271,14 +350,15 @@ def run_obliqua(
         rho = lov['density']
         radius = lov['radius']
         visc = lov['visc']
+        bulk_visc = lov['bulk_visc']
         shear = lov['shear']
         bulk = lov['bulk']
         phi = lov['phi']
+        bulkd = lov['bulkd']
+        bulk_liq = lov['bulk_liq']
 
-        # Add permeability and drained bulk modulus and limit porosity
-        perm = jl.Obliqua.interior.get_permeability(phi, cfg)
-        perm, phi = jl.Obliqua.interior.limit_porosity(perm, phi, cfg)
-        bulkd = jl.Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
+        # Permeability from the interior; apply Obliqua's porosity limit
+        perm, phi = jl.Obliqua.interior.limit_porosity(lov['perm'], phi, cfg)
 
         # Run Obliqua to get tidal heating profile and love number
         power_prf, power_blk, nmk, sigma, LNk = jl.Obliqua.run_tides(
@@ -290,9 +370,11 @@ def run_obliqua(
             rho,
             radius,
             visc,
+            bulk_visc,
             shear,
             bulk,
             bulkd,
+            bulk_liq,
             phi,
             perm,
             cfg,
@@ -322,6 +404,8 @@ def run_obliqua(
     storage.nmk = np.vstack(nmk).astype(int)
     storage.sigma = np.asarray(sigma, dtype=float)
     storage.LNk = np.asarray(LNk, dtype=complex)
+    if config.orbit.perturber == 'star':
+        _warn_short_star_response(hf_row, tides_o, config)
 
     # Logging
     sync_log_files(dirs['output'])
@@ -372,10 +456,24 @@ def lookup_from_interior(dirs: dict, config: Config):
         rho = _jlarr(density_full[1:])
 
         radius = _jlarr(np.array(d['radius'], copy=True, dtype=float))
-        visc = _jlarr(np.array(d['visc'], copy=True, dtype=float))
+        visc_np = np.array(d['visc'], copy=True, dtype=float)
+        visc = _jlarr(visc_np)
+        # bulk viscosity from the file, else eta / phi
+        if 'bulk_visc' in d:
+            bulk_visc = _jlarr(np.array(d['bulk_visc'], copy=True, dtype=float))
+        else:
+            bulk_visc = _jlarr(visc_np / (np.array(d['phi'], dtype=float) + 1e-15))
         shear = _jlarr(np.array(d['shear'], copy=True, dtype=float))
         bulk = _jlarr(np.array(d['bulk'], copy=True, dtype=float))
         phi = _jlarr(np.array(d['phi'], copy=True, dtype=float))
+
+    # The lookup runs the 0-D models below, which segment the interior by viscosity, so the
+    # configured hand-off viscosities apply even when the run itself uses fluid1d-relax
+    obliqua_cfg = _obliqua_module_cfg(config, module_fluid='fluid0d')
+    # solid0d reads only the shear modulus and viscosity, fluid0d only the density and
+    # radius: the drained and melt bulk moduli and the permeability stay zero
+    n_lay = len(np.atleast_1d(d['phi']))
+    bulkd, bulk_liq, perm = (_jlarr(np.zeros(n_lay)) for _ in range(3))
 
     # Create configuration dictionary for Obliqua
     cfg = {
@@ -388,7 +486,7 @@ def lookup_from_interior(dirs: dict, config: Config):
         },
         'orbit': {
             'obliqua': {
-                **_obliqua_module_cfg(config),
+                **obliqua_cfg,
                 'store_3D': False,
                 'enforce_ec': False,
                 'optimize_scales': False,
@@ -422,11 +520,6 @@ def lookup_from_interior(dirs: dict, config: Config):
 
     # Calculate heating using obliqua
     try:
-        # Add permeability and drained bulk modulus and limit porosity
-        perm = jl.Obliqua.interior.get_permeability(phi, cfg)
-        perm, phi = jl.Obliqua.interior.limit_porosity(perm, phi, cfg)
-        bulkd = jl.Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
-
         # Run Obliqua to get tidal heating profile and love number
         power_prf, power_blk, nmk, sigma, LNk = jl.Obliqua.run_tides(
             omega,
@@ -437,9 +530,11 @@ def lookup_from_interior(dirs: dict, config: Config):
             rho,
             radius,
             visc,
+            bulk_visc,
             shear,
             bulk,
             bulkd,
+            bulk_liq,
             phi,
             perm,
             cfg,

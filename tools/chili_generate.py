@@ -1,37 +1,29 @@
 #!/usr/bin/env python3
 """Generate the CHILI intercomparison configs from the tutorial configs.
 
-The tutorial configs are the base of the CHILI cases:
-``input/tutorials/tutorial_earth.toml`` and
-``input/tutorials/tutorial_venus.toml`` hold the Earth and Venus setups
-of the protocol, except the redox state, which they set to IW+2, and the
-stop rule. This script derives every case config from them by applying
-only the deltas listed in ``CASE_DELTAS`` below and the protocol's redox
-state and stop rule, so the generated cases and the tutorials cannot
-drift apart in any other field; the grid specs sweep the ``GRID_AXES``.
-The standalone grid configs under ``input/tutorials/chili_grid/`` are not
-generated and hold the protocol values by hand. The unit tests in
-``tests/tools/test_chili_generate.py`` enforce that contract: each
-generated config must equal its tutorial base on every field outside its
-delta list, the grid axes must match the standalone grid configs, every
-CHILI config must carry the default stop block plus ``PROTOCOL_STOP``,
-and the committed files under ``input/chili/intercomp/`` must equal a
-fresh regeneration.
+Each case starts from the Earth or Venus tutorial. The generator applies
+``CASE_DELTAS``, the protocol redox state and stop rule, and ``RUN_SETTINGS``.
+``PROTOCOL_ATMOSPHERE`` sets the number of levels, top pressure and conduction.
+``PROTOCOL_ESCAPE`` sets the escape scheme, reservoir, Hill limit and tidal factor.
+The grid files vary the inventories in ``GRID_AXES``. The tests compare the
+generated cases with their tutorials and the grid axes with the standalone
+configs in ``input/tutorials/chili_grid/``.
 
 Cases
 -----
 - ``earth.toml`` / ``venus.toml``: tutorial configs with the output
-  path, the protocol's redox state and the protocol's stop rule set.
+  path, redox state, stop rule, run settings and the atmosphere and
+  escape settings of the protocol.
 - ``earth.grid.toml`` / ``venus.grid.toml``: ``proteus grid`` specs
   sweeping the protocol H and C inventories around the nominal cases.
 - ``tr1b.toml`` / ``tr1e.toml`` / ``tr1a.toml``: TRAPPIST-1 b, e, and
   alpha (protocol Table 4), derived from the Earth base with the
-  TRAPPIST star and orbit deltas and the protocol's redox state and
-  stop rule. Escape is disabled in these cases: ZEPHYRUS pairs only
-  with the Spada evolution tracks, and a 0.09 M_sun star needs the
-  Baraffe tracks, so the escape treatment for the TRAPPIST cases awaits
-  a protocol decision. The configs are generated for completeness;
-  their runs are validated separately.
+  TRAPPIST star and orbit deltas, the protocol's redox state and stop
+  rule, and ``RUN_SETTINGS``. Escape is disabled in these cases:
+  ZEPHYRUS pairs only with the Spada evolution tracks, and a 0.09 M_sun
+  star needs the Baraffe tracks, so the escape treatment for the
+  TRAPPIST cases awaits a protocol decision. The configs are generated
+  for completeness; their runs are validated separately.
 
 Usage
 -----
@@ -53,8 +45,8 @@ TUTORIALS = os.path.join(ROOT, 'input', 'tutorials')
 OUTDIR = os.path.join(ROOT, 'input', 'chili', 'intercomp')
 
 # Per-case deltas applied on top of the tutorial base config. Keys are dotted config
-# paths; every path listed here, and the redox state and stop rule that ``case_deltas``
-# adds for all cases, is exempt from the equality contract with the tutorial base.
+# paths; every path listed here, and the redox state, stop rule and ``RUN_SETTINGS`` that
+# ``case_deltas`` adds for all cases, is exempt from the equality contract with the tutorial base.
 CASE_DELTAS: dict[str, dict] = {
     # Nominal cases: the tutorials at the protocol's redox state, written
     # to the intercomparison output folders.
@@ -138,6 +130,32 @@ PROTOCOL_STOP = {
     'params.stop.clock.enabled': False,
 }
 
+# The generated cases retain these settings from the submitted CHILI runs
+# but include the gas continuum that those runs omitted.
+RUN_SETTINGS = {
+    'atmos_clim.spectral_bands': '48',
+    'atmos_clim.spectral_group': 'Dayspring',
+    'interior_energetics.aragog.separation_buoyancy': 'solid',
+}
+
+# The atmosphere of the submitted runs: their grid, since the tutorials now reach 1e-10 bar,
+# and no conduction, which AGNI now has on by default.
+PROTOCOL_ATMOSPHERE = {
+    'atmos_clim.num_levels': 45,
+    'atmos_clim.p_top': tomlkit.value('1e-4'),
+    'atmos_clim.agni.conduction': False,
+    'atmos_clim.agni.psurf_thresh': 0.1,
+}
+
+# The escape of the submitted runs: the "el" scheme with its defaults written out,
+# since the PROTEUS default is the dispatcher.
+PROTOCOL_ESCAPE = {
+    'escape.reservoir': 'outgas',
+    'escape.hill_clamp': True,
+    'escape.zephyrus.scheme': 'el',
+    'escape.zephyrus.tidal': False,
+}
+
 # Protocol H and C inventory axes [kg] for the grid sweeps. The
 # standalone per-case grid configs under input/tutorials/chili_grid/
 # carry exactly these values; the lockstep test compares the two.
@@ -164,7 +182,18 @@ def _set_dotted(doc, dotted: str, value) -> None:
     for k in keys[:-1]:
         node = node.setdefault(k, tomlkit.table())
     # A fresh item per document: tomlkit moves a replaced line's comment onto the item.
+    new = keys[-1] not in node
     node[keys[-1]] = copy.deepcopy(value)
+    # A new key takes the indent of the keys of its table; the root and a split table
+    # have no body.
+    body = getattr(node.value, 'body', None)
+    if new and body:
+        items = [v for k, v in body if k is not None and k.key != keys[-1]]
+        plain = [
+            v for v in items if not isinstance(v, (tomlkit.items.Table, tomlkit.items.AoT))
+        ]
+        if plain:
+            node.item(keys[-1]).trivia.indent = plain[-1].trivia.indent
 
 
 def _format_stop_block(text: str, name: str) -> str:
@@ -218,18 +247,27 @@ def _format_stop_block(text: str, name: str) -> str:
 
 
 def case_deltas(name: str) -> dict:
-    """Deltas of case ``name``: its ``CASE_DELTAS`` entries and the protocol's redox state and stop rule.
+    """Deltas of case ``name``: ``CASE_DELTAS``, the protocol's redox state, stop rule,
+    atmosphere grid and escape scheme, and ``RUN_SETTINGS``.
 
     Raises
     ------
     ValueError
-        If the case lists a redox state or a stop key of its own.
+        If the case lists a redox state, a stop key or a ``RUN_SETTINGS`` key of its own.
     """
     deltas = CASE_DELTAS[name]['set']
-    protocol = {'outgas.fO2_shift_IW': PROTOCOL_FO2_SHIFT_IW, **PROTOCOL_STOP}
+    protocol = {
+        'outgas.fO2_shift_IW': PROTOCOL_FO2_SHIFT_IW,
+        'planet.fO2_source': 'user_constant',
+        **PROTOCOL_STOP,
+        **RUN_SETTINGS,
+        **PROTOCOL_ATMOSPHERE,
+        **PROTOCOL_ESCAPE,
+    }
     if clash := sorted(set(deltas) & set(protocol)):
         raise ValueError(
-            f'{name}: PROTOCOL_FO2_SHIFT_IW and PROTOCOL_STOP set {clash} for all cases'
+            f'{name}: PROTOCOL_FO2_SHIFT_IW, PROTOCOL_STOP, RUN_SETTINGS, PROTOCOL_ATMOSPHERE and '
+            f'PROTOCOL_ESCAPE set {clash} for all cases'
         )
     return {**deltas, **protocol}
 

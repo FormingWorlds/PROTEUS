@@ -106,13 +106,15 @@ from proteus.orbit.orbit import (
     sp0d,
     sp1d,
 )
-from proteus.utils.constants import AU, const_G, secs_per_year
+from proteus.utils.constants import AU, M_sun, const_G, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 # Minimal config stand-in exposing only config.orbit.solver, for tests that
 # call sp0d/sp1d directly (not through evolve_orbit_star's dispatch).
-_SOLVER_CONFIG = cast(Any, SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver())))
+_SOLVER_CONFIG = cast(
+    Any, SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(), module=None))
+)
 
 # Finite-difference step for probing sp0d's instantaneous ODE right-hand
 # side. Must be small enough that even a ~32x-faster-evolving case (e.g.
@@ -188,7 +190,7 @@ def test_sp0d_de_dt_is_linear_in_eccentricity():
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16():
+def test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16(validation_plot):
     """Pin sp0d's de/dt against Driscoll and Barnes (2015)
     Astrobiology 15, 739, DOI 10.1089/ast.2015.1325, Eq. 16.
     (arXiv:1509.07452.)
@@ -199,9 +201,8 @@ def test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16():
 
     with the paper convention Im(k2) < 0 for tidal dissipation (the
     paper's Eq. 4 makes -Im(k2) the positive dissipation efficiency).
-    The PROTEUS source uses positive Imk2 in its calling convention, so
-    the formula evaluated with Imk2 = +1 here returns a positive de/dt;
-    documented as a known-sign-convention item in the source docstring.
+    This test supplies ``Imk2 = +1`` directly to ``sp0d``, so Eq. 16
+    gives a positive rate. No tidal module supplies the test input.
 
     Discriminating evaluation point: Imk2 = Mst = Rpl = Mpl = 1 (SI
     units), a = 2, e = 0.5, with the real ``const_G`` (sp0d always
@@ -212,22 +213,45 @@ def test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16():
     See ``docs/Validation/orbit/orbit.md`` for the validation registry
     entry.
     """
-    _, val = _sp0d_instantaneous_rates(sma=2.0, ecc=0.5, **_UNIT_SYS)
-    expected = (21.0 / 2.0) * const_G**0.5 * 0.5 / (2.0**6.5)
+    a_case, e_case = 2.0, 0.5
+
+    def eq16(a, power=6.5):
+        return (21.0 / 2.0) * const_G**0.5 * e_case / a**power
+
+    _, val = _sp0d_instantaneous_rates(sma=a_case, ecc=e_case, **_UNIT_SYS)
+    expected = eq16(a_case)
     assert val == pytest.approx(expected, rel=1e-3)
     # Exponent-error guard: an off-by-one in the semi-major-axis
     # exponent puts the result far outside the finite-difference noise
     # floor. Check a**5 (way too big) AND a**7 (too small), the two
     # closest neighbouring exponents.
-    wrong_a5 = (21.0 / 2.0) * const_G**0.5 * 0.5 / (2.0**5)
-    wrong_a7 = (21.0 / 2.0) * const_G**0.5 * 0.5 / (2.0**7)
+    wrong_a5 = eq16(a_case, 5)
+    wrong_a7 = eq16(a_case, 7)
     assert abs(val - wrong_a5) / expected > 1.0
     assert abs(val - wrong_a7) / expected > 0.1
-    # Sign guard: under the PROTEUS calling convention (positive Imk2)
-    # the RHS is positive. A flip would fail this. Note: this does NOT
-    # certify the convention matches Driscoll and Barnes; see source
-    # docstring.
+    # For the test input Imk2 = +1, Eq. 16 gives a positive rate.
     assert val > 0.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        sma = np.linspace(1.0, 4.0, 13)
+        code = [_sp0d_instantaneous_rates(sma=a, ecc=e_case, **_UNIT_SYS)[1] for a in sma]
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.plot(sma, code, label='sp0d, finite difference')
+        ax.plot(sma[::3], eq16(sma[::3]), 's', mfc='none', ms=9, label='Eq. 16, $a^{-13/2}$')
+        ax.plot(sma, eq16(sma, 5), '--', label='$a^{-5}$')
+        ax.plot(sma, eq16(sma, 7), ':', label='$a^{-7}$')
+        ax.plot([a_case], [val], 'o', zorder=3, label='Asserted value at $a$ = 2')
+        ax.set_xscale('log')
+        ax.set_yscale('log')
+        ax.set_xlabel('$a$ [m], unit system of the test')
+        ax.set_ylabel('$de/dt$ [s$^{-1}$]')
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'orbit_sp0d_de_dt')
 
 
 @pytest.mark.physics_invariant
@@ -261,9 +285,7 @@ def test_sp0d_de_dt_inverse_planet_mass_dependence():
     )
     ratio = val_light / val_heavy
     assert ratio == pytest.approx(3.0, rel=1e-3)
-    # Monotonicity guard: heavier planet always damps slower under
-    # inverse-Mpl. A regression that put Mpl in the numerator would
-    # flip the inequality.
+    # With Imk2 = +1, eccentricity grows more slowly for the heavier planet.
     assert val_heavy < val_light
 
 
@@ -352,6 +374,18 @@ def _make_hf_row(
         # these tests don't need a full config.interior_struct stand-in.
         'core_density': 5500.0,
     }
+
+
+@pytest.mark.physics_invariant
+def test_sp0d_negative_imk2_reduces_eccentricity_and_semimajor_axis():
+    """A negative Imk2 damps eccentricity and shrinks the orbit of a close-in planet."""
+    a0, e0 = 0.02 * AU, 0.1
+    hf_row = _make_hf_row(sma_m=a0, ecc=e0, Imk2=-1e-3, M_star=0.1 * M_sun)
+
+    sp0d(hf_row, dt=1e3, config=_SOLVER_CONFIG)
+
+    assert 0 < hf_row['eccentricity'] < e0
+    assert 0 < hf_row['semimajorax'] < a0
 
 
 @pytest.mark.physics_invariant
@@ -662,7 +696,7 @@ def test_sp1d_zero_dissipation_is_an_exact_fixed_point(_fast_hansen_table):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_sp1d_conserves_total_angular_momentum(_fast_hansen_table):
+def test_sp1d_conserves_total_angular_momentum(_fast_hansen_table, validation_plot):
     """Physical law (not specific to Driscoll & Barnes or any single
     paper): for an isolated two-body system with only internal tidal
     torques, total angular momentum (planet spin + orbital) is
@@ -676,6 +710,7 @@ def test_sp1d_conserves_total_angular_momentum(_fast_hansen_table):
     """
     hf_row = _make_sp1d_hf_row(ecc=0.3)
     am_before = _sp1d_total_am(hf_row)
+    parts_before = _sp1d_spin_and_orbital_am(hf_row)
     tides_o = _make_planet_star_tides(-0.01 - 0.02j)
 
     sp1d(hf_row, tides_o, dt=1e5, config=_SOLVER_CONFIG)
@@ -687,10 +722,35 @@ def test_sp1d_conserves_total_angular_momentum(_fast_hansen_table):
     am_after = _sp1d_total_am(hf_row)
     assert am_after == pytest.approx(am_before, rel=1e-6)
 
+    def figure():
+        import matplotlib.pyplot as plt
+
+        parts_after = _sp1d_spin_and_orbital_am(hf_row)
+        x = np.arange(3)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.bar(
+            x - 0.2,
+            [parts_before[0], parts_before[1], am_before],
+            width=0.4,
+            label='Before the step',
+        )
+        ax.bar(
+            x + 0.2, [parts_after[0], parts_after[1], am_after], width=0.4, label='After 1e5 yr'
+        )
+        ax.set_xticks(x, ['Spin', 'Orbit', 'Total'])
+        ax.set_yscale('log')
+        ax.set_ylim(1e33, 1e42)
+        ax.set_ylabel('$L$ [kg m$^2$ s$^{-1}$]')
+        ax.legend(loc='upper left')
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'orbit_sp1d_total_angular_momentum')
+
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_sp1d_spin_am_gain_matches_orbital_am_loss(_fast_hansen_table):
+def test_sp1d_spin_am_gain_matches_orbital_am_loss(_fast_hansen_table, validation_plot):
     """A more targeted phrasing of the same conservation law above,
     needed because the planet's spin AM is ~1e-6 of the total system
     AM at these masses (Earth-like planet, Sun-like star): a bug
@@ -723,11 +783,33 @@ def test_sp1d_spin_am_gain_matches_orbital_am_loss(_fast_hansen_table):
     # (a near-zero step would make the ratio numerically meaningless).
     assert abs(d_spin) > 1e30
     assert abs(d_orb) > 1e30
-    assert d_spin == pytest.approx(-d_orb, rel=5e-2)
+    rtol = 5e-2
+    assert d_spin == pytest.approx(-d_orb, rel=rtol)
     # Sign guard: spin gains AM (planet spins up) exactly as the
     # orbit loses it during circularization.
     assert d_spin > 0.0
     assert d_orb < 0.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        # The orbital loss is not drawn: it is 1.7e-7 of the orbital AM, so the
+        # solver tolerance moves it by about 0.4 %, above the stale-check limit.
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.axhspan(
+            d_spin / (1.0 + rtol),
+            d_spin / (1.0 - rtol),
+            alpha=0.15,
+            label='window for the orbital loss',
+        )
+        ax.bar(['Spin gain'], [d_spin], width=0.4)
+        ax.set_ylim(0.0, 1.4 * d_spin)
+        ax.set_ylabel('$\\Delta L$ [kg m$^2$ s$^{-1}$]')
+        ax.legend(loc='upper center')
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'orbit_sp1d_spin_orbit_exchange')
 
 
 @pytest.mark.physics_invariant
@@ -1131,3 +1213,266 @@ def test_parameterized_undersampling_warning_is_confined_to_the_window(caplog, t
     caplog.clear()
     inside = _capture_undersampling_warnings(caplog, 'sigmoid', dt_yr=1.0e4, time_yr=1.05e5)
     assert len(inside) == 1
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('snapshot_hansen_limits')
+@pytest.mark.parametrize('saved', [False, True])
+def test_sp1d_resume_advances_with_the_planet_response(
+    tmp_path, monkeypatch, _fast_hansen_table, saved
+):
+    """Use the planet response before the first resumed star orbit step."""
+    from proteus.orbit.resume import restore_orbit, save_orbit
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_star_planet_config('sp1d')
+    config.interior_energetics = SimpleNamespace(module='aragog')
+    config.orbit.perturber = 'star'
+    config.orbit.planet_satellite_model = None
+    config.orbit.satellite = SimpleNamespace(include_satellite=False)
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua = SimpleNamespace(n=[2])
+    config.params = SimpleNamespace(
+        stop=SimpleNamespace(disint=SimpleNamespace(offset_spin=0, offset_roche=0))
+    )
+    row = dict(
+        _make_sp1d_hf_row(),
+        Time=5000.0,
+        orbital_period=86400.0,
+        M_planet=_SP1D_MPL,
+        M_sat=0.0,
+        semimajorax_sat=0.0,
+        plan_sat_am=0.0,
+        R_obs=_SP1D_RPL,
+        R_xuv=_SP1D_RPL,
+    )
+    interior = _uniform_sphere_interior_for_c_planet()
+    interior.dt = 100.0
+    interior.phi = np.ones(len(interior.density))
+    interior.nlev_s = len(interior.phi)
+    expected = row.copy()
+    reference = _make_planet_star_tides(-0.01 - 0.02j)
+    if saved:
+        reference.dt_yr = 0.25
+        response = reference.get('planet', 'star')
+        response.sigma = np.arange(len(response.nmk), dtype=float)
+        interior.tides = np.full_like(interior.phi, 1e-8)
+        save_orbit(config.orbit, tmp_path, row, reference, interior)
+    evolve_orbit_star(expected, config, {}, reference, interior)
+    calls = []
+
+    def respond(state, dirs, interior, tides, config):
+        """Supply a known spectrum at each call to the external tidal model."""
+        calls.append((state['eccentricity'], state['orbital_period']))
+        tides.interactions[:] = reference.interactions
+        return 0.02
+
+    monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
+    trials = []
+
+    def advance(state, responses, step, cfg):
+        """Record the first trial before the controller adjusts its step."""
+        trials.append(step)
+        return sp1d(state, responses, step, cfg)
+
+    monkeypatch.setattr('proteus.orbit.orbit.sp1d', advance)
+    tides = restore_orbit(config.orbit, tmp_path, row, interior)
+    before = row.copy()
+    run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
+    assert trials[0] == pytest.approx(0.25 if saved else config.orbit.solver.dt0_yr)
+    for key in ('eccentricity', 'semimajorax', 'axial_period'):
+        assert expected[key] != before[key]
+        assert row[key] - before[key] == pytest.approx(
+            expected[key] - before[key], rel=1e-12, abs=0
+        )
+    period = (
+        2 * np.pi * np.sqrt(before['semimajorax'] ** 3 / (const_G * (_SP1D_MST + _SP1D_MPL)))
+    )
+    if not saved:
+        assert calls.pop(0) == pytest.approx((before['eccentricity'], period), rel=1e-12)
+    assert calls == [(row['eccentricity'], row['orbital_period'])]
+    assert not tides.needs_response
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_synchronous_spin_derivative(_fast_hansen_table, monkeypatch):
+    """At synchronism the k = 2 torque slope is its amplitude times -2/scale."""
+    from scipy.integrate import Radau
+
+    n = np.sqrt(const_G * (_SP1D_MPL + _SP1D_MST) / AU**3)
+    row = _make_sp1d_hf_row(axial_period=2 * np.pi / n, sma=AU, ecc=0.9)
+    tides = Tides_t()
+    mode = tides.add('planet', 'star')
+    mode.nmk = np.array([[2, 2, 2]])
+    mode.LNk = np.array([0.3 - 0.02j])
+    _, coeff = hansen_mod.get_all_m_hansen(0.9, 2, 2, 2)
+    amplitude = 1.5 * const_G * _SP1D_MST**2 * _SP1D_RPL**5 / (AU**6 * _SP1D_CPL)
+    expected = -2 * amplitude * 0.02 * coeff[2][0] ** 2 / (1e-4 * n)
+    slopes = []
+    initialise = Radau.__init__
+
+    def record_slope(solver, *args, **kwargs):
+        """Read the spin derivative in s^-1 from the initial Radau Jacobian."""
+        initialise(solver, *args, **kwargs)
+        slopes.append(solver.J[0, 0])
+
+    monkeypatch.setattr(Radau, '__init__', record_slope)
+    sp1d(row, tides, dt=1e-5, config=_SOLVER_CONFIG)
+    assert expected < 0
+    np.testing.assert_allclose(slopes, [expected], rtol=1e-6, atol=0)
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_rate_budget_preserves_stationary_orbit(_fast_hansen_table, monkeypatch, caplog):
+    """A star tide with zero lag stays stationary when Radau exhausts its budget."""
+    from proteus.orbit import common
+
+    row = _make_sp1d_hf_row()
+    before = row.copy()
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 8)
+    sp1d(row, _make_planet_star_tides(0j), dt=1e5, config=_SOLVER_CONFIG)
+    assert any('sp1d' in s and 'LSODA' in s for s in caplog.messages)
+    for key in ('eccentricity', 'semimajorax', 'axial_period'):
+        assert row[key] == pytest.approx(before[key], rel=1e-14)
+
+
+def test_sp1d_requires_both_obliqua_orders_above_090(monkeypatch):
+    """Above e = 0.9 sp1d rejects an Obliqua response without the order-two modes.
+
+    The planet orbit gets the same coverage check as a satellite orbit, so a
+    missing harmonic raises instead of truncating the Hansen sum.
+    """
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_k_range_table(np.array([0.91, 0.95]))
+    n = np.sqrt(const_G * (_SP1D_MPL + _SP1D_MST) / AU**3)
+    row = _make_sp1d_hf_row(axial_period=2 * np.pi / n, sma=AU, ecc=0.92)
+    before = dict(row)
+    tides = Tides_t()
+    mode = tides.add('planet', 'star')
+    mode.nmk = np.array([(2, 0, k) for k in range(1433)])
+    mode.LNk = np.full(len(mode.nmk), -1.0e-3j)
+    config = cast(
+        Any,
+        SimpleNamespace(
+            orbit=SimpleNamespace(
+                solver=OrbitSolver(), module='obliqua', obliqua=SimpleNamespace(m=[0, 2])
+            )
+        ),
+    )
+    with pytest.raises(
+        hansen_mod.HansenResponseError, match='Incomplete tidal response at eccentricity 0.92'
+    ):
+        sp1d(row, tides, dt=1e-5, config=config)
+    assert row == before
+    checked = set()
+    # Without order two in the configuration the same spectrum is complete.
+    config.orbit.obliqua.m = [0]
+    hansen_mod.check_tidal_response(0.92, [(mode.nmk, checked)], config.orbit)
+    assert len(checked) == 1  # the covered grid interval is cached
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_restart_above_090_repeats_the_run(tmp_path, monkeypatch, caplog):
+    """A stop and a restart at eccentricity 0.92 give the same second step to the last bit.
+
+    The spectrum follows the pinned Obliqua: without bounds it returns k = 0 to 391
+    for order 0 and -121 to 540 for order 2, too few for the orbit step.
+    """
+    pytest.importorskip('juliacall')
+    from copy import deepcopy
+
+    from proteus.config._orbit import Obliqua
+    from proteus.orbit import obliqua
+    from proteus.orbit.resume import restore_orbit, save_orbit
+    from proteus.orbit.wrapper import _update_tides, run_orbit
+
+    grid = np.array([0.9, 0.92, 0.95])
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_k_range_table(grid)
+    hansen_mod.init_hansen_table(grid, -1432, 1432)
+    config = _make_star_planet_config('sp1d')
+    config.orbit.perturber, config.orbit.module = 'star', 'obliqua'
+    config.orbit.obliqua = Obliqua()
+    config.orbit.planet_satellite_model = None
+    config.orbit.satellite = SimpleNamespace(include_satellite=False)
+    config.params = SimpleNamespace(
+        stop=SimpleNamespace(disint=SimpleNamespace(offset_spin=0, offset_roche=0))
+    )
+    config.interior_energetics = SimpleNamespace(
+        module='aragog',
+        grain_size=1e-3,
+        melt_log10visc=2.0,
+        solid_log10visc=22.0,
+        boundary=SimpleNamespace(core_shear=8e10, core_bulk=1.4e11),
+    )
+    config.interior_struct = SimpleNamespace(core_density=5500.0)
+    interior = _uniform_sphere_interior_for_c_planet()
+    interior.dt = 0.01
+    interior.phi = np.linspace(0.2, 0.7, len(interior.density))
+    interior.nlev_s = len(interior.phi)
+    for key in ('visc', 'bulk_visc', 'shear', 'bulk', 'bulkd', 'bulk_liq', 'perm', 'mass'):
+        setattr(interior, key, np.ones(interior.nlev_s))
+    calls = []
+
+    def run_tides(omega, axial, e, *args):
+        """Return a lag that grows with frequency on the requested harmonics."""
+        options = args[-1]['orbit']['obliqua']
+        low, high = options['s_min'], options['s_max']
+        calls.append((low, high))
+        limits = {0: (0, 391), 2: (-121, 540)}
+        modes = []
+        for m, (first, last) in limits.items():
+            first, last = first if low == 'none' else low, last if high == 'none' else high
+            modes += [(2, m, k) for k in range(first, last + 1)]
+        sigma = np.array([m * axial - k * omega for _, m, k in modes])
+        return interior.phi * 1e-8 * e, 1.0, modes, sigma, -0.01 - 20.0j * sigma
+
+    monkeypatch.setattr(
+        obliqua,
+        'jl',
+        SimpleNamespace(
+            Obliqua=SimpleNamespace(
+                interior=SimpleNamespace(limit_porosity=lambda perm, phi, cfg: (perm, phi)),
+                run_tides=run_tides,
+            )
+        ),
+    )
+    for key in ('_jlarr', '_jlsca_prec', '_jlsca_float', 'to_julia_dict'):
+        monkeypatch.setattr(obliqua, key, lambda value: value)
+    monkeypatch.setattr(obliqua, 'sync_log_files', lambda folder: [])
+    dirs = {'output': str(tmp_path), 'output/data': str(tmp_path)}
+    row = dict(
+        _make_sp1d_hf_row(sma=0.2 * AU, ecc=0.92),
+        Time=30.0,
+        M_planet=_SP1D_MPL,
+        M_sat=0.0,
+        semimajorax_sat=0.0,
+        plan_sat_am=0.0,
+        R_obs=_SP1D_RPL,
+        R_xuv=_SP1D_RPL,
+    )
+    row['orbital_period'] = (
+        2 * np.pi * np.sqrt(row['semimajorax'] ** 3 / (const_G * (_SP1D_MST + _SP1D_MPL)))
+    )
+    tides = Tides_t()
+    _update_tides(row, config, dirs, tides, interior)
+    run_orbit(row, config, dirs, tides, interior)
+    # The first response covers the step, so Obliqua runs 1 time for each accepted orbit.
+    assert calls == [(-485, 664)] * 2
+    assert 0.9 < row['eccentricity'] < 0.92
+
+    save_orbit(config.orbit, tmp_path, row, tides, interior)
+    resumed_row, resumed = dict(row), deepcopy(interior)
+    resumed.tides = np.full_like(interior.tides, -1.0)
+    restored = restore_orbit(config.orbit, tmp_path, resumed_row, resumed)
+    assert not restored.needs_response and not caplog.messages
+    assert restored.dt_yr == tides.dt_yr
+    np.testing.assert_array_equal(resumed.tides, interior.tides)
+    first = row['eccentricity']
+    run_orbit(row, config, dirs, tides, interior)
+    run_orbit(resumed_row, config, dirs, restored, resumed)
+    assert row['eccentricity'] < first
+    assert resumed_row == row
+    np.testing.assert_array_equal(resumed.tides, interior.tides)

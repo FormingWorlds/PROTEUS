@@ -3,8 +3,8 @@ description: >
   Cross-platform PROTEUS environment setup. Installs Python + Julia, the
   system packages SOCRATES needs, the editable Python submodules, the
   AGNI clone (at the pinned ref), and primes the SOCRATES build + Julia
-  depot + FWL_DATA caches. Exports RAD_DIR, FWL_DATA, AGNI_DIR,
-  JULIA_DEPOT_PATH as workflow env vars.
+  depot (the default ~/.julia) + FWL_DATA caches. Exports RAD_DIR, FWL_DATA and
+  AGNI_DIR as workflow env vars.
 
 inputs:
   python-version:
@@ -276,12 +276,10 @@ runs:
     # ------------------------------------------------------------------
     # 2. Miniforge + conda environment (matches the developer install)
     # ------------------------------------------------------------------
-    # Conda-forge owns SUNDIALS + scikits.odes, which the production
-    # aragog CVODE path requires. Installing via pip would need SUNDIALS
-    # 7.x from source on Linux (apt ships 6.x) and an MPI build on
-    # macOS; conda-forge provides matched binaries on both platforms.
     - name: Set up miniforge + proteus env
       uses: conda-incubator/setup-miniconda@v3
+      env:
+        MAMBA_USE_SHARDED_REPODATA: 'false'  # the shard fetch can stall for hours on macOS
       with:
         miniforge-version: latest
         python-version: ${{ inputs.python-version }}
@@ -290,16 +288,6 @@ runs:
         channel-priority: strict
         auto-activate-base: false
 
-    # Install the conda-side dependencies that need native libraries
-    # (SUNDIALS for CVODE, scikits.odes for the Python bindings). The
-    # rest of PROTEUS installs via pip into the same env in step 8.
-    - name: Install conda dependencies (Linux)
-      if: runner.os == 'Linux'
-      shell: bash -el {0}
-      run: |
-        set -euo pipefail
-        mamba install -n proteus -c conda-forge -y sundials 'scikits.odes>=3.0.0'
-
     # Pin BLAS/LAPACK to the Accelerate build variant in the same
     # solve. The openblas variant drags in llvm-openmp, which loads a
     # second libomp.dylib into the same process as torch's bundled
@@ -307,17 +295,12 @@ runs:
     - name: Install conda dependencies (macOS)
       if: runner.os == 'macOS'
       shell: bash -el {0}
+      env:
+        MAMBA_USE_SHARDED_REPODATA: 'false'
       run: |
         set -euo pipefail
-        mamba install -n proteus -c conda-forge -y sundials 'scikits.odes>=3.0.0' \
+        mamba install -n proteus -c conda-forge -y \
           'libblas=*=*accelerate*' 'liblapack=*=*accelerate*'
-
-    - name: Verify conda dependencies
-      shell: bash -el {0}
-      run: |
-        set -euo pipefail
-        python -c "import scikits.odes; print('scikits.odes OK, version', scikits.odes.__version__)"
-        python -c "import scikits_odes_sundials.cvode as c; from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum; print('CVODE wrapper OK:', c.__file__)"
 
     # Verify the install landed on the intended variant so a channel
     # or solver drift back to openblas fails loudly here instead of
@@ -514,10 +497,10 @@ runs:
         required_files=(
           "$res/spectral_files/Oak/318/Oak.sf"
           "$res/spectral_files/Oak/318/Oak.sf_k"
-          "$res/spectral_files/Dayspring/48/Dayspring.sf"
-          "$res/spectral_files/Dayspring/48/Dayspring.sf_k"
-          "$res/spectral_files/Dayspring/16/Dayspring.sf"
-          "$res/spectral_files/Dayspring/16/Dayspring.sf_k"
+          "$res/spectral_files/Proudspire/64/Proudspire.sf"
+          "$res/spectral_files/Proudspire/64/Proudspire.sf_k"
+          "$res/spectral_files/Proudspire/32/Proudspire.sf"
+          "$res/spectral_files/Proudspire/32/Proudspire.sf_k"
           "$res/stellar_spectra/sun.txt"
           "$res/thermodynamics/H2O.nc"
           "$res/parfiles/h2o-co2_4000-5000.par"
@@ -657,13 +640,19 @@ runs:
         # develop extras so that their tests run in CI rather than skip.
         pip install -e ".[develop,vulcan,atmodeller,inference]"
 
-    # ------------------------------------------------------------------
-    # 8b. Paired-branch submodules (aragog, Zalmoxis). When PROTEUS is on a
-    # feature branch that the submodule also carries, install that submodule
-    # branch editable so it shadows the released fwl-* pulled in by the PROTEUS
-    # install above, and CI exercises the real paired code. main and branches
-    # with no matching submodule branch are untouched and keep the PyPI release.
-    # ------------------------------------------------------------------
+    # The fwl-vulcan wheel holds the package only: VULCAN reads its networks and FastChem
+    # from its git clone, so the clone at the floor tag is installed over the wheel.
+    - name: Install VULCAN from its clone
+      shell: bash -el {0}
+      run: |
+        set -euo pipefail
+        bash tools/get_vulcan.sh --force
+
+    - name: Install Aragog with the CVODE binding
+      shell: bash -el {0}
+      run: bash tools/get_cvode.sh
+
+    # A matching feature branch takes precedence over the installed version.
     - name: Install paired-branch submodules
       shell: bash -el {0}
       run: |
@@ -698,7 +687,7 @@ runs:
                 echo "$name has a matching '$branch' branch; installing it editable to shadow the PyPI release."
                 bash "$script" --force
               elif [ "$rc" -eq 2 ]; then
-                echo "No $name branch named '$branch'; keeping the released $name (PyPI)."
+                echo "No $name branch named '$branch'; keeping the installed $name."
               else
                 echo "ERROR: git ls-remote failed (exit $rc) probing $name for branch '$branch'; refusing to silently keep the PyPI release." >&2
                 exit 1
@@ -714,7 +703,7 @@ runs:
       run: |
         set -euo pipefail
         python - <<'PY'
-        import scikits_odes_sundials.cvode as cvode
+        from aragog.solver import cvode
         from aragog.solver.entropy_solver import _CVODE_AVAILABLE
 
         assert _CVODE_AVAILABLE, 'aragog reports CVODE unavailable (scipy Radau fallback)'
@@ -733,18 +722,44 @@ runs:
         b_ref="$(python tools/_module_pins.py boreas ref)"
         pip install "boreas @ git+${b_url}@${b_ref}"
 
+    # After the last pip install of the action, so no later install can put the wheel back.
+    - name: Verify VULCAN runs from its clone
+      shell: bash -el {0}
+      run: |
+        set -euo pipefail
+        python - <<'PY'
+        import os
+
+        import vulcan.paths as paths
+
+        clone = os.path.realpath(os.path.join(os.environ['GITHUB_WORKSPACE'], 'VULCAN'))
+        src = os.path.realpath(paths.__file__)
+        assert src.startswith(clone + os.sep), f'vulcan imported from {src}, not from {clone}'
+        network = os.path.join(paths.THERMO_DIR, 'CHO_photo_network.txt')
+        assert os.path.isfile(network), f'VULCAN network file missing: {network}'
+        fastchem = os.path.join(paths.FASTCHEM_DIR, 'fastchem')
+        assert os.access(fastchem, os.X_OK), f'FastChem not built: {fastchem}'
+        print('vulcan:', src, '| network:', network, '| fastchem:', fastchem)
+        PY
+
     # ------------------------------------------------------------------
     # 9. FWL_DATA cache + smoke / full data download
     # ------------------------------------------------------------------
 
-    # The key hashes the two PROTEUS-side descriptors (not the fwl-io shared-manifest pins), so a
-    # re-pin in either refreshes the cache (an exact hit never re-saves), and carries the full-data
-    # flavour, so a smoke-only tree never satisfies a full-data restore or the reverse.
-    - name: Cache FWL_DATA
-      uses: actions/cache@v5
+    - name: Read the shared, MORS and PROTEUS data pins
+      id: data-key
+      shell: bash -el {0}
+      run: |
+        fwl-io cache key --provider fwl-io-shared --provider mors --provider proteus --prefix pins-
+        grep -q '^key=pins-.' "$GITHUB_OUTPUT"
+
+    # The key combines the OS, smoke or full data, both PROTEUS manifests and
+    # the installed fwl-io release, dataset paths, extraction rules and checksums.
+    - id: data-cache
+      uses: actions/cache/restore@v5
       with:
         path: ~/fwl_data
-        key: fwl-data-${{ runner.os }}-${{ inputs.full-data }}-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}
+        key: fwl-data-${{ runner.os }}-${{ inputs.full-data }}-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}-${{ steps.data-key.outputs.key }}
         restore-keys: |
           fwl-data-${{ runner.os }}-${{ inputs.full-data }}-
 
@@ -771,7 +786,7 @@ runs:
         download_stellar_spectra(folders=('solar',))
         download_exoplanet_data()
         download_massradius_data()
-        "
+        " 2>&1 | tee "$RUNNER_TEMP/fwl-download.log"
 
     - name: Download full integration data
       if: inputs.full-data == 'true'
@@ -780,7 +795,7 @@ runs:
         FWL_DATA: ${{ env.FWL_DATA }}
       run: |
         set -euo pipefail
-        python - <<'PY'
+        python - <<'PY' 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"
         from proteus.config import read_config_object
         from proteus.utils.data import download_sufficient_data, download_eos_dynamic
 
@@ -800,6 +815,24 @@ runs:
         except Exception as exc:
             print(f'warning: download_eos_dynamic -> {exc}')
         PY
+        # The std-config nightly test reads a PHOENIX spectrum offline; keep its window (Linux only).
+        if [ "$RUNNER_OS" = Linux ]; then python tools/ci_phoenix_window.py 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"; fi
+
+    - name: Check downloads before saving FWL_DATA
+      id: data-ready
+      if: steps.data-cache.outputs.cache-hit != 'true'
+      shell: bash -el {0}
+      run: |
+        if grep -Eq 'warning: download_|Problem when downloading/checking|Failed to download|Could not fetch|Lookup tables at .* are missing|the std-config nightly test will fail' "$RUNNER_TEMP/fwl-download.log"; then
+          echo "::warning::A download failed. Skipping the data cache save."
+        elif [ "$?" -eq 1 ]; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        fi
+    - uses: actions/cache/save@v5
+      if: steps.data-ready.outputs.complete == 'true'
+      with:
+        path: ~/fwl_data
+        key: ${{ steps.data-cache.outputs.cache-primary-key }}
 
     # ------------------------------------------------------------------
     # 10. Final env export so calling jobs see RAD_DIR / FWL_DATA / AGNI_DIR

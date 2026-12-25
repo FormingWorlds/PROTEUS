@@ -13,7 +13,7 @@ execution of simulations to study the effects of tides on planetary orbits.
 - SPIDER (with PETSc), which the installer does not build
   (commands below)
 - `FWL_DATA` and `RAD_DIR` environment variables set
-- Spectral files downloaded (`proteus get spectral -n Dayspring -b 48`)
+- Spectral files downloaded (`proteus get spectral -n Proudspire -b 64`)
 - Solar spectrum downloaded (`proteus get stellar`)
 - Interior data downloaded, including the EOS tables that SPIDER reads
   (`proteus get interiordata --config-path input/tutorials/tutorial_earth_moon.toml`)
@@ -38,6 +38,12 @@ The [optional modules](../How-to/optionalmodules_installation.md) page
 describes each step.
 
 ## Physical setup
+
+This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.
+Keep this setting if you change to [`ps0d`](../Explanations/orbit.md).
+With the default `false`, every interior module reports zero `F_tidal`.
+The satellite distance then stays constant in `ps0d`.
+The planet can still spin faster or slower as its mass distribution changes.
 
 The physical setup for the orbit and tides tutorial involves defining the 
 properties of the planet and its satellite. For the satellite a data file called 
@@ -128,14 +134,17 @@ The config at `input/tutorials/tutorial_earth_moon.toml` sets:
   `MgSiO3_Wolf_Bower_2018_1TPa` EOS tables.
 - **Outgassing**: CALLIOPE partitions the hydrogen, carbon, nitrogen and
   sulfur volatiles (among them H$_2$O, CO$_2$, CO, H$_2$, CH$_4$ and N$_2$)
-  between atmosphere and melt at the fO$_2$ = IW+2 buffer.
+  between atmosphere and melt. A [reference solve](../Explanations/fo2_start.md)
+  at IW+2 and 2173 K sets the oxygen inventory for a fully molten mantle.
+  The oxygen fugacity then follows the available oxygen.
 - **Atmosphere**: AGNI computes the radiative fluxes on a prescribed
   temperature profile (`atmos_clim.agni.solve_energy = false`): a dry adiabat
   from the surface, which is held at the magma temperature
   (`atmos_clim.surf_state = "fixed"`), with condensation above it. It uses
-  Dayspring 48-band correlated-k opacities and real-gas corrections.
-- **Escape**: ZEPHYRUS computes energy-limited mass loss at 20% efficiency,
-  distributing the bulk escape rate across elements proportionally.
+  Proudspire 64-band correlated-k opacities and real-gas corrections.
+- **Escape**: the ZEPHYRUS dispatcher selects the escape regime at each step
+  from the atmosphere column and returns a mass loss rate for each element,
+  at 20% heating efficiency where the rate is energy-limited.
 
 ## Results
 
@@ -149,10 +158,18 @@ The run also writes these plots by itself when it ends. Its Love number
 figure, shown below, holds every snapshot; `proteus plot` draws that figure
 from a sample of 8 snapshots.
 
+!!! note "Settings of the reference run"
+    The results below use a fixed IW+2 offset (`planet.fO2_source = "user_constant"`).
+    The reference run below used the Dayspring spectral file with 48 bands
+    (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
+    and no gas continuum (`atmos_clim.continua = false`).
+    The config sets Proudspire with 64 bands and keeps the continuum, the PROTEUS defaults, so a run of it gives
+    numbers and figures that differ from those below.
+
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time
-(status: *Completed (target time)*), with the mantle still around 22%
-molten ($\Phi \approx 0.22$) rather than fully solidified. Overall, finer 
+(status: *Completed (target time)*), with the mantle still around 7%
+molten ($\Phi \approx 0.07$) rather than fully solidified. Overall, finer 
 time resolution will substantially reduce the jumping behavior in the tidal heating.
 Ultimately, this is beyond the scope of this tutorial, as it would take substantially 
 longer to run. 
@@ -165,9 +182,9 @@ longer to run.
   1.00 AU and 0 (Obliqua evolves the planet-satellite pair; the star-planet
   orbit is not perturbed by it here), so the planet's orbital period holds at
   365.2563 days while its axial (spin) period lengthens from 4.00 h to
-  7.73 h. The satellite's semi-major axis climbs
-  from ~3.5 to ~24.9 Earth radii over the run, with its orbital and axial spin
-  periods rising together from ~9.1 h to ~172 h (in the plotted time range
+  6.76 h. The satellite's semi-major axis climbs
+  from ~3.5 to ~16.8 Earth radii over the run, with its orbital and axial spin
+  periods rising together from ~9.1 h to ~96 h (in the plotted time range
   the two agree to within 0.1%, i.e. it stays tidally locked). Its
   eccentricity, 0.05 at the start, is damped away
   within the first ~20 yr, before the plotted time range.</figcaption>
@@ -176,57 +193,17 @@ longer to run.
 <figure markdown="span">
   ![Global flux budget](../assets/orbit/orbit_tides_fluxes_global.avif#only-light){ width="100%" }
   ![Global flux budget](../assets/orbit/orbit_tides_fluxes_global_dark.avif#only-dark){ width="100%" }
-  <figcaption><b>Global flux budget.</b>
-  Tidal heating (gold) starts at ~5.0 &times; 10<sup>5</sup> W m<sup>-2</sup>,
-  comparable to the net interior/atmosphere flux (orange/grey) at that time,
-  then decreases as the satellite moves away from the planet, first dropping
-  below the runaway-greenhouse (S&ndash;N) limit at t &approx;
-  8.8 &times; 10<sup>4</sup> yr. From there it no longer decays smoothly: it
-  reaches an absolute minimum of ~0.5 W m<sup>-2</sup> near
-  3.5 &times; 10<sup>5</sup> yr, then rises again and changes by up to a
-  factor of ~300 from one output time to the next (see the Love-number figure
-  below), peaking at ~7.8 &times; 10<sup>2</sup> W m<sup>-2</sup> near
-  7.8 &times; 10<sup>5</sup> yr. This peak and the two values of
-  ~500 W m<sup>-2</sup> in the last 10<sup>4</sup> yr each follow a snapshot in
-  which Im(k<sub>22</sub>) is at the cap of the config
-  (`orbit.obliqua.cap_LN = true`). The mantle is still ~22% molten when the run
-  ends at t = 8 &times; 10<sup>5</sup> yr, with tidal heating that swings
-  between ~20 and ~500 W m<sup>-2</sup> over the last 2 &times; 10<sup>4</sup> yr,
-  around the net interior/atmosphere flux (~2.3 &times; 10<sup>2</sup> W
-  m<sup>-2</sup>), rather than having settled into a smoothly decaying
-  solid-tide regime.</figcaption>
+  <figcaption><b>Global flux budget.</b> Tidal heating (gold) starts at ~5.0 &times; 10<sup>5</sup> W m<sup>-2</sup>, comparable to the net interior/atmosphere flux (orange/grey) at that time, then decreases as the satellite moves away from the planet, first dropping below the runaway-greenhouse (S&ndash;N) limit at t &approx; 8.9 &times; 10<sup>4</sup> yr. It falls to a minimum of ~1.0 W m<sup>-2</sup> near 1.7 &times; 10<sup>5</sup> yr and rises by a factor of ~60 at the next output time, then to ~130 W m<sup>-2</sup> at 1.75 &times; 10<sup>5</sup> yr: that jump comes in the snapshot where the layer list of the tidal model turns from a solid base under a fluid mantle into a single solid layer (see the Love-number figure below). After a last rise to ~98 W m<sup>-2</sup> near 2.1 &times; 10<sup>5</sup> yr it drops to ~6 W m<sup>-2</sup> and then decays smoothly, with one step from ~2.1 to ~2.8 W m<sup>-2</sup> near 3.9 &times; 10<sup>5</sup> yr, to ~2 W m<sup>-2</sup> when the run ends at t = 8 &times; 10<sup>5</sup> yr. The mantle is then still ~7% molten, and the tidal heating sits well below the net interior/atmosphere flux, which ranges over ~40 to ~80 W m<sup>-2</sup> in the last 2 &times; 10<sup>4</sup> yr.</figcaption>
 </figure>
 
 <figure markdown="span">
   ![Love number spectrum evolution](../assets/orbit/orbit_tides_lovenumber.avif#only-light){ width="100%" }
   ![Love number spectrum evolution](../assets/orbit/orbit_tides_lovenumber_dark.avif#only-dark){ width="100%" }
-  <figcaption><b>Degree-2 Love number spectrum evolution (Obliqua).</b>
-  The dominant, almost always populated mode is the semidiurnal (n=2, m=2, k=2) tide;
-  its forcing frequency |&sigma;| rises from
-  ~4.9 &times; 10<sup>-4</sup> to ~6.5 &times; 10<sup>-4</sup> rad
-  s<sup>-1</sup> in the first ~10<sup>3</sup> yr and then decreases to
-  ~4.3 &times; 10<sup>-4</sup> rad s<sup>-1</sup> as the planet despins.
-  Both panels show magnitudes.
-  Re(k<sub>22</sub>) is near 0.02 at 10<sup>3</sup> yr and stays below 0.04 while
-  the layer list of the tidal model holds only a fluid layer. It jumps to ~1.4
-  at t &approx; 1.5 &times; 10<sup>5</sup> yr, in the snapshot where the first
-  solid layer appears (&Phi; &approx; 0.69); the forcing frequency changes by
-  0.4% between these two snapshots. From there to 7.6 &times; 10<sup>5</sup> yr
-  it lies mostly between ~0.5 and ~1.4.
-  It exceeds the threshold of the red rings (Re &gt; 1.5)
-  once, at t &approx; 7.9 &times; 10<sup>5</sup> yr, where it peaks at ~3.7.
-  It is negative in 14 snapshots, which get no ring: first at
-  t &approx; 7.2 &times; 10<sup>5</sup> yr, again at
-  7.7 &times; 10<sup>5</sup> yr (its minimum, &minus;3.5), and in 12 of the
-  last 14 snapshots (the last 1.5 &times; 10<sup>4</sup> yr of the run).
-  Im(k<sub>22</sub>) is at the cap (|Im| = 3) in 3 snapshots of the last
-  3.2 &times; 10<sup>4</sup> yr. The magnitude of Im(k<sub>22</sub>) is smallest, 10<sup>-3.5</sup>, near
-  3.4 &times; 10<sup>5</sup> yr, where the tidal heating has its
-  minimum.</figcaption>
+  <figcaption><b>Degree-2 Love number spectrum evolution (Obliqua).</b> The dominant, almost always populated mode is the semidiurnal (n=2, m=2, k=2) tide; its forcing frequency |&sigma;| rises from ~4.9 &times; 10<sup>-4</sup> to ~6.5 &times; 10<sup>-4</sup> rad s<sup>-1</sup> in the first ~10<sup>3</sup> yr and then decreases to ~4.8 &times; 10<sup>-4</sup> rad s<sup>-1</sup> as the planet despins. Both panels show magnitudes. Re(k<sub>22</sub>) is near 0.02 at 10<sup>3</sup> yr and stays below 0.04 while the layer list of the tidal model holds only a fluid layer. It jumps to ~1.3 at t &approx; 1.0 &times; 10<sup>5</sup> yr, in the snapshot where the first solid layer appears (&Phi; &approx; 0.68), and the forcing frequency changes by less than 0.5% between these two snapshots. It stays between ~1.0 and ~1.3 while the solid base lies under the fluid, and once the layer list holds a single solid layer, from t &approx; 1.7 &times; 10<sup>5</sup> yr, it falls from ~0.93 to ~0.39 at the end of the run. It never reaches the threshold of the red rings and is never negative. The magnitude of Im(k<sub>22</sub>) stays below ~0.09 and is smallest, 10<sup>-3.4</sup>, near 1.6 &times; 10<sup>5</sup> yr, next to the minimum of the tidal heating.</figcaption>
 </figure>
 
 ---
 
 **See also:** [Model description](../Explanations/model.md) | [Orbital dynamics](../Explanations/orbit.md) |[Coupling loop](../Explanations/coupling_loop.md) | [Configuration reference](../Reference/config/params.md) | [Output format](../Reference/output.md)
 
- [^cite-spada2013]: Spada, F., Demarque, P., Kim, Y.C. & Sills, A., *[The radius discrepancy in low-mass stars: single versus binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
+[^cite-spada2013]: F. Spada, P. Demarque, Y.-C. Kim, A. Sills, *[The radius discrepancy in low-mass stars: Single versus binaries](https://doi.org/10.1088/0004-637x/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).

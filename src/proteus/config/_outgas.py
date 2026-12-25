@@ -1,8 +1,65 @@
 from __future__ import annotations
 
-from attrs import define, field, validators
+import math
+import sys
+import warnings
+
+from attrs import define, field, fields, validators
 
 from ._converters import none_if_none
+
+# atmodeller names a species by its Hill formula; these PROTEUS gases differ.
+_ATMODELLER_NAME = {'NH3': 'H3N', 'SO2': 'O2S'}
+
+
+def _key(default=None):
+    """An atmodeller catalogue key: a string, or 'none' for None."""
+    return field(
+        default=default,
+        converter=none_if_none,
+        validator=validators.optional(validators.instance_of(str)),
+    )
+
+
+def _drop_solver_mode(value):
+    """Warn on a set outgas.atmodeller.solver_mode and ignore it."""
+    if value not in (None, 'none'):
+        warnings.warn(
+            'outgas.atmodeller.solver_mode is deprecated and ignored: atmodeller 2 has one '
+            'solver; remove the key.',
+            FutureWarning,
+            stacklevel=4,
+        )
+    return None
+
+
+def _atmodeller_keys_known(instance, attribute, value):
+    """With module 'atmodeller', refuse an EOS or solubility key the species does not have.
+
+    The keys are read from the installed atmodeller; without it the check is skipped and
+    the run stops at its import.
+    """
+    if instance.module != 'atmodeller':
+        return
+    try:
+        from atmodeller import get_eos_models, get_solubility_models
+    except ImportError:
+        return
+    for prefix, catalogue in (
+        ('eos', get_eos_models()),
+        ('solubility', get_solubility_models()),
+    ):
+        for f in (f for f in value.__attrs_attrs__ if f.name.startswith(prefix + '_')):
+            key = getattr(value, f.name)
+            gas = f.name.removeprefix(prefix + '_')
+            valid = sorted(
+                k for k in catalogue if k.startswith(_ATMODELLER_NAME.get(gas, gas) + '_')
+            )
+            if key is not None and key not in valid:
+                raise ValueError(
+                    f'outgas.atmodeller.{f.name} = {key!r} is not an atmodeller {prefix} key of '
+                    f'{gas}; valid keys: {valid + ["none"]}'
+                )
 
 
 def _reject_enabled_binodal(instance, attribute, value):
@@ -65,19 +122,16 @@ class Calliope:
     solubility: bool
         Enable solubility of volatiles into melt.
     nguess: int
-        Maximum number of initial-guess samples for the CALLIOPE
-        equilibrium solver. The samples come from a fixed seed, so identical
-        inputs draw the same guesses, and an input that exhausts the samples
-        fails the same way on a rerun. Default 1000.
+        Number of initial guesses in the first search. If CALLIOPE exhausts
+        them without a result, PROTEUS retries once with 10 times this limit.
+        Both searches use seed 42. A fixed-offset search can return a fallback
+        outside an element tolerance. This counts as a result.
     nsolve: int
-        Maximum number of iterations of the CALLIOPE equilibrium
-        solver per call. Default 3000.
+        Limit on function evaluations per root search with fsolve.
     p_guess_max: float
-        Upper bound [bar] of the CALLIOPE Monte-Carlo cold-start surface-
-        pressure draw. Sets where the cold start samples, so raising it helps
-        the solver find a high-pressure (e.g. sub-Neptune) basin faster. It
-        does NOT raise the maximum pressure the solver can accept (CALLIOPE's
-        fixed 1e7 bar box), so it is bounded to (0, 1e7]. Default 1e5.
+        Upper bound [bar] for random partial pressure guesses. This applies
+        to the first draw without a previous solution and to subsequent draws
+        after failed attempts. It does not bound the solution pressure.
     """
 
     include_H2O: bool = field(default=True)
@@ -122,17 +176,28 @@ class Atmodeller:
     solubility laws, and condensation. Replaces CALLIOPE for
     thermodynamically consistent magma-atmosphere equilibrium.
 
+    Each solubility and EOS key must be an atmodeller key of that species
+    (``atmodeller.get_solubility_models()``, ``atmodeller.get_eos_models()``, keyed by
+    the Hill formula, so NH3 is ``H3N_...`` and SO2 is ``O2S_...``); with
+    ``outgas.module = 'atmodeller'`` another key is refused at load.
+
     Attributes
     ----------
     solver_mode : str
-        Root-finding mode: 'robust' (slower compile, better convergence)
-        or 'basic' (faster compile, less robust).
+        Deprecated and ignored: atmodeller 2 has one solver. A set value warns.
     solver_max_steps : int
         Maximum iterations for the root-finder.
     solver_multistart : int
-        Number of random restarts for the root-finder.
+        Maximum number of attempts per solve (atmodeller's ``max_starts``). atmodeller
+        perturbs a start that fails and tries again, up to this many times, so a
+        larger value costs time only on a solve that does not converge at once. A
+        solve that still fails raises.
     include_condensates : bool
-        Enable condensate phases (graphite, etc.) in the equilibrium.
+        Enable condensed phases in the equilibrium: every condensate atmodeller
+        provides for the outgassing elements, which are graphite (C), sulfur (S),
+        water (H2O) and sulfuric acid (H2O4S). Each joins a solve when its elements
+        have budgets; outside the temperature range of its data atmodeller makes it
+        unstable.
     solubility_H2O : str
         Solubility law for H2O. See atmodeller.solubility.library.
     solubility_CO2 : str
@@ -157,29 +222,57 @@ class Atmodeller:
         Real gas EOS for CH4. 'none' = ideal gas.
     eos_CO : str
         Real gas EOS for CO. 'none' = ideal gas.
+    eos_N2 : str
+        Real gas EOS for N2. 'none' = ideal gas.
+    eos_NH3 : str
+        Real gas EOS for NH3 (keys H3N_...). 'none' = ideal gas.
+    eos_S2 : str
+        Real gas EOS for S2. 'none' = ideal gas.
+    eos_SO2 : str
+        Real gas EOS for SO2 (keys O2S_...). 'none' = ideal gas.
+    eos_H2S : str
+        Real gas EOS for H2S. 'none' = ideal gas.
+    eos_O2 : str
+        Real gas EOS for O2. 'none' = ideal gas.
+    eos_He : str
+        Real gas EOS for He. 'none' = ideal gas.
+    eos_Ne : str
+        Real gas EOS for Ne. 'none' = ideal gas.
+    eos_Ar : str
+        Real gas EOS for Ar. 'none' = ideal gas.
+    eos_Kr : str
+        Real gas EOS for Kr. 'none' = ideal gas.
+    eos_Xe : str
+        Real gas EOS for Xe. 'none' = ideal gas.
     """
 
-    solver_mode: str = field(
-        default='robust',
-        validator=validators.in_(('robust', 'basic')),
-    )
+    solver_mode: str | None = field(default=None, converter=_drop_solver_mode)
     solver_max_steps: int = field(default=1024, validator=validators.gt(0))
-    solver_multistart: int = field(default=10, validator=validators.gt(0))
+    solver_multistart: int = field(default=50, validator=validators.gt(0))
     include_condensates: bool = field(default=True)
-    solubility_H2O: str | None = field(default='H2O_peridotite_sossi23', converter=none_if_none)
-    solubility_CO2: str | None = field(default='CO2_basalt_dixon95', converter=none_if_none)
-    solubility_H2: str | None = field(default='H2_basalt_hirschmann12', converter=none_if_none)
-    solubility_N2: str | None = field(default='N2_basalt_dasgupta22', converter=none_if_none)
-    solubility_S2: str | None = field(
-        default='S2_sulfide_basalt_boulliung23', converter=none_if_none
-    )
-    solubility_CO: str | None = field(default='CO_basalt_yoshioka19', converter=none_if_none)
-    solubility_CH4: str | None = field(default='CH4_basalt_ardia13', converter=none_if_none)
-    eos_H2O: str | None = field(default=None, converter=none_if_none)
-    eos_CO2: str | None = field(default=None, converter=none_if_none)
-    eos_H2: str | None = field(default=None, converter=none_if_none)
-    eos_CH4: str | None = field(default=None, converter=none_if_none)
-    eos_CO: str | None = field(default=None, converter=none_if_none)
+    solubility_H2O: str | None = _key('H2O_peridotite_sossi23')
+    solubility_CO2: str | None = _key('CO2_basalt_dixon95')
+    solubility_H2: str | None = _key('H2_basalt_hirschmann12')
+    solubility_N2: str | None = _key('N2_basalt_dasgupta22')
+    solubility_S2: str | None = _key('S2_sulfide_basalt_boulliung23')
+    solubility_CO: str | None = _key('CO_basalt_yoshioka19')
+    solubility_CH4: str | None = _key('CH4_basalt_ardia13')
+    eos_H2O: str | None = _key()
+    eos_CO2: str | None = _key()
+    eos_H2: str | None = _key()
+    eos_CH4: str | None = _key()
+    eos_CO: str | None = _key()
+    eos_N2: str | None = _key()
+    eos_NH3: str | None = _key()
+    eos_S2: str | None = _key()
+    eos_SO2: str | None = _key()
+    eos_H2S: str | None = _key()
+    eos_O2: str | None = _key()
+    eos_He: str | None = _key()
+    eos_Ne: str | None = _key()
+    eos_Ar: str | None = _key()
+    eos_Kr: str | None = _key()
+    eos_Xe: str | None = _key()
 
 
 @define
@@ -189,13 +282,16 @@ class Lavatmos:
     Attributes
     ----------
     T_min: float
-        Minimum surface temperature [K] used by LavAtmos.
+        Lower bound [K] on the surface temperature that LavAtmos uses: the
+        vapourisation runs at max(T_min, T_magma).
     melt_comp_name: str
-        Name of the melt composition file (without extension).
+        Name of the melt composition file, a CSV file without its extension
+        in the `input/lava_compositions` folder of `LAVA_DIR`.
     P_melt: float
         Pressure used for melt activities [bar].
     xatol: float
-        Absolute tolerance for LavAtmos fO2 solve.
+        Absolute tolerance of the LavAtmos fO2 solve, passed to LavAtmos as
+        its `xatol` argument.
     fO2_buffer_model: str
         IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'.
     """
@@ -209,6 +305,137 @@ class Lavatmos:
     )
 
 
+def _real(value) -> bool:
+    """Whether ``value`` is an int or float in the float range, not a bool (TOML ``true``)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return isinstance(value, float) or abs(value) <= sys.float_info.max
+
+
+def _finite_positive(instance, attribute, value):
+    """A finite real number above 0."""
+    if not (_real(value) and math.isfinite(value) and value > 0):
+        raise ValueError(f'{attribute.name} must be a finite number > 0, got {value!r}')
+
+
+def _fraction_open(instance, attribute, value):
+    """A real number in (0, 1)."""
+    if not (_real(value) and 0 < value < 1):
+        raise ValueError(f'{attribute.name} must be a number in (0, 1), got {value!r}')
+
+
+def _delta_open(instance, attribute, value):
+    """outgas.lid_seal.delta_open [m]: None, or a thickness in (0, delta_close]."""
+    if value is None:
+        return
+    if not (_real(value) and 0 < value <= instance.delta_close):
+        raise ValueError(
+            f'delta_open must be None or a number in (0, delta_close = '
+            f'{instance.delta_close}], got {value!r}'
+        )
+
+
+def _phi_open(instance, attribute, value):
+    """outgas.lid_seal.phi_open [1]: None (then phi_close + 0.05 must be below 1), or a number in [phi_close, 1)."""
+    if value is None:
+        if instance.phi_close + PHI_OPEN_BAND >= 1:
+            raise ValueError(
+                f'phi_open = None gives phi_close + {PHI_OPEN_BAND} = '
+                f'{instance.phi_close + PHI_OPEN_BAND}, which must be below 1'
+            )
+        return
+    if not (_real(value) and instance.phi_close <= value < 1):
+        raise ValueError(
+            f'phi_open must be None or a number in [phi_close = {instance.phi_close}, 1), '
+            f'got {value!r}'
+        )
+
+
+def _tau_leak(instance, attribute, value):
+    """A real number > 0 with a finite rate 1/tau_leak; inf allowed, NaN refused."""
+    if not (_real(value) and value > 0 and math.isfinite(1.0 / value)):
+        raise ValueError(
+            f'tau_leak must be a number > 0 with a finite 1/tau_leak (inf allowed), got {value!r}'
+        )
+
+
+def _unit_interval(instance, attribute, value):
+    """A real number in [0, 1]."""
+    if not (_real(value) and 0 <= value <= 1):
+        raise ValueError(f'{attribute.name} must be a number in [0, 1], got {value!r}')
+
+
+def _finite_nonnegative(instance, attribute, value):
+    """A finite real number >= 0."""
+    if not (_real(value) and math.isfinite(value) and value >= 0):
+        raise ValueError(f'{attribute.name} must be a finite number >= 0, got {value!r}')
+
+
+def _phi_solid(instance, attribute, value):
+    """outgas.lid_seal.phi_solid [1]: a real number in (0, phi_close)."""
+    if not (_real(value) and 0 < value < instance.phi_close):
+        raise ValueError(
+            f'phi_solid must be a number in (0, phi_close = {instance.phi_close}), got {value!r}'
+        )
+
+
+PHI_OPEN_BAND = 0.05
+
+
+@define
+class LidSeal:
+    """Volatiles held in the melt under a closed crust (``proteus.outgas.lid_seal``).
+
+    Attributes
+    ----------
+    enabled: bool
+        Whether a crust can seal the melt inventory from the atmosphere.
+    delta_close: float
+        Crust thickness [m] at or above which the seal can close.
+    phi_close: float
+        Melt fraction [1] of the top mesh cell below which the seal can close.
+    delta_open: float or None
+        Crust thickness [m] below which a closed seal opens; `none` means
+        `0.5 delta_close`.
+    phi_open: float or None
+        Top-cell melt fraction [1] at or above which a closed seal opens; `none`
+        means `phi_close + 0.05`.
+    tau_leak: float
+        Relaxation time [yr] of the sealed inventory toward its dissolved
+        equilibrium with the atmosphere, > 0 with a finite rate 1/tau_leak; inf
+        holds it.
+    chi_d: float
+        Degassing efficiency [1] of the melt that reaches the crust (Schaefer &
+        Sasselov (2015)[^cite-schaefer2015], Table 3).
+    crust_rate: float
+        Mass of melt that reaches the crust per year [kg yr-1].
+    phi_solid: float
+        Melt fraction [1] below which a mesh cell counts as crust, and below which
+        the mantle makes no crust.
+    """
+
+    enabled: bool = field(default=False)
+    # Untyped, as orbit.parameterized.sma_final: cattrs would turn a TOML true into 1.0.
+    delta_close = field(default=1e4, validator=_finite_positive)
+    phi_close = field(default=0.3, validator=_fraction_open)
+    delta_open = field(default=None, validator=_delta_open, converter=none_if_none)
+    phi_open = field(default=None, validator=_phi_open, converter=none_if_none)
+    tau_leak = field(default=math.inf, validator=_tau_leak)
+    chi_d = field(default=0.02, validator=_unit_interval)
+    crust_rate = field(default=0.0, validator=_finite_nonnegative)
+    phi_solid = field(default=1e-3, validator=_phi_solid)
+
+    @property
+    def delta_open_value(self) -> float:
+        """Crust thickness [m] below which a closed seal opens."""
+        return 0.5 * self.delta_close if self.delta_open is None else float(self.delta_open)
+
+    @property
+    def phi_open_value(self) -> float:
+        """Top-cell melt fraction [1] at or above which a closed seal opens."""
+        return self.phi_close + PHI_OPEN_BAND if self.phi_open is None else float(self.phi_open)
+
+
 @define
 class Outgas:
     """Outgassing parameters (fO2) and included volatiles.
@@ -218,28 +445,59 @@ class Outgas:
     module: str
         Outgassing module to be used. Choices: 'calliope', 'atmodeller', 'dummy'.
     fO2_shift_IW: float
-        Oxygen fugacity relative to Iron-Wustite [log10 units].
+        Offset from the iron-wüstite buffer [dex]. The default oxygen law
+        (planet.fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') sets
+        the free oxygen budget at this offset in a fully molten mantle at
+        planet.elements.O_seed_T (2173 K). With planet.elements.O_seed_at =
+        'start' or if the reference solve fails, it uses the start state.
+        With an explicit oxygen budget the offset is an initial guess.
+        With planet.fO2_source = 'user_constant' the offset stays fixed.
+        With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio
+        in the melt sets the offset. Dummy outgassing imposes no buffer.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
-        as absent; escape empties a non-noble element whose reachable mass (its total
-        less the mass trapped in the solid) is below it, down to the trapped mass,
-        except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases
-        are exempt.
+        as absent. Escape sets a non-noble element whose reachable mass is below it to its
+        unreachable mass; noble gases are exempt. The steps on which this escape floor is
+        off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in
+        [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes).
+        CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
-        magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model.
+        magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025].
+        Not available yet: `true` is rejected when the config loads.
     T_floor: float
         Temperature floor [K]. The outgassing temperature is clamped to
-        this value from below before the chemistry solve.
+        this value from below for the chemistry solve and the target masses.
+    prevent_desaturation: bool
+        Whether condensed mass leaves the outgassing system for good. With
+        `false`, each solve re-equilibrates the whole inventory, so a condensate can
+        re-vapourise as conditions change. With `true`, the mass held in each
+        `{e}_kg_condensed` reservoir is withheld from the chemistry, from escape and
+        from the desiccation gate, and the reservoir can only grow: a condensed
+        layer can only get thicker. Each condensate's `{X}_cd_activity` is then the
+        saturation of the inventory left in the solve, so it can fall below 1 while
+        its layer is held. Only atmodeller with `outgas.atmodeller.include_condensates`
+        forms condensates: with another backend, or with atmodeller and its
+        condensates off, the flag holds nothing, and a warning at config load says
+        so.
     solver_rtol: float
-        Relative tolerance for the volatile equilibrium solver.
+        Relative tolerance [1] of the CALLIOPE and atmodeller equilibrium
+        solvers. It is also the relative tolerance of the per-element mass
+        closure check that runs after each outgassing step while trapping is on.
     solver_atol: float
-        Absolute tolerance for the volatile equilibrium solver.
+        Absolute tolerance of the equilibrium solvers: CALLIOPE takes it as
+        `xtol` of its root solve, atmodeller as `atol`. Unused by the dummy
+        module.
     trap_mode: str
         Solid-phase volatile trapping during mantle crystallisation.
-        Choices: 'none' (off) and 'front' (F_tl from the drainage of melt
-        across the freezing front the interior solver resolves; needs
-        `interior_energetics.module = 'aragog'`). The disaggregation melt
+        Choices: 'none' (off), 'front' (F_tl from the drainage of melt
+        across the freezing front the interior solver resolves) and 'layers'
+        (every node buries the volatiles of its pore melt when it enters the
+        mush, drains that melt through the nodes above it, and locks what is
+        left when it reaches `trap_phi_min`; the chemistry then dissolves into
+        the melt of the liquid nodes alone, and a node that melts returns what
+        it holds). Both schemes need
+        `interior_energetics.module = 'aragog'`. The disaggregation melt
         fraction that tops the front is `interior_energetics.rfront_loc`,
         the melt fraction of the solver's own rheological transition, not a
         separate field.
@@ -247,9 +505,19 @@ class Outgas:
         Porosity below which a node counts as solid [1]. Needed because
         the density-derived porosity never reaches exactly zero.
     trap_mush_log10visc: float
-        Log10 viscosity of the mush near the solidus [log10(Pa s)],
-        entering the matrix deformation time. Negative selects the
-        default of 20, mid-range of the 18 to 22 the literature allows.
+        Log10 viscosity of the mush matrix [log10(Pa s)], entering the
+        matrix deformation time. A value above zero sets it for every node.
+        Zero or below, the default, takes the viscosity Aragog gives each
+        node, its log-linear blend of the solid and melt viscosities over the
+        rheological transition, so the matrix weakens with melt as the
+        solver's does. The layer scheme compacts each node with its own value; the front
+        scheme takes their harmonic mean over the front, weighted by
+        thickness.
+    trap_mixing: bool
+        Mix the volatiles buried in the mush of the layer scheme with each
+        other and with the magma ocean, with the eddy diffusivity of the
+        interior solver, after the drainage of each step. Off leaves the
+        drainage alone to move them. Used with `trap_mode = 'layers'` only.
     trap_n_front_min: int
         Fewest nodes a freezing front must span before its drainage is
         integrated rather than bounded above.
@@ -292,6 +560,8 @@ class Outgas:
         installation guide. LavAtmos parameters are set in `outgas.lavatmos`.
     lavatmos: Lavatmos
         Parameters for the LavAtmos rock-vapour module.
+    lid_seal: LidSeal
+        Volatiles held in the melt under a closed crust, and their leak.
     """
 
     module: str = field(
@@ -316,10 +586,15 @@ class Outgas:
     solver_rtol: float = field(default=1e-4, validator=validators.gt(0.0))
     solver_atol: float = field(default=1e-6, validator=validators.gt(0.0))
 
+    # Condensed mass removed from the chemistry once formed, so it cannot re-vapourise
+    prevent_desaturation: bool = field(default=False)
+
     # Solid-phase volatile trapping, run before and apart from the chemistry solve,
     # so it sits beside T_floor rather than under [outgas.calliope]. The default
     # 'none' leaves a run as it was without trapping.
-    trap_mode: str = field(default='none', validator=validators.in_(('none', 'front')))
+    trap_mode: str = field(
+        default='none', validator=validators.in_(('none', 'front', 'layers'))
+    )
 
     # Drainage-integral parameters of the front scheme, which computes the
     # trapped melt fraction from the front the interior solver resolves.
@@ -327,6 +602,7 @@ class Outgas:
         default=0.01, validator=[validators.gt(0.0), validators.lt(1.0)]
     )
     trap_mush_log10visc: float = field(default=-1.0)
+    trap_mixing: bool = field(default=True)
     trap_n_front_min: int = field(default=3, validator=validators.ge(2))
     trap_max_front_fraction: float = field(
         default=1.0, validator=[validators.gt(0.0), validators.le(1.0)]
@@ -348,22 +624,22 @@ class Outgas:
     D_const_H2S: float = field(default=0.0, validator=validators.ge(0.0))
 
     calliope: Calliope = field(factory=Calliope)
-    atmodeller: Atmodeller = field(factory=Atmodeller)
+    atmodeller: Atmodeller = field(factory=Atmodeller, validator=_atmodeller_keys_known)
     lavatmos: Lavatmos = field(factory=Lavatmos)
+    lid_seal: LidSeal = field(factory=LidSeal)
 
     # LavAtmos / silicate coupling is opt-in: default to disabled.
     vapourise: bool = field(default=False)
 
 
 # Thematic grouping for the generated configuration reference. Each entry is
-# ``(heading, qualifier, option names)``; a heading of ``None`` renders the
-# section's opening table with no heading of its own. Order here is the order
-# on the page, and is independent of the order the fields are declared in.
+# ``(heading, qualifier, option names)``; a heading of ``None`` renders the section's opening
+# table with no heading of its own. Order here is the order on the page; eos_* keep field order.
 DOC_GROUPS = {
     'Calliope': (
         (
-            'Species switches',
-            'set to `false` to exclude a species from the equilibrium',
+            'Species',
+            'H2O, CO2, N2 and S2 are required',
             (
                 'include_H2O',
                 'include_CO2',
@@ -380,10 +656,9 @@ DOC_GROUPS = {
                 'include_Ar',
                 'include_Kr',
                 'include_Xe',
-                'solubility',
             ),
         ),
-        ('Solver', None, ('nguess', 'nsolve', 'p_guess_max')),
+        ('Solver', None, ('solubility', 'nguess', 'nsolve', 'p_guess_max')),
     ),
     'Atmodeller': (
         (
@@ -412,7 +687,7 @@ DOC_GROUPS = {
         (
             'Real gas EOS',
             'set to `"none"` for ideal gas',
-            ('eos_H2O', 'eos_CO2', 'eos_H2', 'eos_CH4', 'eos_CO'),
+            tuple(f.name for f in fields(Atmodeller) if f.name.startswith('eos_')),
         ),
     ),
 }

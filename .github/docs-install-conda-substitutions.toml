@@ -1,0 +1,17 @@
+# Deviations of the nightly conda-route job from docs/How-to/installation.md (tab
+# "conda-forge (no root rights)"). A `match` that is not on the page fails the job.
+
+[[substitution]]
+match = "curl -fsSL https://install.julialang.org | sh"
+replace = 'curl -fsSL https://install.julialang.org | sh -s -- --yes && export PATH="$HOME/.juliaup/bin:$PATH"'
+reason = "The Julia installer asks its questions on a terminal, which a runner does not have; juliaup is made available to this shell session, which stands for the new terminal of the page."
+
+[[substitution]]
+match = "bash Miniforge3-$(uname)-$(uname -m).sh"
+replace = "bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3 && ~/miniforge3/bin/conda init bash && source ~/miniforge3/etc/profile.d/conda.sh"
+reason = "The Miniforge installer is interactive and a runner has no terminal; conda is made available to this shell session, which stands for the new terminal of the page."
+
+[[substitution]]
+match = "git clone https://github.com/FormingWorlds/PROTEUS.git"
+replace = 'git clone "https://github.com/$GITHUB_REPOSITORY.git" PROTEUS && git -C PROTEUS checkout -q "$GITHUB_SHA"'
+reason = "The job tests the commit under test over HTTPS, not the default branch."

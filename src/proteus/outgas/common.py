@@ -1,6 +1,8 @@
 # Shared code for outgassing wrapper
 from __future__ import annotations
 
+import math
+
 from proteus.utils.constants import element_list, gas_list, noble_gases, vol_list
 
 # Atoms per formula unit of every species in constants.vol_list (SiO excluded,
@@ -25,6 +27,57 @@ assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list), (
     f'missing={set(vol_list) - set(VOLATILE_ELEMENT_STOICH)} '
     f'extra={set(VOLATILE_ELEMENT_STOICH) - set(vol_list)}'
 )
+
+
+# Columns an emptied atmosphere keeps, so AGNI still reads a composition and no
+# mean molar mass is zero.
+EMPTY_ATMOSPHERE_KEPT_KEYS = ('atm_kg_per_mol', *(f'{g}_vmr' for g in gas_list))
+
+# Lowest O budget atmodeller takes as a trace constraint [kg]; the run stops at it.
+O_TRACE_MIN_KG = 1.0e6
+
+
+def o_is_trace_constraint(config) -> bool:
+    """Whether O stays a mass constraint below ``outgas.mass_thresh``.
+
+    True only for atmodeller under ``planet.fO2_source = 'from_O_budget'``. There the
+    volatile O sets fO2, so escape takes O at its escape share without the escape
+    floor of ``escape.wrapper.calc_new_elements``, and after the init stage atmodeller
+    keeps O as a mass constraint down to ``min(outgas.mass_thresh, O_TRACE_MIN_KG)``.
+    Any other value gives False.
+    """
+    module = getattr(getattr(config, 'outgas', None), 'module', None)
+    source = getattr(getattr(config, 'planet', None), 'fO2_source', None)
+    return bool(module == 'atmodeller' and source == 'from_O_budget')
+
+
+def o_trace_others(config, totals: dict) -> bool:
+    """Whether H, C, N or S is above ``outgas.mass_thresh`` in ``totals``.
+
+    ``totals`` are the element totals that the atmodeller solve sees: the whole-planet
+    totals less the trapped mass and, after the init stage, less the condensed mass held
+    under ``outgas.prevent_desaturation``. Under :func:`o_is_trace_constraint` this
+    decides both whether the solve keeps O as a trace mass constraint and whether the
+    escape floor leaves O alone. A non-finite total counts as above; the solve raises on it.
+    """
+    thresh = config.outgas.mass_thresh
+    return any(
+        not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > thresh
+        for e in ('H', 'C', 'N', 'S')
+    )
+
+
+class OxygenTraceSpent(Exception):
+    """Raised by the atmodeller solve after the init stage, under
+    :func:`o_is_trace_constraint`, when the O it sees is at or below its threshold.
+
+    The main loop drops the step and ends the run with status 19 on the helpfile row
+    before it.
+    """
+
+    def __init__(self, o_kg: float, o_min: float):
+        super().__init__(f'O budget {o_kg:.3e} kg is at or below {o_min:.1e} kg')
+        self.o_kg, self.o_min = o_kg, o_min
 
 
 def element_masses_from_species(species_kg: dict[str, float]) -> dict[str, float]:
@@ -65,7 +118,31 @@ def element_masses_from_species(species_kg: dict[str, float]) -> dict[str, float
     return out
 
 
+def set_element_ratios(hf_row: dict) -> None:
+    """Write each ``{e2}/{e1}_atm`` column of the row from the atmospheric element masses.
+
+    A ratio whose numerator or denominator is below 1e-30 kg is set to 0; a ratio
+    column absent from the row is left absent.
+    """
+    for e1 in element_list:
+        for e2 in element_list:
+            key = f'{e2}/{e1}_atm'
+            if key not in hf_row:
+                continue
+            if min(hf_row[f'{e1}_kg_atm'], hf_row[f'{e2}_kg_atm']) < 1e-30:
+                hf_row[key] = 0.0
+            else:
+                hf_row[key] = hf_row[f'{e2}_kg_atm'] / hf_row[f'{e1}_kg_atm']
+
+
 def expected_keys():
+    """Helpfile keys that an outgassing module writes on every call.
+
+    The pressures [bar], mixing ratios, masses [kg] and moles of each gas per
+    reservoir, the element reservoirs, the atmospheric element mass ratios and
+    the bulk columns. ``{e}_kg_total`` is left out for every element except O,
+    since escape owns those totals.
+    """
     copy_keys = [
         'P_surf',
         'P_vol',
@@ -75,6 +152,7 @@ def expected_keys():
         'M_vaps',
         'atm_kg_per_mol',
         'fO2_shift_IW_derived',
+        'fO2_shift_uncertainty',
         'O_res',
     ]
 
@@ -93,20 +171,9 @@ def expected_keys():
                 copy_keys.append(f'{s}_kg_{r}')
             copy_keys.append(f'{s}_mol_{r}')
 
-    # elements. The `_kg_total` slot is owned by escape (which debits
-    # the running budget after the wrapper writes) for every element
-    # EXCEPT oxygen. For O, the chemistry solver's output partitions
-    # atm+liquid+solid into a fresh total each iteration; the calliope
-    # wrapper restores hf_row['O_kg_total'] to the authoritative input
-    # immediately after this copy when fO2_source =
-    # "from_O_budget", so the escape debit chain is preserved across
-    # iterations. Under user_constant the solver's O_kg_total IS the
-    # authoritative value, so the copy is the correct write.
-    # Some vap_list species are monatomic (e.g. 'Si', 'Na', 'Fe') and share
-    # their string with the matching element_list symbol, so the gas loop
-    # above already appended f'{e}_kg_{r}' for those elements. Skip keys
-    # already present instead of appending a duplicate for the same
-    # hf_row slot.
+    # elements. Every `_kg_total` is escape-owned except O, whose total the solver derives
+    # under a held fO2; the wrapper restores the input O total under from_O_budget.
+    # Monatomic vap_list species ('Si', 'Na', 'Fe') already added their keys above.
     for e in element_list:
         if e in noble_gases:
             continue  # noble reservoirs are handled in the gas-species loop

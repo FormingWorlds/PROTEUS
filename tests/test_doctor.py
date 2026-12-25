@@ -31,7 +31,10 @@ from helpers import (
     scratch_proteus_root,
 )
 
+from proteus import doctor
 from proteus.doctor import (
+    _ENV_PATH_VARS,
+    _ENV_VARS,
     _GIT_NOTE_TIMEOUT_S,
     _MODULE_FOLDERS,
     _PAIRED_MODULES,
@@ -75,6 +78,7 @@ from proteus.doctor import (
     check_fwl_data,
     check_git_module,
     check_julia,
+    check_julia_depot,
     check_python_package,
     doctor_entry,
     is_standard_module_installed,
@@ -98,7 +102,7 @@ def mock_own_clone(tmp_path):
 @pytest.mark.unit
 def test_python_packages_excludes_standard_module_packages():
     """`proteus doctor` must list standard package extras in STANDARD_MODULE_PACKAGES."""
-    assert set(STANDARD_MODULE_PACKAGES) == {'fwl-vulcan', 'atmodeller', 'fwl-morrigan'}
+    assert set(STANDARD_MODULE_PACKAGES) == {'fwl-vulcan', 'fwl-atmodeller', 'fwl-morrigan'}
     assert set(STANDARD_MODULE_PACKAGES).isdisjoint(PYTHON_PACKAGES), (
         f'doctor must not check standard module extras as mandatory: '
         f'{set(STANDARD_MODULE_PACKAGES) & set(PYTHON_PACKAGES)}'
@@ -121,7 +125,11 @@ def test_git_modules_excludes_standard_git_modules():
 @pytest.mark.unit
 def test_standard_distributions_matches_standard_module_packages(tmp_path):
     """_STANDARD_DISTRIBUTIONS maps the 3 standard modules to their distribution packages."""
-    assert set(_STANDARD_DISTRIBUTIONS.values()) == {'fwl-morrigan', 'fwl-vulcan', 'atmodeller'}
+    assert set(_STANDARD_DISTRIBUTIONS.values()) == {
+        'fwl-morrigan',
+        'fwl-vulcan',
+        'fwl-atmodeller',
+    }
     assert set(_STANDARD_DISTRIBUTIONS.values()) == set(STANDARD_MODULE_PACKAGES)
     assert is_standard_module_installed('NoSuchModule', tmp_path) is False
 
@@ -180,7 +188,7 @@ def test_python_packages_covers_every_pinned_fwl_dependency():
 def test_dependency_specs_reads_standard_module_packages_and_omits_other_extras():
     """Dependency specs reader loads standard modules from pyproject extras and omits other extras."""
     specs = _dependency_specs()
-    assert 'atmodeller' in specs
+    assert 'fwl-atmodeller' in specs
     assert 'fwl-vulcan' in specs
     assert 'fwl-morrigan' in specs
     assert 'torch' not in specs
@@ -773,7 +781,7 @@ class TestCheckPythonPackage:
         [
             ('fwl-vulcan', 'tools/get_vulcan.sh'),
             ('fwl-morrigan', 'tools/get_morrigan.sh'),
-            ('atmodeller', 'tools/get_atmodeller.sh'),
+            ('fwl-atmodeller', 'tools/get_atmodeller.sh'),
         ],
     )
     def test_warn_when_standard_module_not_installed(self, pkg, script, tmp_path):
@@ -800,7 +808,7 @@ class TestCheckPythonPackage:
         [
             ('fwl-vulcan', 'vulcan'),
             ('fwl-morrigan', 'morrigan'),
-            ('atmodeller', 'atmodeller'),
+            ('fwl-atmodeller', 'atmodeller'),
         ],
     )
     def test_absent_standard_module_without_setup_script_suggests_pip_extra(self, pkg, extra):
@@ -1410,7 +1418,7 @@ class TestReleaseTagNote:
 
         checkout = tmp_path / 'Atmodeller'
         _init_test_repo(checkout)
-        spec = Requirement('atmodeller>=1.0.2')
+        spec = Requirement('fwl-atmodeller>=1.0.2')
         with (
             patch('proteus.doctor.importlib.metadata.version', return_value='1.0.2'),
             patch('proteus.doctor._editable_checkout_path', return_value=str(checkout)),
@@ -1422,7 +1430,7 @@ class TestReleaseTagNote:
                 'proteus.doctor._module_pins', return_value={'atmodeller': {'ref': 'abc1234'}}
             ),
         ):
-            r = check_python_package('atmodeller', spec)
+            r = check_python_package('fwl-atmodeller', spec)
         assert r.status == PASS
         assert 'atmodeller' in r.name
         assert '1.0.2' in r.message
@@ -1435,14 +1443,14 @@ class TestReleaseTagNote:
 
         checkout = tmp_path / 'Atmodeller'
         _init_test_repo(checkout)
-        spec = Requirement('atmodeller>=1.0.2')
+        spec = Requirement('fwl-atmodeller>=1.0.2')
         pins = {'atmodeller': {'ref': '77e81aac5147bad7eec727fba5b299e055db2d4d'}}
         with (
             patch('proteus.doctor._repo_root', return_value=tmp_path),
             patch('proteus.doctor._module_pins', return_value=pins),
         ):
             adv = _below_floor_advice(
-                'atmodeller', str(checkout), spec, 'tools/get_atmodeller.sh'
+                'fwl-atmodeller', str(checkout), spec, 'tools/get_atmodeller.sh'
             )
         path_q = shlex.quote(os.path.abspath(str(checkout)))
         ref_q = shlex.quote('77e81aac5147bad7eec727fba5b299e055db2d4d')
@@ -1510,9 +1518,9 @@ class TestReleaseTagNote:
             patch('proteus.doctor._is_own_clone', return_value=False),
         ):
             adv = _below_floor_advice(
-                'atmodeller',
+                'fwl-atmodeller',
                 str(checkout),
-                Requirement('atmodeller>=1.0.2'),
+                Requirement('fwl-atmodeller>=1.0.2'),
                 'tools/get_atmodeller.sh',
             )
         path_q = shlex.quote(os.path.abspath(str(checkout)))
@@ -1726,7 +1734,7 @@ class TestRunAllChecks:
             results = run_all_checks()
         errors = [r for r in results if r.message == 'check error: boom']
         assert len(errors) >= len(STANDARD_MODULE_PACKAGES)
-        assert any(r.name == 'atmodeller' for r in errors)
+        assert any(r.name == 'fwl-atmodeller' for r in errors)
 
 
 class TestCheckGitModulePinMismatch:
@@ -3726,60 +3734,67 @@ class TestSupportPromptAndCliExit:
 class TestCheckCvode:
     """check_cvode reports whether Aragog can use its production integrator."""
 
-    def test_pass_when_the_wrapper_imports(self):
-        """An importable wrapper passes and suggests nothing.
+    @pytest.fixture
+    def binding(self, tmp_path, monkeypatch):
+        """Give a new interpreter its own Aragog package."""
+        package = tmp_path / 'aragog'
+        solver = package / 'solver'
+        solver.mkdir(parents=True)
+        for folder in (package, solver):
+            (folder / '__init__.py').touch()
+        monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+        return solver / 'cvode.py'
 
-        Contract clause: the check exists to surface a silent fallback, so on
-        a healthy install it must be quiet. A fix command on a passing check
-        would put an unnecessary conda build in front of `proteus update`.
-        """
-        with (
-            patch('proteus.doctor.importlib.util.find_spec', return_value=object()),
-            patch('proteus.doctor.importlib.import_module', return_value=object()),
-        ):
-            r = check_cvode()
-        assert r.status == PASS
-        assert r.fix_cmd is None
-        assert r.category == 'environment'
+    @pytest.mark.parametrize(
+        'error', [OSError('no interpreter'), subprocess.TimeoutExpired('python', 60)]
+    )
+    def test_cvode_probe_cannot_run(self, error):
+        """A failed probe gives no evidence that the binding needs a repair."""
+        with patch.object(doctor.subprocess, 'run', side_effect=error):
+            result = check_cvode()
+        assert result.status == WARN
+        assert result.fix_cmd is None
+        assert str(error) in result.message
 
-    def test_warn_when_the_wrapper_is_absent(self):
-        """A missing wrapper warns and names the script that installs it.
+    @pytest.mark.parametrize('message', ['', 'process crashed'])
+    def test_cvode_probe_crash(self, message):
+        """A failed interpreter must not trigger an automatic install."""
+        crash = subprocess.CompletedProcess([], 1, stderr=message)
+        with patch.object(doctor.subprocess, 'run', return_value=crash):
+            result = check_cvode()
+        assert result.status == WARN
+        assert result.fix_cmd is None
+        assert (message or 'exit code 1') in result.message
 
-        Contract clause: without the wrapper Aragog integrates with scipy
-        Radau, which is a different solver, so the operator has to be told
-        before a long coupled run rather than only in the per-solve log line.
-        """
-        with patch('proteus.doctor.importlib.util.find_spec', return_value=None):
-            r = check_cvode()
+    def test_cvode_recheck_reads_the_installed_binding(self, binding, tmp_path):
+        """A new process must see the repaired package without a Julia runtime."""
+        (tmp_path / 'juliacall.py').write_text('raise RuntimeError("unexpected Julia import")')
+        assert not binding.exists()
+        before = check_cvode()
+        assert before.status == WARN
+        assert before.fix_cmd == 'bash tools/get_cvode.sh'
+        assert 'sundials4py==7.9.0' in before.message
+
+        binding.write_text('IMPORT_ERROR = None\ndef available(): return True\n')
+        after = check_cvode()
+        assert after.status == PASS
+        assert after.fix_cmd is None
+        assert after.category == 'environment'
+
+    @pytest.mark.parametrize('error', ['missing extension', 'requires sundials4py==7.9.0'])
+    def test_warn_when_aragog_rejects_the_binding(self, binding, error):
+        """The warning gives the cause and the same remedy as a run."""
+        binding.write_text(
+            'import sys\nprint("import notice", file=sys.stderr)\n'
+            f'IMPORT_ERROR = {error!r}\ndef available(): return False\n'
+        )
+        r = check_cvode()
+        assert 'import notice' not in r.message
         assert r.status == WARN
         assert r.fix_cmd == 'bash tools/get_cvode.sh'
-        # Runnable from the repo root, so `proteus update` can apply it
-        # rather than only printing it.
-        assert r.auto_fixable is True
-        # The message says what the run does instead, not just that something
-        # is missing.
-        assert 'Radau' in r.message
-
-    def test_warn_when_the_wrapper_is_installed_but_does_not_load(self):
-        """A wrapper that imports and then fails warns, naming the failure.
-
-        Physical scenario for the operator: the wrapper is compiled against
-        the SUNDIALS C library, so an ABI or version mismatch leaves the
-        package importable by name while the extension fails to load. That
-        state passes a presence check and still falls back to Radau, so it
-        has to be caught here.
-        """
-        with (
-            patch('proteus.doctor.importlib.util.find_spec', return_value=object()),
-            patch(
-                'proteus.doctor.importlib.import_module',
-                side_effect=ImportError('libsundials_cvode.so: cannot open'),
-            ),
-        ):
-            r = check_cvode()
-        assert r.status == WARN
-        assert 'ImportError' in r.message
-        assert r.fix_cmd == 'bash tools/get_cvode.sh'
+        assert r.auto_fixable
+        assert error in r.message and 'sundials4py==7.9.0' in r.message
+        assert 'Radau instead' not in r.message
 
     def test_the_check_is_wired_into_the_diagnose_run(self):
         """`proteus doctor` runs the check rather than only defining it.
@@ -3795,3 +3810,635 @@ class TestCheckCvode:
         cvode = [r for r in results if r.name == 'cvode']
         assert len(cvode) == 1, f'expected one cvode check, found {len(cvode)}'
         assert cvode[0].category == 'environment'
+
+
+def _julia_project(folder: Path, deps: tuple[str, ...] = ('Foo',)) -> None:
+    """A Julia project with direct dependencies that a depot holds as packages."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Project.toml').write_text(
+        '[deps]\n' + ''.join(f'{name} = "{i}"\n' for i, name in enumerate(deps))
+    )
+    (folder / 'Manifest.toml').write_text(
+        'manifest_format = "2.0"\n'
+        + ''.join(f'[[deps.{name}]]\ngit-tree-sha1 = "abc"\n' for name in deps)
+    )
+
+
+class TestJuliaDepot:
+    """check_julia_depot prints the depot in use and fails on states that break a run."""
+
+    @pytest.fixture
+    def site(self, tmp_path, monkeypatch):
+        """A scratch HOME, PROTEUS root and conda prefix, with no depot variable."""
+        for name in ('home', 'root', 'prefix'):
+            (tmp_path / name).mkdir()
+        monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+        monkeypatch.setenv('CONDA_PREFIX', str(tmp_path / 'prefix'))
+        monkeypatch.delenv('JULIA_DEPOT_PATH', raising=False)
+        monkeypatch.setattr('proteus.doctor._repo_root', lambda: tmp_path / 'root')
+        return tmp_path
+
+    def test_unset_warns_with_the_conda_command(self, site):
+        """An install that never set the variable works, and shares the default depot."""
+        result = check_julia_depot()
+        assert result.status == WARN
+        assert str(site / 'home' / '.julia') in result.message
+        assert 'shared' in result.message
+        assert 'julia_depot:' in result.fix_cmd
+
+    def test_empty_fails(self, site, monkeypatch):
+        """An empty value means no depot, on which Pkg stops."""
+        monkeypatch.setenv('JULIA_DEPOT_PATH', '')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'no depot' in result.message
+        assert 'julia_depot:' in result.fix_cmd
+
+    def test_own_depot_passes_and_prints_every_entry(self, site, monkeypatch):
+        """A healthy depot passes and the message names what is in use."""
+        depot = site / 'prefix' / 'julia_depot'
+        (depot / 'packages').mkdir(parents=True)
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{depot}:/y:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert str(depot) in result.message
+        assert '/y' in result.message
+
+    def test_new_folder_under_a_writable_parent_passes(self, site, monkeypatch):
+        """A depot that does not exist yet is writable through its parent."""
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "new" / "deep"}:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert str(site / 'new' / 'deep') in result.message
+
+    def test_first_entry_that_is_a_file_fails(self, site, monkeypatch):
+        """Julia cannot make a depot in place of a file."""
+        (site / 'afile').write_text('x')
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "afile"}:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'cannot be written' in result.message
+
+    def test_first_entry_that_cannot_be_written_fails(self, site, monkeypatch):
+        """Pkg writes to the first entry only, so a read-only one breaks an install."""
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "ro"}:')
+        monkeypatch.setattr('proteus.doctor.os.access', lambda *a, **k: False)
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'cannot be written' in result.message
+
+    @pytest.mark.parametrize('marker', ['conda-meta', 'tree'])
+    def test_depot_of_another_install_fails(self, site, monkeypatch, marker):
+        """The rule of install.sh: the parent is another env or PROTEUS tree."""
+        other = site / 'other'
+        if marker == 'conda-meta':
+            (other / 'conda-meta').mkdir(parents=True)
+        else:
+            (other / 'src' / 'proteus').mkdir(parents=True)
+            (other / 'install.sh').write_text('')
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{other}/julia_depot:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'another PROTEUS install' in result.message
+
+    def test_same_name_with_no_install_beside_it_passes(self, site, monkeypatch):
+        """A user may name a folder julia_depot on a big disk."""
+        (site / 'big').mkdir()
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "big" / "julia_depot"}:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert str(site / 'big' / 'julia_depot') in result.message
+
+    @pytest.mark.parametrize('parent', ['prefix', 'root'])
+    def test_depot_of_this_install_is_not_another_install(self, site, monkeypatch, parent):
+        """The env or tree of this install holds its own depot."""
+        (site / 'prefix' / 'conda-meta').mkdir()
+        (site / 'root' / 'src' / 'proteus').mkdir(parents=True)
+        (site / 'root' / 'install.sh').write_text('')
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / parent}/julia_depot:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert f'{site / parent}/julia_depot' in result.message
+
+    def test_agni_manifest_with_an_empty_depot_fails_with_the_repair(self, site, monkeypatch):
+        """Packages recorded by AGNI that the depot does not hold stop a run at using AGNI."""
+        _julia_project(site / 'root' / 'AGNI')
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "prefix" / "julia_depot"}:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'does not hold Foo' in result.message
+        assert 'Pkg.instantiate()' in result.fix_cmd
+        assert 'LD_LIBRARY_PATH=""' in result.fix_cmd
+
+    def test_packages_in_a_later_entry_pass(self, site, monkeypatch):
+        """Julia reads every entry, so a shared read-only depot behind a new one works."""
+        _julia_project(site / 'root' / 'AGNI')
+        (site / 'shared' / 'packages' / 'Foo').mkdir(parents=True)
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "new"}:{site / "shared"}:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert str(site / 'shared') in result.message
+
+    @pytest.mark.parametrize('env', [None, 'base'], ids=['no-env', 'base'])
+    def test_advice_outside_the_env_names_no_shell_variable(self, site, monkeypatch, env):
+        """With no PROTEUS env active, $CONDA_PREFIX is another folder or nothing."""
+        if env is None:
+            monkeypatch.delenv('CONDA_DEFAULT_ENV', raising=False)
+        else:
+            monkeypatch.setenv('CONDA_DEFAULT_ENV', env)
+        fix = check_julia_depot().fix_cmd
+        assert '$CONDA_PREFIX' not in fix
+        assert '<path of your PROTEUS environment>/julia_depot:' in fix
+
+    def test_advice_inside_the_env_names_its_prefix(self, site, monkeypatch):
+        """With the env active the shell gives the right prefix."""
+        monkeypatch.setenv('CONDA_DEFAULT_ENV', 'proteus')
+        fix = check_julia_depot().fix_cmd
+        assert '"$CONDA_PREFIX/julia_depot:"' in fix
+        assert '<path of your' not in fix
+
+    def test_no_prefix_leaves_only_the_tree_as_own(self, site, monkeypatch):
+        """With no conda prefix an env elsewhere is still another install."""
+        monkeypatch.delenv('CONDA_PREFIX')
+        (site / 'prefix' / 'conda-meta').mkdir()
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "prefix"}/julia_depot:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'another PROTEUS install' in result.message
+
+    def test_a_depot_that_misses_one_direct_dependency_fails(self, site, monkeypatch):
+        """A failed instantiate of AGNI leaves a packages folder without the packages of AGNI."""
+        _julia_project(site / 'root' / 'AGNI', ('Foo', 'Bar'))
+        depot = site / 'prefix' / 'julia_depot'
+        (depot / 'packages' / 'Foo').mkdir(parents=True)
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{depot}:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'Bar' in result.message
+        assert 'Foo' not in result.message
+        assert '--project=' in result.fix_cmd
+        assert 'AGNI' in result.fix_cmd
+
+    def test_the_juliacall_project_counts_too(self, site, monkeypatch):
+        """An empty depot and no AGNI: import proteus stops at juliacall."""
+        _julia_project(site / 'prefix' / 'julia_env', ('PythonCall',))
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "prefix" / "julia_depot"}:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'PythonCall' in result.message
+        assert 'julia_env' in result.fix_cmd
+
+    def test_no_prefix_skips_the_juliacall_project(self, site, monkeypatch):
+        """With no env active there is no juliacall project to read."""
+        monkeypatch.delenv('CONDA_PREFIX')
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "new"}:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert str(site / 'new') in result.message
+
+    @pytest.mark.parametrize(
+        'value',
+        ['rel:', '~nobody/x:', '$CONDA_PREFIX/julia_depot:'],
+        ids=['relative', 'user', 'dollar'],
+    )
+    def test_value_that_depends_on_the_folder_or_the_shell_fails(
+        self, site, monkeypatch, value
+    ):
+        """The rule of install.sh: such a depot depends on the folder of each process."""
+        monkeypatch.setenv('JULIA_DEPOT_PATH', value)
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert value in result.message
+        assert 'absolute' in result.message
+
+    def test_value_of_a_removed_env_fails_with_its_own_words(self, site, monkeypatch):
+        """The folder would grow again in the old prefix, and no other install holds it."""
+        (site / 'envs').mkdir()
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{site / "envs" / "gone"}/julia_depot:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert 'is gone' in result.message
+        assert 'another PROTEUS install' not in result.message
+
+    def test_value_on_a_missing_parent_with_no_envs_folder_is_no_other_install(
+        self, site, monkeypatch
+    ):
+        """A folder still to come stays the choice of the user."""
+        value = site / 'scratch' / 'me' / 'julia_depot'
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{value}:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert str(value) in result.message
+
+    @pytest.mark.parametrize(
+        'broken', ['[deps', b'[deps]\nFoo = "\xff"\n'], ids=['syntax', 'bytes']
+    )
+    def test_project_that_cannot_be_read_has_its_own_words(self, site, monkeypatch, broken):
+        """Pkg.instantiate does not repair a broken file, so the fix is not that command."""
+        agni = site / 'root' / 'AGNI'
+        _julia_project(agni)
+        data = broken if isinstance(broken, bytes) else broken.encode()
+        (agni / 'Project.toml').write_bytes(data)
+        depot = site / 'prefix' / 'julia_depot'
+        depot.mkdir()
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{depot}:')
+        result = check_julia_depot()
+        assert result.status == FAIL
+        assert f'{agni}: Project.toml or Manifest file cannot be read' in result.message
+        assert 'does not hold' not in result.message
+        assert 'instantiate' not in result.fix_cmd
+        assert 'bash install.sh' in result.fix_cmd
+
+    def test_agni_manifest_with_packages_passes(self, site, monkeypatch):
+        """The check passes once the depot holds each direct dependency."""
+        _julia_project(site / 'root' / 'AGNI')
+        depot = site / 'prefix' / 'julia_depot'
+        (depot / 'packages' / 'Foo').mkdir(parents=True)
+        monkeypatch.setenv('JULIA_DEPOT_PATH', f'{depot}:')
+        result = check_julia_depot()
+        assert result.status == PASS
+        assert str(depot) in result.message
+
+    def test_install_all_route_with_no_variable_warns(self, site):
+        """`proteus install-all` sets no depot, so doctor names the shared default."""
+        (site / 'home' / '.julia' / 'packages' / 'Foo').mkdir(parents=True)
+        _julia_project(site / 'root' / 'AGNI')
+        result = check_julia_depot()
+        assert result.status == WARN
+        assert 'shared' in result.message
+
+    def test_run_all_checks_holds_the_depot_check(self, site):
+        """The check runs in the doctor, and a raised error becomes a FAIL row."""
+        with (
+            patch('proteus.doctor._dependency_specs', return_value={}),
+            patch('proteus.doctor._module_pins', return_value={}),
+        ):
+            assert 'julia depot' in {r.name for r in run_all_checks()}
+            with patch('proteus.doctor.check_julia_depot', side_effect=OSError('boom')):
+                row = next(r for r in run_all_checks() if r.name == 'julia depot')
+        assert row.status == FAIL
+        assert 'boom' in row.message
+
+    def test_failure_log_names_the_depot_variables(self):
+        """The failure log prints both variables, and neither gets a path check."""
+        assert {'JULIA_DEPOT_PATH', 'JULIAUP_DEPOT_PATH'} <= set(_ENV_VARS)
+        assert 'JULIA_DEPOT_PATH' not in _ENV_PATH_VARS
+
+
+class TestAtmodellerSource:
+    """check_atmodeller_source: only fwl-atmodeller may provide the atmodeller import package."""
+
+    @staticmethod
+    def _installed(*names):
+        """A version() stand-in that knows only the given distributions."""
+        from importlib.metadata import PackageNotFoundError
+
+        def version(name):
+            if name in names:
+                return '26.12.10' if name == 'fwl-atmodeller' else '2.1.1'
+            raise PackageNotFoundError(name)
+
+        return version
+
+    def _source(self, *names, direct=None):
+        """Run the check with only ``names`` installed; it must not ask for a missing one."""
+        from importlib.metadata import PackageNotFoundError
+
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
+            ),
+            patch('proteus.doctor._direct_url_info', return_value=direct or {}),
+        ):
+            try:
+                return doctor.check_atmodeller_source()
+            except PackageNotFoundError as err:
+                pytest.fail(f'the check asked for the version of a missing distribution: {err}')
+
+    def test_no_result_without_the_fork(self):
+        """Without fwl-atmodeller its own check reports the fix; the source check adds no second one."""
+        assert self._source() is None
+        assert self._source('atmodeller') is None
+
+    def test_pass_when_only_the_fork_is_installed(self):
+        """fwl-atmodeller alone passes."""
+        r = self._source('fwl-atmodeller')
+        assert r.status == PASS
+        assert r.name == 'atmodeller source'
+
+    @pytest.mark.parametrize(
+        ('direct', 'req'),
+        [
+            ({'url': 'file:///home/me/atmodeller', 'dir_info': {'editable': True}}, None),
+            ({}, 'fwl-atmodeller==26.12.10'),
+            ({'dir_info': None}, 'fwl-atmodeller==26.12.10'),
+            (
+                {
+                    'url': 'https://github.com/FormingWorlds/atmodeller.git',
+                    'vcs_info': {'vcs': 'git', 'commit_id': '210b76c8'},
+                },
+                "'fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@210b76c8'",
+            ),
+            (
+                {
+                    'url': 'https://github.com/FormingWorlds/atmodeller.git',
+                    'vcs_info': {'vcs': 'git', 'commit_id': '210b76c8'},
+                    'subdirectory': 'pkg',
+                },
+                "'fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@210b76c8"
+                "#subdirectory=pkg'",
+            ),
+            (
+                {'url': 'https://x/a.git', 'vcs_info': {'vcs': 'git'}},
+                'fwl-atmodeller==26.12.10',
+            ),
+            ({'url': 'https://x/a.git', 'vcs_info': 'git'}, 'fwl-atmodeller==26.12.10'),
+            (
+                {'url': 'file://@TMP@/a%20b', 'vcs_info': {'vcs': 'git', 'commit_id': 'abc'}},
+                "'fwl-atmodeller @ git+file://@TMP@/a%20b@abc'",
+            ),
+            (
+                {
+                    'url': 'file:///nonexistent/repo',
+                    'vcs_info': {'vcs': 'git', 'commit_id': 'abc'},
+                },
+                'fwl-atmodeller==26.12.10',
+            ),
+            (
+                {'url': 'file://@TMP@/a%20b', 'dir_info': {}},
+                "'fwl-atmodeller @ file://@TMP@/a%20b'",
+            ),
+            (
+                {'url': 'file:///nonexistent/atmodeller', 'dir_info': {}},
+                'fwl-atmodeller==26.12.10',
+            ),
+            (
+                {
+                    'url': 'https://x/fwl_atmodeller-26.12.10-py3-none-any.whl',
+                    'archive_info': {},
+                },
+                "'fwl-atmodeller @ https://x/fwl_atmodeller-26.12.10-py3-none-any.whl'",
+            ),
+            (
+                {'url': 'file:///nonexistent/fwl_atmodeller-26.12.10-py3-none-any.whl'},
+                'fwl-atmodeller==26.12.10',
+            ),
+        ],
+        ids=[
+            'editable',
+            'index_wheel',
+            'dir_info_null',
+            'git',
+            'git_subdirectory',
+            'git_without_commit',
+            'vcs_info_not_object',
+            'local_git',
+            'local_git_gone',
+            'local_folder',
+            'local_folder_gone',
+            'web_wheel',
+            'local_wheel_gone',
+        ],
+    )
+    def test_upstream_next_to_the_fork_gets_a_fix_that_keeps_the_fork(
+        self, tmp_path, direct, req
+    ):
+        """The fix removes upstream, then reinstalls the fork from a source that is still there."""
+        (tmp_path / 'a b').mkdir()
+        tmp = str(tmp_path)
+        direct = json.loads(json.dumps(direct).replace('@TMP@', tmp))
+        r = self._source('atmodeller', 'fwl-atmodeller', direct=direct)
+        reinstall = '' if req is None else ' && pip install --force-reinstall --no-deps ' + req
+        assert (r.status, r.fix_cmd) == (
+            WARN,
+            'pip uninstall -y atmodeller' + reinstall.replace('@TMP@', tmp),
+        )
+        assert 'atmodeller 2.1.1' in r.message
+
+    @staticmethod
+    def _state_version(state):
+        """A version() stand-in that reads the installed versions from ``state``."""
+
+        def version(name):
+            if name not in state:
+                raise importlib.metadata.PackageNotFoundError(name)
+            return state[name]
+
+        return version
+
+    @pytest.mark.parametrize(
+        ('installed', 'floor', 'req'),
+        [
+            ('26.12.10', 'fwl-atmodeller>=26.12.9', 'fwl-atmodeller==26.12.10'),
+            ('26.12.9', 'fwl-atmodeller>=27.1.1', "'fwl-atmodeller>=27.1.1'"),
+            ('26.12.10rc1', 'fwl-atmodeller>=26.12.9', 'fwl-atmodeller==26.12.10rc1'),
+            ('26.12.10.dev3+gabc1234', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+            ('27.1.1.dev2', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+            ('26.12.9+local', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+            ('not-a-version', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+        ],
+        ids=[
+            'release_at_floor',
+            'release_below_floor',
+            'pre_release',
+            'local_dev',
+            'dev',
+            'local',
+            'unparsed',
+        ],
+    )
+    def test_reinstall_without_a_source_keeps_a_release_that_meets_the_floor(
+        self, installed, floor, req
+    ):
+        """Without a source record the fork comes back at its release only if that release is
+        on the index and meets the pyproject floor; else pip reinstalls from the floor."""
+        from packaging.requirements import Requirement
+
+        state = {'fwl-atmodeller': installed, 'atmodeller': '2.1.1'}
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._state_version(state),
+            ),
+            patch('proteus.doctor._direct_url_info', return_value={}),
+            patch(
+                'proteus.doctor._dependency_specs',
+                return_value={'fwl-atmodeller': Requirement(floor)},
+            ),
+        ):
+            fix = doctor.check_atmodeller_source().fix_cmd
+        assert (
+            fix
+            == f'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps {req}'
+        )
+
+    @pytest.mark.parametrize('order', ['checks', 'reversed'])
+    def test_update_with_the_fork_below_its_floor_and_upstream_ends_at_the_floor(
+        self, tmp_path, order
+    ):
+        """Both fixes of one update, with versions read at check time, leave only the fork, at or
+        above its floor; run_all_checks gives the floor fix first."""
+        from packaging.requirements import Requirement
+        from packaging.version import Version
+
+        floor = Requirement('fwl-atmodeller>=27.1.1')
+        index = ['26.12.9', '27.1.1', '27.1.2']
+        state = {'fwl-atmodeller': '26.12.9', 'atmodeller': '2.1.1'}
+
+        def pip(cmd, cwd):
+            for part in cmd.split(' && '):
+                words = shlex.split(part)
+                if words[:3] == ['pip', 'uninstall', '-y']:
+                    state.pop(words[3], None)
+                    continue
+                req = Requirement(words[-1])
+                hits = [v for v in index if req.specifier.contains(v, prereleases=True)]
+                if words[:2] != ['pip', 'install'] or not hits:
+                    return 1
+                state[req.name] = max(hits, key=Version)
+            return 0
+
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._state_version(state),
+            ),
+            patch('proteus.doctor._direct_url_info', return_value={}),
+            patch('proteus.doctor._editable_checkout_path', return_value=None),
+            patch('proteus.doctor._dependency_specs', return_value={'fwl-atmodeller': floor}),
+            patch('proteus.doctor._module_pins', return_value={}),
+        ):
+            names = [r.name for r in run_all_checks()]
+            rows = [doctor.check_python_package('fwl-atmodeller', floor)]
+            rows.append(doctor.check_atmodeller_source())
+        assert names.index('fwl-atmodeller') < names.index('atmodeller source')
+        assert [r.status for r in rows] == [FAIL, WARN]
+        (tmp_path / 'tools').mkdir()
+        with (
+            patch(
+                'proteus.doctor.run_all_checks',
+                return_value=rows[:: 1 if order == 'checks' else -1],
+            ),
+            patch('proteus.doctor._repo_root', return_value=tmp_path),
+            patch('proteus.doctor._run_fix_command', side_effect=pip),
+            patch('proteus.doctor.doctor_entry', return_value=True),
+        ):
+            assert update_entry(dry_run=False)
+        assert 'atmodeller' not in state
+        assert floor.specifier.contains(state['fwl-atmodeller'])
+
+    def test_fix_passes_the_requirement_through_the_shell_unchanged(self):
+        """A $ or a backtick in the source URL reaches pip as written."""
+        url = 'https://x/$HOME/`id`/a.git'
+        direct = {'url': url, 'vcs_info': {'vcs': 'git', 'commit_id': 'abc'}}
+        fix = self._source('atmodeller', 'fwl-atmodeller', direct=direct).fix_cmd
+        assert fix.startswith(
+            'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps '
+        )
+        echo = fix.replace(
+            'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps',
+            'printf %s',
+        )
+        out = subprocess.run(['bash', '-c', echo], capture_output=True, text=True, timeout=10)
+        assert out.stdout == f'fwl-atmodeller @ git+{url}@abc'
+
+    @pytest.mark.parametrize(
+        ('text', 'info'),
+        [
+            (None, {}),
+            ('{not json', {}),
+            ('{}', {}),
+            ('[]', {}),
+            ('null', {}),
+            ('"x"', {}),
+            (
+                '{"url": "https://x/a.git", "vcs_info": {"vcs": "git", "commit_id": "abc"}}',
+                {'url': 'https://x/a.git', 'vcs_info': {'vcs': 'git', 'commit_id': 'abc'}},
+            ),
+            (
+                '{"url": "file:///x", "dir_info": {"editable": true}}',
+                {'url': 'file:///x', 'dir_info': {'editable': True}},
+            ),
+        ],
+        ids=['absent', 'bad_json', 'empty', 'list', 'null', 'string', 'git', 'editable'],
+    )
+    def test_direct_url_info_reads_what_pip_wrote(self, text, info):
+        """direct_url.json reads as its record; absent, broken or not an object, as no record."""
+        dist = Mock(read_text=lambda name: text)
+        with patch('proteus.doctor.importlib.metadata.distribution', return_value=dist):
+            try:
+                got = doctor._direct_url_info('fwl-atmodeller')
+            except ValueError as exc:
+                pytest.fail(f'a record that is not JSON raised {exc!r}')
+        assert got == info
+        with patch(
+            'proteus.doctor.importlib.metadata.distribution',
+            side_effect=importlib.metadata.PackageNotFoundError('fwl-atmodeller'),
+        ):
+            assert doctor._direct_url_info('fwl-atmodeller') == {}
+
+    def test_any_direct_url_record_gives_a_fix_that_keeps_the_fork(self):
+        """Any JSON value in direct_url.json gives a WARN whose reinstall is one fork requirement."""
+        hypothesis = pytest.importorskip('hypothesis')
+        st = hypothesis.strategies
+        keys = 'url vcs_info dir_info archive_info subdirectory vcs commit_id editable'.split()
+        records = st.recursive(
+            st.none() | st.booleans() | st.integers() | st.text(max_size=12),
+            lambda kids: (
+                st.lists(kids, max_size=3)
+                | st.dictionaries(st.sampled_from(keys) | st.text(max_size=5), kids, max_size=4)
+            ),
+            max_leaves=12,
+        )
+
+        @hypothesis.settings(max_examples=200, deadline=None)
+        @hypothesis.given(records)
+        def check(record):
+            dist = Mock(read_text=lambda name: json.dumps(record))
+            with (
+                patch('proteus.doctor.importlib.metadata.distribution', return_value=dist),
+                patch(
+                    'proteus.doctor.importlib.metadata.version',
+                    side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
+                ),
+            ):
+                r = doctor.check_atmodeller_source()
+            words = shlex.split(r.fix_cmd)
+            assert (r.status, words[:4]) == (WARN, ['pip', 'uninstall', '-y', 'atmodeller'])
+            dir_info = record.get('dir_info') if isinstance(record, dict) else None
+            editable = isinstance(dir_info, dict) and bool(dir_info.get('editable'))
+            assert bool(words[4:]) is not editable
+            if words[4:]:
+                reinstall = ['&&', 'pip', 'install', '--force-reinstall', '--no-deps']
+                assert words[4:-1] == reinstall
+                assert words[-1].startswith(('fwl-atmodeller==', 'fwl-atmodeller @ '))
+
+        check()
+
+    def test_run_all_checks_reports_the_upstream_distribution(self):
+        """run_all_checks carries the source check."""
+        with (
+            patch('proteus.doctor._dependency_specs', return_value={}),
+            patch('proteus.doctor._module_pins', return_value={}),
+            patch('proteus.doctor._direct_url_info', return_value={}),
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
+            ),
+        ):
+            results = run_all_checks()
+        source = [r for r in results if r.name == 'atmodeller source']
+        assert len(source) == 1
+        assert source[0].status == WARN
+
+    def test_run_all_checks_reports_an_error_of_the_source_check(self):
+        """An exception in the source check is a FAIL row; the other checks still report."""
+        with (
+            patch('proteus.doctor._dependency_specs', return_value={}),
+            patch('proteus.doctor._module_pins', return_value={}),
+            patch('proteus.doctor.check_atmodeller_source', side_effect=RuntimeError('boom')),
+        ):
+            results = run_all_checks()
+        source = [(r.status, r.message) for r in results if r.name == 'atmodeller source']
+        assert source == [(FAIL, 'check error: boom')]
+        assert any(r.name == 'fwl-atmodeller' for r in results)

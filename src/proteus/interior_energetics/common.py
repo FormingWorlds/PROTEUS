@@ -3,13 +3,10 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.special import erf
 
-from proteus.utils.constants import B_ein
 from proteus.utils.data import find_lookup_table_dir
 from proteus.utils.helper import MissingDataError, generates_paleos_tables
 
@@ -21,52 +18,104 @@ if TYPE_CHECKING:
 log = logging.getLogger('fwl.' + __name__)
 
 
-@dataclass
-class rheo_t:
-    dotl: float
-    delta: float
-    xi: float
-    gamma: float
-    phist: float
+def melt_fraction_linear(tmp: float, tmp_sol: float, tmp_liq: float) -> float:
+    """
+    Mantle melt fraction under a linear-in-temperature melting parameterisation.
+
+    Parameters
+    ----------
+        tmp : float
+            Mantle temperature [K].
+        tmp_sol : float
+            Solidus temperature [K].
+        tmp_liq : float
+            Liquidus temperature [K].
+
+    Returns
+    ----------
+        phi : float
+            Melt fraction, clipped to [0, 1].
+    """
+    if tmp_liq <= tmp_sol:
+        # Degenerate melting curve: the mantle is either wholly solid or wholly
+        # molten, with no mushy zone to interpolate across.
+        return 1.0 if tmp >= tmp_liq else 0.0
+    return float(np.clip((tmp - tmp_sol) / (tmp_liq - tmp_sol), 0.0, 1.0))
 
 
-# Lookup parameters for rheological properties
-#     Taken from Kervazo+21 (https://doi.org/10.1051/0004-6361/202039433).
-#     Note that the phi_star value of 0.4 differs from their Table 3,
-#     however, this value is required to replicate their Figure 2 with
-#     a rheological transition centred at 30% melt fraction.
-par_visc = rheo_t(1.0, 25.7, 1.17e-9, 5.0, 0.4)
-par_shear = rheo_t(10.0, 2.10, 7.08e-7, 5.0, 0.4)
-par_bulk = rheo_t(1e9, 2.62, 0.102, 5.0, 0.4)
+def solidification_radius(
+    tmp: float, tmp_sol: float, tmp_liq: float, r_int: float, r_core: float
+) -> float:
+    """
+    Radius of the crystallisation front within the mantle.
+
+    The melt fraction is read as a volume fraction of the mantle shell, so the
+    front sits at the core-mantle boundary for a wholly molten mantle and at the
+    surface for a wholly solid one.
+
+    Parameters
+    ----------
+        tmp : float
+            Mantle temperature [K].
+        tmp_sol : float
+            Solidus temperature [K].
+        tmp_liq : float
+            Liquidus temperature [K].
+        r_int : float
+            Radius of the top of the mantle [m].
+        r_core : float
+            Radius of the core-mantle boundary [m].
+
+    Returns
+    ----------
+        r_sol : float
+            Solidification radius [m].
+    """
+    phi = melt_fraction_linear(tmp, tmp_sol, tmp_liq)
+
+    if phi >= 1.0:
+        return r_core
+    if phi <= 0.0:
+        return r_int
+    return float((r_int**3 - phi * (r_int**3 - r_core**3)) ** (1.0 / 3.0))
 
 
-# Evaluate big Phi at a given layer
-def _bigphi(phi: float, par: rheo_t):
-    return (1.0 - phi) / (1.0 - par.phist)
+def d_solidification_radius_dT(
+    tmp: float, tmp_sol: float, tmp_liq: float, r_int: float, r_core: float
+) -> float:
+    """
+    Derivative of the solidification radius with respect to mantle temperature.
 
+    Obtained by the chain rule from `solidification_radius`, using
+    dphi/dT = 1 / (tmp_liq - tmp_sol) within the mushy zone.
 
-# Evaluate big F at a given layer
-def _bigf(phi: float, par: rheo_t):
-    numer = np.pi**0.5 * _bigphi(phi, par) * (1.0 + _bigphi(phi, par) ** par.gamma)
-    denom = 2.0 * (1.0 - par.xi)
-    return (1.0 - par.xi) * erf(numer / denom)
+    Parameters
+    ----------
+        tmp : float
+            Mantle temperature [K].
+        tmp_sol : float
+            Solidus temperature [K].
+        tmp_liq : float
+            Liquidus temperature [K].
+        r_int : float
+            Radius of the top of the mantle [m].
+        r_core : float
+            Radius of the core-mantle boundary [m].
 
+    Returns
+    ----------
+        drdt : float
+            Derivative dr_sol/dT [m K-1]. Negative: the front retreats inward
+            as the mantle warms.
+    """
+    if tmp_liq <= tmp_sol:
+        return 0.0
 
-# Evaluate rheological parameter at a given layer
-def eval_rheoparam(phi: float, which: str):
-    match which:
-        case 'visc':
-            par = par_visc
-        case 'shear':
-            par = par_shear
-        case 'bulk':
-            par = par_bulk
-        case _:
-            raise ValueError(f"Invalid rheological parameter 'f{which}'")
-    # Evaluate parameter
-    numer = 1.0 + _bigphi(phi, par) ** par.delta
-    denom = (1.0 - _bigf(phi, par)) ** (B_ein * (1 - par.phist))
-    return par.dotl * numer / denom
+    r_sol = solidification_radius(tmp, tmp_sol, tmp_liq, r_int, r_core)
+    volume_diff = r_int**3 - r_core**3
+    tmp_range = tmp_liq - tmp_sol
+
+    return float(-volume_diff / (3.0 * tmp_range * r_sol**2))
 
 
 def _verify_initial_entropy(
@@ -1170,14 +1219,8 @@ class Interior_t:
         # pairs in years, tracking phase-change stalls across valid solves.
         self.aragog_step_progress: list[tuple[float, float]] = []
 
-        # True when the interior is running on a fallback (previous-step)
-        # structure because the last Zalmoxis re-solve did not converge; set on
-        # that fall-back and cleared on the next successful re-solve. Downstream
-        # consumers (Aragog's stale-mesh visibility counter, the baseline-commit
-        # guard) read it here rather than from hf_row so it stays out of the
-        # floats-only helpfile schema. Persisted to disk (write_structure_stale)
-        # and restored on resume (resume_structure_stale) so a crash right after
-        # a fall-back does not resume believing the on-disk mesh is fresh.
+        # True from a failed Zalmoxis re-solve (previous structure kept) to the next success;
+        # it arms the recovery (update_stale_ceiling) and is saved for a resume.
         self.structure_stale = False
 
         # Cumulative SPIDER time [yr]. Used by the CVode failure
@@ -1185,17 +1228,9 @@ class Interior_t:
         # during retries.
         self._spider_cumulative_time = 0.0
 
-        # Stiffness-aware adaptive time-step state.
-        #
-        # When the interior solver reports a "slow down" decision
-        # (or a solver retry), ``dt_hysteresis_remaining`` is set to
-        # ``config.params.dt.hysteresis_iters`` and counts down by
-        # one at every call to ``next_step``. While > 0, the
-        # speed-up scale factor is replaced with the milder
-        # ``config.params.dt.hysteresis_sfinc`` so the controller
-        # cannot ramp dt straight back into the stiff cliff it just
-        # escaped from.
+        # All attempts at one step start from the last accepted count.
         self.dt_hysteresis_remaining = 0
+        self.dt_hysteresis_next = 0
 
         # Landing time [yr] of the next giant impact, the last time of its chain
         # (accretion.common.landing_time); the time-stepper clamps dt to it. Infinite if none.
@@ -1205,6 +1240,10 @@ class Interior_t:
         # clamp and the large-increase clips, and that iteration's crystallization
         # check is held. Consumed and cleared by that interior step.
         self.impact_reset = False
+
+        # Raised by an Aragog re-melt, which leaves its state with no solution; the next
+        # structure update measures the compression work of the impact from that state.
+        self.remelt_pending_reset = False
 
         # True when the most recent call to next_step() had its step size
         # clamped. For example, by `_estimate_bolscale()`.
@@ -1235,7 +1274,19 @@ class Interior_t:
                 spider_dir, resolved_eos, 'heat_capacity_melt.dat'
             )
 
+        # Per-step flag set by next_step when the Aragog top-cell drain cap is finite.
+        self._tau_drain_cap_valid = False
+
         self.aragog_solver = None
+
+        # Per-node record of outgas.trap_mode = 'layers', carried between steps.
+        self.trap_record = None
+        self.trap_snapshot = None
+        self.trap_seed_snapshot = None
+
+        # Melt-redox tracker state (interior_chem/redox.py), created on the first
+        # update_melt_redox call under planet.fO2_source = 'from_mantle_redox'.
+        self.redox_state = None
 
         # Counter for consecutive Aragog steps integrated on a stale
         # Zalmoxis structure (i.e. with self.structure_stale=True
@@ -1246,19 +1297,6 @@ class Interior_t:
         # separately in the wrapper's _ZALMOXIS_MAX_CONSECUTIVE_FAILS
         # budget; this counter is for visibility, not enforcement.
         self._stale_struct_steps = 0
-
-        # Simulation-time of the last SUCCESSFUL Zalmoxis structure
-        # refresh. Distinct from the main-loop's `last_struct_time`
-        # (which is reset on every call regardless of success). Drives
-        # the stale-aware ceiling trigger in
-        # update_structure_from_interior, which fires when
-        # Time - last_successful_struct_time >= update_stale_ceiling.
-        # Without this tracker, a fall-back keeps the trigger clock
-        # ticking past the next ceiling and Aragog can advance through
-        # an entire structure-update window with a frozen mesh. Set to
-        # -inf at __init__; updated to hf_row['Time'] on every Zalmoxis
-        # success (wrapper.py).
-        self.last_successful_struct_time = float('-inf')
 
         # Number of levels
         self.nlev_b = int(nlev_b)
@@ -1274,8 +1312,16 @@ class Interior_t:
         self.mass = np.zeros(self.nlev_s)  # Mass of shell [kg]
         self.shear = np.zeros(self.nlev_s)  # Shear modulus [Pa]
         self.bulk = np.zeros(self.nlev_s)  # Bulk modulus [Pa]
+        self.bulkd = None  # Drained bulk modulus [Pa]; zero: not set by the rheology
+        self.perm = np.zeros(self.nlev_s)  # Permeability input of the tidal module [m2]
+        self.porosity = None  # Melt volume fraction for the tidal module
+        self.bulk_visc = np.zeros(self.nlev_s)  # Bulk (compaction) viscosity [Pa s]
+        self.bulk_liq = None  # Melt bulk modulus [Pa]; zero: not set by the rheology
         self.pres = np.zeros(self.nlev_s)  # Pressure [Pa]
         self.temp = np.zeros(self.nlev_s)  # Temperature [K]
+        # Resolved mantle adiabat (radius [m], pressure [Pa], temperature [K]) for the
+        # structure re-solve; set by the boundary backend's adiabat model, None otherwise.
+        self.temp_profile = None
 
         # Basic-node profiles, length N+1, written by the aragog interior only.
         self.phi_b = None  # Melt fraction.
@@ -1283,6 +1329,7 @@ class Interior_t:
         self.rho_solid_b = None  # Solid density at the phase boundary [kg m-3]
         self.rho_melt_b = None  # Melt density at the phase boundary [kg m-3]
         self.g_b = None  # Gravitational acceleration [m s-2]
+        self.eddy_diff_b = None  # Mixing-length eddy diffusivity [m2 s-1]
 
     def _load_ps_table(self, spider_dir: str, eos_dir: str, filename: str) -> np.ndarray | None:
         """Load a SPIDER-format P-S lookup table.
@@ -1335,7 +1382,7 @@ class Interior_t:
             log.warning('%s not found for SPIDER P-S lookup', filename)
             return None
 
-        data = np.genfromtxt(filepath)
+        data = np.loadtxt(filepath)
 
         # Read dimensions from header: "# 5 nP nS"
         with open(filepath) as f:
@@ -1395,13 +1442,8 @@ class Interior_t:
                 hdl.write('%.7e %.7e \n' % (self.phi[i], self.tides[i]))
 
     def write_structure_stale(self, outdir: str):
-        # Persist the stale-structure flag so a resumed run recovers it. Written
-        # whenever the flag changes (the Zalmoxis success and fall-back paths in
-        # wrapper.py), so the on-disk value tracks the in-memory one. A write
-        # failure (disk full, absent data/ directory) must not abort the run or,
-        # on the fall-back path, skip the mesh and zalmoxis_output.dat rollback
-        # that follows this call: the flag is only a resume-visibility bit, so
-        # log and continue rather than propagate.
+        # Saved at each change of the flag. A failed write is logged, not raised: a resume
+        # then reads the older flag, and a lost True waits for the next failure to recover.
         try:
             with open(get_file_structure_stale(outdir), 'w') as hdl:
                 hdl.write('%d\n' % (1 if self.structure_stale else 0))
@@ -1409,10 +1451,7 @@ class Interior_t:
             log.warning('Could not persist stale-structure flag file: %s', exc)
 
     def resume_structure_stale(self, outdir: str):
-        # Restore the stale-structure flag from disk on resume. A missing file
-        # means no fall-back was recorded, so the mesh
-        # is fresh and the flag stays False. A malformed file is treated the
-        # same way rather than aborting the resume over a visibility bit.
+        # A missing or malformed file reads as no failed re-solve (flag False).
         path = get_file_structure_stale(outdir)
         if not os.path.exists(path):
             self.structure_stale = False
@@ -1424,13 +1463,64 @@ class Interior_t:
             log.warning('Could not parse stale-structure flag file; assuming fresh')
             self.structure_stale = False
 
-    def update_rheology(self, visc: bool = False):
-        # Update shear and bulk moduli arrays based on the melt fraction at each layer.
-        for i, p in enumerate(self.phi):
-            self.shear[i] = eval_rheoparam(p, 'shear')
-            self.bulk[i] = eval_rheoparam(p, 'bulk')
-            if visc:
-                self.visc[i] = eval_rheoparam(p, 'visc')
+    def update_rheology(
+        self, visc: bool = False, config: Config | None = None, dirs: dict | None = None
+    ):
+        """Update the elastic moduli, bulk viscosity and permeability from the layer state.
+
+        ``dirs`` (the run directories) lets the rheology write the error status before it
+        raises.
+        """
+        from proteus.interior_energetics import rheology_prf
+
+        if visc:
+            rheology_prf.update_viscosity_kervazo(self, dirs)
+        if config is None:
+            return
+
+        from aragog.eos import mobility_function
+
+        # Melt volume fraction (porosity) for the tidal module and the permeability, from the
+        # interior's phase densities where it has them; 'nur' replaces it with the volume
+        # fraction from its PALEOS solid and melt densities.
+        self.porosity = rheology_prf.interior_porosity(self)
+
+        # elastic moduli profiles, only for a tides module that reads them; the config
+        # validator rejects any other value
+        prf = config.interior_energetics.rheology_elastic_prf
+        if rheology_prf.tides_read_moduli(config):
+            if prf == 'nur':
+                rheology_prf.update_rheology_nur(self, config, dirs)
+            elif prf == 'kervazo':
+                rheology_prf.update_rheology_kervazo(self, dirs)
+            rheology_prf.limit_bulk_viscosity(self, config)
+
+        # Darcy permeability k [m2] for the tides; Aragog's mobility function is k / porosity
+        self.perm = self.porosity * mobility_function(
+            self.porosity, float(config.interior_energetics.grain_size)
+        )
+
+
+def finish_snapshot(config, dirs, time, interior_o, hf_row):
+    """Append redox data before the layer step takes the file version at time [yr]."""
+    from proteus.interior_chem.redox import store_profile_snapshot
+    from proteus.outgas.node_record_io import snapshot_identity
+    from proteus.utils.helper import format_subyear_time
+
+    interior_o.trap_snapshot = None
+    store_profile_snapshot(config, dirs, time, interior_o, hf_row)
+    if (
+        config.interior_energetics.module == 'aragog'
+        and getattr(config.outgas, 'trap_mode', None) == 'layers'
+        and time > 0
+    ):
+        path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + '_int.nc')
+        try:
+            st = os.stat(path)
+        except OSError as exc:
+            log.warning('Cannot record %s (%s). A resume skips missing snapshots.', path, exc)
+            return
+        interior_o.trap_snapshot = snapshot_identity(path, time, st)
 
 
 def get_C_planet(hf_row: dict, config: Config, interior_o: Interior_t):

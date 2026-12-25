@@ -16,7 +16,13 @@ import torch
 from scipy.stats.qmc import Halton
 
 from proteus.inference.correlation import CorrelationWhitener
-from proteus.inference.objective import child_timeout_s, eval_obj, prot_builder
+from proteus.inference.loss import eval_obj, observable_row
+from proteus.inference.objective import (
+    BAD_OBJ_VALUE,
+    child_timeout_s,
+    prot_builder,
+    unscored_status,
+)
 from proteus.inference.transforms import normalize_parameters
 from proteus.inference.utils import save_dataset_csv
 from proteus.utils.coupler import (
@@ -24,7 +30,7 @@ from proteus.utils.coupler import (
     get_proteus_directories,
     read_helpfile_table,
 )
-from proteus.utils.helper import recursive_get
+from proteus.utils.helper import ReadStatus, recursive_get
 
 # Use double precision for all tensor computations
 dtype = torch.double
@@ -51,16 +57,8 @@ def create_init(config):
         ValueError: If an explicit sample count is requested but < 2.
     """
 
-    # validate options
-    init_grid = str(config['init_grid'])
-    if init_grid.lower().strip() == 'none':
-        init_grid = None
-        init_samps = int(config['init_samps'])
-        if init_samps < 1:
-            init_samps = int(config['n_workers'])
-    else:
-        init_grid = get_proteus_directories(init_grid)['output']
-        init_samps = None
+    init_grid = grid_directory(config)
+    init_samps = init_sample_count(config)
 
     # create new initial guess data by sampling bounds
     if init_samps:
@@ -77,6 +75,8 @@ def create_init(config):
             config['failure_codes'],
             sigma=config.get('sigma'),
             correlation=config.get('correlation'),
+            loss=config.get('loss'),
+            with_observables=config.get('bo_per_observable', False),
         )
 
     # read from grid
@@ -88,11 +88,30 @@ def create_init(config):
             config['parameters'],
             config['observables'],
             init_grid,
+            failure_codes=config['failure_codes'],
             sigma=config.get('sigma'),
             correlation=config.get('correlation'),
+            loss=config.get('loss'),
+            with_observables=config.get('bo_per_observable', False),
         )
 
     return n_init
+
+
+def init_sample_count(config: dict) -> int | None:
+    """Random initial samples: `init_samps`, or `n_workers` below 1; None for a grid."""
+    if grid_directory(config) is not None:
+        return None
+    n = int(config.get('init_samps') or 0)
+    return n if n >= 1 else int(config['n_workers'])
+
+
+def grid_directory(config: dict) -> str | None:
+    """Folder of the grid that `init_grid` names, in the PROTEUS output folder; None for 'none'."""
+    init_grid = str(config.get('init_grid', 'none'))
+    if init_grid.lower().strip() == 'none':
+        return None
+    return get_proteus_directories(init_grid)['output']
 
 
 def sample_from_grid(
@@ -100,15 +119,20 @@ def sample_from_grid(
     params: dict,
     observables: dict,
     grid_dir: str,
+    failure_codes: list[int] = (),
     sigma: dict | None = None,
     correlation: dict | None = None,
+    loss: tuple[str, float] | None = None,
+    with_observables: bool = False,
 ):
     """Build initial BO data from an existing PROTEUS grid.
 
     Reads `case_*` directories in `grid_dir`, extracts parameter values from
     each `init_coupler.toml`, computes objective values from the final row of
     each `runtime_helpfile.csv`, normalizes inputs to [0, 1], and writes
-    `init.csv` to the inference output directory.
+    `init.csv` to the inference output directory. A case whose status file gives no fit
+    quality under the rule of `J` (`unscored_status`) is scored BAD_OBJ_VALUE with NaN
+    observables, as `J` scores a failed or excluded run.
 
     Parameters
     ----------
@@ -116,8 +140,13 @@ def sample_from_grid(
     - params (dict): Parameter bounds used for normalization.
     - observables (dict): Target observables used for objective evaluation.
     - grid_dir (str): Directory containing `case_*` precomputed runs.
+    - failure_codes (list[int]): PROTEUS status codes that complete normally but
+      that this study excludes from the fit.
     - sigma (dict | None): Uncertainty of each observable, passed to `eval_obj`.
     - correlation (dict | None): Correlations between the observable uncertainties.
+    - loss (tuple[str, float] | None): Objective name and parameter, passed to `eval_obj`; None for chi-squared.
+    - with_observables (bool): Also write each case's observables, as `observable_row`
+      gives them, to `init.csv`.
 
     Returns
     ----------
@@ -135,6 +164,7 @@ def sample_from_grid(
     cases = sorted(grid_path.glob('case_*'))
     helps = []
     confs = []
+    statuses = []
     for c in cases:
         # Data
         try:
@@ -146,6 +176,7 @@ def sample_from_grid(
         # Config
         with open(c / 'init_coupler.toml', 'r') as f:
             confs.append(toml.load(f))
+        statuses.append(ReadStatus(c))
 
     if cases and not helps:
         raise HelpfileFormatError(
@@ -171,6 +202,7 @@ def sample_from_grid(
     #     This variable is 2D, with shape [nsamp, dims]
     X = torch.zeros(nsamp, dims, dtype=dtype)
     Y = torch.zeros(nsamp, 1, dtype=dtype)
+    S = torch.zeros(nsamp, len(observables), dtype=dtype)
     for i in range(nsamp):
         # Get input parameters from grid configs
         raw_x = [recursive_get(confs[i], k.split('.')) for k in keys]
@@ -183,15 +215,23 @@ def sample_from_grid(
         # Get values of OUTPUT observables from grid point data (list of floats)
         obs_y = helps[i].iloc[-1][observables.keys()].T
 
-        # Evaluate objective and store (float)
-        Y[i] = eval_obj(obs_y, observables, sigma, whitener)
+        # Evaluate objective and store (float); a case J would not score gets its score
+        if unscored_status(statuses[i], failure_codes) is not None:
+            Y[i] = BAD_OBJ_VALUE
+            S[i] = float('nan')
+            continue
+        Y[i] = eval_obj(obs_y, observables, sigma, whitener, loss)
+        S[i] = observable_row(obs_y, observables, sigma)
 
+    n_unscored = int((Y == BAD_OBJ_VALUE).sum())
+    if n_unscored:
+        log.info(f'    {n_unscored} grid cases failed or ended on an excluded status')
     log.info(f'Generated initial dataset with {nsamp} points in {dims}-dim space')
 
     # Save dataset for use in BO pipeline
     proteus_out = get_proteus_directories(output)['output']
     D_init_path = Path(proteus_out) / 'init.csv'
-    save_dataset_csv(X, Y, str(D_init_path))
+    save_dataset_csv(X, Y, str(D_init_path), S if with_observables else None)
 
     # Return number of samples
     return len(Y.flatten())
@@ -219,8 +259,9 @@ def f_aug(x, iter, builder_args):
 
     Returns
     ----------
-    - torch.Tensor | None: Objective value tensor with shape (1, 1), or None
-      for a sample skipped because the batch is stopping.
+    - torch.Tensor | None: Objective value tensor with shape (1, 1), followed by the
+      observables with `with_observables`, or None for a sample skipped because the batch
+      is stopping.
     """
     if _stop is not None and _stop.is_set():
         return None
@@ -234,6 +275,8 @@ def f_aug(x, iter, builder_args):
         failure_codes=builder_args['failure_codes'],
         sigma=builder_args.get('sigma'),
         correlation=builder_args.get('correlation'),
+        loss=builder_args.get('loss'),
+        with_observables=builder_args.get('with_observables', False),
     )
     try:
         return f(x)
@@ -268,6 +311,8 @@ def sample_from_bounds(
     failure_codes: list[int],
     sigma: dict | None = None,
     correlation: dict | None = None,
+    loss: tuple[str, float] | None = None,
+    with_observables: bool = False,
 ) -> int:
     """Generate initial BO data by evaluating Halton samples in parameter space.
 
@@ -284,6 +329,8 @@ def sample_from_bounds(
       that this study excludes from the fit.
     - sigma (dict | None): Uncertainty of each observable, passed to `eval_obj`.
     - correlation (dict | None): Correlations between the observable uncertainties.
+    - loss (tuple[str, float] | None): Objective name and parameter, passed to `eval_obj`; None for chi-squared.
+    - with_observables (bool): Also write each run's observables to `init.csv`.
 
     Returns
     ----------
@@ -309,6 +356,8 @@ def sample_from_bounds(
         failure_codes=failure_codes,
         sigma=sigma,
         correlation=correlation,
+        loss=loss,
+        with_observables=with_observables,
     )
 
     # Halton points in [0, 1]^d, shape [nsamp, dims], each axis normalised to its bounds
@@ -323,7 +372,8 @@ def sample_from_bounds(
     # what `get` raises, so no None reaches the dataset.
     stop = Event()
     with Pool(processes=n_workers, initializer=_init_pool_worker, initargs=(stop,)) as pool:
-        async_result = pool.starmap_async(f_aug, aug_args)
+        # One sample per task, so a slow run never holds a queued sample behind it
+        async_result = pool.starmap_async(f_aug, aug_args, chunksize=1)
         # Bound the whole batch so a worker that wedges outside the per-child
         # subprocess timeout cannot hang the run indefinitely. Leaving the Pool
         # context terminates any still-running workers if this raises.
@@ -333,13 +383,14 @@ def sample_from_bounds(
     log.info(f'Initial sampling took {t1 - t0:.2f}s')
 
     Y = torch.vstack(results)
+    Y, S = (Y[:, :1], Y[:, 1:]) if with_observables else (Y, None)
 
     log.info(f'Generated initial dataset with {nsamp} points in {dims}-dim space')
 
     # Save dataset for use in BO pipeline
     proteus_out = get_proteus_directories(output)['output']
     D_init_path = Path(proteus_out) / 'init.csv'
-    save_dataset_csv(X, Y, str(D_init_path))
+    save_dataset_csv(X, Y, str(D_init_path), S)
 
     # Return number of samples
     return len(Y.flatten())

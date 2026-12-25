@@ -15,6 +15,9 @@ Functions tested:
 - get_C_planet(): Planet's principal moment of inertia from the interior
   density/radius profile, pinned against the uniform-density-sphere analytic
   value and the SPIDER surface-first array-reversal contract.
+- melt_fraction_linear(): Linear-in-temperature melt fraction, clipped to [0, 1]
+- solidification_radius(): Position of the crystallisation front
+- d_solidification_radius_dT(): Front migration rate with temperature
 """
 
 from __future__ import annotations
@@ -25,21 +28,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from proteus.interior_energetics.common import Interior_t
+from proteus.interior_energetics.common import (
+    Interior_t,
+    d_solidification_radius_dT,
+    melt_fraction_linear,
+    solidification_radius,
+)
 
-# Tests run in the fast PR check. Each test patches BOTH the
-# ``FWL_DATA`` environment variable AND the module-level
-# ``proteus.utils.data.FWL_DATA_DIR`` constant so neither the
-# inline ``os.environ.get('FWL_DATA', '')`` read in
-# ``Interior_t._load_ps_table`` nor any downstream consumer of the
-# import-time-frozen ``FWL_DATA_DIR`` constant can fall through to
-# real on-disk lookup tables. The earlier hang on hosted CI runners
-# was the classic module-level-constant trap: ``monkeypatch.setenv``
-# alone does NOT reach a constant initialised at import time, and
-# on a hosted image with a real ``FWL_DATA`` tree the frozen
-# constant pointed at multi-gigabyte EOS data that genfromtxt would
-# walk past the per-test 30 s ceiling. The 30 s timeout is a
-# defensive ceiling against any future regression of the same shape.
+# Each test patches FWL_DATA and the import-time constant proteus.utils.data.FWL_DATA_DIR,
+# so no table read falls through to the real multi-gigabyte EOS data.
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
@@ -191,6 +188,61 @@ def test_load_ps_table_scaling(tmp_path):
     np.testing.assert_allclose(table[1, 1, 2], 0.9 * val_scale, rtol=1e-10)
 
 
+def _load_local_table(tmp_path, filename='density_melt.dat'):
+    """Load ``filename`` from a tmp SPIDER lookup_data dir with no FWL_DATA fallback."""
+    interior_o = Interior_t(50)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv('FWL_DATA', str(tmp_path / 'nonexistent'))
+        mp.setattr('proteus.utils.data.FWL_DATA_DIR', tmp_path / 'nonexistent', raising=False)
+        mp.setattr('proteus.interior_energetics.common.find_lookup_table_dir', lambda: None)
+        return interior_o._load_ps_table(
+            str(tmp_path / 'spider'), 'WolfBower2018_MgSiO3', filename
+        )
+
+
+@pytest.mark.physics_invariant
+def test_load_ps_table_non_square_grid_matches_every_scaled_node(tmp_path):
+    """A 4 S x 3 P table loads as (nS, nP, 3) with every node scaled by its header factor.
+
+    The grid is not square, so a reshape to (nP, nS) or a transposed read puts the
+    wrong P and S at the off-diagonal nodes. P rises along axis 1 and is constant
+    along axis 0; S rises along axis 0.
+    """
+    eos_subdir = tmp_path / 'spider' / 'lookup_data' / '1TPa-dK09-elec-free'
+    eos_subdir.mkdir(parents=True)
+    nP, nS, P_scale, S_scale, val_scale = 3, 4, 1e9, 2600.0, 3000.0
+    _make_ps_table_file(eos_subdir / 'density_melt.dat', nP=nP, nS=nS, val_scale=val_scale)
+
+    table = _load_local_table(tmp_path)
+
+    P_nd = np.linspace(0.0, 1.0, nP)[np.newaxis, :] * np.ones((nS, 1))
+    S_nd = np.linspace(0.0, 1.0, nS)[:, np.newaxis] * np.ones((1, nP))
+    val_nd = 1.0 + 0.1 * P_nd + 0.05 * S_nd + 0.013 * P_nd * S_nd
+    expected = np.stack([P_nd * P_scale, S_nd * S_scale, val_nd * val_scale], axis=-1)
+    assert table.shape == (nS, nP, 3)
+    np.testing.assert_allclose(table, expected, rtol=1e-12, atol=0.0)
+    assert np.all(np.diff(table[:, :, 0], axis=1) > 0.0)
+    np.testing.assert_array_equal(table[:, :, 0], np.broadcast_to(table[0, :, 0], (nS, nP)))
+    assert np.all(np.diff(table[:, :, 1], axis=0) > 0.0)
+
+
+def test_load_ps_table_unparsable_token_raises(tmp_path):
+    """A token that does not parse as a number (Fortran ``1.0D0``) raises ValueError."""
+    eos_subdir = tmp_path / 'spider' / 'lookup_data' / '1TPa-dK09-elec-free'
+    eos_subdir.mkdir(parents=True)
+    table_text = (
+        '# 5 2 1\n# units\n# info\n# info\n# 1e9 2600.0 3000.0\n0.0 0.0 1.0\n1.0 0.0 {}\n'
+    )
+    (eos_subdir / 'density_melt.dat').write_text(table_text.format('1.0D0'))
+
+    with pytest.raises(ValueError, match=r"'1\.0D0'"):
+        _load_local_table(tmp_path)
+
+    # Control: the same table with an E exponent loads, so the token alone raised
+    (eos_subdir / 'density_melt.dat').write_text(table_text.format('1.0E0'))
+    assert _load_local_table(tmp_path)[0, 1, 2] == pytest.approx(3000.0, rel=1e-12)
+
+
 def test_interior_t_init_loads_all_three_tables(tmp_path):
     """Interior_t.__init__ wires rho_melt + cp_solid + cp_melt loaders.
 
@@ -280,6 +332,14 @@ def test_load_ps_table_invalid_filename(tmp_path):
     assert not os.path.exists(os.path.join(eos_subdir, 'this_file_does_not_exist.dat'))
 
 
+@pytest.mark.physics_invariant
+def test_new_interior_has_no_hysteresis_limit():
+    """A fresh interior starts with zero accepted and proposed hysteresis counts."""
+    interior = Interior_t(nlev_b=3)
+    assert interior.dt_hysteresis_remaining == 0
+    assert interior.dt_hysteresis_next == 0
+
+
 def test_interior_t_stale_struct_steps_init():
     """Interior_t initialises ``_stale_struct_steps`` to 0.
 
@@ -309,87 +369,6 @@ def test_interior_t_stale_struct_steps_init():
     interior_o_large = Interior_t(200)
     assert interior_o_small._stale_struct_steps == 0
     assert interior_o_large._stale_struct_steps == 0
-
-
-# ============================================================================
-# Rheology lookup (eval_rheoparam): pinned values + invalid-name contract
-# ============================================================================
-
-
-@pytest.mark.physics_invariant
-def test_eval_rheoparam_at_zero_melt_returns_solid_branch_with_three_class_discrimination():
-    """At phi=0 (fully solid) the rheology parameter is strictly above the
-    fully-molten dotl reference for visc and shear, and the bulk modulus
-    is positive and finite. The three rheology channels share the same
-    Kervazo+21 functional form (Bigphi = (1-phi)/(1-phi_star)) so a
-    swap-of-channels regression flips the magnitude ordering.
-    """
-    from proteus.interior_energetics.common import (
-        eval_rheoparam,
-        par_bulk,
-        par_shear,
-        par_visc,
-    )
-
-    eta = eval_rheoparam(0.0, 'visc')
-    mu = eval_rheoparam(0.0, 'shear')
-    K = eval_rheoparam(0.0, 'bulk')
-
-    # All channels must be strictly positive (physical positivity).
-    assert eta > 0.0
-    assert mu > 0.0
-    assert K > 0.0
-    # At phi=0, every channel is well above its own dotl reference
-    # because Bigphi(0) > 1 and the numerator grows with delta.
-    # A regression that mis-keyed the rheo_t lookup table would land
-    # the value at the wrong dotl scale.
-    assert eta > par_visc.dotl  # pure-solid viscosity >> melt reference (1.0 Pa s)
-    assert mu > par_shear.dotl  # pure-solid shear >> melt reference (10 Pa)
-    assert K > par_bulk.dotl  # pure-solid bulk >> melt reference (1e9 Pa)
-    # Scale-discrimination guard: a melt-temperature regression returning
-    # par.dotl would give eta=1 Pa s; the actual solid-branch value at
-    # phi=0 is ~1e22 Pa s, so the order-of-magnitude check fires hard.
-    assert eta > 1e10  # solid mantle viscosity well above 1e10 Pa s
-
-
-@pytest.mark.physics_invariant
-def test_eval_rheoparam_monotonic_decrease_from_solid_to_melt():
-    """Viscosity and shear modulus decrease monotonically as melt fraction
-    rises through the rheological transition (phi_star = 0.4). Symmetry
-    invariant: the same monotonicity must hold for both channels.
-    """
-    from proteus.interior_energetics.common import eval_rheoparam
-
-    phis = np.linspace(0.0, 0.99, 20)
-    etas = np.array([eval_rheoparam(p, 'visc') for p in phis])
-    mus = np.array([eval_rheoparam(p, 'shear') for p in phis])
-    # Both channels strictly decreasing with melt fraction.
-    assert np.all(np.diff(etas) <= 0.0), 'viscosity must be monotonically non-increasing in phi'
-    assert np.all(np.diff(mus) <= 0.0), (
-        'shear modulus must be monotonically non-increasing in phi'
-    )
-    # Discrimination: the ratio eta(0)/eta(0.99) must exceed 1e6 because
-    # the Kervazo+21 rheology spans ~10 orders of magnitude across the
-    # transition. A regression that returned par.dotl regardless of phi
-    # would give a ratio of exactly 1.0.
-    assert etas[0] / etas[-1] > 1e6
-
-
-def test_eval_rheoparam_invalid_name_raises_value_error():
-    """eval_rheoparam('foo') raises ValueError; valid channels do not."""
-    from proteus.interior_energetics.common import eval_rheoparam
-
-    with pytest.raises(ValueError, match='Invalid rheological parameter'):
-        eval_rheoparam(0.3, 'this_is_not_a_channel')
-    # Edge case: empty string also raises (no silent default).
-    with pytest.raises(ValueError):
-        eval_rheoparam(0.3, '')
-    # Side-effect discrimination: the valid channels still produce
-    # finite positive values, so the validator is a fail-fast filter
-    # rather than blocking the whole module.
-    for which in ('visc', 'shear', 'bulk'):
-        val = eval_rheoparam(0.3, which)
-        assert np.isfinite(val) and val > 0.0
 
 
 # ============================================================================
@@ -639,55 +618,210 @@ def test_resume_tides_length_mismatch_logs_error_but_does_not_raise(tmp_path, ca
 
 
 # ============================================================================
-# Interior_t.update_rheology: shear/bulk + optional viscosity
+# Interior_t.update_rheology: elastic profile dispatch + optional viscosity
 # ============================================================================
 
 
+def _obliqua_orbit(tides, porosity_thresh=3e-2):
+    """Orbit config with the tides module and Obliqua's percolation threshold (default)."""
+    from types import SimpleNamespace
+
+    solid = SimpleNamespace(porosity_thresh=porosity_thresh)
+    return SimpleNamespace(module=tides, obliqua=SimpleNamespace(solid=solid))
+
+
+def _rheology_cfg(prf, grain_size=1e-3, tides='obliqua'):
+    """Minimal config for update_rheology: the elastic profile, grain size and tides module."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        interior_energetics=SimpleNamespace(rheology_elastic_prf=prf, grain_size=grain_size),
+        orbit=_obliqua_orbit(tides),
+    )
+
+
 @pytest.mark.physics_invariant
-def test_update_rheology_fills_shear_and_bulk_arrays_skip_viscosity_by_default():
-    """update_rheology(visc=False) fills shear + bulk arrays from current
-    phi, but leaves the viscosity array untouched. The default skip path is
-    the SPIDER/Aragog steady-state path where viscosity is computed
-    elsewhere; only the dummy backend overrides this with visc=True.
+def test_update_rheology_kervazo_fills_shear_and_bulk_skip_viscosity_by_default():
+    """The 'kervazo' profile fills shear and bulk from phi, sets zero drained and
+    melt bulk moduli (one-phase fits), and leaves the viscosity.
+
+    visc=False is the SPIDER/Aragog path where the viscosity comes from the interior
+    module; the shear modulus falls with melt fraction. The two-phase profiles start unset
+    (None) and come out as zero arrays of one value per layer, which Obliqua's array
+    interface takes.
     """
     interior = Interior_t(5)  # nlev_s = 4
     interior.phi = np.array([0.0, 0.3, 0.6, 0.9])
-    interior.shear = np.zeros(4)
-    interior.bulk = np.zeros(4)
-    interior.visc = np.zeros(4)
+    assert interior.bulkd is None and interior.bulk_liq is None
 
-    interior.update_rheology(visc=False)
+    interior.update_rheology(visc=False, config=_rheology_cfg('kervazo'))
 
-    # Positivity invariant: shear and bulk moduli > 0 everywhere.
     assert np.all(interior.shear > 0.0)
     assert np.all(interior.bulk > 0.0)
-    # Monotonicity: shear modulus decreases as phi increases (rheological
-    # softening with melt fraction). A regression that swapped 'shear' and
-    # 'bulk' channels would lose this monotonicity because the channels
-    # have very different dotl reference scales.
     assert np.all(np.diff(interior.shear) <= 0.0)
-    # Viscosity left untouched (still zeros from constructor).
+    for name in ('bulkd', 'bulk_liq'):
+        profile = getattr(interior, name)
+        assert profile is not None and np.shape(profile) == (4,), name
+        np.testing.assert_array_equal(profile, 0.0, err_msg=name)
     np.testing.assert_allclose(interior.visc, 0.0, atol=1e-12)
 
 
 @pytest.mark.physics_invariant
-def test_update_rheology_with_visc_true_fills_all_three_channels():
-    """update_rheology(visc=True) is the dummy-backend path: viscosity,
-    shear, and bulk are all recomputed from phi.
+def test_update_rheology_visc_true_sets_viscosity_for_every_profile():
+    """visc=True (dummy interior) sets the viscosity whatever the elastic profile.
+
+    With 'none' and without a config the elastic arrays keep their values, so a dummy run
+    without an elastic profile still has a viscosity spanning many decades.
     """
-    interior = Interior_t(4)  # nlev_s = 3
+    for cfg in (None, _rheology_cfg('none'), _rheology_cfg('kervazo')):
+        interior = Interior_t(4)  # nlev_s = 3
+        interior.phi = np.array([0.05, 0.5, 0.95])
+        interior.update_rheology(visc=True, config=cfg)
+        assert np.all(interior.visc > 0.0)
+        assert interior.visc[0] / interior.visc[-1] > 1e3
+        if cfg is None or cfg.interior_energetics.rheology_elastic_prf == 'none':
+            np.testing.assert_allclose(interior.shear, 0.0)
+            np.testing.assert_allclose(interior.bulk_visc, 0.0)
+        else:
+            assert np.all(interior.shear > 0.0)
+            np.testing.assert_allclose(
+                interior.bulk_visc, interior.visc / interior.phi, rtol=1e-12
+            )
+
+
+def test_update_rheology_dispatches_on_elastic_profile(monkeypatch):
+    """'nur' hands the arrays to the Nur model, 'kervazo' to the fits, 'none' to neither."""
+    from proteus.interior_energetics import rheology_prf
+
+    calls = []
+    monkeypatch.setattr(
+        rheology_prf, 'update_rheology_nur', lambda io, cfg, dirs: calls.append(('nur', cfg))
+    )
+    monkeypatch.setattr(
+        rheology_prf,
+        'update_rheology_kervazo',
+        lambda io, dirs: calls.append(('kervazo', dirs)),
+    )
+    interior = Interior_t(4)
     interior.phi = np.array([0.05, 0.5, 0.95])
+    nur = _rheology_cfg('nur')
+    interior.update_rheology(config=nur)
+    interior.update_rheology(config=_rheology_cfg('kervazo'))
+    interior.update_rheology(config=_rheology_cfg('none'))
+    assert calls == [('nur', nur), ('kervazo', None)]
+    np.testing.assert_allclose(interior.shear, 0.0)  # no real law ran
+    assert np.all(interior.perm > 0.0)  # the permeability is set for every profile
 
-    interior.update_rheology(visc=True)
 
-    # Positivity invariant for all three channels.
-    assert np.all(interior.shear > 0.0)
-    assert np.all(interior.bulk > 0.0)
-    assert np.all(interior.visc > 0.0)
-    # Discrimination: the viscosity values span many orders of magnitude
-    # across the rheological transition; assert the dynamic range is at
-    # least 1e3 so a regression that flattened the lookup is caught.
-    assert interior.visc[0] / interior.visc[-1] > 1e3
+@pytest.mark.parametrize('tides', ['none', 'dummy'])
+def test_update_rheology_skips_the_moduli_without_a_tides_module_that_reads_them(
+    monkeypatch, tides
+):
+    """Without Obliqua or LovePy the elastic profile is not evaluated (so 'nur' needs no
+    PALEOS moduli), the moduli keep their unset values, and the permeability is still set.
+    """
+    from aragog.eos import mobility_function
+
+    from proteus.interior_energetics import rheology_prf
+
+    def _fail(*args):
+        raise AssertionError('elastic profile evaluated without a tides module')
+
+    monkeypatch.setattr(rheology_prf, 'update_rheology_nur', _fail)
+    monkeypatch.setattr(rheology_prf, 'update_rheology_kervazo', _fail)
+    for prf in ('nur', 'kervazo'):
+        interior = Interior_t(4)
+        interior.phi = np.array([0.0, 0.2, 0.9])
+        interior.update_rheology(config=_rheology_cfg(prf, tides=tides))
+        assert interior.bulkd is None and interior.bulk_liq is None
+        np.testing.assert_array_equal(interior.shear, 0.0)
+        np.testing.assert_array_equal(interior.bulk, 0.0)
+        k = interior.phi * mobility_function(interior.phi, 1e-3)
+        np.testing.assert_allclose(interior.perm, k)
+        assert np.all(np.diff(interior.perm) > 0.0)
+
+
+@pytest.mark.physics_invariant
+def test_update_rheology_stores_permeability_from_grain_size():
+    """With a config the Darcy permeability is k = phi F, F Aragog's three-regime mobility
+    (k / phi), rising with phi.
+
+    At phi = 0.01 it is the Blake-Kozeny-Carman k = d^2 phi^3 / (1000 (1 - phi)^2) to the
+    0.12 % of the tanh blend, the mobility F alone is 100 times larger. Doubling the grain
+    size multiplies k by 4 (k scales with d^2, not d), without a config the array is left
+    as it was.
+    """
+    from types import SimpleNamespace
+
+    from aragog.eos import mobility_function
+
+    interior = Interior_t(5)
+    interior.phi = np.array([0.01, 0.1, 0.5, 0.9])
+    interior.update_rheology()
+    np.testing.assert_allclose(interior.perm, 0.0)
+    cfg = SimpleNamespace(
+        interior_energetics=SimpleNamespace(rheology_elastic_prf='none', grain_size=1e-3),
+        orbit=_obliqua_orbit('obliqua'),
+    )
+    interior.update_rheology(config=cfg)
+    phi = interior.phi
+    np.testing.assert_allclose(interior.perm, phi * mobility_function(phi, 1e-3), rtol=1e-12)
+    bkc = 1e-6 * phi[0] ** 3 / (1000.0 * (1.0 - phi[0]) ** 2)
+    assert interior.perm[0] == pytest.approx(bkc, rel=2e-3)
+    assert mobility_function(phi[0], 1e-3) / bkc > 90.0  # k / phi is excluded
+    assert np.all(np.diff(interior.perm) > 0)
+    small = interior.perm.copy()
+    cfg.interior_energetics.grain_size = 2e-3
+    interior.update_rheology(config=cfg)
+    np.testing.assert_allclose(interior.perm / small, 4.0, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_update_rheology_permeability_follows_the_melt_volume_fraction(monkeypatch):
+    """The porosity handed to the tides, and the permeability built from it, are the melt
+    volume fraction: the 'nur' profile sets it from its PALEOS phase densities, and
+    'kervazo' and 'none' from the interior's phase-boundary densities (Aragog). Without
+    those densities (SPIDER, dummy) the mass fraction phi stands in.
+
+    With a melt 20 % lighter than the crystals the volume fraction is 0.122 at phi = 0.1,
+    and the permeability, which rises steeply with porosity, is more than 10 % higher
+    than the one built from the mass fraction.
+    """
+
+    from aragog.eos import mobility_function
+
+    from proteus.interior_energetics import rheology_prf
+
+    def _nur(io, cfg, dirs):
+        io.porosity = rheology_prf.volume_fraction(io.phi, 1.0, 0.8)
+
+    monkeypatch.setattr(rheology_prf, 'update_rheology_nur', _nur)
+    monkeypatch.setattr(rheology_prf, 'update_rheology_kervazo', lambda io, dirs: None)
+    phi = np.array([0.0, 0.1, 0.3, 0.6])
+
+    def _run(prf, densities=False):
+        interior = Interior_t(5)
+        interior.phi = phi.copy()
+        if densities:  # Aragog's phase-boundary densities at the basic nodes
+            interior.rho_solid_b = np.full(5, 1.0)
+            interior.rho_melt_b = np.full(5, 0.8)
+        interior.update_rheology(config=_rheology_cfg(prf))
+        return interior
+
+    nur = _run('nur')
+    v = phi / (phi + (1.0 - phi) * 0.8)
+    np.testing.assert_allclose(nur.porosity, v, rtol=1e-12)
+    np.testing.assert_allclose(nur.perm, v * mobility_function(v, 1e-3), rtol=1e-12)
+    assert nur.perm[1] > 1.1 * phi[1] * mobility_function(phi, 1e-3)[1]
+    np.testing.assert_allclose(nur.phi, phi)  # the mass fraction itself is unchanged
+    for prf in ('kervazo', 'none'):
+        other = _run(prf)
+        np.testing.assert_allclose(other.porosity, phi, rtol=1e-12)
+        k_mass = phi * mobility_function(phi, 1e-3)
+        np.testing.assert_allclose(other.perm, k_mass, rtol=1e-12)
+        aragog = _run(prf, densities=True)
+        np.testing.assert_allclose(aragog.porosity, v, rtol=1e-12)
+        np.testing.assert_allclose(aragog.perm, v * mobility_function(v, 1e-3), rtol=1e-12)
 
 
 # ============================================================================
@@ -1442,3 +1576,127 @@ def test_get_c_planet_falls_back_to_config_core_density_when_hf_row_lacks_it(cap
     # of using the config fallback moves C_int well outside tolerance.
     massless_core = (8.0 * np.pi / 15.0) * (0.0 + rho_mantle * (R**5 - R_core**5))
     assert abs(hf_row['C_int'] - massless_core) > 1e-6 * expected
+
+
+def test_interior_t_starts_with_tau_drain_cap_invalid():
+    """A new Interior_t has no valid Aragog top-cell drain cap, so run_interior keeps the
+    tmagma post-step clip until next_step sets the flag."""
+    first = Interior_t(50)
+    assert first._tau_drain_cap_valid is False
+    first._tau_drain_cap_valid = True
+    assert Interior_t(50)._tau_drain_cap_valid is False
+
+
+# ============================================================================
+# Shared interior physics helpers
+# ============================================================================
+# Earth-scale mantle shell and melting curve reused by the melting-curve tests.
+_R_INT = 6.371e6  # m
+_R_CORE = 3.4e6  # m
+_TMP_SOL = 1500.0  # K
+_TMP_LIQ = 2500.0  # K
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_solidification_radius_retreats_monotonically_as_the_mantle_warms():
+    """The crystallisation front sweeps from the surface to the core with heat.
+
+    Boundedness: the front never leaves the mantle shell. Monotonicity: it
+    moves inward with rising temperature, with no reversal anywhere across the
+    mushy zone.
+    """
+    temps = np.linspace(_TMP_SOL - 100.0, _TMP_LIQ + 100.0, 25)
+    radii = [solidification_radius(t, _TMP_SOL, _TMP_LIQ, _R_INT, _R_CORE) for t in temps]
+
+    assert radii[0] == pytest.approx(_R_INT, rel=1e-12)
+    assert radii[-1] == pytest.approx(_R_CORE, rel=1e-12)
+    assert all(_R_CORE - 1e-6 <= r <= _R_INT + 1e-6 for r in radii)
+    assert all(later <= earlier for earlier, later in zip(radii, radii[1:]))
+
+    # Discrimination against a front linear in radius rather than volume: at the
+    # midpoint of the melting curve 4.89e6 m rather than 5.13e6 m.
+    midpoint = solidification_radius(2000.0, _TMP_SOL, _TMP_LIQ, _R_INT, _R_CORE)
+    linear_guess = _R_INT - 0.5 * (_R_INT - _R_CORE)
+    assert midpoint == pytest.approx(
+        (_R_INT**3 - 0.5 * (_R_INT**3 - _R_CORE**3)) ** (1.0 / 3.0), rel=1e-12
+    )
+    assert abs(midpoint - linear_guess) > 1.0e5
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_d_solidification_radius_dT_matches_a_finite_difference():
+    """The analytic front derivative agrees with a central difference.
+
+    Cross-checks the chain rule against a numerical derivative of
+    solidification_radius itself, at three points inside the mushy zone. The
+    derivative is negative everywhere: heating retreats the front inward.
+    """
+    for tmp in (1700.0, 2000.0, 2300.0):
+        analytic = d_solidification_radius_dT(tmp, _TMP_SOL, _TMP_LIQ, _R_INT, _R_CORE)
+        step = 1e-3
+        numeric = (
+            solidification_radius(tmp + step, _TMP_SOL, _TMP_LIQ, _R_INT, _R_CORE)
+            - solidification_radius(tmp - step, _TMP_SOL, _TMP_LIQ, _R_INT, _R_CORE)
+        ) / (2.0 * step)
+
+        assert analytic == pytest.approx(numeric, rel=1e-6)
+        # Sign guard: the finite difference alone misses a sign flipped in both
+        # implementations, which would move the front outward on heating.
+        assert analytic < 0.0
+
+    # Degenerate melting curve has no gradient to report.
+    assert d_solidification_radius_dT(2000.0, 2500.0, 2500.0, _R_INT, _R_CORE) == pytest.approx(
+        0.0, abs=1e-30
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_melt_fraction_linear_is_bounded_and_handles_a_degenerate_curve():
+    """Melt fraction stays within [0, 1] and never divides by a zero range.
+
+    A solidus equal to the liquidus is a legal post-construction state (the
+    config validator guards the constructor, not later mutation), so the
+    helper must fall back to a step function rather than raising.
+    """
+    assert melt_fraction_linear(1000.0, _TMP_SOL, _TMP_LIQ) == pytest.approx(0.0, abs=1e-12)
+    assert melt_fraction_linear(3000.0, _TMP_SOL, _TMP_LIQ) == pytest.approx(1.0, rel=1e-12)
+    assert melt_fraction_linear(2000.0, _TMP_SOL, _TMP_LIQ) == pytest.approx(0.5, rel=1e-12)
+
+    # Degenerate curve: a step at the shared temperature, still bounded.
+    assert melt_fraction_linear(2600.0, 2500.0, 2500.0) == pytest.approx(1.0, rel=1e-12)
+    assert melt_fraction_linear(2400.0, 2500.0, 2500.0) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_layer_snapshot_uses_the_file_after_the_redox_append(tmp_path, caplog):
+    """The layer record belongs to the file with the redox profile already in it."""
+    from proteus.interior_chem.redox import update_melt_redox
+    from proteus.interior_energetics.common import finish_snapshot
+    from tests.interior_chem.test_redox import (
+        _make_int_snapshot,
+        _make_interior,
+        _snapshot_config,
+    )
+
+    config = _snapshot_config('aragog')
+    config.outgas.trap_mode = 'layers'
+    interior = _make_interior()
+    row = {'T_magma': 2200.0, 'Time': 884.7}
+    dirs = {'output': str(tmp_path)}
+    path = tmp_path / 'data' / '884p700_int.nc'
+    path.parent.mkdir()
+    _make_int_snapshot(str(path), interior.phi.size)
+    size = path.stat().st_size
+    update_melt_redox(interior, row, config)
+    finish_snapshot(config, dirs, row['Time'], interior, row)
+    st = path.stat()
+    assert st.st_size > size
+    assert interior.trap_snapshot[2:4] == (st.st_size, st.st_mtime_ns)
+
+    path.unlink()
+    config.planet.fO2_source = 'user_constant'
+    finish_snapshot(config, dirs, row['Time'], interior, row)
+    assert interior.trap_snapshot is None
+    assert str(path) in caplog.text

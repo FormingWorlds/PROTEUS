@@ -26,7 +26,7 @@ fi
 proteus_tools_dir=$(portable_realpath "$_get_common_dir")
 proteus_root=$(portable_realpath "$proteus_tools_dir/..")
 # Each git call must answer for the folder its -C names, not for a repository these variables name.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE
+unset GIT_CONFIG GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE
 
 # Put <PROTEUS root>/.proteus-julia, whose one entry is a link julia to PYTHON_JULIAPKG_EXE, first
 # on PATH, so that a bare julia is the Julia PROTEUS uses; unset or empty changes nothing, and a
@@ -104,6 +104,38 @@ guard_dirty_checkout() {
         echo "       bash tools/$script --force  to discard the checkout." >&2
         exit 1
     fi
+}
+
+# Usage: refuse_dotdot <path>. Stops the script when <path> has a '..' component, since the folder
+# it names after a resolve can differ from the one the checks see.
+refuse_dotdot() {
+    case "/$1/" in */../*) echo "ERROR: $1 has a '..' component; name the folder without it" >&2; exit 1 ;; esac
+}
+
+# Usage: make_room <path> <script-label> <url> [git pathspec...]. Deletes <path> only when it is its own clone
+# of <url> (https or SSH form) that guard_dirty_checkout lets go; moves anything else aside to
+# <path>.kept-<date>-<pid>. A symbolic link, or a move that fails, stops the script with <path> unchanged.
+make_room() {
+    local dir="$1" label="$2" url="$3" origin kept worktrees
+    shift 3
+    refuse_dotdot "$dir"
+    case "$dir" in -*) dir="./$dir" ;; esac
+    while [ "${dir%/}" != "$dir" ] && [ -n "${dir%/}" ]; do dir="${dir%/}"; done
+    [ ! -L "$dir" ] || { echo "ERROR: $dir is a symbolic link; it is not followed or removed" >&2; exit 1; }
+    { [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; } && return 0
+    origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || origin=""
+    if [ -n "$url" ] && [ -d "$dir/.git" ] && [ ! -L "$dir/.git" ] && is_own_clone "$dir" &&
+        { [ "$origin" = "$url" ] || [ "$origin" = "$(github_ssh_url "$url")" ]; } &&
+        worktrees=$(git -C "$dir" worktree list --porcelain 2>/dev/null) &&
+        [ "$(grep -c '^worktree ' <<< "$worktrees")" = 1 ] &&
+        (guard_dirty_checkout "$dir" "$label" "$@") 2>/dev/null; then
+        rm -rf "$dir" || { echo "ERROR: could not delete all of $dir" >&2; exit 1; }
+        return 0
+    fi
+    kept="$dir.kept-$(date +%Y%m%d-%H%M%S)-$$"
+    { [ ! -e "$kept" ] && [ ! -L "$kept" ] && mv -- "$dir" "$kept"; } ||
+        { echo "ERROR: cannot move $dir aside to $kept; it is unchanged" >&2; exit 1; }
+    echo "$dir is not a clean clone of the pinned repository; moved it to $kept; delete it when you no longer need it"
 }
 
 # Report whether GitHub accepts an SSH key, as "true" or "false" on stdout.
@@ -454,11 +486,11 @@ is_empty_dir() {
     [ -z "$entries" ]
 }
 
-# Usage: install_existing_clone <dist> <clone-dir> <label> [prepare-fn] [pin]. Returns
-# under --force or with nothing or an empty folder at <clone-dir>; else reports what is there, runs the
-# prepare function on it, installs it editable as it is and exits 0. No git call writes to it.
+# Usage: install_existing_clone <dist> <clone-dir> <label> [prepare-fn] [pin] [finish-fn]. Returns
+# under --force or with nothing or an empty folder at <clone-dir>; else reports it, runs the prepare
+# function, installs it editable as it is, runs the finish function and exits 0; no git call writes it.
 install_existing_clone() {
-    local dist="$1" dir="${2%/}" label="$3" prepare="${4:-}" pin="${5:-}"
+    local dist="$1" dir="${2%/}" label="$3" prepare="${4:-}" pin="${5:-}" finish="${6:-}"
     if [ "${get_force:-false}" = true ] || { [ ! -e "$dir" ] && [ ! -L "$dir" ]; } ||
         is_empty_dir "$dir"; then
         return 0
@@ -476,23 +508,28 @@ install_existing_clone() {
         fi
         exit 1
     fi
+    [ -z "$finish" ] || "$finish" "$dir" || exit 1
     echo "Done!"
     exit 0
 }
 
-# Usage: swap_in_checkout <new-dir> <workpath>. Moves an existing <workpath> aside (without --force only
-# an empty folder), <new-dir> into its place, then removes the old copy; a copy that will not go is a
-# warning. Returns 1, with what was at <workpath> back there, when <new-dir> may not or cannot go there.
+# Usage: swap_in_checkout <new-dir> <workpath> [keep]. Moves <workpath> aside (without --force or <keep> only
+# an empty folder), <new-dir> into its place, then removes the old copy (a warning if it stays) or leaves it
+# at a new <keep>. Returns 1, with <workpath> as it was, when <new-dir> may not or cannot go there.
 swap_in_checkout() {
-    local new="${1%/}" dest="${2%/}" old="" n=0 back
-    if [ "${get_force:-false}" != true ] && { [ -e "$dest" ] || [ -L "$dest" ]; } &&
+    local new="${1%/}" dest="${2%/}" keep="${3:-}" old="" n=0 back
+    if [ -n "$keep" ] && { [ -e "$keep" ] || [ -L "$keep" ]; }; then
+        echo "ERROR: $keep exists; $dest is unchanged" >&2
+        return 1
+    fi
+    if [ "${get_force:-false}" != true ] && [ -z "$keep" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } &&
         ! is_empty_dir "$dest"; then
         echo "ERROR: $dest appeared while the new clone was made; it is unchanged" >&2
         return 1
     fi
     if [ -e "$dest" ] || [ -L "$dest" ]; then
-        old="$dest.old.$$"
-        while [ -e "$old" ] || [ -L "$old" ]; do
+        old="${keep:-$dest.old.$$}"
+        while [ -z "$keep" ] && { [ -e "$old" ] || [ -L "$old" ]; }; do
             n=$((n + 1))
             old="$dest.old.$$.$n"
         done
@@ -519,7 +556,7 @@ swap_in_checkout() {
         return 1
     fi
     trap - HUP INT TERM
-    if [ -n "$old" ] && ! rm -rf "$old" 2>/dev/null; then
+    if [ -n "$old" ] && [ -z "$keep" ] && ! rm -rf "$old" 2>/dev/null; then
         echo "WARNING: the old checkout could not be removed completely; delete $old by hand" >&2
     fi
     return 0
@@ -539,10 +576,11 @@ _swap_interrupted() {
     exit "$3"
 }
 
-# Usage: clone_at_ref <url> <ref> <dest>. Clones <url> beside <dest>, checks out <ref> and swaps the
-# clone in at <dest>, so that <dest> stays as it is when a step fails; sets tmp_clone. Exits 1 on failure.
+# Usage: clone_at_ref <url> <ref> <dest> [keep]. Clones <url> beside <dest>, checks out <ref> and swaps
+# the clone in at <dest> (see swap_in_checkout for <keep>), so that <dest> stays as it is when a step
+# fails; sets tmp_clone. Exits 1 on failure.
 clone_at_ref() {
-    local url="$1" ref="$2" dest="$3"
+    local url="$1" ref="$2" dest="$3" keep="${4:-}"
     tmp_clone="${dest%/}.tmp.$$"
     rm -rf "$tmp_clone"
     trap 'rm -rf "$tmp_clone"' EXIT
@@ -550,7 +588,7 @@ clone_at_ref() {
         { echo "ERROR: git clone failed$(unchanged_note "$dest")" >&2; exit 1; }
     git -C "$tmp_clone" checkout --quiet "$ref" ||
         { echo "ERROR: git checkout failed$(unchanged_note "$dest")" >&2; exit 1; }
-    swap_in_checkout "$tmp_clone" "$dest" || exit 1
+    swap_in_checkout "$tmp_clone" "$dest" "$keep" || exit 1
     trap - EXIT
 }
 

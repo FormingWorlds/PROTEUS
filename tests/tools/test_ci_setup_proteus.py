@@ -1,0 +1,218 @@
+"""Unit tests for the hang limits of the setup-proteus composite action and its callers.
+
+Every mamba or conda solve step of .github/actions/setup-proteus/action.yml sets
+``MAMBA_USE_SHARDED_REPODATA`` to ``'false'``, and every workflow step that calls the action sets
+``timeout-minutes`` for its ``full-data`` input (a step inside a composite action has none).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+ROOT = Path(__file__).resolve().parents[2]
+ACTION = ROOT / '.github/actions/setup-proteus/action.yml'
+CALL = './.github/actions/setup-proteus'
+# A full-data setup can download FWL_DATA inside the action, so it gets more time.
+SETUP_MINUTES = {'false': 30, 'true': 50}
+_SOLVE = re.compile(
+    r'(?<![\w-])(?:mamba|micromamba|conda)\s+(?:env\s+)?(?:install|create|update)\b'
+)
+
+
+def _job_minutes(job: dict) -> int | None:
+    """Smallest job limit: the integer, or the default and matrix values of an expression."""
+    cap = job.get('timeout-minutes')
+    if cap is None or type(cap) is int:
+        return cap
+    include = (job.get('strategy') or {}).get('matrix', {}).get('include') or []
+    values = re.findall(r'\|\|\s*(\d+)', cap) + [
+        e['job_minutes'] for e in include if 'job_minutes' in e
+    ]
+    return min(int(v) for v in values)
+
+
+def test_solve_pattern_matches_solves_only():
+    """The solve pattern finds mamba and conda solves anywhere in a line, not other subcommands."""
+    for line in (
+        'mamba install -n proteus -y sundials',
+        'if ! conda env create -f e.yml; then',
+    ):
+        assert _SOLVE.search(line), line
+    for line in (
+        'blas_info="$(mamba list -n proteus \'^libblas$\')"',
+        'pip install conda-lock',
+    ):
+        assert not _SOLVE.search(line), line
+
+
+def test_mamba_solve_steps_run_with_sharded_repodata_off():
+    """Check every solve, including environment setup and the macOS BLAS install."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    solve = [
+        s
+        for s in steps
+        if s.get('uses', '').startswith('conda-incubator/setup-miniconda')
+        or _SOLVE.search(s.get('run', ''))
+    ]
+    for step in solve:
+        env = step.get('env') or {}
+        assert env.get('MAMBA_USE_SHARDED_REPODATA') == 'false', step.get('name')
+
+    names = {s.get('name') for s in solve}
+    assert {
+        'Set up miniforge + proteus env',
+        'Install conda dependencies (macOS)',
+    } <= names, names
+
+
+def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
+    """Each workflow step that uses setup-proteus has the timeout of its full-data input."""
+    found, bad, text_calls = [], [], 0
+    for path in sorted((ROOT / '.github/workflows').glob('*.y*ml')):
+        text = path.read_text(encoding='utf-8')
+        text_calls += len(re.findall(r'^\s*(?:-\s+)?uses:.*setup-proteus', text, re.M))
+        for job_id, job in yaml.safe_load(text)['jobs'].items():
+            for step in job.get('steps', []):
+                if str(step.get('uses', '')).rstrip('/').split('@')[0] != CALL:
+                    continue
+                found.append((path.name, job_id))
+                data = str((step.get('with') or {}).get('full-data', 'false')).lower()
+                minutes, cap = step.get('timeout-minutes'), _job_minutes(job)
+                if minutes != SETUP_MINUTES.get(data) or (cap is not None and minutes >= cap):
+                    bad.append((path.name, job_id, minutes, data, cap))
+    assert len({f for f, _ in found}) >= 4, found
+    assert len(found) == text_calls, (found, text_calls)
+    assert not bad, bad
+
+
+@pytest.mark.parametrize(
+    'path,job',
+    [
+        (ACTION, None),
+        (ROOT / '.github/workflows/ci-nightly.yml', 'conda-route-install'),
+        (ROOT / '.github/workflows/docs-install-linux.yml', 'install'),
+    ],
+    ids=['setup-action', 'nightly-conda-route', 'docs-install'],
+)
+def test_data_key_covers_the_providers_used_by_ci(path, job):
+    """A prefix match must still check downloads and save under the installed data pins."""
+    workflow = yaml.safe_load(path.read_text())
+    steps = (workflow['runs'] if job is None else workflow['jobs'][job])['steps']
+    (key,) = (s for s in steps if s.get('id') == 'data-key')
+    (command,) = re.findall(r'^fwl-io cache key .+$', key['run'], re.M)
+    providers = re.findall(r'--provider (\S+)', command)
+    assert sorted(providers) == ['fwl-io-shared', 'mors', 'proteus']
+    (restore,) = (s['with'] for s in steps if s.get('id') == 'data-cache')
+    (save,) = (
+        s
+        for s in steps
+        if s.get('uses', '').startswith('actions/cache/save@')
+        and s['with']['path'] == restore['path']
+    )
+    pins = '${{ steps.data-key.outputs.key }}'
+    primary = '${{ steps.data-cache.outputs.cache-primary-key }}'
+    if job is None:
+        prefix = 'fwl-data-${{ runner.os }}-${{ inputs.full-data }}-'
+        assert '--prefix pins-' in command and restore['key'].endswith(pins)
+        (ready,) = (s for s in steps if s.get('id') == 'data-ready')
+        assert ready['if'] == "steps.data-cache.outputs.cache-hit != 'true'"
+        assert save['with']['key'] == primary
+    else:
+        prefix = 'docs-install-data-v1-'
+        assert '--prefix "$CACHE_PREFIX"' in command and key['env']['CACHE_PREFIX'] == primary
+        assert save['with']['key'] == pins
+    assert restore['restore-keys'].strip() == prefix
+    assert restore['key'].startswith(prefix)
+
+
+@pytest.mark.parametrize(
+    'workflow,job',
+    [('ci-nightly', 'conda-route-install'), ('docs-install-linux', 'install')],
+)
+def test_installer_download_warnings_prevent_cache_save(tmp_path, workflow, job):
+    """Each installer download warning must suppress the key that permits a cache save."""
+    install = (ROOT / 'install.sh').read_text()
+    commands = re.findall(r'^\s*proteus get .+$', install, re.M)
+    warnings = {line.split('|| warn ')[1].strip('"') for line in commands}
+    assert len(warnings) == 6
+
+    path = ROOT / '.github/workflows' / f'{workflow}.yml'
+    steps = yaml.safe_load(path.read_text())['jobs'][job]['steps']
+    (key,) = (s for s in steps if s.get('id') == 'data-key')
+    (save,) = (
+        s
+        for s in steps
+        if s.get('uses') == 'actions/cache/save@v5' and s['with']['path'] == 'fwl-data-cache'
+    )
+    log = tmp_path / 'install_full.log'
+    output = tmp_path / 'output'
+    stubs = """
+    source() { :; }
+    conda() { :; }
+    fwl-io() { if [[ $1 == cache ]]; then echo "key=${CACHE_PREFIX}pins" >> "$GITHUB_OUTPUT"; fi; }
+    """
+    for message in ['', *sorted(warnings)]:
+        log.write_text(f'[WARN]  {message}\n')
+        output.write_text('')
+        result = subprocess.run(
+            ['bash', '-eo', 'pipefail', '-c', stubs + key['run']],
+            env=dict(
+                os.environ,
+                CACHE_PREFIX='test-',
+                INSTALL_LOG=str(log),
+                GITHUB_OUTPUT=str(output),
+                GITHUB_WORKSPACE=str(tmp_path),
+            ),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert output.read_text() == ('' if message else 'key=test-pins\n'), message
+        assert ('::warning::' in result.stdout) == bool(message)
+    assert key['continue-on-error'] is True
+    assert "steps.data-key.outcome == 'success'" in save['if']
+    assert "steps.data-key.outputs.key != ''" in save['if']
+
+
+def test_data_cache_save_requires_complete_downloads(tmp_path):
+    """Only a clean download log permits the setup action to save FWL_DATA."""
+    steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
+    (ready,) = (s for s in steps if s.get('id') == 'data-ready')
+    (save,) = (s for s in steps if s.get('uses') == 'actions/cache/save@v5')
+    assert save['with']['path'] == '~/fwl_data'
+    assert save['if'] == "steps.data-ready.outputs.complete == 'true'"
+
+    failures = re.findall(
+        r"log\.(?:warning|error)\(\s*'((?:Problem|Failed|Could|Lookup)[^']*)'",
+        (ROOT / 'src/proteus/utils/data.py').read_text(),
+    )
+    warnings = re.findall(r"print\(f'(warning: [^']+)'\)", ACTION.read_text())
+    assert (len(failures), len(warnings)) == (6, 2)
+    phoenix = (ROOT / 'tools/ci_phoenix_window.py').read_text()
+    (warning,) = re.findall(r"print\(f'(::warning::[^']+)'\)", phoenix)
+    warnings.append(warning)
+
+    log = tmp_path / 'fwl-download.log'
+    output = tmp_path / 'output'
+    for message in [None, '', *failures, *warnings]:
+        if message is not None:
+            message = re.sub(r'%[sd]|\{\w+\}', '1', message)
+            log.write_text(f'Download started\n{message}\n')
+        output.write_text('')
+        result = subprocess.run(
+            ['bash', '-e', '-c', ready['run']],
+            env=dict(os.environ, RUNNER_TEMP=str(tmp_path), GITHUB_OUTPUT=str(output)),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert output.read_text() == ('complete=true\n' if message == '' else ''), message
+        assert ('::warning::' in result.stdout) == bool(message)

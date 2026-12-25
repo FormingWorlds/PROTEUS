@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 import tomlkit
 from attrs import asdict, define, field
@@ -23,10 +24,21 @@ log = logging.getLogger('fwl.' + __name__)
 
 
 def spada_zephyrus(instance, attribute, value):
-    """ZEPHYRUS escape requires the MORS star module with the Spada evolution tracks."""
+    """ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks.
+
+    Energy-limited escape needs the XUV flux those tracks provide, so the "el"
+    scheme requires them. The dispatcher stays meaningful without XUV (boil-off
+    and Jeans escape do not need it), so it only warns.
+    """
     if (instance.escape.module == 'zephyrus') and not (
         (instance.star.module == 'mors') and (instance.star.mors.tracks == 'spada')
     ):
+        if instance.escape.uses_dispatcher:
+            log.warning(
+                'ZEPHYRUS without MORS and the Spada tracks: the XUV-driven escape '
+                'branches see the XUV flux of the configured star model.'
+            )
+            return
         raise ValueError('ZEPHYRUS must be used with MORS and the Spada evolution tracks')
 
 
@@ -75,6 +87,28 @@ def obliqua_requires_perturber(instance, attribute, value):
         raise ValueError(
             "orbit.module = 'obliqua' requires orbit.perturber to be explicitly set to "
             "'star' or 'satellite' (it has no default tidal-forcing body to fall back on)"
+        )
+
+
+def spectrum_matches_perturber(instance, attribute, value):
+    """The planet's tidal spectrum must be forced by the body whose orbit it evolves.
+
+    The tidal module computes the planet response to ``orbit.perturber`` only:
+    sp1d reads the response to the star, ps1d and ps1d_evec the response to
+    the satellite.
+    """
+    orbit = instance.orbit
+    if orbit.star_planet_model == 'sp1d':
+        needed = 'star'
+    elif orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
+        needed = 'satellite'
+    else:
+        return
+    if orbit.perturber != needed:
+        model = orbit.star_planet_model or orbit.planet_satellite_model
+        raise ValueError(
+            f'orbit model {model!r} requires orbit.perturber = {needed!r}, '
+            f'got {orbit.perturber!r}'
         )
 
 
@@ -183,10 +217,38 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.0'
+CURRENT_CONFIG_VERSION = '3.4'
+
+# Earlier format version -> the settings whose defaults changed in the step after it
+_CHANGED_DEFAULTS = {
+    '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
+    '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
+    '3.2': 'planet.fO2_source = "user_constant"',
+    '3.3': 'atmos_clim.agni.psurf_thresh = 0.1',
+}
 
 
 def valid_config_version(instance, attribute, value):
+    """Refuse a config file written for another format version.
+
+    The migration tool pins the implicit settings for escape, top pressure,
+    spectral files, oxygen fugacity and the AGNI pressure limit [bar]. AGNI uses the configured gas continuum.
+    """
+    if value in _CHANGED_DEFAULTS:
+        versions = list(_CHANGED_DEFAULTS)
+        pins = ' and '.join(_CHANGED_DEFAULTS[v] for v in versions[versions.index(value) :])
+        warning = (
+            'For AGNI with a spectral file, the gas continuum can change the results of a translated file. '
+            if value in ('3.0', '3.1')
+            else ''
+        )
+        raise ValueError(
+            f'Config file version "{value}" predates defaults of version '
+            f'"{CURRENT_CONFIG_VERSION}". Translate it with '
+            f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
+            f'for omitted settings. {warning}'
+            'See docs/How-to/config.md, "Format versions".'
+        )
     if value != CURRENT_CONFIG_VERSION:
         raise ValueError(
             f'Config file version "{value}" is not compatible with this version of PROTEUS '
@@ -210,7 +272,7 @@ def check_module_dependencies(instance, attribute, value):
         'atmodeller': (
             instance.outgas.module == 'atmodeller',
             'atmodeller',
-            'outgas.module = "atmodeller" needs the atmodeller package (GPL-3.0 licensed), '
+            'outgas.module = "atmodeller" needs the atmodeller package (Apache-2.0 licensed), '
             'which is not installed. bash install.sh sets it up; to add it alone, run '
             'bash tools/get_atmodeller.sh in the PROTEUS folder, or pip install '
             '"fwl-proteus[atmodeller]".',
@@ -220,8 +282,8 @@ def check_module_dependencies(instance, attribute, value):
             'vulcan',
             'atmos_chem.module = "vulcan" needs the VULCAN package (GPL-3.0 licensed), '
             'which is not installed. bash install.sh sets it up; to add it alone, run '
-            'bash tools/get_vulcan.sh in the PROTEUS folder, or pip install '
-            '"fwl-proteus[vulcan]".',
+            'bash tools/get_vulcan.sh in the PROTEUS folder (the fwl-vulcan wheel from PyPI '
+            'has no network files).',
         ),
         'boreas': (
             instance.escape.module == 'boreas',
@@ -290,12 +352,26 @@ def check_accretion_interior_compatibility(instance, attribute, value):
             + ". Use interior_energetics.module = 'aragog' (or 'dummy' for a test)."
         )
 
-    struct_module = getattr(getattr(instance, 'interior_struct', None), 'module', None)
-    if struct_module == 'spider':
+    if instance.interior_struct.module == 'spider':
         raise ValueError(
             f"accretion.module = '{instance.accretion.module}' cannot run with "
             "interior_struct.module = 'spider': SPIDER structure solve does not "
             'support non-thermal solves during giant impacts.'
+        )
+
+
+def check_accretion_remelt_source(instance, attribute, value):
+    """Reject accretion.remelt = 'computed' without a module that reports a melt fraction.
+
+    Morrigan reports the melt mass fraction of each merger and a timeline file can
+    carry it as a column; the analytical module and no module have none to apply.
+    """
+    acc = instance.accretion
+    if acc.remelt == 'computed' and acc.module not in ('morrigan', 'timeline'):
+        raise ValueError(
+            "accretion.remelt = 'computed' needs an accretion module that reports a melt "
+            "fraction: 'morrigan', or 'timeline' with an f_melt column; got "
+            f'accretion.module = {acc.module!r}'
         )
 
 
@@ -392,6 +468,23 @@ def check_core_module_requirements(instance, attribute, value):
         )
 
 
+def chemistry_climate_needs_agni(instance, attribute, value):
+    """Refuse coupling the chemistry to AGNI unless AGNI solves the climate.
+
+    A prescribed AGNI profile does not respond to the composition, so it cannot be coupled.
+    """
+    if not value.vulcan.couple_agni:
+        return
+    if instance.atmos_clim.module != 'agni':
+        raise ValueError(
+            "atmos_chem.vulcan.couple_agni = true needs atmos_clim.module = 'agni'"
+        )
+    if not instance.atmos_clim.agni.solve_energy:
+        raise ValueError(
+            'atmos_chem.vulcan.couple_agni = true needs atmos_clim.agni.solve_energy = true'
+        )
+
+
 def boreas_requires_atmosphere(instance, attribute, value):
     """BOREAS escape requires a radiative atmosphere (not dummy)."""
     if (instance.escape.module == 'boreas') and (instance.atmos_clim.module == 'dummy'):
@@ -401,23 +494,209 @@ def boreas_requires_atmosphere(instance, attribute, value):
         )
 
 
-def front_trapping_requires_aragog(instance, attribute, value):
-    """Front trapping reads the freezing front the Aragog interior resolves."""
+def trapping_requires_aragog(instance, attribute, value):
+    """The front and layer trapping schemes read the profiles the Aragog interior exports."""
     trap_mode = getattr(instance.outgas, 'trap_mode', 'none')
     interior = instance.interior_energetics.module
-    if trap_mode == 'front' and interior != 'aragog':
+    if trap_mode in ('front', 'layers') and interior != 'aragog':
         raise ValueError(
-            'outgas.trap_mode = "front" requires interior_energetics.module = "aragog", '
-            f'not "{interior}". The front scheme reads the melt fraction, density and '
-            'pressure profiles that only the Aragog interior exports.'
+            f'outgas.trap_mode = "{trap_mode}" requires interior_energetics.module = '
+            f'"aragog", not "{interior}". The {trap_mode} scheme reads the melt fraction, '
+            'density and gravity profiles that only the Aragog interior exports.'
+        )
+
+
+# PALEOS v2 supplies the elastic moduli. The Nur profile remains disabled.
+NUR_PROFILE_ENABLED = False
+
+
+def tides_need_elastic_moduli(instance, attribute, value):
+    """Obliqua and LovePy solve the tidal response from the interior's elastic moduli."""
+    tides = instance.orbit.module
+    if tides in ('obliqua', 'lovepy') and value.rheology_elastic_prf == 'none':
+        raise ValueError(
+            f'orbit.module = "{tides}" solves the tidal response from the shear and bulk '
+            'moduli of the interior, which interior_energetics.rheology_elastic_prf = "none" '
+            f'does not set; select {_elastic_choices()}'
+        )
+
+
+def _elastic_choices() -> str:
+    """The elastic profiles a tides run can select now."""
+    return '"nur" (PALEOS end members) or "kervazo"' if NUR_PROFILE_ENABLED else '"kervazo"'
+
+
+def two_phase_tides_need_nur_moduli(instance, attribute, value):
+    """The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
+
+    The Kervazo et al. (2021) fits treat the mush as one phase and leave those moduli at
+    zero, so while ``NUR_PROFILE_ENABLED`` is False the solvers in
+    ``OBLIQUA_TWO_PHASE_SOLVERS`` are refused with every profile.
+    """
+    from ._orbit import OBLIQUA_TWO_PHASE_SOLVERS
+
+    if instance.orbit.module != 'obliqua':
+        return
+    obliqua = instance.orbit.obliqua
+    chosen = [
+        f'orbit.obliqua.{key} = "{getattr(obliqua, key)}"'
+        for key in ('module_solid', 'module_fluid')
+        if getattr(obliqua, key) in OBLIQUA_TWO_PHASE_SOLVERS
+    ]
+    if not chosen:
+        return
+    verb = 'solves' if len(chosen) == 1 else 'solve'
+    what = (
+        f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
+        'drained and melt bulk moduli of interior_energetics.rheology_elastic_prf = "nur"'
+    )
+    if not NUR_PROFILE_ENABLED:
+        raise ValueError(
+            f'{what}, which is not available yet because the Nur profile is disabled. '
+            'Select a one-phase Obliqua solver.'
+        )
+    if value.rheology_elastic_prf != 'nur':
+        raise ValueError(
+            f'{what}; select "nur" or a one-phase Obliqua solver, not '
+            f'"{value.rheology_elastic_prf}"'
+        )
+
+
+def nur_rheology_requires_aragog_paleos(instance, attribute, value):
+    """The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
+
+    It is refused outright while ``NUR_PROFILE_ENABLED`` is False.
+
+    The Nur profile also needs its critical melt volume fraction. The scheme reads the
+    per-layer pressure and temperature that only the Aragog interior resolves, and takes
+    its solid and melt end members from the PALEOS MgSiO3 solid and liquid tables, so the
+    mantle EOS must have a PALEOS energetics key
+    (:func:`proteus.utils.helper.energetics_eos_key`) for the moduli to follow the same
+    thermodynamics as the interior.
+    """
+    from proteus.utils.constants import PALEOS_REGISTRY_KEYS
+    from proteus.utils.helper import energetics_eos_key
+
+    prf = getattr(value, 'rheology_elastic_prf', 'none')
+    if prf != 'nur':
+        return
+    if not NUR_PROFILE_ENABLED:
+        raise ValueError(
+            'interior_energetics.rheology_elastic_prf = "nur" is not available yet. '
+            'The profile is disabled even with the PALEOS v2 tables. '
+            'Select "kervazo" or "none".'
+        )
+    if value.rheology.nur_critical_melt_volume_fraction is None:
+        raise ValueError(
+            'interior_energetics.rheology_elastic_prf = "nur" needs '
+            'interior_energetics.rheology.nur_critical_melt_volume_fraction (melt volume '
+            'fraction in (0, 1)); a sandstone value is not assumed for the crystal-melt mush'
+        )
+    if value.module != 'aragog':
+        raise ValueError(
+            f'interior_energetics.rheology_elastic_prf = "{prf}" requires '
+            f'interior_energetics.module = "aragog", not "{value.module}". The scheme reads '
+            'the per-layer pressure and temperature that only the Aragog interior resolves.'
+        )
+    mantle = getattr(getattr(instance.interior_struct, 'zalmoxis', None), 'mantle_eos', None)
+    key = energetics_eos_key(mantle or '')
+    if key not in PALEOS_REGISTRY_KEYS:
+        raise ValueError(
+            f'interior_energetics.rheology_elastic_prf = "{prf}" requires a PALEOS mantle EOS, '
+            f'not interior_struct.zalmoxis.mantle_eos = "{mantle}" (energetics key: {key}). '
+            'The end members come from the PALEOS MgSiO3 solid and liquid tables.'
+        )
+
+
+def lid_seal_requirements(instance, attribute, value):
+    """The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds,
+    and applies unfractionated escape; it handles front trapping but not the layer scheme."""
+    if not getattr(getattr(instance.outgas, 'lid_seal', None), 'enabled', False):
+        return
+    interior = instance.interior_energetics.module
+    if interior != 'aragog':
+        raise ValueError(
+            'outgas.lid_seal.enabled = true requires interior_energetics.module = "aragog", '
+            f'not "{interior}". The seal reads the melt fraction and radius of the mesh '
+            'cells that only the Aragog interior exports.'
+        )
+    if getattr(instance.outgas, 'trap_mode', 'none') == 'layers':
+        raise ValueError(
+            'outgas.lid_seal.enabled = true cannot be combined with outgas.trap_mode = '
+            '"layers": the seal holds the melt inventory and counts the crystals of front '
+            'trapping alone, while the layer scheme buries and returns volatiles node by node.'
+        )
+    if instance.params.stop.solid.freeze_volatiles:
+        raise ValueError(
+            'outgas.lid_seal.enabled = true cannot be combined with '
+            'params.stop.solid.freeze_volatiles = true: both freeze the melt inventory. '
+            'Set one of them to false.'
+        )
+    if instance.outgas.vapourise:
+        raise ValueError(
+            'outgas.lid_seal.enabled = true cannot be combined with outgas.vapourise = true: '
+            'the leak sets the surface pressure from the volatile species alone.'
+        )
+    if instance.outgas.module != 'calliope':
+        raise ValueError(
+            'outgas.lid_seal.enabled = true requires outgas.module = "calliope", not '
+            f'"{instance.outgas.module}": the leak rebuilds the pressures as CALLIOPE does.'
+        )
+    if instance.escape.effective_reservoir not in ('outgas', 'bulk'):
+        raise ValueError(
+            'outgas.lid_seal.enabled = true requires unfractionated escape, '
+            f'not escape.reservoir = "{instance.escape.effective_reservoir}": a held step scales the '
+            'atmosphere uniformly. With ZEPHYRUS, set escape.zephyrus.scheme = "el".'
+        )
+    zalmoxis = instance.interior_struct.module == 'zalmoxis'
+    if zalmoxis and not instance.interior_struct.zalmoxis.dry_mantle:
+        raise ValueError(
+            'outgas.lid_seal.enabled = true cannot be combined with '
+            'interior_struct.zalmoxis.dry_mantle = false: the structure reads the melt '
+            'volatiles, which the seal holds apart.'
+        )
+
+
+def prevent_desaturation_warns_without_condensates(instance, attribute, value):
+    """prevent_desaturation holds nothing unless atmodeller forms condensates."""
+    outgas = instance.outgas
+    if outgas.prevent_desaturation is not True:
+        return
+    if outgas.module != 'atmodeller':
+        log.warning(
+            'outgas.prevent_desaturation = true has no effect with outgas.module = '
+            '"%s": only atmodeller forms condensates',
+            outgas.module,
+        )
+    elif not outgas.atmodeller.include_condensates:
+        log.warning(
+            'outgas.prevent_desaturation = true has no effect with '
+            'outgas.atmodeller.include_condensates = false'
+        )
+
+
+def saturation_skin_warns_without_condensates(instance, attribute, value):
+    """A skin from saturation stays fixed unless atmodeller forms condensates."""
+    if instance.atmos_clim.surface_d != 'saturation':
+        return
+    outgas = instance.outgas
+    if outgas.module != 'atmodeller':
+        log.warning(
+            "atmos_clim.surface_d = 'saturation' keeps the surface fixed with "
+            'outgas.module = "%s": only atmodeller forms condensates',
+            outgas.module,
+        )
+    elif not outgas.atmodeller.include_condensates:
+        log.warning(
+            "atmos_clim.surface_d = 'saturation' keeps the surface fixed with "
+            'outgas.atmodeller.include_condensates = false'
         )
 
 
 def lowt_extension_requires_aragog(instance, attribute, value):
     """The low-temperature solid extension is run only with the Aragog interior."""
-    zalmoxis = getattr(instance.interior_struct, 'zalmoxis', None)
     interior = instance.interior_energetics.module
-    if getattr(zalmoxis, 'lowt_extension', False) is True and interior != 'aragog':
+    if instance.interior_struct.zalmoxis.lowt_extension is True and interior != 'aragog':
         why = (
             'the extension gives the solid P-S table more entropy nodes than the melt table'
             if interior == 'spider'
@@ -435,8 +714,8 @@ def lowt_extension_requires_ps_tables(instance, attribute, value):
     from proteus.utils.helper import energetics_eos_key, lowt_extension_unsupported
 
     struct = instance.interior_struct
-    zalmoxis = getattr(struct, 'zalmoxis', None)
-    if getattr(zalmoxis, 'lowt_extension', False) is not True:
+    zalmoxis = struct.zalmoxis
+    if zalmoxis.lowt_extension is not True:
         return
     if struct.module not in ('zalmoxis', 'dummy'):
         raise ValueError(
@@ -457,6 +736,50 @@ def observe_resolved_atmosphere(instance, attribute, value):
     """Synthetic observations require a spatially resolved atmosphere (not dummy)."""
     if (instance.observe.module is not None) and (instance.atmos_clim.module == 'dummy'):
         raise ValueError('Observational synthesis requires that atmos_clim != dummy')
+
+
+def lid_requires_the_skin_atmosphere(instance, attribute, value):
+    """A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
+
+    The fixed-flux dummy (``fixed_flux > 0``), the saturation skin and ``prevent_warming`` are
+    refused with the lid.
+
+    The interior-side rules of the lid are in ``_interior._check_aragog_lid``.
+    """
+    ie = instance.interior_energetics
+    if ie.module != 'aragog' or not ie.aragog.lid_mush_base:
+        return
+    atm = instance.atmos_clim
+    if atm.module == 'janus':
+        raise ValueError(
+            'interior_energetics.aragog.lid_mush_base = true needs atmos_clim.module = "agni" '
+            'or "dummy", not atmos_clim.module = "janus": JANUS does not read the lid.'
+        )
+    if atm.surf_state != 'skin':
+        raise ValueError(
+            'interior_energetics.aragog.lid_mush_base = true needs atmos_clim.surf_state = '
+            f"'skin', got {atm.surf_state!r}: only the skin carries the lid to the atmosphere."
+        )
+    fixed_flux = atm.dummy.fixed_flux
+    if atm.module == 'dummy' and fixed_flux > 0:
+        raise ValueError(
+            'interior_energetics.aragog.lid_mush_base = true cannot be used with '
+            f'atmos_clim.dummy.fixed_flux = {fixed_flux!r}: the fixed-flux dummy returns its '
+            'flux without the skin, so the lid does not reach the atmosphere.'
+        )
+    if instance.planet.prevent_warming:
+        raise ValueError(
+            'interior_energetics.aragog.lid_mush_base = true cannot be used with '
+            'planet.prevent_warming = true: prevent_warming raises F_atm to at least 1e-8 W m-2 '
+            'and keeps T_magma from rising, so the two parts of the lid surface would lose a flux '
+            'that the atmosphere did not solve.'
+        )
+    if atm.surface_d == 'saturation':
+        raise ValueError(
+            'interior_energetics.aragog.lid_mush_base = true cannot be used with '
+            "atmos_clim.surface_d = 'saturation': that skin has no thickness while no condensate "
+            'layer has formed, and a condensate layer over the lid is not modelled.'
+        )
 
 
 def janus_escape_atmosphere(instance, attribute, value):
@@ -573,7 +896,7 @@ def dummy_struct_mantle_eos(instance, attribute, value):
     from proteus.utils.helper import energetics_eos_key
 
     struct = instance.interior_struct
-    if struct.module != 'dummy' or struct.zalmoxis is None:
+    if struct.module != 'dummy':
         return
     if value.module not in ('spider', 'aragog'):
         return
@@ -589,108 +912,132 @@ def dummy_struct_mantle_eos(instance, attribute, value):
 
 
 def planet_fO2_source_compat(instance, attribute, value):
-    """Validate planet.fO2_source against O_mode, volatile_mode, and
-    against availability.
+    """Check planet.fO2_source against the volatile mode and the selected modules.
 
     Rejection rules:
 
-    1. ``fO2_source = "from_mantle_redox"`` is a reserved enum value for
-       the radial Fe3+/Fe2+ fO2 framework (issue #653, Schaefer et al.
-       2024). The runtime path for it does not exist yet; reject the
-       config so users do not silently fall through to the default behaviour.
+    1. ``fO2_source = "from_mantle_redox"`` (the radial Fe3+/Fe2+ fO2
+       framework, issue #653, Schaefer et al. 2024;
+       ``interior_chem/redox.py``) requires a per-cell radial
+       melt-fraction profile each step, so requires
+       ``interior_energetics.module`` to be ``"spider"`` or ``"aragog"``.
+       The ``dummy`` and ``boundary`` interior modules populate
+       ``interior_o.phi/mass/pres`` with a single lumped-mantle value
+       (not a radial profile, and not even the same physical quantity for
+       pressure -- ``boundary``/``dummy`` set it from the atmospheric
+       surface pressure, in bar, not the mantle pressure profile in Pa),
+       which would silently pin the tracker to the shallow (Cpx/Opx)
+       partition-coefficient regime and track a fictitious one-cell
+       "profile" instead of real fractional crystallization.
 
-    2. ``fO2_source = "from_O_budget"`` requires the O budget to be
-       authoritative. ``O_mode = "ic_chemistry"`` defers the O inventory
-       to the chemistry solver, so there is nothing to invert against.
-       Require a concrete O budget
-       ("ppmw" / "kg" / "FeO_mantle_wt_pct") instead.
+    2. ``fO2_source = "from_O_budget"`` with ``O_mode = "ic_chemistry"`` is
+       the fO2 start mode (``proteus.outgas.fo2_start``): the first
+       outgassing call solves at ``outgas.fO2_shift_IW`` and its O mass is
+       the budget from then on. It is accepted; rules 3 and 4 apply.
 
     3. ``fO2_source = "from_O_budget"`` requires the volatile budget to
-       be set element-wise. ``volatile_mode = "gas_prs"`` supplies
-       partial pressures directly and makes ``planet.elements.O_mode``
-       inoperative, so there is nothing to invert against. Switch
+       be set element-wise: the solve holds the O target (the budget, or
+       the seed in the fO2 start mode) together with the element budgets
+       of the other volatiles from ``planet.elements``. Under
+       ``volatile_mode = "gas_prs"`` those budgets come from the initial
+       partial pressures, which this source does not support. Switch
        ``volatile_mode`` to ``"elements"`` or pick a different fO2_source.
 
-    4. ``fO2_source = "from_O_budget"`` requires an outgassing backend
-       with an authoritative-O implementation: CALLIOPE
-       (``equilibrium_atmosphere_authoritative_O``) and atmodeller
-       (native mass-constraint API) both qualify; the ``dummy`` backend
-       does not. The runtime dispatch echoes this rejection too, but
-       failing at config-load saves the user from burning interior IC
-       and structure setup before hitting the wall.
+    4. The default ``fO2_source = "from_O_budget"`` requires CALLIOPE or
+       atmodeller to solve for the oxygen fugacity from the free oxygen mass.
 
-    ``fO2_source = "user_constant"`` (default) accepts every O_mode and
-    every volatile_mode.
-
-    Warning rule:
-
-    - ``fO2_source = "from_O_budget"`` with a non-default
-      ``outgas.fO2_shift_IW`` emits a UserWarning. With this source the
-      buffer offset is *derived*, so a user-supplied value is silently
-      ignored. The warning surfaces the misconfiguration without
-      blocking the run.
+    ``fO2_source = "user_constant"`` accepts every O_mode and
+    every volatile_mode. ``fO2_source = "from_mantle_redox"`` is likewise
+    unconstrained by O_mode/volatile_mode; only rule 1 above applies to it.
     """
     fO2_source = instance.planet.fO2_source
-    O_mode = instance.planet.elements.O_mode
     volatile_mode = instance.planet.volatile_mode
 
     if fO2_source == 'from_mantle_redox':
-        raise ValueError(
-            'planet.fO2_source = "from_mantle_redox" is reserved for the '
-            'radial Fe3+/Fe2+ tracking framework (issue #653) and is not '
-            'yet wired into the runtime. Use "user_constant" (fO2 '
-            'buffered by outgas.fO2_shift_IW) or "from_O_budget" '
-            '(authoritative O budget, fO2 derived) instead.'
-        )
-
-    if fO2_source == 'from_O_budget' and O_mode == 'ic_chemistry':
-        raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires an authoritative '
-            'O budget but planet.elements.O_mode = "ic_chemistry" defers '
-            'the O inventory to the chemistry solver. Pick an explicit O '
-            'budget mode ("ppmw", "kg", or "FeO_mantle_wt_pct") or switch '
-            'fO2_source back to "user_constant".'
-        )
-
-    if fO2_source == 'from_O_budget' and volatile_mode == 'gas_prs':
-        raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires '
-            'planet.volatile_mode = "elements" so the O inventory is '
-            'derived from planet.elements.O_budget. Under '
-            'volatile_mode = "gas_prs" the user supplies partial '
-            'pressures directly and the element budgets are inert, so '
-            'there is no O target to invert against. Either switch '
-            'volatile_mode to "elements" or set fO2_source back to '
-            '"user_constant".'
-        )
-
-    if fO2_source == 'from_O_budget':
-        outgas_module = getattr(instance.outgas, 'module', None)
-        if outgas_module == 'dummy':
+        interior_module = instance.interior_energetics.module
+        if interior_module not in ('spider', 'aragog'):
             raise ValueError(
-                'planet.fO2_source = "from_O_budget" requires an '
-                'outgassing backend with an authoritative-O '
-                'implementation. outgas.module = "dummy" has no '
-                'chemistry to invert against. Switch outgas.module to '
-                '"calliope" or '
-                '"atmodeller", or set fO2_source back to '
-                '"user_constant".'
+                'planet.fO2_source = "from_mantle_redox" requires a '
+                'per-cell radial melt-fraction profile each step, which '
+                'only interior_energetics.module = "spider" or "aragog" '
+                f'provide (got "{interior_module}"). Switch the interior '
+                'module, or set fO2_source back to "user_constant" or '
+                '"from_O_budget".'
             )
 
-    if fO2_source == 'from_O_budget':
-        import warnings
+    if fO2_source == 'from_O_budget' and (
+        volatile_mode == 'gas_prs' or instance.outgas.module == 'dummy'
+    ):
+        reason = (
+            'The dummy module has no chemistry to invert against.'
+            if instance.outgas.module == 'dummy'
+            else 'To use the O seed or budget, replace initial partial pressures with element budgets.'
+        )
+        raise ValueError(
+            'planet.fO2_source = "from_O_budget" requires planet.volatile_mode = "elements" '
+            'and a chemistry solver for the oxygen inventory. '
+            f'Got planet.volatile_mode = "{volatile_mode}" and outgas.module = '
+            f'"{instance.outgas.module}". {reason} Set planet.fO2_source = "user_constant" '
+            'or use "calliope" or "atmodeller" with element inventories.'
+        )
 
-        fO2_shift_IW = getattr(instance.outgas, 'fO2_shift_IW', None)
-        if fO2_shift_IW is not None and fO2_shift_IW != 0.0:
-            warnings.warn(
-                'outgas.fO2_shift_IW = %.3f is set but '
-                'planet.fO2_source = "from_O_budget" derives the buffer '
-                'offset from the O budget. The configured value is used '
-                'only as the solver initial fO2 guess, not as the buffered '
-                'offset.' % fO2_shift_IW,
-                UserWarning,
-                stacklevel=2,
-            )
+
+def planet_o_seed_above_t_floor(instance, attribute, value):
+    """The reference seed of the fO2 start mode lies at or above outgas.T_floor.
+
+    The outgassing clips its temperature to T_floor, so a lower O_seed_T would seed at
+    another temperature than the one set.
+    """
+    planet, elements = instance.planet, instance.planet.elements
+    if (
+        planet.fO2_source == 'from_O_budget'
+        and elements.O_mode == 'ic_chemistry'
+        and elements.O_seed_at == 'reference'
+        and elements.O_seed_T < instance.outgas.T_floor
+    ):
+        raise ValueError(
+            f'planet.elements.O_seed_T = {elements.O_seed_T} K lies below '
+            f'outgas.T_floor = {instance.outgas.T_floor} K, to which the outgassing clips '
+            'its temperature. Raise O_seed_T within 1000 to 3000 K, lower T_floor, '
+            'or set planet.elements.O_seed_at = "start".'
+        )
+
+
+def boundary_melting_dir_advisory(instance, attribute, value):
+    """Advise when a configured melting curve folder is bypassed by the boundary backend.
+
+    With the Zalmoxis structure module, the adiabat melt model of the boundary
+    backend always uses the PALEOS solidus and liquidus, so a
+    `interior_struct.melting_dir` set alongside is not read by the energetics.
+    Nothing is changed; the advisory makes the substitution visible, and names
+    the case where the structure solve still reads the folder.
+    """
+    if instance.interior_energetics.module != 'boundary':
+        return
+    if instance.interior_energetics.boundary.melt_model != 'adiabat':
+        return
+
+    struct = instance.interior_struct
+    if struct.module != 'zalmoxis' or struct.melting_dir is None:
+        return
+
+    message = (
+        "interior_struct.melting_dir = '%s' is not read by the 'boundary' interior "
+        'backend: with the Zalmoxis structure module its adiabat melt model uses '
+        'the PALEOS MgSiO3 liquidus and a solidus of %.2f x liquidus '
+        '(interior_struct.zalmoxis.mushy_zone_factor).'
+    )
+    args = [struct.melting_dir, float(struct.zalmoxis.mushy_zone_factor)]
+
+    mantle_eos = struct.zalmoxis.mantle_eos
+    if not mantle_eos.startswith('PALEOS'):
+        message += (
+            " The structure solve with mantle_eos = '%s' still reads the folder, "
+            'so the structure and the energetics use different melting curves.'
+        )
+        args.append(mantle_eos)
+
+    log.warning(message, *args)
 
 
 def boundary_requires_fixed_surface_state(instance, attribute, value):
@@ -700,6 +1047,23 @@ def boundary_requires_fixed_surface_state(instance, attribute, value):
     ):
         raise ValueError(
             "Must set atmos_clim.surf_state='fixed' when interior_energetics.module='boundary'"
+        )
+
+
+def spider_struct_needs_mass_from_interior(instance, attribute, value):
+    """Refuse the SPIDER structure with an interior that takes its mass from the structure.
+
+    The SPIDER structure finds the interior radius from the mantle mass that the
+    energetics module returns for each trial radius. The dummy and boundary
+    interiors take their mantle mass from the structure (M_int - M_core), so the
+    radius solve would have no mantle mass to work with.
+    """
+    struct_module = instance.interior_struct.module
+    energetics = instance.interior_energetics.module
+    if struct_module == 'spider' and energetics in ('dummy', 'boundary'):
+        raise ValueError(
+            "interior_struct.module = 'spider' is incompatible with "
+            f"interior_energetics.module = '{energetics}'."
         )
 
 
@@ -746,6 +1110,7 @@ class Config:
             instmethod_evolve,
             satellite_evolve,
             obliqua_requires_perturber,
+            spectrum_matches_perturber,
             sp0d_obliqua_degree_mismatch,
             orbit_requires_tides,
             parameterized_excludes_tides,
@@ -759,6 +1124,7 @@ class Config:
             planet_mass_valid,
             planet_oxygen_mode_explicit,
             planet_fO2_source_compat,
+            planet_o_seed_above_t_floor,
             planet_liquidus_super_needs_tables,
         ),
     )
@@ -768,16 +1134,31 @@ class Config:
         validator=(
             tides_enabled_orbit,
             boundary_requires_fixed_surface_state,
+            boundary_melting_dir_advisory,
             energetics_needs_a_thermal_mantle_eos,
             aragog_needs_melting_curves,
             dummy_struct_mantle_eos,
+            nur_rheology_requires_aragog_paleos,
+            tides_need_elastic_moduli,
+            two_phase_tides_need_nur_moduli,
             lowt_extension_requires_aragog,
             lowt_extension_requires_ps_tables,
+            spider_struct_needs_mass_from_interior,
         ),
     )
-    outgas: Outgas = field(factory=Outgas, validator=(front_trapping_requires_aragog,))
-    atmos_clim: AtmosClim = field(factory=AtmosClim)
-    atmos_chem: AtmosChem = field(factory=AtmosChem)
+    outgas: Outgas = field(
+        factory=Outgas,
+        validator=(
+            trapping_requires_aragog,
+            lid_seal_requirements,
+            prevent_desaturation_warns_without_condensates,
+        ),
+    )
+    atmos_clim: AtmosClim = field(
+        factory=AtmosClim,
+        validator=(saturation_skin_warns_without_condensates, lid_requires_the_skin_atmosphere),
+    )
+    atmos_chem: AtmosChem = field(factory=AtmosChem, validator=chemistry_climate_needs_agni)
     escape: Escape = field(
         factory=Escape,
         validator=(spada_zephyrus, janus_escape_atmosphere, boreas_requires_atmosphere),
@@ -786,11 +1167,12 @@ class Config:
     observe: Observe = field(factory=Observe, validator=(observe_resolved_atmosphere,))
 
     config_version: str = field(
-        default='3.0',
+        default=CURRENT_CONFIG_VERSION,
         validator=(
             valid_config_version,
             check_module_dependencies,
             check_accretion_interior_compatibility,
+            check_accretion_remelt_source,
             check_accretion_vapourise_compatibility,
             check_accretion_core_stratification_compatibility,
             check_core_module_requirements,
@@ -866,6 +1248,16 @@ class Config:
                     if aragog.get(field_name) == 0.0:
                         del aragog[field_name]
 
-        # Write to TOML file
-        with open(out, 'w') as hdl:
-            tomlkit.dump(cfg, hdl)
+        # Write a temporary file next to out and move it into place, so a write that stops
+        # part-way (a full disk) leaves the previous file whole.
+        tmp = f'{out}.tmp'
+        try:
+            with open(tmp, 'w') as hdl:
+                tomlkit.dump(cfg, hdl)
+            os.replace(tmp, out)
+        except BaseException:
+            try:  # the cleanup must not hide the error of the write
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise

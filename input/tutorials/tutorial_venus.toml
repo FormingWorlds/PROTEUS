@@ -1,8 +1,12 @@
-# PROTEUS tutorial, Venus: the Earth tutorial with mass 0.815 M_Earth, orbit 0.723 AU and an end time of 3 Myr, at IW+2.
-# Based on the nominal Venus case of CHILI (Lichtenberg et al. 2026, PSJ 7:108, Table 2); the protocol case at IW+4 is input/chili/intercomp/venus.toml.
+# PROTEUS tutorial for Venus with mass 0.815 M_Earth, orbit 0.723 AU and an end time of 3 Myr.
+# The reference solve for a fully molten mantle at IW+2 (2 dex above the iron-wüstite buffer) sets the oxygen budget.
+# The oxygen budget determines the IW offset even in the first output row.
+
+# Based on the nominal Venus case of CHILI (Lichtenberg et al. 2026, PSJ 7:108, Table 2).
+# The protocol case in input/chili/intercomp/venus.toml holds the offset at IW+4.
 # Run: proteus start --offline -c input/tutorials/tutorial_venus.toml
 
-config_version = "3.0"
+config_version = "3.4"
 
 [params.out]
     path    = "tutorial_venus"
@@ -118,10 +122,10 @@ config_version = "3.0"
     surface_k      = 2.0
     rayleigh       = false
     albedo_pl      = 0.1
-    spectral_group = "Dayspring"
-    spectral_bands = "48"
-    num_levels     = 45
-    p_top          = 1e-4
+    spectral_group = "Proudspire"
+    spectral_bands = "64"
+    num_levels     = 50
+    p_top          = 1e-10
     [atmos_clim.agni]
         chemistry    = "none"
         solve_energy = true

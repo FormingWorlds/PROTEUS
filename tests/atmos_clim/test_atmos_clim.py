@@ -65,6 +65,8 @@ def test_rundummyatm_fixed_surface():
 
     # Minimal hf_row for Earth-like planet
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1800.0,  # K; magma ocean temperature
         'albedo_pl': 0.3,  # Planetary albedo
         'F_ins': 1361.0,  # W/m²; Solar constant at 1 AU
@@ -119,6 +121,8 @@ def test_rundummyatm_transparent_atmosphere():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1500.0,  # K
         'albedo_pl': 0.0,
         'F_ins': 1000.0,  # W/m²
@@ -167,6 +171,8 @@ def test_rundummyatm_opaque_atmosphere():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1500.0,  # K
         'albedo_pl': 0.0,
         'F_ins': 1000.0,  # W/m²
@@ -219,6 +225,8 @@ def test_rundummyatm_skin_mode():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 1000.0,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1800.0,  # K; magma temperature below lid
         'albedo_pl': 0.3,
         'F_ins': 1361.0,  # W/m²
@@ -268,6 +276,8 @@ def test_rundummyatm_skin_convergence():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 500.0,  # m, written by the skin step
+        'boundary_layer_conductivity': 3.0,  # W m-1 K-1
         'T_magma': 1600.0,  # K
         'albedo_pl': 0.25,
         'F_ins': 1200.0,  # W/m²
@@ -313,6 +323,8 @@ def test_rundummyatm_prevent_warming():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 500.0,  # K; low surface temp
         'albedo_pl': 0.8,  # High planetary albedo
         'F_ins': 100.0,  # W/m²; very low insolation
@@ -367,6 +379,8 @@ def test_rundummyatm_scale_height():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1200.0,  # K
         'albedo_pl': 0.3,
         'F_ins': 1000.0,  # W/m²
@@ -415,6 +429,8 @@ def test_rundummyatm_gobs_inverse_square_of_robs():
     config.planet.prevent_warming = False
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1200.0,  # K
         'albedo_pl': 0.3,
         'F_ins': 1000.0,  # W/m^2
@@ -457,6 +473,8 @@ def test_rundummyatm_zenith_angle_effect():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1500.0,  # K
         'albedo_pl': 0.3,
         'F_ins': 1361.0,  # W/m²
@@ -509,6 +527,8 @@ def test_rundummyatm_invalid_surf_state(mock_update):
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1500.0,
         'albedo_pl': 0.3,
         'F_ins': 1361.0,
@@ -552,6 +572,8 @@ def test_rundummyatm_albedo_calculation():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1400.0,  # K
         'albedo_pl': 0.2,
         'F_ins': 1361.0,  # W/m²
@@ -589,6 +611,8 @@ def test_rundummyatm_albedo_zero_when_no_downwelling_flux():
     config.planet.prevent_warming = False
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1400.0,
         'albedo_pl': 0.2,
         'F_ins': 0.0,  # no instellation -> fl_D_SW == 0.0
@@ -627,6 +651,8 @@ def test_rundummyatm_albedo_formula_flux_positive():
     config.planet.prevent_warming = False
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1400.0,
         'albedo_pl': 0.2,
         'F_ins': 1361.0,
@@ -668,6 +694,8 @@ def test_rundummyatm_output_keys():
     dirs = {}
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1500.0,
         'albedo_pl': 0.3,
         'F_ins': 1361.0,
@@ -734,10 +762,12 @@ def test_rundummyatm_clips_the_xuv_radius_to_the_hill_radius():
     config.atmos_clim.surf_greyalbedo = 0.1
     config.atmos_clim.surf_state = 'fixed'
     config.planet.prevent_warming = False
-    config.escape.hill_clamp = True
+    config.escape.effective_hill_clamp = True
     config.escape.hill_clamp_frac = 1.0
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 2500.0,
         'albedo_pl': 0.1,
         'F_ins': 1000.0,
@@ -851,6 +881,8 @@ def test_rundummyatm_fixed_flux_ignored_when_value_non_positive():
     config.planet.prevent_warming = False
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 1800.0,
         'albedo_pl': 0.3,
         'F_ins': 1361.0,
@@ -891,6 +923,8 @@ def test_rundummyatm_boundary_module_keeps_existing_t_surf():
     config.planet.prevent_warming = False
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'T_magma': 2000.0,
         'T_surf': 1450.0,  # distinct from T_magma to discriminate
         'albedo_pl': 0.3,
@@ -920,12 +954,11 @@ def _albedo_case(albedo_s, surf_state):
     config.orbit.s0_factor = 0.375
     config.atmos_clim.surf_greyalbedo = albedo_s
     config.atmos_clim.surf_state = surf_state
-    config.atmos_clim.surface_d = 0.01
-    config.atmos_clim.surface_k = 2.0
     config.planet.prevent_warming = False
     config.interior_energetics.module = 'dummy'
     hf_row = {'T_magma': 2000.0, 'albedo_pl': 0.1, 'F_ins': 1361.0, 'atm_kg_per_mol': 0.029,
-              'gravity': 9.8, 'R_int': 6.371e6, 'P_surf': 1e5}  # fmt: skip
+              'gravity': 9.8, 'R_int': 6.371e6, 'P_surf': 1e5,
+              'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}  # fmt: skip
     D0 = 1361.0 * (1.0 - 0.1) * 0.375 * np.cos(48.19 * np.pi / 180.0)
     return config, hf_row, D0
 
@@ -995,3 +1028,149 @@ def test_rundummyatm_prevent_warming_floors_a_warming_net_flux(prevent_warming):
     net = const_sigma * ((1.0 - 0.999) * 100.0) ** 4 - (1.0 - 0.9) * 1361.0 * 0.375
     assert net < 0.0
     assert out['F_atm'] == pytest.approx(1.0e-8 if prevent_warming else net, rel=1e-12)
+
+
+# =======================================================================================
+# SECTION: RunDummyAtm(), skin from saturated condensate layers
+# =======================================================================================
+
+
+def _saturation_dummy_config():
+    """Dummy-atmosphere config with surface_d = surface_k = 'saturation'."""
+    config = MagicMock()
+    config.atmos_clim.dummy.gamma = 0.5
+    config.atmos_clim.dummy.height_factor = 1.0
+    config.atmos_clim.dummy.fixed_flux = -1.0
+    config.orbit.zenith_angle = 0.0
+    config.orbit.s0_factor = 1.0
+    config.atmos_clim.surf_greyalbedo = 0.1
+    config.atmos_clim.surf_state = 'skin'
+    config.atmos_clim.surface_d = 'saturation'
+    config.atmos_clim.surface_k = 'saturation'
+    config.planet.prevent_warming = False
+    config.interior_energetics.module = 'dummy'
+    return config
+
+
+def _saturation_dummy_row(thickness, conductivity):
+    """Mercury-like row with the skin [m, W m-1 K-1] written by update_surface_skin."""
+    return {
+        'T_magma': 1800.0,  # K
+        'albedo_pl': 0.0,
+        'F_ins': 9000.0,  # W m-2
+        'atm_kg_per_mol': 0.044,
+        'gravity': 3.7,
+        'R_int': 2.4397e6,
+        'P_surf': 10.0,
+        'boundary_layer_thickness': thickness,
+        'boundary_layer_conductivity': conductivity,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_rundummyatm_saturation_skin_is_fixed_until_a_layer_forms():
+    """With no saturated layer (zero thickness) the surface sits at T_magma, as in the
+    fixed state; a graphite layer then lowers T_surf, and its conductive flux
+    k (T_magma - T_surf) / d balances the net radiative flux F_atm."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config = _saturation_dummy_config()
+    fixed = RunDummyAtm({}, config, _saturation_dummy_row(0.0, 0.0))
+    assert fixed['T_surf'] == pytest.approx(1800.0, rel=1e-12)
+
+    d, k = 5.9, 100.0  # m, W m-1 K-1: 1e18 kg of graphite on Mercury
+    skin = RunDummyAtm({}, config, _saturation_dummy_row(d, k))
+    assert 0.0 < skin['T_surf'] < 1800.0
+    F_cond = k * (1800.0 - skin['T_surf']) / d  # W m-2
+    assert skin['F_atm'] == pytest.approx(F_cond, rel=1e-6)
+    # The skin carries less heat than the bare surface radiates
+    assert skin['F_atm'] < fixed['F_atm']
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_rundummyatm_saturation_skin_cools_the_surface_as_it_thickens():
+    """A thicker layer of the same conductivity insulates more: T_surf and the flux
+    both fall monotonically with the skin thickness read from the helpfile row."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config = _saturation_dummy_config()
+    results = [RunDummyAtm({}, config, _saturation_dummy_row(d, 2.9)) for d in (0.1, 1.0, 10.0)]
+    T_surf = [r['T_surf'] for r in results]
+    F_atm = [r['F_atm'] for r in results]
+    assert T_surf[0] > T_surf[1] > T_surf[2] > 0.0
+    assert F_atm[0] > F_atm[1] > F_atm[2] > 0.0
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_rundummyatm_solves_the_parallel_balance_of_a_lid():
+    """Under a live lid the dummy finds the surface temperature of the parallel balance of the
+    lid part (from the lid base) and the open part (from the top node), not of the skin and
+    T_magma alone."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config = MagicMock()
+    config.atmos_clim.dummy.gamma = 0.0
+    config.atmos_clim.dummy.height_factor = 1.0
+    config.orbit.zenith_angle = 0.0
+    config.orbit.s0_factor = 1.0
+    config.atmos_clim.surf_greyalbedo = 0.0
+    config.atmos_clim.surf_state = 'skin'
+    config.planet.prevent_warming = False
+    hf_row = {
+        'boundary_layer_thickness': 0.01,
+        'boundary_layer_conductivity': 2.0,
+        'T_magma': 1600.0,
+        'lid_weight': 0.5,
+        'lid_conductance': 100.0,
+        'lid_T_base': 1440.0,
+        'lid_T_node': 1550.0,
+        'albedo_pl': 0.0,
+        'F_ins': 0.0,
+        'atm_kg_per_mol': 0.030,
+        'gravity': 9.8,
+        'R_int': 6.4e6,
+        'P_surf': 1e5,
+    }
+    out = RunDummyAtm({}, config, hf_row)
+    T = out['T_surf']
+    G_skin = 2.0 / 0.01
+    parallel = 0.5 * 100.0 * (1440.0 - T) + 0.5 * G_skin * (1550.0 - T)
+    assert out['F_atm'] == pytest.approx(parallel, rel=1e-6)
+    assert 0.0 < T < 1440.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('surf_state', ['skin', 'fixed'])
+def test_dummy_net_flux_is_the_flux_of_the_run(surf_state):
+    """net_flux at the surface temperature of a RunDummyAtm call gives the F_atm of that call."""
+    from proteus.atmos_clim.dummy import RunDummyAtm, net_flux
+
+    config = MagicMock()
+    config.atmos_clim.dummy.gamma = 0.5
+    config.atmos_clim.dummy.height_factor = 1.0
+    config.orbit.zenith_angle = 0.0
+    config.orbit.s0_factor = 1.0
+    config.atmos_clim.surf_greyalbedo = 0.1
+    config.atmos_clim.surf_state = surf_state
+    config.planet.prevent_warming = False
+    config.interior_energetics.module = 'aragog'
+    hf_row = {
+        'boundary_layer_thickness': 1000.0,
+        'boundary_layer_conductivity': 2.0,
+        'T_magma': 1800.0,
+        'T_surf': 1800.0,
+        'albedo_pl': 0.3,
+        'F_ins': 1361.0,
+        'atm_kg_per_mol': 0.029,
+        'gravity': 9.8,
+        'R_int': 6.371e6,
+        'P_surf': 1e5,
+    }
+    out = RunDummyAtm({}, config, hf_row)
+    assert net_flux(config, hf_row, out['T_surf']) == pytest.approx(out['F_atm'], rel=1e-12)
+    T = 1500.0
+    want = const_sigma * (0.5 * T) ** 4 - (1.0 - 0.1) * 0.7 * 1361.0
+    assert net_flux(config, hf_row, T) == pytest.approx(want, rel=1e-12)

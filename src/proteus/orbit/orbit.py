@@ -5,11 +5,16 @@ import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.integrate import solve_ivp
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror, run_adaptive_orbit_substeps
-from proteus.orbit.hansen import get_all_m_hansen
+from proteus.orbit.common import (
+    Tides_t,
+    advance_with_response,
+    kmin_kmax_for_m0_mirror,
+    run_adaptive_orbit_substeps,
+    solve_ivp,
+)
+from proteus.orbit.hansen import hansen_for_response
 from proteus.orbit.parameterized import (
     run_parameterized_orbital_migration,
     update_orbital_energy_rate,
@@ -134,9 +139,13 @@ def evolve_orbit_star(
         return
 
     elif model == 'sp1d':
+        # The controller updates this row in place after each accepted substep.
+        accepted_row = hf_row
 
         def step_fn(hf_row, dt_yr, t_elapsed_yr):
-            sp1d(hf_row, tides_o, dt_yr, config)
+            advance_with_response(
+                sp1d, 'star', accepted_row, hf_row, tides_o, dt_yr, config, dirs, interior_o
+            )
             return None
 
         needs_c_planet = True
@@ -207,31 +216,29 @@ def evolve_orbit_star(
 
 
 def sp0d(hf_row: dict, dt: float, config: Config):
-    """Evolve the planet's semi-major axis and eccentricity via
-    Driscoll & Barnes (2015), Eq. 15-16. Angular momentum is deliberately
-    not tracked: the model has no spin/rotation state (contrast sp1d), so
-    there is no conserved AM quantity to check. See "Star-planet models"
-    in docs/Explanations/orbit.md for the model's scope and its sign-
-    convention mismatch with PROTEUS's tidal modules.
+    """Evolve the orbit of a synchronously rotating planet.
+
+    For an eccentric orbit, a negative ``Imk2`` reduces both eccentricity
+    and semi-major axis (Driscoll & Barnes 2015, Eqs. 15 and 16). Both
+    rates vanish for a circular orbit or zero ``Imk2``. The model has no
+    independent spin variable and does not track total angular momentum.
 
     Parameters
     ----------
-        hf_row : dict
-            Dictionary of current runtime variables
-        dt : float
-            Time interval over which escape is occuring [yr]
-        config : Config
-            Configuration options; reads config.orbit.solver for the
-            solve_ivp method/rtol/atol, shared with every other
-            orbital-evolution model.
+    hf_row : dict
+        Current state, including the dimensionless imaginary part of the
+        Love number (``Imk2``). Updates the semi-major axis [m] and
+        eccentricity [dimensionless] in place.
+    dt : float
+        Orbital time step [yr].
+    config : Config
+        Integration method and tolerances from ``config.orbit.solver``.
     """
 
     def de_dt(a, e, params):
-        """ODE for orbital eccentricity, Driscoll & Barnes (2015) Eq. 16.
-        Sign convention: PROTEUS's tidal modules feed a positive Imk2,
-        which expands the orbit rather than circularising it (see
-        docs/Explanations/orbit.md); do not invert without checking every
-        Imk2 producer.
+        """Return the eccentricity rate [1/s] from Driscoll & Barnes (2015), Eq. 16.
+
+        For positive eccentricity the rate has the sign of ``Imk2``.
         """
         Imk2, Mst, G, Rpl, Mpl = params
         return (21 / 2) * Imk2 * Mst**1.5 * G**0.5 * Rpl**5 / (Mpl * a**6.5) * e
@@ -273,6 +280,7 @@ def sp0d(hf_row: dict, dt: float, config: Config):
         [0, dt],
         [sma, ecc],
         args=(params,),
+        model='sp0d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,
@@ -333,6 +341,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
 
     kmin, kmax = kmin_kmax_for_m0_mirror(nmk_p)
     n_k = kmax - kmin + 1
+    spectra = ((nmk_p, set()),)
 
     def _dense_love(nmk, LNk, m_target):
         # Sparse-mode-safe (real tidal data need not have a row for every
@@ -372,7 +381,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
         n_mm = np.sqrt(const_G * (p['M_p'] + p['M_s']) / a**3)
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -402,7 +411,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
         E_p = n_mm * (p['M_s'] / p['M_p']) * (p['R_p'] / a) ** 5
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)
         sigma_0 = -s_arr * n_mm
@@ -440,6 +449,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
         fun=lambda t, y: orbitals(t, y, params),
         t_span=(0, dt),
         y0=y0,
+        model='sp1d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,

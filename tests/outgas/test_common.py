@@ -17,9 +17,11 @@ Testing standards:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from proteus.outgas.common import expected_keys
+from proteus.outgas.common import expected_keys, set_element_ratios
 from proteus.utils.constants import element_list, gas_list, noble_gases
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -189,3 +191,71 @@ def test_expected_keys_contains_every_atmosphere_mass_column():
         assert key in keys, f'Missing pressure column {key}'
     # No duplicates were introduced by adding the aggregates.
     assert len(keys) == len(set(keys))
+
+
+def test_set_element_ratios_orients_and_floors_the_atmospheric_ratios():
+    """{e2}/{e1}_atm is the mass of e2 over that of e1; a ratio with a side below
+    1e-30 kg is 0; a ratio column absent from the row stays absent."""
+    row = {f'{e}_kg_atm': 0.0 for e in element_list}
+    row.update(
+        {'C_kg_atm': 3.0e19, 'H_kg_atm': 1.0e18, 'N_kg_atm': 1.0e-31, 'S_kg_atm': 1.0e-20}
+    )
+    row.update(
+        {'C/H_atm': -1.0, 'H/C_atm': -1.0, 'N/H_atm': -1.0, 'H/N_atm': -1.0, 'S/H_atm': -1.0}
+    )
+    set_element_ratios(row)
+    assert row['C/H_atm'] == pytest.approx(30.0, rel=1e-15)
+    assert row['H/C_atm'] == pytest.approx(1.0 / 30.0, rel=1e-15)
+    assert row['N/H_atm'] == 0.0 and row['H/N_atm'] == 0.0
+    assert row['S/H_atm'] == pytest.approx(
+        1.0e-38, rel=1e-12, abs=0.0
+    )  # 1e-20 kg is above the floor
+    assert 'O/H_atm' not in row
+
+
+def test_stoich_table_covers_exactly_the_volatile_species():
+    """The composition table matches constants.vol_list exactly, and SiO vapour is not in it.
+
+    A species of ``vol_list`` absent from the table would drop its element mass; an extra
+    species would track an element the rest of the pipeline ignores.
+    """
+    from proteus.outgas.common import VOLATILE_ELEMENT_STOICH
+    from proteus.utils.constants import element_mmw, vol_list
+
+    assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list)
+    assert 'SiO' not in VOLATILE_ELEMENT_STOICH
+    for comp in VOLATILE_ELEMENT_STOICH.values():
+        assert all(element_mmw[el] > 0.0 for el in comp)
+
+
+def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget():
+    """The predicate is a bool, true only for (atmodeller, from_O_budget), for any value."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.outgas.common import o_is_trace_constraint
+
+    values = st.one_of(
+        st.sampled_from(['atmodeller', 'calliope', 'dummy', 'from_O_budget', 'user_constant']),
+        st.sampled_from(['Atmodeller', 'from_O_budget ', '']),
+        st.text(max_size=20),
+        st.none(),
+        st.booleans(),
+        st.floats(allow_nan=True),
+    )
+
+    @settings(max_examples=300, deadline=None, derandomize=True)
+    @given(module=values, source=values)
+    @example(module='atmodeller', source='from_O_budget')
+    @example(module='calliope', source='from_O_budget')
+    @example(module='atmodeller', source='user_constant')
+    def check(module, source):
+        cfg = SimpleNamespace(
+            outgas=SimpleNamespace(module=module), planet=SimpleNamespace(fO2_source=source)
+        )
+        got = o_is_trace_constraint(cfg)
+        assert type(got) is bool
+        assert got == (module == 'atmodeller' and source == 'from_O_budget')
+
+    check()

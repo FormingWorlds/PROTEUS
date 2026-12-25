@@ -65,76 +65,57 @@ class TestSolveSuperliquidusReal:
 
     @pytest.mark.physics_invariant
     @pytest.mark.reference_pinned
-    @pytest.mark.timeout(5400)  # 90 min ceiling; a single solve measures ~47 min on the runner
     def test_m1_solved_adiabat_pinned(self):
         """Pin the 1 M_Earth PALEOS solve (delta_T_super = 500 K).
 
-        The surface temperature, the uniform initial entropy and the achieved
-        superheat are pinned; the discrimination guards distinguish the solve
-        from the removed CMB-liquidus anchor, which gave S ~ 10400 J/kg/K and a
-        cold ~2922 K surface at high mass.
+        The surface bracket is 4000 K / 19 before 12 bisections and
+        less than 0.052 K wide afterwards. Allow 1 K for the sampled minimum.
+        Near 3718.5 K, a 1 K change shifts the specific entropy by
+        0.013 %, within the 0.02 % limit.
         """
         from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
 
         r = solve_superliquidus_adiabat(_cfg('S1_m1_dyn_IW4.toml'), {'P_cmb': 1.42e11})
-        # Pinned values (PALEOS MgSiO3 unified, delta_T_super = 500 K). The
-        # tolerances absorb the surface-T bisection resolution.
         assert r['achieved_superheat'] == pytest.approx(500.0, abs=20.0)
-        assert r['surface_T'] == pytest.approx(4241.0, abs=40.0)
-        assert r['S_target'] == pytest.approx(10588.0, rel=3e-3)
-        # Physics invariants: positive temperatures, fully molten (the adiabat
-        # is hotter at depth), and the binding depth is below the Fei+2021
-        # liquidus calibration (~500 GPa), so the superheat is not set against
-        # an extrapolated liquidus.
+        assert r['surface_T'] == pytest.approx(3718.5, abs=1.0)
+        assert r['S_target'] == pytest.approx(4951.7, rel=2e-4)
         assert r['cmb_T'] > r['surface_T'] > 0.0
-        assert r['binding_P'] < 500e9
-        # Discrimination: a wrong (cold-surface CMB) anchor would put the
-        # surface near ~2922 K; the solved surface must be far warmer.
-        assert r['surface_T'] > 3500.0
+        assert 0.0 < r['binding_P'] < r['P_cmb']
 
     @pytest.mark.physics_invariant
-    # Three real solves in series (1, 5, 10 M_Earth); this test measures ~141 min
-    # on the runner, so it needs well above the file-level 3600 s net.
-    @pytest.mark.timeout(14400)
     def test_solved_entropy_is_mass_independent(self):
-        """The shallow PALEOS binding depth makes the solved entropy
-        essentially mass-independent, keeping the mass grid on a common initial
-        adiabat. Pin that 1, 5 and 10 M_Earth agree to better than 1 %.
+        """At 500 K of superheat, the minimum lies in the pressure range
+        common to all 3 mantles. The initial entropies of the 1, 5 and
+        10 Earth-mass planets must agree to within 1 %.
         """
         from proteus.interior_struct.zalmoxis import (
             _clear_superliquidus_cache,
             solve_superliquidus_adiabat,
         )
 
-        entropies = []
-        for name, p_cmb in (
+        cases = (
             ('S1_m1_dyn_IW4.toml', 1.42e11),
             ('S1_m5_dyn_IW4.toml', 6.73e11),
             ('S1_m10_dyn_IW4.toml', 1.474e12),
-        ):
+        )
+        common_cmb = min(pressure for _, pressure in cases)
+        entropies = []
+        for name, p_cmb in cases:
             _clear_superliquidus_cache()
-            entropies.append(
-                solve_superliquidus_adiabat(_cfg(name), {'P_cmb': p_cmb})['S_target']
-            )
+            result = solve_superliquidus_adiabat(_cfg(name), {'P_cmb': p_cmb})
+            assert 1e5 < result['binding_P'] < common_cmb
+            entropies.append(result['S_target'])
         spread = max(entropies) - min(entropies)
         assert spread < 0.01 * min(entropies), (
             f'solved entropy not mass-independent: {entropies}'
         )
-        # Discrimination: the removed CMB anchor gave S falling with mass
-        # (~10400, ~9650, ~7766), a ~25 % spread; mass-independence must hold to
-        # well within that.
-        assert spread < 0.05 * min(entropies)
 
     @pytest.mark.reference_pinned
-    @pytest.mark.timeout(5400)  # 90 min ceiling; one solve, like test_m1_solved_adiabat_pinned
     def test_m1_zero_superheat_pinned(self):
         """Pin the 1 M_Earth PALEOS solve at delta_T_super = 0.
 
-        The coarse scan here starts in a ~100 K band just above the surface
-        liquidus where the adiabat is not monotonic (a near-liquidus kink of
-        a few K), so the first scan point is invalid; the solve tolerates that
-        one leading band and lands on the coolest fully molten adiabat,
-        surface T = 3860.57 K.
+        At 3428.77 K on the surface, the PALEOS v2 adiabat reaches
+        the liquidus at the core-mantle boundary.
         """
         from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
 
@@ -142,20 +123,16 @@ class TestSolveSuperliquidusReal:
         object.__setattr__(cfg.planet, 'delta_T_super', 0.0)
         r = solve_superliquidus_adiabat(cfg, {'P_cmb': 1.42e11})
         # The tolerance absorbs the surface-T bisection resolution (~0.1 K).
-        assert r['surface_T'] == pytest.approx(3860.57, abs=1.0)
+        assert r['surface_T'] == pytest.approx(3428.77, abs=1.0)
         assert 0.0 <= r['achieved_superheat'] < 1.0
+        assert r['binding_P'] == pytest.approx(1.42e11)
         assert r['clamped'] is False
 
-    @pytest.mark.timeout(5400)  # 90 min ceiling; about 3 min locally
     def test_unreachable_superheat_raises_real(self, monkeypatch):
         """A liquidus the EOS table cannot clear raises instead of returning a
-        partially molten initial condition. The real PALEOS adiabat clears the
-        PALEOS liquidus by at most ~1180 K, so the liquidus is raised by 1500 K;
-        the hottest valid adiabat is then the table-ceiling one (surface T
-        ~4775 K, as in the clamp test below), still below the liquidus.
+        partially molten initial condition. Raise the liquidus by 3200 K
+        so even the hottest PALEOS v2 adiabat falls short at depth.
         """
-        import re
-
         import numpy as np
 
         from proteus.interior_struct.zalmoxis import (
@@ -167,7 +144,7 @@ class TestSolveSuperliquidusReal:
 
         def _hot_liquidus(mantle_eos, config):
             sol, liq = real(mantle_eos, config)
-            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 1500.0)
+            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 3200.0)
 
         monkeypatch.setattr(
             'proteus.interior_struct.zalmoxis.load_zalmoxis_solidus_liquidus_functions',
@@ -181,14 +158,12 @@ class TestSolveSuperliquidusReal:
             solve_superliquidus_adiabat(cfg, {'P_cmb': 1.42e11})
         msg = str(exc.value)
         assert 'below the liquidus' in msg
-        assert re.search(r'surface T=47[67]\d K', msg), msg
+        assert 'surface T=5248 K' in msg, msg
 
-    @pytest.mark.timeout(5400)  # 90 min ceiling; about 3 min locally
     def test_unreachable_superheat_clamps_real(self, caplog):
-        """A superheat larger than the EOS table supports, on a molten
-        adiabat, clamps to the largest achievable value (~1180 K, set by the
-        table ceiling at the 1 bar surface), flags the result and warns that
-        the table, not the search window, is the limit.
+        """For 10 Earth masses the PALEOS v2 table limits the superheat
+        to about 2958 K. A request above this limit must give the hottest
+        available adiabat and a warning.
         """
         import logging
 
@@ -199,13 +174,13 @@ class TestSolveSuperliquidusReal:
         with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.zalmoxis'):
             res = solve_superliquidus_adiabat(cfg, {'P_cmb': 1.474e12})
         assert res['clamped'] is True
-        assert res['achieved_superheat'] == pytest.approx(1181.0, abs=20.0)
-        assert res['surface_T'] == pytest.approx(4777.0, abs=20.0)
+        assert res['achieved_superheat'] == pytest.approx(2958.1, abs=20.0)
+        assert res['surface_T'] == pytest.approx(5248.1, abs=20.0)
+        assert res['cmb_T'] == pytest.approx(20033.0, abs=20.0)
         msgs = [r.getMessage() for r in caplog.records]
         assert any('not reachable' in m and 'within the EOS table' in m for m in msgs), msgs
 
     @pytest.mark.physics_invariant
-    @pytest.mark.timeout(9000)  # 150 min; ~82 min on the runner, 8-9 min locally
     def test_zalmoxis_structure_ic_on_own_p_s_tables(self, tmp_path):
         """With the Zalmoxis structure, the initial entropy is solved on the
         run's own P-S tables (generated from PALEOS for S1_m1_dyn_IW4): at

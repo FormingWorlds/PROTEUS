@@ -37,10 +37,12 @@ DOMAIN_LISTS = {
     'element_list',
     'vol_list',
     'noble_gases',
+    'soluble_gases',
     'vap_list',
     'vol_gas_list',
     'vol_element_list',
     'vap_element_list',
+    'condensate_density',
     'VOLATILE_EOS_MAP',
 }
 
@@ -54,6 +56,7 @@ MERGE_SITES = [
     ('interior_energetics/aragog.py', '_build_helpfile_output', {}),
     ('interior_energetics/aragog_core.py', 'write_core_diagnostics', {}),
     ('interior_energetics/aragog_core.py', 'write_core_columns', {}),
+    ('interior_energetics/aragog_core_balance.py', 'write_core_columns', {}),
     ('interior_energetics/aragog_jax.py', '_extract_output', {}),
     ('interior_energetics/boundary.py', 'run_solver', {}),
     ('interior_energetics/dummy.py', 'run_dummy_int', {}),
@@ -76,6 +79,8 @@ _GASES_POSSIBLE = TemplateOverride(('gas_list',), possible=True)
 _GASES_VOL = TemplateOverride(('gas_list', 'vol_element_list'))
 _TRAPPED = TemplateOverride(('vol_list', 'vol_element_list', 'noble_gases'))
 _TRAPPED_ELEMENTS = TemplateOverride(('vol_element_list', 'noble_gases'))
+_VOL_ELEMENTS = TemplateOverride(('vol_element_list',))
+_CONDENSATES = TemplateOverride(('condensate_density',))
 _TRAPPED_SPECIES = TemplateOverride(('vol_list', 'noble_gases'))
 _NOBLE = TemplateOverride(('noble_gases',))
 
@@ -86,8 +91,11 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('accretion/wrapper.py', '_partition_impactor_content', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_apply_volatile_consequences', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_restore_volatile_budgets', '<?>_kg_total'): _ELEMENTS,
+    ('atmos_chem/common.py', 'escape_atom_fluxes', 'esc_rate_<?>'): _VOL_ELEMENTS,
     ('escape/wrapper.py', 'calc_new_elements', '<?>_kg_total'): _ELEMENTS,
     ('escape/wrapper.py', 'run_escape', '<?>_kg_total'): _ELEMENTS,
+    ('escape/wrapper.py', 'book_floor_deleted', '<?>_kg_total'): _ELEMENTS,
+    ('escape/wrapper.py', 'book_floor_deleted', '<?>_kg_floor_deleted'): _VOL_ELEMENTS,
     ('escape/common.py', 'calc_unfract_fluxes', 'esc_rate_<?>'): _ELEMENTS,
     ('escape/boreas.py', '_set_boreas_params', '<?>_vmr_xuv'): _GASES_POSSIBLE,
     ('outgas/calliope.py', 'calc_target_masses', '<?>_kg_total'): _ELEMENTS,
@@ -96,22 +104,9 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('outgas/wrapper.py', 'run_desiccated', '<?>_mol_total'): _GASES,
     ('outgas/wrapper.py', 'run_desiccated', '<?>_mol_solid'): _GASES,
     ('outgas/wrapper.py', 'run_desiccated', '<?>_kg_liquid'): _BOTH,
+    ('outgas/wrapper.py', 'run_desiccated', '<?>_kg_condensed'): _VOL_ELEMENTS,
     ('outgas/wrapper.py', 'run_desiccated', '<?>_mol_liquid'): _GASES,
-    ('outgas/atmodeller.py', '_populate_volatile_element_reservoirs', '<?>_kg_atm'): _ELEMENTS,
-    (
-        'outgas/atmodeller.py',
-        '_populate_volatile_element_reservoirs',
-        '<?>_kg_liquid',
-    ): _ELEMENTS,
-    (
-        'outgas/atmodeller.py',
-        '_populate_volatile_element_reservoirs',
-        '<?>_kg_solid',
-    ): _ELEMENTS,
-    ('outgas/atmodeller.py', '_total_volatile_oxygen_kg', '<?>_kg_atm'): _GASES_POSSIBLE,
-    ('outgas/atmodeller.py', '_total_volatile_oxygen_kg', '<?>_kg_liquid'): _GASES_POSSIBLE,
     ('outgas/atmodeller.py', 'calc_surface_pressures_atmodeller', '<?>_bar'): _GASES,
-    ('outgas/atmodeller.py', 'calc_surface_pressures_atmodeller', '<?>_vmr'): _GASES,
     ('outgas/atmodeller.py', 'calc_surface_pressures_atmodeller', '<?>_kg_atm'): _GASES,
     ('outgas/atmodeller.py', 'calc_surface_pressures_atmodeller', '<?>_kg_liquid'): _GASES,
     ('outgas/atmodeller.py', 'calc_surface_pressures_atmodeller', '<?>_kg_solid'): _GASES_VOL,
@@ -132,20 +127,52 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_bar'): _VAPS,
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_vmr'): _VAPS,
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_kg_atm'): _ELEMENTS,
-    ('outgas/trapping.py', '_trapped', '<?>_kg_trapped'): _TRAPPED,
-    ('outgas/trapping.py', '_carried', '<?>_kg_total'): _TRAPPED_ELEMENTS,
+    ('outgas/trap_bookkeeping.py', 'trapped_kg', '<?>_kg_trapped'): _TRAPPED,
+    ('outgas/layer_trapping.py', 'run_layer_trapping', '<?>_kg_liquid'): _TRAPPED_SPECIES,
+    ('outgas/layer_trapping.py', '_fallback', '<?>_kg_liquid'): _TRAPPED_SPECIES,
+    ('outgas/layer_trapping.py', '_check_record', '<?>_kg_total'): _TRAPPED_SPECIES,
+    ('outgas/layer_trapping.py', '_check_record', '<?>_kg_trapped'): _TRAPPED_SPECIES,
+    ('outgas/trap_bookkeeping.py', 'species_carried', '<?>_kg_total'): _TRAPPED_ELEMENTS,
     ('outgas/trapping.py', 'released_mass', '<?>_kg_trapped'): _TRAPPED,
     ('outgas/trapping.py', 'escapable_inventory', '<?>_kg_total'): _ELEMENTS,
+    ('outgas/trapping.py', 'locked_condensed_mass', '<?>_kg_condensed'): _VOL_ELEMENTS,
+    ('outgas/wrapper.py', 'condensed_mass_withheld', '<?>_cd_kg'): _CONDENSATES,
     ('outgas/trapping.py', 'restore_trapped_mass', '<?>_kg_solid'): _NOBLE,
     ('outgas/trapping.py', 'restore_trapped_mass', '<?>_kg_total'): _NOBLE,
     ('outgas/trapping.py', 'restore_trapped_mass', '<?>_mol_solid'): _NOBLE,
     ('outgas/trapping.py', 'restore_trapped_mass', '<?>_mol_total'): _NOBLE,
-    ('outgas/trapping.py', '_move', '<?>_kg_liquid'): _TRAPPED,
-    ('outgas/trapping.py', '_move', '<?>_kg_solid'): _TRAPPED,
-    ('outgas/trapping.py', '_move', '<?>_kg_trapped'): _TRAPPED,
-    ('outgas/trapping.py', '_move', '<?>_mol_liquid'): _TRAPPED_SPECIES,
-    ('outgas/trapping.py', '_move', '<?>_mol_solid'): _TRAPPED_SPECIES,
+    ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_kg_liquid'): _TRAPPED,
+    ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_kg_solid'): _TRAPPED,
+    ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_kg_trapped'): _TRAPPED,
+    ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_mol_liquid'): _TRAPPED_SPECIES,
+    ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_mol_solid'): _TRAPPED_SPECIES,
     ('outgas/trapping.py', 'run_trapping', '<?>_kg_liquid'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'close_seal', '<?>_kg_liquid'): _TRAPPED,
+    ('outgas/lid_seal.py', 'close_seal', '<?>_kg_sealed'): _TRAPPED,
+    ('outgas/lid_seal.py', 'close_seal', '<?>_mol_liquid'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'close_seal', '<?>_mol_sealed'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'open_seal', '<?>_kg_liquid'): _TRAPPED,
+    ('outgas/lid_seal.py', 'open_seal', '<?>_kg_sealed'): _TRAPPED,
+    ('outgas/lid_seal.py', 'open_seal', '<?>_mol_liquid'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'open_seal', '<?>_mol_sealed'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'leak_step', '<?>_kg_sealed'): _TRAPPED,
+    ('outgas/lid_seal.py', 'leak_step', '<?>_mol_sealed'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', '_leaks', '<?>_mol_sealed'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', '_check_floors', '<?>_kg_atm'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', '_check_floors', '<?>_mol_atm'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', '_check_floors', '<?>_mol_sealed'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'leak_step', '<?>_kg_atm'): _TRAPPED,
+    ('outgas/lid_seal.py', 'leak_step', '<?>_mol_atm'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'leak_step', '<?>_kg_leak_tau'): _TRAPPED_ELEMENTS,
+    ('outgas/lid_seal.py', 'leak_step', '<?>_kg_leak_volc'): _TRAPPED_ELEMENTS,
+    ('outgas/lid_seal.py', 'reset_step_columns', '<?>_kg_leak_tau'): _TRAPPED_ELEMENTS,
+    ('outgas/lid_seal.py', 'reset_step_columns', '<?>_kg_leak_volc'): _TRAPPED_ELEMENTS,
+    ('outgas/lid_seal.py', 'restore_seal_state', '<?>_kg_sealed'): _TRAPPED,
+    ('outgas/lid_seal.py', 'clear_seal', '<?>_kg_sealed'): _TRAPPED,
+    ('outgas/lid_seal.py', 'clear_seal', '<?>_mol_sealed'): _TRAPPED_SPECIES,
+    ('outgas/lid_seal.py', 'assert_sealed_row', '<?>_kg_sealed'): _TRAPPED,
+    ('outgas/lid_seal.py', 'assert_sealed_row', '<?>_kg_liquid'): _TRAPPED,
+    ('outgas/lid_seal.py', 'sealed_mass', '<?>_kg_sealed'): _TRAPPED_ELEMENTS,
 }
 
 # Dynamic-key writes that are not producers: save/restore of overridden
@@ -159,10 +186,11 @@ SUPPRESSED_DYNAMIC_WRITES = {
     # The mass-ratio loop assembles its key in a local; EXTRA_PRODUCERS
     # declares the full expansion for it.
     ('outgas/wrapper.py', 'run_outgassing'),
+    ('outgas/common.py', 'set_element_ratios'),
     # The trapped mass withheld from, and restored to, reservoirs the
     # chemistry and the trapping step already write, around each solve.
-    ('outgas/trapping.py', '_shift'),
-    ('outgas/trapping.py', '_reservoir_sum'),
+    ('outgas/trap_bookkeeping.py', 'shift_reservoir'),
+    ('outgas/trap_bookkeeping.py', 'reservoir_sum'),
     # hf_row.update(saved) restores of pre-call snapshots.
     ('interior_energetics/wrapper.py', '_solve_structure_with_adiabat_or_rollback'),
     ('interior_energetics/wrapper.py', 'update_structure_from_interior'),
@@ -172,12 +200,14 @@ SUPPRESSED_DYNAMIC_WRITES = {
     # on a rejected adaptive step; shared by evolve_orbit_star (orbit.py) and
     # evolve_orbit_satellite (satellite.py).
     ('orbit/common.py', 'run_adaptive_orbit_substeps'),
+    # hf_row.clear(); hf_row.update(start) restores the start row after a failed reference seed.
+    ('outgas/fo2_start.py', 'seed_call'),
 }
 
 # Producers that assemble their key through a local variable the visitor
-# cannot follow: run_outgassing derives every element mass-ratio column.
+# cannot follow: set_element_ratios derives every element mass-ratio column.
 EXTRA_PRODUCERS = [
-    ('outgas/wrapper.py', 'run_outgassing', '<e2>/<e1>_atm'),
+    ('outgas/common.py', 'set_element_ratios', '<e2>/<e1>_atm'),
 ]
 
 

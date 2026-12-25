@@ -1368,7 +1368,7 @@ def test_last_anchor_fallback_is_keyed_on_superheat_and_mantle_eos(monkeypatch, 
     assert all('using tcmb_init' in m for m in msgs[1:])
 
 
-def test_proteus_start_clears_the_superliquidus_caches(monkeypatch):
+def test_proteus_start_clears_the_superliquidus_caches(monkeypatch, tmp_path):
     """Proteus.start clears the anchor memo, failure memo and last anchor
     before anything else, so a second run in one process starts clean.
     """
@@ -1379,15 +1379,30 @@ def test_proteus_start_clears_the_superliquidus_caches(monkeypatch):
     zal._SUPERLIQ_LAST_SURFACE = 4241.0
     zal._SUPERLIQ_LAST_ANCHOR_FOR = (500.0, 'PALEOS-2phase:MgSiO3')
     zal._SUPERLIQ_FAILED[(100000, 500.0, 'x')] = common.InitialConditionError('old')
+    zal._SUPERLIQ_CACHE[(100000, 500.0, 'x')] = (8765.0, 4241.0)
 
-    # Stop start() at its first import after the cache clear.
-    monkeypatch.setitem(sys.modules, 'proteus.accretion.common', None)
-    with pytest.raises(ImportError):
-        Proteus.start(object.__new__(Proteus))
+    class _StopAtTheCvodeCheck(Exception):
+        pass
+
+    def _stop(_config):
+        raise _StopAtTheCvodeCheck
+
+    # The CVODE check is the first call of start() after the cache clear. DEBUG logging
+    # makes the run use its output folder, so no temporary folder is made.
+    runner = object.__new__(Proteus)
+    runner.config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(module='aragog'),
+        params=SimpleNamespace(out=SimpleNamespace(logging='DEBUG')),
+    )
+    runner.directories = {'output': str(tmp_path)}
+    monkeypatch.setattr('proteus.interior_energetics.aragog.require_cvode', _stop)
+    with pytest.raises(_StopAtTheCvodeCheck):
+        runner.start()
     assert zal._SUPERLIQ_LAST_ANCHOR is None
     assert zal._SUPERLIQ_LAST_SURFACE is None
     assert zal._SUPERLIQ_LAST_ANCHOR_FOR is None
     assert not zal._SUPERLIQ_FAILED
+    assert not zal._SUPERLIQ_CACHE
 
 
 def test_zalmoxis_route_without_a_zalmoxis_section_raises(fake_tables):

@@ -66,6 +66,7 @@ See also:
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -75,6 +76,7 @@ import pytest
 import proteus.orbit.hansen as hansen_mod
 from proteus.config._orbit import OrbitSolver
 from proteus.orbit.common import Tides_t
+from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.satellite import (
     _flush_fine_evection_csv,
     _in_evection_band,
@@ -86,6 +88,7 @@ from proteus.orbit.satellite import (
     ps1d,
     ps1d_evec,
 )
+from proteus.orbit.wrapper import run_orbit
 from proteus.utils.constants import M_earth, R_earth, const_G, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -538,7 +541,7 @@ def _ps0d_instantaneous_rates(**hf_row_kwargs):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass():
+def test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass(validation_plot):
     """``ps0d``'s angular-momentum bootstrap (``current_time <= 10``
     and ``plan_sat_am == 0``) computes ``L`` via ``Ltot``, Korenaga
     (2023) Eq. 60: the orbital term's prefactor is the SATELLITE mass
@@ -579,7 +582,27 @@ def test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass():
     # Scale guard: Eq. 60 for Earth-Moon lands at ~3.6e34 kg m^2/s
     # (spin ~7e33 + orbital ~2.9e34); the M_planet substitution would
     # land at ~2.4e36, two orders of magnitude above this bracket.
-    assert 1e34 < hf_row['plan_sat_am'] < 1e35
+    lo, hi = 1e34, 1e35
+    assert lo < hf_row['plan_sat_am'] < hi
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.axhspan(lo, hi, alpha=0.15, label='Asserted range')
+        ax.plot([0], [expected], 's', mfc='none', ms=12, label='Korenaga (2023) Eq. 60')
+        ax.plot([0], [hf_row['plan_sat_am']], 'o', zorder=3, label='ps0d bootstrap')
+        ax.plot([1], [wrong_L], 'x', ms=10, label='Planet mass in the orbital term')
+        ax.plot([0, 1], [_PS0D_I * omega] * 2, '--', label='Spin term $I\\Omega$')
+        ax.set_xticks([0, 1], ['Satellite mass', 'Planet mass'])
+        ax.set_xlim(-0.5, 1.5)
+        ax.set_yscale('log')
+        ax.set_ylabel('$L$ [kg m$^2$ s$^{-1}$]')
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'orbit_satellite_earth_moon_am')
 
 
 def test_ps0d_bootstrap_only_fires_once_am_is_populated():
@@ -970,13 +993,16 @@ def test_evolve_orbit_satellite_c_planet_rescale_holds_with_real_ps0d_dynamics()
 
 
 @pytest.mark.parametrize('model', ['ps0d', 'ps1d', 'ps1d_evec'])
-def test_evolve_orbit_satellite_populates_c_planet_for_every_model(model, _fast_hansen_table):
+def test_evolve_orbit_satellite_populates_c_planet_for_every_model(
+    model, _fast_hansen_table, tmp_path
+):
     """All three dispatchable models need ``hf_row['C_int']``
     populated on entry (ps0d for its own AM bootstrap; ps1d/ps1d_evec
     for their spin-coupling ODEs) -- confirms the refresh gate covers
     all of them, not just the two it originally covered.
     """
     hf_row = _make_evolve_hf_row()
+    hf_row.update(M_star=1.989e30, semimajorax=1.5e11)
     hf_row['axial_period_sat'] = 2.36e6
     hf_row['evection_angle'] = 0.0
     hf_row['C_sat'] = _PS1D_CSA
@@ -986,7 +1012,13 @@ def test_evolve_orbit_satellite_populates_c_planet_for_every_model(model, _fast_
     interior_o.dt = 1.0
     tides_o = _make_ps1d_tides(-0.01 - 0.02j) if model != 'ps0d' else Tides_t()
 
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
+    evolve_orbit_satellite(
+        hf_row,
+        config,
+        dirs={'output/data': str(tmp_path)},
+        tides_o=tides_o,
+        interior_o=interior_o,
+    )
 
     assert 'C_int' in hf_row
     assert hf_row['C_int'] > 0.0
@@ -1046,18 +1078,7 @@ def test_evolve_orbit_satellite_ps0d_dispatch_evolves_hf_row():
 
 
 def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
-    """Regression for a real tutorial failure: with intense early tidal
-    heating (large ``F_tidal``), ``ps0d``'s own equations (Korenaga
-    2023, Eq. 58-60) migrate the satellite on a timescale far shorter
-    than a typical interior-driven outer ``dt`` -- here the state below
-    (mirroring an actual tutorial run's post-migration configuration)
-    has a semimajor-axis doubling time of ~130 yr against a 1e4 yr outer
-    window, the same order as PROTEUS's own ``params.dt.minimum`` floor.
-    ``ps0d`` must resolve this through the same accept/reject substep
-    controller ``ps1d``/``ps1d_evec`` already use
-    (``run_adaptive_orbit_substeps``), not by silently applying the
-    entire outer window as a single ``solve_ivp`` call.
-    """
+    """Near the pole a direct solve fails but the controller can reduce the step."""
     state = dict(
         R_int=6.533829e6,
         M_int=5.971455e24,
@@ -1070,15 +1091,12 @@ def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
         C_int=7.326364e37,
     )
 
-    # Discrimination baseline: the raw, unguarded ps0d entry point (what
-    # the pre-fix dispatch called directly) over the same outer dt.
     raw_hf_row = dict(state, Time=100.0)
-    sma_before = raw_hf_row['semimajorax_sat']
-    ps0d(raw_hf_row, dt=1e4, config=_SOLVER_CONFIG)
-    raw_rel_change = abs(raw_hf_row['semimajorax_sat'] - sma_before) / sma_before
-    assert raw_rel_change > 1.0  # the actual bug: >100% change in one uncontrolled step
+    before = raw_hf_row.copy()
+    with pytest.raises(FloatingPointError):
+        ps0d(raw_hf_row, dt=1e4, config=_SOLVER_CONFIG)
+    assert raw_hf_row == before
 
-    # The fixed, controller-routed call: same initial state, same outer dt.
     hf_row = dict(state, Time=100.0, eccentricity_sat=0.05, axial_period_sat=32661.0)
     config = _make_satellite_config('ps0d')
     interior_o = SimpleNamespace(
@@ -1090,15 +1108,8 @@ def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
 
     assert np.isfinite(hf_row['semimajorax_sat'])
     assert hf_row['semimajorax_sat'] > 0.0
-    # The controller must have actually engaged: tides_o.dt_yr is its
-    # persisted internal step size, left untouched (None) by the old
-    # single-jump dispatch that bypassed run_adaptive_orbit_substeps.
     assert tides_o.dt_yr is not None
-    # Discrimination: approaching this model's own singularity forces the
-    # controller to shrink its internal step far below the outer window,
-    # orders of magnitude smaller than the 1e4 yr requested, unlike the
-    # single full-window leap the raw call above took.
-    assert tides_o.dt_yr < 1.0
+    assert 0.0 < tides_o.dt_yr < 1.0
 
 
 def test_evolve_orbit_satellite_ps0d_caps_cumulative_drift_per_call():
@@ -1738,3 +1749,251 @@ def test_ps1d_evec_finite_output_for_high_eccentricity_in_band(_fast_hansen_tabl
     assert np.isfinite(hf_row['semimajorax_sat'])
     assert np.isfinite(hf_row['evection_angle'])
     assert hf_row['eccentricity_sat'] >= 0.0
+
+
+@pytest.mark.physics_invariant
+def test_first_orbit_after_resume_without_spectra(
+    monkeypatch, _fast_hansen_table, caplog, tmp_path
+):
+    """The first resumed year must advance both spins and the satellite orbit."""
+
+    config = _make_satellite_config('ps1d')
+    config.orbit.star_planet_model = None
+    config.orbit.instellation_method = 'sma'
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua = SimpleNamespace(n=[2])
+    config.orbit.satellite = SimpleNamespace(include_satellite=True)
+    offsets = SimpleNamespace(offset_spin=0.0, offset_roche=0.0)
+    config.params.stop = SimpleNamespace(disint=offsets, disint_sat=offsets)
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    interior.phi = np.ones(19)
+    row = dict(
+        _make_evolve_hf_row(),
+        evection_angle=0.0,
+        C_sat=_PS1D_CSA,
+        R_sat=_PS1D_RSA,
+        M_star=2e30,
+        M_planet=M_earth,
+        orbital_period_sat=86400.0,
+        semimajorax=1.5e11,
+        eccentricity=0.01,
+        R_obs=R_earth,
+        R_xuv=R_earth,
+    )
+    reference = _make_ps1d_tides(-0.01 - 0.02j)
+    expected = row.copy()
+    evolve_orbit_satellite(expected, config, {}, reference, interior)
+
+    tides = restore_orbit(config.orbit, tmp_path, row, interior)
+    assert tides.needs_response
+    initial_table = hansen_mod._hansen_table
+    calls = []
+
+    def planet(*args):
+        """Supply the response of the planet at the start of the step."""
+        calls.append(args[0]['orbital_period_sat'])
+        tides.interactions.append(reference.interactions[0])
+        return 0.02
+
+    def satellite(*args):
+        """Supply the response of the satellite on the same modes."""
+        calls.append('satellite')
+        tides.interactions.append(reference.interactions[1])
+
+    monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', planet)
+    monkeypatch.setattr('proteus.orbit.obliqua.LN_from_lookup', satellite)
+    before = row.copy()
+    with caplog.at_level(logging.DEBUG, logger='fwl.proteus.orbit.common'):
+        run_orbit(row, config, {}, tides, interior)
+    for name in ('semimajorax_sat', 'axial_period', 'axial_period_sat', 'eccentricity_sat'):
+        assert expected[name] != before[name]
+        assert row[name] - before[name] == pytest.approx(
+            expected[name] - before[name], rel=1e-12, abs=0
+        )
+    assert 't_elapsed=1.000000e+00/1.000000e+00 yr' in caplog.text
+    period = (
+        2
+        * np.pi
+        * np.sqrt(
+            before['semimajorax_sat'] ** 3 / (const_G * (before['M_planet'] + before['M_sat']))
+        )
+    )
+    assert calls[0] == pytest.approx(period, rel=1e-12)
+    assert calls[1:] == ['satellite', row['orbital_period_sat'], 'satellite']
+    assert not tides.needs_response
+    assert hansen_mod._hansen_table is initial_table
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+@pytest.mark.usefixtures('snapshot_hansen_limits')
+def test_saved_orbit_repeats_the_continuous_substeps(
+    _fast_hansen_table, tmp_path, caplog, model
+):
+    """Both spins, the orbit and the accepted substep count match after a disk round trip."""
+
+    config = _make_satellite_config(model)
+    config.orbit.star_planet_model = None
+    config.orbit.module = 'obliqua'
+    config.orbit.satellite = SimpleNamespace(include_satellite=True)
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    interior.nlev_s = len(interior.density)
+    interior.phi = np.ones(interior.nlev_s)
+    interior.tides = np.zeros(interior.nlev_s)
+    row = dict(_make_evolve_hf_row(), evection_angle=0.0, C_sat=_PS1D_CSA, R_sat=_PS1D_RSA)
+    if model == 'ps1d_evec':
+        row = _make_ps1d_evec_hf_row(ecc=0.05)
+    dirs = {'output/data': str(tmp_path)}
+    live = _make_ps1d_tides(-0.01 - 0.02j)
+    for response in live.interactions:
+        response.sigma = np.zeros(len(response.nmk))
+    evolve_orbit_satellite(row, config, dirs, live, interior)
+    assert live.dt_yr != config.orbit.solver.dt0_yr
+    save_orbit(config.orbit, tmp_path, row, live, interior)
+    restored = restore_orbit(config.orbit, tmp_path, row, interior)
+    assert restored.dt_yr == live.dt_yr
+    keys = ['semimajorax_sat', 'eccentricity_sat', 'axial_period', 'axial_period_sat']
+    if model == 'ps1d_evec':
+        keys.append('evection_angle')
+    outputs = []
+    with caplog.at_level(logging.DEBUG, logger='fwl.proteus.orbit.common'):
+        for tides in (live, restored):
+            trial = dict(row, Time=row['Time'] + 1.0)
+            evolve_orbit_satellite(trial, config, dirs, tides, interior)
+            outputs.append([trial[k] - row[k] for k in keys])
+    if model == 'ps1d_evec':
+        assert restored.resonance_state == live.resonance_state
+        assert restored.fine_csv_last_t_yr == live.fine_csv_last_t_yr
+    exits = [r.message for r in caplog.records if f'EXIT model={model} ' in r.message]
+    assert len(exits) == 2 and 'complete=True' in exits[0] and exits[0] == exits[1]
+    assert all(outputs[0])
+    np.testing.assert_allclose(outputs[1], outputs[0], rtol=1e-12, atol=0.0)
+
+
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+@pytest.mark.parametrize(
+    'short', ['negative', 'positive', 'zero', 'satellite', 'complete', 'stationary', 'custom']
+)
+def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, short):
+    """Retry a high orbit with wide modes before the controller accepts the step."""
+    from proteus.orbit import hansen, satellite, wrapper
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    grid = np.array([0.91, 0.92, 0.93, 0.95])
+    if short == 'custom':
+        grid = grid[:-1]
+    hansen.init_k_range_table(grid)
+    hansen.init_hansen_table(grid, -1432, 1432)
+    row = _make_ps1d_evec_hf_row(ecc=0.92)
+    interior = _make_interior_for_c_planet(density=5500.0)
+    interior.dt = 1e-5
+    config = _make_satellite_config(model)
+    config.orbit.module = 'obliqua'
+    config.orbit.perturber = 'satellite'
+    config.orbit.obliqua = SimpleNamespace(k_min='none', k_max='none', m=[0, 2])
+    tides = _make_ps1d_tides(0j)
+    spin = row['axial_period']
+    row['C_int'] *= 1.01
+    for i, entry in enumerate(tides.interactions):
+        low = (
+            -257
+            if short in ('negative', 'custom') or (short == 'satellite' and i == 1)
+            else -258
+        )
+        high = 663 if short == 'positive' else 664
+        start = 0 if short in ('complete', 'stationary') else -485
+        stop = 484 if short == 'zero' else 485
+        entry.nmk = np.array(
+            [(2, 0, k) for k in range(start, stop + 1)]
+            + [(2, 2, k) for k in range(low, high + 1)]
+        )
+        entry.LNk = np.full(len(entry.nmk), 0j if short == 'stationary' else -1e-3j)
+    calls = []
+
+    def refresh(start, cfg, dirs, spectra, structure):
+        """Supply a nonzero lag response across the requested range."""
+        assert start['axial_period'] == pytest.approx(spin, rel=1e-14)
+        bounds = cfg.orbit.obliqua
+        calls.append((start['eccentricity_sat'], bounds.k_min, bounds.k_max))
+        for entry in spectra.interactions:
+            entry.nmk = np.array(
+                [(2, m, k) for m in (0, 2) for k in range(bounds.k_min, bounds.k_max + 1)]
+            )
+            entry.LNk = np.full(len(entry.nmk), -1e-3j)
+
+    monkeypatch.setattr(wrapper, '_update_tides', refresh)
+    satellite.evolve_orbit_satellite(
+        row, config, {'output/data': str(tmp_path)}, tides, interior
+    )
+    if short == 'stationary':
+        assert not calls
+        assert row['eccentricity_sat'] == pytest.approx(0.92, abs=1.0e-14)
+        return
+    assert abs(row['eccentricity_sat'] - 0.92) > 1e-14
+    if short == 'complete':
+        assert not calls
+        return
+    assert len(calls) == 1
+    e, low, high = calls[0]
+    np.testing.assert_equal(e, 0.92)
+    assert (low, high) == ((-607, 827) if short == 'custom' else (-1062, 1432))
+    assert config.orbit.obliqua.k_min == config.orbit.obliqua.k_max == 'none'
+    assert row['eccentricity_sat'] == pytest.approx(e)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'limits,wide,complete',
+    [
+        ((-10, 1600), (-1062, 1600), True),
+        ((-1200, 12), (-1200, 1432), True),
+        ((-10, 12), (-1062, 1432), False),
+    ],
+)
+def test_satellite_response_retry(monkeypatch, limits, wide, complete):
+    """A missing harmonic needs a fresh response at the accepted spin and a full step."""
+    from proteus.orbit import common, wrapper
+
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_k_range_table(np.array([0.91, 0.95]))
+    config = _make_satellite_config('ps1d')
+    config.orbit.obliqua = SimpleNamespace(k_min=limits[0], k_max=limits[1])
+    start = _make_ps1d_evec_hf_row(ecc=0.92)
+    row = dict(start, axial_period=2 * start['axial_period'])
+    refreshes, failures = [], []
+
+    def refresh(accepted, cfg, dirs, tides, interior):
+        """Record the orbit and harmonics sent to Obliqua."""
+        options = cfg.orbit.obliqua
+        refreshes.append((accepted['axial_period'], options.k_min, options.k_max))
+
+    def rate(t, y):
+        """Damp eccentricity by 0.01 per year once the response covers the trial."""
+        if t > 0 and not (refreshes and complete):
+            failures.append(t)
+            raise hansen_mod.HansenResponseError('Missing harmonic')
+        return np.array([-0.01])
+
+    def solve(trial, tides, dt, cfg):
+        """Advance the orbit for dt years."""
+        result = common.solve_ivp(rate, (0, dt), [trial['eccentricity_sat']], first_step=dt)
+        trial['eccentricity_sat'] = result.y[0, -1]
+
+    monkeypatch.setattr(wrapper, '_update_tides', refresh)
+    interior = _make_interior_for_c_planet(density=5500.0)
+    try:
+        common.advance_with_response(
+            solve, 'satellite', start, row, Tides_t(), 0.5, config, {}, interior
+        )
+    except hansen_mod.HansenResponseError:
+        assert not complete
+    else:
+        assert complete
+    assert refreshes == [(start['axial_period'], *wide)]
+    assert len(failures) == (1 if complete else 2)
+    assert row['eccentricity_sat'] == pytest.approx(0.915 if complete else 0.92, abs=1e-14)
+    assert (config.orbit.obliqua.k_min, config.orbit.obliqua.k_max) == limits

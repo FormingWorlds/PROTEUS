@@ -67,6 +67,7 @@ def _build_config(method='adaptive', dt_initial=10.0, dt_max=1.0e7, propconst=50
         hysteresis_iters=0,
         hysteresis_sfinc=1.1,
         max_growth_factor=0.0,
+        afe_max_rel_change=0.0,
     )
     star = SimpleNamespace(bol_scale=1.0, bol_scale_start=None, bol_scale_duration=0.0)
     return SimpleNamespace(params=SimpleNamespace(dt=dt, stop=_stop_namespace()), star=star)
@@ -304,6 +305,17 @@ def test_estimate_radeq_returns_inf_when_balance_already_met():
     unbalanced = hf_all.copy()
     unbalanced.loc[:, 'F_atm'] = [200.0, 100.0]
     assert np.isfinite(_estimate_radeq(unbalanced, i1=0, i2=1))
+
+
+@pytest.mark.physics_invariant
+def test_radiogenic_flux_changes_the_time_to_equilibrium():
+    """At fixed atmospheric flux, the net loss falls from 0.06 to 0.02 W/m² in 10 yr."""
+    rows = _long_hf(n_rows=2, dt_prev=10.0, f_atm=0.3)
+    rows['F_tidal'] = 0.04
+    rows['F_radio'] = [0.20, 0.24]
+    assert _estimate_radeq(rows, 0, 1) == pytest.approx(5.0)
+    rows['F_radio'] = 0.2
+    assert np.isinf(_estimate_radeq(rows, 0, 1))
 
 
 def test_estimate_radeq_extrapolates_to_flux_zero():

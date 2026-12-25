@@ -66,7 +66,7 @@ A `$FWL_DATA` folder written by an older PROTEUS keeps its files at paths that a
 2. Run `proteus start --config <config.toml>` once without `--offline`, which downloads the data that configuration needs, or `proteus get interiordata --config-path <config.toml>` for the interior tables alone. This downloads what the first step left: incomplete and mismatched datasets, and those it cannot move (the Chabrier archive, the surface albedos, the Seager tables, the Spada tracks and the scattering tables).
 3. Delete `$FWL_DATA/scattering`, which PROTEUS does not read; `proteus get scattering` fetches the tables into their version directory. The `zenodo_download.log` and `zenodo_validate.log` files in `$FWL_DATA` and the `*.zenodo` files beside downloaded files are no longer written or read and can be deleted too.
 
-A run with `--offline` stops when an interior EOS table, a melting curve, a P-S lookup table, a spectral file, a stellar spectrum or a surface albedo file is missing. The error names its download command and ends with: "Data kept in the older FWL_DATA layout can be moved into place with `fwl-io relocate`." Two stops have no download command. A spectral file of a group and band count that no manifest declares is not downloaded, so its error says to place the file at the path it names. PALEOS-API tables are built at start from the `paleos` package, so their error names that package.
+A run with `--offline` stops when an interior EOS table, a melting curve, a P-S lookup table, a spectral file, a stellar spectrum or a surface albedo file is missing. The error names its download command and ends with: "Data kept in the older FWL_DATA layout can be moved into place with `fwl-io relocate`." Two stops have no download command. A spectral file of a group and band count that no manifest declares is not downloaded, so its error says to place the file at the path it names; for a group that the manifest declares, the error also lists the band counts of that group. PALEOS-API tables are built at start from the `paleos` package, so their error names that package.
 
 The stop writes a [status code](output.md) as follows:
 
@@ -90,10 +90,10 @@ for full usage instructions.
 
 Observed solar spectra are stored under `$FWL_DATA/star/spectra/solar/r<record>/`,
 where `<record>` is the Zenodo record that the manifest pins.
-The modern spectrum is from [Gueymard (2003)](https://www.sciencedirect.com/science/article/pii/S0038092X03003967)
+The modern spectrum is from Gueymard (2004)[^cite-gueymard2004]
 via [NREL](https://www.nrel.gov/grid/solar-resource/spectra.html).
 Historical and future spectra are from
-[Claire et al. (2012)](https://iopscience.iop.org/article/10.1088/0004-637X/757/1/95).
+Claire et al. (2012)[^cite-claire2012].
 
 | `star_name` | Description | Age of Sun |
 |---|---|---|
@@ -206,24 +206,60 @@ Correlated-k opacity tables used by the atmosphere climate modules
 (AGNI, JANUS). Selected via `atmos_clim.spectral_group` and
 `atmos_clim.spectral_bands` in the config. Stored under
 `$FWL_DATA/atmos_clim/spectral_files/<group>/<bands>/r<record-id>/`, with the group name in lower case.
-For a full description of each group's spectral coverage and gas
-species, see `docs/assets/spectral_files.pdf` in the PROTEUS repository.
+For the spectral coverage and gas species of Honeyside, Dayspring,
+Frostflow and Oak, see `docs/assets/spectral_files.pdf` in the PROTEUS
+repository. For the other groups, the Zenodo record of each file lists
+its line and continuum absorbers and the sources of their data; the
+record id is the `r<record-id>` folder name.
 
 | Group | Available band counts | Notes |
 |---|---|---|
-| `Honeyside` | 16, 48, 256, 4096 | Default; broad gas coverage |
+| `Honeyside` | 16, 48, 256, 4096 | Broad gas coverage |
 | `Dayspring` | 16, 48, 256, 4096 | |
 | `Frostflow` | 16, 48, 256, 4096 | |
 | `Oak` | 318 | |
+| `Snowline` | 32, 64, 128, 256, 2048 | Lines: H2O |
+| `Breezehome` | 32, 64, 128, 256, 2048 | Lines: H2O, CO2, CO, O2, SO2, OCS, S2 |
+| `Cliffshade` | 32, 64, 128, 256, 2048 | Lines: H2, CO, CH4, S2, H2S, N2, NH3 |
+| `Volenfell` | 32, 64, 128, 256, 2048 | Lines: CO, O2, SiO, TiO, MgO, Na, K, Fe |
+| `Skyborn` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, SiO, TiO, VO, MgO, Na, K, Fe |
+| `Atmora` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, O2, CH4, SO2, S2, H2S, NH3, SiO, TiO, Na, K |
+| `Proudspire` | 32, 64, 128, 256, 2048 | Default (64). Lines: H2O, H2, CO2, CO, O2, O3, CH4, SO2, OCS, S2, H2S, N2, NH3, HCN |
+| `Sovngarde` | 32, 64, 128, 256, 2048 | Lines: the Proudspire set plus SiO, TiO, MgO, Na, K, Fe |
 
-The default configuration uses `Honeyside` / `48`. Higher band counts
-increase spectral resolution and runtime cost.
+The default configuration uses `Proudspire` / `64`, and every AGNI or JANUS run also
+downloads `Proudspire` / `2048` for post-processing. Higher band counts
+increase spectral resolution and runtime cost; [The spectral file](../Explanations/model.md#the-spectral-file) explains how to choose a group and a band count. The line absorbers listed
+for the groups from `Snowline` on come from the descriptions of their
+Zenodo records, which also list the continuum absorbers of each file.
+
+### Continuum data of the default file
+
+Proudspire holds [continuum absorption](../Explanations/model.md#the-gas-continuum) for 15 pairs of gases. The H$_2$O-H$_2$O continuum follows the MT_CKD model of Mlawer et al. (2012)[^cite-mlawer2012]. The other pairs come from the HITRAN collection of data on collision-induced absorption by Terragni et al. (2025)[^cite-terragni2025]. For these HITRAN pairs the file uses, beyond the temperatures in the table, the absorption cross-section of the nearest one. MT_CKD instead gives the self-continuum at 296 K and scales it with a temperature exponent, which the file also applies far above 296 K. The values of the file, which are means over a band, can still change there, because the weighting of the wavenumbers in a band depends on the temperature. At wavenumbers with no data there is no continuum.
+
+| Pair | Data temperatures (K) | Data wavenumbers (cm$^{-1}$) |
+|---|---|---|
+| H$_2$O-H$_2$O | 296, with a temperature exponent | MT_CKD |
+| H$_2$-H$_2$ | 200 to 3000 | 20 to 10,000 |
+| CO$_2$-CO$_2$ | 192 to 800 (above 500 only below 750 cm$^{-1}$) | 1 to 4500, in 6 parts |
+| CO$_2$-H$_2$ | 100 to 600 | 5 to 1500 |
+| CO$_2$-CH$_4$ | 100 to 600 | 0 to 720 |
+| N$_2$-CH$_4$ | 70 to 400 | 0 to 800 |
+| N$_2$-N$_2$ | 70 to 400 | 0 to 5000, in 3 parts |
+| N$_2$-H$_2$ | 40 to 400 | 0 to 1886; 3900 to 5100 |
+| H$_2$-CH$_4$ | 40 to 400 | 0 to 1946 |
+| CH$_4$-CH$_4$ | 40 to 400 | 0 to 990 |
+| O$_2$-N$_2$ | 193 to 363 | 1300 to 13,840, in 3 parts |
+| O$_2$-O$_2$ | 193 to 353 | 1150 to 33,670, in 9 parts |
+| N$_2$-H$_2$O | 250 to 350 | 1930 to 2830 |
+| O$_2$-CO$_2$ | 293 and 296 | 9105 to 9545; 12,600 to 13,840 |
+| CO$_2$-H$_2$O | 296 | 5700 to 6300 |
 
 ---
 
 ## Surfaces
 
-Surface reflectance spectra from Hammond et al. (2024):
+Surface reflectance spectra from Hammond et al. (2024)[^cite-hammond2024]:
 [Zenodo record 15880455](https://zenodo.org/records/15880455).
 `proteus get surfaces` downloads them into the versioned dataset directory `$FWL_DATA/atmos_clim/surface_albedos/hammond_2024/r15880455`.
 
@@ -242,7 +278,7 @@ ls $FWL_DATA/atmos_clim/surface_albedos/hammond_2024/r15880455
 ## Exoplanet population data
 
 Obtained from the DACE PlanetS database
-([Parc et al., 2024](https://arxiv.org/abs/2406.04311)).
+updated by Parc et al. (2024)[^cite-parc2024].
 
 Fetched through fwl-io into
 `$FWL_DATA/observe/exoplanet_reference/r<record-id>/`, where `<record-id>` is
@@ -260,7 +296,7 @@ deleted.
 ## Mass-radius relations
 
 Theoretical mass-radius curves for a range of interior and atmospheric
-structures, from [Zeng et al. (2019)](https://doi.org/10.1073/pnas.1812905116),
+structures, from Zeng et al. (2019)[^cite-zeng2019],
 taken from the author's [planet model tables](https://lweb.cfa.harvard.edu/~lzeng/planetmodels.html#mrtables).
 
 Declared in the fwl-io shared manifest and fetched into
@@ -274,14 +310,14 @@ as a cluster node, run `proteus get reference` once before the first offline run
 
 ## Equations of state 
 
-The interior structure solver of PROTEUS, Zalmoxis, uses equation-of-state tables by [Seager et al. (2007)](https://iopscience.iop.org/article/10.1086/521346), and from [PALEOS](https://github.com/maraattia/PALEOS) by [Attia et al. (2026)](https://ui.adsabs.harvard.edu/abs/2026arXiv260503741A/abstract). An overview of equation of state tables can be found [here](https://proteus-framework.org/Zalmoxis/Reference/data.html#data-inventory).
+The interior structure solver of PROTEUS, Zalmoxis, uses equation-of-state tables by Seager et al. (2007)[^cite-seager2007], and from [PALEOS](https://github.com/maraattia/PALEOS) by Attia et al. (2026)[^cite-attia2026]. An overview of equation of state tables can be found [here](https://proteus-framework.org/Zalmoxis/Reference/data.html#data-inventory).
 
 All equation-of-state tables are fetched through fwl-io into `$FWL_DATA/<dataset directory>/r<record-id>/`, on the same terms as the datasets above. Only the files that the selected equations of state read are fetched.
 
 | Dataset directory | Contents | Fetched |
 |---|---|---|
 | `interior/eos/seager_2007` | Seager et al. (2007) iron, silicate and water tables | whole record |
-| `interior/eos/wolf_bower_2018_1tpa` | Wolf and Bower (2018) MgSiO3 melt and solid tables to 1 TPa | melt density, melt adiabatic gradient and solid density for `WolfBower2018`; the solid density alone for `RTPress100TPa` |
+| `interior/eos/wolf_bower_2018_1tpa` | Wolf & Bower (2018)[^cite-wolf2018] MgSiO3 melt and solid tables to 1 TPa | melt density, melt adiabatic gradient and solid density for `WolfBower2018`; the solid density alone for `RTPress100TPa` |
 | `interior/eos/rtpress_melt_100tpa` | RTPress MgSiO3 melt tables to 100 TPa | melt density and melt adiabatic gradient |
 | `interior/eos/paleos_mgsio3` | PALEOS MgSiO3 solid and liquid tables, 150 and 600 points per decade | the 150 points-per-decade pair for `PALEOS-2phase:MgSiO3`, the 600 points-per-decade pair for `PALEOS-2phase:MgSiO3-highres` |
 | `interior/eos/paleos_iron`, `paleos_mgsio3_unified`, `paleos_h2o` | PALEOS unified tables for iron, MgSiO3 and water | the table of each selected component |
@@ -315,7 +351,7 @@ use whichever curves are on disk: an Aragog configuration without it is rejected
 when it is loaded, and a SPIDER run stops with an error when it starts. A SPIDER
 run with `const_properties = true` reads no melting curves and is exempt.
 
-The Wolf and Bower (2018) pressure-entropy lookup table that SPIDER and
+The Wolf & Bower (2018) pressure-entropy lookup table that SPIDER and
 Aragog read for `eos_dir = "WolfBower2018_MgSiO3"` is fetched the same way,
 into `$FWL_DATA/interior/eos/dk09_1tpa_elec_free/mgsio3_wolf_bower_2018_1tpa/r<record-id>/`
 when SPIDER or Aragog run without a generated PALEOS table set: with the dummy or
@@ -327,3 +363,23 @@ before an offline run. A local table takes precedence: SPIDER reads
 `$FWL_DATA/interior_lookup_tables/EOS/dynamic/<eos_dir>/P-T/`. SPIDER uses the
 table bundled with it (`lookup_data/1TPa-dK09-elec-free/`) when neither the
 local nor a complete fetched table is available.
+
+[^cite-gueymard2004]: C. A. Gueymard, *[The sun’s total and spectral irradiance for solar energy applications and solar radiation models](https://doi.org/10.1016/j.solener.2003.08.039)*, Solar Energy, 76, 423-453, 2004. [SciX](https://scixplorer.org/abs/2004SoEn...76..423G/abstract).
+
+[^cite-claire2012]: M. W. Claire, J. Sheets, M. Cohen, I. Ribas, V. S. Meadows, D. C. Catling, *[The evolution of solar flux from 0.1 nm to 160 μm: Quantitative estimates for planetary studies](https://doi.org/10.1088/0004-637x/757/1/95)*, The Astrophysical Journal, 757, 95, 2012. [SciX](https://scixplorer.org/abs/2012ApJ...757...95C/abstract).
+
+[^cite-hammond2024]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable Detections of Atmospheres on Rocky Exoplanets with Photometric JWST Phase Curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025. Preprint (2024) [arXiv:2409.04386](https://arxiv.org/abs/2409.04386). PROTEUS downloads the surface spectra from [Zenodo record 15880455](https://zenodo.org/records/15880455). [SciX](https://scixplorer.org/abs/2025ApJ...978L..40H/abstract).
+
+[^cite-parc2024]: L. Parc, F. Bouchy, J. Venturini, C. Dorn, R. Helled, *[From super-Earths to sub-Neptunes: Observational constraints and connections to theoretical models](https://doi.org/10.1051/0004-6361/202449911)*, Astronomy & Astrophysics, 688, A59, 2024. Preprint [arXiv:2406.04311](https://arxiv.org/abs/2406.04311). [SciX](https://scixplorer.org/abs/2024A%26A...688A..59P/abstract).
+
+[^cite-zeng2019]: L. Zeng, S. B. Jacobsen, D. D. Sasselov, M. I. Petaev, A. Vanderburg, M. Lopez-Morales, J. Perez-Mercader, T. R. Mattsson, G. Li, M. Z. Heising, A. S. Bonomo, M. Damasso, T. A. Berger, H. Cao, A. Levi, R. D. Wordsworth, *[Growth model interpretation of planet size distribution](https://doi.org/10.1073/pnas.1812905116)*, Proceedings of the National Academy of Sciences, 116, 9723-9728, 2019. [SciX](https://scixplorer.org/abs/2019PNAS..116.9723Z/abstract).
+
+[^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).
+
+[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
+
+[^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+
+[^cite-mlawer2012]: E. J. Mlawer, V. H. Payne, J.-L. Moncet, J. S. Delamere, M. J. Alvarado, D. C. Tobin, *[Development and recent evaluation of the MT_CKD model of continuum absorption](https://doi.org/10.1098/rsta.2011.0295)*, Philosophical Transactions of the Royal Society A, 370, 2520-2556, 2012.
+
+[^cite-terragni2025]: J. Terragni, I. Gordon, E. Adkins, C. Boulet, A. Campargue, D. Chistikov, A. Finenko, H. Finkenzeller, H. Fleurbaey, R. Hargreaves, R. Hanson, J.-M. Hartmann, A. Klingberg, E. Kohler, A. Koroleva, D. Mondelain, G. Piccioni, S. Stefani, C. Strand, H. Tran, M. Turbet, A. Vigasin, F. Vitali, R. Volkamer, C. Wei, *[Collision induced absorption in HITRAN2024: enhanced and improved data for atmospheric and planetary studies](https://doi.org/10.1016/j.jqsrt.2025.109631)*, Journal of Quantitative Spectroscopy and Radiative Transfer, 347, 109631, 2025.

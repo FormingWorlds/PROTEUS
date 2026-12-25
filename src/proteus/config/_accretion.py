@@ -223,7 +223,10 @@ class AccretionTimeline:
     ----------
     timeline_path: str or None
         Path to the impact timeline file. Environment variables and ``~``
-        are expanded.
+        are expanded. An optional ``f_melt`` column gives the melted mass
+        fraction of the mantle of each impact [1], in [0, 1]; when present, every
+        impact needs a value, and a blank cell is refused under every
+        ``accretion.remelt`` setting, ``'full'`` included.
     """
 
     timeline_path: str | None = field(default=None, converter=none_if_none)
@@ -345,8 +348,9 @@ class Accretion:
     impactors carry the per-element budgets configured below.
 
     The mantle re-melt is a thermodynamic reset, not an energy deposition.
-    It raises the mantle to the run's ``planet.temperature_mode`` initial
-    condition, and hotter parts keep their state, so the heat it injects is set by the mantle's own state
+    It raises the melted share of the mantle (all of it under ``remelt = 'full'``)
+    to the run's ``planet.temperature_mode`` initial condition, and hotter parts
+    keep their state, so the heat it injects is set by the mantle's own state
     and mass rather than by the energy the collision carried. The two agree in
     order of magnitude for a large impact onto a mantle that has cooled
     appreciably, which is the regime this coupling targets, and diverge outside
@@ -407,9 +411,11 @@ class Accretion:
         Sulfur carried by each impactor [ppmw of impactor mass].
     impactor_O_ppmw: float
         Oxygen carried by each impactor [ppmw of impactor mass]. With CALLIOPE
-        or atmodeller at a fixed fO2 (``planet.fO2_source = 'user_constant'``)
-        the outgassing derives the O budget, so the delivered part counts as rock;
-        otherwise it joins the O budget.
+        or atmodeller the outgassing can hold the fO2 at an offset from the IW
+        buffer: ``outgas.fO2_shift_IW`` under ``planet.fO2_source = 'user_constant'``,
+        or ``fO2_shift_IW_mantle`` of the melt redox state under
+        ``'from_mantle_redox'``. It then derives the O budget, so the delivered part
+        counts as rock. Otherwise the delivered part joins the O budget.
     atmloss_module: str or None
         How impact atmosphere loss is computed. Choices: None (no impact
         atmosphere loss at all: the target keeps its atmosphere and a
@@ -423,24 +429,25 @@ class Accretion:
         no impact loss physics.
     atmloss_law: str
         Which erosion scaling law to evaluate when ``atmloss_module = 'zephyrus'``.
-        Choices: "roche2026" (Roche et al. 2026, arXiv:2610.06077,
+        Choices: "roche2026" (Roche et al. (2026)[^cite-roche2026],
         parameterized by impact angle, mass ratio, contact velocity, target
         mass, radius ratio, and target atmospheric fraction), "kegerreis2020"
-        (Kegerreis et al. 2020, doi:10.3847/2041-8213/abb5fb, parameterized by
+        (Kegerreis et al. (2020)[^cite-kegerreis2020], parameterized by
         impact angle, contact velocity, mass ratio, radii, and bulk densities).
         The default is "roche2026". Both laws are calibrated on H2-He
-        atmospheres (Kegerreis et al. 2020 used the HM80 equation of state;
-        Roche et al. 2026, Sect. 2.1). For atmospheres of higher mean
+        atmospheres: Kegerreis et al. (2020) used the HM80 equation of state,
+        and Roche et al. (2026) Sect. 2.1 fitted H2-He envelopes. For atmospheres of higher mean
         molecular weight (H2O, CO2, O2), the shock-driven loss is an upper
-        limit for a given envelope mass (Roche et al. 2026, Sect. 4.3).
+        limit for a given envelope mass, as Roche et al. (2026) Sect. 4.3 state.
         The law covers the immediate shock- and vapour-plume-driven loss
-        only; it neglects later thermally driven loss (an outflow driven by
-        heat from the post-impact interior, Biersteker & Schlichting 2021),
+        only; it neglects later thermally driven loss, an outflow driven by
+        heat from the post-impact interior that Biersteker & Schlichting
+        (2021)[^cite-biersteker2021] describe,
         so for primordial H2-He envelopes the total loss can be higher
-        (Roche et al. 2026, Sect. 4.1); that later loss becomes negligible
+        (Roche et al. (2026) Sect. 4.1); that later loss becomes negligible
         for envelopes of higher mean molecular weight. Conversely, envelope
         miscibility may lead to overestimating loss from massive young
-        envelopes (Roche et al. 2026, Sect. 4.1). The atmospheric mass
+        envelopes (Roche et al. (2026) Sect. 4.1). The atmospheric mass
         fraction f_atm is computed from the running planet state as the sum
         of ``<e>_kg_atm`` over ``M_planet`` across all elements including
         rock vapour. Rock vapour adds to the
@@ -461,6 +468,19 @@ class Accretion:
         Fraction of the atmosphere removed by each impact when
         ``atmloss_module = "constant"`` [0-1]. Applies to the target's
         atmosphere and to the impactor's atmospheric part alike.
+    remelt: str or None
+        How much of the mantle an impact re-melts. Choices: None (the default:
+        "computed" with the "morrigan" module, "full" otherwise), "full" (every
+        impact raises the whole mantle to the initial condition, hotter parts
+        keeping their state), "computed" (each impact re-melts its own melt mass
+        fraction f_melt: Morrigan reports it per merger, a "timeline" file
+        carries it as an f_melt column). A partial re-melt raises the outermost
+        shells that hold f_melt of the mantle mass to the initial condition and
+        keeps the deeper mantle at its end-of-step state; f_melt = 1 is the full
+        re-melt. Each impact fills its share from the surface down, also where the
+        shells already hold the initial condition (the scalar interiors compound
+        repeated impacts instead). "computed" needs the
+        "morrigan" or "timeline" module.
     """
 
     module: str | None = field(
@@ -511,6 +531,19 @@ class Accretion:
         validator=in_(('kegerreis2020', 'roche2026')),
     )
     atmloss_frac: float = field(default=0.0, validator=[ge(0), le(1)])
+
+    remelt: str | None = field(
+        default='none',
+        validator=in_((None, 'full', 'computed')),
+        converter=none_if_none,
+    )
+
+    @property
+    def remelt_mode(self) -> str:
+        """The re-melt mode in force: ``remelt``, or its default for the selected module."""
+        if self.remelt is not None:
+            return self.remelt
+        return 'computed' if self.module == 'morrigan' else 'full'
 
     @property
     def delivers_volatiles(self) -> bool:

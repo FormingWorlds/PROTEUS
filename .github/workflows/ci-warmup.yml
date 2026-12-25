@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     timeout-minutes: 60
 
     steps:
@@ -40,6 +40,7 @@ jobs:
 
       - name: Set up PROTEUS environment
         uses: ./.github/actions/setup-proteus
+        timeout-minutes: 50
         with:
           full-data: 'true'
 

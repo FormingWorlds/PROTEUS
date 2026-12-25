@@ -28,14 +28,11 @@ Contract clauses exercised:
 - The mantle the resumed run carries forward is the one the impact melted,
   not the cooler one the discarded snapshot held.
 
-Scope. The interior runs its production backend; every other module is on its
-dummy backend, which keeps two Aragog legs inside the tier budget and leaves
-the interior snapshot as the only state channel under test. The mantle starts
-on a flat temperature profile and the EOS table is generated coarse, both to
-keep the wall time down; the run asserts the first is molten, and the second
-changes no quantity this file reads. The atmosphere is
-dummy and writes no ``_atm.nc``, so the resume's atmosphere half imposes no
-constraint and the interior half is what decides where the run lands.
+Aragog starts with a uniform mantle temperature and uses a coarse EOS table.
+The oxygen test uses CALLIOPE to set the initial oxygen inventory. It checks
+that the resumed run and an uninterrupted run each add the delivered oxygen
+once. The dummy atmosphere writes no ``_atm.nc``, so the interior snapshot
+determines which step the run can resume from.
 
 See also:
 - docs/How-to/testing.md
@@ -43,8 +40,6 @@ See also:
 """
 
 from __future__ import annotations
-
-import shutil
 
 import numpy as np
 import pytest
@@ -99,28 +94,11 @@ LOOKUP_NP = 150
 LOOKUP_NS = 60
 
 
-# Scratch directories created by Proteus construction, cleared after the
-# test. ``set_directories`` allocates one per runner and nothing in the
-# framework removes it.
-_RUNNER_TEMP_DIRS: list[str] = []
-
-
-@pytest.fixture(autouse=True)
-def _remove_runner_temp_dirs():
-    """Delete the scratch directories this file's runners allocate."""
-    _RUNNER_TEMP_DIRS.clear()
-    yield
-    for path in _RUNNER_TEMP_DIRS:
-        shutil.rmtree(path, ignore_errors=True)
-    _RUNNER_TEMP_DIRS.clear()
-
-
 def _config_with_output_path(output_dir):
     """Write a copy of the dummy config that already names its output path.
 
     Building the runner from a config that carries the run directory avoids a
-    second ``init_directories`` call, and with it a second scratch directory
-    per runner.
+    second ``init_directories`` call.
     """
     text = CONFIG.read_text()
     patched = text.replace('path = "auto"', f'path = "{output_dir}"', 1)
@@ -146,7 +124,6 @@ def _make_runner(output_dir, stop_time):
         Configured runner; the caller starts it.
     """
     runner = Proteus(config_path=_config_with_output_path(output_dir))
-    _RUNNER_TEMP_DIRS.append(runner.directories['temp'])
 
     runner.config.interior_energetics.module = 'aragog'
     runner.config.interior_energetics.rtol = default_rtol('aragog')
@@ -410,6 +387,8 @@ def test_accretion_resume_matches_uninterrupted_run(tmp_path):
     planet mass, magma temperature, and delivered impact count.
 
     Verifies:
+    - The dummy structure mass M_int_struct grows by the impactor rock and
+      matches across the resume.
     - M_int in the resumed run matches the uninterrupted run.
     - M_planet in the resumed run matches the uninterrupted run.
     - T_magma in the resumed run matches the uninterrupted run within 2 K.
@@ -457,6 +436,15 @@ def test_accretion_resume_matches_uninterrupted_run(tmp_path):
     impacts_b = int((runner_b2.hf_all['M_accreted_rock'].diff() > 0.0).sum())
     assert impacts_a == 1
     assert impacts_b == 1
+
+    # The dummy structure grows by the rock alone, though Aragog sets M_int; the resume keeps it
+    hf_a, init = runner_a.hf_all, runner_a.loops['init_loops']
+    d_struct = hf_a['M_int_struct'].iloc[-1] - hf_a['M_int_struct'].iloc[init]
+    d_rock = hf_a['M_accreted_rock'].iloc[-1] - hf_a['M_accreted_rock'].iloc[init]
+    assert d_struct == pytest.approx(d_rock, rel=1e-12)
+    assert float(row_b['M_int_struct']) == pytest.approx(
+        float(row_a['M_int_struct']), rel=1e-12
+    )
 
 
 @pytest.mark.slow
@@ -511,3 +499,98 @@ def test_accretion_resume_with_sparse_snapshots_completes_past_impact(tmp_path, 
     assert times.max() > impact_time, (
         f'Resumed run failed to advance past impact at {impact_time:.1f} yr'
     )
+
+
+def test_aragog_refuses_archived_impact_snapshot_without_earlier_state(tmp_path):
+    """The first usable row lands an impact after the archive takes the initial state."""
+    import tarfile
+
+    output = tmp_path / 'landing'
+    output.mkdir()
+    run = _make_runner(output, LEG2_STOP_TIME)
+    run.config.params.out.write_mod = 3
+    run.config.params.out.archive_mod = 4
+    run.config.params.stop.iters.maximum = 6
+    run.config.accretion.dummy.time_last = 200.0
+    download_sufficient_data(run.config)
+    run.start(resume=False, offline=True)
+
+    assert run.hf_all.iloc[-1]['Time'] == pytest.approx(200)
+    assert run.hf_all.iloc[-1]['step_dE_impact_J'] > 0
+    with tarfile.open(output / 'data/data.tar') as archive:
+        assert {n for n in archive.getnames() if n.endswith('_int.nc')} == {
+            '0p000_int.nc',
+            '200p000_int.nc',
+        }
+
+    history = output / 'runtime_helpfile.csv'
+    before = history.read_bytes()
+    resumed = _make_runner(output, LEG2_STOP_TIME)
+    resumed.config.accretion.dummy.time_last = 200.0
+    with pytest.raises(RuntimeError, match='200.*re-melt.*earlier'):
+        resumed.start(resume=True, offline=True)
+    assert history.read_bytes() == before
+    assert (output / 'data/200p000_int.nc').is_file()
+
+
+def _oxygen_runner(output_dir, stop_time):
+    """Use a seeded oxygen budget with one oxygen-bearing impact and no atmospheric loss."""
+    runner = _make_runner(output_dir, stop_time)
+    cfg = runner.config
+    cfg.outgas.module = 'calliope'
+    cfg.planet.fO2_source = 'from_O_budget'
+    cfg.planet.elements.O_mode = 'ic_chemistry'
+    cfg.planet.elements.O_seed_at = 'reference'
+    cfg.planet.elements.H_mode = 'oceans'
+    cfg.planet.elements.H_budget = 0.5
+    cfg.planet.elements.C_mode = 'kg'
+    cfg.planet.elements.C_budget = 2.73e20
+    cfg.planet.elements.N_budget = 0.0
+    cfg.planet.elements.S_budget = 0.0
+    cfg.accretion.dummy.mass_accreted = 0.01
+    cfg.accretion.impactor_volatiles = 'ppmw'
+    cfg.accretion.impactor_O_ppmw = 100.0
+    cfg.accretion.atmloss_module = None
+    cfg.escape.dummy.rate = 0.0
+    return runner
+
+
+def _check_oxygen_rows(rows, seed, delivered):
+    """Check the oxygen mass in kg on each side of the impact at IMPACT_TIME in yr."""
+    time = rows['Time'].to_numpy()
+    landed = time >= IMPACT_TIME
+    assert (time == IMPACT_TIME).sum() == 1
+    assert (time < IMPACT_TIME).any()
+    assert np.isfinite(seed) and seed > 0.0 and delivered > 1e-10 * seed
+    np.testing.assert_array_equal(rows['n_impacts_applied'], landed.astype(float))
+    np.testing.assert_allclose(rows['O_kg_seed'], seed, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(
+        rows['O_kg_total'], seed + delivered * landed, rtol=1e-12, atol=0
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+def test_replayed_impact_adds_oxygen_once_to_the_seeded_budget(tmp_path):
+    """A restart must restore the pre-impact oxygen total and credit one delivery."""
+    output = tmp_path / 'resumed'
+    first = _oxygen_runner(output, IMPACT_TIME)
+    download_sufficient_data(first.config)
+    first.start(resume=False, offline=True)
+    assert first.hf_all['Time'].iloc[-1] == pytest.approx(IMPACT_TIME)
+    seed = float(first.hf_all['O_kg_seed'].iloc[-2])
+    delivered = 0.01 * M_earth * 100.0 / 1e6
+    _check_oxygen_rows(first.hf_all, seed, delivered)
+
+    resumed = _oxygen_runner(output, LEG2_STOP_TIME)
+    resumed.start(resume=True, offline=True)
+    log = (output / 'proteus_01.log').read_text()
+    assert log.count('to replay impacts at') == 1
+    assert log.count('Giant impact at t =') == 1
+    whole = _oxygen_runner(tmp_path / 'whole', LEG2_STOP_TIME)
+    whole.start(resume=False, offline=True)
+    for run in (resumed, whole):
+        assert (run.hf_all['Time'] > IMPACT_TIME).any()
+        _check_oxygen_rows(run.hf_all, seed, delivered)
+    for key in ('Time', 'O_kg_seed', 'O_kg_total', 'n_impacts_applied'):
+        np.testing.assert_allclose(resumed.hf_all[key], whole.hf_all[key], rtol=1e-12, atol=0)

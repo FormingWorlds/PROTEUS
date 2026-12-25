@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import logging
+import math
 import os
+import sys
 from typing import Literal, Union
 
 from attrs import define, field
@@ -9,6 +12,10 @@ from attrs.validators import ge, gt, in_, le
 from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
+from ._interior import _number_as_float
+from ._outgas import _finite_nonnegative, _finite_positive
+
+log = logging.getLogger('fwl.' + __name__)
 
 
 def warn_if_dummy(instance, attribute, value):
@@ -27,6 +34,15 @@ def valid_rayleigh(instance, attribute, value):
 
     if instance.module == 'agni' and (str(instance.agni.spectral_file).lower() == 'greygas'):
         raise ValueError('AGNI grey gas is incompatible with Rayleigh scattering')
+
+
+def valid_continua(instance, attribute, value):
+    """Refuse `continua = false` with JANUS, which always includes the continuum."""
+    if not value and instance.module == 'janus':
+        raise ValueError(
+            'JANUS always includes the gas continuum. Remove `continua = false`, or use '
+            "module = 'agni' for a comparison without it."
+        )
 
 
 def valid_aerosols_enabled(instance, attribute, value):
@@ -65,10 +81,82 @@ def valid_p_obs(instance, attribute, value):
         raise ValueError('`p_obs` must be > 0')
 
 
+def valid_surface_skin(instance, attribute, value):
+    """surface_d and surface_k are each a positive number, or both 'saturation'.
+
+    'saturation' derives the skin from the saturated condensate layers and needs
+    `surf_state = 'skin'`, which then falls back to 'fixed' while no layer has formed.
+    """
+    name = attribute.name
+    if value == 'saturation':
+        other = 'surface_k' if name == 'surface_d' else 'surface_d'
+        if getattr(instance, other) != 'saturation':
+            raise ValueError(f"`{name}='saturation'` requires `{other}='saturation'`")
+        if instance.surf_state != 'skin':
+            raise ValueError(f"`{name}='saturation'` requires `surf_state='skin'`")
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+        raise ValueError(f"`{name}` must be a positive number or 'saturation', got {value!r}")
+
+
+def surf_state_to_int(surf_state: str) -> int:
+    """Return the AGNI integer surface boundary condition for a surface state."""
+    match surf_state:
+        case 'fixed':
+            return 1
+        case 'skin':
+            return 2
+        case _:
+            raise ValueError(f"Invalid surf_state for AGNI: '{surf_state}'")
+
+
 def check_overlap(instance, attribute, value):
     _overlaps = ('ro', 'ee', 'rorr')
     if value not in _overlaps:
         raise ValueError('Overlap type must be one of ' + str(_overlaps))
+
+
+def _check_agni_pressure_grid(top: float, levels: int, limit: float):
+    """Check that the AGNI grid fits between p_top and psurf_thresh.
+
+    Parameters
+    ----------
+    top : float
+        ``p_top``, pressure at the top of the grid [bar]
+    levels : int
+        ``num_levels``, number of layers
+    limit : float
+        ``agni.psurf_thresh``, lowest surface pressure of a full column [bar]
+
+    Raises
+    ------
+    ValueError
+        If ``p_top``, ``num_levels`` or ``agni.psurf_thresh`` is invalid or the grid does not
+        fit.
+    """
+    # AGNI places the first centre 0.1 of a log step below the top. Each centre
+    # and its adjacent edges need a pressure ratio of at least 1.0001.
+    if not math.isfinite(top) or top <= 0 or levels < 15:
+        raise ValueError('AGNI needs a finite positive p_top and at least 15 levels')
+    if limit <= 0:
+        raise ValueError(f'AGNI needs agni.psurf_thresh above 0 bar and p_top, got {limit:g}')
+    log_top, log_gap = math.log10(top), math.log10(1.0001)
+    # generate_pgrid! compresses the bottom two cells in log10(P / Pa).
+    span = 10 * log_gap * (levels - 2) / (1 - 0.4 / (levels - 1))
+    min_from_first_centre = (log_top + 5 + span) / 0.9999 - 5
+    min_from_spacing = log_top + 2 * levels * log_gap
+    minimum = max(min_from_first_centre, min_from_spacing)
+    if minimum > math.log10(sys.float_info.max) - 5:
+        raise ValueError(
+            'AGNI pressure grid exceeds the range in Pa. Lower p_top or num_levels.'
+        )
+    if math.log10(limit) < minimum:
+        raise ValueError(
+            'Must set `p_top` to be less than `agni.psurf_thresh`. '
+            f'For p_top = {top:g} bar and {levels} levels, {limit:g} bar leaves too little '
+            f'room for the pressure grid. Lower p_top or set agni.psurf_thresh above '
+            f'{10**minimum:.8g} bar.'
+        )
 
 
 def valid_agni(instance, attribute, value):
@@ -76,9 +164,7 @@ def valid_agni(instance, attribute, value):
     if instance.module != 'agni':
         return
 
-    # ensure psurf_thresh is greater than p_top, to avoid upside-down atmosphere in transparent mode
-    if instance.p_top > instance.agni.psurf_thresh:
-        raise ValueError('Must set `p_top` to be less than `agni.psurf_thresh`')
+    _check_agni_pressure_grid(instance.p_top, instance.num_levels, instance.agni.psurf_thresh)
 
     # ensure p_obs is greater than p_top
     if instance.p_obs is not None and instance.p_top > instance.p_obs:
@@ -115,6 +201,12 @@ def valid_agni(instance, attribute, value):
         if not instance.spectral_bands:
             raise ValueError('Must set atmos_clim.spectral_bands')
 
+    # AGNI loads every opacity with equilibrium chemistry, which can add any gas
+    if instance.agni.chemistry == 'eq' and not instance.agni.load_all_opacities:
+        log.warning(
+            'atmos_clim.agni.load_all_opacities = false has no effect with chemistry = "eq"'
+        )
+
     # fastchem installed?
     if instance.agni.chemistry == 'eq':
         FC_DIR = os.environ.get('FC_DIR')
@@ -139,15 +231,15 @@ class Agni:
     verbosity: int
         Logging and output verbosity for agni (0:none, 1:info, 2:debug).
     surf_material: str
-        Surface scattering material: the file name of a Hammond et al. (2024) spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.
+        Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum (Zenodo record 15880455), e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.
     chemistry: str | None
         Atmospheric chemistry treatment. Choices: 'none', 'eq' (FastChem).
     solve_energy: bool
         Solve for an energy-conserving atmosphere solution.
     solution_atol: float
-        Absolute tolerance on the atmosphere solution [W/m2].
+        Absolute tolerance on the atmosphere solution [W/m2], a finite number. A TOML integer is read as a float; a boolean or a quoted number stops the config load.
     solution_rtol: float
-        Relative tolerance on the atmosphere solution.
+        Relative tolerance on the atmosphere solution (dimensionless), a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve takes the same two values for its own stopping rule. A TOML integer is read as a float; a boolean or a quoted number stops the config load.
     surf_roughness: float
         Characteristic surface roughness scale [metres].
     surf_windspeed: float
@@ -165,7 +257,8 @@ class Agni:
     convection: bool
         Account for convective heat transport, using MLT.
     conduction: bool
-        Account for conductive heat transport, using Fourier's law.
+        Account for conductive heat transport, using Fourier's law. On by default,
+        for a more stable temperature in the optically thin upper atmosphere.
     sens_heat: bool
         Include sensible heat flux at surface
     real_gas: bool
@@ -173,15 +266,19 @@ class Agni:
     thermo_functions: bool
         Use temperature-dependent thermodynamic properties.
     psurf_thresh: float
-        Use the transparent-atmosphere solver when P_surf is less than this value [bar].
+        Use the transparent solver below this surface pressure [bar]. At the limit
+        AGNI solves the full column. With AGNI the grid must fit above p_top at this
+        pressure, so 0 is refused. The other modules do not read it. Keep it below
+        params.stop.escape.p_stop, or the run goes on without gas opacity before it ends.
     dx_max: float
         Nominal maximum step size to T(p) during the solver process, although this is dynamic.
     dx_max_ini: float
         Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops.
     max_steps: int
-        Maximum number of iterations before giving up.
+        Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is
+        200. No time limit acts.
     perturb_all: bool
-        Recalculate entire jacobian matrix at every iteration?
+        Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled.
     mlt_criterion: str
         Convection criterion. Options: (l)edoux, (s)chwarzschild.
     fastchem_floor:float
@@ -197,12 +294,16 @@ class Agni:
     ini_profile: str
         Shape of initial T(p) guess: 'loglinear', 'isothermal', 'dry_adiabat', 'analytic'.
     ls_default: int
-        Default linesearch method. 0: disabled, 1: goldensection, 2: backtracking.
+        Default linesearch method. 0: disabled, 1: goldensection, 2: backtracking, 3: non-monotone Armijo.
+    broyden: bool
+        Update the jacobian with Broyden's method between finite-difference evaluations, to reduce the number of radiative transfer calculations. Intended for use with `ls_default = 3`. Disabled when PROTEUS retries a failed solve.
     fdo: int
         Numerical order of finite-difference for jacobian. 2 or 4.
     spectral_file: str | None
         Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme.
         If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands.
+    load_all_opacities: bool
+        Load the opacities of every gas in the spectral file into SOCRATES. If false, only the gases that PROTEUS models are loaded, which makes each radiative transfer calculation faster with spectral files that hold other gases. Has no effect with `chemistry = "eq"`, which loads every gas.
     grey_opacity_lw: float
         Grey longwave opacity [m2 kg-1], used when `spectral_file='greygas'`.
     grey_opacity_sw: float
@@ -246,8 +347,13 @@ class Agni:
     surf_material: str = field(default='greybody')
     chemistry: str = field(default='none', validator=in_((None, 'eq')), converter=none_if_none)
     solve_energy: bool = field(default=True)
-    solution_atol: float = field(default=0.5, validator=gt(0))
-    solution_rtol: float = field(default=0.15, validator=gt(0))
+    # gt(0) adds no check after _finite_positive; it gives the generated schema its bound.
+    solution_atol: float | int = field(
+        default=0.5, converter=_number_as_float, validator=[_finite_positive, gt(0)]
+    )
+    solution_rtol: float | int = field(
+        default=3e-3, converter=_number_as_float, validator=[_finite_positive, gt(0)]
+    )
     surf_roughness: float = field(default=1e-3, validator=gt(0))
     surf_windspeed: float = field(default=2.0, validator=gt(0))
     phs_timescale: float = field(default=1e6, validator=gt(0))
@@ -256,11 +362,13 @@ class Agni:
     oceans: bool = field(default=True)
     latent_heat: bool = field(default=False)
     convection: bool = field(default=True)
-    conduction: bool = field(default=False)
+    conduction: bool = field(default=True)
     sens_heat: bool = field(default=True)
     real_gas: bool = field(default=False)
     thermo_functions: bool = field(default=True)
-    psurf_thresh: float = field(default=0.1, validator=ge(0))
+    psurf_thresh: float = field(
+        default=1e-4, converter=_number_as_float, validator=[_finite_nonnegative, ge(0)]
+    )
     dx_max: float = field(default=35.0, validator=gt(1))
     dx_max_ini: float = field(default=50.0, validator=gt(1))
     max_steps: int = field(default=200, validator=gt(2))
@@ -284,7 +392,8 @@ class Agni:
         converter=lowercase,
         validator=in_(('loglinear', 'isothermal', 'dry_adiabat', 'analytic')),
     )
-    ls_default: int = field(default=2, validator=in_((0, 1, 2)))
+    ls_default: int = field(default=3, validator=in_((0, 1, 2, 3)))
+    broyden: bool = field(default=True)
     fdo: int = field(default=2, validator=in_((2, 4)))
     check_safe_gas: bool = field(
         default=True,
@@ -297,6 +406,7 @@ class Agni:
         },
     )
     spectral_file: str | None = field(default=None, converter=none_if_none)
+    load_all_opacities: bool = field(default=True)
     grey_opacity_lw: float = field(default=1e1, validator=gt(0))
     grey_opacity_sw: float = field(default=1e-4, validator=gt(0))
     hydrograv_steps: int = field(default=2048, validator=gt(0))
@@ -396,14 +506,16 @@ class AtmosClim:
     spectral_group: str
         Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html
     spectral_bands: str
-        Number of wavenumber bands in k-table.
+        Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names.
     spectral_cache: str | None
         Folder in which to reuse prepared spectral files across runs that share
         a stellar spectrum. None disables the cache and every run builds its own.
     num_levels: int
         Number of vertical atmosphere levels.
     p_top: float
-        Top-of-atmosphere pressure [bar].
+        Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the
+        XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen,
+        inside the column.
     p_obs: float | Literal['none']
         Observation pressure level [bar] (transit radius). Set to 'none'
         (-> None) to instead let AGNI determine this pressure level
@@ -411,10 +523,15 @@ class AtmosClim:
         `agni.wl_obs`); AGNI only.
     overlap_method: str
         Gas overlap method. Choices: 'ro', 'rorr', 'ee'.
-    surface_d: float
-        Conductive skin thickness [m].
-    surface_k: float
-        Conductive skin thermal conductivity [W m-1 K-1].
+    surface_d: float | str
+        Conductive skin thickness [m], or 'saturation' (together with `surface_k`)
+        to use the total thickness of the saturated condensate layers, such as
+        graphite, that float on the surface. 'saturation' needs `surf_state='skin'`;
+        while the layers are negligible the surface is fixed (T_surf = T_magma).
+    surface_k: float | str
+        Conductive skin thermal conductivity [W m-1 K-1], or 'saturation' to combine
+        the conductivities of the stacked condensate layers in series,
+        k = d / sum(d_i / k_i).
     aerosols_enabled: bool
         Enable aerosol radiative effects.
     cloud_enabled: bool
@@ -429,6 +546,8 @@ class AtmosClim:
         Condensate retention fraction (0 = full rainout, 1 = fully retained).
     rayleigh: bool
         Include Rayleigh scattering (AGNI, JANUS only).
+    continua: bool
+        Include the continuum absorption of the spectral file in AGNI: collision-induced absorption and the H2O continuum. Leave it on for science runs; off is for tests and comparisons. JANUS always includes it.
     tmp_minimum: float
         Minimum temperature throughout the atmosphere [K] (AGNI, JANUS only).
     agni: Agni
@@ -446,11 +565,11 @@ class AtmosClim:
     dummy: Dummy = field(factory=Dummy)
 
     # Grid and spectral setup (shared by agni + janus)
-    spectral_group: str = field(default='Honeyside')
-    spectral_bands: str = field(default='48')
+    spectral_group: str = field(default='Proudspire')
+    spectral_bands: str = field(default='64')
     spectral_cache: str | None = field(default=None, converter=none_if_none)
     num_levels: int = field(default=50, validator=ge(15))
-    p_top: float = field(default=1e-6, validator=gt(0))
+    p_top: float = field(default=1e-10, validator=gt(0))
     p_obs: Union[float, Literal['none']] = field(
         default=20e-3, validator=valid_p_obs, converter=none_if_none
     )
@@ -458,26 +577,21 @@ class AtmosClim:
 
     # Radiative and surface properties
     surf_state: str = field(default='skin', validator=(in_(('mixed_layer', 'fixed', 'skin')),))
-    surface_d: float = field(default=0.01, validator=gt(0))
-    surface_k: float = field(default=2.0, validator=gt(0))
+    surface_d = field(default=0.01, validator=valid_surface_skin)
+    surface_k = field(default=2.0, validator=valid_surface_skin)
     aerosols_enabled: bool = field(default=False, validator=valid_aerosols_enabled)
     cloud_enabled: bool = field(default=False, validator=warn_if_dummy)
     cloud_alpha: float = field(default=0.0, validator=(ge(0), le(1)))
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
     rayleigh: bool = field(default=True, validator=valid_rayleigh)
+    continua: bool = field(default=True, validator=valid_continua)
     tmp_minimum: float = field(default=0.5, validator=gt(0))
 
     @property
     def surf_state_int(self) -> int:
         """Return integer surface boundary condition for agni."""
-        match self.surf_state:
-            case 'fixed':
-                return 1
-            case 'skin':
-                return 2
-            case _:
-                raise ValueError(f"Invalid surf_state for AGNI: '{self.surf_state}'")
+        return surf_state_to_int(self.surf_state)
 
 
 # Thematic grouping for the generated configuration reference. Each entry is
@@ -510,6 +624,7 @@ DOC_GROUPS = {
             None,
             (
                 'rayleigh',
+                'continua',
                 'cloud_enabled',
                 'cloud_alpha',
                 'aerosols_enabled',
@@ -553,6 +668,7 @@ DOC_GROUPS = {
                 'perturb_all',
                 'ini_profile',
                 'ls_default',
+                'broyden',
                 'fdo',
                 'verbosity',
             ),
@@ -560,7 +676,13 @@ DOC_GROUPS = {
         (
             'Spectral and gas allocation',
             None,
-            ('spectral_file', 'grey_opacity_lw', 'grey_opacity_sw', 'check_safe_gas'),
+            (
+                'spectral_file',
+                'load_all_opacities',
+                'grey_opacity_lw',
+                'grey_opacity_sw',
+                'check_safe_gas',
+            ),
         ),
         (
             'FastChem equilibrium chemistry',

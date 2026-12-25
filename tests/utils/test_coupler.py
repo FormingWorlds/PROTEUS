@@ -23,14 +23,20 @@ Fixtures from conftest.py:
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import io
 import json
 import logging
 import math
 import os
 import re
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import traceback
 import types
 from datetime import datetime
 from unittest.mock import MagicMock, patch
@@ -40,6 +46,7 @@ import pandas as pd
 import pytest
 
 import proteus.utils.coupler as coupler_mod
+from proteus.utils import archive
 from proteus.utils.constants import element_list, vol_list
 from proteus.utils.coupler import (
     _DRIFT_REPORT_LIMIT,
@@ -78,6 +85,7 @@ from proteus.utils.coupler import (
     set_directories,
     variable_is_logarithmic,
 )
+from proteus.utils.helper import format_subyear_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -468,8 +476,8 @@ def test_helpfile_round_trip_is_exact(tmp_path):
 
     A resume rebuilds the solver mesh and boundary values from the last row, so
     a value rounded on its way through the file moves a resumed run off the run
-    it continues. The values span 60 decades and have all 17 significant digits,
-    which a shorter format or the default pandas parser does not reproduce.
+    it continues. The values span 60 decades, and a quarter of them need all 17
+    significant digits, which a format one digit shorter does not reproduce.
     """
     rng = np.random.default_rng(3)
     row = ZeroHelpfileRow()
@@ -478,14 +486,13 @@ def test_helpfile_round_trip_is_exact(tmp_path):
     row['E_state_heat_cons_J'] = -4.524433010726972e30
     # Discrimination: these values do not survive the 11-digit format.
     assert sum(float('%.10e' % v) != v for v in row.values()) > 0.9 * len(row)
+    # Discrimination: over a fifth of them do not survive 16 significant digits.
+    assert sum(float('%.16g' % v) != v for v in row.values()) > 0.2 * len(row)
     WriteHelpfileToCSV(str(tmp_path), CreateHelpfileFromDict(row))
 
     back = ReadHelpfileFromCSV(str(tmp_path)).iloc[0]
-    plain = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep=r'\s+').iloc[0]
 
     assert [key for key in row if back[key] != row[key]] == []
-    # Discrimination: the default parser misses the last bit of some of these values.
-    assert any(plain[key] != row[key] for key in row)
 
 
 @pytest.mark.unit
@@ -1046,6 +1053,32 @@ def test_orbital_energy_rate_column_is_a_diagnostic_zero_filled_on_resume():
 
 
 @pytest.mark.unit
+def test_condensate_mass_is_resumable_state_and_its_activity_a_diagnostic():
+    """A helpfile written before the condensate columns resumes with them zeroed.
+
+    ``{X}_cd_kg`` is read back by prevent_desaturation to hold a layer, so it is
+    core state rather than a diagnostic; ``{X}_cd_activity`` is written each solve
+    and never read back. A run from before both existed resumes with the mass
+    zeroed together with ``{e}_kg_condensed``, so no layer is held, and every
+    other column keeps its value.
+    """
+    from proteus.utils.constants import condensate_density, vol_element_list
+
+    assert 'C_cd_activity' in GetHelpfileDiagnosticKeys()
+    assert 'C_cd_kg' not in GetHelpfileDiagnosticKeys()
+    assert 'C_cd_kg' in GetHelpfileCoreKeys()
+    dropped = [f'{c}_cd_{q}' for c in condensate_density for q in ('activity', 'kg')]
+    dropped += [f'{e}_kg_condensed' for e in vol_element_list]
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, dropped, n_rows=2)
+        hf = ReadHelpfileFromCSV(tmpdir)
+
+        assert all((hf[k] == 0.0).all() for k in dropped)
+        # Discrimination: the carbon total the condensed columns sat beside keeps its value.
+        assert (hf['C_kg_total'] > 0.0).all()
+
+
+@pytest.mark.unit
 def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
     """A helpfile short only of a diagnostic column loads, with that column zeroed.
 
@@ -1080,6 +1113,22 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
         # frame extends without a key gap.
         extended = ExtendHelpfile(hf, {**hf.iloc[-1].to_dict(), 'T_cmb_node': 4321.0})
         assert extended['T_cmb_node'].iloc[-1] == pytest.approx(4321.0)
+
+
+@pytest.mark.unit
+def test_helpfile_without_the_o_seed_columns_resumes_with_no_seed():
+    """A helpfile without the fO2 start-mode seed columns resumes with both at zero, which
+    reads as no seed, so the start mode refuses that resume instead of seeding a later state."""
+    seed_cols = ['O_kg_seed', 'T_O_seed']
+    assert set(seed_cols) <= set(GetHelpfileKeys())
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, seed_cols, n_rows=2)
+        try:
+            hf = ReadHelpfileFromCSV(tmpdir)
+        except HelpfileSchemaDriftError as err:
+            pytest.fail(f'a helpfile without the seed columns was refused: {err}')
+    assert (hf[seed_cols] == 0.0).all().all()
+    assert hf['T_cmb'].iloc[-1] > 0.0
 
 
 @pytest.mark.unit
@@ -1863,6 +1912,7 @@ def test_get_git_revision_with_mock():
             assert isinstance(result, str)
             mock_check_output.assert_called_once_with(
                 ['git', 'rev-parse', 'HEAD'],
+                cwd=tmpdir,
                 stderr=subprocess.DEVNULL,
                 timeout=5,
             )
@@ -3203,6 +3253,56 @@ def test_assert_mass_conservation_skips_when_M_planet_zero():
     assert hf_row['M_planet'] == 0.0
 
 
+def _condensed_row(condensed_C: float, total_C: float = 1.6e20) -> dict:
+    """Post-outgas row that passes every other invariant, with carbon holding
+    ``condensed_C`` kg in condensates out of a ``total_C`` kg budget."""
+    return {
+        'M_planet': 3.3e23,
+        'M_atm': 1.0e19,
+        'M_vol_atm': 1.0e19,
+        'CO_kg_atm': 1.0e19,
+        'C_kg_total': total_C,
+        'C_kg_condensed': condensed_C,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_condensed_mass_above_the_element_total_is_refused_on_every_row():
+    """A condensate takes its mass from the element budget, so no element can hold
+    more condensed mass than its total. A row breaking that is refused with trapping
+    off as well, the default, since a non-solution written by the chemistry would
+    otherwise be kept by a layer held by prevent_desaturation.
+
+    Edge cases: the whole budget condensed, and an excess within the solver's
+    relative tolerance, are accepted; an excess twice that tolerance is refused.
+    """
+    from proteus.utils.coupler import assert_mass_conservation
+
+    total = 1.6e20
+    assert assert_mass_conservation(_condensed_row(total)) is None
+    within = _condensed_row(total * (1.0 + 0.5e-4))
+    assert assert_mass_conservation(within, closure_rtol=1e-4) is None
+
+    with pytest.raises(RuntimeError, match='Condensed mass of C exceeds its total'):
+        assert_mass_conservation(_condensed_row(2.07 * total))
+    # Discrimination: the bound has a tolerance, but only the solver's.
+    with pytest.raises(RuntimeError, match='Condensed mass of C exceeds its total'):
+        assert_mass_conservation(_condensed_row(total * (1.0 + 2e-4)), closure_rtol=1e-4)
+
+
+@pytest.mark.unit
+def test_condensed_mass_bound_admits_the_solver_floor_and_refuses_a_non_finite_mass():
+    """Edge cases: the solver's floor of order 1e-6 kg condensed, of an element with
+    no budget, sits within the 1 kg absolute tolerance; a non-finite condensed mass
+    cannot be checked and is refused."""
+    from proteus.utils.coupler import assert_mass_conservation
+
+    assert assert_mass_conservation(_condensed_row(1.0e-6, total_C=0.0)) is None
+    with pytest.raises(RuntimeError, match='Condensed mass of C cannot be checked'):
+        assert_mass_conservation(_condensed_row(float('nan')))
+
+
 def _vapourising_row(m_vaps=4.0e20, perturb_species=None):
     """Row from a vapourising outgas step: volatiles plus a rock-vapour column.
 
@@ -3469,15 +3569,13 @@ def test_assert_surface_pressure_consistency_skips_pre_ic():
 
 
 # ---------------------------------------------------------------------------
-# Edge / error paths in the git-revision and version-validation helpers
-# (lines 50-52, 65-78, 165-166, 201-202 in utils/coupler.py).
+# Edge / error paths in the git-revision and version-validation helpers.
 # ---------------------------------------------------------------------------
 
 
-def test_get_git_revision_returns_unknown_when_chdir_fails():
-    """When the target directory does not exist (or cannot be entered),
-    _get_git_revision must return the literal 'unknown' string and the
-    caller's CWD must be preserved.
+def test_get_git_revision_returns_unknown_when_dir_is_missing():
+    """When the target directory does not exist, _get_git_revision must
+    return the literal 'unknown' string and the caller's CWD must be preserved.
 
     Discriminating: assert the returned value is exactly 'unknown'
     (not None, not the empty string, not a partial git hash). A
@@ -3490,23 +3588,35 @@ def test_get_git_revision_returns_unknown_when_chdir_fails():
     result = _get_git_revision(bogus_dir)
     cwd_after = os.getcwd()
     assert result == 'unknown'
-    # Side-effect guard: the helper must not strand the caller in a
-    # different directory. A regression that returned before the
-    # finally-block chdir-back would leave cwd somewhere else.
+    # Side-effect guard: the helper must not strand the caller in a different directory.
     assert cwd_after == cwd_before
 
 
-def test_get_git_revision_returns_unknown_on_subprocess_failure():
-    """Even if chdir succeeds, a missing git executable or a non-repo
-    directory must surface as 'unknown' rather than raising.
+def test_get_git_revision_works_when_the_working_directory_is_gone(tmp_path):
+    """A process whose working directory was removed (os.getcwd raises
+    FileNotFoundError) still gets the hash of a repository named by path.
+    This stopped a grid case at start-up before it wrote a status file (#778)."""
+    from proteus.utils.coupler import _get_git_revision
 
-    Discriminating: patch subprocess.check_output to raise
-    FileNotFoundError (git absent). The except branch covers
-    CalledProcessError, FileNotFoundError, TimeoutExpired, and the
-    catch-all Exception; this test pins the FileNotFoundError path
-    explicitly so a future tightening that narrowed the except clause
-    would fail loudly.
-    """
+    gone = tmp_path / 'gone'
+    gone.mkdir()
+    cwd_before = os.getcwd()
+    os.chdir(gone)
+    gone.rmdir()
+    try:
+        with pytest.raises(FileNotFoundError):
+            os.getcwd()
+        with patch('subprocess.check_output', return_value=b'0123abcd\n') as git:
+            result = _get_git_revision(str(tmp_path))
+    finally:
+        os.chdir(cwd_before)
+    assert result == '0123abcd'
+    assert git.call_args.kwargs['cwd'] == str(tmp_path)
+
+
+def test_get_git_revision_returns_unknown_on_subprocess_failure():
+    """A missing git executable or a directory that is not a repository
+    returns 'unknown' rather than raising."""
     from proteus.utils.coupler import _get_git_revision
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -3615,6 +3725,38 @@ def test_validate_module_versions_accepts_compatible_versions(tmp_path):
     assert mock_update.call_count == 0
 
 
+@pytest.mark.usefixtures('fwl_io_current')
+@pytest.mark.parametrize(
+    ('agni_version', 'accepted'), [('1.13.2', False), ('1.14.0', False), ('1.15.0', True)]
+)
+def test_validate_module_versions_requires_agni_with_load_all_opacities(
+    tmp_path, agni_version, accepted
+):
+    """AGNI older than 1.15.0 is refused before the run starts.
+
+    PROTEUS passes the `load_all_opacities` keyword to every `setup_b` call
+    and the `broyden` keyword (AGNI 1.14.0) to every `solve_energy_b` call,
+    and an AGNI without them raises on the keyword. Edge: 1.14.0, the release
+    before, is refused, and 1.15.0 itself is accepted.
+    """
+    from proteus.utils.coupler import validate_module_versions
+
+    config = _all_dummy_modules_config()
+    config.interior_energetics.module = 'spider'
+    config.atmos_clim.module = 'agni'
+    with (
+        patch('proteus.utils.coupler._get_agni_version', return_value=agni_version),
+        patch('importlib.metadata.requires', return_value=[]),
+        patch('proteus.utils.coupler.UpdateStatusfile') as mock_update,
+    ):
+        if accepted:
+            validate_module_versions({'rad': str(tmp_path)}, config)
+        else:
+            with pytest.raises(EnvironmentError, match='Out-of-date modules'):
+                validate_module_versions({'rad': str(tmp_path)}, config)
+    assert mock_update.call_count == (0 if accepted else 1)
+
+
 @pytest.mark.parametrize(
     ('installed', 'fix'),
     [
@@ -3624,7 +3766,7 @@ def test_validate_module_versions_accepts_compatible_versions(tmp_path):
         ('26.10.15', None),
     ],
 )
-@pytest.mark.usefixtures('fwl_io_current')
+@pytest.mark.usefixtures('fwl_io_current', 'vulcan_with_networks')
 def test_validate_module_versions_checks_vulcan_floor(tmp_path, caplog, installed, fix):
     """With atmos_chem.module = 'vulcan', a VULCAN missing or below the floor stops the start.
 
@@ -3864,6 +4006,11 @@ def test_print_citation_covers_module_specific_citations(monkeypatch):
         # Exact membership: the name list is matched whole, so a longer name
         # built on the same stem falls through to the linear default.
         ('P_surf', True, 'P_surface'),
+        # Element budgets, set as X/H, ppmw, kg or FeO wt%, span orders of magnitude
+        ('planet.elements.C_budget', True, 'planet.elements.C_budgets'),
+        ('planet.elements.N_budget', True, 'planet.elements.N_budgets'),
+        ('planet.elements.O_budget', True, 'planet.elements.O_budgets'),
+        ('planet.elements.S_budget', True, 'planet.elements.S_budgets'),
         # Composition suffix: the deciding token is the '_vmr' substring.
         ('X_vmr', True, 'X_vmol'),
         # Partial-pressure suffix: the deciding token is the '_bar' substring.
@@ -3955,7 +4102,9 @@ def _install_updateplots_fakes(monkeypatch, calls):
         'proteus.plot.cpl_global': 'plot_global',
         'proteus.plot.cpl_interior': 'plot_interior',
         'proteus.plot.cpl_interior_cmesh': 'plot_interior_cmesh',
+        'proteus.plot.cpl_observed': 'plot_observed',
         'proteus.plot.cpl_orbit': ('plot_orbit', 'plot_orbit_system', 'plot_lovenumber'),
+        'proteus.plot.cpl_saturated': 'plot_saturated',
         'proteus.plot.cpl_sflux': 'plot_sflux',
         'proteus.plot.cpl_sflux_cross': 'plot_sflux_cross',
         'proteus.plot.cpl_spectra': 'plot_spectra',
@@ -3995,7 +4144,11 @@ def test_update_plots_covers_runtime_and_end_branches(monkeypatch, tmp_path):
     cfg = types.SimpleNamespace(
         atmos_clim=types.SimpleNamespace(module='agni'),
         interior_energetics=types.SimpleNamespace(module='aragog'),
-        observe=types.SimpleNamespace(module='petitRADTRANS'),
+        observe=types.SimpleNamespace(
+            module='petitRADTRANS',
+            noise='pandexo',
+            pandexo=types.SimpleNamespace(instruments=('MIRI LRS',), n_occultations=2),
+        ),
         orbit=types.SimpleNamespace(
             module='dummy',
             star_planet_model='sp0d',
@@ -4023,6 +4176,7 @@ def test_update_plots_covers_runtime_and_end_branches(monkeypatch, tmp_path):
     assert 'plot_structure' in called_names
     assert 'plot_fluxes_global' in called_names
     assert 'plot_spectra' in called_names
+    assert called_names.count('plot_observed') == 3  # one per composition source
     assert 'plot_visual' in called_names
     assert 'plot_emission' in called_names
 
@@ -4095,8 +4249,8 @@ def test_set_directories_errors_without_fwl_data(monkeypatch):
 
 
 @pytest.mark.unit
-def test_set_directories_auto_path_and_debug_temp(monkeypatch):
-    """Cover set_directories auto-output branch and DEBUG temp-dir behavior."""
+def test_set_directories_auto_path(monkeypatch):
+    """An 'auto' output path resolves to a timestamped run name."""
     cfg = types.SimpleNamespace(
         params=types.SimpleNamespace(out=types.SimpleNamespace(path='auto', logging='DEBUG')),
         atmos_clim=types.SimpleNamespace(module='dummy'),
@@ -4109,7 +4263,7 @@ def test_set_directories_auto_path_and_debug_temp(monkeypatch):
 
     assert cfg.params.out.path.startswith('run_')
     assert cfg.params.out.path.endswith('_beef')
-    assert dirs['temp'] == dirs['output']
+    assert dirs['output'].endswith(f'/output/{cfg.params.out.path}/')
     assert dirs['fwl'].endswith('/tmp/fwl_data/')
 
 
@@ -4123,7 +4277,6 @@ def test_set_directories_requires_rad_dir_for_agni(monkeypatch):
     monkeypatch.setattr('proteus.utils.coupler.get_proteus_dir', lambda: '/tmp/proteus')
     monkeypatch.setenv('FWL_DATA', '/tmp/fwl_data')
     monkeypatch.delenv('RAD_DIR', raising=False)
-    monkeypatch.setattr('proteus.utils.coupler.create_tmp_folder', lambda: '/tmp/tmpwork')
 
     with patch('proteus.utils.coupler.UpdateStatusfile') as mock_update:
         with pytest.raises(EnvironmentError, match='RAD_DIR'):
@@ -4132,8 +4285,13 @@ def test_set_directories_requires_rad_dir_for_agni(monkeypatch):
 
 
 @pytest.mark.unit
-def test_set_directories_sets_rad_and_temp_for_non_debug(monkeypatch):
-    """Cover set_directories success path with AGNI and non-DEBUG temp folder."""
+def test_set_directories_sets_rad_and_creates_no_temp_folder(monkeypatch, system_tmp):
+    """Resolving directories for AGNI sets RAD_DIR and allocates no temporary folder.
+
+    The temporary folder belongs to a run (`Proteus.start`), so a runner that is
+    only constructed, or whose config is refused, leaves nothing in TMPDIR. A
+    script that calls a module outside a run gets the output folder as 'temp'.
+    """
     cfg = types.SimpleNamespace(
         params=types.SimpleNamespace(out=types.SimpleNamespace(path='run3', logging='INFO')),
         atmos_clim=types.SimpleNamespace(module='agni'),
@@ -4141,12 +4299,12 @@ def test_set_directories_sets_rad_and_temp_for_non_debug(monkeypatch):
     monkeypatch.setattr('proteus.utils.coupler.get_proteus_dir', lambda: '/tmp/proteus')
     monkeypatch.setenv('FWL_DATA', '/tmp/fwl_data')
     monkeypatch.setenv('RAD_DIR', '/tmp/rad_dir')
-    monkeypatch.setattr('proteus.utils.coupler.create_tmp_folder', lambda: '/tmp/tmpwork')
 
     dirs = set_directories(cfg)
 
     assert dirs['rad'].endswith('/tmp/rad_dir/')
-    assert dirs['temp'].endswith('/tmp/tmpwork/')
+    assert dirs['temp'] == dirs['output']
+    assert os.listdir(system_tmp) == []
     assert dirs['output'].endswith('/tmp/proteus/output/run3/')
 
 
@@ -4421,6 +4579,47 @@ def test_remove_excess_files_without_spectra(monkeypatch):
 # =============================================================================
 
 
+@pytest.fixture(autouse=True)
+def _snapshot_check_in_process(monkeypatch):
+    """Each test starts and ends with an empty cache of snapshot check results, and the check
+    script runs in this process (exit code and printed lines as from the child), with the
+    command and options of the child asserted; every other command runs as usual. The
+    stand-in is the fixture value, and its ``last`` holds the result of the last check. The
+    real child is tested in test_snapshot_check_child.py, and so is every real truncated
+    HDF5 file: netCDF4 can abort the process that opens one."""
+    real_run = subprocess.run
+    options = {'capture_output': True, 'stdin': subprocess.DEVNULL}
+
+    def run(cmd, *args, **kwargs):
+        if coupler_mod._NETCDF_PROBE not in cmd:
+            return real_run(cmd, *args, **kwargs)
+        run.env = kwargs.pop('env', None)
+        assert list(cmd[:4]) == [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE], cmd
+        assert len(cmd) == 5 and not args, (cmd, args)
+        assert kwargs == {**options, 'timeout': coupler_mod._PROBE_TIMEOUT}, kwargs
+        out, err = io.StringIO(), io.StringIO()
+        with monkeypatch.context() as m:
+            m.setattr(sys, 'argv', ['-c', *cmd[4:]])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    exec(cmd[3], {'__name__': '__main__'})
+                    code = 0
+                except SystemExit as exc:
+                    code = exc.code or 0
+                except Exception as exc:
+                    err.write(''.join(traceback.format_exception_only(exc)))
+                    code = 1
+        run.last = subprocess.CompletedProcess(
+            cmd, code, out.getvalue().encode(), err.getvalue().encode()
+        )
+        return run.last
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    coupler_mod._probe_netcdf.cache_clear()
+    yield run
+    coupler_mod._probe_netcdf.cache_clear()
+
+
 def _write_valid_nc(path: str) -> str:
     """Create a minimal, valid netCDF file at ``path``."""
     from netCDF4 import Dataset
@@ -4477,12 +4676,12 @@ def test_select_resumable_snapshot_keeps_complete_latest(tmp_path):
 
 @pytest.mark.unit
 def test_select_resumable_snapshot_falls_back_on_corrupt_atm(tmp_path):
-    """A truncated latest _atm.nc trims to the prior pair and deletes both halves.
+    """A truncated latest _atm.nc trims to the prior pair; the truncated half is kept aside.
 
     The interior half being intact must not save the step: the atmosphere
-    half is required, so the row is dropped and both 30_*.nc files are
-    deleted so the modules' latest-file globs land on time 20 and the
-    archive sweep cannot pick them up.
+    half is required, so the row is dropped. Neither 30_*.nc name is left for
+    the modules' latest-file globs: the readable interior half is deleted and
+    the truncated atmosphere half keeps its bytes as ``.incomplete``.
     """
     data = tmp_path / 'data'
     data.mkdir()
@@ -4496,7 +4695,7 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_atm(tmp_path):
 
     assert dropped == [30]
     assert int(out.iloc[-1]['Time']) == 20
-    assert not (data / '30_atm.nc.incomplete').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
     assert not (data / '30_int.nc.incomplete').exists()
     assert not (data / '30_atm.nc').exists()
     assert not (data / '30_int.nc').exists()
@@ -4523,10 +4722,9 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_int(tmp_path):
     assert not (data / '30p000_zalmoxis.dat').exists()
     assert (data / '20p000_zalmoxis.dat').exists()
     assert (data / '10p000_zalmoxis.dat').exists()
-    # Both halves of the incomplete pair are deleted (symmetry with the
-    # corrupt-atm case): a stray valid 30_atm.nc must not be left for the
-    # atmosphere module's latest-file glob to pick up against a missing 30_int.
-    assert not (data / '30_int.nc.incomplete').exists()
+    # Neither half keeps its name: the valid 30_atm.nc is deleted, so the latest-file
+    # glob cannot pick it up, and the truncated 30_int.nc keeps its bytes aside.
+    assert (data / '30_int.nc.incomplete').read_bytes() == b'not a valid netcdf file'
     assert not (data / '30_atm.nc.incomplete').exists()
     assert not (data / '30_int.nc').exists()
     assert not (data / '30_atm.nc').exists()
@@ -4778,6 +4976,7 @@ def test_snapshot_readable_dispatches_json_and_netcdf(tmp_path):
 
     assert _snapshot_readable(good_json) is True
     assert _snapshot_readable(bad_json) is False
+    assert _snapshot_time(bad_json) is None
     assert _snapshot_readable(str(tmp_path / 'missing.json')) is False
     # netCDF dispatch unchanged.
     assert _snapshot_readable(good_nc) is True
@@ -4828,9 +5027,9 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_spider_json(tmp_path):
 
     assert dropped == [30]
     assert int(out.iloc[-1]['Time']) == 20
-    # The incomplete latest half is deleted so SPIDER's latest-json glob
-    # lands on time 20, not the truncated 30.json.
-    assert not (data / '30.json.incomplete').exists()
+    # The truncated latest half keeps its bytes under a name SPIDER's latest-json
+    # glob does not match, so the glob lands on time 20.
+    assert (data / '30.json.incomplete').read_bytes() == b'{"data": {"S": [1.0, 2.'
     assert not (data / '30.json').exists()
 
 
@@ -5029,6 +5228,34 @@ def test_a_helpfile_missing_physical_state_is_refused_not_zero_filled():
 
 
 @pytest.mark.unit
+def test_a_helpfile_without_the_escape_diagnostics_resumes_them_as_not_evaluated(tmp_path):
+    """A run written before the dispatcher columns resumes them as "not evaluated".
+
+    The six diagnostics that write -1 when the dispatcher did not evaluate them
+    read back as -1, not as a zero that would look like a value; the codes and
+    the flag bits read back as 0, which is their "not set".
+    """
+    from proteus.utils.coupler import (
+        ESCAPE_NOT_EVALUATED_KEYS,
+        RESUMABLE_ZERO_FILL_KEYS,
+        ReadHelpfileFromCSV,
+    )
+
+    assert ESCAPE_NOT_EVALUATED_KEYS <= RESUMABLE_ZERO_FILL_KEYS
+    row = ZeroHelpfileRow()
+    escape_keys = [k for k in row if k.startswith('esc_') and k in RESUMABLE_ZERO_FILL_KEYS]
+    for key in escape_keys:
+        del row[key]
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+
+    loaded = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
+    for key in escape_keys:
+        want = -1.0 if key in ESCAPE_NOT_EVALUATED_KEYS else 0.0
+        assert loaded[key] == pytest.approx(want, abs=0.0), key
+    assert {'esc_regime', 'esc_flags', 'esc_kn_sonic'} <= set(escape_keys)
+
+
+@pytest.mark.unit
 def test_a_helpfile_without_m_desiccated_resumes_with_nothing_booked(tmp_path):
     """M_desiccated is a ledger: a helpfile written before the column resumes with it at zero."""
     from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV
@@ -5040,6 +5267,136 @@ def test_a_helpfile_without_m_desiccated_resumes_with_nothing_booked(tmp_path):
     loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert loaded['M_desiccated'].iloc[-1] == pytest.approx(0.0, abs=1e-30)
     assert set(loaded.columns) == set(GetHelpfileKeys())
+
+
+@pytest.mark.unit
+def test_a_helpfile_without_m_core_solve_resumes_with_zero(tmp_path):
+    """M_core_solve records the core mass of the last structure solve: a helpfile written
+    before the column resumes with it at zero and keeps M_core as written."""
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV
+
+    row = ZeroHelpfileRow()
+    row['M_core'] = 1.95e24  # kg
+    del row['M_core_solve']
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded['M_core_solve'].iloc[-1] == pytest.approx(0.0, abs=1e-30)
+    assert loaded['M_core'].iloc[-1] == pytest.approx(1.95e24, rel=1e-15)
+    assert set(loaded.columns) == set(GetHelpfileKeys())
+
+
+@pytest.mark.unit
+def test_m_dissolved_target_survives_a_resume_and_an_older_helpfile_reads_zero(tmp_path):
+    """M_dissolved_target is read back from the helpfile, so a resumed wet run keeps the
+    dissolved mass of its last solve. A helpfile written before the column reads it as zero,
+    which restore_dissolved_target then rebuilds for a wet mantle."""
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV
+
+    row = ZeroHelpfileRow()
+    row['M_dissolved_target'] = 2.55e21  # kg
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded['M_dissolved_target'].iloc[-1] == pytest.approx(2.55e21, rel=1e-12)
+
+    del row['M_dissolved_target']
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded['M_dissolved_target'].iloc[-1] == pytest.approx(0.0, abs=1e-30)
+    assert set(loaded.columns) == set(GetHelpfileKeys())
+
+
+@pytest.mark.unit
+def test_a_helpfile_without_the_skin_conductivity_resumes_with_zero(tmp_path):
+    """boundary_layer_conductivity is zero-filled for a helpfile that predates it, so an
+    older run resumes; boundary_layer_thickness is kept, and the skin step writes both
+    again after the first outgassing step."""
+    from proteus.utils.coupler import (
+        RESUMABLE_ZERO_FILL_KEYS,
+        GetHelpfileKeys,
+        ReadHelpfileFromCSV,
+    )
+
+    assert 'boundary_layer_conductivity' in RESUMABLE_ZERO_FILL_KEYS
+    assert 'boundary_layer_thickness' not in RESUMABLE_ZERO_FILL_KEYS
+    row = ZeroHelpfileRow()
+    row['boundary_layer_thickness'] = 0.01  # m
+    del row['boundary_layer_conductivity']
+    pd.DataFrame([row, row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded['boundary_layer_conductivity'].tolist() == [0.0, 0.0]
+    assert loaded['boundary_layer_thickness'].tolist() == pytest.approx([0.01, 0.01])
+    assert set(loaded.columns) == set(GetHelpfileKeys())
+
+
+@pytest.mark.unit
+def test_a_helpfile_without_f_remelt_resumes_with_no_remelt_recorded(tmp_path):
+    """f_remelt is in the schema and zero-filled: an older helpfile resumes with 0 on every row."""
+    from proteus.utils.coupler import (
+        RESUMABLE_ZERO_FILL_KEYS,
+        GetHelpfileKeys,
+        ReadHelpfileFromCSV,
+    )
+
+    assert 'f_remelt' in GetHelpfileKeys()
+    assert 'f_remelt' in RESUMABLE_ZERO_FILL_KEYS
+    row = ZeroHelpfileRow()
+    del row['f_remelt']
+    pd.DataFrame([row, row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded['f_remelt'].tolist() == [0.0, 0.0]
+
+
+@pytest.mark.unit
+def test_the_core_table_flags_resume_as_zero_or_as_stored():
+    """Hypothesis over helpfiles with or without struct_core_T_used and struct_core_T_excess:
+    an absent column resumes as 0.0 on every row (no core temperature table), a present column
+    keeps its stored values bit for bit."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    keys = ('struct_core_T_used', 'struct_core_T_excess')
+    values = {
+        'struct_core_T_used': st.sampled_from([0.0, 1.0]),
+        'struct_core_T_excess': st.floats(0.0, 0.1, allow_nan=False),
+    }
+
+    @settings(max_examples=40, deadline=None)
+    @given(
+        present=st.sets(st.sampled_from(keys)),
+        rows=st.integers(1, 4).flatmap(
+            lambda n: st.lists(st.fixed_dictionaries(values), min_size=n, max_size=n)
+        ),
+    )
+    def check(present, rows):
+        table = []
+        for stored in rows:
+            row = ZeroHelpfileRow()
+            for key in keys:
+                if key in present:
+                    row[key] = stored[key]
+                else:
+                    del row[key]
+            table.append(row)
+        with tempfile.TemporaryDirectory() as tmp:
+            pd.DataFrame(table).to_csv(
+                os.path.join(tmp, 'runtime_helpfile.csv'), sep='\t', index=False
+            )
+            try:
+                loaded = ReadHelpfileFromCSV(tmp)
+            except Exception as exc:
+                pytest.fail(
+                    f'a helpfile with columns {sorted(present)} did not resume: {exc!r}'
+                )
+        for key in keys:
+            want = [r[key] for r in rows] if key in present else [0.0] * len(rows)
+            assert loaded[key].tolist() == want, key
+
+    check()
 
 
 @pytest.mark.unit
@@ -5059,6 +5416,11 @@ def test_read_helpfile_from_csv_loads_legacy_helpfile_with_zero_filled_columns(t
     loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert 'n_impacts_applied' in loaded.columns
     assert (loaded['n_impacts_applied'] == 0.0).all()
+    # written before the count of columns that could not set the energy balance
+    assert 'atm_nonphysical_iters' not in open(fixture_path).readline().split()
+    assert (loaded['atm_nonphysical_iters'] == 0.0).all()
+    assert 'atm_fluxes_carried' not in open(fixture_path).readline().split()
+    assert (loaded['atm_fluxes_carried'] == 0.0).all()
 
 
 def _write_timed_nc(path: str, time: float | None) -> str:
@@ -5069,7 +5431,7 @@ def _write_timed_nc(path: str, time: float | None) -> str:
         ds.createDimension('x', 1)
         if time is not None:
             ds.createVariable('time', 'f8')
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
     return path
 
 
@@ -5417,6 +5779,32 @@ def test_select_profile_plot_times_intersects_for_snapshot_interiors():
     assert 30 not in result  # atmosphere-only time excluded
     assert 5 not in result  # interior-only time excluded
     assert 10 in result  # shared time included
+
+
+def test_select_profile_plot_times_matches_spider_snapshots_named_by_the_rounded_year():
+    """SPIDER names a snapshot by the time rounded to a year (309.json for 309.47 yr),
+    so with interior_rounds_to_year the sub-year atmosphere times of a long run match
+    and the run is plotted to its end; exact matching keeps only whole-year times."""
+    interior = [0, 1, 31, 61, 309, 644, 1110]
+    nc = [1.0, 2.0, 31.0, 61.0, 309.47, 643.733, 1110.493]
+    rounded = select_profile_plot_times(
+        interior, nc, no_int_snapshots=False, interior_rounds_to_year=True
+    )
+    assert rounded == [1.0, 31.0, 61.0, 309.47, 643.733, 1110.493]
+    exact = select_profile_plot_times(interior, nc, no_int_snapshots=False)
+    assert exact == [1.0, 31.0, 61.0]  # the earlier behaviour for SPIDER
+    assert max(rounded) > 10 * max(exact)
+
+
+def test_select_profile_plot_times_keeps_one_time_per_rounded_snapshot():
+    """Of several atmosphere times that round to one SPIDER snapshot the nearest is kept,
+    and a time exactly half a year away, which the two roundings may name differently,
+    is left out."""
+    result = select_profile_plot_times(
+        [10, 20], [9.7, 10.2, 19.5, 20.4], no_int_snapshots=False, interior_rounds_to_year=True
+    )
+    assert result == [10.2, 20.4]
+    assert 19.5 not in result and 9.7 not in result
 
 
 def test_select_profile_plot_times_empty_atmosphere_returns_empty():
@@ -5896,6 +6284,16 @@ def fwl_io_current(monkeypatch):
     monkeypatch.setattr('proteus.utils.coupler.fwl_io_problem', lambda: None)
 
 
+@pytest.fixture
+def vulcan_with_networks(tmp_path_factory, monkeypatch):
+    """A VULCAN whose thermo folder holds the network file, for a start check not about it."""
+    thermo = tmp_path_factory.mktemp('thermo')
+    (thermo / 'CHO_photo_network.txt').touch()
+    paths = types.SimpleNamespace(THERMO_DIR=str(thermo))
+    monkeypatch.setitem(sys.modules, 'vulcan', types.SimpleNamespace(paths=paths))
+    monkeypatch.setitem(sys.modules, 'vulcan.paths', paths)
+
+
 _MISSING = object()
 
 
@@ -5920,6 +6318,8 @@ _BELOW = {
     'floor-rc': '{floor}rc1',
     'floor-dev': '{floor}.dev3',
     'dev-build': '0.0.0.dev0',
+    # Serves the Monteux+600 record with the exchanged file names.
+    'exchanged-monteux-curves': '26.12.19',
 }
 _AT_OR_ABOVE = {
     'floor': '{floor}',
@@ -6132,6 +6532,32 @@ def test_vulcan_problem_reads_a_real_config_in_every_mode(mode):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('has_network', [False, True])
+@pytest.mark.usefixtures('vulcan_with_networks')
+def test_vulcan_problem_names_the_clone_install_without_network_files(has_network):
+    """A VULCAN at its floor but without its thermo data (the PyPI wheel) fails the start
+    check with the network path and tools/get_vulcan.sh; with the data it passes."""
+    from proteus.doctor import PASS
+    from proteus.utils.coupler import vulcan_problem
+
+    network = os.path.join(sys.modules['vulcan.paths'].THERMO_DIR, 'CHO_photo_network.txt')
+    if not has_network:
+        os.remove(network)
+    config = MagicMock()
+    config.atmos_chem = _real_atmos_chem('vulcan', 'offline')
+    with patch(
+        'proteus.doctor.check_python_package',
+        return_value=types.SimpleNamespace(status=PASS),
+    ):
+        problem = vulcan_problem(config)
+    if has_network:
+        assert problem is None
+    else:
+        assert problem is not None, 'a VULCAN without network files passed the start check'
+        assert network in problem and 'bash tools/get_vulcan.sh' in problem
+
+
+@pytest.mark.unit
 def test_online_chemistry_is_still_refused():
     """The start check covers only mode 'offline'; once 'online' is valid it must check that too."""
     import attrs
@@ -6141,7 +6567,7 @@ def test_online_chemistry_is_still_refused():
 
 
 @pytest.mark.unit
-@pytest.mark.usefixtures('fwl_io_current')
+@pytest.mark.usefixtures('fwl_io_current', 'vulcan_with_networks')
 @pytest.mark.parametrize(
     ('module', 'mode', 'checked'),
     [('vulcan', None, 0), ('vulcan', 'offline', 1), (None, None, 0)],
@@ -6160,3 +6586,1325 @@ def test_the_start_checks_vulcan_only_when_the_run_calls_it(tmp_path, module, mo
         mock_check.return_value.status = 'pass'
         validate_module_versions({'rad': str(tmp_path)}, config)
     assert mock_check.call_count == checked
+
+
+@pytest.mark.physics_invariant
+def test_element_closure_counts_the_sealed_reservoir_and_not_the_core():
+    """The per-element closure is total == atm + liquid + solid + condensed +
+    sealed. A row with the melt inventory sealed passes, the same row without
+    its sealed column fails, and a core column does not enter either side."""
+    from proteus.utils.coupler import assert_mass_conservation
+
+    row = {'M_atm': 1e20, 'M_planet': 6e24, 'M_vol_atm': 1e20, 'H2O_kg_atm': 1e20}
+    row.update({'H_kg_total': 4e19, 'H_kg_atm': 1e19, 'H_kg_sealed': 3e19, 'H_kg_core': 7e19})
+    assert assert_mass_conservation(row, check_element_closure=True) is None
+    with pytest.raises(RuntimeError, match='sealed=0.000e\\+00'):
+        assert_mass_conservation(dict(row, H_kg_sealed=0.0), check_element_closure=True)
+    with pytest.raises(RuntimeError, match='closure failed for H'):
+        assert_mass_conservation(dict(row, H_kg_sealed=3.1e19), check_element_closure=True)
+
+
+def test_lid_seal_columns_read_as_zero_on_resume_of_an_older_run(tmp_path):
+    """A helpfile written before the seal columns existed resumes open, with
+    nothing sealed: every seal column reads as zero, and the core columns keep
+    their values."""
+    from proteus.utils.coupler import GetHelpfileLidSealKeys
+
+    seal = GetHelpfileLidSealKeys()
+    assert {'seal_active', 'H2O_kg_sealed', 'H_kg_leak_volc', 'Xe_kg_leak_tau'} <= set(seal)
+    assert set(seal) <= set(GetHelpfileKeys())
+    for core in ('H2O_kg_liquid', 'H_kg_total', 'lid_weight'):
+        assert core not in seal
+    _write_drifted_helpfile(str(tmp_path), seal, n_rows=3)
+    hf = ReadHelpfileFromCSV(str(tmp_path))
+    assert len(hf) == 3
+    for key in seal:
+        assert (hf[key] == 0.0).all(), key
+    assert hf['H2O_kg_solid'].iloc[-1] > 0.0
+
+
+# --- snapshot files after the kept row (a crash after the last helpfile row) ---
+
+
+def _snapshot_dir(tmp_path, row_times):
+    """Data dir with a complete Aragog/AGNI snapshot pair for each helpfile row."""
+    data = tmp_path / 'data'
+    data.mkdir(exist_ok=True)
+    for t in row_times:
+        _write_valid_nc(str(data / f'{t}_int.nc'))
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+    return data
+
+
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_skips_impact_snapshot(tmp_path, caplog, ledger):
+    """Walk past a torn pair and two impacts to the last complete pre-impact pair."""
+    data = _snapshot_dir(tmp_path, (10, 20, '30p125', 40))
+    _write_corrupt_nc(str(data / '50_atm.nc'))
+    _write_valid_nc(str(data / '50_int.nc'))
+    history = _hf_times([10, 20, 30.125, 40, 50])
+    history[['n_impacts_applied', 'M_accreted_rock']] = 0
+    history[ledger] = [1, 1, 2, 4, 4]
+
+    with caplog.at_level(logging.WARNING, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30, 40, 50]
+    assert (data / '20_int.nc').is_file()
+    assert not (data / '30p125_int.nc').exists()
+    assert not (data / '40_atm.nc').exists()
+    assert [m for m in caplog.messages if 'replay' in m] == [
+        'Resume from 20.0 yr to replay impacts at 30.125, 40.0 yr.'
+    ]
+
+
+@pytest.mark.parametrize('bad', [math.nan, math.inf])
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+@pytest.mark.parametrize('torn', [True, False])
+def test_aragog_ignores_unvisited_ledger_cells(tmp_path, torn, ledger, bad):
+    """An older gap cannot affect the last complete pair or its predecessor."""
+    data = _snapshot_dir(tmp_path, (40, 50))
+    history = _hf_times([10, 20, 30, 40, 50])
+    history[ledger] = [0, bad, 0, 0, 0] if torn else [bad, 0, 0, 0, 0]
+    if torn:
+        _write_corrupt_nc(str(data / '50_atm.nc'))
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].iloc[-1] == (40 if torn else 50)
+    assert dropped == ([50] if torn else [])
+
+
+def test_short_complete_history_keeps_last_pair(tmp_path):
+    """The minimum for a trimmed history does not apply to an intact pair."""
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10])
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_keeps_archive_closed_without_impacts(tmp_path):
+    """A missing final pair alone does not trigger extraction of an older pair."""
+    data = _snapshot_dir(tmp_path, (20,))
+    archive.create(str(data))
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = 0
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30]
+    assert not (data / '20_int.nc').exists()
+    assert not (data / '20_atm.nc').exists()
+
+
+def test_aragog_skips_absent_archive_members(tmp_path):
+    """A sparse archive needs one extraction for the earlier pair."""
+    data = _snapshot_dir(tmp_path, (10,))
+    archive.create(str(data))
+    history = _hf_times([10, 20, 30, 40])
+    history['n_impacts_applied'] = [0, 0, 0, 1]
+    with (
+        patch.object(archive, 'member_names', wraps=archive.member_names) as index,
+        patch.object(archive, 'extract_names', wraps=archive.extract_names) as extract,
+    ):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert index.call_count == 1
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30, 40]
+    assert extract.call_count == 1
+
+
+def test_aragog_refuses_lone_impact_snapshot(tmp_path):
+    """A refusal restores a torn later file and leaves the only interior intact."""
+    data = _snapshot_dir(tmp_path, (20,))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 1, 1]
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    with pytest.raises(RuntimeError, match='20.*re-melt.*earlier'):
+        select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+@pytest.mark.parametrize('module', ['dummy', 'boundary', 'spider'])
+def test_other_interiors_keep_impact_row(tmp_path, module):
+    """The Aragog re-melt check does not apply to scalar state or SPIDER JSON."""
+    data = _snapshot_dir(tmp_path, ())
+    if module == 'spider':
+        _write_valid_json(str(data / '20.json'))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [0, 1]
+    kept, dropped = select_resumable_snapshot(
+        str(tmp_path), history, require_atm=False, interior_module=module
+    )
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
+    """An unchanged positive rock mass permits restart after an earlier impact."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=12, deadline=None, derandomize=True)
+    @given(mass=st.floats(1e18, 1e24), landed=st.booleans())
+    def check(mass, landed):
+        """Keep the later row exactly when its mass matches the preceding one."""
+        _snapshot_dir(tmp_path, (10, 20, 30))
+        history = _hf_times([10, 20, 30])
+        last = math.nextafter(mass, math.inf) if landed else mass
+        history['M_accreted_rock'] = [0, mass, last]
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+        assert kept['Time'].tolist() == ([10] if landed else [10, 20, 30])
+        assert dropped == ([20, 30] if landed else [])
+
+    check()
+
+
+@pytest.mark.parametrize(
+    ('snapshots', 'enabled', 'minimum', 'reason'),
+    [
+        ((10, 20, 30), False, 2, 'Enable accretion'),
+        ((10, 20), False, 2, 'Enable accretion'),
+        ((10, 20, 30), True, 3, 'earlier.*3 rows'),
+    ],
+)
+def test_aragog_impact_snapshot_requires_replay(tmp_path, snapshots, enabled, minimum, reason):
+    """Keep all available pairs if the history is too short or accretion is off."""
+    data = _snapshot_dir(tmp_path, snapshots)
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 0, 1]
+    with pytest.raises(RuntimeError, match=reason):
+        select_resumable_snapshot(
+            str(tmp_path), history, min_rows=minimum, replay_impacts=enabled
+        )
+    for time in snapshots:
+        assert (data / f'{time}_int.nc').is_file()
+        assert (data / f'{time}_atm.nc').is_file()
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30]
+
+
+def test_aragog_impact_snapshot_beyond_archive_window(tmp_path, caplog):
+    """Replay consecutive impacts from the first pair outside the extracted times."""
+    times = list(range(1, archive.RESUME_SNAPSHOT_TIMES + 2))
+    data = _snapshot_dir(tmp_path, times)
+    history = _hf_times(times)
+    history['n_impacts_applied'] = range(len(times))
+    mesh = data / '1p000_zalmoxis.dat'
+    mesh.write_text('structure at 1 yr')
+    orbit = data / '1p000_orbit.nc'
+    orbit.write_bytes(b'orbital response at 1 yr')
+    archive.create(str(data))
+    archive.extract_latest(str(data))
+    assert not (data / '1_int.nc').exists()
+    assert (data / '2_int.nc').is_file()
+
+    assert not mesh.exists()
+    assert not orbit.exists()
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert mesh.read_text() == 'structure at 1 yr'
+    assert orbit.is_file()
+    assert orbit.read_bytes() == b'orbital response at 1 yr'
+    assert sum('archived files in' in m for m in caplog.messages) == 1
+    assert kept['Time'].tolist() == [1]
+    assert dropped == times[1:]
+    assert (data / '1_int.nc').is_file()
+    assert (data / '1_atm.nc').is_file()
+
+
+@pytest.mark.parametrize(
+    'values',
+    [[0, math.nan, 1], [0, math.inf, 1], [0, -1, 1], [0, 0, math.inf], [0, -1, -1]],
+    ids=['previous-nan', 'previous-inf', 'previous-negative', 'final-inf', 'both-negative'],
+)
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_impact_snapshot_invalid_ledger(tmp_path, ledger, values):
+    """Refuse an invalid count or rock mass before either snapshot file changes."""
+    data = _snapshot_dir(tmp_path, (10, 20, 30))
+    history = _hf_times([10, 20, 30])
+    history[ledger] = values
+    with pytest.raises(RuntimeError, match='Invalid impact ledger'):
+        select_resumable_snapshot(str(tmp_path), history)
+    assert (data / '30_int.nc').is_file()
+    assert (data / '30_atm.nc').is_file()
+
+
+def test_select_resumable_snapshot_quarantines_a_truncated_atm_after_the_last_row(tmp_path):
+    """A write that failed one step after the last row leaves a truncated _atm.nc with no row; the
+    resume repeats that step and would open it. The selector moves it aside with its bytes, keeps
+    the complete interior file of that step and every row."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_valid_nc(str(data / '30_int.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert dropped == []
+    assert out['Time'].tolist() == [10.0, 20.0]
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert _netcdf_readable(str(data / '30_int.nc'))
+    assert _netcdf_readable(str(data / '20_atm.nc'))
+
+
+@pytest.mark.parametrize(
+    ('module', 'name'),
+    [('aragog', '30p500_int.nc'), ('spider', '31.json')],
+    ids=['aragog_netcdf', 'spider_json'],
+)
+def test_select_resumable_snapshot_quarantines_a_truncated_interior_after_the_last_row(
+    tmp_path, module, name
+):
+    """An unreadable interior snapshot after the last row is moved aside for either writer, and a
+    truncated file of the same name before the kept row stays where it is."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20):
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+        if module == 'spider':
+            (data / f'{t}.json').write_text(json.dumps({'time_years': float(t)}))
+        else:
+            _write_valid_nc(str(data / f'{t}_int.nc'))
+    (data / name).write_bytes(b'{"trunc')
+    before = '15.json' if module == 'spider' else '15_int.nc'
+    (data / before).write_bytes(b'{"trunc')
+
+    out, dropped = select_resumable_snapshot(
+        str(tmp_path), _hf_times([10, 20]), interior_module=module
+    )
+
+    assert (dropped, out['Time'].tolist()) == ([], [10.0, 20.0])
+    assert not (data / name).exists()
+    assert (data / f'{name}.incomplete').read_bytes() == b'{"trunc'
+    assert (data / before).read_bytes() == b'{"trunc'
+
+
+def test_select_resumable_snapshot_keeps_files_of_the_kept_row_and_readable_orphans(tmp_path):
+    """The scan leaves the kept row's readable files, a readable file after the last row and a
+    non-snapshot file alone, and moves the unreadable whole-year form of a kept-row name. The
+    kept row 32253599.41785 yr names its files 32253599p418, which parse 1.5e-4 yr later."""
+    t_row = 32253599.41785314
+    data = tmp_path / 'data'
+    data.mkdir()
+    _write_valid_nc(str(data / '10_int.nc'))
+    _write_valid_nc(str(data / '10_atm.nc'))
+    _write_valid_nc(str(data / '32253599p418_int.nc'))
+    _write_valid_nc(str(data / '32253599p418_atm.nc'))
+    _write_corrupt_nc(str(data / '32253599_atm.nc'))
+    _write_valid_nc(str(data / '32257599p418_int.nc'))
+    (data / 'notes_atm.nc').write_bytes(b'x')
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, t_row]))
+
+    assert dropped == []
+    assert out['Time'].tolist() == [10.0, t_row]
+    assert sorted(p.name for p in data.iterdir()) == [
+        '10_atm.nc',
+        '10_int.nc',
+        '32253599_atm.nc.incomplete',
+        '32253599p418_atm.nc',
+        '32253599p418_int.nc',
+        '32257599p418_int.nc',
+        'notes_atm.nc',
+    ]
+
+
+def test_select_resumable_snapshot_quarantines_orphans_after_a_dropped_row(tmp_path):
+    """When the last row is dropped (truncated atmosphere), its readable half is deleted, its
+    truncated half and an unreadable file further on are moved aside, measured from the row
+    that is kept."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    assert dropped == [30]
+    assert out['Time'].tolist() == [10.0, 20.0]
+    assert not (data / '30_atm.nc').exists() and not (data / '30_int.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert not (data / '30_int.nc.incomplete').exists()
+    assert (data / '35_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+
+
+def test_resume_atmosphere_file_for_the_repeated_step_is_not_the_truncated_one(tmp_path):
+    """After the selector, the atmosphere file AGNI looks up for the repeated step (the first step
+    after the kept row) does not exist, so init_agni_atmos falls back to a complete file."""
+    from proteus.utils.helper import list_snapshot_times, snapshot_path_for_time
+
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_corrupt_nc(str(data / '24p500_atm.nc'))
+
+    select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert not os.path.exists(snapshot_path_for_time(str(data), 24.5, '_atm.nc'))
+    assert list_snapshot_times(str(data), '_atm.nc') == [10.0, 20.0]
+    latest = snapshot_path_for_time(str(data), 20.0, '_atm.nc')
+    assert _netcdf_readable(latest)
+
+
+def _run_that(fail, suffix='', before=None):
+    """subprocess.run stand-in that raises ``fail`` for a command whose last argument ends in
+    ``suffix`` (every command by default), after calling ``before``; other commands run as
+    usual. It records the timeout it was given."""
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        run.timeout = kwargs.get('timeout')
+        if not cmd[-1].endswith(suffix):
+            return real_run(cmd, *args, **kwargs)
+        if before:
+            before()
+        raise fail
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ('how', 'cause'),
+    [('timeout', 'did not finish'), ('launch', 'could not start'), ('import', 'exited with 1')],
+    ids=['probe_times_out', 'probe_cannot_start', 'probe_cannot_import_netcdf4'],
+)
+def test_a_snapshot_check_that_cannot_answer_stops_the_resume(
+    tmp_path, monkeypatch, how, cause
+):
+    """A check that times out, cannot start its child or ends with another exit code (here a
+    failed import) raises an error that names the file and the cause, instead of reading a
+    good snapshot as unreadable."""
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+    if how == 'timeout':
+        run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120))
+        monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    elif how == 'launch':
+        monkeypatch.setattr(coupler_mod.subprocess, 'run', _run_that(OSError('fork failed')))
+    else:
+        monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', 'import no_such_module_for_the_probe')
+
+    with pytest.raises(coupler_mod.SnapshotCheckError, match=cause) as err:
+        _netcdf_readable(valid)
+    assert valid in str(err.value)
+    if how == 'timeout':
+        assert run.timeout == 120
+        assert 'try again' in str(err.value)
+
+
+def test_a_failed_snapshot_check_moves_and_deletes_nothing(tmp_path, monkeypatch):
+    """When the check of a good row times out, the resume stops; the files of the dropped newer
+    row and the truncated file after the last row keep their names and bytes."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120), '20_atm.nc')
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='20_atm.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_second_quarantine_of_the_same_name_keeps_the_earlier_bytes(tmp_path):
+    """A run that stops twice at the same step leaves a truncated file of the same name twice; the
+    second quarantine takes the next free name, so the bytes of both crashes are kept."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    (data / '30_atm.nc.incomplete.1').write_bytes(b'second crash')
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+
+    select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'first crash'
+    assert (data / '30_atm.nc.incomplete.1').read_bytes() == b'second crash'
+    assert (data / '30_atm.nc.incomplete.2').read_bytes() == b'not a valid netcdf file'
+
+
+def test_a_failed_check_of_an_unprobed_candidate_still_moves_nothing(tmp_path, monkeypatch):
+    """The walk keeps row 20 on 20_int.nc and 20_atm.nc after row 20.5 fails; a check that cannot
+    answer on 20_int.nc, met first when the quarantine asks for its recorded time, stops the
+    resume with every file in place instead of reading the file as belonging to row 20.5."""
+    from netCDF4 import Dataset
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name in ('10_int.nc', '10_atm.nc', '20_atm.nc', '20p500_int.nc'):
+        _write_valid_nc(str(data / name))
+    with Dataset(str(data / '20_int.nc'), 'w') as ds:
+        ds.createVariable('time', 'f8', ())
+        ds.variables['time'].assignValue(20.0)
+    _write_corrupt_nc(str(data / '20p500_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120), '/20_int.nc')
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='20_int.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20.0, 20.5]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_failed_check_in_the_orphan_scan_puts_back_the_dropped_row(tmp_path, monkeypatch):
+    """Row 30 is dropped (truncated atmosphere) and its halves are moved by the walk; a check that
+    cannot answer on the orphan 35_atm.nc puts them back and moves nothing."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120), '35_atm.nc')
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='35_atm.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+_CRASH_NAMES = [
+    n for n in ('SIGABRT', 'SIGSEGV', 'SIGBUS', 'SIGILL', 'SIGFPE') if hasattr(signal, n)
+]
+
+
+@pytest.mark.parametrize(
+    ('sig', 'unreadable'),
+    [(name, True) for name in _CRASH_NAMES] + [('SIGKILL', False), ('SIGTERM', False)],
+)
+def test_only_a_crash_of_the_check_reads_as_unreadable(tmp_path, monkeypatch, sig, unreadable):
+    """A child that aborts or crashes on the file (each crash signal the platform defines) reads
+    it as unreadable; a child killed from outside (out of memory, a scheduler) says nothing about
+    the file, so the resume stops. The child's exit status is given directly: a child that
+    signals itself depends on the signal handling it inherits (an ignored SIGTERM lets it exit
+    0)."""
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+
+    def run(cmd, *args, **kwargs):
+        out = b'snapshot check: netCDF4 imported\n'
+        return subprocess.CompletedProcess(cmd, -getattr(signal, sig), out, b'')
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    if unreadable:
+        try:
+            answer = _netcdf_readable(valid)
+        except coupler_mod.SnapshotCheckError as exc:
+            pytest.fail(f'a crash on the file gave no answer: {exc}')
+        assert answer is False
+    else:
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='signal'):
+            _netcdf_readable(valid)
+
+
+@pytest.mark.parametrize(
+    ('printed', 'readable'),
+    [
+        (b'', None),
+        (b'snapshot check: netCDF4 imported\n', False),
+        (b'snapshot check: netCDF4 imported\nsnapshot check: file opened\n', True),
+    ],
+    ids=['before_the_import', 'while_opening', 'after_the_open'],
+)
+def test_the_lines_of_an_aborted_check_decide_the_answer(
+    tmp_path, monkeypatch, printed, readable
+):
+    """A check child that aborts (SIGABRT) after a clean open has read the file, one that aborts
+    after the import only reads it as unreadable, and one that printed nothing gives no answer,
+    so the resume stops."""
+
+    def run(cmd, *args, **kwargs):
+        return subprocess.CompletedProcess(cmd, -signal.SIGABRT, printed, b'')
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+    if readable is None:
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='before netCDF4 was imported'):
+            _netcdf_readable(valid)
+    else:
+        assert _netcdf_readable(valid) is readable
+
+
+@pytest.mark.parametrize(
+    't_row', [32253599.41785314, 32253599.40041], ids=['rounds_up', 'rounds_down']
+)
+def test_an_unreadable_file_under_a_kept_row_name_is_moved_aside(tmp_path, caplog, t_row):
+    """An unreadable atmosphere file under the kept row's own sub-year name is moved aside whether
+    the name rounds up or down from the row time, with the kept-row-name warning; the readable
+    whole-year files keep the row."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    sub = format_subyear_time(t_row)
+    for name in ('10_int.nc', '10_atm.nc', '32253599_atm.nc', f'{sub}_int.nc'):
+        _write_valid_nc(str(data / name))
+    _write_corrupt_nc(str(data / f'{sub}_atm.nc'))
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+        out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, t_row]))
+
+    assert (dropped, out['Time'].tolist()) == ([], [10.0, t_row])
+    assert not (data / f'{sub}_atm.nc').exists()
+    assert (data / f'{sub}_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    moved = [r.getMessage() for r in caplog.records if 'moved the unreadable' in r.getMessage()]
+    assert len(moved) == 1
+    assert 'written under a name of the kept row' in moved[0]
+    assert 'after the kept row' not in moved[0]
+
+
+def test_an_interrupt_during_the_walk_puts_back_the_dropped_row(tmp_path, monkeypatch):
+    """A Ctrl-C while the walk checks an older row, after it moved the halves of a dropped newer
+    row aside, puts those halves back before the interrupt propagates."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    monkeypatch.setattr(
+        coupler_mod.subprocess, 'run', _run_that(KeyboardInterrupt(), '20_int.nc')
+    )
+    with pytest.raises(KeyboardInterrupt):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_dropped_row_keeps_an_earlier_quarantined_file_and_its_unreadable_half(tmp_path):
+    """A resume that drops row 30 meets a 30_atm.nc.incomplete kept by an earlier resume. The
+    walk moves the row's halves to free names, keeps the unreadable interior half with its
+    bytes and deletes only the readable atmosphere half; the earlier file is untouched."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_valid_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    assert (dropped, out['Time'].tolist()) == ([30], [10.0, 20.0])
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'first crash'
+    assert (data / '30_int.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert sorted(p.name for p in data.glob('30*')) == [
+        '30_atm.nc.incomplete',
+        '30_int.nc.incomplete',
+    ]
+
+
+def test_a_failed_selection_keeps_an_earlier_quarantined_file(tmp_path):
+    """With no resumable row the walk puts back what it moved; a 30_atm.nc.incomplete kept by an
+    earlier resume keeps its bytes, and both halves of row 30 are back under their names."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_valid_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+
+    with pytest.raises(RuntimeError, match='No complete'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([30]))
+
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_rollback_does_not_overwrite_a_file_that_took_the_original_name(
+    tmp_path, monkeypatch, caplog
+):
+    """The walk moved the halves of row 30 aside; a check that cannot answer on the orphan
+    35_atm.nc rolls back after a new 30_int.nc appeared. The rollback leaves the new file and
+    keeps the moved one under its .incomplete name, so no bytes are lost."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+
+    def write_meanwhile():
+        (data / '30_int.nc').write_bytes(b'written meanwhile')
+
+    run = _run_that(
+        subprocess.TimeoutExpired(cmd='python', timeout=120), '35_atm.nc', write_meanwhile
+    )
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='35_atm.nc'):
+            select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    warning = 'Resume: 30_int.nc exists again; kept the moved file as 30_int.nc.incomplete'
+    assert warning in [r.getMessage() for r in caplog.records]
+    assert (data / '30_int.nc').read_bytes() == b'written meanwhile'
+    assert (data / '30_int.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert _netcdf_readable(str(data / '30_atm.nc'))
+    assert (data / '35_atm.nc').read_bytes() == b'not a valid netcdf file'
+
+
+def test_a_rewritten_snapshot_is_checked_again(
+    tmp_path, monkeypatch, _snapshot_check_in_process
+):
+    """The check result is cached per file version. A second check of the same version takes the
+    cached answer; a file rewritten in place with garbage of the same size, inode and
+    modification time, whose status-change time differs by 1 ns, is checked again."""
+    path = _write_valid_nc(str(tmp_path / '30_atm.nc'))
+    real_stat = os.stat
+    first = real_stat(path)
+    assert _netcdf_readable(path) is True
+    probe = _snapshot_check_in_process.last
+    assert _netcdf_readable(path) is True
+    assert _snapshot_check_in_process.last is probe
+    with open(path, 'wb') as fh:
+        fh.write(b'x' * first.st_size)
+
+    def stat(p, *args, **kwargs):
+        st = real_stat(p, *args, **kwargs)
+        if str(p) != path:
+            return st
+        return types.SimpleNamespace(
+            st_mode=st.st_mode,
+            st_size=first.st_size,
+            st_mtime_ns=first.st_mtime_ns,
+            st_ctime_ns=first.st_ctime_ns + 1,
+            st_ino=first.st_ino,
+        )
+
+    monkeypatch.setattr(coupler_mod.os, 'stat', stat)
+    assert _netcdf_readable(path) is False
+
+
+def test_the_resume_warnings_name_why_each_file_moved(tmp_path, caplog):
+    """Row 30 is dropped: its readable interior half is deleted (one info line) and its
+    truncated atmosphere half is kept with the dropped-row warning; the truncated 35_atm.nc
+    after the kept row gets the after-the-kept-row warning."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+
+    with caplog.at_level(logging.INFO, logger='fwl.proteus.utils.coupler'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    text = [r.getMessage() for r in caplog.records if 'Resume:' in r.getMessage()]
+    assert (
+        'Resume: kept the unreadable snapshot 30_atm.nc of a dropped row as 30_atm.nc.incomplete'
+        in text
+    )
+    assert 'Resume: deleted 1 readable snapshot file(s) of the dropped rows' in text
+    after = [m for m in text if m.startswith('Resume: moved the unreadable snapshot 35_atm.nc')]
+    assert len(after) == 1
+    assert 'written after the kept row' in after[0]
+    assert 'under a name of the kept row' not in after[0]
+
+
+@pytest.mark.parametrize(
+    ('module', 'suffix'),
+    [
+        ('aragog', '_int.nc'),
+        ('spider', '.json'),
+        ('SPIDER', '.json'),
+        ('dummy', None),
+        (' Dummy ', None),
+        ('boundary', None),
+        ('unknown_module', '_int.nc'),
+    ],
+)
+def test_interior_snapshot_suffix_of_each_module(module, suffix):
+    """Each interior module maps to its snapshot suffix, whatever the case and spaces of the
+    name; the dummy and boundary interiors write none and an unknown name takes Aragog's. The
+    candidate names of a row carry that suffix."""
+    assert coupler_mod._interior_snapshot_suffix(module) == suffix
+    netcdf = ['10p000_int.nc', '10.000_int.nc', '10_int.nc']
+    expected = {None: [], '.json': ['10.json'], '_int.nc': netcdf}[suffix]
+    assert coupler_mod._interior_snapshot_names(10.0, module) == expected
+
+
+@pytest.mark.parametrize(
+    ('stderr', 'tail'),
+    [
+        ('first line\nthe real error\n\n', 'exited with 5: the real error'),
+        ('', 'exited with 5'),
+    ],
+    ids=['last_line_with_text', 'no_stderr'],
+)
+def test_a_failed_check_names_the_last_error_line_of_the_child(
+    tmp_path, monkeypatch, stderr, tail
+):
+    """A check child that exits with an unexpected code is reported with the last line of its
+    error output that holds text, and with nothing after the code when it printed none."""
+    probe = f'import sys\nsys.stderr.write({stderr!r})\nsys.exit(5)\n'
+    monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', probe)
+    with pytest.raises(coupler_mod.SnapshotCheckError) as err:
+        _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc')))
+    assert str(err.value).endswith(tail)
+
+
+def test_a_replaced_snapshot_with_the_same_times_is_checked_again(tmp_path, monkeypatch):
+    """A file replaced by another one (a new inode) with the same size, modification and status
+    times is checked again instead of taking the cached answer of the earlier file."""
+    path = _write_valid_nc(str(tmp_path / '30_atm.nc'))
+    real_stat = os.stat
+    first = real_stat(path)
+    assert _netcdf_readable(path) is True
+    with open(path, 'wb') as fh:
+        fh.write(b'x' * first.st_size)
+
+    def stat(p, *args, **kwargs):
+        st = real_stat(p, *args, **kwargs)
+        if str(p) != path:
+            return st
+        return types.SimpleNamespace(
+            st_mode=st.st_mode,
+            st_size=first.st_size,
+            st_mtime_ns=first.st_mtime_ns,
+            st_ctime_ns=first.st_ctime_ns,
+            st_ino=first.st_ino + 1,
+        )
+
+    monkeypatch.setattr(coupler_mod.os, 'stat', stat)
+    assert _netcdf_readable(path) is False
+
+
+@pytest.mark.parametrize(
+    ('module', 'locked_name'),
+    [('aragog', '20_atm.nc'), ('spider', '20.json')],
+    ids=['netcdf_snapshot', 'spider_json'],
+)
+def test_a_file_the_system_refuses_to_read_stops_the_resume(tmp_path, module, locked_name):
+    """A complete snapshot that the run may not read (a permission error, a positive errno) says
+    nothing about its content, for a netCDF file and for SPIDER's JSON: the check and the
+    recorded-time lookup raise instead of reading it as unreadable, so the resume stops with
+    every file in place instead of dropping the row and deleting its readable other half."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20):
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+        if module == 'spider':
+            (data / f'{t}.json').write_text(json.dumps({'time_years': float(t)}))
+        else:
+            _write_valid_nc(str(data / f'{t}_int.nc'))
+    locked = data / locked_name
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip('this user or file system reads a file of mode 0')
+        for check in (_snapshot_readable, _snapshot_time):
+            with pytest.raises(coupler_mod.SnapshotCheckError, match='Permission denied'):
+                check(str(locked))
+        with pytest.raises(coupler_mod.SnapshotCheckError, match=locked_name):
+            select_resumable_snapshot(
+                str(tmp_path), _hf_times([10, 20]), interior_module=module
+            )
+    finally:
+        locked.chmod(0o644)
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(tmp_path):
+    """A run folder named run[1] (a glob character class) holds a truncated atmosphere file after
+    the kept row; the scan finds it and moves it aside like in any other folder."""
+    root = tmp_path / 'run[1]'
+    root.mkdir()
+    data = _snapshot_dir(root, (10, 20))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+
+    select_resumable_snapshot(str(root), _hf_times([10, 20]))
+
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+
+
+def _check_with_stub(monkeypatch, tmp_path, exc):
+    """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub."""
+    dataset = MagicMock(side_effect=exc)
+    monkeypatch.setitem(sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=dataset))
+    (tmp_path / '30_atm.nc').write_bytes(b'x')
+    return dataset
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [
+        OSError(-101, 'NetCDF: HDF error'),
+        OSError(-51, 'NetCDF: Unknown file format'),
+        OSError('no errno'),
+        RuntimeError('NetCDF: Not a valid ID'),
+        ValueError('bad header'),
+        UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte'),
+    ],
+    ids=[
+        'hdf5_error',
+        'unknown_format',
+        'oserror_without_errno',
+        'netcdf_runtime',
+        'value',
+        'name_in_the_file_does_not_decode',
+    ],
+)
+def test_the_check_script_reads_a_file_error_as_unreadable(
+    monkeypatch, tmp_path, _snapshot_check_in_process, exc
+):
+    """An error netCDF4 raises for the content of a file (a negative or no errno, a RuntimeError
+    or ValueError, a name in the file that does not decode) ends the check script with the
+    unreadable exit code, after the import line and without the open line."""
+    dataset = _check_with_stub(monkeypatch, tmp_path, exc)
+    try:
+        answer = _netcdf_readable(str(tmp_path / '30_atm.nc'))
+    except coupler_mod.SnapshotCheckError as err:
+        pytest.fail(f'a content error gave no answer: {err}')
+    assert answer is False
+    dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
+
+
+def test_the_check_script_prints_both_lines_after_a_clean_open(
+    monkeypatch, tmp_path, _snapshot_check_in_process
+):
+    """A file that opens and closes cleanly ends the check script with exit 0 after the import
+    line and the open line, in that order."""
+    _check_with_stub(monkeypatch, tmp_path, None)
+    assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is True
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED]
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [
+        OSError(errno.EACCES, 'Permission denied'),
+        MemoryError(),
+        UnicodeEncodeError('utf-8', 'x', 0, 1, 'surrogates not allowed'),
+        RecursionError('maximum recursion depth exceeded'),
+        KeyError('x'),
+    ],
+    ids=['permission', 'memory', 'path_encoding', 'recursion', 'other'],
+)
+def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(
+    monkeypatch, tmp_path, _snapshot_check_in_process, exc
+):
+    """A system refusal, a lack of memory, a path that does not encode, a recursion error or
+    any other error says nothing about the content of the file: the check script raises it
+    (exit 1 with the error named, so the resume stops) instead of reading the file as
+    unreadable."""
+    dataset = _check_with_stub(monkeypatch, tmp_path, exc)
+    with pytest.raises(
+        coupler_mod.SnapshotCheckError, match=f'exited with 1: {type(exc).__name__}'
+    ):
+        _netcdf_readable(str(tmp_path / '30_atm.nc'))
+    dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
+
+
+def test_an_interior_file_of_a_dropped_row_does_not_back_an_earlier_row(tmp_path):
+    """Rows 20.0001 and 20.0004 share the interior name 20p000_int.nc (no recorded time); the
+    atmosphere file 20p000_atm.nc records 20.0001, so row 20.0004 is dropped and takes the
+    interior file with it. Row 20.0001 may not keep that file, which is deleted with the
+    dropped row; the resume goes back to row 10 and its files stay."""
+    data = _snapshot_dir(tmp_path, (10,))
+    _write_valid_nc(str(data / '20p000_int.nc'))
+    _write_timed_nc(str(data / '20p000_atm.nc'), 20.0001)
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20.0001, 20.0004]))
+
+    assert (out['Time'].tolist(), dropped) == ([10.0], [20, 20])
+    assert sorted(p.name for p in data.iterdir()) == ['10_atm.nc', '10_int.nc']
+
+
+def _fault_scene(root):
+    """Rows 10, 20 and 30 in ``root``: row 30 holds a readable interior and a truncated
+    atmosphere half and keeps a 30_atm.nc.incomplete of an earlier resume, a truncated
+    35_atm.nc follows, and rows 20 and 30 have a Zalmoxis structure copy."""
+    root.mkdir()
+    data = _snapshot_dir(root, (10, 20))
+    (data / '20p000_zalmoxis.dat').write_bytes(b'kept structure')
+    (data / '30p000_zalmoxis.dat').write_bytes(b'dropped structure')
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    return data
+
+
+def _files(data):
+    """Name and bytes of each file in ``data``."""
+    return {p.name: p.read_bytes() for p in data.iterdir()}
+
+
+def _resume_counting(monkeypatch, root, name, calls=(), after=False):
+    """Resume ``root`` with ``coupler_mod.<name>`` failing on the given call numbers (from 1):
+    an OSError instead of the call, or with ``after`` the call and then a KeyboardInterrupt.
+    Return the stand-in, which counts the calls."""
+    module = coupler_mod.os if name == 'replace' else coupler_mod
+    real = getattr(module, name)
+
+    def fake(*args, **kwargs):
+        fake.n += 1
+        if fake.n not in calls:
+            return real(*args, **kwargs)
+        if after:
+            real(*args, **kwargs)
+            raise KeyboardInterrupt
+        raise OSError(errno.EIO, f'injected fault at call {fake.n}')
+
+    fake.n = 0
+    with monkeypatch.context() as m:
+        m.setattr(module, name, fake)
+        select_resumable_snapshot(str(root), _hf_times([10, 20, 30]))
+    return fake
+
+
+@pytest.mark.parametrize('after', [False, True], ids=['rename_fails', 'interrupt_after_rename'])
+def test_a_rename_fault_at_any_point_of_the_resume_leaves_the_start_state(
+    tmp_path, monkeypatch, caplog, after
+):
+    """A rename that fails at any point of the walk or of the moves after the kept row (a full
+    disk), or an interrupt just after a rename, stops the resume with every file under its
+    first name and bytes: the renames before it, and the one done, are put back and nothing is
+    deleted."""
+    renames = _resume_counting(monkeypatch, _fault_scene(tmp_path / 'ref').parent, 'replace').n
+    assert renames >= 2  # 30_atm.nc in the walk and the orphan 35_atm.nc
+
+    for k in range(1, renames + 1):
+        data = _fault_scene(tmp_path / f'k{k}')
+        start = _files(data)
+        fault = pytest.raises(OSError, match=f'injected fault at call {k}$')
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+            with pytest.raises(KeyboardInterrupt) if after else fault:
+                _resume_counting(monkeypatch, data.parent, 'replace', {k}, after)
+        assert _files(data) == start, f'fault at rename {k} of {renames}'
+        assert not [r.getMessage() for r in caplog.records if 'Resume:' in r.getMessage()]
+
+
+def test_a_failed_rename_back_keeps_the_file_under_its_incomplete_name(
+    tmp_path, monkeypatch, caplog
+):
+    """A rename fault starts the put-back; when a rename back fails as well, that file keeps its
+    .incomplete name and bytes with a warning, the other files go back and the first fault is
+    raised."""
+    renames = _resume_counting(monkeypatch, _fault_scene(tmp_path / 'ref').parent, 'replace').n
+    cases = [(k, j) for k in range(2, renames + 1) for j in range(k + 1, 2 * k)]
+    assert cases
+
+    for k, j in cases:
+        data = _fault_scene(tmp_path / f'k{k}j{j}')
+        start = _files(data)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+            with pytest.raises(OSError, match=f'injected fault at call {k}$'):
+                _resume_counting(monkeypatch, data.parent, 'replace', {k, j})
+        after = _files(data)
+        stuck = [n for n in start if n not in after]
+        assert len(stuck) == 1, (k, j, stuck)
+        kept = [n for n in after if n not in start]
+        assert len(kept) == 1 and kept[0].startswith(stuck[0] + '.incomplete')
+        assert after[kept[0]] == start[stuck[0]]
+        assert any('could not put back' in r.getMessage() for r in caplog.records)
+
+
+def test_a_delete_fault_leaves_a_state_a_second_resume_completes(tmp_path, monkeypatch):
+    """A delete that fails at any point leaves the kept rows and every unreadable file untouched,
+    and a second resume without a fault ends in the same folder as one clean resume."""
+    clean = _fault_scene(tmp_path / 'ref')
+    deletes = _resume_counting(monkeypatch, clean.parent, 'safe_rm').n
+    end = _files(clean)
+    assert deletes >= 2  # the readable 30_int.nc and 30p000_zalmoxis.dat
+
+    for k in range(1, deletes + 1):
+        data = _fault_scene(tmp_path / f'k{k}')
+        start = _files(data)
+        with pytest.raises(OSError, match=f'injected fault at call {k}$'):
+            _resume_counting(monkeypatch, data.parent, 'safe_rm', {k})
+        after = _files(data)
+        for name in ('10_int.nc', '10_atm.nc', '20_int.nc', '20_atm.nc', '20p000_zalmoxis.dat'):
+            assert after[name] == start[name], (k, name)
+        for name in ('30_atm.nc', '30_atm.nc.incomplete', '35_atm.nc'):
+            held = [after[n] for n in after if n == name or n.startswith(name + '.incomplete')]
+            assert start[name] in held, (k, name)
+
+        _resume_counting(monkeypatch, data.parent, 'safe_rm')
+        assert _files(data) == end, f'fault at delete {k} of {deletes}'
+
+
+def test_the_check_child_runs_without_hdf5_file_locking(
+    tmp_path, monkeypatch, _snapshot_check_in_process
+):
+    """The check child gets the environment of the run with HDF5 file locking off, also when the
+    run sets locking on, so a complete file that another process holds open is read, not refused
+    as unreadable."""
+    monkeypatch.setenv('HDF5_USE_FILE_LOCKING', 'TRUE')
+    monkeypatch.setenv('PROTEUS_TEST_MARKER', 'kept')
+    assert _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc'))) is True
+    assert _snapshot_check_in_process.env == {**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'}
+    assert _snapshot_check_in_process.env['PROTEUS_TEST_MARKER'] == 'kept'
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [FileNotFoundError(errno.ENOENT, 'gone'), OSError(errno.ESTALE, 'stale file handle')],
+    ids=['vanished', 'stale_mount'],
+)
+def test_a_snapshot_whose_stat_fails_gives_no_answer(tmp_path, monkeypatch, exc):
+    """A file that passes the existence test but whose stat fails (removed meanwhile, a stale
+    network mount) gives no answer: the check raises SnapshotCheckError naming the file."""
+    path = str(tmp_path / '30_atm.nc')
+    monkeypatch.setattr(coupler_mod.os.path, 'isfile', lambda p: True)
+    monkeypatch.setattr(coupler_mod.os, 'stat', MagicMock(side_effect=exc))
+    try:
+        _netcdf_readable(path)
+    except coupler_mod.SnapshotCheckError as err:
+        assert path in str(err)
+    except OSError as err:
+        pytest.fail(f'the stat failure left the check as a raw OSError: {err!r}')
+    else:
+        pytest.fail('the check answered for a file it could not stat')
+
+
+def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path, monkeypatch):
+    """A file the check child reads but this process cannot open (another process holds an HDF5
+    lock on it) gives no answer when its recorded time is read, instead of counting as a file
+    that records no time and so belongs to any row."""
+    path = str(tmp_path / '100_int.nc')
+    monkeypatch.setattr(coupler_mod, '_netcdf_readable', lambda p: True)
+    monkeypatch.setattr(
+        'netCDF4.Dataset', MagicMock(side_effect=OSError(-101, 'NetCDF: HDF error'))
+    )
+    try:
+        recorded = _snapshot_time(path)
+    except coupler_mod.SnapshotCheckError as err:
+        assert path in str(err)
+    else:
+        pytest.fail(f'the failed open read as a recorded time of {recorded!r}')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'kept_time', 'kept_name', 'later'),
+    [
+        ('aragog', 2.0006, '2p001_int.nc', '2p999_int.nc'),
+        ('spider', 1000.6, '1001.json', '1002.json'),
+    ],
+)
+def test_set_aside_keeps_the_kept_row_and_names_without_a_time(
+    tmp_path, module, kept_time, kept_name, later
+):
+    """A kept-row name that rounds above the kept time stays, a later snapshot moves to the
+    first free .incomplete name, and names without a finite time stay."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    suffix = '_int.nc' if module == 'aragog' else '.json'
+    others = [f'inf{suffix}', f'nan{suffix}', f'recent{suffix}', later + '.incomplete']
+    for name in [kept_name, later, *others]:
+        (tmp_path / name).write_text(name)
+    set_aside_interior_after(str(tmp_path), kept_time, module)
+    moved = later + '.incomplete.1'
+    assert sorted(os.listdir(tmp_path)) == sorted([kept_name, *others, moved])
+    assert (tmp_path / moved).read_text() == later
+
+
+@pytest.mark.unit
+def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
+    """The dummy interior writes no snapshot, so nothing is moved."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    (tmp_path / '5_int.nc').write_text('x')
+    set_aside_interior_after(str(tmp_path), 1.0, 'dummy')
+    assert os.listdir(tmp_path) == ['5_int.nc']
+    assert (tmp_path / '5_int.nc').read_text() == 'x'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'rows', 'snaps', 'kept'),
+    [
+        ('aragog', (1.0, 2.0), (1.0, 2.0), 2.0),
+        ('aragog', (1.0, 2.0), (1.0,), 1.0),
+        ('spider', (1.2, 2.2), (1.2, 2.2), 1.2),
+    ],
+)
+def test_a_run_stopped_with_status_19_resumes_from_a_row_with_a_snapshot(
+    tmp_path, monkeypatch, module, rows, snaps, kept
+):
+    """After the status 19 stop of the step at 2.4 yr, the resume walk keeps the last row with
+    a snapshot of its own time. With Aragog the snapshot of the dropped step is moved aside:
+    the last row is kept, or the row before when the last row wrote no interior snapshot.
+    With SPIDER the dropped step wrote over 2.json, so the row before is kept."""
+    import proteus.utils.terminate as terminate
+    from proteus.outgas.common import OxygenTraceSpent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (*snaps, 2.4):
+        if module == 'aragog':
+            _write_timed_nc(str(data / (format_subyear_time(t) + '_int.nc')), t)
+        else:
+            _write_spider_json(str(data / ('%.0f.json' % t)), t)
+    for t in rows:
+        _write_valid_nc(str(data / (format_subyear_time(t) + '_atm.nc')))
+    handler = types.SimpleNamespace(
+        config=types.SimpleNamespace(interior_energetics=types.SimpleNamespace(module=module)),
+        hf_all=_hf_times(rows),
+        hf_row={'Time': 2.4},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', lambda *a: None)
+    terminate.stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    out, _ = select_resumable_snapshot(str(tmp_path), handler.hf_all, interior_module=module)
+    assert out.iloc[-1]['Time'] == kept
+    assert (module == 'aragog') == (data / '2p400_int.nc.incomplete').exists()
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
+    """A row with gravity = G M_int / R_int^2 passes, and so does the all-zero row before the IC."""
+    from proteus.utils.constants import M_earth, R_earth, const_G
+    from proteus.utils.coupler import ZeroHelpfileRow, assert_gravity_follows_mass
+
+    row = {'M_int': M_earth, 'R_int': R_earth, 'gravity': const_G * M_earth / R_earth**2}
+    assert assert_gravity_follows_mass(row) is None
+    assert assert_gravity_follows_mass({**row, 'gravity': row['gravity'] * (1 + 5e-10)}) is None
+    assert 9.6 < row['gravity'] < 10.0  # Earth scale, not a vacuous pass
+    zero = ZeroHelpfileRow()
+    assert (zero['gravity'], zero['M_int'], zero['R_int']) == (0.0, 0.0, 0.0)
+    assert assert_gravity_follows_mass(zero) is None
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'field, factor',
+    [
+        ('gravity', 1 + 6.7e-4),
+        ('gravity', 1 + 2e-9),
+        ('gravity', float('nan')),
+        ('gravity', float('inf')),
+        ('M_int', float('nan')),
+        ('M_int', float('inf')),
+        ('gravity+M_int', float('inf')),
+        ('R_int', 0.0),
+        ('gravity', -1.0),
+    ],
+    ids=[
+        'lagging_mass',
+        'just_above_tolerance',
+        'nan_gravity',
+        'inf_gravity',
+        'nan_mass',
+        'inf_mass',
+        'inf_gravity_and_mass',
+        'zero_radius',
+        'sign',
+    ],
+)
+def test_gravity_check_rejects_a_column_that_does_not_follow_mass_or_radius(field, factor):
+    """A column off by 6.7e-4 (the mass step of the run_interior gravity test), a non-finite
+    gravity or mass, both infinite, a zero radius or a flipped sign raises and names the
+    three values."""
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    M, R = 5.97e24, 6.371e6
+    row = {'M_int': M, 'R_int': R, 'gravity': const_G * M / R**2}
+    for name in field.split('+'):
+        row[name] *= factor
+    with pytest.raises(RuntimeError, match='without update_gravity') as err:
+        assert_gravity_follows_mass(row)
+    assert f'R_int={row["R_int"]!r}' in str(err.value)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_gravity_check_tolerance_separates_round_off_from_a_lag():
+    """Hypothesis over planets of 0.01 to 20 Earth masses and 0.2 to 4 Earth radii: a relative
+    error of the column up to 1e-10 passes, one of 1e-8 or more raises."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    seen = {'passed': 0, 'raised': 0}
+
+    @settings(max_examples=200, deadline=None)
+    @given(
+        m=st.floats(6e22, 1.2e26),
+        r=st.floats(1.3e6, 2.6e7),
+        small=st.floats(-1e-10, 1e-10),
+        big=st.floats(1e-8, 1.0),
+        sign=st.sampled_from([-1.0, 1.0]),
+    )
+    def _check(m, r, small, big, sign):
+        g = const_G * m / r**2
+        assert_gravity_follows_mass({'M_int': m, 'R_int': r, 'gravity': g * (1 + small)})
+        seen['passed'] += 1
+        with pytest.raises(RuntimeError):
+            assert_gravity_follows_mass(
+                {'M_int': m, 'R_int': r, 'gravity': g * (1 + sign * big)}
+            )
+        seen['raised'] += 1
+
+    _check()
+    assert seen['passed'] == seen['raised']
+    assert seen['passed'] >= 50  # Hypothesis ran the examples, not a vacuous pass
+
+
+def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory):
+    """A resumed run reads <E>_kg_floor_deleted and esc_kg_floor_deleted back from its
+    helpfile; a helpfile written before the columns resumes with them at 0."""
+    pytest.importorskip('hypothesis')
+    import pandas as pd
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, ZeroHelpfileRow
+
+    @settings(max_examples=40, deadline=None, derandomize=True)
+    @given(booked=st.floats(min_value=0.0, max_value=1e22), older=st.booleans())
+    @example(booked=0.0, older=False)
+    @example(booked=9.201782685508326e15, older=True)
+    def check(booked, older):
+        out = tmp_path_factory.mktemp('resume')
+        row = ZeroHelpfileRow()
+        row['O_kg_floor_deleted'] = row['S_kg_floor_deleted'] = booked
+        row['esc_kg_floor_deleted'] = 2.0 * booked
+        if older:
+            for e in 'HOCNS':
+                del row[f'{e}_kg_floor_deleted']
+            del row['esc_kg_floor_deleted']
+        pd.DataFrame([row]).to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
+
+        loaded = ReadHelpfileFromCSV(str(out)).iloc[-1]
+        expect = 0.0 if older else booked
+        assert loaded['O_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+        assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+        assert loaded['H_kg_floor_deleted'] == 0.0
+        assert loaded['esc_kg_floor_deleted'] == pytest.approx(2.0 * expect, rel=1e-15, abs=0.0)
+        assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())
+
+    check()
+
+
+@pytest.mark.unit
+def test_a_file_at_the_kept_time_stays(tmp_path):
+    """set_aside_after moves only files after the kept time; one at that time stays, also
+    when it is not among the kept names."""
+    from proteus.utils.coupler import set_aside_after
+
+    for t in (2, 3):
+        (tmp_path / f'{t}.sflux').write_text(str(t))
+    set_aside_after(str(tmp_path), 2.0, '.sflux')
+    assert sorted(f.name for f in tmp_path.iterdir()) == ['2.sflux', '3.sflux.incomplete']
+    assert (tmp_path / '2.sflux').read_text() == '2'
+
+
+@pytest.mark.parametrize('key', ['dt_hysteresis_remaining', 'escape_dt_limit'])
+def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
+    """An absent controller column starts at zero on every possible resume row."""
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    row = ZeroHelpfileRow()
+    row.pop(key, None)
+    pd.DataFrame([row, row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    with caplog.at_level(logging.WARNING):
+        loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded[key].tolist() == [0, 0]
+    assert len([r for r in caplog.records if key in r.getMessage()]) == 1

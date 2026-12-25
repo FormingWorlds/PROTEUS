@@ -1,21 +1,10 @@
-# PROTEUS data manifest -- explicit version pins for the datasets CI caches.
-#
-# The CI composite action (.github/actions/setup-proteus/action.yml) hashes
-# this file together with src/proteus/data/proteus_manifest.toml (the fwl-io
-# dataset pins) to key the FWL_DATA cache. The cache invalidates when either
-# descriptor changes; CI runs that change neither reuse the previously cached
-# FWL_DATA tree.
-#
-# Bump a version string in this file when:
-#   * a new dataset becomes a hard requirement of a tier the CI runs;
-#   * an existing dataset gets re-released with breaking changes;
-#   * the loader code in src/proteus/utils/data.py starts pulling a new file.
-#
-# After bumping, the next CI run will full-download the affected datasets.
-# Subsequent runs will hit the cache again.
+# The FWL_DATA cache key includes hashes of this file and
+# src/proteus/data/proteus_manifest.toml plus the shared dataset pins
+# from the installed fwl-io package.
 
-# Bump this top-level version string when you want a hard cache reset
-# (any change to it busts every keyed entry).
+# Update the dataset versions when CI requires new files or a release
+# changes the file format. Change schema_version to request a new key
+# for all datasets. A prefix match can still supply files from another key.
 schema_version: 1
 
 datasets:
@@ -23,8 +12,15 @@ datasets:
   spectral_files:
     family: Dayspring
     bands: ["16", "48"]
+  # Default file and the high-resolution file that the full-data step fetches through input/all_options.toml.
+  spectral_files_default:
+    family: Proudspire
+    bands: ["64", "2048"]
   stellar_spectra:
     folders: ["solar", "muscles"]
+  # PHOENIX grid for input/all_options.toml; the setup step keeps only this Teff [K] / log g window.
+  stellar_spectra_phoenix:
+    window: Teff5000-6600_logg4.0-5.0
 
   # ARAGOG lookup tables (~50 MB compressed).
   interior_lookuptables:
@@ -49,3 +45,6 @@ datasets:
   # eos_dir is configured (the standard fallback path).
   eos_dynamic:
     version: WolfBower2018_MgSiO3
+  # PALEOS EoS tables, fetched through fwl-io (record pins in its shared manifest).
+  paleos_eos:
+    version: 2.0.0

@@ -21,8 +21,7 @@ Integration-tier scope:
 - Escape module enum is pinned as ``{None, 'dummy', 'zephyrus',
   'boreas'}`` so a regression that silently added a fifth backend
   surfaces here.
-- Atmodeller's ``solver_mode`` enum is pinned as ``{'robust',
-  'basic'}``. ``solver_max_steps`` and ``solver_multistart``
+- Atmodeller's ``solver_max_steps`` and ``solver_multistart``
   enforce ``gt(0)`` with the boundary round-trip at the minimum
   accepted integer.
 - The ``none_if_none`` converter on both the ``eos_*`` and
@@ -30,7 +29,7 @@ Integration-tier scope:
   'none' coerces to Python None on each family, uppercase
   variants pass through on each family.
 - Field counts on Atmodeller are pinned: 7 ``solubility_*`` and
-  5 ``eos_*``, with the documented name sets.
+  16 ``eos_*``, with the documented name sets.
 - ``Zephyrus.Pxuv`` validator-layer split: field-level ``ge(0)``
   rejects strictly-negative AND round-trips an adjacent-valid
   small-positive value; cross-validator ``valid_zephyrus``
@@ -132,7 +131,7 @@ def test_atmodeller_zephyrus_rejects_dummy_star_at_spada_zephyrus_layer():
     """
     from proteus.config import Config
     from proteus.config._atmos_clim import AtmosClim
-    from proteus.config._escape import Escape
+    from proteus.config._escape import Escape, Zephyrus
     from proteus.config._outgas import Outgas
     from proteus.config._planet import Elements, Planet
     from proteus.config._star import Star, StarDummy
@@ -144,7 +143,7 @@ def test_atmodeller_zephyrus_rejects_dummy_star_at_spada_zephyrus_layer():
         planet=Planet(mass_tot=1.0, elements=Elements(O_mode='ic_chemistry')),
     )
     with pytest.raises(ValueError, match=r'(?i)(MORS|spada)'):
-        Config(escape=Escape(module='zephyrus'), **kwargs)
+        Config(escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')), **kwargs)
     # Selectivity: escape=dummy with same star must construct cleanly.
     cfg_ok = Config(escape=Escape(module='dummy'), **kwargs)
     assert cfg_ok.escape.module == 'dummy'
@@ -162,7 +161,7 @@ def test_atmodeller_zephyrus_rejects_baraffe_tracks_at_spada_zephyrus_layer():
     """
     from proteus.config import Config
     from proteus.config._atmos_clim import AtmosClim
-    from proteus.config._escape import Escape
+    from proteus.config._escape import Escape, Zephyrus
     from proteus.config._outgas import Outgas
     from proteus.config._planet import Elements, Planet
     from proteus.config._star import Mors, Star
@@ -174,10 +173,12 @@ def test_atmodeller_zephyrus_rejects_baraffe_tracks_at_spada_zephyrus_layer():
         planet=Planet(mass_tot=1.0, elements=Elements(O_mode='ic_chemistry')),
     )
     with pytest.raises(ValueError, match=r'(?i)(MORS|spada)'):
-        Config(escape=Escape(module='zephyrus'), **kwargs)
+        Config(escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')), **kwargs)
     # Adjacent-valid: mors+spada with zephyrus must construct cleanly.
     kwargs_spada = {**kwargs, 'star': Star(module='mors', mors=Mors(tracks='spada'))}
-    cfg_ok = Config(escape=Escape(module='zephyrus'), **kwargs_spada)
+    cfg_ok = Config(
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')), **kwargs_spada
+    )
     assert cfg_ok.star.mors.tracks == 'spada'
 
 
@@ -213,28 +214,6 @@ def test_escape_module_enum_pinned_as_set_under_atmodeller_pair():
 # ---------------------------------------------------------------------------
 
 
-def test_atmodeller_solver_mode_enum_pinned_as_set_under_zephyrus_pair():
-    """Pin the ``Atmodeller.solver_mode`` enum as
-    ``{'robust', 'basic'}``. Set equality catches a regression
-    that silently added a third mode while keeping the documented
-    two round-tripping.
-    """
-    import attrs
-
-    from proteus.config._outgas import Atmodeller
-
-    allowed = attrs.fields(Atmodeller).solver_mode.validator.options
-    assert set(allowed) == {'robust', 'basic'}, (
-        f'Atmodeller.solver_mode enum drifted from documented set: {allowed}'
-    )
-    for known in ('robust', 'basic'):
-        a = Atmodeller(solver_mode=known)
-        assert a.solver_mode == known
-    with pytest.raises(ValueError, match=r'(?i)solver_mode'):
-        Atmodeller(solver_mode='turbo')
-    assert Atmodeller().solver_mode == 'robust'
-
-
 def test_atmodeller_solver_step_and_multistart_under_zephyrus_pair():
     """``Atmodeller.solver_max_steps`` and ``solver_multistart``
     use ``gt(0)`` at ``_outgas.py:112-113``.
@@ -242,7 +221,7 @@ def test_atmodeller_solver_step_and_multistart_under_zephyrus_pair():
     Edge: pin BOTH boundaries of the documented accepted range.
     ``=0`` rejects (catches a ``ge(0)`` regression); ``=1`` round-
     trips (catches a ``gt(1)`` regression). Documented defaults
-    (1024, 10) round-trip.
+    (1024, 50) round-trip.
     """
     from proteus.config._outgas import Atmodeller
 
@@ -257,7 +236,7 @@ def test_atmodeller_solver_step_and_multistart_under_zephyrus_pair():
     assert Atmodeller(solver_multistart=1).solver_multistart == 1
     default = Atmodeller()
     assert default.solver_max_steps == 1024
-    assert default.solver_multistart == 10
+    assert default.solver_multistart == 50
 
 
 def test_atmodeller_none_sentinel_case_sensitive_on_eos_and_solubility_families():
@@ -314,15 +293,29 @@ def test_atmodeller_eos_and_solubility_field_counts_under_zephyrus_pair():
         'solubility_CH4',
     }
     assert eos_fields == {
-        'eos_H2O',
-        'eos_CO2',
-        'eos_H2',
-        'eos_CH4',
-        'eos_CO',
+        f'eos_{g}'
+        for g in (
+            'H2O',
+            'CO2',
+            'H2',
+            'CH4',
+            'CO',
+            'N2',
+            'NH3',
+            'S2',
+            'SO2',
+            'H2S',
+            'O2',
+            'He',
+            'Ne',
+            'Ar',
+            'Kr',
+            'Xe',
+        )
     }
     # Count guards in case the set comparison ever loosened.
     assert len(solubility_fields) == 7
-    assert len(eos_fields) == 5
+    assert len(eos_fields) == 16
 
 
 # ---------------------------------------------------------------------------
@@ -397,16 +390,19 @@ def test_zephyrus_efficiency_closed_interval_endpoints_round_trip_under_atmodell
     from proteus.config._escape import Escape, Zephyrus
 
     cfg_zero = Config(
-        escape=Escape(module='zephyrus', zephyrus=Zephyrus(efficiency=0.0)),
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el', efficiency=0.0)),
         **_base_config_kwargs(),
     )
     assert cfg_zero.escape.zephyrus.efficiency == pytest.approx(0.0, abs=1e-12)
     cfg_one = Config(
-        escape=Escape(module='zephyrus', zephyrus=Zephyrus(efficiency=1.0)),
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el', efficiency=1.0)),
         **_base_config_kwargs(),
     )
     assert cfg_one.escape.zephyrus.efficiency == pytest.approx(1.0, rel=1e-12)
-    default_cfg = Config(escape=Escape(module='zephyrus'), **_base_config_kwargs())
+    default_cfg = Config(
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')),
+        **_base_config_kwargs(),
+    )
     assert default_cfg.escape.zephyrus.efficiency == pytest.approx(0.1, rel=1e-12)
 
 

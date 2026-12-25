@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import logging
+import math
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from proteus.config._atmos_clim import valid_agni, valid_p_obs, valid_rayleigh
+from proteus.config._atmos_clim import (
+    Agni,
+    AtmosClim,
+    surf_state_to_int,
+    valid_agni,
+    valid_p_obs,
+    valid_rayleigh,
+    valid_surface_skin,
+)
+from proteus.utils.data import SPECTRAL_FILE_FOLDERS
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -24,6 +37,7 @@ def _make_agni_instance(**kwargs):
         'spectral_group': 'Honeyside',
         'spectral_bands': '64',
         'p_top': 1e-5,
+        'num_levels': 50,
         'p_obs': 1e-3,
     }
     agni_defaults = {
@@ -33,6 +47,7 @@ def _make_agni_instance(**kwargs):
         'rainout': True,
         'spectral_file': None,
         'chemistry': 'none',
+        'load_all_opacities': True,
     }
     parent_overrides = {k: kwargs.pop(k) for k in list(kwargs) if k in parent_defaults}
     parent_defaults.update(parent_overrides)
@@ -341,3 +356,428 @@ def test_surf_state_int_maps_skin_and_rejects_unknown():
     # silent default integer.
     with pytest.raises(ValueError, match='surf_state'):
         AtmosClim.surf_state_int.fget(SimpleNamespace(surf_state='mixed_layer'))
+
+
+# ============================================================================
+# Agni: linesearch and Broyden options
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_agni_ls_default_takes_only_agni_linesearch_methods():
+    """`ls_default` takes each of AGNI's linesearch methods, including 3,
+    the non-monotone Armijo linesearch added in AGNI 1.14.0, and refuses a
+    code AGNI does not have. AGNI would otherwise stop the solve with a
+    configuration error on its first linesearch."""
+    from proteus.config._atmos_clim import Agni
+
+    for method in (0, 1, 2, 3):
+        assert Agni(ls_default=method).ls_default == method
+    # Edges: the codes either side of the valid range.
+    for method in (-1, 4):
+        with pytest.raises(ValueError, match='ls_default'):
+            Agni(ls_default=method)
+
+
+@pytest.mark.unit
+def test_agni_defaults_to_broyden_with_the_armijo_linesearch():
+    """PROTEUS defaults to Broyden jacobian updates with the non-monotone
+    Armijo linesearch, the pairing AGNI intends Broyden for, although AGNI
+    itself defaults to neither. Each can still be turned back."""
+    from proteus.config._atmos_clim import Agni
+
+    defaults = Agni()
+    assert defaults.broyden is True
+    assert defaults.ls_default == 3
+    assert Agni(broyden=False).broyden is False
+
+
+@pytest.mark.unit
+def test_agni_loads_every_opacity_unless_asked_not_to():
+    """`load_all_opacities` defaults to true, AGNI's own default, so a config
+    written before the option existed loads every gas of the spectral file as
+    before. A configured false is kept, and `input/all_options.toml` states the
+    default."""
+    from proteus.config import read_config_object
+    from proteus.config._atmos_clim import Agni
+
+    assert Agni().load_all_opacities is True
+    assert Agni(load_all_opacities=False).load_all_opacities is False
+    root = Path(__file__).parents[2]
+    cfg = read_config_object(root / 'input' / 'all_options.toml')
+    assert cfg.atmos_clim.agni.load_all_opacities is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('chemistry', 'load_all', 'warned'),
+    [
+        (None, False, False),
+        ('eq', False, True),
+        ('eq', True, False),
+    ],
+    ids=[
+        'modelled_gases_without_chemistry',
+        'eq_chemistry_with_modelled_gases_only',
+        'eq_chemistry_with_all_gases',
+    ],
+)
+def test_valid_agni_warns_when_eq_chemistry_makes_load_all_opacities_false_moot(
+    monkeypatch, tmp_path, caplog, chemistry, load_all, warned
+):
+    """With `chemistry = "eq"` FastChem can add any gas of the spectral file, so
+    AGNI loads every opacity. A configured `load_all_opacities = false` is then
+    reported once, at config load, and the config value is left unchanged."""
+    monkeypatch.setenv('FC_DIR', str(tmp_path))
+    instance = _make_agni_instance(chemistry=chemistry, load_all_opacities=load_all)
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.config._atmos_clim'):
+        assert valid_agni(instance, attribute=None, value=None) is None
+    assert instance.agni.load_all_opacities is load_all
+    assert ('load_all_opacities = false has no effect' in caplog.text) is warned
+
+
+# ============================================================================
+# valid_surface_skin: a positive number, or 'saturation' for both with a skin
+# ============================================================================
+
+
+def _skin_instance(surface_d=0.01, surface_k=2.0, surf_state='skin'):
+    """Stand-in for the AtmosClim fields that valid_surface_skin reads."""
+    return SimpleNamespace(surface_d=surface_d, surface_k=surface_k, surf_state=surf_state)
+
+
+@pytest.mark.unit
+def test_valid_surface_skin_accepts_numbers_and_a_saturation_pair():
+    """A positive float or int is accepted for each field, and 'saturation' when both
+    fields hold it with surf_state='skin'."""
+    for name in ('surface_d', 'surface_k'):
+        attribute = SimpleNamespace(name=name)
+        assert valid_surface_skin(_skin_instance(), attribute, 0.01) is None
+        assert valid_surface_skin(_skin_instance(), attribute, 3) is None
+        pair = _skin_instance('saturation', 'saturation')
+        assert valid_surface_skin(pair, attribute, 'saturation') is None
+    # A numeric skin is allowed with any surface state
+    fixed = _skin_instance(surf_state='fixed')
+    assert valid_surface_skin(fixed, SimpleNamespace(name='surface_d'), 1.0e-4) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('value', 'match'),
+    [(0.0, 'positive'), (-0.01, 'positive'), (True, 'positive'), ('bogus', 'positive')],
+    ids=['zero-thickness', 'negative-thickness', 'boolean', 'unknown-string'],
+)
+def test_valid_surface_skin_rejects_a_non_positive_or_non_numeric_value(value, match):
+    """Zero, a negative value, a boolean (which would pass `> 0`) and any other string
+    are refused for the skin thickness."""
+    attribute = SimpleNamespace(name='surface_d')
+    with pytest.raises(ValueError, match=match):
+        valid_surface_skin(_skin_instance(), attribute, value)
+    # Discrimination: the smallest positive value on the same instance passes
+    assert valid_surface_skin(_skin_instance(), attribute, 1.0e-12) is None
+
+
+@pytest.mark.unit
+def test_valid_surface_skin_requires_both_fields_and_the_skin_state():
+    """'saturation' on one field alone, or with surf_state other than 'skin', raises;
+    the error names the field that is missing."""
+    attribute_d = SimpleNamespace(name='surface_d')
+    attribute_k = SimpleNamespace(name='surface_k')
+    with pytest.raises(ValueError, match='surface_k'):
+        valid_surface_skin(_skin_instance('saturation', 2.0), attribute_d, 'saturation')
+    with pytest.raises(ValueError, match='surface_d'):
+        valid_surface_skin(_skin_instance(0.01, 'saturation'), attribute_k, 'saturation')
+    fixed_pair = _skin_instance('saturation', 'saturation', surf_state='fixed')
+    with pytest.raises(ValueError, match="surf_state='skin'"):
+        valid_surface_skin(fixed_pair, attribute_d, 'saturation')
+
+
+@pytest.mark.unit
+def test_saturation_skin_loads_from_toml_and_a_half_pair_is_refused(tmp_path):
+    """The TOML string 'saturation' reaches both fields through the config loader, and
+    a file that sets it for surface_d alone fails to load."""
+    import re
+
+    from proteus.config import read_config_object
+
+    root = Path(__file__).resolve().parents[2]
+    text = (root / 'input' / 'all_options.toml').read_text()
+    text = re.sub(r'surface_d\s*=\s*0\.01', "surface_d = 'saturation'", text)
+    both = re.sub(r'surface_k\s*=\s*2\.0', "surface_k = 'saturation'", text)
+    (tmp_path / 'both.toml').write_text(both)
+    cfg = read_config_object(tmp_path / 'both.toml')
+    assert (cfg.atmos_clim.surface_d, cfg.atmos_clim.surface_k) == ('saturation', 'saturation')
+    assert cfg.atmos_clim.surf_state == 'skin'
+
+    (tmp_path / 'half.toml').write_text(text)
+    with pytest.raises(ValueError, match="surface_k='saturation'"):
+        read_config_object(tmp_path / 'half.toml')
+
+
+@pytest.mark.unit
+def test_surf_state_to_int_maps_the_effective_state():
+    """The module-level mapping gives AGNI 1 for 'fixed' and 2 for 'skin', which the
+    coupler uses for the state of each iteration, and raises for 'mixed_layer'."""
+    assert surf_state_to_int('fixed') == 1
+    assert surf_state_to_int('skin') == 2
+    with pytest.raises(ValueError, match='mixed_layer'):
+        surf_state_to_int('mixed_layer')
+
+
+@pytest.mark.unit
+def test_agni_solution_rtol_defaults_to_3e_3():
+    """The AGNI relative tolerance defaults to 3e-3, not the looser 3e-2 or 0.15, which
+    accept solves of a hot, thick atmosphere far off the flux balance with the
+    conductive skin. `input/all_options.toml` states the default."""
+    from proteus.config import read_config_object
+    from proteus.config._atmos_clim import Agni
+
+    assert Agni().solution_rtol == pytest.approx(3e-3, rel=1e-12)
+    cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
+    assert cfg.atmos_clim.agni.solution_rtol == pytest.approx(3e-3, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('key', ['solution_atol', 'solution_rtol'])
+@pytest.mark.parametrize(
+    'bad',
+    [True, False, 0, 0.0, -0.0, -1e-3, float('nan'), float('inf'), float('-inf'), '0.03', None],
+    ids=repr,
+)
+def test_agni_tolerance_refuses_a_value_that_is_not_a_finite_positive_number(key, bad):
+    """A bool would act as a tolerance of 1 and `inf` would accept every solve; the
+    constructor refuses both, and zero, negative, NaN and non-numbers."""
+    from proteus.config._atmos_clim import Agni
+
+    with pytest.raises(ValueError, match=key) as err:
+        Agni(**{key: bad})
+    assert f'got {bad!r}' in str(err.value)
+
+
+def _all_options_with(tmp_path, key, value):
+    """all_options.toml with the AGNI tolerance `key` set to the TOML text `value`."""
+    src = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
+    new, count = re.subn(rf'(?m)^(\s*){key}\s*=\s*[^\s#]+', rf'\g<1>{key} = {value}', src)
+    assert count == 1
+    path = tmp_path / 'cfg.toml'
+    path.write_text(new)
+    return path
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'key, value, shown',
+    [
+        ('solution_rtol', 'true', 'True'),
+        ('solution_rtol', '"0.03"', "'0.03'"),
+        ('solution_rtol', 'inf', 'inf'),
+        ('solution_atol', 'true', 'True'),
+        ('solution_atol', '"0.5"', "'0.5'"),
+        ('solution_atol', 'inf', 'inf'),
+    ],
+)
+def test_toml_agni_tolerance_refuses_a_boolean_a_string_and_inf(tmp_path, key, value, shown):
+    """A TOML true, a quoted number or inf for an AGNI tolerance stops the config load,
+    instead of reaching the solver as 1.0, the quoted value or an infinite tolerance."""
+    from proteus.config import read_config_object
+
+    with pytest.raises(ValueError, match=f'atmos_clim.agni.{key}') as err:
+        read_config_object(_all_options_with(tmp_path, key, value))
+    assert f'got {shown}' in str(err.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'key, value, expected',
+    [
+        ('solution_rtol', '0.07', 0.07),
+        ('solution_rtol', '1', 1.0),
+        ('solution_atol', '0.7', 0.7),
+        ('solution_atol', '2', 2.0),
+    ],
+)
+def test_toml_agni_tolerance_keeps_a_number_as_a_float(tmp_path, key, value, expected):
+    """A TOML float or integer for an AGNI tolerance loads as that value, a float, which
+    differs from the default of the file."""
+    from proteus.config import read_config_object
+    from proteus.config._atmos_clim import Agni
+
+    loaded = getattr(
+        read_config_object(_all_options_with(tmp_path, key, value)).atmos_clim.agni, key
+    )
+    assert type(loaded) is float
+    assert loaded == expected != getattr(Agni(), key)
+
+
+def test_the_default_spectral_file_is_proudspire_64_and_is_served():
+    """The default spectral file is Proudspire 64, a Generation III k-table set that
+    `proteus get spectral` serves; `input/all_options.toml` states the default."""
+    from proteus.config import read_config_object
+    from proteus.config._atmos_clim import AtmosClim
+
+    cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
+    for clim in (AtmosClim(), cfg.atmos_clim):
+        assert (clim.spectral_group, clim.spectral_bands) == ('Proudspire', '64')
+    assert 'Proudspire/64' in SPECTRAL_FILE_FOLDERS
+
+
+hypothesis = pytest.importorskip('hypothesis')
+st = hypothesis.strategies
+_SERVED = [f.split('/') for f in SPECTRAL_FILE_FOLDERS]
+
+
+@hypothesis.settings(derandomize=True, max_examples=40, deadline=None)
+@hypothesis.given(
+    group=st.sampled_from(sorted({g for g, _ in _SERVED}) + ['MyGroup']),
+    bands=st.one_of(
+        st.sampled_from(sorted({b for _, b in _SERVED})),
+        st.text(max_size=4),
+        st.integers(-1, 4096),
+        st.booleans(),
+        st.floats(allow_nan=True, allow_infinity=True),
+    ),
+)
+@hypothesis.example(group='Proudspire', bands='64')
+@hypothesis.example(group='Proudspire', bands='')
+@hypothesis.example(group='Proudspire', bands=True)
+@hypothesis.example(group='Honeyside', bands=float('nan'))
+def test_any_spectral_file_setting_is_kept_or_stops_with_its_fix(group, bands):
+    """Over any TOML value of spectral_bands, an empty string fails at read, and any other
+    value reads as its string and, with no file present, stops with the fix of its case."""
+    import tempfile
+
+    import tomlkit
+
+    from proteus.atmos_clim.common import require_spfile_path
+    from proteus.config import read_config_object
+
+    root = Path(__file__).parents[2]
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg_path = Path(tmp) / 'cfg.toml'
+        doc = tomlkit.parse((root / 'input' / 'minimal.toml').read_text())
+        doc['atmos_clim'] = {'spectral_group': group, 'spectral_bands': bands}
+        cfg_path.write_text(tomlkit.dumps(doc))
+        if bands == '':
+            with pytest.raises(ValueError, match='Invalid configuration'):
+                read_config_object(cfg_path)
+            return
+        cfg = read_config_object(cfg_path)
+        atm = cfg.atmos_clim
+        assert (atm.spectral_group, atm.spectral_bands) == (group, str(bands))
+        dirs = {'fwl': tmp, 'output': str(Path(tmp) / 'out')}
+        with pytest.raises(FileNotFoundError) as exc:
+            require_spfile_path(dirs, cfg)
+    msg = str(exc.value)
+    if [group, str(bands)] in _SERVED:
+        assert 'proteus get spectral' in msg
+    elif group != 'MyGroup':
+        assert f'{group} has no {bands!s}-band file in the manifest' in msg
+    else:
+        assert 'No manifest declares this group and band count' in msg
+
+
+def test_a_config_file_that_names_its_spectral_file_keeps_it_and_its_path(tmp_path):
+    """A config file that sets Honeyside 48 reads Honeyside 48 and the Honeyside 48
+    k-table; a config file that sets no spectral file reads Proudspire 64."""
+    from proteus.atmos_clim.common import get_spfile_path
+    from proteus.config import read_config_object
+
+    root = Path(__file__).parents[2]
+    own = read_config_object(
+        root / 'tests' / 'data' / 'agni_band_count' / 'config_minimal_h48.toml'
+    )
+    unset = read_config_object(root / 'input' / 'minimal.toml')
+    for cfg, group, bands, record in (
+        (own, 'Honeyside', '48', 'r15799652'),
+        (unset, 'Proudspire', '64', 'r23838157'),
+    ):
+        assert (cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands) == (group, bands)
+        path = Path(get_spfile_path(str(tmp_path), cfg))
+        assert path.parts[-4:] == (group.lower(), bands, record, f'{group}.sf')
+
+
+def test_janus_refuses_continua_false():
+    """JANUS always includes the gas continuum, so switching it off is refused, not ignored."""
+    from proteus.config._atmos_clim import AtmosClim
+
+    assert AtmosClim(module='janus').continua is True
+    assert AtmosClim(module='agni', continua=False).continua is False
+    with pytest.raises(ValueError, match='JANUS always includes the gas continuum'):
+        AtmosClim(module='janus', continua=False)
+
+
+def test_agni_default_transparent_pressure():
+    """The default limit is 10 Pa, with a much lower pressure at the top."""
+    atm = AtmosClim(module='agni')
+    assert atm.agni.psurf_thresh == pytest.approx(1e-4, rel=0, abs=0)
+    assert atm.p_top < 1e-4
+
+
+@pytest.mark.parametrize(
+    'levels, top, ratio',
+    [
+        (45, 1e-4, 1.044593),
+        (50, 1e-4, 1.049830),
+        (15, 1e-4, 1.013707),
+        (15, 1e-100, 1.0001**30),
+        (16, 1e-100, 1.0001**32),
+    ],
+    ids=['45-levels', '50-levels', 'fewest-levels', 'vanishing-top', 'vanishing-top-16-levels'],
+)
+def test_agni_grid_preserves_top(levels, top, ratio):
+    """Bracket the smallest bottom to top pressure ratio that keeps both boundaries.
+
+    At 1e-100 bar, 2 gaps for each level give an exact bound of 1.0001**(2 * levels).
+    """
+
+    def column(factor):
+        """Set the bottom to top pressure ratio at the transition."""
+        return AtmosClim(
+            module='agni', num_levels=levels, p_top=top, agni=Agni(psurf_thresh=factor * top)
+        )
+
+    for factor in (1.0, ratio - 1e-6):
+        with pytest.raises(ValueError, match='psurf_thresh') as error:
+            column(factor)
+        # The message names the smallest limit in bar.
+        named = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
+        assert named == pytest.approx(ratio * top, rel=1e-6, abs=0)
+    assert column(ratio + 1e-9).p_top == pytest.approx(top, rel=0, abs=0)
+
+
+@pytest.mark.parametrize('top', [0.0, -1.0, math.nan, math.inf])
+def test_agni_top_requires_a_finite_pressure(top):
+    """The grid cannot take the logarithm of a nonpositive or nonfinite pressure."""
+    with pytest.raises(ValueError, match='finite positive p_top'):
+        AtmosClim(module='agni', p_top=top)
+    assert AtmosClim(module='agni', p_top=1e-6).p_top == pytest.approx(1e-6, rel=1e-12)
+
+
+def test_agni_grid_rejects_an_unrepresentable_pressure():
+    """The error message must remain available when a pressure overflows in Pa."""
+    with pytest.raises(ValueError, match='pressure grid'):
+        AtmosClim(module='agni', p_top=1e305)
+    with pytest.raises(ValueError, match='pressure grid'):
+        AtmosClim(module='agni', num_levels=1000000)
+
+
+@hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats(), st.just(0.0)))
+def test_agni_pressure_domain(value):
+    """The field takes finite pressures of at least 0 bar and refuses every other value."""
+    if isinstance(value, float) and math.isfinite(value) and value >= 0:
+        assert Agni(psurf_thresh=value).psurf_thresh == value
+    else:
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            Agni(psurf_thresh=value)
+
+
+@pytest.mark.parametrize('module', ['dummy', 'janus', 'agni'])
+def test_only_agni_refuses_a_zero_transparent_limit(module):
+    """JANUS and the dummy atmosphere never read the limit, so 0 bar loads with them."""
+    agni = Agni(psurf_thresh=0.0)
+    if module == 'agni':
+        with pytest.raises(ValueError, match=r'agni\.psurf_thresh above 0 bar.*got 0'):
+            AtmosClim(module=module, agni=agni)
+    else:
+        atm = AtmosClim(module=module, rayleigh=False, agni=agni)
+        assert atm.agni.psurf_thresh == 0

@@ -1,6 +1,7 @@
 # Configuration file
 
 PROTEUS uses [TOML](https://toml.io/en/) to structure its configuration files.
+Write numeric settings as numbers. For example, `planet.mass_tot = 1.0` is a number but `"1.0"` is a string.
 This page lists all parameters with their types, defaults, and descriptions.
 For topic-specific parameter guides, see the **configuration reference** pages:
 
@@ -29,13 +30,14 @@ inventory keeps the surface pressure above 90 bar while the mantle cools. The
 step floor of 100 yr and the step tolerance set how finely the molten stage is
 resolved. The run stops when the melt fraction falls to 0.05, and the interior
 structure is solved once at the start. Every other parameter is left at its
-default. The run takes about 1 h of CPU time and reaches its stop at about
-0.84 Myr, after 92 output rows.
+default.
 [`minimal_quick.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/minimal_quick.toml)
 runs the same modules with a grey atmosphere in place of AGNI. It takes about
 45 min of CPU time and reaches its stop at about 3.55 Myr, after 122 output
 rows. The wall time of both runs is shorter on a machine with several free
 cores.
+Both examples use a [reference solve](../Explanations/fo2_start.md) at IW+2 to set the initial
+oxygen budget, then conserve oxygen apart from losses to space.
 
 **Where to find the default for each parameter.** The configuration reference
 pages listed above give the default value of every parameter in their
@@ -43,18 +45,21 @@ pages listed above give the default value of every parameter in their
 listing further down this page is built from the same schema and shows each
 parameter's source definition, including the coded default value.
 
+**Parameters of type `bool`** take only a TOML `true` or `false`. A quoted
+`"false"`, a `0`, a `1` or any other value is refused when the configuration
+is read, with an error that names the parameter.
+
 **To see exactly which defaults applied to a run**, open the
 `init_coupler.toml` file in that run's output folder. It is a completed copy of
 the configuration with every parameter resolved, including all the defaults
 that were filled in for the options you did not set. This is the
 fully-expanded configuration the simulation actually used.
+Three escape settings are the exception: `escape.reservoir`, `escape.hill_clamp`, and `escape.zephyrus.tidal` stay `"none"` when the file leaves them unset, because their default follows the escape scheme. The same file records the escape module and scheme. With `escape.module = "zephyrus"` and `escape.zephyrus.scheme = "dispatcher"` they resolve to `pxuv`, no Hill clip, and the tidal factor. Under `el` they resolve to `outgas`, the Hill clip, and no tidal factor. Any other escape module uses `outgas` and the Hill clip, and has no tidal factor.
 
-**Some parameters are conditionally required.** A parameter that is only
-meaningful for one module is required when that module is selected. For
-example, the `mors` stellar evolution module (`star.module = 'mors'`) requires
-`star.mors.age_now`, whereas the `dummy` module does not. The configuration
-loader reports an error at startup if a required parameter is missing for the
-chosen modules.
+**Some parameters apply to just one module.** The `mors` stellar evolution
+module uses `star.mors.age_now`, which defaults to 4.567 Gyr. The `dummy`
+module does not use this age. The configuration loader reports an error at
+startup if a required parameter is missing for the chosen modules.
 
 **Keys outside the schema are refused.** Loading a configuration fails if the
 file contains a key that the schema does not define, and the error names every
@@ -73,6 +78,79 @@ schema: the section is discarded whole and every parameter inside it reverts to
 its default. The name itself is spelled correctly in that case, so nothing
 about it looks wrong in the file. Loading refuses such a section and names it,
 and the fix is to remove the extra brackets.
+
+## Format versions
+
+Set `config_version = "3.4"` in each configuration file.
+PROTEUS refuses other versions because an omitted setting can change the result.
+It treats a missing version as 3.0.
+The table lists the relevant defaults.
+
+| Version | Setting | Value before | Default now |
+|---|---|---|---|
+| 3.1 | `escape.zephyrus.scheme` | energy-limited escape (`"el"`) | `"dispatcher"`, the ZEPHYRUS regime dispatcher |
+| 3.1 | `atmos_clim.p_top` | 1e-6 bar | 1e-10 bar |
+| 3.2 | `atmos_clim.spectral_group`, `atmos_clim.spectral_bands` | `"Honeyside"`, `"48"` | `"Proudspire"`, `"64"` |
+| 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
+| 3.3 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
+| 3.4 | `atmos_clim.agni.psurf_thresh` | 0.1 bar | 0.0001 bar |
+
+By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
+The first output row can have another offset if the starting temperature differs.
+Later solves find the offset that matches the available oxygen.
+For a fixed offset, set `planet.fO2_source = "user_constant"`.
+The default oxygen law requires a chemistry solver and element budgets.
+PROTEUS refuses it with dummy outgassing or initial partial pressures (`planet.volatile_mode = "gas_prs"`).
+
+For the ZEPHYRUS dispatcher, an omitted `escape.reservoir` selects `pxuv`.
+The default for `escape.hill_clamp` is off and the default for `escape.zephyrus.tidal` is on.
+Version 3.0 uses `outgas`, with the clamp on and the tidal correction off.
+The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column.
+
+### Translate a configuration file
+
+Use this command for versions 3.0 through 3.3.
+
+```console
+python tools/migrate_config_v3.py old.toml -o new.toml
+```
+
+The tool preserves explicit settings that PROTEUS reads.
+For omitted settings it writes the defaults of the input version, except for the gas continuum.
+For example, a 3.1 file can receive both spectral settings, `planet.fO2_source = "user_constant"` and `atmos_clim.agni.psurf_thresh = 0.1`.
+A 3.3 file receives only the pressure limit if absent.
+To use the new default, delete the corresponding line from the translated file.
+
+The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
+It preserves comments except those on the lines it removes.
+
+!!! warning "Transparent pressure limit in version 3.4"
+    The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and gives the smallest limit that loads. It prints the same notice with the reason for a stated limit that is not a valid pressure.
+
+    New files use 0.0001 bar by default. Between 0.0001 and 0.1 bar this can change the [heat loss](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit), and a cold steam atmosphere with rainout and oceans can stop the run; `psurf_thresh = 0.1` avoids this below 0.1 bar. AGNI needs a limit above 0. The other atmosphere modules do not read it. Check that `atmos_clim.p_top` leaves room for the [pressure grid](../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent) before you remove `psurf_thresh` to use the default.
+
+!!! warning "Results of AGNI runs change with version 3.2"
+    Both migration tools print a notice after `Wrote` for an AGNI or grid file from before 3.2 that omits `atmos_clim.continua`. They leave the key unset. AGNI includes the [gas continuum](../Explanations/model.md#the-gas-continuum) by default when it uses a spectral file. Set `atmos_clim.continua = false` only for a comparison.
+
+    A translated 3.1 file that omits both spectral settings keeps Honeyside 48. With that file, the continuum increases the time to 5 % melt by 3.6 % in a [coupled run](../Validation/atmos_clim/continuum.md#change-in-a-coupled-run) of `input/minimal.toml`.
+
+    The [steam test](../Validation/atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) uses Proudspire 64, the default for new files. At 600 K with a water inventory of 270 bar, AGNI emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
+
+For a grid, translate the reference configuration as well, because the tool updates only the version in the grid file.
+Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
+
+### Resume a run
+
+1. Translate a copy of the input file. Keep `init_coupler.toml` in the output directory unchanged.
+2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and versions 3.3 and 3.4 imply `from_O_budget`. In all these versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
+3. Specify each setting that you want to change. PROTEUS refuses a change by default. A record with both settings needs no version. If PROTEUS cannot determine the saved oxygen law, specify both settings in the input file.
+4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
+
+Even an explicit request for `from_O_budget` with `ic_chemistry` requires the original oxygen seed.
+The first chemistry solve sets this initial oxygen mass in kg.
+The row selected for the restart must contain a finite, positive `O_kg_seed`.
+If the saved run has no seed, start a new run to set one.
+To keep the oxygen mass of the saved row instead, use `planet.fO2_source = "from_O_budget"` with `planet.elements.O_mode = "kg"`.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 
@@ -213,6 +291,7 @@ See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/inpu
         my_star_var: float
             Star variable, must be 10 or lower!
         """
+
         my_star_var: float = field(validator=attrs.validators.le(10))
     ```
 
