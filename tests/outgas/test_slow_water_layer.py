@@ -65,9 +65,10 @@ def test_cold_water_under_thin_gas_is_ice_in_the_full_table(path):
     full = wl.read_water_table(str(path))
     for P_gas in (0.0, 100.0, 300.0, 600.0, 1.0e3, 1.0e5):
         cold, warm = (
-            wl.split_water(full, 1.4e21, P_gas, T, 6.371e6, 9.81).state for T in (272.0, 274.5)
+            wl.split_water(full, 1.4e21, P_gas, T, 6.371e6, 9.81) for T in (272.0, 274.5)
         )
-        assert (cold, warm) == (wl.ICE_UNDER_GAS, wl.OCEAN)
+        assert (cold.state, cold.M_ice) == (wl.ICE_UNDER_GAS, pytest.approx(1.4e21))
+        assert (warm.state, warm.M_ice) == (wl.OCEAN, 0.0)
 
 
 @pytest.mark.physics_invariant
