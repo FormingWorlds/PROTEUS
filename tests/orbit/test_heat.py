@@ -217,18 +217,20 @@ def test_kept_step_gives_the_interior_the_energy_of_the_orbit(monkeypatch, modul
 
 
 @pytest.mark.physics_invariant
-def test_kept_step_after_the_planet_grew_books_the_energy_of_the_orbit(monkeypatch):
-    """A new structure can change the radius between the interior step and the orbit step. The
-    loss grows with its fifth power, and the heat owed is what the interior did not take."""
-    run = Run(monkeypatch, cold, 1.7, 0.1)
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_kept_step_after_the_planet_grew_books_the_energy_of_the_orbit(monkeypatch, module):
+    """A new structure makes the planet 1 % larger between the interior step and the orbit step.
+    The loss grows with the fifth power of the radius, and the interior has already taken the
+    heat of the old radius. The rest stays owed: without it 5.1 % of that heat is missing."""
+    run = Run(monkeypatch, cold, 1.7, 0.1, module)
     run.interior.write_tides.side_effect = lambda *_: run.row.update(
-        R_int=1.05 * run.row['R_int']
+        R_int=1.01 * run.row['R_int']
     )
-    power, lost = run.step(4.0)
+    _, lost = run.step(4.0)
     run.response.assert_not_called()
     balance = run.given + run.row['tidal_heat_owed']
     assert balance == pytest.approx(lost, rel=1e-6, abs=run.round_off())
-    assert lost / run.given == pytest.approx(1.05**5, rel=2e-3)
+    assert run.row['tidal_heat_owed'] / run.given == pytest.approx(0.0510, abs=2e-4)
 
 
 def second_call(monkeypatch, run, modes, love):
