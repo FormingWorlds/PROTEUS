@@ -1027,13 +1027,13 @@ def test_a_cut_archive_is_repaired_once_and_a_whole_one_is_not_written(tmp_path,
     archive that ends in 1024 zero bytes. A whole archive keeps its bytes and gives no warning.
     """
     data_dir = tmp_path / 'data'
-    files, full, start = _stopped_append(data_dir)
+    _, full, start = _stopped_append(data_dir)
     tar = data_dir / 'data.tar'
     tar.write_bytes(full[: start + 1600])
 
     with caplog.at_level('WARNING'):
-        archive_mod._drop_cut_tail(str(tar))
-    assert caplog.text.count('incomplete') == 1
+        archive_mod.repair(str(data_dir))
+    assert caplog.text.count('Removed the incomplete end') == 1
     assert tar.read_bytes() == full[:start] + bytes(1024)
     assert set(_tar_contents(tar)) == {'1p000_int.nc', '2p000_int.nc'}
 
@@ -1041,10 +1041,210 @@ def test_a_cut_archive_is_repaired_once_and_a_whole_one_is_not_written(tmp_path,
     for whole in (tar.read_bytes(), full):
         tar.write_bytes(whole)
         tar.chmod(0o400)
-        archive_mod._drop_cut_tail(str(tar))
+        archive_mod.repair(str(data_dir))
         tar.chmod(0o600)
         assert tar.read_bytes() == whole
     assert caplog.text == ''
+
+
+def test_the_repair_of_a_folder_without_an_archive_writes_nothing(tmp_path, caplog):
+    """A run without an archive gets no archive and no warning."""
+    (tmp_path / '1p000_int.nc').write_bytes(b'x')
+    archive_mod.repair(str(tmp_path))
+    assert os.listdir(tmp_path) == ['1p000_int.nc']
+    assert caplog.text == ''
+
+
+_READERS = {
+    'resume': archive_mod.extract_latest,
+    'full_unpack': archive_mod.extract,
+    'named': lambda folder: archive_mod.extract_names(folder, ['1p000_int.nc', '2p000_int.nc']),
+}
+_CHANGERS = {
+    'append': archive_mod.append,
+    'archive_old': lambda folder: archive_mod.archive_old(folder, 1e9),
+    'repair': lambda folder: archive_mod.repair(folder),
+}
+
+
+def _truncated_copy(data_dir, *loose):
+    """An archive cut inside the data of its third file; of the files that the append was
+    adding, only those named in ``loose`` are in the folder. Returns contents and bytes."""
+    files, full, start = _stopped_append(data_dir)
+    cut = full[: start + 1600]
+    (data_dir / 'data.tar').write_bytes(cut)
+    for name in ('3p000_int.nc', '4p000_int.nc'):
+        if name not in loose:
+            (data_dir / name).unlink()
+    return files, cut
+
+
+@pytest.mark.parametrize('use', _READERS)
+@pytest.mark.parametrize('loose', [(), ('3p000_int.nc', '4p000_int.nc')])
+def test_a_reader_leaves_a_cut_archive_as_it_is(tmp_path, caplog, use, loose):
+    """Reading an archive that is cut inside a file gives the complete files and one warning
+    that names the cut file, and changes no byte of the archive."""
+    data_dir = tmp_path / 'data'
+    files, cut = _truncated_copy(data_dir, *loose)
+
+    _READERS[use](str(data_dir))
+
+    assert (data_dir / 'data.tar').read_bytes() == cut
+    assert _loose_files(data_dir) == {
+        n: files[n] for n in ('1p000_int.nc', '2p000_int.nc', *loose)
+    }
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    assert '3p000_int.nc' in warning
+    assert archive_mod.member_names(str(data_dir)) == {'1p000_int.nc', '2p000_int.nc'}
+
+
+@pytest.mark.parametrize('use', _CHANGERS)
+def test_the_append_refuses_a_cut_archive_whose_last_file_is_not_loose(tmp_path, use):
+    """In a truncated copy of an archive the cut file can be the only copy. The append stops
+    with an error that names the file, and changes neither the archive nor the loose files.
+
+    Discrimination: 4p000_int.nc is loose, so a check for any loose file would cut.
+    """
+    data_dir = tmp_path / 'data'
+    files, cut = _truncated_copy(data_dir, '4p000_int.nc')
+
+    with pytest.raises(tarfile.ReadError, match='3p000_int.nc'):
+        _CHANGERS[use](str(data_dir))
+
+    assert (data_dir / 'data.tar').read_bytes() == cut
+    assert _loose_files(data_dir) == {'4p000_int.nc': files['4p000_int.nc']}
+
+
+@pytest.mark.parametrize('loose', [True, False])
+def test_a_full_unpack_removes_a_cut_archive_only_with_its_last_file_loose(
+    tmp_path, caplog, loose
+):
+    """The archive holds an older complete copy of the file that is cut at its end. Without the
+    loose file the archive stays, although the unpack puts the older copy in its place."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    name = '1p000_int.nc'
+    (data_dir / name).write_bytes(b'old' * 300)
+    archive_mod.archive_old(str(data_dir), 1e9)
+    tar = data_dir / 'data.tar'
+    (data_dir / name).write_bytes(b'newer' * 300)
+    archive_mod.archive_old(str(data_dir), 1e9)
+    with tarfile.open(tar) as archive:
+        cut_at = archive.getmembers()[-1].offset_data + 700
+    cut = tar.read_bytes()[:cut_at]
+    tar.write_bytes(cut)
+    if loose:
+        (data_dir / name).write_bytes(b'newer' * 300)
+
+    archive_mod.extract(str(data_dir), remove_tar=True)
+
+    if loose:
+        assert _loose_files(data_dir) == {name: b'newer' * 300}
+        assert not tar.exists()
+    else:
+        assert _loose_files(data_dir) == {name: b'old' * 300}
+        assert tar.read_bytes() == cut
+        assert 'Kept' in caplog.text
+
+
+def test_a_cut_before_the_name_of_the_next_file_loses_no_file(tmp_path, caplog):
+    """A cut inside the headers of the third file, before its name is complete, holds nothing of
+    that file. The append removes the rest with a warning, and a full unpack removes the
+    archive, also when no file is loose."""
+    files, full, start = _stopped_append(tmp_path / 'run' / 'data')
+    expected = {n: files[n] for n in ('1p000_int.nc', '2p000_int.nc')}
+    for place in (start, start + 1, start + 512, start + 1024, start + 1535):
+        data_dir = tmp_path / f'{place}' / 'data'
+        data_dir.mkdir(parents=True)
+        tar = data_dir / 'data.tar'
+        for use in ('repair', 'full_unpack'):
+            caplog.clear()
+            tar.write_bytes(full[:place])
+            if use == 'repair':
+                archive_mod.repair(str(data_dir))
+                assert tar.read_bytes() == full[:start] + bytes(1024), place
+                assert _tar_contents(tar) == expected
+            else:
+                archive_mod.extract(str(data_dir), remove_tar=True)
+                assert _loose_files(data_dir) == expected
+                assert not tar.exists()
+            assert 'incomplete' in caplog.text
+
+
+@pytest.mark.parametrize('use', ['repair', 'full_unpack'])
+def test_a_file_that_lacks_only_its_padding_is_complete(tmp_path, use):
+    """The third file has 703 bytes in two blocks of 512. An archive cut after byte 703, inside
+    the zeros that fill the second block, holds all of it, so no use drops the file."""
+    files, full, start = _stopped_append(tmp_path / 'run' / 'data')
+    expected = {n: c for n, c in files.items() if n != '4p000_int.nc'}
+    data = start + 1536
+    assert full[data : data + 703] == files['3p000_int.nc']
+    for place in (data + 703, data + 704, data + 1023):
+        data_dir = tmp_path / f'{place}' / 'data'
+        data_dir.mkdir(parents=True)
+        tar = data_dir / 'data.tar'
+        tar.write_bytes(full[:place])
+        if use == 'repair':
+            archive_mod.repair(str(data_dir))
+            assert _tar_contents(tar) == expected
+        else:
+            archive_mod.extract(str(data_dir), remove_tar=True)
+            assert _loose_files(data_dir) == expected
+
+
+@pytest.mark.parametrize('use', _READERS)
+def test_a_reader_during_an_append_leaves_the_archive_to_the_append(tmp_path, monkeypatch, use):
+    """Another process reads the archive while the append has written half of a file. The archive
+    keeps its bytes, and the append then ends with every file in the archive. The file is larger
+    than the zeros at the end of the old archive, so the archive is cut inside it."""
+    data_dir = tmp_path / 'data'
+    files, _, _ = _stopped_append(data_dir)
+    tar = data_dir / 'data.tar'
+    for name in ('3p000_int.nc', '4p000_int.nc'):
+        files[name] = files[name][:1] * 30000
+        (data_dir / name).write_bytes(files[name])
+    reads = []
+
+    copy = tarfile.copyfileobj
+
+    def copy_with_a_reader(src, dst, length, **kwargs):
+        """Copy a file of the append; the reader starts once, after half of the first one."""
+        monkeypatch.setattr(tarfile, 'copyfileobj', copy)
+        copy(src, dst, length // 2, **kwargs)
+        dst.flush()
+        before = tar.read_bytes()
+        _READERS[use](str(data_dir))
+        reads.append(tar.read_bytes() == before)
+        copy(src, dst, length - length // 2, **kwargs)
+
+    monkeypatch.setattr(tarfile, 'copyfileobj', copy_with_a_reader)
+    archive_mod.archive_old(str(data_dir), 1e9)
+
+    assert reads == [True]
+    assert _tar_contents(tar) == files
+
+
+def test_a_full_unpack_keeps_an_archive_that_grew_meanwhile(tmp_path, monkeypatch, caplog):
+    """A run ends its append while another process unpacks the archive. The unpack saw no
+    complete copy of the new files, so it keeps the archive that now holds the only one."""
+    data_dir = tmp_path / 'data'
+    files, full, start = _stopped_append(data_dir)
+    tar = data_dir / 'data.tar'
+    tar.write_bytes(full[: start + 1600])
+    unpack = archive_mod._extract_missing
+
+    def unpack_and_end_the_append(*args, **kwargs):
+        unpack(*args, **kwargs)
+        tar.write_bytes(full)
+        for name in ('3p000_int.nc', '4p000_int.nc'):
+            (data_dir / name).unlink()
+
+    monkeypatch.setattr(archive_mod, '_extract_missing', unpack_and_end_the_append)
+    archive_mod.extract(str(data_dir), remove_tar=True)
+
+    assert tar.exists()
+    assert _tar_contents(tar) == files
+    assert 'Kept' in caplog.text
 
 
 def _lost_header(damaged, members):

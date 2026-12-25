@@ -571,11 +571,44 @@ def test_a_resume_leaves_a_row_whose_interior_values_were_lost(tmp_path):
     assert (data / f'{path.name}.incomplete').read_bytes() == damaged
 
 
+def test_the_check_logs_once_why_it_refuses_a_file(tmp_path, caplog, monkeypatch):
+    """A file whose values changed, a truncated one, one that crashes the child and a truncated
+    SPIDER file each give one warning with the name of the file and a different reason, however
+    often the resume asks. A whole file gives none."""
+    from netCDF4 import Dataset
+
+    changed = _interior_snapshot(tmp_path, 'aragog')
+    whole = str(changed)
+    assert _netcdf_readable(whole) is True
+    assert caplog.text == ''
+    with Dataset(changed) as ds:
+        entropy = np.asarray(ds['entropy_s'][:]).tobytes()
+    changed.write_bytes(changed.read_bytes().replace(entropy, bytes(len(entropy))))
+    truncated = _write_corrupt_nc(str(tmp_path / '30_atm.nc'))
+    crashing = _write_valid_nc(str(tmp_path / '40_atm.nc'))
+    spider = tmp_path / '50.json'
+    spider.write_text('{"step": 5, "data": {')
+
+    def reason(path):
+        caplog.clear()
+        for _ in range(2):
+            assert coupler_mod._snapshot_readable(path) is False
+        (record,) = [r for r in caplog.records if r.levelname == 'WARNING']
+        assert path in record.getMessage()
+        return record.getMessage()
+
+    assert 'the values changed after the file was written' in reason(whole)
+    assert 'OSError' in reason(truncated)
+    assert 'Expecting property name' in reason(str(spider))
+    monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', _IMPORTED + _ABORT)
+    assert 'signal 6' in reason(crashing)
+
+
 @pytest.mark.parametrize('module, name', [('spider', '_redox.nc'), ('aragog', '_int.nc')])
 def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path, module, name):
     """SPIDER runs keep the melt redox state in their own file, Aragog runs in the interior
     file. A resume restores it from the whole file and stops at one whose iron amounts became
-    zeros, naming the file."""
+    zeros, naming the file and the section of the documentation that says what to do."""
     from netCDF4 import Dataset
 
     from proteus.interior_chem.redox import restore_tracker_state
@@ -592,8 +625,9 @@ def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path, module, n
     path.write_bytes(path.read_bytes().replace(iron, bytes(len(iron))))
     interior = _make_interior()
 
-    with pytest.raises(RuntimeError, match=f'100p000{name}'):
+    with pytest.raises(RuntimeError, match=f'100p000{name}') as err:
         restore_tracker_state(config, dirs, 100.0, interior)
+    assert 'troubleshooting.html#resume-stops-the-melt-redox-state-is-damaged' in str(err.value)
     assert interior.redox_state is None
 
 
