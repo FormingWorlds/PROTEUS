@@ -438,9 +438,9 @@ band. Both are off by default:
   `evection_target_rel_de`, since Obliqua's own adaptive spectrum window
   is chosen once per step from the eccentricity at that step's start.
 - **Growth limiter** (on when `params.dt.evection_growth_factor` is set): caps how fast the step size can grow relative to
-  the previous step while inside the band, or for `evection_cooldown_iters`
+  the previous step while inside or near the band, or for `evection_cooldown_iters`
   iterations after leaving it, so the coupling step does not snap back to
-  its ordinary size the instant the band is exited.
+  its ordinary size the instant the satellite leaves the band.
 
 Both are folded into the single exported column `evection_dt_cap_yr`,
 which `interior_energetics.timestep.next_step` applies as one of several

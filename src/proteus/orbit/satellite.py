@@ -418,9 +418,6 @@ def evolve_orbit_satellite(
         'dOmega_s': solver.max_rel_dOmega,
     }
 
-    # Snapshot Time before the substep controller runs
-    t_call_start_yr = float(hf_row['Time'])
-
     # Run the adaptive substep controller, which will call the appropriate
     # step function (ps0d, ps1d, or ps1d_evec) and manage substep acceptance/
     # rejection based on the relative changes in orbital parameters.
@@ -455,10 +452,8 @@ def evolve_orbit_satellite(
     # Keep only the last `ecc_window` entries in the history
     del tides_o.evection_ecc_history[:-ecc_window]
 
-    # Compute the time since the start of this call, used for estimating the evection dt cap
-    dt_prev_actual_yr = float(hf_row['Time']) - t_call_start_yr
     hf_row['evection_dt_cap_yr'] = _estimate_evection_dt_cap_yr(
-        tides_o, tides_o.evection_zone_active, dt_prev_actual_yr, config
+        tides_o, tides_o.evection_zone_active, float(t_total_yr), config
     )
 
 
