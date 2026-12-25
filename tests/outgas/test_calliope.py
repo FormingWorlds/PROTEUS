@@ -138,7 +138,7 @@ def test_construct_guess_returns_none_at_time_zero():
     """
     hf_row = {'Time': 0.0}
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
-    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert result is None
     assert hf_row['Time'] == pytest.approx(0.0, abs=1e-12)  # hf_row untouched
 
@@ -155,7 +155,7 @@ def test_construct_guess_uses_previous_pressures():
         hf_row[f'{s}_bar'] = 10.0
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
 
-    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert result is not None
     assert isinstance(result, dict)
     # All volatiles should have the previous pressure
@@ -179,7 +179,7 @@ def test_construct_guess_zeros_depleted_element():
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
     target['H'] = 0.1  # below mass_thresh=1.0
 
-    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert result is not None
     # H-bearing volatiles must have zero guess
     for s in ('H2O', 'H2', 'H2S', 'NH3', 'CH4'):
@@ -232,7 +232,7 @@ def test_flag_included_volatiles_follows_the_element_budgets(empty, left_out):
     for s in vol_list:
         setattr(config.outgas.calliope, f'include_{s}', s != 'CO')
     target = {e: 1.0e16 for e in 'HCNSO'} | ({empty: 0.9e16} if empty else {})
-    absent = absent_elements(target, 1.0e16)
+    absent = absent_elements(dict.fromkeys([f'{s}_bar' for s in vol_list], 1.0), target, 1.0e16)
     for bar in (0.0, 10.0):
         result = flag_included_volatiles(dict.fromkeys(vol_list, bar), absent, config)
         assert {s for s in vol_list if not result[s]} == {'CO', *left_out}
@@ -405,7 +405,7 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
     target['He'] = 3.0e16  # He is active
 
-    assert construct_guess(hf_row, target, absent_elements(target, 1.0)) is None
+    assert construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0)) is None
 
     # A trace noble inventory, far below the major-volatile mass threshold,
     # still defers to the cold start. This is the realistic regime (Earth-like
@@ -413,11 +413,11 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
     # that keyed on mass_thresh would miss it and hand CALLIOPE a warm guess
     # with no helium pressure.
     target['He'] = 3.0e12
-    assert construct_guess(hf_row, target, absent_elements(target, 1.0e16)) is None
+    assert construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0e16)) is None
 
     # Discrimination: with no active noble gas the same call returns a dict.
     target['He'] = 0.0
-    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert isinstance(result, dict)
     assert result['CO2'] == pytest.approx(10.0, rel=1e-12)
 
@@ -1021,12 +1021,12 @@ def test_a_species_returns_to_the_solve_with_its_element():
     config = MagicMock()
     config.outgas.calliope.include_H2S = False
 
-    absent = absent_elements(target, 9e12)
+    absent = absent_elements(row, target, 9e12)
     guess = construct_guess(row, target, absent)
     assert absent == {'S'} and {guess[s] for s in ('S2', 'SO2', 'H2S')} == {0.0}
     assert not flag_included_volatiles(guess, absent, config)['SO2']
     row.update({f'{s}_bar': p for s, p in guess.items()})  # the pressures of that solve
-    absent = absent_elements(target, 7e12)
+    absent = absent_elements(row, target, 7e12)
     included = flag_included_volatiles(construct_guess(row, target, absent), absent, config)
     assert included['SO2'] and included['S2'] and not included['H2S']
     # An unreadable pressure is not taken for an absent species.

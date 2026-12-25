@@ -33,9 +33,8 @@ assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list), (
 # mean molar mass is zero.
 EMPTY_ATMOSPHERE_KEPT_KEYS = ('atm_kg_per_mol', *(f'{g}_vmr' for g in gas_list))
 
-# An element without a gas in the last row takes part in the solve above this multiple of the
-# mass threshold [1]; see :func:`solve_threshold`.
-RETURN_FACTOR = 1.01
+# An element that the last row left out returns above this multiple of the threshold [1].
+RETURN_FACTOR = 1.025
 
 # Lowest O budget atmodeller takes as a trace constraint [kg]; the run stops at it.
 O_TRACE_MIN_KG = 1.0e6
@@ -62,9 +61,8 @@ def o_trace_others(totals: dict, threshold: float) -> bool:
     ``threshold`` is :func:`proteus.escape.common.mass_threshold`. ``totals`` are the element
     totals that the atmodeller solve sees: the whole-planet totals less the trapped mass and,
     after the init stage, less the condensed mass held under ``outgas.prevent_desaturation``.
-    Under :func:`o_is_trace_constraint` this decides both whether the solve keeps O as a trace
-    mass constraint and whether the escape floor leaves O alone. A non-finite total counts
-    as above; the solve raises on it.
+    Under :func:`o_is_trace_constraint` this decides whether the escape floor leaves O alone. A
+    non-finite total counts as above; the solve raises on it.
     """
     return any(
         not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > threshold
@@ -73,8 +71,35 @@ def o_trace_others(totals: dict, threshold: float) -> bool:
 
 
 def solve_threshold(hf_row: dict, element: str, threshold: float, skip: tuple = ()) -> float:
-    """Mass at which ``element`` leaves the next chemistry solve [kg]."""
-    return threshold
+    """Mass below which the next chemistry solve leaves ``element`` out [kg].
+
+    An element of the last solve leaves at ``threshold``, the
+    :func:`proteus.escape.common.mass_threshold`. One without a gas in ``hf_row`` returns above
+    ``RETURN_FACTOR`` times it. The threshold of a thin atmosphere is a share f = 1e-3 of the
+    atmosphere mass, which the returning element raises, so a single limit would exclude it
+    again on the next step. At the limit F its gas adds up to f F r of the atmosphere, with r
+    the gas mass per mass of the element, so F must be at least 1 / (1 - f r): 1.0172 for H in
+    H2S (r = 16.9), and 1.0244 when H, C, N and S return together (r = 23.8 in all).
+
+    Parameters
+    ----------
+    hf_row : dict
+        Row with the partial pressures ``{gas}_bar`` [bar] of the last solve.
+    element : str
+        H, C, N, S or O.
+    threshold : float
+        Mass threshold of this step [kg].
+    skip : tuple
+        Gases that the solver computes also for an element it leaves out.
+
+    Returns
+    -------
+    float
+        ``threshold``, or ``RETURN_FACTOR`` times it [kg].
+    """
+    gases = [s for s, atoms in VOLATILE_ELEMENT_STOICH.items() if element in atoms]
+    present = any(hf_row.get(f'{s}_bar', 0.0) != 0.0 for s in gases if s not in skip)
+    return threshold if present else RETURN_FACTOR * threshold
 
 
 class OxygenTraceSpent(Exception):

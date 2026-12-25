@@ -546,6 +546,8 @@ def run_escape(
         lost = any(share > 0.0 for share, _ in parts.values())
         asked = requested_loss(hf_row, dt, elements) if lost else 0.0
         gone = {e: max(0.0, share) + deleted for e, (share, deleted) in parts.items()}
+        if frozen_pxuv:  # the frozen debit also takes carbon out of the gas as graphite
+            gone['C'] = gone.get('C', 0.0) + hf_row['_esc_frozen_atm_kg']['graphite_kg']
         left = sum(max(0.0, kg - gone.get(e, 0.0)) for e, kg in held.items())
         interior_o.escape_dt_limit = escape_dt_limit(asked, left, dt, max_frac=max_frac)
 

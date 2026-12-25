@@ -19,7 +19,7 @@ from calliope.solve import (
 
 from proteus.escape.common import mass_threshold
 from proteus.interior_chem.redox import IW_BUFFER
-from proteus.outgas.common import expected_keys
+from proteus.outgas.common import expected_keys, solve_threshold
 from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.constants import (
     C_solar,
@@ -260,9 +260,21 @@ def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
         hf_row[e + '_kg_total'] = solvevol_target[e]
 
 
-def absent_elements(target: dict, mass_thresh: float) -> set:
-    """H, C, N and S whose budget in ``target`` [kg] is below ``mass_thresh`` [kg]."""
-    return {e for e in vol_element_list if e != 'O' and target[e] < mass_thresh}
+# CALLIOPE solves for these 4 gases also without their element, and starts from their pressures.
+PRIMARY_GASES = ('H2O', 'CO2', 'N2', 'S2')
+
+
+def absent_elements(hf_row: dict, target: dict, mass_thresh: float) -> set:
+    """H, C, N and S whose budget in ``target`` [kg] is below their ``solve_threshold``.
+
+    ``mass_thresh`` is the mass threshold [kg]. The gases of an element besides the
+    ``PRIMARY_GASES`` show in ``hf_row`` whether the last solve took it.
+    """
+    return {
+        e
+        for e in vol_element_list
+        if e != 'O' and target[e] < solve_threshold(hf_row, e, mass_thresh, skip=PRIMARY_GASES)
+    }
 
 
 def _has_elements(gas: str, absent: set) -> bool:
@@ -443,16 +455,14 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         target['O'] = hf_row['O_kg_total']
 
     # construct guess for CALLIOPE
-    absent = absent_elements(target, mass_threshold(config, hf_row))
+    absent = absent_elements(hf_row, target, mass_threshold(config, hf_row))
     p_guess = construct_guess(hf_row, target, absent)
 
     # check if gas is included or not
     p_incl = flag_included_volatiles(p_guess, absent, config)
 
-    # CALLIOPE starts from these 4 pressures; one that must rise from 0 bar needs a cold start
-    if p_guess and any(
-        p_guess[s] == 0.0 and _has_elements(s, absent) for s in ('H2O', 'CO2', 'N2', 'S2')
-    ):
+    # A start pressure that must rise from 0 bar needs a cold start
+    if p_guess and any(p_guess[s] == 0.0 and _has_elements(s, absent) for s in PRIMARY_GASES):
         p_guess = None
     if fO2_source == 'from_O_budget' and p_guess is not None:
         p_guess['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_derived'])

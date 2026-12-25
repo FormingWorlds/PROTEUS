@@ -27,7 +27,7 @@ from proteus.outgas.common import (
     VOLATILE_ELEMENT_STOICH,
     OxygenTraceSpent,
     o_is_trace_constraint,
-    o_trace_others,
+    solve_threshold,
 )
 from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.helper import eval_gas_mmw
@@ -235,7 +235,9 @@ def calc_surface_pressures_atmodeller(
     Notes
     -----
     The mass threshold is ``outgas.mass_thresh`` in the init stage and
-    :func:`proteus.escape.common.mass_threshold` after it. The network holds a gas for every
+    :func:`proteus.escape.common.mass_threshold` after it, or
+    :func:`proteus.outgas.common.solve_threshold` for an element without a gas in the row: a
+    margin that keeps it from alternating. The network holds a gas for every
     species whose elements have budgets (H, C, N, S above the mass threshold, O under
     ``from_O_budget`` above :func:`element_mass_threshold`, a noble gas above
     ``NOBLE_MOL_FLOOR`` moles), a dissolved species for each gas with a solubility law
@@ -300,17 +302,23 @@ def calc_surface_pressures_atmodeller(
             )
     # Trace O sets the fO2 through H, C, N or S; without them it is left out, as below.
     threshold = config.outgas.mass_thresh if initial else mass_threshold(config, hf_row)
-    others = o_trace_others(totals, threshold)
-    o_min = element_mass_threshold(config, 'O', threshold, initial=initial, others=others)
-    mass_constraints = {
-        e: totals[e]
-        for e in constrained_elements
-        if totals[e] > (o_min if e == 'O' else threshold)
-    }
-    chemistry = bool(mass_constraints)
-    mass_constraints |= {
+    nobles = {
         g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
     }
+    limits = dict.fromkeys(constrained_elements, threshold)
+    if not initial:
+        limits = {e: solve_threshold(hf_row, e, threshold) for e in constrained_elements}
+        empty = not nobles and all(totals[e] <= limits[e] for e in limits)
+        if fO2_source == 'from_O_budget' and empty:
+            # The desiccation check reads the threshold itself, and no reservoir would hold them.
+            limits = dict.fromkeys(limits, threshold)
+    others = any(totals[e] > limits[e] for e in ('H', 'C', 'N', 'S'))
+    limits['O'] = o_min = element_mass_threshold(
+        config, 'O', limits.get('O', threshold), initial=initial, others=others
+    )
+    mass_constraints = {e: totals[e] for e in constrained_elements if totals[e] > limits[e]}
+    chemistry = bool(mass_constraints)
+    mass_constraints |= nobles
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
     if fO2_source == 'from_O_budget' and not initial and others and totals['O'] <= o_min:
         # also an O that the withheld masses take a round-off below 0

@@ -315,7 +315,9 @@ class Escape:
     step_max_frac: float
         Largest share of the escapable reservoir a single step may remove. The
         bulk rate is sized without reference to how much mass remains, so over
-        a long step it can ask for many times the reservoir.
+        a long step it can ask for many times the reservoir. The share is of the
+        whole escaping reservoir, so a light element that leaves alone can go
+        completely in one step.
 
         The default guards reduced compositions rather than limiting the grid.
         Measured on production cases, every one at IW-5 asks for more than it at
