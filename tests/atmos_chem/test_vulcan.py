@@ -1298,6 +1298,7 @@ def test_run_vulcan_passes_solver_options_and_agni_settings_to_vulcan_config(
     assert vcfg.agni_atol == pytest.approx(0.4, rel=1e-12)
     assert vcfg.agni_rtol == pytest.approx(0.12, rel=1e-12)
     assert (vcfg.rtol_min, vcfg.rtol_max) == (0.02, 2.5)  # the range that the config accepts
+    assert vcfg.use_adapt_rtol is True
     assert vcfg.solve_rce is True
     assert vcfg.Tsurf_guess == pytest.approx(1500.0, rel=1e-12)  # K, from hf_row
     assert vcfg.dt_max == pytest.approx(3.0e14, rel=1e-12)

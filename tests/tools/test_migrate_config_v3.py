@@ -481,3 +481,49 @@ def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, 
         assert config.outgas.module == 'dummy'
     else:
         assert config.planet.volatile_mode == 'gas_prs'
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.3', '3.4'])
+@pytest.mark.parametrize(
+    'body, told, refused',
+    [
+        ('[atmos_chem]\nmodule = "vulcan"', True, None),
+        ('[atmos_chem]\nmodule = "vulcan"\n[atmos_chem.vulcan]\natol = 0.1', True, None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.9', False, None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.02', False, None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 2.5', False, None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 3.0', False, '<= 2.5: 3.0'),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.019', False, '>= 0.02: 0.019'),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = nan', False, '>= 0.02: nan'),
+        ('[atmos_chem]\nmodule = "none"\nvulcan.rtol = 3', False, '<= 2.5: 3.0'),
+        ('[atmos_chem]\nmodule = "dummy"', False, None),
+        ('', False, None),
+    ],
+)
+def test_migration_names_the_step_tolerance_of_vulcan(
+    tmp_path, capsys, version, body, told, refused
+):
+    """No version covers the new default of the step tolerance, so the tool prints 1 line for a
+    VULCAN file that omits it, and 1 for a stated value that the loader refuses. It writes the
+    tolerance into no file."""
+    src = _write(tmp_path, f'config_version = "{version}"\n{body}\n')
+    assert mig.main([str(src)]) == 0
+    printed = capsys.readouterr().out
+    lines = [line for line in printed.splitlines() if 'atmos_chem.vulcan.rtol' in line]
+    assert len(lines) == int(told or refused is not None)
+    if told:
+        assert 'atmos_chem.vulcan.rtol = 0.1 instead of 0.9' in lines[0]
+    new = src.with_suffix('.v3_4.toml')
+    assert new.read_text().count('rtol') == body.count('rtol')
+    with pytest.raises(ValueError) if refused else nullcontext():
+        read_config_object(new)
+    if refused:
+        assert lines[0].startswith('PROTEUS refuses the new file: ') and refused in lines[0]
+
+
+def test_migration_refuses_a_vulcan_key_that_is_no_section(tmp_path, capsys):
+    """A number in place of the VULCAN section stops the tool before it writes a file."""
+    src = _write(tmp_path, 'config_version = "3.3"\n[atmos_chem]\nvulcan = 1\n')
+    assert mig.main([str(src)]) == 1
+    assert 'atmos_chem.vulcan must be a [section]' in capsys.readouterr().err
+    assert not src.with_suffix('.v3_4.toml').exists()
