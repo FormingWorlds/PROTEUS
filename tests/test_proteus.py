@@ -4202,6 +4202,135 @@ def _recording_patches(targets):
     return manager, patches
 
 
+def _shell_planet(tmp_path, *, crystallized=False, fails_at=None):
+    """Drive the main loop over 6 passes with a column whose mass factor is 1.6.
+
+    The gas is a stand-in that holds a fixed mass under ``gravity / factor``. Returns the
+    committed rows and the recorded calls. ``fails_at`` numbers a column that fails.
+    """
+    from proteus.outgas.mass_factor import gas_gravity
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p.config.outgas.module, p.config.atmos_clim.module = 'calliope', 'agni'
+    p.config.interior_struct.module = 'spider'  # makes no structure solve in this loop
+    columns = []
+
+    def freeze():
+        p.crystallized = crystallized and not p.init_stage
+
+    def gas(_dirs, _config, hf_row, _first):
+        hf_row['P_surf'] = 100.0 * gas_gravity(hf_row | {'gravity': 1.0})
+
+    def column(atmos_o, *_args, **_kwargs):
+        columns.append(p.hf_row['P_surf'])
+        atmos_o.converged = len(columns) != fails_at
+        p.hf_row['T_surf'] = float(len(columns))
+        if atmos_o.converged:
+            p.hf_row['atm_mass_factor'] = 1.6
+
+    names = [
+        'proteus.atmos_clim.surface_skin.update_surface_skin',
+        'proteus.atmos_clim.wrapper.write_atmosphere_snapshot',
+        'proteus.interior_energetics.wrapper.update_planet_mass',
+        'proteus.outgas.lid_seal.seal_enabled',
+        'proteus.outgas.wrapper.calc_target_elemental_inventories',
+        'proteus.outgas.wrapper.run_crystallized',
+        'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
+        'proteus.atmos_clim.run_atmosphere',
+        'proteus.proteus.Proteus._check_atmosphere_deadlock',
+        'proteus.utils.coupler.CreateHelpfileFromDict',
+        'proteus.utils.coupler.ExtendHelpfile',
+        'proteus.utils.coupler.assert_mass_conservation',
+    ]
+    manager, patches = _recording_patches(names)
+    manager.seal_enabled.return_value = False
+    manager.run_outgassing_and_vapourisation.side_effect = gas
+    manager.run_atmosphere.side_effect = column
+    manager.CreateHelpfileFromDict.side_effect = CreateHelpfileFromDict
+    manager.ExtendHelpfile.side_effect = ExtendHelpfile
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.proteus.Proteus._check_crystallization', side_effect=freeze),
+        patch('proteus.outgas.fo2_warnings.check_fo2_warnings'),
+        patch('proteus.outgas.trapping.run_trapping'),
+        patch('proteus.outgas.wrapper.desiccated_after_trapping', return_value=False),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+        *patches,
+        stop_at_loop=6,
+    )
+    return p.hf_all, [c for c in manager.mock_calls if c[0] != 'seal_enabled'], columns
+
+
+@pytest.mark.physics_invariant
+def test_first_row_repeats_gas_and_column_until_the_mass_fits(tmp_path):
+    """The pressure of row 0 starts at the flat 100 bar and ends within 0.5 % of 100 bar / 1.6.
+
+    A pass runs the targets, the gas, the planet mass, the checks, the skin, the column and
+    its snapshot, in this order. The later rows need no pass."""
+    rows, calls, columns = _shell_planet(tmp_path)
+    assert columns[0] == pytest.approx(100.0)
+    assert rows['P_surf'][0] == pytest.approx(100.0 / 1.6, rel=5e-3)
+    passes = int(rows['atm_mass_passes'][0])
+    assert passes == 4  # ln(1.6) times 0.23**n is 0.6 % after 3 passes and 0.1 % after 4
+    assert rows['P_surf'][1:].to_numpy() == pytest.approx(100.0 / 1.6, rel=1e-12)
+    assert rows['atm_mass_passes'][1:].to_list() == [0.0] * 5
+    assert rows['T_surf'][0] == float(passes + 1)
+    first = """calc_target_elemental_inventories run_outgassing_and_vapourisation
+        update_planet_mass assert_mass_conservation update_surface_skin run_atmosphere""".split()
+    names = [c[0] for c in calls]
+    end = names.index('_check_atmosphere_deadlock')
+    assert names[:end] == first + (first + ['write_atmosphere_snapshot']) * passes
+    written = [c.kwargs['write_data'] for c in calls if c[0] == 'run_atmosphere']
+    assert written == [True] + [False] * passes + [True] * 5
+
+
+@pytest.mark.physics_invariant
+def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
+    """Column 3, in the second pass of row 0, fails: the row keeps the pressure and surface
+    temperature of column 2, no snapshot is written for column 3, and row 1 finds the shell."""
+    rows, calls, columns = _shell_planet(tmp_path, fails_at=3)
+    assert rows['atm_mass_passes'][0] == 1.0
+    assert rows['atm_mass_unsettled'][0] == 1.0
+    assert (rows['T_surf'][0], rows['P_surf'][0]) == (2.0, columns[1])
+    assert columns[1] == pytest.approx(100.0 * 1.6**-0.77)
+    names = [c[0] for c in calls]
+    assert (
+        names[: names.index('_check_atmosphere_deadlock')].count('write_atmosphere_snapshot')
+        == 1
+    )
+    assert rows['P_surf'][1] == pytest.approx(100.0 / 1.6, rel=1e-12)
+    assert rows['atm_mass_unsettled'][1:].to_list() == [0.0] * 5
+
+
+@pytest.mark.physics_invariant
+def test_frozen_mantle_takes_its_step_once_per_row(tmp_path):
+    """With a frozen mantle the outgassing step removes the escaped mass over the time step.
+    A pass moves the pressures and solves the column, and does not take that step again."""
+    from proteus.outgas import mass_factor
+
+    settle, factors = mass_factor.settle_mass_factor, iter([1.6] * 4 + [1.2, 1.2])
+
+    def new_factor(config, hf_row, atmos_o, solve_pass):
+        """The column of the frozen planet has another factor than the one of the row before."""
+        hf_row['atm_mass_factor'] = factor = next(factors)
+
+        def and_factor():
+            solve_pass()
+            hf_row['atm_mass_factor'] = factor
+
+        return settle(config, hf_row, atmos_o, and_factor)
+
+    with patch.object(mass_factor, 'settle_mass_factor', new_factor):
+        rows, calls, _ = _shell_planet(tmp_path, crystallized=True)
+    names = [c[0] for c in calls]
+    assert names.count('run_crystallized') == 2
+    assert rows['atm_mass_passes'][4] >= 2.0
+    assert rows['P_surf'][4] == pytest.approx(100.0 / 1.2, rel=5e-3)
+    after = names[names.index('run_crystallized') :]
+    assert 'run_outgassing_and_vapourisation' not in after
+
+
 @pytest.mark.parametrize('struct, last_pass', [('dummy', 7), ('zalmoxis', 8)])
 def test_fresh_run_calls_every_stage_in_order(tmp_path, struct, last_pass):
     """Check call order, times, flags and arguments over 100 yr steps with an impact pending.
