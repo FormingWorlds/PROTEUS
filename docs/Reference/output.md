@@ -23,7 +23,7 @@ output/<run_name>/
         <time>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
         <time>_int.nc       # Aragog interior profile (NetCDF)
         <year>.json         # SPIDER interior state (whole-year name)
-        tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
+        tides_recent.dat    # Melt fraction, tidal heating (W/kg) and mass (kg) per layer, for the next step
         <time>_orbit.nc     # Tidal state and orbit substep (sp1d, ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
         <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume

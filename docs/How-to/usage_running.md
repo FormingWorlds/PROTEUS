@@ -113,6 +113,10 @@ If the snapshot is missing, damaged or inconsistent with the selected row, orbit
    For `ps1d_evec`, the resonance filter, history and time step cooldown return to their initial states.
    For this model, the last sample time and next output time for `fine_evection_data.csv` also reset.
 
+With `orbit.planet_satellite_model = 'ps0d'`, PROTEUS writes no orbit snapshot.
+The heating of the next step comes from `data/tides_recent.dat`, which PROTEUS writes with each helpfile row.
+If this file lost its end or holds another number of layers, the restart stops and names the file.
+
 After any `ps1d_evec` restart, check `fine_evection_data.csv` for repeated times.
 Even when PROTEUS restores the orbit snapshot, the file can contain samples from after the selected row.
 PROTEUS appends new samples when it repeats those steps.

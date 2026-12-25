@@ -43,7 +43,7 @@ Compare `M_planet_ps0d` with `M_planet`. After initialisation the masses agree a
 
 To isolate the effect of mass loss, run `pytest tests/orbit/test_satellite.py::test_ps0d_mass_loss -q`.
 The [mass-loss test](../Validation/orbit/satellite.md#slow-loss-of-planet-mass) turns off tidal heat and checks how far the orbit expands.
-The dummy interior writes no snapshot, so this run cannot resume.
+If you stop the run, `proteus start -r -c moon.toml --offline` continues it from the last row of the helpfile. The rows are then the same as without the stop, except for `runtime`.
 
 ## Prerequisites for the spectral model
 
