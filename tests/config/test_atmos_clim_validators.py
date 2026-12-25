@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from proteus.config._atmos_clim import (
     Agni,
@@ -434,6 +436,84 @@ def test_valid_agni_warns_when_eq_chemistry_makes_load_all_opacities_false_moot(
         assert valid_agni(instance, attribute=None, value=None) is None
     assert instance.agni.load_all_opacities is load_all
     assert ('load_all_opacities = false has no effect' in caplog.text) is warned
+
+
+# ============================================================================
+# Moist convection of AGNI, and the mixing where heavy vapour stops convection
+# ============================================================================
+
+
+def test_moist_convection_is_off_unless_asked_for():
+    """Both options are off by default, in the class and in `input/all_options.toml`, and a
+    TOML integer is a valid mixing coefficient. 'none' means that convection never stops."""
+    from proteus.config import read_config_object
+
+    root = Path(__file__).parents[2]
+    for agni in (
+        Agni(),
+        read_config_object(root / 'input' / 'all_options.toml').atmos_clim.agni,
+    ):
+        assert agni.convection_moist is False
+        assert agni.convection_kstop is None
+    agni = Agni(convection_moist=True, convection_kstop=1)
+    assert type(agni.convection_kstop) is float and agni.convection_kstop == 1.0
+    assert Agni(convection_moist=True, convection_kstop='none').convection_kstop is None
+
+
+@pytest.mark.parametrize('zero', [0, 0.0, -0.0])
+def test_moist_convection_refuses_a_layer_without_any_mixing(zero):
+    """K = 0 stops the config load, because some atmospheres then have no steady state. The
+    message names a weak mixing as the way out. The smallest value of AGNI's range is valid."""
+    with pytest.raises(ValueError, match='convection_kstop.*no steady state.*0.03'):
+        Agni(convection_moist=True, convection_kstop=zero)
+    assert Agni(convection_moist=True, convection_kstop=1e-8).convection_kstop == 1e-8
+
+
+@given(
+    value=st.one_of(
+        st.floats(),
+        st.integers(),
+        st.booleans(),
+        st.text(max_size=5),
+        st.lists(st.floats(), max_size=2),
+    )
+)
+def test_mixing_coefficient_is_a_number_in_the_range_of_agni(value):
+    """Any other value than 'none' and a number from 1e-8 to 1e8 m2/s stops the config load."""
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if value == 'none' or (number and 1e-8 <= value <= 1e8):
+        kept = Agni(convection_moist=True, convection_kstop=value).convection_kstop
+        assert kept is None if value == 'none' else kept == value
+    else:
+        with pytest.raises(ValueError, match='convection_kstop'):
+            Agni(convection_moist=True, convection_kstop=value)
+
+
+@pytest.mark.parametrize(
+    ('conflict', 'message'),
+    [
+        ({'latent_heat': True}, 'latent_heat = false'),
+        ({'rainout': False}, 'rainout = true'),
+        ({'convection': False}, 'convection = true'),
+        ({'mlt_criterion': 'l'}, 'mlt_criterion = "s"'),
+        ({'convection_moist': 1}, 'true or false'),
+    ],
+    ids=['latent_heat_twice', 'no_rain', 'no_convection', 'ledoux', 'not_a_boolean'],
+)
+def test_moist_convection_refuses_options_that_agni_cannot_combine(conflict, message):
+    """Moist convection holds the heat of condensation, so `latent_heat` would count it twice. It
+    also needs rain, convection and the Schwarzschild criterion. Off, it asks for nothing."""
+    with pytest.raises(ValueError, match=re.escape(message)):
+        Agni(**{'convection_moist': True, **conflict})
+    conflict.pop('convection_moist', None)
+    assert Agni(**conflict).convection_moist is False
+
+
+def test_mixing_coefficient_needs_moist_convection():
+    """Without moist convection AGNI does not look for heavy vapour, so a coefficient has no use."""
+    with pytest.raises(ValueError, match='convection_kstop.*convection_moist = true'):
+        Agni(convection_kstop=0.03)
+    assert Agni(convection_kstop='none').convection_moist is False
 
 
 # ============================================================================
