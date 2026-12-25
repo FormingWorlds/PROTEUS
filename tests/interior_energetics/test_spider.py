@@ -2149,16 +2149,20 @@ def _entropy_refusal_env(
     return dirs, config
 
 
-def _write_entropy_snapshot(path, S_b=None, S_s=None, power=1e17, capacity=5e26):
+def _write_entropy_snapshot(
+    path, S_b=None, S_s=None, power=1e17, capacity=5e26, lightest=9, years=None
+):
     """Write a snapshot with 11 basic and 10 staggered nodes at 2800 J/kg/K by default.
 
-    The file name gives the time, ``power`` [W] leaves the surface, and ``capacity`` [kg K] is
-    the lowest heat capacity (mass times temperature) of a cell.
+    The file name gives the time without ``years``, ``power`` [W] leaves the surface, and
+    ``capacity`` [kg K] is the lowest mass times temperature of a cell, in cell ``lightest``.
     """
-    _make_spider_json(str(path), sim_time=float(Path(path).stem))
+    _make_spider_json(str(path), sim_time=float(Path(path).stem) if years is None else years)
     data = json.loads(Path(path).read_text())
     data['data']['Etot_b'] = {'scaling': 0.5, 'values': [2 * power] + [1e30] * 10}
-    data['data']['capacitance_s'] = {'scaling': 2.0, 'values': [capacity] * 9 + [capacity / 2]}
+    capacities = [capacity] * 10
+    capacities[lightest] = capacity / 2
+    data['data']['capacitance_s'] = {'scaling': 2.0, 'values': capacities}
     for name, values, size in (('S_b', S_b, 11), ('S_s', S_s, 10)):
         values = [2800.0] * size if values is None else values
         data['data'][name] = {'scaling': 2.0, 'values': [str(v / 2.0) for v in values]}
@@ -2305,7 +2309,7 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
 
     assert isinstance(error, RuntimeError)
     assert len(found) == 8
-    for text in ('basic node 10', '1.500e+11 Pa', '-4911.0 J/kg/K', '499.7 to 5000.0'):
+    for text in ('basic node 10', '1.500e+11 Pa', '-4911.0 J/kg/K', '500.0 to 5000.0'):
         assert text in str(error)
     # The refused state does not stay on disk as the newest snapshot
     assert {f.name: f.read_text() for f in Path(dirs['output/data']).glob('*.json')} == {
@@ -2328,8 +2332,9 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
     ids=['empty', 'cut', 'null', 'entropy', 'pressure', 'power', 'time', 'no-values'],
 )
 @pytest.mark.parametrize('const_properties', [False, True])
+@pytest.mark.parametrize('ic', [1, 2])
 def test_run_spider_retries_after_a_snapshot_that_is_not_complete(
-    tmp_path, caplog, spoil, const_properties
+    tmp_path, caplog, spoil, const_properties, ic
 ):
     """A snapshot that is empty, cut or lacks a field fails the attempt and is removed."""
     from proteus.interior_energetics.spider import RunSPIDER
@@ -2349,7 +2354,7 @@ def test_run_spider_retries_after_a_snapshot_that_is_not_complete(
         return True
 
     with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
-        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=2)) is True
+        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=ic)) is True
     assert found == [['100.json']] * 2
     assert sorted(f.name for f in data_dir.iterdir()) == ['100.json', '106.json']
     assert '120.json' in caplog.text
@@ -2421,8 +2426,8 @@ def test_read_entropy_range_takes_the_first_and_the_last_entropy(tmp_path):
 )
 @pytest.mark.parametrize('ic', [1, 2])
 def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, named, ic):
-    """Not finite, 1/4 span below the tables, and 1 span above them are all refused, for a new
-    entropy (ic 1) and for a start inside the tables (ic 2)."""
+    """Not finite, more than 1/4 span below the tables, and more than 1 span above them are all
+    refused, for a new entropy (ic 1) and for a start inside the tables (ic 2)."""
     dirs, config = _entropy_refusal_env(tmp_path)
     error, found = _run_spider_with_states(dirs, config, [('120.json', S_b, S_s)], ic)
     assert named in str(error)
@@ -2433,21 +2438,26 @@ def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, 
 @pytest.mark.parametrize(
     ('S_start', 'S_end', 'end', 'accepted'),
     [
-        # The tables allow 500 to 5000 J/kg/K; 2 times the heat of 1 Myr is 12623 J/kg/K
-        (-2900.0, -15500.0, '1000100.json', True),
-        (-2900.0, -15600.0, '1000100.json', False),
-        (-2900.0, -2900.2, '120.json', True),
-        (-2900.0, -2901.0, '120.json', False),
-        (2800.0, 499.8, '120.json', True),
-        (2800.0, 499.0, '120.json', False),
+        # The tables hold 1000 to 3000 J/kg/K. In 1 Myr (3.15576e13 s) 2 times the heat of 1e17 W
+        # over 5e26 kg K is 12623.0 J/kg/K, and 1/4 span of the tables is 500 J/kg/K.
+        (-2900.0, -16022.0, '1000100.json', True),
+        (-2900.0, -16024.0, '1000100.json', False),
+        (2700.0, -10422.0, '1000100.json', True),
+        (2700.0, -10424.0, '1000100.json', False),
+        (-2900.0, -3400.2, '120.json', True),
+        (-2900.0, -3401.0, '120.json', False),
+        (2700.0, 500.1, '120.json', True),
+        (2700.0, 499.0, '120.json', False),
         (-2900.0, 4999.0, '120.json', True),
         (-2900.0, 5001.0, '1000100.json', False),
     ],
     ids=[
         'cold-long',
-        'too-far-long',
+        'cold-long-too-far',
+        'warm-long',
+        'warm-long-too-far',
         'cold',
-        'too-far',
+        'cold-too-far',
         'just-below-tables',
         'below-tables',
         'back-into-tables',
@@ -2457,23 +2467,41 @@ def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, 
 def test_run_spider_lets_the_entropy_fall_with_the_heat_that_leaves_the_surface(
     tmp_path, S_start, S_end, end, accepted
 ):
-    """The lower limit falls below the tables, or below the start, by the heat of the call.
+    """The surface can fall from the lowest entropy at the start by the heat of the call.
 
     The entropy of a surface at the cold edge of the tables falls without a limit in time, so
     only the heat that it lost tells it from a fault. Nothing raises the upper limit.
     """
     dirs, config = _entropy_refusal_env(tmp_path)
     start = Path(dirs['output/data'], '100.json')
-    _write_entropy_snapshot(start, [S_start] * 11, [S_start] * 10)
-    S_b = [S_start] * 10 + [S_end]
+    _write_entropy_snapshot(start, [S_start] + [2800.0] * 10)
 
-    result, found = _run_spider_with_states(dirs, config, [(end, S_b, [S_start] * 10)])
+    result, found = _run_spider_with_states(
+        dirs, config, [(end, [S_end] + [2800.0] * 10, None)]
+    )
 
     if accepted:
         assert result is True
         assert len(found) == 1
     else:
-        assert f'basic node 10 at 1.500e+11 Pa has {S_end:.1f} J/kg/K' in str(result)
+        assert 'basic node 0 at ' in str(result)
+        assert f' has {S_end:.1f} J/kg/K' in str(result)
+
+
+@pytest.mark.physics_invariant
+def test_entropy_refusal_counts_the_heat_of_a_part_of_a_year(tmp_path):
+    """A call from 100.3 to 100.7 yr writes over its start file and counts for 0.4 yr of heat."""
+    from proteus.interior_energetics.spider import _entropy_refusal
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    path = Path(dirs['output/data'], '100.json')
+    _write_entropy_snapshot(path, [-2900.0] * 11, years=100.3)
+    start = path.read_bytes()
+    # 2 * 1e22 W * 0.4 yr / 5e26 kg K = 504.9 J/kg/K below -2900 - 500
+    _write_entropy_snapshot(path, [-3904.0] * 11, power=1e22, years=100.7)
+    assert _entropy_refusal(dirs, config, start) is None
+    _write_entropy_snapshot(path, [-3906.0] * 11, power=1e22, years=100.7)
+    assert '-3904.9 to 5000.0' in _entropy_refusal(dirs, config, start)
 
 
 @pytest.mark.parametrize(

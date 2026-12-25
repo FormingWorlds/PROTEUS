@@ -57,51 +57,57 @@ def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
 @pytest.mark.physics_invariant
 @settings(max_examples=150, deadline=None)
 @given(
-    S_start=st.floats(-1e5, 4e3),
+    S_start=st.floats(-1e5, 2800.0),
     node=st.integers(0, 10),
     capacity=st.floats(1e24, 1e28),
+    lightest=st.integers(0, 9),
     power=st.floats(-1e20, 1e20),
     years=st.integers(0, 10**7),
     share=st.one_of(st.floats(0.0, 1.5), st.floats(2.01, 10.0)),
 )
 def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
-    S_start, node, capacity, power, years, share
+    S_start, node, capacity, lightest, power, years, share
 ):
-    """A node passes when it falls by up to 1.5 times the heat over the capacity of the start.
+    """A node can fall by up to 1.5 times the heat over the capacity of the start, wherever the
+    lightest cell is.
 
-    SPIDER extrapolates the surface node from the 2 cells below it, so it falls by up to 1.5
-    times the fall of the uppermost cell. A fall above 2 times is refused below the tables.
+    SPIDER extrapolates the surface node from the 2 uppermost cells, so a loss of heat lowers it
+    by up to 1.5 times the fall of the uppermost cell. A fall above 2 times is refused below the
+    tables. Both come on top of 1/4 of the span of the tables (500 J/kg/K).
     """
     # Julian year of 3.15576e7 s
-    fall = share * abs(power) * years * 3.15576e7 / capacity
-    S = min(S_start, 500.0) - fall
+    heat = abs(power) * years * 3.15576e7 / capacity
+    S = min(S_start - share * heat, 1000.0) - 500.0
     room = 1e-6 * max(1.0, abs(S))  # round-off of the tables and of the snapshot
     with tempfile.TemporaryDirectory() as folder:
         dirs, config = _entropy_refusal_env(Path(folder))
         data_dir = Path(dirs['output/data'])
         start, end = data_dir / '100.json', data_dir / f'{100 + years}.json'
-        _write_entropy_snapshot(start, [S_start] * 11, [S_start] * 10, 7e21, capacity)
+        _write_entropy_snapshot(
+            start, [S_start] + [2800.0] * 10, None, 7e21, capacity, lightest
+        )
         content = start.read_bytes()
-        S_b = [S_start] * 11
+        S_b = [2800.0] * 11
         S_b[node] = S + room if share <= 1.5 else S
         # A fault can lower the capacity of the end state, which must not widen the limit
-        _write_entropy_snapshot(end, S_b, [S_start] * 10, power, 1e-3 * capacity)
+        _write_entropy_snapshot(end, S_b, None, power, 1e-3 * capacity)
         refusal = _entropy_refusal(dirs, config, content)
 
     if share <= 1.5:
         assert refusal is None
     else:
-        assume(fall > 1e3 * room)
+        assume((share - 2.0) * heat > 10 * room and S < 499.0)
         assert f'basic node {node} ' in refusal
 
 
 @pytest.mark.parametrize('power', [np.nan, np.inf, -np.inf])
-def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power):
+@pytest.mark.parametrize('new_entropy', [False, True])
+def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power, new_entropy):
     """Without a finite heat there is no limit, so the state is refused and not accepted."""
     dirs, config = _entropy_refusal_env(tmp_path)
-    start = Path(dirs['output/data'], '100.json')
+    start = None if new_entropy else Path(dirs['output/data'], '100.json').read_bytes()
     end = Path(dirs['output/data'], '120.json')
     _write_entropy_snapshot(end)
-    assert _entropy_refusal(dirs, config, start.read_bytes()) is None
+    assert _entropy_refusal(dirs, config, start) is None
     _write_entropy_snapshot(end, power=power)
-    assert 'impossible entropy' in _entropy_refusal(dirs, config, start.read_bytes())
+    assert 'impossible entropy' in _entropy_refusal(dirs, config, start)
