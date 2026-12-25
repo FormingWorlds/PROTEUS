@@ -211,7 +211,7 @@ for when it runs, which snapshots it processes and the files it writes.
 | `photo_on` | bool | `true` | Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry. |
 | `Kzz_on` | bool | `true` | Use Kzz. |
 | `Kzz_const` | float or none | `none` | Constant Kzz value \[cm2/s\]. If 'none', Kzz is read from NetCDF file. |
-| `moldiff_on` | bool | `true` | Use molecular diffusion. Without it, VULCAN condenses no gas and ignores the settling velocity of the particles. |
+| `moldiff_on` | bool | `true` | Use molecular diffusion. Required with `vulcan.use_condense`, because without it VULCAN condenses no gas and ignores the settling velocity of the particles. |
 | `updraft_const` | float | `0.0` | Updraft velocity \[cm/s\]. |
 <!-- END GENERATED: config-table [atmos_chem] -->
 
@@ -239,7 +239,7 @@ steady-state mixing ratios from a chemical reaction network.
 | `conv_step` | int | `100` | Steady state - maximum number of solver steps the test period reaches back. Must be > 0. |
 | `use_vm_mol` | bool | `false` | Use the upwind scheme for molecular diffusion. Must be false, because VULCAN does not support it yet. |
 | `use_vz` | bool | `false` | Include vertical advection at the constant updraft velocity `atmos_chem.updraft_const`. |
-| `use_condense` | bool | `false` | Include condensation of every gas that the selected network can condense. |
+| `use_condense` | bool | `false` | Include condensation of every gas that the selected network can condense. Needs `atmos_chem.moldiff_on = true`, because VULCAN condenses no gas without molecular diffusion. |
 | `use_settling` | bool | `false` | Include gravitational settling of the condensate particles. Has an effect only with `use_condense`, and then needs `atmos_chem.moldiff_on = true`, because VULCAN ignores the settling velocity without molecular diffusion. |
 | `r_p` | float | `0.005` | Default radius of every condensate particle \[cm\]. Must be > 0. |
 | `runtime` | float | `1e+22` | Maximum integrated model time \[s\]. Must be > 0. |
@@ -273,7 +273,7 @@ Cross-field constraints enforced when the config file loads:
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
 - Refuse coupled chemistry, and automatic chemistry without a module.
-- Refuse VULCAN condensation with settling but without molecular diffusion, which both need.
+- Refuse VULCAN condensation, with or without settling, when molecular diffusion is off.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
 - Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.

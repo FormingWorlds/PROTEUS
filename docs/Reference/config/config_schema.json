@@ -11354,7 +11354,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Include condensation of every gas that the selected network can condense.",
+      "description": "Include condensation of every gas that the selected network can condense. Needs `atmos_chem.moldiff_on = true`, because VULCAN condenses no gas without molecular diffusion.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11759,7 +11759,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Use molecular diffusion. Without it, VULCAN condenses no gas and ignores the settling velocity of the particles.",
+      "description": "Use molecular diffusion. Required with `vulcan.use_condense`, because without it VULCAN condenses no gas and ignores the settling velocity of the particles.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14041,7 +14041,7 @@
         "vulcan.use_condense",
         "vulcan.use_settling"
       ],
-      "doc": "Refuse VULCAN condensation with settling but without molecular diffusion, which both need."
+      "doc": "Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."
     },
     {
       "validator": "valid_photo_on",

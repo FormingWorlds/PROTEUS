@@ -55,18 +55,20 @@ def valid_photo_on(instance, attribute, value):
 
 
 def valid_moldiff_on(instance, attribute, value):
-    """Refuse VULCAN condensation with settling but without molecular diffusion, which both need."""
-    if (
-        instance.module == 'vulcan'
-        and instance.vulcan.use_condense
-        and instance.vulcan.use_settling
-        and not value
-    ):
+    """Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."""
+    if value or instance.module != 'vulcan' or not instance.vulcan.use_condense:
+        return
+    if instance.vulcan.use_settling:
         raise ValueError(
             'atmos_chem.vulcan.use_settling = true needs atmos_chem.moldiff_on = true, because '
             'VULCAN ignores the settling velocity without molecular diffusion; switch '
             'molecular diffusion on, which condensation needs too, or settling off'
         )
+    raise ValueError(
+        'atmos_chem.vulcan.use_condense = true needs atmos_chem.moldiff_on = true, because '
+        'VULCAN condenses no gas without molecular diffusion; switch molecular diffusion on '
+        'or condensation off'
+    )
 
 
 def _number(value) -> float:
@@ -184,7 +186,7 @@ class Vulcan:
     use_vz : bool
         Include vertical advection at the constant updraft velocity `atmos_chem.updraft_const`.
     use_condense : bool
-        Include condensation of every gas that the selected network can condense.
+        Include condensation of every gas that the selected network can condense. Needs `atmos_chem.moldiff_on = true`, because VULCAN condenses no gas without molecular diffusion.
     use_settling : bool
         Include gravitational settling of the condensate particles. Has an effect only with `use_condense`, and then needs `atmos_chem.moldiff_on = true`, because VULCAN ignores the settling velocity without molecular diffusion.
     r_p : float
@@ -274,7 +276,7 @@ class AtmosChem:
     Kzz_const : float
         Constant Kzz value [cm2/s]. If 'none', Kzz is read from NetCDF file.
     moldiff_on : bool
-        Use molecular diffusion. Without it, VULCAN condenses no gas and ignores the settling velocity of the particles.
+        Use molecular diffusion. Required with `vulcan.use_condense`, because without it VULCAN condenses no gas and ignores the settling velocity of the particles.
     updraft_const : float
         Updraft velocity [cm/s].
 
