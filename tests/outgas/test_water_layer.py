@@ -153,10 +153,11 @@ def test_isentrope_goes_through_the_nodes_of_the_table():
     table = water()
     i, j = np.searchsorted(table.P, 1.0e8), np.searchsorted(table.T, 320.0)
     for k, top in ((i, table.P[i]), (i, np.sqrt(table.P[i] * table.P[i + 1]))):
-        _, _, rho = table.isentrope(top, table.T[j])
+        P, T, rho = table.isentrope(top, table.T[j])
         share = np.log(top / table.P[k]) / np.log(table.P[k + 1] / table.P[k])
         mean = (1 - share) * table.rho_liquid[k, j] + share * table.rho_liquid[k + 1, j]
         assert rho[0] == pytest.approx(mean, rel=1e-13)
+        assert (P[0], T[0]) == (top, table.T[j]) and P[1] == table.P[k + 1]
 
 
 @pytest.mark.physics_invariant
