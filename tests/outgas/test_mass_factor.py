@@ -567,22 +567,42 @@ def test_row_after_an_extended_one_gets_the_shell_mass():
     assert planet.row['P_surf'] == pytest.approx(400.0 / 1.75, rel=0.03)
 
 
-@pytest.mark.parametrize(
-    'config, over',
-    [
-        (_config(spherical=False), {}),
-        (_config(outgas='atmodeller'), {}),
-        (_config(), {'P_surf': 0.0}),
-    ],
-    ids=['switched-off', 'atmodeller', 'no-gas'],
-)
-def test_row_without_a_difference_makes_no_pass(config, over):
-    """Flat-layer runs and a planet without gas solve 1 column only."""
-    row = _row(atm_mass_factor=1.9) | over
+def test_row_without_gas_makes_no_pass():
+    """A planet without gas solves 1 column only."""
+    row = _row(atm_mass_factor=1.9) | {'P_surf': 0.0}
     before, solves = dict(row), []
+    assert settle_mass_factor(_config(), row, lambda: solves.append(1)) == 0
+    assert not solves
+    assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'config',
+    [_config(spherical=False), _config(outgas='atmodeller')],
+    ids=['switched-off', 'atmodeller'],
+)
+def test_run_with_a_flat_layer_keeps_its_row(config):
+    """Such a run takes the pressure as its outgassing gave it, with 1 column in each row. That
+    holds also where pressure and gas mass differ by 2 %: a frozen mantle, 1 % smaller."""
+    row = _row(atm_mass_factor=1.9)
+    row['R_int'] *= 0.99
+    before, solves = dict(row), []
+    update_mass_factor(config, row, initial=False)
     assert settle_mass_factor(config, row, lambda: solves.append(1)) == 0
     assert not solves
-    assert row == before | {'atm_mass_passes': 0.0, 'atm_mass_unsettled': 0.0}
+    assert row == before
+
+
+@pytest.mark.physics_invariant
+def test_pressure_that_does_not_belong_to_the_gas_mass_gets_the_flag(caplog):
+    """The check compares the gas mass, and not the 2 factors alone. A row with 1 % more gas
+    than its pressure holds has the factor of its column and is still not settled."""
+    row = _row(atm_mass_factor=1.9, atm_mass_factor_used=1.9)
+    row['M_atm'] *= 1.01
+    assert settle_mass_factor(_config(), row, lambda: True) == 5
+    assert row['atm_mass_unsettled'] == 1
+    assert '+1.00 % off the shell' in caplog.text
 
 
 @pytest.mark.physics_invariant

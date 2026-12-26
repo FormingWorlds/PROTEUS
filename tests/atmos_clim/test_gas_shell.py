@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy.integrate import quad, solve_ivp
+from scipy.integrate import cumulative_trapezoid, quad, solve_ivp
 
 from proteus.atmos_clim.gas_shell import (
     EXTENDED_SLOPE,
@@ -230,6 +230,22 @@ def test_shell_ends_at_the_lower_of_two_limits_inside_one_step(bound_at, hill_at
     expected = lam * (1.0 - end / lam) ** -3 * np.exp(-end) / exact
     assert growth == pytest.approx(expected, rel=3e-3)
     assert 0.0 < growth < lam
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('hill_at, bound', [(1.001, False), (1.009, True)])
+def test_gas_that_is_bound_only_above_the_hill_radius_is_no_shell(hill_at, bound):
+    """Loose gas under cold gas, 3 and 10 scale heights per radius. The gas becomes bound in
+    the step of the integral that holds the Hill radius; only gas below that radius counts."""
+    x, h = np.array([0.0, 1.0, 1.01, 18.0]), np.array([1 / 3.0, 1 / 3.0, 0.1, 0.1])
+    lost = cumulative_trapezoid(h, x, initial=0.0)  # of the inverse radius
+    r_max = R_EARTH / (1.0 - np.interp(hill_at, x, lost))
+    factor, growth = shell_mass_factor(
+        1e8 * np.exp(-x), STRONG_G * R_EARTH * h, R_EARTH, STRONG_G, r_max
+    )
+    exact = quad(lambda v: (1.0 - np.interp(v, x, lost)) ** -4 * np.exp(-v), 0.0, hill_at)[0]
+    assert factor == pytest.approx(exact if bound else 1.0, rel=2e-3)
+    assert np.isfinite(growth) == bound
 
 
 @pytest.mark.physics_invariant
