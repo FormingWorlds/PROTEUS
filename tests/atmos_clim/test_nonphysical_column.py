@@ -1207,7 +1207,9 @@ def _play(atmos_o, hf_row, steps, tmp, hf_all=None, surface_d=D_SKIN):
         hf_row['T_magma'] = T_magma
         out = _solve_of(kind, F, T_magma)
         if surface_d == 'convection':
-            update_surface_skin(_config(surface_d=surface_d), hf_row, pd.DataFrame(rows))
+            update_surface_skin(
+                _config(surface_d=surface_d), hf_row, pd.DataFrame(rows) if rows else None
+            )
             out['T_surf'] = T_magma - F * hf_row['boundary_layer_thickness'] / K_SKIN
             out['skin_balance'] = (F, 1.0)
         try:

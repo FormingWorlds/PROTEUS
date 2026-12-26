@@ -1782,9 +1782,9 @@ class Proteus:
             if not self.dry_gravity_warned:
                 self.dry_gravity_warned = warn_dry_gravity(self.config, self.hf_row)
 
-            # Conductive skin for the atmosphere step: fixed, from the last heat loss, or from
-            # the condensates just solved for
-            update_surface_skin(self.config, self.hf_row)
+            # Conductive skin for the atmosphere step: fixed, from the heat loss of the last
+            # converged atmosphere, or from the condensates just solved for
+            update_surface_skin(self.config, self.hf_row, self.hf_all)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['outgas'] = time.perf_counter() - _t0_outgas

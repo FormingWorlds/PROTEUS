@@ -23,6 +23,8 @@ from proteus.utils.constants import (
 from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -152,19 +154,32 @@ def convective_layer_thickness(
     return thickness
 
 
-def update_surface_skin(config: Config, hf_row: dict) -> str:
+def update_surface_skin(
+    config: Config, hf_row: dict, hf_all: pd.DataFrame | None = None
+) -> str:
     """Write the skin thickness and conductivity for this iteration into `hf_row`.
 
     This is the only writer of the two columns, which every atmosphere module reads.
     Numeric config values are written as they are. With 'convection' the thickness
-    follows from the heat loss ``F_atm`` that the row holds from the step before, see
-    ``convective_layer_thickness``. With 'saturation' the condensate
+    follows from ``F_atm`` of the last converged atmosphere solve in ``hf_all``, see
+    ``convective_layer_thickness``; before the first one, from ``F_atm`` of the row before,
+    or from the guess of the start in the first row. With 'saturation' the condensate
     layers are stacked in series, d = sum(d_i) and k = d / sum(d_i / k_i), and a stack
     with a resistance d / k below SKIN_RESISTANCE_MIN writes zeros (a fixed surface).
 
     Sets:
      - ``hf_row['boundary_layer_conductivity']`` [W m-1 K-1]
      - ``hf_row['boundary_layer_thickness']`` [m]
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration, read for the kind of the skin and the melt viscosity.
+    hf_row : dict
+        Current helpfile row, with ``F_atm`` [W m-2] of the row before.
+    hf_all : pandas.DataFrame, optional
+        Committed rows, read for ``atm_converged`` and ``F_atm`` with 'convection'; None in the
+        first row.
 
     Returns
     -------
@@ -176,8 +191,10 @@ def update_surface_skin(config: Config, hf_row: dict) -> str:
     if atm.surface_d == 'convection':
         state, k_tot = atm.surf_state, float(atm.surface_k)
         viscosity = 10.0 ** float(config.interior_energetics.melt_log10visc)
+        converged = [] if hf_all is None else hf_all['F_atm'][hf_all['atm_converged'] == 1.0]
+        flux = float(converged.iloc[-1] if len(converged) else hf_row['F_atm'])
         d_tot = convective_layer_thickness(
-            float(hf_row['F_atm']),
+            flux,
             viscosity,
             float(hf_row['gravity']),
             k_tot,
@@ -186,7 +203,7 @@ def update_surface_skin(config: Config, hf_row: dict) -> str:
         log.info(
             'Surface skin from convection: d = %.3e m at F = %.3e W m-2, %.3g Pa s',
             d_tot,
-            hf_row['F_atm'],
+            flux,
             viscosity,
         )
 
