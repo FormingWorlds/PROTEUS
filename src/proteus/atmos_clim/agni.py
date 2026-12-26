@@ -1385,8 +1385,8 @@ def _solve_energy(
     if sol_type is None:
         sol_type = config.atmos_clim.surf_state_int
 
-    # Finite-difference width [relative, K]. The flux of a condensing column follows from an excess
-    # of 3e-5 to 3e-4 in the gradient, which AGNI's default width of 1e-4 does not resolve.
+    # Width of the finite differences in temperature [relative, K]. The gradient of a condensing
+    # column exceeds the moist one by 3e-5 to 3e-4, which AGNI's default of 1e-4 does not resolve.
     moist = config.atmos_clim.agni.convection_moist
     fd_width = {'fd_rel': 1e-7, 'fd_abs': 1e-8} if moist else {}
 
