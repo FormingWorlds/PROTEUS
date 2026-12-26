@@ -27,7 +27,7 @@ In oxidised gas the choice hardly matters for the stable gases. The test case is
 - With the default star, the main gases differ by at most 0.01 %, CS$_2$ by 0.1 % and C$_2$H$_4$ by 0.6 %. Its PHOENIX spectrum starts at 300 nm, so only 12 of about 60 photolysis reactions act. [Switch the stellar spectrum](../How-to/switch_spectrum.md) shows how to choose one with ultraviolet light.
 - With the solar spectrum of the tutorial, all of them act. Up to 1 microbar, the main gases differ by at most 0.02 %, CS$_2$ by 0.2 % and C$_2$H$_4$ by 3 %. The radicals CH$_2$ and CH$_3$ differ more: at 0.1 mbar, CH$_3$ falls 500 times, from a mixing ratio of 10$^{-15}$.
 
-This comparison uses `atmos_chem.vulcan.rtol = 0.1`. The step tolerance hardly matters here: with 0.9 no gas with a mixing ratio above 10$^{-15}$ changes by more than 0.5 %. The numerical error of the steps changes the atoms of this column by less than 10$^{-10}$.
+This comparison uses the default step tolerance, `atmos_chem.vulcan.rtol = 0.1`. The tolerance hardly matters here: with 0.9 no gas with a mixing ratio above 10$^{-15}$ changes by more than 0.5 %. The numerical error of the steps changes the atoms of this column by less than 10$^{-10}$.
 
 ## What happens to water in a cold layer?
 
@@ -44,6 +44,27 @@ One column shows the size of the effect. It has 10 % water at the surface (895 K
 Both runs stopped at the limit of 30,000 steps, before the condensation starts. So VULCAN undoes the rain of AGNI in this column.
 
 When the condensation does start, VULCAN does not conserve a main gas that condenses. It holds the gas density of each layer fixed. Where water condenses, the other gases of that layer fill the gap. Where the ice is mixed into warmer layers and evaporates, the excess gas is removed. In a test of the same column with condensation from the start, 23 % of the water was gone after 8 × 10$^5$ s, and only 2 kg m$^{-2}$ of it was ice.
+
+## Why is the default step tolerance 0.1?
+
+How large can the error of one step be? `atmos_chem.vulcan.rtol` sets this limit, relative to the density of each gas. A larger value allows longer steps, so a run should end sooner. In the cold column of the section above, a run with 0.9 can fail to end.
+
+The table compares 2 versions of the 2025 network. They differ in 1 reaction between nitrogen and sulfur gases:
+
+- **S + CN → N + CS.** PROTEUS uses this version. VULCAN computes the opposite direction from it, and in cold gas this is far too fast.
+- **N + CS → S + CN.** Here the opposite direction has its own rate, from the UMIST database.
+
+| Reaction in the network | `rtol` | Runs that reach the end, 10$^8$ s | Steps to the end | Water at 1 mbar |
+|---|---|---|---|---|
+| S + CN → N + CS | 0.1 | 1 of 1 | 4314 | 8.7 % |
+| | 0.9 | 0 of 1 | - | - |
+| N + CS → S + CN | 0.1 | 5 of 5 | 2894 to 2928 | 8.7 % |
+| | 0.9 | 3 of 5 | 1062 to 1686 | 8.7 % |
+
+- **With the first reaction, only 0.1 reaches the end.** With 0.9 the steps shrink to about 0.01 s and stay there. After 17,200 steps the run was at 655 s.
+- **With the second reaction, 0.9 needs fewer steps, but it can fail.** The 5 runs of a row differ only by a noise of 10$^{-12}$ in the start gas. This noise changes the runs, because the sulfur gases of this column rise and fall again and again. In 1 run with 0.9, VULCAN took a slow phase for a steady state and stopped at 5 × 10$^7$ s. In another one the steps stayed at about 300 s from 1.7 × 10$^7$ s on.
+
+PROTEUS keeps the tolerance fixed during a run. It switches off the rule of VULCAN that changes it (`use_adapt_rtol`). The rule raises the tolerance by 25 % each 1000 steps as long as the atoms are conserved. So a run of 5000 steps would start with 0.1 and end with 0.3.
 
 ## Sources and checks
 
