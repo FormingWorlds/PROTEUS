@@ -130,8 +130,10 @@ def test_the_rules_between_the_moist_convection_options_are_listed(schema):
         'mlt_criterion': '"s"',
     }
     assert {f'agni.{name}' for name in needs} <= set(rules[0]['touches'])
-    unstated = [n for n, v in needs.items() if f'`{n} = {v}`' not in rules[0]['doc']]
+    moist_rule, _, kstop_rule = rules[0]['doc'].partition('`convection_kstop`')
+    unstated = [n for n, v in needs.items() if f'`{n} = {v}`' not in moist_rule]
     assert unstated == []
+    assert '`convection_moist = true`' in kstop_rule
 
 
 def test_post_init_cross_field_checks_are_listed(schema, monkeypatch):
