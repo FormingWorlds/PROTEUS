@@ -19,10 +19,12 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from helpers import assert_legend_clear
 from scipy import constants
 
 import proteus.atmos_clim.agni as agni_mod
 from proteus.atmos_clim.common import get_spfile_path
+from proteus.atmos_clim.rayleigh import rayleigh_coefficients
 from proteus.config import read_config_object
 from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.coupler import set_directories
@@ -38,14 +40,12 @@ pytestmark = [
 ]
 
 DATA = Path(__file__).parents[1] / 'data' / 'agni_band_count'
-T_STAR = 3300.0  # [K]
+T_STAR = 5722.0  # [K] star of star_0.npz: 1 solar mass at 100 Myr (Spada tracks in MORS)
 N_DARK = 4  # bands of the default spectral file below 300 nm without stellar flux
 P_STP, T_STP = 101325.0, 273.15  # [Pa], [K]
 
 # Gas: molar mass [g/mol], depolarisation factor, measured range [um], pressure [Pa] and
-# temperature [K] of the measurement, refractive index minus 1 against 1/wavelength^2 [um^-2].
-# H2O: Ciddor (1996), H2: Peck & Hung (1977), CO2: Bideau-Mehu et al. (1973), N2: Peck & Khanna
-# (1966). Outside the measured range SOCRATES keeps the index of the nearest measured wavelength.
+# temperature [K] of the measurement, refractive index minus 1 against 1/wavelength^2 [um^-2]
 GASES = {
     'H2O': (18.0153, 0.0, (0.35, 1.2), 1333.0, 293.15, lambda s: 1.022e-8 * (295.235 + 2.6422 * s - 0.03238 * s**2 + 0.004028 * s**3)),
     'H2': (2.01588, 0.0221, (0.168, 1.6945), P_STP, T_STP, lambda s: 0.0148956 / (180.7 - s) + 0.0049037 / (92.0 - s)),
@@ -57,7 +57,11 @@ INDEX = {'H2O': 0, 'H2': 1, 'CO2': 2, 'N2': 11}  # place in the gas list of the 
 
 def _law(gas, wl):
     """Rayleigh scattering coefficient of a gas [m2 kg-1] at wavelengths `wl` [m]:
-    8 pi^3 / 3 (n^2 - 1)^2 / (lambda^4 N^2) F_K per molecule, N the number density at STP."""
+    8 pi^3 / 3 (n^2 - 1)^2 / (lambda^4 N^2) F_K per molecule, N the number density at STP.
+
+    The refractive index n is from Ciddor (1996) for H2O, Peck & Huang (1977) for H2,
+    Bideau-Mehu et al. (1973) for CO2 and Peck & Khanna (1966) for N2. Outside the measured
+    range SOCRATES keeps the index of the nearest measured wavelength."""
     mass, depol, (lo, hi), p, t, index = GASES[gas]
     n1 = index(np.clip(wl * 1e6, lo, hi) ** -2) * P_STP / p * t / T_STP
     number = P_STP / (constants.k * T_STP)  # [m-3]
@@ -72,7 +76,19 @@ def _planck(wl, temp):
 
 
 def _average(gas, wl, weight):
+    """Band mean of the scattering coefficient [m2 kg-1] on a wavelength grid [m]."""
     return np.trapezoid(weight * _law(gas, wl), wl) / np.trapezoid(weight, wl)
+
+
+def _continued_average(gas, short, wl_star, f_star, long):
+    """Band average with the stellar spectrum, continued below its first wavelength as a black
+    body at `T_STAR` that has the mean flux of the first 4 nm."""
+    inside = wl_star < long
+    first = wl_star < wl_star[0] + 4e-9
+    scale = f_star[first].mean() / _planck(wl_star[first], T_STAR).mean()
+    below = np.linspace(short, wl_star[0], 500)[:-1]
+    wl = np.concatenate([below, wl_star[inside]])
+    return _average(gas, wl, np.concatenate([scale * _planck(below, T_STAR), f_star[inside]]))
 
 
 @contextmanager
@@ -125,8 +141,36 @@ def _coefficients(atmos):
 
 
 def _band_limits(atmos):
+    """Short and long wavelength limits of each band [m]."""
     basic = atmos.spectrum.Basic
     return np.array(basic.wavelength_short), np.array(basic.wavelength_long)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('bands', ['64', '256'])
+def test_planck_weights_follow_the_bands_of_a_renamed_file(tmp_path, bands):
+    """For either band count, a copy under another name gives the same H2O coefficients as AGNI."""
+    cfg = read_config_object(DATA / 'config_dense.toml')
+    cfg.atmos_clim.spectral_group = 'Proudspire'
+    cfg.atmos_clim.spectral_bands = bands
+    with _atmosphere(
+        {'H2O': 1.0}, 1.0, 1000.0, spectral_group='Proudspire', spectral_bands=bands
+    ) as atmos:
+        short, long = _band_limits(atmos)
+        dark = np.flatnonzero(np.asarray(atmos.spectrum.Solar.solar_flux_band) == 0)
+        water = _coefficients(atmos)[INDEX['H2O'], dark]
+    assert len(short) == int(bands)
+    assert np.array_equal(dark, np.flatnonzero(long < 300e-9))
+    assert dark.size >= N_DARK and np.all(water > 0)
+    source = Path(get_spfile_path(os.environ['FWL_DATA'], cfg))
+    copy = tmp_path / 'alternate.sf'
+    copy.write_bytes(source.read_bytes())
+    coeff, gases = rayleigh_coefficients(
+        str(copy), 0.99 * short[dark].min(), 1.01 * long[dark].max(), T_STAR
+    )
+    assert coeff.shape == (int(bands), len(gases))
+    assert gases[INDEX['H2O']] == 1
+    np.testing.assert_array_equal(coeff[dark, INDEX['H2O']], water)
 
 
 @pytest.mark.reference_pinned
@@ -135,8 +179,8 @@ def test_each_band_holds_the_average_of_the_published_scattering_law(validation_
     """Below 2 um the coefficients of H2O, H2, CO2 and N2 equal the band average of the
     published refractive indices within 1e-3: with Planck weights in the 4 bands without
     stellar flux, with the stellar spectrum elsewhere. Band 5 (290 to 318 nm), which the
-    stellar spectrum covers in part, keeps the value of SOCRATES, 3 to 4 % below the Planck
-    average of the full band."""
+    stellar spectrum covers in part, keeps the value of SOCRATES, 4 to 5 % below the average
+    with the spectrum continued as a black body to 290 nm."""
     with _atmosphere({'N2': 1.0}, 1.0, 1000.0, load_all_opacities=True) as atmos:
         table = _coefficients(atmos)
         short, long = _band_limits(atmos)
@@ -164,8 +208,9 @@ def test_each_band_holds_the_average_of_the_published_scattering_law(validation_
         # A flat weight in the dark bands misses the Planck average by more than the tolerance.
         wl = np.linspace(short[0], long[0], 5001)
         assert abs(_average(gas, wl, np.ones_like(wl)) / got[0] - 1) > 1e-2
-        wl = np.linspace(short[4], long[4], 5001)
-        assert -0.045 < got[4] / _average(gas, wl, _planck(wl, T_STAR)) - 1 < -0.025
+        full = _continued_average(gas, short[4], wl_star, f_star, long[4])
+        assert -0.05 < got[4] / full - 1 < -0.04
+    assert_legend_clear(_coefficient_figure(short[bands], long[bands], table[:, bands]))
     validation_plot(
         lambda: _coefficient_figure(short[bands], long[bands], table[:, bands]),
         'atmos_clim_rayleigh_coefficients',
@@ -185,26 +230,13 @@ def _coefficient_figure(short, long, table):
     wl = np.geomspace(short[0], long[-1], 400)
     centre = np.sqrt(short * long)
     for k, gas in enumerate(('H2', 'CO2', 'H2O', 'N2')):
-        name = gas.replace('2', '$_2$')
-        ax.loglog(1e9 * wl, _law(gas, wl), color=f'C{k}', lw=1, label=f'{name}, law')
         got = table[INDEX[gas]]
-        ax.loglog(
-            1e9 * centre[N_DARK:],
-            got[N_DARK:],
-            'o',
-            ms=4,
-            mfc='none',
-            color=f'C{k}',
-            label=f'{name}, star',
-        )
-        ax.loglog(
-            1e9 * centre[:N_DARK],
-            got[:N_DARK],
-            'D',
-            ms=5,
-            color=f'C{k}',
-            label=f'{name}, Planck',
-        )
+        ax.loglog(1e9 * wl, _law(gas, wl), color=f'C{k}', lw=1, label=gas.replace('2', '$_2$'))
+        ax.loglog(1e9 * centre[N_DARK:], got[N_DARK:], 'o', ms=4, mfc='none', color=f'C{k}')
+        ax.loglog(1e9 * centre[:N_DARK], got[:N_DARK], 'D', ms=5, color=f'C{k}')
+    grey = {'color': plt.rcParams['text.color'], 'ls': 'none'}
+    ax.plot([], [], marker='D', ms=5, label='Black-body weight', **grey)
+    ax.plot([], [], marker='o', ms=4, mfc='none', label='Star weight', **grey)
     ax.set_xticks([200, 300, 500, 1000, 2000], ['200', '300', '500', '1000', '2000'])
     ax.minorticks_off()
     size = ax.get_xticklabels()[0].get_fontsize()
@@ -245,6 +277,7 @@ def test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution(val
         # Without the factor 0.83, and without scattering, the share is outside the tolerance.
         assert np.max(np.abs(1 / (1 + np.array(tau[gas])) / exact - 1)) > 0.15
         assert max(share[gas]) < 0.95
+    assert_legend_clear(_column_figure(tau, share))
     validation_plot(lambda: _column_figure(tau, share), 'atmos_clim_rayleigh_column')
 
 
