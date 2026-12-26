@@ -274,6 +274,8 @@ def test_a_resume_without_tables_reads_the_run_record(tmp_path, line, expected):
     config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
     config.planet.temperature_mode = 'adiabatic'
     assert _run_curve(config, tmp_path) == configured  # reads no PALEOS table
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('P_max=3.5e+11_gen=0-0-0', expected))
+    assert _run_curve(config, tmp_path) == expected
 
 
 def test_a_broken_run_record_stops_the_resume(tmp_path):
@@ -287,11 +289,13 @@ def test_a_broken_run_record_stops_the_resume(tmp_path):
     assert opts.selected_value(LIQUIDUS_CURVE) == 'flat'
 
 
-def test_an_exact_curve_needs_a_zalmoxis_that_writes_it(tmp_path, monkeypatch):
-    """With a Zalmoxis without the option, ``exact`` stops before a table is built and names the
-    update; ``flat`` builds as before."""
+@pytest.mark.parametrize('curves', [None, ('flat',)], ids=['no_option', 'only_flat'])
+def test_an_exact_curve_needs_a_zalmoxis_that_writes_it(tmp_path, monkeypatch, curves):
+    """If Zalmoxis only writes a flat liquidus, reject an exact curve before the first table."""
     export = pytest.importorskip('zalmoxis.eos_export')
     monkeypatch.delattr(export, 'LIQUIDUS_CURVES', raising=False)
+    if curves:
+        monkeypatch.setattr(export, 'LIQUIDUS_CURVES', curves, raising=False)
     build = MagicMock()
     with pytest.raises(RuntimeError, match="liquidus_curve = 'exact'.*update fwl-zalmoxis"):
         _tables(tmp_path, monkeypatch, 'exact', resume=False, on_build=build)
@@ -312,14 +316,6 @@ def test_a_finished_exact_table_set_needs_no_zalmoxis_that_writes_it(tmp_path, m
     second, bounds, *_ = _tables(tmp_path, monkeypatch, 'exact', resume=False)
     bounds.assert_not_called()
     assert second == first and '_liq-exact' in first['eos_dir']
-
-
-def test_an_exact_curve_needs_a_zalmoxis_that_names_it(tmp_path, monkeypatch):
-    """A Zalmoxis with the option but without this curve stops the run as an older one does."""
-    monkeypatch.setattr('zalmoxis.eos_export.LIQUIDUS_CURVES', ('flat',), raising=False)
-    with pytest.raises(RuntimeError, match="liquidus_curve = 'exact'.*update fwl-zalmoxis"):
-        _tables(tmp_path, monkeypatch, 'exact', resume=False)
-    assert not (tmp_path / 'run' / 'data' / 'spider_eos').exists()
 
 
 def test_config_options_are_the_ones_of_zalmoxis():
