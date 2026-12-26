@@ -539,6 +539,27 @@ class TestSolveSuperliquidusAdiabat:
         assert res['surface_T'] > 3900.0
         assert res['cmb_T'] > res['surface_T']
 
+    def test_a_mantle_without_own_curves_gets_the_selected_liquidus(self, monkeypatch):
+        """Both curves that reach the adiabat follow the liquidus of the Zalmoxis option at every
+        pressure, the part below 2.55 GPa included, and the solidus is 0.8 times it. The law of
+        Fei et al. (2021) alone gives 151 K at 1 bar."""
+        import numpy as np
+        import zalmoxis.eos_export as eos_export
+
+        from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
+
+        liquidus = _install_fake_solver_deps(monkeypatch)
+        fake, seen = eos_export.compute_entropy_adiabat, []
+        monkeypatch.setattr(
+            eos_export, 'compute_entropy_adiabat', lambda **k: seen.append(k) or fake(**k)
+        )
+        solve_superliquidus_adiabat(self._cfg(), {'P_cmb': 1.5e11})
+        P = np.array([1e5, 1e9, 2.5e9, 2.6e9, 25e9, 1.5e11])
+        for call in (seen[0], seen[-1]):
+            np.testing.assert_allclose(call['liquidus_func'](P), liquidus(P), rtol=1e-12)
+            np.testing.assert_allclose(call['solidus_func'](P), 0.8 * liquidus(P), rtol=1e-12)
+        assert 6000.0 * (P[0] * 1e-9 / 140.0) ** 0.26 < 200.0 < 1800.0 < liquidus(P)[0]
+
     def test_unachievable_superheat_clamps_and_warns(self, monkeypatch, caplog):
         """A superheat the synthetic table cannot support clamps to the largest
         achievable superheat, reports it, and emits a WARNING that names the
