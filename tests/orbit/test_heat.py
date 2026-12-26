@@ -648,8 +648,9 @@ def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
         booked = sum(call.args[1] for call in settle.call_args_list)
         assert len(settle.call_args_list) == len(steps)
         assert balance == pytest.approx(booked, rel=1e-12)
-        # The tests of single steps hold the loss to 1e-6; here the rounded orbit limits it
-        assert booked == pytest.approx(total, rel=0.01)
+        # Each solver step rounds the orbit, which adds up to about 10 last digits per step
+        rounding = 50 * len(steps) * run.round_off()
+        assert booked == pytest.approx(total, abs=1e-6 * total + rounding)
 
     check()
 
