@@ -40,6 +40,14 @@ def net_flux(config: Config, hf_row: dict, T_surf: float) -> float:
     return float(_fluxes(config, hf_row, T_surf)['fl_N'])
 
 
+def _observed_radius(config: Config, hf_row: dict, temperature: float) -> float:
+    """Observed radius [m] at the surface temperature [K], with no height for an empty column."""
+    if hf_row['P_surf'] == 0.0 and hf_row['atm_kg_per_mol'] == 0.0:
+        return hf_row['R_int']
+    height = const_R * temperature / (hf_row['atm_kg_per_mol'] * hf_row['gravity'])
+    return hf_row['R_int'] + height * config.atmos_clim.dummy.height_factor
+
+
 # Run the dummy atmosphere module
 def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
     # Gas composition for escape equal to surface composition
@@ -56,8 +64,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
     if isinstance(fixed_flux, (int, float)) and fixed_flux > 0:
         log.info('Using fixed atmospheric flux: %.3e W/m2', fixed_flux)
         T_surf_atm = float(hf_row['T_magma'])
-        atm_H = const_R * T_surf_atm / (hf_row['atm_kg_per_mol'] * hf_row['gravity'])
-        R_obs = hf_row['R_int'] + atm_H * config.atmos_clim.dummy.height_factor
+        R_obs = _observed_radius(config, hf_row, T_surf_atm)
         # The dummy XUV level sits at the observed radius, limited to the Hill
         # radius; there is no profile to re-read pressure or temperature from.
         R_xuv = clip_radius_to_hill(config, hf_row, R_obs)
@@ -137,8 +144,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         log.warning('    %g  ->  %g' % (fluxes['fl_N'], F_atm_lim))
 
     # Scale height used to calculate observed radius
-    atm_H = const_R * T_surf_atm / (hf_row['atm_kg_per_mol'] * hf_row['gravity'])
-    R_obs = hf_row['R_int'] + atm_H * config.atmos_clim.dummy.height_factor
+    R_obs = _observed_radius(config, hf_row, T_surf_atm)
 
     # Bond albedo - handle zero instellation case to avoid divide by zero
     if fluxes['fl_D_SW'] <= 0.0:

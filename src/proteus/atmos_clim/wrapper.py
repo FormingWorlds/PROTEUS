@@ -725,6 +725,11 @@ def update_wtg_surf(hf_row: dict):
     https://royalsocietypublishing.org/doi/full/10.1098/rspa.2016.0107
     """
 
+    # Zero marks an empty column, for which the WTG parameter is undefined.
+    if hf_row['atm_kg_per_mol'] == 0.0 and hf_row['P_surf'] == 0.0:
+        hf_row['wtg_surf'] = 0.0
+        return
+
     omega = 2 * pi / hf_row['axial_period']  # Angular rotation rate
     R_mix = const_R / hf_row['atm_kg_per_mol']  # Specific gas constant
     hf_row['wtg_surf'] = (R_mix * hf_row['T_surf']) ** 0.5 / (omega * hf_row['R_int'])
