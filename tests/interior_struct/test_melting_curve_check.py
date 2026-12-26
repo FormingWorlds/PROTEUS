@@ -136,6 +136,31 @@ def test_a_reader_without_a_curve_stops_the_run(equilibrium, monkeypatch, answer
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'error, stops',
+    [
+        (lambda P: 0.005, False),
+        (lambda P: 0.02, True),
+        (lambda P: np.where(np.abs(P - 21.64e9) < 0.5e9, 1.0, 0.0), True),
+        (lambda P: np.where(np.abs(P - 150e9) < 1.5e9, 1.0, 0.0), True),
+        (lambda P: np.where(P == 60e9, np.nan, 0.0), True),
+    ],
+    ids=['0.005 K', '0.02 K', 'at 21.64 GPa', 'at 150 GPa', 'NaN at 60 GPa'],
+)
+def test_a_small_or_local_error_of_a_module_stops_the_run(
+    equilibrium, monkeypatch, error, stops
+):
+    """0.02 K everywhere, 1 K at a joint of the curve or 1 pressure without a value is enough."""
+    liquidus = lambda P: curves.equilibrium_liquidus(P) + error(P)  # noqa: E731
+    pair = (lambda P: 0.8 * curves.equilibrium_liquidus(P)), liquidus
+    monkeypatch.setattr(adiabat, 'load_paleos_melting_curves', lambda config: pair)
+    if not stops:
+        return check_melting_curve(_config(), FOLDER)
+    with pytest.raises(RuntimeError, match='melt model'):
+        check_melting_curve(_config(), FOLDER)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('offset, stops', [(4.9, False), (5.1, True), (-5.1, True)])
 @pytest.mark.parametrize('side', ['liquidus', 'solidus'])
 def test_tables_more_than_5_K_off_stop_the_run(equilibrium, side, offset, stops):
@@ -183,6 +208,27 @@ def test_the_tables_of_a_run_are_checked_when_it_takes_them(tmp_path, monkeypatc
     checked.side_effect = RuntimeError('another curve')
     with pytest.raises(RuntimeError, match='another curve'):
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
+
+
+def test_a_new_run_is_checked_before_its_first_step(tmp_path):
+    """A new run checks its modules after the choice of its options and before the start
+    structure, which reads the curve; a refusal stops it there."""
+    p = harness._make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    options, structure = MagicMock(), MagicMock()
+
+    def _check(config):
+        assert config is p.config and options.called and not structure.called
+        raise RuntimeError('another curve')
+
+    with pytest.raises(RuntimeError, match='another curve'):
+        harness._run_main_loop_capturing_plots(
+            p,
+            patch.object(table_options, 'select_table_options', options),
+            patch('proteus.interior_energetics.wrapper.solve_structure', structure),
+            patch.object(melting_curve_check, 'check_melting_curve', _check),
+            stop_at_loop=4,
+        )
+    structure.assert_not_called()
 
 
 @pytest.mark.parametrize('tables', [True, False])
