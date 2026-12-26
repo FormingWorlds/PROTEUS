@@ -1405,6 +1405,7 @@ def test_escape_requires_a_stellar_xuv_source(star_module, tracks, module, schem
         assert 'escape.zephyrus.scheme' not in message
     assert 'star.module = "mors"' in message
     assert 'star.mors.tracks = "spada"' in message
+    assert 'set escape.module = "none" to disable escape' in message
 
 
 def test_xuv_requirement_is_independent_of_bolometric_scaling(caplog):
