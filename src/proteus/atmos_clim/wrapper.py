@@ -248,7 +248,7 @@ def rejected_row_carries(
     more, while the flux of the last converged solve is still close for a few rows, and for
     more rows while ``T_magma`` and ``T_surf`` hardly move. Both count, because the boundary
     interior steps ``T_surf`` on its own. Under a layer from convection only ``T_magma``
-    counts: that interior is refused, and ``T_surf`` moves with the thickness. When a
+    counts: that interior allows no layer, and ``T_surf`` moves with the thickness. When a
     rejected row uses its own flux, it changes the mantle and ends the longer carry until a
     solve converges. Under a live lid the conductance between the melt and the surface can
     change by orders of magnitude in 1 step, so the last flux can be far off.
@@ -350,7 +350,7 @@ def carry_converged_fluxes(
     skin, its surface keeps the offset ``T_magma - T_surf`` of the recorded skin
     solve at this step's ``T_magma``, so it stays continuous with the converged
     rows; otherwise, or where that would not be positive, it stays the input. A layer from
-    convection has another thickness d than in that solve and a constant conductivity, so its
+    convection can have another thickness d than in that solve and a constant conductivity, so its
     offset is scaled with d and the layer conducts the flux of the recorded solve.
 
     The record lives in memory. When it is empty (a resumed run), it is read

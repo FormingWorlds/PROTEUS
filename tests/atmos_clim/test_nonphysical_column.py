@@ -376,18 +376,20 @@ def test_a_carried_row_keeps_the_heat_flux_of_a_layer_from_convection(
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
 @pytest.mark.parametrize(
-    'F, change', [(1e3, 0.05), (1e3, 0.1), (1e4, 0.01), (1e4, 0.02), (1e5, 0.01)]
+    'F, change, far',
+    [(1e3, 0.05, 0), (1e3, 0.1, 1), (1e4, 0.01, 0), (1e4, 0.02, 1), (1e5, 0.01, 1)],
 )
-def test_a_layer_from_convection_does_not_end_a_long_carry(tmp_path, F, change, resumed):
+def test_a_layer_from_convection_does_not_end_a_long_carry(tmp_path, F, change, far, resumed):
     """The flux of the row before the last converged solve is larger by ``change``, so the layer
-    of the carried rows is thicker than that of the solve and T_surf falls by up to 3.5 K. The
-    magma cools by 0.01 K per row only, and 10 rejected solves in a row carry the flux, live and
-    after a resume at each row. The layer is the same in all of them and conducts this flux."""
+    of the carried rows is thicker than that of the solve and T_surf falls, in the ``far`` cases
+    by more than the 1 K that would end a long carry. The magma cools by 0.01 K per row only, and
+    30 rejected solves in a row carry the flux, live and after a resume at each row. The layer is
+    the same in all of them and conducts this flux. The 31st row keeps its own flux."""
     atmos_o, hf_row = _atmos(), _row(T_magma=2500.0) | {'F_atm': F * (1 + change)}
     hf_row['gravity'] = 10.0
     _layer_step(atmos_o, hf_row, _solve(F), tmp_path, log10visc=2.0)
     solve = dict(hf_row)
-    for i in range(1, 11):
+    for i in range(1, 32):
         if resumed:
             rows, hf_row = atmos_o.committed, dict(atmos_o.committed[-1])
             atmos_o = _atmos()
@@ -395,13 +397,15 @@ def test_a_layer_from_convection_does_not_end_a_long_carry(tmp_path, F, change, 
             atmos_wrapper.restore_atmos_counts(atmos_o, hf_row)
         hf_row['T_magma'] = 2500.0 - 0.01 * i
         flux = _layer_step(atmos_o, hf_row, _solve(0.4 * F, False), tmp_path, log10visc=2.0)
-        assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (F, 1)
-        assert flux == pytest.approx(F, rel=1e-12)
         d = hf_row['boundary_layer_thickness']
         assert d / solve['boundary_layer_thickness'] == pytest.approx((1 + change) ** 0.25)
-    drop = solve['T_magma'] - solve['T_surf']
-    shift = solve['T_surf'] - hf_row['T_surf'] - 0.1
-    assert shift == pytest.approx(drop * ((1 + change) ** 0.25 - 1), rel=1e-9)
+        if i == 1:
+            fall = solve['T_surf'] - hf_row['T_surf']
+            assert (fall > atmos_wrapper.ATMOS_REJECTED_NEAR_DT) == far
+        if i <= 30:
+            assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (F, 1)
+            assert flux == pytest.approx(F, rel=1e-12)
+    assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (0.4 * F, 0)
 
 
 @pytest.mark.physics_invariant
@@ -409,7 +413,8 @@ def test_a_layer_from_convection_does_not_end_a_long_carry(tmp_path, F, change, 
 def test_a_rejected_flux_does_not_set_the_layer(tmp_path, n_impacts, n_carried):
     """From the fourth rejected solve in a row, and from the first one after an impact, a row on
     a planet that moves keeps its own flux. The layer still takes the last converged flux: with
-    the flux of the rejected solve, 0.1 times as large, it would be 1.78 times as thick."""
+    the flux of the rejected solve, 0.1 times as large, it would be 1.78 times as thick. It takes
+    the gravity of its own row, which grows in the gap."""
     F = 3.0e5
     atmos_o, hf_row = _atmos(), _row(T_magma=2900.0) | {'F_atm': F, 'gravity': 10.0}
     _layer_step(atmos_o, hf_row, _solve(F), tmp_path)
@@ -417,13 +422,14 @@ def test_a_rejected_flux_does_not_set_the_layer(tmp_path, n_impacts, n_carried):
     hf_row['n_impacts_applied'] = n_impacts
     marks = []
     for T_magma in (2890.0, 2880.0, 2870.0, 2860.0, 2850.0):
-        hf_row['T_magma'] = T_magma
+        hf_row |= {'T_magma': T_magma, 'gravity': 12.0}
         _layer_step(atmos_o, hf_row, _solve(0.1 * F, False), tmp_path)
         marks.append(hf_row['atm_fluxes_carried'])
         assert hf_row['F_atm'] == pytest.approx(F if marks[-1] else 0.1 * F)
-        assert hf_row['boundary_layer_thickness'] == pytest.approx(d, rel=1e-12)
+        assert hf_row['boundary_layer_thickness'] == pytest.approx(d * (10 / 12) ** 0.25)
     assert marks == [1.0] * n_carried + [0.0] * (5 - n_carried)
     # A converged solve sets the layer of the next row
+    hf_row['gravity'] = 10.0
     _layer_step(atmos_o, hf_row, _solve(2.0 * F), tmp_path)
     _layer_step(atmos_o, hf_row, _solve(F), tmp_path)
     assert hf_row['boundary_layer_thickness'] == pytest.approx(d / 2.0**0.25, rel=1e-12)
@@ -1338,19 +1344,22 @@ def test_a_temperature_that_is_not_finite_is_not_near_the_record(key, bad):
         assert [carries(*args, n, _config()) for n in (3, 4)] == [True, False]
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'surface_d, carries', [(D_SKIN, False), ('saturation', False), ('convection', True)]
 )
 def test_a_surface_that_moves_with_its_layer_is_near_the_record(surface_d, carries):
     """T_surf is 3.5 K from the last converged solve and T_magma 0.01 K. A layer from convection
     moves T_surf by itself, so the fourth rejected solve still carries; under another
-    skin something else has moved the surface. T_magma 1.1 K away ends both."""
+    skin something else has moved the surface. T_magma 1.1 K away ends every long carry."""
     hf_all = pd.DataFrame({'atm_fluxes_carried': [0.0] + [1.0] * 3})
     config = _config(surface_d=surface_d)
     row = {'boundary_layer_thickness': D_SKIN, 'boundary_layer_conductivity': K_SKIN}
     record = atmos_wrapper._flux_regime(row, config) | {'T_magma': 2500.0, 'T_surf': 1100.0}
     row |= {'T_magma': 2499.99, 'T_surf': 1096.5}
     assert atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config) is carries
+    row['T_surf'] = 1100.0
+    assert atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config)
     row['T_magma'] = 2498.9
     assert not atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config)
 

@@ -551,9 +551,9 @@ For an unusable column:
   negative $F_\mathrm{atm}$, the surface stays above $T_\mathrm{magma}$. Otherwise, or
   where no skin solve is recorded or that temperature would not be positive, it stays
   the input;
-- a layer from [convection](surface_layer.md) has another thickness $d$ than in the recorded
-  solve, so PROTEUS multiplies this difference by $d$ over the thickness in that solve. The
-  conductivity is constant in a run, so the layer conducts the same flux as in that solve;
+- a layer from [convection](surface_layer.md) can have another thickness $d$ than in the
+  recorded solve, so PROTEUS multiplies this difference by $d$ over the thickness in that solve.
+  The conductivity is constant in a run, so the layer conducts the same flux as in that solve;
 - the row has `atm_converged` = -1, so the levels are held too (see
   [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve));
 - the run stops with [status 22](../Reference/output.md#status-codes) at the third
@@ -599,12 +599,12 @@ $T_\mathrm{magma}$, so the last converged flux is then still close, and the flux
 solve can be far off. From the fourth rejected solve in a row to the 30th
 (`ATMOS_REJECTED_NEAR_MAX`), a row takes the stored fluxes when 2 conditions hold:
 
-- the $T_\mathrm{magma}$ and the $T_\mathrm{surf}$ from which AGNI starts the solve are both at
-  most 1 K (`ATMOS_REJECTED_NEAR_DT`) from the values in the row of the last converged solve. The
-  `boundary` interior advances the surface temperature independently, so it can
-  change while the magma temperature stays constant. Under a layer from convection only
-  $T_\mathrm{magma}$ counts, because $T_\mathrm{surf}$ also moves with the thickness of the
-  layer, and PROTEUS refuses this layer with the `boundary` interior;
+- the $T_\mathrm{magma}$ from which AGNI starts the solve is at most 1 K
+  (`ATMOS_REJECTED_NEAR_DT`) from the value in the row of the last converged solve, and so is
+  $T_\mathrm{surf}$. $T_\mathrm{surf}$ counts because the `boundary` interior advances it
+  independently, so it can change while the magma temperature stays constant. Under a layer from
+  convection only $T_\mathrm{magma}$ counts: $T_\mathrm{surf}$ also moves with the thickness of
+  the layer, and the `boundary` interior allows no layer;
 - all rows since that solve took the stored fluxes too. Once a row has kept its own flux, this
   flux has changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
 

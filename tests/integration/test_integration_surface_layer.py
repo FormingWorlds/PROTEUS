@@ -82,7 +82,7 @@ def test_a_rejected_atmosphere_does_not_set_the_layer_live_and_after_a_resume(
 ):
     """Solves 1 and 2 are rejected before any solve converges, and solves 7 to 13 later on, each
     with 0.2 of its flux. The layer of every row follows the F_atm of the last converged row, or
-    without one that of the row before. The run stops after solve 11, in the middle of the gap, in
+    without one that of the row before. The run stops after solve 12, in the middle of the gap, in
     a row that kept its own flux. The resumed run gives the layer of the run without a stop."""
     solves = []
 
@@ -98,7 +98,9 @@ def test_a_rejected_atmosphere_does_not_set_the_layer_live_and_after_a_resume(
     solves.clear()
     first = _leg(tmp_path / 'run', 11, resume=False)
     rows = _leg(tmp_path / 'run', 20, resume=True)
-    assert len(first) >= 11 and len(rows) == len(whole) == len(solves) >= 20
+    stop = first[['atm_converged', 'atm_fluxes_carried']].iloc[-1].tolist()
+    assert (len(first), stop) == (12, [-1, 0])
+    assert len(rows) == len(whole) == len(solves) >= 20
 
     ok = rows['atm_converged'].to_numpy() == 1
     assert ok.tolist() == [not (n <= 2 or 7 <= n <= 13) for n in range(1, len(rows) + 1)]

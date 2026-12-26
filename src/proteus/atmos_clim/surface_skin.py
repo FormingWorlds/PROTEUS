@@ -176,7 +176,8 @@ def update_surface_skin(
     config : Config
         PROTEUS configuration, read for the kind of the skin and the melt viscosity.
     hf_row : dict
-        Current helpfile row, with ``F_atm`` [W m-2] of the row before.
+        Current helpfile row. 'convection' reads ``F_atm`` [W m-2] of the row before and
+        ``gravity`` [m s-2], 'saturation' the inputs of `condensate_layer_thickness`.
     hf_all : pandas.DataFrame, optional
         Committed rows, read for ``atm_converged`` and ``F_atm`` with 'convection'; None in the
         first row.
