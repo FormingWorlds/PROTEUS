@@ -151,8 +151,9 @@ def settle_mass_factor(config: Config, hf_row: dict, solve_pass: Callable[[], bo
     """Repeat the outgassing and the AGNI column until the gas mass fits the column.
 
     Called after the first column of a row. A pass whose column does not converge ends the
-    passes. A row that ends more than ``MASS_TOL`` off gets the flag ``atm_mass_unsettled`` and
-    a warning.
+    passes. A flag ``atm_extended`` that goes on in a pass stays on for the row: at the pressure
+    of the shell the gas needs it, and at that of the flat layer the column alone drops it. A row
+    that ends more than ``MASS_TOL`` off gets the flag ``atm_mass_unsettled`` and a warning.
 
     Parameters
     ----------
@@ -172,14 +173,18 @@ def settle_mass_factor(config: Config, hf_row: dict, solve_pass: Callable[[], bo
     """
     if not hf_row['P_surf'] > 0.0:
         hf_row['atm_mass_factor_used'] = 1.0  # the factor of a column without gas
-    passes = 0
+    passes, flag_stays = 0, False
     while abs(_mass_error(config, hf_row)) > _PASS_ABOVE and (
         passes < _MAX_PASSES + (hf_row['atm_extended'] != 0.0)
     ):
+        was_extended = hf_row['atm_extended'] != 0.0
         if not solve_pass():
             log.warning('The column of a pass did not converge; the row keeps the one before')
             break
         passes += 1
+        flag_stays |= not was_extended and hf_row['atm_extended'] != 0.0
+        if flag_stays:
+            hf_row['atm_extended'] = 1.0
     error = _mass_error(config, hf_row)
     hf_row['atm_mass_passes'] += passes
     hf_row['atm_mass_unsettled'] = float(abs(error) > MASS_TOL)
