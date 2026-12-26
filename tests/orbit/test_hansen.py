@@ -707,7 +707,7 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
         key = (e, M.shape, M.dtype, M.tobytes())
         if key not in solutions:
             solutions[key] = kepler_newton(M, e)
-        return solutions[key]
+        return solutions[key].copy()
 
     monkeypatch.setattr(hansen_mod, 'kepler_newton', solve_once)
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
