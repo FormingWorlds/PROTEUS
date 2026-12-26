@@ -4719,7 +4719,7 @@ def _interior_errors():
     }
 
 
-@pytest.mark.parametrize(('call', 'before'), [(1, 0), (4, 1)], ids=['set-up', 'loop'])
+@pytest.mark.parametrize(('call', 'before'), [(1, 0), (2, 1)], ids=['set-up', 'loop'])
 @pytest.mark.parametrize('case', list(_interior_errors()))
 def test_an_error_of_the_interior_step_records_status_21(
     monkeypatch, tmp_path, case, call, before
@@ -4751,6 +4751,34 @@ def test_an_error_of_the_interior_step_records_status_21(
     assert ReadStatus(tmp_path / 'run') == status
     if case != 'ctrl-c':  # click turns it into its own exit
         assert res.exception is error
+
+
+def test_a_full_disk_keeps_the_error_of_the_interior(monkeypatch, tmp_path):
+    """When the disk is full, neither the interior status 21 nor the status 20 of the start can
+    be written. `proteus start` still ends with the error of the interior, not with that of
+    the disk."""
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n')
+    monkeypatch.setenv('FWL_DATA', str(tmp_path / 'fwl'))
+    error, refused = RuntimeError('mantle mass is not finite and positive'), []
+
+    def write(dirs, status, **kwargs):
+        if status >= 20:
+            refused.append(status)
+            raise OSError(28, 'No space left on device')
+        UpdateStatusfile(dirs, status, **kwargs)
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr('proteus.interior_energetics.wrapper.UpdateStatusfile', write)
+    monkeypatch.setattr('proteus.proteus.UpdateStatusfile', write)
+    monkeypatch.setattr('proteus.interior_energetics.dummy.run_dummy_int', fail)
+    res = runner.invoke(cli.cli, ['start', '--offline', '-c', str(cfg)])
+    assert res.exception is error
+    assert refused == [21, 20]
+    assert ReadStatus(tmp_path / 'run') == 0
 
 
 def test_offline_chemistry_keeps_the_status_of_a_completed_run(monkeypatch, tmp_path):

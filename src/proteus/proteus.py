@@ -115,7 +115,8 @@ def _status_on_exit(start):
     other error. When the exception is not itself a stop, a stop that a solver dropped or
     that came during this write then ends the process with 128 + signal. Only a running
     status is replaced: a stop code the raise site wrote is kept, and a check that stops
-    the run before its first status leaves the output folder alone."""
+    the run before its first status leaves the output folder alone. A status that cannot be
+    written, as on a full disk, does not replace the exception."""
 
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
@@ -123,7 +124,7 @@ def _status_on_exit(start):
         try:
             return start(self, *args, **kwargs)
         except BaseException as exc:
-            with sigterm_held():
+            with sigterm_held(), contextlib.suppress(OSError):
                 if ReadStatus(self.directories['output']) in (0, 1):
                     UpdateStatusfile(self.directories, 25 if run_was_stopped(exc) else 20)
             if not isinstance(exc, (KeyboardInterrupt, SystemExit)):

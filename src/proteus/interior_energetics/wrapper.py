@@ -7,7 +7,7 @@ import os
 import shutil
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -2603,13 +2603,14 @@ def interior_error_status(dirs: dict):
     """Record status 21 (interior model) when the block fails; the exception goes on unchanged.
 
     Missing data and a stopped run keep the status that ``Proteus.start`` gives them, and an
-    error status that the failed call wrote stays.
+    error status that the failed call wrote stays. On a full disk nothing is recorded.
     """
     try:
         yield
     except Exception as exc:
-        if not _start_sets_status(exc) and ReadStatus(dirs['output']) < 20:
-            UpdateStatusfile(dirs, 21)
+        with suppress(OSError):
+            if not _start_sets_status(exc) and ReadStatus(dirs['output']) < 20:
+                UpdateStatusfile(dirs, 21)
         raise
 
 
