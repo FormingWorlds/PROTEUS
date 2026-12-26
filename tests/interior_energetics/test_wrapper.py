@@ -76,6 +76,7 @@ def _update_from_refs(
     hf_row.update(
         struct_ref_time=ref_time, struct_ref_T_magma=ref_T_magma, struct_ref_Phi=ref_Phi
     )
+    hf_row.setdefault('struct_converged', 0.0)
     update_structure_from_interior(dirs, config, hf_row, interior_o, **kwargs)
     return hf_row['struct_ref_time'], hf_row['struct_ref_T_magma'], hf_row['struct_ref_Phi']
 
@@ -9557,3 +9558,128 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
         return
     saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
     assert saved.Time.tolist() == [80.0, 90.0]
+
+
+# ============================================================================
+# Outcome columns of the interior and structure solves
+# ============================================================================
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('solved', [True, False], ids=['solved', 'kept_old_state'])
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_the_row_records_whether_its_interior_step_was_solved(module, solved):
+    """A kept interior state looks like a solved one in every other column, so the row holds
+    interior_converged = +1 after a solve and -1 after a step that kept the old state."""
+    config = _make_run_interior_config(prevent_warming=False, module=module)
+    hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
+    hf_row.update(interior_converged=0.0, RF_depth=0.4, boundary_layer_thickness=0.0)
+    T_before = hf_row['T_magma']
+    interior_o = _mock_interior_o()
+    interior_o.ic, interior_o.dt, interior_o._spider_cumulative_time = 2, 0.0, 100.0
+    result = (110.0, {'T_magma': T_before - 7.0})
+    error = None if solved else RuntimeError('no solution')
+    runner = MagicMock()
+    runner.run_solver = MagicMock(return_value=result, side_effect=error)
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner),
+        patch('proteus.interior_energetics.spider.RunSPIDER', side_effect=error),
+        patch('proteus.interior_energetics.spider.ReadSPIDER', return_value=result),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+    ):
+        run_interior({'spider': '/tmp/spider'}, config, hf_all, hf_row, interior_o)
+    assert hf_row['interior_converged'] == (1 if solved else -1)
+    assert hf_row['T_magma'] == pytest.approx(T_before - (7.0 if solved else 0.0), rel=1e-12)
+    assert getattr(interior_o, f'{module}_fail_count') == (0 if solved else 1)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_solve_after_a_failed_step_counts_as_solved():
+    """SPIDER restarts from its last saved state, so a failed step of 42 yr leaves its clock behind
+    the time of the run, until a step that is longer than this delay (90 yr, not 30 yr) catches
+    up. Only the step that kept the old mantle is marked. It changes no other column, and a
+    solved step changes only the columns that SPIDER returns."""
+    config = _make_run_interior_config(prevent_warming=False, module='spider')
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row.update(boundary_layer_thickness=0.0, F_radio=0.03, F_tidal=0.01, RF_depth=0.4)
+    hf_row['T_magma_clipped'] = 0
+    wrapper.update_gravity(hf_row)
+    interior_o = _mock_interior_o()
+    interior_o.ic, interior_o._spider_cumulative_time = 2, 0.0
+    start, T_start = hf_row['Time'], hf_row['T_magma']
+
+    def solved(t):
+        """SPIDER time and output after ``t`` yr on its own clock: the mantle cools 0.1 K/yr."""
+        return start + t, {
+            'T_magma': T_start - 0.1 * t,
+            'Phi_global': 0.3 - 1e-4 * t,
+            'M_mantle': 4.0e24,
+            'M_mantle_liquid': 1.0e24 - 1e20 * t,
+            'M_mantle_solid': 3.0e24 + 1e20 * t,
+            'M_core': 2.0e24,
+            'RF_depth': 0.4 - 1e-4 * t,
+            'F_int': 2e4 - t,
+            'F_radio': 0.03 - 1e-6 * t,
+            'F_tidal': 0.01 + 1e-6 * t,
+        }
+
+    reads, passed = [solved(30.0), solved(120.0)], []
+    with (
+        patch(
+            'proteus.interior_energetics.spider.RunSPIDER',
+            side_effect=[RuntimeError('no solution'), None, None],
+        ),
+        patch('proteus.interior_energetics.spider.ReadSPIDER', side_effect=reads),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch('proteus.interior_energetics.timestep.next_step', side_effect=[42.0, 30.0]),
+    ):
+        for outcome, count, output in ((-1, 1, {}), (1, 0, reads[0][1]), (1, 0, reads[1][1])):
+            expected = {**hf_row, **output, 'interior_converged': outcome}
+            run_interior({'spider': '/tmp/spider'}, config, hf_all, hf_row, interior_o)
+            assert hf_row == expected
+            assert interior_o.spider_fail_count == count
+            hf_row['Time'] += interior_o.dt
+            passed.append((hf_row['Time'] - start, 10 * (T_start - hf_row['T_magma'])))
+    # Time of the run and time that the mantle cooled, in yr: 42 yr late twice, then in step.
+    assert passed == [pytest.approx(p) for p in [(42.0, 0.0), (72.0, 30.0), (120.0, 120.0)]]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('path', 'before', 'expected'),
+    [
+        ('solve', 0.0, 1),
+        ('solve', -1.0, 1),
+        ('raise', 0.0, -1),
+        ('raise', -1.0, -2),
+        ('raise', 1.0, -1),
+        ('up_step', 0.0, 0),
+        ('up_step', -1.0, -1),
+    ],
+)
+def test_the_row_records_the_outcome_of_its_structure_solves(path, before, expected):
+    """struct_converged is +1 after a solve and -1 after a failure that kept the old
+    structure. A row can hold 2 solves, the baseline and the update: 2 failures give -2, and a
+    failure after a solve gives -1. A rejected radius increase is neither, so it changes
+    nothing."""
+    config, hf_row, lt, lT, lP = _dtmagma_scenario()  # cooling, so an up-step is rejected
+    hf_row['struct_converged'] = before
+    interior_o = _mock_interior_o()
+    interior_o.zalmoxis_fail_count = int(max(-before, 0))
+
+    def solver(cfg, outdir, row, *a, **k):
+        if path == 'raise':
+            raise RuntimeError('no solution')
+        row['R_int'] *= 1.0 + (1.0e-3 if path == 'up_step' else -1.0e-3)
+        return (3.504e6, None)
+
+    s, ns, cp = _solver_patches(side_effect=solver)
+    rule = 'proteus.interior_energetics.wrapper._use_superliquidus_adiabat_ic'
+    with s as s_mock, ns, cp, patch(rule, return_value=True):
+        _update_from_refs(_mock_dirs(), config, hf_row, interior_o, lt, lT, lP)
+    s_mock.assert_called_once()
+    assert hf_row['struct_converged'] == expected
+    # The failure count of the run and the row agree at each outcome.
+    assert interior_o.zalmoxis_fail_count == max(-expected, 0)
