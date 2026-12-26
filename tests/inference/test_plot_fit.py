@@ -401,9 +401,10 @@ def test_plot_result_parameters_skips_when_nothing_is_scored(monkeypatch, tmp_pa
 
 
 def test_collect_grid_observables_excludes_cases_as_j_does(tmp_path):
-    """Each grid case is excluded by its status file under the rule of J: an error, a missing
-    status, status 29 and a status in `failure_codes` are left out; other completions stay.
-    All cases match the target, so only the status can exclude them."""
+    """Each grid case is excluded by its status file under the rule of J: an error (25, or
+    30 for a case killed for memory), a missing status, status 29 and a status in
+    `failure_codes` are left out; other completions stay. All cases match the target, so only
+    the status can exclude them."""
     statuses = {
         'case_000': 10,
         'case_001': 11,
@@ -411,6 +412,7 @@ def test_collect_grid_observables_excludes_cases_as_j_does(tmp_path):
         'case_003': 25,
         'case_004': None,
         'case_005': 13,
+        'case_006': 30,
     }
     for name, status in statuses.items():
         case = tmp_path / name
@@ -433,4 +435,5 @@ def test_collect_grid_observables_excludes_cases_as_j_does(tmp_path):
         'case_003': True,
         'case_004': True,
         'case_005': False,
+        'case_006': True,
     }

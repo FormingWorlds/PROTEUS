@@ -27,6 +27,7 @@ pytest.importorskip('gpytorch')
 import proteus.inference.failures as failures_mod  # noqa: E402
 import proteus.inference.objective as objective_mod  # noqa: E402
 from proteus.inference.loss import log_warp  # noqa: E402
+from proteus.utils.helper import STATUS_COMMENTS  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1388,11 +1389,27 @@ def test_J_with_observables_appends_the_compared_observables(monkeypatch, tmp_pa
 
 
 def test_unscored_status_calls_errors_and_missing_statuses_failures():
-    """Errors (20 to 28), runs that never reached the main loop (0, 1) and a missing status
-    (-1) are failures, also when a study lists them in failure_codes."""
-    for status in (20, 25, 28, 0, 1, -1):
+    """Errors (20 to 28, and 30 for a grid case killed for memory), runs without a final status
+    (0, 1) and a missing status (-1) are failures, also when a study lists them in
+    failure_codes."""
+    for status in (20, 25, 28, 30, 0, 1, -1):
         assert objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
     assert objective_mod.unscored_status(25, [25]) == objective_mod.CATEGORY_FAILURE
+    assert objective_mod.unscored_status(30, [30]) == objective_mod.CATEGORY_FAILURE
+
+
+def test_unscored_status_agrees_with_the_comment_of_every_status():
+    """For every known status, only a comment that starts with 'Completed' can be scored."""
+    failures = {
+        status
+        for status in STATUS_COMMENTS
+        if objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
+    }
+    not_completed = {
+        status for status, text in STATUS_COMMENTS.items() if not text.startswith('Completed')
+    }
+    assert 30 in not_completed and 10 not in not_completed
+    assert failures == not_completed
 
 
 def test_unscored_status_excludes_listed_completions_and_scores_the_rest():

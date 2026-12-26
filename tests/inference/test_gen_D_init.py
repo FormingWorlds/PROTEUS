@@ -551,12 +551,13 @@ def test_sample_from_grid_writes_the_compared_observables(monkeypatch, tmp_path)
 
 
 def test_sample_from_grid_scores_unscored_statuses_as_j_does(monkeypatch, tmp_path):
-    """Grid cases on an error, status 29, a status in failure_codes or no status file get
-    BAD_OBJ_VALUE and NaN observables, as J scores such runs; the others are scored. Every
-    case matches the target, so only the status can set them apart."""
+    """Grid cases on an error (25, or 30 for a case killed for memory), status 29, a status in
+    failure_codes or no status file get BAD_OBJ_VALUE and NaN observables, as J scores such
+    runs; the others are scored. Every case matches the target, so only the status can set
+    them apart."""
     grid_dir, output_dir = tmp_path / 'grid', tmp_path / 'output'
     output_dir.mkdir(parents=True)
-    statuses = [10, 11, 29, 25, None, 13]
+    statuses = [10, 11, 29, 25, None, 13, 30]
     for i, status in enumerate(statuses):
         case = grid_dir / f'case_{i}'
         case.mkdir(parents=True)
@@ -581,9 +582,9 @@ def test_sample_from_grid_scores_unscored_statuses_as_j_does(monkeypatch, tmp_pa
         with_observables=True,
     )
     data = pd.read_csv(output_dir / 'init.csv')
-    assert n == 6
+    assert n == 7
     unscored = data['y'] == BAD_OBJ_VALUE
-    assert list(unscored) == [False, True, True, True, True, False]
+    assert list(unscored) == [False, True, True, True, True, False, True]
     assert data.loc[unscored, 's_0'].isna().all()
     # the scored cases are exact matches, so their chi2 is 0 and J = 10
     assert data.loc[~unscored, 'y'].tolist() == pytest.approx([10.0, 10.0])
