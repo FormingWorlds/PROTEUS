@@ -209,7 +209,7 @@ The dispatcher places its XUV wind base near a nanobar for hydrogen, so the defa
 
 ZEPHYRUS sets no energy limit on boil-off and on the loss through the inner Lagrange point. These 2 rates follow from the gas alone and can ask for more power than there is. The helpfile column `esc_energy_ratio` gives the power that the loss needs over the power at hand. It changes no rate.
 
-**Above 1 the loss is too fast, so its duration is not a result.** The run logs 1 warning, at the first such step. For example, a planet of 0.76 Earth masses that boils off at 2.6 × 10$^{14}$ kg s$^{-1}$ needs 2.5 times the power at hand. A ratio below 1 does not prove that the rate is possible, because part of the power at hand radiates away.
+**Above 1 the loss is too fast, so its duration is not a result.** The run logs 1 warning, at the first such step. For example, a planet of 0.77 Earth masses that boils off at 2.6 × 10$^{14}$ kg s$^{-1}$ needs 2.7 times the power at hand. A ratio below 1 does not prove that the rate is possible, because part of the power at hand radiates away.
 
 $$
 \frac{\dot M \left[ \dfrac{G M}{r_\mathrm{H}} \left( \dfrac{1}{x} + \dfrac{x^2}{2} - \dfrac{3}{2} \right) + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T \right]}{\pi r_\mathrm{H}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}} , \qquad x = \min \left( \frac{R_\mathrm{int}}{r_\mathrm{H}}, 1 \right)
