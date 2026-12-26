@@ -60,6 +60,9 @@ def process(monkeypatch):
     values = {BRG: 'debye893', MELT: 'paleos'}
 
     def _module(option):
+        if option not in values:
+            return None
+
         def _set(value):
             values[option] = value
 
@@ -217,6 +220,7 @@ def test_a_resume_keeps_each_option_of_its_start(tmp_path_factory, process):
             'interior_struct.zalmoxis.liquidus_curve': curve or 'flat',
             'interior_struct.zalmoxis.brg_entropy': brg or 'paleos',
             'interior_struct.zalmoxis.melt_heat': melt or 'paleos',
+            'interior_struct.zalmoxis.mantle_melting_curve': 'paleos',
         }
         assert process == {BRG: brg or 'paleos', MELT: melt or 'paleos'}
         if tables:

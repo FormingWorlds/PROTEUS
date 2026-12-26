@@ -1006,15 +1006,15 @@ def test_solve_superliquidus_adiabat_missing_melting_curves_import_raises_runtim
     monkeypatch,
 ):
     """The Zalmoxis-structure liquidus_super adiabat (the structure solve's
-    CMB temperature anchor) needs the zalmoxis melting_curves import for
-    paleos_liquidus; a missing import raises RuntimeError with a clear message.
+    CMB temperature anchor) needs the zalmoxis melting_curves import for the
+    liquidus; a missing import raises RuntimeError with a clear message.
     """
     import sys
     from types import SimpleNamespace
 
     from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
 
-    # Force the paleos_liquidus import to fail.
+    # Force the import of the melting curves to fail.
     monkeypatch.setitem(sys.modules, 'zalmoxis.melting_curves', None)
 
     config = SimpleNamespace(
@@ -1038,7 +1038,7 @@ def test_solve_superliquidus_adiabat_missing_melting_curves_import_raises_runtim
     # would have provided the curve. A regression that swallowed the import
     # error and silently fell back to the user fallback would not raise at all.
     msg = str(exc.value)
-    assert 'paleos_liquidus' in msg
+    assert 'zalmoxis.melting_curves' in msg
 
 
 def test_compute_initial_entropy_adiabatic_from_cmb_uses_provided_pcmb_no_fallback_warning(

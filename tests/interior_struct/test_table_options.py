@@ -80,7 +80,11 @@ def _config(
         interior_struct=SimpleNamespace(
             module=module,
             zalmoxis=SimpleNamespace(
-                brg_entropy=option, melt_heat='paleos', liquidus_curve='flat', mantle_eos=eos
+                brg_entropy=option,
+                melt_heat='paleos',
+                liquidus_curve='flat',
+                mantle_melting_curve='paleos',
+                mantle_eos=eos,
             ),
         ),
         interior_energetics=SimpleNamespace(
