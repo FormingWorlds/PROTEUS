@@ -784,11 +784,11 @@ class Aragog:
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
     """Limit the coupling time step by the top-cell radiative drain time tau_drain
     (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum)
-    and leave hf_row['T_magma'] and hf_row['T_surf'] unlimited
-    by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where
-    tau_drain is finite and the step does not exceed tau_drain (staying active when the
+    and leave the rise of hf_row['T_magma'] unlimited by skipping the
+    tmagma_atol/tmagma_rtol post-step clip on steps where tau_drain is finite and the step
+    does not exceed tau_drain (staying active when the
     escape step floor or an impact-landing snap-forward places the step above tau_drain);
-    planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active.
+    planet.prevent_warming still clamps T_magma, Phi_global, and F_int when active.
     Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked
     when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS
     temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300)

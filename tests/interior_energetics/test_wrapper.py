@@ -3173,6 +3173,45 @@ def test_the_first_step_after_a_restart_has_the_limits_of_every_step(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ('time', 'impact', 'prevent_warming', 'T_p_max'),
+    [
+        (100.0, False, False, 3000.0 + 20.0 + 0.01 * 3000.0),
+        (0.0, False, False, np.inf),
+        (100.0, True, False, np.inf),
+        (100.0, False, True, np.inf),
+    ],
+    ids=['ordinary', 'start', 'impact', 'prevent_warming'],
+)
+def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
+    time, impact, prevent_warming, T_p_max
+):
+    """The limit counts from T_magma of the stored row (3000 K), not of the current one (2995 K);
+    the start of a run, an impact step and prevent_warming give the solver no limit."""
+    from proteus.interior_energetics.wrapper import run_interior
+
+    config = _make_run_interior_config(prevent_warming=prevent_warming, module='boundary')
+    config.interior_energetics.tmagma_rtol = 0.01
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row['Time'] = time
+    interior_o = MagicMock(spec=Interior_t)
+    interior_o.ic, interior_o.impact_reset = 2, impact
+    with (
+        patch('proteus.interior_energetics.boundary.BoundaryRunner') as runner,
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+    ):
+        runner.return_value.run_solver.return_value = (
+            110.0,
+            _solver_output(2990.0, 2790.0, 0.3),
+        )
+        run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), False, False)
+
+    assert runner.return_value.run_solver.call_args.args[3] == pytest.approx(T_p_max, rel=1e-12)
+    assert hf_row['T_magma'] == 2990.0
+    assert hf_row['T_magma_clipped'] == 0
+
+
+@pytest.mark.unit
 def test_run_interior_limits_nothing_at_the_start_of_a_run():
     """At Time = 0 (ic = 1) there is no accepted row, so no limit applies to the first state."""
     config = _make_run_interior_config(prevent_warming=True)
@@ -3182,7 +3221,7 @@ def test_run_interior_limits_nothing_at_the_start_of_a_run():
     _run_interior_with_dummy(config, None, hf_row, ic=1, output=out)
 
     assert {k: hf_row[k] for k in out} == out
-    assert hf_row['T_magma'] != pytest.approx(2995.0 + 20.0, rel=1e-3)
+    assert hf_row['T_magma_clipped'] == 0
 
 
 @pytest.mark.unit
@@ -8920,7 +8959,7 @@ def test_remelt_aragog_leaves_the_core_temperature_alone_without_the_core_module
 @pytest.mark.physics_invariant
 def test_run_interior_top_cell_dt_limit_off_applies_tmagma_clamp():
     """With top_cell_dt_limit = False on Aragog, run_interior still applies the
-    tmagma_atol/rtol post-step clip to T_magma and T_surf, and keeps the solved Phi_global."""
+    tmagma_atol/rtol post-step clip to T_magma, and keeps the solved Phi_global."""
     from proteus.config._interior import Aragog
     from proteus.interior_energetics.wrapper import run_interior
 
@@ -8931,6 +8970,7 @@ def test_run_interior_top_cell_dt_limit_off_applies_tmagma_clamp():
     config.interior_energetics.aragog = aragog_cfg
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.2)
     out = _solver_output(3050.0, 2850.0, 0.7)
+    del out['T_surf']  # Aragog and SPIDER return no surface temperature
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
     interior_o.dt = 10.0
@@ -8947,7 +8987,6 @@ def test_run_interior_top_cell_dt_limit_off_applies_tmagma_clamp():
         run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
 
     assert hf_row['T_magma'] == pytest.approx(3020.0, rel=1e-12)
-    assert hf_row['T_surf'] == pytest.approx(2820.0, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(0.7, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(
         hf_row['M_mantle_liquid'] / hf_row['M_mantle'], rel=1e-12
@@ -8966,6 +9005,7 @@ def test_run_interior_top_cell_dt_limit_on_skips_tmagma_clip_but_keeps_prevent_w
     config.interior_energetics.aragog = Aragog(top_cell_dt_limit=True)
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.2)
     out = _solver_output(3050.0, 2850.0, 0.7)
+    del out['T_surf']  # Aragog and SPIDER return no surface temperature
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
     interior_o.dt = 10.0
@@ -8982,7 +9022,7 @@ def test_run_interior_top_cell_dt_limit_on_skips_tmagma_clip_but_keeps_prevent_w
 
     # With prevent_warming=False and top_cell_dt_limit=True, the +50 K step is unclipped.
     assert hf_row['T_magma'] == pytest.approx(3050.0, rel=1e-12)
-    assert hf_row['T_surf'] == pytest.approx(2850.0, rel=1e-12)
+    assert hf_row['T_surf'] == 2795.0
     assert hf_row['Phi_global'] == pytest.approx(0.7, rel=1e-12)
 
     # With prevent_warming=True and top_cell_dt_limit=True, prevent_warming still clamps
@@ -9003,7 +9043,7 @@ def test_run_interior_top_cell_dt_limit_on_skips_tmagma_clip_but_keeps_prevent_w
         )
 
     assert hf_row_pw['T_magma'] == pytest.approx(3000.0, rel=1e-12)
-    assert hf_row_pw['T_surf'] == pytest.approx(2800.0, rel=1e-12)
+    assert hf_row_pw['T_surf'] == 2795.0
     assert hf_row_pw['Phi_global'] == pytest.approx(0.4, rel=1e-12)
     assert hf_row_pw['F_int'] == pytest.approx(1.0e-8, rel=1e-12)
 
@@ -9012,7 +9052,7 @@ def test_run_interior_top_cell_dt_limit_on_skips_tmagma_clip_but_keeps_prevent_w
 @pytest.mark.physics_invariant
 def test_run_interior_top_cell_dt_limit_on_applies_tmagma_clip_when_tau_drain_invalid_or_spider():
     """When top_cell_dt_limit = True but _tau_drain_cap_valid is False (invalid tau_drain)
-    or module != 'aragog', run_interior still clips T_magma and T_surf and keeps Phi_global."""
+    or module != 'aragog', run_interior still clips T_magma and keeps Phi_global."""
     from proteus.config._interior import Aragog
     from proteus.interior_energetics.wrapper import run_interior
 
@@ -9020,6 +9060,7 @@ def test_run_interior_top_cell_dt_limit_on_applies_tmagma_clip_when_tau_drain_in
     config.interior_energetics.aragog = Aragog(top_cell_dt_limit=True)
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.2)
     out = _solver_output(3050.0, 2850.0, 0.7)
+    del out['T_surf']  # Aragog and SPIDER return no surface temperature
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
     interior_o.dt = 10.0
@@ -9035,7 +9076,6 @@ def test_run_interior_top_cell_dt_limit_on_applies_tmagma_clip_when_tau_drain_in
         run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
 
     assert hf_row['T_magma'] == pytest.approx(3020.0, rel=1e-12)
-    assert hf_row['T_surf'] == pytest.approx(2820.0, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(0.7, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(
         hf_row['M_mantle_liquid'] / hf_row['M_mantle'], rel=1e-12
@@ -9065,7 +9105,6 @@ def test_run_interior_top_cell_dt_limit_on_applies_tmagma_clip_when_tau_drain_in
         )
 
     assert hf_row_sp['T_magma'] == pytest.approx(3020.0, rel=1e-12)
-    assert hf_row_sp['T_surf'] == pytest.approx(2820.0, rel=1e-12)
     assert hf_row_sp['Phi_global'] == pytest.approx(0.7, rel=1e-12)
     assert hf_row_sp['Phi_global'] == pytest.approx(
         hf_row_sp['M_mantle_liquid'] / hf_row_sp['M_mantle'], rel=1e-12

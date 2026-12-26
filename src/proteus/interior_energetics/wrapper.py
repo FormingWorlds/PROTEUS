@@ -2132,6 +2132,25 @@ def _partial_remelt_profile(solver, S_end: np.ndarray, S_molten: np.ndarray, f: 
     return remelt_entropy(S_end, S_molten, w)
 
 
+def allowed_rise(config: Config, T_magma_prev: float) -> float:
+    """Largest rise of T_magma and of T_surf in one coupling step.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration, read for ``tmagma_atol`` [K] and ``tmagma_rtol``.
+    T_magma_prev : float
+        T_magma of the row before [K].
+
+    Returns
+    -------
+    float
+        ``tmagma_atol + tmagma_rtol * T_magma_prev`` [K].
+    """
+    limits = config.interior_energetics
+    return limits.tmagma_atol + limits.tmagma_rtol * T_magma_prev
+
+
 def guard_t_magma_clip(
     dirs: dict, hf_row: dict, prev_weight: float, clipped_from: float
 ) -> None:
@@ -2705,6 +2724,7 @@ def run_interior(
     """
 
     interior_o.trap_snapshot = None
+    hf_row['T_magma_clipped'] = 0
     # Use the appropriate interior model
     if verbose:
         log.debug('Evolve interior...')
@@ -2852,10 +2872,15 @@ def run_interior(
     elif config.interior_energetics.module == 'boundary':
         from proteus.interior_energetics.boundary import BoundaryRunner
 
+        # The next step starts from T_magma of the row, so its melt has to fit the limited value.
+        T_p_max = np.inf
+        if hf_row['Time'] > 0 and not (impact_reset or _prevent_warming_clamp_active(config)):
+            T_magma_prev = float(hf_all.iloc[-1]['T_magma'])
+            T_p_max = T_magma_prev + allowed_rise(config, T_magma_prev)
         BoundaryRunnerInstance = BoundaryRunner(
             config, dirs, hf_row, hf_all, interior_o, atmos_o
         )
-        sim_time, output = BoundaryRunnerInstance.run_solver(hf_row, interior_o, dirs)
+        sim_time, output = BoundaryRunnerInstance.run_solver(hf_row, interior_o, dirs, T_p_max)
 
     elif config.interior_energetics.module == 'dummy':
         # Import
@@ -2933,9 +2958,8 @@ def run_interior(
         if _prevent_warming_clamp_active(config):
             hf_row['F_int'] = max(1.0e-8, hf_row['F_int'])
 
-        # Limit large increases to T_magma and T_surf, not to the melt fraction.
-        # Skipped on impact steps and where top_cell_dt_limit gave a finite tau_drain.
-        hf_row['T_magma_clipped'] = 0
+        # Limit the rise of T_magma and T_surf, not the melt fraction. Skipped on impact steps
+        # and on Aragog steps that top_cell_dt_limit keeps within a finite tau_drain.
         aragog_top_dt_limit = (
             config.interior_energetics.module == 'aragog'
             and getattr(
@@ -2946,13 +2970,9 @@ def run_interior(
             is True
             and getattr(interior_o, '_tau_drain_cap_valid', False) is True
         )
-        if not aragog_top_dt_limit:
-            dT_delta_magma = config.interior_energetics.tmagma_atol
-            dT_delta_magma += config.interior_energetics.tmagma_rtol * T_magma_prev
-
-            dT_delta_surf = dT_delta_magma
-
-            if (not impact_reset) and hf_row['T_magma'] > T_magma_prev + dT_delta_magma:
+        if not aragog_top_dt_limit and not impact_reset:
+            dT_max = allowed_rise(config, T_magma_prev)
+            if hf_row['T_magma'] > T_magma_prev + dT_max:
                 log.warning('Prevented large increase to T_magma!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_magma'])
                 guard_t_magma_clip(
@@ -2961,12 +2981,12 @@ def run_interior(
                     float(hf_all.iloc[-1].get('lid_weight', 0.0)),
                     hf_row['T_magma'],
                 )
-                hf_row['T_magma'] = T_magma_prev + dT_delta_magma
+                hf_row['T_magma'] = T_magma_prev + dT_max
 
-            if (not impact_reset) and hf_row['T_surf'] > T_surf_prev + dT_delta_surf:
+            if hf_row['T_surf'] > T_surf_prev + dT_max:
                 log.warning('Prevented large increase to T_surf!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_surf'])
-                hf_row['T_surf'] = T_surf_prev + dT_delta_surf
+                hf_row['T_surf'] = T_surf_prev + dT_max
 
     # Print result of interior module
     if verbose:

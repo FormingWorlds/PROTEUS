@@ -26,7 +26,7 @@ import pytest
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.dummy import calculate_simple_mantle_mass, run_dummy_int
 from proteus.interior_energetics.wrapper import determine_interior_radius, update_planet_mass
-from proteus.utils.constants import M_earth, R_earth, element_list
+from proteus.utils.constants import M_earth, R_earth, element_list, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -656,6 +656,41 @@ def test_run_dummy_int_heat_tidaling_disabled():
     interior_on.tides = [5e-12]
     _, output_on = run_dummy_int(config_on, dirs, dict(hf_row), hf_all, interior_on)
     assert output_on['F_tidal'] > 0.0
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('heat', [1e-4, -1e-4], ids=['warms', 'cools'])
+def test_run_dummy_int_ends_the_step_at_the_allowed_change_of_temperature(heat):
+    """The dummy interior shortens a step of 1000 yr where T_magma has moved by 10 K + 1 %.
+
+    The next step starts from this T_magma, so the melt fits it, and the heat added in the
+    shortened step equals the change of the heat content. The full step changes
+    T_magma by 1972 K.
+    """
+    config = _create_mock_config(heat_internal=heat, core_heatcap=800.0)
+    interior_o = Interior_t(1)
+    interior_o.ic = 2
+    hf_row = {
+        'Time': 1.0e4,
+        'T_magma': 2000.0,
+        'F_atm': 0.0,
+        'R_int': 6.371e6,
+        'R_core': 3.5e6,
+        'M_int': 6.0e24,
+        'M_core': 2.0e24,
+        'P_surf': 100.0,
+    }
+    with patch('proteus.interior_energetics.dummy.next_step', return_value=1000.0):
+        sim_time, out = run_dummy_int(config, {}, hf_row, None, interior_o)
+
+    change = 30.0 * np.sign(heat)
+    assert out['T_magma'] == pytest.approx(2000.0 + change, rel=1e-12)
+    assert out['Phi_global'] == pytest.approx((500.0 + change) / 1000.0, rel=1e-12)
+    added = heat * 4.0e24 * (sim_time - 1.0e4) * secs_per_year
+    content = 1200.0 * 4.0e24 + 800.0 * 2.0e24
+    assert added == pytest.approx(content * change, rel=1e-9)
+    assert 1.0 < sim_time - 1.0e4 < 100.0
 
 
 @pytest.mark.unit
