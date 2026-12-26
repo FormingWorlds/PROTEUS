@@ -2892,7 +2892,6 @@ def test_write_config_files_cross_field_rules_checked_when_a_case_is_read(
         assert got == (pytest.approx(value, rel=1e-12) if isinstance(value, float) else value)
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize('first', ['moldiff_on', 'vulcan.use_condense'])
 @pytest.mark.parametrize('condense', [False, True], ids=['valid', 'refused'])
 def test_write_config_files_checks_condensation_after_all_keys_are_set(
