@@ -3183,11 +3183,19 @@ def test_the_first_step_after_a_restart_has_the_limits_of_every_step(
     [
         (100.0, False, False, 2, 3000.0 + 20.0 + 0.01 * 3000.0),
         (0.0, False, False, 2, np.inf),
+        (0.0, False, False, 1, np.inf),
         (100.0, True, False, 2, np.inf),
         (100.0, False, True, 2, np.inf),
         (100.0, False, True, 1, 3000.0 + 20.0 + 0.01 * 3000.0),
     ],
-    ids=['ordinary', 'start', 'after_an_impact', 'prevent_warming', 'prevent_warming_at_ic_1'],
+    ids=[
+        'ordinary',
+        'start',
+        'start_no_rows',
+        'after_an_impact',
+        'prevent_warming',
+        'prevent_warming_at_ic_1',
+    ],
 )
 def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
     time, impact, prevent_warming, ic, T_p_max
@@ -3211,7 +3219,7 @@ def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
             110.0,
             _solver_output(2990.0, 2790.0, 0.3),
         )
-        history = hf_all if time > 0.0 else None
+        history = None if time == 0.0 and ic == 1 else hf_all
         run_interior({}, config, history, hf_row, interior_o, MagicMock(), False, False)
 
     assert runner.return_value.run_solver.call_args.args[3] == pytest.approx(T_p_max, rel=1e-12)
