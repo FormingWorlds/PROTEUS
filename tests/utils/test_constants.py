@@ -452,41 +452,29 @@ def test_element_mmw_all_positive():
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_noble_solar_mass_ratios_match_protosolar_abundances():
-    """Pin the protosolar noble gas X/H mass ratios against Lodders (2003).
+    """The noble gas X/H mass ratios follow from the published logarithms.
 
-    The ratios are derived from the Lodders (2003) protosolar log abundances
-    (H = 12): He 10.98, Ne 8.05, Ar 6.50, Kr 3.25, Xe 2.25, converted to X/H
-    mass ratios via `10**(log - 12) * M_X / M_H`. Pinning each to a literal
-    locks the constant so a later transcription or units slip fails here.
+    Lodders, Bergemann and Palme (2025, arXiv:2502.10575), Table 6, give the
+    protosolar and the present-day abundances as log10(N_X/N_H) + 12. The mass
+    ratio is 10**(log - 12) * M_X / M_H.
 
-    Discrimination: the ratios span seven orders of magnitude (He of order
-    0.1 down to Xe of order 1e-8), so a wrong-gas copy or a number-vs-mass
-    ratio confusion (a factor of M_X/M_H, tens to over a hundred) lands far
-    outside the per-gas scale guards below.
+    Discrimination: 0.01 in a logarithm is 2.3 %, the present-day column is
+    15 to 19 % lower, and a number ratio is lower by M_X / M_H (4 to 130). All
+    lie outside the tolerance of 0.2 %, which covers the rounding to 3 digits.
     """
-    expected = {
-        'He': 3.79e-1,
-        'Ne': 2.25e-3,
-        'Ar': 1.25e-4,
-        'Kr': 1.48e-7,
-        'Xe': 2.32e-8,
-    }
+    protosolar = {'He': 10.992, 'Ne': 8.24, 'Ar': 6.59, 'Kr': 3.40, 'Xe': 2.39}
+    present_day = {'He': 10.922, 'Ne': 8.15, 'Ar': 6.50, 'Kr': 3.31, 'Xe': 2.30}
     assert set(noble_solar_mass_ratio) == set(noble_gases)
-    for gas, ref in expected.items():
-        assert noble_solar_mass_ratio[gas] == pytest.approx(ref, rel=1e-2)
+    for gas, log_abundance in protosolar.items():
+        mass_per_h = element_mmw[gas] / element_mmw['H']
+        expected = 10 ** (log_abundance - 12) * mass_per_h
+        assert noble_solar_mass_ratio[gas] == pytest.approx(expected, rel=2e-3)
+        photosphere_today = 10 ** (present_day[gas] - 12) * mass_per_h
+        assert noble_solar_mass_ratio[gas] > 1.1 * photosphere_today
 
-    # Independent order-of-magnitude guards per gas (helium is a major solar
-    # constituent; xenon is a trace element ~7 orders below it). A wrong
-    # exponent or a number-vs-mass slip fails these bounds.
-    assert 3.0e-1 < noble_solar_mass_ratio['He'] < 4.5e-1
-    assert 1.5e-3 < noble_solar_mass_ratio['Ne'] < 3.5e-3
-    assert 8.0e-5 < noble_solar_mass_ratio['Ar'] < 2.0e-4
-    assert 1.0e-7 < noble_solar_mass_ratio['Kr'] < 2.5e-7
-    assert 1.0e-8 < noble_solar_mass_ratio['Xe'] < 4.0e-8
-    # Ordering invariant: solar noble abundances fall monotonically from He to
-    # Xe by mass, so a swapped pair would break the descent.
-    ordered = [noble_solar_mass_ratio[g] for g in ('He', 'Ne', 'Ar', 'Kr', 'Xe')]
-    assert ordered[0] > ordered[1] > ordered[2] > ordered[3] > ordered[4]
+    # Fixed bounds, independent of the molar masses that the loop shares with the code.
+    assert 0.38 < noble_solar_mass_ratio['He'] < 0.40
+    assert 3.1e-8 < noble_solar_mass_ratio['Xe'] < 3.3e-8
 
 
 @pytest.mark.reference_pinned
