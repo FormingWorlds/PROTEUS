@@ -13,7 +13,7 @@ fi
 
 # Resolve the pinned LovePy URL + ref from pyproject.toml. Julia's Pkg.add
 # accepts a `rev=` kwarg for a specific commit / tag / branch.
-resolve_module_pin lovepy || exit 1
+resolve_module_pin lovepy
 lp_url="$module_url"
 lp_ref="$module_ref"
 

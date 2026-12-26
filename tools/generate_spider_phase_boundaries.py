@@ -214,7 +214,7 @@ def write_phase_boundary(
     S_scale : float
         Entropy scaling factor [J/kg/K].
     """
-    valid = np.isfinite(S_SI)
+    valid = ~np.isnan(S_SI)
     P_out = P_GPa[valid]
     S_out = S_SI[valid]
 
@@ -317,26 +317,26 @@ def main():
     # Invert solidus: T_solid(P, S) = T_solidus(P) -> S_solidus(P)
     print('\nInverting solid T(P,S) table for solidus...')
     S_solidus = invert_T_to_S(T_solid, P_grid_GPa, f_sol)
-    valid_sol = np.isfinite(S_solidus)
-    n_valid_sol = np.sum(valid_sol)
-    print(f'  Valid: {n_valid_sol}/{len(P_grid_GPa)} points')
+    valid_sol = ~np.isnan(S_solidus)
+    print(f'  Valid: {valid_sol.sum()}/{len(P_grid_GPa)} points')
 
     # Invert liquidus: T_melt(P, S) = T_liquidus(P) -> S_liquidus(P)
     print('Inverting melt T(P,S) table for liquidus...')
     S_liquidus = invert_T_to_S(T_melt, P_grid_GPa, f_liq)
-    valid_liq = np.isfinite(S_liquidus)
-    n_valid_liq = np.sum(valid_liq)
-    print(f'  Valid: {n_valid_liq}/{len(P_grid_GPa)} points')
+    valid_liq = ~np.isnan(S_liquidus)
+    print(f'  Valid: {valid_liq.sum()}/{len(P_grid_GPa)} points')
 
-    common = np.flatnonzero(valid_sol & valid_liq)
-    if common.size < 2 or np.any(np.diff(common) != 1):
-        print(
-            'Need a continuous interval with at least two common pressures. '
-            f'Check input units in Pa. Solidus {P_sol_Pa.min():g} to {P_sol_Pa.max():g}, '
-            f'liquidus {P_liq_Pa.min():g} to {P_liq_Pa.max():g}.',
-            file=sys.stderr,
+    # SPIDER interpolates across a gap in either file.
+    gap = any(np.any(np.diff(np.flatnonzero(v)) != 1) for v in (valid_sol, valid_liq))
+    if gap or np.sum(valid_sol & valid_liq) < 2:
+        sys.exit(
+            'Each curve needs a pressure range without a gap, with at least 2 common points. '
+            f'Valid points: solidus {valid_sol.sum()}, liquidus {valid_liq.sum()}. '
+            f'Input pressures [Pa]: solidus {P_sol_Pa.min():g} to {P_sol_Pa.max():g}, '
+            f'liquidus {P_liq_Pa.min():g} to {P_liq_Pa.max():g}. Table temperatures [K]: '
+            f'solid {T_solid["values"].min():.0f} to {T_solid["values"].max():.0f}, '
+            f'melt {T_melt["values"].min():.0f} to {T_melt["values"].max():.0f}.'
         )
-        sys.exit(1)
 
     # Write S(P) files
     print(f'\nWriting S(P) phase boundary files to {mc_folder}/')

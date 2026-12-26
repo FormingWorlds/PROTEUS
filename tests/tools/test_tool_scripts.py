@@ -127,7 +127,8 @@ def test_prt_config(run_script, tmp_path, kind, fail):
     assert not list(path.parent.glob('setup.*'))
     data_line = f'prt_input_data_path = {tmp_path}/data/prt/input_data'
     if kind != 'absent':
-        assert user_file.read_bytes() == b'user' and path.is_symlink() == (kind == 'link')
+        assert user_file.is_file() and user_file.read_bytes() == b'user'
+        assert path.is_symlink() == (kind == 'link')
         assert all((s in result.stdout) == (not fail) for s in (data_line, 'HITEMP'))
     elif fail:
         assert not path.exists()

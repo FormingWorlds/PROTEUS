@@ -30,12 +30,12 @@ is_number() {
     [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]
 }
 
-# Generate coverage report by module
-coverage report --include="src/proteus/*" --omit="*/tests/*,*/__pycache__/*" | awk '$1 != "TOTAL" && $NF ~ /%$/' | while read -r line; do
-    # Extract filename and coverage percentage
-    file=$(echo "$line" | awk '{print $1}')
-    coverage=$(echo "$line" | awk '{print $NF}' | tr -d '%')
+report=$(coverage report --include="src/proteus/*" --omit="*/tests/*,*/__pycache__/*" --fail-under=0) ||
+    { echo "$report"; exit 1; }
+# The Missing column can follow Cover, so take the first field that ends in %.
+modules=$(awk '$1 != "TOTAL" { for (i = 2; i <= NF; i++) if (sub(/%$/, "", $i)) { print $1, $i; next } }' <<< "$report")
 
+while read -r file coverage; do
     # Color code based on coverage
     if is_number "$coverage"; then
         if at_least "$coverage" 80; then
@@ -51,7 +51,7 @@ coverage report --include="src/proteus/*" --omit="*/tests/*,*/__pycache__/*" | a
 
         echo -e "${color}${status} ${file}: ${coverage}%\033[0m"
     fi
-done
+done <<< "$modules"
 
 echo ""
 echo "=========================================="
@@ -59,20 +59,17 @@ echo "Priority Modules (Coverage < 50%):"
 echo "=========================================="
 
 # List modules needing attention
-coverage report --include="src/proteus/*" --omit="*/tests/*,*/__pycache__/*" | awk '$1 != "TOTAL" && $NF ~ /%$/' | while read -r line; do
-    file=$(echo "$line" | awk '{print $1}')
-    coverage=$(echo "$line" | awk '{print $NF}' | tr -d '%')
-
+while read -r file coverage; do
     if is_number "$coverage" && ! at_least "$coverage" 50; then
         echo "- $file (${coverage}%)"
     fi
-done
+done <<< "$modules"
 
 echo ""
 echo "=========================================="
 echo "Overall Coverage:"
 echo "=========================================="
-coverage report --include="src/proteus/*" --omit="*/tests/*,*/__pycache__/*" | tail -n 1
+tail -n 1 <<< "$report"
 
 echo ""
 echo "Tips:"

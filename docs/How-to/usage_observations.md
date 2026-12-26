@@ -21,9 +21,13 @@ The script installs the FormingWorlds version of petitRADTRANS into the active
 Python environment and downloads its opacity tables, about 2.6 GB, to
 `$FWL_DATA/prt/input_data`. Set `FWL_DATA` before you run it, or the tables go
 to the current folder. Before it points petitRADTRANS at `FWL_DATA`, the script
-loads one table once, which petitRADTRANS downloads to `~/petitRADTRANS`
-(about 190 MB). On a machine with a small home quota, delete that folder
-afterwards; PROTEUS does not use it.
+loads one table once, which petitRADTRANS downloads to a temporary folder in
+`~/.petitradtrans` (about 190 MB). The script deletes that folder when it ends.
+
+petitRADTRANS reads its paths and default tables from
+`~/.petitradtrans/petitradtrans_config_file.ini`. The script writes this file only
+if nothing is at that path. Otherwise it leaves your file as it is and prints the
+settings that PROTEUS needs, so that you can compare the two.
 
 The line opacities cover 0.3 to 50 μm or more for every species, so the MIRI
 range up to 14 μm is included.
