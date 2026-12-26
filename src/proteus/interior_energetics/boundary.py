@@ -875,8 +875,7 @@ class BoundaryRunner:
 
         # Extract results
         T_p_final = min(sol.y[0, -1], T_p_max)
-        limited = bool(sol.y[0, -1] > T_p_max)
-        if limited:
+        if T_p_final < sol.y[0, -1]:
             log.warning(f'Limited the rise of T_magma from {sol.y[0, -1]:.2f} K')
         T_surf_final = sol.y[1, -1]
         if self.melt_curve is not None:
@@ -942,7 +941,7 @@ class BoundaryRunner:
 
         output = {
             'T_magma': T_p_final,
-            'T_magma_clipped': int(limited),
+            'T_magma_clipped': int(T_p_final < sol.y[0, -1]),
             'T_pot': T_p_final,
             'T_surf': T_surf_final,
             'F_int': self.f_atm,
