@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.ticker import LogLocator
 
 from proteus.atmos_clim.common import read_atmosphere_data
-from proteus.utils.plot import latex_float, sample_output, time_colour_map
+from proteus.utils.plot import latex_float, sample_output, time_colourmap
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -26,7 +26,7 @@ def plot_atmosphere(output_dir: str, times: list, profiles: list, plot_format='p
     log.info('Plot atmosphere temperatures')
 
     norm = mpl.colors.LogNorm(vmin=max(times[0], 1), vmax=times[-1])
-    sm = plt.cm.ScalarMappable(cmap=time_colour_map(), norm=norm)
+    sm = plt.cm.ScalarMappable(cmap=time_colourmap(), norm=norm)
     sm.set_array([])
 
     scale = 1.15

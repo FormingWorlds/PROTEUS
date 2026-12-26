@@ -288,22 +288,27 @@ def style_neutral(fade: float = 0.0) -> tuple[float, float, float]:
     return tuple(t + fade * (f - t) for t, f in zip(text, face))
 
 
-def time_colour_map():
+def on_dark_face():
+    """Whether the active style draws light text on a dark face."""
+    return sum(style_neutral()) > sum(style_neutral(1.0))
+
+
+def time_colourmap():
     """Colour map of snapshot times that is readable on the background of the active style.
 
     Returns
     -------
     matplotlib.colors.Colormap
-        ``batlowK_r``, which ends in black. In a style with light text on a dark face it
-        ends at 0.7 of its length, where the contrast ratio with black is still above 3,
-        the minimum of WCAG 2.1 for graphical objects.
+        ``batlowK_r``, which ends in black. On a dark face it ends at 0.6 of its length,
+        where the contrast ratio with black, #05070b and #102030 is still above 3, the
+        minimum of WCAG 2.1 for graphical objects.
     """
     from cmcrameri import cm
     from matplotlib.colors import LinearSegmentedColormap
 
-    if sum(style_neutral()) <= sum(style_neutral(1.0)):
+    if not on_dark_face():
         return cm.batlowK_r
-    colours = cm.batlowK_r(np.linspace(0.0, 0.7, 256))
+    colours = cm.batlowK_r(np.linspace(0.0, 0.6, 256))
     return LinearSegmentedColormap.from_list('batlowK_r_dark', colours)
 
 

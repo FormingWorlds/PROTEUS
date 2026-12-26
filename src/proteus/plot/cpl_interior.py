@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.ticker import MultipleLocator
 
 from proteus.interior_energetics.wrapper import read_interior_data
-from proteus.utils.plot import latex_float, sample_output, style_neutral, time_colour_map
+from proteus.utils.plot import latex_float, sample_output, style_neutral, time_colourmap
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -36,7 +36,7 @@ def plot_interior(
 
     # Create colormapping stuff
     norm = mpl.colors.LogNorm(vmin=max(1, times[0]), vmax=times[-1])
-    sm = plt.cm.ScalarMappable(cmap=time_colour_map(), norm=norm)
+    sm = plt.cm.ScalarMappable(cmap=time_colourmap(), norm=norm)
     sm.set_array([])
 
     temp_min, temp_max = 1.0, 3.0
@@ -182,16 +182,11 @@ def plot_interior(
     leg1 = axs[0].legend(fontsize=8, fancybox=True, framealpha=0.9, loc='lower left')
     axs[0].add_artist(leg1)
 
-    hdls = []
-    hdls.append(
-        axs[0].plot([-1, -2], [-1, -2], ls='solid', c=style_neutral(), lw=lw, label='Solid')[0]
-    )
-    hdls.append(
-        axs[0].plot([-1, -2], [-1, -2], ls='dashed', c=style_neutral(), lw=lw, label='Mush')[0]
-    )
-    hdls.append(
-        axs[0].plot([-1, -2], [-1, -2], ls='dotted', c=style_neutral(), lw=lw, label='Melt')[0]
-    )
+    neutral = style_neutral()
+    hdls = [
+        axs[0].plot([-1, -2], [-1, -2], ls=ls, c=neutral, lw=lw, label=label)[0]
+        for ls, label in (('solid', 'Solid'), ('dashed', 'Mush'), ('dotted', 'Melt'))
+    ]
     leg2 = axs[0].legend(
         handles=hdls, fontsize=8, fancybox=True, framealpha=0.9, loc='upper right'
     )

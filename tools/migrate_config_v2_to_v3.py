@@ -302,11 +302,11 @@ _ORBIT_FIELDS = {
     'orbit.semimajoraxis_sat',
 }
 
-# Earth mass [kg] / astronomical unit [m]. 2.0 orbit.mass_sat and
-# orbit.semimajoraxis_sat are in kg/m; 3.0's orbit.satellite.mass_sat and
-# .semimajoraxis_sat are in M_earth/AU. Hard-coded to keep the value
+# Earth mass [kg]. 2.0 orbit.mass_sat and orbit.semimajoraxis_sat are in kg
+# and m; 3.0's orbit.satellite.mass_sat and .semimajoraxis_sat are in Earth
+# masses and Earth radii. Hard-coded to keep the value
 # transform independent of an importable proteus at call time; verified
-# against proteus.utils.constants.M_earth / AU.
+# against proteus.utils.constants.M_earth.
 _M_EARTH_KG = 5.972e24
 
 # Format version of the output.
@@ -325,6 +325,9 @@ _ATMOS_SHARED = (
     'p_obs',
     'overlap_method',
 )
+
+# The spectral file that 2.0 took when these fields were unset, as 3.0 and 3.1 do.
+_SPECTRAL_UNSET = {'spectral_group': 'Honeyside', 'spectral_bands': '48'}
 
 
 # ----------------------------------------------------------------------------
@@ -621,8 +624,7 @@ def _handle_atmos_hoist(eff_v2, explicit, v3, active, report):
         src = f'atmos_clim.{mod}.{field}'
         if src in eff_v2:
             v3[f'atmos_clim.{field}'] = eff_v2[src]
-    # 2.0 left these unset by default; unset means the file that 3.0 and 3.1 took
-    for field, old in (('spectral_group', 'Honeyside'), ('spectral_bands', '48')):
+    for field, old in _SPECTRAL_UNSET.items():
         path = f'atmos_clim.{field}'
         if _normalise(v3.get(path)) is None:
             v3[path] = old
@@ -946,7 +948,7 @@ def _validate(nested_v3):
 # Grid-config translation
 # ----------------------------------------------------------------------------
 
-# 2.0 fields of the grid whose 3.4 counterpart depends on other fields, with the next step.
+# 2.0 fields whose 3.4 counterpart depends on other fields: the next step for a grid.
 _INI_TMAGMA = 'sweep planet.tsurf_init with planet.temperature_mode = "isothermal" in the base'
 _GRID_ADVICE = {
     'interior.spider.ini_entropy': 'sweep planet.ini_entropy with planet.temperature_mode = '
@@ -955,24 +957,38 @@ _GRID_ADVICE = {
     '"isentropic" in the base',
     'interior.aragog.ini_tmagma': _INI_TMAGMA,
     'interior.dummy.ini_tmagma': _INI_TMAGMA,
-    'delivery.elements.use_metallicity': 'set it in the base, one grid for each value',
+    'delivery.elements.use_metallicity': 'set planet.elements.use_metallicity in the base, '
+    'one grid for each value',
     _CHEM_WHEN: 'sweep atmos_chem.mode and set atmos_chem.times in the base',
     'orbit.evolve': 'sweep orbit.star_planet_model, for example "none" and "sp0d"',
     'orbit.satellite': 'set orbit.planet_satellite_model and '
     'orbit.satellite.include_satellite in the base',
-    'orbit.mass_sat': 'sweep orbit.satellite.mass_sat, in Earth masses',
-    'orbit.semimajoraxis_sat': 'sweep orbit.satellite.semimajoraxis_sat, in Earth radii',
 }
 
-# 2.0 fields of one module that 3.4 shares between modules: path -> (3.4 path, module).
-_MODULE_AXES = {
-    old: (new, module)
-    for module, renames in INTERIOR_RENAMES.items()
-    for old, new in renames.items()
-} | {
-    f'atmos_clim.{module}.{field}': (f'atmos_clim.{field}', module)
-    for module in ('agni', 'janus')
-    for field in _ATMOS_SHARED
+# Every 2.0 field that has another path in 3.4, and the conversions of its values.
+_GRID_RENAMES = {
+    **RENAMES,
+    **{old: new for renames in INTERIOR_RENAMES.values() for old, new in renames.items()},
+    **{
+        f'atmos_clim.{m}.{f}': f'atmos_clim.{f}'
+        for m in ('agni', 'janus')
+        for f in _ATMOS_SHARED
+    },
+    **{f'delivery.volatiles.{gas}': f'planet.gas_prs.{gas}' for gas in _VOLATILE_SPECIES},
+    'orbit.mass_sat': 'orbit.satellite.mass_sat',
+    'orbit.semimajoraxis_sat': 'orbit.satellite.semimajoraxis_sat',
+}
+_GRID_TRANSFORMS = {
+    **TRANSFORMS,
+    **{
+        f'atmos_clim.{module}.{field}': lambda v, unset=unset: (
+            unset if _normalise(v) is None else v
+        )
+        for module in ('agni', 'janus')
+        for field, unset in _SPECTRAL_UNSET.items()
+    },
+    'orbit.mass_sat': lambda v: v / _M_EARTH_KG if isinstance(v, (int, float)) else v,
+    'orbit.semimajoraxis_sat': lambda v: v / _R_EARTH_M if isinstance(v, (int, float)) else v,
 }
 
 
@@ -986,40 +1002,43 @@ def _translate_grid_axis(key, table, report):
     table : dict
         The axis table with its ``method`` and the keys that method reads.
     report : MigrationReport
-        Receives a warning for a field that belonged to one module in 2.0.
+        Receives a warning for a field of one module that 3.4 shares between modules.
 
     Raises
     ------
     ValueError
         If the axis has no single 3.4 field, or its values cannot be converted.
     """
-    _stub_pipeline()
     from proteus.config.orphans import field_path_kind
 
     if key in _GRID_ADVICE:
-        raise ValueError(f'grid axis {key} is not one field in 3.4: {_GRID_ADVICE[key]}')
-    new, module = _MODULE_AXES.get(key, (RENAMES.get(key, key), None))
-    if key.startswith('delivery.volatiles.'):
-        new = key.replace('delivery.volatiles.', 'planet.gas_prs.')
+        raise ValueError(f'grid axis {key} cannot be translated: {_GRID_ADVICE[key]}')
+    new = _GRID_RENAMES.get(key, key)
     if field_path_kind(new) != 'field':
         raise ValueError(
             f'grid axis {key} has no 3.4 counterpart: remove it, or sweep a field of the '
             '3.4 configuration reference'
         )
-    if module:
-        report.warnings.append(
-            f'{new} applies to every module in 3.4. In 2.0, {key} applied only to '
-            f'"{module}": keep the axis only if the base selects that module.'
-        )
-    if key in TRANSFORMS:
-        direct = isinstance(table, dict) and table.get('method') == 'direct'
-        values = table.get('values') if direct else None
-        if not isinstance(values, list) or any(isinstance(v, (dict, list)) for v in values):
+    if not isinstance(table, dict):
+        raise ValueError(f'grid axis {key} is not a table with a method')
+    module = key.split('.')[1]
+    if module in ('spider', 'aragog', 'dummy', 'agni', 'janus', 'calliope'):
+        if f'.{module}.' not in new:
+            report.warnings.append(
+                f'{new} applies to every module in 3.4. In 2.0, {key} applied only to '
+                f'"{module}": keep the axis only if the base selects that module.'
+            )
+    values = table.get('values') if table.get('method') == 'direct' else None
+    values = values if isinstance(values, list) else []
+    if key == 'atmos_clim.albedo_pl' and any(isinstance(v, str) for v in values):
+        raise ValueError(f'grid axis {key} must hold constants: 3.4 reads no albedo table')
+    if key in _GRID_TRANSFORMS:
+        if not values or any(isinstance(v, (bool, dict, list)) for v in values):
             raise ValueError(
                 f'grid axis {key} has other values in 3.4: list its 2.0 values '
                 'with method = "direct" to convert them'
             )
-        table = {**table, 'values': [TRANSFORMS[key](v) for v in values]}
+        table = {**table, 'values': [_GRID_TRANSFORMS[key](v) for v in values]}
     return new, table
 
 
@@ -1079,6 +1098,9 @@ def _check_grid_base(grid, axes):
 
 def translate_grid(grid_toml: dict):
     """Translate a 2.0 grid to 3.4 and check its axes against the original base."""
+    _stub_pipeline()
+    from proteus.config.orphans import field_path_kind
+
     report = MigrationReport()
     out = {'config_version': CURRENT_VERSION}
     owners = {}
@@ -1106,6 +1128,8 @@ def translate_grid(grid_toml: dict):
             report.warnings.append(f'{new_key} uses {prefix}_mode = "{mode}".')
         elif '.' in key:
             new_key, val = _translate_grid_axis(key, val, report)
+        elif key in ('struct', 'interior', 'delivery') or field_path_kind(key) == 'section':
+            raise ValueError(f'{key} is a section: quote each axis, as in ["struct.mass_tot"]')
         add(key, new_key, val)
         if new_key != key:
             report.renamed.append((key, new_key))
