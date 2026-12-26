@@ -99,6 +99,20 @@ def test_no_default_for_custom_eos(curves, monkeypatch):
     assert [p.read_bytes() for p in outputs] == [b'solidus', b'liquidus']
 
 
+@pytest.mark.parametrize('present', ['solid', 'melt'])
+def test_one_table_is_not_a_pair(curves, tmp_path, monkeypatch, present):
+    """A folder with the table of one phase stops the tool before any read."""
+    _, outputs, reads = curves
+    folder = tmp_path / 'eos/half/P-S'
+    folder.mkdir(parents=True)
+    (folder / f'temperature_{present}.dat').touch()
+    monkeypatch.setattr(sys, 'argv', [*sys.argv, '--eos-dir', 'half'])
+    with pytest.raises(SystemExit) as exc:
+        phase.main()
+    assert str(folder) in str(exc.value.code) and not reads
+    assert [p.read_bytes() for p in outputs] == [b'solidus', b'liquidus']
+
+
 @pytest.mark.parametrize('named', [True, False])
 def test_local_table_selection(curves, tmp_path, monkeypatch, named):
     """Prefer a complete named pair and use the bundled pair as a last resort."""

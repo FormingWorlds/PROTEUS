@@ -37,6 +37,7 @@ def test_balance_uses_cumulative_heat(tmp_path, monkeypatch):
     monkeypatch.setattr(plt.Figure, 'savefig', lambda fig, *a, **kw: figures.append(fig))
     energy._plot_balance(data, str(tmp_path / 'balance.pdf'), 'test')
     top, mid, _ = figures[0].axes
+    assert top.get_ylabel() == 'Cumulative heat [J]'
     np.testing.assert_array_equal(top.lines[0].get_ydata(), [0.0, 0.5, -4.0])
     np.testing.assert_array_equal(top.lines[1].get_ydata(), [0.0, 0.25, -3.0])
     np.testing.assert_array_equal(mid.lines[0].get_ydata(), data.E_residual_cons_frac)

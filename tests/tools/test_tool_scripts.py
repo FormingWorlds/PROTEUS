@@ -174,3 +174,13 @@ exit 2""",
     assert 'WARN middle.py' in report and 'LOW last.py' in report
     assert 'TOTAL' not in report
     assert [s for s in low.splitlines() if s.startswith('- ')] == ['- last.py (49.9%)']
+
+
+def test_coverage_report_failure(run_script, tmp_path):
+    """Without a coverage report the script fails and lists no module."""
+    _stub(tmp_path, 'pytest', 'exit 0')
+    _stub(tmp_path, 'coverage', "echo 'No data to report.'\nexit 1")
+    result = run_script('coverage_analysis.sh')
+    assert result.returncode == 1
+    assert 'No data to report.' in result.stdout
+    assert 'Priority Modules' not in result.stdout
