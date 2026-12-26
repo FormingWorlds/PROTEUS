@@ -326,6 +326,7 @@ def calc_surface_pressures_atmodeller(
         hf_row['fO2_shift_IW_derived'] = float('nan')
         hf_row['O_res'] = float('nan')
         hf_row['outgas_called'] = 0.0  # no solve, so no buffer was evaluated
+        hf_row['outgas_converged'] = 0.0
         _book_noble_rest(hf_row, [], 0.0)
         return
 
