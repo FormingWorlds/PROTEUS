@@ -1221,6 +1221,26 @@ def test_run_inference_refuses_a_study_that_would_delete_its_grid(
     )
 
 
+@pytest.mark.parametrize('name', ['runtime_helpfile.csv', 'init_coupler.toml', 'status'])
+def test_study_preserves_linked_grid_inputs(tmp_path, name):
+    """An input of a grid case can point into the study even if the case lies outside it."""
+    case = tmp_path / 'grid' / 'case_000001'
+    _add_case(case)
+    (case / 'status').write_text('13\n')
+    study = tmp_path / 'study'
+    study.mkdir()
+    config = {'init_grid': 'grid', 'ref_config': BASE_CONFIG}
+    inference_mod.validate_study_inputs(config, str(study))
+
+    target = (case / name).rename(study / name)
+    (case / name).symlink_to(target)
+    before = _files(tmp_path)
+    with pytest.raises(ValueError, match='init_grid.*overlaps the grid case'):
+        inference_mod.validate_study_inputs(config, str(study))
+    assert _files(tmp_path) == before
+    assert (case / name).samefile(target)
+
+
 @pytest.mark.parametrize(
     'study', ['', '.', './', 'no_such_folder/..', '..', '../elsewhere', 'link/fit', 'link']
 )
