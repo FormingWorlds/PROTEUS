@@ -4344,6 +4344,112 @@ def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
     assert rows['atm_mass_unsettled'][1:].to_list() == [0.0] * 5
 
 
+@pytest.mark.parametrize(
+    'state, gas_solves',
+    [
+        ({}, 1),
+        ({'init_stage': True}, 1),
+        ({'desiccated': True}, 0),
+        ({'crystallized': True}, 0),
+        ({'lid_sealed': True, 'init_stage': True}, 0),
+    ],
+    ids=['magma-ocean', 'init-stage', 'no-gas', 'frozen', 'sealed-lid'],
+)
+@pytest.mark.parametrize('write, converged', [(True, True), (True, False), (False, True)])
+def test_pass_solves_the_gas_only_when_the_mantle_exchanges_it(
+    state, gas_solves, write, converged
+):
+    """A pass takes a part of the new factor, solves the gas unless the mantle holds it back,
+    closes the planet mass and solves the column under the stellar spectrum of the row. Only a
+    converged column of a snapshot row is written, and only the init stage sets the targets."""
+    from types import SimpleNamespace
+
+    from proteus.outgas.mass_factor import PASS_WEIGHT
+    from proteus.proteus import Proteus
+
+    calls = MagicMock()
+    calls.seed_due.return_value = due = object()
+    flags = {'init_stage': False, 'desiccated': False, 'crystallized': False} | state
+    p = SimpleNamespace(
+        **({'lid_sealed': False} | flags),
+        config=object(),
+        directories={},
+        hf_row={},
+        atmos_o=SimpleNamespace(converged=converged),
+        _close_outgassing=calls.close,
+        _solve_atmosphere=calls.column,
+    )
+    with (
+        patch('proteus.outgas.mass_factor.update_mass_factor', calls.factor),
+        patch('proteus.outgas.fo2_start.seed_due', calls.seed_due),
+        patch('proteus.outgas.wrapper.calc_target_elemental_inventories', calls.targets),
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', calls.gas),
+        patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot', calls.write),
+    ):
+        Proteus._repeat_gas_and_column(p, write)
+    init = p.init_stage
+    expected = [call.factor(p.config, p.hf_row, initial=init, weight=PASS_WEIGHT)]
+    expected += [call.seed_due(p.config, p.hf_row)]
+    expected += [call.targets({}, p.config, p.hf_row)] * (gas_solves and init)
+    expected += [call.gas({}, p.config, p.hf_row, init)] * gas_solves
+    expected += [call.close(due), call.column(update_stellar_spectrum=False, write_data=False)]
+    expected += [call.write(p.atmos_o, p.config, {}, p.hf_row)] * (write and converged)
+    assert calls.mock_calls == expected
+    assert 0.0 < PASS_WEIGHT < 1.0
+
+
+@pytest.mark.parametrize(
+    'total, struct, start_loop, factor, starts',
+    [
+        (0, 'zalmoxis', True, 1.6, 1),
+        (0, 'zalmoxis', True, 0.8, 1),
+        (0, 'zalmoxis', True, 1.009, 0),
+        (4, 'zalmoxis', True, 1.6, 0),
+        (0, 'zalmoxis', False, 1.6, 0),
+        (0, 'dummy', True, 1.6, 0),
+    ],
+    ids=['more-gas', 'less-gas', 'same-gas', 'resumed-run', 'no-start-loop', 'dummy-structure'],
+)
+def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
+    total, struct, start_loop, factor, starts
+):
+    """Row 0 starts again on a new interior in its initial state, with the reference state of
+    the structure updates taken from the new start, and a second call does nothing."""
+    from types import SimpleNamespace
+
+    from proteus.proteus import Proteus
+
+    zalmoxis = SimpleNamespace(equilibrate_init=start_loop, equilibrate_tol=0.01)
+    p = SimpleNamespace(
+        loops={'total': total},
+        config=SimpleNamespace(
+            interior_struct=SimpleNamespace(module=struct, zalmoxis=zalmoxis)
+        ),
+        directories={'output': 'out'},
+        hf_row={'atm_mass_factor_used': factor, 'T_magma': 3000.0, 'Phi_global': 1.0},
+        interior_o=(old := SimpleNamespace(ic=2)),
+        _shell_start_checked=False,
+        _new_interior=lambda: SimpleNamespace(ic=0),
+    )
+    p._has_start_loop = lambda: Proteus._has_start_loop(p)
+    p._equilibrate_start = lambda: Proteus._equilibrate_start(p)
+
+    def new_start(_dirs, _config, hf_row, _output):
+        hf_row['T_magma'], hf_row['Phi_global'] = 3100.0, 0.9
+
+    with patch(
+        'proteus.interior_energetics.wrapper.equilibrate_initial_state', side_effect=new_start
+    ) as start:
+        assert [Proteus._repeat_start(p) for _ in range(2)] == [bool(starts), False]
+    assert start.call_count == starts
+    refs = {k: v for k, v in p.hf_row.items() if k.startswith('struct_ref')}
+    if starts:
+        assert p.interior_o is not old and p.interior_o.ic == 1
+        assert refs == {'struct_ref_T_magma': 3100.0, 'struct_ref_Phi': 0.9}
+    else:
+        assert (p.interior_o, old.ic, refs) == (old, 2, {})
+
+
 def test_mass_factor_knows_the_init_stage_and_the_log_names_the_rule_once(tmp_path):
     """Only the 4 rows of the init stage take their mass factor as initial ones, for which a new
     factor seeds the oxygen again; the later rows keep the oxygen budget. The run logs once
