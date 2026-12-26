@@ -3853,6 +3853,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/proteus.py",
           "condition": "always"
         }
@@ -4852,7 +4856,8 @@
       ],
       "consumers": [
         "accretion",
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
