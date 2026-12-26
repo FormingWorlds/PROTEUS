@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power; command: pytest tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[13, 0.0, 497.1423999999999, 210.64849230769227, 117.2658256410256, 103.32, 109.75, 104.49692307692307, -0.12897435897436613], [13, 0.0, 497.1423999999999, 210.64849230769227, 117.2658256410256, 119.12, 126.22, 119.66615384615382, -0.5461538461538539]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power; command: pytest tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power --validation-plots=/Users/timlichtenberg/git/PROTEUS-dev-10/output_files/ce098916/plots22; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[13, 0.0, 497.1423999999999, 210.64849230769227, 117.2658256410256, 103.32, 109.75, 104.51307692307691, -0.11858974358975018], [13, 0.0, 497.1423999999999, 210.64849230769227, 117.2658256410256, 119.12, 126.22, 119.66615384615382, -0.5461538461538539]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -860,13 +860,13 @@ L 79.163178 205.39134
 L 79.789641 205.39134 
 L 80.416105 205.525909 
 L 143.062477 203.103662 
-L 205.708848 200.815985 
-L 255.825946 199.133869 
-L 295.919623 197.855461 
-L 327.994566 196.913476 
-L 353.65452 196.240629 
-L 374.182483 195.635067 
-L 390.604853 195.23136 
+L 205.708848 200.7487 
+L 255.825946 198.999299 
+L 295.919623 197.720891 
+L 327.994566 196.711622 
+L 353.65452 195.971491 
+L 374.182483 195.365929 
+L 390.604853 194.894936 
 " clip-path="url(#p7417c715cf)" style="fill: none; stroke: #10151b; stroke-width: 2.2; stroke-linecap: square"/>
     <defs>
      <path id="m4e214ecc18" d="M 0 3.5 
@@ -888,13 +888,13 @@ z
      <use xlink:href="#m4e214ecc18" x="79.789641" y="205.39134" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m4e214ecc18" x="80.416105" y="205.525909" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m4e214ecc18" x="143.062477" y="203.103662" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="205.708848" y="200.815985" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="255.825946" y="199.133869" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="295.919623" y="197.855461" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="327.994566" y="196.913476" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="353.65452" y="196.240629" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="374.182483" y="195.635067" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="390.604853" y="195.23136" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="205.708848" y="200.7487" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="255.825946" y="198.999299" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="295.919623" y="197.720891" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="327.994566" y="196.711622" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="353.65452" y="195.971491" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="374.182483" y="195.365929" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="390.604853" y="194.894936" style="fill: #10151b; stroke: #10151b"/>
     </g>
    </g>
    <g id="line2d_18">
