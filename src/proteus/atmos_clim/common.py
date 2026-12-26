@@ -117,6 +117,30 @@ def ncdf_flag_to_bool(var) -> bool | None:
         return None
 
 
+def _composition_levels(ds) -> slice:
+    """Select the pressure order for gas, condensate and partial pressure arrays.
+
+    Parameters
+    ----------
+    ds : netCDF4.Dataset
+        Open atmosphere snapshot. Unmarked JANUS files store composition bottom first.
+
+    Returns
+    -------
+    slice
+        Level indices from the top of the atmosphere to the surface.
+    """
+    attrs = ds.ncattrs()
+    if 'JANUS_version' not in attrs and 'z' not in ds.variables:
+        return slice(None)
+    if 'composition_order' not in attrs:
+        return slice(None, None, -1)
+    order = ds.getncattr('composition_order')
+    if not isinstance(order, str) or order != 'pressure':
+        raise ValueError(f'Unknown JANUS composition_order {order!r}')
+    return slice(None)
+
+
 def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool = True) -> dict:
     """Read data from atmosphere NetCDF output file.
 
@@ -222,6 +246,14 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
             if out[fk] is None:
                 out[fk] = False
 
+    # The gas fields and both partial pressure grids use the same level order.
+    if any(key in extra_keys for key in ('x_gas', 'x_cond', 'p_vol', 'pl_vol')):
+        try:
+            levels = _composition_levels(ds)
+        except ValueError:
+            ds.close()
+            raise
+
     # Read extra keys
     for key in extra_keys:
         # Check that key exists
@@ -240,15 +272,15 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
 
         elif key == 'x_gas':
             gas_l = ds.variables['gases'][:]  # names (bytes matrix)
-            gas_x = ds.variables['x_gas'][:]  # vmrs (float matrix)
-            # JANUS write_ncdf stores x_gas in reverse level order against p, tmp, and z.
-            if 'z' in ds.variables.keys():
-                gas_x = gas_x[::-1, :]
+            gas_x = ds.variables['x_gas'][levels, :]
 
             # get data for each gas
             for igas, gas in enumerate(gas_l):
                 gas_lbl = ''.join([c.decode(encoding='utf-8') for c in gas]).strip()
                 out[gas_lbl + '_vmr'] = np.array(gas_x[:, igas])
+
+        elif key in ('x_cond', 'p_vol', 'pl_vol'):
+            out[key] = np.array(ds.variables[key][levels, :])
 
         elif key == 'aerosols':
             if 'aerosols' in ds.variables.keys():

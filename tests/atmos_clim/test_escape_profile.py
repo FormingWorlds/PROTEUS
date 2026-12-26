@@ -238,7 +238,7 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
         )
         names = ds.createVariable('gases', 'S1', ('ngases', 'nchars'))
         names[:] = np.array([list(g.ljust(16)) for g in gases], dtype='S1')
-        # JANUS write_ncdf stores x_gas in reverse level order against p. AGNI does not.
+        # Unmarked JANUS files store x_gas bottom first. AGNI stores it top first.
         order = slice(None, None, -1) if janus else slice(None)
         ds.createVariable('x_gas', 'f8', ('nlev_c', 'ngases'))[:] = np.column_stack(
             [np.asarray(vmr[g])[order] for g in gases]
@@ -422,7 +422,8 @@ def _janus_snapshot(tmp_path, monkeypatch, time):
 def test_a_resumed_janus_column_pairs_each_composition_with_its_level(tmp_path, monkeypatch):
     """A JANUS snapshot written by JANUS restores the column the live solve held.
 
-    Physical scenario: a cold-trapped column, water-rich at the base and dry at the top. JANUS writes x_gas in reverse level order against p, tmp, and z, so read as written the restored column would carry 0.9 water at the 10 Pa top. Restored, every level keeps its own composition, as in the column stored from the live solve, and the shared reader returns the composition in the level order of p.
+    A cold trap leaves little water at the top. The deepest level must retain
+    its water fraction whether the writer marks the order or leaves it implicit.
     """
     from proteus.atmos_clim.escape_profile import restore_escape_profile
 

@@ -25,6 +25,8 @@ import AGNI.atmosphere as atmosphere
 import AGNI.energy as energy
 import AGNI.solver as solver
 
+include("composition.jl")
+
 # function largely based on setup_atmosphere! in atmosphere.jl and setup_atmos_from_nc! from postprocess.jl but
 # for different zenith angles
 
@@ -51,7 +53,7 @@ function setup_atmos_multiangle!(output_dir::String, ncfile::String, spfile::Str
             push!(input_gases, strip(String(raw_gases[:,i])))
         end
 
-        raw_vmrs::Array{Float64, 2} = ds["x_gas"][:,:]
+        raw_vmrs::Array{Float64, 2} = gas_profiles(ds)
         input_vmrs_scalar::Dict{String, Float64} = Dict()
         for i in 1:num_gas
             g = input_gases[i]
@@ -118,7 +120,7 @@ function setup_atmos_multiangle!(output_dir::String, ncfile::String, spfile::Str
             atmos.p_boa = atmos.pl[end]
 
             raw_gases = ds["gases"][:,:]
-            raw_vmrs = ds["x_gas"][:,:]
+            raw_vmrs = gas_profiles(ds)
             for i in 1:size(raw_gases)[2]
                 gas_name = strip(String(raw_gases[:,i]))
                 atmos.gas_vmr[gas_name][:] .= raw_vmrs[i, :]
