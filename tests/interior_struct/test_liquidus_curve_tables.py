@@ -30,6 +30,15 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 _CONFIG = Path(__file__).parents[2] / 'input' / 'all_options.toml'
 
 
+@pytest.fixture(autouse=True)
+def _options_of_the_process():
+    """Give the process its table options back after the test."""
+    before = {option: opts.selected_value(option) for option in opts.OPTIONS}
+    yield
+    for option, value in before.items():
+        opts.use_value(option, value)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_aragog_reads_the_paleos_liquidus_with_the_exact_curve(

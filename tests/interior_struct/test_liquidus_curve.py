@@ -132,8 +132,6 @@ def test_only_the_exact_curve_reaches_the_generators_and_the_key(
 def test_a_new_run_with_the_other_curve_builds_new_tables(tmp_path, monkeypatch):
     """Tables of one curve in the folder of a new run are not used for the other curve; tables
     of the same curve are."""
-    run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
-    run_eos.mkdir(parents=True)
     built = []
     for curve in ('flat', 'exact', 'exact', 'flat'):
         _, bounds, *_ = _tables(tmp_path, monkeypatch, curve, resume=False)

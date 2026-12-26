@@ -69,7 +69,13 @@ MELT_HEAT = TableOption(
 )
 OPTIONS = (LIQUIDUS_CURVE, BRG_ENTROPY, MELT_HEAT)  # in the order of the key
 
-_generator_values = {LIQUIDUS_CURVE: LIQUIDUS_CURVE.first}  # held here for the process
+# The options that PROTEUS holds for the process, with their value.
+_generator_values = {o: o.first for o in OPTIONS if o.module is None}
+
+
+def allowed_values(option: TableOption) -> tuple[str, ...]:
+    """Values of the config field of the option."""
+    return getattr(attrs.fields(Zalmoxis), option.name).validator.options
 
 
 def zalmoxis_module(option: TableOption):
@@ -91,8 +97,15 @@ def selected_value(option: TableOption) -> str:
 
 
 def use_value(option: TableOption, value: str) -> bool:
-    """Set the option for this process; False when the installed Zalmoxis does not have it."""
+    """Set the option for this process; False when the installed Zalmoxis does not have it.
+
+    ValueError for a value outside :func:`allowed_values`.
+    """
     if option in _generator_values:
+        if value not in allowed_values(option):
+            raise ValueError(
+                f'{option.name} = {value!r} is not one of {allowed_values(option)}'
+            )
         _generator_values[option] = value
         return True
     module = zalmoxis_module(option)
@@ -107,11 +120,11 @@ def generator_keywords() -> dict[str, str]:
 
     RuntimeError when the installed Zalmoxis does not write the liquidus.
     """
-    from zalmoxis import eos_export
-
     curve = selected_value(LIQUIDUS_CURVE)
     if curve == LIQUIDUS_CURVE.first:
         return {}
+    from zalmoxis import eos_export
+
     if curve not in getattr(eos_export, 'LIQUIDUS_CURVES', ()):
         raise RuntimeError(
             f'interior_struct.zalmoxis.liquidus_curve = {curve!r} needs a Zalmoxis with '
@@ -123,13 +136,13 @@ def generator_keywords() -> dict[str, str]:
 def key_parts() -> str:
     """The options of the process for the key of the P-S tables, ``_<key>=<value>`` for each.
 
-    A Zalmoxis without the option adds nothing, and neither does a value that a key without the
-    name means for each release.
+    A Zalmoxis without the module of an option adds nothing, and neither does a value that a key
+    without the name means for each release.
     """
     return ''.join(
-        f'_{o.key}={selected_value(o)}'
+        f'_{o.key}={value}'
         for o in OPTIONS
-        if (selected_value(o) != o.first or o.later_default != o.first)
+        if ((value := selected_value(o)) != o.first or o.later_default != o.first)
         and (o in _generator_values or zalmoxis_module(o))
     )
 
@@ -223,7 +236,7 @@ def recorded_value(option: TableOption, output_dir: str) -> str:
         if name not in value:
             return option.first
         value = value[name]
-    if value not in getattr(attrs.fields(Zalmoxis), option.name).validator.options:
+    if value not in allowed_values(option):
         raise RuntimeError(f'{unknown}{value!r}')
     return value
 

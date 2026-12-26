@@ -30,9 +30,12 @@ _CONFIG = Path(__file__).parents[2] / 'input' / 'all_options.toml'
 _ROW = {'P_cmb': 1.42e11, 'R_int': 6.4e6, 'R_core': 3.5e6}
 
 
-def _run(melt, superheat=500.0):
-    """Config of a ``liquidus_super`` start; the process takes its melt."""
+def _run(melt, superheat=500.0, *, liquidus='flat', mass=1.0):
+    """Config of a ``liquidus_super`` start of ``mass`` Earth masses; the process takes its
+    options."""
     config = read_config_object(_CONFIG)
+    config.planet.mass_tot = mass
+    config.interior_struct.zalmoxis.liquidus_curve = liquidus
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
     config.interior_struct.zalmoxis.melt_heat = melt
     config.planet.temperature_mode = 'liquidus_super'
@@ -82,6 +85,31 @@ def test_the_melt_changes_the_melt_tables_only(folders):
     fall = old.liquidus_entropy(P) - new.liquidus_entropy(P)
     assert abs(fall[0]) < 0.1 and np.diff(fall).min() > -0.1
     assert 440.0 < fall[-1] < 460.0
+
+
+@pytest.mark.physics_invariant
+def test_the_exact_liquidus_belongs_to_the_calculated_melt(tmp_path, monkeypatch, folders):
+    """With both options the melt at the written liquidus of a planet of 10 Earth masses has the
+    PALEOS liquidus temperature within 5 K. The liquidus entropy falls at high pressure and
+    stays above the solidus."""
+    from aragog.eos.entropy import EntropyEOS
+    from zalmoxis import eos_export
+    from zalmoxis.melting_curves import paleos_liquidus
+
+    if not hasattr(eos_export, 'LIQUIDUS_CURVES'):
+        pytest.skip('the installed Zalmoxis writes only the flat liquidus')
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    config = _run('twostate', liquidus='exact', mass=10.0)
+    folder = zmod.generate_spider_tables(config, str(tmp_path))['eos_dir']
+    assert opts.table_value(opts.MELT_HEAT, folder) == 'twostate'
+    assert opts.table_value(opts.LIQUIDUS_CURVE, folder) == 'exact'
+    eos = EntropyEOS(Path(folder))
+    P = np.geomspace(1e5, 1.6999e12, 20000)
+    S = eos.liquidus_entropy(P)
+    liquidus = [paleos_liquidus(p) for p in P]
+    np.testing.assert_allclose(eos.temperature(P, S), liquidus, rtol=0, atol=5.0)
+    assert (S > eos.solidus_entropy(P)).all()
+    assert S.max() - S[-1] > 100.0
 
 
 @pytest.mark.physics_invariant
