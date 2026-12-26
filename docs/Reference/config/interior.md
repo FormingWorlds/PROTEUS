@@ -53,7 +53,7 @@ belong to the experimental binodal-aware mode.
 | `brg_entropy` | str | `"debye893"` | Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which agrees with the measured entropy and with the Clausius-Clapeyron heat of melting at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). Use ``'debye893'`` for SPIDER energetics on these tables: with ``'paleos'`` a stable layer can form at 12 GPa and heat the mantle above. A resumed run with these tables keeps the entropy it was started with, and logs a warning when this field differs. A run that needs ``'debye893'`` stops when the installed Zalmoxis has no ``zalmoxis.eos.paleos_overlay``. Choices: `"debye893"`, `"paleos"`. |
 | `melt_heat` | str | `"paleos"` | Heat capacity of the MgSiO3 melt in the PALEOS 2-phase tables. ``'paleos'`` reads the liquid table as it is: 6.5 k per atom at 1 bar and 1831 K, against a measured 4.2 to 4.6. ``'twostate'`` calculates the melt again with a bounded heat capacity (4.2 there), and needs a 2-phase ``mantle_eos``. With ``'twostate'`` a ``planet.delta_T_super`` above the end of the melt table stops the run; with ``'paleos'`` the start takes the largest possible superheat. A resumed run keeps the melt it was started with, as for ``brg_entropy``. The elastic moduli for the tides come from the PALEOS melt with both values. Choices: `"paleos"`, `"twostate"`. |
 | `liquidus_curve` | str | `"flat"` | Form of the liquidus in the P-S tables that PROTEUS builds from PALEOS for SPIDER and Aragog; other tables do not follow it. With ``'exact'`` it is the entropy of the PALEOS melt at the liquidus temperature at each pressure. With ``'flat'`` it is a smooth fit that does not fall with pressure, although the entropy of the melt falls above about 145 GPa. The flat liquidus is too hot at the top of the tables, by over 100 K for 1 Earth mass and over 1000 K for 10. The fall of the exact one can shorten the time step when the mantle starts to freeze. A resumed run keeps the form it was started with, and logs a warning when this field differs. New ``'exact'`` tables need a Zalmoxis that has this option, and a run stops without it. Choices: `"flat"`, `"exact"`. |
-| `mantle_melting_curve` | str | `"paleos"` | Liquidus temperature of the MgSiO3 mantle; the solidus is ``mushy_zone_factor`` times it. ``'paleos'`` is the published liquidus of Belonoshko et al. (2005) below 2.55 GPa and Fei et al. (2021) above. ``'equilibrium'`` is a colder curve: from 21.6 to 150 GPa the solid and the melt of the tables have equal Gibbs energies on it, so the heat of melting agrees with the slope of the curve and the change of volume, and below 21.6 GPa it is a fit to measured melting points. It lies up to 940 K below the published liquidus, at 21.6 GPa, and is equal to it above 150 GPa. It needs ``interior_struct.module = 'zalmoxis'``, ``mantle_eos = 'PALEOS-2phase:MgSiO3'``, ``melt_heat = 'twostate'``, ``brg_entropy = 'debye893'`` and ``liquidus_curve = 'exact'``, and the start stops without them. A resume stops when this field differs from the curve that the run was started with. Choices: `"paleos"`, `"equilibrium"`. |
+| `mantle_melting_curve` | str | `"paleos"` | Liquidus temperature of the MgSiO3 mantle; the solidus is ``mushy_zone_factor`` times it. ``'paleos'`` is the published liquidus of Belonoshko et al. (2005) below 2.55 GPa and Fei et al. (2021) above. ``'equilibrium'`` has equal Gibbs energies of the solid and the melt of the tables from 21.6 GPa up to the published liquidus at 150 GPa, is a fit to measured melting points below, lies up to 942 K lower and equals ``'paleos'`` above 150 GPa. It needs ``interior_struct.module = 'zalmoxis'``, ``melt_heat = 'twostate'``, ``mantle_eos = 'PALEOS-2phase:MgSiO3'``, ``brg_entropy = 'debye893'`` and ``liquidus_curve = 'exact'``; the start stops without them. A resume stops when this field differs from the curve of the run. Choices: `"paleos"`, `"equilibrium"`. |
 | `mantle_mass_fraction` | float | `0` | Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where a value above 0 loads but changes nothing: the mantle is always the rest of the interior mass above the core (core_frac). Must be >= 0 and < 1. |
 | `dry_mantle` | bool | `true` | Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. A wet mantle needs a mantle_eos of 1 component, MgSiO3. |
 
@@ -179,7 +179,7 @@ The derived solidus is therefore a constant depression of the PALEOS liquidus, n
 The melt fraction then follows from the lever rule between this solidus and liquidus.
 
 With `mantle_eos = "PALEOS-2phase:MgSiO3"`, the SPIDER/Aragog entropy tables use the separate solid and liquid PALEOS tables, which supply the latent-heat entropy gap across the melting curve directly rather than through a single interpolated unified table.
-Their phase boundaries follow the same construction as the unified case: the liquidus is the analytic PALEOS curve, and the solidus is derived as $T_\mathrm{sol}(P) = f\,T_\mathrm{liq}(P)$ with $f$ the `mushy_zone_factor`.
+Their phase boundaries follow the same construction as the unified case: the liquidus is the curve that `mantle_melting_curve` selects, by default the analytic PALEOS curve, and the solidus is derived as $T_\mathrm{sol}(P) = f\,T_\mathrm{liq}(P)$ with $f$ the `mushy_zone_factor`.
 
 A run with a PALEOS EOS requires the table of each PALEOS layer, with the MgSiO$_3$ unified table only when a layer is `PALEOS:MgSiO3`. A mantle with a PALEOS component also requires the MgSiO$_3$ two-phase solid and liquid pair: the high-resolution pair for `PALEOS-2phase:MgSiO3-highres`, and the PALEOS-API cache for the PALEOS-API family.
 When one is missing, the run stops before the first solve with an error that names each missing file and the command that fetches them, `proteus get interiordata --config-path <config.toml>`; it does not fall back to another table set.
@@ -218,13 +218,15 @@ environment variable to an absolute path to instead share one derived copy
 across runs: tables are stored in a subdirectory keyed by pressure ceiling,
 resolution, mushy zone factor, table layout, the resolved mantle-EOS identity,
 the bridgmanite entropy (`brg_entropy`), the melt (`melt_heat`, named only when it is not
-`"paleos"`), the exact liquidus where it is chosen (`liquidus_curve`) and the Zalmoxis
+`"paleos"`), the exact liquidus where it is chosen (`liquidus_curve`), the melting curve
+(`mantle_melting_curve`, named only when it is not `"paleos"`) and the Zalmoxis
 table generator, so a
 run reuses the cache only when every one of those matches, and tables of
-different equations of state, entropies, melts or liquidus forms never share a folder. The generator
-identity is the Zalmoxis version plus a digest of four source files,
+different equations of state, entropies, melts, liquidus forms or melting curves never share a folder. The generator
+identity is the Zalmoxis version plus a digest of the source files
 `zalmoxis/eos_export.py`, `zalmoxis/melting_curves.py`,
-`zalmoxis/eos/paleos_overlay.py` and `zalmoxis/eos/melt_overlay.py`; a new version or an
+`zalmoxis/eos/paleos_overlay.py`, `zalmoxis/eos/melt_overlay.py` and
+`zalmoxis/eos/mantle_melting_curve.py`, as far as the installed Zalmoxis has them; a new version or an
 edit to one of these files starts a new subdirectory. The digest does not cover other
 Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
 the EOS data files, which enter the key only through their resolved paths. A
@@ -232,7 +234,9 @@ resumed run (`proteus start -r`) keeps the energetics P-S tables it already
 uses, in its own `data/` directory or in the shared cache, whatever differs from
 the current settings, including a changed mantle EOS or a new table generator,
 unless they were built for another planet mass (another `P_max`, after an impact
-or on a walk-back past one); those are replaced by the tables of the current mass.
+or on a walk-back past one); those are replaced by the tables of the current mass. With the equilibrium melting curve a
+resume also [stops](../../How-to/usage_running.md#entropy-tables-on-resume) when the configuration
+names another curve or the tables do not follow it.
 The first time a process reads them, it logs one warning that names the
 difference, or the reason the current key is not checked (for example a
 PALEOS-API mantle EOS, which is not resolved on resume, or a mantle EOS that is

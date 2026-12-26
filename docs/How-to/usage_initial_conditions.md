@@ -151,7 +151,8 @@ possible one and the surface temperature where the table ends.
 
     - `"zalmoxis"` or `"dummy"` with a PALEOS mantle EOS (`interior_struct.zalmoxis.mantle_eos`,
       default `"PALEOS:MgSiO3"`): Zalmoxis generates the tables from that EOS,
-      with a liquidus derived from the PALEOS curve based on
+      with a liquidus derived from the curve that
+      `interior_struct.zalmoxis.mantle_melting_curve` selects, by default the one of
       Belonoshko et al. (2005)[^cite-belonoshko2005] and Fei et al. (2021)[^cite-fei2021].
       The solid tables hold the
       entropy of bridgmanite that `interior_struct.zalmoxis.brg_entropy` selects, and the

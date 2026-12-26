@@ -22,7 +22,7 @@ import attrs
 
 from proteus.config import Config, read_config
 from proteus.config._struct import Zalmoxis
-from proteus.utils.helper import PALEOS_REGISTRY_KEYS, energetics_eos_key
+from proteus.utils.helper import PALEOS_REGISTRY_KEYS, energetics_eos_key, eos_components
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -50,9 +50,6 @@ class TableOption:
         not name the option.
     first : str
         Value of every earlier table and run.
-    refuse_change : bool
-        Whether a resume stops when its config names another value than the run has. For the
-        other options it keeps the value of the run and logs a warning.
     """
 
     name: str
@@ -61,7 +58,6 @@ class TableOption:
     label: str
     later_default: str
     first: str = AS_IN_FILE
-    refuse_change: bool = False
 
 
 LIQUIDUS_CURVE = TableOption(
@@ -79,7 +75,6 @@ MANTLE_MELTING_CURVE = TableOption(
     'curve',
     'melting curve of the mantle',
     later_default=AS_IN_FILE,
-    refuse_change=True,
 )
 OPTIONS = (LIQUIDUS_CURVE, BRG_ENTROPY, MELT_HEAT, MANTLE_MELTING_CURVE)  # in key order
 
@@ -312,16 +307,15 @@ def _refuse_curve_without_its_phases(config: Config, values: dict[TableOption, s
     """Raise RuntimeError when the run takes the equilibrium melting curve without the solid, the
     melt and the liquidus that it belongs to, or without the Zalmoxis structure. The interior reads
     the files of ``melting_dir`` with each other structure."""
-    if values.get(MANTLE_MELTING_CURVE, AS_IN_FILE) == AS_IN_FILE:
+    has = {option.name: values.get(option) or selected_value(option) for option in OPTIONS}
+    if has[MANTLE_MELTING_CURVE.name] == AS_IN_FILE:
         return
-    struct, mantle_eos = config.interior_struct, config.interior_struct.zalmoxis.mantle_eos
-    key = (energetics_eos_key(mantle_eos) or '').removesuffix('-highres')
-    has = {
-        'interior_struct.module': struct.module,
-        'mantle_eos': key if key == EQUILIBRIUM_NEEDS['mantle_eos'] else mantle_eos,
-        **{option.name: value for option, value in values.items()},
-    }
-    wrong = {k: has[k] for k, v in EQUILIBRIUM_NEEDS.items() if has.get(k, v) != v}
+    has['interior_struct.module'] = config.interior_struct.module
+    has['mantle_eos'] = mantle_eos = config.interior_struct.zalmoxis.mantle_eos
+    pair = EQUILIBRIUM_NEEDS['mantle_eos']
+    if any(c.removesuffix('-highres') == pair for c in eos_components(mantle_eos)):
+        has['mantle_eos'] = pair  # the high-resolution files and a mixture have this MgSiO3 too
+    wrong = {k: has[k] for k, v in EQUILIBRIUM_NEEDS.items() if has[k] != v}
     if wrong:
         needed, held = (
             ', '.join(f'{name} = {value!r}' for name, value in fields.items())
@@ -348,13 +342,14 @@ def _select_values(
     else:
         values = requested
 
-    for option, value in values.items():
-        if option.refuse_change and value != requested[option]:
-            raise RuntimeError(
-                f'This run was started with interior_struct.zalmoxis.{option.name} = {value!r} and '
-                f'cannot resume with {requested[option]!r}: a run keeps its {option.label}. Start a '
-                'new run to change it.'
-            )
+    # The other options keep the value of the run with a warning.
+    curve = values.get(MANTLE_MELTING_CURVE)
+    if curve != (asked := requested.get(MANTLE_MELTING_CURVE)):
+        raise RuntimeError(
+            'This run was started with interior_struct.zalmoxis.mantle_melting_curve = '
+            f'{curve!r} and cannot resume with {asked!r}: a run keeps its melting curve. Start a '
+            'new run to change it.'
+        )
     setters = []
     for option, value in values.items():
         setter = _setter(option, value)

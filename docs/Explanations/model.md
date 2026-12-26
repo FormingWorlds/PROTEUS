@@ -61,13 +61,26 @@ Each module is maintained in its own repository and can be used as a standalone 
 
 Zalmoxis supports several EOS backends, including the PALEOS MgSiO$_3$ tables and the Wolf & Bower (2018)[^cite-wolf2018] parameterisation. The PALEOS mantle EOS comes in two forms: `PALEOS:MgSiO3` solves the structure on the unified table and derives the solidus from the liquidus with a fixed mushy-zone factor (by default the solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014], applied to the PALEOS liquidus), while `PALEOS-2phase:MgSiO3` uses separate solid and liquid tables for the latent-heat entropy gap across the melting curve and derives the solidus from the liquidus with the same mushy-zone factor. Both are detailed in the [interior configuration reference](../Reference/config/interior.md).
 
+### Which entropy do the solids have?
+
 In every PALEOS MgSiO$_3$ table Zalmoxis [raises the entropy](https://proteus-framework.org/Zalmoxis/Explanations/bridgmanite_entropy.html) of bridgmanite and post-perovskite, the solids above 12 GPa, to agree with laboratory data (`interior_struct.zalmoxis.brg_entropy = "debye893"`, the default); `"paleos"` keeps the entropy of the files. The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html#step-5-the-entropy-of-bridgmanite) builds the tables with both values. The [entropy of the tables](../Validation/interior_struct/brg_entropy.md) page shows what the correction changes in the heat flow that Aragog computes.
+
+### How much heat does the melt hold?
 
 The heat capacity of the MgSiO$_3$ melt decides how much heat a magma ocean must lose before it can freeze. The liquid table of PALEOS gives 6.5 k per atom at 1 bar and 1831 K, while calorimetry gives 4.2 to 4.6 (k is the Boltzmann constant). With `interior_struct.zalmoxis.melt_heat = "twostate"` Zalmoxis [calculates the melt again](https://proteus-framework.org/Zalmoxis/Explanations/melt_heat.html) with a bounded heat capacity and 4.2 k per atom at this state; the default `"paleos"` reads the table as it is. The calculated melt needs the 2-phase tables (`mantle_eos = "PALEOS-2phase:MgSiO3"`), because the melting curve of the unified table belongs to the PALEOS melt. The [elastic moduli for the tides](../Validation/interior_energetics/rheology_paleos.md) come from the PALEOS melt with both values.
 
+### How do SPIDER and Aragog read the liquidus?
+
 SPIDER and Aragog read the liquidus as the entropy of the melt at the liquidus temperature. This entropy falls with pressure above about 145 GPa. By default PROTEUS keeps the written curve from falling, because a falling curve can shorten the time step when the mantle starts to freeze. In the deep mantle of a large planet the default liquidus is then [too hot](../Validation/interior_struct/zalmoxis.md#liquidus-that-aragog-reads), at 10 Earth masses by over 1000 K at the highest pressure of the tables. With `interior_struct.zalmoxis.liquidus_curve = "exact"` the curve follows the melt. The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html) builds the tables with both curves.
 
-The liquidus temperature itself has 2 choices. The default, `interior_struct.zalmoxis.mantle_melting_curve = "paleos"`, is a published curve: Belonoshko et al. (2005)[^cite-belonoshko2005] below 2.55 GPa and Fei et al. (2021)[^cite-fei2021] above. With `"equilibrium"` the liquidus from 21.6 to 150 GPa is [the temperature at which the melt and the solid of the tables have equal Gibbs energies](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html), and below 21.6 GPa a fit to measured melting points. This curve is up to 942 K colder, and it equals the default above 150 GPa. The solidus is `mushy_zone_factor` times the liquidus with both curves, so it moves too. The curve belongs to the calculated melt, and PROTEUS stops a run that selects it without these settings:
+### Which melting curve does the mantle have?
+
+The liquidus is the temperature above which the mantle rock is fully molten. `interior_struct.zalmoxis.mantle_melting_curve` selects 1 of 2 curves for it: a published one, which is the default, or one that is up to 942 K colder.
+
+- `"paleos"`, the default, is Belonoshko et al. (2005)[^cite-belonoshko2005] below 2.55 GPa and Fei et al. (2021)[^cite-fei2021] above.
+- `"equilibrium"` is, from 21.6 to 150 GPa, [the temperature at which the melt and the solid of the tables have equal Gibbs energies](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html). The 2 tables have separate zero points of the energy, and their difference is set so that the curve meets the published one at 150 GPa. The heat of melting then agrees with the slope of the curve and the change of volume. Below 21.6 GPa the curve is a fit to measured melting points, and above 150 GPa it equals the default.
+
+The solidus is `mushy_zone_factor` times the liquidus with both curves, so it moves too. The equilibrium curve belongs to the calculated melt, and PROTEUS stops a run that selects it without these settings:
 
 ```toml
 [interior_struct]
@@ -81,7 +94,16 @@ liquidus_curve       = "exact"
 mantle_melting_curve = "equilibrium"
 ```
 
-At the start and at a resume PROTEUS [compares the curve](../Reference/api/interior_struct_melting_curve_check.md) that the structure, the melt model, the rheology and the pressure-entropy tables read, and stops when one of them has another. The curve has [limits](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html#limits): at 25 GPa it is uncertain by about 400 K, and it lies above 7 of 8 samples that were liquid in experiments. The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html#step-8-a-colder-melting-curve) builds the tables with both curves.
+At the start and at a resume PROTEUS [compares the curve](../Reference/api/interior_struct_melting_curve_check.md) that the structure, the melt model, the rheology and the pressure-entropy tables read, and stops when one of them has another. The `dummy` interior and the `boundary` interior with `melt_model = "linear"` take their melting temperatures from their own settings. With them the option changes the structure, not the melt fraction of the interior.
+
+The equilibrium curve has [limits](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html#limits):
+
+- At 25 GPa it is uncertain by about 400 K.
+- Between 39 and 73 GPa it can still be too hot: 7 of 8 samples that were liquid in experiments lie below it.
+
+The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html#step-8-a-colder-melting-curve) builds the tables with both curves.
+
+**Where this is checked.** [One melting curve in the whole run](../Validation/interior_struct/zalmoxis.md#one-melting-curve-in-the-whole-run).
 
 The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
 

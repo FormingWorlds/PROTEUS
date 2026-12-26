@@ -66,8 +66,11 @@ def _key(curve):
     return f'{MAIN_KEY}_liq=exact_brg=debye893_melt=twostate{part}{MAIN_GEN}'
 
 
-def test_the_config_field_takes_the_2_curves_only():
-    """The default is ``'paleos'``. Any other string, number, bool, list or None raises."""
+def test_the_config_field_takes_the_2_curves_only(proteus_root):
+    """The default and the value in ``all_options.toml`` are ``'paleos'``. Any other string,
+    number, bool, list or None raises."""
+    example = read_config_object(proteus_root / 'input' / 'all_options.toml')
+    assert example.interior_struct.zalmoxis.mantle_melting_curve == 'paleos'
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
     assert Zalmoxis().mantle_melting_curve == 'paleos'
@@ -280,9 +283,3 @@ def test_the_start_of_a_resumed_run_stops_on_the_other_curve(tmp_path, process, 
     assert steps == [] and process[opts.MANTLE_MELTING_CURVE] == 'paleos'
     assert {path.read_text() for path in folder.glob('*.dat')} == {'OLD'}
     assert _resume(held) is None and steps == [held]
-
-
-def test_the_example_config_names_the_default(proteus_root):
-    """``all_options.toml`` lists the field with the curve that is in use."""
-    config = read_config_object(proteus_root / 'input' / 'all_options.toml')
-    assert config.interior_struct.zalmoxis.mantle_melting_curve == 'paleos'

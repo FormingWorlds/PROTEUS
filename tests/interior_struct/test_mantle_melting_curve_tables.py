@@ -149,31 +149,35 @@ def test_every_place_of_a_run_has_the_equilibrium_curve(folders, tmp_path, valid
 @pytest.mark.physics_invariant
 def test_the_tables_of_10_earth_masses_pass_the_check(tmp_path, monkeypatch):
     """The pressure step of these tables is 5 times that of 1 Earth mass. The check at the start
-    passes, and the largest error is at the joint of the curve at 21.64 GPa, below 15 K."""
+    passes. From 4 GPa, below which the table has 3 pressures, the error of the liquidus and of the
+    solidus is largest at the joint of the curve at 21.64 GPa, and stays below 5 K there."""
     from zalmoxis.melting_curves import equilibrium_liquidus
 
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     config = _run('equilibrium', mass=10.0)
     folder = zmod.generate_spider_tables(config, str(tmp_path))['eos_dir']
     P = np.geomspace(4e9, 1.6999e12, 20000)
-    melt = np.abs(_table_error(folder, equilibrium_liquidus(P), P)[0])
-    joint = (P > 19e9) & (P < 25e9)
-    assert melt[joint].max() < 15.0 and melt[~joint].max() < TABLE_TOLERANCE
+    for error in map(np.abs, _table_error(folder, equilibrium_liquidus(P), P)):
+        assert error.max() < TABLE_TOLERANCE
+        assert 20e9 < P[error.argmax()] < 23e9
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('curve', ['paleos', 'equilibrium'])
-def test_a_start_has_its_superheat_above_the_curve_of_the_run(folders, curve):
+def test_a_start_has_its_superheat_above_the_curve_of_the_run(folders):
     """The smallest distance of the first adiabat from the curve of the run is 500 K, inside the
-    melt table, and with the equilibrium curve the first adiabat is colder."""
-    config, eos = _run(curve), common._load_entropy_eos(folders[curve])
+    melt table. It lies deep in the mantle, where the curves are close, so the first adiabat is
+    only 10 to 30 K colder with the equilibrium curve."""
     from zalmoxis.melting_curves import mantle_liquidus
 
-    S = common.compute_initial_entropy(config, _ROW, spider_eos_dir=folders[curve])
-    P = np.geomspace(1e5, _ROW['P_cmb'], 2000)
-    T = eos.temperature(P, np.full_like(P, S))
-    assert (T - mantle_liquidus()(P)).min() == pytest.approx(500.0, abs=5.0)
-    assert np.all(eos.domain.melt.distance(P, S) == 0.0)
-    anchor = zmod.solve_superliquidus_adiabat(config, _ROW)
-    assert anchor['clamped'] is False
-    assert anchor['surface_T'] == pytest.approx(T[0], abs=20.0)
+    P, first = np.geomspace(1e5, _ROW['P_cmb'], 2000), {}
+    for curve, folder in folders.items():
+        config, eos = _run(curve), common._load_entropy_eos(folder)
+        S = common.compute_initial_entropy(config, _ROW, spider_eos_dir=folder)
+        T = first[curve] = eos.temperature(P, np.full_like(P, S))
+        assert (T - mantle_liquidus()(P)).min() == pytest.approx(500.0, abs=5.0)
+        assert np.all(eos.domain.melt.distance(P, S) == 0.0)
+        anchor = zmod.solve_superliquidus_adiabat(config, _ROW)
+        assert anchor['clamped'] is False
+        assert anchor['surface_T'] == pytest.approx(T[0], abs=20.0)
+    colder = first['paleos'] - first['equilibrium']
+    assert 10.0 < colder.min() and colder.max() < 30.0

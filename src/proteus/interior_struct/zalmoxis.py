@@ -2736,11 +2736,11 @@ def _publish_shared_ps_tables(new: str, eos_dir: str, cache_key: str) -> None:
 
 
 @contextmanager
-def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
+def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool, check):
     """Yield an empty folder for a table build beside ``eos_dir``, then publish the set there.
 
-    Without all files and both phase masks, RuntimeError, or without ``cache_key`` in
-    ``.cache_info.txt``, the set in ``eos_dir`` stays. In a ``shared`` folder the files are
+    Without all files and both phase masks, RuntimeError, after an error of ``check(folder)``, or
+    without ``cache_key`` in ``.cache_info.txt``, the set in ``eos_dir`` stays. In a ``shared`` folder the files are
     replaced one by one under a lock, the key last, so no reader finds the folder absent. The
     folder of 1 run is replaced as a whole: the earlier set waits in ``<eos_dir>.old``, where a
     resume finds it when a signal ends the job in between.
@@ -2759,6 +2759,7 @@ def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
                 'writes no phase boundary when the PALEOS tables give the entropy of a phase at '
                 'too few pressures, and a release before the phase masks writes no mask'
             )
+        check(new)
         with open(os.path.join(new, '.cache_info.txt'), 'w') as f:
             f.write(cache_key)
         if shared:
@@ -3164,8 +3165,7 @@ def generate_spider_tables(config: Config, outdir: str):
     }
 
     def grid_in_use():
-        """Check a grid, record a shared one for a resume, and return it."""
-        check_melting_curve(config, spider_eos_dir)
+        """Record a shared grid for a resume, and return the grid."""
         if _ps_cache_root:
             _write_ps_cache_pointer(outdir, spider_eos_dir)
         return grid
@@ -3178,6 +3178,7 @@ def generate_spider_tables(config: Config, outdir: str):
             nP,
             nS,
         )
+        check_melting_curve(config, spider_eos_dir)
         return grid_in_use()
     if os.path.isdir(spider_eos_dir) and spider_eos_dir not in faults:
         log.info(
@@ -3187,7 +3188,8 @@ def generate_spider_tables(config: Config, outdir: str):
         )
 
     liquidus = generator_keywords()
-    with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root)) as gen_dir:
+    check = functools.partial(check_melting_curve, config)
+    with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root), check) as gen_dir:
         # Generate phase boundaries
         log.info(
             'Generating PALEOS-derived P-S phase boundaries (%d P points)...',

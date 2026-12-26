@@ -4997,6 +4997,7 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
         config.interior_struct.zalmoxis.mantle_eos = mantle_eos
         config.interior_struct.zalmoxis.mushy_zone_factor = mzf
         config.interior_struct.zalmoxis.liquidus_curve = 'flat'
+        config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
         config.interior_struct.zalmoxis.lookup_nP = 8
         config.interior_struct.zalmoxis.lookup_nS = 8
         config.planet.mass_tot = 1.0
@@ -5257,6 +5258,7 @@ def _generate_tables_stubbed(
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
     config.interior_struct.zalmoxis.lookup_nP = 8
     config.interior_struct.zalmoxis.lookup_nS = 6
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.planet.mass_tot = mass_tot
     config.params.resume = resume
     key = zmod._ps_cache_key(
