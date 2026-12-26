@@ -2874,7 +2874,7 @@ def test_run_agni_returns_the_law_of_the_flux(monkeypatch, tmp_path, law):
     monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
     config = _make_run_agni_config()
     config.interior_energetics.surface_flux_law = law
-    row = {'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8, 'T_magma': 2000.0}
+    row = {**_clip_test_hf_row(), 'T_magma': 2000.0}
     dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
     atmos = _make_run_agni_atmos(transparent=True)
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
