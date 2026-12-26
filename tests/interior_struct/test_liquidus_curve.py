@@ -267,6 +267,8 @@ def test_a_resume_without_tables_reads_the_run_record(tmp_path, line, expected):
     config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
     config.planet.temperature_mode = 'adiabatic'
     assert run_liquidus_curve(config, str(tmp_path)) == configured  # reads no PALEOS table
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('P_max=3.5e+11_gen=0-0-0', expected))
+    assert run_liquidus_curve(config, str(tmp_path)) == expected  # the kept tables decide
 
 
 def test_a_broken_run_record_stops_the_resume(tmp_path):
@@ -278,11 +280,14 @@ def test_a_broken_run_record_stops_the_resume(tmp_path):
         run_liquidus_curve(_resume_config('flat'), str(tmp_path))
 
 
-def test_an_exact_curve_needs_a_zalmoxis_that_writes_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize('curves', [None, ('flat',)], ids=['no_option', 'only_flat'])
+def test_an_exact_curve_needs_a_zalmoxis_that_writes_it(tmp_path, monkeypatch, curves):
     """With a Zalmoxis without the option, ``exact`` stops before a table is built and names the
     update; ``flat`` builds as before."""
     export = pytest.importorskip('zalmoxis.eos_export')
     monkeypatch.delattr(export, 'LIQUIDUS_CURVES', raising=False)
+    if curves:
+        monkeypatch.setattr(export, 'LIQUIDUS_CURVES', curves, raising=False)
     build = MagicMock()
     with pytest.raises(RuntimeError, match="liquidus_curve = 'exact'.*update fwl-zalmoxis"):
         _generate_tables_stubbed(
