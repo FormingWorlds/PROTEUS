@@ -27,6 +27,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
+from proteus.proteus import failed_load_status
 from tests.config.test_config import _run_start_and_read_written_config
 
 hypothesis = pytest.importorskip('hypothesis')
@@ -394,15 +395,21 @@ def test_a_default_that_its_setting_refuses_is_left_out_of_the_record(
 @pytest.mark.parametrize('section', ['escape', 'accretion', 'outgas.lid_seal'])
 def test_a_misdeclared_section_is_reported_by_its_name(section, tmp_path):
     """A section written as a list of tables ends in the error that names it, for the runner
-    too, which structures the file before it checks the keys."""
+    too, which structures the file before it checks the keys. Only a caller that starts a run
+    records status 20."""
     raw = read_config(PROTEUS_ROOT / 'input' / 'dummy.toml')
     _put(raw, section, [{}])
     raw['params']['out']['path'] = str(tmp_path / 'out')
     path = tmp_path / 'case.toml'
     path.write_text(tomlkit.dumps(raw))
+    status = tmp_path / 'out' / 'status'
     with pytest.raises(UnknownConfigKeyError, match=f'"{section}"'):
         Proteus(config_path=path)
-    assert (tmp_path / 'out' / 'status').read_text().startswith('20')
+    assert not status.exists()
+    with pytest.raises(UnknownConfigKeyError, match=f'"{section}"'):
+        with failed_load_status(path):
+            Proteus(config_path=path)
+    assert status.read_text().startswith('20')
 
 
 def test_a_run_warns_in_its_own_log_after_the_log_is_open(tmp_path, monkeypatch, caplog):
