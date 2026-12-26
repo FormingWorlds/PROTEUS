@@ -3256,7 +3256,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
                 **modern_star_point(hf_all, config),
             )
 
-            # Map of the mantle over time, from every interior snapshot in data/
+            # Map of the mantle over time, from the interior snapshots in data/
             if plot_times and not no_int_snapshots:
                 interior = config.interior_energetics.module
                 plot_interior_cmesh(

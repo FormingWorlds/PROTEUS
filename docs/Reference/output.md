@@ -1485,7 +1485,7 @@ PROTEUS generates diagnostic plots at intervals controlled by
 | `plot_fluxes_atmosphere` | Net, upwelling, downwelling radiative fluxes |
 | `plot_bolometry` | TOA bolometric flux evolution |
 | `plot_sflux` | Stellar flux spectrum evolution (colorbar) |
-| `plot_sflux_cross` | Stellar flux at the planet in wavelength bins over time; a run that reaches the present age of the star also shows the star of today, at the distance of the planet |
+| `plot_sflux_cross` | Stellar flux at the planet in wavelength bins over time; with `star.module = 'mors'`, a run whose spectra span the present age of the star also shows the star of today, at the distance of the planet |
 | `plot_orbit` | Semi-major axis and eccentricity evolution |
 | `plot_population` | Mass-radius diagram, and bulk density against stellar age, with the exoplanet population |
 | `plot_visual` | Rendered disk image of planet and star |
