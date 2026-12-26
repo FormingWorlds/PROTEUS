@@ -55,6 +55,14 @@ def _study(grid, *parameters):
     }
 
 
+def _refusal(study):
+    """Message with which the study is refused, or None for a study that is accepted."""
+    try:
+        return grid_match.validate_grid_match(study)
+    except ValueError as exc:
+        return str(exc)
+
+
 def test_a_grid_that_differs_only_in_the_inferred_settings_is_accepted(tmp_path):
     """Two inferred axes and other output settings, which every grid case has, do not stop
     the study; the same grid is refused when only one of its axes is inferred."""
@@ -67,10 +75,11 @@ def test_a_grid_that_differs_only_in_the_inferred_settings_is_accepted(tmp_path)
                 'interior_struct.core_frac': frac,
                 'params.out.plot_mod': 0,
                 'params.out.logging': 'ERROR',
+                'atmos_clim.spectral_cache': '/grid/cache',
             },
         )
     both = _study(tmp_path, 'planet.mass_tot', 'interior_struct.core_frac')
-    assert grid_match.validate_grid_match(both) is None
+    assert _refusal(both) is None
     with pytest.raises(ValueError) as exc:
         grid_match.validate_grid_match(_study(tmp_path, 'interior_struct.core_frac'))
     study = BASE['planet']['mass_tot']
@@ -84,7 +93,7 @@ def test_a_grid_of_another_base_config_is_refused_with_every_setting_named(tmp_p
     _add_case(tmp_path, 0, {'planet.mass_tot': 2.0})
     _add_case(tmp_path, 1, {'orbit.semimajoraxis': 0.5}, helpfile=False)
     study = _study(tmp_path, 'planet.mass_tot')
-    assert grid_match.validate_grid_match(study) is None
+    assert _refusal(study) is None
 
     _add_case(tmp_path, 2, {'orbit.semimajoraxis': 0.25, 'params.stop.time.maximum': 5.0e6})
     with pytest.raises(ValueError) as exc:
@@ -96,7 +105,7 @@ def test_a_grid_of_another_base_config_is_refused_with_every_setting_named(tmp_p
 def test_a_study_without_a_grid_reads_nothing(tmp_path):
     """init_grid = 'none' passes, also with a reference config that does not exist."""
     study = _study('none', 'planet.mass_tot') | {'ref_config': str(tmp_path / 'no.toml')}
-    assert grid_match.validate_grid_match(study) is None
+    assert _refusal(study) is None
     with pytest.raises(FileNotFoundError):
         grid_match.validate_grid_match(study | {'init_grid': str(tmp_path)})
 
@@ -105,7 +114,7 @@ def test_a_case_without_a_config_record_is_refused(tmp_path):
     """A case with a helpfile and no init_coupler.toml cannot be compared or read later."""
     case = _add_case(tmp_path, 0, {})
     study = _study(tmp_path, 'planet.mass_tot')
-    assert grid_match.validate_grid_match(study) is None
+    assert _refusal(study) is None
     (case / 'init_coupler.toml').unlink()
     with pytest.raises(FileNotFoundError, match='case_000000'):
         grid_match.validate_grid_match(study)
@@ -137,7 +146,7 @@ def test_a_change_of_any_number_of_the_setup_is_found_unless_it_is_inferred(key,
         with pytest.raises(ValueError) as exc:
             grid_match.validate_grid_match(_study(grid))
         assert f'{key}: grid {value}' in str(exc.value)
-        assert grid_match.validate_grid_match(_study(grid, key)) is None
+        assert _refusal(_study(grid, key)) is None
 
 
 def test_every_ignored_setting_is_a_setting_of_the_config():
@@ -149,25 +158,36 @@ def test_every_ignored_setting_is_a_setting_of_the_config():
         assert any(name.startswith(ignored) for name in names), ignored
 
 
-@pytest.mark.parametrize('times', ['end', {'Time': [1.0e6]}])
-def test_chemistry_schedule_is_compared_as_one_setting(tmp_path, times):
-    """A missing entry and a different form of the schedule both change the study."""
+_TABLE = {'Time': [1.0e6], 'T_surf': [1500.0]}
+
+
+@pytest.mark.parametrize(
+    ('planned', 'times'),
+    [(_TABLE, 'end'), (_TABLE, {'Time': [1.0e6]}), ([1.0e6, 2.0e6], [1.0e6, 3.0e6])],
+)
+def test_chemistry_schedule_is_compared_as_one_setting(tmp_path, planned, times):
+    """A missing entry, a different form and a different later time all change the study."""
     reference = tmp_path / 'reference.toml'
     raw = copy.deepcopy(BASE)
-    raw['atmos_chem']['times'] = {'Time': [1.0e6], 'T_surf': [1500.0]}
+    raw['atmos_chem']['times'] = planned
     reference.write_text(toml.dumps(raw))
     _add_case(tmp_path, 0, {'atmos_chem.times': times})
     study = _study(tmp_path) | {'ref_config': str(reference)}
     with pytest.raises(ValueError, match='atmos_chem.times') as exc:
         grid_match.validate_grid_match(study)
-    assert 'T_surf' in str(exc.value)
+    assert f'study {planned}' in str(exc.value)
 
 
 @pytest.mark.parametrize(
-    ('name', 'value'), [('orbit.axial_period', 'none'), ('planet.elements.H_budget', 0.0)]
+    ('name', 'value'),
+    [
+        ('orbit.axial_period', 'none'),
+        ('planet.elements.H_budget', 0.0),
+        ('params.out.remove_sf', True),
+    ],
 )
 def test_inferred_value_must_be_usable_as_a_coordinate(tmp_path, name, value):
-    """A mode name or a zero on a log axis cannot enter the initial data."""
+    """A mode name, a zero on a log axis or a true/false setting cannot enter the initial data."""
     _add_case(tmp_path, 0, {name: value})
     with pytest.raises(ValueError, match=name) as exc:
         grid_match.validate_grid_match(_study(tmp_path, name))
@@ -179,7 +199,7 @@ def test_compare_step_caps_with_the_off_sentinel(tmp_path):
     key = 'interior_energetics.aragog.phi_step_cap'
     _add_case(tmp_path, 0, {key: -1.0})
     study = _study(tmp_path)
-    assert grid_match.validate_grid_match(study) is None
+    assert _refusal(study) is None
     _add_case(tmp_path, 1, {key: 0.05})
     with pytest.raises(ValueError, match=key) as exc:
         grid_match.validate_grid_match(study)
@@ -191,5 +211,5 @@ def test_skip_directory_in_place_of_helpfile(tmp_path):
     _add_case(tmp_path, 0, {})
     folder = tmp_path / 'case_000001' / 'runtime_helpfile.csv'
     folder.mkdir(parents=True)
-    assert grid_match.validate_grid_match(_study(tmp_path)) is None
+    assert _refusal(_study(tmp_path)) is None
     assert folder.is_dir()
