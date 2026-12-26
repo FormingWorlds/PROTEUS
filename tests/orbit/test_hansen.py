@@ -700,6 +700,16 @@ def test_evection_forecast_spans_the_high_eccentricity_spectrum(monkeypatch):
 @pytest.mark.timeout(60)
 def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
     """Use Eq. 49 at the outer nodes and test interpolation against a direct FFT."""
+    solutions = {}
+
+    def solve_once(M, e):
+        """Reuse eccentric anomalies (rad) across orders on identical mean anomaly grids."""
+        key = (e, M.shape, M.dtype, M.tobytes())
+        if key not in solutions:
+            solutions[key] = kepler_newton(M, e)
+        return solutions[key]
+
+    monkeypatch.setattr(hansen_mod, 'kepler_newton', solve_once)
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(hansen_mod, '_FULL_GRID', np.array([0.0, 0.9, 0.92, 0.95]))
