@@ -24,8 +24,8 @@ Functions tested:
 
 from __future__ import annotations
 
-import functools
 import logging
+import operator
 import os
 import warnings
 from contextlib import ExitStack, nullcontext
@@ -4514,6 +4514,9 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
             'PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1',
             'mantle_eos',
         ),
+        ('interior_struct.zalmoxis.core_eos', 'PALEOS:H2O', 'core_eos'),
+        ('interior_struct.zalmoxis.core_eos', 'PALEOS:MgSiO3', 'core_eos'),
+        ('interior_struct.zalmoxis.core_eos', 'PALEOS:iron:0.9+PALEOS:H2O:0.1', 'core_eos'),
         ('interior_struct.zalmoxis.ice_layer_eos', 'PALEOS:H2O', 'ice_layer_eos'),
         ('interior_struct.zalmoxis.outer_solver', 'picard', 'outer_solver'),
         ('interior_struct.zalmoxis.mushy_zone_factor', 0.99, 'mushy_zone_factor'),
@@ -4521,6 +4524,7 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
         ('interior_struct.zalmoxis.mushy_zone_factor', 0.95, None),
         ('interior_struct.zalmoxis.mantle_eos', 'PALEOS:MgSiO3', None),
         ('interior_struct.zalmoxis.mantle_eos', 'PALEOS-2phase:MgSiO3', None),
+        ('interior_struct.zalmoxis.core_eos', 'Seager2007:iron', None),
         ('planet.temperature_mode', 'isothermal', None),
     ],
 )
@@ -4528,20 +4532,23 @@ def test_accretion_mode_refuses_a_planet_that_its_heat_balance_does_not_describe
     tmp_path, setting, value, named
 ):
     """The balance holds for iron and MgSiO3 with a melting interval, on the P-S tables, solved to
-    1e-6 of the mass. Any other setup stops before the run reads a table or solves the structure,
-    and the error names the setting. The same setup with another start goes on."""
+    1e-6 of the mass. Any other setup stops before the run clears its output folder, reads a table
+    or solves the structure, and the error names the setting. Another start mode goes on."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
     p.config.planet.temperature_mode = 'accretion'
     p.config.interior_struct.module = 'zalmoxis'
     p.config.interior_energetics.const_properties = False
     zalmoxis = p.config.interior_struct.zalmoxis
     zalmoxis.mantle_eos, zalmoxis.ice_layer_eos = 'PALEOS:MgSiO3', None
+    zalmoxis.core_eos = 'PALEOS:iron'
     zalmoxis.outer_solver, zalmoxis.mushy_zone_factor = 'newton', 0.8
     zalmoxis.equilibrate_init = False
-    if value == 'isothermal':  # the same check with every other setting wrong
+    if value == 'isothermal':  # another start passes with a module and a solver refused above
         p.config.interior_struct.module, zalmoxis.outer_solver = 'dummy', 'picard'
-    *path, name = setting.split('.')
-    setattr(functools.reduce(getattr, path, p.config), name, value)
+    section, name = setting.rsplit('.', 1)
+    setattr(operator.attrgetter(section)(p.config), name, value)
+    finished = tmp_path / 'data' / '100_int.nc'
+    finished.write_text('finished run')
     with ExitStack() as stack:
         mocks = {t: stack.enter_context(patch(t)) for t in _MAIN_LOOP_NOOP_PATCHES}
         tables = stack.enter_context(patch.object(type(p), '_require_paleos_tables'))
@@ -4551,6 +4558,7 @@ def test_accretion_mode_refuses_a_planet_that_its_heat_balance_does_not_describe
     solve = mocks['proteus.interior_energetics.wrapper.solve_structure']
     assert stop.type is (_StopHere if named is None else ValueError)
     assert solve.call_count == tables.call_count == (1 if named is None else 0)
+    assert finished.exists() is (named is not None)
     if named is not None:
         assert named in str(stop.value) and "temperature_mode = 'accretion'" in str(stop.value)
 

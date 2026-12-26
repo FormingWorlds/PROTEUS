@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip('hypothesis')
 
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.config._planet import Elements, InteriorChem, Planet  # noqa: E402
@@ -67,6 +67,8 @@ def test_non_finite_ini_dsdr_is_rejected_in_every_mode(mode, dsdr):
 @pytest.mark.parametrize('name', ['f_accretion', 'f_differentiation'])
 @settings(deadline=None)
 @given(share=st.floats())
+@example(share=1.0)
+@example(share=1.0000001)
 def test_the_retained_share_of_a_heat_is_between_0_and_1(name, share):
     """A planet cannot keep more heat than its growth and its core formation release."""
     if 0.0 <= share <= 1.0:
@@ -74,14 +76,6 @@ def test_the_retained_share_of_a_heat_is_between_0_and_1(name, share):
     else:
         with pytest.raises(ValueError, match=name):
             Planet(**{name: share})
-
-
-@pytest.mark.parametrize('name', ['f_accretion', 'f_differentiation'])
-def test_the_whole_heat_is_the_largest_share(name):
-    """1 is a share, the next larger number is not."""
-    assert getattr(Planet(**{name: 1.0}), name) == pytest.approx(1.0, abs=0.0)
-    with pytest.raises(ValueError, match=name):
-        Planet(**{name: 1.0000001})
 
 
 @pytest.mark.parametrize('choice', ['mgsio3', 'bulk_BSE', 'mgsio3_kd'])

@@ -96,11 +96,12 @@ class ToyEOS:
 
 class ToyPlanet:
     """Stand-in of ``zalmoxis_solver``: takes T(r) of the last structure, so the profile converges
-    over several solves; the hotter the mantle, the larger the planet."""
+    over several solves; the hotter the mantle, the larger the planet. With ``at_pressure`` its
+    nodes take the temperature function at their new pressures, as in a solve without JAX."""
 
     def __init__(self):
         self.calls, self.fail_from, self.drift, self.mass_miss = [], np.inf, 0.0, 0.0
-        self.node_error, self.mass_jump = 0.0, 0.0
+        self.node_error, self.mass_jump, self.at_pressure = 0.0, 0.0, False
 
     def __call__(self, config, outdir, hf_row, num_spider_nodes=0, **kwargs):
         self.calls.append(dict(kwargs, T_start=hf_row.get('T_surface_initial')))
@@ -117,6 +118,8 @@ class ToyPlanet:
         P_cmb = 1.4e11 * (6.4e6 / R) ** 4 * target['planet_mass'] / M_earth
         P = np.linspace(P_cmb, 1e5, 40)
         T = np.interp(r, *r_T)
+        if self.at_pressure and 'temperature_function' in kwargs:
+            T = np.array([kwargs['temperature_function'](x, p) for x, p in zip(r, P)])
         T[20] += self.node_error
         path = Path(outdir) / 'data' / 'zalmoxis_output.dat'
         np.savetxt(path, np.c_[r, P, np.full(40, 4e3), np.full(40, 9.8), T])
@@ -354,6 +357,20 @@ def test_a_start_that_does_not_converge_stops_the_run(world, fault, value, miss)
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('at_pressure', [False, True], ids=['profile', 'function'])
+def test_the_core_of_the_start_begins_on_the_isentrope_at_its_own_boundary(world, at_pressure):
+    """A solve that evaluates the isentrope at its new pressures puts every mantle node on it at
+    once, while the core still has the temperature at the boundary of the structure before."""
+    world.planet.at_pressure = at_pressure
+    row = _start(world)
+    S = accretion_start.start_entropy(row, world.eos)
+    boundary = world.eos.temperature_scalar(row['P_cmb'], S)
+    assert abs(world.anchors[0] - boundary) > 10.0
+    assert abs(world.anchors[-1] - boundary) < accretion_start.T_PROFILE_ATOL
+    assert row['T_surface_initial'] + row['DeltaT_adiabat'] == pytest.approx(boundary)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('T_eqm', [280.0, 1700.0])
 def test_a_planet_that_keeps_no_heat_starts_at_the_temperature_of_star_light(world, T_eqm):
     """Both shares are 0. The start then holds only the error of the entropy that the tables give
@@ -483,12 +500,13 @@ def test_the_start_entropy_needs_the_tables_of_the_energetics(config_file, tmp_p
     for folder in (None, str(tmp_path / 'none')):
         with pytest.raises(FileNotFoundError, match='table directory not found'):
             compute_initial_entropy(config_file, row, spider_eos_dir=folder)
+    assert row == {'T_surface_initial': 2000.0}
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('start', [0.0, np.nan, -5.0])
+@pytest.mark.parametrize('start', [0.0, np.nan, -5.0, np.inf])
 def test_a_row_without_a_start_temperature_gives_no_entropy(world, start):
-    """The tables would give the entropy of their coldest rock, near 100 K, for such a row."""
+    """The tables would give the entropy of their coldest or their hottest rock for such a row."""
     world.row['T_surface_initial'] = start
     with pytest.raises(InitialConditionError, match='T_surface_initial'):
         compute_initial_entropy(world.config, world.row, spider_eos_dir='tables')

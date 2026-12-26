@@ -23,9 +23,12 @@ ALL_OPTIONS = pathlib.Path(__file__).parents[2] / 'input' / 'all_options.toml'
 MANTLE = 'PALEOS:MgSiO3'
 T_EQM = 278.3  # star light at 1 au [K]
 
-# Planet mass [Earth masses]: temperature of the surface and of the core-mantle boundary [K], and
-# mean melt fraction of the mantle
-STARTS = {1.0: (1897.2, 4835.0, 0.187), 5.0: (4506.6, 12210.5, 1.0)}
+# Planet mass [Earth masses]: temperature of the surface and of the core-mantle boundary [K], mean
+# melt fraction of the mantle, and relative tolerance of the isentrope at all nodes and the deepest
+STARTS = {
+    1.0: (1897.2, 4835.0, 0.187, 0.04, 0.015),
+    5.0: (4506.6, 12210.5, 1.0, 0.002, 0.002),
+}
 
 
 def _config(mass):
@@ -180,15 +183,14 @@ def test_the_solved_start_lies_on_one_isentrope(start, validation_plot):
     )
 
     mass, row, eos, (r, P, rho, T) = start
-    config, (T_surf, T_cmb, mean_melt) = _config(mass), STARTS[mass]
+    config, (T_surf, T_cmb, mean_melt, rtol_nodes, rtol_cmb) = _config(mass), STARTS[mass]
     entropy = start_entropy(row, eos)
     T_ref, solidus, liquidus = _pt_isentrope(config, P, entropy)
-    every, deepest = (0.04, 0.015) if mass == 1.0 else (0.002, 0.002)
-    np.testing.assert_allclose(T, T_ref, rtol=every)
-    assert T[0] == pytest.approx(T_ref[0], rel=deepest)
-    # Without the heat of melting the surface of 1 Earth mass starts at 2762 K, 865 K hotter
-    S_hot = float(eos.entropy_at_temperature(P_HEAT, T_surf + 865.0))
-    assert abs(_pt_isentrope(config, P[:1], S_hot)[0][0] / T[0] - 1.0) > 0.05
+    np.testing.assert_allclose(T, T_ref, rtol=rtol_nodes)
+    assert T[0] == pytest.approx(T_ref[0], rel=rtol_cmb)
+    # Without the heat of melting the surface starts 268 K hotter at 1 Earth mass, 280 K at 5
+    S_hot = float(eos.entropy_at_temperature(P_HEAT, T_surf + 268.0))
+    assert _pt_isentrope(config, P[:1], S_hot)[0][0] / T[0] > 1.04
 
     assert row['T_surface_initial'] == pytest.approx(T_surf, rel=0.002)
     assert row['T_surface_initial'] + row['DeltaT_adiabat'] == pytest.approx(T_cmb, rel=0.002)
@@ -224,6 +226,7 @@ def test_the_solved_start_lies_on_one_isentrope(start, validation_plot):
 
 
 @pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 def test_the_core_mantle_boundary_against_white_and_li_2025(large_tables, validation_plot):
     """Core-mantle boundary temperatures of 1.04, 2.23 and 4.30 Earth masses.
 
