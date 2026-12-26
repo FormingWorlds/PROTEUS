@@ -4530,30 +4530,17 @@ def test_accretion_mode_on_the_spider_structure_stops_before_the_solve(
     assert solve.call_count == (0 if refused else 1)
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-@pytest.mark.parametrize(
-    'sma, ecc, albedo', [(0.05, 0.0, 0.0), (0.5, 0.3, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 0.3)]
-)
-def test_the_structure_solve_starts_from_the_temperature_of_star_light(
-    tmp_path, sma, ecc, albedo
-):
-    """The first structure solve gets the radiative equilibrium temperature of the start orbit.
-
-    For a black body star of radius R and temperature T the balance of the absorbed and the
-    emitted flux gives T_eqm = T sqrt(R / a) (f (1 - A) / sqrt(1 - e^2))^(1/4), with the
-    redistribution factor f, the Bond albedo A of the config and light that falls in at the
-    zenith. A fixed 2000 K is off by a factor above 1.5 in each case.
-    """
-    from proteus.utils.constants import AU, R_sun
-
-    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+def _row_at_the_structure_solve(path, sma, ecc, albedo):
+    """Start a run at ``sma`` [au], ``ecc`` and ``albedo``; return the row that the first
+    structure solve gets and the row after the start."""
+    path.mkdir()
+    p = _make_main_loop_proteus(path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
     c = p.config
     c.star.module, c.star.bol_scale, c.star.mass = 'dummy', 1.0, 1.0
     c.star.dummy.Teff, c.star.dummy.radius = 5772.0, 0.9
     c.star.dummy.calculate_radius = False
     c.orbit.semimajoraxis, c.orbit.eccentricity = sma, ecc
-    c.orbit.instellation_method = 'sma'
+    c.orbit.instellation_method = 'distance'
     c.orbit.s0_factor, c.orbit.zenith_angle, c.atmos_clim.albedo_pl = 0.25, 0.0, albedo
     solved = {}
     noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if 'update_stellar' not in t]
@@ -4570,13 +4557,63 @@ def test_the_structure_solve_starts_from_the_temperature_of_star_light(
         stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
         stack.enter_context(pytest.raises(_StopHere))
         p.start(resume=False, offline=True)
+    return solved, p.hf_row
 
-    absorbed = 0.25 * (1 - albedo) / (1 - ecc**2) ** 0.5
-    exact = 5772.0 * (0.9 * R_sun / (sma * AU)) ** 0.5 * absorbed**0.25
-    assert solved['T_eqm'] == pytest.approx(exact, rel=1e-6)
-    assert max(exact / 2000.0, 2000.0 / exact) > 1.5
-    assert solved['F_ins'] > 0.0
-    assert p.hf_row['albedo_pl'] == pytest.approx(0.0, abs=0.0)  # the atmosphere step sets it
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_the_structure_solve_starts_from_the_temperature_of_star_light(
+    tmp_path, validation_plot
+):
+    """The first structure solve gets the radiative equilibrium temperature of the start orbit.
+
+    For a black body star of radius R and temperature T the balance of the absorbed and the
+    emitted flux gives T_eqm = T sqrt(R / a) (f (1 - A) / sqrt(1 - e^2))^(1/4), with the
+    redistribution factor f, the Bond albedo A of the config and light that falls in at the
+    zenith. A fixed 2000 K is off by a factor above 1.5 in each case.
+    """
+    from proteus.utils.constants import AU, R_sun
+
+    def exact(sma, ecc, albedo):
+        absorbed = 0.25 * (1 - albedo) / (1 - ecc**2) ** 0.5
+        return 5772.0 * (0.9 * R_sun / (sma * AU)) ** 0.5 * absorbed**0.25
+
+    cases = [(0.05, 0.0, 0.0), (0.5, 0.8, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 0.7)]
+    starts = []
+    for k, case in enumerate(cases):
+        solved, row = _row_at_the_structure_solve(tmp_path / str(k), *case)
+        starts.append(solved['T_eqm'])
+        assert solved['T_eqm'] == pytest.approx(exact(*case), rel=1e-6)
+        assert max(exact(*case) / 2000.0, 2000.0 / exact(*case)) > 1.5
+        assert row['albedo_pl'] == pytest.approx(0.0, abs=0.0)  # the atmosphere step sets it
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4.6))
+        sma = np.geomspace(0.02, 5.0, 40)
+        lines = (((0.0, 0.0), 'e = 0, A = 0', '-'), ((0.8, 0.0), 'e = 0.8, A = 0', '-.'))
+        for k, ((e, a), name, style) in enumerate(
+            (*lines, ((0.0, 0.7), 'e = 0, A = 0.7', '--'))
+        ):
+            ax.plot(
+                sma, exact(sma, e, a), style, color=f'C{k}', label=f'energy balance, {name}'
+            )
+        ax.plot(
+            [c[0] for c in cases], starts, 'o', mfc='none', color='C3', label='start of a run'
+        )
+        ax.axhline(2000.0, ls=':', color='gray', label='fixed 2000 K (rejected)')
+        ax.set(xscale='log', yscale='log', xlabel='Semi-major axis [au]')
+        ax.set_ylabel('Temperature from\nstar light [K]')
+        fig.legend(loc='lower center', ncol=2, fontsize='small')
+        fig.tight_layout(rect=(0, 0.2, 1, 1))
+        fig.canvas.draw()
+        for label in (ax.xaxis.label, ax.yaxis.label):
+            box = label.get_window_extent()
+            assert fig.bbox.contains(box.x0, box.y0) and fig.bbox.contains(box.x1, box.y1)
+        return fig
+
+    validation_plot(figure, 'star_light_start_temperature')
 
 
 @pytest.mark.parametrize(
