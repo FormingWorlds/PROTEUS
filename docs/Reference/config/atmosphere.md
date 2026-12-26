@@ -265,8 +265,8 @@ steady-state mixing ratios from a chemical reaction network.
 Cross-field constraints enforced when the config file loads:
 
 - Refuse coupling the chemistry to AGNI unless AGNI solves the climate.
-- Refuse the skin from convection when the interior has its own layer or another melt.
-- Warn when the skin from convection takes a viscosity far above that of a hot melt.
+- With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.param_utbl, which takes the drop over the same layer, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc.
+- With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt.
 - A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
 - A skin from saturation stays fixed unless atmodeller forms condensates.
 - Aerosol scattering needs band-resolved RT.

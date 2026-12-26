@@ -697,7 +697,8 @@ def saturation_skin_warns_without_condensates(instance, attribute, value):
 
 
 def convection_skin_warns_about_a_stiff_melt(instance, attribute, value):
-    """Warn when the skin from convection takes a viscosity far above that of a hot melt."""
+    """With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0
+    (1 Pa s), which is stiffer than a hot melt."""
     log10visc = instance.interior_energetics.melt_log10visc
     if instance.atmos_clim.surface_d != 'convection' or log10visc <= 0:
         return
@@ -712,18 +713,24 @@ def convection_skin_warns_about_a_stiff_melt(instance, attribute, value):
 
 
 def convection_skin_needs_the_interior_melt(instance, attribute, value):
-    """Refuse the skin from convection when the interior has its own layer or another melt."""
+    """With surface_d = 'convection' and Aragog or SPIDER, refuse
+    interior_energetics.param_utbl, which takes the drop over the same layer, and
+    interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."""
     if instance.atmos_clim.surface_d != 'convection':
         return
-    for switch, reason in {
-        'param_utbl': 'the interior already takes the temperature drop over this layer',
-        'const_properties': 'the interior then uses const_log10visc, not melt_log10visc',
-    }.items():
-        if getattr(instance.interior_energetics, switch):
-            raise ValueError(
-                f'interior_energetics.{switch} = true cannot be used with '
-                f"atmos_clim.surface_d = 'convection': {reason}"
-            )
+    if instance.interior_energetics.module not in ('aragog', 'spider'):
+        return
+    if instance.interior_energetics.param_utbl:
+        raise ValueError(
+            'interior_energetics.param_utbl = true cannot be used with atmos_clim.surface_d = '
+            "'convection': the interior already takes the temperature drop over this layer"
+        )
+    if instance.interior_energetics.const_properties:
+        raise ValueError(
+            'interior_energetics.const_properties = true cannot be used with '
+            "atmos_clim.surface_d = 'convection': the interior then uses const_log10visc, not "
+            'melt_log10visc'
+        )
 
 
 def lowt_extension_requires_aragog(instance, attribute, value):
@@ -1211,10 +1218,10 @@ class Config:
     atmos_clim: AtmosClim = field(
         factory=AtmosClim,
         validator=(
-            saturation_skin_warns_without_condensates,
-            convection_skin_warns_about_a_stiff_melt,
             convection_skin_needs_the_interior_melt,
             lid_requires_the_skin_atmosphere,
+            saturation_skin_warns_without_condensates,
+            convection_skin_warns_about_a_stiff_melt,
         ),
     )
     atmos_chem: AtmosChem = field(factory=AtmosChem, validator=chemistry_climate_needs_agni)

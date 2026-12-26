@@ -135,15 +135,16 @@ def convective_layer_thickness(
     Raises
     ------
     RuntimeError
-        If the input gives no finite thickness above 0.
+        If the input gives no finite thickness above 0, or a quantity other than the flux is
+        not above 0.
     """
-    held_flux = max(flux, SURFACE_LAYER_FLUX_MIN)  # this order keeps a NaN flux
-    denominator = (
-        coefficient**3 * density**2 * heat_capacity * expansivity * gravity * held_flux
-    )
-    ratio = viscosity / denominator if denominator > 0.0 else math.nan
-    thickness = math.sqrt(conductivity) * ratio**0.25
-    if not (math.isfinite(flux) and 0.0 < thickness < math.inf):
+    melt = (density, heat_capacity, expansivity, viscosity, conductivity)
+    denominator = coefficient**3 * density**2 * heat_capacity * expansivity * gravity
+    denominator *= max(flux, SURFACE_LAYER_FLUX_MIN)
+    thickness = math.nan
+    if math.isfinite(flux) and all(x > 0.0 for x in (*melt, coefficient, gravity, denominator)):
+        thickness = math.sqrt(conductivity) * (viscosity / denominator) ** 0.25
+    if not 0.0 < thickness < math.inf:
         raise RuntimeError(
             'The surface layer has no thickness for a heat loss of '
             f'{flux:.6g} W m-2, a melt viscosity of {viscosity:.6g} Pa s and a gravity of '
@@ -222,52 +223,34 @@ def effective_surf_state(config: Config, hf_row: dict) -> str:
     return 'skin' if hf_row['boundary_layer_thickness'] > 0 else 'fixed'
 
 
-def assert_skin_carries_flux(
-    dirs: dict, config: Config, hf_row: dict, flux_scale: float | None = None
-) -> None:
-    """Stop the run if the skin of a converged step does not carry the atmosphere flux.
-
-    The surface temperature solves k (T_magma - T_surf) / d = F_atm. AGNI accepts a solve
-    when the 4-norm of its N = ``num_levels + 1`` residuals is below atol + rtol
-    ``flux_scale``, so the residuals sum to at most N^(3/4) times that, which is the limit here.
-
-    The check needs ``surface_d = 'convection'`` and a converged atmosphere. It leaves out
-    JANUS, which only warns when its root search does not converge, and a flux that
-    ``planet.prevent_warming`` raised to 1e-8 W m-2 after the solve.
+def assert_skin_carries_flux(dirs: dict, hf_row: dict, flux: float, limit: float) -> None:
+    """Stop the run if the skin does not carry the flux of a converged atmosphere solve.
 
     Parameters
     ----------
     dirs : dict
         Directories of the run; a failed check writes status 22 there.
-    config : Config
-        PROTEUS config.
     hf_row : dict
         Current helpfile row after the atmosphere step: ``T_magma`` and ``T_surf`` [K],
-        ``F_atm`` [W m-2], the two skin columns and ``atm_converged`` [1].
-    flux_scale : float or None
-        Largest absolute flux of the 4 deepest atmosphere levels [W m-2], as in AGNI; None
-        takes the absolute value of ``F_atm``.
+        ``boundary_layer_thickness`` [m] and ``boundary_layer_conductivity`` [W m-1 K-1].
+    flux : float
+        Net upward flux at the surface that the atmosphere module solved [W m-2], before
+        ``planet.prevent_warming`` limits ``F_atm``.
+    limit : float
+        Largest difference to the skin flux that the solver of the module accepts [W m-2].
 
     Raises
     ------
     RuntimeError
-        If the two fluxes differ by more than the limit, or one of them is not finite.
+        If the two fluxes differ by more than the limit, or a value is not finite.
     """
-    atm, flux = config.atmos_clim, hf_row['F_atm']
-    if atm.surface_d != 'convection' or atm.module == 'janus':
-        return
-    if not hf_row['atm_converged'] > 0 or (config.planet.prevent_warming and flux <= 1e-8):
-        return
     conductance = hf_row['boundary_layer_conductivity'] / hf_row['boundary_layer_thickness']
     skin_flux = conductance * (hf_row['T_magma'] - hf_row['T_surf'])
-    scale = abs(flux) if flux_scale is None else flux_scale
-    tolerance = atm.agni.solution_atol + atm.agni.solution_rtol * scale
-    limit = (atm.num_levels + 1) ** 0.75 * tolerance
     if not abs(skin_flux - flux) <= limit < math.inf:
         UpdateStatusfile(dirs, 22)
         raise RuntimeError(
-            f'The surface layer does not carry F_atm: it conducts {skin_flux:.6g} W m-2, the '
-            f'atmosphere takes {flux:.6g} W m-2, and the limit is {limit:.3g} W m-2.'
+            f'The surface layer does not carry the atmosphere flux: it conducts {skin_flux:.6g} '
+            f'W m-2, the atmosphere takes {flux:.6g} W m-2, and the limit is {limit:.3g} W m-2.'
         )
 
 

@@ -311,8 +311,8 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `param_utbl` | bool | `false` | Enable the ultra-thin boundary layer parameterisation. |
-| `param_utbl_const` | float | `1e-07` | Ultra-thin boundary layer scaling constant \[K-1\]. Must be > 0. |
+| `param_utbl` | bool | `false` | Take the temperature drop of the ultra-thin boundary layer inside the interior model. Aragog and SPIDER refuse it with atmos_clim.surface_d = 'convection', which takes the same drop. |
+| `param_utbl_const` | float | `1e-07` | Drop over the ultra-thin boundary layer divided by T_surf^3 \[K-2\]. Must be > 0. |
 
 **Hydrostatic EOS (Adams-Williamson)**
 

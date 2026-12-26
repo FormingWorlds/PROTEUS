@@ -1194,9 +1194,11 @@ class Interior:
     tmagma_tides_step: float
         Maximum change in T_magma allowed when tides are active [K].
     param_utbl: bool
-        Enable the ultra-thin boundary layer parameterisation.
+        Take the temperature drop of the ultra-thin boundary layer inside the interior model.
+        Aragog and SPIDER refuse it with atmos_clim.surface_d = 'convection', which takes the
+        same drop.
     param_utbl_const: float
-        Ultra-thin boundary layer scaling constant [K-1].
+        Drop over the ultra-thin boundary layer divided by T_surf^3 [K-2].
     surface_bc_mode: str
         Surface boundary condition for SPIDER/Aragog: 'flux' (prescribed
         F_atm from the atmosphere module) or 'grey_body' (native grey-body

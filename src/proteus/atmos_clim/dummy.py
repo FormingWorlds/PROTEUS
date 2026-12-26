@@ -97,6 +97,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         else:
             T_surf_atm = T_magma
         fluxes = _fluxes(config, hf_row, T_surf_atm)
+        skin_balance = None
 
     # conductive lid
     elif surf_state == 'skin':
@@ -110,11 +111,15 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
             _f = _fluxes(config, hf_row, x)
             return _f['fl_N'] - F_skn
 
+        xtol = 1.0e-7  # K
         r = root_scalar(
-            _resid, method='secant', x0=T_magma, x1=T_magma - 10.0, xtol=1.0e-7, maxiter=40
+            _resid, method='secant', x0=T_magma, x1=T_magma - 10.0, xtol=xtol, maxiter=40
         )
         T_surf_atm = float(r.root)
         fluxes = _fluxes(config, hf_row, T_surf_atm)
+        # The solved flux, and the difference to the skin flux that the search can leave
+        slope = skin_k / skin_d + 4.0 * fluxes['fl_U_LW'] / T_surf_atm  # W m-2 K-1
+        skin_balance = (fluxes['fl_N'], xtol * slope)
 
         if r.converged:
             log.debug('    Found solution after %d iterations' % int(r.iterations))
@@ -156,6 +161,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
     output = {}
     output['T_surf'] = T_surf_atm
     output['F_atm'] = F_atm_lim  # Net flux at TOA
+    output['skin_balance'] = skin_balance  # W m-2, not in the helpfile
     output['F_olr'] = fluxes['fl_U_LW']  # OLR
     output['F_sct'] = fluxes['fl_U_SW']  # Scattered SW flux
     output['R_obs'] = R_obs

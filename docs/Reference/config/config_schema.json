@@ -7671,7 +7671,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable the ultra-thin boundary layer parameterisation.",
+      "description": "Take the temperature drop of the ultra-thin boundary layer inside the interior model. Aragog and SPIDER refuse it with atmos_clim.surface_d = 'convection', which takes the same drop.",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 0,
@@ -7692,7 +7692,7 @@
           "value": 0
         }
       ],
-      "description": "Ultra-thin boundary layer scaling constant [K-1].",
+      "description": "Drop over the ultra-thin boundary layer divided by T_surf^3 [K-2].",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 1,
@@ -14392,9 +14392,11 @@
       ],
       "touches": [
         "atmos_clim.surface_d",
-        "interior_energetics"
+        "interior_energetics.const_properties",
+        "interior_energetics.module",
+        "interior_energetics.param_utbl"
       ],
-      "doc": "Refuse the skin from convection when the interior has its own layer or another melt."
+      "doc": "With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.param_utbl, which takes the drop over the same layer, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."
     },
     {
       "validator": "convection_skin_warns_about_a_stiff_melt",
@@ -14406,7 +14408,7 @@
         "atmos_clim.surface_d",
         "interior_energetics.melt_log10visc"
       ],
-      "doc": "Warn when the skin from convection takes a viscosity far above that of a hot melt."
+      "doc": "With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt."
     },
     {
       "validator": "dummy_struct_mantle_eos",
