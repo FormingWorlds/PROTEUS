@@ -2272,6 +2272,7 @@ def _jax_factory_config():
     ie.kappah_floor = 10.0
     ie.aragog.phase_smoothing = 'tanh'
     ie.aragog.backend = 'jax'
+    ie.const_properties = False
     return config
 
 
@@ -2599,6 +2600,7 @@ def test_a_failed_factory_install_leaves_no_factory_behind(monkeypatch):
     solver.set_jax_cvode_factory = lambda f: setattr(solver, '_jax_cvode_factory', f)
 
     config = MagicMock()
+    config.interior_energetics.const_properties = False
     config.interior_energetics.aragog.backend = 'jax'
     # interior_o carries no _spider_eos_dir, so the EOS lookup raises part-way
     # through the install: the failure a live solver has to survive.

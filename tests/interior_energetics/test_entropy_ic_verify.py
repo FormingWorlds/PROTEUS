@@ -230,6 +230,7 @@ def test_spider_verify_clamps_pressure_to_table_floor():
 def _make_aragog_dummy_config():
     """Mock config with non-zalmoxis structure (verify should skip)."""
     config = MagicMock()
+    config.interior_energetics.const_properties = False
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis = None
     return config
@@ -299,6 +300,7 @@ def test_aragog_verify_stops_on_a_missing_pair(tmp_path):
     from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
 
     config = MagicMock()
+    config.interior_energetics.const_properties = False
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     interior_o = MagicMock()
@@ -327,6 +329,7 @@ def test_aragog_verify_raises_on_api_drift(tmp_path):
     from proteus.interior_energetics.aragog import AragogRunner
 
     config = MagicMock()
+    config.interior_energetics.const_properties = False
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis = MagicMock()
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
@@ -420,6 +423,7 @@ def test_aragog_verify_runs_and_overrides_on_warn(tmp_path):
     from proteus.interior_energetics.aragog import AragogRunner
 
     config = MagicMock()
+    config.interior_energetics.const_properties = False
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis = MagicMock()
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
@@ -490,6 +494,7 @@ def test_aragog_verify_logs_on_large_mismatch_but_does_not_raise(tmp_path, caplo
     from proteus.interior_energetics.aragog import AragogRunner
 
     config = MagicMock()
+    config.interior_energetics.const_properties = False
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis = MagicMock()
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
@@ -549,6 +554,7 @@ def test_aragog_verify_logs_on_large_mismatch_but_does_not_raise(tmp_path, caplo
 def _make_aragog_liquidus_super_config():
     """Mock config for a zalmoxis + PALEOS liquidus_super run."""
     config = MagicMock()
+    config.interior_energetics.const_properties = False
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis = MagicMock()
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'

@@ -1699,7 +1699,8 @@ class AragogRunner:
         once per ``solver.solve()`` with the solver's nondim scales and
         returns the ``(rhs_fn, jac_fn)`` pair that CVODE consumes.
 
-        No-op (silent) for backend='numpy'. When backend='jax' but
+        No-op (silent) for backend='numpy' and for constant properties, which the
+        table-based JAX right-hand side does not have. When backend='jax' but
         JAX import or pytree construction fails, logs a warning and
         leaves the factory unset so the solver falls back to the
         default finite-difference Jacobian path, except for JAX phase parameters
@@ -1708,8 +1709,8 @@ class AragogRunner:
         ``interior_o._spider_eos_dir`` is empty or missing, the EOS is read
         from ``outdir/data/spider_eos``, the directory ``setup_solver`` uses.
         """
-        use_jax_jac = config.interior_energetics.aragog.backend == 'jax'
-        if not use_jax_jac:
+        energetics = config.interior_energetics
+        if energetics.aragog.backend != 'jax' or energetics.const_properties:
             return
 
         # Nightly CI escalates every fallback path to a hard failure so the
@@ -2022,6 +2023,7 @@ class AragogRunner:
         of 1 to 5% logs a warning; above 5%, only a liquidus_super IC with a
         cold surface beyond the Fei+2021 calibration pressure does. A solver entropy
         array whose shape differs from the pressure grid raises RuntimeError.
+        A run with constant properties has no tables and is not compared.
 
         Parameters
         ----------
@@ -2034,6 +2036,8 @@ class AragogRunner:
         """
         from proteus.interior_energetics.common import InitialConditionError
 
+        if config.interior_energetics.const_properties:
+            return
         if not generates_paleos_tables(config.interior_struct):
             log.debug(
                 'Entropy IC cross-check skipped: not zalmoxis+PALEOS '
