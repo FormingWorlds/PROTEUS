@@ -4918,7 +4918,21 @@ def test_run_says_that_its_start_kept_the_flat_layer(tmp_path, caplog, fails_at)
     assert _notes(calls, 'start_loop_at') == [(100.0, 0.0)]
     said = [m for m in caplog.messages if 'start structure under a flat layer' in m]
     assert len(said) == 1
-    assert 'in row 1' in said[0] and 'mass factor of the shell 1.60' in said[0]
+    assert 'only in row 1' in said[0]
+    assert float(said[0].split()[-1].rstrip(')')) == pytest.approx(1.6, rel=5e-3)
+
+
+def test_factor_that_grows_after_the_start_is_no_fault_of_the_start(tmp_path, caplog):
+    """The column of row 0 gives 1.005, inside the 1 % tolerance of the start loop: the start is
+    right. The factor of 1.3 from row 3 on belongs to a later state, so no warning comes."""
+    rows, calls, _ = _shell_planet(
+        tmp_path, factor=lambda p: 1.3 if p.loops['total'] >= 3 else 1.005, start_loop=True
+    )
+    assert len(_notes(calls, 'start_loop_at')) == 1
+    assert rows['atm_mass_factor_used'].iloc[[0, -1]].to_numpy() == pytest.approx(
+        [1.005, 1.3], rel=5e-3
+    )
+    assert 'start structure' not in caplog.text
 
 
 @pytest.mark.physics_invariant
@@ -5292,7 +5306,7 @@ def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energ
         'more-gas',
         'less-gas',
         'same-gas',
-        'resumed-run',
+        'later-row',
         'no-start-loop',
         'dummy-structure',
         'impact-in-row-0',
@@ -5305,7 +5319,8 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
     the structure updates taken from the new start, and a second call does nothing. The clock
     and the age of the star go back by the 1 yr of the first solve before the start loop, which
     fits the core mass to the gas only at 0 yr. A giant impact in row 0 changed the planet and
-    cannot be applied again, so the run then keeps its start and says so."""
+    cannot be applied again, and a later row goes on from the row before it: the run then keeps
+    its start and says so."""
     from types import SimpleNamespace
 
     from proteus.proteus import Proteus
@@ -5318,7 +5333,9 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
         ),
         directories={'output': 'out'},
         hf_row={
+            'atm_mass_factor': factor,
             'atm_mass_factor_used': factor,
+            'atm_mass_unsettled': 0.0,
             'T_magma': 3000.0,
             'Phi_global': 1.0,
             'Time': 1.0,
@@ -5346,6 +5363,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
         assert [Proteus._repeat_start(p, asked) for _ in range(2)] == [bool(starts), False]
     assert start.call_count == starts
     assert ('giant impact' in caplog.text) == bool(impacts)
+    assert caplog.text.count('keeps the start structure') == bool(impacts or total)
     refs = {k: v for k, v in p.hf_row.items() if k.startswith('struct_ref')}
     assert p.hf_row['Time'] == (0.0 if starts else 1.0)
     level = {key: p.hf_row[key] for key in asked}
@@ -7109,6 +7127,23 @@ def _run_resumed_loop_until_stop(
         expect = nullcontext() if terminate_after else pytest.raises(_StopAfterAtmosphereCall)
         with expect:
             p.start(resume=True, offline=True)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('factor', [0.0, 1.6], ids=['no-column-yet', 'shell'])
+def test_resume_knows_from_its_row_whether_the_start_saw_a_mass_factor(tmp_path, factor):
+    """A run that stopped with a mass factor has made the check of its start, and a resume says
+    nothing about it. A run that no column gave a factor before the stop still has to make it."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    frame = _make_resume_checkpoint_df().assign(atm_mass_factor=factor)
+    seen = []
+
+    def _stop_at_column(*_args, **_kwargs):
+        seen.append(p._shell_start_checked)
+        raise _StopAfterAtmosphereCall
+
+    _run_resumed_loop_until_stop(p, frame, lambda *_a, **_k: None, _stop_at_column)
+    assert seen == [factor != 0.0]
 
 
 @pytest.mark.unit
