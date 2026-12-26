@@ -1516,6 +1516,19 @@ def test_grid_refuses_unchecked_or_mixed_budgets(tmp_path, capsys, source, extra
     assert not src.with_suffix('.v3.toml').exists()
 
 
+def test_grid_accepts_a_second_term_of_zero(tmp_path, capsys):
+    """A zero mass in the base adds nothing, so one unit still describes the budget."""
+    base, src = tmp_path / 'base.toml', tmp_path / 'grid.toml'
+    axis = {'method': 'direct', 'values': [1.25, 3.75]}
+    mig._dump_toml({'ref_config': str(base), 'delivery.elements.H_oceans': axis}, src)
+    base.write_text('version = "2.0"\n[delivery.elements]\nH_kg = 0.0\n')
+    assert mig.main([str(src), '--grid']) == 0
+    assert 'planet.elements.H_mode = "oceans"' in capsys.readouterr().out
+    base.write_text('version = "2.0"\n[delivery.elements]\nH_kg = 1.0\n')
+    assert mig.main([str(src), '--grid']) == 1
+    assert 'conflicts with delivery.elements.H_kg' in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     'bad',
     [
@@ -1551,8 +1564,9 @@ def test_grid_requires_original_element_config(tmp_path, content, reason):
     base = tmp_path / 'base.toml'
     base.write_text(content)
     grid = {'delivery.elements.C_kg': {'method': 'direct', 'values': [1.0]}}
-    with pytest.raises(ValueError, match='ref_config'):
-        mig.translate_grid(grid)
+    for missing in ({}, {'ref_config': ''}, {'ref_config': 7}):
+        with pytest.raises(ValueError, match='requires ref_config'):
+            mig.translate_grid({**missing, **grid})
     with pytest.raises(ValueError, match='C_kg') as exc:
         mig.translate_grid({'ref_config': str(base), **grid})
     message = str(exc.value)
