@@ -387,11 +387,11 @@ def test_a_planet_that_keeps_no_heat_starts_at_the_temperature_of_star_light(wor
 
 @pytest.mark.physics_invariant
 def test_the_start_accepts_the_small_jumps_of_the_structure_mass(world):
-    """The mass of a solved structure jumps by up to 3e-7 of it between radii that differ by 1 cm
-    at 5 Earth masses, so no solve meets a tighter tolerance. The start accepts such a jump."""
-    world.planet.mass_jump = 3e-7
+    """The mass of a solved structure jumps by up to 9e-7 of it between radii that differ by 1 cm,
+    so a solve cannot count on a tighter tolerance. The start accepts such a jump."""
+    world.planet.mass_jump = 9e-7
     row = _start(world)
-    assert row['M_int'] / row['M_int_target'] - 1.0 == pytest.approx(3e-7, rel=1e-6)
+    assert row['M_int'] / row['M_int_target'] - 1.0 == pytest.approx(9e-7, rel=1e-6)
     assert row['T_surface_initial'] > 1500.0
 
 

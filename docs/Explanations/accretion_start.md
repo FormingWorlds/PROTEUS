@@ -4,6 +4,8 @@ How hot is a planet at the end of its growth, and how does PROTEUS start a run f
 
 With `planet.temperature_mode = "accretion"`, a run computes its start temperature instead of reading it from the configuration. It adds the heat of the falling material, and the heat of the iron that sinks to form the core, to the temperature that star light gives. The heat sources follow White & Li (2025)[^cite-white2025]. A start with too much heat keeps the magma ocean alive for too long, and a start with too little heat for too short.
 
+This start temperature is separate from the [accretion module](model.md#accretion-morrigan), which adds giant impacts during a run.
+
 A planet of 1 Earth mass that star light keeps at 278 K starts at 1897 K at the surface and at 4835 K at the core-mantle boundary (CMB), with 19 % of its mantle molten.
 
 ## The start in 3 steps
@@ -12,7 +14,7 @@ A planet of 1 Earth mass that star light keeps at 278 K starts at 1897 K at the 
 2. **The surface temperature.** This heat first warms the rock and the iron from the temperature of star light, and then melts them. The surface temperature is the one at which the heat is used up.
 3. **The temperature at depth.** The mantle lies on the isentrope, the temperature profile at constant entropy, through the surface temperature. The core starts at the temperature of the mantle at the CMB.
 
-The structure, the core and the energetics take the same isentrope, so the first time step evolves the planet that the structure solve describes.
+The structure solve, the core and the interior module take the same isentrope. So the first time step evolves the planet that the structure solve describes.
 
 ### Step 1: the heat that the planet keeps
 
@@ -32,7 +34,7 @@ The surface temperature $T_\mathrm{surf}$ is the one at which rock and iron have
 
 $$(1 - x)\, \big(h_\mathrm{rock}(T_\mathrm{surf}) - h_\mathrm{rock}(T_\mathrm{eqm})\big) + x\, \big(h_\mathrm{Fe}(T_\mathrm{surf}) - h_\mathrm{Fe}(T_\mathrm{eqm})\big) = q$$
 
-Here $x$ is the core mass fraction and $h$ the enthalpy of each material at 1 bar \[J/kg\]. The enthalpies come from the PALEOS equation-of-state tables of Attia et al. (2026)[^cite-attia2026]. The rock starts to melt at the solidus and is fully molten at the liquidus, both those of the run, and its heat of melting is part of $h_\mathrm{rock}$. The Zalmoxis documentation explains [how the 2 enthalpies come from the tables](https://proteus-framework.org/Zalmoxis/Explanations/accretion_start.html).
+Here $x$ is the core mass fraction and $h$ the enthalpy of each material at 1 bar \[J/kg\], the heat content at constant pressure. The enthalpies come from the PALEOS equation-of-state tables of Attia et al. (2026)[^cite-attia2026]. The rock starts to melt at the solidus and is fully molten at the liquidus. Both temperatures are those of the run. The heat of melting is part of $h_\mathrm{rock}$. The Zalmoxis documentation explains [how the 2 enthalpies come from the tables](https://proteus-framework.org/Zalmoxis/Explanations/accretion_start.html).
 
 PROTEUS computes $T_\mathrm{eqm}$ from the balance of absorbed and emitted light at the start of the run:
 
@@ -42,12 +44,12 @@ with the light of the star at the planet $F_\mathrm{ins}$ \[W m$^{-2}$\], averag
 
 ### Step 3: the temperature at depth
 
-The isentrope comes from the pressure-entropy tables that Aragog and SPIDER use. Its temperature sets the density of the mantle, the density sets the pressure, and the pressure sets the temperature along the isentrope. PROTEUS therefore repeats the structure solve until all nodes of the mantle lie on the isentrope within 1 K. A planet of 1 Earth mass needs 4 solves.
+The isentrope comes from the pressure-entropy tables of the 2 interior solvers, Aragog and SPIDER. The temperature on the isentrope sets the density of the mantle, the density sets the pressure, and the pressure sets the temperature along the isentrope. PROTEUS therefore repeats the structure solve until all nodes of the mantle and the start of the core lie on the isentrope within 1 K. A planet of 1 Earth mass needs 4 solves.
 
 Each accepted start keeps 3 limits, and the run stops with an error message when one is broken:
 
 - the heat of the start equals the heat that the planet keeps, within $10^{-4}$ of it;
-- the structure has its target mass, within $10^{-6}$ of it;
+- the structure has its target mass, within $10^{-6}$ of it (these solves take this limit as their tolerance, not `interior_struct.zalmoxis.newton_tol`);
 - the isentrope stays inside the tables, from the surface to the CMB.
 
 ## The heat of melting is counted
@@ -78,29 +80,35 @@ The planets of both columns have the same mass, the same core mass fraction (0.3
 
 The heat balance knows iron and MgSiO$_3$ from the PALEOS tables only. A run stops at its start, with an error message that names the setting, unless it has:
 
-- `interior_struct.module = "zalmoxis"`, with `interior_struct.zalmoxis.outer_solver = "newton"` (the default);
-- `mantle_eos = "PALEOS:MgSiO3"` (the default) or `"PALEOS-2phase:MgSiO3"`, and no `ice_layer_eos`;
-- `mushy_zone_factor` of at most 0.95 (default 0.8);
-- `interior_energetics.const_properties = false` (the default).
+- `interior_struct.module = "zalmoxis"`;
+- in `[interior_struct.zalmoxis]`, `outer_solver = "newton"` (the default);
+- in the same table, a `core_eos` of iron, such as `"PALEOS:iron"` (the default);
+- in the same table, `mantle_eos = "PALEOS:MgSiO3"` (the default) or `"PALEOS-2phase:MgSiO3"`, and no `ice_layer_eos`;
+- in the same table, `mushy_zone_factor`, the solidus as a share of the liquidus, of at most 0.95 (default 0.8);
+- `interior_energetics.const_properties = false` (the default), because constant material properties come without the pressure-entropy tables.
 
-The [tutorial](../Tutorials/accretion_start.md) runs a planet with this start and reads its heat, its temperatures and its first cooling.
+The [tutorial](../Tutorials/accretion_start.md) runs a planet with this start and reads its heat, its temperatures and its first cooling. The [planet parameters](../Reference/config/planet.md) and the [output columns](../Reference/output.md) list the keys and the columns of this start.
 
 ## Limits
 
 - **The heat is taken up at 1 bar.** The compression at depth follows at constant entropy. If deep rock takes up its heat at depth instead, the melting point there is higher and less rock melts. A separate calculation for 1 Earth mass then gives a CMB of 3787 K, which is 1048 K colder, with 1 % of the mantle molten. This question is open.
 - **The largest planet.** The tables end near 4870 K at 1 bar. With the default shares, a core of 32 % by mass and 278 K from star light, a planet of 5.7 Earth masses reaches this temperature. A run above it stops with an error message that gives the mass, the temperature and the end of the tables.
 - **The heat of the melts.** The PALEOS tables give molten rock and iron more heat than the [NIST-JANAF tables](https://janaf.nist.gov) of Chase (1998)[^cite-chase1998]. With the JANAF heats, a planet of 1 Earth mass would start 185 K hotter at the surface.
+
+## Settings and events that change the start
+
 - **The core law.** `interior_energetics.aragog.core_module.adiabat_mode` selects 1 of 2 laws for the temperature inside the core, `exact` (the default) or `power_law`. The law sets the density of the core. The numbers on this page are for `power_law`.
     - The surface temperature of the start does not depend on the law.
     - For 1 Earth mass the 2 laws give the same planet to 3 K at the CMB and 2 km in radius.
     - For 5 Earth masses, `power_law` gives a CMB 59 K hotter and a planet 16 km smaller than `exact`.
 - **A start without the volatiles.** With `interior_struct.zalmoxis.equilibrate_init = false` the start belongs to the planet without its volatiles. By default PROTEUS repeats the balance for the rock and iron that the volatiles leave.
 - **After a giant impact.** A full re-melt puts the mantle back to the start temperature. It does not use the heat of the impact.
+- **Dissolved volatiles.** With `interior_struct.zalmoxis.dry_mantle = false`, volatiles that are dissolved in the melt count as rock. With 1 % of the planet mass dissolved, a planet of 1 Earth mass starts 2.5 K too hot.
 
 ## What the balance leaves out
 
 - **Heat added after the balance.** `planet.ini_dsdr` (default $-4.698 \times 10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) adds a small entropy gradient to the start of Aragog and SPIDER in every temperature mode. For 1 Earth mass this makes the mantle at the CMB 11 K hotter and adds 0.02 MJ/kg, 0.7 % of the heat that the planet keeps. `planet.ini_dsdr = 0` removes it.
-- **Volatiles.** The balance does not include the heat that warms the atmosphere. Volatiles that are dissolved in the melt count as rock when `interior_struct.zalmoxis.dry_mantle = false`: with 1 % of the planet mass dissolved, a planet of 1 Earth mass starts 2.5 K too hot.
+- **Heat of the atmosphere.** The balance does not include the heat that warms the atmosphere.
 - **Other heat of growth.** The energy of compression, radioactive heat during growth, and heat lost between impacts. $f_a$ and $f_d$ stand for these losses.
 
 **Where this is checked.** [The accretion start](../Validation/interior_energetics/accretion_start.md). The Zalmoxis documentation holds [the cases for the 2 energies and for the heat of rock and iron](https://proteus-framework.org/Zalmoxis/Validation/thermal_state.html).

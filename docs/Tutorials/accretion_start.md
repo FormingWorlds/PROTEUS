@@ -1,6 +1,6 @@
 # Start at the temperature after accretion
 
-This tutorial runs a planet of 1 Earth mass that starts as hot as its growth made it. You read where the start heat comes from, check that it adds up, and follow the first 450 years of cooling. A last step shows what happens for a planet that is too large for the tables: the run stops with an error message that names the mass and the temperature.
+How hot is a planet when its growth ends, and how do you start a run from there? The start temperature sets how long the magma ocean lives. This tutorial runs a planet of 1 Earth mass that starts as hot as its growth made it. You read where the start heat comes from, check that it adds up, and follow the first 450 years of cooling. A last step shows a planet that is too large for the tables, where the run stops with an error message that names the mass and the temperature.
 
 With `planet.temperature_mode = "accretion"`, the planet keeps a share of the heat of its growth and of its core formation.
 This heat warms the rock and the iron from the temperature of star light, and melts the rock.
@@ -9,11 +9,15 @@ This heat warms the rock and the iron from the temperature of star light, and me
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior and the Zalmoxis structure, and its environment active (`conda activate proteus`).
-- `FWL_DATA` set, and the interior data on disk. The commands below use `--offline`, which downloads nothing, so get the data first with `proteus get interiordata --config-path input/tutorials/tutorial_accretion_start.toml`.
+- `FWL_DATA` set, and the interior data on disk. The commands below use `--offline`, which downloads nothing, so get the data first:
+
+    ```console
+    proteus get interiordata --config-path input/tutorials/tutorial_accretion_start.toml
+    ```
+
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder, and run the Python blocks in one Python session in the order of the steps.
-The run took 18 minutes on a workstation. Most of this time is the solve of the start.
 
 ## Step 1: the configuration
 
@@ -36,6 +40,8 @@ f_differentiation = 0.5          # share of the core formation heat that the pla
 ```console
 proteus start --offline -c input/tutorials/tutorial_accretion_start.toml
 ```
+
+The run took 18 minutes on a workstation. Most of this time is the solve of the start.
 
 The output goes to `output/tutorial_accretion_start/`. The log names the start:
 
@@ -124,7 +130,7 @@ The surface cools by 216 K in 450 years, and the core-mantle boundary by 1 K: th
 - At the surface, 1915 K against 1911 K. The planet now lies under an atmosphere of about 1150 bar, and the temperature rises with pressure along the isentrope.
 - At the core-mantle boundary, 4854 K against 4843 K. `planet.ini_dsdr` makes the start of Aragog 11 K hotter ([what the balance leaves out](../Explanations/accretion_start.md#what-the-balance-leaves-out)).
 
-The block plots the mantle at the start and at the end of the run:
+The block plots the temperature against the pressure in the mantle, for the first and the last snapshot, and saves the figure as `output/tutorial_accretion_start/mantle.png`:
 
 ```python
 import glob

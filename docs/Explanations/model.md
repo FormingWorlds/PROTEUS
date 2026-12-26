@@ -588,7 +588,12 @@ PROTEUS gives every Zalmoxis solve that has a mantle temperature profile a core 
 
 When the last output row has no positive `T_cmb`, the 2 solves that read it, a structure update with the Gaussian core and the solve after a giant impact, take the deepest mantle temperature. When the previous structure cannot be sampled, the start-up solve and the solve after an impact without a positive `T_cmb` get no core table.
 
-At the start of a run and after a giant impact, a solve has a mantle temperature profile, and so a core table, with `planet.temperature_mode = "liquidus_super"` and an interior module other than SPIDER. With [`planet.temperature_mode = "accretion"`](accretion_start.md), the start of a run also has both, with every interior module; its table goes through the isentrope of the start at the CMB. All other solves at the start and after an impact have neither.
+At the start of a run and after a giant impact, only a solve with a mantle temperature profile gets a core table:
+
+- `planet.temperature_mode = "liquidus_super"` with an interior module other than SPIDER: the solves at the start and after an impact.
+- [`planet.temperature_mode = "accretion"`](accretion_start.md), with every interior module: the start of a run. Its table goes through the isentrope of the start at the CMB.
+
+All other solves at the start and after an impact get neither a profile nor a table.
 
 Zalmoxis reads the table at the pressure of each core node. Past the ends of the table it extrapolates linearly from the end interval.
 

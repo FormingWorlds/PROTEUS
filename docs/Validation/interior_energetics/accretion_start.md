@@ -24,9 +24,9 @@ Validation means here that a test runs the code on a case whose answer is known 
 
 $$T_\mathrm{eqm} = T_\star \sqrt{\frac{R}{a}} \left(\frac{f_0\, (1 - A)}{\sqrt{1 - e^2}}\right)^{1/4}$$
 
-with the redistribution factor $f_0$ = 0.25 of the test and the albedo $A$. The root of $1 - e^2$ is the mean of the light over the orbit.
+with the redistribution factor $f_0$ = 0.25 of the test and the albedo $A$. Over an eccentric orbit, the mean light is the light at the distance $a$ divided by $\sqrt{1 - e^2}$.
 
-**Why it matters.** The temperature from star light is the base of the start temperature. A fixed 2000 K at the orbit of the Earth is about 1700 K too hot. That is more than the 1619 K by which the heat of growth warms a planet of 1 Earth mass with the default shares.
+**Why it matters.** The temperature from star light is the base of the start temperature. A solve that took a fixed 2000 K instead would start a planet at the orbit of the Earth about 1700 K too hot. That error is larger than the 1619 K by which the heat of growth warms a planet of 1 Earth mass with the default shares.
 
 ![Temperature from star light against semi-major axis for 3 pairs of eccentricity and albedo, with the 4 runs](../../assets/validation/star_light_start_temperature.svg#only-light){ width="80%" }
 ![Temperature from star light against semi-major axis for 3 pairs of eccentricity and albedo, with the 4 runs](../../assets/validation/star_light_start_temperature_dark.svg#only-dark){ width="80%" }
@@ -41,11 +41,11 @@ with the redistribution factor $f_0$ = 0.25 of the test and the albedo $A$. The 
 
 ## The mantle of a solved start lies on one isentrope
 
-**Why this check exists.** The mantle melts over a range of pressures. A profile that crosses the melting curve without the heat of melting jumps in entropy there, and the deep mantle starts more than 1000 K too cold. The run gives no error message, because the energetics module then starts from another profile than the structure.
+**Why this check exists.** The mantle melts over a range of pressures. A profile that crosses the melting curve without the heat of melting jumps in entropy there, and the deep mantle starts more than 1000 K too cold. Such a start can run without an error message, and the energetics module then starts from another profile than the structure.
 
-**What it tests.** The test solves the start of a dry planet of 1 and of 5 Earth masses, with a core of 32 % by mass and 278.3 K from star light. It then takes the temperature of every mantle node and compares it with the isentrope through the surface temperature. The heat between star light and the surface must also equal the heat that the planet keeps, to a relative $10^{-4}$.
+**What it tests.** The test solves the start of a dry planet of 1 and of 5 Earth masses, with a core of 32 % by mass and 278.3 K from star light. It then takes the temperature of every mantle node and compares it with the isentrope through the surface temperature. The heat between star light and the surface must also equal the heat that the planet keeps, to a relative $10^{-4}$. The solves of this case and of the next one use the core law `power_law` (`interior_energetics.aragog.core_module.adiabat_mode`), not the default `exact`.
 
-**How we know the right answer.** The code reads the isentrope from tables of pressure and entropy, which PROTEUS makes for the energetics module. The test reads the original PALEOS tables of pressure and temperature of Attia et al. (2026)[^cite-attia2026] instead. It searches the temperature at which the entropy of solid and liquid rock, weighted by the melt fraction, equals the entropy of the surface. A fault in the new tables, in the melt fraction or in the structure solve moves the 2 apart.
+**How we know the right answer.** The code reads the isentrope from tables of pressure and entropy, which PROTEUS makes for the energetics module. The test reads the original PALEOS tables of pressure and temperature of Attia et al. (2026)[^cite-attia2026] instead. It searches the temperature at which the entropy of solid and liquid rock, weighted by the melt fraction, equals the entropy of the surface. A fault in the pressure-entropy tables, in the melt fraction or in the structure solve moves the 2 apart.
 
 **Why it matters.** The temperature at depth sets the melt fraction of the mantle and the start temperature of the core.
 
@@ -54,20 +54,20 @@ with the redistribution factor $f_0$ = 0.25 of the test and the albedo $A$. The 
 ![Temperature against pressure in the mantle of 5 Earth masses: the nodes of the start on the isentrope, above the liquidus](../../assets/validation/accretion_start_isentrope_5.svg#only-light){ width="80%" }
 ![Temperature against pressure in the mantle of 5 Earth masses: the nodes of the start on the isentrope, above the liquidus](../../assets/validation/accretion_start_isentrope_5_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The first plot is the planet of 1 Earth mass, the second the planet of 5 Earth masses. The x-axis is the pressure in GPa: the surface is at the left and the CMB at the right. The y-axis is the temperature in K. The circles are every eighth node of the start and the solid line is the isentrope of the original tables. The dashed line is the liquidus, above which all rock is molten, and the dotted line the solidus, below which all rock is solid. A pass means that the circles lie on the solid line. Most of the mantle of 1 Earth mass lies just above the solidus, with 9 % melt at the CMB. The mantle of 5 Earth masses is fully molten.
+**How to read the plot.** The first plot is the planet of 1 Earth mass, the second that of 5 Earth masses. Both show the temperature in K against the pressure in GPa, from the surface (left) to the CMB (right). The circles are every eighth node of the start, and the solid line is the isentrope of the pressure-temperature tables. The dashed liquidus, above which all rock is molten, and the dotted solidus, below which all rock is solid, are context. A pass means that the circles lie on the solid line. At 1 Earth mass most of the mantle lies just above the solidus, with 9 % melt at the CMB. At 5 Earth masses it is fully molten.
 
 **Known limit.** At 1 Earth mass the largest difference is 3.5 %, near 11 GPa. There one solid mineral changes to another, and the tables of pressure and entropy smooth the step. At the CMB the difference is 0.8 %, 38 K. In the molten mantle of 5 Earth masses the difference stays below 0.04 %.
 
 ??? info "Test details"
     - Reference: the isentrope of the PALEOS tables of solid and liquid MgSiO$_3$ in pressure and temperature, a second table format for the same rock.
-    - Tolerance: relative 0.04 at each node and 0.015 at the CMB for 1 Earth mass, and 0.002 for 5 Earth masses. The start temperature of 1 Earth mass without the heat of melting, 2762 K, is outside. The heat of the start equals the heat that the planet keeps to a relative $10^{-4}$.
+    - Tolerance: relative 0.04 at each node and 0.015 at the CMB for 1 Earth mass, and 0.002 for 5 Earth masses. A start without the heat of melting is outside: its surface is 268 K hotter at 1 Earth mass and 280 K hotter at 5. The heat of the start equals the heat that the planet keeps to a relative $10^{-4}$.
     - Values of the code, kept to 0.2 %: 1897.2 K at the surface and 4835 K at the CMB for 1 Earth mass, 4506.6 K and 12210.5 K for 5 Earth masses. The mean melt fractions (0.187 and 1) are kept to 0.01.
     - Test id: `tests/interior_energetics/test_slow_accretion_start.py::test_the_solved_start_lies_on_one_isentrope`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_slow_accretion_start.py --validation-plots` (about 20 min)
 
 ## The core-mantle boundary against White & Li (2025)
 
-**Why this check exists.** The heat of the start follows White & Li (2025). A comparison with their temperatures shows what our choice to count the heat of melting changes.
+**Why this check exists.** A change of the code can move the start temperatures without an error message. The start takes its heat sources from White & Li (2025), so the distance to their temperatures shows such a change. It also shows what counting the heat of melting changes.
 
 **What it tests.** For planets of 1.04, 2.23 and 4.30 Earth masses the test computes the surface temperature and follows the isentrope down to the CMB. The CMB pressures come from solved starts, stored with their masses and temperatures.
 
@@ -92,13 +92,15 @@ with the redistribution factor $f_0$ = 0.25 of the test and the albedo $A$. The 
 
 These tests have no plot, because they check an identity over random settings, a value of the configuration, or a run that stops.
 
-| Test id | Reference | Scope |
-|---|---|---|
-| `tests/orbit/test_wrapper.py::test_the_start_temperature_follows_star_light_over_all_orbits` | The same energy balance | Hypothesis (a property-based test library), 200 random settings of the orbit, the albedo and the redistribution factor; relative $10^{-9}$ |
-| `tests/orbit/test_wrapper.py::test_set_initial_orbit_gives_the_orbit_of_the_config` | The orbit of the configuration, or the semi-major axis that gives `orbit.instellationflux` | 1 orbit for each choice of `orbit.instellation_method`; relative $10^{-12}$ |
-| `tests/test_proteus.py::test_accretion_mode_refuses_a_planet_that_its_heat_balance_does_not_describe` | The heat balance knows iron and MgSiO$_3$ on the PALEOS tables; any other setup stops before the structure solve | 15 settings, 11 of them refused |
-| `tests/interior_energetics/test_slow_accretion_start.py::test_a_planet_past_the_end_of_the_tables_stops_the_run` | The last temperature of the tables, about 4870 K at 1 bar | 5.70 Earth masses start; 5.74 stop with an error message that gives the mass, the temperature and the end of the tables |
-| `tests/interior_energetics/test_accretion_start.py` | Exact answers of small tables made for the test | The heat balance, the repeated solve, each limit of the start and a second melting curve |
+| What it checks | Test id | Reference | Scope |
+|---|---|---|---|
+| The temperature of star light over many orbits | `tests/orbit/test_wrapper.py::test_the_start_temperature_follows_star_light_over_all_orbits` | The same energy balance | Hypothesis (a property-based test library), 200 random settings of the orbit, the albedo and the redistribution factor; relative $10^{-9}$ |
+| The start orbit | `tests/orbit/test_wrapper.py::test_set_initial_orbit_gives_the_orbit_of_the_config` | The orbit of the configuration, or the semi-major axis that gives `orbit.instellationflux` | 1 orbit for each choice of `orbit.instellation_method`; relative $10^{-12}$ |
+| A setup that the heat balance does not describe stops the run | `tests/test_proteus.py::test_accretion_mode_refuses_a_planet_that_its_heat_balance_does_not_describe` | The heat balance knows iron and MgSiO$_3$ on the PALEOS tables; any other setup stops before the run clears its output folder | 19 settings, 14 of them refused |
+| A planet that is too large for the tables stops the run | `tests/interior_energetics/test_slow_accretion_start.py::test_a_planet_past_the_end_of_the_tables_stops_the_run` | The last temperature of the tables, about 4870 K at 1 bar | 5.70 Earth masses start; 5.74 stop with an error message that gives the mass, the temperature and the end of the tables |
+| The logic of the start | `tests/interior_energetics/test_accretion_start.py` | Exact answers of small tables made for the test | The heat balance, the repeated solve, each limit of the start and a second melting curve |
+
+**Command.** `pytest tests/orbit/test_wrapper.py tests/test_proteus.py tests/interior_energetics/test_accretion_start.py tests/interior_energetics/test_slow_accretion_start.py -k "follows_star_light or set_initial_orbit_gives or refuses_a_planet or past_the_end or test_accretion_start.py"`
 
 ## Last verified
 2026-12-26
