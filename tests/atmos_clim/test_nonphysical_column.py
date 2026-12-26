@@ -141,7 +141,7 @@ def test_nonphysical_column_allows_a_negative_net_flux(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _config(surf_state='skin', surface_d=D_SKIN, interior='aragog'):
+def _config(surf_state='skin', surface_d=D_SKIN, interior='aragog', log10visc=-1.0):
     """Config with the fields ``run_atmosphere`` reads for an AGNI call."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -154,7 +154,7 @@ def _config(surf_state='skin', surface_d=D_SKIN, interior='aragog'):
             surface_k=K_SKIN,
             surface_convection_coefficient=0.089,
         ),
-        interior_energetics=SimpleNamespace(module=interior, melt_log10visc=-1.0),
+        interior_energetics=SimpleNamespace(module=interior, melt_log10visc=log10visc),
     )
 
 
@@ -323,13 +323,13 @@ def test_run_atmosphere_applies_a_negative_stored_offset(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(-40.0, rel=1e-12)
 
 
-def _layer_step(atmos_o, hf_row, out, tmp_path, F_layer=None):
+def _layer_step(atmos_o, hf_row, out, tmp_path, F_layer=None, log10visc=-1.0):
     """One call under a layer from convection; return the heat flux of the layer [W m-2].
 
     ``out`` is the output of the solve, with a surface that balances ``F_layer`` [W m-2], by
     default its ``F_atm``, over the layer that the flux of the row before gives.
     """
-    update_surface_skin(_config(surface_d='convection'), hf_row)
+    update_surface_skin(_config(surface_d='convection', log10visc=log10visc), hf_row)
     d = hf_row['boundary_layer_thickness']
     F_layer = out['F_atm'] if F_layer is None else F_layer
     T_surf = hf_row['T_magma'] - F_layer * d / K_SKIN
@@ -433,6 +433,41 @@ def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tm
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=offset), tmp_path)
     assert hf_row['T_surf'] == T_input
     assert hf_row['atm_fluxes_carried'] == 1  # the fluxes are still carried
+
+
+@pytest.mark.physics_invariant
+def test_a_carried_row_keeps_the_heat_flux_of_a_layer_of_any_thickness(tmp_path):
+    """The recorded flux holds in a carried row for each viscosity that the config accepts, so
+    for layers from about 0.1 mm to far above 1 m, and for a drop of either sign."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    thickness = []
+
+    @hypothesis.settings(max_examples=60, deadline=None)
+    @hypothesis.given(
+        log10visc=st.floats(-6.0, 30.0),
+        drop=st.floats(1.0, 2000.0) | st.floats(-2000.0, -1.0),
+        F_before=st.floats(1.0e2, 1.0e7),
+        change=st.floats(0.5, 2.0),
+        gravity=st.floats(5.0, 20.0),
+    )
+    @hypothesis.example(log10visc=-6.0, drop=5.0, F_before=1e7, change=0.5, gravity=5.0)
+    @hypothesis.example(log10visc=30.0, drop=5.0, F_before=1e2, change=0.5, gravity=5.0)
+    def check(log10visc, drop, F_before, change, gravity):
+        atmos_o, hf_row = _atmos(), _row(T_magma=2900.0) | {'F_atm': F_before, 'gravity': 10.0}
+        update_surface_skin(_config(surface_d='convection', log10visc=log10visc), hf_row)
+        F_layer = K_SKIN * drop / hf_row['boundary_layer_thickness']
+        solve = _solve(F_before * change, T_magma=2900.0)
+        _layer_step(atmos_o, hf_row, solve, tmp_path, F_layer, log10visc)
+        hf_row['gravity'] = gravity
+        own = _solve(7.0e5, False, FILLED, T_magma=2900.0)
+        flux = _layer_step(atmos_o, hf_row, own, tmp_path, log10visc=log10visc)
+        assert hf_row['atm_fluxes_carried'] == 1
+        assert flux == pytest.approx(F_layer, rel=1e-11, abs=0.0)
+        thickness.append(hf_row['boundary_layer_thickness'])
+
+    check()
+    assert min(thickness) < 1.3e-4 and max(thickness) > 1.0
 
 
 def test_a_layer_too_thick_for_the_recorded_flux_keeps_the_input_surface(tmp_path):
