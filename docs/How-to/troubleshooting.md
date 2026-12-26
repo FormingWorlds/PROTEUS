@@ -173,8 +173,8 @@ from there if the result is below the tables:
 If the start snapshot lacks one of these values, only the tables set the limits. The check does not
 see a wrong heat flow in the end state, because the fall is calculated from it.
 
-A refused state counts as a failed attempt, and so does a call that leaves no snapshot or an
-incomplete one. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries
+A refused state counts as a failed attempt, and so does an incomplete snapshot, or a first call that
+leaves none. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries
 again with 0.3 times the time step and 5 times the tolerance. A cap on the time step, for example
 `params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all attempts at the same
 length. After 8 failed attempts PROTEUS writes status 21, keeps the interior state of the previous
