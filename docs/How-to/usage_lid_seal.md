@@ -10,6 +10,9 @@ The seal needs the Aragog interior solver, because it reads the melt fraction an
 [interior_energetics]
 module = "aragog"
 
+[outgas.calliope]
+melt_oxygen = "none"
+
 [outgas.lid_seal]
 enabled = true
 delta_close = 1e4     # crust thickness at which the seal closes [m]
@@ -20,6 +23,7 @@ The seal also needs:
 
 - `outgas.module = "calliope"`;
 - `escape.reservoir = "outgas"` (the default) or `"bulk"`;
+- `outgas.calliope.melt_oxygen = "none"`, because the seal takes sulfur and nitrogen out of the melt without [the oxygen that belongs to them](../Explanations/melt_oxygen.md). The default is `"sulfide_nitride"`, so set this value yourself;
 - with the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
 
 It cannot be combined with `params.stop.solid.freeze_volatiles = true`, which also freezes the melt inventory, with `outgas.vapourise = true`, or with layer trapping (`outgas.trap_mode = "layers"`).

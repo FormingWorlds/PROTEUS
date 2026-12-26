@@ -169,6 +169,9 @@ The row selected for the restart must contain a finite, positive `O_kg_seed`.
 If the saved run has no seed, start a new run to set one.
 To keep the oxygen mass of the saved row instead, use `planet.fO2_source = "from_O_budget"` with `planet.elements.O_mode = "kg"`.
 
+A run also keeps its `outgas.calliope.melt_oxygen`, because the oxygen columns rest on it.
+A saved run without this key continues with `melt_oxygen = "none"`; the default of a new run is `"sulfide_nitride"` ([Run a planet with much sulfur or nitrogen](usage_sulfur_nitrogen.md#stops)).
+
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 
 ## Root parameters
