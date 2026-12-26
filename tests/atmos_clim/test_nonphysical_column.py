@@ -1338,15 +1338,18 @@ def test_a_temperature_that_is_not_finite_is_not_near_the_record(key, bad):
         assert [carries(*args, n, _config()) for n in (3, 4)] == [True, False]
 
 
-@pytest.mark.parametrize('surface_d, carries', [(D_SKIN, False), ('convection', True)])
+@pytest.mark.parametrize(
+    'surface_d, carries', [(D_SKIN, False), ('saturation', False), ('convection', True)]
+)
 def test_a_surface_that_moves_with_its_layer_is_near_the_record(surface_d, carries):
     """T_surf is 3.5 K from the last converged solve and T_magma 0.01 K. A layer from convection
-    moves T_surf by itself, so the fourth rejected solve still carries; with a fixed layer
-    something else has moved the surface. T_magma 1.1 K away ends both."""
+    moves T_surf by itself, so the fourth rejected solve still carries; under another
+    skin something else has moved the surface. T_magma 1.1 K away ends both."""
     hf_all = pd.DataFrame({'atm_fluxes_carried': [0.0] + [1.0] * 3})
     config = _config(surface_d=surface_d)
-    record = atmos_wrapper._flux_regime({}, config) | {'T_magma': 2500.0, 'T_surf': 1100.0}
-    row = {'T_magma': 2499.99, 'T_surf': 1096.5}
+    row = {'boundary_layer_thickness': D_SKIN, 'boundary_layer_conductivity': K_SKIN}
+    record = atmos_wrapper._flux_regime(row, config) | {'T_magma': 2500.0, 'T_surf': 1100.0}
+    row |= {'T_magma': 2499.99, 'T_surf': 1096.5}
     assert atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config) is carries
     row['T_magma'] = 2498.9
     assert not atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config)
