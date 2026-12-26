@@ -20,22 +20,24 @@ log = logging.getLogger('fwl.' + __name__)
 FLAT = 'flat'  # the only form before the option existed
 
 
-def table_liquidus_curve(eos_dir: str) -> str | None:
-    """Liquidus of the P-S tables in ``eos_dir``: ``'exact'`` if their key names it, else
-    ``'flat'``; None without a key."""
-    from proteus.interior_struct.zalmoxis import _stored_ps_key
-
-    key = _stored_ps_key(eos_dir)
-    if key is None:
-        return None
+def _key_liquidus_curve(key: str) -> str:
+    """Liquidus of the P-S tables with ``key``: ``'exact'`` if the key names it, else ``'flat'``."""
     return 'exact' if '_liq=exact' in key else FLAT
 
 
-def check_table_liquidus_curve(eos_dir: str, curve: str) -> None:
-    """Raise RuntimeError when the P-S tables in ``eos_dir`` have a key with another liquidus than
+def table_liquidus_curve(eos_dir: str) -> str | None:
+    """Liquidus of the P-S tables in ``eos_dir``, from their key; None without a key."""
+    from proteus.interior_struct.zalmoxis import _stored_ps_key
+
+    key = _stored_ps_key(eos_dir)
+    return None if key is None else _key_liquidus_curve(key)
+
+
+def check_key_liquidus_curve(eos_dir: str, key: str, curve: str) -> None:
+    """Raise RuntimeError when ``key``, of the P-S tables in ``eos_dir``, has another liquidus than
     ``curve``."""
-    held = table_liquidus_curve(eos_dir)
-    if held not in (None, curve):
+    held = _key_liquidus_curve(key)
+    if held != curve:
         raise RuntimeError(
             f'The P-S tables in {eos_dir} hold liquidus_curve = {held!r}, the run uses {curve!r}'
         )
@@ -75,13 +77,13 @@ def resumed_liquidus_curve(config: Config, output_dir: str) -> str:
 def generator_keywords(curve: str) -> dict:
     """Keywords for the Zalmoxis table generators; none for ``'flat'``, which every Zalmoxis writes.
 
-    RuntimeError when the installed Zalmoxis has no exact liquidus.
+    RuntimeError when the installed Zalmoxis does not write ``curve``.
     """
     if curve == FLAT:
         return {}
     from zalmoxis import eos_export
 
-    if not hasattr(eos_export, 'LIQUIDUS_CURVES'):
+    if curve not in getattr(eos_export, 'LIQUIDUS_CURVES', ()):
         raise RuntimeError(
             f'interior_struct.zalmoxis.liquidus_curve = {curve!r} needs a Zalmoxis with '
             'zalmoxis.eos_export.LIQUIDUS_CURVES; update fwl-zalmoxis'

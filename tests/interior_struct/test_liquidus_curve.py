@@ -200,7 +200,7 @@ def test_a_resume_records_the_curve_that_it_keeps(tmp_path, proteus_root, held, 
     written.interior_struct.zalmoxis.liquidus_curve = other
     p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
     folder = tmp_path / 'data' / 'spider_eos'
-    _seed_tables(folder, _key('P_max=3.500000e+11_brg=debye893_gen=0-0-0', held))
+    _seed_tables(folder, _key('P_max=3.500000e+11_brg=paleos_gen=0-0-0', held))
     p.config.interior_struct.module = 'zalmoxis'
     p.config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     p.config.interior_struct.zalmoxis.liquidus_curve = other

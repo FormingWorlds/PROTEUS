@@ -41,7 +41,7 @@ from proteus.interior_struct.brg_entropy import (
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
 from proteus.interior_struct.liquidus_curve import (
-    check_table_liquidus_curve,
+    check_key_liquidus_curve,
     generator_keywords,
     run_liquidus_curve,
 )
@@ -2620,7 +2620,11 @@ def checked_ps_key(eos_dir: str) -> tuple[str | None, str]:
 
 
 def _resumed_ps_tables(
-    outdir: str, current_key, p_max: float | None = None, faults: dict | None = None
+    outdir: str,
+    current_key,
+    p_max: float | None = None,
+    faults: dict | None = None,
+    curve: str | None = None,
 ) -> dict | None:
     """Return the P-S tables a resumed run already uses, unless the planet mass changed.
 
@@ -2649,12 +2653,20 @@ def _resumed_ps_tables(
     faults : dict, optional
         Receives each refused directory with what it lacks, or with an empty text when only
         its ``P_max`` differs.
+    curve : str, optional
+        Liquidus of the run, ``'flat'`` or ``'exact'``; None skips the checks below.
 
     Returns
     -------
     dict or None
         The same keys as :func:`generate_spider_tables`, or None when neither
         location holds a complete set for this planet mass.
+
+    Raises
+    ------
+    RuntimeError
+        When ``curve`` is given and the set found holds another liquidus or another bridgmanite
+        entropy than the run.
     """
 
     faults = {} if faults is None else faults
@@ -2675,6 +2687,9 @@ def _resumed_ps_tables(
             )
             faults[eos_dir] = ''
             continue
+        if curve is not None:
+            check_table_brg_entropy(eos_dir)
+            check_key_liquidus_curve(eos_dir, stored, curve)
         if current_key is not None and eos_dir not in _PS_RESUME_REPORTED:
             _PS_RESUME_REPORTED.add(eos_dir)
             _report_kept_ps_tables(eos_dir, stored, current_key)
@@ -3130,10 +3145,9 @@ def generate_spider_tables(config: Config, outdir: str):
             lambda: _ps_resume_key(config, key, eos_entry, mat_dicts, curve),
             _ps_p_max(config),
             faults,
+            curve,
         )
         if resumed is not None:
-            check_table_brg_entropy(resumed['eos_dir'])
-            check_table_liquidus_curve(resumed['eos_dir'], curve)
             return resumed
 
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:
