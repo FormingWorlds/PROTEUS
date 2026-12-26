@@ -130,7 +130,20 @@ balance.
 
 In `solar` mode the budget is a multiple of the protosolar X/H mass ratio, so
 the inventory is `budget * (X/H)_solar * H_kg`; a value of `1.0` gives a
-protosolar noble gas complement.
+protosolar noble gas complement. The ratios follow from the protosolar column of
+Table 6 in [Lodders, Bergemann and Palme (2025)](https://arxiv.org/abs/2502.10575),
+which gives $A = \log_{10}(N_X/N_H) + 12$ for the Sun at its formation:
+$(X/H)_\mathrm{solar} = 10^{A-12}\,M_X/M_H$, with the molar masses $M$.
+
+| Gas | $A$ | $(X/H)_\mathrm{solar}$ by mass |
+| --- | --- | --- |
+| He | 10.992 ± 0.012 | 0.390 |
+| Ne | 8.24 ± 0.12 | 3.48 × 10$^{-3}$ |
+| Ar | 6.59 ± 0.12 | 1.54 × 10$^{-4}$ |
+| Kr | 3.40 ± 0.12 | 2.09 × 10$^{-7}$ |
+| Xe | 2.39 ± 0.12 | 3.20 × 10$^{-8}$ |
+
+An error of 0.12 in $A$ is a factor of 1.3 in the ratio.
 
 !!! warning
     The `solar` mode is an upper-bound reference, not a realistic default.
