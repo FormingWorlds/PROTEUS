@@ -38,11 +38,10 @@ MAX_MUSHY_ZONE_FACTOR = 0.95
 
 # Limits that each accepted start keeps; a start outside of them stops the run
 HEAT_CLOSURE_RTOL = 1.0e-4  # heat of the start against the heat that the planet keeps
-MASS_RTOL = 1.0e-6  # structure mass against its target
+MASS_RTOL = 1.0e-6  # structure mass against its target; also the tolerance of the solves
 T_PROFILE_ATOL = 1.0  # structure temperature against the isentrope [K]
 
-# Mass tolerance of the structure solves of the start, and the number of them
-START_NEWTON_TOL = 1.0e-7
+# Number of structure solves before the start counts as not converged
 MAX_STRUCTURE_SOLVES = 15
 
 
@@ -256,7 +255,7 @@ def solve_accretion_start(
             num_spider_nodes,
             isentrope,
             core_t_anchor=T_core,
-            newton_tol=START_NEWTON_TOL,
+            newton_tol=MASS_RTOL,
         )
         if not solved:
             raise RuntimeError(f'Accretion start: structure solve {n} on the isentrope failed')

@@ -1,8 +1,10 @@
-"""The accretion start on the real PALEOS tables: 1 solved planet, White & Li (2025), the table end.
+"""The accretion start on the real PALEOS tables: 2 solved planets, White & Li (2025), table end.
 
-The ``start`` fixture solves the structure of a dry planet of 1 Earth mass with the real Zalmoxis
-code, which takes about 10 min. The ``large_tables`` fixture makes the P-S tables of the largest
-planet that starts, which cover the core-mantle boundary of all smaller planets.
+The ``start`` fixture solves the structure of a dry planet of 1 and of 5 Earth masses with the real
+Zalmoxis code, which takes about 10 min for each. The ``large_tables`` fixture makes the P-S tables
+of the largest planet that starts, which cover the core-mantle boundary of all smaller planets.
+``solved_starts.csv`` holds solved starts of this code: its numbers show a change of the code, and
+they are no independent reference.
 """
 
 from __future__ import annotations
@@ -21,6 +23,10 @@ ALL_OPTIONS = pathlib.Path(__file__).parents[2] / 'input' / 'all_options.toml'
 MANTLE = 'PALEOS:MgSiO3'
 T_EQM = 278.3  # star light at 1 au [K]
 
+# Planet mass [Earth masses]: temperature of the surface and of the core-mantle boundary [K], and
+# mean melt fraction of the mantle
+STARTS = {1.0: (1897.2, 4835.0, 0.187), 5.0: (4506.6, 12210.5, 1.0)}
+
 
 def _config(mass):
     """A planet of ``mass`` Earth masses with the core and the heat shares of White & Li (2025)."""
@@ -34,6 +40,12 @@ def _config(mass):
     config.interior_struct.zalmoxis.mantle_eos = MANTLE
     config.interior_energetics.aragog.core_module.adiabat_mode = 'power_law'
     return config
+
+
+def _solved():
+    """Columns of ``solved_starts.csv``: mass [Earth masses], surface and core-mantle boundary
+    temperature [K], pressure of the core-mantle boundary [Pa]."""
+    return np.loadtxt(DATA / 'solved_starts.csv', delimiter=',', skiprows=4, unpack=True)
 
 
 def _row():
@@ -84,9 +96,10 @@ def large_tables(paleos, tmp_path_factory):
     return _load_entropy_eos(dirs['spider_eos_dir'])
 
 
-@pytest.fixture(scope='module')
-def start(paleos, tmp_path_factory):
-    """Row, P-S tables, and pressure [Pa] and temperature [K] of the mantle of the solved start."""
+@pytest.fixture(scope='module', params=STARTS, ids='{:.0f}_earth_masses'.format)
+def start(request, paleos, tmp_path_factory):
+    """Mass [Earth masses], row and P-S tables of a solved start, and the radius [m], pressure
+    [Pa], density [kg/m^3] and temperature [K] of its mantle nodes."""
     from proteus.interior_energetics.accretion_start import (
         set_start_temperature,
         solve_accretion_start,
@@ -97,7 +110,7 @@ def start(paleos, tmp_path_factory):
 
     out = tmp_path_factory.mktemp('accretion_start')
     (out / 'data').mkdir()
-    config, dirs, row = _config(1.0), {}, _row()
+    config, dirs, row = _config(request.param), {}, _row()
     _store_ps_tables(config, str(out), dirs)
     eos = _load_entropy_eos(dirs['spider_eos_dir'])
     set_start_temperature(config, row, eos)
@@ -106,7 +119,7 @@ def start(paleos, tmp_path_factory):
     profile = np.loadtxt(
         out / 'data' / 'zalmoxis_output.dat', usecols=(0, 1, 2, 4), unpack=True
     )
-    return row, eos, profile
+    return request.param, row, eos, profile
 
 
 def _pt_isentrope(config, P, entropy):
@@ -137,7 +150,7 @@ def _pt_isentrope(config, P, entropy):
             return np.interp(entropy, S_melt, T_melt)
         molten = entropy >= S_melt[1]
         T = (
-            np.linspace(T_melt[1], 6000.0, 2000)
+            np.linspace(T_melt[1], 10.0 ** axes[1][-1], 6000)
             if molten
             else np.linspace(300.0, T_melt[0], 2000)
         )
@@ -151,12 +164,13 @@ def _pt_isentrope(config, P, entropy):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_start_of_one_earth_mass_lies_on_one_isentrope(start, validation_plot):
+def test_the_solved_start_lies_on_one_isentrope(start, validation_plot):
     """The solved mantle against the isentrope of the original P-T tables, a second format.
 
-    Each node lies within 4 %, and the core-mantle boundary within 1.5 %. The surface, the
-    core-mantle boundary and the mean melt fraction keep their pinned values, and the heat between
-    star light and the surface equals the heat that the planet keeps.
+    Each node lies within 4 % at 1 Earth mass, where the minerals change in the solid, and within
+    0.2 % in the fully molten mantle of 5 Earth masses. The surface, the core-mantle boundary and
+    the mean melt fraction keep their values, and the heat between star light and the surface
+    equals the heat that the planet keeps.
     """
     from proteus.interior_energetics.accretion_start import (
         P_HEAT,
@@ -165,22 +179,25 @@ def test_the_start_of_one_earth_mass_lies_on_one_isentrope(start, validation_plo
         start_entropy,
     )
 
-    row, eos, (r, P, rho, T) = start
-    config = _config(1.0)
+    mass, row, eos, (r, P, rho, T) = start
+    config, (T_surf, T_cmb, mean_melt) = _config(mass), STARTS[mass]
     entropy = start_entropy(row, eos)
     T_ref, solidus, liquidus = _pt_isentrope(config, P, entropy)
-    np.testing.assert_allclose(T, T_ref, rtol=0.04)
-    assert T[0] == pytest.approx(T_ref[0], rel=0.015)
-    # A start at the temperature without the heat of melting (2762 K) lies outside of the limit
-    S_hot = float(eos.entropy_at_temperature(P_HEAT, 2762.0))
+    every, deepest = (0.04, 0.015) if mass == 1.0 else (0.002, 0.002)
+    np.testing.assert_allclose(T, T_ref, rtol=every)
+    assert T[0] == pytest.approx(T_ref[0], rel=deepest)
+    # Without the heat of melting the surface of 1 Earth mass starts at 2762 K, 865 K hotter
+    S_hot = float(eos.entropy_at_temperature(P_HEAT, T_surf + 865.0))
     assert abs(_pt_isentrope(config, P[:1], S_hot)[0][0] / T[0] - 1.0) > 0.05
 
-    assert row['T_surface_initial'] == pytest.approx(1897.2, rel=0.005)
-    assert row['T_surface_initial'] + row['DeltaT_adiabat'] == pytest.approx(4835.0, rel=0.005)
+    assert row['T_surface_initial'] == pytest.approx(T_surf, rel=0.002)
+    assert row['T_surface_initial'] + row['DeltaT_adiabat'] == pytest.approx(T_cmb, rel=0.002)
+    masses, _, _, P_solved = _solved()
+    assert row['P_cmb'] == pytest.approx(P_solved[masses == mass].item(), rel=0.002)
     shell = np.diff(r**3) * (rho[1:] + rho[:-1])
     melt = eos.melt_fraction(np.maximum(P, P_HEAT), np.full_like(P, entropy))
     assert np.sum(shell * (melt[1:] + melt[:-1]) / 2.0) / shell.sum() == pytest.approx(
-        0.187, abs=0.01
+        mean_melt, abs=0.01
     )
 
     core_fraction = row['M_core'] / row['M_int']
@@ -203,7 +220,7 @@ def test_the_start_of_one_earth_mass_lies_on_one_isentrope(start, validation_plo
         ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [K]')
         return _legend_below(fig, 2)
 
-    validation_plot(figure, 'accretion_start_isentrope')
+    validation_plot(figure, f'accretion_start_isentrope_{mass:.0f}')
 
 
 @pytest.mark.reference_pinned
@@ -212,8 +229,8 @@ def test_the_core_mantle_boundary_against_white_and_li_2025(large_tables, valida
 
     Reference: White & Li (2025), https://doi.org/10.1029/2024JE008550, Fig. 2, with 4 % and 50 %
     of the heat, at equal mass. The starts are 4, 16 and 17 % colder, as PROTEUS counts the heat of
-    melting; each difference is pinned within 2 points. The core-mantle boundary pressures come
-    from solved starts (``solved_starts.csv``).
+    melting; each difference is pinned within 2 percentage points. The pressures of the
+    core-mantle boundary come from solved starts of this code (``solved_starts.csv``).
     """
     from proteus.interior_energetics.accretion_start import (
         set_start_temperature,
@@ -223,18 +240,18 @@ def test_the_core_mantle_boundary_against_white_and_li_2025(large_tables, valida
     eos = large_tables
     paper = np.loadtxt(DATA / 'white2025_fig2_temperatures.csv', delimiter=',', skiprows=6)
     masses, T_paper = paper[:3, 1], paper[:3, 4]
-    solved = np.loadtxt(DATA / 'solved_starts.csv', delimiter=',', skiprows=4)
+    solved_masses, _, T_solved, P_solved = _solved()
 
     def cmb(mass):
         row = _row()
         set_start_temperature(_config(mass), row, eos)
-        P_cmb = np.exp(np.interp(np.log(mass), np.log(solved[:, 0]), np.log(solved[:, 3])))
+        P_cmb = np.exp(np.interp(np.log(mass), np.log(solved_masses), np.log(P_solved)))
         return eos.temperature_scalar(P_cmb, start_entropy(row, eos))
 
     T = np.array([cmb(mass) for mass in masses])
     np.testing.assert_allclose(T / T_paper - 1.0, [-0.04, -0.16, -0.17], atol=0.02)
-    line = np.array([cmb(mass) for mass in solved[:, 0]])
-    np.testing.assert_allclose(line, solved[:, 2], rtol=0.002)
+    line = np.array([cmb(mass) for mass in solved_masses])
+    np.testing.assert_allclose(line, T_solved, rtol=0.002)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -244,7 +261,7 @@ def test_the_core_mantle_boundary_against_white_and_li_2025(large_tables, valida
             masses, T_paper / 1e3, 's', ms=6, mfc='none', color='C1', label='White & Li (2025)'
         )
         ax.plot(masses, T / 1e3, 'o', ms=6, color='C0', label='PROTEUS, same mass')
-        ax.plot(solved[:, 0], line / 1e3, '-', color='C0', label='PROTEUS, all starts')
+        ax.plot(solved_masses, line / 1e3, '-', color='C0', label='PROTEUS, all starts')
         ax.set(xlabel='Planet mass [Earth masses]', ylabel='CMB temperature [1000 K]')
         return _legend_below(fig, 2)
 
