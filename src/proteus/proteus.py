@@ -553,7 +553,7 @@ class Proteus:
 
         # With global_miscibility the column starts at the solvus (binodal surface), not at the
         # magma ocean: AGNI reads these values of the row, which go back after the solve.
-        _saved_atm_bc = {}
+        saved = {}
         R_sol = solvus_radius(
             self.config,
             self.hf_row.get('R_solvus'),
@@ -561,16 +561,14 @@ class Proteus:
             R_inner=self.hf_row.get('R_core') or 0.0,
         )
         if R_sol is not None:
-            _saved_atm_bc = {
-                'T_surf': self.hf_row['T_surf'],
-                'P_surf': self.hf_row['P_surf'],
-                'R_int': self.hf_row['R_int'],
-                'T_magma': self.hf_row['T_magma'],
+            at_solvus = {
+                'T_surf': self.hf_row['T_solvus'],
+                'T_magma': self.hf_row['T_solvus'],
+                'P_surf': self.hf_row['P_solvus'] * 1e-5,  # Pa -> bar
+                'R_int': R_sol,
             }
-            self.hf_row['T_surf'] = self.hf_row['T_solvus']
-            self.hf_row['T_magma'] = self.hf_row['T_solvus']
-            self.hf_row['P_surf'] = self.hf_row['P_solvus'] * 1e-5  # Pa -> bar
-            self.hf_row['R_int'] = R_sol
+            saved = {key: self.hf_row[key] for key in at_solvus}
+            self.hf_row.update(at_solvus)
 
         try:
             run_atmosphere(
@@ -586,12 +584,9 @@ class Proteus:
                 write_data=write_data,
             )
         finally:
-            # Restore the overridden hf_row values even if the atmosphere
-            # step raises, so a caught exception cannot leave the row in
-            # the solvus frame for the rest of the iteration.
-            if _saved_atm_bc:
-                for key, val in _saved_atm_bc.items():
-                    self.hf_row[key] = val
+            # Also when the atmosphere step raises, no caught exception leaves the
+            # row in the solvus frame for the rest of the iteration.
+            self.hf_row.update(saved)
 
     def _repeat_gas_and_column(self, start: dict, was_sealed: bool) -> bool:
         """Solve the gas and the atmosphere column of this row again with a new mass factor.

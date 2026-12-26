@@ -622,10 +622,6 @@
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
           "condition": "interior_struct.module = \"zalmoxis\""
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -1184,10 +1180,6 @@
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
           "condition": "interior_struct.module = \"zalmoxis\""
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -3708,10 +3700,6 @@
         {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -3720,7 +3708,6 @@
         "escape",
         "interior_energetics",
         "interior_struct",
-        "main loop",
         "outgas",
         "plot",
         "utils"

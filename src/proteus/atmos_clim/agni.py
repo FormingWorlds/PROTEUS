@@ -1914,8 +1914,12 @@ def run_agni(
     output['ocean_areacov'] = float(atmos.ocean_areacov)
     output['ocean_maxdepth'] = float(atmos.ocean_maxdepth)
     output['P_surf_clim'] = float(atmos.p_boa) / 1e5  # Calculated Psurf [bar]
-    solved, coupled = agni_converged and not nonphysical, not flat_layer_reason(config)
-    shell = agni_mass_factor(atmos, hf_row, solved=solved, coupled=coupled)
+    shell = agni_mass_factor(
+        atmos,
+        hf_row,
+        solved=agni_converged and not nonphysical,
+        coupled=not flat_layer_reason(config),
+    )
     if shell is not None:  # else the row keeps the factor of the last converged column
         output['atm_mass_factor'], output['atm_extended'] = shell
     output['longitude'] = float(atmos.col_lon)

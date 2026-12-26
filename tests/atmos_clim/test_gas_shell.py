@@ -465,18 +465,22 @@ def test_agni_column_uses_the_state_of_each_level():
 @pytest.mark.parametrize(
     'bad', [np.nan, np.inf, 0.0, -1.0], ids=['nan', 'inf', 'zero', 'minus']
 )
-@pytest.mark.parametrize('field', ['p', 'pl', 'tmp', 'tmpl', 'layer_ρ'])
-@pytest.mark.parametrize('level', [0, 20, -1], ids=['top', 'middle', 'ground'])
+@pytest.mark.parametrize(
+    'field, level',
+    [(f, n) for f in ('p', 'pl', 'tmp', 'tmpl', 'layer_ρ') for n in (0, 20, -1)]
+    + [('p_boa', None)],  # the pressure of the gas on the ground
+)
 def test_column_with_a_state_that_is_no_state_keeps_the_row(field, bad, level, caplog):
     """A pressure, temperature or density that is not positive and finite gives no mass. The
     row keeps the factor of the last column, and the log names the cause."""
     atmos, row = agni_column()
-    getattr(atmos, field)[level] = bad
+    if level is None:
+        setattr(atmos, field, bad)
+    else:
+        getattr(atmos, field)[level] = bad
     with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
         assert agni_mass_factor(atmos, row) is None
-        atmos, row = agni_column(p_boa=bad)  # the pressure of the gas on the ground
-        assert agni_mass_factor(atmos, row) is None
-    assert caplog.text.count('mass factor kept') == 2
+    assert 'mass factor kept' in caplog.text
 
 
 @pytest.mark.parametrize('case', ['swapped', 'low', 'upside-down', 'above-the-total'])

@@ -3972,7 +3972,7 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = SimpleNamespace(
+        mock_interior_t.side_effect = lambda *_args, **_kwargs: SimpleNamespace(
             dt=100.0,
             ic=1,
             aragog_solver=None,
@@ -4241,15 +4241,6 @@ def _shell_planet(tmp_path, *, crystallized=False, fails_at=None, factor=1.6, st
         gas(dirs, config, hf_row, True)
         manager.start_loop_at(hf_row['P_surf'], hf_row['Time'])  # the row itself changes later
 
-    def new_interior(*_args, **_kwargs):
-        return SimpleNamespace(
-            dt=100.0,
-            ic=1,
-            aragog_solver=None,
-            dt_hysteresis_remaining=0,
-            escape_dt_limit=np.inf,
-        )
-
     def column(atmos_o, *_args, **_kwargs):
         columns.append(p.hf_row['P_surf'])
         manager.xuv_level(p.hf_row['p_xuv'])
@@ -4296,16 +4287,13 @@ def _shell_planet(tmp_path, *, crystallized=False, fails_at=None, factor=1.6, st
     _run_main_loop_capturing_plots(
         p,
         patch('proteus.proteus.Proteus._check_crystallization', side_effect=freeze),
-        patch('proteus.interior_energetics.common.Interior_t', side_effect=new_interior),
         patch(
             'proteus.atmos_clim.agni.keep_column',
             lambda atmos_o: copy.deepcopy(vars(atmos_o)),
-            create=True,
         ),
         patch(
             'proteus.atmos_clim.agni.restore_column',
             lambda atmos_o, kept: vars(atmos_o).update(kept),
-            create=True,
         ),
         patch('proteus.outgas.fo2_warnings.check_fo2_warnings'),
         patch('proteus.outgas.trapping.run_trapping'),
