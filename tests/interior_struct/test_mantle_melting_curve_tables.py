@@ -40,9 +40,9 @@ def _run(curve, mass=1.0):
     config.planet.temperature_mode = 'liquidus_super'
     config.planet.delta_T_super = 500.0
     zalmoxis = config.interior_struct.zalmoxis
-    zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    for name, value in {**opts.EQUILIBRIUM_NEEDS, 'mantle_melting_curve': curve}.items():
-        setattr(zalmoxis, name, value)
+    zalmoxis.mantle_eos, zalmoxis.liquidus_curve = 'PALEOS-2phase:MgSiO3', 'exact'
+    zalmoxis.melt_heat, zalmoxis.brg_entropy = 'twostate', 'debye893'
+    zalmoxis.mantle_melting_curve = curve
     opts.select_table_options(config, '')
     return config
 

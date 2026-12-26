@@ -83,9 +83,11 @@ MANTLE_MELTING_CURVE = TableOption(
 )
 OPTIONS = (LIQUIDUS_CURVE, BRG_ENTROPY, MELT_HEAT, MANTLE_MELTING_CURVE)  # in key order
 
-# The melt and the solid that have equal Gibbs energies on the equilibrium curve, and the
-# liquidus that repeats this curve in the P-S tables.
+# The run that the equilibrium curve belongs to: the melt and the solid that have equal Gibbs
+# energies on it, a liquidus of the P-S tables that repeats it, and a structure that reads it.
 EQUILIBRIUM_NEEDS = {
+    'interior_struct.module': 'zalmoxis',
+    'mantle_eos': 'PALEOS-2phase:MgSiO3',
     'melt_heat': 'twostate',
     'brg_entropy': 'debye893',
     'liquidus_curve': 'exact',
@@ -312,23 +314,18 @@ def _refuse_curve_without_its_phases(config: Config, values: dict[TableOption, s
     the files of ``melting_dir`` with each other structure."""
     if values.get(MANTLE_MELTING_CURVE, AS_IN_FILE) == AS_IN_FILE:
         return
-    struct = config.interior_struct
-    has = {o.name: value for o, value in values.items()}
+    struct, mantle_eos = config.interior_struct, config.interior_struct.zalmoxis.mantle_eos
+    key = (energetics_eos_key(mantle_eos) or '').removesuffix('-highres')
+    has = {
+        'interior_struct.module': struct.module,
+        'mantle_eos': key if key == EQUILIBRIUM_NEEDS['mantle_eos'] else mantle_eos,
+        **{option.name: value for option, value in values.items()},
+    }
     wrong = {k: has[k] for k, v in EQUILIBRIUM_NEEDS.items() if has.get(k, v) != v}
-    key = energetics_eos_key(struct.zalmoxis.mantle_eos) or ''
-    if key.removesuffix('-highres') != 'PALEOS-2phase:MgSiO3':
-        wrong['mantle_eos'] = struct.zalmoxis.mantle_eos
-    if struct.module != 'zalmoxis':
-        wrong['interior_struct.module'] = struct.module
     if wrong:
-        needs = {
-            'interior_struct.module': 'zalmoxis',
-            'mantle_eos': 'PALEOS-2phase:MgSiO3',
-            **EQUILIBRIUM_NEEDS,
-        }
         needed, held = (
             ', '.join(f'{name} = {value!r}' for name, value in fields.items())
-            for fields in (needs, wrong)
+            for fields in (EQUILIBRIUM_NEEDS, wrong)
         )
         raise RuntimeError(
             f"interior_struct.zalmoxis.mantle_melting_curve = 'equilibrium' needs {needed}; "
