@@ -64,19 +64,16 @@ def check_melting_curve(config: Config, eos_dir: str | None = None) -> None:
 
     P = np.concatenate([TABLE_PRESSURES, JOINTS])
     liquidus, ratio = equilibrium_liquidus(P), config.interior_struct.zalmoxis.mushy_zone_factor
-    scale = config.interior_energetics.paleos_melt_scale
     mantle_eos = config.interior_struct.zalmoxis.mantle_eos
     curves = zalmoxis.load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
     if curves is None:
         raise RuntimeError('The structure has no melting curve of the mantle')
-    for place, (solidus_of, liquidus_of), factor in (
-        ('The structure', curves, 1.0),
-        ('The melt model', adiabat.load_paleos_melting_curves(config), scale),
+    for place, (solidus_of, liquidus_of) in (
+        ('The structure', curves),
+        ('The melt model', adiabat.load_paleos_melting_curves(config)),
     ):
-        _compare(place, P, liquidus_of(P), factor * liquidus, CURVE_TOLERANCE)
-        _compare(
-            f'{place} (solidus)', P, solidus_of(P), factor * ratio * liquidus, CURVE_TOLERANCE
-        )
+        _compare(place, P, liquidus_of(P), liquidus, CURVE_TOLERANCE)
+        _compare(f'{place} (solidus)', P, solidus_of(P), ratio * liquidus, CURVE_TOLERANCE)
     _compare('The rheology', P, rheology_prf.liquidus_temperature(P), liquidus, CURVE_TOLERANCE)
 
     if eos_dir is not None:
