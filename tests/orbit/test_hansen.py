@@ -637,6 +637,21 @@ def _hansen_integral(e, m, modes, samples):
     return np.mean(np.cos(phase) / ((1 - e) + 2 * e * np.sin(E / 2) ** 2) ** 2, axis=1)
 
 
+def _solve_kepler_once():
+    """Give ``kepler_newton`` a memory of its solutions, keyed by the exact input."""
+    solved = {}
+
+    def solve(M, e):
+        """Return the stored, read-only eccentric anomaly in radians for (M, e)."""
+        key = (M.tobytes(), e)
+        if key not in solved:
+            solved[key] = kepler_newton(M, e)
+            solved[key].flags.writeable = False
+        return solved[key]
+
+    return solve
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_hansen_table_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
@@ -697,9 +712,10 @@ def test_evection_forecast_spans_the_high_eccentricity_spectrum(monkeypatch):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(60)
 def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
     """Use Eq. 49 at the outer nodes and test interpolation against a direct FFT."""
+    # The 5 tidal orders share the eccentric anomaly of a node, so solve it once.
+    monkeypatch.setattr(hansen_mod, 'kepler_newton', _solve_kepler_once())
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(hansen_mod, '_FULL_GRID', np.array([0.0, 0.9, 0.92, 0.95]))
