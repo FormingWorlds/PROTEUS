@@ -225,15 +225,15 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `T_magma_clipped` | `1` | 1 where the step clipped a rise of T_magma, else 0 | `interior_energetics/wrapper.py` | always |   |
 | `T_cmb` | `K` | core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
 | `T_cmb_node` | `K` | mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
-| `T_eqm` | `K` | grey radiative equilibrium temperature | `star/wrapper.py` | always | escape, interior_energetics, interior_struct, star |
+| `T_eqm` | `K` | grey radiative equilibrium temperature | `star/wrapper.py` | always | escape, interior_energetics, star |
 | `T_skin` | `K` | grey radiative skin temperature | `star/wrapper.py` | always | atmos_clim |
-| `T_surface_initial` | `K` | self-consistent T_surf from accretion mode | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics |
-| `T_surf_accr` | `K` | surface temperature from accretion energy balance | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
-| `DeltaT_accretion` | `K` | accretion-energy DeltaT contribution | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
-| `DeltaT_adiabat` | `K` | adiabatic DeltaT contribution | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
-| `DeltaT_differentiation` | `K` | core-mantle differentiation DeltaT contribution | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
-| `U_grav_diff` | `J` | gravitational binding energy (differentiated) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
-| `U_grav_undiff` | `J` | gravitational binding energy (undifferentiated) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
+| `T_surface_initial` | `K` | self-consistent T_surf from accretion mode | `interior_energetics/accretion_start.py` | always | interior_energetics |
+| `T_surf_accr` | `K` | surface temperature from accretion energy balance | `interior_energetics/accretion_start.py` | always |   |
+| `DeltaT_accretion` | `K` | accretion-energy DeltaT contribution | `interior_energetics/accretion_start.py` | always | interior_energetics |
+| `DeltaT_adiabat` | `K` | adiabatic DeltaT contribution | `interior_energetics/accretion_start.py` | always |   |
+| `DeltaT_differentiation` | `K` | core-mantle differentiation DeltaT contribution | `interior_energetics/accretion_start.py` | always |   |
+| `U_grav_diff` | `J` | gravitational binding energy (differentiated) | `interior_energetics/accretion_start.py` | always |   |
+| `U_grav_undiff` | `J` | gravitational binding energy (undifferentiated) | `interior_energetics/accretion_start.py` | always |   |
 
 ### Planet energy fluxes
 

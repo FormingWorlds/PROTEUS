@@ -409,7 +409,9 @@ class Planet:
             tcmb_init) anchor into a target entropy via PALEOS-2phase
             lookup, then hands that S to the interior solver as if it
             were the isentropic IC.
-        'accretion': White & Li (2025)[^cite-white2025] parameterization.
+        'accretion': the retained heat of accretion and core formation, after
+            White & Li (2025)[^cite-white2025], warms and melts the planet from
+            the temperature of star light (Zalmoxis structure and PALEOS mantle).
         'isentropic': set the initial specific entropy directly via
             ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the
             CHILI intercomparison protocol). The interior solver maps the
@@ -435,9 +437,10 @@ class Planet:
         temperature of the dummy and boundary energetics, the floor of their full
         re-melt after a giant impact (a partial one moves the share f of the way to
         it), and the temperature of the initial flux
-        guess when interior_energetics.flux_guess < 0. Its other uses depend on
-        temperature_mode; the How-to page on initial thermal conditions lists
-        them per mode.
+        guess when interior_energetics.flux_guess < 0. With temperature_mode
+        'accretion' the computed surface temperature takes the first 2 uses. Its
+        other uses depend on temperature_mode; the How-to page on initial thermal
+        conditions lists them per mode.
     tcmb_init: float
         Initial core-mantle boundary temperature [K] (adiabatic_from_cmb).
         The mantle adiabat is anchored at this temperature at P = P_cmb
