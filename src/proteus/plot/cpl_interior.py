@@ -113,7 +113,7 @@ def plot_interior(
             yy = ds['phi_s'][:] if _is_entropy else ds['phi_b'][:]
         elif module == 'spider':
             yy = ds.get_dict_values(['data', 'phi_b'])
-        yy *= 100.0  # convert to percentage
+        yy = 100.0 * np.array(yy)  # percent; a new array, the snapshot is used again
         axs[1].plot(yy[MASK_SO], xx_pres[MASK_SO], ls='solid', c=color, lw=lw)
         axs[1].plot(yy[MASK_MI], xx_pres[MASK_MI], ls='dashed', c=color, lw=lw)
         axs[1].plot(yy[MASK_ME], xx_pres[MASK_ME], ls='dotted', c=color, lw=lw)

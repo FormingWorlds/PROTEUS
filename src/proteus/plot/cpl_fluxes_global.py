@@ -30,14 +30,15 @@ def plot_fluxes_global(
     log.info('Plot global fluxes')
 
     F_net = np.array(hf_crop['F_atm'])
+    F_sct = np.array(hf_crop['F_sct'])
     F_asf = (
         np.array(hf_crop['F_ins'])
         * config.orbit.s0_factor
         * (1.0 - np.array(hf_crop['albedo_pl']))
         * np.cos(config.orbit.zenith_angle * np.pi / 180.0)
-    )
+    ) - F_sct
     F_olr = np.array(hf_crop['F_olr'])
-    F_upw = np.array(hf_crop['F_olr']) + np.array(hf_crop['F_sct'])
+    F_upw = F_olr + F_sct
     F_int = np.array(hf_crop['F_int'])
     F_tidal = np.array(hf_crop['F_tidal'])
     F_radio = np.array(hf_crop['F_radio'])

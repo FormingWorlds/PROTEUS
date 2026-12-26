@@ -87,7 +87,7 @@ def plot_global(
         * config.orbit.s0_factor
         * (1.0 - hf['albedo_pl'])
         * np.cos(config.orbit.zenith_angle * np.pi / 180.0)
-    )
+    ) - np.array(hf['F_sct'])
 
     #    Volatile parameters (keys=vols, vals=quantites_over_time)
     vol_present = {}  # Is present ever? (true/false)
@@ -244,8 +244,9 @@ def plot_global(
     ax_cl.set_ylim(min(1000.0, min_temp - 25), max(3500.0, max_temp + 25))
 
     # PLOT ax_bl
-    ax_bl.axhline(
-        y=config.interior_struct.core_frac,
+    ax_bl.plot(
+        hf['Time'],
+        hf['R_core'] / hf['R_int'],
         ls='dashed',
         lw=lw * 1.5,
         alpha=al,

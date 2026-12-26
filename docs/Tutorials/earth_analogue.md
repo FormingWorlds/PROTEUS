@@ -174,7 +174,7 @@ proteus plot -c input/tutorials/tutorial_earth.toml all
   (b) Surface partial pressures: at the start of the time axis the total surface pressure (dashed) is ~140 bar and O<sub>2</sub> (yellow-green, ~52 bar) is the largest species; O<sub>2</sub> collapses within the first ~2 &times; 10<sup>4</sup> yr as the surface cools. CO<sub>2</sub> (orange) holds ~39-63 bar; H<sub>2</sub>O (blue) rises from ~4 bar to ~290 bar as it exsolves during solidification. CO (gold) falls from ~39 bar to ~15 bar and H<sub>2</sub> (green) rises from ~0.4 bar to ~31 bar.
   (c) Surface temperature (solid) declining from ~3000 K to ~1740 K at termination; the magma temperature (dashed orange) starts near 4100 K on this axis.
   (d) Surface gas mole fractions: O<sub>2</sub> (yellow-green) is the largest species at the start of the axis (~37%) and collapses. CO (gold) peaks near 39% at ~7 &times; 10<sup>3</sup> yr. CO<sub>2</sub> (orange) is the largest species from ~2 &times; 10<sup>3</sup> yr and peaks near 61% at ~7 &times; 10<sup>4</sup> yr. H<sub>2</sub>O (blue) overtakes CO<sub>2</sub> around 9 &times; 10<sup>5</sup> yr and reaches ~77%.
-  (e) Mantle evolution: the dashed purple line marks the core mass fraction (0.325); the rheological front (orange) stays at the core-mantle boundary in radius (~0.48 of the planet radius, above the mass-fraction reference) until ~3 &times; 10<sup>5</sup> yr, when the global melt fraction is ~0.5, and then moves outward to ~0.97 of the planet radius by 10<sup>6</sup> yr; the global melt fraction (dotted) decreases from 1.0 to 0.05.
+  (e) Mantle evolution: in this figure the dashed purple line is at the core mass fraction (0.325), while the plot of your own run draws it at the core radius (~0.48 of the planet radius); the rheological front (orange) stays at the core-mantle boundary until ~3 &times; 10<sup>5</sup> yr, when the global melt fraction is ~0.5, and then moves outward to ~0.97 of the planet radius by 10<sup>6</sup> yr; the global melt fraction (dotted) decreases from 1.0 to 0.05.
   (f) Volatile partitioning into the interior: H<sub>2</sub>O (blue) starts almost fully dissolved in the melt (~99.6%) and falls to ~45% at the &Phi; = 5% termination, the residual melt still retaining much of the water. CO<sub>2</sub> (orange) is far less soluble, starting at ~15% interior and dropping to ~0.5%.</figcaption>
 </figure>
 
@@ -188,7 +188,8 @@ year, before the axis of (a) starts. Radiogenic heating (magenta) provides a con
 baseline, negligible compared to the interior cooling flux. The absorbed
 stellar flux (ASF, dashed blue) is ~226 W m$^{-2}$ at 1 AU
 (instellation F$_\mathrm{ins}$ $\approx$ 1005 W m$^{-2}$ at 50 Myr,
-reduced by the geometry factor, Bond albedo, and zenith angle).
+reduced by the geometry factor, Bond albedo, and zenith angle, and by
+the light that the column reflects, at most ~1 % here).
 
 The surface temperature (c, solid) decreases from ~3100 K to
 ~1740 K at termination over ~2.5 Myr; the magma temperature (dashed

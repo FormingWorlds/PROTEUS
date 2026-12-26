@@ -750,7 +750,8 @@
       "consumers": [
         "interior_energetics",
         "interior_struct",
-        "main loop"
+        "main loop",
+        "plot"
       ],
       "consumers_possible": []
     },

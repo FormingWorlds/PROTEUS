@@ -185,7 +185,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_int` | `kg` | interior mass | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_clim, interior_energetics, interior_struct, orbit, outgas, utils |
 | `M_planet` | `kg` | total planet wet+dry mass | `interior_energetics/wrapper.py` | always | accretion, atmos_clim, escape, interior_energetics, interior_struct, orbit, plot, utils |
 | `M_vaps` | `kg` | vapourised rock mass, including the vapourised oxygen | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lavatmos.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
-| `R_core` | `m` | core radius | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, main loop |
+| `R_core` | `m` | core radius | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, main loop, plot |
 | `C_int` | `kg m2` | principal moment of inertia of planet | `interior_energetics/common.py`<br>`orbit/common.py` | always | orbit |
 | `R_solvus` | `m` | solvus radius for global_miscibility mode | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, main loop |
 | `P_solvus` | `Pa` | solvus pressure for global_miscibility mode | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_struct, main loop |
@@ -1472,7 +1472,7 @@ PROTEUS generates diagnostic plots at intervals controlled by
 
 | Plot file | Content |
 |-----------|---------|
-| `plot_global` | Multi-panel overview: temperatures, fluxes, melt fraction, pressures |
+| `plot_global` | Multi-panel overview: temperatures, fluxes, melt fraction, pressures. ASF is the stellar flux that enters the column less the flux that it reflects (`F_sct`); the core-mantle boundary is at `R_core / R_int` |
 | `plot_escape` | Escape rates by element, surface pressure, XUV flux |
 | `plot_saturated` | Condensate activity, condensed column density and estimated layer thickness, magma temperature and melt fraction (atmodeller with condensates) |
 | `plot_interior` | Mantle temperature, viscosity, heat flux, melt fraction profiles |
@@ -1481,7 +1481,7 @@ PROTEUS generates diagnostic plots at intervals controlled by
 | `plot_atmosphere` | Atmospheric T(p) profiles at selected snapshots |
 | `plot_atmosphere_cbar` | Atmospheric profiles with continuous time colorbar |
 | `plot_emission` | Emission spectra at selected snapshots |
-| `plot_fluxes_global` | Time evolution of all energy flux components |
+| `plot_fluxes_global` | Time evolution of all energy flux components, with ASF as in `plot_global` |
 | `plot_fluxes_atmosphere` | Net, upwelling, downwelling radiative fluxes |
 | `plot_bolometry` | TOA bolometric flux evolution |
 | `plot_sflux` | Stellar flux spectrum evolution (colorbar) |

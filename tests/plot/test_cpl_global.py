@@ -310,7 +310,7 @@ def test_plot_global_text_boxes_do_not_collide(draw_real, tmp_path, logt, rc, n_
     ]
     # Curves under each legend at its best place in this helpfile, as measured: lines
     # that cross the whole panel leave the mantle and the one-column gas legend no free place.
-    bounds = (0, (1 if logt else 0) + (1 if rc else 0), {1: 0, 6: 2, 7: 0}[n_gases])
+    bounds = (0, 2 if rc else 0, {1: 0, 6: 2, 7: 0}[n_gases])
     # Alignment of every x tick label in view of the bottom row, left to right.
     aligned = [
         [
