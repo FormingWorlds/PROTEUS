@@ -47,7 +47,7 @@ Weather models use the same idea, because their radiation code is too slow to ru
 
 ## Where does the slope come from?
 
-The slope answers one question: how much does the net flux change when the magma is 1 K hotter and the gas stays the same?
+How much does the net flux change when the magma is 1 K hotter and the gas stays the same?
 
 AGNI finds the temperatures of the atmosphere column, including $T_\mathrm{surf}$, with Newton's method. It has one equation for each temperature: a difference of fluxes that must be zero. The method uses the matrix $J$ of the derivatives of these differences with respect to the temperatures. PROTEUS computes $J$ again at the solution.
 
@@ -78,6 +78,14 @@ The first step after a row with the held loss also takes the black body. A slope
 - **A row that [takes the fluxes of the last converged solve](coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance)** also takes its slope and reference temperature. The 3 numbers always belong together.
 
 PROTEUS checks the heat of each step that follows the surface. It sums $F(t)$ over the internal steps of the solver, with the temperatures that the solver reports. It compares this mean with `F_int`. The run stops with status 21 if they differ by more than 10$^{-6}$ of the largest flux in the step.
+
+## Why can the heat loss stay near zero for a long time?
+
+Suppose a planet suddenly absorbs more light than it radiates. Heat now flows into the mantle, and the top cell of the mantle becomes hotter than the magma below it. Hot magma on top does not sink, so the magma stops to mix. Conduction alone carries almost nothing. `F_int` goes to nearly 0.
+
+The heat from deeper in the mantle still arrives at the bottom of the molten layer. It melts more rock there and warms the layer. When the layer is as hot as the top cell, it mixes again. The heat loss then rises until it equals the heat from below.
+
+In a coupled run, 200 W m$^{-2}$ of extra light stopped the mixing in a molten layer of 80 km. The pause lasted 3600 yr. With `"follow"` the magma temperature moved by 0.3 K during the pause. With the held loss and steps of 10 yr it jumped by 60 K from row to row, and the mantle lost about 460 W m$^{-2}$ on average over 1500 yr instead of nearly nothing. So a swing is more than noise: it cools the planet too fast.
 
 ## Which parts of the time step change?
 

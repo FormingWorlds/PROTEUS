@@ -117,7 +117,7 @@ If `F_atm` and `T_surf` jump up and down from row to row, the time step can be l
     surface_flux_law = "follow"
 ```
 
-With the held loss, shorten the steps with `params.dt.maximum`. A thin molten layer on top of a mush answers in about 10 yr. In a coupled run with such a layer, steps of 50 yr still swung and steps of 10 yr did not.
+With the held loss, shorten the steps with `params.dt.maximum`. A thin molten layer on top of a mush answers in about 10 yr. In a coupled run with such a layer, steps of 50 yr still swung and steps of 10 yr did not. A planet that gains heat needs even shorter steps: the top cell of the mantle then [no longer mixes with the magma below](../Explanations/surface_heat_loss.md#why-can-the-heat-loss-stay-near-zero-for-a-long-time) and answers alone. A cell of 1 km answers in about 3 yr, and steps of 10 yr swung.
 
 ## General tips
 
