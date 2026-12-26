@@ -584,6 +584,7 @@ def test_cvode_factory_site_delegates_to_the_shared_jax_builder(tmp_path):
     """
     config = _make_full_config()
     config.interior_energetics.aragog.backend = 'jax'
+    config.interior_energetics.const_properties = False
     interior_o = _make_runner_interior_o(spider_eos_dir=str(tmp_path))
 
     with (
@@ -615,6 +616,7 @@ def test_cvode_factory_stops_on_jax_params_in_another_buoyancy(tmp_path, monkeyp
     monkeypatch.delenv('PROTEUS_CI_NIGHTLY', raising=False)
     config = _make_full_config(separation_buoyancy='solid')
     config.interior_energetics.aragog.backend = 'jax'
+    config.interior_energetics.const_properties = False
     interior_o = _make_runner_interior_o(spider_eos_dir=str(tmp_path))
     with (
         patch(
@@ -640,6 +642,7 @@ def test_cvode_factory_reads_the_setup_solver_fallback_tables(tmp_path, spider_e
     """
     config = _make_full_config()
     config.interior_energetics.aragog.backend = 'jax'
+    config.interior_energetics.const_properties = False
     eos_dir = str(tmp_path / spider_eos_dir) if spider_eos_dir else ''
     interior_o = _make_runner_interior_o(spider_eos_dir=eos_dir)
 
@@ -679,6 +682,7 @@ def test_cvode_factory_reads_live_spider_eos_dir_on_each_call(tmp_path):
     """
     config = _make_full_config()
     config.interior_energetics.aragog.backend = 'jax'
+    config.interior_energetics.const_properties = False
     dir1 = tmp_path / 'eos_initial'
     dir2 = tmp_path / 'eos_regenerated'
     dir1.mkdir()
@@ -818,6 +822,7 @@ def test_cvode_factory_builds_the_lid_parameters_at_each_call(tmp_path, lid):
     without the lid it passes ``lid_params=None``."""
     config = _make_full_config()
     config.interior_energetics.aragog.backend = 'jax'
+    config.interior_energetics.const_properties = False
     interior_o = _make_runner_interior_o(spider_eos_dir=str(tmp_path))
     solver = interior_o.aragog_solver
     solver._lid_on = lid
