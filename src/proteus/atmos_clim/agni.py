@@ -1085,6 +1085,8 @@ def restore_column(atmos_o: Atmos_t, kept: dict) -> None:
     holds only their addresses, and :func:`deallocate_atmos` can have freed them since.
     """
     atmos = atmos_o._atm
+    if kept['_atm'].transparent:  # its opacity switches are in the SOCRATES objects
+        jl.AGNI.atmosphere.make_transparent_b(atmos)
     jl.seval(_COPY_FIELDS)(kept['_atm'], atmos)
     vars(atmos_o).update(kept, _atm=atmos)
 
