@@ -14,10 +14,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from calliope.oxygen_fugacity import OxygenFugacity
+from calliope.oxygen_fugacity import FO2_MODELS, OxygenFugacity
 from scipy.constants import gravitational_constant as G
 
-from proteus.interior_chem.redox import IW_BUFFER
 from tests.outgas._atmodeller_fake import FakeModel, element_totals, molar_mass, solved
 from tests.outgas._atmodeller_fake import make_config as _config
 from tests.outgas._atmodeller_fake import make_row as _row
@@ -36,7 +35,7 @@ from proteus.outgas.fo2_warnings import BUFFER_T_RANGE_K  # noqa: E402
 from proteus.utils.constants import gas_list, noble_gases  # noqa: E402
 from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 
-_IW = OxygenFugacity(IW_BUFFER)
+_IW = OxygenFugacity('sastre27')
 
 
 def _h_output(T: float, log10_fO2: float, **kw):
@@ -72,6 +71,45 @@ def test_user_constant_below_1000_k_takes_atmodeller_own_iw(T, gap):
     got = _o2_log10_fugacity(_config('user_constant', shift=2.0), {}, T)
     assert got == _own_iw(T, 2.0)
     assert got - _IW(T, 2.0) == pytest.approx(gap, abs=1e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+@pytest.mark.parametrize('T', [700.0, 999.99, 1000.0, 2500.0, 4000.0])
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+def test_the_fo2_target_takes_the_iw_buffer_of_the_config(source, T, buffer):
+    """The target is ``outgas.iw_buffer`` plus the offset. fischer and oneill hold at every
+    temperature; under user_constant below 1000 K sastre27 and hirschmann, the same fit at
+    1 bar, give way to atmodeller's own buffer."""
+    config = _config(source, shift=2.0)
+    config.outgas.iw_buffer = buffer
+    got = _o2_log10_fugacity(config, {'fO2_shift_IW_mantle': -1.7}, T)
+    offset = 2.0 if source == 'user_constant' else -1.7
+    same_fit = buffer in ('sastre27', 'hirschmann')
+    own = source == 'user_constant' and T < 1000.0 and same_fit
+    assert got == (_own_iw(T, offset) if own else OxygenFugacity(buffer)(T, offset))
+    assert same_fit or got not in (_own_iw(T, offset), _IW(T, offset))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+@pytest.mark.parametrize('source, T', [('from_O_budget', 2500.0), ('user_constant', 900.0)])
+def test_the_offset_column_takes_the_iw_buffer_of_the_config(source, T, buffer):
+    """The derived offset plus ``outgas.iw_buffer`` is the O2 activity of the solve. The O
+    budget gives IW+0.63 here, and the configured offset is 2. Under user_constant at 900 K
+    fischer and oneill hold the configured offset, so the seeded value stays (a sentinel of 7),
+    while the other two are solved with atmodeller's own buffer."""
+    config = _config(source)
+    config.outgas.iw_buffer, config.outgas.T_floor = buffer, 700.0
+    iw = OxygenFugacity(buffer)
+    own = source == 'user_constant' and buffer in ('sastre27', 'hirschmann')
+    log10_fO2 = _own_iw(T, 2.0) if own else iw(T, 0.63 if source == 'from_O_budget' else 2.0)
+    out = _h_output(T, log10_fO2)
+    row = _row(T, **element_totals(out)) | {'fO2_shift_IW_derived': 7.0}
+    _run(config, row, FakeModel(out))
+    expected = log10_fO2 - iw(T) if source == 'from_O_budget' or own else 7.0
+    assert row['fO2_shift_IW_derived'] == pytest.approx(expected, abs=1e-12)
+    assert np.log10(row['O2_bar']) == pytest.approx(log10_fO2, abs=1e-9)
 
 
 _NON_FINITE = (float('nan'), float('inf'), float('-inf'))
@@ -660,7 +698,7 @@ def test_a_negative_written_value_raises(value):
 def test_the_own_buffer_switch_is_the_lower_bound_of_the_buffer_warning():
     """The cold warning describes the rows below its lower bound as rows on atmodeller's own
     buffer, so the target must switch from CALLIOPE's to atmodeller's buffer exactly there."""
-    lo = BUFFER_T_RANGE_K['atmodeller'][0]
+    lo = BUFFER_T_RANGE_K['sastre27'][0]
     below = float(np.nextafter(lo, 0.0))
     config = _config('user_constant')
     assert _o2_log10_fugacity(config, {}, lo) == pytest.approx(_IW(lo, 2.0), abs=1e-12)

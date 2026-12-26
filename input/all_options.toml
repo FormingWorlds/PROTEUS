@@ -637,6 +637,7 @@ config_version = "3.4"
 [outgas]
     module                    = "calliope"   # calliope | atmodeller | dummy
     fO2_shift_IW              = 2            # redox state, offset from IW [log10 units]
+    iw_buffer                 = "sastre27"   # iron-wüstite buffer of every IW offset: sastre27 | hirschmann | fischer | oneill
     mass_thresh               = 1e16         # minimum volatile mass threshold [kg]
     h2_binodal                = false        # H2 binodal partitioning; true is rejected at config load (not production ready)
     vapourise                 = false        # include rock vapour species
@@ -731,7 +732,6 @@ config_version = "3.4"
         melt_comp_name        = "BSE_palm"   # melt composition file name (no extension)
         P_melt                = 0.01         # pressure for melt activities [bar]
         xatol                 = 1e-5         # absolute tolerance on LavAtmos' fO2 solve
-        fO2_buffer_model      = "oneill"     # IW buffer used for LavAtmos' fO2 solve
 
     [outgas.lid_seal]                        # volatiles held under a closed crust (requires aragog)
         enabled               = false        # seal the melt inventory when a crust closes

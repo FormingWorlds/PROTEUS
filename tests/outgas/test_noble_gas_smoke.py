@@ -47,6 +47,7 @@ def _base_ddict():
         'gravity': 9.81,
         'radius': 6.37e6,
         'fO2_shift_IW': 0.0,
+        'fO2_model': 'sastre27',
         'hydrogen_earth_oceans': 1.0,
         'CH_ratio': 0.1,
         'nitrogen_ppmw': 2.0,

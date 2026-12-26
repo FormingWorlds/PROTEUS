@@ -3877,8 +3877,8 @@
     },
     {
       "name": "fO2_shift_IW_derived",
-      "unit": "log10 bar",
-      "description": "offset of the fO2 from the CALLIOPE IW buffer",
+      "unit": "dex",
+      "description": "offset of the fO2 from outgas.iw_buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -3948,8 +3948,8 @@
     },
     {
       "name": "fO2_vapourise_shift_IW_derived",
-      "unit": "log10 bar",
-      "description": "rock-vapour IW offset",
+      "unit": "dex",
+      "description": "offset of the rock-vapour fO2 from outgas.iw_buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4079,7 +4079,7 @@
     },
     {
       "name": "fO2_shift_IW_mantle",
-      "unit": "log10 bar",
+      "unit": "dex",
       "description": "tracked-melt-redox surface Delta-IW",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",

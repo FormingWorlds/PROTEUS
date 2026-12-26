@@ -481,3 +481,20 @@ def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, 
         assert config.outgas.module == 'dummy'
     else:
         assert config.planet.volatile_mode == 'gas_prs'
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.4'])
+def test_the_old_buffer_key_is_removed_and_the_file_loads_without_a_warning(
+    tmp_path, version, recwarn
+):
+    """``outgas.lavatmos.fO2_buffer_model`` has no effect: the tool removes it, keeps the rest of
+    the table, and the loader then has nothing to warn about."""
+    lava = '[outgas.lavatmos]\n    xatol = 2e-5  # kept\n    fO2_buffer_model = "fischer"\n'
+    src = _write(tmp_path, f'config_version = "{version}"\n{lava}')
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    assert 'fO2_buffer_model' not in out.read_text() and '# kept' in out.read_text()
+    cfg = read_config_object(out)
+    assert cfg.outgas.lavatmos.xatol == pytest.approx(2e-5, rel=1e-12)
+    assert cfg.outgas.iw_buffer == 'sastre27'
+    assert not [w for w in recwarn if 'buffer' in str(w.message)]

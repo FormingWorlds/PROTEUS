@@ -22,8 +22,6 @@ import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 
-from proteus.interior_chem.redox import IW_BUFFER
-
 pytest.importorskip('atmodeller')
 pytest.importorskip('hypothesis')
 
@@ -44,7 +42,7 @@ from tests.outgas._atmodeller_fake import (  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-_IW = OxygenFugacity(IW_BUFFER)
+_IW = OxygenFugacity('sastre27')
 _T = 1800.0
 
 

@@ -17,7 +17,6 @@ from calliope.solve import (
     get_target_from_pressures,
 )
 
-from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
 from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.constants import (
@@ -84,6 +83,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
         solvevol_inp['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_mantle'])
     else:
         solvevol_inp['fO2_shift_IW'] = config.outgas.fO2_shift_IW
+    solvevol_inp['fO2_model'] = config.outgas.iw_buffer
 
     # Volatile inventory
     for s in vol_list:
@@ -496,7 +496,6 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
                 random_seed=RANDOM_SEED,
                 print_result=False,
                 opt_solver=False,
-                fO2_model=IW_BUFFER,
             )
         else:
             # equilibrium_atmosphere takes no seed and draws from the global stream.
@@ -513,7 +512,6 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
                 p_guess_max=config.outgas.calliope.p_guess_max,
                 print_result=False,
                 opt_solver=False,
-                fO2_model=IW_BUFFER,
             )
     finally:
         np.random.set_state(state)

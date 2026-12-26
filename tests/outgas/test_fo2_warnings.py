@@ -31,9 +31,7 @@ pytest.importorskip('hypothesis')
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from proteus.outgas import fo2_warnings
 from proteus.outgas.fo2_warnings import (
-    BUFFER_T_RANGE_K,
     O_RISE_WARN_FRAC,
     check_fo2_warnings,
 )
@@ -48,14 +46,6 @@ O0 = 1.6e23  # kg, derived O at the first row
 QUICK = Path(__file__).parents[2] / 'input' / 'minimal_quick.toml'
 
 
-@pytest.fixture(autouse=True)
-def _fresh_calliope_default():
-    """Each test reads the CALLIOPE default buffer again."""
-    fo2_warnings._calliope_default_buffer.cache_clear()
-    yield
-    fo2_warnings._calliope_default_buffer.cache_clear()
-
-
 def _config(
     module='calliope',
     source='user_constant',
@@ -64,10 +54,15 @@ def _config(
     T_floor=700.0,
     update=1e9,
     accretion=None,
+    buffer='sastre27',
 ):
     return SimpleNamespace(
         outgas=SimpleNamespace(
-            module=module, T_floor=T_floor, fO2_shift_IW=2.0, mass_thresh=1e16
+            module=module,
+            T_floor=T_floor,
+            fO2_shift_IW=2.0,
+            iw_buffer=buffer,
+            mass_thresh=1e16,
         ),
         planet=SimpleNamespace(fO2_source=source),
         accretion=SimpleNamespace(module=accretion),
@@ -336,13 +331,46 @@ def test_baseline_is_the_first_finite_row_and_a_gap_row_keeps_the_crossing(caplo
 )
 def test_buffer_warning_at_the_range_edges(caplog, module, T, n):
     """The buffer warns outside 1000-3000 K for both modules; the edges are inside."""
-    assert BUFFER_T_RANGE_K[module][1] == pytest.approx(3000.0, rel=0)
     _, n_t = _run(_config(module=module), _rows([0.0, 0.0], T=[2000.0, T]), caplog)
     assert n_t == n
     if n:
         assert 'Hirschmann (2021, GCA 313, 74)' in caplog.text
         assert f'{max(T, 700.0):.1f} K' in caplog.text
         assert '1000-3000 K' in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+@pytest.mark.parametrize(
+    ('T', 'n'), [(2500.0, 0), (2500.1, 1), (1000.0, 0), (999.9, 1)], ids=lambda v: str(v)
+)
+def test_the_fischer_buffer_warns_outside_its_own_range(caplog, module, T, n):
+    """fischer is a fit of solid FeO from 1000 to 2500 K (Fischer et al. 2011, Table S2). It
+    holds in the atmodeller solve below 1000 K too, so the solve fO2 is the extrapolated one."""
+    config = _config(module=module, buffer='fischer')
+    assert _run(config, _rows([0.0, 0.0], T=[2000.0, T]), caplog)[1] == n
+    assert ('1000-2500 K of Fischer et al. (2011' in caplog.text) is bool(n)
+    assert ('Table S2, for solid FeO' in caplog.text) is bool(n)
+    assert (f'IW buffer of {module} is evaluated at {T} K' in caplog.text) is bool(n)
+    assert (_FIXED in caplog.text) is bool(n)
+    assert 'Hirschmann' not in caplog.text and 'Pownceby' not in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+def test_the_oneill_buffer_warns_once_that_it_has_no_range(caplog, module):
+    """Table 6 of O'Neill & Eggins (2002) is for liquid FeO and states no temperature range:
+    the first outgassed row says so, inside or outside the range of the other buffers, and no
+    later row does. The O seed has no range to leave either."""
+    rows = _rows([0.0] * 4, T=[2000.0, 2000.0, 800.0, 3500.0], called=[0.0, 1.0, 1.0, 1.0])
+    rows = rows.assign(T_O_seed=3500.0)
+    config = _config(module=module, buffer='oneill')
+    assert _run(config, rows.iloc[:1], caplog)[1] == 0
+    assert "O'Neill" not in caplog.text
+    assert _run(config, rows, caplog)[1] == 0
+    assert caplog.text.count("O'Neill & Eggins (2002, Chem. Geol. 186, 151), Table 6") == 1
+    assert 'liquid FeO' in caplog.text and 'no temperature range' in caplog.text
+    assert 'The O seed is made' not in caplog.text
 
 
 @pytest.mark.physics_invariant
@@ -370,19 +398,16 @@ def test_buffer_warning_counts_only_rows_that_ran_an_outgassing_call(caplog):
 
 
 @pytest.mark.physics_invariant
-def test_buffer_warning_needs_the_hirschmann_default_of_calliope(caplog, monkeypatch):
-    """A CALLIOPE whose default buffer is Fischer (2011) has no stated range: no buffer warning."""
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+def test_the_library_default_does_not_change_the_buffer_warnings(caplog, monkeypatch, module):
+    """The solves name their buffer: a CALLIOPE with Fischer (2011) as its default still warns
+    for a row and for an O seed at 3500 K."""
     import calliope.oxygen_fugacity as fug
 
     monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
-    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 0
-    assert (
-        _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
-        == 1
-    )
-    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'hirschmann')
-    fo2_warnings._calliope_default_buffer.cache_clear()
-    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 1
+    rows = _rows([0.0, 0.0], T=[2000.0, 3500.0]).assign(T_O_seed=3500.0)
+    assert _run(_config(module=module), rows, caplog)[1] == 1
+    assert caplog.text.count('The O seed is made') == 1
 
 
 _FIXED = 'its fO2 there is an extrapolation'
@@ -431,13 +456,14 @@ def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, sou
         ('calliope', float('nan'), None),
     ],
 )
+@pytest.mark.parametrize('buffer', ['sastre27', 'hirschmann'])
 def test_a_seed_outside_its_buffer_data_warns_once_at_the_first_row(
-    caplog, module, T_seed, named
+    caplog, module, T_seed, named, buffer
 ):
     """The O seed warns on its own, whatever the row temperature; below 1000 K atmodeller seeds
     at its own buffer, with data from 833 K. A seed of 0 K or NaN is none."""
     hf = _rows([0.0] * 3, T=2000.0).assign(T_O_seed=T_seed)
-    config = _config(module=module, source='from_O_budget')
+    config = _config(module=module, source='from_O_budget', buffer=buffer)
     assert _run(config, hf.iloc[:1], caplog)[1] == 0
     first = [m for m in caplog.messages if 'The O seed is made' in m]
     assert len(first) == (named is not None) and (named is None or named in first[0])
@@ -445,20 +471,18 @@ def test_a_seed_outside_its_buffer_data_warns_once_at_the_first_row(
     assert [m for m in caplog.messages if 'The O seed is made' in m] == first
 
 
-@pytest.mark.physics_invariant
-def test_calliope_without_a_named_default_buffer_skips_the_check_with_one_line(
-    caplog, monkeypatch
-):
-    """A CALLIOPE that names no DEFAULT_FO2_MODEL logs one line for the run and no buffer warning."""
-    import calliope.oxygen_fugacity as fug
-
-    monkeypatch.delattr(fug, 'DEFAULT_FO2_MODEL')
-    assert _run(_config(), _rows([0.0] * 3, T=[3500.0, 3600.0, 800.0]), caplog)[1] == 0
-    assert caplog.text.count('names no DEFAULT_FO2_MODEL') == 1
-    assert (
-        _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
-        == 1
-    )
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+@pytest.mark.parametrize('T_seed, n', [(999.9, 1), (1000.0, 0), (2500.0, 0), (2500.1, 1)])
+def test_a_fischer_seed_warns_outside_the_range_of_fischer(caplog, module, T_seed, n):
+    """With fischer both modules seed at that buffer at every temperature, so the seed warns
+    outside 1000-2500 K and the 833 K of atmodeller's own buffer does not count."""
+    hf = _rows([0.0, 0.0], T=2000.0).assign(T_O_seed=T_seed)
+    config = _config(module=module, source='from_O_budget', buffer='fischer')
+    assert _run(config, hf.iloc[:1], caplog)[1] == 0
+    _run(config, hf, caplog)
+    seeds = [m for m in caplog.messages if 'The O seed is made' in m]
+    assert len(seeds) == n
+    assert all(f'{T_seed} K, outside 1000-2500 K' in m for m in seeds)
 
 
 @pytest.mark.physics_invariant

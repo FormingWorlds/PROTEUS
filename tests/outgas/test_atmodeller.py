@@ -20,7 +20,6 @@ import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 
 from proteus.escape.wrapper import calc_new_elements
-from proteus.interior_chem.redox import IW_BUFFER
 from proteus.utils.constants import (
     condensate_conductivity,
     condensate_density,
@@ -45,7 +44,7 @@ from tests.outgas._atmodeller_fake import (
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
-_IW = OxygenFugacity(IW_BUFFER)
+_IW = OxygenFugacity('sastre27')
 _T = 2200.0
 
 

@@ -84,14 +84,14 @@ _WEIGHTS = {
     e: {s: element_masses_from_species({s: 1.0}).get(e, 0.0) for s in SEALED_SPECIES}
     for e in SEALED_ELEMENTS
 }
-# The solubility laws of the CALLIOPE solve, with its arguments [ppmw].
+# The solubility laws of the CALLIOPE solve, with its arguments [ppmw]. The S2 law needs
+# outgas.iw_buffer, so equilibrium_fractions adds it.
 _LAW = {
     'H2O': SolubilityH2O(),
     'CO2': SolubilityCO2(),
     'CO': SolubilityCO(),
     'CH4': SolubilityCH4(),
     'N2': SolubilityN2('dasgupta'),
-    'S2': SolubilityS2(),
     **{g: SolubilityNobleGas(g) for g in noble_gases},
 }
 # S2 pressure [bar] below which the S2 law is continued by its square root in pressure.
@@ -398,11 +398,12 @@ def equilibrium_fractions(
         return x
     args = {'CO2': (temp,), 'CO': (p_tot,), 'CH4': (p_tot,), 'N2': (p_tot, temp, fo2_shift)}
     args['S2'] = (temp, fo2_shift)
+    laws = _LAW | {'S2': SolubilityS2(fO2_model=config.outgas.iw_buffer)}
     for s in soluble_gases:  # every law is 0 at p = 0, where the CO law warns
         p = bar[s]
         if calliope.is_included(s) and p > 0.0:
             q = max(p, S2_CUTOFF) if s == 'S2' else p
-            x[s] = 1e-6 * float(_LAW[s](q, *args.get(s, ()))) * np.sqrt(p / q)
+            x[s] = 1e-6 * float(laws[s](q, *args.get(s, ()))) * np.sqrt(p / q)
     return x
 
 

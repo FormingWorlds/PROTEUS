@@ -72,6 +72,7 @@ def _set_explicit_oxygen_request(p, tmp_path):
     p.config_path = tmp_path / 'request.toml'
     p.config_path.write_text(
         'planet.fO2_source = "user_constant"\nplanet.elements.O_mode = "ic_chemistry"\n'
+        'outgas.iw_buffer = "sastre27"\n'
     )
 
 
@@ -95,6 +96,7 @@ def _make_proteus_instance(
     config.interior_struct.eos_dir = 'WolfBower2018_MgSiO3'
     config.orbit.module = None
     config.accretion.module = None
+    config.outgas.iw_buffer = 'sastre27'
     # Attributes used during start() setup
     config.params.out.logging = 'WARNING'
     config.params.stop.iters.minimum = 10
@@ -798,6 +800,44 @@ def test_a_resume_that_changes_the_separation_law_stops_before_init_coupler_is_w
 
 
 @pytest.mark.unit
+def test_a_resume_with_another_iw_buffer_stops_before_the_star(tmp_path):
+    """A resume with the recorded `outgas.iw_buffer` reaches the star. One with another buffer
+    names the recorded buffer and leaves the record and the status of the run as they are."""
+    p = _make_proteus_instance(tmp_path)
+    record = tmp_path / 'init_coupler.toml'
+    stored_text = 'outgas.iw_buffer = "sastre27"\n' + record.read_text()
+    record.write_text(stored_text)
+    assert _resume_to_init_star(p) is None
+    p.config.outgas.iw_buffer = 'fischer'
+    (tmp_path / 'status').write_text('13\nCompleted (target time)\n')
+    err = _resume_to_init_star(p)
+    assert isinstance(err, ValueError), repr(err)
+    assert 'set outgas.iw_buffer = "sastre27"' in str(err)
+    assert (tmp_path / 'status').read_text().split()[0] == '13'
+    assert record.read_text() == stored_text
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_resume_computes_the_stored_rock_vapour_offsets_again(tmp_path):
+    """The history of a resumed run and the row it goes on from hold the rock-vapour offset
+    from `outgas.iw_buffer`, when the stored offsets come from the O'Neill & Eggins buffer."""
+    from calliope.oxygen_fugacity import OxygenFugacity
+
+    p = _make_proteus_instance(tmp_path)
+    history = _make_hf_df()
+    fO2, T = np.array([-3.0, -3.5, -4.0, -4.5, -5.0]), history['T_magma']
+    history['fO2_vapourise_derived'] = fO2
+    history['fO2_vapourise_shift_IW_derived'] = fO2 - T.map(OxygenFugacity('oneill'))
+    assert _resume_to_main_loop(p, hf_df=history) is None
+    expected = fO2 - T.map(OxygenFugacity(p.config.outgas.iw_buffer))
+    column = 'fO2_vapourise_shift_IW_derived'
+    np.testing.assert_allclose(p.hf_all[column], expected, rtol=0, atol=1e-12)
+    assert p.hf_row[column] == p.hf_all[column].iloc[-1]
+    assert abs(p.hf_row[column] - (fO2 - T.map(OxygenFugacity('oneill'))).iloc[-1]) > 0.3
+
+
+@pytest.mark.unit
 def test_an_allowed_switch_is_recorded_only_once_the_first_interior_step_passes(tmp_path):
     """Under the allow switch, a resume that stops before its first interior step leaves the
     record of the old law, so the next attempt meets the check again; one whose first
@@ -1080,6 +1120,8 @@ def _make_hf_df():
             'Phi_global': [1.0, 0.9, 0.8, 0.7, 0.6],
             'T_eqm': [255.0] * 5,
             'F_atm': [100.0] * 5,
+            'fO2_vapourise_derived': [0.0] * 5,
+            'fO2_vapourise_shift_IW_derived': [0.0] * 5,
         }
     )
 
@@ -2199,6 +2241,8 @@ def test_resume_walks_back_past_an_impact_step_to_its_own_structure(tmp_path):
             'Phi_global': 0.5,
             'T_eqm': 255.0,
             'F_atm': 100.0,
+            'fO2_vapourise_derived': 0.0,
+            'fO2_vapourise_shift_IW_derived': 0.0,
             'M_accreted_rock': [0.0] * 6 + [0.05 * M_earth],
             'n_impacts_applied': [0.0] * 6 + [1.0],
         }
@@ -4307,6 +4351,7 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
     'proteus.interior_struct.zalmoxis.restore_dissolved_target',
     'proteus.orbit.resume.restore_orbit',
     'proteus.outgas.fo2_start.restore_seed',
+    'proteus.outgas.lavatmos.restore_vapour_offset',
     'proteus.outgas.layer_trapping.restore_node_record',
     'proteus.outgas.lid_seal.restore_seal_state',
     'proteus.outgas.wrapper.check_desiccation',
@@ -4315,7 +4360,8 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
 ]
 _RESUME_CALLS = """
     download_sufficient_data require_paleos_tables select_resumable_snapshot
-    restore_dissolved_target restore_seed restore_node_record check_desiccation
+    restore_dissolved_target restore_seed restore_vapour_offset restore_node_record
+    check_desiccation
     restore_seal_state restore_atmos_counts restore_escape_profile restore_tracker_state
     restore_orbit resume_structure_stale init_star init_orbit init_accretion
     restore_accretion_state
@@ -4338,7 +4384,7 @@ def test_resume_calls_every_restore_in_order(tmp_path):
         (tables / f'{name}_P-S.dat').write_text('x')
     restored = {}
     history = _make_hf_df()
-    history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0]
+    history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0, 0.0, 0.0]
 
     def select(_output_dir, hf_all, **_kwargs):
         return hf_all.iloc[:5].copy(), [500.0]
@@ -5631,6 +5677,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     from proteus.proteus import Proteus
 
     config = MagicMock()
+    config.outgas.iw_buffer = 'sastre27'
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.zalmoxis.global_miscibility = miscibility
@@ -7626,7 +7673,8 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         ),
         pytest.param(
             '',
-            'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n',
+            'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n'
+            'outgas.iw_buffer = "sastre27"\n',
             'start',
             (4.2e20, 2173.0),
             id='explicit-law',

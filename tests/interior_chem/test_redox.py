@@ -27,6 +27,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from calliope.oxygen_fugacity import FO2_MODELS, OxygenFugacity
 
 from proteus.interior_chem.disproportionation import activity_Fe_metal
 from proteus.interior_chem.redox import (
@@ -114,6 +115,7 @@ def _make_config(
     config.planet.interior_chem.metal_saturation_relaxation = metal_saturation_relaxation
     config.interior_energetics.mixing_length = mixing_length
     config.outgas.T_floor = 700.0  # the outgassing temperature floor default
+    config.outgas.iw_buffer = 'sastre27'
     return config
 
 
@@ -545,6 +547,31 @@ def test_surface_delta_iw_is_eq13_at_1_bar_and_the_outgassing_temperature(caplog
     # distinctness is asserted).
     vals = [results[T][0] for T in (700.0, 2200.0, 3500.0)]
     assert min(abs(x - y) for i, x in enumerate(vals) for y in vals[i + 1 :]) > 0.5
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+def test_the_surface_offset_takes_the_iw_buffer_of_the_config(buffer):
+    """The surface offset plus ``outgas.iw_buffer`` at 1 bar is the Eq 13 fO2 of the melt, so
+    the outgassing converts it back to the same absolute fO2 [log10 bar] with any buffer. The
+    profile stays relative to Hirschmann (2021) at the cell pressure."""
+    from proteus.interior_chem.redox import _log10_fO2_surface
+
+    config = _make_config(0.1344)
+    config.outgas.iw_buffer = buffer
+    iw, h21 = OxygenFugacity(buffer), OxygenFugacity('hirschmann')
+    for T in (900.0, 2200.0, 3500.0):
+        interior, hf_row = _make_interior(), {'T_magma': T}
+        update_melt_redox(interior, hf_row, config)
+        state = interior.redox_state
+        absolute = hf_row['fO2_shift_IW_mantle'] + iw(T)
+        assert absolute == pytest.approx(
+            _log10_fO2_surface(state.redox_ratio, T, state.X), abs=1e-12
+        )
+        cell = state.fO2_cell
+        depth = state.log10_fO2_cell[cell] - state.dIW_H21_cell[cell]
+        at_cell = h21.hirschmann(_TEMP[cell], _PRES[cell] * 1e-5)
+        assert depth == pytest.approx(float(at_cell), abs=1e-9)
 
 
 @pytest.mark.physics_invariant
@@ -1144,15 +1171,16 @@ def test_one_bar_iw_buffer_stays_on_the_fcc_branch_above_8148_k():
 
 
 @pytest.mark.parametrize('T', [300.0, 1000.0, 2500.0, 8149.0, 1.0e5])
-def test_the_iw_buffer_is_sastre27_and_equals_hirschmann_at_1_bar(T):
-    """PROTEUS names the sastre27 IW buffer. Its 1 bar dispatcher, CALLIOPE's sastre27 method at
-    1 bar and the pressure-dependent Hirschmann (2021) fit at 1 bar give the same value."""
-    from proteus.interior_chem.redox import _IW, IW_BUFFER
+def test_the_default_buffer_equals_the_profile_buffer_at_1_bar(T):
+    """The surface offset uses ``outgas.iw_buffer``, sastre27 by default, and the profile offset
+    the pressure-dependent Hirschmann (2021) fit. At 1 bar both give the same value, as does
+    CALLIOPE's sastre27 at pressure."""
+    from proteus.interior_chem.redox import P_1BAR_GPA, _iw_buffer
 
-    assert IW_BUFFER == 'sastre27'
-    fit = float(_IW.hirschmann(T, 1.0))
-    assert _IW(T, -2.5) == pytest.approx(fit - 2.5, rel=0, abs=1e-12)
-    assert float(_IW.sastre27(T, 1.0)) == pytest.approx(fit, rel=0, abs=1e-12)
+    surface = OxygenFugacity('sastre27')
+    fit = float(_iw_buffer(T, P_1BAR_GPA))
+    assert surface(T, -2.5) == pytest.approx(fit - 2.5, rel=0, abs=1e-12)
+    assert float(surface.sastre27(T, 1.0)) == pytest.approx(fit, rel=0, abs=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -2851,26 +2879,3 @@ def test_unknown_metal_saturation_relaxation_raises():
     with pytest.raises(ValueError, match='metal_saturation_relaxation'):
         update_melt_redox(interior, {'T_magma': 2200.0}, config, dt=1.0)
     assert interior.redox_state is None
-
-
-def test_a_calliope_without_the_sastre27_buffer_fails_the_import_with_the_floor(monkeypatch):
-    """A CALLIOPE older than 26.12.5 has no sastre27 buffer: importing redox names the floor and
-    the installed version instead of CALLIOPE's bare ValueError."""
-    import importlib
-
-    import calliope
-    import calliope.oxygen_fugacity as fo2
-
-    import proteus.interior_chem.redox as redox
-
-    monkeypatch.setattr(fo2, 'FO2_MODELS', ('hirschmann', 'fischer', 'oneill'))
-    monkeypatch.setattr(calliope, '__version__', '26.11.8', raising=False)
-    try:
-        with pytest.raises(Exception) as err:
-            importlib.reload(redox)
-        assert err.type is ImportError, err.value
-        assert 'fwl-calliope>=26.12.5' in str(err.value) and '26.11.8' in str(err.value)
-    finally:
-        monkeypatch.undo()
-        importlib.reload(redox)
-    assert redox.IW_BUFFER == 'sastre27'

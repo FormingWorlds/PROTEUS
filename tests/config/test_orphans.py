@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import typing
+import warnings
 
 import attrs
 import pytest
@@ -1106,3 +1107,53 @@ def test_orphans_field_path_kind_follows_the_schema_not_the_dots(path, kind):
     case-sensitive."""
     assert field_path_kind(path) == kind
     assert field_path_kind(path.upper() or 'X') == 'unknown'
+
+
+# ---------------------------------------------------------------------------
+# A key without effect
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('loader', ['read_config_object', 'inference', 'Proteus'])
+@pytest.mark.parametrize('value', ['"oneill"', '"fischer"', '"bogus"', '3', 'true'])
+def test_a_file_with_the_old_buffer_key_loads_with_one_warning(tmp_path, loader, value):
+    """Each stored run holds ``outgas.lavatmos.fO2_buffer_model``. Every loader accepts the key
+    with any value, uses ``outgas.iw_buffer`` instead, and warns once with both names."""
+    from helpers import PROTEUS_ROOT
+
+    from proteus import Proteus
+    from proteus.config import read_config, read_config_object
+
+    if loader == 'inference':
+        pytest.importorskip('torch')
+        pytest.importorskip('botorch')
+        from proteus.inference.inference import _reject_bad_config
+
+    text = (PROTEUS_ROOT / 'input' / 'dummy.toml').read_text()
+    text = text.replace('path = "auto"', f'path = "{tmp_path / "out"}"')
+    path = tmp_path / 'old.toml'
+    path.write_text(f'{text}\n[outgas.lavatmos]\nfO2_buffer_model = {value}\n')
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always')
+        if loader == 'inference':
+            _reject_bad_config(read_config(path), 'old.toml')
+        else:
+            if loader == 'read_config_object':
+                config = read_config_object(path)
+            else:
+                config = Proteus(config_path=path).config
+            assert config.outgas.iw_buffer == 'sastre27'
+    texts = [str(w.message) for w in seen if 'fO2_buffer_model' in str(w.message)]
+    assert len(texts) == 1
+    assert 'outgas.lavatmos.fO2_buffer_model' in texts[0] and 'ignored' in texts[0]
+    assert 'outgas.iw_buffer' in texts[0]
+
+
+def test_the_old_buffer_key_is_accepted_at_its_own_path_only():
+    """The name anywhere else is a typing error and stays refused."""
+    with pytest.warns(FutureWarning, match='outgas.iw_buffer'):
+        assert find_key_problems({'outgas': {'lavatmos': {'fO2_buffer_model': 1}}}) == ([], [])
+    misplaced = {'outgas': {'fO2_buffer_model': 'oneill'}, 'fO2_buffer_model': 'oneill'}
+    assert find_key_problems(misplaced)[0] == ['outgas.fO2_buffer_model', 'fO2_buffer_model']
+    quoted = {'outgas.lavatmos.fO2_buffer_model': 'oneill'}  # 1 key with dots, in quotes
+    assert find_key_problems(quoted)[0] == ['outgas.lavatmos.fO2_buffer_model']

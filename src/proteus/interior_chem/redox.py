@@ -81,9 +81,10 @@ Physics summary (docs/Explanations/redox.md gives the full derivation):
             max(T_magma, outgas.T_floor). This is Schaefer's surface
             calculation (fO2lowP_H22.m, "without the high pressure term",
             P = 0.0001 GPa), while the disproportionation in Step 9 always
-            carries the pressure term. Delta-IW uses the Hirschmann (2021)
-            IW buffer at 1 bar and the same temperature, as Schaefer et al.
-            (2024) do (IW_H21.m, makefigures_Earth.m). Separately (Step
+            carries the pressure term. Delta-IW is taken against the
+            outgas.iw_buffer of the run at 1 bar and the same temperature;
+            the default is the Hirschmann (2021) fit, as in Schaefer et al.
+            (2024; IW_H21.m, makefigures_Earth.m). Separately (Step
             10a), a radial fO2 profile is evaluated in every melt cell at
             that cell's T. With metal_saturation or fO2_pressure_term True it
             is taken at the cell P, WITH int(dV dP) for FeO + 1/4 O2 =
@@ -91,8 +92,8 @@ Physics summary (docs/Explanations/redox.md gives the full derivation):
             interior_chem/eos_deng.int_dV_dP_oxidation; the oxidation dV,
             not the disproportionation dV of Step 9c), and its Delta-IW
             against Hirschmann (2021) at the cell (T, P); otherwise both at
-            1 bar. Both Delta-IW values use CALLIOPE's Hirschmann (2021)
-            buffer (_iw_buffer), the one the outgassing converts back with.
+            1 bar. The profile keeps the Hirschmann (2021) buffer
+            (_iw_buffer) for every outgas.iw_buffer.
             Delta-IW at depth is NaN above 100 GPa, the calibration limit of
             the fit, and cells above 3000 K are flagged as extrapolated in T
             in the snapshot. The profile is
@@ -361,19 +362,6 @@ def _log10_fO2_profile(
     return prof, valid
 
 
-# CALLIOPE name of the surface buffer: the outgassing turns fO2_shift_IW_mantle back into
-# an absolute fO2 with it (outgas/calliope.py); at 1 bar it is the Hirschmann (2021) fit.
-IW_BUFFER = 'sastre27'
-try:
-    _IW = OxygenFugacity(IW_BUFFER)
-except ValueError as err:  # a CALLIOPE before 26.12.5 has no sastre27 buffer
-    import calliope
-
-    raise ImportError(
-        f'PROTEUS needs fwl-calliope>=26.12.5 for the {IW_BUFFER} IW buffer; '
-        f'installed: {getattr(calliope, "__version__", "unknown")}'
-    ) from err
-
 # Calibration range of the Hirschmann (2021) IW fit. Delta-IW at depth is NaN above
 # IW_P_MAX_GPA; cells above IW_T_MAX_K are kept and flagged as extrapolated.
 IW_P_MAX_GPA = 100.0
@@ -382,15 +370,16 @@ IW_T_MAX_K = 3000.0
 
 def _iw_buffer(T, P_gpa):
     """log10(fO2) of the Hirschmann (2021) IW buffer at (T [K], P [GPa]), from
-    CALLIOPE's pressure-dependent ``OxygenFugacity.hirschmann`` fit, called directly. The
-    outgassing uses the surface name ``IW_BUFFER`` (sastre27), which equals this fit at 1 bar.
+    CALLIOPE's pressure-dependent ``OxygenFugacity.hirschmann`` fit. The offset at depth keeps
+    this buffer for every ``outgas.iw_buffer``; only ``fO2_shift_IW_mantle`` follows the key.
     Broadcasts over arrays.
 
     CALLIOPE evaluates the fcc-hcp iron boundary (Hirschmann 2021 Eq 18) at T
     held to 1000-4300 K, so at 1 bar the buffer stays on the fcc/bcc branch
     at any temperature. Calibrated for 1e-4 to 100 GPa and 1000 to 3000 K.
     """
-    return _IW.hirschmann(T, np.asarray(P_gpa, dtype=float) * 1.0e4)
+    P_bar = np.asarray(P_gpa, dtype=float) * 1.0e4
+    return OxygenFugacity('hirschmann').hirschmann(T, P_bar)
 
 
 def _partition_coefficients(
@@ -1492,7 +1481,7 @@ def update_melt_redox(
             T_out,
         )
     log10_fO2_surf = _log10_fO2_surface(state.redox_ratio, T_out, state.X)
-    dIW = log10_fO2_surf - float(_IW(T_out))
+    dIW = log10_fO2_surf - float(OxygenFugacity(config.outgas.iw_buffer)(T_out))
 
     hf_row['fO2_shift_IW_mantle'] = dIW
     hf_row['ferric_frac_mantle'] = state.ferric_frac

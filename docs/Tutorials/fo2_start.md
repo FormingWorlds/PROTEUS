@@ -184,5 +184,6 @@ The third and fourth columns are from the start-mode run. Row 0 differs from the
 ## Step 8: try it yourself
 
 - Set `fO2_shift_IW` to `2` and run again: the seed holds more O, because the O budget rises with fO$_2$ at a fixed state.
+- Set `outgas.iw_buffer = "oneill"`: the seed holds less O, because this [iron-wüstite buffer](../Explanations/model.md#the-iron-wustite-buffer-of-both-modules) lies 0.50 dex below the default at 2173 K, so the same offset is a lower fO$_2$.
 - Set `outgas.module = "atmodeller"`: the seed differs, because the solubility laws of the 2 modules differ, and `fO2_shift_uncertainty` is 0, because atmodeller does not compute it.
 - Set `O_mode = "kg"` and `O_budget` to the seed of Step 4: the run then takes that O budget as input, and `fO2_shift_IW` is only the first guess of the solver.

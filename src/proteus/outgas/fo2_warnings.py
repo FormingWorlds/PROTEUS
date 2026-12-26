@@ -15,17 +15,17 @@ Both checks read the helpfile after a row is appended and change nothing.
   (``zalmoxis.equilibrate_init = false``), and oxygen that escape removes and the held fO2
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
-- The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
-  74, Sect. 5) fits it over 1000-3000 K. The CALLIOPE check follows CALLIOPE's default buffer
-  (``DEFAULT_FO2_MODEL``), the fit at every temperature. The outgassing solves use ``IW_BUFFER``
-  (sastre27), which equals that fit at 1 bar, except the atmodeller solve under
-  ``user_constant`` below 1000 K, which uses atmodeller's own buffer, built on the Fe-"FeO"
-  data of O'Neill & Pownceby (1993, Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833
-  to 1000 K only the reported ``fO2_shift_IW_derived`` is relative to an extrapolated buffer,
-  below 833 K the fO2 of the solve too. Among the rows whose step ran an outgassing solve
-  (``outgas_called``), the first row below and the first row above the range of the module
-  each warn once per run. The input configurations start above 3000 K, so the warning on the
-  hot side is expected at the first outgassing step of most runs.
+- The buffer ``outgas.iw_buffer`` is evaluated at ``max(T_magma, outgas.T_floor)``. Among the
+  rows whose step ran an outgassing solve (``outgas_called``), the first row below and the
+  first row above its temperature range (``BUFFER_T_RANGE_K``) each warn once per run. The
+  input configurations start above 3000 K, so the warning on the hot side is expected at the
+  first outgassing step of most runs. O'Neill & Eggins (2002) give no range: ``oneill`` warns
+  once, on the first row with an outgassing solve.
+- With ``sastre27`` and ``hirschmann``, the atmodeller solve under ``user_constant`` below
+  1000 K uses atmodeller's own buffer, built on the Fe-"FeO" data of O'Neill & Pownceby (1993,
+  Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833 to 1000 K only the reported
+  ``fO2_shift_IW_derived`` is relative to an extrapolated buffer, below 833 K the fO2 of the
+  solve too.
 
 Each decision reads the rows of the helpfile only, so a run resumed from a written row warns
 on the rows after it as an uninterrupted run. A warning first given on a row that was not
@@ -35,11 +35,12 @@ written, or in a helpfile without ``outgas_called`` (read as no call), can repea
 from __future__ import annotations
 
 import logging
-from functools import cache
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+
+from proteus.config._outgas import H21_BUFFERS
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -48,8 +49,17 @@ log = logging.getLogger('fwl.' + __name__)
 
 # Fraction of the mantle mass; the oxygen rise of an 8.6 M_E IW+2 case stays within 6e-5.
 O_RISE_WARN_FRAC = 1e-3
-# Temperature range [K] of the IW buffer of each outgassing module.
-BUFFER_T_RANGE_K = {'calliope': (1000.0, 3000.0), 'atmodeller': (1000.0, 3000.0)}
+# Temperature range [K] of each outgas.iw_buffer with a stated one, and its source: Hirschmann
+# (2021) Sect. 5; Fischer et al. (2011) Table S2, with the text on p. 501 on solid B1 FeO.
+_H21_RANGE = (1000.0, 3000.0, 'Hirschmann (2021, GCA 313, 74)')
+BUFFER_T_RANGE_K = {
+    **dict.fromkeys(H21_BUFFERS, _H21_RANGE),
+    'fischer': (
+        1000.0,
+        2500.0,
+        'Fischer et al. (2011, EPSL 304, 496), Table S2, for solid FeO',
+    ),
+}
 
 
 def _column(col: pd.Series | None, n: int) -> np.ndarray:
@@ -101,30 +111,26 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     )
 
 
-@cache
-def _calliope_default_buffer() -> str | None:
-    """CALLIOPE's default IW buffer, or None (logged once) for a version that does not name it."""
-    import calliope.oxygen_fugacity as fo2
-
-    model = getattr(fo2, 'DEFAULT_FO2_MODEL', None)
-    if model is None:
-        log.warning(
-            'calliope.oxygen_fugacity names no DEFAULT_FO2_MODEL; no IW buffer range check.'
-        )
-    return model
-
-
 def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     """Warn on the first outgassed row below and the first above the buffer's temperature range,
-    and on the first row whose O seed was made outside the data of its buffer."""
-    module = config.outgas.module
-    if module not in BUFFER_T_RANGE_K:
+    and on the first row whose O seed was made outside the data of its buffer. A buffer
+    without a stated range warns on the first outgassed row."""
+    module, buffer = config.outgas.module, config.outgas.iw_buffer
+    if module not in ('calliope', 'atmodeller'):
         return
-    if module == 'calliope' and _calliope_default_buffer() != 'hirschmann':  # Fischer: no range
+    called = _column(hf_all.get('outgas_called'), len(hf_all)) > 0
+    if buffer == 'oneill':
+        if called[-1] and not called[:-1].any():
+            log.warning(
+                "outgas.iw_buffer = 'oneill' is O'Neill & Eggins (2002, Chem. Geol. 186, 151), "
+                'Table 6, for liquid FeO, which states no temperature range: no later warning '
+                'says where the fO2 rests on an extrapolated buffer.'
+            )
         return
-    lo, hi = BUFFER_T_RANGE_K[module]
+    lo, hi, citation = BUFFER_T_RANGE_K[buffer]
+    own_buffer = module == 'atmodeller' and buffer in H21_BUFFERS
     seed = _column(hf_all.get('T_O_seed'), len(hf_all))  # 0 without a seed
-    seed_lo = 833.0 if module == 'atmodeller' else lo  # a colder seed uses its own buffer
+    seed_lo = 833.0 if own_buffer else lo  # a colder seed uses atmodeller's own buffer
     outside = (seed > 0.0) & ((seed < seed_lo) | (seed > hi))
     if outside[-1] and not outside[:-1].any():
         log.warning(
@@ -135,9 +141,9 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
             hi,
         )
     T = np.maximum(_column(hf_all.get('T_magma'), len(hf_all)), config.outgas.T_floor)
-    T = np.where(_column(hf_all.get('outgas_called'), len(hf_all)) > 0, T, np.nan)
+    T = np.where(called, T, np.nan)
     source = config.planet.fO2_source
-    own_below = module == 'atmodeller' and source == 'user_constant'
+    own_below = own_buffer and source == 'user_constant'
     derived = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
     for outside, cold in ((T < lo, True), (T > hi, False)):
         if outside[-1] and not outside[:-1].any():
@@ -153,12 +159,12 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
                 )
             log.warning(
                 'The %s is evaluated at %.1f K, outside the calibrated temperature range '
-                '%.0f-%.0f K of Hirschmann (2021, GCA 313, 74); %s. This warning is given once '
-                'per run.',
+                '%.0f-%.0f K of %s; %s. This warning is given once per run.',
                 subject,
                 T[-1],
                 lo,
                 hi,
+                citation,
                 effect,
             )
 

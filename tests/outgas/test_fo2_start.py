@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from calliope.oxygen_fugacity import FO2_MODELS
 
 pytest.importorskip('hypothesis')
 
@@ -43,6 +44,7 @@ def _config(source='from_O_budget', O_mode='ic_chemistry', module='calliope', se
     config.planet.volatile_reservoir = 'mantle'
     config.outgas.module = module
     config.outgas.fO2_shift_IW = -4.0
+    config.outgas.iw_buffer = 'sastre27'
     config.outgas.solver_rtol = 1e-4
     config.outgas.mass_thresh = 1e16
     config.interior_struct.zalmoxis.global_miscibility = False
@@ -1051,3 +1053,85 @@ def test_positive_temperature_below_one_kelvin_seeds_at_the_floor():
     solve.assert_called_once_with(row)
     assert row['T_O_seed'] == config.outgas.T_floor
     assert row['O_kg_seed'] == O_SEED
+
+
+def _resume_files(tmp_path, record, request):
+    """Write the stored record and the input file of a resume; return the 2 path arguments."""
+    (tmp_path / 'init_coupler.toml').write_text(record)
+    (tmp_path / 'request.toml').write_text(request)
+    return tmp_path / 'request.toml', tmp_path
+
+
+@pytest.mark.parametrize('stated', [True, False], ids=['key stated', 'key omitted'])
+@pytest.mark.parametrize('requested', FO2_MODELS)
+@pytest.mark.parametrize('stored', FO2_MODELS)
+def test_a_resume_keeps_the_iw_buffer_of_the_stored_run(tmp_path, stored, requested, stated):
+    """Every IW offset of one helpfile has one reference: a resume with another
+    ``outgas.iw_buffer`` stops, names both buffers and leaves the record as it is."""
+    record = f'config_version = "3.4"\noutgas.iw_buffer = "{stored}"\n'
+    request = f'outgas.iw_buffer = "{requested}"\n' if stated else ''
+    paths = _resume_files(tmp_path, record, request)
+    config = _config()
+    config.outgas.iw_buffer = requested
+    if requested == stored:
+        fo2_start.check_resume_buffer(config, *paths)
+    else:
+        with pytest.raises(ValueError, match=f'set outgas.iw_buffer = "{stored}"') as exc:
+            fo2_start.check_resume_buffer(config, *paths)
+        assert f'"{requested}"' in str(exc.value)
+    assert (tmp_path / 'init_coupler.toml').read_text() == record
+
+
+@pytest.mark.parametrize('version', ['3.1', '3.2', '3.3', '3.4'])
+@pytest.mark.parametrize('table', ['', 'outgas.module = "calliope"\n'])
+def test_a_record_without_the_buffer_key_counts_as_sastre27(tmp_path, version, table):
+    """A run stored without ``outgas.iw_buffer`` at version 3.1 to 3.4 used the Hirschmann
+    (2021) fit at 1 bar, which is sastre27: the default resumes it, another buffer does not."""
+    paths = _resume_files(tmp_path, f'config_version = "{version}"\n{table}', '')
+    config = _config()
+    config.outgas.iw_buffer = 'fischer'
+    with pytest.raises(ValueError, match='set outgas.iw_buffer = "sastre27"') as exc:
+        fo2_start.check_resume_buffer(config, *paths)
+    assert 'requests "fischer"' in str(exc.value)
+    config.outgas.iw_buffer = 'sastre27'
+    assert fo2_start.check_resume_buffer(config, *paths) is None
+
+
+@pytest.mark.parametrize(
+    'record',
+    [
+        'config_version = "3.0"\n',
+        '',
+        '[bad',
+        'outgas = 1',
+        'config_version = "9"\n',
+        'config_version = "3.4"\noutgas.iw_buffer = "bogus"\n',
+        'config_version = "3.4"\noutgas.iw_buffer = 999\n',
+        'config_version = "3.4"\noutgas = 1\n',
+    ],
+)
+def test_a_record_with_an_unknown_buffer_needs_the_key_in_the_input_file(tmp_path, record):
+    """At version 3.0 the buffer followed the CALLIOPE of that time, and a damaged record names
+    none: only an input file that states ``outgas.iw_buffer`` can resume such a run."""
+    config = _config()
+    config.outgas.iw_buffer = 'oneill'
+    with pytest.raises(ValueError, match='Cannot determine the IW buffer') as exc:
+        fo2_start.check_resume_buffer(config, *_resume_files(tmp_path, record, ''))
+    assert str(tmp_path / 'init_coupler.toml') in str(exc.value)
+    stated = _resume_files(tmp_path, record, 'outgas.iw_buffer = "oneill"\n')
+    assert fo2_start.check_resume_buffer(config, *stated) is None
+
+
+@pytest.mark.parametrize(
+    'request_text', ['outgas = 1\n', 'outgas.iw_buffer = "bogus"\n', '[bad']
+)
+def test_a_damaged_input_file_cannot_name_the_buffer_of_an_unknown_record(
+    tmp_path, request_text
+):
+    """Only a valid ``outgas.iw_buffer`` in the input file replaces a buffer that the record
+    does not name: a damaged table, an unknown name and an unreadable file stop the resume."""
+    record = 'config_version = "3.0"\n'
+    paths = _resume_files(tmp_path, record, request_text)
+    with pytest.raises(ValueError, match='Cannot determine the IW buffer'):
+        fo2_start.check_resume_buffer(_config(), *paths)
+    assert (tmp_path / 'init_coupler.toml').read_text() == record

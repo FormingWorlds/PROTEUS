@@ -138,7 +138,7 @@ For example, a 3.1 file can receive both spectral settings, `planet.fO2_source =
 A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.
 
-The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
+The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l`, `orbit.obliqua.solid.dbulk_power` and `outgas.lavatmos.fO2_buffer_model`.
 It preserves comments except those on the lines it removes.
 
 !!! warning "Transparent pressure limit in version 3.4"
@@ -161,7 +161,8 @@ Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
 1. Translate a copy of the input file. Keep `init_coupler.toml` in the output directory unchanged.
 2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and versions 3.3 and 3.4 imply `from_O_budget`. In all these versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
 3. Specify each setting that you want to change. PROTEUS refuses a change by default. A record with both settings needs no version. If PROTEUS cannot determine the saved oxygen law, specify both settings in the input file.
-4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
+4. Keep the [iron-wüstite buffer](../Explanations/model.md#the-iron-wustite-buffer-of-both-modules) of the saved run, `outgas.iw_buffer`, because the offsets of one helpfile have one reference. PROTEUS refuses a buffer that differs from the record. A record of version 3.1 to 3.4 without the key counts as `sastre27`. Any other record without the key does not name its buffer: state the original one in the input file, which PROTEUS then cannot check.
+5. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
 
 Even an explicit request for `from_O_budget` with `ic_chemistry` requires the original oxygen seed.
 The first chemistry solve sets this initial oxygen mass in kg.

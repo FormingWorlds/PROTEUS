@@ -8169,6 +8169,27 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.iw_buffer",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"sastre27\"",
+      "choices": [
+        "sastre27",
+        "hirschmann",
+        "fischer",
+        "oneill"
+      ],
+      "bounds": null,
+      "description": "Iron-wüstite buffer at 1 bar to which every IW offset of the run refers. 'sastre27' and 'hirschmann' are the fit of Hirschmann (2021)[^cite-hirschmann2021] for 1000 to 3000 K and equal each other at 1 bar. 'fischer' is the buffer of Fischer et al. (2011)[^cite-fischer2011] for solid FeO, 1000 to 2500 K, and 'oneill' that of O'Neill & Eggins (2002)[^cite-oneill2002] for liquid FeO, with no stated range. A resume keeps the buffer of the stored run. The nitrogen law of CALLIOPE reads the offset itself: at equal absolute fO2 and 3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.54 ('fischer') times that of 'sastre27'. With 'atmodeller', a solve below 1000 K uses the buffer of atmodeller in place of 'sastre27' or 'hirschmann' in 2 cases: planet.fO2_source = 'user_constant', and the oxygen seed of 'from_O_budget'.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.mass_thresh",
       "toml_section": "outgas",
       "class": "Outgas",
@@ -9476,25 +9497,6 @@
         }
       ],
       "description": "Absolute tolerance of the LavAtmos fO2 solve, passed to LavAtmos as its `xatol` argument.",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
-      "path": "outgas.lavatmos.fO2_buffer_model",
-      "toml_section": "outgas.lavatmos",
-      "class": "Lavatmos",
-      "type": "str",
-      "accepts_none": false,
-      "default": "\"oneill\"",
-      "choices": [
-        "oneill",
-        "fischer"
-      ],
-      "bounds": null,
-      "description": "IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
