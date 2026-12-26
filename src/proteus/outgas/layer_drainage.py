@@ -138,7 +138,7 @@ class DrainageParams:
     """Material and numerical parameters of one drainage call."""
 
     grain_size: float  # crystal grain size [m]
-    melt_visc: float  # melt viscosity [Pa s]
+    melt_visc: np.ndarray  # melt viscosity of each node [Pa s]
     mush_visc: float | np.ndarray  # mush matrix viscosity, one value or one per node [Pa s]
     buoyancy: str  # the solver's separation_buoyancy, 'mixture' or 'solid'
     substep_fraction: float = SUBSTEP_FRACTION

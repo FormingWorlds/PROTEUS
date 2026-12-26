@@ -683,7 +683,7 @@ def advance_record(
     rfront_loc: float,
     phi_min: float,
     grain_size: float,
-    melt_visc: float,
+    melt_visc: float | np.ndarray,
     mush_visc: float | np.ndarray,
     buoyancy: str,
     concentration: dict[str, float] | None = None,
@@ -723,8 +723,8 @@ def advance_record(
         Rheological transition and porosity floor [1].
     grain_size : float
         Crystal grain size [m].
-    melt_visc : float
-        Melt viscosity [Pa s].
+    melt_visc : float or ndarray
+        Melt viscosity [Pa s], one value for every node or one per node.
     mush_visc : float or ndarray
         Matrix viscosity of the mush [Pa s], one value for every node or one per
         node; positive and finite.
@@ -761,7 +761,7 @@ def advance_record(
     part = {sp: max(float(d), 0.0) for sp, d in (partition or {}).items()}
     params = DrainageParams(
         grain_size=grain_size,
-        melt_visc=melt_visc,
+        melt_visc=_node_viscosity(melt_visc, mesh.n),
         mush_visc=_node_viscosity(mush_visc, mesh.n),
         buoyancy=buoyancy,
         substep_fraction=substep_fraction,
@@ -813,7 +813,7 @@ def _describe(step, record, mesh, params: DrainageParams):
         params.grain_size,
         float(drho[top]),
         float(mesh.gravity[top]),
-        params.melt_visc,
+        float(params.melt_visc[top]),
         buoyancy=params.buoyancy,
     )
     step.tau_d = extent / w_top if w_top > 0.0 else float('inf')
@@ -823,20 +823,20 @@ def _describe(step, record, mesh, params: DrainageParams):
     step.tau_s = mu / load if load > 0.0 else float('inf')
 
 
-def _node_viscosity(mush_visc: float | np.ndarray, n: int) -> np.ndarray:
-    """Matrix viscosity of each of ``n`` nodes [Pa s], from one value or one per node.
+def _node_viscosity(viscosity: float | np.ndarray, n: int) -> np.ndarray:
+    """Viscosity of each of ``n`` nodes [Pa s], from one value or one per node.
 
     Raises
     ------
     ValueError
         If it is neither one value nor ``n`` values, or one is not positive and finite.
     """
-    mu = np.asarray(mush_visc, dtype=float)
+    mu = np.asarray(viscosity, dtype=float)
     mu = np.full(n, float(mu)) if mu.ndim == 0 else mu.ravel().copy()
     if mu.size != n or not np.all(np.isfinite(mu) & (mu > 0.0)):
         raise ValueError(
-            f'the mush viscosity must be one positive value or one per node ({n} nodes), '
-            f'got {mush_visc!r}'
+            f'a viscosity must be one positive value or one per node ({n} nodes), '
+            f'got {viscosity!r}'
         )
     return mu
 

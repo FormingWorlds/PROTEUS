@@ -12,8 +12,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from proteus.interior_energetics.melt_viscosity import melt_viscosity
 from proteus.outgas.trapping import run_trapping
+from proteus.utils.melt_viscosity import melt_viscosity
 
 from .test_layer_trapping import _N, _X_FREEZE, _config, _hf_all, _hf_row, _interior
 from .test_trapping import _N_BASIC, _aragog_interior, _drainage_config
@@ -78,22 +78,25 @@ def test_the_front_drains_with_the_harmonic_mean_of_the_law():
 
 @pytest.mark.physics_invariant
 def test_each_mush_node_drains_with_the_law_at_its_own_state():
-    """The percolation time of the mush layer follows its top node, 7: at 2000 K there and
-    2500 K in node 6 it is eta(2000 K) / 100 Pa s times that of the constant, and with the 2
-    temperatures exchanged eta(2500 K) / 100 Pa s. The water that the mush keeps differs too."""
+    """The mush is nodes 6 and 7, one at 2000 K and one at 2500 K. The percolation time of the
+    layer follows its top node, 7: it is within 3 % of the time with the constant that this node
+    has, and 40 % from that of the other. The water that the mush keeps lies between the 2
+    constants, and it changes when the nodes exchange their temperatures; 1 mean viscosity for
+    the layer gives the same water both ways."""
     cells = np.full(_N, 2500.0)
     cells[7] = 2000.0
     swapped = cells.copy()
     swapped[6:] = cells[6:][::-1]
-    constant = _layer_steps(_config())
     cold_top, hot_top = (_layer_steps(_law(_config()), temp=t) for t in (cells, swapped))
-    stiff, thin = _viscosity([2000.0, 2500.0])
-    same_pore = [_layer_steps(_config(melt_log10visc=np.log10(v))) for v in (stiff, thin)]
-    for row, eta, single in zip((cold_top, hot_top), (stiff, thin), same_pore):
-        assert 0.0 < row['trap_tau_d'] < 0.1 * constant['trap_tau_d']
-        assert row['trap_tau_d'] != pytest.approx(single['trap_tau_d'], rel=1e-6)
-    assert cold_top['H2O_kg_solid'] != pytest.approx(hot_top['H2O_kg_solid'], rel=1e-3)
-    assert max(cold_top['H2O_kg_solid'], hot_top['H2O_kg_solid']) < constant['H2O_kg_solid']
+    stiff, thin = (
+        _layer_steps(_config(melt_log10visc=np.log10(v))) for v in _viscosity([2000.0, 2500.0])
+    )
+    assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.03)
+    assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.03)
+    assert stiff['trap_tau_D'] > 1.4 * thin['trap_tau_D']
+    for row in (cold_top, hot_top):
+        assert thin['H2O_kg_solid'] < row['H2O_kg_solid'] < stiff['H2O_kg_solid']
+    assert cold_top['H2O_kg_solid'] != pytest.approx(hot_top['H2O_kg_solid'], rel=5e-3)
 
 
 @pytest.mark.physics_invariant
@@ -107,7 +110,7 @@ def test_cells_of_one_state_drain_as_the_constant_of_the_same_viscosity():
         _layer_steps(_config(melt_log10visc=np.log10(eta))),
         _layer_steps(_config()),
     ]
-    for key in ('trap_tau_d', 'H2O_kg_solid', 'trap_kg_step'):
+    for key in ('trap_tau_D', 'H2O_kg_solid', 'trap_kg_step'):
         assert layers[0][key] == pytest.approx(layers[1][key], rel=1e-9)
         assert layers[0][key] != pytest.approx(layers[2][key], rel=1e-2)
     front = _drainage_config()

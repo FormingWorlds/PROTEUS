@@ -7782,6 +7782,25 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.melt_viscosity",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"constant\"",
+      "choices": [
+        "constant",
+        "mgsio3"
+      ],
+      "bounds": null,
+      "description": "Viscosity of molten silicate: 'constant' takes melt_log10visc everywhere, 'mgsio3' a law in temperature and pressure for liquid MgSiO3. The law acts in the mantle, in the surface layer (atmos_clim.surface_d = 'convection', at the magma temperature), in the drainage of the trapped volatiles and in the tides. It needs the Aragog or the dummy interior, without const_properties.",
+      "doc_source": "field_docstring",
+      "group_order": 7,
+      "group_position": 0,
+      "group": "Phase material properties",
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.melt_log10visc",
       "toml_section": "interior_energetics",
       "class": "Interior",
@@ -7799,10 +7818,10 @@
           "value": 30
         }
       ],
-      "description": "log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'.",
+      "description": "log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s), used with melt_viscosity = 'constant'. Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'.",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 0,
+      "group_position": 1,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -7818,7 +7837,7 @@
       "description": "log10 viscosity of solid silicate [Pa s]. Matches SPIDER -solid_log10visc (22.0 = 1e22 Pa s). Shared by SPIDER and Aragog so both apply the same solid-phase rheology; a mis-set value diverges both solvers' solid-phase rheology by the same factor.",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 1,
+      "group_position": 2,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -7839,7 +7858,7 @@
       "description": "Thermal conductivity of molten silicate [W/m/K]. Matches SPIDER -melt_cond.",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -7860,7 +7879,7 @@
       "description": "Thermal conductivity of solid silicate [W/m/K]. Matches SPIDER -solid_cond.",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -7876,7 +7895,7 @@
       "description": "Thermal eddy diffusivity. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 sets it to 0. Where kappah_floor > 0, Aragog raises it on cells with dS/dr below the convective threshold to at least kappah_floor times a melt-fraction weight from 0 (solid) to 1 (melt), so 0 turns the convective heat flux off only with kappah_floor = 0. SPIDER: -eddy_diffusivity_thermal (1.0 default).",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 4,
+      "group_position": 5,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -7892,7 +7911,7 @@
       "description": "Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat flux only with trans_mixing = true; kappah_floor does not apply to it. It does not act on the trapped volatiles yet: outgas.trap_mixing mixes them with the thermal eddy diffusivity. SPIDER: -eddy_diffusivity_chemical (1.0 default).",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 5,
+      "group_position": 6,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -8066,7 +8085,7 @@
       "description": "Latent heat of fusion of silicate [J/kg]. Aragog uses this as a scalar in _PhaseMixedParameters. SPIDER derives it per-(P,S) from dS * T_fus via the EOS tables; the SPIDER derivation is more physically correct but this scalar is good to ~10% at Earth-mantle conditions. TODO: switch Aragog to SPIDER's derivation once the EntropyEOS exposes a dS_fus(P) method.",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 6,
+      "group_position": 7,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -8091,7 +8110,7 @@
       "description": "Width [melt fraction] of the tanh in the aggregate viscosity of the boundary module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the material properties next to the solidus and the liquidus with ``[interior_energetics.spider].matprop_smooth_width``.",
       "doc_source": "field_docstring",
       "group_order": 7,
-      "group_position": 7,
+      "group_position": 8,
       "group": "Phase material properties",
       "group_qualifier": null
     },
@@ -10945,7 +10964,7 @@
       "default": "0.01",
       "choices": null,
       "bounds": null,
-      "description": "Conductive skin thickness [m], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity `interior_energetics.melt_log10visc` and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible.",
+      "description": "Conductive skin thickness [m], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity (`interior_energetics.melt_viscosity`) and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible.",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 1,
@@ -14407,9 +14426,10 @@
       ],
       "touches": [
         "atmos_clim.surface_d",
-        "interior_energetics.melt_log10visc"
+        "interior_energetics.melt_log10visc",
+        "interior_energetics.melt_viscosity"
       ],
-      "doc": "With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt."
+      "doc": "With surface_d = 'convection' and melt_viscosity = 'constant', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt."
     },
     {
       "validator": "dummy_struct_mantle_eos",
@@ -14918,6 +14938,18 @@
         "interior_energetics.aragog.top_cell_dt_rel_dT_solid"
       ],
       "doc": "Require top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT."
+    },
+    {
+      "validator": "_melt_viscosity_law_is_read",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.melt_viscosity"
+      ],
+      "touches": [
+        "const_properties",
+        "module"
+      ],
+      "doc": "Refuse the melt viscosity law where the interior takes the viscosity from elsewhere."
     },
     {
       "validator": "valid_aragog",

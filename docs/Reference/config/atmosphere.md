@@ -48,7 +48,7 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `surf_state` | str | `"skin"` | Surface energy balance scheme. Choices: `"mixed_layer"`, `"fixed"`, `"skin"`. |
-| `surface_d` | float or str | `0.01` | Conductive skin thickness \[m\], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity `interior_energetics.melt_log10visc` and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible. |
+| `surface_d` | float or str | `0.01` | Conductive skin thickness \[m\], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity (`interior_energetics.melt_viscosity`) and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible. |
 | `surface_k` | float or str | `2.0` | Conductive skin thermal conductivity \[W m-1 K-1\], or 'saturation' to combine the conductivities of the stacked condensate layers in series, k = d / sum(d_i / k_i). |
 | `surface_convection_coefficient` | float | `0.089` | Coefficient C \[1\] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015]. Must be >= 0.05 and <= 0.2. |
 
@@ -266,7 +266,7 @@ Cross-field constraints enforced when the config file loads:
 
 - Refuse coupling the chemistry to AGNI unless AGNI solves the climate.
 - With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.surface_bc_mode = 'grey_body', which ignores the flux through the layer, interior_energetics.param_utbl, a second model of the same temperature drop, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc.
-- With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt.
+- With surface_d = 'convection' and melt_viscosity = 'constant', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt.
 - A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
 - A skin from saturation stays fixed unless atmodeller forms condensates.
 - Aerosol scattering needs band-resolved RT.

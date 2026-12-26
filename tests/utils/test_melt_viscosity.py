@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from proteus.interior_energetics.melt_viscosity import mean_melt_viscosity, melt_viscosity
+from proteus.utils.melt_viscosity import mean_melt_viscosity, melt_viscosity
 
 pytest.importorskip('aragog.rheology_melt')
 

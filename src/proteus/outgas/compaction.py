@@ -153,7 +153,7 @@ def darcy_velocity(
     grain_size: float,
     delta_rho: float,
     gravity: float,
-    melt_visc: float,
+    melt_visc: float | np.ndarray,
     *,
     buoyancy: str,
 ) -> float | np.ndarray:
@@ -172,7 +172,7 @@ def darcy_velocity(
         Solid minus melt density [kg m-3]; its magnitude is used.
     gravity : float
         Gravitational acceleration [m s-2].
-    melt_visc : float
+    melt_visc : float or ndarray
         Melt viscosity [Pa s], positive.
     buoyancy : str
         The solver's ``separation_buoyancy``, ``'mixture'`` or ``'solid'``.
@@ -184,7 +184,7 @@ def darcy_velocity(
     RuntimeError
         If the speed is negative or not finite.
     """
-    if melt_visc <= 0.0:
+    if np.any(np.less_equal(melt_visc, 0.0)):
         raise ValueError(f'melt viscosity must be positive, got {melt_visc!r}')
     f = mobility_function(np.asarray(porosity, dtype=float), grain_size, buoyancy=buoyancy)
     w = abs(delta_rho) * gravity * f / melt_visc

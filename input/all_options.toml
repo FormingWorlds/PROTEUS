@@ -509,7 +509,8 @@ config_version = "3.4"
     adiabatic_bulk_modulus    = 260.0e9            # adiabatic bulk modulus [Pa]
 
     # Phase material properties
-    melt_log10visc            = 2.0          # log10 molten-silicate viscosity [Pa s]
+    melt_viscosity            = "constant"   # "constant" (melt_log10visc) | "mgsio3" (law in temperature and pressure)
+    melt_log10visc            = 2.0          # log10 molten-silicate viscosity [Pa s], with "constant"
     solid_log10visc           = 22.0         # log10 solid-silicate viscosity [Pa s]
     melt_cond                 = 4.0          # molten-silicate thermal conductivity [W/m/K]
     solid_cond                = 4.0          # solid-silicate thermal conductivity [W/m/K]

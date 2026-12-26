@@ -81,6 +81,9 @@ class _PhaseParamsInputs:
         Buoyancy of the gravitational-separation velocity ('mixture' or
         'solid'). Shared: the numpy type stores the string, the JAX type
         stores it as the ``separation_buoyancy_mixture`` flag.
+    melt_viscosity : str
+        Viscosity of the melt ('constant' or 'mgsio3'). Shared by both types under the same
+        name.
     latent_heat_of_fusion, phase_transition_width : float
         Numpy-only mixed-phase quantities.
     const_properties : bool
@@ -109,6 +112,7 @@ class _PhaseParamsInputs:
     matprop_smooth_width: float
     separation_viscosity: str
     separation_buoyancy: str
+    melt_viscosity: str
 
     # Numpy mixed-phase parameters only.
     latent_heat_of_fusion: float
@@ -165,6 +169,7 @@ def _phase_params_from_config(config: Config) -> _PhaseParamsInputs:
         matprop_smooth_width=float(ie.spider.matprop_smooth_width),
         separation_viscosity=ie.aragog.separation_viscosity,
         separation_buoyancy=ie.aragog.separation_buoyancy,
+        melt_viscosity=ie.melt_viscosity,
         latent_heat_of_fusion=float(ie.latent_heat_of_fusion),
         phase_transition_width=float(ie.phase_transition_width),
         const_properties=bool(ie.const_properties),
@@ -226,6 +231,7 @@ def build_mixed_phase_params(
         grain_size=inputs.grain_size,
         separation_viscosity=inputs.separation_viscosity,
         separation_buoyancy=inputs.separation_buoyancy,
+        melt_viscosity=inputs.melt_viscosity,
         matprop_smooth_width=inputs.matprop_smooth_width,
         const_properties=inputs.const_properties,
         const_rho=inputs.const_rho,
@@ -321,6 +327,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         phase_smoothing_width=_JAX_PHASE_SMOOTHING_WIDTH,
         separation_viscosity=inputs.separation_viscosity,
         separation_buoyancy=inputs.separation_buoyancy,
+        melt_viscosity=inputs.melt_viscosity,
         **solid_rheology_kwargs(config),
     )
 

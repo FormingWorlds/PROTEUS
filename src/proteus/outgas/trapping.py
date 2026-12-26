@@ -143,6 +143,7 @@ from proteus.outgas.trap_bookkeeping import (
 )
 from proteus.utils.constants import noble_gases, secs_per_year, vol_element_list, vol_list
 from proteus.utils.helper import eval_gas_mmw
+from proteus.utils.melt_viscosity import melt_viscosity
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -544,7 +545,6 @@ def _drainage_fraction(
     v_f = front_speed(dm_rm, geom.r_base, geom.rho_solid_base, dt_s)
 
     grain = float(config.interior_energetics.grain_size)
-    melt_visc = 10.0 ** float(config.interior_energetics.melt_log10visc)
     # Gravity averaged over the front nodes, like the density contrast: a front
     # near the core-mantle boundary sits well below the surface value.
     if g_b is None:
@@ -589,6 +589,9 @@ def _drainage_fraction(
     t_res = geom.thickness / v_f
     cell_visc = mush_viscosity(config, getattr(interior_o, 'visc', None), radius.size - 1)
     mush_visc = front_viscosity(*cell_profile(radius, cell_visc), geom.r_base, geom.r_top)
+    melt_visc = melt_viscosity(config, interior_o.temp, interior_o.pres)
+    if np.ndim(melt_visc):  # 1 value per cell: a parcel drains at the mean of 1 / viscosity
+        melt_visc = front_viscosity(*cell_profile(radius, melt_visc), geom.r_base, geom.r_top)
     f_vol, tau_d, tau_s = drainage_integral(
         geom.porosity_top,
         t_res,

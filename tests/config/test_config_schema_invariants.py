@@ -2362,6 +2362,7 @@ def test_convection_skin_warns_above_1_pa_s(surface_d, log10visc, warns, caplog)
     from convection; 1 Pa s itself, a thinner melt and any other skin are silent."""
     instance = _make_config_instance()
     instance.atmos_clim.surface_d = surface_d
+    instance.interior_energetics.melt_viscosity = 'constant'
     instance.interior_energetics.melt_log10visc = log10visc
     with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
         assert convection_skin_warns_about_a_stiff_melt(instance, None, None) is None

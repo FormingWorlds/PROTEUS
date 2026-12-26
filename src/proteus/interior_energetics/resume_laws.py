@@ -25,6 +25,8 @@ that structure, it also sets the heat content of the core. A record without it r
 
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
 either module or of no named module holds it, one of a module without convection does not.
+``interior_energetics.melt_viscosity`` is a law of an Aragog run; a record without it ran under
+``'constant'``.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
 aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no
@@ -47,6 +49,7 @@ RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
 SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
+MELT_VISCOSITY_KEY = 'interior_energetics.melt_viscosity'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
 RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
@@ -243,6 +246,13 @@ def check_resume_separation_laws(
         )
     if config.interior_energetics.module != 'aragog':
         return _finish(switches, refusals, notes)
+
+    new = config.interior_energetics.melt_viscosity
+    old = _interior_table(stored_path).get('melt_viscosity', 'constant')
+    if blank_record:
+        note_unrecorded(MELT_VISCOSITY_KEY, new)
+    elif old != new:
+        switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')
 
     for field in LAW_FIELDS:
         key = f'interior_energetics.aragog.{field}'

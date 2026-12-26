@@ -23,6 +23,7 @@ from proteus.orbit.hansen import (
 )
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_common import make_julia_converters, make_log_syncer, to_julia_dict
+from proteus.utils.melt_viscosity import mean_melt_viscosity
 
 # Obliqua-precision-bound converters
 _jlarr, _jlsca_float, _jlsca_prec = make_julia_converters('Obliqua')
@@ -128,7 +129,9 @@ def _padded_obliqua_k_range(
 _OBLIQUA_CFG_EXCLUDE = ('k_min', 'k_max', 'evection_padding_factor', 'verbosity')
 
 
-def _obliqua_module_cfg(config: Config, module_fluid: str | None = None) -> dict:
+def _obliqua_module_cfg(
+    config: Config, module_fluid: str | None = None, melt_visc: float | None = None
+) -> dict:
     """Obliqua options for ``cfg['orbit']['obliqua']``, built from ``config.orbit.obliqua``.
 
     Every config field is copied (``attrs.asdict``), so a new field reaches Obliqua
@@ -151,6 +154,8 @@ def _obliqua_module_cfg(config: Config, module_fluid: str | None = None) -> dict
     module_fluid : str, optional
         Fluid model of this call when it differs from the configured one (the 0-D
         satellite lookup passes ``'fluid0d'``). Default: the configured model.
+    melt_visc : float, optional
+        Viscosity of the melt [Pa s]. Default: ``interior_energetics.melt_log10visc``.
 
     Returns
     -------
@@ -161,7 +166,9 @@ def _obliqua_module_cfg(config: Config, module_fluid: str | None = None) -> dict
     for key in _OBLIQUA_CFG_EXCLUDE:
         obliqua_cfg.pop(key, None)
 
-    obliqua_cfg['visc_l'] = 10**config.interior_energetics.melt_log10visc
+    if melt_visc is None:
+        melt_visc = 10**config.interior_energetics.melt_log10visc
+    obliqua_cfg['visc_l'] = melt_visc
     obliqua_cfg['visc_s'] = 10**config.interior_energetics.solid_log10visc
 
     fluid = obliqua_cfg['fluid']
@@ -314,7 +321,9 @@ def run_obliqua(
     spectrum = 'legacy' if config.orbit.star_planet_model == 'sp0d' else 'adaptive'
 
     # Create configuration dictionary for Obliqua
-    obliqua_cfg = _obliqua_module_cfg(config)
+    melt_mass = interior_o.phi * interior_o.mass
+    melt_visc = mean_melt_viscosity(config, interior_o.temp, interior_o.pres, melt_mass)
+    obliqua_cfg = _obliqua_module_cfg(config, melt_visc=melt_visc)
 
     cfg = {
         'title': 'PROTEUS_run_' + str(round(hf_row['Time'])),

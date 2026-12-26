@@ -326,7 +326,8 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `melt_log10visc` | float | `2.0` | log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'. Must be >= -6 and <= 30. |
+| `melt_viscosity` | str | `"constant"` | Viscosity of molten silicate: 'constant' takes melt_log10visc everywhere, 'mgsio3' a law in temperature and pressure for liquid MgSiO3. The law acts in the mantle, in the surface layer (atmos_clim.surface_d = 'convection', at the magma temperature), in the drainage of the trapped volatiles and in the tides. It needs the Aragog or the dummy interior, without const_properties. Choices: `"constant"`, `"mgsio3"`. |
+| `melt_log10visc` | float | `2.0` | log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s), used with melt_viscosity = 'constant'. Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'. Must be >= -6 and <= 30. |
 | `solid_log10visc` | float | `22.0` | log10 viscosity of solid silicate \[Pa s\]. Matches SPIDER -solid_log10visc (22.0 = 1e22 Pa s). Shared by SPIDER and Aragog so both apply the same solid-phase rheology; a mis-set value diverges both solvers' solid-phase rheology by the same factor. |
 | `melt_cond` | float | `4.0` | Thermal conductivity of molten silicate \[W/m/K\]. Matches SPIDER -melt_cond. Must be > 0. |
 | `solid_cond` | float | `4.0` | Thermal conductivity of solid silicate \[W/m/K\]. Matches SPIDER -solid_cond. Must be > 0. |
@@ -605,6 +606,7 @@ Cross-field constraints enforced when the config file loads:
 - Reject the Aragog solid rheology when another interior module runs.
 - Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions.
 - Require top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.
+- Refuse the melt viscosity law where the interior takes the viscosity from elsewhere.
 - Require ``interior_struct.melting_dir`` for Aragog without a PALEOS table set.
 - Advise when a configured melting curve folder is bypassed by the boundary backend.
 - Boundary backend assumes a fixed surface state coupling.

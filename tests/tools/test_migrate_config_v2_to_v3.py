@@ -312,6 +312,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.latent_heat_of_fusion',
         'interior_energetics.melt_cond',
         'interior_energetics.melt_log10visc',
+        'interior_energetics.melt_viscosity',
         'interior_energetics.num_tolerance',
         'interior_energetics.param_utbl',
         'interior_energetics.param_utbl_const',
