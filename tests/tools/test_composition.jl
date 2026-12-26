@@ -26,5 +26,14 @@ include(joinpath(@__DIR__, "..", "..", "tools", "composition.jl"))
                 end
             end
         end
+
+        ds = NCDataset(joinpath(dir, "invalid.nc"))
+        try
+            @test isopen(ds)
+            @test_throws ArgumentError gas_profiles(ds; close_on_error=true)
+            @test !isopen(ds)
+        finally
+            isopen(ds) && close(ds)
+        end
     end
 end
