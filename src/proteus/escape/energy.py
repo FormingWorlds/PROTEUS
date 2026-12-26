@@ -45,9 +45,10 @@ def store_budget(hf_row: dict, result) -> None:
     mean rate at which it starts to act: for boil-off the limit at apoapsis, for a Roche-lobe loss
     the mean flow times the 1 factor at which the first point of the orbit reaches its limit.
 
-    ``_esc_too_fast`` is true if the rate is above the energy limit at any point of the orbit. It
-    is true for each ratio above 1, but also for a ratio below 1 on a part of an eccentric orbit.
-    :func:`warn_energy_ratio` reads it, and the helpfile does not keep it.
+    ``_esc_too_fast`` is true if the mean rate is above ``RATIO_WARN`` times the mean rate with
+    the energy limit at each point of the orbit. So it is true for a ratio above 1 by more than
+    round-off, and also for a ratio below 1 if the loss is too fast on a part of an eccentric
+    orbit. :func:`warn_energy_ratio` reads it, and the helpfile does not keep it.
 
     Parameters
     ----------
@@ -75,10 +76,11 @@ def warn_energy_ratio(hf_row: dict) -> bool:
         return False
     log.warning(
         'At %.4g yr the gas loss needs more power than star and interior give, on all or a part '
-        'of the orbit (esc_energy_ratio = %.10g, a ratio of means over the orbit). It is too '
-        'fast, so do not read its duration as a result. escape.zephyrus.bolometric_limit = true caps it. This warning comes '
-        'once. Later rows with a ratio above 1 are too fast too, but no column shows a loss that '
-        'is too fast on only a part of an eccentric orbit',
+        'of the orbit (esc_energy_ratio = %.10g, ratio of the mean powers while gas leaves). '
+        'It is too fast, so do not read its duration as a result. '
+        'escape.zephyrus.bolometric_limit = true caps it. This warning comes once. Later rows '
+        'with a ratio above 1 are too fast too, but no column shows a loss that is too fast on '
+        'only a part of an eccentric orbit',
         hf_row['Time'],
         hf_row['esc_energy_ratio'],
     )
