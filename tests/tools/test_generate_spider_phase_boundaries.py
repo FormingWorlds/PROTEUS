@@ -68,13 +68,14 @@ def curves(tmp_path, monkeypatch):
         '4e9 1000\n5e9 1100\n',
     ],
 )
-def test_bad_liquidus_preserves_pair(curves, bad, capsys):
+def test_bad_liquidus_preserves_pair(curves, bad):
     """An empty or disconnected common pressure interval cannot replace either file."""
     inputs, outputs, _ = curves
     inputs[1].write_text(bad)
     with pytest.raises(SystemExit) as exc:
         phase.main()
-    assert exc.value.code and 'Pa' in capsys.readouterr().err
+    assert 'Input pressures [Pa]' in exc.value.code
+    assert 'melt 500 to 1500' in exc.value.code
     assert [p.read_bytes() for p in outputs] == [b'solidus', b'liquidus']
 
 
@@ -113,6 +114,17 @@ def test_local_table_selection(curves, tmp_path, monkeypatch, named):
     expected = path if named else tmp_path / 'lookup_data/1TPa-dK09-elec-free'
     assert reads == [expected] * 2
     assert all(f.read_text().startswith('# 5 5') for f in outputs)
+
+
+def test_gap_in_one_curve(curves):
+    """A solidus with a gap above the end of the liquidus cannot be written."""
+    inputs, outputs, _ = curves
+    inputs[0].write_text('0 1000\n2e9 1000\n3e9 2500\n4e9 1000\n')
+    inputs[1].write_text('0 1000\n2e9 1100\n')
+    with pytest.raises(SystemExit) as exc:
+        phase.main()
+    assert 'solidus 4, liquidus 3' in exc.value.code
+    assert [p.read_bytes() for p in outputs] == [b'solidus', b'liquidus']
 
 
 def test_disjoint_pressure_ranges(curves):

@@ -172,8 +172,7 @@ def _write_stubs(stubs, failing_move=False, failing_clone=False):
         stubs,
         'python',
         '#!/bin/bash\nif [ "$1" = -m ] && [ "$2" = pip ]; then echo "pip $*" >> "$STUB_LOG"; '
-        'exit 0; fi\nif [ "$1" = - ]; then body=$(cat); echo "$body" >> "$STUB_LOG.py"; '
-        '[[ "$body" == *"__file_conversion.py"* ]]; exit $?; fi\n'
+        'exit 0; fi\nif [ "$1" = - ]; then cat >> "$STUB_LOG.py"; exit 1; fi\n'
         f'exec "{sys.executable}" "$@"\n',
     )
     for name in ('curl', 'pip'):
@@ -406,19 +405,6 @@ def test_prt_stops_after_a_failed_clone(tmp_path, mode):
     assert res.returncode == 1, res.stdout + res.stderr
     assert ('git clone failed' in res.stderr) == (mode is True), res.stderr
     assert not any('-e' in shlex.split(c) for c in calls), calls
-
-
-def test_prt_keeps_a_folder_at_the_path_of_its_config_file(tmp_path):
-    """A folder where petitRADTRANS keeps its config file is not deleted with its content."""
-    script, dest, argv, pin = SCRIPTS[5]
-    folder = tmp_path / 'home' / '.petitradtrans' / 'petitradtrans_config_file.ini'
-    folder.mkdir(parents=True)
-    (folder / 'mine.txt').write_text('my own work\n')
-    _, path, _, calls = _run(tmp_path, 'empty folder', script, dest, argv, pin)
-    assert _fetch_target(calls, path.parent) == _norm(path), calls
-    run_after_config = 'from petitRADTRANS.radtrans import Radtrans'
-    assert run_after_config in (tmp_path / 'calls.log.py').read_text()  # past the config step
-    assert (folder / 'mine.txt').read_text() == 'my own work\n'
 
 
 def _helper(tmp_path, body, extra_env=None):

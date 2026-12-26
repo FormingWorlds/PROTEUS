@@ -26,7 +26,7 @@ def run_script(tmp_path):
     (tmp_path / '_get_common.sh').write_text("""
 make_room() { return 0; }
 use_proteus_julia() { return 0; }
-resolve_module_pin() { module_url=test; module_ref=test; [[ "$FAIL" != pin ]]; }
+resolve_module_pin() { module_url=test; module_ref=test; [[ "$FAIL" != pin ]] || exit 1; }
 """)
     _stub(
         tmp_path,
@@ -44,20 +44,25 @@ exec "$PY" "$@"''',
     (tmp_path / 'prt_fixture/radtrans.py').write_text("""
 from pathlib import Path
 import os
+home = Path.home()
 def Radtrans(**kwargs):
-    path = Path.home()/'.petitradtrans/petitradtrans_config_file.ini'
+    path = home/'.petitradtrans/petitradtrans_config_file.ini'
     path.parent.mkdir(exist_ok=True)
     if 'rayleigh_species' in kwargs:
         assert 'HITEMP' in path.read_text()
         if os.environ['FAIL']=='import':
             raise RuntimeError('import failed')
     else:
-        path.write_text('[Aliases]\\n[Paths]\\nprt_input_data_path = old\\n')
+        path.write_text('[Aliases]\\n[Paths]\\nprt_input_data_path = old\\n'
+                        f'prt_outputs_path = {home}/petitRADTRANS/outputs\\n')
 """)
     (tmp_path / 'prt_fixture/__init__.py').touch()
     (tmp_path / 'petitRADTRANS').symlink_to(tmp_path / 'prt_fixture')
     (tmp_path / 'proteus/utils').mkdir(parents=True)
-    (tmp_path / 'proteus/__init__.py').touch()
+    (tmp_path / 'proteus/__init__.py').write_text("""
+import os
+assert os.environ['HOME'] == os.environ['USER_HOME'], 'Julia packages not found'
+""")
     (tmp_path / 'proteus/utils/constants.py').write_text(
         'prt_cia_species = prt_rayleigh_species = []'
     )
@@ -78,6 +83,7 @@ if [[ "$*" == *Pkg.add* ]]; then [[ "$FAIL" != add ]]; else [[ "$FAIL" != load ]
             capture_output=True,
             env={
                 'HOME': str(tmp_path),
+                'USER_HOME': str(tmp_path),
                 'PATH': f'{tmp_path}:/usr/bin:/bin',
                 'PY': sys.executable,
                 'PYTHONPATH': str(tmp_path),
@@ -100,7 +106,7 @@ def test_lovepy_status(run_script, tmp_path, fail, calls):
     assert ('Done!' in result.stdout) == (not fail)
 
 
-@pytest.mark.parametrize('kind', ['file', 'link', 'absent'])
+@pytest.mark.parametrize('kind', ['file', 'link', 'folder', 'absent'])
 @pytest.mark.parametrize('fail', ['', 'import'])
 def test_prt_config(run_script, tmp_path, kind, fail):
     """Neither an installation nor a failed import replaces a config or backup."""
@@ -110,17 +116,25 @@ def test_prt_config(run_script, tmp_path, kind, fail):
     backup.write_bytes(b'backup')
     if kind == 'link':
         path.symlink_to(tmp_path / 'mine')
+    user_file = path / 'mine' if kind == 'folder' else path
+    if kind == 'folder':
+        path.mkdir()
     if kind != 'absent':
-        path.write_bytes(b'user')
+        user_file.write_bytes(b'user')
     result = run_script('get_prt.sh', fail)
     assert backup.read_bytes() == b'backup'
     assert (result.returncode == 0) == (not fail), result.stderr
+    assert not list(path.parent.glob('setup.*'))
+    data_line = f'prt_input_data_path = {tmp_path}/data/prt/input_data'
     if kind != 'absent':
-        assert path.read_bytes() == b'user' and path.is_symlink() == (kind == 'link')
+        assert user_file.read_bytes() == b'user' and path.is_symlink() == (kind == 'link')
+        assert all((s in result.stdout) == (not fail) for s in (data_line, 'HITEMP'))
     elif fail:
         assert not path.exists()
     else:
-        assert str(tmp_path / 'data/prt/input_data') in path.read_text()
+        lines = path.read_text().splitlines()
+        assert data_line in lines
+        assert f'prt_outputs_path = {tmp_path}/petitRADTRANS/outputs' in lines
         path.write_bytes(b'edited')
         assert run_script('get_prt.sh').returncode == 0
         assert path.read_bytes() == b'edited' and backup.read_bytes() == b'backup'
@@ -128,7 +142,7 @@ def test_prt_config(run_script, tmp_path, kind, fail):
 
 @pytest.mark.parametrize('bc', [True, False])
 def test_priority_percentages(run_script, tmp_path, bc):
-    """Apply strict thresholds to decimal values and include the last module."""
+    """Read the percentage beside a Missing column and print the total below the limit."""
     _stub(tmp_path, 'pytest', 'exit 0')
     if bc:
         _stub(tmp_path, 'bc', 'echo 0')
@@ -136,20 +150,26 @@ def test_priority_percentages(run_script, tmp_path, bc):
         tmp_path,
         'coverage',
         """cat <<'EOF'
-Name Stmts Miss Cover
----------------------
-first.py 100 50 50%
-next.py 100 20 80.0%
-middle.py 1000 201 79.9%
-last.py 1000 501 49.9%
----------------------
-TOTAL 2200 772 64.9%
-EOF""",
+Name Stmts Miss Cover Missing
+-----------------------------
+full.py 100 0 100%
+first.py 100 50 50% 2-51
+next.py 100 20 80.0% 3, 7-25
+middle.py 1000 201 79.9% 1-201
+last.py 1000 501 49.9% 5->8, 9-509
+-----------------------------
+TOTAL 2300 772 66.4%
+EOF
+[[ "$*" == *--fail-under=0* ]] && exit 0
+echo 'Coverage failure: total of 66.4 is less than fail-under=90.00'
+exit 2""",
     )
     result = run_script('coverage_analysis.sh')
     assert result.returncode == 0, result.stderr
     report, low = result.stdout.split('Priority Modules')
     assert 'WARN first.py' in report and 'OK next.py' in report
+    assert 'OK full.py: 100%' in report
+    assert low.partition('Tips:')[0].splitlines()[-2] == 'TOTAL 2300 772 66.4%'
     assert 'WARN middle.py' in report and 'LOW last.py' in report
     assert 'TOTAL' not in report
     assert [s for s in low.splitlines() if s.startswith('- ')] == ['- last.py (49.9%)']
