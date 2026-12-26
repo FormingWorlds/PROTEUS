@@ -1,15 +1,16 @@
 # `proteus.outgas.fo2_start`
 
-The fO$_2$ start mode: the chemistry solve of the first output row is made at the offset `outgas.fO2_shift_IW` and stores the O it holds as `O_kg_seed`; every later call conserves that O.
+The fO$_2$ start mode: a chemistry solve at the offset `outgas.fO2_shift_IW` gives the free O of the start, stored as `O_kg_seed` \[kg\]. By default this solve is made on a fully molten copy of the start state at 2173 K. The first output row and every later call take that O as their budget, so the offset of the first output row can differ from `outgas.fO2_shift_IW`.
 
 For how this part works, see [Start at a buffer offset and keep the oxygen](../../Explanations/fo2_start.md).
 
 ## Details of the solves
 
 - **First guess.** From $t$ = 1 yr, in a run without noble gases, CALLIOPE starts its search at the offset of the solve before. In all other cases it starts at `outgas.fO2_shift_IW`, or at IW$-$6 or IW+8 when the set offset lies beyond these values. The search itself covers IW$-$12 up to the offset at which O$_2$ reaches $10^7$ bar ([Limits](../../Explanations/fo2_start.md#limits)).
-- **Zalmoxis structure.** The start loop (`interior_struct.zalmoxis.equilibrate_init`, default `true`) makes a chemistry solve and a structure solve in each pass. When the structure solve changes `M_mantle`, it sets `O_kg_seed` to 0, and the next chemistry solve makes the seed again. After the last pass, this is the solve of row 0. The interior module then sets `M_mantle` from its own mesh. This value differs from that of the structure solve by less than a relative $10^{-4}$, and the seed of row 0 uses it, as the budgets in ppmw do.
+- **Zalmoxis structure.** The start loop (`interior_struct.zalmoxis.equilibrate_init`, default `true`) makes a chemistry solve and a structure solve in each pass. Once a structure solve has changed `M_mantle`, each pass sets `O_kg_seed` and `T_O_seed` to 0, and the next chemistry solve makes the seed again. After the last pass, this is the solve of row 0. Before that solve the interior module sets `M_mantle` from its own mesh, so the seed of row 0 holds for this mass, as the budgets in ppmw do. With Aragog the 2 masses differ by a relative $10^{-5}$ to $10^{-4}$.
+- **Planet mass after the loop.** The loop stops when the radius and the pressure change by less than `interior_struct.zalmoxis.equilibrate_tol` (1 %) in a pass. The gas of row 0 can then differ a little from the gas that the last structure solve left out, and `M_planet` misses `planet.mass_tot` by that difference: at most 0.2 % for the 5 planets of the [validation case](../../Validation/outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset). Near IW+6 and with `dry_mantle = true`, a planet with more than about 8 % H by mass of the mantle uses all passes without convergence. The code then logs a WARNING, and the difference is larger.
 - **Dummy structure.** The first row makes the seed again for each trial of the planet structure; the seed of the last trial then stays.
-- **No new seed.** A mantle that keeps its mass keeps its seed. A budget set by the user (`O_mode` other than `"ic_chemistry"`), a fixed offset and a resumed run have no seed to make again.
+- **No new seed.** A mantle that keeps its mass through the whole loop keeps its seed. A budget set by the user (`O_mode` other than `"ic_chemistry"`), a fixed offset and a resumed run have no seed to make again.
 - **A failed seed.** A reference seed that fails in row 0 falls back to the start state, on the mantle of row 0. If this seed fails too, the run stops. The seed of an earlier pass is never used.
 
 ## The start offset warning

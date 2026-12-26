@@ -2,7 +2,7 @@
 
 This page answers one question: how does a run start at a set oxygen fugacity and then let the fugacity follow the oxygen that the planet keeps?
 
-The first chemistry solve sets the oxygen budget for a fully molten mantle at 2173 K by default. It holds the oxygen fugacity (fO$_2$) at the offset from the iron-wüstite (IW) buffer set by `outgas.fO2_shift_IW`. The first output row can have a different offset if the temperature or melt fraction differs from the reference state, or if atmodeller forms condensates.
+A chemistry solve at the start sets the oxygen budget, by default for a fully molten mantle at 2173 K. It holds the oxygen fugacity (fO$_2$) at the offset from the iron-wüstite (IW) buffer set by `outgas.fO2_shift_IW`. The first output row can have a different offset if the temperature or melt fraction differs from the reference state, or if atmodeller forms condensates.
 
 Later solves find the fO$_2$ that matches the available mass of free oxygen. Escape, the escape floor and desiccation can remove oxygen. A giant impact can both strip oxygen from the atmosphere and deliver oxygen to the planet.
 
@@ -64,13 +64,13 @@ A resumed run keeps the `O_kg_seed` of the last row of the output file and conti
 
 ## The seed follows the mantle mass
 
-How does the O budget fit a mantle that loses mass during the start? The code makes the seed again each time, so the O of row 0 belongs to the mantle of row 0.
+Why does the O budget change while PROTEUS builds the start structure? Because the mantle becomes lighter, and a lighter mantle needs less O.
 
-`planet.mass_tot` is the mass of the whole planet, with its atmosphere. The first chemistry solve finds a mantle with no atmosphere above it yet, so this mantle is too heavy. With the Zalmoxis structure, a start loop then repeats 2 steps: a chemistry solve, and a structure solve of the planet without the gas. With `interior_struct.zalmoxis.dry_mantle = true` (the default), the structure solve leaves out the dissolved volatiles too. The mantle becomes lighter, and with it each budget in ppmw of the mantle.
+`planet.mass_tot` is the mass of the whole planet, with its atmosphere. The first chemistry solve finds a mantle with no atmosphere above it yet, so this mantle is too heavy. With the Zalmoxis structure, a start loop then repeats 2 steps: a chemistry solve, and a structure solve of the planet without the gas. With `interior_struct.zalmoxis.dry_mantle = true` (the default), the structure solve leaves out the dissolved volatiles too. The mantle becomes lighter, and with it each budget in ppmw (parts per million by weight) of the mantle.
 
-When a structure solve changes the mantle mass, the code drops the seed. The next chemistry solve makes it again: the next pass of the loop, or row 0 after the last pass. A mantle that keeps its mass keeps its seed. The dummy structure makes the seed again in the same way ([details](../Reference/api/outgas_fo2_start.md#details-of-the-solves)).
+Once a structure solve has changed the mantle mass, the code drops the seed after each pass. The next chemistry solve makes it again: the next pass of the loop, or row 0 after the last pass. A mantle that keeps its mass through the whole loop keeps its seed. The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the rule for the dummy structure.
 
-**Size of the effect.** The more gas a planet has, the more O a seed of the first mantle would hold in excess. Near IW+6 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so O$_2$ takes up the excess and fO$_2$ rises steeply: by about $\log_{10}(1 + \epsilon / x)$ dex for a relative excess $\epsilon$ of the O, where $x$ is the share of the O that is in O$_2$. Take a planet of 0.7 M$_\oplus$ with 4 % H by mass of the mantle and a start offset of IW+6. With `dry_mantle = false`, a seed of its first mantle would hold 24 % too much O. With $x = 1.8 \times 10^{-5}$ the offset rises by 4.1 dex; the full solve gives IW+10.2 at $T_\mathrm{ref}$. With `dry_mantle = true` the excess is 35 %. With only 10 ppmw each of H, C, N and S, `dry_mantle = false` and a start offset of IW$-$6, the excess is 0.01 %.
+**Size of the effect.** The more gas a planet has, the more O the seed of the first mantle holds in excess. Take a planet of 0.7 M$_\oplus$ with 4 % H by mass of the mantle and a start offset of IW+6. The seed of its first mantle holds 35 % too much O. Near IW+6 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so the excess goes into O$_2$, and fO$_2$ rises steeply: from IW+6 to IW+10.7 at $T_\mathrm{ref}$. A planet with 10 ppmw each of H, C, N and S has an excess of about 0.01 %.
 
 **Where this is checked.** [Validation: a started planet holds the oxygen of its start offset](../Validation/outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset).
 
@@ -155,7 +155,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 ## Limits
 
 - The seed is the free O of one solve. It does not include the O of the rock, so a change of the mantle redox state does not enter the budget. For a melt redox model, use `fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
-- Row 0 makes the last seed. If a later row of the initialisation stage has another mantle mass, melt mass or temperature, the derived offset moves; with a start-state seed, the start offset warning reports a move above its limit.
+- The seed stays after row 0. If a later row of the initialisation stage has another mantle mass, melt mass or temperature, the derived offset moves; with a start-state seed, the start offset warning reports a move above its limit.
 - The IW buffer of both modules is a fit over 1000 to 3000 K.
 - The CALLIOPE fits of the H$_2$O and CO$_2$ equilibrium constants cover 1500 to 3000 K (`janaf_H2`, `janaf_CO`). Every CALLIOPE solve outside this range, the seed included, uses extrapolated constants.
 - A start-state seed above 3000 K is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
