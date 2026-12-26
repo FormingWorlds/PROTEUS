@@ -51,7 +51,8 @@ def _cfg(**kwargs: Any) -> Any:
         strict=False,
     )
     params = ns(stop=stop)
-    return ns(params=params, planet=ns(prevent_warming=False), **kwargs)
+    orbit = ns(satellite=ns(include_satellite=True))
+    return ns(params=params, planet=ns(prevent_warming=False), orbit=orbit, **kwargs)
 
 
 def _handler(cfg: Any, *, phi_global: float = 0.4) -> Any:
@@ -491,6 +492,30 @@ def test_check_termination_wires_up_satellite_escape_check(monkeypatch, patch_st
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('criterion', ['disint_sat', 'satellite'])
+def test_a_planet_without_a_satellite_meets_no_satellite_criterion(
+    monkeypatch, patch_statusfile, criterion
+):
+    """The satellite columns are zero in a run without a satellite, so a distance of zero is
+    not above a Roche limit of zero. The criteria act only on a satellite that exists."""
+    cfg = _cfg()
+    getattr(cfg.params.stop, criterion).enabled = True
+    h = _handler(cfg)
+    for key in ('separation', 'roche_limit', 'axial_period', 'breakup_period', 'semimajorax'):
+        h.hf_row[f'{key}_sat'] = 0.0
+    h.loops['total'] = 5  # satisfy min_iter so exit is allowed
+    monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
+
+    cfg.orbit.satellite.include_satellite = False
+    assert terminate.check_termination(h) is False
+    assert patch_statusfile == []
+
+    cfg.orbit.satellite.include_satellite = True
+    assert terminate.check_termination(h) is True
+    assert patch_statusfile[-1][1] == (18 if criterion == 'disint_sat' else 17)
+
+
+@pytest.mark.unit
 def test_check_maxtime_triggers(patch_statusfile):
     """Time limit: exceeding maximum time exits with status 13."""
     cfg = _cfg()
@@ -620,8 +645,8 @@ def test_check_termination_strict_resets_if_condition_lost(monkeypatch, patch_st
     h.hf_row['Time'] = 0.0
     assert terminate.check_termination(h) is False
     assert h.finished_prev is False
-    # No new statusfile entries added beyond initial attempt
-    assert patch_statusfile[-1][1] == 13
+    # The status is that of a running model again, not the one of the lost criterion
+    assert [entry[1] for entry in patch_statusfile] == [13, 1]
 
 
 @pytest.mark.unit

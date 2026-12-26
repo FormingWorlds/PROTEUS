@@ -144,21 +144,15 @@ def test_offchem_read_grid_raises_when_folder_is_empty(tmp_path):
     assert tmp_path.is_dir()  # directory not deleted by the function
 
 
-def test_offchem_read_grid_aggregates_year_data_across_cases(tmp_path, monkeypatch):
+def test_offchem_read_grid_aggregates_year_data_across_cases(tmp_path):
     """Two cases with two snapshots each give 2x2 float years, sorted per case,
-    including a sub-year time, paired with the right case options."""
-    from proteus.utils.plot_offchem import offchem_read_grid
+    including a sub-year time, paired with the options of the config file of the case.
+    The options have dotted keys, and a filter on such a key keeps the right case."""
+    from proteus.utils.plot_offchem import offchem_read_grid, offchem_slice_grid
 
     # Unsorted on disk; 0p500 is a sub-year time that an int parse would lose
     _build_grid_case(str(tmp_path / 'case_00'), {'name': 'alpha'}, ['100p000', '0p500'])
     _build_grid_case(str(tmp_path / 'case_01'), {'name': 'beta'}, ['200p250', '25p000'])
-
-    def _fake_read_config(path):
-        if 'case_00' in path:
-            return ({'name': 'alpha'}, None)
-        return ({'name': 'beta'}, None)
-
-    monkeypatch.setattr('proteus.utils.plot_offchem.read_config', _fake_read_config)
 
     years, opts, data = offchem_read_grid(str(tmp_path))
     assert years.shape == (2, 2)
@@ -167,8 +161,11 @@ def test_offchem_read_grid_aggregates_year_data_across_cases(tmp_path, monkeypat
     np.testing.assert_array_equal(np.sort(years, axis=1), years)
     expected = {'alpha': [0.5, 100.0], 'beta': [25.0, 200.25]}
     for i, row in enumerate(opts):
-        np.testing.assert_allclose(years[i], expected[row['name']])
-        assert data[i][0]['year'] == pytest.approx(expected[row['name']][0])
+        assert list(row) == ['params.case.name']
+        np.testing.assert_allclose(years[i], expected[row['params.case.name']])
+        assert data[i][0]['year'] == pytest.approx(expected[row['params.case.name']][0])
+    kept, _, _ = offchem_slice_grid(years, opts, data, {'params.case.name': 'beta'})
+    np.testing.assert_allclose(kept, [expected['beta']])
 
 
 def test_vulcan_layers_helper_is_bottom_up():
