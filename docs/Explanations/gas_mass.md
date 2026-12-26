@@ -85,7 +85,7 @@ The [reference page](../Reference/api/atmos_clim_gas_shell.md#how-the-flag-is-se
 The strongest case is a hot ground under a light gas on a planet that holds it weakly: the radius of the ground is then fewer than 4 scale heights, no level is bound, and no static shell exists.
 
 - **Surface pressure:** for the size of the error, take a shell that ends at 2 scale heights per radius, the sonic point of a wind with the temperature of that level. On 2 such planets this shell gives a start pressure 3.2 and 4.3 times lower than the flat layer.
-- **Time:** on 3 such planets, the escape at the start removes the gas by a factor $e$ in 1.5 to 56 yr, while the melt needs more than $10^5$ yr under this gas to fall to 80 %. In coupled runs of 2 of them the flag went off after 260 and 610 yr. Less than 1 % of the hydrogen was left.
+- **Time:** on 3 such planets, the escape at the start removes the gas by a factor $e$ in 1.5 to 56 yr, while the melt needs more than $10^5$ yr under this gas to fall to 80 %. In 4 coupled runs of 2 of them, with and without Rayleigh scattering, the flag went off after 70 to 610 yr. Less than 1 % of the hydrogen was left.
 - **Transit radius:** do not use `R_obs` and `rho_obs`. In hydrostatic balance the level at the observed pressure can lie at an infinite radius. AGNI prevents this with a limit: a level rises by at most 1 Earth radius above the one below it, and by far less outside the Hill radius. Both columns then follow from the limit, not from the gas.
 - **Escape rate:** the flow starts at such a level too. Without the limit it would be 1.0 to 2.2 times faster at the start on these 3 planets.
 
