@@ -77,7 +77,8 @@ def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
     S_start, coldest, node, capacity, lightest, power, years, share
 ):
     """A node can fall by up to 1.5 times the heat over the mass times temperature of the lightest
-    cell, wherever the node, the coldest node and the lightest cell are.
+    cell, wherever the node, the coldest node and the lightest cell are. Heat into the surface
+    explains no fall.
 
     SPIDER extrapolates the surface node from the 2 uppermost cells, so a loss of heat lowers it
     by up to 1.5 times the fall of the uppermost cell. A fall above 2 times is refused below the
@@ -85,6 +86,8 @@ def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
     """
     # Julian year of 3.15576e7 s
     unit_fall = abs(power) * years * 3.15576e7 / capacity
+    explained = 2.0 if power > 0 else 0.0
+    valid = share <= (1.5 if power > 0 else 0.0)
     S = min(1.5 * S_start - 0.5 * 2800.0 - share * unit_fall, 1000.0) - 500.0
     room = 1e-6 * max(1.0, abs(S))  # round-off of the tables and of the snapshot
     with tempfile.TemporaryDirectory() as folder:
@@ -96,14 +99,14 @@ def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
         )
         content = start.read_bytes()
         # A fault can lower the capacity of the end state, which must not widen the limit
-        S_end = _entropies(node, S + room if share <= 1.5 else S)
+        S_end = _entropies(node, S + room if valid else S)
         _write_entropy_snapshot(end, *S_end, power, 1e-3 * capacity)
         refusal = _entropy_refusal(dirs, config, content)
 
-    if share <= 1.5:
+    if valid:
         assert refusal is None
     else:
-        assume((share - 2.0) * unit_fall > 10 * room and S < 499.0)
+        assume((share - explained) * unit_fall > 10 * room and S < 499.0)
         name = f'basic node {node} ' if node < 11 else f'staggered node {node - 11} '
         assert name in refusal
 

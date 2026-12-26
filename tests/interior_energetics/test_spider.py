@@ -2004,6 +2004,7 @@ def test_spider_retries_use_the_same_growth_limit(tmp_path, remaining, window, e
     )
 
     config = _make_config(hysteresis_iters=window)
+    config.interior_energetics = MagicMock(const_properties=True)
     history = _make_hf_all()
     interior = _make_interior_o()
     interior.ic = 2
@@ -2015,6 +2016,7 @@ def test_spider_retries_use_the_same_growth_limit(tmp_path, remaining, window, e
         steps.append(next_step(cfg, dirs, row, frame, scale, interior_o=interior_o))
         return len(steps) == 4
 
+    _write_entropy_snapshot(tmp_path / '100.json')
     with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
         RunSPIDER(
             {'output/data': str(tmp_path)},
@@ -2029,10 +2031,11 @@ def test_spider_retries_use_the_same_growth_limit(tmp_path, remaining, window, e
 
 
 @pytest.mark.unit
-def test_run_spider_success_first_attempt():
+def test_run_spider_success_first_attempt(tmp_path):
     """RunSPIDER returns True when _try_spider succeeds on first attempt."""
     from proteus.interior_energetics.spider import RunSPIDER
 
+    _write_entropy_snapshot(tmp_path / '100.json')
     interior_o = MagicMock()
     interior_o.ic = 1
     interior_o.tides = np.zeros(10)
@@ -2042,7 +2045,7 @@ def test_run_spider_success_first_attempt():
 
     with patch('proteus.interior_energetics.spider._try_spider', return_value=True) as mock_try:
         result = RunSPIDER(
-            dirs={'output': '/tmp', 'output/data': '/tmp/data', 'spider': '/tmp'},
+            dirs={'output': '/tmp', 'output/data': str(tmp_path), 'spider': '/tmp'},
             config=config,
             hf_all=None,
             hf_row={'F_atm': 100.0, 'T_eqm': 255.0},
@@ -2059,10 +2062,11 @@ def test_run_spider_success_first_attempt():
 
 
 @pytest.mark.unit
-def test_run_spider_retry_then_success():
+def test_run_spider_retry_then_success(tmp_path):
     """RunSPIDER retries with relaxed tolerances after first failure."""
     from proteus.interior_energetics.spider import RunSPIDER
 
+    _write_entropy_snapshot(tmp_path / '100.json')
     interior_o = MagicMock()
     interior_o.ic = 2
     interior_o.tides = np.zeros(10)
@@ -2075,7 +2079,7 @@ def test_run_spider_retry_then_success():
         'proteus.interior_energetics.spider._try_spider', side_effect=[False, True]
     ) as mock_try:
         result = RunSPIDER(
-            dirs={'output': '/tmp', 'output/data': '/tmp/data', 'spider': '/tmp'},
+            dirs={'output': '/tmp', 'output/data': str(tmp_path), 'spider': '/tmp'},
             config=config,
             hf_all=None,
             hf_row={'F_atm': 100.0, 'T_eqm': 255.0},
@@ -2317,6 +2321,11 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
     }
 
 
+def _without_values(name):
+    """Return an edit of a snapshot text that empties the values of one field."""
+    return lambda text: re.sub(rf'("{name}".*?"values": )\[.*?\]', r'\1[]', text)
+
+
 @pytest.mark.parametrize(
     'spoil',
     [
@@ -2327,9 +2336,28 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
         lambda text: text.replace('"pressure_b"', '"other"'),
         lambda text: text.replace('"Etot_b"', '"other"'),
         lambda text: text.replace('"time_years"', '"other"'),
-        lambda text: re.sub(r'("Etot_b".*?"values": )\[.*?\]', r'\1[]', text),
+        lambda text: text.replace('"capacitance_s"', '"other"'),
+        _without_values('S_b'),
+        _without_values('S_s'),
+        lambda text: _without_values('pressure_b')(_without_values('pressure_s')(text)),
+        _without_values('Etot_b'),
+        _without_values('capacitance_s'),
     ],
-    ids=['empty', 'cut', 'null', 'entropy', 'pressure', 'power', 'time', 'no-values'],
+    ids=[
+        'empty',
+        'cut',
+        'null',
+        'entropy',
+        'pressure',
+        'power',
+        'time',
+        'capacity',
+        'no-basic-entropy',
+        'no-cell-entropy',
+        'no-pressure',
+        'no-power',
+        'no-capacity',
+    ],
 )
 @pytest.mark.parametrize('const_properties', [False, True])
 @pytest.mark.parametrize('ic', [1, 2])
@@ -2358,6 +2386,63 @@ def test_run_spider_retries_after_a_snapshot_that_is_not_complete(
     assert found == [['100.json']] * 2
     assert sorted(f.name for f in data_dir.iterdir()) == ['100.json', '106.json']
     assert '120.json' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'spoil',
+    [
+        lambda text: text.replace('"capacitance_s"', '"other"'),
+        _without_values('capacitance_s'),
+    ],
+    ids=['missing', 'no-values'],
+)
+def test_run_spider_uses_the_table_limits_after_a_start_without_capacity(tmp_path, spoil):
+    """A start snapshot without the capacity gives no fall, so only the tables set the limits."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json')
+    _write_entropy_snapshot(start, None, [-2900.0] + [2800.0] * 9)
+    text = start.read_text()
+    start.write_text(spoil(text))
+    assert start.read_text() != text
+
+    error, _ = _run_spider_with_states(
+        dirs, config, [('1000100.json', [499.0] + [2800.0] * 10, None)]
+    )
+    assert 'has 499.0 J/kg/K. PROTEUS accepts 500.0 to 5000.0' in str(error)
+    result, found = _run_spider_with_states(
+        dirs, config, [('1000100.json', [501.0] + [2800.0] * 10, None)]
+    )
+    assert result is True
+    assert len(found) == 1
+
+
+@pytest.mark.parametrize('const_properties', [False, True])
+@pytest.mark.parametrize('other', [None, '-1.json'], ids=['no-file', 'negative-time'])
+def test_run_spider_retries_a_first_call_that_wrote_no_snapshot(
+    tmp_path, const_properties, other
+):
+    """SPIDER can end without an error and without a file named after a time."""
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    config.interior_energetics.const_properties = const_properties
+    data_dir, calls = Path(dirs['output/data']), []
+    (data_dir / '100.json').unlink()
+
+    def attempt(*args, **kwargs):
+        calls.append(1)
+        name = '0.json' if len(calls) == 10 else other
+        if name:
+            _write_entropy_snapshot(data_dir / name)
+        return True
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        with pytest.raises(RuntimeError, match='SPIDER wrote no snapshot'):
+            RunSPIDER(dirs, config, None, {}, MagicMock(ic=1))
+        assert len(calls) == 8
+        # The file of the second attempt of the next call is accepted
+        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=1)) is True
+    assert len(calls) == 10
 
 
 def test_run_spider_moves_the_whole_start_snapshot_into_place(tmp_path):
@@ -2513,6 +2598,25 @@ def test_entropy_refusal_counts_the_heat_of_a_part_of_a_year(tmp_path):
     assert _entropy_refusal(dirs, config, start) is None
     _write_entropy_snapshot(path, [-6756.0] * 11, power=1e22, years=100.7)
     assert '-6754.9 to 5000.0' in _entropy_refusal(dirs, config, start)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('S_cell', 'lower'), [(2700.0, 500.0), (-2900.0, -6250.0)])
+def test_entropy_refusal_gives_no_fall_when_heat_enters_the_surface(tmp_path, S_cell, lower):
+    """Heat into the surface raises its entropy, so it moves no limit, however long the call.
+
+    A surface that starts below the tables stays valid while it warms up.
+    """
+    from proteus.interior_energetics.spider import _entropy_refusal
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start, end = (Path(dirs['output/data'], f'{year}.json') for year in (100, 1000100))
+    _write_entropy_snapshot(start, None, [S_cell] + [2800.0] * 9)
+    _write_entropy_snapshot(end, [lower + 0.1] + [2800.0] * 10, power=-1e17)
+    assert _entropy_refusal(dirs, config, start.read_bytes()) is None
+    _write_entropy_snapshot(end, [lower - 1.0] + [2800.0] * 10, power=-1e17)
+    refusal = _entropy_refusal(dirs, config, start.read_bytes())
+    assert f'PROTEUS accepts {lower:.1f} to 5000.0' in refusal
 
 
 @pytest.mark.parametrize(
