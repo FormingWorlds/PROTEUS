@@ -651,6 +651,12 @@ def lid_seal_requirements(instance, attribute, value):
             f'outgas.calliope.solubility_H2 = "{instance.outgas.calliope.solubility_H2}": the '
             'leak has no dissolved equilibrium of H2 and would release all of it.'
         )
+    if instance.outgas.calliope.melt_oxygen != 'none':
+        raise ValueError(
+            'outgas.lid_seal.enabled = true requires outgas.calliope.melt_oxygen = "none", not '
+            f'"{instance.outgas.calliope.melt_oxygen}": the leak moves S and N out of the melt '
+            'without the O that they set free there.'
+        )
     if instance.escape.effective_reservoir not in ('outgas', 'bulk'):
         raise ValueError(
             'outgas.lid_seal.enabled = true requires unfractionated escape, '

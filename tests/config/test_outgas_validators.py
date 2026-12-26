@@ -377,7 +377,7 @@ def test_lid_seal_refuses_an_h2_law_and_a_wet_zalmoxis_mantle():
             lid_seal=_seal(enabled=True),
             vapourise=False,
             module='calliope',
-            calliope=SimpleNamespace(solubility_H2='none'),
+            calliope=SimpleNamespace(solubility_H2='none', melt_oxygen='none'),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(
@@ -459,6 +459,7 @@ def test_lid_seal_cross_field_rules(tmp_path):
 
         cfg = copy.deepcopy(base)
         cfg['outgas']['lid_seal']['enabled'] = True
+        cfg['outgas']['calliope']['melt_oxygen'] = 'none'
         cfg['escape']['zephyrus']['scheme'] = 'el'
         edit(cfg)
         path = tmp_path / 'c.toml'
@@ -471,6 +472,8 @@ def test_lid_seal_cross_field_rules(tmp_path):
         load(lambda c: c['outgas'].update(trap_mode='layers'))
     with pytest.raises(ValueError, match='freeze_volatiles'):
         load(lambda c: c['params']['stop']['solid'].update(freeze_volatiles=True))
+    with pytest.raises(ValueError, match='melt_oxygen = "none", not "sulfide"'):
+        load(lambda c: c['outgas']['calliope'].update(melt_oxygen='sulfide'))
     with pytest.raises(ValueError, match='vapourise'):
         load(lambda c: c['outgas'].update(vapourise=True))
     with pytest.raises(ValueError, match='lid_seal.enabled = true requires'):

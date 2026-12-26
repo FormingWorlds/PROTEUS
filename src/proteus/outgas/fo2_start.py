@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from proteus.outgas.common import melt_silicate_oxygen
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -33,6 +35,9 @@ log = logging.getLogger('fwl.' + __name__)
 CLOSURE_WARN_FACTOR = 10.0
 START_SHIFT_FLOOR_DEX = 1.0e-3
 FO2_UNCERTAINTY_WARN_DEX = 0.1
+
+# O of the volatiles [kg], its part from the silicate [kg] and the temperature [K] of the seed
+SEED_COLUMNS = ('O_kg_seed', 'O_kg_seed_from_silicate', 'T_O_seed')
 
 
 def seeds_o_budget(config: Config) -> bool:
@@ -140,13 +145,50 @@ def check_resume_oxygen(
 
 
 def restore_seed(config: Config, hf_all: pd.DataFrame) -> None:
-    """On resume, zero O_kg_seed and T_O_seed in the last row outside the start mode (its O
+    """On resume, zero the seed columns in the last row outside the start mode (its O
     follows another rule); in the start mode, raise RuntimeError for a row without a seed."""
     last = hf_all.index[-1]
     if seeds_o_budget(config):
         refuse_late_seed(config, hf_all.loc[last].to_dict(), initial=False)
     else:
-        hf_all.loc[last, ['O_kg_seed', 'T_O_seed']] = 0.0
+        hf_all.loc[last, list(SEED_COLUMNS)] = 0.0
+
+
+def drop_seed(hf_row: dict) -> None:
+    """Set the seed columns to 0, so the next call of the start mode makes a new seed."""
+    hf_row.update(dict.fromkeys(SEED_COLUMNS, 0.0))
+
+
+def check_resume_melt_oxygen(config: Config, output_dir: Path | str) -> None:
+    """Refuse a resume with another ``outgas.calliope.melt_oxygen`` than the stored run.
+
+    The O columns of a helpfile rest on 1 setting. A record without the key is a run without
+    the O from the silicate, which is the setting ``'none'``.
+
+    Parameters
+    ----------
+    config
+        Requested configuration with defaults applied.
+    output_dir
+        Run directory with the original configuration in init_coupler.toml.
+    """
+    from proteus.config import read_config
+
+    if config.outgas.module != 'calliope':
+        return
+    record = Path(output_dir) / 'init_coupler.toml'
+    try:
+        stored = read_config(record)['outgas']['calliope']['melt_oxygen']
+    except (OSError, ValueError, KeyError, TypeError):
+        stored = 'none'
+    requested = config.outgas.calliope.melt_oxygen
+    stored = stored if stored in ('sulfide', 'sulfide_nitride') else 'none'
+    if stored != requested:
+        raise ValueError(
+            f'The run in {record.parent} was made with outgas.calliope.melt_oxygen = '
+            f'"{stored}", and the resume requests "{requested}". To continue it, set '
+            f'melt_oxygen = "{stored}"; for the other setting, start a new run.'
+        )
 
 
 def _seed_mass(hf_row: dict) -> float:
@@ -160,12 +202,13 @@ def _seed_mass(hf_row: dict) -> float:
 
 
 def store_seed(hf_row: dict) -> None:
-    """Store the solved O mass [kg] as O_kg_seed.
+    """Store the solved O mass [kg] as O_kg_seed, and its part from the silicate.
 
     Raise RuntimeError before storing a non-finite or non-positive mass.
     """
     O_kg = _seed_mass(hf_row)
     hf_row['O_kg_seed'] = O_kg
+    hf_row['O_kg_seed_from_silicate'] = float(hf_row.get('O_kg_from_silicate', 0.0))
     log.info('O budget seeded at the start offset: O_kg_seed = %.6e kg', O_kg)
 
 
@@ -217,7 +260,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
 
     For a reference seed, solve a molten copy at O_seed_T [K] without condensates,
     check that its O budget recovers the offset within start_shift_limit, then solve
-    the start row with that budget. Return the budget [kg] and record T_O_seed [K].
+    the start row with that budget. Return the oxygen_budget [kg] and record T_O_seed [K].
 
     On RuntimeError, ValueError or a missed offset, warn and restore the start row.
     This fallback and the explicit start option seed there at the buffered offset,
@@ -242,13 +285,16 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
             seed = dict(molten, O_kg_seed=0.0)
             solve(seed)
             spec, O_kg = speciation(seed), _seed_mass(seed)
+            given = float(seed.get('O_kg_from_silicate', 0.0))
             step, check = 2, dict(molten, O_kg_seed=O_kg, O_kg_total=O_kg)
+            check['O_kg_from_silicate'] = given
             solve(check)
         shift = abs(float(check['fO2_shift_IW_derived']) - offset)
         if not shift <= start_shift_limit(float(check['fO2_shift_uncertainty'])):
             raise RuntimeError(f'the seed gives the start offset back to {shift:.3e} dex')
         step = 3
         hf_row['O_kg_seed'] = hf_row['O_kg_total'] = O_kg
+        hf_row['O_kg_seed_from_silicate'] = hf_row['O_kg_from_silicate'] = given
         solve(hf_row)
     except (RuntimeError, ValueError) as err:
         hf_row.clear()
@@ -273,13 +319,14 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
         'state at T = %.1f K holds it at %+.3f dex from the start offset',
         offset, T_ref, spec, O_kg, T0, moved,
     )  # fmt: skip
-    return O_kg
+    return O_kg - given
 
 
-def closure_bound(config: Config, O_budget: float) -> float:
-    """Return the O closure warning bound [kg]: 10 times the CALLIOPE acceptance bound
-    ``solver_rtol * O_budget`` of the O budget [kg] passed to the solve."""
-    return CLOSURE_WARN_FACTOR * config.outgas.solver_rtol * O_budget
+def closure_bound(config: Config, O_budget: float, from_silicate: float = 0.0) -> float:
+    """Return the O closure warning bound [kg]: 10 times the CALLIOPE acceptance bound, which is
+    ``solver_rtol`` times the O from the silicate plus an O budget above 0, both of the solve."""
+    scale = from_silicate + max(O_budget, 0.0)
+    return CLOSURE_WARN_FACTOR * config.outgas.solver_rtol * scale
 
 
 def check_conserving_call(
@@ -295,7 +342,7 @@ def check_conserving_call(
     if not (np.isfinite(O_kg) and O_kg >= 0.0):
         raise RuntimeError(f'O_kg_total of the conserving call is {O_kg} kg')
     res = abs(float(hf_row['O_res']))
-    bound = closure_bound(config, O_budget)
+    bound = closure_bound(config, O_budget, melt_silicate_oxygen(hf_row))
     if not res <= bound:
         log.warning('O closure |O_res| = %.3e kg is above %.3e kg', res, bound)
     u = float(hf_row['fO2_shift_uncertainty'])

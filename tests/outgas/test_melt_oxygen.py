@@ -299,6 +299,7 @@ def test_a_desiccated_row_books_the_net_mass(trap_mode):
     row |= {'N_kg_liquid': N_MELT, 'N2_kg_liquid': N_MELT, 'N_kg_total': N_MELT + 1e15}
     row |= {'H_kg_total': 1e15, 'C_kg_total': 0.0, 'O_kg_total': 5e14, 'O_kg_atm': 5e14}
     row |= {'S_kg_atm': 1e15, 'N_kg_atm': 1e15, 'H_kg_atm': 1e15}
+    row |= {'S2_kg_total': S_MELT, 'N2_kg_total': N_MELT}
     run_desiccated({}, config, row, False)
     kept = trap_mode == 'front'
     assert row['O_kg_from_silicate'] == pytest.approx(GIVEN if kept else 0.0, rel=1e-15)
@@ -317,7 +318,7 @@ def test_a_desiccated_row_books_the_net_mass(trap_mode):
         (None, 'sulfide_nitride', 'none'),
         ('sulfide', 'sulfide_nitride', 'sulfide'),
         ('sulfide_nitride', 'none', 'sulfide_nitride'),
-        (3, 'none', 'none'),
+        (3, 'sulfide', 'none'),
     ],
 )
 def test_a_resume_keeps_the_setting_of_the_run(tmp_path, stored, requested, refused):

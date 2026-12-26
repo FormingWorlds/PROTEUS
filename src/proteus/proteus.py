@@ -101,9 +101,10 @@ def _check_resume_oxygen(start):
     @functools.wraps(start)
     def wrapper(self, **kwargs):
         if kwargs.get('resume', False):
-            from proteus.outgas.fo2_start import check_resume_oxygen
+            from proteus.outgas.fo2_start import check_resume_melt_oxygen, check_resume_oxygen
 
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+            check_resume_melt_oxygen(self.config, self.directories['output'])
         return start(self, **kwargs)
 
     return wrapper
@@ -1728,10 +1729,11 @@ class Proteus:
             dummy_init = self.init_stage and self.config.interior_struct.module == 'dummy'
             if dummy_init:
                 import proteus.interior_struct.dummy as dummy_struct
+                from proteus.outgas.fo2_start import drop_seed
 
                 def _inventory():
                     if self.loops['total'] == 0:  # seed O anew with each trial of row 0 only
-                        self.hf_row['O_kg_seed'] = 0.0
+                        drop_seed(self.hf_row)
                     calc_target_elemental_inventories(
                         self.directories, self.config, self.hf_row
                     )

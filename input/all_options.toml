@@ -693,6 +693,7 @@ config_version = "3.4"
         # Solver
         solubility            = true         # melt-gas partitioning (false = all in atmosphere)
         solubility_H2         = "none"       # H2 in the melt: none | basalt_chaudhari25 | basalt_gilmore26
+        melt_oxygen           = "sulfide_nitride"  # O set free by S and N in the melt: none | sulfide | sulfide_nitride
         nguess                = 1000         # initial guesses, retried once at 10 times the limit on exhaustion
         nsolve                = 3000         # max function evaluations per fsolve call
         p_guess_max           = 1e5          # upper bound [bar] for each random partial pressure guess

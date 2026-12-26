@@ -314,7 +314,8 @@ def update_planet_mass(hf_row: dict):
 
     The atmospheric and dissolved O mass produced by CALLIOPE (from fO2) is
     therefore counted in M_planet through M_ele, keeping the bookkeeping
-    symmetric so M_atm cannot exceed M_planet at high H budgets.
+    symmetric so M_atm cannot exceed M_planet at high H budgets. The part
+    ``O_kg_from_silicate`` is taken off, because ``M_int`` still holds it.
 
     The rock-forming elements of ``vap_element_list`` are deliberately NOT
     summed here. Rock vapour is added to the atmosphere without being
@@ -341,6 +342,7 @@ def update_planet_mass(hf_row: dict):
     hf_row['M_ele'] = 0.0
     for e in vol_element_list + noble_gases:
         hf_row['M_ele'] += float(hf_row.get(e + '_kg_total', 0.0))
+    hf_row['M_ele'] -= float(hf_row.get('O_kg_from_silicate', 0.0))
 
     # Add to total planet mass
     M_dissolved = stored_dissolved_target(hf_row)
@@ -2016,7 +2018,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         positive; the loop has no fall-back for it, so the run stops.
     """
     from proteus.interior_struct.zalmoxis import generate_spider_tables, zalmoxis_solver
-    from proteus.outgas.fo2_start import seeds_o_budget
+    from proteus.outgas.fo2_start import drop_seed, seeds_o_budget
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     max_iter = config.interior_struct.zalmoxis.equilibrate_max_iter
@@ -2110,7 +2112,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         # The O seed holds for the mantle it was made on, as the ppmw budgets do.
         mantle_moved |= hf_row['M_mantle'] != M_mantle_old
         if mantle_moved and seeds_o_budget(config):
-            hf_row['O_kg_seed'] = hf_row['T_O_seed'] = 0.0
+            drop_seed(hf_row)
 
         # If this iteration's converged P_cmb now exceeds the pressure span the
         # adiabat grid was tabulated over, rebuild the adiabat so the deepest

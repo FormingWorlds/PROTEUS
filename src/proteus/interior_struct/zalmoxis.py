@@ -1284,7 +1284,9 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
     held fO2, rock vapour) is not kept, so the core base keeps it while the structure target
     leaves out its volatile part. The dissolved mass is ``<e>_kg_total -
     <e>_kg_atm`` over the elements that ``update_planet_mass`` sums into ``M_ele``, not
-    below 0, and 0 with ``dry_mantle``. Element columns absent from the row count as 0.
+    below 0, and 0 with ``dry_mantle``. The O that the silicate gave to the volatiles
+    (``O_kg_from_silicate``) stays in the structure mass, so it is taken off the volatiles.
+    Element columns absent from the row count as 0.
     """
     from proteus.interior_struct.common import volatile_mass_change
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
@@ -1307,6 +1309,9 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
             M_kept += mass
         if not dry_mantle and e in summed:
             M_dissolved += total - atm
+    given = float(hf_row.get('O_kg_from_silicate', 0.0))
+    M_volatiles -= given
+    M_kept -= given if 'O' in kept else 0.0
     # With no melt left, the outgassing solve can put an atmosphere a round-off above its total.
     return total_planet_mass, M_volatiles, M_kept, max(M_dissolved, 0.0)
 

@@ -135,6 +135,12 @@ class Calliope:
         10 GPa; hotter melt dissolves more. In a CALLIOPE run a law needs CALLIOPE 26.12.23 or
         newer, solubility = true and include_H2 = true, and is refused with
         outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.
+    melt_oxygen: str
+        O that sulfur and nitrogen set free when they dissolve in the melt. 'sulfide_nitride'
+        counts 1 O per sulfide S and 1.5 O per nitride N, 'sulfide' the first alone, and 'none'
+        neither. This O joins the volatiles, so the O budget of a run and its fO2 follow it.
+        A resumed run keeps the setting it started with. outgas.lid_seal.enabled = true needs
+        'none'.
     nguess: int
         Number of initial guesses in the first search. If CALLIOPE exhausts
         them without a result, PROTEUS retries once with 10 times this limit.
@@ -170,6 +176,10 @@ class Calliope:
     solubility_H2: str = field(
         default='none',
         validator=validators.in_(('none', 'basalt_chaudhari25', 'basalt_gilmore26')),
+    )
+    melt_oxygen: str = field(
+        default='sulfide_nitride',
+        validator=validators.in_(('none', 'sulfide', 'sulfide_nitride')),
     )
     nguess: int = field(default=int(1e3), validator=validators.gt(0))
     nsolve: int = field(default=int(3e3), validator=validators.gt(0))

@@ -50,6 +50,8 @@ config_version = "3.4"
 [outgas]
     module       = "calliope"
     fO2_shift_IW = 2                 # [log10 units] above IW
+    [outgas.calliope]
+        melt_oxygen = "none"         # the seal moves S and N out of the melt without their O
     [outgas.lid_seal]
         enabled = true
         tau_leak = 1.0e5             # [yr]; delta_close stays at its default, 10 km

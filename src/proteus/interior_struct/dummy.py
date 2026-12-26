@@ -49,8 +49,10 @@ NL20_MASS_RANGE = (0.8, 2.0)
 
 
 def inventory_mass(hf_row: dict) -> float:
-    """Return the element inventory [kg] that ``M_ele`` sums: ``vol_element_list + noble_gases``."""
-    return sum(float(hf_row.get(e + '_kg_total', 0.0)) for e in vol_element_list + noble_gases)
+    """Return the element inventory [kg] that ``M_ele`` sums: ``vol_element_list + noble_gases``
+    less the O that the rock mass still holds, ``O_kg_from_silicate``."""
+    total = sum(float(hf_row.get(e + '_kg_total', 0.0)) for e in vol_element_list + noble_gases)
+    return total - float(hf_row.get('O_kg_from_silicate', 0.0))
 
 
 def planet_mass_target(config: Config, hf_row: dict) -> float:

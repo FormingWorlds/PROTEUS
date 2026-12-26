@@ -1092,7 +1092,18 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
         'O_kg_seed',
+        'O_kg_seed_from_silicate',
         'T_O_seed',
+        # O from the silicate: a run without these columns has the setting 'none', where they are 0
+        'O_kg_from_silicate',
+        'O_kg_from_silicate_trapped',
+        'N_kg_nitride',
+        'N_kg_nitride_trapped',
+        'S_ppmw_melt',
+        'S_ppmw_limit',
+        'N_ppmw_melt',
+        'N_ppmw_limit',
+        'melt_overfull',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
@@ -1357,8 +1368,23 @@ def GetHelpfileKeys():
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [dex]
-        'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
+        'O_kg_seed',             # O of the volatiles at the start offset, fO2 start mode [kg]
+        'O_kg_seed_from_silicate',  # part of O_kg_seed that the silicate gave up [kg]
         'O_res',                 # O mass-balance residual [kg]
+
+        # O that dissolved sulfide and nitride replace in the silicate melt, and the S and N of the
+        # melt against their limits (outgas.calliope.melt_oxygen); 0 with another outgassing module.
+        # A closed planet conserves O_kg_total - O_kg_from_silicate.
+        'O_kg_from_silicate',    # O of the volatiles that comes from the silicate, trapped part included [kg]
+        'O_kg_from_silicate_trapped',  # its part that belongs to the trapped S and N [kg]
+        'N_kg_nitride',          # N of the melt that is nitride [kg]
+        'N_kg_nitride_trapped',  # N of the trapped N2 that is nitride [kg]
+        'S_ppmw_melt',           # S of the melt at the last CALLIOPE solve [ppmw]
+        'S_ppmw_limit',          # S at which that melt would form a separate sulfide [ppmw]
+        'N_ppmw_melt',           # N of the melt at the last CALLIOPE solve [ppmw]
+        'N_ppmw_limit',          # highest measured N of a melt at nitride saturation [ppmw]
+        'melt_overfull',         # 1 if the S or the N of the melt is above its limit, else 0 [1]
+
         'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]

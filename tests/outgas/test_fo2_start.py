@@ -458,7 +458,7 @@ def test_seed_call_output_equals_the_buffered_call():
         config = _config(source=source)
         row = _row(T_magma=3000.0)
         _outgas(config, row, _Chemistry())
-        for key in ('O_kg_seed', 'T_O_seed'):  # seed bookkeeping, not solved state
+        for key in fo2_start.SEED_COLUMNS:  # seed bookkeeping, not solved state
             row.pop(key, None)
         rows.append(row)
     assert rows[0].keys() == rows[1].keys()
