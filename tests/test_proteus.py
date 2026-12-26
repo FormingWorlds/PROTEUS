@@ -7556,21 +7556,22 @@ def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(
     p.hf_row = ZeroHelpfileRow()
     p.hf_row.update(Time=10.0, age_star=_AGE_INI_YR, semimajorax=AU, eccentricity=0.0)
     wl, flux = _toy_spectrum(_AGE_INI_YR, p.config)
+    impact_time = 20.0
     with (
         patch('proteus.star.wrapper.get_new_spectrum', return_value=(wl, flux)),
         patch('proteus.star.wrapper.update_stellar_quantities') as quantities,
     ):
         assert p._run_stellar_step()
         p.loops['total'] = 1
-        p.hf_row.update(Time=20.0, semimajorax=ratio * AU, eccentricity=eccentricity)
+        p.hf_row.update(Time=impact_time, semimajorax=ratio * AU, eccentricity=eccentricity)
         changed = p._run_stellar_step(impact_applied=True)
 
-    saved = np.loadtxt(snapshot_star_file(str(tmp_path), 20.0))
+    saved = np.loadtxt(snapshot_star_file(str(tmp_path), impact_time))
     np.testing.assert_allclose(saved[:, 1], factor * flux, rtol=1e-8)
     assert changed == (factor != 1.0)
-    assert quantities.call_count == 2 and p.hf_row['star_inst_time'] == 20.0
+    assert quantities.call_count == 2 and p.hf_row['star_inst_time'] == impact_time
     assert p.hf_row['star_spec_dist'] == pytest.approx(AU / factor**0.5)
-    assert p.hf_row['star_spec_time'] == (20.0 if changed else 10.0)
+    assert p.hf_row['star_spec_time'] == (impact_time if changed else 10.0)
 
 
 def _stellar_steps(p, rows, steps):

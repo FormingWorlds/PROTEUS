@@ -94,9 +94,9 @@ All tests are in `tests/atmos_clim/test_slow_s2_saturation.py`.
 
 **Why this check exists.** If condensation ended abruptly at 1313 K, a layer with more than 95 bar of S$_2$ would meet the same jump there.
 
-**What it tests.** The column belongs to a planet of 1.8 Earth masses with 4333 bar of gas, 32 % of it S$_2$. The surface cools from 1498 to 1486 K in steps of 2 K, with the same gas. The layer at 661 bar cools from 1313.6 to 1304.7 K. The first solve starts from the solution at 1500 K, and each later one from the solution before it, as in a run. The test repeats the first solve from 4 more starts. Their temperatures differ from the first start by at most 1 part in 10$^{12}$, which stands for the rounding differences between computers.
+**What it tests.** The column belongs to a planet of 1.8 Earth masses with 4333 bar of gas, 32 % of it S$_2$. The surface cools from 1498 to 1486 K in steps of 2 K, with the same gas. The layer at 661 bar cools from 1313.6 to 1304.7 K. The first solve starts from the solution at 1500 K, and each later one from the solution before it, as in a run. The test repeats the first solve 4 times to check its sensitivity to round-off. For each repeat, it changes the initial temperature of each layer by a random fraction of at most 1 part in 10$^{12}$.
 
-**How we know the right answer.** We expect that a small change of the surface temperature gives a small change of the heat loss, and that each step has a solution. The 5 starts must lead to the same column.
+**How we know the right answer.** We expect that a small change of the surface temperature gives a small change of the heat loss, and that each step has a solution. All 5 solves must converge and agree in net flux and in the temperature of every layer.
 
 **Why it matters.** The most sulfur-rich planet of a set of PROTEUS simulations reaches this state when its surface is near 1490 K.
 
@@ -105,7 +105,7 @@ All tests are in `tests/atmos_clim/test_slow_s2_saturation.py`.
 
 **How to read the plot.** The x-axis is the surface temperature, which falls from left to right. Left: the net flux at the top in W m$^{-2}$. Right: the temperature of the layer at 661 bar, with a dotted line at 1313 K. The circles are AGNI with the [fade](../../Explanations/sulfur_condensation.md#the-fade-between-1263-and-1313-k), and the test asserts them. The crosses are a control without the fade: the solver finds no solution at 1494, 1492 and 1490 K. A pass means a circle at every step, with less than 1 W m$^{-2}$ between neighbours. The largest step is 0.37 W m$^{-2}$. The plot draws stored values, which each test run must repeat within 1 W m$^{-2}$ and 0.5 K.
 
-**Known limit.** The fade is a numerical rule and has no measured counterpart. In this column it changes the heat loss at 1486 K by 1.3 W m$^{-2}$. The solver can still fail if it starts from a column that is far from the solution. A separate test solves the column at 1498 K from such a start: at pressures below 0.05 mbar it is about 4 to 17 K colder than the start of the series. We ran this solve on 2 computers, with small changes to the start. The first attempt converged after 41 to 152 steps, or it reached its limit of 200 steps. If no attempt converges, this test reports an expected failure. The crosses come from a version of AGNI with the earlier exchange coefficient (see the case of 717 K), which changes the circles by at most 0.02 W m$^{-2}$.
+**Known limit.** The fade is a numerical rule and has no measured counterpart. In this column it changes the heat loss at 1486 K by 1.3 W m$^{-2}$. The solver can still fail if it starts from a column that is far from the solution. A separate test starts the solve at 1498 K from a colder upper atmosphere. At pressures below 0.05 mbar, the layers start about 4 to 17 K colder than in the series. We ran this solve on 2 computers, with small changes to the start. The first attempt converged after 41 to 152 steps, or it reached its limit of 200 steps. The test reports an expected failure only if all 3 attempts reach the limit of 200 steps without convergence. The crosses come from a version of AGNI with the earlier exchange coefficient (see the case of 717 K), which changes the circles by at most 0.02 W m$^{-2}$.
 
 ??? info "Test details"
     - Reference: a smooth change of the column with the surface temperature (a consistency check).
@@ -113,7 +113,7 @@ All tests are in `tests/atmos_clim/test_slow_s2_saturation.py`.
     - Control: with a version of AGNI where S$_2$ condenses only up to 717.15 K, the net flux differs by less than 0.2 W m$^{-2}$, but the layer is 2.3 to 3.8 K hotter. The layer temperature therefore shows whether hot S$_2$ condenses.
     - Test id: `tests/atmos_clim/test_slow_s2_saturation.py::test_layer_passes_the_critical_temperature_of_sulfur`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`
-    - Start far from the solution: `PROTEUS_CI_NIGHTLY=1 pytest -rx tests/atmos_clim/test_slow_s2_saturation.py::test_far_start_converges_to_the_same_column_or_reports_that_it_does_not`. When the solver converges, the column must be the one that the start of the series leads to: 1 W m$^{-2}$ in the net flux, 0.5 K in every layer.
+    - Start far from the solution: `PROTEUS_CI_NIGHTLY=1 pytest -rx tests/atmos_clim/test_slow_s2_saturation.py::test_far_start_converges_to_the_same_column_or_reports_that_it_does_not`. When this solve converges, the test compares it with the first solution of the series, which must agree with its stored net flux and layer temperature at 661 bar. The 2 net fluxes must differ by less than 1 W m$^{-2}$ and each layer temperature by less than 0.5 K.
 
 ## A layer condenses sulfur inside the fade
 
