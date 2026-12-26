@@ -4210,6 +4210,7 @@ def _shell_planet(
     factor=1.6,
     seal=False,
     start_loop=False,
+    write_fails=False,
     write_mod=1,
 ):
     """Drive the main loop over 6 passes with a column of the mass factor ``factor``.
@@ -4218,7 +4219,9 @@ def _shell_planet(
     committed rows, the recorded calls and the pressure [bar] of each column. ``factor`` can
     be a function of the planet. ``fails_at`` numbers a column that fails. ``start_loop`` gives
     the planet a Zalmoxis structure with a start loop, a stand-in that solves the gas of the row.
-    ``seal`` gives it a crust that closes in the first row and stays closed.
+    ``seal`` gives it a crust that closes in the first row and stays closed. A column on disk is
+    the file ``data/column.txt`` with its number; with ``write_fails`` the write of a snapshot
+    leaves no new file, as a failed AGNI write does.
     """
     import copy
     from types import SimpleNamespace
@@ -4231,10 +4234,11 @@ def _shell_planet(
     p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
     p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
     p.config.star.age_ini = 0.1  # Gyr
-    columns = []
+    columns, on_disk = [], tmp_path / 'data' / 'column.txt'
 
     def interior(_dirs, _config, _hf_all, hf_row, _interior_o, **_kwargs):
-        hf_row['p_xuv'] = 1.0e-3  # bar, the level that the escape step asks for
+        if p.loops['total'] or not columns:  # no step asks again at a second start
+            hf_row['p_xuv'] = 1.0e-3  # bar, the level that the escape step asks for
 
     def freeze():
         p.crystallized = crystallized and not p.init_stage
@@ -4255,9 +4259,12 @@ def _shell_planet(
     def start(dirs, config, hf_row, _output):
         gas(dirs, config, hf_row, True)
         manager.start_loop_at(hf_row['P_surf'], hf_row['Time'])  # the row itself changes later
+        manager.melt_before_start(hf_row.get('_Phi_global_prev'))
 
-    def column(atmos_o, *_args, **_kwargs):
+    def column(atmos_o, *_args, write_data):
         columns.append(p.hf_row['P_surf'])
+        if write_data:
+            on_disk.write_text(str(len(columns)))
         manager.xuv_level(p.hf_row['p_xuv'])
         atmos_o.converged = len(columns) != fails_at
         # AGNI solves its struct in place
@@ -4265,6 +4272,11 @@ def _shell_planet(
         p.hf_row |= {'T_surf': float(len(columns)), 'p_xuv': 1.0}
         if atmos_o.converged:
             p.hf_row['atm_mass_factor'] = factor(p) if callable(factor) else factor
+
+    def write(atmos_o, _config, _dirs, hf_row):
+        manager.written(hf_row['T_surf'], atmos_o._atm.column)
+        if not write_fails:
+            on_disk.write_text(str(atmos_o._atm.column))
 
     names = [
         'proteus.atmos_clim.surface_skin.update_surface_skin',
@@ -4294,9 +4306,7 @@ def _shell_planet(
     manager.check_ic_oxygen_budget.side_effect = lambda _config, hf_row: (
         manager.oxygen_checked_at(hf_row['P_surf'])
     )
-    manager.write_atmosphere_snapshot.side_effect = lambda atmos_o, _config, _dirs, hf_row: (
-        manager.written(hf_row['T_surf'], atmos_o._atm.column)
-    )
+    manager.write_atmosphere_snapshot.side_effect = write
     manager.CreateHelpfileFromDict.side_effect = CreateHelpfileFromDict
     manager.ExtendHelpfile.side_effect = ExtendHelpfile
     _run_main_loop_capturing_plots(
@@ -4352,12 +4362,36 @@ def test_oxygen_of_the_input_is_compared_with_the_gas_that_the_row_keeps(tmp_pat
     assert checked == pytest.approx(100.0 / 1.6, rel=5e-3)
 
 
-def test_each_column_of_a_row_reads_the_level_that_escape_asks_for(tmp_path):
+@pytest.mark.parametrize('start_loop', [False, True], ids=['one-start', 'two-starts'])
+def test_each_column_of_a_row_reads_the_level_that_escape_asks_for(tmp_path, start_loop):
     """The column moves the XUV level of its row where that lies above the Hill radius. The next
-    column of the same row starts from the level of the escape step, not from the moved one."""
-    _, calls, columns = _shell_planet(tmp_path)
-    assert len(columns) == 6 + 4
+    column of the same row starts from the level of the escape step, not from the moved one, and
+    so does the first column of a second start."""
+    _, calls, columns = _shell_planet(tmp_path, start_loop=start_loop)
+    assert len(columns) == 6 + 4 + start_loop
     assert _notes(calls, 'xuv_level') == [(1.0e-3,)] * len(columns)
+
+
+@pytest.mark.physics_invariant
+def test_second_start_takes_the_dissolved_masses_of_its_own_melt(tmp_path):
+    """The structure scales the dissolved masses of a row by the melt fraction before and after
+    its interior step. A start loop solves the gas itself and has no step before it: neither
+    start sees a melt fraction of an earlier step."""
+    _, calls, columns = _shell_planet(tmp_path, start_loop=True)
+    assert len(_notes(calls, 'start_loop_at')) == 2
+    assert _notes(calls, 'melt_before_start') == [(None,), (None,)]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('start_loop', [False, True], ids=['one-start', 'two-starts'])
+def test_failed_write_leaves_no_column_that_the_row_dropped(tmp_path, start_loop):
+    """Only row 0 of the 6 rows repeats its column. The last column of each row is the one on
+    disk; when the write fails there is no file, and not that of a column at another pressure."""
+    rows, _, columns = _shell_planet(tmp_path / 'good', start_loop=start_loop)
+    assert (tmp_path / 'good/data/column.txt').read_text() == str(len(columns))
+    assert rows['atm_mass_passes'][0] == 4
+    _shell_planet(tmp_path / 'full', start_loop=start_loop, write_fails=True)
+    assert not (tmp_path / 'full/data/column.txt').exists()
 
 
 @pytest.mark.physics_invariant
@@ -4641,24 +4675,34 @@ def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energ
 
 
 @pytest.mark.parametrize(
-    'total, struct, start_loop, factor, starts',
+    'total, struct, start_loop, factor, impacts, starts',
     [
-        (0, 'zalmoxis', True, 1.6, 1),
-        (0, 'zalmoxis', True, 0.8, 1),
-        (0, 'zalmoxis', True, 1.009, 0),
-        (4, 'zalmoxis', True, 1.6, 0),
-        (0, 'zalmoxis', False, 1.6, 0),
-        (0, 'dummy', True, 1.6, 0),
+        (0, 'zalmoxis', True, 1.6, 0.0, 1),
+        (0, 'zalmoxis', True, 0.8, 0.0, 1),
+        (0, 'zalmoxis', True, 1.009, 0.0, 0),
+        (4, 'zalmoxis', True, 1.6, 0.0, 0),
+        (0, 'zalmoxis', False, 1.6, 0.0, 0),
+        (0, 'dummy', True, 1.6, 0.0, 0),
+        (0, 'zalmoxis', True, 1.6, 1.0, 0),
     ],
-    ids=['more-gas', 'less-gas', 'same-gas', 'resumed-run', 'no-start-loop', 'dummy-structure'],
+    ids=[
+        'more-gas',
+        'less-gas',
+        'same-gas',
+        'resumed-run',
+        'no-start-loop',
+        'dummy-structure',
+        'impact-in-row-0',
+    ],
 )
 def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
-    total, struct, start_loop, factor, starts
+    total, struct, start_loop, factor, impacts, starts, caplog
 ):
     """Row 0 starts again on a new interior in its initial state, with the reference state of
     the structure updates taken from the new start, and a second call does nothing. The clock
     and the age of the star go back by the 1 yr of the first solve before the start loop, which
-    fits the core mass to the gas only at 0 yr."""
+    fits the core mass to the gas only at 0 yr. A giant impact in row 0 changed the planet and
+    cannot be applied again, so the run then keeps its start and says so."""
     from types import SimpleNamespace
 
     from proteus.proteus import Proteus
@@ -4676,6 +4720,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
             'Phi_global': 1.0,
             'Time': 1.0,
             'age_star': 1.0e8 + 1.0,
+            'n_impacts_applied': impacts,
         },
         interior_o=(old := SimpleNamespace(ic=2)),
         _shell_start_checked=False,
@@ -4693,6 +4738,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
     ) as start:
         assert [Proteus._repeat_start(p) for _ in range(2)] == [bool(starts), False]
     assert start.call_count == starts
+    assert ('giant impact' in caplog.text) == bool(impacts)
     refs = {k: v for k, v in p.hf_row.items() if k.startswith('struct_ref')}
     assert p.hf_row['Time'] == (0.0 if starts else 1.0)
     if starts:

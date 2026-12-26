@@ -293,6 +293,17 @@ def _solve_column(row, lam, kappa, cold):
     row['atm_mass_factor'], row['atm_extended'] = agni_mass_factor(atmos, column_row | row)
 
 
+def _settle(row, solve):
+    """Run the passes of ``row``, each of which calls ``solve`` for its column."""
+
+    def solve_pass():
+        update_mass_factor(_config(), row, initial=False, weight=PASS_WEIGHT)
+        solve()
+        return True
+
+    return settle_mass_factor(_config(), row, solve_pass)
+
+
 def _coupled_rows(p_flat, lam, kappa=0.0, cold=1.0, n=10, r_int=R_EARTH, gravity=G_EARTH):
     """Pressures [bar], flags and factors of ``n`` rows at a fixed gas mass, without passes.
     ``lam`` can hold one value per row (:func:`_solve_column`)."""
@@ -367,16 +378,36 @@ def test_flag_that_goes_on_in_a_pass_gives_the_flat_mass(
     _solve_column(row, lam, kappa, cold)
     assert row['atm_extended'] == 0.0
 
-    def solve_pass():
-        update_mass_factor(_config(), row, initial=False, weight=PASS_WEIGHT)
-        _solve_column(row, lam, kappa, cold)
-        return True
-
-    passes = settle_mass_factor(_config(), row, solve_pass)
+    passes = _settle(row, lambda: _solve_column(row, lam, kappa, cold))
     assert (row['atm_extended'], row['atm_mass_unsettled']) == (1.0, 0.0)
     assert row['atm_mass_factor_used'] == pytest.approx(1.0, rel=1e-14)
     assert row['P_surf'] == pytest.approx(p_flat, rel=1e-12)
     assert 2 <= passes == row['atm_mass_passes'] <= 6
+
+
+@pytest.mark.physics_invariant
+def test_flag_that_goes_on_in_a_pass_stays_on_in_that_row():
+    """An isothermal gas whose ground radius holds 17.5 scale heights at 100 bar and fewer at a
+    lower pressure. It needs no flag at the flat pressure and needs it at that of its shell, so
+    a flag that each column decides anew alternates. The first row is on the flat layer after 2
+    passes, not 25 % off a shell after 6, and each later row ends at the same pressure."""
+    row = _row(P_surf=100.0, P_vol=100.0)
+    flags = []
+
+    def solve():
+        _solve_column(row, 17.5 * (row['P_surf'] / 100.0) ** 0.75, 0.0, 1.0)
+        flags.append(row['atm_extended'])
+
+    for _ in range(4):
+        row['atm_mass_passes'] = 0.0
+        update_mass_factor(_config(), row, initial=False)
+        flags.clear()
+        solve()
+        assert _settle(row, solve) == 2
+        assert flags == [0.0, 1.0, 0.0]  # of the columns alone, before the row holds the flag
+        assert (row['atm_extended'], row['atm_mass_unsettled']) == (1.0, 0.0)
+        assert row['P_surf'] == pytest.approx(100.0, rel=1e-12)
+    assert row['atm_mass_factor'] > 1.3  # the factor of the shell that the row does not take
 
 
 @pytest.mark.physics_invariant
