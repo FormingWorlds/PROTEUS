@@ -698,6 +698,73 @@ def test_the_melt_viscosity_law_acts_at_the_magma_temperature_and_surface_pressu
         assert abs(wrong / d - 1.0) > 0.02
 
 
+# Thickness [mm] of the layer with the melt viscosity law, by magma temperature [K] and heat
+# loss [W m-2], at 10 m s-2 and 2 W m-1 K-1: a separate calculation from the 2 formulas.
+LAW_THICKNESS = {
+    (2000.0, 1.0e4): 10.125,
+    (2000.0, 1.0e5): 5.6934,
+    (2500.0, 1.0e4): 5.9344,
+    (2500.0, 1.0e5): 3.3372,
+    (3000.0, 1.0e4): 4.5434,
+    (3000.0, 1.0e5): 2.5550,
+}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_the_layer_over_mgsio3_melt_has_the_calculated_thickness(validation_plot):
+    """The skin step with melt_viscosity = 'mgsio3' gives the 6 calculated thicknesses, and with
+    the constant 4.92 mm at 0.1 Pa s and 1e5 W m-2. Between any 2 states of 1 heat loss the
+    thickness goes with the viscosity to the power 1/4. The viscosity at the surface or at the
+    middle of the layer would make it thicker by more than 5 % at 2000 K and 1e5 W m-2."""
+    from aragog.rheology_melt import log10_melt_viscosity
+
+    def layer(T_magma, F, **melt):
+        row = _hf_row()
+        row.update(F_atm=F, gravity=10.0, T_magma=T_magma, P_surf=0.0)
+        update_surface_skin(_convection_config(**melt), row)
+        return row['boundary_layer_thickness']
+
+    def viscosity(T):
+        return 10.0 ** log10_melt_viscosity(T, 0.0)
+
+    law = {state: layer(*state, melt_viscosity='mgsio3') for state in LAW_THICKNESS}
+    for state, d in law.items():
+        assert 1e3 * d == pytest.approx(LAW_THICKNESS[state], rel=1e-4)
+    constant = layer(2000.0, 1.0e5)  # 0.1 Pa s
+    assert 1e3 * constant == pytest.approx(4.9205, rel=1e-4)
+    for (T, F), d in law.items():
+        ratio = (viscosity(T) / 0.1 * 1.0e5 / F) ** 0.25
+        assert d / constant == pytest.approx(ratio, rel=1e-10)
+    d = law[2000.0, 1.0e5]
+    drop = 1.0e5 * d / 2.0  # K, 285 K
+    for T in (2000.0 - drop, 2000.0 - drop / 2):
+        assert _thickness(viscosity=viscosity(T)) / d > 1.05
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.5, 4.4))
+        T = np.linspace(1800.0, 3500.0, 35)
+        for F, label in ((1.0e4, '10$^4$ W m$^{-2}$'), (1.0e5, '10$^5$ W m$^{-2}$')):
+            (line,) = ax.plot(
+                T, [1e3 * layer(t, F, melt_viscosity='mgsio3') for t in T], label=label
+            )
+            points = [(t, v) for (t, f), v in LAW_THICKNESS.items() if f == F]
+            ax.plot(*zip(*points), 'o', color=line.get_color())
+            for log10visc in (2.0, -1.0):
+                y = 1e3 * layer(2000.0, F, melt_log10visc=log10visc)
+                ax.plot(T[[0, -1]], [y, y], ':', color=line.get_color())
+        ax.set(yscale='log', ylim=(1.5, 80.0))
+        ax.set_yticks([2, 5, 10, 20, 50], ['2', '5', '10', '20', '50'])
+        ax.minorticks_off()
+        ax.set_xlabel('Magma temperature [K]')
+        ax.set_ylabel('Layer thickness [mm]')
+        return _legend_above(fig)
+
+    validation_plot(figure, 'atmos_clim_surface_layer_melt_viscosity')
+
+
 @pytest.mark.physics_invariant
 def test_layer_thickness_is_finite_and_falls_with_the_heat_loss():
     """Property: any finite heat loss gives a finite layer above 0 that is never thicker for a

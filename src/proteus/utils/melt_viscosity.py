@@ -2,7 +2,8 @@
 
 Every part of PROTEUS that needs the viscosity of the melt takes it from here: the surface layer,
 both trapping schemes and the tides. Aragog evaluates the same law at its own nodes. The law is
-``aragog.rheology_melt.log10_melt_viscosity``; ``docs/Explanations/melt_viscosity.md`` explains it.
+``aragog.rheology_melt.log10_melt_viscosity``; "The viscosity of the melt" in
+``docs/Explanations/model.md`` says where it acts.
 """
 
 from __future__ import annotations

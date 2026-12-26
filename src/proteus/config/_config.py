@@ -708,7 +708,7 @@ def convection_skin_warns_about_a_stiff_melt(instance, attribute, value):
         "atmos_clim.surface_d = 'convection' derives the skin thickness from "
         'interior_energetics.melt_log10visc = %s (%.3g Pa s). Liquid MgSiO3 at 1 bar has '
         'about 0.2 Pa s at 2000 K and less when it is hotter; the thickness goes as the '
-        'viscosity to the power 1/4',
+        "viscosity to the power 1/4. melt_viscosity = 'mgsio3' follows the temperature",
         log10visc,
         10.0**log10visc,
     )

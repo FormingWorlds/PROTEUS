@@ -3,6 +3,7 @@
 This tutorial shows how the thin conductive layer on top of a magma ocean changes the cooling of a planet.
 You run the same planet twice, once with a layer of 1 cm and once with a layer whose thickness follows from the heat loss.
 Then you read the thickness from the output, check it against the law, and compare the 2 cooling times.
+A third run takes a melt whose viscosity follows its temperature.
 [Surface layer of the magma ocean](../Explanations/surface_layer.md) explains the law.
 
 ## Prerequisites
@@ -132,7 +133,47 @@ fig.legend(loc='outside upper center', ncol=2)
 fig.savefig('output/surface_layer.png', dpi=150)
 ```
 
-## Step 7: try it yourself
+## Step 7: let the viscosity follow the temperature
+
+Both runs above hold the melt at 0.1 Pa s. A real melt is thinner when it is hot and stiffer when it is cold. The setting `melt_viscosity = "mgsio3"` follows [a law for liquid MgSiO$_3$](../Explanations/model.md#the-viscosity-of-the-melt):
+
+```python
+cfg = tomlkit.parse(Path('output/surface_layer_convection.toml').read_text())
+cfg['params']['out']['path'] = 'surface_layer_law'
+cfg['interior_energetics']['melt_viscosity'] = 'mgsio3'
+Path('output/surface_layer_law.toml').write_text(tomlkit.dumps(cfg))
+```
+
+```console
+proteus start --offline -c output/surface_layer_law.toml
+```
+
+Compare the viscosity and the thickness of the 2 layers at the start and at the end:
+
+```python
+from aragog.rheology_melt import log10_melt_viscosity
+
+law = pd.read_csv('output/surface_layer_law/runtime_helpfile.csv', sep=r'\s+')
+for i in (3, -1):
+    row = law.iloc[i]
+    eta = 10 ** log10_melt_viscosity(row['T_magma'], 1e5 * row['P_surf'])  # P_surf is in bar
+    print(
+        f"T_magma = {row['T_magma']:.0f} K  viscosity {eta:.4f} Pa s"
+        f"  d = {1e3 * row['boundary_layer_thickness']:5.2f} mm with the law,"
+        f" {1e3 * layer.iloc[i]['boundary_layer_thickness']:.2f} mm at 0.1 Pa s"
+    )
+```
+
+```text
+T_magma = 4000 K  viscosity 0.0023 Pa s  d =  1.22 mm with the law, 3.46 mm at 0.1 Pa s
+T_magma = 1703 K  viscosity 1.7195 Pa s  d = 14.98 mm with the law, 7.06 mm at 0.1 Pa s
+```
+
+The hot melt is 44 times thinner than 0.1 Pa s, so its layer is 3 times thinner. The cold melt at the end is 17 times stiffer, and its layer is 2 times thicker. Run the code of Step 5 with `law` in place of `fixed`: the planet with the law reaches 90 % melt after 6.5 kyr and 50 % melt after 12.1 kyr, 2 kyr before the planet with 0.1 Pa s.
+
+The dummy interior reads the viscosity only for this layer. With Aragog the law also acts in the mantle, and the run takes longer.
+
+## Step 8: try it yourself
 
 Change one setting at a time in the `cfg` of Step 1 and run the steps again:
 
