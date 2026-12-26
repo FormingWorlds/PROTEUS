@@ -945,7 +945,6 @@ def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
 
     p = _make_proteus_instance(tmp_path, struct_module=struct)
     p.hf_row = {'H_kg_total': 5.0e21, 'O_kg_total': 2.0e22, 'Phi_global': phi}
-    p.hf_row['esc_energy_ratio'] = 0.0
     p.interior_o = SimpleNamespace(dt=100.0)
     p.loops = {'total': 5, 'init_loops': 2}  # the first loop that runs escape
     p.desiccated, p.crystallized, p.lid_sealed = False, crystallized, sealed
@@ -973,7 +972,7 @@ def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
 
 
 def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
-    """Escape steps at 0.5, 2.0 and 3.0 times the power at hand give 1 warning, at 2.0."""
+    """4 escape steps, 3 of them too fast, give 1 warning, also at a power ratio below 1."""
     from types import SimpleNamespace
 
     p = _make_proteus_instance(tmp_path)
@@ -981,14 +980,15 @@ def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
     p.loops = {'total': 5, 'init_loops': 2}
     warned = []
     with patch('proteus.escape.wrapper.run_escape'), caplog.at_level(logging.WARNING):
-        for ratio in (0.5, 2.0, 3.0):
+        for ratio, too_fast in ((0.5, False), (0.7, True), (2.0, True), (0.7, True)):
             p.hf_row = {'H_kg_total': 5.0e21, 'esc_energy_ratio': ratio, 'Time': 22.0}
+            p.hf_row['_esc_too_fast'] = too_fast
             p._run_escape_step()
             warned.append(p.escape_energy_warned)
 
-    assert warned == [False, True, True]
+    assert warned == [False, True, True, True]
     records = [text for text in caplog.messages if 'needs more power' in text]
-    assert len(records) == 1 and 'esc_energy_ratio = 2)' in records[0]
+    assert len(records) == 1 and 'esc_energy_ratio = 0.7)' in records[0]
 
 
 @pytest.mark.unit

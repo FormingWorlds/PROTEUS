@@ -18,13 +18,14 @@ log = logging.getLogger('fwl.' + __name__)
 # ``energy`` diagnostics of ZEPHYRUS.
 BUDGET_KEYS = {'boiloff': 'boiloff', 'roche_overflow': 'nozzle'}
 
-# Power ratio above which a loss asks for too much; the margin covers round-off at the limit.
+# Rate over its limit, and power ratio, above which a loss is too fast; covers round-off.
 RATIO_WARN = 1.0 + 1e-9
 
 
 def clear_budget(hf_row: dict) -> None:
-    """Record a step without an energy budget: 0 in both columns and no ``energy_limited`` flag."""
+    """Record a step without an energy budget: 0 in both columns, no flag and no warning."""
     hf_row['esc_energy_ratio'] = hf_row['esc_limit_interior'] = 0.0
+    hf_row['_esc_too_fast'] = False
     flags = int(hf_row.get('esc_flags', 0.0))
     hf_row['esc_flags'] = float(flags & ~FLAG_BITS['energy_limited'])
 
@@ -40,6 +41,10 @@ def store_budget(hf_row: dict, result) -> None:
     ``esc_limit_interior`` is the mean of the smaller of gas flow and limit, or the rate at which
     the limit starts to act if it acts nowhere.
 
+    ``_esc_too_fast`` is true if the rate is above the energy limit at any point of the orbit. It
+    is true for each ratio above 1, but also for a ratio below 1 on a part of an eccentric orbit.
+    :func:`warn_energy_ratio` reads it, and the helpfile does not keep it.
+
     Parameters
     ----------
     hf_row : dict
@@ -48,6 +53,7 @@ def store_budget(hf_row: dict, result) -> None:
         Verdict of the dispatcher.
     """
     hf_row['esc_energy_ratio'] = hf_row['esc_limit_interior'] = 0.0
+    hf_row['_esc_too_fast'] = False
     key = BUDGET_KEYS.get(result.rate_branch)
     if key is None or result.mdot <= 0.0:
         return
@@ -57,18 +63,19 @@ def store_budget(hf_row: dict, result) -> None:
     dark = math.inf if needed > 0.0 else 0.0
     hf_row['esc_energy_ratio'] = float(needed / available) if available > 0.0 else dark
     hf_row['esc_limit_interior'] = interior if math.isfinite(interior) else -1.0
+    hf_row['_esc_too_fast'] = bool(result.mdot > RATIO_WARN * budget['rate_limit_kg_s'])
 
 
 def warn_energy_ratio(hf_row: dict) -> bool:
-    """Warn when a loss needs more power than there is, and return whether it was logged."""
-    ratio = hf_row['esc_energy_ratio']
-    if not ratio > RATIO_WARN:
+    """Warn of a loss above the energy limit at any point of the orbit; return if it was logged."""
+    if not hf_row.get('_esc_too_fast'):  # absent until escape has run
         return False
     log.warning(
         'At %.4g yr the gas loss needs more power than star and interior give '
         '(esc_energy_ratio = %.10g). It is too fast, so do not read its duration as a result. '
-        'escape.zephyrus.bolometric_limit = true caps it. See this column for the later steps',
+        'escape.zephyrus.bolometric_limit = true caps it. See this column for the later steps. '
+        'With a ratio up to 1, a loss can still be too fast on a part of an eccentric orbit',
         hf_row['Time'],
-        ratio,
+        hf_row['esc_energy_ratio'],
     )
     return True

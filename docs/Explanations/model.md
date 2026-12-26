@@ -189,10 +189,12 @@ PROTEUS gives ZEPHYRUS these inputs at each escape step:
 | Column | Meaning |
 |---|---|
 | `esc_flags` | The flag `energy_limited` marks a row whose rate is held at the limit. |
-| `esc_energy_ratio` | The power that the loss needs over the power of star and interior. It is 1 at the limit and below 1 where the gas alone sets the rate. Above 1, which needs the setting off, the loss is too fast, so its duration is not a result. The run then logs 1 warning, at the first such step. |
+| `esc_energy_ratio` | The power that the loss needs over the power of star and interior. It is 1 at the limit and below 1 where the gas alone sets the rate. Above 1, which needs the setting off, the loss is too fast, so its duration is not a result. |
 | `esc_limit_interior` | The rate that the interior heat alone can pay (kg s$^{-1}$), with the setting on or off. |
 
 The last 2 columns are 0 without escape and for every other escape rate. Where the heat of the gas pays for the lift and the speed, no limit exists: `esc_energy_ratio` is 0 and `esc_limit_interior` is -1. The ratio is infinite if the gas leaves although star and interior give no power, which needs the setting off. All 3 take the rate before the limit on the loss of 1 step.
+
+**The run warns of a loss that is too fast.** It logs 1 warning, at the first step whose rate is above the energy limit at any point of the orbit. On a circular orbit this is a ratio above 1. On an eccentric orbit the ratio can be below 1, see the next section. The helpfile does not keep this mark, so a resumed run can log the warning 1 more time if no row has a ratio above 1.
 
 #### What do the columns show on an eccentric orbit?
 
@@ -201,7 +203,7 @@ Light and lift change along the orbit, so ZEPHYRUS applies the limit at each poi
 - **`esc_energy_ratio`** is the mean power that the gas needs over the mean power of star and interior. Both means cover the part of the orbit that loses gas. A point where the heat of the gas pays for everything needs no power. The ratio is 0 only if this holds on all of this part.
 - **`esc_limit_interior`** is the mean of the smaller of the gas flow and the rate that the interior alone can pay. If the interior can pay for more than the gas flow at each point, it is the rate at which the interior starts to fall short.
 
-**A ratio below 1 can hide a loss that is too fast on a part of the orbit.** The power near the star cannot pay for the loss far from it, but the ratio adds both. With the setting on, the flag `energy_limited` marks such a row: ZEPHYRUS then holds the loss at the limit on that part. With the setting off, no column shows it, and PROTEUS logs no warning. Use the setting on for a planet on an eccentric orbit.
+**A ratio below 1 can hide a loss that is too fast on a part of the orbit.** The power near the star cannot pay for the loss far from it, but the ratio adds both. With the setting on, the flag `energy_limited` marks such a row: ZEPHYRUS then holds the loss at the limit on that part. With the setting off, no column shows it, but the warning of the run does.
 
 #### What does the energy limit leave out?
 
