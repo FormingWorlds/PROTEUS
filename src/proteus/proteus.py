@@ -1439,7 +1439,6 @@ class Proteus:
                 and self.config.interior_energetics.module == 'aragog'
             ):
                 self._resync_zalmoxis_mesh()
-            check_resumed_limits(self.directories, self.config)
 
         log.info(' ')
 
@@ -1482,6 +1481,7 @@ class Proteus:
             )
         if resume:
             self._match_ps_tables_to_mass()
+            check_resumed_limits(self.directories, self.config)
 
         # Track the last simulation time at which data was written to disk.
         # Initialised to -inf so the first eligible iteration always writes.
