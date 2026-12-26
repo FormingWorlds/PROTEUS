@@ -13,7 +13,9 @@ from __future__ import annotations
 import importlib
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import attrs
@@ -96,15 +98,26 @@ def selected_value(option: TableOption) -> str:
     return option.first if module is None else getattr(module, f'get_{option.name}')()
 
 
-def use_value(option: TableOption, value: str) -> bool:
-    """Set the option for this process; False when the installed Zalmoxis does not have it."""
+def _setter(option: TableOption, value: str) -> Callable[[], None] | None:
+    """Check a choice and return the call that sets it, or None without the Zalmoxis module."""
+    allowed = allowed_values(option)
+    if not isinstance(value, str) or value not in allowed:
+        raise ValueError(f'{option.name} must be one of {allowed}, got {value!r}')
     if option in _generator_values:
-        _generator_values[option] = value
-        return True
+        return partial(_generator_values.update, {option: value})
     module = zalmoxis_module(option)
-    if module is not None:
-        getattr(module, f'set_{option.name}')(value)
-    return module is not None
+    if module is None:
+        return None
+    return partial(getattr(module, f'set_{option.name}'), value)
+
+
+def use_value(option: TableOption, value: str) -> bool:
+    """Set one valid option. Return False without the module and raise ValueError for a bad value."""
+    setter = _setter(option, value)
+    if setter is None:
+        return False
+    setter()
+    return True
 
 
 def generator_keywords() -> dict[str, str]:
@@ -140,25 +153,42 @@ def key_parts() -> str:
     )
 
 
-def table_value(option: TableOption, eos_dir: str) -> str | None:
-    """Value of the option of the P-S tables in ``eos_dir``, from their key; None without a key.
+def _table_values(eos_dir: str) -> dict[TableOption, str]:
+    """Read all choices from one P-S key. Only an absent field takes the release default.
 
-    A key without the option comes from a PROTEUS or a Zalmoxis without it. Such tables hold the
-    default of the Zalmoxis release in the key: ``first`` up to 26.12.10, ``later_default`` in
-    later releases. A development version counts as the release before it. A key without a release
-    number means ``first``.
+    A release up to 26.12.10 or a key without a release uses ``first``. A development version
+    counts as the release before it. A later release uses ``later_default``.
     """
     from proteus.interior_struct.zalmoxis import _stored_ps_key
 
     key = _stored_ps_key(eos_dir)
     if key is None:
-        return None
-    if named := re.search(rf'_{option.key}=([^_]+)', key):
-        return named.group(1)
+        return {}
     release = re.search(r'_gen=(\d+)-(\d+)-(\d+)', key)
-    if release and tuple(map(int, release.groups())) > LAST_ZALMOXIS_WITHOUT_OPTION:
-        return option.later_default
-    return option.first
+    later = release and tuple(map(int, release.groups())) > LAST_ZALMOXIS_WITHOUT_OPTION
+    # Only a new field ends a value. A suffix such as the one in paleos_v2 belongs to it.
+    fields = re.split(r'_(?=[A-Za-z][A-Za-z0-9]*=)', key)
+    values = {}
+    for option in OPTIONS:
+        prefix = option.key + '='
+        named = [field[len(prefix) :] for field in fields if field.startswith(prefix)]
+        if len(named) > 1:
+            raise RuntimeError(f'The P-S key in {eos_dir} repeats {option.name} ({prefix})')
+        if not named:
+            values[option] = option.later_default if later else option.first
+        elif named[0] in allowed_values(option):
+            values[option] = named[0]
+        else:
+            raise RuntimeError(
+                f'interior_struct.zalmoxis.{option.name} = {named[0]!r} is unknown '
+                f'in the P-S key ({prefix}) in {eos_dir}'
+            )
+    return values
+
+
+def table_value(option: TableOption, eos_dir: str) -> str | None:
+    """Return the option in the P-S key or None for tables without a key."""
+    return _table_values(eos_dir).get(option)
 
 
 def reads_paleos_tables(config: Config) -> bool:
@@ -186,98 +216,60 @@ def check_tables(eos_dir: str) -> None:
     Every set that PROTEUS builds from PALEOS has a key, whatever mantle EOS the config names now.
     A set without a key is not checked: it holds static tables, which have no such option.
     """
-    for option in OPTIONS:
-        held, used = table_value(option, eos_dir), selected_value(option)
-        if held not in (None, used):
+    for option, held in _table_values(eos_dir).items():
+        used = selected_value(option)
+        if held != used:
             raise RuntimeError(
                 f'The P-S tables in {eos_dir} hold {option.name} = {held!r}, the run uses '
                 f'{used!r}: a run must keep one {option.label}'
             )
 
 
-def _recorded_table_value(option: TableOption, output_dir: str) -> str | None:
-    """Value of the option in the key of the P-S tables that the run in ``output_dir`` recorded,
-    from the first set with a key; a set that lacks a table comes last. None without a key.
-
-    RuntimeError for a value that the config field does not take.
-    """
+def _recorded_tables(output_dir: str) -> dict[TableOption, str]:
+    """Read the first recorded set with a key, with complete sets first."""
     from proteus.interior_struct.zalmoxis import _recorded_ps_folders, holds_ps_tables
 
     folders = sorted(_recorded_ps_folders(output_dir), key=holds_ps_tables, reverse=True)
-    held = next(filter(None, (table_value(option, folder) for folder in folders)), None)
-    if held not in (None, *allowed_values(option)):
+    for folder in folders:
+        if values := _table_values(folder):
+            return values
+    return {}
+
+
+def _run_values(options: tuple[TableOption, ...], output_dir: str) -> dict[TableOption, str]:
+    """Read the options of a run without tables. Missing fields take their first values."""
+    path = Path(output_dir) / 'init_coupler.toml'
+    try:
+        record = read_config(path) if path.is_file() else {}
+    except ValueError as exc:
         raise RuntimeError(
-            f'interior_struct.zalmoxis.{option.name} = {held!r} is unknown: the key of the P-S '
-            f'tables of {output_dir} names it'
-        )
-    return held
+            f'{path} does not parse, the table options are unknown: {exc}'
+        ) from exc
+    values = {}
+    for option in options:
+        value = record
+        unknown = f'interior_struct.zalmoxis.{option.name} is unknown: {path} holds '
+        for name in ('interior_struct', 'zalmoxis', option.name):
+            if not isinstance(value, dict):
+                raise RuntimeError(f'{unknown}{value!r} in place of the section with {name}')
+            if name not in value:
+                value = option.first
+                break
+            value = value[name]
+        if value not in allowed_values(option):
+            raise RuntimeError(f'{unknown}{value!r}')
+        values[option] = value
+    return values
 
 
 def recorded_value(option: TableOption, output_dir: str) -> str:
-    """Value of the option in an earlier start of the run in ``output_dir``.
-
-    The key of the P-S tables names it. Only a run without P-S tables reads it from
-    ``init_coupler.toml``; a record that does not parse or holds another value there raises
-    RuntimeError. When neither names the option, the run had its ``first`` value.
-    """
-    if held := _recorded_table_value(option, output_dir):
-        return held
-    path = Path(output_dir) / 'init_coupler.toml'
-    if not path.is_file():
-        return option.first
-    try:
-        value = read_config(path)
-    except ValueError as exc:
-        raise RuntimeError(
-            f'{path} does not parse, the {option.label} of the run is unknown: {exc}'
-        ) from exc
-    unknown = f'interior_struct.zalmoxis.{option.name} is unknown: {path} holds '
-    for name in ('interior_struct', 'zalmoxis', option.name):
-        if not isinstance(value, dict):
-            raise RuntimeError(f'{unknown}{value!r} in place of the section with {name}')
-        if name not in value:
-            return option.first
-        value = value[name]
-    if value not in allowed_values(option):
-        raise RuntimeError(f'{unknown}{value!r}')
-    return value
+    """Read the choice in the P-S key or, without a key, in the record of the run."""
+    return (_recorded_tables(output_dir) or _run_values((option,), output_dir))[option]
 
 
 def select_value(option: TableOption, config: Config, output_dir: str) -> str:
-    """Set the option of this process and return its value.
-
-    A run takes the field ``option.name`` of ``config.interior_struct.zalmoxis``. A resume that
-    reads PALEOS MgSiO3 tables or keeps P-S tables with a key takes the :func:`recorded_value` of
-    ``output_dir`` and logs a WARNING when the config names another one.
-
-    RuntimeError when the record that a resume needs is broken, or when a run that reads PALEOS
-    tables needs another value than ``first`` and the installed Zalmoxis has no such option.
-    """
-    value, resume = getattr(config.interior_struct.zalmoxis, option.name), config.params.resume
-    # A resume keeps its PALEOS tables also when the config now names another mantle EOS.
-    held = _recorded_table_value(option, output_dir) if resume else None
-    reads_paleos = held is not None or reads_paleos_tables(config)
-    if reads_paleos and resume:
-        recorded = held or recorded_value(option, output_dir)
-        if recorded != value:
-            log.warning(
-                'Resumed run keeps its %s: %s = %r, not %r of the config. Start a new run to '
-                'change it.',
-                option.label,
-                option.name,
-                recorded,
-                value,
-            )
-        value = recorded
-    if not use_value(option, value) and reads_paleos and value != option.first:
-        other = '' if resume else f' or set {option.name} = {option.first!r}'
-        raise RuntimeError(
-            f'interior_struct.zalmoxis.{option.name} = {value!r} needs a Zalmoxis with '
-            f'zalmoxis.eos.{option.module}; update fwl-zalmoxis{other}'
-        )
-    if reads_paleos:
-        log.info('PALEOS tables with %s = %s', option.name, value)
-    return value
+    """Choose one option from the config or from the tables or record of a resumed run."""
+    return _select_values((option,), config, output_dir)[option]
 
 
 def _refuse_unified_melt(config: Config, melt: str) -> None:
@@ -294,9 +286,57 @@ def _refuse_unified_melt(config: Config, melt: str) -> None:
         )
 
 
+def _select_values(
+    options: tuple[TableOption, ...], config: Config, output_dir: str
+) -> dict[TableOption, str]:
+    """Check the whole choice before setting or reporting any option of the process."""
+    requested = {o: getattr(config.interior_struct.zalmoxis, o.name) for o in options}
+    resume = config.params.resume
+    # A resume keeps its tables even when the config now names another mantle EOS.
+    held = _recorded_tables(output_dir) if resume else {}
+    reads = bool(held) or reads_paleos_tables(config)
+    if resume and reads:
+        recorded = held or _run_values(options, output_dir)
+        values = {o: recorded[o] for o in options}
+    else:
+        values = requested
+
+    setters = []
+    for option, value in values.items():
+        setter = _setter(option, value)
+        if setter is not None:
+            setters.append(setter)
+        elif reads and value != option.first:
+            other = '' if resume else f' or set {option.name} = {option.first!r}'
+            raise RuntimeError(
+                f'interior_struct.zalmoxis.{option.name} = {value!r} needs a Zalmoxis with '
+                f'zalmoxis.eos.{option.module}; update fwl-zalmoxis{other}'
+            )
+    if MELT_HEAT in values:
+        _refuse_unified_melt(config, values[MELT_HEAT])
+
+    for setter in setters:
+        setter()
+    if reads:
+        for option, value in values.items():
+            if value != requested[option]:
+                log.warning(
+                    'Resumed run keeps its %s: %s = %r, not %r of the config. Start a new run to '
+                    'change it.',
+                    option.label,
+                    option.name,
+                    value,
+                    requested[option],
+                )
+            log.info('PALEOS tables with %s = %s', option.name, value)
+    return values
+
+
 def select_table_options(config: Config, output_dir: str) -> dict[str, str]:
-    """Set each option of this process by :func:`select_value`; return the values by the path of
-    their config field. RuntimeError also for a melt that the mantle EOS cannot have."""
-    values = {option: select_value(option, config, output_dir) for option in OPTIONS}
-    _refuse_unified_melt(config, values[MELT_HEAT])
+    """Select the table options together and return their values by config path.
+
+    A resumed run keeps the choices in its P-S key or, without a key, in its run record.
+    An invalid record or an incompatible mantle raises RuntimeError before any choice is set.
+    """
+    values = _select_values(OPTIONS, config, output_dir)
     return {f'interior_struct.zalmoxis.{o.name}': value for o, value in values.items()}
