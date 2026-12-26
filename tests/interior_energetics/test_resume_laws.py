@@ -178,8 +178,8 @@ def test_a_run_without_a_stored_buoyancy_needs_the_field_in_the_config_file(
 
 @pytest.mark.parametrize(
     'content',
-    [None, b'\x00 not toml [', b"[interior]\nmodule = 'aragog'\n"],
-    ids=['no file', 'unreadable file', 'record in the [interior] layout'],
+    [None, b"[interior]\nmodule = 'aragog'\n"],
+    ids=['no file', 'record in the [interior] layout'],
 )
 def test_a_run_without_a_usable_record_needs_both_laws_in_the_config_file(tmp_path, content):
     """With no record that names the interior module, neither law is guessed: the resume stops
@@ -552,8 +552,8 @@ def test_resume_keeps_an_unchanged_lid(tmp_path, caplog):
 
 @pytest.mark.parametrize(
     'content',
-    [None, b'\x00 not toml [', b"[interior]\nmodule = 'aragog'\n"],
-    ids=['no file', 'unreadable file', 'record in the [interior] layout'],
+    [None, b"[interior]\nmodule = 'aragog'\n"],
+    ids=['no file', 'record in the [interior] layout'],
 )
 def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
     tmp_path, caplog, content
@@ -1150,7 +1150,8 @@ def test_a_missing_record_notes_the_melt_viscosity_law(tmp_path, caplog):
 
 
 @pytest.mark.parametrize(
-    'content', ["[interior_energetics]\nmixing_length = 'constant'\n", '[broken']
+    'content',
+    ["[interior_energetics]\nmixing_length = 'constant'\n", '[broken', '\x00 not toml ['],
 )
 def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content):
     """A legacy table implies the constant. A damaged record cannot identify the law."""

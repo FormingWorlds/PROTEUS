@@ -62,7 +62,7 @@ from proteus.outgas.trap_bookkeeping import (
     trapped_kg,
 )
 from proteus.utils.constants import secs_per_year
-from proteus.utils.melt_viscosity import melt_viscosity
+from proteus.utils.melt_viscosity import melt_temperature, melt_viscosity
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -599,7 +599,7 @@ def run_layer_trapping(
         rfront_loc=rfront_loc,
         phi_min=float(tr.trap_phi_min),
         grain_size=float(config.interior_energetics.grain_size),
-        melt_visc=melt_viscosity(config, interior_o.temp, interior_o.pres),
+        melt_visc=melt_viscosity(config, melt_temperature(interior_o), interior_o.pres),
         mush_visc=mush_viscosity(config, getattr(interior_o, 'visc', None), profiles['n']),
         buoyancy=config.interior_energetics.aragog.separation_buoyancy,
         concentration=concentration,

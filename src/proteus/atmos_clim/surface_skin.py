@@ -177,7 +177,10 @@ def update_surface_skin(config: Config, hf_row: dict) -> str:
     atm = config.atmos_clim
     if atm.surface_d == 'convection':
         state, k_tot = atm.surf_state, float(atm.surface_k)
-        viscosity = float(melt_viscosity(config, hf_row['T_magma'], hf_row['P_surf'] * 1e5))
+        pressure = hf_row['P_surf'] * 1e5  # bar to Pa
+        if pressure < 0 and config.interior_energetics.melt_viscosity != 'constant':
+            raise RuntimeError(f'Negative surface pressure of {pressure} Pa.')
+        viscosity = float(melt_viscosity(config, hf_row['T_magma'], pressure))
         d_tot = convective_layer_thickness(
             float(hf_row['F_atm']),
             viscosity,

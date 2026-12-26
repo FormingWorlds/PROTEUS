@@ -80,7 +80,7 @@ This is the flux of the current step, before `planet.prevent_warming` changes `F
 - **Coefficient.** Katsaros et al. (1977)[^cite-katsaros1977] measured 0.156 in water that cools by evaporation. The layer is then 0.66 times as thick.
 - **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants.
 - **Composition.** The constants are those of MgSiO$_3$, not of mantle rock.
-- **Temperature of the viscosity.** The melt inside the layer is colder than the magma, and so it is stiffer. Solomatov (2015)[^cite-solomatov2015] judges that a contrast of up to 10 times has no significant effect on the heat flux. At a loss of 10$^5$ W m$^{-2}$ the law `"mgsio3"` gives a contrast of 1.2 over a magma of 3000 K and of 13 over one of 2000 K. If the law acted at the mean temperature of the layer, the layer would be 3 % thicker at 3000 K and 61 % thicker at 2000 K.
+- **Temperature of the viscosity.** The melt inside the layer is colder and stiffer than the magma. Solomatov (2015)[^cite-solomatov2015] judges that a viscosity contrast of up to a factor of 10 has little effect on heat flux. PROTEUS uses the magma temperature. A viscosity at the mean temperature would depend on the unknown layer thickness through the conductive temperature drop. This implicit equation can have more than 1 solution.
 
 ### Which settings does PROTEUS refuse?
 

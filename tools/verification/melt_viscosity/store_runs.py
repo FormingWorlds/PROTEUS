@@ -11,7 +11,7 @@ trapping scheme, down to 45 % melt) and differ only in ``[interior_energetics]``
 
 ``main`` stores ``COLUMNS`` of every helpfile row of each run in 1 compressed ``.npz``, with the
 PROTEUS commit, the Aragog version, a SHA-256 of the whole helpfile without its wall-clock
-column, and the melt fraction and the internal steps of each solve of Aragog.
+column, and the initial melt mass fraction and the internal steps of each solve of Aragog.
 
 Usage::
 
@@ -37,6 +37,7 @@ COLUMNS = (
     'T_surf',
     'F_atm',
     'P_surf',
+    'gravity',
     'boundary_layer_thickness',
     'H_kg_total',
     'H_kg_trapped',
@@ -50,51 +51,81 @@ CODE = {
     'aragog': re.compile(r'Interior module\s+aragog version (\S+)'),
 }
 SOLVE = re.compile(
-    r'integrating from \S+ to \S+ yr \(Phi_init=([\d.]+)|EntropySolver: (\d+) internal steps'
+    r'integrating from (\S+) to (\S+) yr \(Phi_init=|EntropySolver: (\d+) internal steps'
 )
 
 
 def rows_digest(path: Path) -> str:
-    """SHA-256 of the text of a helpfile without the wall-clock column."""
-    rows = [line.split() for line in path.read_text().splitlines()]
-    skip = rows[0].index(WALL_CLOCK)
-    text = '\n'.join(' '.join(r[:skip] + r[skip + 1 :]) for r in rows)
-    return hashlib.sha256(text.encode()).hexdigest()
+    """Hash the original bytes except for the wall clock and its tab separator."""
+    digest = hashlib.sha256()
+    rows = path.read_bytes().splitlines(keepends=True)
+    header = rows[0].rstrip(b'\r\n').split(b'\t')
+    skip = header.index(WALL_CLOCK.encode())
+    for line in rows:
+        body = line.rstrip(b'\r\n')
+        fields = body.split(b'\t')
+        if len(fields) != len(header):
+            raise ValueError(f'Incomplete helpfile row in {path}')
+        del fields[skip]
+        digest.update(b'\t'.join(fields) + line[len(body) :])
+    return digest.hexdigest()
 
 
-def solver_steps(log: str) -> np.ndarray:
-    """Melt fraction at the start and number of internal steps of each solve in the text ``log``."""
-    solves, melt = [], None
-    for start, steps in SOLVE.findall(log):
-        if start:
-            melt = float(start)
-        else:
-            solves.append((melt, float(steps)))
-    return np.array(solves)
+def solver_steps(log: str, table: pd.DataFrame) -> np.ndarray:
+    """Match each solve to its initial mantle melt fraction by mass and step count.
+
+    Aragog prints times in years to 3 significant digits. Its logged melt fraction is a
+    mean over cells. The helpfile weights each cell by its mass. Zero-duration initial
+    evaluations have no step count. Reject incomplete logs and retries.
+    """
+    t = table['Time'].to_numpy()
+    phi = table['Phi_global'].to_numpy()
+    intervals = np.flatnonzero(np.diff(t) > 0)
+    starts = []
+    counts = []
+    for start, stop, count in SOLVE.findall(log):
+        if count:
+            if len(starts) != len(counts) + 1 or int(count) == 0:
+                raise ValueError('Unmatched or empty solve in Aragog log')
+            counts.append(int(count))
+        elif float(start) != 0.0 or float(stop) != 0.0:
+            if len(starts) != len(counts):
+                raise ValueError('Incomplete solve in Aragog log')
+            starts.append((start, stop))
+    # PROTEUS can advance the initial clock from 0 to 1 yr without a solve.
+    if len(intervals) and t[intervals[0]] == 0 and t[intervals[0] + 1] == 1:
+        intervals = intervals[1:]
+    expected = [(f'{t[i]:.2e}', f'{t[i + 1]:.2e}') for i in intervals]
+    if not counts or len(counts) != len(starts) or starts != expected:
+        raise ValueError('Aragog solves do not match the helpfile intervals')
+    return np.column_stack((phi[intervals], counts))
 
 
 def store(runs_dir: Path, npz: Path) -> None:
     """Write the ``.npz`` of the 4 runs."""
     from proteus.utils.coupler import read_helpfile_table
 
-    arrays = {'config': np.array(CONFIG)}
+    arrays = {'config': CONFIG, 'columns': COLUMNS}
     for case in CASES:
         run = runs_dir / case
         helpfile = run / 'runtime_helpfile.csv'
         table = read_helpfile_table(helpfile)
-        arrays[case] = np.column_stack([table[c].to_numpy(np.float64) for c in COLUMNS])
-        arrays[f'{case}.digest'] = np.array(rows_digest(helpfile))
+        arrays[case] = table.loc[:, list(COLUMNS)].to_numpy(dtype=float)
+        arrays[f'{case}.digest'] = rows_digest(helpfile)
         log = (run / 'proteus_00.log').read_text()
-        arrays[f'{case}.solves'] = solver_steps(log)
+        arrays[f'{case}.solves'] = solver_steps(log, table)
         for name, pattern in CODE.items():
-            arrays[f'{case}.{name}'] = np.array(pattern.search(log)[1])
+            match = pattern.search(log)
+            if match is None:
+                raise ValueError(f'Missing {name} version in {run}/proteus_00.log')
+            arrays[f'{case}.{name}'] = match[1]
     np.savez_compressed(npz, **arrays)
 
 
 def read_case(path, case: str) -> pd.DataFrame:
     """Read the rows of one run from the stored ``.npz``."""
     with np.load(path) as data:
-        return pd.DataFrame(data[case], columns=[*COLUMNS])
+        return pd.DataFrame(data[case], columns=data['columns'])
 
 
 def read_meta(path, key: str) -> dict[str, str]:
@@ -116,13 +147,17 @@ def read_steps(path, high: float, low: float) -> dict[str, int]:
 
 def time_at_melt(run: pd.DataFrame, melt: float) -> float:
     """Model time [yr] at which the melt fraction of the mantle first falls to ``melt``."""
-    after = int(np.argmax(run['Phi_global'].to_numpy() <= melt))
-    if after == 0:
+    phi, time = run['Phi_global'].to_numpy(), run['Time'].to_numpy()
+    if not np.all(np.isfinite(phi) & np.isfinite(time)):
+        raise ValueError('The melt fraction and time must be finite')
+    if phi.size and phi[0] == melt:
+        return float(time[0])
+    crossings = np.flatnonzero((phi[:-1] > melt) & (phi[1:] <= melt))
+    if not crossings.size:
         raise ValueError(f'the run never falls to a melt fraction of {melt}')
-    (t0, t1), (p0, p1) = (
-        run[c].to_numpy()[after - 1 : after + 1] for c in ('Time', 'Phi_global')
-    )
-    return float(t0 + (t1 - t0) * (p0 - melt) / (p0 - p1))
+    i = crossings[0]
+    fraction = (phi[i] - melt) / (phi[i] - phi[i + 1])
+    return float(time[i] + fraction * (time[i + 1] - time[i]))
 
 
 def main(argv=None) -> None:

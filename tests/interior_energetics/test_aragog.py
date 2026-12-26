@@ -1807,7 +1807,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     runner._config.planet.mass_tot = 1.0
     runner._config.interior_energetics.aragog.core_bc = core_bc
     runner._build_helpfile_output = lambda *a, **k: {}
-    runner._store_profiles = lambda interior_o, out: stored.append(out)
+    runner._store_profiles = lambda interior_o, out, temp_melt: stored.append(out)
     runner._write_output_ncdf = _write
     ledger = dict(_core_t_end=5000.0, _core_impact_booked=(1.0e30, 0.0))
     interior_o = SimpleNamespace(
@@ -5778,7 +5778,7 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     # The fluid and lid together weigh 0.6e24 kg in the top cell.
     out.Q_tidal_total = 1.0e-11 * 0.6e24
     runner._solve_with_retry = lambda hf_row, interior_o, S0: out
-    runner._store_profiles = lambda interior_o, out: None
+    runner._store_profiles = lambda interior_o, out, temp_melt: None
     interior_o = SimpleNamespace(
         aragog_solver=solver, dt=20.0, tides=np.array([0.0, 0.0, 1.0e-11])
     )

@@ -96,7 +96,8 @@ def _config(rfront_loc: float = 0.5, **overrides):
     for key, value in overrides.items():
         setattr(outgas, key, value)
     return SimpleNamespace(
-        outgas=outgas, interior_energetics=SimpleNamespace(rfront_loc=rfront_loc)
+        outgas=outgas,
+        interior_energetics=SimpleNamespace(rfront_loc=rfront_loc, melt_viscosity='constant'),
     )
 
 

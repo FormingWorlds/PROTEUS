@@ -2,11 +2,11 @@
 
 ## What this page checks
 
-This page checks how PROTEUS uses the viscosity of the melt: in the surface layer of a magma ocean, and in the evolution of a whole planet. The option `interior_energetics.melt_viscosity` sets the viscosity to a constant or to [a law in temperature and pressure](../../Explanations/model.md#the-viscosity-of-the-melt). Validation means here that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part were wrong, the surface would have the wrong temperature, and the planet would lose heat at the wrong rate. The law itself is checked in Aragog, against laboratory data and simulations: see its page [The viscosity of the melt](https://proteus-framework.org/aragog/Validation/melt_viscosity.html). Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends the case.
+The [viscosity of the melt](../../Explanations/model.md#the-viscosity-of-the-melt) affects the thickness of the surface layer and the rate at which a magma ocean loses heat. The first test compares the layer with a separate calculation. The next 2 tests use an archive of coupled runs. They calculate the layer again with the current code, but they do not run the planet again. Aragog checks the [law for liquid MgSiO$_3$](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Validation/melt_viscosity.md) against data for the melt itself.
 
 ## Source under test
 
-`src/proteus/utils/melt_viscosity.py` (`melt_viscosity`), `src/proteus/atmos_clim/surface_skin.py` (`update_surface_skin`), and the whole coupled model in the 2 cases with an Earth-mass planet
+The tests call `melt_viscosity` in `src/proteus/utils/melt_viscosity.py` and `update_surface_skin` in `src/proteus/atmos_clim/surface_skin.py`. The archive holds the output of the coupled model and the identity of each code version.
 
 ## Surface layer over MgSiO3 melt
 
@@ -36,31 +36,31 @@ This page checks how PROTEUS uses the viscosity of the melt: in the surface laye
 
 ??? info "Test details"
     - Inputs: surface pressure 0, conductivity 2 W m$^{-1}$ K$^{-1}$, gravity 10 m s$^{-2}$.
-    - Reference: Solomatov (2015), Eqs. 19 and 20, with the formula of the [melt viscosity](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html#the-law).
+    - Reference: Solomatov (2015), Eqs. 19 and 20, with the formula of the [melt viscosity](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Explanations/melt_viscosity.md#the-law).
     - Tolerance: relative 1e-4 on each thickness, the digits of the table in the test; relative 1e-10 on the power 1/4.
     - Test id: `tests/atmos_clim/test_surface_skin.py::test_the_layer_over_mgsio3_melt_has_the_calculated_thickness`
     - Command: `pytest -m reference_pinned tests/atmos_clim/test_surface_skin.py --validation-plots`
 
 ## The constant changes no output
 
-**Why this check exists.** The setting reaches the interior, the surface layer, the trapping and the tides. With the default, `"constant"`, all of them must do exactly what they did without the setting. A small difference, such as a mean over nodes that all hold the same number, would change every published run a little.
+**Why this check exists.** The default viscosity of 100 Pa s must preserve the evolution of a planet. Even a small change in the calculation of a constant viscosity can affect later steps.
 
-**What it tests.** Two runs of the same planet are compared: 1 Earth mass at 1 AU, half an ocean of hydrogen, a steam atmosphere in AGNI, the interior in Aragog, trapping layer by layer and the surface layer from convection. They go from a molten mantle down to 45 % melt. The first uses a PROTEUS and an Aragog without the setting, the second uses the setting with 100 Pa s. The text of the output file must be the same in every row and every column. Only the column with the computing time is left out.
+**What it tests.** The archive contains 2 runs with 100 Pa s. The planet has 1 Earth mass at 1 AU and half an ocean of hydrogen. It has a steam atmosphere in AGNI, an Aragog interior, layer trapping and a surface layer set by convection. The test compares the digests of the 53 rows from each run. Each digest includes the header and every column except the elapsed computer time. The test also compares the stored physical quantities row by row.
 
-**How we know the right answer.** The code without the setting is the reference. The runs with 0.02 Pa s and with the law, from the next case, must give another text, so the comparison does see the viscosity.
+**How we know the right answer.** The reference run uses versions of both codes that take only a constant viscosity. Its digest must match the one with `melt_viscosity = "constant"`. The runs with 0.02 Pa s and with the law must each give a different digest.
 
 **Why it matters.** Runs with the default stay comparable across versions.
 
 ![Melt fraction, layer thickness and trapped hydrogen against time, with and without the setting](../../assets/validation/interior_energetics_melt_viscosity_constant.svg#only-light){ width="100%" }
 ![Melt fraction, layer thickness and trapped hydrogen against time, with and without the setting](../../assets/validation/interior_energetics_melt_viscosity_constant_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The x-axis is the time in kyr. The panels show the melt fraction of the mantle, the thickness of the surface layer and the share of the hydrogen that is trapped in the mantle. The line is the run with the setting at 100 Pa s. The points are every 5th row of the run without it. A pass means that the points lie on the line; the test itself compares all 53 rows and all columns.
+**How to read the plot.** Time is in kyr. From top to bottom the panels show the mantle melt mass fraction, the surface layer thickness and the fraction of hydrogen trapped in the mantle. The points show every 5th row of the reference. They must lie on the line for the constant option. The test also calculates the thickness at each state after the first from the heat flux of the preceding row.
 
-**Known limit.** This planet has no tides, and gas is trapped only in the last rows, so the case says little about these 2 parts.
+**Known limit.** The 2 runs have trapped hydrogen in 40 of 53 rows. They have no tides. The comparison cannot test the tidal dissipation law.
 
 ??? info "Test details"
-    - Reference: PROTEUS `5056f81c4` with Aragog `39f13915`, neither with the setting. The run with the setting used PROTEUS `f180d7143` with Aragog `8168a443`.
-    - Tolerance: none; the text of the rows is equal.
+    - Reference: the archive entry `main`. The archive identifies both repositories for each run.
+    - Tolerance: identical digests and physical columns. The recalculated thickness must agree to a relative tolerance of 1e-10.
     - Data: `tests/data/melt_viscosity/earth_mass_runs.npz`, written by `tools/verification/melt_viscosity/store_runs.py` from runs of `earth_mass_run.toml` in the same folder. The file names the code of each run.
     - Test id: `tests/interior_energetics/test_melt_viscosity_runs.py::test_the_constant_gives_every_row_of_the_code_without_the_setting`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_melt_viscosity_runs.py --validation-plots`
@@ -71,14 +71,14 @@ This page checks how PROTEUS uses the viscosity of the melt: in the surface laye
 
 **What it tests.** The planet of the case above cools with 3 melts: the law, a constant of 0.02 Pa s and a constant of 100 Pa s. The test compares the time at which the mantle falls to 80 % and to 50 % melt. The law must agree with 0.02 Pa s within 10 %, and 100 Pa s must not. The planet with the law must be ahead of that with 0.02 Pa s at 80 % melt and behind it at 50 %. The interior solver must need at most 1.2 times the steps that it needs with 100 Pa s.
 
-**How we know the right answer.** At the surface of this planet the law gives 0.003 Pa s at the start and 0.7 Pa s at the end. It passes 0.02 Pa s at 2519 K, when 82 % of the mantle is molten. Before that the melt is thinner, so the layer is thinner and the planet loses more heat than with 0.02 Pa s; after that it loses less. The layer goes with the power 1/4 of the viscosity, so the 2 planets must stay close together.
+**How we know the right answer.** The reference is a run with 0.02 Pa s. It represents the order of magnitude of the viscosity near the hot surface. The law gives a lower viscosity early in the run and a higher one later. At fixed heat flux the thickness varies as the fourth root of viscosity. The heat flux also varies between runs, so equal viscosities do not imply equal thicknesses. The time and step limits are comparisons for this planet.
 
 **Why it matters.** The time that the magma ocean needs to freeze decides how much gas escapes. This planet takes 1.8 times as long to reach 50 % melt with 100 Pa s as with the law.
 
 ![Melt fraction, layer thickness and trapped hydrogen against time for 3 melts](../../assets/validation/interior_energetics_melt_viscosity_law.svg#only-light){ width="100%" }
 ![Melt fraction, layer thickness and trapped hydrogen against time for 3 melts](../../assets/validation/interior_energetics_melt_viscosity_law_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The axes are those of the plot above. A pass means that the solid line of the law lies close to the dashed line of 0.02 Pa s in the top panel, and far from the line of 100 Pa s. The middle panel shows why: the layer over the melt of 100 Pa s is 10 times thicker than the other 2 at 80 % melt. The lines of the law and of 0.02 Pa s cross where the law passes 0.02 Pa s.
+**How to read the plot.** The axes are those of the plot above. In the top panel compare the times at which the curves reach 80 % and 50 % melt. The solid line for the law reaches the first level before the dashed line for 0.02 Pa s and the second level after it. The middle panel shows the thickness at each time. The test calculates it again for each state after the first. The bottom panel shows trapped hydrogen for context.
 
 | | 100 Pa s | 0.02 Pa s | the law |
 |---|---|---|---|
@@ -86,15 +86,16 @@ This page checks how PROTEUS uses the viscosity of the melt: in the surface laye
 | Time to reach 50 % melt | 64.8 kyr | 34.1 kyr | 35.2 kyr |
 | Layer at 80 % melt | 43.6 mm | 4.2 mm | 4.3 mm |
 | Layer at 50 % melt | 60.5 mm | 6.6 mm | 15.3 mm |
-| Steps of the interior solver from 95 to 45 % melt | 12,822 | 9,309 | 12,917 |
+| Solver steps from 95 to 45 % melt | 12,671 | 8,884 | 12,719 |
+| Solver steps in the full run | 15,846 | 11,554 | 15,023 |
 
-At the same melt fraction the 3 planets have the same temperature of the magma within 1 K and the same gas. So here the difference in time comes from the surface layer, not from the flow of crystals in the mantle.
+The count includes each solve over a positive time interval. The fraction of mantle mass in melt at the start of the interval selects the steps in the first count. The second count also includes the early and final steps. The test requires an outward atmospheric heat flux and a surface colder than the magma in every row. It checks that the total hydrogen does not increase after time zero. This check alone cannot establish conservation of hydrogen.
 
-**Known limit.** The case shows that the parts work together, not that the law is right for a real mantle: the melt is pure MgSiO$_3$ without water. Gas is trapped only in the last rows, so the case does not test the trapping with the law. The number of solver steps holds for this planet only. A mantle column that loses a fixed 10$^6$ W m$^{-2}$ needs [many more steps with the law](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html).
+**Known limit.** The law describes dry MgSiO$_3$. It changes the interior as well as the surface layer, so this comparison cannot isolate the effect of the layer on the cooling time. Trapped hydrogen is present in 57 of 68 rows at 0.02 Pa s and 56 of 66 rows with the law. The step count depends on the planet and on how fast it loses heat.
 
 ??? info "Test details"
     - Reference: the run with a constant of 0.02 Pa s.
-    - Tolerance: 10 % on each of the 2 times; the run with 100 Pa s must differ by more. A factor of 1.2 on the solver steps.
+    - Tolerance: 10 % relative to 0.02 Pa s at each melt fraction. Both step counts with the law must be at most 1.2 times those with 100 Pa s. The relative thickness tolerance is 1e-10. The allowed hydrogen increase per step is 1e-9 of the initial inventory.
     - Data and tool: as for the case above.
     - Test id: `tests/interior_energetics/test_melt_viscosity_runs.py::test_the_law_cools_the_planet_like_a_melt_of_its_own_viscosity`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_melt_viscosity_runs.py --validation-plots`

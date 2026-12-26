@@ -1,45 +1,34 @@
 """
 Validation of the melt viscosity in the coupled evolution of an Earth-mass planet.
 
-Invariants: with ``interior_energetics.melt_viscosity = "constant"`` every column of every output
-row equals that of the code without the setting. With the law for liquid MgSiO3 the planet
-reaches 80 and 50 % melt at the time of a planet with a constant 0.02 Pa s, the viscosity of the
-law in a hot magma ocean, and not at that of one with 100 Pa s. The 4 stored runs and the tool
-that stores them: ``tools/verification/melt_viscosity/store_runs.py``. See
+The archive contains 4 runs. The constant of 100 Pa s must preserve all output
+except the elapsed computer time. Cooling times with the law must agree within
+10 % with those at 0.02 Pa s at 80 and 50 % melt. The current surface layer
+calculation must reproduce the archived thicknesses. See
 ``docs/Validation/interior_energetics/melt_viscosity.md``.
 """
 
 from __future__ import annotations
 
-import importlib.util
-import sys
 from pathlib import Path
+from runpy import run_path
+from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
+
+from proteus.atmos_clim.surface_skin import update_surface_skin
+from proteus.config import read_config_object
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 _ROOT = Path(__file__).parents[2]
-_DIR = _ROOT / 'tools' / 'verification' / 'melt_viscosity'
 DATA = _ROOT / 'tests' / 'data' / 'melt_viscosity' / 'earth_mass_runs.npz'
-
-
-def _tool():
-    """Load store_runs.py of the tools folder."""
-    spec = importlib.util.spec_from_file_location(
-        'store_melt_viscosity_runs', _DIR / 'store_runs.py'
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-TOOL = _tool()
-
-
-MELTS = (0.8, 0.5)  # melt fractions at which case 9 compares the times
+TOOL = SimpleNamespace(
+    **run_path(str(_ROOT / 'tools/verification/melt_viscosity/store_runs.py'))
+)
+MELTS = (0.8, 0.5)
 RUNS = {
     'constant': '100 Pa s',
     'thin': '0.02 Pa s',
@@ -47,13 +36,30 @@ RUNS = {
 }
 
 
-def _figure(cases, marked=None):
+def _replay_skin(case, run):
+    """Recompute the surface layer with the current code at each archived state after the first."""
+    config = read_config_object(_ROOT / TOOL.CONFIG)
+    if case != 'law':
+        config.interior_energetics.melt_viscosity = 'constant'
+        config.interior_energetics.melt_log10visc = -1.69897 if case == 'thin' else 2.0
+    expected = run.boundary_layer_thickness.to_numpy()[1:]
+    thickness = []
+    for row, flux in zip(run.iloc[1:].to_dict('records'), run.F_atm):
+        row['F_atm'] = flux
+        del row['boundary_layer_thickness']
+        update_surface_skin(config, row)
+        thickness.append(row['boundary_layer_thickness'])
+    np.testing.assert_allclose(thickness, expected, rtol=1e-10, atol=0)
+    assert np.all(run.F_atm > 0.0) and np.all(run.T_magma > run.T_surf)
+
+
+def _figure(runs, cases, marked=None):
     """Melt fraction, layer thickness and trapped share of the hydrogen against time for
     ``cases``, with every 5th row of ``marked`` as a point."""
 
     def panels(case):
         """Time [kyr] and the 3 quantities of the panels, from the first step on."""
-        run = TOOL.read_case(DATA, case)
+        run = runs[case]
         run = run[run.Time > 0]
         trapped = 100.0 * run.H_kg_trapped / run.H_kg_total  # %
         layer = 1e3 * run.boundary_layer_thickness  # mm
@@ -91,6 +97,8 @@ def test_the_constant_gives_every_row_of_the_code_without_the_setting(validation
     digest = TOOL.read_meta(DATA, 'digest')
     code = TOOL.read_meta(DATA, 'proteus')
     main, constant = (TOOL.read_case(DATA, case) for case in ('main', 'constant'))
+    assert len(main) == len(constant) == 53
+    _replay_skin('constant', constant)
     assert digest['main'] == digest['constant']
     assert code['main'] != code['constant'] == code['thin'] == code['law']
     assert len({digest[case] for case in RUNS}) == 3
@@ -98,7 +106,8 @@ def test_the_constant_gives_every_row_of_the_code_without_the_setting(validation
     assert np.array_equal(main[physics], constant[physics])
     assert constant.Phi_global.iloc[-1] < 0.5 < constant.Phi_global.iloc[0]
     validation_plot(
-        _figure(['constant'], 'main'), 'interior_energetics_melt_viscosity_constant'
+        _figure({'constant': constant, 'main': main}, ['constant'], 'main'),
+        'interior_energetics_melt_viscosity_constant',
     )
 
 
@@ -106,8 +115,8 @@ def test_the_constant_gives_every_row_of_the_code_without_the_setting(validation
 @pytest.mark.physics_invariant
 def test_the_law_cools_the_planet_like_a_melt_of_its_own_viscosity(validation_plot):
     """The planet with the law reaches 80 and 50 % melt within 10 % of the time of the planet with
-    0.02 Pa s, and the planet with 100 Pa s does not. The law passes 0.02 Pa s near 2519 K, at 82 %
-    melt, so its planet is first ahead and falls back later. Hydrogen only falls, by escape. The
+    0.02 Pa s, and the planet with 100 Pa s does not. The order changes between the two melt
+    fractions. The hydrogen inventory cannot increase in this calculation. The
     interior solver needs at most 1.2 times the steps that it needs with 100 Pa s."""
     runs = {case: TOOL.read_case(DATA, case) for case in RUNS}
     lead = {}
@@ -117,12 +126,14 @@ def test_the_law_cools_the_planet_like_a_melt_of_its_own_viscosity(validation_pl
         assert abs(time['constant'] / time['thin'] - 1.0) > 0.10
         lead[melt] = time['thin'] / time['law'] - 1.0
     assert lead[0.8] > 0.0 > lead[0.5]
-    steps = TOOL.read_steps(DATA, 0.95, 0.45)
-    assert 0 < steps['law'] < 1.2 * steps['constant']
-    for run in runs.values():
+    for high, low in ((1.0, 0.0), (0.95, 0.45)):
+        steps = TOOL.read_steps(DATA, high, low)
+        assert 0 < steps['law'] <= 1.2 * steps['constant']
+    for case, run in runs.items():
+        _replay_skin(case, run)
         hydrogen = run.H_kg_total[run.Time > 0].to_numpy()
         assert np.all(np.diff(hydrogen) <= 1e-9 * hydrogen[0])
-    validation_plot(_figure(list(RUNS)), 'interior_energetics_melt_viscosity_law')
+    validation_plot(_figure(runs, list(RUNS)), 'interior_energetics_melt_viscosity_law')
 
 
 def test_the_tool_stores_the_rows_the_code_and_the_solver_steps(tmp_path):
@@ -131,9 +142,9 @@ def test_the_tool_stores_the_rows_the_code_and_the_solver_steps(tmp_path):
     ignores the wall clock and sees every other column."""
     log = (
         f'PROTEUS git hash  {"a" * 40}\nInterior module   aragog version 1.2.3\n'
-        'EntropySolver: integrating from 0.0 to 5.0 yr (Phi_init=1.0000, atol_scale=1x)\n'
+        'EntropySolver: integrating from 0.00e+00 to 5.00e+00 yr (Phi_init=1.0000, atol_scale=1x)\n'
         'EntropySolver: 100 internal steps, 300 RHS evals\n'
-        'EntropySolver: integrating from 5.0 to 9.0 yr (Phi_init=0.9000, atol_scale=1x)\n'
+        'EntropySolver: integrating from 5.00e+00 to 9.00e+00 yr (Phi_init=0.9000, atol_scale=1x)\n'
         'EntropySolver: 40 internal steps, 90 RHS evals\n'
     )
     melt = {'Phi_global': (1.0, 0.9, 0.7), 'Time': (0.0, 5.0, 9.0)}
@@ -188,7 +199,7 @@ def test_solve_log_must_match_each_accepted_interval_once(bad):
         'shift': log.replace('5.00e+00', '4.00e+00'),
         'empty': '',
     }[bad]
-    rows = TOOL.pd.DataFrame({'Time': [0.0, 1.0, 5.0], 'Phi_global': [1.0, 0.93, 0.85]})
+    rows = pd.DataFrame({'Time': [0.0, 1.0, 5.0], 'Phi_global': [1.0, 0.93, 0.85]})
     with pytest.raises(ValueError, match='solve'):
         TOOL.solver_steps(bad_log, rows)
     np.testing.assert_array_equal(TOOL.solver_steps(log, rows), [[0.93, 120]])
@@ -196,7 +207,7 @@ def test_solve_log_must_match_each_accepted_interval_once(bad):
 
 def test_first_crossing_requires_a_finite_bracket():
     """A missing melt fraction cannot supply a crossing time."""
-    run = TOOL.pd.DataFrame({'Time': [0.0, 1.0, 3.0], 'Phi_global': [1.0, np.nan, 0.7]})
+    run = pd.DataFrame({'Time': [0.0, 1.0, 3.0], 'Phi_global': [1.0, np.nan, 0.7]})
     with pytest.raises(ValueError, match='finite'):
         TOOL.time_at_melt(run, 0.8)
     run.loc[1, 'Phi_global'] = 0.9

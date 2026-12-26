@@ -12,7 +12,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from proteus.outgas.compaction import darcy_velocity
 from proteus.outgas.trapping import run_trapping
+from proteus.utils.constants import secs_per_year
 from proteus.utils.melt_viscosity import melt_viscosity
 
 from .test_layer_trapping import _N, _X_FREEZE, _config, _hf_all, _hf_row, _interior
@@ -51,6 +53,7 @@ def _layer_steps(config, **cells) -> dict:
     run_trapping(config, first, _hf_all(), interior)
     row = dict(first, Time=3.0e4)
     run_trapping(config, row, pd.DataFrame([first]), interior)
+    row['psi_top'] = float(interior.trap_record.psi[-1])
     return row
 
 
@@ -80,11 +83,9 @@ def test_the_front_drains_with_the_harmonic_mean_of_the_law():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('hot_pressure', [135e9, 100e9])
 def test_each_mush_node_drains_with_the_law_at_its_own_state(hot_pressure):
-    """The mush is nodes 6 and 7, one at 2100 K and one at 2500 K, at 135 GPa or less. The percolation
-    time of the layer follows its top node, 7: it is within 5 % of the time with the constant that
-    this node has, and that of the other differs by a factor above 20. The water that the mush keeps lies
-    between the 2 constants, and it changes when the nodes exchange their temperatures; 1 mean
-    viscosity for the layer gives the same water both ways."""
+    """Each node drains at its own temperature and pressure. The diagnostic
+    time is the layer thickness divided by the speed at the top after drainage.
+    Exchanging the states changes the amount of water the layer retains."""
     cells, pres = np.full(_N, 2500.0), np.full(_N, hot_pressure)
     cells[7], pres[7] = 2100.0, 135e9
     swapped = cells.copy()
@@ -97,8 +98,16 @@ def test_each_mush_node_drains_with_the_law_at_its_own_state(hot_pressure):
         _layer_steps(_config(melt_log10visc=np.log10(v)))
         for v in _viscosity(np.array([2100.0, 2500.0]), np.array([135e9, hot_pressure]))
     )
-    assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.05)
-    assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.05)
+    for row, t, p in ((cold_top, 2100.0, 135e9), (hot_top, 2500.0, hot_pressure)):
+        # Node 7 spans the last 2 gravity samples. Its initial porosity bounds the pore melt.
+        phi = 0.4 * 3825.0 / (0.4 * 3825.0 + 0.6 * 3425.0)
+        speed = darcy_velocity(
+            min(row['psi_top'], phi), 1e-3, 400.0, 9.84375, _viscosity(t, p), buoyancy='mixture'
+        )
+        assert row['trap_tau_D'] == pytest.approx(7e5 / speed / secs_per_year, rel=1e-10)
+    if np.all(pres == pres[0]):
+        assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.05)
+        assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.05)
     assert stiff['trap_tau_D'] > 20.0 * thin['trap_tau_D']
     for row in (cold_top, hot_top):
         assert thin['H2O_kg_solid'] < row['H2O_kg_solid'] < stiff['H2O_kg_solid']

@@ -1319,6 +1319,7 @@ class Interior_t:
         self.bulk_liq = None  # Melt bulk modulus [Pa]; zero: not set by the rheology
         self.pres = np.zeros(self.nlev_s)  # Pressure [Pa]
         self.temp = np.zeros(self.nlev_s)  # Temperature [K]
+        self.temp_melt = None  # Phase temperature for the melt viscosity [K]
         # Resolved mantle adiabat (radius [m], pressure [Pa], temperature [K]) for the
         # structure re-solve; set by the boundary backend's adiabat model, None otherwise.
         self.temp_profile = None

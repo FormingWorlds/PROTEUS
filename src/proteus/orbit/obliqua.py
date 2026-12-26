@@ -23,7 +23,7 @@ from proteus.orbit.hansen import (
 )
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_common import make_julia_converters, make_log_syncer, to_julia_dict
-from proteus.utils.melt_viscosity import mean_melt_viscosity
+from proteus.utils.melt_viscosity import mean_melt_viscosity, melt_temperature
 
 # Obliqua-precision-bound converters
 _jlarr, _jlsca_float, _jlsca_prec = make_julia_converters('Obliqua')
@@ -322,7 +322,9 @@ def run_obliqua(
 
     # Create configuration dictionary for Obliqua
     melt_mass = interior_o.phi * interior_o.mass
-    melt_visc = mean_melt_viscosity(config, interior_o.temp, interior_o.pres, melt_mass)
+    melt_visc = mean_melt_viscosity(
+        config, melt_temperature(interior_o), interior_o.pres, melt_mass
+    )
     obliqua_cfg = _obliqua_module_cfg(config, melt_visc=melt_visc)
 
     cfg = {

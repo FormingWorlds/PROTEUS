@@ -15,6 +15,12 @@ if TYPE_CHECKING:
     from proteus.config import Config
 
 
+def melt_temperature(interior):
+    """Return each node's phase temperature [K], or its EOS temperature without a phase profile."""
+    phase = getattr(interior, 'temp_melt', None)
+    return interior.temp if phase is None else phase
+
+
 def melt_viscosity(config: Config, temperature, pressure) -> float | np.ndarray:
     """Dynamic viscosity of the melt [Pa s] at a temperature and a pressure.
 
@@ -42,10 +48,13 @@ def melt_viscosity(config: Config, temperature, pressure) -> float | np.ndarray:
     # Imported here: the solver package takes seconds to load.
     from aragog.rheology_melt import MELT_VISCOSITY_LAWS
 
-    viscosity = 10.0 ** MELT_VISCOSITY_LAWS[interior.melt_viscosity](temperature, pressure)
     # The law holds its value below 1400 K and 0 Pa, so it would hide a state that is not physical.
-    state = np.isfinite(temperature) & np.greater(temperature, 0.0) & np.isfinite(pressure)
-    if not np.all(state & np.isfinite(viscosity) & (viscosity > 0.0)):
+    if not np.all(np.isfinite(temperature) & np.greater(temperature, 0.0)) or not np.all(
+        np.isfinite(pressure)
+    ):
+        raise RuntimeError(f'The melt has no viscosity at {temperature} K and {pressure} Pa.')
+    viscosity = 10.0 ** MELT_VISCOSITY_LAWS[interior.melt_viscosity](temperature, pressure)
+    if not np.all(np.isfinite(viscosity) & np.greater(viscosity, 0.0)):
         raise RuntimeError(
             f'The melt has no viscosity at a temperature of {temperature} K and a pressure of '
             f'{pressure} Pa.'
@@ -88,7 +97,12 @@ def mean_melt_viscosity(config: Config, temperature, pressure, melt_mass) -> flo
         raise RuntimeError(
             f'The melt mass of a cell is negative or not finite: {melt_mass} kg.'
         )
+    ln_viscosity = np.log(melt_viscosity(config, temperature, pressure))
     if not np.any(melt_mass):
         return constant
-    ln_viscosity = np.log(melt_viscosity(config, temperature, pressure))
-    return float(np.exp(np.average(ln_viscosity, weights=melt_mass)))
+    # Scaling by the largest mass keeps the sum finite and the largest weight at 1.
+    weights = np.asarray(melt_mass, dtype=float) / np.max(melt_mass)
+    result = float(np.exp(np.average(ln_viscosity, weights=weights)))
+    if not 0.0 < result < np.inf:
+        raise RuntimeError(f'Invalid mean melt viscosity of {result} Pa s.')
+    return result

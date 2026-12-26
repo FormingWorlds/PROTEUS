@@ -180,10 +180,15 @@ def darcy_velocity(
     Raises
     ------
     ValueError
-        If the melt viscosity is not positive and finite, or ``buoyancy`` names no mode.
+        If the melt viscosity is not positive and finite, node arrays differ in
+        shape or are empty, or ``buoyancy`` names no mode.
     RuntimeError
         If the speed is negative or not finite.
     """
+    if np.ndim(melt_visc):
+        melt_visc = np.asarray(melt_visc, dtype=float)
+        if not melt_visc.size or (np.ndim(porosity) and np.shape(porosity) != melt_visc.shape):
+            raise ValueError('Each node needs one melt viscosity.')
     if not np.all(np.isfinite(melt_visc) & np.greater(melt_visc, 0.0)):
         raise ValueError(f'melt viscosity must be positive and finite, got {melt_visc!r}')
     f = mobility_function(np.asarray(porosity, dtype=float), grain_size, buoyancy=buoyancy)

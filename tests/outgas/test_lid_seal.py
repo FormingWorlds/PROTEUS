@@ -839,7 +839,7 @@ def _bury_and_remelt(row):
     hf_all = pd.DataFrame([{**row, 'Phi_global': 0.2, 'Time': row['Time'] - 10.0}])
     cfg = SimpleNamespace(
         outgas=SimpleNamespace(trap_mode='front', D_const_H2O=0.0017, mass_thresh=1e16),
-        interior_energetics=SimpleNamespace(rfront_loc=0.5),
+        interior_energetics=SimpleNamespace(rfront_loc=0.5, melt_viscosity='constant'),
     )
     step = run_trapping(cfg, row, hf_all, None)
     assert step is not None and step.total_trapped < 0.0
@@ -874,7 +874,7 @@ def test_a_remelt_that_releases_element_mass_alone_reaches_the_sealed_reservoir(
     row['Phi_global'] = 0.25
     cfg = SimpleNamespace(
         outgas=SimpleNamespace(trap_mode='front', D_const_H2O=0.0017, mass_thresh=1e16),
-        interior_energetics=SimpleNamespace(rfront_loc=0.5),
+        interior_energetics=SimpleNamespace(rfront_loc=0.5, melt_viscosity='constant'),
     )
     run_trapping(cfg, row, hf_all, None)
     assert row['trap_kg_step'] == 0.0 and row['trap_branch'] == float(BRANCH_REMELT)

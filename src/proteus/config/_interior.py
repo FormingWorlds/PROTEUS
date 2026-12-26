@@ -663,26 +663,14 @@ class Aragog:
     Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5;
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
-    """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
-    lid_mush_base, interior_energetics.mixing_length, interior_energetics.melt_viscosity or the
-    core temperature law
-    (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
-    values in the run's init_coupler.toml, with one warning per switched law in the log. False
-    stops such a resume, because the changed law would act from the resume row on. A
-    resume compares the core temperature law with interior_struct.module = 'zalmoxis', for
-    every interior module and core_bc, the melt viscosity law for every interior module, the
-    mixing length for Aragog and SPIDER, and the other laws for Aragog. A record without the
-    melt viscosity law counts as 'constant'. A separation law or a mixing length the record does not hold must be set
-    in the config file either way; a record that names the Aragog module and lacks
-    separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base
-    counts as off. A record that names any interior module or holds an Aragog table, and lacks
-    the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length,
-    the core temperature law and a constant melt viscosity, a record that names no module the mixing length and the laws
-    of its Aragog table; from a record of another interior module a resume reads only the melt
-    viscosity law and the core temperature law. A missing record, or one that names no module and
-    holds no Aragog table, leaves the rheology, the lid and the core temperature law unchecked,
-    and the melt viscosity law too when it does not hold it. init_coupler.toml
-    records false."""
+    """Allow a change of a recorded law on resume and log each change. False stops the
+    resume if a law differs. The comparison covers melt_viscosity for all interiors,
+    mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
+    rheology.enabled and lid_mush_base for Aragog. With Zalmoxis it also covers adiabat_mode
+    and the exponent and pressure shift of a power law. A nonempty interior table without
+    melt_viscosity means 'constant'. An absent or empty table leaves this law unchecked.
+    An unreadable or malformed init_coupler.toml stops the resume. The run records false
+    in init_coupler.toml."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),

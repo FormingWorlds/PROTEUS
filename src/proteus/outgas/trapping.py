@@ -143,7 +143,7 @@ from proteus.outgas.trap_bookkeeping import (
 )
 from proteus.utils.constants import noble_gases, secs_per_year, vol_element_list, vol_list
 from proteus.utils.helper import eval_gas_mmw
-from proteus.utils.melt_viscosity import melt_viscosity
+from proteus.utils.melt_viscosity import melt_temperature, melt_viscosity
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -589,7 +589,7 @@ def _drainage_fraction(
     t_res = geom.thickness / v_f
     cell_visc = mush_viscosity(config, getattr(interior_o, 'visc', None), radius.size - 1)
     mush_visc = front_viscosity(*cell_profile(radius, cell_visc), geom.r_base, geom.r_top)
-    melt_visc = melt_viscosity(config, interior_o.temp, interior_o.pres)
+    melt_visc = melt_viscosity(config, melt_temperature(interior_o), interior_o.pres)
     if np.ndim(melt_visc):  # 1 value per cell: a parcel drains at the mean of 1 / viscosity
         melt_visc = front_viscosity(*cell_profile(radius, melt_visc), geom.r_base, geom.r_top)
     f_vol, tau_d, tau_s = drainage_integral(
@@ -617,6 +617,27 @@ def _drainage_fraction(
             step.w_matrix_over_vf,
         )
     return step
+
+
+def _check_melt_budget(row, previous, interior, layers: bool) -> None:
+    """Check mantle and node masses [kg] and melt fractions [1] before drainage."""
+    for state in (previous, row):
+        fraction = float(state['Phi_global'])
+        mass = float(state.get('M_mantle', row['M_mantle']))
+        if not 0.0 <= fraction <= 1.0:
+            raise RuntimeError(f'Invalid global melt fraction of {fraction}.')
+        if not 0.0 < mass < np.inf:
+            raise RuntimeError(f'Invalid mantle mass of {mass} kg.')
+    if layers:
+        ocean = float(previous.get('trap_Phi_ocean', 0.0))
+        if not 0.0 <= ocean <= 1.0:
+            raise RuntimeError(f'Invalid ocean melt fraction of {ocean}.')
+        masses = getattr(interior, 'mass', None)
+        if masses is not None and not np.all(np.isfinite(masses) & np.greater(masses, 0.0)):
+            raise RuntimeError('The mass of each layer must be finite and positive.')
+        phi = getattr(interior, 'phi', None)
+        if phi is not None and not np.all(np.greater_equal(phi, 0.0) & np.less_equal(phi, 1.0)):
+            raise RuntimeError('The melt fraction of each layer must lie between 0 and 1.')
 
 
 def run_trapping(
@@ -666,20 +687,23 @@ def run_trapping(
         raise ValueError(f'Unknown trapping mode {mode!r}; expected one of {TRAPPING_MODES}')
     if mode == 'none':
         return None
+    active = (
+        not init_stage
+        and hf_all is not None
+        and len(hf_all) > 0
+        and float(hf_row.get('Time', 0.0)) > 0.0
+    )
+    if active:
+        prev = hf_all.iloc[-1].to_dict()
+        if config.interior_energetics.melt_viscosity == 'mgsio3':
+            _check_melt_budget(hf_row, prev, interior_o, mode == 'layers')
     if mode == 'layers':
         # Only a layer step of this iteration may hand the chemistry an ocean melt.
         hf_row['trap_Phi_ocean'] = 0.0
         hf_row['trap_n_mush'] = 0.0
-    if init_stage:
-        # The initialisation iterations advance the clock but not the mantle,
-        # and the time is reset to zero after each, so there is nothing to bury.
-        return None
-    if hf_all is None or len(hf_all) < 1:
-        return None
-    if float(hf_row.get('Time', 0.0)) <= 0.0:
+    if not active:
         return None
 
-    prev = hf_all.iloc[-1].to_dict()
     m_mantle = float(hf_row.get('M_mantle', 0.0))
     phi_now = float(hf_row.get('Phi_global', float('nan')))
     phi_prev = float(prev.get('Phi_global', float('nan')))

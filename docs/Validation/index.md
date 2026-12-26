@@ -2,7 +2,7 @@
 
 These pages track the tests that pin PROTEUS physics against published
 benchmarks, analytical limits, and cross-implementation checks. Each
-page covers one source file and records the reference cited, the test
+page names the code under test and records the reference, the test
 ids that carry the `reference_pinned` marker, and the scope of the
 comparison. `reference_pinned` is a pytest marker for a test that compares
 the code with a published value, an analytical limit or a second

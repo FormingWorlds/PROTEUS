@@ -95,28 +95,32 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 ### The viscosity of the melt
 
-How runny is molten rock? That depends on its temperature and its pressure. `interior_energetics.melt_viscosity` gives 2 choices:
+The setting `interior_energetics.melt_viscosity` selects the viscosity of the liquid part of the mantle.
 
-- **`"constant"`**, the default: 1 number for the whole planet, `10**interior_energetics.melt_log10visc`. Its default is 100 Pa s, which makes runs fast. A hot magma ocean is 500 times thinner or more.
+- **`"constant"`** gives the whole planet a viscosity of `10**interior_energetics.melt_log10visc` Pa s. The default is 100 Pa s.
 - **`"mgsio3"`**: a law in temperature and pressure for liquid MgSiO$_3$. At the surface it gives 109 Pa s at 1500 K, 0.18 Pa s at 2000 K and 0.0073 Pa s at 3000 K. Pressure first makes the melt thinner and then stiffer: at 3000 K the viscosity is lowest near 3 GPa, 30 % below the value at the surface, passes that value at 9 GPa and reaches 0.27 Pa s at 60 GPa.
 
-The law is part of Aragog. Its page [The viscosity of the melt](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html) gives the formula, the sources, the limits (below 1800 K, real mantle rock, dissolved water, large crystals) and the cost in solver steps.
+The law is part of Aragog. Its page [The viscosity of the melt](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Explanations/melt_viscosity.md) gives the formula, the sources, the limits (below 1800 K, real mantle rock, dissolved water, large crystals) and the cost in solver steps.
 
 The melt viscosity acts in 5 places. Each takes the law at its own temperature and pressure:
 
 | Place | Where the law is evaluated | What the viscosity decides |
 |---|---|---|
 | Mantle in Aragog | each node | how fast crystals and melt separate, and the melt side $\eta_l$ of the rheological transition |
-| Boundary layer above the core, with `interior_energetics.aragog.core_bc = "core_module"` | mean temperature of the layer, pressure at the core | heat flux out of the core, with the power -1/3 at a fixed $\mathrm{Ra}_\mathrm{crit}$ |
+| Boundary layer above the core, with `interior_energetics.aragog.core_bc = "core_module"` | phase temperature at the entropy inferred from the mean layer temperature, at core boundary pressure | heat flux out of the core, with the power -1/3 at fixed critical Rayleigh number |
 | [Surface layer](surface_layer.md) | magma temperature, surface pressure | thickness of the layer, with the power 1/4 |
 | [Trapped volatiles](outgas.md#the-2-timescales) | each node of the freezing front, or each layer | how fast the melt percolates out of the mush |
 | Tides in Obliqua | each node, then 1 geometric mean over the mass of the melt | dissipation in the melt |
 
-**What changes in a run?** Thin melt separates from the crystals faster than melt of 100 Pa s. How much of it leaves the mush also depends on how fast the solid matrix gives way ([the 2 timescales](outgas.md#the-2-timescales)). A thinner surface layer lets the planet cool faster: an Earth-mass planet reaches 50 % melt 1.8 times earlier with the law than with 100 Pa s ([validation case](../Validation/interior_energetics/melt_viscosity.md#an-earth-mass-planet-with-the-law)). Its interior solver needs as many steps in both runs. A mantle that loses heat faster can have a thin freezing front, and then the law needs [many more steps](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html). In thin melt the settling speed is too high for crystals much larger than the default `interior_energetics.grain_size` of 1 mm ([limits](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html)).
+#### Cooling time and solver cost
+
+In the [Earth-mass example](../Validation/interior_energetics/melt_viscosity.md#an-earth-mass-planet-with-the-law) the mantle reaches 50 % melt after 35.2 kyr with the law and 64.8 kyr with 100 Pa s. These times describe the planet. The solver takes 15,023 and 15,846 internal steps, respectively, over the full runs. A step count does not measure computer time. With a larger imposed heat loss Aragog can need [more steps](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Explanations/melt_viscosity.md) to follow the freezing front.
+
+#### Choice of interior and restart
 
 **Which settings does the law need?** The mantle, the trapping and the tides use it with `interior_energetics.module = "aragog"`. With the dummy interior only the surface layer uses it. PROTEUS refuses it with SPIDER, with the boundary interior, and in Aragog with `const_properties = true`, because these take the viscosity from other settings. A resumed run must keep the choice of its first part, unless `interior_energetics.aragog.allow_resume_law_change` is set.
 
-**Where this is checked.** [Melt viscosity](../Validation/interior_energetics/melt_viscosity.md) for the coupled planet, and the [Validation page of Aragog](https://proteus-framework.org/aragog/Validation/melt_viscosity.html) for the law itself.
+**Where this is checked.** [Melt viscosity](../Validation/interior_energetics/melt_viscosity.md) for the coupled planet, and the [Validation page of Aragog](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Validation/melt_viscosity.md) for the law itself.
 
 ## Atmosphere climate: AGNI, JANUS
 

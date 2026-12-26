@@ -67,14 +67,18 @@ class ResumeSeparationLawError(RuntimeError):
 
 
 def _interior_table(path) -> dict:
-    """Read ``path``; return its ``interior_energetics`` table ({} if absent or unreadable)."""
+    """Read the interior table. Only an absent file can have no record on disk."""
     try:
         with open(path, 'rb') as f:
             raw = tomllib.load(f)
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
-    interior = raw.get('interior_energetics')
-    return interior if isinstance(interior, dict) else {}
+    except (OSError, ValueError) as error:
+        raise ResumeSeparationLawError(f'Cannot read {path}: {error}') from error
+    interior = raw.get('interior_energetics', {})
+    if not isinstance(interior, dict):
+        raise ResumeSeparationLawError(f'Invalid interior_energetics table in {path}')
+    return interior
 
 
 def _sets(path, key: str) -> bool:
@@ -87,10 +91,8 @@ def _sets(path, key: str) -> bool:
     return True
 
 
-def _aragog_table(path) -> tuple[str | None, dict]:
-    """Read ``path``; return its ``interior_energetics.module`` (None if absent, unreadable
-    or not a string) and its ``interior_energetics.aragog`` table."""
-    interior = _interior_table(path)
+def _aragog_table(interior: dict) -> tuple[str | None, dict]:
+    """Return the module name and Aragog table from an interior record."""
     aragog = interior.get('aragog')
     module = interior.get('module')
     return module if isinstance(module, str) else None, aragog if isinstance(
@@ -185,7 +187,8 @@ def check_resume_separation_laws(
         record a law and the config file does not set it. Nothing is logged then.
     """
     stored_path = os.path.join(output_dir, 'init_coupler.toml')
-    module, stored = _aragog_table(stored_path)
+    table = _interior_table(stored_path)
+    module, stored = _aragog_table(table)
     blank_record = module is None and not stored  # missing, or no module and no Aragog table
     # Kept for a record of any module, because a Zalmoxis structure reads it for each of them.
     core = stored.get('core_module')
@@ -193,7 +196,7 @@ def check_resume_separation_laws(
     if module not in (None, 'aragog'):  # a record of another module holds no Aragog law
         stored = {}
     aragog = config.interior_energetics.aragog
-    in_file = _aragog_table(config_path)[1]
+    in_file = _aragog_table(_interior_table(config_path))[1]
     switches, refusals, notes = [], [], []
 
     def switch(field, key, old, new, source=''):
@@ -227,9 +230,8 @@ def check_resume_separation_laws(
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
-    table = _interior_table(stored_path)
     new = config.interior_energetics.melt_viscosity
-    if blank_record and 'melt_viscosity' not in table:
+    if not table:
         note_unrecorded(MELT_VISCOSITY_KEY, new)
     elif (old := table.get('melt_viscosity', 'constant')) != new:
         switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')

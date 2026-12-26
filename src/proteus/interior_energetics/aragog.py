@@ -1628,7 +1628,7 @@ class AragogRunner:
             )
 
     @staticmethod
-    def _store_profiles(interior_o: Interior_t, out) -> None:
+    def _store_profiles(interior_o: Interior_t, out, temp_melt=None) -> None:
         """Store the profiles of a solver state on ``interior_o`` for the other modules.
 
         Parameters
@@ -1642,6 +1642,9 @@ class AragogRunner:
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
             compares it with the core radius in metres.
+        temp_melt : array_like or None
+            Phase temperature [K] at each staggered node for the viscosity law.
+            Aragog smooths this temperature near the solidus and liquidus.
         """
         # Only the trapping step reads these, and it falls back when one is absent.
         interior_o.phi_b = getattr(out, 'phi_basic', None)
@@ -1656,6 +1659,7 @@ class AragogRunner:
         interior_o.radius = out.r_basic
         interior_o.mass = out.mass_stag
         interior_o.temp = out.T_stag
+        interior_o.temp_melt = None if temp_melt is None else np.array(temp_melt).ravel()
         interior_o.pres = out.P_stag
 
     @staticmethod
@@ -2558,6 +2562,9 @@ class AragogRunner:
         try:
             out = self._solve_with_retry(hf_row, interior_o, S0_entry)
             out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
+            temp_melt = None
+            if self._config.interior_energetics.melt_viscosity == 'mgsio3':
+                temp_melt = solver.state.phase_staggered.temperature()
 
             # The actual integration endpoint, not the requested end_time (dt_actual is
             # shorter when the solver exits early); a step aimed at an impact ends on it,
@@ -2612,7 +2619,7 @@ class AragogRunner:
             aragog_core.commit_core_call(interior_o, out)
         elif core_bc == 'energy_balance':
             aragog_core_balance.commit_core_call(interior_o)
-        self._store_profiles(interior_o, out)
+        self._store_profiles(interior_o, out, temp_melt)
 
         return sim_time, output
 
