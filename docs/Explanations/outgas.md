@@ -88,7 +88,7 @@ On the normal path, the step does 3 things:
 
 With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the solver holds the fO$_2$ at a set value: `outgas.fO2_shift_IW`, or the offset that the melt redox state gives ([Mantle redox evolution](redox.md)). To do that, it adds or removes oxygen, so `O_kg_total` is a result of each solve and not a fixed budget.
 
-For both constraints, PROTEUS sets `melt_oxygen = "none"` so that CALLIOPE does not subtract the oxygen released by dissolved sulphide and nitride from the gas and melt oxygen sum.
+With CALLIOPE, `O_kg_total` is the oxygen in the gas and in the dissolved volatiles, for every `planet.fO2_source`. Sulphur and nitrogen that dissolve as sulphide and nitride also set oxygen free from the silicate. Newer CALLIOPE versions can subtract this oxygen from the total. PROTEUS always switches this off (`melt_oxygen = "none"` in the CALLIOPE call; this is not a PROTEUS config key).
 
 Dummy outgassing has no chemistry solver. Use `planet.fO2_source = "user_constant"` with this module. During initialisation it computes the oxygen total only if that total is zero. Otherwise it keeps the available oxygen. It does not impose a chemical buffer.
 
