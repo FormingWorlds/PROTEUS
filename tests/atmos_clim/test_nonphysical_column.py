@@ -721,7 +721,7 @@ def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
 def _reject(atmos_o, hf_row, T_magma, tmp_path, F_own=214.0, hf_all=None):
     """Reject a solve at T_magma [K] with its own flux F_own [W m-2]; return the F_atm of the row."""
     hf_row['T_magma'] = T_magma
-    # F_olr - F_atm = 7466 W m-2, as in the rejected solves of the stored gap ray-g4_b-off:4008
+    # F_olr - F_atm = 7466 W m-2, as in the rejected solves of the stored gap long_gap_13
     out = _solve(F_own, False, T_magma=T_magma, F_olr=F_own + 7466.0)
     _run(atmos_o, hf_row, out, tmp_path, hf_all=hf_all)
     return hf_row['F_atm']
@@ -1368,7 +1368,7 @@ def test_a_surface_that_moves_with_its_layer_is_near_the_record(surface_d, carri
 # Stored rows of runs: the flux that a rejected solve writes
 # ---------------------------------------------------------------------------
 
-_LONG_GAPS = ('ray-g4_b-off:4008', 'ray-g4_b-off-p1:4008', 'ray-g4_b-off-p1:4027')
+_LONG_GAPS = ('long_gap_13', 'long_gap_9', 'long_gap_7')
 
 
 def _stored_rows():
@@ -1462,7 +1462,7 @@ def test_the_stored_hot_gap_keeps_its_own_fluxes_from_the_fourth_row(tmp_path):
     """A molten planet that cools by 650 K over 14 rejected solves: T_magma leaves the last
     converged state at once, so the recorded flux covers 3 rows and no more. It would be 36 %
     too high at the end of the gap."""
-    gap = _stored_rows()['tl76-f2-new:6']
+    gap = _stored_rows()['hot_gap_14']
     written = _replay(gap.iloc[:-1], gap['T_magma'], tmp_path)
     F_ok = gap['F_atm'].iloc[0]
     assert written == [F_ok] * 4 + gap['F_atm'].iloc[4:-1].tolist()

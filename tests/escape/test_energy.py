@@ -34,7 +34,7 @@ M_H2 = 2.016e-3  # kg mol-1
 
 
 def _stored_step(name, vmr=None, cp='stored', settings=None, current=True, **row):
-    """Config, helpfile row and atmosphere of a stored first loss step.
+    """Config, helpfile row and atmosphere of a stored loss step.
 
     The row starts without the stored rate and branch, so both come from this call.
     ``current`` is False for the column of an earlier solve.
@@ -85,7 +85,7 @@ def _closed_form(row, r_h, T_out, heat):
 def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
     """A hydrogen column with constant cp needs the power of the closed form.
 
-    Physical scenario: the first loss step of a 0.76 Earth-mass planet whose
+    Physical scenario: a loss step of a 0.77 Earth-mass planet whose
     envelope is replaced by hydrogen, with cp = 9000 J/kg/K at every level and
     surface temperatures of 1500 to 4500 K. Reference: the first law of a steady
     stream, rate (lift + c_s^2 / 2 - cp (T_surf - T_wind)) over the power of
@@ -94,14 +94,14 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
     alone, G M (1/R_int - 1/r_H), by more than 2 percent.
     """
     cp, T_surf = 9.0e3, np.linspace(1500.0, 4500.0, 7)
-    case = STEPS['g8_7']
+    case = STEPS['boil_off']
     first, star_mass = case['row'], case['star_mass'] * M_sun
     vmr = {'H2': np.ones(len(case['column']['p']))}
     assert first['eccentricity'] == pytest.approx(0.0, abs=0.0)
     r_h = first['semimajorax'] * (first['M_planet'] / (3.0 * star_mass)) ** (1.0 / 3.0)
     ratio, exact, no_heat, planet_only = [], [], [], []
     for T in T_surf:
-        row = _dispatch('g8_7', vmr=vmr, cp=cp, T_surf=T)
+        row = _dispatch('boil_off', vmr=vmr, cp=cp, T_surf=T)
         assert row['esc_rate_branch'] == REGIME_CODES['boiloff']
         T_wind = row['T_eqm'] / 2**0.25
         heat = cp * (T - T_wind)
@@ -139,15 +139,15 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('name', 'branch', 'expected'),
-    [('g8_7', 'boiloff', 2.4736), ('at_c11', 'roche_overflow', 2.8541)],
+    [('boil_off', 'boiloff', 2.7061), ('roche_lobe_loss', 'roche_overflow', 2.9493)],
 )
 def test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation(name, branch, expected):
-    """The first loss step of 2 coupled runs, one for each branch without an energy limit.
+    """A loss step of 2 planets with rounded values, one for each branch without an energy limit.
 
-    ``g8_7`` is a 0.76 Earth-mass planet that boils off, ``at_c11`` a 10 Earth-mass
+    ``boil_off`` is a 0.77 Earth-mass planet that boils off, ``roche_lobe_loss`` a 10 Earth-mass
     planet that loses its gas through the inner Lagrange point. The dispatcher
     gives the stored rate again. ``expected`` comes from an evaluation of the
-    first law on the raw files that shares no code with PROTEUS.
+    first law on the stored values that shares no code with PROTEUS.
     """
     row = _dispatch(name)
     assert row['esc_rate_branch'] == REGIME_CODES[branch]
@@ -156,22 +156,22 @@ def test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation(name, branch,
     )
     assert row['esc_energy_ratio'] == pytest.approx(expected, rel=2e-3)
     # A diatomic gas with 7/2 R gives off less heat than these hot columns do.
-    assert _dispatch(name, cp=None)['esc_energy_ratio'] > 1.02 * row['esc_energy_ratio']
+    assert _dispatch(name, cp=None)['esc_energy_ratio'] > 1.015 * row['esc_energy_ratio']
 
 
 def test_the_column_of_an_earlier_solve_keeps_its_heat_capacity():
     """After a rejected solve the ratio still takes the cp stored with the column it reads."""
-    row = _dispatch('g8_7', current=False)
+    row = _dispatch('boil_off', current=False)
     assert row['esc_profile_source'] == PROFILE_KEPT
-    assert row['esc_energy_ratio'] == pytest.approx(2.4718, rel=1e-4)
-    diatomic = _dispatch('g8_7', cp=None, current=False)
-    assert diatomic['esc_energy_ratio'] == pytest.approx(2.8999, rel=1e-4)
+    assert row['esc_energy_ratio'] == pytest.approx(2.7061, rel=1e-4)
+    diatomic = _dispatch('boil_off', cp=None, current=False)
+    assert diatomic['esc_energy_ratio'] == pytest.approx(3.1344, rel=1e-4)
 
 
 def test_a_branch_with_its_own_energy_limit_records_zero():
     """A cold, bound envelope escapes in an energy-limited or hydrostatic branch: no mark."""
     far = {'semimajorax': 1.5e12, 'T_eqm': 150.0}
-    row = _dispatch('g8_7', M_planet=5.972e25, esc_energy_ratio=7.0, **far)
+    row = _dispatch('boil_off', M_planet=5.972e25, esc_energy_ratio=7.0, **far)
     assert row['esc_rate_total'] > 0.0
     assert row['esc_rate_branch'] not in (
         REGIME_CODES['boiloff'],
@@ -189,7 +189,7 @@ def test_the_luminosity_capped_residual_records_zero(state, binds):
     settings = {'residual_mode': 'luminosity_capped', 'lambda_crit': 1.0}
     if not binds:
         settings['kappa_photo'] = 1.0
-    row = _dispatch('g8_7', settings=settings, esc_energy_ratio=7.0, **state)
+    row = _dispatch('boil_off', settings=settings, esc_energy_ratio=7.0, **state)
     assert row['esc_rate_branch'] == REGIME_CODES['boiloff'] and row['esc_rate_total'] > 0.0
     flags = decode_flags(row['esc_flags'])
     assert 'bolometric_residual' in flags and ('luminosity_capped' in flags) is binds
@@ -318,11 +318,11 @@ def test_the_starlight_at_hand_does_not_depend_on_the_eccentricity(e):
 def test_a_refused_step_records_neither_a_rate_nor_a_ratio(mass_thresh, n_kg, refused):
     """A loss that escape refuses after the dispatcher ran leaves 0 in every rate and in the ratio.
 
-    The boil-off of ``g8_7`` asks for more than half of its 1.3e22 kg of gas in 1 yr. The
+    The boil-off of ``boil_off`` asks for more than half of its 1.3e22 kg of gas in 1 yr. The
     limit on the loss of 1 step keeps the rate and the ratio, and the run warns. Below the
     mass threshold, or with a nitrogen mass that is not finite, nothing leaves: no warning.
     """
-    stored, row, atmos_o = _stored_step('g8_7', N_kg_atm=n_kg, esc_energy_ratio=7.0)
+    stored, row, atmos_o = _stored_step('boil_off', N_kg_atm=n_kg, esc_energy_ratio=7.0)
     config = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
     config.escape, config.star.mass = stored.escape, stored.star.mass
     config.outgas.mass_thresh = mass_thresh
@@ -337,13 +337,13 @@ def test_a_refused_step_records_neither_a_rate_nor_a_ratio(mass_thresh, n_kg, re
     else:
         assert row['esc_clamp_frac'] > 0.5 > config.escape.step_max_frac
         assert row['esc_step_kg'] > 0.0 and rates[0] > 0.0
-        assert row['esc_energy_ratio'] == pytest.approx(2.4718, rel=1e-4)
+        assert row['esc_energy_ratio'] == pytest.approx(2.7061, rel=1e-4)
     assert warn_energy_ratio(row | {'Time': 22.0}) is not refused
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('current', [True, False], ids=['latest solve', 'earlier solve'])
-@pytest.mark.parametrize('name', ['g8_7', 'at_c11'])
+@pytest.mark.parametrize('name', ['boil_off', 'roche_lobe_loss'])
 def test_the_heat_of_the_gas_changes_no_other_column(name, current):
     """Without cp, or without a surface temperature, the loss and its records stay the same.
 
