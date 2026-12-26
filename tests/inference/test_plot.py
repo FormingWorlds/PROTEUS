@@ -667,6 +667,29 @@ def test_plot_result_correlation_multi_par_multi_obs(monkeypatch, tmp_path, capl
     assert {len(c.args[0]) for c in axis.scatter.call_args_list} == {1}
 
 
+def test_plot_result_correlation_shows_no_composition_for_a_lost_atmosphere(
+    monkeypatch, tmp_path
+):
+    """A run that lost its atmosphere is drawn at a mixing ratio of zero, not at the old
+    value in its last row."""
+    for i, p_surf in enumerate([0.0, 100.0]):
+        case = tmp_path / 'workers' / 'w_0' / f'i_{i}'
+        case.mkdir(parents=True)
+        (case / 'init_coupler.toml').write_text(f'[planet]\nmass_tot = {i + 1.0}\n')
+        (case / 'runtime_helpfile.csv').write_text(f'P_surf\tH2O_vmr\n{p_surf}\t0.75\n')
+    axis, mock_plt = MagicMock(), MagicMock()
+    axis.__getitem__.return_value = axis
+    mock_plt.subplots.return_value = (MagicMock(), axis)
+    monkeypatch.setattr(plot_mod, 'plt', mock_plt)
+
+    plot_mod.plot_result_correlation(
+        pars={'planet.mass_tot': [0.7, 3.0]}, obs={'H2O_vmr': 0.5}, directory=str(tmp_path)
+    )
+
+    mass, vmr = axis.scatter.call_args.args
+    assert dict(zip(mass, vmr, strict=True)) == {1.0: 0.0, 2.0: 0.75}
+
+
 def test_plot_result_correlation_ignores_stray_console_log_file(monkeypatch, tmp_path):
     """A worker's console-log capture file must not be treated as a case dir.
 

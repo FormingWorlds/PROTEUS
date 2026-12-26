@@ -25,7 +25,7 @@ pytest.importorskip('gpytorch')
 
 import proteus.inference.gen_D_init as init_mod  # noqa: E402
 from proteus.inference.failures import ProteusRunFailure  # noqa: E402
-from proteus.inference.loss import LOG_FLOOR_DEX  # noqa: E402
+from proteus.inference.loss import LOG_CLIP, LOG_FLOOR_DEX  # noqa: E402
 from proteus.inference.objective import BAD_OBJ_VALUE  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -612,6 +612,51 @@ def test_sample_from_grid_scores_unscored_statuses_as_j_does(monkeypatch, tmp_pa
     assert data.loc[unscored, 's_0'].isna().all()
     # the scored cases are exact matches, so their chi2 is 0 and J = 10
     assert data.loc[~unscored, 'y'].tolist() == pytest.approx([10.0, 10.0])
+
+
+@pytest.mark.physics_invariant
+def test_sample_from_grid_scores_a_lost_atmosphere_with_a_composition_of_zero(
+    monkeypatch, tmp_path
+):
+    """The last row of a run without an atmosphere keeps its old mixing ratios and mean
+    molecular weight. The grid case is scored with zeros for them, as a run of the study is;
+    the same row under 100 bar keeps its values."""
+    grid_dir, output_dir = tmp_path / 'grid', tmp_path / 'output'
+    output_dir.mkdir()
+    target = {'atm_kg_per_mol': 0.02, 'H2O_vmr': 0.9, 'R_int': 7.0e6}
+    sigma = {'atm_kg_per_mol': 0.002, 'H2O_vmr': 0.09, 'R_int': 1.0e5}
+    row = {'atm_kg_per_mol': 0.018, 'H2O_vmr': 0.9, 'R_int': 7.1e6}
+    for i, p_surf in enumerate([0.0, 100.0]):
+        case = grid_dir / f'case_{i}'
+        case.mkdir(parents=True)
+        pd.DataFrame([{'P_surf': p_surf, **row}]).to_csv(
+            case / 'runtime_helpfile.csv', sep='\t', index=False
+        )
+        (case / 'status').write_text('13\n')
+        (case / 'init_coupler.toml').write_text(f'[planet]\nmass_tot = {i + 1.0}\n')
+    monkeypatch.setattr(
+        init_mod, 'get_proteus_directories', lambda _output: {'output': str(output_dir)}
+    )
+
+    init_mod.sample_from_grid(
+        output='ignored',
+        params={'planet.mass_tot': [0.0, 10.0]},
+        observables=target,
+        grid_dir=str(grid_dir),
+        sigma=sigma,
+        with_observables=True,
+    )
+
+    data = pd.read_csv(output_dir / 'init.csv')
+    # Mixing ratio and molecular weight are compared in log10, where zero is clipped to
+    # LOG_CLIP; sigma is 10 % of each target and R_int lies 1 sigma away.
+    lost = [np.log(LOG_CLIP / target[k]) / 0.1 for k in ('atm_kg_per_mol', 'H2O_vmr')]
+    kept = [np.log(0.018 / 0.02) / 0.1, 0.0]
+    expected = [-np.log10(sum(r**2 for r in u) + 1.0) for u in (lost, kept)]
+    assert data['y'].tolist() == pytest.approx(expected, rel=1e-9)
+    floor = [np.log10(target[k]) - LOG_FLOOR_DEX for k in ('atm_kg_per_mol', 'H2O_vmr')]
+    assert data.loc[0, ['s_0', 's_1', 's_2']].tolist() == pytest.approx([*floor, 7.1e6])
+    assert data.loc[1, 's_1'] == pytest.approx(np.log10(0.9))
 
 
 def test_init_sample_count_follows_init_samps_n_workers_and_grid(monkeypatch, tmp_path):

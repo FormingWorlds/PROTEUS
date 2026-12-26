@@ -176,6 +176,44 @@ def test_get_obs_zeroes_vmr_and_mmw_when_atmosphere_has_escaped(tmp_path):
     assert result['CO2_vmr'] == 0.0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('p_surf', 'lost'), [(0.0, True), (9.9e-31, True), (1.0e-30, False)])
+def test_get_obs_zeroes_the_atmosphere_below_the_pressure_floor_only(tmp_path, p_surf, lost):
+    """Below 1e-30 bar the composition and the element masses of the atmosphere are zero;
+    at the floor the row is kept. The interior is kept in both cases."""
+    from proteus.inference.utils import get_obs
+
+    row = {'atm_kg_per_mol': 0.018, 'H2O_vmr': 0.7, 'CO2_vmr': 0.3, 'C_kg_atm': 2.0e19}
+    csv = tmp_path / 'runtime_helpfile.csv'
+    columns = {'P_surf': p_surf, 'R_int': 7.1e6, **row}
+    csv.write_text('\t'.join(columns) + '\n' + '\t'.join(map(str, columns.values())) + '\n')
+
+    result = get_obs(csv, ['R_int', *row])
+
+    assert result['R_int'] == pytest.approx(7.1e6)
+    expected = dict.fromkeys(row, 0.0) if lost else row
+    assert {k: result[k] for k in row} == expected
+
+
+def test_print_results_reports_no_composition_for_a_lost_atmosphere(tmp_path, caplog):
+    """The table of the best fit gives a mixing ratio of zero for a run that lost its
+    atmosphere, not the old value in the last row, so it agrees with the objective."""
+    from proteus.inference.utils import print_results
+
+    case = tmp_path / 'workers' / 'w_0' / 'i_0'
+    case.mkdir(parents=True)
+    (case / 'runtime_helpfile.csv').write_text('P_surf\tH2O_vmr\n0.0\t0.75\n')
+    (case / 'init_coupler.toml').write_text('[planet]\nmass_tot = 1.0\n')
+    D = {'X': torch.tensor([[0.5]]), 'Y': torch.tensor([[1.0]])}
+    config = {'observables': {'H2O_vmr': 0.5}, 'parameters': {'planet.mass_tot': [0.5, 1.5]}}
+
+    with caplog.at_level('INFO'):
+        print_results(D, [{'worker': 0, 'task_id': 0}], config, str(tmp_path), n_init=0)
+
+    line = next(m for m in caplog.messages if m.startswith('H2O_vmr'))
+    assert line.split()[1:] == ['5.0000e-01', '0.0000e+00', '-100.000']
+
+
 # ---------------------------------------------------------------------------
 # print_results
 # ---------------------------------------------------------------------------
