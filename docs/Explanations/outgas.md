@@ -60,6 +60,8 @@ Each iteration of the [coupling loop](coupling_loop.md#execution-order-per-itera
 5. **Outgassing** (`run_outgassing_and_vapourisation`). The chemistry solver splits the inventory between the atmosphere and the melt. If `outgas.vapourise = true`, rock vapour follows.
 6. **Atmosphere climate.** The climate solver reads the updated composition.
 
+**Gas mass and pressure.** Before it chooses a path, the outgassing step takes the [mass factor](gas_mass.md) of the last AGNI column. The factor ties gas mass to surface pressure, because an extended atmosphere holds more gas than a flat layer. It is 1 in [these cases](gas_mass.md#when-the-flat-mass-stays).
+
 The outgassing step takes the first of these 4 paths that applies:
 
 - **Desiccated** (`run_desiccated`). This path runs when the planet is desiccated and the escape step has already removed the lost mass.
@@ -122,7 +124,7 @@ The escape step lowers the element totals. The sections below explain the mass t
 
 $$m_\mathrm{stop} = \frac{4\pi R_\mathrm{int}^2\,p_\mathrm{stop}}{g},$$
 
-with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar and the default `mass_thresh` on a body of 5500 kg m$^{-3}$ with a radius above about 400 km, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
+with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). This is the mass of a flat layer; an extended atmosphere holds more at the same pressure ([mass factor](gas_mass.md)). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar and the default `mass_thresh` on a body of 5500 kg m$^{-3}$ with a radius above about 400 km, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
 
 $$10^{-3}\,\max(M_\mathrm{atm},\, m_\mathrm{stop}),$$
 

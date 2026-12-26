@@ -56,7 +56,8 @@ class Elements:
             solver rather than a user-supplied budget. With
             ``fO2_source = 'from_O_budget'`` that O, solved at the state of
             ``O_seed_at`` for the mantle of the first output row, is the O
-            budget of the run (the fO2 start mode).
+            budget of the run (the fO2 start mode). It is made again when the
+            gas mass factor changes in the initialisation stage.
 
     use_metallicity: when True, C/N/S are scaled from solar metallicity
     relative to H, overriding C_mode/N_mode/S_mode settings.

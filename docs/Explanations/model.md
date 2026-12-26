@@ -275,7 +275,7 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 ### The gravity that the other modules read
 
-The other modules use the surface gravity of the structure, not the atmodeller gravity.
+The other modules use the surface gravity of the structure, not the atmodeller gravity. The outgassing step divides it by the [mass factor](gas_mass.md) to turn gas mass into pressure, except with atmodeller.
 
 The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the interior radius. CALLIOPE, VULCAN, LavAtmos and others read the column `gravity`; AGNI and JANUS take `M_int` and `R_int` and also read the column. The escape step reads `M_planet` instead.
 

@@ -21,6 +21,7 @@ from proteus.atmos_clim.common import (
     lid_boundary,
     require_spfile_path,
 )
+from proteus.atmos_clim.gas_shell import agni_mass_factor
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
@@ -32,6 +33,7 @@ from proteus.data import (
     dataset_dir,
     missing_files,
 )
+from proteus.outgas.mass_factor import flat_layer_reason
 from proteus.utils.constants import const_sigma, gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
@@ -48,6 +50,7 @@ from proteus.utils.julia_common import make_log_syncer
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from proteus.atmos_clim.common import Atmos_t
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -71,7 +74,10 @@ _REQUIRED_ATMOS_FIELDS = (
     # Pressure-temperature state
     'tmp',
     'tmpl',
+    'p',
     'pl',
+    # Mass density of the cells, read for the gas mass of the shell
+    'layer_ρ',
     'p_boa',
     'p_oboa',
     'p_toa',
@@ -1090,6 +1096,35 @@ def deallocate_atmos(atmos):
     safe_rm(str(atmos.fastchem_work))
 
 
+# Sets the fields of the struct ``to`` to those of ``from``, all but the SOCRATES objects
+_COPY_FIELDS = """
+(from, to) -> for name in fieldnames(typeof(to))
+    in_socrates = nameof(parentmodule(fieldtype(typeof(to), name))) === :SOCRATES
+    if isdefined(from, name) && !in_socrates
+        setfield!(to, name, getfield(from, name))
+    end
+end
+"""
+
+
+def keep_column(atmos_o: Atmos_t) -> dict:
+    """Copy the last AGNI solve: the records of ``atmos_o`` and the fields of its struct."""
+    return vars(atmos_o) | {'_atm': jl.deepcopy(atmos_o._atm)}
+
+
+def restore_column(atmos_o: Atmos_t, kept: dict) -> None:
+    """Put ``atmos_o`` back to the solve that :func:`keep_column` copied.
+
+    The struct keeps its own SOCRATES objects, which each flux calculation fills anew. The copy
+    holds only their addresses, and :func:`deallocate_atmos` can have freed them since.
+    """
+    atmos = atmos_o._atm
+    if kept['_atm'].transparent:  # its opacity switches are in the SOCRATES objects
+        jl.AGNI.atmosphere.make_transparent_b(atmos)
+    jl.seval(_COPY_FIELDS)(kept['_atm'], atmos)
+    vars(atmos_o).update(kept, _atm=atmos)
+
+
 def _validate_stored_profile(p_old, t_old) -> tuple[bool, str]:
     """Check that the profile held on the struct can be interpolated.
 
@@ -2005,6 +2040,14 @@ def run_agni(
     output['ocean_areacov'] = float(atmos.ocean_areacov)
     output['ocean_maxdepth'] = float(atmos.ocean_maxdepth)
     output['P_surf_clim'] = float(atmos.p_boa) / 1e5  # Calculated Psurf [bar]
+    shell = agni_mass_factor(
+        atmos,
+        hf_row,
+        solved=agni_converged and not nonphysical,
+        coupled=not flat_layer_reason(config),
+    )
+    if shell is not None:  # else the row keeps the factor of the last converged column
+        output['atm_mass_factor'], output['atm_extended'] = shell
     output['longitude'] = float(atmos.col_lon)
     output['latitude'] = float(atmos.col_lat)
 

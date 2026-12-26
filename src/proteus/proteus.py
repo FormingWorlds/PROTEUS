@@ -312,6 +312,9 @@ class Proteus:
         # been solved (set once at the init/evolution boundary, see main loop)
         self._baseline_structure_done = False
 
+        # Whether row 0 has been checked for a second start under the gas mass of the shell
+        self._shell_start_checked = False
+
         # Interior
         self.interior_o = None  # Interior object from interior/common.py
 
@@ -354,6 +357,320 @@ class Proteus:
             Initial magma ocean surface temperature [K].
         """
         return float(self.config.planet.tsurf_init)
+
+    def _run_outgassing(self, weight: float = 1.0) -> None:
+        """Exchange the volatiles of the row between the mantle and the atmosphere.
+
+        ``weight`` is the share of a new gas mass factor that the row takes
+        (:func:`proteus.outgas.mass_factor.update_mass_factor`).
+
+        Raises
+        ------
+        OxygenTraceSpent
+            If the oxygen budget of the solve is spent.
+        """
+        from proteus.outgas.fo2_start import seed_due
+        from proteus.outgas.lid_seal import run_lid_seal_step, seal_enabled
+        from proteus.outgas.mass_factor import update_mass_factor
+        from proteus.outgas.wrapper import (
+            calc_target_elemental_inventories,
+            check_desiccation,
+            run_crystallized,
+            run_desiccated,
+            run_outgassing_and_vapourisation,
+        )
+
+        update_mass_factor(self.config, self.hf_row, initial=self.init_stage, weight=weight)
+        o_seed_due = seed_due(self.config, self.hf_row)  # row 0, or a new factor
+
+        # Recalculate mass targets during init phase, since these will be adjusted
+        #    depending on the true melt fraction and T_magma found by SPIDER at runtime.
+        if self.init_stage:
+            calc_target_elemental_inventories(self.directories, self.config, self.hf_row)
+
+        else:
+            # Check crystallization under equilibrium melting curves.
+            # Defer evaluation on an impact step while the mantle relaxes.
+            self._check_crystallization()
+
+            # Check desiccation (can happen even if crystallized, via escape)
+            if not self.desiccated:
+                self.desiccated = check_desiccation(self.config, self.hf_row)
+
+        # Handle volatile exchange
+        logging.getLogger('fwl.' + __name__).info('Solving for atmosphere composition...')
+        self.hf_row['desiccated'] = float(self.desiccated)
+        self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
+        if self.desiccated:
+            # no volatiles
+            run_desiccated(self.directories, self.config, self.hf_row, self.init_stage)
+            self.lid_sealed = False
+
+        elif self.crystallized:
+            # post solidification
+            run_crystallized(self.config, self.hf_row, self.interior_o.dt)
+
+        elif seal_enabled(self.config):
+            self.lid_sealed = run_lid_seal_step(
+                self.directories,
+                self.config,
+                self.hf_row,
+                self.interior_o,
+                self.lid_sealed,
+                hf_all=self.hf_all,
+                first_iter=self.init_stage,
+                init_stage=self.init_stage,
+                dt=self.interior_o.dt,
+            )
+
+        else:
+            run_outgassing_and_vapourisation(
+                self.directories, self.config, self.hf_row, self.init_stage
+            )
+
+        self._close_outgassing(o_seed_due)
+
+    def _close_outgassing(self, o_seed_due: bool) -> None:
+        """Fit the planet to the gas of an outgassing solve: masses, checks and surface skin.
+
+        ``o_seed_due`` says that the solve seeded the oxygen budget, which each trial of the
+        dummy structure then makes again.
+        """
+        from proteus.atmos_clim.surface_skin import update_surface_skin
+        from proteus.interior_energetics.wrapper import update_planet_mass
+        from proteus.orbit.wrapper import refresh_mass_dependent_orbit
+        from proteus.outgas.lid_seal import seal_enabled
+        from proteus.outgas.trapping import derived_total_elements, trapping_active
+        from proteus.outgas.wrapper import (
+            calc_target_elemental_inventories,
+            run_outgassing_and_vapourisation,
+        )
+        from proteus.utils.coupler import (
+            assert_mass_conservation,
+            assert_surface_pressure_consistency,
+        )
+
+        # The dummy interior holds the planet mass less the inventory this loop sets
+        dummy_init = self.init_stage and self.config.interior_struct.module == 'dummy'
+        if dummy_init:
+            import proteus.interior_struct.dummy as dummy_struct
+
+            def _inventory():
+                if o_seed_due:  # the outgassing seeds O anew with each trial
+                    self.hf_row['O_kg_seed'] = 0.0
+                calc_target_elemental_inventories(self.directories, self.config, self.hf_row)
+                run_outgassing_and_vapourisation(
+                    self.directories, self.config, self.hf_row, True
+                )
+
+            m_mantle_trial = float(self.hf_row['M_mantle'])
+            dummy_struct.equilibrate_dummy_structure(
+                self.config,
+                self.hf_row,
+                self.directories['output'],
+                _inventory,
+                num_spider_nodes=self._spider_mesh_nodes(),
+            )
+            # The interior and orbit steps of this loop ran on the trial structure
+            dummy_struct.rescale_mantle_split(self.hf_row, m_mantle_trial)
+            refresh_mass_dependent_orbit(self.hf_row, self.config)
+
+        # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
+        update_planet_mass(self.hf_row)
+        if dummy_init:
+            dummy_struct.check_planet_mass(self.config, self.hf_row)
+
+        # Rock vapour enters M_atm without leaving the interior, a simplification: only the
+        # species sum is then a hard check, and a larger excess of M_atm warns.
+        assert_mass_conservation(
+            self.hf_row,
+            require_atm_le_planet=not self.config.outgas.vapourise,
+            check_element_closure=trapping_active(self.config)
+            or (seal_enabled(self.config) and not self.desiccated),
+            derived_elements=derived_total_elements(self.config),
+            closure_rtol=self.config.outgas.solver_rtol,
+        )
+
+        # P_surf = P_vol + P_vap: catches a step that sets P_surf without its partial pressures
+        assert_surface_pressure_consistency(self.config, self.hf_row)
+
+        if not self.dry_gravity_warned:
+            self.dry_gravity_warned = warn_dry_gravity(self.config, self.hf_row)
+
+        # Conductive skin for the atmosphere step: fixed, from the heat loss of the last
+        # converged atmosphere, or from the condensates just solved for
+        update_surface_skin(self.config, self.hf_row, self.hf_all)
+
+    def _spider_mesh_nodes(self) -> int:
+        """Number of nodes of the SPIDER mesh file that a structure solve writes, 0 for none."""
+        from proteus.interior_energetics.wrapper import get_nlevb
+
+        spider = self.config.interior_energetics.module == 'spider'
+        return get_nlevb(self.config) if spider else 0
+
+    def _new_interior(self):
+        """Interior object of a run, without a solver state."""
+        from proteus.interior_energetics.common import Interior_t
+        from proteus.interior_energetics.wrapper import get_nlevb
+
+        spider = self.config.interior_energetics.module == 'spider'
+        return Interior_t(
+            get_nlevb(self.config),
+            spider_dir=self.directories['spider'] if spider else None,
+            eos_dir=self.config.interior_struct.eos_dir,
+        )
+
+    def _has_start_loop(self) -> bool:
+        """Whether the run brings its start structure and gas into balance before row 0."""
+        struct = self.config.interior_struct
+        return bool(struct.module == 'zalmoxis' and struct.zalmoxis.equilibrate_init)
+
+    def _equilibrate_start(self) -> None:
+        """Bring the start structure and its gas into balance (:meth:`_has_start_loop`)."""
+        from proteus.interior_energetics.wrapper import equilibrate_initial_state
+
+        equilibrate_initial_state(
+            self.directories, self.config, self.hf_row, self.directories['output']
+        )
+        self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
+        self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
+
+    def _repeat_start(self, before: dict) -> bool:
+        """Start again under the gas mass of the shell; return whether row 0 is solved again.
+
+        The start loop runs before any atmosphere column exists, with the gas mass of a flat
+        layer. When the mass factor of row 0 moves the pressure by more than the tolerance of
+        that loop, the loop runs once more with this factor. The interior then gets its initial
+        state on the new structure. A giant impact in row 0 changed the planet and is not
+        applied twice: that run keeps its first start.
+
+        Parameters
+        ----------
+        before : dict
+            Row 0 before its outgassing, with the XUV level that its columns are asked for.
+        """
+        first_check = self.loops['total'] == 0 and not self._shell_start_checked
+        if not (first_check and self._has_start_loop()):
+            return False
+        self._shell_start_checked = True
+        factor = self.hf_row['atm_mass_factor_used']
+        if abs(factor - 1.0) <= self.config.interior_struct.zalmoxis.equilibrate_tol:
+            return False
+        log = logging.getLogger('fwl.' + __name__)
+        if self.hf_row['n_impacts_applied'] > 0:
+            log.warning(
+                'A giant impact hit in row 0: the run keeps the start structure under a flat '
+                'layer of gas (mass factor of the shell %.3f)',
+                factor,
+            )
+            return False
+        # Row 0 took its time step already: the start loop and row 0 begin at 0 yr again
+        self.hf_row['age_star'] -= self.hf_row['Time']
+        self.hf_row['Time'] = 0.0
+        self.hf_row |= {'p_xuv': before['p_xuv'], 'R_xuv': before['R_xuv']}
+        del self.hf_row['_Phi_global_prev']  # the new start has no interior step before it
+        self._equilibrate_start()
+        self.interior_o = self._new_interior()
+        self.interior_o.ic = 1
+        log.info(
+            'Row 0 starts again on the structure under the shell (mass factor %.3f)', factor
+        )
+        return True
+
+    def _solve_atmosphere(self, update_stellar_spectrum: bool) -> None:
+        """Solve the atmosphere column of the row, above the solvus where there is one.
+
+        It writes no file: the row can still drop this column (:meth:`_repeat_gas_and_column`).
+        """
+        from proteus.atmos_clim import run_atmosphere
+
+        # With global_miscibility the column starts at the solvus (binodal surface), not at the
+        # magma ocean: AGNI reads these values of the row, which go back after the solve.
+        saved = {}
+        R_sol = solvus_radius(
+            self.config,
+            self.hf_row.get('R_solvus'),
+            self.hf_row['R_int'],
+            R_inner=self.hf_row.get('R_core') or 0.0,
+        )
+        if R_sol is not None:
+            at_solvus = {
+                'T_surf': self.hf_row['T_solvus'],
+                'T_magma': self.hf_row['T_solvus'],
+                'P_surf': self.hf_row['P_solvus'] * 1e-5,  # Pa -> bar
+                'R_int': R_sol,
+            }
+            saved = {key: self.hf_row[key] for key in at_solvus}
+            self.hf_row.update(at_solvus)
+
+        try:
+            run_atmosphere(
+                self.atmos_o,
+                self.config,
+                self.directories,
+                self.loops,
+                self.star_wl,
+                self.star_fl,
+                update_stellar_spectrum,
+                self.hf_all,
+                self.hf_row,
+                write_data=False,
+            )
+        finally:
+            # Also when the atmosphere step raises, no caught exception leaves the
+            # row in the solvus frame for the rest of the iteration.
+            self.hf_row.update(saved)
+
+    def _repeat_gas_and_column(self, start: dict, was_sealed: bool) -> bool:
+        """Solve the gas and the atmosphere column of this row again with a new mass factor.
+
+        The pass starts from the row before its outgassing, so that the leak of a sealed crust,
+        the escape from a frozen mantle and the XUV level of the escape step enter the row once.
+        A column that does not converge is dropped: the row, the atmosphere and the files of a
+        dummy structure go back to the last converged column.
+
+        Parameters
+        ----------
+        start : dict
+            Row before the outgassing of this iteration.
+        was_sealed : bool
+            Whether the crust was sealed then.
+
+        Returns
+        -------
+        bool
+            Whether the column converged.
+        """
+        from proteus.atmos_clim.agni import keep_column, restore_column
+        from proteus.outgas.mass_factor import PASS_WEIGHT
+
+        row, sealed, column = dict(self.hf_row), self.lid_sealed, keep_column(self.atmos_o)
+        # The last column gives the factor and the guess of the surface temperature
+        self.hf_row.clear()
+        self.hf_row.update(start)
+        for key in ('atm_mass_factor', 'atm_mass_factor_used', 'atm_extended', 'T_surf'):
+            self.hf_row[key] = row[key]
+        self.lid_sealed = was_sealed
+        self._run_outgassing(weight=PASS_WEIGHT)
+        self._solve_atmosphere(update_stellar_spectrum=False)
+        if self.atmos_o.converged:
+            return True
+        self.hf_row.clear()
+        self.hf_row.update(row)
+        self.lid_sealed = sealed
+        restore_column(self.atmos_o, column)
+        if self.init_stage and self.config.interior_struct.module == 'dummy':
+            from proteus.interior_struct.dummy import solve_dummy_structure
+
+            solve_dummy_structure(  # writes the files of the row again
+                self.config,
+                dict(row),
+                self.directories['output'],
+                self._spider_mesh_nodes(),
+                mass=row['M_int_struct'],
+                check_range=False,
+            )
+        return False
 
     def _check_atmosphere_deadlock(self) -> None:
         """Detect and abort on an atmosphere-interior coupling deadlock.
@@ -871,20 +1188,15 @@ class Proteus:
         from proteus.accretion.wrapper import init_accretion, restore_accretion_state
 
         #    atmosphere solver
-        from proteus.atmos_clim import run_atmosphere
         from proteus.atmos_clim.common import Atmos_t, warn_continuum_off, warn_janus_bands
-        from proteus.atmos_clim.surface_skin import update_surface_skin
         from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
-        from proteus.interior_energetics.common import Interior_t
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
-            get_nlevb,
             interior_error_status,
             run_interior,
             solve_structure,
-            update_planet_mass,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
         from proteus.interior_struct.table_options import check_tables, select_table_options
@@ -895,22 +1207,22 @@ class Proteus:
         #    orbit
         from proteus.orbit.common import Tides_t
         from proteus.orbit.resume import restore_orbit
-        from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
+        from proteus.orbit.wrapper import init_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
         from proteus.outgas.calliope import warn_h2_miscible
         from proteus.outgas.common import OxygenTraceSpent
-        from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
+        from proteus.outgas.lid_seal import restore_seal_state
+        from proteus.outgas.mass_factor import (
+            log_mass_rule,
+            settle_mass_factor,
+        )
         from proteus.outgas.trapping import run_trapping
 
         #    outgassing
         from proteus.outgas.wrapper import (
-            calc_target_elemental_inventories,
-            check_desiccation,
+            check_ic_oxygen_budget,
             desiccated_after_trapping,
-            run_crystallized,
-            run_desiccated,
-            run_outgassing_and_vapourisation,
         )
 
         #   stellar spectrum and evolution
@@ -932,8 +1244,6 @@ class Proteus:
             WriteHelpfileToCSV,
             ZeroHelpfileRow,
             assert_gravity_follows_mass,
-            assert_mass_conservation,
-            assert_surface_pressure_consistency,
             print_citation,
             print_header,
             print_module_configuration,
@@ -1003,6 +1313,7 @@ class Proteus:
         warn_tidal_rheology(self.config)
         warn_continuum_off(self.config)
         warn_janus_bands(self.config)
+        log_mass_rule(self.config)
         PrintHalfSeparator()
 
         # Count iterations
@@ -1087,15 +1398,7 @@ class Proteus:
         _t_init['data'] = time.perf_counter() - _t0
 
         # Initialise interior object
-        if self.config.interior_energetics.module == 'spider':
-            spider_dir = self.directories['spider']
-        else:
-            spider_dir = None
-        self.interior_o = Interior_t(
-            get_nlevb(self.config),
-            spider_dir=spider_dir,
-            eos_dir=self.config.interior_struct.eos_dir,
-        )
+        self.interior_o = self._new_interior()
 
         # Initialise atmosphere object
         self.atmos_o = Atmos_t()
@@ -1218,22 +1521,10 @@ class Proteus:
             # Equilibrate structure + composition before main loop.
             # Iterates CALLIOPE + Zalmoxis (no SPIDER) until R_int and
             # P_surf converge. Only active when config flag is set.
-            if (
-                self.config.interior_struct.zalmoxis.equilibrate_init
-                and self.config.interior_struct.module == 'zalmoxis'
-            ):
-                from proteus.interior_energetics.wrapper import equilibrate_initial_state
-
+            if self._has_start_loop():
                 _t0 = time.perf_counter()
-                equilibrate_initial_state(
-                    self.directories,
-                    self.config,
-                    self.hf_row,
-                    self.directories['output'],
-                )
+                self._equilibrate_start()
                 _t_init['equilibrate'] = time.perf_counter() - _t0
-                self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
-                self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
 
         else:
             # Resuming from disk
@@ -1525,6 +1816,7 @@ class Proteus:
                 self.hf_row['step_dE_impact_core_J'] = 0.0
                 self.hf_row['step_dE_impact_core_refit_J'] = 0.0
                 self.hf_row['f_remelt'] = 0.0
+                self.hf_row['atm_mass_passes'] = 0.0
             reset_outcomes(self.hf_row)
             log.info(' ')
             PrintSeparator()
@@ -1678,125 +1970,12 @@ class Proteus:
             ############### OUTGASSING
             PrintHalfSeparator()
             _t0_outgas = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-
-            # Recalculate mass targets during init phase, since these will be adjusted
-            #    depending on the true melt fraction and T_magma found by SPIDER at runtime.
-            if self.init_stage:
-                calc_target_elemental_inventories(self.directories, self.config, self.hf_row)
-
-            else:
-                # Check crystallization under equilibrium melting curves.
-                # Defer evaluation on an impact step while the mantle relaxes.
-                self._check_crystallization()
-
-                # Check desiccation (can happen even if crystallized, via escape)
-                if not self.desiccated:
-                    self.desiccated = check_desiccation(self.config, self.hf_row)
-
-            # Handle volatile exchange
-            log.info('Solving for atmosphere composition...')
-            first_iter = self.init_stage
-            self.hf_row['desiccated'] = float(self.desiccated)
-            self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
+            before = dict(self.hf_row), self.lid_sealed
             try:
-                if self.desiccated:
-                    # no volatiles
-                    run_desiccated(self.directories, self.config, self.hf_row, first_iter)
-                    self.lid_sealed = False
-
-                elif self.crystallized:
-                    # post solidification
-                    run_crystallized(self.config, self.hf_row, self.interior_o.dt)
-
-                elif seal_enabled(self.config):
-                    self.lid_sealed = run_lid_seal_step(
-                        self.directories,
-                        self.config,
-                        self.hf_row,
-                        self.interior_o,
-                        self.lid_sealed,
-                        hf_all=self.hf_all,
-                        first_iter=first_iter,
-                        init_stage=self.init_stage,
-                        dt=self.interior_o.dt,
-                    )
-
-                else:
-                    run_outgassing_and_vapourisation(
-                        self.directories, self.config, self.hf_row, first_iter
-                    )
-
-                    # Issue #677: once, at the first outgas call, compare the user O budget with the
-                    # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
-                    # from_O_budget, where the user budget is the input).
-                    from proteus.outgas.wrapper import check_ic_oxygen_budget
-
-                    check_ic_oxygen_budget(self.config, self.hf_row)
+                self._run_outgassing()
             except OxygenTraceSpent as exc:
                 stop_o_trace_spent(self, exc)
                 break
-
-            # The dummy interior holds the planet mass less the inventory this loop sets
-            dummy_init = self.init_stage and self.config.interior_struct.module == 'dummy'
-            if dummy_init:
-                import proteus.interior_struct.dummy as dummy_struct
-
-                def _inventory():
-                    if self.loops['total'] == 0:  # seed O anew with each trial of row 0 only
-                        self.hf_row['O_kg_seed'] = 0.0
-                    calc_target_elemental_inventories(
-                        self.directories, self.config, self.hf_row
-                    )
-                    run_outgassing_and_vapourisation(
-                        self.directories, self.config, self.hf_row, True
-                    )
-
-                spider = self.config.interior_energetics.module == 'spider'
-                m_mantle_trial = float(self.hf_row['M_mantle'])
-                dummy_struct.equilibrate_dummy_structure(
-                    self.config,
-                    self.hf_row,
-                    self.directories['output'],
-                    _inventory,
-                    num_spider_nodes=get_nlevb(self.config) if spider else 0,
-                )
-                # The interior and orbit steps of this loop ran on the trial structure
-                dummy_struct.rescale_mantle_split(self.hf_row, m_mantle_trial)
-                refresh_mass_dependent_orbit(self.hf_row, self.config)
-
-            # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
-            update_planet_mass(self.hf_row)
-            if dummy_init:
-                dummy_struct.check_planet_mass(self.config, self.hf_row)
-
-            # Vapourisation moves non-volatile mass into M_atm that M_planet
-            # does not track, so only the M_atm <= M_planet half is dropped in
-            # that mode. An excess larger than the vapour column explains still
-            # warns, and PrintCurrentState reports the vapour budget every
-            # iteration. Non-conservation is a simplification of vapourisation.
-            from proteus.outgas.trapping import derived_total_elements, trapping_active
-
-            assert_mass_conservation(
-                self.hf_row,
-                require_atm_le_planet=not self.config.outgas.vapourise,
-                check_element_closure=trapping_active(self.config)
-                or (seal_enabled(self.config) and not self.desiccated),
-                derived_elements=derived_total_elements(self.config),
-                closure_rtol=self.config.outgas.solver_rtol,
-            )
-
-            # P_surf = P_vol + P_vap, and P_vap == 0 when rock
-            # vapourisation is disabled. Cheap end-of-outgas guardrail against
-            # a code path updating P_surf without keeping the partial
-            # pressures in sync.
-            assert_surface_pressure_consistency(self.config, self.hf_row)
-
-            if not self.dry_gravity_warned:
-                self.dry_gravity_warned = warn_dry_gravity(self.config, self.hf_row)
-
-            # Conductive skin for the atmosphere step: fixed, from the heat loss of the last
-            # converged atmosphere, or from the condensates just solved for
-            update_surface_skin(self.config, self.hf_row, self.hf_all)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['outgas'] = time.perf_counter() - _t0_outgas
@@ -1807,52 +1986,22 @@ class Proteus:
             PrintHalfSeparator()
             _t0_atmos = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
 
-            # When global_miscibility is enabled, the atmosphere lower
-            # boundary is the solvus (binodal surface), not the magma
-            # ocean surface. Override the hf_row values that AGNI reads
-            # so the atmosphere is computed from the solvus outward.
-            # Save originals to restore after the atmosphere step.
-            _saved_atm_bc = {}
-            R_sol = solvus_radius(
-                self.config,
-                self.hf_row.get('R_solvus'),
-                self.hf_row['R_int'],
-                R_inner=self.hf_row.get('R_core') or 0.0,
+            self._solve_atmosphere(update_stellar_spectrum)
+            settle_mass_factor(
+                self.config, self.hf_row, lambda: self._repeat_gas_and_column(*before)
             )
-            if R_sol is not None:
-                _saved_atm_bc = {
-                    'T_surf': self.hf_row['T_surf'],
-                    'P_surf': self.hf_row['P_surf'],
-                    'R_int': self.hf_row['R_int'],
-                    'T_magma': self.hf_row['T_magma'],
-                }
-                self.hf_row['T_surf'] = self.hf_row['T_solvus']
-                self.hf_row['T_magma'] = self.hf_row['T_solvus']
-                self.hf_row['P_surf'] = self.hf_row['P_solvus'] * 1e-5  # Pa -> bar
-                self.hf_row['R_int'] = R_sol
-
-            try:
-                run_atmosphere(
-                    self.atmos_o,
-                    self.config,
-                    self.directories,
-                    self.loops,
-                    self.star_wl,
-                    self.star_fl,
-                    update_stellar_spectrum,
-                    self.hf_all,
-                    self.hf_row,
-                    write_data=is_snapshot,
+            if self._repeat_start(before[0]):
+                continue
+            if is_snapshot:  # the column that the row keeps
+                write_atmosphere_snapshot(
+                    self.atmos_o, self.config, self.directories, self.hf_row
                 )
-            finally:
-                # Restore the overridden hf_row values even if the atmosphere
-                # step raises, so a caught exception cannot leave the row in
-                # the solvus frame for the rest of the iteration.
-                if _saved_atm_bc:
-                    for key, val in _saved_atm_bc.items():
-                        self.hf_row[key] = val
 
             self._check_atmosphere_deadlock()
+
+            # Issue #677: once, compare an O budget of the input with the O_kg_total that the
+            # chemistry of row 0 derives, and stop above 50 % divergence.
+            check_ic_oxygen_budget(self.config, self.hf_row)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['atmos'] = time.perf_counter() - _t0_atmos
