@@ -72,7 +72,7 @@ With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the r
     - The element budgets `C_budget`, `N_budget`, `O_budget` and `S_budget` are sampled in log10, as `H_budget` is, so a lower bound of 0 is refused.
     - A key that is not in the table below stops the study at start.
     - Without `[sigma]`, quantities that span orders of magnitude are compared as `ln(sim / true)` (see [Objective function](#objective-function)). Do not compare the `J` of such a study with the `J` of an earlier one; the best run of the same simulations can differ as well.
-    - A target of 0 without `[sigma]`, or a target that is not a finite number, stops the study at start.
+    - A target that is not a finite number, or that allows no relative difference without `[sigma]`, stops the study at start (see [Zero values and refused targets](#zero-values-and-refused-targets)).
 
 ### Config keys
 
@@ -123,7 +123,7 @@ optimisation. This process must stay open in order to manage the workers.
 
 ### Objective Function
 
-The system maximises an objective function that measures how well simulated observables match target values:
+The study looks for the parameters with the largest score `J`. This section gives the score without a `[sigma]` table. For each observable, `r` measures how far the simulated value `sim` is from its target `true`. The smaller the sum of the squares of `r` over the observables, the larger is `J`:
 
 ```
 J = -log10( sum( r^2 ) + 1e-10 )
@@ -132,19 +132,7 @@ r = ln( sim / true )             quantities compared in logarithms
 r = ( sim - true ) / |true|      all other observables
 ```
 
-Here `sim` is the simulated value of an observable, `true` its target value, and the sum runs over the observables.
 A perfect match gives the largest possible value, J = 10. J is 0 when the squares of `r` sum to 1, and negative for worse fits.
-
-These quantities are compared in logarithms, because they span orders of magnitude:
-
-- pressures and gas amounts: `P_surf`, `P_surf_clim`, `p_obs`, `p_xuv` and every name with `_bar` or `_vmr`;
-- the mean molecular weight `atm_kg_per_mol` and the density `rho_obs`;
-- element mass ratios of the atmosphere, such as `C/O_atm`, `S/O_atm` and `O/H_atm`;
-- `Time`, `semimajorax` and `eccentricity`.
-
-**The score has no unit.** `sim` and `true` have the same unit, so it cancels in `sim / true`. A pressure gives the same score in bar and in Pa.
-
-**A small miss counts the same for each observable and each target.** For a miss of 1 %, `r` is 0.01 in both forms, whether the target is 0.001 bar or 1000 bar. A pressure 10 times too high and one 10 times too low give `r` = 2.3 and -2.3, so both count the same.
 
 For example, take a target of 1.013 bar and a target radius of 6371 km. A run with 1.2 bar and 6500 km has `r` = 0.169 and `r` = 0.020, so J = 1.54:
 
@@ -155,9 +143,30 @@ target = {'P_surf': 1.013, 'R_obs': 6.371e6}  # bar, m
 print(eval_obj({'P_surf': 1.2, 'R_obs': 6.5e6}, target).item())
 ```
 
-**Zero and missing values.** A simulated value of 0 enters the logarithm as 1e-20, in the unit of the PROTEUS output. A planet that lost its atmosphere therefore scores far below any planet with one, but above a failed simulation (-20). A target must be larger than 0 in the logarithmic form and not 0 in the other form, or the study stops at start with a message. Give a `[sigma]` to fit a target of 0.
+**The score has no unit.** Give each target in the unit of its PROTEUS output column, for example bar for `P_surf`. `sim` and `true` then have the same unit, which cancels in `r`. With both in Pa the score is the same, except for a simulated value of 0 (see below).
 
-**Relation to the published method.** Nicholls et al. (2026)[^cite-nicholls2026] define the score in their Eq. 1 with `r = 1 - sim / true`, where `sim` and `true` are the log10 values for logarithmic quantities. PROTEUS uses the logarithm of the ratio, not the ratio of the logarithms. It also compares element ratios in logarithms. So a score from PROTEUS and a score from Eq. 1 cannot be compared. The page [Score of the parameter inference](../Validation/inference/loss.md) shows both forms side by side and scores the published runs again.
+**A small miss counts the same for each observable and each target.** For a miss of 1 %, `r` is 0.01 in both forms, whether the target is 0.001 bar or 1000 bar. A pressure 10 times too high and one 10 times too low give `r` = 2.3 and -2.3, so both count the same.
+
+#### Observables compared in logarithms
+
+These quantities span orders of magnitude:
+
+- pressures and mixing ratios: `P_surf`, `P_surf_clim`, `p_obs`, `p_xuv` and every name with `_bar` or `_vmr`;
+- the mean molecular weight `atm_kg_per_mol` and the density `rho_obs`;
+- element mass ratios of the atmosphere, such as `C/O_atm`, `S/O_atm` and `O/H_atm`;
+- `Time`, `semimajorax` and `eccentricity`.
+
+The mass or the number of moles of a gas, such as `H2O_kg_atm`, is not in this list and takes the other form.
+
+#### Zero values and refused targets
+
+A simulated value of 0 enters the logarithm as 1e-20, in the unit of the PROTEUS output. For a target of 1 bar, a planet that lost its atmosphere has `r` = -46 for the pressure, so J is -3.3 or lower. A failed simulation gets -20. An output that is not a number (NaN) gives a score of NaN and a warning, and the Gaussian processes leave the run out.
+
+The study stops at start, with a message, for a target that allows no relative difference: a target below 1e-20 for a quantity compared in logarithms, and a target of 0 (or below 1e-20 in size) for any other observable. To fit a target of 0 for an observable of the second group, give a `[sigma]`.
+
+#### Difference from the published score
+
+Nicholls et al. (2026)[^cite-nicholls2026] define the score in their Eq. 1 with `r = 1 - sim / true`, where `sim` and `true` are the log10 values for logarithmic quantities. PROTEUS uses the logarithm of the ratio, also for element ratios. So a score from PROTEUS and a score from Eq. 1 cannot be compared. The page [Score of the parameter inference](../Validation/inference/loss.md) shows both forms side by side and scores the published runs again.
 
 !!! warning "Do not compare `J` between objectives"
     The relative, chi-squared, Student-t and Huber objectives are on different scales, so compare `J` only between inference runs that use the same one. The objective in use is reported at start-up.
@@ -171,7 +180,12 @@ units as the value in `[observables]`. When it is present, each residual is divi
 J = -log10( sum( ((sim - true) / sigma)^2 ) + 1e-10 )
 ```
 
-Observables that span orders of magnitude (e.g. `atm_kg_per_mol`) are compared as `log10` values, and so are element mass ratios such as `C/O_atm`. Their uncertainty can be given in linear space, e.g. `"C/O_atm" = 0.1`; in this case, it is converted to dex to first order via `sigma / (true * ln 10)`. Optionally, it can be given in dex directly as a string, for example `"C/O_atm" = "0.1 dex"`. Any other positive observable also takes a sigma in dex, for example `"g_obs" = "0.05 dex"`, which makes the study compare it in log10 instead of linearly; this suits large relative errors, where linear noise could make the value negative.
+The [observables compared in logarithms](#observables-compared-in-logarithms) enter as `log10` values here. A difference of `log10` values is counted in dex: 0.1 dex is a factor of 10^0.1, about 1.26. Give their uncertainty in one of two ways:
+
+- as a number in the unit of the observable, such as `"C/O_atm" = 0.1`, which is converted to dex to first order as `sigma / (true * ln 10)`;
+- as a string in dex, such as `"C/O_atm" = "0.1 dex"`.
+
+Any other positive observable also takes a sigma in dex, such as `"g_obs" = "0.05 dex"`. The study then compares it in `log10` instead of linearly. This suits large relative errors, where linear noise could make the value negative.
 
 ### Upper limits
 
