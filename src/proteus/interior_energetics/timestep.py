@@ -373,9 +373,9 @@ def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
 
     With a flux that follows the surface (``F_atm_T_magma`` above 0) the heat loss is ``F_int``,
     the mean of a step, which belongs to the middle of its step. ``F_atm`` is the loss at the
-    start of the next step and stays above the heat sources at the balance. The line through the
-    2 means can cross the balance before the last row, so the estimate is at least half the last
-    step. The rows i1 - 1, i1 and i2 follow each other.
+    start of the next step; a small change of the gas in each step keeps it away from the heat
+    sources, while the mean settles. The line through the 2 means can cross the balance before the
+    last row, so the estimate is at least half the last step. The rows i1 - 1, i1 and i2 follow each other.
     """
 
     # HF at times
