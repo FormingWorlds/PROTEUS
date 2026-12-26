@@ -183,7 +183,8 @@ def test_plot_atmosphere_entry_forwards_handler_attributes(monkeypatch):
         captured['plot_format'] = plot_format
 
     monkeypatch.setattr(atmos_mod, 'plot_atmosphere', fake_plot)
-    monkeypatch.setattr(atmos_mod, 'sample_output', lambda *a, **kw: ([1e4, 1e6], None))
+    sample = MagicMock(return_value=([10.0, 100.0], None))
+    monkeypatch.setattr(atmos_mod, 'sample_output', sample)
     monkeypatch.setattr(
         atmos_mod,
         'read_atmosphere_data',
@@ -198,5 +199,6 @@ def test_plot_atmosphere_entry_forwards_handler_attributes(monkeypatch):
 
     assert captured['output_dir'] == '/expected/output/dir'
     assert captured['plot_format'] == 'svg'
-    assert list(captured['times']) == [1e4, 1e6]
+    assert sample.call_args.kwargs.get('tmin') is None
+    assert list(captured['times']) == [10.0, 100.0]
     assert len(captured['profiles']) == 2

@@ -105,7 +105,11 @@ def test_absorbed_starlight_leaves_out_the_reflected_light(draw_real, tmp_path):
 
     (fig,) = draw_real(fluxes_mod.plot_fluxes_global, hf, str(tmp_path), _make_config())
 
-    asf = next(line for line in fig.axes[0].lines if line.get_label() == 'ASF').get_ydata()
+    ax = fig.axes[0]
+    curves = {line.get_label(): line.get_ydata() for line in ax.lines}
+    assert ax.get_ylabel() == 'Flux [W m$^{-2}$]'
+    np.testing.assert_allclose(curves['OLR + Scat.'], hf['F_olr'] + hf['F_sct'])
+    asf = curves['ASF']
     np.testing.assert_allclose(asf, hf['F_olr'] - hf['F_atm'], atol=0.05)
     assert asf[-1] == pytest.approx(340.18 * 0.70 - 50.0, abs=0.05)
 

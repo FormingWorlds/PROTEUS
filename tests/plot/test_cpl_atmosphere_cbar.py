@@ -130,6 +130,7 @@ def test_plot_atmosphere_cbar_entry_passes_nsamp_to_sample_output(monkeypatch):
     # default nsamp). A regression that called sample_output without
     # nsamp would not have the key.
     assert captured_kwargs.get('nsamp') == 40
+    assert captured_kwargs.get('tmin') is None
     assert captured_kwargs.get('extension') == '_atm.nc'
     assert captured_call['output_dir'] == '/expected/out'
     assert captured_call['plot_format'] == 'png'

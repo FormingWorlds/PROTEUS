@@ -375,7 +375,8 @@ def test_plot_interior_entry_dispatches_to_aragog(monkeypatch, tmp_path, capsys)
     """
     captured = {}
 
-    def _fake_sample(handler, extension):
+    def _fake_sample(handler, extension, tmin=None):
+        assert tmin is None
         captured['extension'] = extension
         return [10.0, 100.0, 1000.0], None
 
@@ -406,7 +407,8 @@ def test_plot_interior_entry_dispatches_to_spider(monkeypatch, tmp_path):
     """The spider branch picks ``.json`` extension."""
     captured = {}
 
-    def _fake_sample(handler, extension):
+    def _fake_sample(handler, extension, tmin=None):
+        assert tmin is None
         captured['extension'] = extension
         return [10.0, 100.0, 1000.0], None
 

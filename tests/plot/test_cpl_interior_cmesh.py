@@ -215,6 +215,13 @@ def _pixels(fig, ax, points):
     return image[y, x, :3].astype(int)
 
 
+def test_flux_decades_exclude_zero_and_span_a_uniform_flux():
+    """Only upward fluxes set the limits, even at an exact power of ten."""
+    np.testing.assert_allclose(cmesh_mod._flux_decades(np.array([0.0, 2.0, 2.0])), [1, 10])
+    np.testing.assert_allclose(cmesh_mod._flux_decades(np.array([100.0])), [10, 100])
+    np.testing.assert_allclose(cmesh_mod._flux_decades(np.zeros(3)), [1, 10])
+
+
 @pytest.mark.parametrize('use_contour', [True, False])
 @pytest.mark.parametrize('make', [_make_aragog_entropy_dataset, _make_spider_dataset])
 def test_flux_colours_cover_the_fluxes_of_the_run(draw_real, tmp_path, make, use_contour):
