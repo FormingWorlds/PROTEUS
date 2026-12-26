@@ -472,8 +472,27 @@ def sample_times(times: list, nsamp: int, tmin: float = 1.0):
 
 
 def sample_output(
-    handler: Proteus, extension: str = '_atm.nc', tmin: float = 1.0, nsamp: int = 8
+    handler: Proteus, extension: str = '_atm.nc', tmin: float | None = None, nsamp: int = 8
 ):
+    """Times and files of up to ``nsamp`` snapshots, evenly spread in log time.
+
+    Parameters
+    ----------
+    handler : Proteus
+        PROTEUS object with the directories of the run.
+    extension : str
+        End of the file names after the time.
+    tmin : float | None
+        Earliest time [yr] to sample; None takes ``profile_sample_tmin``, as at the end of
+        a run.
+    nsamp : int
+        Largest number of snapshots.
+
+    Returns
+    -------
+    tuple[list, list]
+        Times [yr] and file paths, both empty when the run has no such files.
+    """
     # get all files in directory
     files = glob.glob(os.path.join(handler.directories['output/data'], '*' + extension))
 
@@ -490,6 +509,8 @@ def sample_output(
     # get times
     times = [parse_subyear_time(f.split('/')[-1].split(extension)[0]) for f in files]
 
+    if tmin is None:
+        tmin = profile_sample_tmin(times)
     out_t, out_i = sample_times(times, nsamp, tmin=tmin)
     out_f = [files[i] for i in out_i]
 

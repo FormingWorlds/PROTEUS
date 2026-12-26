@@ -542,8 +542,10 @@ def plot_lovenumber(
         real_raw = real_raw[keep]
         imag_raw = imag_raw[keep]
 
-        # Points where the Love number is likely near a normal-mode resonance
-        near_resonance = (real_raw > real_resonance_thresh) | (imag_raw > imag_resonance_thresh)
+        # Points likely near a normal-mode resonance; Im(k) has the opposite sign of sigma
+        near_resonance = (real_raw > real_resonance_thresh) | (
+            np.abs(imag_raw) > imag_resonance_thresh
+        )
 
         # Draw connecting trajectory lines across time
         grey = style_neutral(FADE_MID_GREY)
@@ -614,7 +616,7 @@ def plot_lovenumber(
         linestyle='none',
         markersize=8,
         label=rf'Seismic resonance ($\text{{Re}}>{real_resonance_thresh:g}$ or '
-        rf'$\text{{Im}}>{imag_resonance_thresh:g}$)',
+        rf'$|\text{{Im}}|>{imag_resonance_thresh:g}$)',
     )
     fig.legend(
         handles=[resonance_proxy],
@@ -698,7 +700,7 @@ def plot_orbit_entry(handler: Proteus):
     if handler.config.orbit.module == 'obliqua':
         extension = '_obliqua.nc'
 
-        plot_times, _ = sample_output(handler, extension=extension, tmin=1e3)
+        plot_times, _ = sample_output(handler, extension=extension)
         log.info('Snapshots: %s', plot_times)
 
         data = read_tides_data(handler.directories['output'], 'obliqua', plot_times)

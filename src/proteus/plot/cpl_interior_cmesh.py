@@ -19,6 +19,31 @@ if TYPE_CHECKING:
 log = logging.getLogger('fwl.' + __name__)
 
 
+def _flux_decades(flux: np.ndarray) -> np.ndarray:
+    """Powers of ten that enclose the 5th to the 95th percentile of the upward fluxes.
+
+    The percentiles keep the very high flux of the first snapshots and the nearly zero
+    flux of single cells from setting the colour scale of the whole run.
+
+    Parameters
+    ----------
+    flux : np.ndarray
+        Heat flux, positive upward, in any unit.
+
+    Returns
+    -------
+    np.ndarray
+        At least 2 increasing powers of ten in the unit of ``flux``; 1 and 10 without an
+        upward flux.
+    """
+    upward = flux[flux > 0.0]
+    if upward.size == 0:
+        return np.array([1.0, 10.0])
+    low, high = np.log10(np.percentile(upward, [5, 95]))
+    low = int(np.floor(low))
+    return 10.0 ** np.arange(low, max(int(np.ceil(high)), low + 1) + 1)
+
+
 def plot_interior_cmesh(
     output_dir: str,
     times: list | np.ndarray,
@@ -40,8 +65,8 @@ def plot_interior_cmesh(
         stride = int(1)
     else:
         stride = int(15)
-    data = data[::stride]
-    times = times[::stride]
+    data = data[::-stride][::-1]  # keeps the last snapshot
+    times = times[::-stride][::-1]
     nfiles = len(data)
 
     # Initialise plot
@@ -91,7 +116,7 @@ def plot_interior_cmesh(
             y_tmp = ds.get_dict_values(['data', 'temp_b'])
             y_phi = ds.get_dict_values(['data', 'phi_b'])
             y_vis = ds.get_dict_values(['data', 'visc_b'])
-            y_flx = ds.get_dict_values(['data', 'Jconv_b'])
+            y_flx = ds.get_dict_values(['data', 'Jtot_b'])
 
         # Store these data in the 2D array
         for j in range(nlev_b):
@@ -172,29 +197,35 @@ def plot_interior_cmesh(
     cb = fig.colorbar(cf, cax=cax, orientation='vertical')
     cb.set_label('Viscosity [Pa s]')
 
-    # Plot convective heat flux
-    cmap = cm.acton
-    cmap.set_under('k')
+    # Plot heat flux; black is a downward flux, or one below the colour scale
+    cmap = cm.acton.with_extremes(under='k')
     cax = make_axes_locatable(ax4).append_axes('right', size='5%', pad=0.05)
-    arr_z4 = np.clip(arr_z4, 1e2, np.inf)
-    norm = mpl.colors.LogNorm(vmin=1e2, vmax=np.amax(arr_z4))
+    decades = _flux_decades(arr_z4)
+    norm = mpl.colors.LogNorm(vmin=decades[0], vmax=decades[-1])
+    arr_z4 = np.maximum(arr_z4, 0.5 * decades[0])
     if use_contour:
+        levels = np.geomspace(decades[0], decades[-1], cblevels)
         cf = ax4.contourf(
-            times, arr_yb, arr_z4.T, cmap=cmap, norm=norm, levels=cblevels, extend='min'
+            times, arr_yb, arr_z4.T, cmap=cmap, norm=norm, levels=levels, extend='both'
         )
     else:
-        cf = ax4.pcolormesh(
-            times, arr_yb, arr_z4.T, cmap=cmap, norm=norm, rasterized=True, extend='min'
-        )
-    cb = fig.colorbar(cf, cax=cax, orientation='vertical', extend='under')
-    cb.set_label('Convective flux \n [kW m$^{-2}$]')
+        cf = ax4.pcolormesh(times, arr_yb, arr_z4.T, cmap=cmap, norm=norm, rasterized=True)
+    cb = fig.colorbar(
+        cf,
+        cax=cax,
+        orientation='vertical',
+        extend='both',
+        ticks=decades,
+        format=mpl.ticker.LogFormatterMathtext(),
+    )
+    cb.set_label('Heat flux \n [kW m$^{-2}$]')
     ax4.set_xticks(np.linspace(times[0], times[-1], 5))
 
     fig.subplots_adjust(top=0.98, bottom=0.07, right=0.85, left=0.13, hspace=0.11)
 
     # Save plot
     fname = os.path.join(output_dir, 'plots', 'plot_interior_cmesh.%s' % plot_format)
-    fig.savefig(fname, dpi=200)
+    fig.savefig(fname, dpi=200, bbox_inches='tight')
 
 
 def plot_interior_cmesh_entry(handler: Proteus):
@@ -209,7 +240,7 @@ def plot_interior_cmesh_entry(handler: Proteus):
         return
 
     # Get data
-    plot_times, _ = sample_output(handler, extension=extension, tmin=1e3, nsamp=99999)
+    plot_times, _ = sample_output(handler, extension=extension, nsamp=99999)
     data = read_interior_data(handler.directories['output'], module, plot_times)
 
     # Plot fixed set from above

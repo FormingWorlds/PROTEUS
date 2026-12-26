@@ -234,7 +234,7 @@ def plot_global(
             arr = np.array(k)
         ymin = min(ymin, np.amin(arr))
         ymax = max(ymax, np.amax(arr))
-    ax_tl.set_ylim(bottom=ymin / 1.5, top=ymax * 1.5)
+    ax_tl.set_ylim(bottom=ymin * 1.5, top=ymax * 1.5)
 
     # PLOT ax_cl
     min_temp = np.amin(hf['T_surf'])

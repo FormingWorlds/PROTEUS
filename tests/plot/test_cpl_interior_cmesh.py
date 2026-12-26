@@ -206,6 +206,14 @@ def test_plot_interior_cmesh_aragog_entropy_pcolormesh_branch(tmp_path, monkeypa
     mock_fig.savefig.assert_called_once()
 
 
+def _pixels(fig, ax, points):
+    """RGB colours [0-255] of the drawn figure at data points of ``ax``."""
+    fig.canvas.draw()
+    image = np.asarray(fig.canvas.buffer_rgba())[::-1]
+    x, y = ax.transData.transform(points).astype(int).T
+    return image[y, x, :3].astype(int)
+
+
 @pytest.mark.parametrize('use_contour', [True, False])
 @pytest.mark.parametrize('make', [_make_aragog_entropy_dataset, _make_spider_dataset])
 def test_flux_colours_cover_the_fluxes_of_the_run(draw_real, tmp_path, make, use_contour):
@@ -232,15 +240,31 @@ def test_flux_colours_cover_the_fluxes_of_the_run(draw_real, tmp_path, make, use
 
     drawn = fig.axes[3].collections[0]
     assert drawn.norm.vmin <= 0.2 and drawn.norm.vmax >= 40.0
-    if not use_contour:
-        cells = drawn.get_array().reshape(4, 4)[:, 0]
-        np.testing.assert_allclose(cells[1:], flux[1:])
-        assert cells[0] < drawn.norm.vmin
-    colours = drawn.to_rgba(flux)
-    assert tuple(colours[0]) == (0.0, 0.0, 0.0, 1.0)
-    assert np.abs(np.diff(colours, axis=0)).max(axis=1).min() > 0.1
+    colours = _pixels(fig, fig.axes[3], [(2.5, p) for p in (2.0, 43.3, 86.7, 128.0)])
+    assert tuple(colours[0]) == (0, 0, 0)
+    np.testing.assert_allclose(colours[1:], 255 * drawn.to_rgba(flux[1:])[:, :3], atol=20)
+    assert np.abs(np.diff(colours, axis=0)).max(axis=1).min() > 25
     assert not any('Convective' in ax.get_ylabel() for ax in fig.axes)
     assert cmesh_mod.cm.acton(-1.0) == cmesh_mod.cm.acton(0.0)
+
+
+def test_flux_scale_follows_the_run_and_not_its_first_snapshot(draw_real, tmp_path):
+    """The first snapshot of a run can have a flux 1e4 times higher than all later ones. The
+    scale still resolves the later fluxes, here 2 to 60 kW/m2. A long run is thinned to every
+    15th snapshot, and the last one stays."""
+    (tmp_path / 'plots').mkdir()
+    data = [_make_aragog_entropy_dataset() for _ in range(1010)]
+    for i, ds in enumerate(data):
+        ds['Ftotal_b'] = np.full(5, 6.0e4 * 10 ** (-1.5 * i / 1010))
+    data[4]['Ftotal_b'] = np.full(5, 1.0e9)  # the first one drawn, 1009 - 67 * 15
+
+    (fig,) = draw_real(
+        cmesh_mod.plot_interior_cmesh, str(tmp_path), list(range(1010)), data, 'aragog'
+    )
+
+    drawn = fig.axes[3].collections[0]
+    assert (drawn.norm.vmin, drawn.norm.vmax) == (1.0, 100.0)
+    assert fig.axes[3].get_xlim() == (4, 1009)
 
 
 def test_flux_colours_without_an_upward_flux(draw_real, tmp_path):
@@ -256,7 +280,7 @@ def test_flux_colours_without_an_upward_flux(draw_real, tmp_path):
 
     drawn = fig.axes[3].collections[0]
     assert np.isfinite([drawn.norm.vmin, drawn.norm.vmax]).all()
-    assert tuple(drawn.to_rgba(-1.0)) == (0.0, 0.0, 0.0, 1.0)
+    assert not _pixels(fig, fig.axes[3], [(2.0, 40.0), (2.0, 90.0)]).any()
 
 
 # ---------------------------------------------------------------------------

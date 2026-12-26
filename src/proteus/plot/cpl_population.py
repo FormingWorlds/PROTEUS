@@ -246,8 +246,7 @@ def plot_population_time_density(
 
     # Get values from simulation
     hf_crop = hf_all.loc[hf_all['Time'] > t0]
-    time = np.array(hf_crop['Time'])
-    if len(time) < 3:
+    if len(hf_crop) < 3:
         log.warning('Cannot make plot_population with less than 3 samples')
         return
 
@@ -258,17 +257,18 @@ def plot_population_time_density(
         return
 
     log.info('Plot population (time-density)')
+    sim_age = np.array(hf_crop['age_star'])  # yr, as the ages of the observed planets
     sim_rad = np.array(hf_crop['R_obs'])
     sim_mas = np.array(hf_crop['M_planet'])
     sim_rho = 3 * sim_mas / (4 * np.pi * sim_rad**3) * 0.001
 
     exo_age_val = np.array(exo['Stellar Age [Gyr]']) * 1e9  # yr
     exo_rho_val = np.array(exo['Planet Density [g/cm**3] - Computation'])  # g cm-3
-    xmax = max(np.nanmax(exo_age_val), np.amax(time))
+    xmax = max(np.nanmax(exo_age_val), np.amax(sim_age))
 
     # Make sure that we actually plot the simulation data
-    if xmin > np.amax(time):
-        xmin = time[0]
+    if xmin > np.amax(sim_age):
+        xmin = sim_age[0]
     ymin = min(ymin, np.amin(sim_rho[2:]) / 2)
     ymax = max(ymax, np.amax(sim_rho[2:]) * 2)
 
@@ -292,7 +292,7 @@ def plot_population_time_density(
     # Simulation
     col = 'k'
     ax.plot(
-        [time[-1], 1e13],
+        [sim_age[-1], 1e13],
         [sim_rho[-1], sim_rho[-1]],
         color=col,
         lw=lw,
@@ -300,15 +300,15 @@ def plot_population_time_density(
         label='Extrapolated',
         zorder=97,
     )
-    ax.plot(time, sim_rho, label='Simulation', color=col, lw=lw, zorder=98)
-    ax.scatter(time[-1], sim_rho[-1], color=col, s=ms, zorder=99, marker='D', label='End')
+    ax.plot(sim_age, sim_rho, label='Simulation', color=col, lw=lw, zorder=98)
+    ax.scatter(sim_age[-1], sim_rho[-1], color=col, s=ms, zorder=99, marker='D', label='End')
 
     # Save figure
     ax.set_ylabel(r'Bulk density [g cm$^{-3}$]')
     ax.set_yscale('log')
     ax.set_ylim(bottom=ymin, top=ymax)
 
-    ax.set_xlabel(r'Time [yr]')
+    ax.set_xlabel('Stellar age [yr]')
     ax.set_xscale('log')
     ax.set_xlim(left=xmin, right=xmax * 1.2)
     ax.grid(alpha=0.2, zorder=-2)

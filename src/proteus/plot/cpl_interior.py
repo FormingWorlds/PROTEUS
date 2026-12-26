@@ -85,11 +85,8 @@ def plot_interior(
 
         # Depth [km] grid
         if module == 'aragog':
-            if _is_entropy:
-                xx_radius = ds['radius_s'][:]
-            else:
-                xx_radius = ds['radius_b'][:]
-            xx_depth = xx_radius[-1] - xx_radius
+            xx_radius = ds['radius_s' if _is_entropy else 'radius_b']
+            xx_depth = ds['radius_b'][-1] - xx_radius
         elif module == 'spider':
             xx_radius = ds.get_dict_values(['data', 'radius_b']) * 1e-3
             xx_depth = xx_radius[0] - xx_radius
@@ -146,7 +143,7 @@ def plot_interior(
             else:
                 yy = np.zeros_like(xx_pres)
         elif module == 'spider':
-            yy = ds.get_dict_values(['data', 'Jconv_b'])
+            yy = ds.get_dict_values(['data', 'Jtot_b'])
         yy = np.array(yy) / 1e3  # convert units to kW/m2
         axs[3].plot(yy[MASK_SO], xx_pres[MASK_SO], ls='solid', c=color, lw=lw)
         axs[3].plot(yy[MASK_MI], xx_pres[MASK_MI], ls='dashed', c=color, lw=lw)
@@ -207,17 +204,20 @@ def plot_interior(
     axs[3].set(title=title, xlabel=r'$F$ [kW m$^{-2}$]')
     if flux_max > 100.0 * abs(flux_min):
         axs[3].set_xscale('symlog', linthresh=1.0)
-    axs[3].set_xlim(left=0.0, right=max(flux_max, 1.0))
+    axs[3].set_xlim(left=min(0.0, 1.05 * flux_min), right=max(flux_max, 1.0))
 
     title = '(e) Heating'
     axs[4].set(title=title, xlabel=r'$H$ [nW kg$^{-1}$]')
     axs[4].set_xlim(left=tide_min, right=tide_max * 1.5)
     axs[4].set_xscale('symlog', linthresh=1.0)
 
-    # Pressure-depth conversion for y-axis
-    axb = axs[-1].twinx()
-    axb.plot(yy, xx_depth, alpha=0.0)
-    axb.set_ylim(top=np.amin(xx_depth), bottom=np.amax(xx_depth))
+    # Depth axis, from the pressure profile of the last snapshot
+    order = np.argsort(xx_pres)
+    pres, depth = np.array(xx_pres)[order], xx_depth[order]
+    axb = axs[-1].secondary_yaxis(
+        'right',
+        functions=(lambda p: np.interp(p, pres, depth), lambda d: np.interp(d, depth, pres)),
+    )
     axb.yaxis.set_minor_locator(MultipleLocator(100.0))
     axb.set_ylabel('$d$ [km]')
 
@@ -239,7 +239,7 @@ def plot_interior_entry(handler: Proteus):
     else:
         log.warning(f"Cannot make interior plot for module '{module}'")
         return
-    plot_times, _ = sample_output(handler, extension=extension, tmin=1e3)
+    plot_times, _ = sample_output(handler, extension=extension)
     log.info('Snapshots: %s', plot_times)
 
     data = read_interior_data(handler.directories['output'], module, plot_times)

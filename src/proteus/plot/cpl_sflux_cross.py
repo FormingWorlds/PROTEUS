@@ -9,11 +9,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 from cmcrameri import cm
 
-from proteus.utils.constants import const_c, const_h, const_k
+from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_toa
+from proteus.utils.constants import AU, const_c, const_h, const_k
+from proteus.utils.coupler import helpfile_path, read_helpfile_table
 from proteus.utils.helper import find_nearest, natural_sort
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from proteus import Proteus
+    from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -36,10 +41,35 @@ def planck_function(lam, T):
     return planck_func
 
 
+def modern_star_point(hf_all: pd.DataFrame, config: Config) -> dict:
+    """Time and distance at which ``plot_sflux_cross`` draws the star of today.
+
+    Parameters
+    ----------
+    hf_all : pd.DataFrame
+        Helpfile of the run; the last row gives the orbit.
+    config : Config
+        Configuration of the run.
+
+    Returns
+    -------
+    dict
+        ``modern_time`` [yr], the model time at which the star has its age of today, and
+        ``modern_distance`` [m]; empty for a star module without a spectrum of today.
+    """
+    if config.star.module != 'mors':
+        return {}
+    return {
+        'modern_time': (config.star.mors.age_now - config.star.age_ini) * 1e9,
+        'modern_distance': flux_weighted_distance(hf_all.iloc[-1]),
+    }
+
+
 def plot_sflux_cross(
     output_dir: str,
     wl_targets: list | None = None,
-    modern_age: float = -1,
+    modern_time: float = -1,
+    modern_distance: float = AU,
     plot_format='pdf',
 ):
     """Plots stellar flux vs time, for a set of wavelengths.
@@ -53,8 +83,11 @@ def plot_sflux_cross(
         Directory for both reading from and saving to.
     wl_targets : list | None
         List of wavelengths to plot [nm]
-    modern_age : float
-        Current age of star. If not provided, then won't be plotted
+    modern_time : float
+        Model time [yr] at which the star has its age of today. If not provided, the
+        spectrum of today is not plotted.
+    modern_distance : float
+        Distance from the star [m] at which to show the spectrum of today.
     """
 
     # Wavelength targets default value
@@ -119,9 +152,10 @@ def plot_sflux_cross(
     N = len(wl_iarr)
 
     # Load modern spectrum
-    if modern_age > 0:
+    if modern_time > 0:
         modern_fpath = os.path.join(output_dir, 'data', '-1.sflux')
         X = np.loadtxt(modern_fpath, skiprows=2).T
+        fl_modern = scale_spectrum_to_toa(X[1], modern_distance)  # stored at 1 au
 
     # Plot bins over time
     for i in range(N):
@@ -132,10 +166,10 @@ def plot_sflux_cross(
         ax.plot(time_t, fl, color=c, lw=2.8, label=lbl)
 
         # Plot modern values
-        if modern_age > 0:
+        if modern_time > 0:
             ax.scatter(
-                modern_age,
-                X[1][wl_iarr[i]],
+                modern_time,
+                fl_modern[wl_iarr[i]],
                 marker='o',
                 color=c,
                 s=40,
@@ -156,16 +190,13 @@ def plot_sflux_cross(
 def plot_sflux_cross_entry(handler: Proteus):
     wl_targets = [1.0, 12.0, 50.0, 121.0, 200.0, 400.0, 500.0, 2000.0]
 
-    if handler.config.star.module == 'mors':
-        modern_age = handler.config.star.mors.age_now * 1e9
-    else:
-        modern_age = -1
+    hf_all = read_helpfile_table(helpfile_path(handler.directories['output']))
 
     plot_sflux_cross(
         output_dir=handler.directories['output'],
         wl_targets=wl_targets,
-        modern_age=modern_age,
         plot_format=handler.config.params.out.plot_fmt,
+        **modern_star_point(hf_all, handler.config),
     )
 
 

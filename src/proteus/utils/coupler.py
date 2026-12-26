@@ -3068,7 +3068,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
     )
     from proteus.plot.cpl_saturated import plot_saturated
     from proteus.plot.cpl_sflux import plot_sflux
-    from proteus.plot.cpl_sflux_cross import plot_sflux_cross
+    from proteus.plot.cpl_sflux_cross import modern_star_point, plot_sflux_cross
     from proteus.plot.cpl_spectra import plot_spectra
     from proteus.plot.cpl_structure import plot_structure
     from proteus.plot.cpl_visual import plot_visual
@@ -3099,6 +3099,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
         from proteus.interior_energetics.aragog import get_all_output_times
 
         output_times = get_all_output_times(output_dir)
+    interior_times = output_times
 
     # Global properties for all timesteps
     plot_global(hf_all, output_dir, config)
@@ -3245,23 +3246,23 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
             )
 
             plt_modern = bool(config.star.module == 'mors')
-            if plt_modern:
-                modern_age = config.star.mors.age_now * 1e9
-            else:
-                modern_age = -1
             plot_sflux(
                 output_dir, plt_modern=plt_modern, plot_format=config.params.out.plot_fmt
             )
             plot_sflux_cross(
-                output_dir, modern_age=modern_age, plot_format=config.params.out.plot_fmt
+                output_dir,
+                plot_format=config.params.out.plot_fmt,
+                **modern_star_point(hf_all, config),
             )
 
+            # Map of the mantle over time, from every interior snapshot
             if plot_times and not no_int_snapshots:
+                interior = config.interior_energetics.module
                 plot_interior_cmesh(
                     output_dir,
-                    plot_times,
-                    int_data,
-                    config.interior_energetics.module,
+                    interior_times,
+                    read_interior_data(output_dir, interior, interior_times),
+                    interior,
                     plot_format=config.params.out.plot_fmt,
                 )
 

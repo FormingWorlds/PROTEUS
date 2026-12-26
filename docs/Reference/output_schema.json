@@ -3307,6 +3307,7 @@
       "consumers": [
         "escape",
         "main loop",
+        "plot",
         "star"
       ],
       "consumers_possible": []
