@@ -488,6 +488,20 @@ def chemistry_climate_needs_agni(instance, attribute, value):
         )
 
 
+def condensation_needs_molecular_diffusion(instance, attribute, value):
+    """Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."""
+    if (
+        instance.atmos_chem.module == 'vulcan'
+        and instance.atmos_chem.vulcan.use_condense
+        and not instance.atmos_chem.moldiff_on
+    ):
+        raise ValueError(
+            'atmos_chem.vulcan.use_condense = true needs atmos_chem.moldiff_on = true, because '
+            'VULCAN condenses no gas without molecular diffusion; switch molecular diffusion '
+            'on, or condensation and settling off'
+        )
+
+
 def boreas_requires_atmosphere(instance, attribute, value):
     """BOREAS escape requires a radiative atmosphere (not dummy)."""
     if (instance.escape.module == 'boreas') and (instance.atmos_clim.module == 'dummy'):
@@ -1175,7 +1189,10 @@ class Config:
         factory=AtmosClim,
         validator=(saturation_skin_warns_without_condensates, lid_requires_the_skin_atmosphere),
     )
-    atmos_chem: AtmosChem = field(factory=AtmosChem, validator=chemistry_climate_needs_agni)
+    atmos_chem: AtmosChem = field(
+        factory=AtmosChem,
+        validator=(chemistry_climate_needs_agni, condensation_needs_molecular_diffusion),
+    )
     escape: Escape = field(
         factory=Escape,
         validator=(spada_zephyrus, janus_escape_atmosphere, boreas_requires_atmosphere),

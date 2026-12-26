@@ -14092,18 +14092,6 @@
       "doc": "Refuse coupled chemistry, and automatic chemistry without a module."
     },
     {
-      "validator": "valid_moldiff_on",
-      "module": "_atmos_chem.py",
-      "attached_to": [
-        "atmos_chem.moldiff_on"
-      ],
-      "touches": [
-        "module",
-        "vulcan.use_condense"
-      ],
-      "doc": "Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."
-    },
-    {
       "validator": "valid_photo_on",
       "module": "_atmos_chem.py",
       "attached_to": [
@@ -14358,6 +14346,19 @@
         "atmos_clim.module"
       ],
       "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
+    },
+    {
+      "validator": "condensation_needs_molecular_diffusion",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_chem"
+      ],
+      "touches": [
+        "atmos_chem.module",
+        "atmos_chem.moldiff_on",
+        "atmos_chem.vulcan.use_condense"
+      ],
+      "doc": "Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."
     },
     {
       "validator": "dummy_struct_mantle_eos",

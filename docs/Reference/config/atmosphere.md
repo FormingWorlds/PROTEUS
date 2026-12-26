@@ -264,6 +264,7 @@ steady-state mixing ratios from a chemical reaction network.
 Cross-field constraints enforced when the config file loads:
 
 - Refuse coupling the chemistry to AGNI unless AGNI solves the climate.
+- Refuse VULCAN condensation, with or without settling, when molecular diffusion is off.
 - A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
 - A skin from saturation stays fixed unless atmodeller forms condensates.
 - Aerosol scattering needs band-resolved RT.
@@ -273,7 +274,6 @@ Cross-field constraints enforced when the config file loads:
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
 - Refuse coupled chemistry, and automatic chemistry without a module.
-- Refuse VULCAN condensation, with or without settling, when molecular diffusion is off.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
 - Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.

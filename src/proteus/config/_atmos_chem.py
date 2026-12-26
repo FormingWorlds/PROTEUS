@@ -54,17 +54,6 @@ def valid_photo_on(instance, attribute, value):
         )
 
 
-def valid_moldiff_on(instance, attribute, value):
-    """Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."""
-    if value or instance.module != 'vulcan' or not instance.vulcan.use_condense:
-        return
-    raise ValueError(
-        'atmos_chem.vulcan.use_condense = true needs atmos_chem.moldiff_on = true, because '
-        'VULCAN condenses no gas without molecular diffusion; switch molecular diffusion on '
-        'or condensation off'
-    )
-
-
 def _number(value) -> float:
     """A chemistry time or target value as a float; true and false are refused."""
     if isinstance(value, bool):
@@ -293,5 +282,5 @@ class AtmosChem:
     photo_on: bool = field(default=True, validator=valid_photo_on)
     Kzz_on: bool = field(default=True)
     Kzz_const: float | str | None = field(default=None, converter=none_if_none)
-    moldiff_on: bool = field(default=True, validator=valid_moldiff_on)
+    moldiff_on: bool = field(default=True)
     updraft_const: float = field(default=0.0)
