@@ -132,7 +132,6 @@ def _make_mock_config(*, network='CHO', photo_on=True, atmos_module='agni'):
     config.atmos_chem.vulcan.slope_cri = 1e-4
     config.atmos_chem.vulcan.yconv_min = 0.5
     config.atmos_chem.vulcan.st_factor = 0.5
-    config.atmos_chem.vulcan.conv_step = 100
     config.atmos_chem.vulcan.use_vm_mol = False
     config.atmos_chem.vulcan.use_vz = True
     config.atmos_chem.vulcan.use_condense = False
@@ -1258,7 +1257,6 @@ def test_run_vulcan_passes_solver_options_and_agni_settings_to_vulcan_config(
         'use_condense': True,
         'use_settling': True,
         'st_factor': 0.3,
-        'conv_step': 250,
         'yconv_min': 0.07,
         'runtime': 3.0e18,
         'dttry': 2.0e-7,
@@ -1285,6 +1283,7 @@ def test_run_vulcan_passes_solver_options_and_agni_settings_to_vulcan_config(
     assert result is True
     for key, val in opts.items():
         assert getattr(vcfg, key) == val, key
+    assert not hasattr(vcfg, 'conv_step')  # VULCAN looks back over time, not over steps
     assert vcfg.plot_fmt == 'pdf'
     assert vcfg.use_rayleigh is False
     assert vcfg.surf_albedo == pytest.approx(0.27, rel=1e-12)

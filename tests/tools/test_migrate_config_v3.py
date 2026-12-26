@@ -243,27 +243,31 @@ _SOLID = """
         porosity_thresh = 0.02  # kept
         bulk_l = 1e9
         dbulk_power = 1.5
+[atmos_chem.vulcan]
+    st_factor = 0.4  # also kept
+    conv_step = 257
 """
 
 
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4'])
 def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
-    """bulk_l and dbulk_power, which the loader refuses as unknown, are removed from a
-    file of any 3.x version; the other solid keys and their comments stay, and the output loads.
+    """bulk_l, dbulk_power and conv_step, which the loader refuses as unknown, are removed from
+    a file of any 3.x version; their neighbours and the comments stay, and the output loads.
 
     Only the 3.0 file takes the escape and top pins.
     """
     src = _write(tmp_path, f'config_version = "{version}"\n' + _SOLID)
-    with pytest.raises(Exception, match='bulk_l|dbulk_power|predates'):
+    with pytest.raises(Exception, match='bulk_l|dbulk_power|conv_step|predates'):
         read_config_object(src)
     out = tmp_path / 'new.toml'
     assert mig.main([str(src), '-o', str(out)]) == 0
     text = out.read_text()
-    assert 'bulk_l' not in text and 'dbulk_power' not in text
-    assert '# kept' in text
+    assert not any(key in text for key in ('bulk_l', 'dbulk_power', 'conv_step'))
+    assert '# kept' in text and '# also kept' in text
     cfg = read_config_object(out)
     assert cfg.config_version == '3.4'
     assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
+    assert cfg.atmos_chem.vulcan.st_factor == pytest.approx(0.4, rel=1e-12)
     assert ('p_top' in text) is (version == '3.0')
     assert ('spectral_group' in text) is (version in ('3.0', '3.1'))
 

@@ -166,7 +166,6 @@ _REVIEWED_NEUTRAL = frozenset(
         # VULCAN options keep the values it ran with, except dttry and dt_min (100x smaller,
         # the adaptive step's start and floor); r_p acts only with use_condense.
         'atmos_chem.vulcan.atol',
-        'atmos_chem.vulcan.conv_step',
         'atmos_chem.vulcan.dt_min',
         'atmos_chem.vulcan.dttry',
         'atmos_chem.vulcan.escape_bc',  # default false keeps the zero-flux top boundary

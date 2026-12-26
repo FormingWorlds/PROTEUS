@@ -14,11 +14,10 @@ from proteus.config._atmos_chem import AtmosChem, Vulcan
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-# Options that must be strictly positive: tolerances, timesteps [s], step counts,
-# particle radius [cm].
+# Options that must be strictly positive: tolerances, timesteps [s], number of climate
+# updates, particle radius [cm].
 _POSITIVE = (
     'yconv_min',
-    'conv_step',
     'runtime',
     'dttry',
     'dt_min',
@@ -37,11 +36,10 @@ _POSITIVE = (
 @pytest.mark.unit
 @pytest.mark.parametrize('name', _POSITIVE)
 def test_vulcan_positive_options_refuse_zero_and_negative(name):
-    """A tolerance, timestep, step count or particle radius of zero or below is
+    """A tolerance, timestep, number of updates or particle radius of zero or below is
     refused, and a small positive value is kept unchanged."""
-    small = 3 if name == 'conv_step' else 1e-30
-    assert getattr(Vulcan(**{name: small}), name) == small
-    for bad in (0, -small):
+    assert getattr(Vulcan(**{name: 1e-30}), name) == pytest.approx(1e-30, rel=1e-12)
+    for bad in (0, -1e-30):
         with pytest.raises(ValueError, match=name):
             Vulcan(**{name: bad})
 
@@ -55,6 +53,8 @@ def test_vulcan_st_factor_lies_strictly_between_zero_and_one():
     for bad in (0.0, 1.0, -0.5, 1.5):
         with pytest.raises(ValueError, match='st_factor'):
             Vulcan(st_factor=bad)
+    with pytest.raises(TypeError, match='conv_step'):  # no limit in steps beside it
+        Vulcan(conv_step=100)
 
 
 @pytest.mark.unit
