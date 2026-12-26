@@ -96,7 +96,7 @@ liquidus_curve       = "exact"
 mantle_melting_curve = "equilibrium"
 ```
 
-At the start and at a resume PROTEUS [compares the curve](../Reference/api/interior_struct_melting_curve_check.md) that the structure, the melt model, the rheology and the pressure-entropy tables read, and stops when one of them has another. The `dummy` interior and the `boundary` interior with `melt_model = "linear"` take their melting temperatures from their own settings. With them the option changes the structure, not the melt fraction of the interior.
+At the start and at a resume PROTEUS [compares the curve](../Reference/api/interior_struct_melting_curve_check.md) that the structure, the melt model, the rheology and the pressure-entropy tables read, and stops when one of them has another. It reads the tables at their own pressures. Between 2 of them the tables round off the change of slope of the curve at 21.64 GPa. With the default `lookup_nP = 1350` the error is at most 4 K for planets of 0.5 to 10 Earth masses. With fewer pressures it grows, to about 30 K with 150, and a run whose curve is right can then stop at this check. So keep the default. The `dummy` interior and the `boundary` interior with `melt_model = "linear"` take their melting temperatures from their own settings. With them the option changes the structure, not the melt fraction of the interior.
 
 The equilibrium curve has [limits](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html#limits):
 
