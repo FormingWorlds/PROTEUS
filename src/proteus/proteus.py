@@ -1764,6 +1764,7 @@ class Proteus:
             # that mode. An excess larger than the vapour column explains still
             # warns, and PrintCurrentState reports the vapour budget every
             # iteration. Non-conservation is a simplification of vapourisation.
+            from proteus.outgas.melt_oxygen import assert_silicate_oxygen
             from proteus.outgas.trapping import derived_total_elements, trapping_active
 
             assert_mass_conservation(
@@ -1774,6 +1775,7 @@ class Proteus:
                 derived_elements=derived_total_elements(self.config),
                 closure_rtol=self.config.outgas.solver_rtol,
             )
+            assert_silicate_oxygen(self.config, self.hf_row)
 
             # P_surf = P_vol + P_vap, and P_vap == 0 when rock
             # vapourisation is disabled. Cheap end-of-outgas guardrail against

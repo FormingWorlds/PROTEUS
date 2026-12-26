@@ -3991,20 +3991,29 @@
     {
       "name": "O_kg_seed",
       "unit": "kg",
-      "description": "O budget seeded at the start offset, fO2 start mode",
+      "description": "O of the volatiles at the start offset, fO2 start mode",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/interior_energetics/wrapper.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/fo2_start.py",
           "condition": "always"
-        },
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_seed_from_silicate",
+      "unit": "kg",
+      "description": "part of O_kg_seed that the silicate gave up",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
         {
-          "file": "src/proteus/proteus.py",
+          "file": "src/proteus/outgas/fo2_start.py",
           "condition": "always"
         }
       ],
@@ -4040,6 +4049,216 @@
       "consumers": [
         "outgas"
       ],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_from_silicate",
+      "unit": "kg",
+      "description": "O of the volatiles that comes from the silicate, trapped part included",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape",
+        "interior_energetics",
+        "interior_struct",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_from_silicate_trapped",
+      "unit": "kg",
+      "description": "its part that belongs to the trapped S and N",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "N_kg_nitride",
+      "unit": "kg",
+      "description": "N of the melt that is nitride",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "N_kg_nitride_trapped",
+      "unit": "kg",
+      "description": "N of the trapped N2 that is nitride",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "S_ppmw_melt",
+      "unit": "ppmw",
+      "description": "S of the melt at the last CALLIOPE solve",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "S_ppmw_limit",
+      "unit": "ppmw",
+      "description": "S at which that melt would form a separate sulfide",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "N_ppmw_melt",
+      "unit": "ppmw",
+      "description": "N of the melt at the last CALLIOPE solve",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "N_ppmw_limit",
+      "unit": "ppmw",
+      "description": "highest measured N of a melt at nitride saturation",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "melt_overfull",
+      "unit": "1",
+      "description": "1 if the S or the N of the melt is above its limit, else 0",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
       "consumers_possible": []
     },
     {
@@ -4089,10 +4308,6 @@
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
-        {
-          "file": "src/proteus/interior_energetics/wrapper.py",
-          "condition": "always"
-        },
         {
           "file": "src/proteus/outgas/fo2_start.py",
           "condition": "always"
@@ -31821,6 +32036,54 @@
       "kind": "read",
       "reason": "template <s>_bar",
       "function": "solve_threshold"
+    },
+    {
+      "file": "src/proteus/outgas/fo2_start.py",
+      "kind": "write",
+      "reason": "hf_row.update(...) bulk write",
+      "function": "drop_seed"
+    },
+    {
+      "file": "src/proteus/outgas/layer_trapping.py",
+      "kind": "read",
+      "reason": "dynamic key reservoir_key(sp, 'trapped')",
+      "function": "_check_record"
+    },
+    {
+      "file": "src/proteus/outgas/layer_trapping.py",
+      "kind": "read",
+      "reason": "dynamic key f\"{('N2' if sp == NITRIDE else sp)}_kg_total\"",
+      "function": "_check_record"
+    },
+    {
+      "file": "src/proteus/outgas/layer_trapping.py",
+      "kind": "read",
+      "reason": "dynamic key reservoir_key(sp, 'liquid')",
+      "function": "run_layer_trapping"
+    },
+    {
+      "file": "src/proteus/outgas/melt_oxygen.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "melt_silicate_oxygen"
+    },
+    {
+      "file": "src/proteus/outgas/melt_oxygen.py",
+      "kind": "read",
+      "reason": "dynamic key n",
+      "function": "assert_silicate_oxygen"
+    },
+    {
+      "file": "src/proteus/outgas/trapping.py",
+      "kind": "read",
+      "reason": "template <species>_kg_liquid",
+      "function": "_bury"
+    },
+    {
+      "file": "src/proteus/outgas/trapping.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "released_mass"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",

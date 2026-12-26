@@ -479,6 +479,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'outgas.calliope.include_Kr',
         'outgas.calliope.include_Ne',
         'outgas.calliope.include_Xe',
+        'outgas.calliope.melt_oxygen',
         'outgas.calliope.nguess',
         'outgas.calliope.nsolve',
         'outgas.calliope.p_guess_max',

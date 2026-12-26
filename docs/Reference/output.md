@@ -391,11 +391,21 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `fO2_shift_uncertainty` | `dex` | derived IW offset change inside the solver tolerance, 0 if not computed | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `fO2_vapourise_derived` | `log10 bar` | rock-vapour fO2 | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `fO2_vapourise_shift_IW_derived` | `dex` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
-| `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `interior_energetics/wrapper.py`<br>`outgas/fo2_start.py`<br>`proteus.py` | always | outgas |
+| `O_kg_seed` | `kg` | O of the volatiles at the start offset, fO2 start mode | `outgas/fo2_start.py` | always | outgas |
+| `O_kg_seed_from_silicate` | `kg` | part of O_kg_seed that the silicate gave up | `outgas/fo2_start.py` | always | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
+| `O_kg_from_silicate` | `kg` | O of the volatiles that comes from the silicate, trapped part included | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fo2_start.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | escape, interior_energetics, interior_struct, outgas |
+| `O_kg_from_silicate_trapped` | `kg` | its part that belongs to the trapped S and N | `outgas/trap_bookkeeping.py` | always | outgas |
+| `N_kg_nitride` | `kg` | N of the melt that is nitride | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trap_bookkeeping.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
+| `N_kg_nitride_trapped` | `kg` | N of the trapped N2 that is nitride | `outgas/trap_bookkeeping.py` | always | outgas |
+| `S_ppmw_melt` | `ppmw` | S of the melt at the last CALLIOPE solve | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `S_ppmw_limit` | `ppmw` | S at which that melt would form a separate sulfide | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `N_ppmw_melt` | `ppmw` | N of the melt at the last CALLIOPE solve | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `N_ppmw_limit` | `ppmw` | highest measured N of a melt at nitride saturation | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `melt_overfull` | `1` | 1 if the S or the N of the melt is above its limit, else 0 | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `H2_miscible` | `1` | 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
-| `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `interior_energetics/wrapper.py`<br>`outgas/fo2_start.py` | always | outgas |
+| `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always | outgas |
 | `a_fe_max_mantle` | `1` | Fe-metal activity of the tested cell (base or largest) | `interior_chem/redox.py` | always | interior_energetics |
 | `a_fe_max_cell_mantle` | `1` | index of the tested cell (-1: none tested) | `interior_chem/redox.py` | always |   |
 | `fO2_shift_IW_mantle` | `dex` | tracked-melt-redox surface Delta-IW | `interior_chem/redox.py` | always | interior_chem, outgas |
@@ -1388,11 +1398,24 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/outgas/common.py::solve_threshold`: `template <s>_bar`
+- `src/proteus/outgas/layer_trapping.py::_check_record`: `dynamic key reservoir_key(sp, 'trapped')`
+- `src/proteus/outgas/layer_trapping.py::_check_record`: `dynamic key f"{('N2' if sp == NITRIDE else sp)}_kg_total"`
+- `src/proteus/outgas/layer_trapping.py::run_layer_trapping`: `dynamic key reservoir_key(sp, 'liquid')`
+- `src/proteus/outgas/melt_oxygen.py::melt_silicate_oxygen`: `dynamic key k`
+- `src/proteus/outgas/melt_oxygen.py::assert_silicate_oxygen`: `dynamic key n`
+- `src/proteus/outgas/trapping.py::_bury`: `template <species>_kg_liquid`
+- `src/proteus/outgas/trapping.py::released_mass`: `dynamic key key`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
 - `src/proteus/utils/solve_outcomes.py::failed_times`: `dynamic key column`
+
+### Writes with computed keys
+
+A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
+
+- `src/proteus/outgas/fo2_start.py::drop_seed`: `hf_row.update(...) bulk write`
 <!-- END GENERATED: helpfile-matrix -->
 
 ### Accretion mode columns (when `temperature_mode = 'accretion'`)

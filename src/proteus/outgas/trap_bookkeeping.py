@@ -273,7 +273,10 @@ def reservoir_key(name: str, reservoir: str) -> str:
 
 def trapped_kg(hf_row: dict, name: str) -> float:
     """Mass of one species, element or the nitride that trapping has buried [kg], else zero."""
-    mass = float(hf_row.get(reservoir_key(name, 'trapped'), 0.0))
+    if name == NITRIDE:
+        mass = float(hf_row.get('N_kg_nitride_trapped', 0.0))
+    else:
+        mass = float(hf_row.get(f'{name}_kg_trapped', 0.0))
     if not np.isfinite(mass) or mass <= 0.0:
         return 0.0
     return mass

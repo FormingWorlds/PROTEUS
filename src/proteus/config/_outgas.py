@@ -690,7 +690,11 @@ DOC_GROUPS = {
                 'include_Xe',
             ),
         ),
-        ('Solver', None, ('solubility', 'solubility_H2', 'nguess', 'nsolve', 'p_guess_max')),
+        (
+            'Solver',
+            None,
+            ('solubility', 'solubility_H2', 'melt_oxygen', 'nguess', 'nsolve', 'p_guess_max'),
+        ),
     ),
     'Atmodeller': (
         (

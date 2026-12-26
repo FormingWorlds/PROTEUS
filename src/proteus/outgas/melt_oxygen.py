@@ -15,8 +15,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
     from proteus.config import Config
+
+# Relative tolerance of the row check: the columns come from 1 solve and are moved together
+ROW_RTOL = 1.0e-9
 
 
 def oxygen_budget(hf_row: dict) -> float:
@@ -46,3 +51,39 @@ def oxygen_per_kg(config: Config) -> tuple[float, float]:
     from calliope.melt_oxygen import oxygen_per_kg as calliope_oxygen_per_kg
 
     return calliope_oxygen_per_kg(law)
+
+
+def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
+    """Runtime invariant: the O from the silicate is that of the S and nitride N in the mantle.
+
+    ``O_kg_from_silicate`` and its trapped part equal 1 O per S and 1.5 O per nitride N of the
+    dissolved and the trapped mass, to ``ROW_RTOL``, and nitride is a part of its N2.
+
+    Raises
+    ------
+    RuntimeError
+        If a mass [kg] is not finite or below 0, or one of these relations does not hold.
+    """
+    per_s, per_n = oxygen_per_kg(config)
+    names = {
+        'S2': ('S2_kg_liquid', 'S2_kg_trapped'),
+        'N2': ('N2_kg_liquid', 'N2_kg_trapped'),
+        'nitride': ('N_kg_nitride', 'N_kg_nitride_trapped'),
+        'O': ('O_kg_from_silicate', 'O_kg_from_silicate_trapped'),
+    }
+    kg = {k: np.array([float(hf_row.get(n, 0.0)) for n in v]) for k, v in names.items()}
+    held = per_s * kg['S2'] + per_n * kg['nitride']  # of the melt, of the trapped melt
+    given = np.array([kg['O'][0] - kg['O'][1], kg['O'][1]])
+    margin = 1.0 + ROW_RTOL * np.sum(np.abs(kg['O']))
+    values = np.concatenate(list(kg.values()))
+    if (
+        not np.all(np.isfinite(values) & (values >= 0.0))
+        or np.any(np.abs(given - held) > margin)
+        or np.any(kg['nitride'] > kg['N2'] * (1.0 + ROW_RTOL) + 1.0)
+    ):
+        raise RuntimeError(
+            'The O from the silicate is not that of the dissolved and trapped S and N: '
+            f'melt {given[0]:.12e} kg against {held[0]:.12e} kg, trapped {given[1]:.12e} kg '
+            f'against {held[1]:.12e} kg, nitride N {kg["nitride"].tolist()} of '
+            f'{kg["N2"].tolist()} kg N2. A step moved S or N without its O.'
+        )

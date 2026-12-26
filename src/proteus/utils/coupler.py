@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.outgas.melt_oxygen import melt_silicate_oxygen
 from proteus.utils import archive, julia_env
 from proteus.utils.constants import (
     condensate_density,
@@ -736,7 +737,9 @@ def assert_mass_conservation(
         tightly than the solver does. The closure is therefore checked against
         ``max(atol_frac, closure_rtol)``; the main loop supplies
         ``config.outgas.solver_rtol``. ``atol_frac`` itself, and with it the
-        atmosphere-mass and species-sum invariants, is unchanged.
+        atmosphere-mass and species-sum invariants, is unchanged. For oxygen the
+        tolerance is relative to the total plus the O that the silicate melt gave
+        up (``outgas.melt_oxygen``), the scale on which the solver balances O.
     closure_atol_kg : float
         Absolute tolerance of the per-element closure and the condensed-mass bound
         [kg]: a mismatch is
@@ -872,7 +875,8 @@ def assert_mass_conservation(
         if not np.isfinite(parts):
             continue
         rel = abs(parts - total) / total
-        if abs(parts - total) > max(closure_atol_kg, closure_tol * total):
+        scale = total + (melt_silicate_oxygen(hf_row) if e == 'O' else 0.0)
+        if abs(parts - total) > max(closure_atol_kg, closure_tol * scale):
             raise RuntimeError(
                 f'Per-element reservoir closure failed for {e}: '
                 f'{e}_kg_total={total:.6e} kg but atm+liquid+solid+condensed+sealed='
