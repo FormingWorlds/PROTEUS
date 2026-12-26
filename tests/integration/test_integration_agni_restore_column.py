@@ -2,7 +2,8 @@
 
 A repeated solve of a row that does not converge must leave no trace. The tests solve one
 column, copy it, spoil the struct with the solve of a hotter and heavier atmosphere, restore
-the copy, and compare with a struct that never saw the spoiled solve.
+the copy, and compare with a struct that never saw the spoiled solve. A thin column becomes
+opaque in such a solve, for which PROTEUS builds a new struct.
 
 Invariants: every variable of the snapshot file and the next solve are equal bit for bit.
 """
@@ -17,6 +18,7 @@ import numpy as np
 import pytest
 from netCDF4 import Dataset
 
+from proteus.atmos_clim import run_atmosphere
 from proteus.atmos_clim.agni import (
     activate_julia,
     init_agni_atmos,
@@ -26,6 +28,7 @@ from proteus.atmos_clim.agni import (
     update_agni_atmos,
     write_atmos_ncdf,
 )
+from proteus.atmos_clim.common import Atmos_t
 from tests.integration.test_integration_agni_transparent_limit import (
     RUN_NIGHTLY_SMOKE,
     _make_hf_row,
@@ -100,3 +103,54 @@ def test_failed_solve_leaves_no_trace_after_the_restore(request, spectral_file):
     assert second != first
     for name in ('p', 'tmp', 'fl_U_LW'):  # the failed solve had changed them
         assert not np.allclose(spoiled[name], expected[name], rtol=0.01)
+
+
+@pytest.mark.skipif(not RUN_NIGHTLY_SMOKE, reason='needs the Julia and AGNI binaries')
+def test_failed_solve_in_a_new_struct_leaves_no_trace_after_the_restore(request):
+    """A column of 0.05 bar is transparent. A repeat of its row at 0.4 bar is opaque, so the
+    atmosphere step frees the struct and builds another. When that solve fails, the restored
+    column writes the snapshot of the thin one, and the next thin column and the next opaque
+    one, again in a new struct, are those of a run without the failed solve."""
+    folder = tempfile.TemporaryDirectory()  # SOCRATES reads no path as long as tmp_path
+    request.addfinalizer(folder.cleanup)
+    runner = _make_runner(folder.name, spectral_file='greygas', surf_greyalbedo=0.1)
+    dirs, config = runner.directories, runner.config
+    config.atmos_clim.agni.solve_energy = True
+    config.atmos_clim.agni.psurf_thresh = 0.1  # bar
+    os.makedirs(dirs['output/data'], exist_ok=True)
+    write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+
+    def solve(atmos_o, p_surf, t_surf):
+        """Fluxes [W m-2] and the snapshot of the atmosphere step at ``p_surf`` bar."""
+        row = _make_hf_row(t_surf, p_surf) | {'F_ins': 900.0, 'hill_radius': 1.5e9}
+        row |= {'M_int': 5.97e24, 'M_planet': 5.97e24, 'axial_period': 86400.0}
+        row |= {'atm_kg_per_mol': 0.018, 'R_star': 6.957e8, 'semimajorax': 1.496e11}
+        run_atmosphere(
+            atmos_o, config, dirs, {'total': 1}, None, None, False, None, row, write_data=False
+        )
+        solve.count += 1
+        return row['F_olr'], _snapshot(atmos_o._atm, dirs, solve.count)
+
+    solve.count = 0
+    plain, column = Atmos_t(), Atmos_t()
+    expected = [
+        solve(plain, *state) for state in ((0.05, 1500.0), (0.06, 1400.0), (0.3, 1450.0))
+    ]
+
+    assert solve(column, 0.05, 1500.0)[0] == expected[0][0]
+    assert bool(column._atm.transparent)
+    kept, struct = keep_column(column), column._atm
+    _, spoiled = solve(column, 0.4, 2400.0)
+    assert column._atm is not struct and not bool(column._atm.transparent)
+    column.converged = False
+    restore_column(column, kept)
+    assert column.converged and bool(column._atm.transparent)
+    restored = [(expected[0][0], _snapshot(column._atm, dirs, 11))]
+    restored += [solve(column, 0.06, 1400.0), solve(column, 0.3, 1450.0)]
+
+    for (flux, variables), (flux_now, variables_now) in zip(expected, restored):
+        assert flux_now == flux
+        for name in variables:
+            np.testing.assert_array_equal(variables_now[name], variables[name], err_msg=name)
+    assert len({flux for flux, _ in expected}) == 3
+    assert not np.allclose(spoiled['tmp'], expected[0][1]['tmp'], rtol=0.01)
