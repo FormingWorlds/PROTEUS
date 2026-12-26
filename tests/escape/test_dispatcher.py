@@ -686,6 +686,7 @@ def test_the_flag_bits_keep_their_positions():
         'near_roche', 't_exo_floored_to_profile_top', 'luminosity_capped', 'k_tide_undefined',
         'split_from_base_composition', 'rock_former_bij', 'substituted_bij',
         'closure_trace_resolve_failed', 'stale_input', 'energy_limited',
+        'orbit_undersampled',
     )  # fmt: skip
     assert FLAG_NAMES[: len(frozen)] == frozen
     assert FLAG_BITS['base_clamped'] == 1 and FLAG_BITS['energy_limited'] == 1 << 35

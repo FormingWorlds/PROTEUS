@@ -83,6 +83,7 @@ FLAG_NAMES = (
     'closure_trace_resolve_failed',
     'stale_input',
     'energy_limited',
+    'orbit_undersampled',
 )
 FLAG_BITS = {name: 1 << i for i, name in enumerate(FLAG_NAMES)}
 FLAG_UNKNOWN_BIT = 1 << 52
