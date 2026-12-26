@@ -1652,3 +1652,128 @@ def test_grid_preserves_mass_axes_without_rescaling(tmp_path):
         assert out[prefix + '_mode'] == {'method': 'direct', 'values': [unit]}
 
     check()
+
+
+@pytest.mark.parametrize(
+    'old, new, values, expected',
+    [
+        ('delivery.radio_K', 'interior_energetics.radio_K', [310.0], [310.0]),
+        ('interior.grain_size', 'interior_energetics.grain_size', [0.1, 0.2], [0.1, 0.2]),
+        ('delivery.volatiles.H2O', 'planet.gas_prs.H2O', [30.0, 300.0], [30.0, 300.0]),
+        ('atmos_clim.agni.p_top', 'atmos_clim.p_top', [1e-5], [1e-5]),
+        # Earth radii become metres, and codes become names
+        ('struct.radius_int', 'planet.R_int_override', [1.0, 2.0], [6335439.0, 12670878.0]),
+        (
+            'interior.spider.mixing_length',
+            'interior_energetics.mixing_length',
+            [1],
+            ['nearest'],
+        ),
+        ('orbit.instellation_method', 'orbit.instellation_method', ['sma'], ['distance']),
+    ],
+)
+def test_grid_translates_plain_axes(old, new, values, expected):
+    """An axis takes the 3.4 name of its field, and its values take the 3.4 unit or name."""
+    out, report = mig.translate_grid({old: {'method': 'direct', 'values': values}})
+    assert out == {'config_version': '3.4', new: {'method': 'direct', 'values': expected}}
+    assert report.renamed == ([(old, new)] if new != old else [])
+
+
+def _config_field_map():
+    """Map each 2.0 field to its 3.4 field as the translation of a whole config places it."""
+    places = {}
+    for interior, atmos in (('spider', 'agni'), ('aragog', 'janus'), ('dummy', 'dummy')):
+        flat = mig._load_v2_defaults()
+        flat.update({'struct.module': 'zalmoxis', 'delivery.module': 'none'})
+        flat.update({'interior.module': interior, 'atmos_clim.module': atmos})
+        flat.update({'star.mass': 1.0, 'atmos_clim.surf_state': 'fixed'})
+        places.update(mig.translate(mig._unflatten(flat))[1].renamed)
+    return places
+
+
+def test_grid_accounts_for_every_v2_field():
+    """Each 2.0 field ends at the 3.4 field a config gives it, or is refused by name."""
+    from proteus.config.orphans import field_path_kind
+
+    places, refused, wrong = _config_field_map(), set(), {}
+    for old in set(mig._load_v2_defaults()) - {'version'} - mig._ELEMENT_FIELDS:
+        try:
+            out, _ = mig.translate_grid({old: {'method': 'direct', 'values': [1]}})
+        except ValueError as exc:
+            assert old in str(exc) and 'grid' in str(exc)
+            refused.add(old)
+            continue
+        (new,) = set(out) - {'config_version'}
+        if field_path_kind(new) != 'field' or new != places.get(old, new):
+            wrong[old] = new
+    assert not wrong
+    # a field that a config carries over is never refused, except the switch of the metallicity
+    assert refused & set(places) == {'delivery.elements.use_metallicity'}
+    assert {'atmos_chem.when', 'orbit.evolve', 'interior.spider.ini_entropy'} <= refused
+
+
+@pytest.mark.parametrize(
+    'old, advice',
+    [
+        ('interior.spider.ini_entropy', 'planet.ini_entropy'),
+        ('interior.aragog.ini_tmagma', 'planet.tsurf_init'),
+        ('atmos_chem.when', 'atmos_chem.mode'),
+        ('orbit.evolve', 'orbit.star_planet_model'),
+        ('orbit.mass_sat', 'orbit.satellite.mass_sat'),
+        ('interior.dummy.mantle_rho', 'no counterpart in 3.4'),
+        ('struct.mass_totl', 'no counterpart in 3.4'),
+    ],
+)
+def test_grid_refusal_says_what_to_do(tmp_path, capsys, old, advice):
+    """The command names the axis and the next step, and writes no file."""
+    src = tmp_path / 'grid.toml'
+    mig._dump_toml({old: {'method': 'direct', 'values': [1]}}, src)
+    assert mig.main([str(src), '--grid']) == 1
+    error = capsys.readouterr().err
+    assert old in error and advice in error
+    assert not src.with_suffix('.v3.toml').exists()
+
+
+@pytest.mark.parametrize(
+    'old, module',
+    [('interior.spider.num_levels', 'spider'), ('atmos_clim.janus.p_top', 'janus')],
+)
+def test_grid_names_the_module_of_a_shared_axis(old, module):
+    """A field of one module that 3.4 shares between modules comes with a warning."""
+    axis = {'method': 'direct', 'values': [50]}
+    out, report = mig.translate_grid({old: axis})
+    assert axis in out.values()
+    assert any(old in w and f'"{module}"' in w for w in report.warnings)
+
+
+def test_grid_axis_is_translated_or_refused_for_any_table():
+    """No axis table, valid or not, passes a value that a config would translate otherwise."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    fields = sorted(set(mig._load_v2_defaults()) - {'version'} - mig._ELEMENT_FIELDS)
+    scalar = st.none() | st.booleans() | st.integers() | st.floats() | st.text(max_size=4)
+    values = st.lists(scalar | st.lists(scalar, max_size=2), max_size=3)
+    table = st.fixed_dictionaries(
+        {'method': st.sampled_from(['direct', 'linspace', 'arange', 'logspace', 1])},
+        optional={'values': values | scalar, 'start': scalar, 'stop': scalar, 'count': scalar},
+    )
+
+    @settings(max_examples=300)
+    @given(st.sampled_from(fields) | st.sampled_from(sorted(mig.TRANSFORMS)), table | scalar)
+    def check(old, axis):
+        """Compare the text of the values so that NaN equals NaN."""
+        if old == 'version':
+            return
+        try:
+            out, _ = mig.translate_grid({old: axis})
+        except ValueError as exc:
+            assert old in str(exc)
+            return
+        (new,) = set(out) - {'config_version'}
+        if old in mig.TRANSFORMS:
+            axis = {**axis, 'values': [mig.TRANSFORMS[old](v) for v in axis['values']]}
+        assert repr(out[new]) == repr(axis)
+
+    check()
