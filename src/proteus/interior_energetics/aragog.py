@@ -3291,14 +3291,8 @@ class AragogRunner:
             'lid_F_diff': F_int - hf_row['F_atm'] if surface_bc_mode == 'flux' else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
-            # In flux mode Aragog is driven by F_atm, so its integrated
-            # surface flux equals the held F_atm, or the step mean of the
-            # flux that follows the surface. In grey_body mode Aragog computes
-            # its own surface flux from emissivity*sigma*(T_surf^4 - T_eqm^4);
-            # report the surface basic-node heat flux it actually integrated
-            # so this column reflects the interior solver rather than the
-            # atmosphere. out.heat_flux is positive-outward (W/m^2), the same
-            # sign convention as F_atm.
+            # positive outward [W m-2]: the held F_atm or the mean of the step in flux mode, the
+            # flux at the surface node in grey_body mode, see _surface_flux_of_step
             'F_int': F_int,
             'M_mantle_liquid': out.M_mantle_liquid,
             'M_mantle_solid': out.M_mantle_solid,

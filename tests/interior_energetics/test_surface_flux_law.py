@@ -7,14 +7,16 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.interior_energetics.surface_flux_law import (
     SURFACE_CHANGE_MAX,
     check_step_heat,
     start_flux_law,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -92,10 +94,11 @@ def test_a_row_without_the_law_starts_with_a_black_body():
     """A resume from a run with the held flux: 4 F_olr / T_surf = 24.6 W/m2/K in series with the
     layer of 200 W/m2/K, from the T_magma of the row."""
     solver = solver_stand_in()
-    assert start_flux_law(solver, row(F_atm_slope=0.0, F_atm_T_magma=0.0), config())
+    before = row(F_atm_slope=0.0, F_atm_T_magma=0.0)
+    assert start_flux_law(solver, before, config())
     slope, T_ref, _, _ = given_to(solver)
     assert slope == pytest.approx(1.0 / (1950.0 / 4.8e4 + 1.0 / 200.0), rel=1e-12)
-    assert 21.0 < slope < 24.0 and T_ref == 2000.0
+    assert 21.0 < slope < 24.0 and T_ref == before['T_magma']
 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
@@ -175,7 +178,13 @@ def test_the_booked_heat_is_the_mean_of_the_law(monkeypatch):
 @settings(max_examples=100, deadline=None)
 @given(x=st.floats(1e-3, 5.0), drop=st.floats(-90.0, 90.0), slope=st.floats(0.0, 700.0))
 def test_every_step_of_a_layer_passes_with_its_own_mean(x, drop, slope):
-    """Cooling, heating, a surface at rest and a slope of 0 all pass with the exact mean."""
+    """Cooling, heating, a surface at rest and a slope of 0 all pass with the exact mean. A mean
+    that is off by 1 % of the change of the flux in the step does not."""
     with pytest.MonkeyPatch.context() as patch:
         solver, mean = cooled(patch, x, drop, slope)
-        assert check_step_heat(solver, mean) is None
+        check_step_heat(solver, mean)
+        error = 0.01 * abs(slope * drop) * -np.expm1(-x) + 1e-5
+        with pytest.raises(RuntimeError, match='not the mean of the law'):
+            check_step_heat(solver, mean - error)
+        with pytest.raises(RuntimeError, match='not the mean of the law'):
+            check_step_heat(solver, mean + error)

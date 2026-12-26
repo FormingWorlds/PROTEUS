@@ -456,7 +456,7 @@ def test_a_flux_that_follows_the_surface_books_the_mean_of_the_step():
     from unittest.mock import patch
 
     out, row = _lid_out_row(lid_weight=0.0), {'F_atm': 15000.0, 'Time': 30000.0}
-    assert _surface_flux_of_step(out, row, 'flux', None, True) == 15000.0
+    assert _surface_flux_of_step(out, row, 'flux', None, True) == row['F_atm']
     with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
         for follows, F_int in ((True, 15500.0), (False, 15000.0)):
             got = AragogRunner._build_helpfile_output(

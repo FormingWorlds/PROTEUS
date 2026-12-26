@@ -6,8 +6,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from scipy.constants import Stefan_Boltzmann
 from scipy.optimize import brentq
 
@@ -17,6 +15,10 @@ from proteus.atmos_clim.flux_slope import (
     first_heat_loss,
     solved_flux_slope,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -97,7 +99,7 @@ def test_a_layer_from_convection_gets_thinner_as_its_flux_rises(monkeypatch, out
     assert slope == pytest.approx(exact, rel=1e-6, abs=1e-6)
     held = solved_flux_slope(atmos, config(), row(d=d), solved(F, T_surf))
     assert held == pytest.approx(0.0 if outer == 0.0 else outer * G / (outer + G), rel=1e-9)
-    if outer == 5000.0:
+    if outer > 4000.0:
         assert held < 0.85 * exact
 
 
@@ -136,12 +138,16 @@ def test_a_surface_without_gas_has_the_slope_of_a_black_body(surface_d):
 )
 def test_the_slope_lies_between_0_and_the_conductance_of_the_layer(share, d, surface_d):
     """A share outside 0 to 1, from the error of the matrix, gives no slope below 0 and none above
-    k/d, or 4/3 k/d where convection sets the layer."""
+    k/d, or 4/3 k/d where convection sets the layer. These are the slopes of the 2 ends."""
     with pytest.MonkeyPatch.context() as patch:
         atmos = column(share, patch, d)
         slope = solved_flux_slope(atmos, config(surface_d), row(d=d), solved())
     largest = K_LAYER / d * (4 / 3 if surface_d == 'convection' else 1.0)
     assert 0.0 <= slope <= largest * (1 + 1e-12)
+    if share <= 0.0:
+        assert slope == pytest.approx(largest, rel=1e-12)
+    if share >= 1.0:
+        assert slope == pytest.approx(0.0, abs=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -172,7 +178,8 @@ def test_the_first_heat_loss_moves_along_the_slope():
     20 K more with 18.4 W/m2/K. Without the law it starts at F_atm."""
     r = {'F_atm': 1.0e4, 'T_magma': 2020.0, 'F_atm_slope': 18.4, 'F_atm_T_magma': 2000.0}
     assert first_heat_loss(r) == pytest.approx(1.0e4 + 368.0, abs=1e-9)
-    assert first_heat_loss({**r, 'F_atm_T_magma': 2020.0}) == 1.0e4
-    assert first_heat_loss({**r, 'F_atm_slope': 0.0}) == 1.0e4
-    assert first_heat_loss({**r, 'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}) == 1.0e4
-    assert first_heat_loss({'F_atm': np.float64(5.0), 'T_magma': 2020.0}) == 5.0
+    assert first_heat_loss({**r, 'F_atm_T_magma': 2020.0}) == r['F_atm']
+    assert first_heat_loss({**r, 'F_atm_slope': 0.0}) == r['F_atm']
+    assert first_heat_loss({**r, 'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}) == r['F_atm']
+    without = {'F_atm': np.float64(5.0), 'T_magma': 2020.0}
+    assert first_heat_loss(without) == without['F_atm']

@@ -127,6 +127,8 @@ def test_the_step_of_a_flux_that_follows_the_surface_takes_changes_in_kelvin(
     rows['F_atm_slope'] = slope
     dt = next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0)
     assert dt == pytest.approx(1.0e3 * (1.6 if grows else 0.8), rel=1e-12)
+    rows.loc[rows.index[-1], 'F_atm'] = 100.0
+    assert next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0) > 1.5e3
 
 
 def test_next_step_uses_static_one_year_when_time_below_two_years():

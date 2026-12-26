@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import pytest
 from helpers import PROTEUS_ROOT
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.config import read_config, structure_config
 from proteus.config._interior import Interior
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
