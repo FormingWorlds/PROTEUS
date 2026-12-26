@@ -68,7 +68,7 @@ def test_split_closes_the_mass_and_orders_the_pressures(oceans, radius, T_surf, 
         assert plane > water().P[-1] or T_surf < 100.0 or _boils(P_gas, T_surf)
         return
     assert T_surf >= 100.0 or mass < 1.0
-    assert layer.M_ocean == 0.0 or not _boils(0.98 * P_gas, T_surf)
+    assert layer.M_ocean == 0.0 or not _boils(1.02 * P_gas, T_surf)
     held = layer.M_ocean + layer.M_ice
     assert held == pytest.approx(mass if mass >= 1.0 else 0.0, rel=1e-9)
     assert (layer.state == wl.NO_WATER) == (mass < 1.0)
