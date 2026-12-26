@@ -88,12 +88,12 @@ print(f"uncertainty of the derived offset: {s0['fO2_shift_uncertainty']:.1e} dex
 The run printed:
 
 ```text
-seed: 1.1511e+21 kg O, 1.1% of it in the atmosphere
-first row: IW-2.054 (start mode), IW-2.000 (fixed offset)
+seed: 1.1510e+21 kg O, 1.1% of it in the atmosphere
+first row: IW-2.055 (start mode), IW-2.000 (fixed offset)
 uncertainty of the derived offset: 1.7e-03 dex
 ```
 
-The fixed-offset run starts at IW$-$2. The start mode starts 0.054 dex below it: its seed is the O of a solve at IW$-$2 and 2173 K, and the first row holds this O at 3712 K.
+The fixed-offset run starts at IW$-$2. The start mode starts 0.055 dex below it: its seed is the O of a solve at IW$-$2 and 2173 K, and the first row holds this O at 3712 K.
 Almost all of this O is dissolved in the melt, mostly as water.
 `fO2_shift_uncertainty` says how far the derived offset can move while the budgets stay inside the solver tolerance; here it is small, so the O budget fixes the offset well.
 
