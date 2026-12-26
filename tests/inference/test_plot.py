@@ -677,19 +677,18 @@ def test_plot_result_correlation_shows_no_composition_for_a_lost_atmosphere(
         case.mkdir(parents=True)
         (case / 'init_coupler.toml').write_text(f'[planet]\nmass_tot = {i + 1.0}\n')
         (case / 'runtime_helpfile.csv').write_text(f'P_surf\tH2O_vmr\n{p_surf}\t0.75\n')
-    axis, mock_plt = MagicMock(), MagicMock()
-    axis.__getitem__.return_value = axis
-    mock_plt.subplots.return_value = (MagicMock(), axis)
-    monkeypatch.setattr(plot_mod, 'plt', mock_plt)
+    (tmp_path / 'plots').mkdir()
+    grids = _record_grids(monkeypatch)
 
     plot_mod.plot_result_correlation(
         pars={'planet.mass_tot': [0.7, 3.0]}, obs={'H2O_vmr': 0.5}, directory=str(tmp_path)
     )
 
-    axis.scatter.assert_called_once()
-    mass, vmr = axis.scatter.call_args.args
-    assert len(mass) == 2
-    assert dict(zip(mass, vmr, strict=True)) == {1.0: 0.0, 2.0: 0.75}
+    axis = grids[0][0, 0]
+    points = axis.collections[0]
+    assert points.get_offsets().tolist() == [[1.0, 0.0], [2.0, 0.75]]
+    for x, y in points.get_offset_transform().transform(points.get_offsets()):
+        assert axis.bbox.contains(x, y)
 
 
 def test_plot_result_correlation_ignores_stray_console_log_file(monkeypatch, tmp_path):

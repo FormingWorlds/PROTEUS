@@ -1401,3 +1401,23 @@ def test_unscored_status_excludes_listed_completions_and_scores_the_rest():
     assert objective_mod.unscored_status(29, []) == objective_mod.CATEGORY_EXCLUDED
     assert objective_mod.unscored_status(11, []) is None
     assert objective_mod.unscored_status(13, [11]) is None
+
+
+@pytest.mark.parametrize('pressure', [0.0, 1e-31, 1e-30])
+def test_get_obs_airless_ratios_and_xuv(tmp_path, pressure):
+    """Only a pressure below the floor clears the composition at both levels."""
+    csv = tmp_path / 'runtime_helpfile.csv'
+    row = {'H2O_vmr_xuv': 0.7, 'C/O_atm': 0.2, 'S/O_atm': 0.1, 'O/H_atm': 13.0}
+    columns = {'P_surf': pressure, 'p_obs': 0.0011, **row}
+    csv.write_text('\t'.join(columns) + '\n' + '\t'.join(map(str, columns.values())) + '\n')
+    expected = dict.fromkeys(row, 0.0) if pressure < 1e-30 else row
+    assert objective_mod.get_obs(csv, ['p_obs', *row]) == {'p_obs': 0.0011, **expected}
+
+
+@pytest.mark.parametrize('column', ['Xe_vmr', 'atm_kg_per_mol', 'C_kg_atm'])
+def test_get_obs_airless_requires_the_requested_column(tmp_path, column):
+    """A missing column is an error even when the surface pressure is zero."""
+    csv = tmp_path / 'runtime_helpfile.csv'
+    csv.write_text('P_surf\tR_int\n0.0\t7.1e6\n')
+    with pytest.raises(KeyError, match=column):
+        objective_mod.get_obs(csv, [column])

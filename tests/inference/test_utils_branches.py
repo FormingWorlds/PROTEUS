@@ -119,9 +119,8 @@ def test_get_obs_returns_observable_subset_under_normal_atmosphere(tmp_path):
 
     result = get_obs(str(csv), observables=['P_surf', 'atm_kg_per_mol', 'H2O_vmr'])
 
-    assert result['P_surf'] == pytest.approx(1.5e7)
-    assert result['atm_kg_per_mol'] == pytest.approx(0.030)
-    assert result['H2O_vmr'] == pytest.approx(0.42)
+    assert result.index.tolist() == ['P_surf', 'atm_kg_per_mol', 'H2O_vmr']
+    assert result.to_numpy() == pytest.approx([1.5e7, 0.030, 0.42])
 
 
 def test_get_obs_reads_a_tab_file_with_an_empty_field_in_place(tmp_path):
