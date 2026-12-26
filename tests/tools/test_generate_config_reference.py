@@ -127,6 +127,8 @@ def test_post_init_cross_field_checks_are_listed(schema, monkeypatch):
         assert by_name[name]['attached_to'] == sorted(entry['paths'])
         assert set(entry['paths']) <= fields
         assert {(stem, c, name) for c in entry['classes']} <= calls
+    listed = {(m, c, n) for (m, n), e in _cs.POST_INIT_CHECKS.items() for c in e['classes']}
+    assert {call for call in calls if call[2].startswith('_check_')} == listed
     pair = by_name['_check_top_cell_dt_rel_dT_pair']['doc']
     assert 'top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT' in pair
     assert 'grey_body' in by_name['_check_aragog_top_cell_dt_limit_surface_bc']['doc']

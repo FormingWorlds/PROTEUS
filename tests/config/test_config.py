@@ -4004,3 +4004,47 @@ def test_dummy_without_oxygen_keys_names_the_fixed_offset(tmp_path):
     assert 'planet.fO2_source = "user_constant"' in str(exc.value)
     path.write_text(text + '[planet]\nfO2_source = "user_constant"\n')
     assert read_config_object(path).planet.fO2_source == 'user_constant'
+
+
+@pytest.mark.parametrize('mode', ['isentropic', 'liquidus_super', 'adiabatic_from_cmb'])
+@pytest.mark.parametrize('module', ['aragog', 'spider', 'dummy', 'boundary'])
+def test_constant_properties_need_a_solver_and_a_start_that_use_them(module, mode):
+    """With constant properties T follows from the entropy by const_T_ref, const_S_ref and
+    const_Cp, so a start entropy from the EOS tables gives another temperature than the one in
+    the config. Only the isentropic start of Aragog and SPIDER loads."""
+    from proteus.config._config import const_properties_need_an_isentropic_start as check
+
+    interior = SimpleNamespace(module=module, const_properties=True)
+    config = SimpleNamespace(
+        interior_energetics=interior, planet=SimpleNamespace(temperature_mode=mode)
+    )
+    if mode == 'isentropic' and module in ('aragog', 'spider'):
+        check(config, None, interior)
+    else:
+        with pytest.raises(ValueError, match=f'const_properties = true .*{module}.*{mode}'):
+            check(config, None, interior)
+    interior.const_properties = False
+    check(config, None, interior)
+
+
+def test_a_config_file_with_constant_properties_and_a_table_start_is_refused(tmp_path):
+    """The check runs when a file loads, also for the default start of the mantle."""
+    text = f'''config_version = "{CURRENT_CONFIG_VERSION}"
+[planet]
+    fO2_source = "user_constant"
+    temperature_mode = "isentropic"
+[interior_struct]
+    module = "dummy"
+    melting_dir = "Monteux-600"
+[interior_energetics]
+    module = "aragog"
+    const_properties = true
+[outgas]
+    module = "dummy"
+'''
+    path = tmp_path / 'const.toml'
+    path.write_text(text)
+    assert read_config_object(path).interior_energetics.const_properties is True
+    path.write_text(text.replace('    temperature_mode = "isentropic"\n', ''))
+    with pytest.raises(ValueError, match='const_properties = true .*liquidus_super'):
+        read_config_object(path)

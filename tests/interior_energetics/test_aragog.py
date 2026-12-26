@@ -2550,11 +2550,14 @@ def test_the_solver_is_pointed_at_the_current_tables_before_each_solve(tmp_path)
 
 @pytest.mark.unit
 @pytest.mark.parametrize('const', [True, False])
-def test_const_properties_use_no_table_in_the_solve_or_the_start_check(const, tmp_path):
+def test_const_properties_use_no_table_in_the_solve_or_the_start_check(
+    const, tmp_path, monkeypatch
+):
     """The JAX right-hand side and the PALEOS start check read tables that a run with
     constant properties does not have, so both are left out there and only there."""
     from proteus.interior_energetics.aragog import AragogRunner
 
+    monkeypatch.delenv('PROTEUS_CI_NIGHTLY', raising=False)  # it makes the read error fatal
     config = _jax_factory_config()
     config.interior_energetics.const_properties = const
     solver = MagicMock()
@@ -2567,7 +2570,7 @@ def test_const_properties_use_no_table_in_the_solve_or_the_start_check(const, tm
         AragogRunner._maybe_install_jax_cvode_factory(config, interior_o)
         AragogRunner._verify_entropy_ic(config, interior_o, str(tmp_path))
     assert jax_eos.call_count == start_check.call_count == (0 if const else 1)
-    assert solver.set_jax_cvode_factory.called is (not const)
+    assert len(solver.mock_calls) == (0 if const else 1)
 
 
 @pytest.mark.unit

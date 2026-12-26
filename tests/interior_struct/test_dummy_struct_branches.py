@@ -381,9 +381,9 @@ def test_solve_dummy_structure_clamps_core_radius_when_it_exceeds_planet_radius(
     assert hf_row['R_int'] > 0.0
 
 
-def test_solve_dummy_structure_derives_the_core_density(tmp_path):
+def test_solve_dummy_structure_derives_the_core_density(tmp_path, caplog):
     """The dummy structure takes the core density from M_core and R_core, so a number in the
-    config changes nothing."""
+    config changes nothing, and the warning at load is not repeated here."""
     from proteus.interior_struct.dummy import solve_dummy_structure
 
     rows = {}
@@ -396,6 +396,7 @@ def test_solve_dummy_structure_derives_the_core_density(tmp_path):
     volume = 4 / 3 * np.pi * row['R_core'] ** 3
     assert row['core_density'] == pytest.approx(row['M_core'] / volume, rel=1e-12)
     assert abs(row['core_density'] - 5000.0) > 1000.0
+    assert 'core_density' not in caplog.text
 
 
 @pytest.mark.physics_invariant

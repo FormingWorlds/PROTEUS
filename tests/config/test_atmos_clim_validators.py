@@ -241,7 +241,9 @@ def test_shared_cloud_alpha_is_refused_above_zero(module):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('bad', [-0.1, 1.5, float('nan'), float('inf'), True, '0.5', None])
+@pytest.mark.parametrize(
+    'bad', [-0.1, 1.5, float('nan'), float('inf'), True, False, '0.5', None]
+)
 def test_shared_cloud_alpha_refuses_other_values(bad):
     """Values outside [0, 1], not-a-number and wrong types do not load."""
     with pytest.raises((ValueError, TypeError)):
