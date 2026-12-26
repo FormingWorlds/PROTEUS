@@ -299,6 +299,34 @@ def test_check_escape_not_triggered_when_pressure_high(patch_statusfile):
     assert patch_statusfile == []
 
 
+@pytest.mark.parametrize(
+    'check, satellite, spin',
+    [
+        (terminate._check_separation, False, False),
+        (terminate._check_spinrate, False, True),
+        (terminate._check_satellite_separation, True, False),
+        (terminate._check_satellite_spinrate, True, True),
+    ],
+)
+def test_disintegration_log_reports_the_stop_threshold(check, satellite, spin, caplog):
+    """The logged threshold includes the offset at which the run stops."""
+    cfg = _cfg()
+    criteria = cfg.params.stop.disint_sat if satellite else cfg.params.stop.disint
+    criteria.offset_roche = 2.0
+    criteria.offset_spin = 3.0
+    suffix = '_sat' if satellite else ''
+    h = _handler(cfg)
+    value, limit, unit = (
+        ('axial_period', 'breakup_period', 's') if spin else ('separation', 'roche_limit', 'm')
+    )
+    h.hf_row[limit + suffix] = 5.0
+    threshold = 8.0 if spin else 7.0
+    h.hf_row[value + suffix] = threshold
+    with caplog.at_level('DEBUG', logger=terminate.log.name):
+        assert check(h) is True
+    assert any(msg.endswith(f', {threshold:.3e}  {unit}') for msg in caplog.messages)
+
+
 @pytest.mark.unit
 def test_check_separation_triggers_roche_limit(patch_statusfile):
     """Disintegration: separation below Roche limit exits with status 16."""
