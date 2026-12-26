@@ -21,7 +21,7 @@ With `atmos_clim.surface_d = "convection"`, PROTEUS derives the thickness of the
 ![Layer thickness against heat loss for 3 melt viscosities, code and solved flux law](../../assets/validation/atmos_clim_surface_layer_closed_form.svg#only-light){ width="80%" }
 ![Layer thickness against heat loss for 3 melt viscosities, code and solved flux law](../../assets/validation/atmos_clim_surface_layer_closed_form_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the heat loss and the y-axis the layer thickness, both on log scales, at a gravity of 10 m s$^{-2}$. Each line is the code for one viscosity. The circles are the solved flux law at the 4 tested fluxes. A pass means that the circles lie on the lines; the tolerance is far too small to see. The 12 states with a gravity of 23 m s$^{-2}$ are tested but not drawn.
+**How to read the plot.** The x-axis is the heat loss in W m$^{-2}$ and the y-axis the layer thickness in mm, both on log scales, at a gravity of 10 m s$^{-2}$. Each line is the code for one viscosity. The circles are the solved flux law at the 4 tested fluxes. A pass means that the circles lie on the lines; the tolerance is far too small to see. The 12 states with a gravity of 23 m s$^{-2}$ are tested but not drawn.
 
 ??? info "Test details"
     - Reference: Solomatov (2015), Eqs. 19 and 20.
@@ -42,7 +42,7 @@ With `atmos_clim.surface_d = "convection"`, PROTEUS derives the thickness of the
 ![Heat loss and surface temperature against magma temperature, layer law and Solomatov (2015)](../../assets/validation/atmos_clim_surface_layer_solomatov2015.svg#only-light){ width="100%" }
 ![Heat loss and surface temperature against magma temperature, layer law and Solomatov (2015)](../../assets/validation/atmos_clim_surface_layer_solomatov2015_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The x-axis of both panels is the magma temperature. The left y-axis is the heat loss, the right one the surface temperature. The points are the published curve, and the solid line is the code. The dashed line is a layer of fixed thickness that agrees with the paper at 2000 K. A pass means that the solid line misses no point by more than 5 % on the left and 5 K on the right. The largest differences are 0.9 % and 0.8 K. The test also asserts that the heat loss of the dashed line is wrong by more than 5 % in at least one place; the largest difference is 11 %.
+**How to read the plot.** The x-axis of both panels is the magma temperature in K. The left y-axis is the heat loss in MW m$^{-2}$, the right one the surface temperature in K. The points are the published curve, and the solid line is the code. The dashed line is a layer of fixed thickness that agrees with the paper at 2000 K. A pass means that the solid line misses no point by more than 5 % on the left and 5 K on the right. The largest differences are 0.9 % and 0.8 K. The test also asserts that the heat loss of the dashed line is wrong by more than 5 % in at least one place; the largest difference is 11 %.
 
 **Known limit.** The paper does not print the conductivity of its figure. The test takes a product of conductivity and density of 6000 W kg m$^{-4}$ K$^{-1}$, which we fitted to this figure. So the case checks how the heat loss changes with temperature, not the coefficient 0.089 on its own.
 
@@ -65,7 +65,7 @@ With `atmos_clim.surface_d = "convection"`, PROTEUS derives the thickness of the
 ![Heat loss against magma temperature for 3 viscosities, without gas and below steam](../../assets/validation/atmos_clim_surface_layer_solomatov1993.svg#only-light){ width="100%" }
 ![Heat loss against magma temperature for 3 viscosities, without gas and below steam](../../assets/validation/atmos_clim_surface_layer_solomatov1993_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The x-axis is the magma temperature and the y-axis the heat loss on a log scale; the 2 panels have different scales. Each colour is one viscosity. The lines are the code and the circles the published curves, with every second reading drawn. A pass means that no line misses its circles by more than 5 %. The largest difference is 2.9 %. The test also asserts that a melt of 1 Pa s loses more than 3 times the heat of each 10,000 Pa s curve in at least one place.
+**How to read the plot.** The x-axis is the magma temperature in K and the y-axis the heat loss in kW m$^{-2}$ on a log scale; the 2 panels have different scales. Each colour is one viscosity. The lines are the code. The circles are every second reading of the published curves; the test compares all 78. A pass means that no line misses a reading by more than 5 %. The largest difference is 2.9 %. The test also asserts that a melt of 1 Pa s loses more than 3 times the heat of each 10,000 Pa s curve in at least one place.
 
 **Known limit.** The paper uses effective properties of a melt with crystals: an expansivity of 10$^{-3}$ K$^{-1}$ and a heat capacity of 10$^4$ J kg$^{-1}$ K$^{-1}$. The test takes these values, and the same fitted product of conductivity and density as the case above.
 
@@ -77,7 +77,7 @@ With `atmos_clim.surface_d = "convection"`, PROTEUS derives the thickness of the
 
 ## Temperature drop of a bare surface
 
-**Why this check exists.** The 2 cases above solve the surface balance in the test. This case uses the functions of a run: `update_surface_skin` and the flux of the dummy atmosphere. A thickness that follows another flux than the one of the step before gives another power.
+**Why this check exists.** The 2 cases above solve the surface balance in the test. This case uses the functions of a run: `update_surface_skin` and the flux of the dummy atmosphere. A layer that depends on the heat loss in another way gives another power.
 
 **What it tests.** The magma temperature is 1500 to 3500 K, with no gas and no star light. After 40 coupling steps the drop from the magma to the surface must grow with the cube of the surface temperature.
 
@@ -88,9 +88,9 @@ With `atmos_clim.surface_d = "convection"`, PROTEUS derives the thickness of the
 ![Temperature drop against surface temperature, code and the fit of Bower et al. (2018)](../../assets/validation/atmos_clim_surface_layer_bare_surface.svg#only-light){ width="80%" }
 ![Temperature drop against surface temperature, code and the fit of Bower et al. (2018)](../../assets/validation/atmos_clim_surface_layer_bare_surface_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the surface temperature and the y-axis the temperature drop. The points are the code at 0.1 Pa s and $k$ = 2 W m$^{-1}$ K$^{-1}$. The dashed line is the published fit with $b$ = 10$^{-7}$ K$^{-2}$. The points do not lie on the line: their $b$ is 1.6 times larger. A pass means that the points follow a cube, and that $b$ is within a factor of 2 of the paper.
+**How to read the plot.** The x-axis is the surface temperature and the y-axis the temperature drop, both in K. The points are the code at 0.1 Pa s and $k$ = 2 W m$^{-1}$ K$^{-1}$. The dashed line is the published fit with $b$ = 10$^{-7}$ K$^{-2}$. The points do not lie on the line: their $b$ is 1.6 times larger. A pass means that the points follow a cube, and that $b$ is within a factor of 2 of the paper.
 
-**Known limit.** This is a weak check of the size of the drop. The paper gives $b$ with 1 digit, for a conductivity of 4 W m$^{-1}$ K$^{-1}$ and a melt of 100 Pa s. With these 2 values the law gives a $b$ of 6.4 $\times$ 10$^{-7}$ K$^{-2}$, 6 times the value of the paper. So the case confirms the cube, and the size only for a melt of about 0.1 Pa s.
+**Known limit.** The case tests the settled state, so it does not show which step the heat loss came from; `tests/integration/test_integration_surface_layer.py` tests that. It is also a weak check of the size of the drop. The paper gives $b$ with 1 digit, for a conductivity of 4 W m$^{-1}$ K$^{-1}$ and a melt of 100 Pa s. With these 2 values the law gives a $b$ of 6.4 $\times$ 10$^{-7}$ K$^{-2}$, 6 times the value of the paper. So the case confirms the cube, and the size only for a melt of about 0.1 Pa s.
 
 ??? info "Test details"
     - Reference: Bower et al. (2018), Eq. 18 and Table 2.

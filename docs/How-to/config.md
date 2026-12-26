@@ -69,7 +69,7 @@ stays `"none"`.
 | `outgas.lid_seal.delta_open` | `0.5 * delta_close` | `outgas.lid_seal.delta_close` |
 | `outgas.lid_seal.phi_open` | `phi_close + 0.05` | `outgas.lid_seal.phi_close` |
 
-The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. At the start of a run from a file with `"none"` for any of them, PROTEUS logs one warning with the values it takes.
+The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. At the start of a run from a file with `"none"` for any of them, PROTEUS logs one warning with the values it takes. An unset `lid_delta_on` with a skin from saturation or convection has no value, so it is not in this warning and not in `init_coupler.toml`.
 
 If you start a new run from a copy of `init_coupler.toml` and change a setting in the last column, remove the settings that follow it. Otherwise they keep the values of the earlier run, or PROTEUS refuses the file: `escape.reservoir = "pxuv"`, for example, needs the dispatcher.
 

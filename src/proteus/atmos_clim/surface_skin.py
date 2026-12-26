@@ -96,13 +96,12 @@ def convective_layer_thickness(
     heat_capacity: float = SURFACE_MELT_HEAT_CAPACITY,
     expansivity: float = SURFACE_MELT_EXPANSIVITY,
 ) -> float:
-    r"""Thickness of the thermal boundary layer on top of a convecting magma ocean.
+    """Thickness of the thermal boundary layer on top of a convecting magma ocean.
 
     A magma ocean of depth D convects the flux F = C k dT / D Ra^(1/3), with the Rayleigh
     number Ra = alpha g dT D^3 rho^2 cp / (eta k) and the temperature drop dT over the layer.
     D cancels. The layer conducts the same flux, F = k dT / d, so
-
-    .. math:: d = \left(\frac{\eta k^2}{C^3 \rho^2 c_p \alpha g F}\right)^{1/4}.
+    d = [eta k^2 / (C^3 rho^2 cp alpha g F)]^(1/4).
 
     Solomatov (2015), Treatise on Geophysics 9, eqs. 19 and 20,
     doi:10.1016/B978-0-444-53802-4.00155-X; Solomatov and Stevenson (1993), eq. 41,
@@ -159,7 +158,7 @@ def update_surface_skin(config: Config, hf_row: dict) -> str:
     This is the only writer of the two columns, which every atmosphere module reads.
     Numeric config values are written as they are. With 'convection' the thickness
     follows from the heat loss ``F_atm`` that the row holds from the step before, see
-    :func:`convective_layer_thickness`. With 'saturation' the condensate
+    ``convective_layer_thickness``. With 'saturation' the condensate
     layers are stacked in series, d = sum(d_i) and k = d / sum(d_i / k_i), and a stack
     with a resistance d / k below SKIN_RESISTANCE_MIN writes zeros (a fixed surface).
 

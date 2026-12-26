@@ -53,18 +53,32 @@ PROTEUS computes $d$ once per iteration, after the interior and the outgassing a
 
 An old flux gives a slightly wrong thickness, but the error dies out fast. A flux that is wrong by a factor $x$ gives a new flux that is wrong by less than $x^{1/4}$, as long as a hotter surface loses more heat. For a planet without gas at 2000 K and a first guess that is 270 times too small, the layer is 4.1, 1.26 and 1.04 times its final value in the first 3 iterations.
 
-After a converged atmosphere step PROTEUS compares `F_atm` with the flux that the layer conducts. AGNI accepts a small flux imbalance at each of its levels. When the 2 fluxes differ by more than these imbalances can add up to, the run stops with an error. With the default settings this limit is 5.7 % at 10$^5$ W m$^{-2}$ and 9.5 W m$^{-2}$ at a heat loss near 0. The check leaves out JANUS, which has no such rule, and each step in which `planet.prevent_warming` replaced a negative `F_atm`.
+### How does PROTEUS check the flux?
+
+After each converged atmosphere step, PROTEUS compares the flux that the layer conducts with the flux that the atmosphere solved at its bottom. The atmosphere module gives the largest difference that its own solver accepts, and a larger one stops the run. For the AGNI solver of an opaque atmosphere with the default settings this is 300 W m$^{-2}$, or 0.3 %, at a flux of 10$^5$ W m$^{-2}$, and 0.5 W m$^{-2}$ at a flux near 0. JANUS gives no such limit, so its steps are not checked.
 
 ## Limits
 
-- **Small or negative heat loss.** The law has no value for a planet that gains heat. The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
+- **Small heat loss.** The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
+- **Heat gain.** The law describes a surface that cools. For a planet that gains heat, PROTEUS keeps the layer of a loss of 100 W m$^{-2}$. This thickness is an assumption, not a result of the law. It matters for a strong gain: under star light of 2 MW m$^{-2}$, the surface of a magma of 1800 K without gas is 620 K hotter than the magma.
+- **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid.
+- **Giant impacts.** The first iteration after an impact still has the small flux from before it, so its layer is too thick and its surface too cold. The next iterations remove this.
+
+### How uncertain is the thickness?
+
 - **Conductivity.** This is the least certain constant. With $k$ = 4 in place of 2 W m$^{-1}$ K$^{-1}$, the layer is 1.41 times thicker and the temperature drop is 0.71 times as large.
 - **Coefficient.** Katsaros et al. (1977)[^cite-katsaros1977] measured 0.156 in water that cools by evaporation. The layer is then 0.66 times as thick.
 - **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants. A corrected entropy of the melt gives a layer that is 6 to 13 % thicker.
 - **Composition.** The constants are those of MgSiO$_3$, not of mantle rock.
-- **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid.
-- **Giant impacts.** The first iteration after an impact still has the small flux from before it, so its layer is too thick and its surface too cold. The next iterations remove this.
-- **Refused settings.** PROTEUS refuses `"convection"` at load with `surf_state` other than `"skin"`, with `atmos_clim.dummy.fixed_flux` above 0, and with 3 settings of the interior. Under the Aragog lid (`interior_energetics.aragog.lid_mush_base`), `F_atm` is the mean over the lid and the open melt, and the law needs the flux of the open melt. With `interior_energetics.param_utbl` the interior already takes the drop over this layer. With `interior_energetics.const_properties` the interior uses another viscosity, `const_log10visc`.
+
+### Which settings does PROTEUS refuse?
+
+With `surface_d = "convection"`, a config with one of these settings does not load:
+
+- `atmos_clim.surf_state` other than `"skin"`, or `atmos_clim.dummy.fixed_flux` above 0: the atmosphere then solves no balance with the layer.
+- `interior_energetics.aragog.lid_mush_base = true`: `F_atm` is then the mean over the lid and the open melt, and the law needs the flux of the open melt.
+- `interior_energetics.param_utbl = true` in Aragog or SPIDER: the interior already takes the drop over this layer.
+- `interior_energetics.const_properties = true` in Aragog or SPIDER: the interior then uses another viscosity, `const_log10visc`.
 
 To compare the 2 choices on one planet, follow the tutorial [Surface layer from convection](../Tutorials/surface_layer.md). The settings are in the [atmosphere reference](../Reference/config/atmosphere.md).
 

@@ -100,7 +100,8 @@ law 3.6352 mm, output 3.6352 mm
 import numpy as np
 
 for melt in (0.9, 0.5, 0.1):
-    t = [np.interp(-melt, -run['Phi_global'], run['Time']) for run in (fixed, layer)]
+    # nan when a planet does not reach this melt fraction
+    t = [np.interp(-melt, -run['Phi_global'], run['Time'], right=np.nan) for run in (fixed, layer)]
     print(f'{100 * melt:.0f} % melt: fixed {t[0] / 1e3:.1f} kyr, convection {t[1] / 1e3:.1f} kyr')
 ```
 
@@ -135,15 +136,17 @@ Change one setting at a time in Step 1 and run the steps again:
 
 - Set `melt_log10visc` to 2, its default, and run again. PROTEUS now warns that 100 Pa s is far stiffer than a hot melt. The layer is $1000^{1/4}$ = 5.6 times thicker at the same heat loss, and thicker than 1 cm.
 - Set `atmos_clim.surface_convection_coefficient` to 0.156, the value measured in cooled water. The layer is 0.66 times as thick at the same heat loss.
-- Set `atmos_clim.dummy.gamma` to 0.9 for a more opaque atmosphere. Compare the cooling times of the 2 layers again.
+- Set `atmos_clim.dummy.gamma` to 0.7 for a more opaque atmosphere. The heat loss is smaller, so the layer matters less: the planet with the thinner layer reaches 90 % melt 8 % earlier, not 33 % earlier as in Step 5.
 
 ## Add another law
 
-The law is one function, so another one needs 4 changes:
+The law is one function, but the settings and the flux check also use the name `"convection"`. For another law:
 
 1. Write a function that returns the thickness in metres, next to `convective_layer_thickness` in `src/proteus/atmos_clim/surface_skin.py`.
 2. Allow its name for `surface_d` in `valid_surface_skin` in `src/proteus/config/_atmos_clim.py`.
-3. Call it in `update_surface_skin`, which writes the thickness and the conductivity into the output row.
-4. Test it against a published result, as the [validation page](../Validation/atmos_clim/surface_layer.md) does.
+3. Search for `'convection'` in `src/proteus/config/_config.py`, and decide for each rule there if it holds for your law too.
+4. Call your function in `update_surface_skin`, which writes the thickness and the conductivity into the output row.
+5. Add the name to the flux check at the end of `run_atmosphere` in `src/proteus/atmos_clim/wrapper.py`.
+6. Test the law against a published result, as the [validation page](../Validation/atmos_clim/surface_layer.md) does.
 
 The [API reference](../Reference/api/atmos_clim_surface_skin.md) lists the inputs and units of these functions.
