@@ -2385,26 +2385,35 @@ def test_the_default_melt_viscosity_warns_once_with_a_convection_skin(caplog):
     assert sum('100 Pa s' in r.getMessage() for r in caplog.records) == 1
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize('interior', ['aragog', 'spider'])
+@pytest.mark.parametrize('interior', ['aragog', 'spider', 'dummy'])
 @pytest.mark.parametrize('switch', ['param_utbl', 'const_properties'])
 def test_convection_skin_needs_an_interior_with_the_same_melt_and_no_own_layer(
-    interior, switch
+    interior, switch, config_minimal, caplog
 ):
     """param_utbl takes the drop over the same layer inside the interior, and const_properties
     gives the interior const_log10visc in place of melt_log10visc, so the loader refuses each
-    with surface_d = 'convection'; both load with a skin of 1 cm."""
+    with surface_d = 'convection', without the warning on the viscosity. The dummy interior
+    reads neither, and both load with a skin of 1 cm."""
     from proteus.config import read_config, structure_config
 
+    base = read_config(config_minimal)
+
     def load(surface_d, value):
-        raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
-        raw['atmos_clim'] = {'surface_d': surface_d}
-        raw['interior_energetics'] = {'module': interior, switch: value}
+        energetics = {'module': interior, switch: value}
+        raw = {
+            **base,
+            'atmos_clim': {'surface_d': surface_d},
+            'interior_energetics': energetics,
+        }
         return structure_config(raw, 'case.toml')
 
-    with pytest.raises(ValueError, match="surface_d = 'convection'") as excinfo:
-        load('convection', True)
-    assert switch in str(excinfo.value)
+    if interior == 'dummy':
+        assert getattr(load('convection', True).interior_energetics, switch) is True
+    else:
+        with pytest.raises(ValueError, match="surface_d = 'convection'") as excinfo:
+            load('convection', True)
+        assert switch in str(excinfo.value)
+        assert '100 Pa s' not in caplog.text
     assert load('convection', False).atmos_clim.surface_d == 'convection'
     assert getattr(load(0.01, True).interior_energetics, switch) is True
 

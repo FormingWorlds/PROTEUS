@@ -49,13 +49,15 @@ def test_the_layer_of_each_row_follows_the_heat_loss_of_the_row_before(tmp_path)
     helpfile = tmp_path / 'run' / 'runtime_helpfile.csv'
     lines = helpfile.read_text().splitlines()
     values = lines[-1].split()
-    values[lines[0].split().index('F_atm')] = f'{2.0 * first["F_atm"].iloc[-1]:.10e}'
-    helpfile.write_text('\n'.join([*lines[:-1], '\t'.join(values)]) + '\n')
+    doubled_flux = 2.0 * first['F_atm'].iloc[-1]  # W m-2
+    values[lines[0].split().index('F_atm')] = f'{doubled_flux:.10e}'
+    lines[-1] = '\t'.join(values)
+    helpfile.write_text('\n'.join(lines) + '\n')
     rows = _leg(tmp_path / 'run', 24, resume=True)
     assert len(rows) > len(first) + 5 > 15
 
     F = rows['F_atm'].to_numpy()
-    assert F[last] == pytest.approx(2.0 * first['F_atm'].iloc[-1], rel=1e-9)
+    assert F[last] == pytest.approx(doubled_flux, rel=1e-9)
     before = np.concatenate([[Stefan_Boltzmann * 4000.0**4], F[:-1]])
     scale = 0.1 * CONDUCTIVITY**2 / (0.089**3 * 2400.0**2 * 2400.0 * 7e-5)
     expected = (scale / (rows['gravity'].to_numpy() * before)) ** 0.25  # m

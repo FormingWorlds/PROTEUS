@@ -12,14 +12,13 @@ Source under test: ``src/proteus/atmos_clim/surface_skin.py``. Invariants checke
 - with ``surface_d = 'convection'`` the layer carries the heat loss of a melt that convects
   with Nu = C Ra^(1/3), for the closed form and 7 published cooling curves;
 - the layer reads the melt viscosity of Aragog and the heat loss of the last row, and a
-  converged row whose skin does not carry ``F_atm`` stops the run.
+  skin that does not carry the flux of the atmosphere solve stops the run.
 """
 
 from __future__ import annotations
 
 import logging
 import math
-import os
 from functools import partial
 from itertools import product
 from types import SimpleNamespace
@@ -31,7 +30,7 @@ from helpers import PROTEUS_ROOT
 from scipy.constants import Stefan_Boltzmann
 from scipy.optimize import brentq
 
-from proteus.atmos_clim.dummy import net_flux
+from proteus.atmos_clim.dummy import RunDummyAtm, net_flux
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
     assert_skin_carries_flux,
@@ -46,6 +45,7 @@ from proteus.utils.constants import (
     SKIN_RESISTANCE_MIN,
     condensate_conductivity,
     condensate_density,
+    const_sigma,
 )
 from proteus.utils.helper import ReadStatus
 
@@ -57,7 +57,7 @@ R_MERCURY = 2.4397e6  # m
 @pytest.fixture
 def dirs(tmp_path):
     """Directories of a run whose status file is in ``tmp_path``."""
-    return {'output': str(tmp_path)}
+    return {'output': tmp_path}
 
 
 def _saturation_config():
@@ -452,6 +452,7 @@ def test_cooling_of_a_molten_surface_follows_solomatov_2015(validation_plot):
     body over melt of 0.1 Pa s, for potential temperatures of 1500 to 2500 K, within 5 %
     and 5 K. A layer of fixed thickness that fits at 2000 K misses by more than 5 %."""
     fig4 = _readings('solomatov2015_fig4.csv')
+    np.testing.assert_array_equal(fig4['T_pot_K'], np.arange(1500, 2501, 50))
     # The 2 readings of each point agree
     np.testing.assert_allclose(fig4['F1_MW_m2'], fig4['F2_MW_m2'], rtol=0.004)
     np.testing.assert_allclose(fig4['T_surf1_K'], fig4['T_surf2_K'], rtol=0, atol=0.6)
@@ -495,6 +496,7 @@ def test_cooling_through_steam_follows_solomatov_and_stevenson_1993(validation_p
     1, 100 and 1e4 Pa s, within 5 %. The layer of 1 Pa s loses more than 3 times the heat of
     the 1e4 Pa s curves, so the figure tests the power of the viscosity."""
     fig1a = _readings('solomatov1993_fig1a.csv')
+    assert fig1a.groupby('atmosphere').size().to_dict() == {'black': 57, 'steam': 21}
     np.testing.assert_allclose(fig1a['F1_W_m2'], fig1a['F2_W_m2'], rtol=0.02)  # 2 readings
     fig1a['F'] = np.sqrt(fig1a['F1_W_m2'] * fig1a['F2_W_m2'])
     emitted = {'black': _black_body, 'steam': _steam}
@@ -529,11 +531,11 @@ def test_cooling_through_steam_follows_solomatov_and_stevenson_1993(validation_p
     validation_plot(figure, 'atmos_clim_surface_layer_solomatov1993')
 
 
-def _convection_config(module='agni', prevent_warming=False, **atmos):
+def _convection_config(*, prevent_warming=False, **atmos):
     """Config with the thickness of the skin from convection over a melt of 0.1 Pa s."""
     return SimpleNamespace(
-        atmos_clim=AtmosClim(module=module, rayleigh=False, surface_d='convection', **atmos),
-        interior_energetics=SimpleNamespace(module='aragog', melt_log10visc=-1.0),
+        atmos_clim=AtmosClim(rayleigh=False, surface_d='convection', **atmos),
+        interior_energetics=SimpleNamespace(melt_log10visc=-1.0),
         planet=SimpleNamespace(prevent_warming=prevent_warming),
     )
 
@@ -549,7 +551,7 @@ def _grey_steps(dirs, T_magma, F_guess=None, F_ins=0.0):
     config.atmos_clim.surf_greyalbedo = 0.0
     config.orbit = SimpleNamespace(s0_factor=1.0, zenith_angle=0.0)
     row = _hf_row()
-    row.update(gravity=10.0, F_ins=F_ins, albedo_pl=0.0, T_magma=T_magma, atm_converged=1.0)
+    row.update(gravity=10.0, F_ins=F_ins, albedo_pl=0.0, T_magma=T_magma)
     row['F_atm'] = _black_body(T_magma) if F_guess is None else F_guess
     rows = []
     for _ in range(40):
@@ -559,7 +561,7 @@ def _grey_steps(dirs, T_magma, F_guess=None, F_ins=0.0):
             lambda T: G * (T_magma - T) - net_flux(config, row, T), 100.0, 6000.0, xtol=1e-10
         )
         row['F_atm'] = net_flux(config, row, row['T_surf'])
-        assert_skin_carries_flux(dirs, config, row)
+        assert_skin_carries_flux(dirs, row, row['F_atm'], 1e-5)
         rows.append(dict(row))
     return rows
 
@@ -701,101 +703,118 @@ def test_layer_thickness_is_finite_and_falls_with_the_heat_loss():
     assert np.max(F * (free - held) / 2.0) == pytest.approx(0.98, abs=0.01)  # K
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('name', 'bad'),
+    'bad',
     [
-        ('flux', math.nan),
-        ('flux', math.inf),
-        ('flux', -math.inf),
-        ('viscosity', math.nan),
-        ('viscosity', 0.0),
-        ('viscosity', math.inf),
-        ('gravity', math.nan),
-        ('gravity', -9.81),
+        *({'flux': x} for x in (math.nan, math.inf, -math.inf)),
+        *({'viscosity': x} for x in (math.nan, math.inf, 0.0, -0.1)),
+        *({'gravity': x} for x in (math.nan, -9.81)),
+        {'conductivity': -2.0},
+        {'density': -2400.0},
+        {'gravity': -9.81, 'expansivity': -7e-5},
+        {'coefficient': -0.089, 'heat_capacity': -2400.0},
     ],
+    ids=str,
 )
-def test_a_state_without_a_layer_stops_the_run(name, bad):
-    """A heat loss, viscosity or gravity that gives no finite thickness above 0 raises, and the
-    message holds the 3 inputs, so the row never carries a NaN or complex thickness."""
+def test_a_state_without_a_layer_stops_the_run(bad):
+    """An input that gives no finite thickness above 0 raises, also where 2 wrong signs or an
+    even power cancel, and the message holds the heat loss, the viscosity and the gravity."""
     with pytest.raises(RuntimeError, match='surface layer') as excinfo:
-        _thickness(**{name: bad})
-    assert f'{bad:.6g} ' in str(excinfo.value)
+        _thickness(**bad)
+    for name in {'flux', 'viscosity', 'gravity'} & set(bad):
+        assert f'{bad[name]:.6g} ' in str(excinfo.value)
+    assert _thickness() > 0.0
 
 
-def _solved_row(config, F_atm=1.0e5, miss=0.0, converged=1.0):
+def _solved_row(F_atm=1.0e5, miss=0.0, conductivity=3.7):
     """Row after an atmosphere solve whose skin carries ``F_atm`` plus ``miss`` [W m-2]."""
-    row = _hf_row()
-    row.update(F_atm=F_atm, gravity=10.0, T_magma=2500.0, atm_converged=converged)
-    update_surface_skin(config, row)
-    G = row['boundary_layer_conductivity'] / row['boundary_layer_thickness']
+    row = {'T_magma': 2500.0, 'boundary_layer_conductivity': conductivity}
+    row['boundary_layer_thickness'] = _thickness(flux=F_atm, conductivity=conductivity)
+    G = conductivity / row['boundary_layer_thickness']
     row['T_surf'] = row['T_magma'] - (F_atm + miss) / G
     return row
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('levels', [20, 50])
 @pytest.mark.parametrize('sign', [-1.0, 1.0])
+@pytest.mark.parametrize('conductivity', [2.0, 3.7])
 @pytest.mark.parametrize('F_atm', [-20.0, 0.0, 300.0, 1.0e5])
-def test_a_converged_row_whose_skin_misses_the_flux_stops_the_run(dirs, F_atm, sign, levels):
-    """The skin carries F_atm to the largest single residual that AGNI accepts: (levels + 1)^(3/4)
-    times atol + rtol times the flux scale of its solve, here 1.1 F_atm; status 22 on a miss."""
-    config = _convection_config(num_levels=levels)
-    scale = 1.1 * abs(F_atm)
-    limit = (levels + 1) ** 0.75 * (0.5 + 3e-3 * scale)
-    accepted = _solved_row(config, F_atm, sign * 0.995 * limit)
-    assert assert_skin_carries_flux(dirs, config, accepted, scale) is None
-    assert not os.path.exists(os.path.join(dirs['output'], 'status'))
-    with pytest.raises(RuntimeError, match='does not carry F_atm') as excinfo:
-        row = _solved_row(config, F_atm, sign * 1.005 * limit)
-        assert_skin_carries_flux(dirs, config, row, scale)
+def test_a_skin_that_misses_the_flux_stops_the_run(dirs, F_atm, conductivity, sign):
+    """The skin carries the flux of the atmosphere solve to within the limit of that solve,
+    here 40 W m-2, at each conductivity; a larger difference stops the run with status 22."""
+    accepted = _solved_row(F_atm, sign * 0.995 * 40.0, conductivity)
+    assert assert_skin_carries_flux(dirs, accepted, F_atm, 40.0) is None
+    assert not (dirs['output'] / 'status').exists()
+    with pytest.raises(RuntimeError, match='does not carry') as excinfo:
+        row = _solved_row(F_atm, sign * 1.005 * 40.0, conductivity)
+        assert_skin_carries_flux(dirs, row, F_atm, 40.0)
     assert f'{F_atm:.6g}' in str(excinfo.value)
     assert ReadStatus(dirs['output']) == 22
-
-
-@pytest.mark.physics_invariant
-def test_a_large_flux_through_the_skin_does_not_widen_its_own_limit(dirs):
-    """At 1e5 W m-2 the limit is 5735 W m-2. A skin that carries 5900 W m-2 more fails, although
-    a limit relative to the skin flux itself would be 6072 W m-2."""
-    config = _convection_config()
-    assert assert_skin_carries_flux(dirs, config, _solved_row(config, miss=5.7e3)) is None
-    with pytest.raises(RuntimeError, match='the limit is 5.73e'):
-        assert_skin_carries_flux(dirs, config, _solved_row(config, miss=5.9e3))
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
 def test_the_flux_check_catches_a_state_that_no_solve_gives(dirs, bad):
     """An atmosphere that solves with another layer than the row holds, 10 % thicker or the
-    default 1 cm, fails the check at 1e5 W m-2, and so does a flux or a surface temperature
-    that is not finite."""
-    config = _convection_config()
-    row = _solved_row(config)
-    assert assert_skin_carries_flux(dirs, config, row) is None
+    default 1 cm, fails the check at 1e5 W m-2, and so does a flux, a surface temperature or
+    a limit that is not finite."""
+    row, limit = _solved_row(), 0.5 + 3e-3 * 1.0e5  # W m-2, AGNI with its default tolerances
+    assert assert_skin_carries_flux(dirs, row, 1.0e5, limit) is None
     drop = row['T_magma'] - row['T_surf']
-    states = [{'F_atm': bad}, {'T_surf': bad}]
+    states = [(row, bad, limit), (row, 1.0e5, bad), ({**row, 'T_surf': bad}, 1.0e5, limit)]
     for used in (1.1 * row['boundary_layer_thickness'], 0.01):
-        states.append(
-            {'T_surf': row['T_magma'] - drop * used / row['boundary_layer_thickness']}
-        )
+        T_surf = row['T_magma'] - drop * used / row['boundary_layer_thickness']
+        states.append(({**row, 'T_surf': T_surf}, 1.0e5, limit))
     for state in states:
-        with pytest.raises(RuntimeError, match='does not carry F_atm'):
-            assert_skin_carries_flux(dirs, config, {**row, **state})
+        with pytest.raises(RuntimeError, match='does not carry'):
+            assert_skin_carries_flux(dirs, *state)
 
 
-def test_the_flux_check_skips_rows_without_a_skin_balance(dirs):
-    """A rejected or carried column (atm_converged = -1), a flux that prevent_warming raised to
-    1e-8 W m-2, JANUS, which also returns a surface it did not converge, and a numeric or
-    saturation skin pass with a flux that the skin does not carry."""
-    config = _convection_config()
-    check = partial(assert_skin_carries_flux, dirs)
-    assert check(config, _solved_row(config, miss=5e4, converged=-1.0)) is None
-    warming = _convection_config(prevent_warming=True)
-    assert check(warming, _solved_row(warming, F_atm=1e-8, miss=-5e4)) is None
-    janus = _convection_config(module='janus')
-    assert check(janus, _solved_row(janus, miss=5e4)) is None
-    row = _solved_row(config, miss=5e4)
-    for other in (_numeric_config(), _saturation_config()):
-        assert check(other, row) is None
-    for other in (config, warming):  # prevent_warming leaves a flux above its limit as it is
-        with pytest.raises(RuntimeError, match='does not carry F_atm'):
-            check(other, row)
+def _dummy_solve(dirs, prevent_warming=False, melt_log10visc=-1.0, F_ins=0.0, T_magma=2500.0):
+    """Skin step and dummy atmosphere of a planet without gas; return its row and output."""
+    config = _convection_config(module='dummy', prevent_warming=prevent_warming)
+    config.interior_energetics.melt_log10visc = melt_log10visc
+    config.atmos_clim.dummy.gamma = 0.0
+    config.atmos_clim.surf_greyalbedo = 0.0
+    config.orbit = SimpleNamespace(s0_factor=1.0, zenith_angle=0.0)
+    config.escape = SimpleNamespace(effective_hill_clamp=False)
+    row = _hf_row()
+    row.update(gravity=10.0, F_ins=F_ins, albedo_pl=0.0, T_magma=T_magma, F_atm=100.0)
+    row.update(atm_kg_per_mol=0.018, P_surf=1.0)
+    update_surface_skin(config, row)
+    output = RunDummyAtm(dirs, config, row)
+    row.update(T_surf=output['T_surf'], F_atm=output['F_atm'])
+    return row, output
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('melt_log10visc', [-6.0, -1.0, 2.0])
+@pytest.mark.parametrize('excess', [-1.0e6, -1.0, 1.0, 1.0e6])
+def test_the_dummy_atmosphere_balances_the_skin_within_its_own_limit(
+    dirs, excess, melt_log10visc
+):
+    """The dummy returns the flux of its solve and the difference that its root search leaves,
+    1e-7 K times the slope of the 2 fluxes, so each solve passes the check: near radiative
+    equilibrium, for a heated planet, and for thin and thick layers."""
+    F_ins = const_sigma * 2500.0**4 + excess
+    row, output = _dummy_solve(dirs, melt_log10visc=melt_log10visc, F_ins=F_ins)
+    flux, limit = output['skin_balance']
+    assert flux == pytest.approx(const_sigma * output['T_surf'] ** 4 - F_ins, abs=1e-8)
+    assert np.sign(flux) == -np.sign(excess)
+    assert 0.0 < limit < 1e-3
+    assert assert_skin_carries_flux(dirs, row, flux, limit) is None
+    row['boundary_layer_thickness'] *= 2.0
+    with pytest.raises(RuntimeError, match='does not carry'):
+        assert_skin_carries_flux(dirs, row, flux, limit)
+
+
+@pytest.mark.physics_invariant
+def test_a_replaced_flux_does_not_hide_the_balance_of_the_dummy(dirs):
+    """Star light of 2 MW m-2 heats magma of 1800 K. prevent_warming raises F_atm of the row to
+    1e-8 W m-2; the balance keeps the solved flux below 0, which the skin carries."""
+    row, output = _dummy_solve(dirs, prevent_warming=True, F_ins=2.0e6, T_magma=1800.0)
+    assert row['F_atm'] == pytest.approx(1e-8, rel=1e-12)
+    flux, limit = output['skin_balance']
+    assert flux < -1.0e4
+    assert assert_skin_carries_flux(dirs, row, flux, limit) is None
