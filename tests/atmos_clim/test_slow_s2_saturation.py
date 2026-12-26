@@ -327,13 +327,13 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
     The first step gives the same column from 5 starts that differ by round-off. A solve can use
     all its steps and try again, but no attempt ends for another reason."""
     solves = _cooling(setup, 'end')
-    assert all(solve['ok'] for solve in solves)
+    assert all(_converged(solve) for solve in solves)
     assert len(solves) == 7
-    starts = solves[:1] + [_first_solve(setup, 'end', seed) for seed in range(1, 5)]
-    assert all(solve['ok'] for solve in starts)
-    for solve in solves + starts:
-        assert set(solve['attempts']) <= {'max_iterations', 'succeeded'}
-        assert np.all(solve['tmp'] > 0)
+    starts = solves[:1]
+    for seed in range(1, 5):
+        start = _first_solve(setup, 'end', seed)
+        assert _converged(start)
+        starts.append(start)
     i = _layer(solves, T_CRIT)
     assert solves[0]['p'][i] * solves[0]['x_S2'][i] / 1e5 > 95
     flux = np.array([solve['flux'] for solve in solves])
@@ -352,11 +352,15 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
 
 
 def _converged(solve):
-    """Return False if all 3 attempts reach the iteration limit."""
-    assert np.all(solve['tmp'] > 0)
-    if solve['attempts'] == ['max_iterations'] * 3:
+    """Check the column and the attempts. Return False only for 3 iteration limits."""
+    assert np.isfinite(solve['flux'])
+    assert np.all(np.isfinite(solve['tmp'])) and np.all(solve['tmp'] > 0)
+    attempts = solve['attempts']
+    if not solve['ok']:
+        assert attempts == ['max_iterations'] * 3
         return False
-    assert solve['ok'], solve['attempts']
+    assert 1 <= len(attempts) <= 3
+    assert attempts == ['max_iterations'] * (len(attempts) - 1) + ['succeeded']
     return True
 
 
@@ -386,13 +390,18 @@ def test_a_sulfur_column_must_distinguish_a_stall_from_an_error(invalid):
 @nightly
 @pytest.mark.physics_invariant
 def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setup, monkeypatch):
-    """The first step of the series again, from a column whose top layers are up to 17 K colder,
-    with the 200 steps per attempt that a run has by default. Round-off decides whether the
-    solver converges from there. If all 3 attempts use up their steps, the test only reports it
-    (xfail). A column that converges must be the one that the start of the series leads to."""
+    """At 1498 K, compare the first solution with a solve from colder upper layers.
+
+    The colder start has the default 200 steps per attempt. Only 3 iteration limits
+    with a finite state give an expected failure. Compare all layers on convergence.
+    """
+    right = _first_solve(setup, 'end')
+    assert _converged(right)
+    stored = json.loads(STORE.read_text())['end_result']
+    assert abs(right['flux'] - stored['flux'][0]) <= FLUX_TOL
+
     monkeypatch.setattr(setup[0].atmos_clim.agni, 'max_steps', 200)
-    right, far = (_first_solve(setup, case) for case in ('end', 'far'))
-    assert right['ok']
+    far = _first_solve(setup, 'far')
     if not _converged(far):
         pytest.xfail('all 3 attempts of 200 steps ended without convergence')
     assert abs(far['flux'] - right['flux']) < FLUX_TOL
@@ -409,8 +418,8 @@ def test_layer_loses_its_sulfur_gradually_in_the_fade(setup, validation_plot):
     0.25 W m-2 per K of the surface. Without the fade the layer keeps all its S2 down to 1263 K."""
     solves = _cooling(setup, 'fade')
     store = json.loads(STORE.read_text())
-    assert len(solves) == 11
     assert all(solve['ok'] for solve in solves)
+    assert len(solves) == 11
     i = _layer(solves, T_FADE)
     tmp, share = (np.array([solve[k][i] for solve in solves]) for k in ('tmp', 'x_S2'))
     below = np.array([solve['x_S2'][i + 1] for solve in solves])
