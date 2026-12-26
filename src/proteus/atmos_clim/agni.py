@@ -1585,7 +1585,9 @@ def _solve_once(atmos, config: Config):
     return atmos
 
 
-def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
+def _solve_transparent(
+    atmos, config: Config, sol_type: int | None = None
+) -> tuple[object, bool]:
     """
     Use AGNI to solve for the surface temperature under a transparent atmosphere
 
@@ -1603,6 +1605,9 @@ def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
     ----------
         atmos : AGNI.atmosphere.Atmos_t
             Atmosphere struct
+        converged : bool
+            True if AGNI found a surface temperature within its tolerance. A solve at a
+            fixed temperature (`sol_type` 1) makes no search and returns False.
     """
 
     atol = float(config.atmos_clim.agni.solution_atol)
@@ -1611,14 +1616,14 @@ def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
     if sol_type is None:
         sol_type = config.atmos_clim.surf_state_int
 
-    jl.AGNI.solver.solve_transparent_b(
+    converged = jl.AGNI.solver.solve_transparent_b(
         atmos,
         sol_type=int(sol_type),
         conv_atol=atol,
         conv_rtol=rtol,
         max_steps=int(max_steps),
     )
-    return atmos
+    return atmos, bool(converged)
 
 
 def _skin_balance(
@@ -1639,7 +1644,7 @@ def _skin_balance(
     config : Config
         Configuration options and other variables.
     flux_before : float
-        Largest absolute total flux before the solve [W m-2].
+        Largest finite absolute total flux before the solve [W m-2].
 
     Returns
     -------
@@ -1757,22 +1762,26 @@ def run_agni(
     # Solve atmosphere
     # ---------------------------
 
-    # Track whether AGNI's Newton solver actually converged. The transparent
-    # and prescribed-T branches do not run a Newton solver, so they cannot
-    # "fail" in the deadlock sense; only `_solve_energy` can. We default to
-    # True and override only in the energy branch.
+    # False after a failed `_solve_energy`, and after a failed transparent search
+    # under a skin from convection; every other solve counts as converged.
     agni_converged = True
 
     # Surface state for this iteration: a saturation skin is 'fixed' until a layer forms
     sol_type = agni_sol_type(config, hf_row)
-    flux_before = float(np.max(np.abs(np.array(atmos.flux_tot))))  # W m-2
+    before = np.abs(np.array(atmos.flux_tot))  # W m-2
+    flux_before = float(np.max(before, where=np.isfinite(before), initial=0.0))
 
     # Transparent case
     if bool(atmos.transparent):
         log.info('Using transparent solver')
         atmos.transspec_ref_p = float(atmos.p_boa)
         photosphere_setby = 'prs'  # set photosphere as surface pressure
-        atmos = _solve_transparent(atmos, config, sol_type=sol_type)
+        atmos, found = _solve_transparent(atmos, config, sol_type=sol_type)
+        # AGNI takes its tolerance from the fluxes before the search
+        found = found and bool(np.isfinite(before).all())
+        if config.atmos_clim.surface_d == 'convection' and not found:
+            agni_converged = False
+            log.warning('AGNI found no surface temperature under the transparent atmosphere')
 
     # Opaque case
     else:
@@ -1901,10 +1910,8 @@ def run_agni(
     output['tau_atm_surface'] = tau_surface
     output['atm_Ra_max'] = Ra_max
     output['atm_t_conv_over_t_rad'] = t_conv_over_t_rad
-    # Transient-only flag (not persisted to helpfile). True if AGNI's Newton
-    # solver converged on at least one attempt; False if all attempts were
-    # exhausted via the "Maximum attempts" path. The main coupling loop uses
-    # this to detect AGNI deadlocks (see proteus.py).
+    # Transient-only flag (not persisted to helpfile). The main coupling loop
+    # uses it to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
     output['skin_balance'] = _skin_balance(  # not in the helpfile
         tot_flux, bool(atmos.transparent), config, flux_before

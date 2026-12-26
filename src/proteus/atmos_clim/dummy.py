@@ -123,7 +123,10 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         fluxes = _fluxes(config, hf_row, T_surf_atm)
         # xtol as a flux: the change of _resid per K, where only fl_U_LW ~ T^4 and F_skn vary
         slope = skin_k / skin_d + 4.0 * fluxes['fl_U_LW'] / T_surf_atm  # W m-2 K-1
-        skin_balance = (fluxes['fl_N'], xtol * slope)
+        # Rounding of T_surf and of each flux, at most 4 machine epsilons
+        flux_sum = slope * T_surf_atm + fluxes['fl_U_SW'] + fluxes['fl_D_SW']  # W m-2
+        rounding = 4.0 * np.finfo(float).eps * flux_sum
+        skin_balance = (fluxes['fl_N'], xtol * slope + rounding)
 
     else:
         UpdateStatusfile(dirs, 20)
