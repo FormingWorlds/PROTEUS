@@ -225,7 +225,7 @@ The miss of the first seed also follows by hand. At a fixed temperature and melt
 
 **Why it matters.** The O budget of the start sets the fO$_2$ of the whole evolution. O$_2$ also absorbs infrared light and adds to the surface pressure, so an excess of O changes how fast a planet cools. The dummy atmosphere of this test does not show that part.
 
-| Planet | Mass [M$_\oplus$] | Core mass fraction | H, C, N, S [ppmw] | Start offset | First seed: excess of O | First seed: offset at $T_\mathrm{ref}$ | Offset by hand |
+| Planet | Mass \[M$_\oplus$\] | Core mass fraction | H, C, N, S \[ppmw\] | Start offset | First seed: excess of O | First seed: offset at $T_\mathrm{ref}$ | Offset by hand |
 |---|---|---|---|---|---|---|---|
 | A | 0.7 | 0.10 | 40,000, 10, 10,000, 10,000 | IW+6.00 | 35.1 % | IW+10.70 | IW+10.63 |
 | B | 0.727 | 0.60 | 39,141, 1,244, 370, 2,046 | IW+3.76 | 14.1 % | IW+10.07 | IW+10.07 |
