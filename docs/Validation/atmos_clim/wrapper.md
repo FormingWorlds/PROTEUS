@@ -78,7 +78,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 ## A long gap on a slowly cooling planet keeps the last converged flux
 
-**Why this check exists.** In a stored run of a planet of 1.86 Earth masses, AGNI rejected 13 solves in a row at 15.6 Myr. The last converged net flux at the top was 13.7 W m$^{-2}$, and the rejected solves gave between 205 and 216 W m$^{-2}$ or between $-133$ and $-136$ W m$^{-2}$. This run kept these own fluxes. The magma temperature $T_\mathrm{magma}$ then moved up and down by 1 to 7 K per step, although the planet cools by 0.02 K per step at the converged flux. A limit of 3 carried rows ends inside such a gap.
+**Why this check exists.** In a stored run of a planet of about 2 Earth masses, AGNI rejected 13 solves in a row at 15.6 Myr. The last converged net flux at the top was 13.7 W m$^{-2}$, and the rejected solves gave between 205 and 216 W m$^{-2}$ or between $-133$ and $-136$ W m$^{-2}$. This run kept these own fluxes. The magma temperature $T_\mathrm{magma}$ then moved up and down by 1 to 7 K per step, although the planet cools by 0.02 K per step at the converged flux. A limit of 3 carried rows ends inside such a gap.
 
 **What it tests.** The test gives the 13 stored solves to `run_atmosphere` in their order, with the stored output in place of the AGNI call, and reads the $F_\mathrm{atm}$ that PROTEUS writes. The stored $T_\mathrm{magma}$ contains the swings, so the test cannot use it. It lowers $T_\mathrm{magma}$ by 0.019 K per row, which is the stored change in the first step after the converged solve, the only step that ran at the converged flux. After 13 rows, $T_\mathrm{magma}$ has moved by 0.24 K, so each row must take the flux of the last converged solve.
 
@@ -96,7 +96,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 **Known limit.** The test does not run the interior, so it does not show that a coupled run stays calm over the gap.
 
 ??? info "Test details"
-    - Reference: the least-squares line $F_\mathrm{atm}(T_\mathrm{magma})$ through the 4 converged rows next to the 2 gaps of the perturbed run (`tests/data/atmos_clim/rejected_solves.csv`, gaps `ray-g4_b-off-p1`).
+    - Reference: the least-squares line $F_\mathrm{atm}(T_\mathrm{magma})$ through the 4 converged rows next to the 2 gaps of the perturbed run (`tests/data/atmos_clim/rejected_solves.csv`, gaps `long_gap_9` and `long_gap_7`).
     - Tolerance: relative 0.05 for each of the 13 rows; the largest error is 0.026. The 4 converged rows must lie on the line to 0.01.
     - Test id: `tests/atmos_clim/test_nonphysical_column.py::test_a_long_gap_writes_the_flux_of_the_converged_rows_at_the_same_t_magma`
     - Command: `pytest tests/atmos_clim/test_nonphysical_column.py -k long_gap_writes --validation-plots`

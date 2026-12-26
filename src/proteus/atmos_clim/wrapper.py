@@ -249,10 +249,11 @@ def rejected_row_carries(
     A solve that ends before it converges can miss the flux at the top by a factor of 2 and
     more, while the flux of the last converged solve is still close for a few rows, and for
     more rows while ``T_magma`` and ``T_surf`` hardly move. Both count, because the boundary
-    interior steps ``T_surf`` on its own. When a rejected row uses its own flux, it changes
-    the mantle and ends the longer carry until a solve converges. Under a live lid the
-    conductance between the melt and the surface can change by orders of magnitude in
-    1 step, so the last flux can be far off.
+    interior steps ``T_surf`` on its own. Under a layer from convection only ``T_magma``
+    counts: that interior allows no layer, and ``T_surf`` moves with the thickness. When a
+    rejected row uses its own flux, it changes the mantle and ends the longer carry until a
+    solve converges. Under a live lid the conductance between the melt and the surface can
+    change by orders of magnitude in 1 step, so the last flux can be far off.
 
     Parameters
     ----------
@@ -266,15 +267,15 @@ def rejected_row_carries(
     rejected : int
         Solves without convergence in a row, this one included.
     config : Config
-        Selects a constant skin or one set by saturation.
+        Selects the kind of the skin: constant, from convection or from saturation.
 
     Returns
     -------
     bool
         False without a record of the same `_flux_regime` and under a live lid. Otherwise
         True for the first ``ATMOS_REJECTED_CARRY_MAX`` solves in a row, and up to
-        ``ATMOS_REJECTED_NEAR_MAX`` when all rows since the converged one carried and both
-        temperatures are within ``ATMOS_REJECTED_NEAR_DT`` of the record.
+        ``ATMOS_REJECTED_NEAR_MAX`` when all rows since the converged one carried and the
+        temperatures that count are within ``ATMOS_REJECTED_NEAR_DT`` of the record.
     """
     if lid_acts(hf_row) or not _flux_regime(hf_row, config).items() <= record.items():
         return False
@@ -283,6 +284,7 @@ def rejected_row_carries(
     near = all(
         abs(hf_row[key] - record[key]) <= ATMOS_REJECTED_NEAR_DT
         for key in ('T_magma', 'T_surf')
+        if key == 'T_magma' or config.atmos_clim.surface_d != 'convection'
     )
     carried = hf_all['atm_fluxes_carried'].tail(rejected - 1) == 1.0
     return bool(rejected <= ATMOS_REJECTED_NEAR_MAX and near and carried.all())
@@ -352,8 +354,8 @@ def carry_converged_fluxes(
     skin, its surface keeps the offset ``T_magma - T_surf`` of the recorded skin
     solve at this step's ``T_magma``, so it stays continuous with the converged
     rows; otherwise, or where that would not be positive, it stays the input. A layer from
-    convection has another thickness d in each row and a constant conductivity, so its offset
-    is scaled with d and the layer conducts the flux of the recorded solve.
+    convection can have another thickness d than in that solve and a constant conductivity, so its
+    offset is scaled with d and the layer conducts the flux of the recorded solve.
 
     The record lives in memory. When it is empty (a resumed run), it is read
     from the last committed row with a converged solve.

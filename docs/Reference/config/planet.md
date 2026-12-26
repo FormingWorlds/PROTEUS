@@ -130,7 +130,20 @@ balance.
 
 In `solar` mode the budget is a multiple of the protosolar X/H mass ratio, so
 the inventory is `budget * (X/H)_solar * H_kg`; a value of `1.0` gives a
-protosolar noble gas complement.
+protosolar noble gas complement. The ratios follow from the protosolar column of
+Table 6 in Lodders et al. (2025)[^cite-lodders2025], which gives
+$A = \log_{10}(N_X/N_H) + 12$ for the Sun at its formation, and from the molar
+masses $M$: $(X/H)_\mathrm{solar} = 10^{A-12}\,M_X/M_H$.
+
+| Gas | $A$ | $(X/H)_\mathrm{solar}$ by mass |
+| --- | --- | --- |
+| He | 10.992 ± 0.012 | 0.390 |
+| Ne | 8.24 ± 0.12 | 3.48 × 10$^{-3}$ |
+| Ar | 6.59 ± 0.12 | 1.54 × 10$^{-4}$ |
+| Kr | 3.40 ± 0.12 | 2.09 × 10$^{-7}$ |
+| Xe | 2.39 ± 0.12 | 3.20 × 10$^{-8}$ |
+
+An error of 0.12 in $A$ is a factor of 1.3 in the ratio.
 
 !!! warning
     The `solar` mode is an upper-bound reference, not a realistic default.
@@ -193,3 +206,5 @@ Cross-field constraints enforced when the config file loads:
 [^cite-komabayashi2014]: T. Komabayashi, *[Thermodynamics of melting relations in the system Fe-FeO at high pressure: Implications for oxygen in the Earth's core](https://doi.org/10.1002/2014JB010980)*, Journal of Geophysical Research: Solid Earth, 119, 4164-4177, 2014. [SciX](https://scixplorer.org/abs/2014JGRB..119.4164K/abstract).
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
+
+[^cite-lodders2025]: K. Lodders, M. Bergemann, H. Palme, *[Solar System elemental abundances from the solar photosphere and CI-chondrites](https://doi.org/10.1007/s11214-025-01146-w)*, Space Science Reviews, 221, 23, 2025. [SciX](https://scixplorer.org/abs/2025SSRv..221...23L/abstract).

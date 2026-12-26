@@ -321,19 +321,14 @@ C_solar = 2.884e-4  # Solar C/H ratio
 N_solar = 6.761e-5  # Solar N/H ratio
 S_solar = 1.318e-5  # Solar S/H ratio
 
-# Protosolar noble gas abundances, expressed as X/H mass ratios, derived from
-# the Lodders (2003) protosolar abundances (ApJ 591:1220). These drive the
-# noble gas 'solar' budget mode. They are approximate reference values (the
-# neon and argon solar abundances in particular carry real uncertainty), and
-# planetary bodies are depleted in noble gases by orders of magnitude relative
-# to solar, so the solar mode is an upper-bound scaling rather than a
-# realistic default budget.
+# Protosolar X/H mass ratios of the noble gas 'solar' budget mode, 10**(A - 12) * M_X / M_H
+# with A of Lodders, Bergemann & Palme (2025), Table 6, column log (E/H)+12, Proto-Solar.
 noble_solar_mass_ratio = {
-    'He': 3.79e-1,
-    'Ne': 2.25e-3,
-    'Ar': 1.25e-4,
-    'Kr': 1.48e-7,
-    'Xe': 2.32e-8,
+    'He': 3.90e-1,
+    'Ne': 3.48e-3,
+    'Ar': 1.54e-4,
+    'Kr': 2.09e-7,
+    'Xe': 3.20e-8,
 }
 
 # Radionuclide heat production and half-life from Ruedas (2017) via SPIDER; isotope molar
