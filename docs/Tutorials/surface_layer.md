@@ -148,7 +148,7 @@ Path('output/surface_layer_law.toml').write_text(tomlkit.dumps(cfg))
 proteus start --offline -c output/surface_layer_law.toml
 ```
 
-Compare the viscosity and the thickness of the 2 layers at the start and at the end:
+Compare the first cooling step and the last step of this run with those of the run with the constant:
 
 ```python
 from aragog.rheology_melt import log10_melt_viscosity
@@ -169,9 +169,9 @@ T_magma = 4000 K  viscosity 0.0023 Pa s  d =  1.22 mm with the law, 3.46 mm at 0
 T_magma = 1703 K  viscosity 1.7195 Pa s  d = 14.98 mm with the law, 7.06 mm at 0.1 Pa s
 ```
 
-The hot melt is 44 times thinner than 0.1 Pa s, so its layer is 3 times thinner. The cold melt at the end is 17 times stiffer, and its layer is 2 times thicker. Run the code of Step 5 with `law` in place of `fixed`: the planet with the law reaches 90 % melt after 6.5 kyr and 50 % melt after 12.1 kyr, 2 kyr before the planet with 0.1 Pa s.
+The hot melt is 44 times thinner than 0.1 Pa s, and its layer is 2.8 times thinner. The viscosity gives a factor of $44^{1/4}$ = 2.6 of this, and the larger heat loss the rest. The cold melt at the end is 17 times stiffer, and its layer is 2 times thicker. The last steps of the 2 runs are at different times, so do not read a cooling time from them. For that, run the code of Step 5 with `law` in place of `fixed`: the planet with the law reaches 90 % melt after 6.5 kyr and 50 % melt after 12.1 kyr, 2 kyr before the planet with 0.1 Pa s.
 
-The dummy interior reads the viscosity only for this layer. With Aragog the law also acts in the mantle, and the run takes longer.
+With the dummy interior the law acts in this layer only. With Aragog it also acts in the mantle, and the run takes longer.
 
 ## Step 8: try it yourself
 
@@ -193,3 +193,5 @@ The law is one function, but the settings and the flux check also use the name `
 6. Test the law against a published result, as the [validation page](../Validation/atmos_clim/surface_layer.md) does.
 
 The [API reference](../Reference/api/atmos_clim_surface_skin.md) lists the inputs and units of these functions.
+
+A law for the viscosity of the melt is a function in Aragog. The [Aragog tutorial](https://proteus-framework.org/aragog/Tutorials/melt_viscosity.html) shows how to add one. Then allow its name for `melt_viscosity` in `src/proteus/config/_interior.py`; the surface layer, the trapping and the tides call the function of that name.

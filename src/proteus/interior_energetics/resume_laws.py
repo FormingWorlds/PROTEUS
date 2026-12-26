@@ -25,8 +25,8 @@ that structure, it also sets the heat content of the core. A record without it r
 
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
 either module or of no named module holds it, one of a module without convection does not.
-``interior_energetics.melt_viscosity`` is a law of an Aragog run; a record without it ran under
-``'constant'``.
+``interior_energetics.melt_viscosity`` is a law of every run, because the surface layer over a dummy
+interior reads it too; a record without it ran under ``'constant'``.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
 aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no
@@ -174,9 +174,9 @@ def check_resume_separation_laws(
     -------
     list of tuple
         ``(field, recorded value, new value)`` for each law the resume changes; empty
-        when the laws stay. With the Zalmoxis structure every resume compares the core
-        temperature law. A SPIDER resume compares besides it only the mixing length, and a
-        dummy or boundary resume nothing else.
+        when the laws stay. Every resume compares the melt viscosity law, and with the Zalmoxis
+        structure the core temperature law. A SPIDER resume compares besides them only the
+        mixing length, and a dummy or boundary resume nothing else.
 
     Raises
     ------
@@ -227,11 +227,17 @@ def check_resume_separation_laws(
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
+    table = _interior_table(stored_path)
+    new = config.interior_energetics.melt_viscosity
+    if blank_record and 'melt_viscosity' not in table:
+        note_unrecorded(MELT_VISCOSITY_KEY, new)
+    elif (old := table.get('melt_viscosity', 'constant')) != new:
+        switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')
     if config.interior_energetics.module not in MLT_MODULES:
         return _finish(switches, refusals, notes)
 
     new = config.interior_energetics.mixing_length
-    recorded = _interior_table(stored_path) if module in (None, *MLT_MODULES) else {}
+    recorded = table if module in (None, *MLT_MODULES) else {}
     if 'mixing_length' in recorded:
         old = recorded['mixing_length']
         if old != new:
@@ -246,13 +252,6 @@ def check_resume_separation_laws(
         )
     if config.interior_energetics.module != 'aragog':
         return _finish(switches, refusals, notes)
-
-    new = config.interior_energetics.melt_viscosity
-    old = _interior_table(stored_path).get('melt_viscosity', 'constant')
-    if blank_record:
-        note_unrecorded(MELT_VISCOSITY_KEY, new)
-    elif old != new:
-        switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')
 
     for field in LAW_FIELDS:
         key = f'interior_energetics.aragog.{field}'

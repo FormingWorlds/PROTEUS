@@ -761,8 +761,8 @@ def advance_record(
     part = {sp: max(float(d), 0.0) for sp, d in (partition or {}).items()}
     params = DrainageParams(
         grain_size=grain_size,
-        melt_visc=_node_viscosity(melt_visc, mesh.n),
-        mush_visc=_node_viscosity(mush_visc, mesh.n),
+        melt_visc=_node_viscosity(melt_visc, mesh.n, 'melt'),
+        mush_visc=_node_viscosity(mush_visc, mesh.n, 'mush'),
         buoyancy=buoyancy,
         substep_fraction=substep_fraction,
         max_substeps=max_substeps,
@@ -823,8 +823,8 @@ def _describe(step, record, mesh, params: DrainageParams):
     step.tau_s = mu / load if load > 0.0 else float('inf')
 
 
-def _node_viscosity(viscosity: float | np.ndarray, n: int) -> np.ndarray:
-    """Viscosity of each of ``n`` nodes [Pa s], from one value or one per node.
+def _node_viscosity(viscosity: float | np.ndarray, n: int, name: str) -> np.ndarray:
+    """``name`` viscosity of each of ``n`` nodes [Pa s], from one value or one per node.
 
     Raises
     ------
@@ -835,7 +835,7 @@ def _node_viscosity(viscosity: float | np.ndarray, n: int) -> np.ndarray:
     mu = np.full(n, float(mu)) if mu.ndim == 0 else mu.ravel().copy()
     if mu.size != n or not np.all(np.isfinite(mu) & (mu > 0.0)):
         raise ValueError(
-            f'a viscosity must be one positive value or one per node ({n} nodes), '
+            f'the {name} viscosity must be one positive value or one per node ({n} nodes), '
             f'got {viscosity!r}'
         )
     return mu

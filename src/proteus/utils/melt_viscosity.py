@@ -1,9 +1,8 @@
 """Viscosity of the silicate melt: a constant, or the law of Aragog for liquid MgSiO3.
 
-Every part of PROTEUS that needs the viscosity of the melt takes it from here: the surface layer,
-both trapping schemes and the tides. Aragog evaluates the same law at its own nodes. The law is
-``aragog.rheology_melt.log10_melt_viscosity``; "The viscosity of the melt" in
-``docs/Explanations/model.md`` says where it acts.
+The surface layer, both trapping schemes and the tides take the viscosity of the melt from here.
+Aragog evaluates the same law, of ``aragog.rheology_melt``, at its own nodes. "The viscosity of the
+melt" in ``docs/Explanations/model.md`` says where it acts.
 """
 
 from __future__ import annotations
@@ -23,10 +22,8 @@ def melt_viscosity(config: Config, temperature, pressure) -> float | np.ndarray:
     ----------
     config : Config
         PROTEUS config; ``interior_energetics.melt_viscosity`` selects the law.
-    temperature : float or np.ndarray
-        Temperature of the melt [K]; read only by the law.
-    pressure : float or np.ndarray
-        Pressure [Pa]; read only by the law.
+    temperature, pressure : float or np.ndarray
+        State of the melt [K], [Pa]; ``'constant'`` does not read them.
 
     Returns
     -------
@@ -37,16 +34,18 @@ def melt_viscosity(config: Config, temperature, pressure) -> float | np.ndarray:
     Raises
     ------
     RuntimeError
-        If the law gives a value that is not finite or not above 0, as for a NaN input.
+        If a temperature is not finite and above 0 K, or a pressure or a viscosity not finite.
     """
     interior = config.interior_energetics
     if interior.melt_viscosity == 'constant':
         return 10.0 ** float(interior.melt_log10visc)
     # Imported here: the solver package takes seconds to load.
-    from aragog.rheology_melt import log10_melt_viscosity
+    from aragog.rheology_melt import MELT_VISCOSITY_LAWS
 
-    viscosity = 10.0 ** log10_melt_viscosity(temperature, pressure)
-    if not np.all(np.isfinite(viscosity) & (viscosity > 0.0)):
+    viscosity = 10.0 ** MELT_VISCOSITY_LAWS[interior.melt_viscosity](temperature, pressure)
+    # The law holds its value below 1400 K and 0 Pa, so it would hide a state that is not physical.
+    state = np.isfinite(temperature) & np.greater(temperature, 0.0) & np.isfinite(pressure)
+    if not np.all(state & np.isfinite(viscosity) & (viscosity > 0.0)):
         raise RuntimeError(
             f'The melt has no viscosity at a temperature of {temperature} K and a pressure of '
             f'{pressure} Pa.'
@@ -57,8 +56,8 @@ def melt_viscosity(config: Config, temperature, pressure) -> float | np.ndarray:
 def mean_melt_viscosity(config: Config, temperature, pressure, melt_mass) -> float:
     """Geometric mean of the melt viscosity [Pa s] over the mass of the melt.
 
-    The mean of ``ln(eta)``, for a module that takes 1 melt viscosity for the whole mantle. The
-    viscosity spans orders of magnitude, so an arithmetic mean gives that of the stiffest melt.
+    For a module that takes 1 melt viscosity for the whole mantle. The viscosity spans orders of
+    magnitude, so an arithmetic mean gives that of the stiffest melt.
 
     Parameters
     ----------
@@ -72,9 +71,24 @@ def mean_melt_viscosity(config: Config, temperature, pressure, melt_mass) -> flo
     Returns
     -------
     float
-        ``10**melt_log10visc`` with ``'constant'``, or when no cell holds melt.
+        ``10**melt_log10visc`` with ``'constant'``, when no cell holds melt, and with any interior
+        but Aragog, which alone has a temperature and a pressure for each cell.
+
+    Raises
+    ------
+    RuntimeError
+        If the mass of the melt in a cell is negative or not finite, and as for
+        :func:`melt_viscosity`.
     """
-    if config.interior_energetics.melt_viscosity == 'constant' or not np.any(melt_mass):
-        return 10.0 ** float(config.interior_energetics.melt_log10visc)
+    interior = config.interior_energetics
+    constant = 10.0 ** float(interior.melt_log10visc)
+    if interior.melt_viscosity == 'constant' or interior.module != 'aragog':
+        return constant
+    if not np.all(np.isfinite(melt_mass) & np.greater_equal(melt_mass, 0.0)):
+        raise RuntimeError(
+            f'The melt mass of a cell is negative or not finite: {melt_mass} kg.'
+        )
+    if not np.any(melt_mass):
+        return constant
     ln_viscosity = np.log(melt_viscosity(config, temperature, pressure))
     return float(np.exp(np.average(ln_viscosity, weights=melt_mass)))

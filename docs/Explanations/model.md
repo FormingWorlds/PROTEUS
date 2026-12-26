@@ -95,23 +95,26 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 ### The viscosity of the melt
 
-Which viscosity does molten rock have? `interior_energetics.melt_viscosity` gives 2 choices:
+How runny is molten rock? That depends on its temperature and its pressure. `interior_energetics.melt_viscosity` gives 2 choices:
 
 - **`"constant"`**, the default: 1 number for the whole planet, `10**interior_energetics.melt_log10visc`. Its default is 100 Pa s, which makes runs fast. A hot magma ocean is 500 times thinner or more.
-- **`"mgsio3"`**: a law in temperature and pressure for liquid MgSiO$_3$. At the surface it gives 109 Pa s at 1500 K, 0.18 Pa s at 2000 K and 0.0073 Pa s at 3000 K. Pressure makes the melt stiffer, for example to 0.27 Pa s at 3000 K and 60 GPa.
+- **`"mgsio3"`**: a law in temperature and pressure for liquid MgSiO$_3$. At the surface it gives 109 Pa s at 1500 K, 0.18 Pa s at 2000 K and 0.0073 Pa s at 3000 K. Pressure first makes the melt thinner and then stiffer: at 3000 K the viscosity is lowest near 3 GPa, 30 % below the value at the surface, passes that value at 9 GPa and reaches 0.27 Pa s at 60 GPa.
 
-The law is part of Aragog. Its page [The viscosity of the melt](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html) gives the formula, the sources, the limits (below 1800 K, real mantle rock, dissolved water) and the cost in solver steps.
+The law is part of Aragog. Its page [The viscosity of the melt](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html) gives the formula, the sources, the limits (below 1800 K, real mantle rock, dissolved water, large crystals) and the cost in solver steps.
 
-PROTEUS uses the melt viscosity in 4 places. Each takes it at its own temperature and pressure:
+The melt viscosity acts in 5 places. Each takes the law at its own temperature and pressure:
 
-| Place | Temperature and pressure of the law | What the viscosity decides |
+| Place | Where the law is evaluated | What the viscosity decides |
 |---|---|---|
 | Mantle in Aragog | each node | how fast crystals and melt separate, and the melt side $\eta_l$ of the rheological transition |
+| Boundary layer above the core, with `interior_energetics.aragog.core_bc = "core_module"` | mean temperature of the layer, pressure at the core | heat flux out of the core, with the power -1/3 at a fixed $\mathrm{Ra}_\mathrm{crit}$ |
 | [Surface layer](surface_layer.md) | magma temperature, surface pressure | thickness of the layer, with the power 1/4 |
-| [Trapped volatiles](outgas.md#the-2-timescales) | each node of the freezing front, or each layer | time that the melt has to drain out of the mush |
-| Tides in Obliqua | mean of $\ln\eta$ over the mass of the melt | dissipation in the melt |
+| [Trapped volatiles](outgas.md#the-2-timescales) | each node of the freezing front, or each layer | how fast the melt percolates out of the mush |
+| Tides in Obliqua | each node, then 1 geometric mean over the mass of the melt | dissipation in the melt |
 
-A thin melt drains out of the freezing mush at once, so the mantle freezes from the bottom up and keeps less gas. The solver then follows a thin freezing front and needs many more steps, so a run with the law takes longer. The law needs `interior_energetics.module = "aragog"` or `"dummy"`; PROTEUS refuses it with SPIDER, with the boundary interior and with `const_properties = true`, which take the viscosity from other settings. A resumed run must keep the choice of its first part.
+**What changes in a run?** Thin melt separates from the crystals faster than melt of 100 Pa s. How much of it leaves the mush also depends on how fast the solid matrix gives way ([the 2 timescales](outgas.md#the-2-timescales)). The freezing front can become thin, and the solver then needs many more steps, so a run with the law takes longer. In thin melt the settling speed is too high for crystals much larger than the default `interior_energetics.grain_size` of 1 mm ([limits](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html)).
+
+**Which settings does the law need?** The mantle, the trapping and the tides use it with `interior_energetics.module = "aragog"`. With the dummy interior only the surface layer uses it. PROTEUS refuses it with SPIDER, with the boundary interior, and in Aragog with `const_properties = true`, because these take the viscosity from other settings. A resumed run must keep the choice of its first part, unless `interior_energetics.aragog.allow_resume_law_change` is set.
 
 **Where this is checked.** [Melt viscosity](../Validation/interior_energetics/melt_viscosity.md) for the coupled planet, and the [Validation page of Aragog](https://proteus-framework.org/aragog/Validation/melt_viscosity.html) for the law itself.
 

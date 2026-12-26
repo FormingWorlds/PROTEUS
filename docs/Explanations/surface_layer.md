@@ -45,9 +45,9 @@ For an Earth-sized planet ($g$ = 10 m s$^{-2}$) that loses 10$^5$ W m$^{-2}$ thr
 | $\eta$ | 100 Pa s | `interior_energetics.melt_viscosity`: the constant `melt_log10visc` (log10 of $\eta$), or a law |
 | $\rho$, $c_p$, $\alpha$ | 2400 kg m$^{-3}$, 2400 J kg$^{-1}$ K$^{-1}$, 7e-5 K$^{-1}$ | constants, rounded from the PALEOS table of liquid MgSiO$_3$ at 0.01 to 5 GPa |
 
-Aragog and SPIDER take the viscosity of the melt in the mantle from the same settings, so they agree with the layer. The default, 100 Pa s, is far stiffer than a hot melt: liquid MgSiO$_3$ at 1 bar has about 0.2 Pa s at 2000 K, and less when it is hotter. PROTEUS therefore logs a warning when the constant is above 1 Pa s.
+Aragog and SPIDER take a constant viscosity of the melt from the same setting, so the mantle agrees with the layer. The default, 100 Pa s, is far stiffer than a hot melt: liquid MgSiO$_3$ at 1 bar has about 0.2 Pa s at 2000 K, and less when it is hotter. PROTEUS therefore logs a warning when the constant is above 1 Pa s.
 
-With `melt_viscosity = "mgsio3"` the viscosity follows a [law in temperature and pressure](model.md#the-viscosity-of-the-melt). The layer takes it at the magma temperature and the surface pressure, as Lebrun et al. (2013)[^cite-lebrun2013] do for their magma ocean. At a loss of 10$^5$ W m$^{-2}$ the layer is 5.7 mm thick over a magma of 2000 K and 2.6 mm over one of 3000 K. It grows as the magma cools, because the heat loss falls and because the melt stiffens.
+With `melt_viscosity = "mgsio3"` the viscosity follows a [law in temperature and pressure](model.md#the-viscosity-of-the-melt). The layer takes it at the magma temperature and the surface pressure, and Aragog takes the same law in the mantle; SPIDER has no such option. Lebrun et al. (2013)[^cite-lebrun2013] also calculate the viscosity of their magma ocean from its temperature. At a loss of 10$^5$ W m$^{-2}$ the layer is 5.7 mm thick over a magma of 2000 K and 2.6 mm over one of 3000 K. It grows as the magma cools, because the heat loss falls and because the melt stiffens.
 
 ## In the coupled run
 
@@ -78,7 +78,7 @@ This is the flux of the current step, before `planet.prevent_warming` changes `F
 - **Coefficient.** Katsaros et al. (1977)[^cite-katsaros1977] measured 0.156 in water that cools by evaporation. The layer is then 0.66 times as thick.
 - **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants. A corrected entropy of the melt gives a layer that is 6 to 13 % thicker.
 - **Composition.** The constants are those of MgSiO$_3$, not of mantle rock.
-- **Temperature of the viscosity.** The melt inside the layer is colder than the magma, and so it is stiffer. Solomatov (2015)[^cite-solomatov2015] judges that a contrast of up to 10 times has no significant effect on the heat flux. With the law `"mgsio3"` at the mean temperature of the layer, the layer would be 30 % thicker at 2000 K and 10$^5$ W m$^{-2}$, and 3 % thicker at 3000 K.
+- **Temperature of the viscosity.** The melt inside the layer is colder than the magma, and so it is stiffer. Solomatov (2015)[^cite-solomatov2015] judges that a contrast of up to 10 times has no significant effect on the heat flux. At a loss of 10$^5$ W m$^{-2}$ the law `"mgsio3"` gives a contrast of 1.2 over a magma of 3000 K and of 13 over one of 2000 K. If the law acted at the mean temperature of the layer, the layer would be 3 % thicker at 3000 K and 61 % thicker at 2000 K.
 
 ### Which settings does PROTEUS refuse?
 

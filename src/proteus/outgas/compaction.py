@@ -173,19 +173,19 @@ def darcy_velocity(
     gravity : float
         Gravitational acceleration [m s-2].
     melt_visc : float or ndarray
-        Melt viscosity [Pa s], positive.
+        Melt viscosity [Pa s], positive and finite: 1 value, or 1 per node.
     buoyancy : str
         The solver's ``separation_buoyancy``, ``'mixture'`` or ``'solid'``.
 
     Raises
     ------
     ValueError
-        If the melt viscosity is not positive, or ``buoyancy`` names no mode.
+        If the melt viscosity is not positive and finite, or ``buoyancy`` names no mode.
     RuntimeError
         If the speed is negative or not finite.
     """
-    if np.any(np.less_equal(melt_visc, 0.0)):
-        raise ValueError(f'melt viscosity must be positive, got {melt_visc!r}')
+    if not np.all(np.isfinite(melt_visc) & np.greater(melt_visc, 0.0)):
+        raise ValueError(f'melt viscosity must be positive and finite, got {melt_visc!r}')
     f = mobility_function(np.asarray(porosity, dtype=float), grain_size, buoyancy=buoyancy)
     w = abs(delta_rho) * gravity * f / melt_visc
     if not np.all(np.isfinite(w) & (w >= 0.0)):
@@ -194,7 +194,7 @@ def darcy_velocity(
             f'{gravity!r} m/s2, density contrast {delta_rho!r} kg/m3 and melt viscosity '
             f'{melt_visc!r} Pa s'
         )
-    return float(w) if np.ndim(porosity) == 0 else w
+    return float(w) if np.ndim(w) == 0 else w
 
 
 def matrix_time(mush_visc: float, delta_rho: float, gravity: float, thickness: float) -> float:

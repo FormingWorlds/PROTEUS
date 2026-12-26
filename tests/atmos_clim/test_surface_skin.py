@@ -713,10 +713,12 @@ LAW_THICKNESS = {
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_layer_over_mgsio3_melt_has_the_calculated_thickness(validation_plot):
-    """The skin step with melt_viscosity = 'mgsio3' gives the 6 calculated thicknesses, and with
-    the constant 4.92 mm at 0.1 Pa s and 1e5 W m-2. Between any 2 states of 1 heat loss the
-    thickness goes with the viscosity to the power 1/4. The viscosity at the surface or at the
-    middle of the layer would make it thicker by more than 5 % at 2000 K and 1e5 W m-2."""
+    """The skin step with melt_viscosity = 'mgsio3' gives the 6 thicknesses of LAW_THICKNESS, from
+    Solomatov (2015, doi 10.1016/B978-0-444-53802-4.00155-X), Eqs. 19 and 20, and the formula of
+    aragog.rheology_melt, both evaluated apart from the code. The constant gives 4.9205 mm at
+    0.1 Pa s and 1e5 W m-2. Against it the thickness goes with the viscosity to the power 1/4 and
+    the heat loss to the power -1/4. The viscosity at the surface or at the middle of the layer
+    would make it thicker by more than 5 % at 2000 K and 1e5 W m-2."""
     from aragog.rheology_melt import log10_melt_viscosity
 
     def layer(T_magma, F, **melt):
@@ -729,11 +731,10 @@ def test_the_layer_over_mgsio3_melt_has_the_calculated_thickness(validation_plot
         return 10.0 ** log10_melt_viscosity(T, 0.0)
 
     law = {state: layer(*state, melt_viscosity='mgsio3') for state in LAW_THICKNESS}
-    for state, d in law.items():
-        assert 1e3 * d == pytest.approx(LAW_THICKNESS[state], rel=1e-4)
     constant = layer(2000.0, 1.0e5)  # 0.1 Pa s
     assert 1e3 * constant == pytest.approx(4.9205, rel=1e-4)
     for (T, F), d in law.items():
+        assert 1e3 * d == pytest.approx(LAW_THICKNESS[T, F], rel=1e-4)
         ratio = (viscosity(T) / 0.1 * 1.0e5 / F) ** 0.25
         assert d / constant == pytest.approx(ratio, rel=1e-10)
     d = law[2000.0, 1.0e5]
