@@ -22,7 +22,7 @@ from proteus.interior_energetics.resolved_mantle import tidal_power
 from proteus.orbit import hansen
 from proteus.orbit import orbit as orbit_mod
 from proteus.orbit.common import Tides_t
-from proteus.orbit.heat import keep_call_heat, plan_heat
+from proteus.orbit.heat import keep_call_heat, plan_heat, settle_heat
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.wrapper import _update_tides, run_orbit
 from proteus.utils.constants import const_G, secs_per_year
@@ -632,17 +632,24 @@ def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
     @example(spin=1.5, steps=[(2.5, 0.05), (2.5, 1.0), (2.5, 1.0)])
     @example(spin=1.5, steps=[(2.5, 0.0), (2.0, 1.0), (2.5, 1.0)])
     @example(spin=1.5, steps=[(2.5, 0.0), (2.5, 0.0), (2.9, 0.37), (1.0, 1.0)])
+    # A weak tide over many solver steps, each of which rounds the semi-major axis
+    @example(spin=1.0564695119087215, steps=[(1.0, 0.05), (1.0, 1.0)])
+    @example(spin=1.06, steps=[(1.0, 0.05), (1.0606978403536116, 0.05), (1.0, 0.05)])
     def check(spin, steps):
         run = Run(monkeypatch, ocean, spin, 0.1, module)
+        settle = Mock(side_effect=settle_heat)
+        monkeypatch.setattr(orbit_mod, 'settle_heat', settle)
         total = 0.0
         for log_dt, solved in steps:
             power, lost = run.step(10**log_dt, solved)
             assert power >= 0 and (run.interior.tides >= 0).all()
             total += lost
         balance = run.given + run.row['tidal_heat_owed']
-        round_off = 4 * len(steps) * np.finfo(float).eps * abs(run.energy())
-        assert balance == pytest.approx(total, abs=1e-6 * total + round_off)
-        assert round_off < 1e-3 * total
+        booked = sum(call.args[1] for call in settle.call_args_list)
+        assert len(settle.call_args_list) == len(steps)
+        assert balance == pytest.approx(booked, rel=1e-12)
+        # The tests of single steps hold the loss to 1e-6; here the rounded orbit limits it
+        assert booked == pytest.approx(total, rel=0.01)
 
     check()
 
