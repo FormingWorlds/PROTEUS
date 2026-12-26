@@ -67,6 +67,19 @@ The heat capacity of the MgSiO$_3$ melt decides how much heat a magma ocean must
 
 SPIDER and Aragog read the liquidus as the entropy of the melt at the liquidus temperature. This entropy falls with pressure above about 145 GPa. By default PROTEUS keeps the written curve from falling, because a falling curve can shorten the time step when the mantle starts to freeze. In the deep mantle of a large planet the default liquidus is then [too hot](../Validation/interior_struct/zalmoxis.md#liquidus-that-aragog-reads), at 10 Earth masses by over 1000 K at the highest pressure of the tables. With `interior_struct.zalmoxis.liquidus_curve = "exact"` the curve follows the melt. The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html) builds the tables with both curves.
 
+The liquidus temperature itself has 2 choices. The default, `interior_struct.zalmoxis.mantle_melting_curve = "paleos"`, is a published curve: Belonoshko et al. (2005)[^cite-belonoshko2005] below 2.55 GPa and Fei et al. (2021)[^cite-fei2021] above. With `"equilibrium"` the liquidus from 21.6 to 150 GPa is [the temperature at which the melt and the solid of the tables have equal Gibbs energies](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html), and below 21.6 GPa a fit to measured melting points. This curve is up to 942 K colder, and it equals the default above 150 GPa. The solidus is `mushy_zone_factor` times the liquidus with both curves, so it moves too. The curve belongs to the calculated melt, and PROTEUS stops a run that selects it without these settings:
+
+```toml
+[interior_struct.zalmoxis]
+mantle_eos           = "PALEOS-2phase:MgSiO3"
+brg_entropy          = "debye893"
+melt_heat            = "twostate"
+liquidus_curve       = "exact"
+mantle_melting_curve = "equilibrium"
+```
+
+At the start and at a resume PROTEUS [compares the curve](../Reference/api/interior_struct_melting_curve_check.md) that the structure, the melt model, the rheology and the pressure-entropy tables read, and stops when one of them has another. The curve has [limits](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html#limits): at 25 GPa it is uncertain by about 400 K, and it lies above 7 of 8 samples that were liquid in experiments. The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html#step-8-a-colder-melting-curve) builds the tables with both curves.
+
 The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
 
 How cold can a solid mantle become? The solid table of PALEOS v2 starts at 100 K. The pressure-entropy tables that Zalmoxis builds from it for Aragog and SPIDER start at about 104 K at 1 bar, for a planet of 1 Earth mass and the default resolution. The start changes with the pressure, the planet mass and `lookup_nS`. With a PALEOS-API mantle the solid table starts at 300 K. Aragog repeats a step that ends outside the tables with a shorter step, and the run stops when the last attempt fails too.
@@ -833,3 +846,5 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 [^cite-jambon1986]: A. Jambon, H. Weber, O. Braun, *[Solubility of He, Ne, Ar, Kr and Xe in a basalt melt in the range 1250-1600 °C. Geochemical implications](https://doi.org/10.1016/0016-7037(86)90193-6)*, Geochimica et Cosmochimica Acta, 50, 401-408, 1986. [SciX](https://scixplorer.org/abs/1986GeCoA..50..401J/abstract).
 
 [^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
+[^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-pressure melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94, 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
+[^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).

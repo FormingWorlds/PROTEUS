@@ -3125,11 +3125,8 @@ def generate_spider_tables(config: Config, outdir: str):
             )
 
     mzf = config.interior_struct.zalmoxis.mushy_zone_factor
-    # Phase boundaries: PALEOS-liquidus is the analytic curve that
-    # mantle_melting_curve selects. The derived solidus is
-    # T_solidus = T_liquidus * mushy_zone_factor for both layouts. A two-phase
-    # table adds the latent-heat gap between liquid_table.s(P, T_liq) and
-    # solid_table.s(P, T_sol) with T_sol = mushy_zone_factor * T_liq.
+    # PALEOS-liquidus is the curve that mantle_melting_curve selects, and the solidus is
+    # mushy_zone_factor times it. 2-phase tables add the entropy gap of the latent heat.
     _, liquidus_func = get_solidus_liquidus_functions(
         solidus_id='Stixrude14-solidus',  # unused, but API requires it
         liquidus_id='PALEOS-liquidus',

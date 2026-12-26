@@ -500,11 +500,9 @@ def _build_temperature_profile(config, r_stag, P_stag, R_c, R_p, alpha_m, Cp_m, 
         return T
 
     elif mode == 'liquidus_super':
-        # Coarse CMB-anchored placeholder T(r) for the dummy structure only:
-        # T_cmb = T_liq(P_cmb) + delta_T_super, integrated upward with
-        # constant alpha/Cp/g. The energetics initial entropy does not use this
-        # anchor; it is solved on the run's P-S tables, so this anchor affects
-        # only the dummy structure's density profile.
+        # Coarse T(r) for the density of the dummy structure only: T_liq(P_cmb) + delta_T_super
+        # at the CMB, integrated upward with constant alpha/Cp/g. The initial entropy of the
+        # energetics comes from the P-S tables of the run instead.
         try:
             from zalmoxis.melting_curves import get_melting_curve_function
         except (ImportError, ModuleNotFoundError) as e:

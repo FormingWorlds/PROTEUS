@@ -62,13 +62,16 @@ A warning says so when the configuration names the other value. To change the en
 
 **Which liquidus does the run use?** The run keeps its value of `interior_struct.zalmoxis.liquidus_curve`, also in the tables that it builds after a giant impact. PROTEUS looks at the keys of the tables in the order above. A key with `_liq=exact` means `"exact"`, and a key without `_liq` means `"flat"`. Without a key, a run that reads PALEOS MgSiO$_3$ tables takes the value in `init_coupler.toml`, or `"flat"` when the file or the field is missing. Any other run takes the value of the configuration. A warning says so when the run keeps another value than the configuration names.
 
+**Which liquidus temperature does the run use?** The run keeps its value of `interior_struct.zalmoxis.mantle_melting_curve`. PROTEUS looks for it as for the entropy and the melt: a key with `_curve=equilibrium` means `"equilibrium"`, and a key without `_curve` means `"paleos"`. Unlike the other 3 options, another value in the configuration stops the resume and changes no file, because the 2 curves differ by up to 942 K.
+
 **What stops a resume?**
 
+- The configuration names another `mantle_melting_curve` than the run was started with. The error names both values.
 - The run recorded a table folder, no folder holds all files, and PROTEUS cannot build these tables: the mantle EOS is not a PALEOS one, or the SPIDER structure is in use. The error names the missing files.
-- The run needs `init_coupler.toml` for the entropy, the melt or the liquidus, and the file does not parse or holds an unknown value of `brg_entropy`, `melt_heat` or `liquidus_curve`. The error names the file.
+- The run needs `init_coupler.toml` for the entropy, the melt or the liquidus, and the file does not parse or holds an unknown value of `brg_entropy`, `melt_heat`, `liquidus_curve` or `mantle_melting_curve`. The error names the file.
 - The key of the tables holds a value of one of these options that this PROTEUS does not know. The error names the value and the run folder.
 - The tables that the resumed run would keep have another entropy, melt or liquidus than the run. The error names their folder and both settings.
-- The run needs `"debye893"` or `"twostate"`, or new tables with the `"exact"` liquidus, and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
+- The run needs `"debye893"` or `"twostate"`, the `"equilibrium"` melting curve, or new tables with the `"exact"` liquidus, and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
 
 **When does PROTEUS compare the other settings?** When the resumed run asks for its tables again, PROTEUS compares their key with the key that the present settings give, once for each table folder. A warning gives both keys when they differ, or the reason when PROTEUS cannot make the present key, as for the PALEOS-API tables. The run asks at the start of a resume with giant impacts, at a giant impact, and at a structure update that follows a change of the dissolved H$_2$ or H$_2$O. A run without any of these logs no comparison.
 

@@ -69,10 +69,13 @@ def equilibrium(monkeypatch):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('scale', [1.0, 0.95])
-def test_every_module_reads_the_equilibrium_curve(equilibrium, scale):
-    """The check passes on the real modules, also with a scaled curve of the melt model."""
-    check_melting_curve(_config(scale), FOLDER)
-    check_melting_curve(_config(scale))
+def test_every_module_reads_the_equilibrium_curve(equilibrium, scale, caplog):
+    """The check passes on the real modules, also with a scaled curve of the melt model, and
+    says so in the log once for each call."""
+    with caplog.at_level('INFO', logger='fwl.proteus.interior_struct.melting_curve_check'):
+        check_melting_curve(_config(scale), FOLDER)
+        check_melting_curve(_config(scale))
+    assert caplog.text.count('follows the equilibrium melting curve') == 2
 
 
 @pytest.mark.physics_invariant
