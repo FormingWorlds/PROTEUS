@@ -25,6 +25,7 @@ import re
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -364,27 +365,47 @@ def _converged(solve):
     return True
 
 
-@pytest.mark.parametrize(
-    'invalid',
-    [
-        {'ok': True, 'attempts': ['unparsed', 'succeeded']},
-        {'ok': True, 'attempts': []},
-        {'ok': True},
-        {'tmp': np.array([np.inf])},
-        {'flux': np.nan},
-    ],
-)
-def test_a_sulfur_column_must_distinguish_a_stall_from_an_error(invalid):
-    """Only 3 iteration limits with a finite state count as a stall."""
-    stall = {
-        'ok': False,
-        'attempts': ['max_iterations'] * 3,
-        'tmp': np.array([T_CRIT]),
-        'flux': 22.6,
-    }
+LIMIT = 'max_iterations'
+INVALID = {
+    'error before success': {'ok': True, 'attempts': ['unparsed', 'succeeded']},
+    'success without an attempt': {'ok': True, 'attempts': []},
+    'success after 3 limits only': {'ok': True},
+    'success on attempt 4': {'ok': True, 'attempts': [LIMIT] * 3 + ['succeeded']},
+    'error between 2 limits': {'attempts': [LIMIT, 'nan_flux', LIMIT]},
+    'only 2 limits': {'attempts': [LIMIT] * 2},
+    'infinite temperature': {'tmp': np.array([np.inf])},
+    'zero temperature': {'tmp': np.array([0.0])},
+    'undefined flux': {'flux': np.nan},
+}
+
+
+@pytest.mark.parametrize('invalid', INVALID.values(), ids=INVALID)
+def test_the_column_check_separates_a_stall_from_an_error(invalid):
+    """Only 3 attempts at the iteration limit, with a finite state, count as a stall."""
+    stall = {'ok': False, 'attempts': [LIMIT] * 3, 'tmp': np.array([T_CRIT]), 'flux': 22.6}
     assert not _converged(stall)
+    for limits in range(3):
+        assert _converged(stall | {'ok': True, 'attempts': [LIMIT] * limits + ['succeeded']})
     with pytest.raises(AssertionError):
         _converged(stall | invalid)
+
+
+def test_an_exception_after_the_iteration_limit_is_an_error(monkeypatch):
+    """AGNI logs the iteration limit before it computes the last fluxes. An exception in that
+    part must not pass as a stall, although PROTEUS gives the logged limit as the reason."""
+    solver = Mock(solve_energy_b=Mock(side_effect=RuntimeError('last fluxes')))
+    log_lines = ['[ WARN  ]     failure (maximum iterations) ']
+    monkeypatch.setattr(agni_mod, 'jl', Mock(AGNI=Mock(solver=solver)))
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda folder: log_lines)
+    monkeypatch.setattr(agni_mod, 'update_agni_atmos', Mock())
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    atmos = Mock(flux_tot=[22.6], p=[1e5], tmp=[T_CRIT], gas_vmr={'S2': [0.3]})
+
+    solve = _solve((cfg, {'output': ''}), atmos, ZeroHelpfileRow())
+    assert solver.solve_energy_b.call_count == 3
+    assert solve['attempts'].count(LIMIT) == 3
+    with pytest.raises(AssertionError):
+        _converged(solve)
 
 
 @nightly
