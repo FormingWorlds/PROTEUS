@@ -43,6 +43,7 @@ from proteus.inference.correlation import (
 )
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV, summarise_failures
 from proteus.inference.gen_D_init import create_init, grid_directory, init_sample_count
+from proteus.inference.grid_match import validate_grid_match
 from proteus.inference.loss import validate_sigma
 from proteus.inference.noise import apply_noise
 from proteus.inference.objective import (
@@ -488,6 +489,7 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
         raise ValueError(f'abort_on_failure must be true or false, got {abort_on_failure!r}')
 
     validate_reference_config(config['ref_config'], config['parameters'], spectral_cache)
+    validate_grid_match(config)
 
     # Optional uncertainty of each observable, in the observable's own units
     config['sigma'] = validate_sigma(

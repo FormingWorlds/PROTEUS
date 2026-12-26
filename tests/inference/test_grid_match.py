@@ -135,7 +135,7 @@ def test_a_change_of_any_number_of_the_setup_is_found_unless_it_is_inferred(key,
         (case / 'runtime_helpfile.csv').touch()
         (case / 'init_coupler.toml').write_text(toml.dumps(run), encoding='utf-8')
         with pytest.raises(ValueError) as exc:
-            grid_match.validate_grid_match(_study(grid, 'planet.elements.H_budget'))
+            grid_match.validate_grid_match(_study(grid))
         assert f'{key}: grid {value}' in str(exc.value)
         assert grid_match.validate_grid_match(_study(grid, key)) is None
 

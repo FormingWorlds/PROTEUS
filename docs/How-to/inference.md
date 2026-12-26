@@ -63,7 +63,10 @@ A study empties its output folder when it starts. It therefore stops at start, w
 - `output` does not name a folder inside the PROTEUS output folder, for example because it is empty or `'.'`;
 - the grid has no `case_*` folder with a `runtime_helpfile.csv`, for example because its name is mistyped;
 - a case of the grid lies in the output folder of the study, or the output folder lies in a case;
-- `ref_config` lies in the output folder of the study.
+- `ref_config` lies in the output folder of the study;
+- a case of the grid was made with other settings than the study.
+
+For the last condition, the `init_coupler.toml` of each case that has a helpfile is compared with `ref_config`. Every setting that the study does not infer must be equal, apart from output settings, the spectral cache and the Aragog step caps, since a case of another planet or setup would shift the fit. The message names each setting that differs. Infer it too, or start from the `ref_config.toml` in the folder of the grid. A case outside the ranges in `[parameters]` still enters the fit, and the log gives the number of these cases.
 
 An example configuration file is available at `input/inference/example.infer.toml`. The study saves the config as given to `copy.infer.toml` in its output folder, so the study can be rerun from that copy.
 

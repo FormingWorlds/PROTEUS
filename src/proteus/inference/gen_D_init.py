@@ -223,6 +223,9 @@ def sample_from_grid(
         Y[i] = eval_obj(obs_y, observables, sigma, whitener, loss)
         S[i] = observable_row(obs_y, observables, sigma)
 
+    n_outside = int(((X < -1e-9) | (X > 1 + 1e-9)).any(dim=1).sum())
+    if n_outside:
+        log.warning(f'{n_outside} of {nsamp} grid cases lie outside the ranges of [parameters]')
     n_unscored = int((Y == BAD_OBJ_VALUE).sum())
     if n_unscored:
         log.info(f'    {n_unscored} grid cases failed or ended on an excluded status')
