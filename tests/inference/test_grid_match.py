@@ -147,3 +147,49 @@ def test_every_ignored_setting_is_a_setting_of_the_config():
     assert len(names) > 500
     for ignored in grid_match.NOT_COMPARED:
         assert any(name.startswith(ignored) for name in names), ignored
+
+
+@pytest.mark.parametrize('times', ['end', {'Time': [1.0e6]}])
+def test_chemistry_schedule_is_compared_as_one_setting(tmp_path, times):
+    """A missing entry and a different form of the schedule both change the study."""
+    reference = tmp_path / 'reference.toml'
+    raw = copy.deepcopy(BASE)
+    raw['atmos_chem']['times'] = {'Time': [1.0e6], 'T_surf': [1500.0]}
+    reference.write_text(toml.dumps(raw))
+    _add_case(tmp_path, 0, {'atmos_chem.times': times})
+    study = _study(tmp_path) | {'ref_config': str(reference)}
+    with pytest.raises(ValueError, match='atmos_chem.times') as exc:
+        grid_match.validate_grid_match(study)
+    assert 'T_surf' in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ('name', 'value'), [('orbit.axial_period', 'none'), ('planet.elements.H_budget', 0.0)]
+)
+def test_inferred_value_must_be_usable_as_a_coordinate(tmp_path, name, value):
+    """A mode name or a zero on a log axis cannot enter the initial data."""
+    _add_case(tmp_path, 0, {name: value})
+    with pytest.raises(ValueError, match=name) as exc:
+        grid_match.validate_grid_match(_study(tmp_path, name))
+    assert 'case_000000' in str(exc.value)
+
+
+def test_compare_step_caps_with_the_off_sentinel(tmp_path):
+    """A disabled cap matches the implicit default, but a positive cap changes the run."""
+    key = 'interior_energetics.aragog.phi_step_cap'
+    _add_case(tmp_path, 0, {key: -1.0})
+    study = _study(tmp_path)
+    assert grid_match.validate_grid_match(study) is None
+    _add_case(tmp_path, 1, {key: 0.05})
+    with pytest.raises(ValueError, match=key) as exc:
+        grid_match.validate_grid_match(study)
+    assert '0.05' in str(exc.value)
+
+
+def test_skip_directory_in_place_of_helpfile(tmp_path):
+    """A directory cannot supply a grid sample and needs no config record."""
+    _add_case(tmp_path, 0, {})
+    folder = tmp_path / 'case_000001' / 'runtime_helpfile.csv'
+    folder.mkdir(parents=True)
+    assert grid_match.validate_grid_match(_study(tmp_path)) is None
+    assert folder.is_dir()
