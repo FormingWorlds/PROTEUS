@@ -40,8 +40,8 @@ def _flux_decades(flux: np.ndarray) -> np.ndarray:
     if upward.size == 0:
         return np.array([1.0, 10.0])
     low, high = np.log10(np.percentile(upward, [5, 95]))
-    low = int(np.floor(low))
-    return 10.0 ** np.arange(low, max(int(np.ceil(high)), low + 1) + 1)
+    high = int(np.ceil(high))
+    return 10.0 ** np.arange(min(int(np.floor(low)), high - 1), high + 1)
 
 
 def plot_interior_cmesh(

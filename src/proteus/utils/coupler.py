@@ -3245,9 +3245,10 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
                 hf_all, output_dir, fwl_dir, config.params.out.plot_fmt
             )
 
-            plt_modern = bool(config.star.module == 'mors')
             plot_sflux(
-                output_dir, plt_modern=plt_modern, plot_format=config.params.out.plot_fmt
+                output_dir,
+                plt_modern=config.star.module == 'mors',
+                plot_format=config.params.out.plot_fmt,
             )
             plot_sflux_cross(
                 output_dir,
@@ -3255,7 +3256,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
                 **modern_star_point(hf_all, config),
             )
 
-            # Map of the mantle over time, from every interior snapshot
+            # Map of the mantle over time, from every interior snapshot in data/
             if plot_times and not no_int_snapshots:
                 interior = config.interior_energetics.module
                 plot_interior_cmesh(

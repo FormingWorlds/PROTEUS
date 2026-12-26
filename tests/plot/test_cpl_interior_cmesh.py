@@ -56,6 +56,7 @@ class _SpiderDS:
             ('data', 'phi_b'): phi_b,
             ('data', 'visc_b'): visc_b,
             ('data', 'Jtot_b'): jtot_b,
+            ('data', 'Jconv_b'): np.zeros_like(jtot_b),
         }
 
     def get_dict_values(self, keys):
@@ -267,20 +268,23 @@ def test_flux_scale_follows_the_run_and_not_its_first_snapshot(draw_real, tmp_pa
     assert fig.axes[3].get_xlim() == (4, 1009)
 
 
-def test_flux_colours_without_an_upward_flux(draw_real, tmp_path):
-    """A mantle with zero or downward flux everywhere draws a black panel and no error."""
+@pytest.mark.parametrize('flux, scale', [(-2.0e3, (1.0, 10.0)), (1.0e3, (0.1, 1.0))])
+def test_flux_colours_of_a_uniform_flux(draw_real, tmp_path, flux, scale):
+    """One downward flux everywhere draws a black panel, and one upward flux at a power of
+    ten, here 1 kW/m2, still gets a colour scale of one decade."""
     (tmp_path / 'plots').mkdir()
     data = [_make_aragog_entropy_dataset() for _ in range(3)]
     for ds in data:
-        ds['Ftotal_b'] = -ds['Ftotal_b']
+        ds['Ftotal_b'] = np.full(5, flux)
 
     (fig,) = draw_real(
         cmesh_mod.plot_interior_cmesh, str(tmp_path), [1.0, 2.0, 3.0], data, 'aragog'
     )
 
     drawn = fig.axes[3].collections[0]
-    assert np.isfinite([drawn.norm.vmin, drawn.norm.vmax]).all()
-    assert not _pixels(fig, fig.axes[3], [(2.0, 40.0), (2.0, 90.0)]).any()
+    np.testing.assert_allclose((drawn.norm.vmin, drawn.norm.vmax), scale)
+    coloured = _pixels(fig, fig.axes[3], [(2.0, 40.0), (2.0, 90.0)]).any()
+    assert coloured == (flux > 0)
 
 
 # ---------------------------------------------------------------------------

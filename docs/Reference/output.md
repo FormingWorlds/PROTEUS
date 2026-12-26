@@ -1476,7 +1476,7 @@ PROTEUS generates diagnostic plots at intervals controlled by
 | `plot_escape` | Escape rates by element, surface pressure, XUV flux |
 | `plot_saturated` | Condensate activity, condensed column density and estimated layer thickness, magma temperature and melt fraction (atmodeller with condensates) |
 | `plot_interior` | Mantle profiles of temperature, melt fraction, viscosity, total heat flux and heating at selected snapshots; the depth axis belongs to the last one |
-| `plot_interior_cmesh` | Maps of mantle temperature, melt fraction, viscosity and total heat flux against time and pressure; the flux colours span the 5th to the 95th percentile, and black is a downward flux or one below that range |
+| `plot_interior_cmesh` | Maps of mantle temperature, melt fraction, viscosity and total heat flux against time and pressure; the flux colours span the powers of ten that enclose the 5th to the 95th percentile, and black is a downward flux or one below that range |
 | `plot_structure` | Temperature against radius through the core, mantle and atmosphere at selected snapshots; a dashed segment at the surface marks the conductive skin (SPIDER or Aragog interior) |
 | `plot_atmosphere` | Atmospheric T(p) profiles at selected snapshots |
 | `plot_atmosphere_cbar` | Atmospheric profiles with continuous time colorbar |
@@ -1485,7 +1485,7 @@ PROTEUS generates diagnostic plots at intervals controlled by
 | `plot_fluxes_atmosphere` | Net, upwelling, downwelling radiative fluxes |
 | `plot_bolometry` | TOA bolometric flux evolution |
 | `plot_sflux` | Stellar flux spectrum evolution (colorbar) |
-| `plot_sflux_cross` | Stellar flux at the planet in wavelength bins over time; points show the star of today at the distance of the planet |
+| `plot_sflux_cross` | Stellar flux at the planet in wavelength bins over time; a run that reaches the present age of the star also shows the star of today, at the distance of the planet |
 | `plot_orbit` | Semi-major axis and eccentricity evolution |
 | `plot_population` | Mass-radius diagram, and bulk density against stellar age, with the exoplanet population |
 | `plot_visual` | Rendered disk image of planet and star |
