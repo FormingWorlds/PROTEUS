@@ -8,11 +8,10 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import netCDF4 as nc
 import numpy as np
-from cmcrameri import cm
 from matplotlib.ticker import LogLocator
 
 from proteus.utils.helper import snapshot_path_for_time
-from proteus.utils.plot import latex_float, sample_output
+from proteus.utils.plot import latex_float, sample_output, time_colour_map
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -45,7 +44,7 @@ def plot_emission(output_dir: str, times: list, plot_format='pdf', cumulative=Fa
     log.info('Plot emission spectrum')
 
     norm = mpl.colors.LogNorm(vmin=max(times[0], 1), vmax=times[-1])
-    sm = plt.cm.ScalarMappable(cmap=cm.batlowK_r, norm=norm)
+    sm = plt.cm.ScalarMappable(cmap=time_colour_map(), norm=norm)
     sm.set_array([])
 
     scale = 1.7

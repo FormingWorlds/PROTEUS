@@ -7,11 +7,10 @@ from typing import TYPE_CHECKING
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
-from cmcrameri import cm
 from matplotlib.ticker import MultipleLocator
 
 from proteus.interior_energetics.wrapper import read_interior_data
-from proteus.utils.plot import latex_float, sample_output
+from proteus.utils.plot import latex_float, sample_output, style_neutral, time_colour_map
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -37,7 +36,7 @@ def plot_interior(
 
     # Create colormapping stuff
     norm = mpl.colors.LogNorm(vmin=max(1, times[0]), vmax=times[-1])
-    sm = plt.cm.ScalarMappable(cmap=cm.batlowK_r, norm=norm)
+    sm = plt.cm.ScalarMappable(cmap=time_colour_map(), norm=norm)
     sm.set_array([])
 
     temp_min, temp_max = 1.0, 3.0
@@ -184,9 +183,15 @@ def plot_interior(
     axs[0].add_artist(leg1)
 
     hdls = []
-    hdls.append(axs[0].plot([-1, -2], [-1, -2], ls='solid', c='k', lw=lw, label='Solid')[0])
-    hdls.append(axs[0].plot([-1, -2], [-1, -2], ls='dashed', c='k', lw=lw, label='Mush')[0])
-    hdls.append(axs[0].plot([-1, -2], [-1, -2], ls='dotted', c='k', lw=lw, label='Melt')[0])
+    hdls.append(
+        axs[0].plot([-1, -2], [-1, -2], ls='solid', c=style_neutral(), lw=lw, label='Solid')[0]
+    )
+    hdls.append(
+        axs[0].plot([-1, -2], [-1, -2], ls='dashed', c=style_neutral(), lw=lw, label='Mush')[0]
+    )
+    hdls.append(
+        axs[0].plot([-1, -2], [-1, -2], ls='dotted', c=style_neutral(), lw=lw, label='Melt')[0]
+    )
     leg2 = axs[0].legend(
         handles=hdls, fontsize=8, fancybox=True, framealpha=0.9, loc='upper right'
     )

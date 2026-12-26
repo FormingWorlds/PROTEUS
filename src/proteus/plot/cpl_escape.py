@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from proteus.utils.constants import R_earth, element_list, secs_per_year
-from proteus.utils.plot import get_colour
+from proteus.utils.plot import get_colour, style_neutral
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -68,11 +68,11 @@ def plot_escape(hf_all: pd.DataFrame, output_dir: str, plot_format='pdf', mass_l
         ax1.plot(time, y, lw=_lw, ls='solid', color=col)
 
     # Planetary element sum inventory
-    ax0.plot(time, total, lw=lw, ls='dotted', label='Total', c='k')
+    ax0.plot(time, total, lw=lw, ls='dotted', label='Total', c=style_neutral())
 
     # Atmosphere mass
     M_atm = np.array(hf_crop['M_atm']) / M_uval
-    ax0.plot(time, M_atm, lw=lw, ls='solid', label='Atm.', c='k')
+    ax0.plot(time, M_atm, lw=lw, ls='solid', label='Atm.', c=style_neutral())
 
     # Decorate top plot
     ax0.set_ylabel(rf'Mass [{M_ulbl}]')
@@ -89,7 +89,7 @@ def plot_escape(hf_all: pd.DataFrame, output_dir: str, plot_format='pdf', mass_l
 
     # Plot bulk escape rate (mass per yr)
     y = np.array(hf_crop['esc_rate_total']) * secs_per_year * 1e6 / M_uval
-    ax1.plot(time, y, lw=lw, color='k', ls='dotted')
+    ax1.plot(time, y, lw=lw, color=style_neutral(), ls='dotted')
 
     # Decorate middle plot
     ax1.set_ylabel(rf'Esc rate [{M_ulbl} / Myr]')
@@ -100,7 +100,7 @@ def plot_escape(hf_all: pd.DataFrame, output_dir: str, plot_format='pdf', mass_l
 
     # Plot Rxuv
     y = hf_crop['R_xuv'] / R_earth
-    ax2.plot(time, y, color='k', lw=lw)
+    ax2.plot(time, y, color=style_neutral(), lw=lw)
     ax2.set_ylabel(r'XUV radius [R$_\oplus$]')
     ax2.set_ylim(np.amin(hf_crop['R_int'] / R_earth), np.amax(y) + 0.1)
 

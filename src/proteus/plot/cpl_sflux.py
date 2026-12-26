@@ -12,6 +12,7 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from proteus.utils.constants import const_c, const_h, const_k
 from proteus.utils.helper import natural_sort
+from proteus.utils.plot import style_neutral
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -150,7 +151,7 @@ def plot_sflux(
         modern_fpath = os.path.join(output_dir, 'data', '-1.sflux')
         if os.path.isfile(modern_fpath):
             X = np.loadtxt(modern_fpath, skiprows=2).T
-            ax.plot(X[0], X[1], color='black', label='Modern (1 AU)', lw=0.8, alpha=0.9)
+            ax.plot(X[0], X[1], color=style_neutral(), label='Modern (1 AU)', lw=0.8, alpha=0.9)
         else:
             log.warning(f'Could not find file {modern_fpath}')
 

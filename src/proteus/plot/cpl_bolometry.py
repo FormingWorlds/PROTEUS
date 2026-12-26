@@ -8,6 +8,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.utils.plot import style_neutral
+
 if TYPE_CHECKING:
     from proteus import Proteus
 
@@ -36,7 +38,7 @@ def plot_bolometry(
     axt.legend()
 
     # bottom axis (left spine)
-    axl.plot(time, hf_all['transit_depth'] * 1e6, lw=lw, color='k', zorder=2)
+    axl.plot(time, hf_all['transit_depth'] * 1e6, lw=lw, color=style_neutral(), zorder=2)
     axl.set_ylabel('Transit depth [ppm]')
 
     # bottom axis (right spine)

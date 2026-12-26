@@ -10,6 +10,7 @@ import pandas as pd
 from matplotlib.ticker import MultipleLocator
 
 from proteus.utils.constants import M_earth, M_jupiter, R_earth, R_jupiter
+from proteus.utils.plot import style_neutral
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -209,7 +210,7 @@ def plot_population_mass_radius(
     ax.scatter(1.0, 1.0, label='Modern Earth', color=EARTH_COLOUR, zorder=11)
 
     # Simulation
-    col = 'k'
+    col = style_neutral()
     ax.plot(sim_mas, sim_rad, label='Simulation', color=col, lw=1.5, zorder=12)
     ax.scatter(sim_mas[-1], sim_rad[-1], color=col, s=ms, zorder=12, marker='D', label='End')
 
@@ -290,7 +291,7 @@ def plot_population_time_density(
     ax.scatter(4.6e9, 5513 * 0.001, label='Modern Earth', color=EARTH_COLOUR, zorder=3)
 
     # Simulation
-    col = 'k'
+    col = style_neutral()
     ax.plot(
         [time[-1], 1e13],
         [sim_rho[-1], sim_rho[-1]],

@@ -424,6 +424,8 @@ def test_plot_interior_is_readable_in_the_active_style(draw_real, tmp_path, styl
     (tmp_path / 'plots').mkdir()
     times = [1e3, 1e5, 1e7]
     data = [_make_aragog_entropy_ds() for _ in times]
+    for ds in data:
+        ds['radius_s'] = ds['radius_s'] / 1e3  # km, as in the snapshot files
     (fig,) = draw_real(
         interior_mod.plot_interior, str(tmp_path), times, data, 'aragog', rc=style.rc
     )

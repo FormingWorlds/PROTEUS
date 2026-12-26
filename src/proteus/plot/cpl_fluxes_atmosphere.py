@@ -10,7 +10,7 @@ import netCDF4 as nc
 import numpy as np
 
 from proteus.utils.helper import parse_subyear_time
-from proteus.utils.plot import get_colour
+from proteus.utils.plot import get_colour, style_neutral
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -68,7 +68,7 @@ def plot_fluxes_atmosphere(output_dir: str, plot_format='pdf'):
     fig, ax = plt.subplots(1, 1, figsize=(7 * scale, 6 * scale))
 
     # centre line
-    ax.axvline(0, color='black', lw=0.8)
+    ax.axvline(0, color=style_neutral(), lw=0.8)
 
     # pressure array
     pl = atm_pl * 1.0e-5
@@ -77,7 +77,7 @@ def plot_fluxes_atmosphere(output_dir: str, plot_format='pdf'):
     w = 1.0
     a = 0.9
     col_r = get_colour('flux_r')
-    col_n = get_colour('flux_n')
+    col_n = style_neutral()
     ax.plot([], [], ls='dotted', lw=w, alpha=a, color=col_r, label='SW')
     ax.plot([], [], ls='dashed', lw=w, alpha=a, color=col_r, label='LW')
     ax.plot([], [], ls='solid', lw=w, alpha=a, color=col_r, label='LW+SW')

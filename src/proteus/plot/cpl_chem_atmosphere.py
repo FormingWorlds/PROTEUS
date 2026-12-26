@@ -16,7 +16,7 @@ from proteus.utils.helper import (
     list_snapshot_times,
     snapshot_path_for_time,
 )
-from proteus.utils.plot import get_colour, latexify
+from proteus.utils.plot import get_colour, latexify, style_neutral
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -234,7 +234,7 @@ def plot_chem_atmosphere(
 
     # Add temperature profile to Panel 1 (secondary x-axis at top)
     ax1_temp = ax1.twiny()
-    ax1_temp.plot(tarr, parr, 'k', lw=1.5, alpha=0.6, label='Temperature')
+    ax1_temp.plot(tarr, parr, color=style_neutral(), lw=1.5, alpha=0.6, label='Temperature')
     ax1_temp.set_xlabel('Temperature [K]')
     ax1_temp.set_xlim(left=0)
 
@@ -310,7 +310,7 @@ def plot_chem_atmosphere(
 
     # Add temperature profile to Panel 2 (secondary x-axis at top)
     ax2_temp = ax2.twiny()
-    ax2_temp.plot(tarr, parr, 'k', lw=1.5, alpha=0.6)
+    ax2_temp.plot(tarr, parr, color=style_neutral(), lw=1.5, alpha=0.6)
     ax2_temp.set_xticks([])  # hide x-tick labels on secondary axis
     ax2_temp.set_xlim(left=0)
 

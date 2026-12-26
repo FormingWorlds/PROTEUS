@@ -14,7 +14,7 @@ from proteus.utils.constants import (
     condensate_density,
     condensate_names,
 )
-from proteus.utils.plot import get_colour
+from proteus.utils.plot import get_colour, style_neutral
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -112,7 +112,7 @@ def plot_saturated(hf_all: pd.DataFrame, output_dir: str, plot_format='pdf'):
     ax2.set_ylim(bottom=0)
 
     # Magma temperature and melt fraction
-    ax3.plot(time, hf_crop['T_magma'], lw=lw, color='k')
+    ax3.plot(time, hf_crop['T_magma'], lw=lw, color=style_neutral())
     ax3.set_ylabel(r'T$_\text{magma}$ [K]')
     color = 'tab:red'
     ax3r.plot(time, hf_crop['Phi_global'], lw=lw, color=color, alpha=0.8)

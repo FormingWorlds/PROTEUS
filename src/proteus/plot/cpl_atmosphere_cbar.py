@@ -7,12 +7,11 @@ from typing import TYPE_CHECKING
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
-from cmcrameri import cm
 from matplotlib.ticker import LogLocator, MultipleLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from proteus.atmos_clim.common import read_atmosphere_data
-from proteus.utils.plot import sample_output
+from proteus.utils.plot import sample_output, time_colour_map
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -28,7 +27,7 @@ def plot_atmosphere_cbar(output_dir, times, profiles, plot_format='pdf'):
     log.info('Plot atmosphere temperatures colourbar')
 
     norm = mpl.colors.LogNorm(vmin=max(times[0], 1), vmax=times[-1])
-    sm = plt.cm.ScalarMappable(cmap=cm.batlowK_r, norm=norm)
+    sm = plt.cm.ScalarMappable(cmap=time_colour_map(), norm=norm)
     sm.set_array([])
 
     # Initialise plot

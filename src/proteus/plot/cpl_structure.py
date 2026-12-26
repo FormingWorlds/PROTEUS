@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
+# The panels are pale in every plot style, so the legends over them are too.
+LEGEND_STYLE = {'framealpha': 1.0, 'facecolor': 'white', 'labelcolor': 'black'}
+
 
 def _interior_profile(ds, module: str) -> tuple[np.ndarray, np.ndarray]:
     """Radius [R_earth] and temperature [K] of an interior snapshot."""
@@ -161,7 +164,7 @@ def plot_structure(
     ax.set(xlabel=r'Radius [R$_{\oplus}$]', ylabel='Temperature [K]')
     # ax.legend()
     ax.grid(zorder=-2, alpha=0.1)
-    leg = ax.legend(framealpha=1.0, loc='lower right')
+    leg = ax.legend(loc='lower right', **LEGEND_STYLE)
     leg.set_zorder(99)
     ax.add_artist(leg)
 
@@ -187,7 +190,7 @@ def plot_structure(
         hdls.append(
             Line2D([], [], color='k', lw=lw, linestyle='dashed', label='Conductive skin')
         )
-    ax.legend(handles=hdls, loc='lower center', framealpha=1.0).set_zorder(99)
+    ax.legend(handles=hdls, loc='lower center', **LEGEND_STYLE).set_zorder(99)
 
     plt.close()
     plt.ioff()
