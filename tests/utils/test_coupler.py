@@ -7908,3 +7908,14 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
         loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert loaded[key].tolist() == [0, 0]
     assert len([r for r in caplog.records if key in r.getMessage()]) == 1
+
+
+def test_refuse_to_empty_output_root_before_first_run(tmp_path, monkeypatch):
+    """The first run also needs a folder below the output root."""
+    from proteus.utils.coupler import refuse_to_empty_output_root
+
+    root = tmp_path / 'output'
+    monkeypatch.setenv('PROTEUS_OUTPUT_PATH', str(root))
+    with pytest.raises(ValueError, match='holds the output of every run'):
+        refuse_to_empty_output_root(str(root / 'missing' / '..'))
+    assert not root.exists()

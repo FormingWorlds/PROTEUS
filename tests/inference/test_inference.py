@@ -28,10 +28,6 @@ import toml
 pytest.importorskip('torch')
 pytest.importorskip('botorch')
 pytest.importorskip('gpytorch')
-pytest.importorskip('hypothesis')
-
-from hypothesis import given, settings  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
 
 import proteus.inference.async_BO as async_BO  # noqa: E402
 import proteus.inference.inference as inference_mod  # noqa: E402
@@ -1179,6 +1175,10 @@ def _grid_study(monkeypatch, tmp_path, **config):
         ('grid/case_000001', 'grid', {}),
         ('grid/case_000001/fit', 'grid', {}),
         ('grid', 'alias', {'alias': 'grid'}),
+        ('missing/../grid', 'alias', {'alias': 'grid'}),
+        ('alias/../grid/case_000001/data', 'grid', {'alias': 'study/grid'}),
+        ('study', 'alias/link', {'alias': 'study', 'study/link': 'grid'}),
+        ('study', 'alias', {'alias': 'study/link', 'study/link': 'grid'}),
         ('grid', 'subset', {'subset/case_000000': 'grid/case_000001'}),
         ('study', 'study/link', {'study/link': 'grid'}),
     ],
@@ -1190,6 +1190,10 @@ def _grid_study(monkeypatch, tmp_path, **config):
         'study_is_a_case',
         'study_inside_a_case',
         'grid_is_a_link_to_the_study',
+        'missing_parent_and_grid_link',
+        'parent_after_link',
+        'link_under_alias',
+        'chain_through_study',
         'case_is_a_link_into_the_study',
         'link_to_the_grid_inside_study',
     ],
@@ -1200,6 +1204,9 @@ def test_run_inference_refuses_a_study_that_would_delete_its_grid(
     """A study folder that holds a case of its init_grid, or lies in one, is refused, and
     every file of the grid and of the earlier study is still there afterwards."""
     config, root = _grid_study(monkeypatch, tmp_path, output=study, init_grid=grid)
+    data = root / 'grid' / 'case_000001' / 'data'
+    data.mkdir()
+    (data / 'snapshot').write_text('kept')
     for name, target in links.items():
         (root / name).parent.mkdir(exist_ok=True)
         (root / name).symlink_to(root / target, target_is_directory=True)
@@ -1215,7 +1222,7 @@ def test_run_inference_refuses_a_study_that_would_delete_its_grid(
 
 
 @pytest.mark.parametrize(
-    'study', ['', '.', './', 'no_such_folder/..', '..', '../elsewhere', 'link/fit']
+    'study', ['', '.', './', 'no_such_folder/..', '..', '../elsewhere', 'link/fit', 'link']
 )
 def test_run_inference_refuses_an_output_folder_outside_the_output_root(
     monkeypatch, tmp_path, study
@@ -1283,6 +1290,33 @@ def test_run_inference_accepts_a_study_beside_its_grid(monkeypatch, tmp_path, st
     assert not old.exists() and (root / study / 'ref_config.toml').is_file()
 
 
+def test_study_checks_the_folder_it_will_empty(monkeypatch, tmp_path):
+    """A link to a reference file inside the normalised study folder must survive."""
+    config, root = _grid_study(
+        monkeypatch, tmp_path, output='missing/../study', init_grid='none'
+    )
+    ref = root / 'study' / 'ref.toml'
+    shutil.copyfile(BASE_CONFIG, ref)
+    alias = root / 'alias.toml'
+    alias.symlink_to(ref)
+    with pytest.raises(ValueError, match='ref_config.*would delete'):
+        inference_mod.run_inference(config | {'ref_config': str(alias)})
+    assert alias.samefile(ref)
+    assert ref.read_bytes() == Path(BASE_CONFIG).read_bytes()
+
+
+def test_study_accepts_the_real_path_under_a_linked_root(monkeypatch, tmp_path):
+    """An absolute output folder can name the target of the output root link."""
+    config, root = _grid_study(monkeypatch, tmp_path, init_grid='grid')
+    alias = tmp_path / 'alias'
+    alias.symlink_to(root, target_is_directory=True)
+    monkeypatch.setenv('PROTEUS_OUTPUT_PATH', str(alias))
+    with pytest.raises(RuntimeError, match='stop after validation'):
+        inference_mod.run_inference(config | {'output': str(root / 'study')})
+    assert (root / 'study' / 'ref_config.toml').is_file()
+    assert (root / 'grid' / 'case_000001' / 'runtime_helpfile.csv').is_file()
+
+
 def test_run_inference_refuses_a_reference_config_in_its_own_output(monkeypatch, tmp_path):
     """A ref_config inside the study folder is refused and kept; the same file beside the
     folder starts the study."""
@@ -1302,14 +1336,25 @@ def test_run_inference_refuses_a_reference_config_in_its_own_output(monkeypatch,
     assert beside.read_text(encoding='utf-8') == Path(BASE_CONFIG).read_text(encoding='utf-8')
 
 
-_SEGMENTS = st.lists(st.sampled_from(['a', 'b', 'case_0', 'case_1', '..', '.']), max_size=4)
-
-
-@settings(deadline=None, max_examples=200)
-@given(study=_SEGMENTS, grid=_SEGMENTS)
-def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_other_data(study, grid):
+def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_other_data():
     """For any pair of nested folder names, the check refuses a study if and only if emptying
     its folder removes a case, or the folder lies in a case or not inside the output folder."""
+    hypothesis = pytest.importorskip('hypothesis')
+    from hypothesis import strategies as st
+
+    segments = st.lists(st.sampled_from(['a', 'b', 'case_0', 'case_1', '..', '.']), max_size=4)
+
+    @hypothesis.settings(deadline=None, max_examples=200)
+    @hypothesis.given(study=segments, grid=segments)
+    def check(study, grid):
+        """Compare the refusal with the files lost in a disposable tree."""
+        _check_study_paths(study, grid)
+
+    check()
+
+
+def _check_study_paths(study, grid):
+    """Compare path validation with removal of a temporary study folder."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve() / 'p' / 'q' / 'r' / 's' / 'output'
         root.mkdir(parents=True)
