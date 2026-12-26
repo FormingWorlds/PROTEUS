@@ -249,4 +249,4 @@ The run itself misses the O per H of the independent solve by less than a relati
     - Tolerance: the start loop converges; planet mass to a relative $3 \times 10^{-3}$; O per H to a relative $10^{-4}$; offset at $T_\mathrm{ref}$ to $\max(10^{-3}, u)$ dex; O of the seed of the first mantle more than 1 % above, its offset more than 5 times that limit away, and equal to the estimate by hand to 0.1 dex.
     - Test id: `tests/integration/test_slow_start_oxygen.py::test_a_started_planet_holds_the_oxygen_of_its_start_offset`
     - Command: `pytest tests/integration/test_slow_start_oxygen.py -m reference_pinned`
-    - To make the figure again, run all 5 planets in one process with `--validation-plots`. A run with fewer planets does not draw it.
+    - To make the figure again, run all 5 planets in one process with `--validation-plots`. A run with fewer planets does not draw it. The figure shows the values of the first seed and the estimate by hand rounded to 0.01.
