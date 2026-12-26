@@ -7778,6 +7778,25 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.surface_flux_law",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"held\"",
+      "choices": [
+        "held",
+        "follow"
+      ],
+      "bounds": null,
+      "description": "Heat loss at the top of the mantle inside an Aragog step. 'held' keeps F_atm over the whole step. 'follow' takes F_atm + F_atm_slope * (T - F_atm_T_magma) [W m-2], with T the surface temperature of the mantle at each moment of the step, F_atm_slope [W m-2 K-1] the slope of the converged AGNI column and F_atm_T_magma [K] the T_magma it was solved for. A step ends after a change of 100 K. 'follow' needs atmos_clim.module = 'agni' with surf_state = 'skin' and the CVODE solver.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 7,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.adams_williamson_rhos",
       "toml_section": "interior_energetics",
       "class": "Interior",
@@ -14823,6 +14842,19 @@
         "orbit.star_planet_model"
       ],
       "doc": "sp0d and parameterized evolve no spin, so the planet stays synchronous and orbit.axial_period must be unset; see \"Star-planet models\" in docs/Explanations/orbit.md."
+    },
+    {
+      "validator": "surface_flux_law_needs_aragog_and_agni",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim",
+        "interior_energetics",
+        "planet.prevent_warming"
+      ],
+      "doc": "``surface_flux_law = 'follow'`` needs the CVODE solver of Aragog, a surface without a lid whose flux the atmosphere sets, and the slope of an AGNI column that is solved with a skin."
     },
     {
       "validator": "tides_enabled_orbit",

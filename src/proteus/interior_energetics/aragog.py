@@ -56,6 +56,7 @@ from proteus.interior_energetics.aragog_phase import (
 )
 from proteus.interior_energetics.common import Interior_t, finish_snapshot
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
+from proteus.interior_energetics.surface_flux_law import check_step_heat, start_flux_law
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
@@ -700,7 +701,7 @@ def _restore_call_start(solver, snap: dict, interior_o=None) -> None:
 
 
 def _surface_flux_of_step(
-    out, hf_row: dict, surface_bc_mode: str, t_end: float | None
+    out, hf_row: dict, surface_bc_mode: str, t_end: float | None, follows: bool = False
 ) -> float:
     """Surface flux [W/m^2] of a step that the row books as ``F_int``.
 
@@ -712,24 +713,27 @@ def _surface_flux_of_step(
         Row at the start of the step, with ``F_atm``, ``Time`` [yr] and ``lid_weight``.
     surface_bc_mode : str
         ``'grey_body'`` books the surface node; ``'flux'`` books ``F_atm``, unless a lid acts
-        at the start or at the end of the step.
+        at the start or at the end of the step or the flux follows the surface.
     t_end : float or None
         End of the step [yr]; None for a state with no step.
+    follows : bool
+        True when the flux followed the surface temperature inside the step.
 
     Returns
     -------
     float
-        With a live lid at the start or the end of the step in flux mode, the flux of the step
-        integral ``-step_dE_F_int_J / (A dt)``: the lid sets its own surface flux from the
-        temperature of the atmosphere, and it differs from ``F_atm`` inside the step. The test
-        reads the weight alone, not :func:`lid_acts`: the step integral is the loss of the step
-        in any case, so a weight without a conductance books it too.
+        With a flux that follows the surface, and with a live lid at the start or the end of the
+        step, the flux of the step integral ``-step_dE_F_int_J / (A dt)``: the lid sets its own
+        surface flux from the temperature of the atmosphere, so in both cases the flux differs
+        from ``F_atm`` inside the step. The test of the lid reads the weight alone, not
+        :func:`lid_acts`: the step integral is the loss of the step in any case, so a weight
+        without a conductance books it too.
     """
     if surface_bc_mode == 'grey_body':
         return float(out.heat_flux[-1])
     dt_yr = 0.0 if t_end is None else float(t_end) - float(hf_row['Time'])
     lid = _lid_out(out, 'lid_weight') > 0.0 or float(hf_row.get('lid_weight', 0.0)) > 0.0
-    if not lid or dt_yr <= 0.0:
+    if not (lid or follows) or dt_yr <= 0.0:
         return float(hf_row['F_atm'])
     area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
     return -float(out.step_dE_F_int_J) / (area * dt_yr * secs_per_year)
@@ -1851,6 +1855,8 @@ class AragogRunner:
                     # param_utbl=True is set.
                     param_utbl=bool(getattr(bc_cfg, 'param_utbl', False)),
                     param_utbl_const=float(getattr(bc_cfg, 'param_utbl_const', 0.0)),
+                    surface_flux_slope=bc_cfg.surface_flux_slope,
+                    surface_flux_reference_temperature=bc_cfg.surface_flux_reference_temperature,
                 )
                 # ── A2: per-step radio + frozen tidal ──
                 # The static heating array carries only the time-
@@ -2583,6 +2589,7 @@ class AragogRunner:
         solver = interior_o.aragog_solver
         S0_entry, written = solver._S0.copy(), None
         snap = _call_start(solver, interior_o)
+        follows = start_flux_law(solver, hf_row, self._config)
         try:
             out = self._solve_with_retry(hf_row, interior_o, S0_entry)
             out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
@@ -2602,7 +2609,10 @@ class AragogRunner:
                 surface_d=hf_row['boundary_layer_thickness'],
                 surface_bc_mode=self._config.interior_energetics.surface_bc_mode,
                 t_end=sim_time,
+                follows=follows,
             )
+            if follows and out.dt_actual > 0.0:
+                check_step_heat(solver, output['F_int'])
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
@@ -3226,6 +3236,7 @@ class AragogRunner:
         surface_d: float = 0.0,
         surface_bc_mode: str = 'flux',
         t_end: float | None = None,
+        follows: bool = False,
     ) -> dict:
         """Build the PROTEUS helpfile dict from SolverOutput.
 
@@ -3242,12 +3253,14 @@ class AragogRunner:
         surface_bc_mode : str, optional
             Interior surface boundary condition. In ``'flux'`` mode Aragog
             is driven by ``F_atm``, so its integrated surface flux equals
-            ``F_atm``. In ``'grey_body'`` mode Aragog computes its own
+            ``F_atm`` unless ``follows``. In ``'grey_body'`` mode Aragog computes its own
             surface flux, so ``F_int`` is taken from the surface heat-flux
             node instead.
         t_end : float, optional
-            End of the step [yr] for the mean surface flux through a lid.
-            Omit for a state without a step.
+            End of the step [yr] for the mean surface flux through a lid or of a
+            flux that follows the surface. Omit for a state without a step.
+        follows : bool, optional
+            True when the flux followed the surface temperature inside the step.
         """
         log.info(
             'Aragog entropy: T_surf=%.0f K, T_cmb=%.0f K, Phi=%.3f, status=%d',
@@ -3260,7 +3273,7 @@ class AragogRunner:
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
         F_radio = out.Q_radio_total / area_surf
         F_tidal = out.Q_tidal_total / area_surf
-        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
+        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end, follows)
 
         return {
             'M_mantle': out.M_mantle,
@@ -3279,7 +3292,8 @@ class AragogRunner:
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
             # In flux mode Aragog is driven by F_atm, so its integrated
-            # surface flux equals F_atm. In grey_body mode Aragog computes
+            # surface flux equals the held F_atm, or the step mean of the
+            # flux that follows the surface. In grey_body mode Aragog computes
             # its own surface flux from emissivity*sigma*(T_surf^4 - T_eqm^4);
             # report the surface basic-node heat flux it actually integrated
             # so this column reflects the interior solver rather than the

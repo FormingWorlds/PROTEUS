@@ -21,6 +21,7 @@ from proteus.atmos_clim.common import (
     lid_boundary,
     require_spfile_path,
 )
+from proteus.atmos_clim.flux_slope import solved_flux_slope
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
@@ -2021,5 +2022,11 @@ def run_agni(
             hf_row[g + '_vmr_xuv'] = x_xuv
         else:
             hf_row[g + '_vmr_xuv'] = 0.0
+
+    # Last, because the slope evaluates the column again at other temperatures
+    follows = config.interior_energetics.surface_flux_law == 'follow'
+    slope = solved_flux_slope(atmos, config, hf_row, output) if follows else 0.0
+    output['F_atm_slope'] = slope
+    output['F_atm_T_magma'] = float(hf_row['T_magma']) if follows else 0.0
 
     return atmos, output

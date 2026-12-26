@@ -1034,6 +1034,9 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'boundary_layer_conductivity',
         'dt_hysteresis_remaining',
         'escape_dt_limit',
+        # zero is a held flux; the law 'follow' then starts with the slope of a black body
+        'F_atm_slope',
+        'F_atm_T_magma',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
         'esc_efficiency',
@@ -1243,6 +1246,8 @@ def GetHelpfileKeys():
         # Planet energy fluxes
         'F_int',            # flux from top of interior [W m-2]
         'F_atm',            # flux from top of atmosphere [W m-2]
+        'F_atm_slope',      # change of F_atm per kelvin of T_magma, for surface_flux_law = 'follow'; 0 with the held flux [W m-2 K-1]
+        'F_atm_T_magma',    # T_magma of the atmosphere solve that gave F_atm and F_atm_slope; 0 with the held flux [K]
         'F_net',            # flux difference F_int-F_atm [W m-2]
         'F_olr',            # outgoing longwave radiation [W m-2]
         'F_sct',            # outgoing shortwave radiation [W m-2]

@@ -49,8 +49,9 @@ _SOURCE_PHRASE = {
 XUV_VMR_KEYS = tuple(f'{gas}_vmr_xuv' for gas in gas_list)
 
 # Fluxes that set the energy balance, carried as a group from the last converged solve
-# when a column cannot set it (`albedo` is the module's key for bond_albedo).
-FLUX_KEYS = ('F_atm', 'F_olr', 'F_sct', 'albedo')
+# when a column cannot set it (`albedo` is the module's key for bond_albedo). F_atm_slope and
+# F_atm_T_magma are the law of F_atm inside an interior step, 0 with the held flux.
+FLUX_KEYS = ('F_atm', 'F_olr', 'F_sct', 'albedo', 'F_atm_slope', 'F_atm_T_magma')
 
 # The flagged column, counted since the last converged physical solve, that ends the
 # run with status 22.
@@ -320,6 +321,7 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         rec = {key: row[key] for key in ('F_atm', 'F_olr', 'F_sct', 'T_magma', 'T_surf')}
         rec['albedo'] = row['bond_albedo']
         row.setdefault('boundary_layer_thickness', 0.0)
+        rec |= {key: row.get(key, 0.0) for key in ('F_atm_slope', 'F_atm_T_magma')}
         rec |= _flux_regime(row, config)
         if effective_surf_state(config, row) == 'skin':
             rec |= _skin_drop(row, config, float(row['T_surf']))

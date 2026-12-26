@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from proteus.atmos_clim.flux_slope import first_heat_loss
 from proteus.utils.constants import secs_per_year
 from proteus.utils.helper import SUBYEAR_TIME_RESOLUTION, UpdateStatusfile
 
@@ -194,7 +195,7 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
         area_s = 4.0 * math.pi * r_outer * r_outer
         dr_eff = vol_top / area_s if area_s > 0.0 else float('nan')
         t_surf = float(hf_row.get('T_surf', hf_row.get('T_magma', float('nan'))))
-        f_raw = float(hf_row.get('F_atm', float('nan')))
+        f_raw = first_heat_loss(hf_row) if 'F_atm' in hf_row else float('nan')
         s_min = float(getattr(eos, 'S_min', float('nan')))
 
         if (
@@ -369,14 +370,20 @@ def _estimate_solid(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
 def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
     """
     Estimate the time remaining until the energy balance is achieved.
+
+    With a flux that follows the surface (``F_atm_T_magma`` above 0) the heat loss is ``F_int``,
+    the mean of a step, which belongs to the middle of its step. ``F_atm`` is the loss at the
+    start of the next step and stays above the heat sources at the balance.
     """
 
     # HF at times
     h1, h2 = _hf_from_iters(hf_all, i1, i2)
 
     # Flux residuals
-    f2 = h2['F_atm'] - h2['F_tidal'] - h2['F_radio']
-    f1 = h1['F_atm'] - h1['F_tidal'] - h1['F_radio']
+    follows = h2.get('F_atm_T_magma', 0.0) > 0.0
+    loss = 'F_int' if follows else 'F_atm'
+    f2 = h2[loss] - h2['F_tidal'] - h2['F_radio']
+    f1 = h1[loss] - h1['F_tidal'] - h1['F_radio']
 
     # Check if planet is already at radeq
     if abs(f2) < SMALL:
@@ -385,6 +392,8 @@ def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
     else:
         # Change in time and global melt frac
         dt = h2['Time'] - h1['Time']
+        if follows:
+            dt = 0.5 * (h2['Time'] - hf_all['Time'].iloc[i1 - 1])
         df = f2 - f1
 
         # Estimate how long until f=0
@@ -615,7 +624,9 @@ def next_step(
             dt_rtol = config.params.dt.rtol
             dt_atol = config.params.dt.atol
             speed_up = True
-            speed_up = speed_up and (F_atm_12 < dt_rtol * abs(F_atm_2) + dt_atol)
+            # a flux that follows the surface may also change as much as in 1 K of T_magma
+            F_atm_1K = hf_all.iloc[i2].get('F_atm_slope', 0.0) * 1.0  # [W m-2]
+            speed_up = speed_up and (F_atm_12 < max(dt_rtol * abs(F_atm_2) + dt_atol, F_atm_1K))
             speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
 
             sfinc_effective = dt_sfinc

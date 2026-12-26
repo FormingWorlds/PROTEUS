@@ -1731,6 +1731,43 @@
       "consumers_possible": []
     },
     {
+      "name": "F_atm_slope",
+      "unit": "W m-2 K-1",
+      "description": "change of F_atm per kelvin of T_magma, for surface_flux_law = 'follow'; 0 with the held flux",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "F_atm_T_magma",
+      "unit": "K",
+      "description": "T_magma of the atmosphere solve that gave F_atm and F_atm_slope; 0 with the held flux",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "interior_energetics",
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "F_net",
       "unit": "W m-2",
       "description": "flux difference F_int-F_atm",
@@ -1767,6 +1804,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "interior_energetics",
         "plot"
       ],
       "consumers_possible": []

@@ -270,8 +270,10 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `F_int` | `W m-2` | flux from top of interior | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`proteus.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | atmos_clim, escape, interior_energetics, plot, utils |
 | `F_atm` | `W m-2` | flux from top of atmosphere | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_chem, atmos_clim, interior_energetics, main loop, plot, utils |
+| `F_atm_slope` | `W m-2 K-1` | change of F_atm per kelvin of T_magma, for surface_flux_law = 'follow'; 0 with the held flux | `atmos_clim/agni.py` | atmos_clim.module = "agni" | atmos_clim, interior_energetics |
+| `F_atm_T_magma` | `K` | T_magma of the atmosphere solve that gave F_atm and F_atm_slope; 0 with the held flux | `atmos_clim/agni.py` | atmos_clim.module = "agni" | atmos_clim, interior_energetics, utils |
 | `F_net` | `W m-2` | flux difference F_int-F_atm | `atmos_clim/wrapper.py` | always |   |
-| `F_olr` | `W m-2` | outgoing longwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
+| `F_olr` | `W m-2` | outgoing longwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, interior_energetics, plot |
 | `F_sct` | `W m-2` | outgoing shortwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 | `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, observe, plot, star |
 | `F_xuv` | `W m-2` | incoming XUV radiation flux | `star/wrapper.py` | always | escape, star |

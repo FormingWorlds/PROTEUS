@@ -78,10 +78,14 @@ def _check_radeqm(handler: Proteus) -> bool:
     # However, with tidal heating included, this is offset by the interior
     #   heat production of the planet. Energy balance is instead achieved
     #   when F_atm and F_tidal are equal.
+    # A flux that follows the surface settles inside the step, so its step mean F_int is the
+    #   loss, and F_atm of the row stays above the heat production.
 
-    F_eps = handler.hf_row['F_atm'] - handler.hf_row['F_tidal'] - handler.hf_row['F_radio']
+    follows = handler.hf_row.get('F_atm_T_magma', 0.0) > 0.0
+    F_loss = handler.hf_row['F_int'] if follows else handler.hf_row['F_atm']
+    F_eps = F_loss - handler.hf_row['F_tidal'] - handler.hf_row['F_radio']
     F_ref = (
-        abs(handler.hf_row['F_atm']) * handler.config.params.stop.radeqm.rtol
+        abs(F_loss) * handler.config.params.stop.radeqm.rtol
         + handler.config.params.stop.radeqm.atol
     )
     log.debug('    val, req = %.3e, %.3e  W m-2' % (F_eps, F_ref))

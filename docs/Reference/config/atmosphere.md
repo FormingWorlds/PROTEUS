@@ -269,6 +269,7 @@ Cross-field constraints enforced when the config file loads:
 - With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt.
 - A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
 - A skin from saturation stays fixed unless atmodeller forms condensates.
+- ``surface_flux_law = 'follow'`` needs the CVODE solver of Aragog, a surface without a lid whose flux the atmosphere sets, and the slope of an AGNI column that is solved with a skin.
 - Aerosol scattering needs band-resolved RT.
 - Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file.
 - Refuse `continua = false` with JANUS, which always includes the continuum.
