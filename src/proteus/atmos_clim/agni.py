@@ -90,6 +90,8 @@ _REQUIRED_ATMOS_FIELDS = (
     'flux_tot',
     # Per-band optical depth [nlev_l x nbands], longwave all-sky
     'tau_band',
+    # Spectral data of SOCRATES, with the Rayleigh coefficients
+    'spectrum',
     # Diagnostics computed by AGNI's prescribed-T solver path and
     # available on the struct after the radiative calc. Energy-solver
     # path leaves the arrays at their zero-initialised state.
@@ -111,8 +113,6 @@ _REQUIRED_ATMOS_FIELDS = (
     'transspec_tmp',
     # Chemistry workspace
     'fastchem_work',
-    # Spectral data of SOCRATES, with the Rayleigh coefficients
-    'spectrum',
 )
 
 

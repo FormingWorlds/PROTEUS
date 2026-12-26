@@ -2269,6 +2269,7 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         flux_u_sw=[10.0],
         flux_tot=[100.0, 200.0],
         tau_band=[[0.0], [0.5]],
+        spectrum=SimpleNamespace(),
         diagnostic_Ra=[1.0, 2.0],
         timescale_conv=[1e3, 2e3],
         timescale_rad=[1e6, 1e6],
@@ -2283,7 +2284,6 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         transspec_r=6.371e6,
         transspec_tmp=295.0,
         fastchem_work='',
-        spectrum=SimpleNamespace(),
     )
 
 
