@@ -14,14 +14,17 @@ Links:
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import re
 import sys
 import traceback
+from operator import attrgetter
 from pathlib import Path
 from unittest import mock
 
+import attrs
 import numpy as np
 import pytest
 import toml
@@ -2890,6 +2893,190 @@ def test_write_config_files_cross_field_rules_checked_when_a_case_is_read(
     for key, value in dims.items():
         got = getattr(ie if key in ie_keys else ie.aragog, key)
         assert got == (pytest.approx(value, rel=1e-12) if isinstance(value, float) else value)
+
+
+# Each row starts and ends with a valid config. A field check can reject a partial update.
+_GRID_PAIRS = {
+    'max_bigger_than_min:time': (
+        {'params.stop.time.minimum': 1e6, 'params.stop.time.maximum': 1e7},
+        {'params.stop.time.minimum': 1000.0, 'params.stop.time.maximum': 10000.0},
+    ),
+    'max_bigger_than_min:iters': (
+        {'params.stop.iters.minimum': 100, 'params.stop.iters.maximum': 1000},
+        {'params.stop.iters.minimum': 10, 'params.stop.iters.maximum': 50},
+    ),
+    'valid_bol_scale_start': (
+        {
+            'star.bol_scale': 2.0,
+            'star.bol_scale_start': 1e6,
+            'star.bol_scale_duration': 1e6,
+        },
+        {'star.bol_scale': 1.0, 'star.bol_scale_start': 'none'},
+    ),
+    '_validate_ini_dsdr': (
+        {'planet.temperature_mode': 'liquidus_super'},
+        {'planet.temperature_mode': 'adiabatic', 'planet.ini_dsdr': 1e-09},
+    ),
+    'valid_uranium_abund': (
+        {
+            'interior_energetics.radio_U235_abund': 0.6,
+            'interior_energetics.radio_U238_abund': 0.4,
+        },
+        {
+            'interior_energetics.radio_U235_abund': 0.4,
+            'interior_energetics.radio_U238_abund': 0.6,
+        },
+    ),
+    '_delta_open': (
+        {},
+        {'outgas.lid_seal.delta_close': 100000.0, 'outgas.lid_seal.delta_open': 50000.0},
+    ),
+    '_phi_open': (
+        {'outgas.lid_seal.phi_open': 0.4},
+        {'outgas.lid_seal.phi_close': 0.1, 'outgas.lid_seal.phi_open': 0.2},
+    ),
+    '_phi_solid': ({}, {'outgas.lid_seal.phi_close': 0.5, 'outgas.lid_seal.phi_solid': 0.4}),
+    'valid_p_obs': (
+        {'atmos_clim.module': 'janus'},
+        {'atmos_clim.module': 'agni', 'atmos_clim.p_obs': 'none'},
+    ),
+    'valid_surface_skin': (
+        {'atmos_clim.surf_state': 'skin'},
+        {'atmos_clim.surface_d': 'saturation', 'atmos_clim.surface_k': 'saturation'},
+    ),
+    'valid_aerosols_enabled': (
+        {'atmos_clim.module': 'dummy', 'atmos_clim.rayleigh': False},
+        {'atmos_clim.module': 'agni', 'atmos_clim.aerosols_enabled': True},
+    ),
+    'valid_rayleigh': (
+        {'atmos_clim.module': 'dummy', 'atmos_clim.rayleigh': False},
+        {'atmos_clim.module': 'agni', 'atmos_clim.rayleigh': True},
+    ),
+    'warn_if_dummy': (
+        {'atmos_clim.module': 'dummy', 'atmos_clim.rayleigh': False},
+        {'atmos_clim.module': 'agni', 'atmos_clim.cloud_enabled': True},
+    ),
+    'valid_continua': (
+        {'atmos_clim.module': 'janus'},
+        {'atmos_clim.module': 'agni', 'atmos_clim.continua': False},
+    ),
+    'valid_ini_mix': (
+        {'atmos_chem.vulcan.fix_surf': False},
+        {'atmos_chem.vulcan.fix_surf': True, 'atmos_chem.vulcan.ini_mix': 'previous'},
+    ),
+    'valid_escape_bc': (
+        {'atmos_chem.vulcan.fix_surf': False},
+        {'atmos_chem.vulcan.fix_surf': True, 'atmos_chem.vulcan.escape_bc': True},
+    ),
+    'valid_mode': (
+        {'atmos_chem.module': 'none', 'atmos_chem.mode': 'none'},
+        {'atmos_chem.module': 'dummy', 'atmos_chem.mode': 'offline'},
+    ),
+    'valid_photo_on': (
+        {'atmos_chem.module': 'vulcan', 'atmos_chem.vulcan.network': 'SNCHO'},
+        {'atmos_chem.vulcan.network': 'CHO', 'atmos_chem.photo_on': False},
+    ),
+    'valid_reservoir': (
+        {'escape.module': 'zephyrus', 'escape.zephyrus.scheme': 'dispatcher'},
+        {'escape.zephyrus.scheme': 'el', 'escape.reservoir': 'bulk'},
+    ),
+    'valid_impactor_volatiles': (
+        {'accretion.impactor_volatiles': 'ppmw', 'accretion.impactor_O_ppmw': 10000.0},
+        {'accretion.impactor_volatiles': 'dry', 'accretion.impactor_O_ppmw': 0.0},
+    ),
+    'valid_impactor_budget_total': (
+        {
+            'accretion.impactor_volatiles': 'ppmw',
+            'accretion.impactor_H_ppmw': 600000.0,
+            'accretion.impactor_O_ppmw': 300000.0,
+        },
+        {'accretion.impactor_H_ppmw': 800000.0, 'accretion.impactor_O_ppmw': 100000.0},
+    ),
+    '_noise_needs_spectra': (
+        {'observe.module': 'none', 'observe.pandexo.star_mag': 8.0},
+        {'observe.module': 'petitRADTRANS', 'observe.noise': 'pandexo'},
+    ),
+}
+
+
+def _leaf_rules(section):
+    """Yield the validators that read their section when a grid sets a field."""
+    from proteus.config import _reads_instance
+
+    for field in attrs.fields(type(section)):
+        value = getattr(section, field.name)
+        if attrs.has(type(value)):
+            yield from _leaf_rules(value)
+        elif not isinstance(section, gm.Config):
+            for rule in getattr(field.validator, '_validators', (field.validator,)):
+                rule = getattr(rule, 'validator', rule)
+                if inspect.isfunction(rule) and _reads_instance(rule.__code__):
+                    yield rule.__name__
+
+
+def test_grid_pairs_cover_cross_field_validators():
+    """A new leaf validator that reads its section needs a pair in both orders."""
+    rules = set(_leaf_rules(gm.Config()))
+    # _gt0_or_unset passes the instance to a number check that reads no fields.
+    rules.remove('_gt0_or_unset')
+    assert 'valid_surface_skin' in rules
+    assert rules == {name.partition(':')[0] for name in _GRID_PAIRS}
+
+
+@pytest.mark.parametrize('name', _GRID_PAIRS)
+@pytest.mark.parametrize('reverse', [False, True], ids=['forward', 'reverse'])
+def test_grid_pair_matches_complete_config(fake_proteus_dir, monkeypatch, name, reverse):
+    """Both key orders give the values of the same case loaded as one TOML file."""
+    monkeypatch.setitem(sys.modules, 'vulcan', object())
+    monkeypatch.setattr(gm.os, 'sync', lambda: None)
+    base, case = _GRID_PAIRS[name]
+    cfg = fake_proteus_dir / 'base.toml'
+    target = fake_proteus_dir / 'target.toml'
+    gm.Config().write(cfg, overrides=base)
+    gm.Config().write(target, overrides=base | case)
+    expected = read_config_object(target)
+    grid = Grid(name='pair', base_config_path=str(cfg))
+    keys = list(reversed(case)) if reverse else list(case)
+    for key in keys:
+        grid.add_dimension(key, key)
+        grid.set_dimension_direct(key, [case[key]])
+    grid.generate()
+    assert list(grid.flat[0]) == keys
+    grid.write_config_files()
+    actual = read_config_object(grid._get_tmpcfg(0))
+    for key in keys:
+        assert attrgetter(key)(actual) == attrgetter(key)(expected)
+
+
+@pytest.mark.parametrize(
+    'key, value',
+    [
+        ('planet.mass_tot', -1.0),
+        ('params.out.write_mod', -1),
+        ('params.out.write_mod', -0.1),
+        ('params.out.write_mod', '2'),
+        ('params.out.logging', 'bad'),
+        ('params.out.remove_sf', 'false'),
+        ('atmos_clim.agni.ini_profile', False),
+        ('atmos_clim.surface_d', 'saturation'),
+    ],
+)
+def test_invalid_grid_value_names_case_and_restores_validation(
+    fake_proteus_dir, monkeypatch, key, value
+):
+    """A bad value stops the second case and leaves ordinary assignments checked."""
+    monkeypatch.setattr(gm.os, 'sync', lambda: None)
+    cfg = fake_proteus_dir / 'base.toml'
+    cfg.write_text('config_version = "3.4"\n')
+    grid = Grid(name='invalid', base_config_path=str(cfg))
+    grid.flat = [{'params.out.plot_fmt': 'pdf'}, {'params.out.plot_fmt': 'pdf', key: value}]
+    with pytest.raises(ValueError, match='Grid case 1') as error:
+        grid.write_config_files()
+    assert f'{key} = {value!r}' in str(error.value)
+    assert 'params.out.plot_fmt' in str(error.value)
+    assert not attrs.validators.get_disabled()
+    with pytest.raises(ValueError, match='mass_tot'):
+        gm.Config().planet.mass_tot = -1.0
 
 
 @pytest.mark.parametrize('first', ['moldiff_on', 'vulcan.use_condense'])
