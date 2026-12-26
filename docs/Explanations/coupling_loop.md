@@ -551,6 +551,9 @@ For an unusable column:
   negative $F_\mathrm{atm}$, the surface stays above $T_\mathrm{magma}$. Otherwise, or
   where no skin solve is recorded or that temperature would not be positive, it stays
   the input;
+- a layer from [convection](surface_layer.md) has another thickness $d$ in each row, so
+  PROTEUS multiplies this difference by $d$ over the thickness in the recorded solve. The
+  conductivity is constant, so the layer conducts the same flux as in that solve;
 - the row has `atm_converged` = -1, so the levels are held too (see
   [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve));
 - the run stops with [status 22](../Reference/output.md#status-codes) at the third
@@ -599,7 +602,8 @@ solve can be far off. From the fourth rejected solve in a row to the 30th
 - the $T_\mathrm{magma}$ and the $T_\mathrm{surf}$ from which AGNI starts the solve are both at
   most 1 K (`ATMOS_REJECTED_NEAR_DT`) from the values in the row of the last converged solve. The
   `boundary` interior advances the surface temperature independently, so it can
-  change while the magma temperature stays constant;
+  change while the magma temperature stays constant. With a layer from convection,
+  $T_\mathrm{surf}$ also changes with the thickness of the layer;
 - all rows since that solve took the stored fluxes too. Once a row has kept its own flux, this
   flux has changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
 
@@ -648,10 +652,9 @@ from outgassing, and the solidification test still uses the interior melt fracti
   $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
   while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve
   and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$.
-  The skin can change thickness with saturation or [convection](surface_layer.md).
-  An unusable column still takes the recorded flux if the skin changes or a lid acts.
-  With convection a rejected column does so too, because the thickness follows the flux of
-  the row before. The surface temperature can then disagree with that balance.
+  With saturation the skin can change both. An unusable column still takes the recorded
+  flux if the skin changes or a lid acts. The surface temperature can then disagree with
+  that balance. With convection, only the thickness changes, and the surface follows it.
 - After a resume, the record comes from the committed rows. A row written before the band
   check existed can hold a column at the fill value with `atm_converged` = +1. Its
   $F_\mathrm{olr}$ (the band count) is positive, so the resume cannot reject it, and the

@@ -63,6 +63,12 @@ After each converged atmosphere step, PROTEUS compares the flux that the layer c
 
 This is the flux of the current step, before `planet.prevent_warming` changes `F_atm`. The atmosphere module also gives the largest difference that its solver accepts, and a larger one stops the run. For an opaque atmosphere in AGNI with the default settings, this is 300 W m$^{-2}$, or 0.3 %, at a flux of 10$^5$ W m$^{-2}$, and 0.5 W m$^{-2}$ at a flux near 0. JANUS gives no such limit, so its steps are not checked.
 
+A solve that does not converge is not checked. When its row [takes the flux of the last converged solve](coupling_loop.md#what-a-rejected-row-takes), the thickness of the layer is not the same as in that solve. The layer must still conduct the same flux, so PROTEUS sets
+
+$$T_\mathrm{surf} = T_\mathrm{magma} - \Delta T_\mathrm{c}\,\frac{d}{d_\mathrm{c}},$$
+
+with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm{c}$ [m] of the converged solve and the thickness $d$ of this row.
+
 ## Limits
 
 - **Small heat loss.** The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
@@ -82,6 +88,8 @@ This is the flux of the current step, before `planet.prevent_warming` changes `F
 With `surface_d = "convection"`, a config with one of these settings does not load:
 
 - `atmos_clim.surf_state` other than `"skin"`: the atmosphere then solves no balance with the layer.
+- `interior_energetics.module = "boundary"`: this interior needs `surf_state = "fixed"`.
+- `atmos_clim.surface_k = "saturation"`: the law needs a number for the conductivity.
 - `atmos_clim.dummy.fixed_flux` above 0 with the dummy atmosphere: the heat loss is then fixed, whatever the layer does.
 - `interior_energetics.aragog.lid_mush_base = true`: `F_atm` is then the mean over the lid and the open melt, and the law needs the flux of the open melt.
 - `interior_energetics.surface_bc_mode = "grey_body"` in Aragog or SPIDER: the interior then cools as a bare black body and ignores the flux through the layer.

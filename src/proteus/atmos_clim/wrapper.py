@@ -214,6 +214,31 @@ def _flux_regime(row: dict, config: Config) -> dict:
     return regime
 
 
+def _skin_drop(row: dict, config: Config, T_surf: float) -> dict:
+    """Temperature drop over the skin of a converged solve, for the rows that carry its flux.
+
+    Parameters
+    ----------
+    row : dict
+        Row of the solve, with ``T_magma`` [K] and ``boundary_layer_thickness`` [m].
+    config : Config
+        Configuration, read for the kind of the skin.
+    T_surf : float
+        Surface temperature of the solve [K].
+
+    Returns
+    -------
+    dict
+        ``surface_offset``, the drop ``T_magma - T_surf`` [K]. Under a layer from convection
+        also its ``boundary_layer_thickness`` [m], or {} for a row without such a layer.
+    """
+    drop = {'surface_offset': float(row['T_magma']) - T_surf}
+    if config.atmos_clim.surface_d != 'convection':
+        return drop
+    thickness = float(row['boundary_layer_thickness'])
+    return drop | {'boundary_layer_thickness': thickness} if thickness > 0.0 else {}
+
+
 def rejected_row_carries(
     record: dict, hf_row: dict, hf_all, rejected: int, config: Config
 ) -> bool:
@@ -231,7 +256,7 @@ def rejected_row_carries(
     ----------
     record : dict
         Fluxes, `_flux_regime`, ``T_magma`` and ``T_surf`` [K] of the last converged solve and,
-        for a skin, its ``surface_offset`` [K]; or {}.
+        for a skin, its `_skin_drop`; or {}.
     hf_row : dict
         Current helpfile row, before the output of this solve is stored.
     hf_all : pandas.DataFrame
@@ -279,8 +304,8 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
     -------
     dict
         ``F_atm``, ``F_olr``, ``F_sct`` [W m-2], ``albedo``, ``T_magma``, ``T_surf`` [K],
-        the keys of `_flux_regime` and, under a skin, ``surface_offset`` [K]; empty
-        when no row passes.
+        the keys of `_flux_regime` and, under a skin, of `_skin_drop`; empty when no
+        row passes.
 
     Notes
     -----
@@ -297,7 +322,7 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         row.setdefault('boundary_layer_thickness', 0.0)
         rec |= _flux_regime(row, config)
         if effective_surf_state(config, row) == 'skin':
-            rec['surface_offset'] = row['T_magma'] - row['T_surf']
+            rec |= _skin_drop(row, config, float(row['T_surf']))
         rec = {key: float(val) for key, val in rec.items()}
         usable = all(np.isfinite(list(rec.values())))
         if usable and rec['T_surf'] > 0.0 and rec['F_olr'] > 0.0:
@@ -322,7 +347,9 @@ def carry_converged_fluxes(
     column without such a fault takes them too where `rejected_row_carries` says so. Under a
     skin, its surface keeps the offset ``T_magma - T_surf`` of the recorded skin
     solve at this step's ``T_magma``, so it stays continuous with the converged
-    rows; otherwise, or where that would not be positive, it stays the input.
+    rows; otherwise, or where that would not be positive, it stays the input. A layer from
+    convection has another thickness d in each row and a constant conductivity, so its offset
+    is scaled with d and the layer conducts the flux of the recorded solve.
 
     The record lives in memory. When it is empty (a resumed run), it is read
     from the last committed row with a converged solve.
@@ -367,7 +394,7 @@ def carry_converged_fluxes(
         T_surf = float(atm_output.get('T_surf', hf_row['T_surf']))
         atmos_o.fluxes_converged |= {'T_magma': T_magma, 'T_surf': T_surf}
         if 'T_surf' in atm_output and skin:
-            atmos_o.fluxes_converged['surface_offset'] = T_magma - T_surf
+            atmos_o.fluxes_converged |= _skin_drop(hf_row, config, T_surf)
         return False
 
     atmos_o.converged = False
@@ -407,7 +434,10 @@ def carry_converged_fluxes(
     atm_output.update({key: record[key] for key in FLUX_KEYS if key in record})
     atm_output['T_surf'] = float(hf_row['T_surf'])
     if skin and 'surface_offset' in record:
-        T_surf = float(hf_row['T_magma']) - record['surface_offset']
+        offset = record['surface_offset']
+        if config.atmos_clim.surface_d == 'convection':
+            offset *= hf_row['boundary_layer_thickness'] / record['boundary_layer_thickness']
+        T_surf = float(hf_row['T_magma']) - offset
         if T_surf > 0.0:
             atm_output['T_surf'] = T_surf
     return True
