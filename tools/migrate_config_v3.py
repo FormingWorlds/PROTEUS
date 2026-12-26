@@ -10,11 +10,12 @@ Each version step changed defaults that a file can rely on without stating them,
 
 The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
-The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
+The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses. A file of the current version only has these keys removed.
 
 A grid file (one with ``ref_config``) only has its ``config_version`` updated,
 since the grid manager does not read the key and the pins belong in the
-reference config.
+reference config. A grid that varies a retired key is refused, since its cases
+change without that dimension.
 
 Usage
 -----
@@ -56,9 +57,9 @@ def pins_from(version: str) -> dict:
     return pins
 
 
-# Keys no longer read: Obliqua takes the melt bulk modulus and the drained frame modulus
-# from the interior rheology profiles.
+# Keys no longer read; the loader gives the reason for each (RETIRED_KEYS in config/orphans.py)
 RETIRED = (
+    'interior_struct.zalmoxis.lowt_extension',
     'orbit.obliqua.solid.bulk_l',
     'orbit.obliqua.solid.dbulk_power',
 )
@@ -98,9 +99,15 @@ def migrate(doc) -> list[str]:
     """Translate a parsed 3.x document in place and return what was pinned.
 
     A document of the current version takes no pins. The ``RETIRED`` keys are left to
-    :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`.
+    :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`,
+    and a grid with a retired key as a dimension also raises ``ValueError``.
     """
     pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
+    if varied := [path for path in RETIRED if path in doc]:
+        raise ValueError(
+            f'the file has the quoted key {", ".join(varied)}, which PROTEUS no longer reads. '
+            'Remove it by hand: a grid without this dimension has other cases.'
+        )
     doc['config_version'] = NEW_VERSION
     if 'ref_config' in doc:
         return []
@@ -200,6 +207,13 @@ def main(argv: list[str] | None = None) -> int:
 
     text = args.input.read_text()
     doc = tomlkit.parse(text)
+    if 'version' in doc and 'config_version' not in doc:
+        print(
+            f'{args.input}: a file with version and without config_version is from before 3.0. '
+            'Run tools/migrate_config_v2_to_v3.py first. Nothing was written.',
+            file=sys.stderr,
+        )
+        return 1
     version = str(doc.get('config_version', OLDEST_VERSION))
     if problem := wrong_type(doc):
         print(f'{args.input}: {problem}. Nothing was written.', file=sys.stderr)

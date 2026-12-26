@@ -48,6 +48,34 @@ PROTEUS selects the last helpfile row with readable interior and atmosphere snap
 The dummy and boundary interiors need no interior snapshot.
 A dummy atmosphere needs no atmosphere snapshot.
 
+### Entropy tables on resume
+
+A resumed run keeps the pressure-entropy tables it was started with, also when the settings or the installed Zalmoxis changed since.
+
+**Which bridgmanite entropy and which melt does the run use?** A run that reads PALEOS MgSiO$_3$ tables keeps the values of `brg_entropy` and `melt_heat` in `interior_struct.zalmoxis` it was started with. PROTEUS looks for each in this order:
+
+1. The key of the tables, the file `.cache_info.txt` beside them: first in the run folder (`data/spider_eos`), then in the shared folder that the run recorded in `data/spider_eos_cache.txt`. A folder that lacks a table comes last. A key that names no entropy comes from a version of PROTEUS or Zalmoxis without this option. It means `"paleos"` when `fwl-zalmoxis` 26.12.10 or an earlier release made the tables, and `"debye893"` for a later release, because each release then used its own default. A development version of Zalmoxis counts as the release before it. A key that names no melt always means the melt of the PALEOS files (`melt_heat = "paleos"`). Tables without a key do not decide.
+2. The file `init_coupler.toml` in the run folder, when no recorded folder has a key.
+3. When neither names a value, the run keeps the one of the PALEOS files (`"paleos"`).
+
+A warning says so when the configuration names the other value. To change the entropy or the melt, start a new run. A run that reads no PALEOS MgSiO$_3$ table takes the value of the configuration.
+
+**Which liquidus does the run use?** The run keeps its value of `interior_struct.zalmoxis.liquidus_curve`, also in the tables that it builds after a giant impact. PROTEUS looks at the keys of the tables in the order above. A key with `_liq=exact` means `"exact"`, and a key without `_liq` means `"flat"`. Without a key, a run that reads PALEOS MgSiO$_3$ tables takes the value in `init_coupler.toml`, or `"flat"` when the file or the field is missing. Any other run takes the value of the configuration. A warning says so when the run keeps another value than the configuration names.
+
+**What stops a resume?**
+
+- The run recorded a table folder, no folder holds all files, and PROTEUS cannot build these tables: the mantle EOS is not a PALEOS one, or the SPIDER structure is in use. The error names the missing files.
+- The run needs `init_coupler.toml` for the entropy, the melt or the liquidus, and the file does not parse or holds an unknown value of `brg_entropy`, `melt_heat` or `liquidus_curve`. The error names the file.
+- The key of the tables holds a value of one of these options that this PROTEUS does not know. The error names the value and the run folder.
+- The tables that the resumed run would keep have another entropy, melt or liquidus than the run. The error names their folder and both settings.
+- The run needs `"debye893"` or `"twostate"`, or new tables with the `"exact"` liquidus, and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
+
+**When does PROTEUS compare the other settings?** When the resumed run asks for its tables again, PROTEUS compares their key with the key that the present settings give, once for each table folder. A warning gives both keys when they differ, or the reason when PROTEUS cannot make the present key, as for the PALEOS-API tables. The run asks at the start of a resume with giant impacts, at a giant impact, and at a structure update that follows a change of the dissolved H$_2$ or H$_2$O. A run without any of these logs no comparison.
+
+**When does PROTEUS build the tables of a resumed run again?** At the start of the resume, when no recorded folder has a complete set: the key `.cache_info.txt`, the 2 phase boundaries, the 10 property tables, `valid_mask_solid.dat` and `valid_mask_melt.dat`. The 2 masks mark the table cells that hold real states; the tables of older versions do not have them. The shared folder of a run is also incomplete when the cache was emptied or the run moved to another machine, because the run records this folder as an absolute path. To keep the earlier tables, put them back at this path, or put a copy into `data/spider_eos` of the run, before the resume. The new tables keep the bridgmanite entropy, the melt and the liquidus of the run, but they come from the installed Zalmoxis. A warning names each folder with what it lacks, and says that the relation between entropy and temperature can change at this step.
+
+**What happens at a giant impact?** The impact raises the planet mass. The tables reach 200 GPa plus 150 GPa for each Earth mass, and at most 10 TPa. When the impact changes this pressure by more than 1 part in 10$^6$, PROTEUS takes the tables of the new mass from the shared cache or makes them. New tables keep the bridgmanite entropy, the melt and the liquidus of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step. The run keeps its earlier tables until the new ones are complete. When a job ends while the new folder takes their place, the earlier tables wait in `data/spider_eos.old`, and the next resume moves them back.
+
 ### Time step limits on resume
 
 After a slowdown, the adaptive controller can limit the growth factor to `params.dt.hysteresis_sfinc`.

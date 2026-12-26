@@ -154,31 +154,35 @@ class Zalmoxis:
         PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for
         WolfBower2018 and RTPress100TPa (which use explicit melting curve
         files) and for Seager2007/Analytic (no derived solidus).
-    lowt_extension: bool
-        Extend the solid P-S entropy tables below 300 K, where the Zalmoxis
-        generator starts them, with the PALEOS phase potentials evaluated down to about
-        50 K on the rows below 12 GPa (file
-        ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid
-        table). PALEOS values are used wherever the solid table has them.
-        Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs
-        interior_energetics.module = 'aragog' and interior_struct.module
-        'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is
-        PALEOS-API or -highres is refused when the config loads, and a mantle
-        without PALEOS tables ignores the switch with a warning. A resumed run
-        keeps the tables it started with, so the switch acts on a fresh table
-        build. The standard
-        data set does not hold the extension file: write it with Zalmoxis's
-        tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and
-        --out with the file name above in the folder of the solid table; see
-        the Zalmoxis coupling page). A missing extension file, or a Zalmoxis
-        whose table generator has no solid_lowt_file, stops the run at start-up
-        (with the dummy structure, at the first table build). The Zalmoxis
-        coupling page gives the range of the extended tables, the accuracy of
-        their lowest entropy interval per planet mass and the entropy zero of each
-        PALEOS phase. Aragog's entropy solver reads its thermodynamic properties
-        from the P-S tables only; the phase P-T tables written for it are not
-        read, so they need no extension. With the switch on, Aragog logs its
-        minimum heat capacity warning at each coupling iteration.
+    brg_entropy: str
+        Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the
+        run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which
+        agrees with the measured entropy and with the Clausius-Clapeyron heat of melting
+        at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). Use ``'debye893'``
+        for SPIDER energetics on these tables: with ``'paleos'`` a stable layer can form at
+        12 GPa and heat the mantle above. A resumed run with these tables keeps the entropy
+        it was started with, and logs a warning when this field differs. A run that needs
+        ``'debye893'`` stops when the installed Zalmoxis has no
+        ``zalmoxis.eos.paleos_overlay``.
+    melt_heat: str
+        Heat capacity of the MgSiO3 melt in the PALEOS 2-phase tables. ``'paleos'`` reads the
+        liquid table as it is: 6.5 k per atom at 1 bar and 1831 K, against a measured 4.2 to
+        4.6. ``'twostate'`` calculates the melt again with a bounded heat capacity (4.2 there),
+        and needs a 2-phase ``mantle_eos``. With ``'twostate'`` a ``planet.delta_T_super``
+        above the end of the melt table stops the run; with ``'paleos'`` the start takes the
+        largest possible superheat. A resumed run keeps the melt it was started with, as for
+        ``brg_entropy``. The elastic moduli for the tides come from the PALEOS
+        melt with both values.
+    liquidus_curve: str
+        Form of the liquidus in the P-S tables that PROTEUS builds from PALEOS for SPIDER and
+        Aragog; other tables do not follow it. With ``'exact'`` it is the entropy of the PALEOS
+        melt at the liquidus temperature at each pressure. With ``'flat'`` it is a smooth fit
+        that does not fall with pressure, although the entropy of the melt falls above about
+        145 GPa. The flat liquidus is too hot at the top of the tables, by over 100 K for 1
+        Earth mass and over 1000 K for 10. The fall of the exact one can shorten the time step
+        when the mantle starts to freeze. A resumed run keeps the form it was started with, and
+        logs a warning when this field differs. New ``'exact'`` tables need a Zalmoxis that has
+        this option, and a run stops without it.
     mantle_mass_fraction: float
         Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where
         a value above 0 loads but changes nothing: the mantle is always the
@@ -194,9 +198,13 @@ class Zalmoxis:
     solver_max_iter_inner: int
         Max iterations for density convergence (inner loop).
     lookup_nP: int
-        Number of pressure points in SPIDER P-S tables generated from PALEOS.
+        Number of pressure points in the pressure-entropy (P-S) tables that Zalmoxis builds from
+        PALEOS for Aragog and SPIDER.
     lookup_nS: int
-        Number of entropy points in SPIDER P-S tables generated from PALEOS.
+        Number of entropy points in the pressure-entropy (P-S) tables that Zalmoxis builds from
+        PALEOS for Aragog and SPIDER. In the solid table they cover the states from 300 K up.
+        Zalmoxis adds points of the same entropy step for the colder states of the PALEOS solid
+        table (v2 starts at 100 K), so that table has more entropy points than this number.
     outer_solver: str
         Outer mass-radius solver: 'newton' (recommended) or 'picard'.
     use_jax: bool
@@ -269,7 +277,9 @@ class Zalmoxis:
     ice_layer_eos = field(default=None, converter=none_if_none, validator=no_ice_layer)
 
     mushy_zone_factor: float = field(default=0.8, validator=(ge(0.7), le(1.0)))
-    lowt_extension: bool = field(default=False, validator=is_bool)
+    brg_entropy: str = field(default='debye893', validator=in_(('debye893', 'paleos')))
+    melt_heat: str = field(default='paleos', validator=in_(('paleos', 'twostate')))
+    liquidus_curve: str = field(default='flat', validator=in_(('flat', 'exact')))
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -484,7 +494,9 @@ DOC_GROUPS = {
                 'mantle_eos',
                 'ice_layer_eos',
                 'mushy_zone_factor',
-                'lowt_extension',
+                'brg_entropy',
+                'melt_heat',
+                'liquidus_curve',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),

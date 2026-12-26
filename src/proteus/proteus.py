@@ -545,28 +545,39 @@ class Proteus:
         self._baseline_structure_done = True
 
     def _match_ps_tables_to_mass(self):
-        """Point a resumed run at the P-S tables of its restored planet mass.
+        """Point a resumed run at a complete P-S table set of its restored planet mass.
 
         The resume restores ``spider_eos_dir`` before the accreted mass is
         restored; tables built for another mass (a walk-back past an impact) are
-        replaced by the tables of the current one.
+        replaced by the tables of the current one. A PALEOS set that is absent or
+        lacks a file is built again. A run without accretion keeps a complete set.
+
+        Raises
+        ------
+        RuntimeError
+            When the run recorded tables that PROTEUS cannot build again and none is complete.
         """
+        from proteus.interior_energetics.wrapper import interior_error_status
+        from proteus.interior_struct.zalmoxis import (
+            checked_ps_key,
+            generate_spider_tables,
+            require_ps_tables,
+        )
+
         dirs = self.directories
         struct = self.config.interior_struct.module
         energetics = self.config.interior_energetics.module
-        # The SPIDER structure keeps the static tables, which do not depend on mass.
-        if (
-            struct == 'spider'
-            or energetics not in ('spider', 'aragog')
-            or 'spider_eos_dir' not in dirs
-        ):
+        restored = dirs.get('spider_eos_dir')
+        if self.config.accretion.module is None and restored and checked_ps_key(restored)[0]:
             return
-        from proteus.interior_energetics.wrapper import interior_error_status
-        from proteus.interior_struct.zalmoxis import generate_spider_tables
-
-        with interior_error_status(dirs):
-            tables = generate_spider_tables(self.config, dirs['output'])
-        if tables is not None:
+        tables = None
+        # The SPIDER structure keeps the static tables, which do not depend on mass.
+        if struct != 'spider' and energetics in ('spider', 'aragog'):
+            with interior_error_status(dirs):
+                tables = generate_spider_tables(self.config, dirs['output'])
+        if tables is None:
+            require_ps_tables(dirs['output'])
+        else:
             dirs['spider_eos_dir'] = tables['eos_dir']
             dirs['spider_solidus_ps'] = tables['solidus_path']
             dirs['spider_liquidus_ps'] = tables['liquidus_path']
@@ -876,6 +887,7 @@ class Proteus:
             update_planet_mass,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
+        from proteus.interior_struct.table_options import check_tables, select_table_options
 
         #    synthetic observations
         from proteus.observe.wrapper import run_observe
@@ -936,6 +948,7 @@ class Proteus:
         from proteus.utils.data import download_sufficient_data
 
         # termination criteria
+        from proteus.utils.memory import release_mantle_text_tables
         from proteus.utils.terminate import (
             check_termination,
             print_termination_criteria,
@@ -1051,15 +1064,16 @@ class Proteus:
         # writes it after its first interior step, once the solver has passed the mesh check of
         # the snapshot, so an attempt that stops earlier keeps the record of the run.
         loaded = {key: attrgetter(key)(self.config) for key in IMPACT_CONFIG_FIELDS}
+        overrides = {
+            **self.config.linked_defaults(),
+            **step_cap_overrides,
+            **resume_laws.RECORD_OVERRIDES,
+            **loaded,
+        }
         record = functools.partial(
             self.config.write,
             os.path.join(self.directories['output'], 'init_coupler.toml'),
-            overrides={
-                **self.config.linked_defaults(),
-                **step_cap_overrides,
-                **resume_laws.RECORD_OVERRIDES,
-                **loaded,
-            },
+            overrides=overrides,
         )
         if not self.config.params.resume:
             record()
@@ -1092,6 +1106,7 @@ class Proteus:
         # Is the model resuming from a previous state?
         if not self.config.params.resume:
             # New simulation
+            select_table_options(self.config, self.directories['output'])
             self._require_paleos_tables()
 
             # SPIDER initial condition
@@ -1249,6 +1264,7 @@ class Proteus:
             # first: it needs the loose files of a stopped append.
             archive.repair(self.directories['output/data'])
             archive.extract_latest(self.directories['output/data'])
+            overrides |= select_table_options(self.config, self.directories['output'])
             self._require_paleos_tables()
 
             # Resume from the latest snapshot pair that is complete and belongs
@@ -1405,24 +1421,17 @@ class Proteus:
             # `FileNotFoundError: interior_struct.eos_dir must be set when
             # no Zalmoxis-generated EOS tables are available`. Same issue
             # bites Aragog when it needs the P-S tables at re-init.
-            eos_dir_restored = os.path.join(self.directories['output'], 'data', 'spider_eos')
-            if not os.path.isdir(eos_dir_restored):
-                # Runs launched with PROTEUS_PS_CACHE_DIR keep the tables in the
-                # shared cache, not under the run directory. Follow the pointer
-                # left at table generation so resume finds them there.
-                from proteus.interior_struct.zalmoxis import read_ps_cache_pointer
+            from proteus.interior_struct.zalmoxis import restored_ps_tables
 
-                pointed = read_ps_cache_pointer(self.directories['output'])
-                if pointed and os.path.isdir(pointed):
-                    eos_dir_restored = pointed
-            if os.path.isdir(eos_dir_restored):
+            # Runs launched with PROTEUS_PS_CACHE_DIR keep the tables in the shared cache.
+            eos_dir_restored = restored_ps_tables(self.directories['output'])
+            if eos_dir_restored:
+                check_tables(eos_dir_restored)
                 self.directories['spider_eos_dir'] = eos_dir_restored
-                solidus_ps = os.path.join(eos_dir_restored, 'solidus_P-S.dat')
-                liquidus_ps = os.path.join(eos_dir_restored, 'liquidus_P-S.dat')
-                if os.path.isfile(solidus_ps):
-                    self.directories['spider_solidus_ps'] = solidus_ps
-                if os.path.isfile(liquidus_ps):
-                    self.directories['spider_liquidus_ps'] = liquidus_ps
+                for curve in ('solidus', 'liquidus'):
+                    self.directories[f'spider_{curve}_ps'] = os.path.join(
+                        eos_dir_restored, f'{curve}_P-S.dat'
+                    )
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
 
             if (
@@ -1471,7 +1480,7 @@ class Proteus:
                 change,
                 self.config.interior_struct.module,
             )
-        if resume and self.config.accretion.module is not None:
+        if resume:
             self._match_ps_tables_to_mass()
 
         # Track the last simulation time at which data was written to disk.
@@ -1607,6 +1616,9 @@ class Proteus:
                 if _IT_TIMING_ENABLED:
                     _t_mod['structure'] = time.perf_counter() - _t0
                 # gc.collect() already called inside update_structure_from_interior()
+
+            # Only the initial state and new P-S tables need the text tables of the mantle.
+            release_mantle_text_tables()
 
             ############### / INTERIOR AND STRUCTURE
             # Trapping, outgassing and the atmosphere read the gravity column below.

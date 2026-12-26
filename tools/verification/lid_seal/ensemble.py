@@ -13,17 +13,15 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import tomllib
 from pathlib import Path
 
-from _runs import closing_row, read_run
+from _runs import closing_row, header, planet_config, read_run
 
 BASE_SUPERHEAT = 500.0  # [K], the default planet.delta_T_super of the tutorial
 
 
 def superheat(run: Path) -> float:
-    cfg = tomllib.load(open(run / 'init_coupler.toml', 'rb'))
-    return float(cfg['planet'].get('delta_T_super', BASE_SUPERHEAT))
+    return float(planet_config(run).get('delta_T_super', BASE_SUPERHEAT))
 
 
 def main(argv=None) -> int:
@@ -34,10 +32,11 @@ def main(argv=None) -> int:
     ap.add_argument('--calliope', required=True)
     ap.add_argument('starts', nargs='+', help='NAME=SEAL_RUN,OPEN_RUN')
     a = ap.parse_args(argv)
-    rows = []
+    rows, runs = [], []
     for item in a.starts:
         name, pair = item.split('=', 1)
         seal_dir, open_dir = (Path(p) for p in pair.split(','))
+        runs += [seal_dir, open_dir]
         dts = superheat(seal_dir)
         assert superheat(open_dir) == dts, f'{name}: the 2 runs start from other superheats'
         s, o = read_run(seal_dir), read_run(open_dir)
@@ -47,9 +46,7 @@ def main(argv=None) -> int:
             (name, repr(dts - BASE_SUPERHEAT), repr(float(s.Time[k])))
             + (repr(float(s.H2O_kg_atm.iloc[-1])), repr(float(o.H2O_kg_atm.iloc[-1])))
         )
-    head = (
-        '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), '
-        f'PROTEUS commit {a.commit}, aragog commit {a.aragog}, CALLIOPE {a.calliope}.\n'
+    head = header(runs, a.commit, a.aragog, a.calliope) + (
         '# The printed run and 5 starts whose planet.delta_T_super differs by dT [K]; '
         'each with the seal on and off.\n'
         '# Closing time [yr] of the seal run, H2O in the atmosphere at 140 kyr [kg] '

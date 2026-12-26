@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 import copy
+import fcntl
 import functools
 import hashlib
 import importlib.util
-import inspect
 import logging
 import os
 import re
 import shutil
 import tempfile
-import time
 from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +51,16 @@ from proteus.interior_struct.held_volatiles import (
     row_phases,
     spread,
 )
+from proteus.interior_struct.table_options import (
+    AS_IN_FILE,
+    MELT_HEAT,
+    OPTIONS,
+    check_tables,
+    generator_keywords,
+    key_parts,
+    selected_value,
+    zalmoxis_module,
+)
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -71,7 +81,6 @@ from proteus.utils.helper import (
     format_subyear_time,
     generates_paleos_tables,
     is_mgsio3,
-    lowt_extension_unsupported,
     paleos_companion_keys,
     snapshot_path_for_time,
     twophase_registry_key,
@@ -98,9 +107,6 @@ _SUPERLIQ_DEFAULT_MUSHY = 0.8  # fallback solidus = factor * liquidus
 
 # Entries kept in each super-liquidus memo before the least recently used goes.
 _SUPERLIQ_CACHE_MAXSIZE = 64
-
-#: Low-temperature extension of the PALEOS MgSiO3 solid table, kept next to that table.
-LOWT_EXTENSION_FILE = 'paleos_mgsio3_tables_pt_proteus_solid_lowT.dat'
 
 
 class _LRUDict(OrderedDict):
@@ -769,10 +775,11 @@ def _anchor_failure_deferred(config: Config) -> bool:
 
 
 def _superliq_anchor_for(config: Config) -> tuple:
-    """The (delta_T_super, mantle_eos) an anchor was solved for."""
+    """The delta_T_super, mantle_eos and table options an anchor was solved for."""
     return (
         round(float(config.planet.delta_T_super), 3),
         str(getattr(config.interior_struct.zalmoxis, 'mantle_eos', None)),
+        *map(selected_value, OPTIONS),
     )
 
 
@@ -896,9 +903,10 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
         within the table (the hottest valid adiabat still sits below the
         liquidus). A reachable but insufficient ``delta_T_super`` does not
         raise: the solve clamps to the largest achievable superheat, reports
-        it in ``achieved_superheat`` and emits a warning.
+        it in ``achieved_superheat`` and emits a warning. With another
+        ``melt_heat`` than ``'paleos'`` it raises.
     """
-    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.common import InitialConditionError, unreachable_superheat
 
     try:
         from zalmoxis.eos_export import compute_entropy_adiabat
@@ -1162,6 +1170,9 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
         )
 
     clamped = not reached_delta
+    if clamped and selected_value(MELT_HEAT) != AS_IN_FILE:
+        table = None if window_limited else liquid_eos
+        raise unreachable_superheat(delta, d_best['superheat'], P_cmb, T_best, table)
     if clamped:
         T_solved = T_best
         if window_limited:
@@ -2118,12 +2129,6 @@ def require_paleos_tables(config: Config, outdir: str) -> None:
         mat_dicts,
         paleos_companions=not kept or config.interior_energetics.module == 'aragog',
     )
-    if (
-        zc.lowt_extension is True
-        and not kept
-        and generates_paleos_tables(config.interior_struct)
-    ):
-        _require_lowt_extension(zc.mantle_eos, mat_dicts)
     components = eos_components(zc.mantle_eos)
     mixture = len(set(components)) > 1
     if all(is_mgsio3(c) for c in components):
@@ -2150,34 +2155,6 @@ def require_paleos_tables(config: Config, outdir: str) -> None:
             else 'the structure uses its density, while '
         )
         log.warning('mantle_eos=%s: %s%s', zc.mantle_eos, head, '; '.join(uses))
-
-
-def _require_lowt_extension(mantle_eos: str, mat_dicts: dict) -> None:
-    """Stop the run before any solve when the low-temperature extension cannot be built.
-
-    Raises
-    ------
-    RuntimeError
-        If the installed Zalmoxis table generator has no ``solid_lowt_file``.
-    ZalmoxisMissingEOSFilesError
-        If the extension file next to the PALEOS solid table is missing.
-    """
-    import zalmoxis
-    from zalmoxis.eos_export import generate_spider_eos_tables
-
-    if 'solid_lowt_file' not in inspect.signature(generate_spider_eos_tables).parameters:
-        raise RuntimeError(
-            'lowt_extension needs a Zalmoxis whose generate_spider_eos_tables takes '
-            f'solid_lowt_file; the installed Zalmoxis {getattr(zalmoxis, "__version__", "?")} '
-            f'({os.path.dirname(zalmoxis.__file__)}) has none'
-        )
-    solid, _ = resolve_2phase_mgsio3_paths(mantle_eos, mat_dicts)
-    lowt = os.path.join(os.path.dirname(solid or ''), LOWT_EXTENSION_FILE)
-    if not (solid and os.path.isfile(lowt)):
-        raise ZalmoxisMissingEOSFilesError(
-            f'lowt_extension is on but the low-temperature solid extension {lowt} is missing; '
-            'write it with tools/converters/paleos_lowt_extension.py of Zalmoxis'
-        )
 
 
 def resolve_2phase_mgsio3_paths(mantle_eos: str, mat_dicts: dict, required: bool = False):
@@ -2446,8 +2423,8 @@ def _write_ps_cache_pointer(outdir: str, cache_dir: str) -> None:
     """Record a shared PS-cache table location for resume.
 
     Writes the absolute `cache_dir` into ``<outdir>/data`` under
-    :data:`PS_CACHE_POINTER_NAME`. Silent on I/O error: the pointer is a
-    resume convenience, not a correctness requirement for the current run.
+    :data:`PS_CACHE_POINTER_NAME`, whole or not at all. The current run does not
+    need the pointer, so an I/O error only gives a warning.
 
     Parameters
     ----------
@@ -2460,10 +2437,11 @@ def _write_ps_cache_pointer(outdir: str, cache_dir: str) -> None:
     pointer = os.path.join(outdir, 'data', PS_CACHE_POINTER_NAME)
     try:
         os.makedirs(os.path.dirname(pointer), exist_ok=True)
-        with open(pointer, 'w') as f:
+        with open(pointer + '.tmp', 'w') as f:
             f.write(os.path.abspath(cache_dir))
-    except OSError:
-        pass
+        os.replace(pointer + '.tmp', pointer)
+    except OSError as exc:
+        log.warning('Cannot record the P-S table folder %s for a resume: %s', cache_dir, exc)
 
 
 def read_ps_cache_pointer(outdir: str) -> str | None:
@@ -2491,9 +2469,49 @@ def read_ps_cache_pointer(outdir: str) -> str | None:
     try:
         with open(pointer) as f:
             cache_dir = f.read().strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     return cache_dir or None
+
+
+def holds_ps_tables(eos_dir: str) -> bool:
+    """Whether ``eos_dir`` has both phase boundaries and all property tables. Static tables have
+    no validity masks."""
+    from proteus.interior_energetics.common import EOS_MASK_FILES
+
+    return set(missing_ps_tables(eos_dir)) <= set(EOS_MASK_FILES)
+
+
+def _recorded_ps_folders(outdir: str) -> list[str]:
+    """Table folders of the run in ``outdir``, its own before the shared one of its pointer.
+
+    A build that a signal ended between its 2 moves left the own tables in ``spider_eos.old``;
+    they go back to ``spider_eos``. The shared folder is in the list also when it is gone.
+    """
+    local = os.path.join(outdir, 'data', 'spider_eos')
+    if os.path.isdir(local + '.old') and not os.path.isdir(local):
+        os.rename(local + '.old', local)
+    pointed = read_ps_cache_pointer(outdir)
+    return ([local] if os.path.isdir(local) else []) + ([pointed] if pointed else [])
+
+
+def restored_ps_tables(outdir: str) -> str | None:
+    """First folder of :func:`_recorded_ps_folders` that :func:`holds_ps_tables`, or None."""
+    return next(filter(holds_ps_tables, _recorded_ps_folders(outdir)), None)
+
+
+def require_ps_tables(outdir: str) -> None:
+    """Raise RuntimeError when the run in ``outdir`` recorded P-S tables and no folder has every
+    file, with the missing files of each. PROTEUS cannot build static tables again."""
+    folders = _recorded_ps_folders(outdir)
+    if folders and not restored_ps_tables(outdir):
+        missing = {
+            f: missing_ps_tables(f) if os.path.isdir(f) else 'no such folder' for f in folders
+        }
+        raise RuntimeError(
+            f'No complete P-S table set to resume on, missing files by folder: {missing}. '
+            'Restore the tables or start a new run'
+        )
 
 
 # Kept-table directories already reported in this process.
@@ -2509,14 +2527,69 @@ def _ps_p_max(config: Config) -> float:
     return min(1.0e13, 150e9 * float(config.planet.mass_tot or 1.0) + 200e9)
 
 
+def missing_ps_tables(eos_dir: str) -> list[str]:
+    """List the files that a PALEOS P-S table set lacks: 2 phase boundaries, 10 property
+    tables and 2 validity masks."""
+    from proteus.interior_energetics import common
+
+    names = (
+        common._SPIDER_EOS_MELTING_CURVES
+        + common._SPIDER_EOS_PHASE_FILES
+        + common.EOS_MASK_FILES
+    )
+    return [name for name in names if not os.path.isfile(os.path.join(eos_dir, name))]
+
+
+def _stored_ps_key(eos_dir: str) -> str | None:
+    """Return the key in the marker of a P-S table folder, or None without a readable one."""
+    try:
+        return (Path(eos_dir) / '.cache_info.txt').read_text().strip() or None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _key_p_max(key: str) -> float:
+    """``P_max`` in the key of a P-S table set [Pa]; 0 for a key without it."""
+    built = re.search(r'P_max=([^_]+)', key)
+    return float(built.group(1)) if built else 0.0
+
+
+def checked_ps_key(eos_dir: str) -> tuple[str | None, str]:
+    """Return the key of a complete P-S table set.
+
+    A writer removes the marker before it replaces the first file, so a marker that reads the
+    same before and after the look at the files covers all of them.
+
+    Parameters
+    ----------
+    eos_dir : str
+        Folder of the table set.
+
+    Returns
+    -------
+    key : str or None
+        Key in the marker, or None when the set is incomplete.
+    reason : str
+        What the set lacks; empty for a complete set.
+    """
+    key = _stored_ps_key(eos_dir)
+    if key is None:
+        return None, 'no readable .cache_info.txt'
+    if missing := missing_ps_tables(eos_dir):
+        return None, 'no ' + ', '.join(missing)
+    if _stored_ps_key(eos_dir) != key:
+        return None, 'a .cache_info.txt that another run changes'
+    return key, ''
+
+
 def _resumed_ps_tables(
-    outdir: str, current_key, p_max: float | None = None, dropped: list | None = None
+    outdir: str, current_key, p_max: float | None = None, faults: dict | None = None
 ) -> dict | None:
     """Return the P-S tables a resumed run already uses, unless the planet mass changed.
 
     Looks in the per-run ``data/spider_eos`` directory, then in the shared
-    cache directory recorded by :func:`_write_ps_cache_pointer`, for a marker
-    with both phase-boundary files. A resumed run continues on these tables
+    cache directory recorded by :func:`_write_ps_cache_pointer`, for a set that
+    :func:`checked_ps_key` accepts. A resumed run continues on these tables
     even when its settings or the table generator changed, so it does not
     switch tables part way through its evolution. Tables built for another
     ``P_max``, that is another planet mass (an impact, or a resume before
@@ -2533,54 +2606,52 @@ def _resumed_ps_tables(
     current_key : callable or None
         No-argument callable returning the key the current code would build
         (from :func:`_ps_cache_key`); it raises when that key cannot be built.
-        None skips the report.
+        None skips the check of the table options and the report.
     p_max : float, optional
         ``P_max`` of the current planet mass [Pa]; None keeps tables of any mass.
-    dropped : list, optional
-        Receives each directory not kept because of its ``P_max``.
+    faults : dict, optional
+        Receives each refused directory with what it lacks, or with an empty text when only
+        its ``P_max`` differs.
 
     Returns
     -------
     dict or None
         The same keys as :func:`generate_spider_tables`, or None when neither
-        location holds a marker with both phase-boundary files.
+        location holds a complete set for this planet mass.
+
+    Raises
+    ------
+    RuntimeError
+        When ``current_key`` is given and the set found holds another table option than the run.
     """
 
-    candidates = [os.path.join(outdir, 'data', 'spider_eos')]
-    pointed = read_ps_cache_pointer(outdir)
-    if pointed:
-        candidates.append(pointed)
-    for eos_dir in candidates:
-        marker = os.path.join(eos_dir, '.cache_info.txt')
-        solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
-        liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
-        if not all(os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)):
+    faults = {} if faults is None else faults
+    for eos_dir in _recorded_ps_folders(outdir):
+        stored, reason = checked_ps_key(eos_dir)
+        if stored is None:
+            faults[eos_dir] = reason
             continue
-        try:
-            with open(marker) as f:
-                stored = f.read().strip()
-        except OSError:
-            continue
-        built = re.search(r'P_max=([^_]+)', stored)
+        built = _key_p_max(stored)
         # 1e-6 covers the 7-digit key and the mass rounding of an 11-digit helpfile.
-        if p_max is not None and built and abs(float(built.group(1)) / p_max - 1) > 1e-6:
+        if p_max is not None and built and abs(built / p_max - 1) > 1e-6:
             log.info(
-                'Planet mass changed since the P-S tables in %s were built (P_max %s Pa, '
+                'Planet mass changed since the P-S tables in %s were built (P_max %.6e Pa, '
                 'now %.6e Pa); they are not kept',
                 eos_dir,
-                built.group(1),
+                built,
                 p_max,
             )
-            if dropped is not None:
-                dropped.append(eos_dir)
+            faults[eos_dir] = ''
             continue
-        if current_key is not None and eos_dir not in _PS_RESUME_REPORTED:
-            _PS_RESUME_REPORTED.add(eos_dir)
-            _report_kept_ps_tables(eos_dir, stored, current_key)
+        if current_key is not None:
+            check_tables(eos_dir)
+            if eos_dir not in _PS_RESUME_REPORTED:
+                _PS_RESUME_REPORTED.add(eos_dir)
+                _report_kept_ps_tables(eos_dir, stored, current_key)
         return {
             'eos_dir': eos_dir,
-            'solidus_path': solidus_path,
-            'liquidus_path': liquidus_path,
+            'solidus_path': os.path.join(eos_dir, 'solidus_P-S.dat'),
+            'liquidus_path': os.path.join(eos_dir, 'liquidus_P-S.dat'),
         }
     return None
 
@@ -2602,7 +2673,10 @@ def _report_kept_ps_tables(eos_dir: str, stored: str, current_key) -> None:
         return
     want_base, _, want_gen = cache_key.partition('_gen=')
     base, has_gen, gen = stored.partition('_gen=')
-    if base == want_base:
+    # An older key does not name the entropy; check_tables compares that part.
+    if re.sub(r'_brg=[^_]+', '', base) == re.sub(r'_brg=[^_]+', '', want_base):
+        if gen == want_gen:
+            return
         change = 'the new table generator (generator %s, current %s)' % (
             gen if has_gen else 'unknown',
             want_gen,
@@ -2626,9 +2700,8 @@ def _publish_ps_tables(src_dir: str, dest_dir: str) -> None:
     Each entry is relocated with :func:`os.replace`, an atomic rename within
     one filesystem, so a concurrent reader of `dest_dir` sees each table
     either absent or complete, never half-written. Entries are published in
-    sorted order for deterministic behaviour; the caller writes the cache
-    marker only after this returns so the marker's presence implies every
-    table is in place.
+    sorted order for deterministic behaviour, the cache marker last, so the
+    marker's presence implies every table is in place.
 
     Parameters
     ----------
@@ -2638,36 +2711,70 @@ def _publish_ps_tables(src_dir: str, dest_dir: str) -> None:
         Shared cache directory to publish into; must exist.
     """
 
-    for name in sorted(os.listdir(src_dir)):
+    for name in sorted(os.listdir(src_dir), key=lambda n: (n == '.cache_info.txt', n)):
         os.replace(os.path.join(src_dir, name), os.path.join(dest_dir, name))
 
 
-def _atomic_write_text(path: str, text: str) -> None:
-    """Write `text` to `path` so readers never observe a partial file.
+def _publish_shared_ps_tables(new: str, eos_dir: str, cache_key: str) -> None:
+    """Publish the set in ``new`` in the shared folder ``eos_dir``, with other writers locked out.
 
-    The content is written to a uniquely named temporary file in the same
-    directory and then moved into place with :func:`os.replace`, an atomic
-    rename within one filesystem. Concurrent runs sharing the destination
-    therefore either see the previous file or a complete new one, never a
-    truncated write.
-
-    Parameters
-    ----------
-    path : str
-        Destination file path.
-    text : str
-        Content to write.
+    A complete set that another run published under ``cache_key`` in the meantime stays. The key
+    of an incomplete set goes first, so no reader takes a mixture of 2 sets for a complete one.
     """
+    with open(os.path.join(eos_dir, '.publish.lock'), 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError as exc:
+            log.warning(
+                'Cannot lock %s (%s). Publishing P-S tables without a lock.', eos_dir, exc
+            )
+        if checked_ps_key(eos_dir)[0] == cache_key:
+            return
+        Path(eos_dir, '.cache_info.txt').unlink(missing_ok=True)
+        _publish_ps_tables(new, eos_dir)
 
-    dest_dir = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(prefix='.tmp-', dir=dest_dir)
-    try:
-        with os.fdopen(fd, 'w') as f:
-            f.write(text)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+
+@contextmanager
+def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
+    """Yield an empty folder for a table build beside ``eos_dir``, then publish the set there.
+
+    Without all files and both phase masks, RuntimeError, or without ``cache_key`` in
+    ``.cache_info.txt``, the set in ``eos_dir`` stays. In a ``shared`` folder the files are
+    replaced one by one under a lock, the key last, so no reader finds the folder absent. The
+    folder of 1 run is replaced as a whole: the earlier set waits in ``<eos_dir>.old``, where a
+    resume finds it when a signal ends the job in between.
+    """
+    parent = os.path.dirname(eos_dir)
+    os.makedirs(eos_dir if shared else parent, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix='.gen-', dir=parent, ignore_cleanup_errors=True
+    ) as tmp:
+        new, old = os.path.join(tmp, 'new'), eos_dir + '.old'
+        os.mkdir(new)
+        yield new
+        if missing := missing_ps_tables(new):
+            raise RuntimeError(
+                f'P-S table build without {", ".join(missing)} for the key {cache_key}: Zalmoxis '
+                'writes no phase boundary when the PALEOS tables give the entropy of a phase at '
+                'too few pressures, and a release before the phase masks writes no mask'
+            )
+        with open(os.path.join(new, '.cache_info.txt'), 'w') as f:
+            f.write(cache_key)
+        if shared:
+            _publish_shared_ps_tables(new, eos_dir, cache_key)
+            return
+        if os.path.isdir(eos_dir):
+            if os.path.isdir(old):  # a signal ended the job before it deleted this set
+                os.rename(old, os.path.join(tmp, 'older'))
+            os.rename(eos_dir, old)
+        os.rename(new, eos_dir)
+        if os.path.isdir(old):
+            os.rename(old, os.path.join(tmp, 'old'))  # deleted with the build folder
+
+
+def _key_part(text) -> str:
+    """``text`` with each run of characters other than letters and digits as one '-'."""
+    return re.sub(r'[^A-Za-z0-9]+', '-', str(text)).strip('-')
 
 
 def _ps_cache_key(
@@ -2682,7 +2789,7 @@ def _ps_cache_key(
     solid_eos: str | None,
     liquid_eos: str | None,
     generator: str | None = None,
-    lowt_file: str | None = None,
+    options: str = '',
 ) -> str:
     """Build the identity string for a generated P-S EOS table set.
 
@@ -2714,10 +2821,8 @@ def _ps_cache_key(
         Identity of the Zalmoxis table generator; defaults to
         :func:`_ps_generator_identity`, so tables built by a different
         Zalmoxis release or source land on a distinct key.
-    lowt_file : str or None
-        Low-temperature solid extension; its path, a digest of its data lines
-        and a digest of the data lines of ``solid_eos`` (header lines left out)
-        enter the key. None leaves the key as it is without an extension.
+    options : str
+        The options of the tables, from :func:`proteus.interior_struct.table_options.key_parts`.
 
     Returns
     -------
@@ -2725,40 +2830,13 @@ def _ps_cache_key(
         Deterministic cache-identity string.
     """
     eos_identity = '|'.join(str(p) for p in (mantle_eos, eos_file, solid_eos, liquid_eos))
-    if lowt_file is not None:
-        eos_identity += f'|lowt={lowt_file}:{_data_digest(lowt_file)}'
-        eos_identity += f'|solid={_data_digest(solid_eos)}'
     eos_digest = hashlib.sha1(eos_identity.encode()).hexdigest()[:12]
-    eos_name = re.sub(r'[^A-Za-z0-9]+', '-', str(mantle_eos)).strip('-')
     if generator is None:
         generator = _ps_generator_identity()
-    gen_name = re.sub(r'[^A-Za-z0-9]+', '-', str(generator)).strip('-')
     return (
         f'P_max={P_max:.6e}_nP={nP}_nS={nS}_mzf={mzf}'
-        f'_layout={layout}_eos={eos_name}-{eos_digest}_gen={gen_name}'
+        f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{options}_gen={_key_part(generator)}'
     )
-
-
-def _data_digest(path: str) -> str:
-    """SHA-1 of the data lines of a table file; lines that start with '#' are left out.
-
-    The digest is kept per (path, device, inode, modification and status change times, size),
-    so an unchanged file is read once and a replaced or rewritten one is read again. File times
-    advance in steps, so a file that changed less than 1 s ago can change again under the same
-    times: its digest is not kept. This needs a file clock at most 1 s behind the local clock.
-    """
-    st = os.stat(path)
-    stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
-    is_old = time.time_ns() - st.st_ctime_ns >= 10**9
-    digest = _data_digest_of if is_old else _data_digest_of.__wrapped__
-    return digest(str(Path(path).resolve()), stamp)
-
-
-@functools.lru_cache(maxsize=16)
-def _data_digest_of(path: str, stamp: tuple) -> str:
-    """SHA-1 of the data lines of ``path`` as it is at the file status ``stamp``."""
-    data = (ln for ln in Path(path).read_bytes().splitlines() if not ln.startswith(b'#'))
-    return hashlib.sha1(b'\n'.join(data)).hexdigest()
 
 
 @functools.lru_cache(maxsize=1)
@@ -2766,9 +2844,10 @@ def _ps_generator_identity() -> str:
     """Identity of the Zalmoxis code that generates the P-S tables.
 
     The installed Zalmoxis version plus a digest of the table generator
-    (``zalmoxis.eos_export``) and the melting curves it reads
-    (``zalmoxis.melting_curves``). The digest covers editable installs, whose
-    version metadata is fixed at install time while the source moves on.
+    (``zalmoxis.eos_export``), the melting curves it reads
+    (``zalmoxis.melting_curves``) and the modules of the table options
+    (:data:`proteus.interior_struct.table_options.OPTIONS`, where installed). The digest covers
+    editable installs, whose version metadata is fixed at install time while the source moves on.
 
     Returns
     -------
@@ -2782,8 +2861,9 @@ def _ps_generator_identity() -> str:
 
     version = str(getattr(zalmoxis, '__version__', 'unknown'))
     h = hashlib.sha1()
+    modules = [zalmoxis.eos_export, zalmoxis.melting_curves, *map(zalmoxis_module, OPTIONS)]
     try:
-        for mod in (zalmoxis.eos_export, zalmoxis.melting_curves):
+        for mod in filter(None, modules):
             h.update(Path(mod.__file__).read_bytes())
     except (OSError, TypeError):
         return version
@@ -2818,16 +2898,12 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
     Returns
     -------
     tuple
-        ``(eos_file, solid_eos, liquid_eos, is_twophase, P_max, lowt_file,
-        cache_key)``; ``lowt_file`` is None unless ``lowt_extension`` is on.
+        ``(eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key)``.
 
     Raises
     ------
     _NoPSTables
         When the mantle EOS is not PALEOS or its files are missing.
-    ZalmoxisMissingEOSFilesError
-        When ``lowt_extension`` is on and the extension file is not next to the
-        solid table.
     """
     # PALEOS-API live tabulation: materialise cached .dat paths in place so the
     # downstream format / eos_file lookups see concrete paths. No-op for
@@ -2890,15 +2966,6 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
             f'PALEOS-2phase entry {mantle_eos} is missing its solid or liquid file'
         )
 
-    lowt_file = None
-    if config.interior_struct.zalmoxis.lowt_extension is True:
-        lowt_file = os.path.join(os.path.dirname(solid_eos or ''), LOWT_EXTENSION_FILE)
-        if not (solid_eos and liquid_eos and os.path.isfile(lowt_file)):
-            raise ZalmoxisMissingEOSFilesError(
-                f'lowt_extension is on but the low-temperature solid extension {lowt_file} '
-                f'or the two-phase tables of {mantle_eos} are missing'
-            )
-
     P_max = _ps_p_max(config)
 
     # Table resolution from config
@@ -2917,10 +2984,10 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         eos_file=eos_file,
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
-        lowt_file=lowt_file,
+        options=key_parts(),
     )
 
-    return eos_file, solid_eos, liquid_eos, is_twophase, P_max, lowt_file, cache_key
+    return eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key
 
 
 def _ps_resume_key(
@@ -2985,13 +3052,11 @@ def generate_spider_tables(config: Config, outdir: str):
     Raises
     ------
     ZalmoxisMissingEOSFilesError
-        When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing, or when
-        ``lowt_extension`` is on and its extension file is missing.
-    ValueError
-        When ``lowt_extension`` is on and the energetics key of the mantle EOS is
-        PALEOS-API or ``-highres`` (raised before any table is resolved or built).
+        When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
     RuntimeError
-        When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``.
+        When the kept tables of a resumed run hold another table option than the run, when
+        the installed Zalmoxis does not have the liquidus of the run, or when it does not
+        write each file of the table set.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3006,31 +3071,22 @@ def generate_spider_tables(config: Config, outdir: str):
     key, eos_entry = energetics_entry(mantle_eos, mat_dicts)
 
     # A resumed run stays on the tables it started with; the key only feeds the warning.
+    faults: dict[str, str] = {}
     if config.params.resume:
-        dropped = []
         resumed = _resumed_ps_tables(
             outdir,
             lambda: _ps_resume_key(config, key, eos_entry, mat_dicts),
             _ps_p_max(config),
-            dropped,
+            faults,
         )
         if resumed is not None:
             return resumed
 
-    lowt_on = config.interior_struct.zalmoxis.lowt_extension is True
-    if lowt_on and lowt_extension_unsupported(key):
-        raise ValueError(
-            f'lowt_extension does not support the mantle EOS {key}: the extension continues the '
-            'grid of the standard PALEOS solid table'
-        )
-    lowt_msg = 'lowt_extension = true has no effect: mantle EOS %s has no PALEOS P-S tables'
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:
         log.info(
             'Mantle EOS %s has no PALEOS table set; using pre-existing SPIDER tables.',
             mantle_eos,
         )
-        if lowt_on:
-            log.warning(lowt_msg, mantle_eos)
         return None
     if paleos_companion_keys(mantle_eos):
         check_zalmoxis_eos_files({'mantle': mantle_eos}, mat_dicts, paleos_companions=True)
@@ -3038,29 +3094,32 @@ def generate_spider_tables(config: Config, outdir: str):
         inputs = _ps_table_inputs(config, key, eos_entry, mat_dicts)
     except _NoPSTables as exc:
         log.log(exc.level, 'No PALEOS P-S tables: %s; using pre-existing SPIDER tables.', exc)
-        if lowt_on:
-            log.warning(lowt_msg, mantle_eos)
         return None
-    eos_file, solid_eos, liquid_eos, is_twophase, P_max, lowt_file, cache_key = inputs
-    if (
-        lowt_file
-        and 'solid_lowt_file' not in inspect.signature(generate_spider_eos_tables).parameters
-    ):
-        raise RuntimeError(
-            'lowt_extension needs a Zalmoxis whose generate_spider_eos_tables takes solid_lowt_file'
-        )
+    eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key = inputs
     if solid_eos and liquid_eos:
         log.info('Using PALEOS-2phase tables for entropy-IC table generation')
     nP = config.interior_struct.zalmoxis.lookup_nP
     nS = config.interior_struct.zalmoxis.lookup_nS
-    # Tables dropped for a mass change were reported by _resumed_ps_tables.
-    if config.params.resume and not dropped:
+    # _resumed_ps_tables reports a changed planet mass itself.
+    reasons = [f'{folder} has {reason}' for folder, reason in faults.items() if reason]
+    if config.params.resume and (reasons or not faults):
         log.warning(
-            'Resumed run has no kept P-S entropy tables in %s or at its shared-cache '
-            'pointer; it continues on the tables of the current key %s, built now if absent',
-            os.path.join(outdir, 'data', 'spider_eos'),
+            'Resumed run has no kept P-S entropy tables (%s). It continues on the tables of the '
+            'current key %s, built now if absent; other tables can change the entropy to '
+            'temperature relation.',
+            '; '.join(reasons) or f'no folder in {outdir}/data or at its shared-cache pointer',
             cache_key,
         )
+    if earlier := [k for k in map(_stored_ps_key, faults) if k]:
+        # The mass grows at an impact, so the last tables of the run have the highest P_max.
+        old, new = (k.partition('_gen=')[2] for k in (max(earlier, key=_key_p_max), cache_key))
+        if old != new:
+            log.warning(
+                'The new P-S tables of this run come from another table generator '
+                '(%s, before %s): the solidus and the table values can change at this step',
+                new,
+                old or 'unknown',
+            )
 
     mzf = config.interior_struct.zalmoxis.mushy_zone_factor
     # Phase boundaries: PALEOS-liquidus is the analytic Belonoshko+2005 /
@@ -3095,58 +3154,39 @@ def generate_spider_tables(config: Config, outdir: str):
     if _ps_cache_root:
         _safe_key = cache_key.replace('.', 'p').replace('=', '-').replace('+', '')
         spider_eos_dir = os.path.join(_ps_cache_root, _safe_key)
-        os.makedirs(spider_eos_dir, exist_ok=True)
-        # The shared-cache tables live outside the run directory, so a resumed
-        # run cannot find them via the per-run output/<run>/data/spider_eos
-        # path. Leave a pointer so resume can follow the tables to the cache.
-        _write_ps_cache_pointer(outdir, spider_eos_dir)
     else:
         spider_eos_dir = os.path.join(outdir, 'data', 'spider_eos')
 
-    # Cache check: skip regeneration if tables exist and pressure range unchanged.
-    # The pressure range depends on planet mass, which doesn't change during evolution.
-    cache_marker = os.path.join(spider_eos_dir, '.cache_info.txt')
-    if os.path.isfile(cache_marker):
-        with open(cache_marker) as f:
-            existing_key = f.read().strip()
-        if existing_key == cache_key:
-            # Tables are up to date. File names must match the writer in
-            # zalmoxis.eos_export.generate_spider_phase_boundaries, which
-            # emits solidus_P-S.dat / liquidus_P-S.dat.
-            solidus_path = os.path.join(spider_eos_dir, 'solidus_P-S.dat')
-            liquidus_path = os.path.join(spider_eos_dir, 'liquidus_P-S.dat')
-            if os.path.isfile(solidus_path) and os.path.isfile(liquidus_path):
-                log.info(
-                    'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
-                    P_max,
-                    nP,
-                    nS,
-                )
-                return {
-                    'eos_dir': spider_eos_dir,
-                    'solidus_path': solidus_path,
-                    'liquidus_path': liquidus_path,
-                }
-        else:
-            log.info(
-                'Regenerating P-S entropy tables in %s: cache key %s does not match %s',
-                spider_eos_dir,
-                existing_key,
-                cache_key,
-            )
+    grid = {
+        'eos_dir': spider_eos_dir,
+        'solidus_path': os.path.join(spider_eos_dir, 'solidus_P-S.dat'),
+        'liquidus_path': os.path.join(spider_eos_dir, 'liquidus_P-S.dat'),
+    }
 
-    # Choose where to generate. For a shared PROTEUS_PS_CACHE_DIR the tables are
-    # written into a private staging directory on the same filesystem and then
-    # published into spider_eos_dir with per-file atomic renames, so two cluster
-    # runs that miss the cache marker at the same moment cannot interleave
-    # partial writes into the shared table directory. For a per-run directory
-    # there is no sharing, so tables are generated in place as before.
-    if _ps_cache_root:
-        gen_dir = tempfile.mkdtemp(prefix='.gen-', dir=os.path.dirname(spider_eos_dir))
-    else:
-        gen_dir = spider_eos_dir
+    def grid_in_use():
+        """Record a shared grid for a resume, now that its tables stand, and return it."""
+        if _ps_cache_root:
+            _write_ps_cache_pointer(outdir, spider_eos_dir)
+        return grid
 
-    try:
+    existing_key, reason = checked_ps_key(spider_eos_dir)
+    if existing_key == cache_key:
+        log.info(
+            'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
+            P_max,
+            nP,
+            nS,
+        )
+        return grid_in_use()
+    if os.path.isdir(spider_eos_dir) and spider_eos_dir not in faults:
+        log.info(
+            'Regenerating P-S entropy tables in %s: %s',
+            spider_eos_dir,
+            f'cache key {existing_key} does not match {cache_key}' if existing_key else reason,
+        )
+
+    liquidus = generator_keywords()
+    with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root)) as gen_dir:
         # Generate phase boundaries
         log.info(
             'Generating PALEOS-derived P-S phase boundaries (%d P points)...',
@@ -3161,6 +3201,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
+            **liquidus,
         )
 
         # Generate full EOS tables
@@ -3169,7 +3210,6 @@ def generate_spider_tables(config: Config, outdir: str):
             nP,
             nS,
         )
-        lowt_kw = {} if lowt_file is None else {'solid_lowt_file': lowt_file}
         generate_spider_eos_tables(
             eos_file=eos_file,
             solidus_func=solidus_func,
@@ -3180,30 +3220,10 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
-            **lowt_kw,
+            **liquidus,
         )
 
-        # Publish staged tables into the shared cache with atomic renames.
-        if gen_dir != spider_eos_dir:
-            _publish_ps_tables(gen_dir, spider_eos_dir)
-    finally:
-        if gen_dir != spider_eos_dir:
-            shutil.rmtree(gen_dir, ignore_errors=True)
-
-    # Write the cache marker last, atomically, so a concurrent reader only
-    # trusts the directory once every table file is already in place.
-    try:
-        _atomic_write_text(cache_marker, cache_key)
-    except OSError:
-        pass
-
-    # File names match the writer in zalmoxis.eos_export, which emits
-    # solidus_P-S.dat / liquidus_P-S.dat; use the published locations.
-    return {
-        'eos_dir': spider_eos_dir,
-        'solidus_path': os.path.join(spider_eos_dir, 'solidus_P-S.dat'),
-        'liquidus_path': os.path.join(spider_eos_dir, 'liquidus_P-S.dat'),
-    }
+    return grid_in_use()
 
 
 def dissolved_h2_mass(hf_row: dict) -> float:
@@ -4055,8 +4075,8 @@ def zalmoxis_solver(
             try:
                 import math
 
-                from scipy.interpolate import LinearNDInterpolator
-                from zalmoxis.eos.interpolation import load_paleos_unified_table
+                from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
+                from zalmoxis.eos_export import load_paleos_all_properties
 
                 # Get EOS file paths from the material dictionaries
                 mat_dicts = load_zalmoxis_material_dictionaries()
@@ -4066,20 +4086,19 @@ def zalmoxis_solver(
                 # Build nabla_ad(P, T) from PALEOS MgSiO3 unified table
                 mantle_file = mantle_mat.get('eos_file', '')
                 if mantle_file and os.path.isfile(mantle_file):
-                    _cache = load_paleos_unified_table(mantle_file)
+                    _table = load_paleos_all_properties(mantle_file)
+                    _axes = _table['unique_log_p'], _table['unique_log_t']
+                    _nabla = RegularGridInterpolator(_axes, _table['nabla_ad'])
 
-                    def _paleos_nabla_ad(P_Pa, T_K, _c=_cache):
+                    def _paleos_nabla_ad(P_Pa, T_K):
                         if P_Pa <= 0 or T_K <= 0:
                             return 0.3
-                        lp = max(_c['logp_min'], min(math.log10(P_Pa), _c['logp_max']))
-                        lt = max(_c['logt_min'], min(math.log10(T_K), _c['logt_max']))
-                        try:
-                            v = float(_c['nabla_ad_interp']([[lp, lt]])[0])
-                            if np.isfinite(v) and v > 0:
-                                return v
-                        except Exception:
-                            pass
-                        return 0.3
+                        point = [
+                            max(axis[0], min(math.log10(x), axis[-1]))
+                            for axis, x in zip(_axes, (P_Pa, T_K))
+                        ]
+                        v = float(_nabla(point)[0])
+                        return v if np.isfinite(v) and v > 0 else 0.3
 
                     nabla_ad_func = _paleos_nabla_ad
                     log.info('Using PALEOS nabla_ad(P,T) for initial thermal state adiabat')
@@ -4090,14 +4109,13 @@ def zalmoxis_solver(
                     """Build a C_p(P, T) interpolator from a PALEOS table."""
                     if not eos_file or not os.path.isfile(eos_file):
                         return None
-                    _data = np.genfromtxt(eos_file, usecols=range(9), comments='#')
-                    _P, _T, _cp = _data[:, 0], _data[:, 1], _data[:, 5]
-                    _valid = (_P > 0) & np.isfinite(_cp) & (_cp > 0) & (_cp < 5000)
-                    if np.sum(_valid) < 10:
+                    table = load_paleos_all_properties(eos_file)
+                    _cp = table['cp']
+                    i, j = np.nonzero(np.isfinite(_cp) & (_cp > 0) & (_cp < 5000))
+                    if i.size < 10:
                         return None
-                    _lp = np.log10(_P[_valid])
-                    _lt = np.log10(_T[_valid])
-                    _interp = LinearNDInterpolator(list(zip(_lp, _lt)), _cp[_valid])
+                    _nodes = table['unique_log_p'][i], table['unique_log_t'][j]
+                    _interp = LinearNDInterpolator(_nodes, _cp[i, j])
 
                     def _cp_func(P_Pa, T_K, _i=_interp, _fb=fallback_cp):
                         if P_Pa <= 0 or T_K <= 0:

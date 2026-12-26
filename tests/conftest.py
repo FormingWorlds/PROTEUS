@@ -122,6 +122,20 @@ def _default_fwl_data(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _restore_table_options():
+    """Restore the table options of the process even if a test replaces a Zalmoxis module."""
+    from proteus.interior_struct import table_options as opts
+
+    restore = [opts._setter(option, opts.selected_value(option)) for option in opts.OPTIONS]
+    if zal := sys.modules.get('proteus.interior_struct.zalmoxis'):
+        zal._ps_generator_identity.cache_clear()
+    yield
+    for setter in restore:
+        if setter is not None:
+            setter()
+
+
+@pytest.fixture(autouse=True)
 def _clear_paleos_api_resolutions():
     """Drop the per-process PALEOS-API resolutions around each test, so a fake resolver
     in one test does not hand its paths to another."""

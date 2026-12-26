@@ -6524,3 +6524,90 @@ def test_solver_environment_log_names_the_configured_integrator(
         monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
         mod._maybe_log_solver_environment(config)
     assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'phi,rheology,floor,reported',
+    [
+        (0.0, False, 10.0, True),
+        (0.01, False, 10.0, False),
+        (0.0, True, 10.0, False),
+        (0.0, False, 0.0, False),
+    ],
+)
+def test_cold_solid_retry_reports_the_diffusivity_floor(
+    monkeypatch, caplog, phi, rheology, floor, reported
+):
+    """The last refusal of a cold solid state names the diffusivity floor only where it acts, in
+    a solid mantle without solid rheology, always asks for wider EOS data, and re-raises the
+    solver error itself."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    solver, _ = _retry_solver([])
+    runner, interior, row = _retry_runner(solver, monkeypatch)
+    row['Phi_global'] = phi
+    energy = runner._config.interior_energetics
+    energy.aragog.rheology.enabled = rheology
+    energy.kappah_floor = floor
+    error = AcceptedStateRangeError('basic node 79')
+    error.limit_kind = 'cold'
+    error.pressure_pa = 1e9
+    solver.solve.side_effect = error
+    with pytest.raises(AcceptedStateRangeError, match='basic node 79') as raised:
+        runner._solve_with_retry(row, interior)
+    assert raised.value is error
+    assert solver.solve.call_count == 6 and not solver.get_state.called
+    assert ('kappah_floor' in caplog.text) == reported
+    assert not reported or 'unphysical' in caplog.text
+    assert 'wider temperature' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'reason',
+    [
+        'hot liquid',
+        'no window for solid',
+        'no window for liquid',
+        'non-finite entropy',
+        'outside the EOS tables',
+    ],
+)
+def test_local_limit_advice_distinguishes_absent_windows(reason, caplog):
+    """A missing pressure window gives no information about the temperature offset."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    from proteus.interior_energetics.aragog import _report_eos_limit
+
+    error = AcceptedStateRangeError(f'EOS table guard: basic node 0 at 1e11 Pa, {reason}')
+    error.limit_kind = {
+        'hot liquid': 'hot',
+        'non-finite entropy': 'nonfinite',
+        'outside the EOS tables': None,
+    }.get(reason, 'missing')
+    _report_eos_limit(MagicMock(), {'Phi_global': 0.0}, error)
+    assert ('wider temperature' in caplog.text) == (reason == 'hot liquid')
+    assert ('validity mask' in caplog.text) == reason.startswith('no window')
+    assert ('solver state' in caplog.text) == (reason == 'non-finite entropy')
+    assert ('entropy profile' in caplog.text) == (reason == 'outside the EOS tables')
+    assert 'kappah_floor' not in caplog.text
+
+
+def test_each_eos_retry_reports_the_full_surface_error(monkeypatch, caplog):
+    """The first warning must explain the surface error even if the retry succeeds."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    solver, _ = _retry_solver([])
+    runner, interior, row = _retry_runner(solver, monkeypatch)
+    message = (
+        'EOS table guard: basic node 79 at 17368381.1834 Pa, entropy 711.992346799 J/kg/K, '
+        'cold solid, limit 723.200324841 J/kg/K at t=0.000000e+00 yr '
+        '(entropy from adjacent cells, this node sets the surface temperature) '
+        'at the call start, a shorter step does not help'
+    )
+    solver.solve.side_effect = AcceptedStateRangeError(message)
+    with pytest.raises(AcceptedStateRangeError, match='at the call start'):
+        runner._solve_with_retry(row, interior)
+    reports = [msg for msg in caplog.messages if 'left the EOS tables' in msg]
+    assert len(reports) == 6
+    assert all(message in msg for msg in reports)

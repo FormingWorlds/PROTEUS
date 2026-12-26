@@ -220,6 +220,42 @@ def test_a_grid_file_only_changes_its_version(tmp_path):
     assert out.read_text() == 'config_version = "3.4"\nref_config = "base.toml"\n'
 
 
+@pytest.mark.parametrize('version', ['3.0', '3.3'])
+def test_a_grid_file_that_varies_a_retired_key_is_refused(tmp_path, capsys, version):
+    """Without a dimension the grid has other cases, so the tool names it and writes nothing;
+    the same grid without it is translated."""
+    key = 'interior_struct.zalmoxis.lowt_extension'
+    head = f'config_version = "{version}"\nref_config = "base.toml"\n'
+    kept = '["planet.mass_tot"]\nmethod = "direct"\nvalues = [1.0, 2.0]\n'
+    dim = f'["{key}"]\nmethod = "direct"\nvalues = [true, false]\n'
+    src = _write(tmp_path, head + kept + dim)
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 1
+    assert not out.exists()
+    err = capsys.readouterr().err
+    assert key in err and 'planet.mass_tot' not in err
+
+    original = src.read_text()
+    doc = tomlkit.parse(original)
+    with pytest.raises(ValueError, match='quoted key'):
+        mig.migrate(doc)
+    assert tomlkit.dumps(doc) == original  # a refused document stays as it was
+
+    src.write_text(head + kept)
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    assert out.read_text() == head.replace(version, '3.4') + kept
+
+
+def test_a_config_with_a_quoted_retired_key_is_refused(tmp_path, capsys):
+    """The loader reads the quoted path as the retired key, so the tool must not report a
+    translated config that still holds it."""
+    src = _write(tmp_path, 'config_version = "3.3"\n"orbit.obliqua.solid.bulk_l" = 1.0\n')
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 1
+    assert 'the quoted key orbit.obliqua.solid.bulk_l' in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     """An unknown version is refused, and neither the input nor an existing
     file is replaced."""
@@ -235,6 +271,20 @@ def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     assert not (tmp_path / 'out.toml').exists()
 
 
+def test_the_tool_refuses_a_file_of_version_2(tmp_path, capsys):
+    """A 2.0 file has ``version`` in place of ``config_version``. It is not a 3.0 file without
+    a version line: the tool writes nothing and names the tool for that file."""
+    src = _write(tmp_path, _V3_0.replace('config_version = "3.0"', 'version = "2.0"'))
+    assert 'config_version' not in src.read_text()
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 1
+    assert 'migrate_config_v2_to_v3.py' in capsys.readouterr().err
+    assert not out.exists()
+
+    both = _write(tmp_path, 'version = "2.0"\n' + _V3_0, name='both.toml')
+    assert mig.main([str(both), '-o', str(out)]) == 0  # config_version decides
+
+
 _SOLID = """
 [orbit]
     module = "obliqua"
@@ -243,27 +293,31 @@ _SOLID = """
         porosity_thresh = 0.02  # kept
         bulk_l = 1e9
         dbulk_power = 1.5
+[interior_struct.zalmoxis]
+    lookup_nS = 300  # kept
+    lowt_extension = true
 """
 
 
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4'])
 def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
-    """bulk_l and dbulk_power, which the loader refuses as unknown, are removed from a
-    file of any 3.x version; the other solid keys and their comments stay, and the output loads.
+    """bulk_l, dbulk_power and lowt_extension, which the loader refuses, are removed from a
+    file of any 3.x version; the other keys and their comments stay, and the output loads.
 
     Only the 3.0 file takes the escape and top pins.
     """
     src = _write(tmp_path, f'config_version = "{version}"\n' + _SOLID)
-    with pytest.raises(Exception, match='bulk_l|dbulk_power|predates'):
+    with pytest.raises(Exception, match='bulk_l|dbulk_power|lowt_extension|predates'):
         read_config_object(src)
     out = tmp_path / 'new.toml'
     assert mig.main([str(src), '-o', str(out)]) == 0
     text = out.read_text()
-    assert 'bulk_l' not in text and 'dbulk_power' not in text
-    assert '# kept' in text
+    assert not any(k in text for k in ('bulk_l', 'dbulk_power', 'lowt_extension'))
+    assert text.count('# kept') == 2
     cfg = read_config_object(out)
     assert cfg.config_version == '3.4'
     assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
+    assert cfg.interior_struct.zalmoxis.lookup_nS == 300
     assert ('p_top' in text) is (version == '3.0')
     assert ('spectral_group' in text) is (version in ('3.0', '3.1'))
 

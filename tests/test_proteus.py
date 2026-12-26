@@ -89,6 +89,9 @@ def _make_proteus_instance(
 
     config = MagicMock()
     config.interior_struct.module = struct_module
+    config.interior_struct.zalmoxis.brg_entropy = 'debye893'
+    config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_energetics.module = interior_module
     _record_matching_separation_laws(config, tmp_path)
@@ -363,11 +366,12 @@ def test_resume_restores_the_escape_column_before_the_first_step(tmp_path):
 
 @pytest.mark.unit
 def test_resume_without_accretion_leaves_the_ps_tables_alone(tmp_path):
-    """A resume without an accretion module keeps the restored tables, as before."""
+    """A resume without an accretion module keeps the restored tables when their set is
+    complete."""
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
-    (tmp_path / 'data').mkdir(exist_ok=True)
+    _write_ps_tables(tmp_path / 'data' / 'spider_eos')
 
-    with patch.object(type(p), '_match_ps_tables_to_mass') as match:
+    with patch('proteus.interior_struct.zalmoxis.generate_spider_tables') as match:
         _resume_with_patches(
             p,
             _make_hf_df(),
@@ -1100,7 +1104,8 @@ def _raise_if(condition):
         ('dummy', 'aragog', True, True, 'new', True),
         ('zalmoxis', 'spider', True, True, 'new', True),
         ('zalmoxis', 'aragog', True, False, 'old', True),
-        ('zalmoxis', 'aragog', False, True, None, False),
+        ('zalmoxis', 'aragog', False, True, 'new', True),
+        ('zalmoxis', 'aragog', False, False, None, True),
         ('dummy', 'dummy', True, True, 'old', False),
         ('spider', 'spider', True, True, 'old', False),
         ('spider', 'aragog', True, True, 'old', False),
@@ -1109,9 +1114,9 @@ def _raise_if(condition):
 def test_match_ps_tables_to_mass_uses_the_tables_of_the_current_mass(
     tmp_path, struct, energetics, restored, tables, expected, called
 ):
-    """A resumed SPIDER or Aragog run with restored tables takes the directory that
-    generate_spider_tables returns for the current mass; the SPIDER structure keeps its
-    static tables, and nothing changes otherwise."""
+    """A resumed SPIDER or Aragog run takes the directory that generate_spider_tables
+    returns for the current mass; the SPIDER structure keeps its static tables, and
+    nothing changes otherwise."""
     p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module=energetics)
     if restored:
         p.directories['spider_eos_dir'] = 'old'
@@ -1148,6 +1153,39 @@ def test_an_error_of_the_tables_of_a_resumed_mass_records_status_21(tmp_path):
     assert caught.value is error
     assert ReadStatus(p.directories['output']) == 21
     assert p.directories['spider_eos_dir'] == 'old'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', [None, 'dummy'])
+def test_only_a_run_with_accretion_checks_the_mass_of_complete_ps_tables(tmp_path, module):
+    """Impacts change the planet mass, so a run with accretion looks for the tables of its
+    current mass also when the restored set is complete; without accretion the set stays."""
+    p = _make_proteus_instance(tmp_path, interior_module='aragog')
+    p.config.accretion.module = module
+    kept = tmp_path / 'data' / 'spider_eos'
+    _write_ps_tables(kept)
+    p.directories['spider_eos_dir'] = str(kept)
+    new = {'eos_dir': 'new', 'solidus_path': 'new/sol', 'liquidus_path': 'new/liq'}
+    with patch(
+        'proteus.interior_struct.zalmoxis.generate_spider_tables', return_value=new
+    ) as generate:
+        p._match_ps_tables_to_mass()
+    assert generate.call_count == (1 if module else 0)
+    assert p.directories['spider_eos_dir'] == ('new' if module else str(kept))
+
+
+def _write_ps_tables(directory):
+    """Write a complete P-S table set: the marker with its key and the 14 data files."""
+    from proteus.interior_energetics import common
+
+    directory.mkdir(parents=True)
+    (directory / '.cache_info.txt').write_text('key')
+    for name in (
+        common._SPIDER_EOS_MELTING_CURVES
+        + common._SPIDER_EOS_PHASE_FILES
+        + common.EOS_MASK_FILES
+    ):
+        (directory / name).write_text('x')
 
 
 def _make_hf_df():
@@ -1990,6 +2028,78 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
     gaps = zalmoxis_mesh_gaps(str(_saved_copy(tmp_path, row['Time'])), row)
     assert row['R_int'] == pytest.approx(6.4e6 + 50.0)
     assert gaps[:2] == pytest.approx((0.0, 0.0), abs=1e-6)
+
+
+@pytest.mark.parametrize('struct', ['zalmoxis', 'spider', 'dummy'])
+def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, struct):
+    """Each step releases the mantle text tables after its structure update, which can read
+    them, and before the atmosphere loads its own tables. The interior solvers read them with
+    each structure module, but only Zalmoxis updates the structure here."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_struct.module = struct
+    p.config.interior_struct.zalmoxis.update_interval = 1.0
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['R_core'], hf_df['R_int'] = 3.4e6, 6.4e6
+    mesh = tmp_path / 'data' / 'zalmoxis_output.dat'
+    _write_mesh(mesh, 3.4e6, 6.4e6)
+    order = []
+    stop = _stop_on_second_atmosphere_call()
+
+    def atmosphere(*args, **kwargs):
+        order.append('atmosphere')
+        stop()
+
+    with (
+        patch(
+            'proteus.interior_energetics.wrapper.update_structure_from_interior',
+            side_effect=lambda *a, **k: order.append('structure'),
+        ),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: order.append('release'),
+        ),
+    ):
+        _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), atmosphere)
+
+    step = ['structure'] * (struct == 'zalmoxis') + ['release', 'atmosphere']
+    assert order[-2 * len(step) :] == 2 * step
+    assert order.count('release') == 2
+
+
+def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
+    """The first atmosphere solve is in the init stage, so each step from the first one on
+    releases the tables after its interior solve, which can read them, and before the
+    outgassing, which the atmosphere follows."""
+    from proteus.interior_energetics import wrapper
+
+    steps = []
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.update_interval = 0
+    p.config.interior_struct.zalmoxis.equilibrate_init = False
+
+    def note(name):
+        steps.append((name, wrapper.run_interior.call_count, p.init_stage))
+
+    def outgas(hf_row, step):
+        note('outgas')
+        return _write_post_outgas_row(hf_row, step, vapour=False)
+
+    with (
+        patch.object(p, '_solve_structure_baseline_if_needed'),
+        patch('proteus.interior_struct.zalmoxis.set_core_target_at_init_end'),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: note('release'),
+        ),
+    ):
+        _run_main_loop_recording_mass(p, stop_at_loop=6, rows=[], row_writer=outgas)
+    assert len(steps) == 2 * 6
+    assert steps == [
+        (name, solves, solves < 5) for solves in range(1, 7) for name in ('release', 'outgas')
+    ]
 
 
 @pytest.mark.unit
@@ -4117,6 +4227,9 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
 
     config = MagicMock()
     config.interior_struct.module = 'dummy'
+    config.interior_struct.zalmoxis.brg_entropy = 'debye893'
+    config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.eos_dir = None
     config.interior_energetics.module = 'dummy'
@@ -4613,9 +4726,7 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     p = _make_proteus_instance(tmp_path)
     p.agni_deadlock_count = 2  # stale
     tables = tmp_path / 'data' / 'spider_eos'
-    tables.mkdir(parents=True)
-    for name in ('solidus', 'liquidus'):
-        (tables / f'{name}_P-S.dat').write_text('x')
+    _write_ps_tables(tables)
     restored = {}
     history = _make_hf_df()
     history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0, 0.0]
@@ -4663,22 +4774,43 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     assert (p.interior_o.ic, p.agni_deadlock_count, p.last_write_time) == (2, 0, -np.inf)
 
 
-@pytest.mark.parametrize('curve', ['solidus', 'liquidus'])
-def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path, curve):
+def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path):
     """Without tables in the run folder, a resume takes the shared folder that the pointer
-    names; the boundary file that this folder has gets a path and the missing one none."""
+    names, and the paths of its 2 boundary files."""
     from proteus.interior_struct.zalmoxis import _write_ps_cache_pointer
 
     p = _make_proteus_instance(tmp_path)
     shared = tmp_path / 'cache'
-    shared.mkdir()
-    (shared / f'{curve}_P-S.dat').write_text('x')
+    _write_ps_tables(shared)
     _write_ps_cache_pointer(p.directories['output'], str(shared))
     assert _resume_to_main_loop(p) is None
     assert {k: v for k, v in p.directories.items() if k.startswith('spider_')} == {
         'spider_eos_dir': str(shared),
-        f'spider_{curve}_ps': str(shared / f'{curve}_P-S.dat'),
+        'spider_solidus_ps': str(shared / 'solidus_P-S.dat'),
+        'spider_liquidus_ps': str(shared / 'liquidus_P-S.dat'),
     }
+
+
+def test_resume_keeps_the_static_tables_of_another_mantle(tmp_path, caplog):
+    """The tables of a Wolf & Bower mantle have no marker and no masks. A resume keeps them,
+    without a warning."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
+    tables = tmp_path / 'data' / 'spider_eos'
+    _write_ps_tables(tables)
+    for name in ('.cache_info.txt', 'valid_mask_solid.dat', 'valid_mask_melt.dat'):
+        (tables / name).unlink()
+    with (
+        caplog.at_level('WARNING', logger='fwl.proteus'),
+        patch(
+            'proteus.interior_struct.zalmoxis.load_zalmoxis_material_dictionaries',
+            return_value={},
+        ),
+    ):
+        assert _resume_to_main_loop(p) is None
+    assert p.directories['spider_eos_dir'] == str(tables)
+    assert p.directories['spider_solidus_ps'] == str(tables / 'solidus_P-S.dat')
+    assert 'P-S' not in caplog.text
 
 
 class _StopHere(Exception):
@@ -5963,6 +6095,9 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
 
     config = MagicMock()
     config.interior_struct.module = 'dummy'
+    config.interior_struct.zalmoxis.brg_entropy = 'debye893'
+    config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.zalmoxis.global_miscibility = miscibility
     config.interior_struct.eos_dir = None
@@ -7929,14 +8064,15 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
 
 
 def _resumed_run_with_melting_curves(tmp_path, stored, energetics):
-    """A resumed run whose folder holds entropy curves with the range of the set ``stored``, valid
-    to 397 GPa, or without a range for None."""
+    """A resumed run whose folder holds static entropy tables, without a key. Their curves have
+    the range of the set ``stored``, valid to 397 GPa, or no range for None."""
     p = _make_resume_main_loop_proteus(tmp_path, interior_module=energetics)
     p.config.interior_struct.melting_dir = 'my_set'
     p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
     p.config.interior_energetics.const_properties = False
     eos_dir = tmp_path / 'data' / 'spider_eos'
-    eos_dir.mkdir(parents=True)
+    _write_ps_tables(eos_dir)
+    (eos_dir / '.cache_info.txt').unlink()
     if stored:
         limits = '{"set": "%s", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
         (eos_dir / 'melting_curve_limits.json').write_text(limits % stored)
@@ -7963,6 +8099,8 @@ def test_resume_names_melting_curves_without_matching_limits(
     reads, or those of another set; a PALEOS mantle reads no melting_dir and gives no warning."""
     p = _resumed_run_with_melting_curves(tmp_path, stored, 'spider')
     p.config.interior_struct.zalmoxis.mantle_eos = mantle
+    if mantle.startswith('PALEOS'):  # tables that PROTEUS built have a key
+        (tmp_path / 'data' / 'spider_eos' / '.cache_info.txt').write_text('key')
     with caplog.at_level('WARNING'):
         _run_resumed_loop_until_stop(
             p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall

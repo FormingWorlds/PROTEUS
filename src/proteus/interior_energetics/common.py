@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from proteus.interior_struct.table_options import AS_IN_FILE, MELT_HEAT, table_value
 from proteus.utils.data import find_lookup_table_dir
 from proteus.utils.helper import MissingDataError, generates_paleos_tables
 
@@ -251,6 +252,7 @@ _SPIDER_EOS_PHASE_FILES = (
 # `{solidus,liquidus}_A11_H13.dat` names; we rename on copy so a
 # single canonical layout satisfies both solvers.
 _SPIDER_EOS_MELTING_CURVES = ('solidus_P-S.dat', 'liquidus_P-S.dat')
+EOS_MASK_FILES = ('valid_mask_solid.dat', 'valid_mask_melt.dat')
 _ANCHOR_CAP_WARNED: set = set()
 _TABLE_SUPERLIQ_N_POINTS = 200
 _TABLE_SUPERLIQ_N_BISECT = 60
@@ -281,6 +283,31 @@ class InitialConditionError(RuntimeError):
     chained). Retrying the interior step cannot change the outcome, so
     interior wrappers must not treat it as a transient solver failure.
     """
+
+
+def unreachable_superheat(
+    wanted: float, possible: float, P_cmb: float, T_surf: float, table: str | None
+) -> InitialConditionError:
+    """The error of a ``liquidus_super`` start that must not take a lower superheat.
+
+    Parameters
+    ----------
+    wanted, possible : float
+        ``planet.delta_T_super`` and the largest superheat below the limit [K].
+    P_cmb : float
+        Pressure at the core-mantle boundary [Pa].
+    T_surf : float
+        Surface temperature of the start with the largest superheat [K].
+    table : str or None
+        File or folder of the melt table; None for the search window.
+    """
+    end = f'melt table {table}' if table else 'search window'
+    return InitialConditionError(
+        f'liquidus_super: a superheat of {wanted:.0f} K is not possible at P_cmb='
+        f'{P_cmb / 1e9:.0f} GPa, the largest one is {possible:.0f} K: the {end} holds no start '
+        f'above a surface temperature of {T_surf:.0f} K. A start on a calculated melt '
+        '(interior_struct.zalmoxis.melt_heat) takes no lower superheat; lower planet.delta_T_super.'
+    )
 
 
 # Numerical failures of the PALEOS P-T anchor integration, raised as a chained
@@ -381,13 +408,13 @@ def _eos_dir_stamp(eos_dir: str) -> tuple | None:
     -------
     tuple or None
         The resolved directory path and the name, size and modification time
-        of each phase-property and melting-curve file (None and None for an
+        of each phase property, melting curve and validity mask (None and None for an
         absent file), or None when a file exists but cannot be stat'ed, so the
         caller loads without caching. Other files in the directory are not
         part of the key.
     """
     stamp = []
-    for name in _SPIDER_EOS_PHASE_FILES + _SPIDER_EOS_MELTING_CURVES:
+    for name in _SPIDER_EOS_PHASE_FILES + _SPIDER_EOS_MELTING_CURVES + EOS_MASK_FILES:
         try:
             st = os.stat(os.path.join(eos_dir, name))
         except FileNotFoundError:
@@ -476,8 +503,9 @@ def solve_superliquidus_entropy_from_tables(
     from the tables' ``liquidus_P-S.dat``; ``interior_struct.melting_dir`` is
     not read here. No Zalmoxis or PALEOS data are read.
 
-    The highest usable entropy is the melt-table maximum, or ``S_ceiling``
-    when that is lower, lowered for ``planet.ini_dsdr < 0`` by the entropy
+    The highest usable entropy is the melt-table maximum, or ``S_ceiling`` or
+    the last valid entropy of a calculated melt (``melt_heat``) at any
+    pressure when that is lower, lowered for ``planet.ini_dsdr < 0`` by the entropy
     that perturbation adds at the core-mantle boundary, so the deepest
     initial entropy stays below it. When the requested superheat is not
     reachable below that ceiling but the ceiling still clears the liquidus,
@@ -533,12 +561,13 @@ def solve_superliquidus_entropy_from_tables(
         highest usable entropy, or if no fully-molten initial condition is
         reachable below that entropy. That last error carries the negative
         margin and its pressure as ``margin`` [K] and ``binding_P`` [Pa],
-        ``from_ini_dsdr`` (True when the adiabat at the deepest-node entropy
-        would be molten, and the message then says so),
+        ``from_ini_dsdr`` (True when the adiabat at the highest entropy without
+        the ``ini_dsdr`` allowance would be molten, and the message then says so),
         ``from_ceiling`` (True when ``S_ceiling`` set the highest entropy),
         ``margin_at_ceiling`` [K] and ``binding_P_at_ceiling`` [Pa] (the
         margin at that entropy before the ``ini_dsdr`` allowance, and where
-        it is smallest).
+        it is smallest). For tables of a calculated melt, ``melt_heat`` other
+        than ``'paleos'``, also instead of a clamp.
     """
     eos = _load_entropy_eos(eos_dir)
     delta = float(config.planet.delta_T_super)
@@ -656,7 +685,10 @@ def solve_superliquidus_entropy_from_tables(
     if from_ceiling:
         S_hi = float(S_ceiling)
     ceiling_src = 'the P-T anchor entropy' if from_ceiling else 'the EOS table'
-    S_top = S_hi  # the ceiling entropy before the ini_dsdr allowance
+    calculated = table_value(MELT_HEAT, eos_dir) not in (None, AS_IN_FILE)
+    # Above the last valid melt these tables hold filled cells of one temperature.
+    S_end = eos.domain.melt.ends(P)[1] if calculated else np.array([np.inf])
+    S_top = min(S_hi, float(S_end.min()))  # the ceiling before the ini_dsdr allowance
     ini_dsdr = float(config.planet.ini_dsdr)
     dS_deep = 0.0  # entropy the ini_dsdr perturbation adds at the deepest node
     radii_known = True
@@ -665,7 +697,7 @@ def solve_superliquidus_entropy_from_tables(
         R_core = hf_row.get('R_core') if hf_row is not None else None
         if R_int and R_core and np.isfinite(R_int - R_core) and R_int > R_core:
             dS_deep = -ini_dsdr * (float(R_int) - float(R_core))
-            S_hi -= dS_deep
+            S_hi = min(S_hi, float(S_end[-1])) - dS_deep
         else:
             radii_known = False
             log.warning(
@@ -675,6 +707,7 @@ def solve_superliquidus_entropy_from_tables(
                 'melt table maximum.'
             )
 
+    S_hi = min(S_hi, S_top)
     sh_hi, P_hi = _probe(S_hi)
     if not np.isfinite(sh_hi):
         raise InitialConditionError(
@@ -691,10 +724,10 @@ def solve_superliquidus_entropy_from_tables(
         if allowance:
             msg = (
                 'liquidus_super: the uniform-entropy molten check fails below '
-                f'{ceiling_src} at the highest usable entropy ({S_hi:.1f} J/kg/K) after '
-                f'the ini_dsdr allowance: {below} The raise comes from the '
-                'ini_dsdr allowance: with ini_dsdr = 0 the adiabat at the deepest-node '
-                f'entropy ({S_top:.1f} J/kg/K) would be {at_top[0]:.0f} K above the liquidus.'
+                f'{ceiling_src} at the highest usable entropy ({S_hi:.1f} J/kg/K) after the ini_dsdr '
+                f'allowance: {below} The raise comes from the ini_dsdr allowance: with ini_dsdr = 0 '
+                f'the adiabat at the {"last valid melt" if calculated else "deepest-node"} entropy '
+                f'({S_top:.1f} J/kg/K) would be {at_top[0]:.0f} K above the liquidus.'
             )
         else:
             msg = (
@@ -726,6 +759,8 @@ def solve_superliquidus_entropy_from_tables(
 
     achieved, P_bind = _probe(S)
     T_prof = np.asarray(eos.temperature(P, np.full_like(P, S)), dtype=float)
+    if clamped and calculated:
+        raise unreachable_superheat(delta, achieved, P_cmb, float(T_prof[0]), eos_dir)
     T_deep = float(np.asarray(eos.temperature(P[-1:], np.array([S + dS_deep])))[0])
     out = {
         'S_target': float(S),

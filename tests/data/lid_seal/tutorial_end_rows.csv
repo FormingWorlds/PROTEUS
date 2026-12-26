@@ -1,0 +1,7 @@
+# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md) with planet.fO2_source = "user_constant", PROTEUS commit 7b01b615f, aragog commit 380efece9, CALLIOPE 26.12.12.
+# Last row of the seal, open and hold (tau_leak inf) runs: Time [yr], melt
+# fraction, P_surf [bar] and masses [kg]; the floor H2O_kg_eq of the seal run.
+run,Time,Phi_global,P_surf,H2O_kg_atm,CO_kg_atm,CO2_kg_atm,H2O_kg_liquid,H2O_kg_sealed,H2O_kg_eq
+seal,140000,0.050274193396932149,1.2865274315126833,12640294609230868,1.3578884529902764e+18,7.2927337040658166e+18,0,6.9126900339694787e+18,6.8820654757285837e+18
+open,140000,0.050274193396932149,1.3635508150890638,12272186070476610,7.81243438031536e+17,8.3880542339165368e+18,6.9098705600164321e+18,0,0
+hold,140000,0.050274193396932149,1.2589901197663584,652039067078098.38,1.3368914000205128e+18,7.1402871165155953e+18,0,6.9247605646479892e+18,0

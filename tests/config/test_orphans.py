@@ -7,6 +7,7 @@ being silently discarded by the cattrs-based config parser.
 from __future__ import annotations
 
 import logging
+import shlex
 import typing
 
 import attrs
@@ -599,6 +600,59 @@ def test_orphans_detected_at_top_level_in_toml_file(tmp_path):
     assert find_key_problems(raw, Config)[0] == orphans
 
 
+_RETIRED = {
+    'interior_struct.zalmoxis.lowt_extension': '100 K',
+    'orbit.obliqua.solid.bulk_l': 'interior rheology',
+    'orbit.obliqua.solid.dbulk_power': 'interior rheology',
+}
+
+
+@pytest.mark.parametrize('key', sorted(_RETIRED))
+def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
+    """A key that PROTEUS read earlier is reported with its reason and the tool that removes
+    it, not as a possible typo; an unknown key in the same file keeps the typo text."""
+    msg = format_orphan_message([key], '/runs/case.toml')
+    assert f'"{key}"' in msg and _RETIRED[key] in msg
+    assert '`python tools/migrate_config_v3.py -- /runs/case.toml`' in msg
+    assert 'typo' not in msg and 'Unrecognised' not in msg
+    assert msg.startswith('Retired configuration key in /runs/case.toml')
+
+    both = format_orphan_message(['planet.mass_total', key], '/runs/case.toml')
+    unknown, retired = both.split('Retired configuration key')
+    assert '"planet.mass_total"' in unknown and 'typos' in unknown and key not in unknown
+    assert f'"{key}"' in retired and 'planet.mass_total' not in retired
+
+
+@pytest.mark.parametrize(
+    'name', ['old run/case.toml', "it's $HOME.toml", '-old.toml', '/runs/case.toml']
+)
+def test_the_migration_command_runs_as_the_message_gives_it(
+    tmp_path, monkeypatch, migration_tool, name
+):
+    """The command migrates the file as a shell reads it, also with a space, a quote, a dollar
+    sign or a hyphen at the start of its path; a plain path stays without quotes."""
+    command = format_orphan_message([min(_RETIRED)], name).split('`')[1]
+    python, tool, *args = shlex.split(command)
+    assert (python, tool, args[-1]) == ('python', 'tools/migrate_config_v3.py', name)
+    if name == '/runs/case.toml':
+        assert command.split()[-1] == name
+        return
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).write_text('config_version = "3.3"\n')
+    assert migration_tool.main(args) == 0
+    assert (tmp_path / name).with_suffix('.v3_4.toml').exists()
+
+
+def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
+    """The tool cannot repair a misspelled key, so the message does not name it. A key that
+    only contains the name of a retired one is unknown."""
+    for key in ('planet.mass_total', 'interior_struct.zalmoxis.lowt_extension2'):
+        msg = format_orphan_message([key], 'case.toml')
+        assert 'migrate_config' not in msg
+        assert key in msg and 'typos' in msg
+
+
 # ---------------------------------------------------------------------------
 # Proteus.__init__ integration
 # ---------------------------------------------------------------------------
@@ -1082,3 +1136,98 @@ def test_orphans_field_path_kind_follows_the_schema_not_the_dots(path, kind):
     case-sensitive."""
     assert field_path_kind(path) == kind
     assert field_path_kind(path.upper() or 'X') == 'unknown'
+
+
+@pytest.fixture
+def migration_tool(proteus_root, monkeypatch):
+    """The module ``tools/migrate_config_v3.py``."""
+    monkeypatch.syspath_prepend(proteus_root / 'tools')
+    import migrate_config_v3
+
+    return migrate_config_v3
+
+
+@pytest.mark.parametrize('value', [True, False])
+def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
+    tmp_path, config_dummy, migration_tool, value
+):
+    """The config that an old run stored holds ``lowt_extension``, on or off. The runner, which
+    a resume starts from the same file, refuses it, names the tool, and loads its output."""
+    import tomllib
+
+    import tomlkit
+
+    from proteus import Proteus
+    from proteus.config import UnknownConfigKeyError
+
+    raw = tomllib.loads(config_dummy.read_text())
+    raw['params']['out']['path'] = str(tmp_path / 'run')
+    raw.setdefault('interior_struct', {}).setdefault('zalmoxis', {})['lowt_extension'] = value
+    stored = tmp_path / 'init_coupler.toml'
+    stored.write_text(tomlkit.dumps(raw))
+
+    with pytest.raises(UnknownConfigKeyError, match='Retired configuration key') as err:
+        Proteus(config_path=stored)
+    args = shlex.split(str(err.value).split('`')[1])[2:]
+    assert args[-1] == str(stored)
+
+    assert migration_tool.main(args) == 0
+    runner = Proteus(config_path=tmp_path / 'init_coupler.v3_4.toml')
+    assert runner.config.params.out.path == str(tmp_path / 'run')
+    assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
+
+
+@pytest.mark.parametrize('before', [None, 1, 10, 22])
+def test_a_refused_config_leaves_the_status_of_its_run(tmp_path, config_dummy, before):
+    """A plot loads the stored config of a run too. When that is refused, the folder keeps the
+    status of the run, or stays without one: only `proteus start` records the refusal."""
+    import tomlkit
+
+    from proteus import Proteus
+    from proteus.config import UnknownConfigKeyError
+    from proteus.utils.helper import STATUS_MISSING, ReadStatus, UpdateStatusfile
+
+    output = str(tmp_path / 'run')
+    raw = tomlkit.parse(config_dummy.read_text())
+    raw['params']['out']['path'] = output
+    raw['no_such_key'] = 1
+    stored = tmp_path / 'init_coupler.toml'
+    stored.write_text(tomlkit.dumps(raw))
+    if before is not None:
+        UpdateStatusfile({'output': output}, before)
+    with pytest.raises(UnknownConfigKeyError, match='no_such_key'):
+        Proteus(config_path=stored)
+    assert ReadStatus(output) == (STATUS_MISSING if before is None else before)
+
+
+@pytest.mark.parametrize('variable', ['FWL_DATA', 'RAD_DIR'])
+@pytest.mark.parametrize('before', [1, 10, 25])
+def test_a_missing_folder_variable_leaves_the_status_of_the_run(
+    tmp_path, monkeypatch, config_dummy, variable, before
+):
+    """A shell without the variable cannot load the run, and the run keeps its status and the
+    reason in the second line of the file."""
+    from proteus.config import read_config_object
+    from proteus.utils.coupler import set_directories
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    config = read_config_object(config_dummy)
+    config.params.out.path = str(
+        tmp_path / 'absent' / '..' / 'run'
+    )  # no such folder on the way
+    config.atmos_clim.module = 'janus'
+    UpdateStatusfile({'output': config.params.out.path}, before, reason='its own reason')
+    written = (tmp_path / 'run' / 'status').read_text()
+    monkeypatch.delenv(variable, raising=False)
+    with pytest.raises(EnvironmentError, match=f'{variable} environment variable'):
+        set_directories(config)
+    assert ReadStatus(tmp_path / 'run') == before
+    assert (tmp_path / 'run' / 'status').read_text() == written
+
+
+def test_the_tool_and_the_loader_hold_the_same_retired_keys(migration_tool):
+    """Every key the loader calls retired is one that the tool removes, and the reverse; none
+    of them is a key of the schema."""
+    assert set(migration_tool.RETIRED) == _RETIRED.keys()
+    assert all(field_path_kind(key) == 'unknown' for key in _RETIRED)
+    assert orphans_module.RETIRED_KEYS.keys() == _RETIRED.keys()

@@ -40,6 +40,7 @@ from proteus.config._outgas import Calliope
 from proteus.config._params import max_bigger_than_min, valid_mod, valid_path
 from proteus.config._planet import GasPrs, Planet
 from proteus.config._struct import Zalmoxis
+from proteus.config.orphans import RETIRED_KEYS, find_key_problems
 from tests.test_proteus import _START_PATCHES
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -3497,17 +3498,14 @@ PLANET_PATHS = sorted((PROTEUS_ROOT / 'input' / 'planets').glob('*.toml'))
 
 
 @pytest.mark.unit
-def test_no_shipped_config_needs_the_low_temperature_entropy_tables():
-    """The PALEOS extension below 300 K is not in the data that PROTEUS downloads,
-    so a shipped config with ``lowt_extension = true`` stops at start-up."""
+def test_no_shipped_config_holds_a_retired_key():
+    """The loader refuses a key that PROTEUS no longer reads, so a shipped config
+    with one stops at start-up."""
     paths = sorted((PROTEUS_ROOT / 'input').rglob('*.toml'))
     assert 'tutorial_fo2_start' in {path.stem for path in paths}
 
-    def asks(path):
-        zalmoxis = read_config(path).get('interior_struct', {}).get('zalmoxis')
-        return (zalmoxis or {}).get('lowt_extension', False)
-
-    assert [str(path) for path in paths if asks(path)] == []
+    found = {str(path): find_key_problems(read_config(path))[0] for path in paths}
+    assert {path: keys for path, keys in found.items() if RETIRED_KEYS.keys() & keys} == {}
 
 
 @pytest.mark.unit

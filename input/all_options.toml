@@ -386,7 +386,9 @@ config_version = "3.4"
         mantle_eos            = "PALEOS:MgSiO3"  # "<source>:<material>"
         ice_layer_eos         = "none"       # only "none": a run with an ice layer is refused
         mushy_zone_factor     = 0.8          # solidus/liquidus ratio [0.7-1.0] (PALEOS only)
-        lowt_extension        = false        # solid P-S tables below 300 K (PALEOS MgSiO3, P < 12 GPa)
+        brg_entropy           = "debye893"   # bridgmanite entropy: debye893 | paleos (as in the PALEOS files)
+        melt_heat             = "paleos"     # heat of the MgSiO3 melt: paleos (as in the files) | twostate (2-phase mantle_eos)
+        liquidus_curve        = "flat"       # liquidus of the P-S tables: flat (smooth, not falling with P) | exact
         mantle_mass_fraction  = 0            # keep 0: the mantle is all rock above the core
 
         # Grid

@@ -24,6 +24,7 @@ from proteus.interior_energetics.common import (
     MissingMeltingCurveError,
     _mantle_note,
     finish_snapshot,
+    solve_superliquidus_entropy_from_tables,
 )
 from proteus.interior_energetics.melting_guard import (
     LIMITS_FILE,
@@ -1883,6 +1884,9 @@ def determine_interior_radius_with_zalmoxis(
     melting_guard.MeltingCurveRangeError
         The mantle leaves the valid pressure range of the melting curves the run reads. The check
         comes before the first interior solve.
+    InitialConditionError
+        When a structure leaves the table of a calculated melt (``melt_heat``) and this melt
+        does not reach ``planet.delta_T_super``.
     """
 
     log.info('Using Zalmoxis to solve for interior structure')
@@ -1914,13 +1918,14 @@ def determine_interior_radius_with_zalmoxis(
     # Request SPIDER mesh file if interior module is SPIDER.
     # Pass the override as a parameter instead of mutating config.planet.
     num_spider_nodes = nlev_b if config.interior_energetics.module == 'spider' else 0
-    _cmb_radius, spider_mesh_file = zalmoxis_solver(
-        config,
-        outdir,
-        hf_row,
-        num_spider_nodes=num_spider_nodes,
-        temperature_mode_override=_temp_mode_override,
-    )
+    with _melt_reaches_superheat(config, None, outdir):
+        _cmb_radius, spider_mesh_file = zalmoxis_solver(
+            config,
+            outdir,
+            hf_row,
+            num_spider_nodes=num_spider_nodes,
+            temperature_mode_override=_temp_mode_override,
+        )
     _require_finite_structure(hf_row, 'start-up or post-impact structure solve')
 
     # liquidus_super: the first solve above integrated the mantle density against
@@ -1935,14 +1940,15 @@ def determine_interior_radius_with_zalmoxis(
     if _use_superliquidus_adiabat_ic(config):
         # after a giant impact (no thermal solve) the core keeps the core temperature of the run
         t_row = float(hf_row.get('T_cmb', 0.0) or 0.0)
-        spider_mesh_file = _resolve_adiabatic_ic_structure(
-            config,
-            outdir,
-            hf_row,
-            num_spider_nodes,
-            spider_mesh_file,
-            core_t_anchor=None if thermal_solve or not t_row > 0 else t_row,
-        )
+        with _melt_reaches_superheat(config, hf_row, outdir):
+            spider_mesh_file = _resolve_adiabatic_ic_structure(
+                config,
+                outdir,
+                hf_row,
+                num_spider_nodes,
+                spider_mesh_file,
+                core_t_anchor=None if thermal_solve or not t_row > 0 else t_row,
+            )
 
     # Store mesh file path for subsequent SPIDER calls
     if spider_mesh_file:
@@ -2887,6 +2893,35 @@ def _core_module_status(config: Config, dirs: dict):
     except ValueError:
         if config.interior_energetics.aragog.core_bc == 'core_module':
             UpdateStatusfile(dirs, 21)
+        raise
+
+
+@contextmanager
+def _melt_reaches_superheat(config: Config, hf_row: dict | None, outdir: str):
+    """Raise InitialConditionError in place of StructureInvariantError when a ``liquidus_super``
+    start asks more superheat than its calculated melt (``melt_heat``) has.
+
+    The first structure takes an estimated P_cmb, so its adiabat can leave the melt table before
+    the entropy of the start is solved. ``hf_row`` is None for this solve: after an impact the row
+    still holds the P_cmb of the smaller planet. Every other refused structure raises unchanged.
+    """
+    from zalmoxis.invariants import StructureInvariantError
+
+    try:
+        yield
+    except StructureInvariantError as exc:
+        from proteus.interior_struct.zalmoxis import (
+            _anchor_failure_deferred,
+            generate_spider_tables,
+        )
+
+        if (
+            config.planet.temperature_mode == 'liquidus_super'
+            and 'outside the melt table' in str(exc)
+            and _anchor_failure_deferred(config)
+        ):
+            tables = generate_spider_tables(config, outdir)
+            solve_superliquidus_entropy_from_tables(config, hf_row, tables['eos_dir'])
         raise
 
 

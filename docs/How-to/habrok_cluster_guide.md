@@ -1,5 +1,7 @@
 # Habrok Cluster Guide
 
+This guide covers access to Habrok at the University of Groningen (RUG), installation and job submission. It also shows how to transfer results to Kapteyn.
+
 ## Access the Habrok Cluster
 
 You will need a RUG account, with an account name (e.g. `p321401`) and two-factor authentication set up.
@@ -66,9 +68,9 @@ Anything written to `output/` will then be stored inside the `/scratch` partitio
 
 ## Resource limits
 
-Each PROTEUS simulation should be allocated at least 2 GB of memory - ideally 3 GB.
-Habrok [limits job runtime](https://wiki.hpc.rug.nl/habrok/job_management/partitions) to a maximum of 10 days on the "regular" node partition.
-The parallel and GPU partitions are limited to 5 and 3 days respectively; they should be avoided since PROTEUS will not benefit from these.
+For a first run with AGNI, Aragog and Zalmoxis, try 6 GB per case. If you use the [3 Linux memory settings](usage_memory.md#lower-the-memory-with-3-variables), include them in the job script before `proteus start`. [Measure the peak](usage_memory.md#measure-your-own-run) before you choose a limit for a parameter grid.
+
+Use the `regular` partition for PROTEUS. Habrok [limits job runtime](https://wiki.hpc.rug.nl/habrok/job_management/partitions) to 10 days on `regular`, 5 days on `parallel` and 3 days on `gpu`.
 
 ## Submitting jobs, and running grids of simulations
 
@@ -92,7 +94,7 @@ Create `run_proteus.sh`:
 ```bash
 #!/bin/bash
 #SBATCH --job-name=proteus
-#SBATCH --mem-per-cpu=3G
+#SBATCH --mem-per-cpu=6G
 #SBATCH --time=1-00:00:00          # up to 10 days on the regular partition
 
 # A batch shell does not source ~/.bashrc, so set up the environment explicitly.

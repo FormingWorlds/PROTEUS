@@ -27,6 +27,7 @@ nav:
               - Core evolution: How-to/usage_core_evolution.md
               - Lid seal: How-to/usage_lid_seal.md
               - Parameter grids: How-to/usage_grids.md
+              - Memory of a run: How-to/usage_memory.md
               - Postprocessing and chemistry: How-to/usage_postprocessing.md
               - Synthetic observations: How-to/usage_observations.md
               - Choose stellar spectrum: How-to/switch_spectrum.md
@@ -109,6 +110,7 @@ nav:
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
           - Aragog heat fluxes (aragog.py): Validation/interior_energetics/aragog.md
           - Valid pressure range of the melting curves (melting_guard.py): Validation/interior_energetics/melting_guard.md
+          - Solid mantle below 300 K (aragog.py): Validation/interior_energetics/cold_mantle.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Structure after a giant impact (impact_structure.py): Validation/interior_energetics/impact_structure.md
           - Time step after a giant impact (timestep.py): Validation/interior_energetics/timestep.md
@@ -121,6 +123,7 @@ nav:
           - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
           - Dissolved water of a wet structure (held_volatiles.py): Validation/interior_struct/held_volatiles.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
+          - Bridgmanite entropy of the tables (table_options.py): Validation/interior_struct/brg_entropy.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
           - Orbital evolution (orbit.py): Validation/orbit/orbit.md
@@ -170,6 +173,7 @@ nav:
       - API:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
           - Dissolved volatiles in the structure: Reference/api/interior_struct_held_volatiles.md
+          - Interior structure (table options): Reference/api/interior_struct_table_options.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
           - Structure after a giant impact: Reference/api/interior_energetics_impact_structure.md

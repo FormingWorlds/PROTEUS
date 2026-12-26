@@ -23,6 +23,7 @@ In all cases you configure the model through a configuration file, described in 
 | [Core evolution](usage_core_evolution.md) | Evolving the core with its own energy budget in Aragog: inner-core growth, the heat flux through the core-mantle boundary, and the output columns to read. |
 | [Lid seal](usage_lid_seal.md) | Holding the volatiles of the melt under a closed crust: the settings that switch the seal on, what it needs, and the output columns to read. |
 | [Parameter grids](usage_grids.md) | Defining and dispatching ensembles of simulations, with or without Slurm. |
+| [Memory of a run](usage_memory.md) | Choosing the memory limit of a job from measured peaks, 3 variables that lower the memory, and what the report of a cluster contains. |
 | [Postprocessing and chemistry](usage_postprocessing.md) | Atmospheric chemistry with VULCAN, and multi-angle thermal profiles. |
 | [Synthetic observations](usage_observations.md) | Transit and eclipse spectra with petitRADTRANS, and JWST noise with PandExo. |
 | [Bayesian inference](inference.md) | Using PROTEUS as the forward model in a Bayesian-optimisation retrieval. |
