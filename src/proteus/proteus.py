@@ -532,25 +532,36 @@ class Proteus:
         layer. When the mass factor of row 0 moves the pressure by more than the tolerance of
         that loop, the loop runs once more with this factor. The interior then gets its initial
         state on the new structure. A giant impact in row 0 changed the planet and is not
-        applied twice: that run keeps its first start.
+        applied twice: that run keeps its first start. So does a run whose first column or first
+        pass did not converge: it takes the factor in a later row, which goes on from the row
+        before it. Both get a warning.
 
         Parameters
         ----------
         before : dict
             Row 0 before its outgassing, with the XUV level that its columns are asked for.
         """
-        first_check = self.loops['total'] == 0 and not self._shell_start_checked
-        if not (first_check and self._has_start_loop()):
+        if self._shell_start_checked or not self._has_start_loop():
             return False
-        self._shell_start_checked = True
+        if self.hf_row['atm_mass_factor'] == 0.0:  # no column gave a factor yet
+            return False
         factor = self.hf_row['atm_mass_factor_used']
-        if abs(factor - 1.0) <= self.config.interior_struct.zalmoxis.equilibrate_tol:
+        same = abs(factor - 1.0) <= self.config.interior_struct.zalmoxis.equilibrate_tol
+        # A row whose first pass failed still holds the flat layer: a later row decides
+        self._shell_start_checked = not (same and self.hf_row['atm_mass_unsettled'])
+        if same:
             return False
         log = logging.getLogger('fwl.' + __name__)
-        if self.hf_row['n_impacts_applied'] > 0:
+        reason = ''
+        if self.loops['total'] > 0:
+            reason = f'The gas took the mass of the shell only in row {self.loops["total"]}'
+        elif self.hf_row['n_impacts_applied'] > 0:
+            reason = 'A giant impact hit in row 0'
+        if reason:
             log.warning(
-                'A giant impact hit in row 0: the run keeps the start structure under a flat '
-                'layer of gas (mass factor of the shell %.3f)',
+                '%s: the run keeps the start structure under a flat layer of gas (mass factor '
+                'of the shell %.3f)',
+                reason,
                 factor,
             )
             return False
@@ -1594,6 +1605,7 @@ class Proteus:
             # launched on this code path the on-disk structure is already the
             # callable-representation baseline.
             self._baseline_structure_done = True
+            self._shell_start_checked = self.hf_row.get('atm_mass_factor', 0.0) != 0.0
 
             # Restore Zalmoxis mesh path for resumed SPIDER runs
             if (
