@@ -400,6 +400,7 @@ def test_run_obliqua_passes_the_mean_melt_viscosity_of_the_law(monkeypatch, tmp_
     interior_o = _make_interior_t(3)
     interior_o.phi = np.array([0.5, 0.0, 1.0])
     interior_o.mass = np.array([6e20, 1e20, 1e20])
+    interior_o.porosity = np.array([0.6, 0.0, 1.0])
     interior_o.temp = np.array([5944.0, 1500.0, 2000.0])
     interior_o.pres = np.array([135e9, 50e9, 0.0])
 

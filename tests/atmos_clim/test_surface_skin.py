@@ -985,3 +985,17 @@ def test_the_dummy_atmosphere_refuses_a_search_that_did_not_converge(dirs, monke
     with pytest.raises(RuntimeError, match='Could not find solution'):
         _dummy_solve(dirs, 0.0)
     assert ReadStatus(dirs['output']) == 22
+
+
+@pytest.mark.physics_invariant
+def test_the_law_accepts_vacuum_but_refuses_negative_surface_pressure():
+    """A negative absolute pressure cannot represent a vacuum."""
+    pytest.importorskip('aragog.rheology_melt')
+    config = _convection_config(melt_viscosity='mgsio3')
+    row = _hf_row()
+    row.update(F_atm=1e5, T_magma=2500.0, P_surf=-1.0, gravity=10.0)
+    with pytest.raises(RuntimeError, match='pressure'):
+        update_surface_skin(config, row)
+    row['P_surf'] = 0.0
+    update_surface_skin(config, row)
+    assert row['boundary_layer_thickness'] == pytest.approx(0.0033372, rel=5e-5)

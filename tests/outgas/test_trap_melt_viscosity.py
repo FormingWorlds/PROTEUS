@@ -130,3 +130,33 @@ def test_a_cell_without_a_temperature_stops_the_step():
         with pytest.raises(RuntimeError, match='no viscosity'):
             step(_law(config()), temp=cells)
         assert step(config(), temp=cells) == step(config())
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf, 1.01])
+@pytest.mark.parametrize('layers', [False, True])
+def test_bad_previous_melt_fraction_cannot_change_the_reservoirs(layers, bad):
+    """The mass that held the dissolved gas must be known before any transfer."""
+    if layers:
+        config, row, prev = _config(), _hf_row(_X_FREEZE), _hf_all()
+        interior = _interior(_X_FREEZE)
+    else:
+        config, row, prev = _drainage_config(), _front_row(), _front_all()
+        interior = _aragog_interior(np.linspace(0.30, 1.0, _N_BASIC))
+    prev.loc[0, 'Phi_global'] = bad
+    before = row.copy()
+    with pytest.raises(RuntimeError, match='melt fraction'):
+        run_trapping(_law(config), row, prev, interior)
+    assert row == before
+
+
+@pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf])
+def test_the_law_refuses_a_corrupt_layer_mass_before_drainage(bad):
+    """A supplied node mass must be finite and positive even when density is available."""
+    row, interior = _hf_row(_X_FREEZE), _interior(_X_FREEZE)
+    before = row.copy()
+    interior.mass[6] = bad
+    with pytest.raises(RuntimeError, match='mass'):
+        run_trapping(_law(_config()), row, _hf_all(), interior)
+    assert row == before
+    assert interior.trap_record is None

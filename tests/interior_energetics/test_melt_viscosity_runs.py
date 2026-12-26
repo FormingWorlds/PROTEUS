@@ -157,3 +157,48 @@ def test_the_tool_stores_the_rows_the_code_and_the_solver_steps(tmp_path):
     assert TOOL.time_at_melt(run, 0.8) == pytest.approx(7.0, rel=1e-12)
     with pytest.raises(ValueError, match='never falls'):
         TOOL.time_at_melt(run, 0.6)
+
+
+def test_digest_keeps_empty_columns_and_line_endings(tmp_path):
+    """Only the value of runtime can change without a change of digest."""
+    path = tmp_path / 'rows.csv'
+
+    def digest(row):
+        """Hash a row with an empty field and a clock in the middle."""
+        path.write_bytes(b'Time\truntime\tA\tB\n' + row)
+        return TOOL.rows_digest(path)
+
+    reference = digest(b'2\t0.2\t\t3\n')
+    assert reference == digest(b'2\t9\t\t3\n')
+    assert reference != digest(b'2\t0.2\t3\t\n')
+    assert reference != digest(b'2\t0.2\t\t3\r\n')
+
+
+@pytest.mark.parametrize('bad', ['extra', 'missing', 'orphan', 'duplicate', 'shift', 'empty'])
+def test_solve_log_must_match_each_accepted_interval_once(bad):
+    """The mass fraction belongs to the initial row, even when the log gives a different mean."""
+    start = 'integrating from 1.00e+00 to 5.00e+00 yr (Phi_init=0.712)\n'
+    end = 'EntropySolver: 120 internal steps\n'
+    log = start + end
+    bad_log = {
+        'extra': log + end,
+        'missing': start,
+        'orphan': end,
+        'duplicate': log * 2,
+        'shift': log.replace('5.00e+00', '4.00e+00'),
+        'empty': '',
+    }[bad]
+    rows = TOOL.pd.DataFrame({'Time': [0.0, 1.0, 5.0], 'Phi_global': [1.0, 0.93, 0.85]})
+    with pytest.raises(ValueError, match='solve'):
+        TOOL.solver_steps(bad_log, rows)
+    np.testing.assert_array_equal(TOOL.solver_steps(log, rows), [[0.93, 120]])
+
+
+def test_first_crossing_requires_a_finite_bracket():
+    """A missing melt fraction cannot supply a crossing time."""
+    run = TOOL.pd.DataFrame({'Time': [0.0, 1.0, 3.0], 'Phi_global': [1.0, np.nan, 0.7]})
+    with pytest.raises(ValueError, match='finite'):
+        TOOL.time_at_melt(run, 0.8)
+    run.loc[1, 'Phi_global'] = 0.9
+    assert TOOL.time_at_melt(run, 1.0) == pytest.approx(0.0)
+    assert TOOL.time_at_melt(run, 0.8) == pytest.approx(2.0)

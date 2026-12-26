@@ -1147,3 +1147,16 @@ def test_a_missing_record_notes_the_melt_viscosity_law(tmp_path, caplog):
         assert check_resume_separation_laws(config, path, out) == []
     notes = [r.getMessage() for r in caplog.records if 'melt_viscosity' in r.getMessage()]
     assert len(notes) == 1 and "'mgsio3'" in notes[0]
+
+
+@pytest.mark.parametrize(
+    'content', ["[interior_energetics]\nmixing_length = 'constant'\n", '[broken']
+)
+def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content):
+    """A legacy table implies the constant. A damaged record cannot identify the law."""
+    config, path, out = _melt_case(tmp_path, None, 'mgsio3', module='dummy')
+    record = out / 'init_coupler.toml'
+    record.write_text(content)
+    with pytest.raises(ResumeSeparationLawError, match='init_coupler.toml'):
+        check_resume_separation_laws(config, path, out)
+    assert record.read_text() == content

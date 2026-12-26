@@ -126,3 +126,23 @@ def test_a_melt_mass_that_is_no_mass_stops_the_run(melt):
     with pytest.raises(RuntimeError, match='melt mass'):
         mean_melt_viscosity(_config('mgsio3'), T, P, np.array(melt))
     assert 0.02 < mean_melt_viscosity(_config('mgsio3'), T, P, np.array([1.0, 0.0])) < 0.2
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('scale', [1e308, np.nextafter(0.0, 1.0)])
+def test_mass_units_do_not_change_the_geometric_mean(scale):
+    """Even when the sum overflows, equal weights give the square root of the product."""
+    config = _config('mgsio3')
+    T, P = np.array([2000.0, 2500.0]), np.zeros(2)
+    mean = mean_melt_viscosity(config, T, P, np.full(2, scale))
+    assert math.isfinite(mean)
+    assert mean == pytest.approx(math.sqrt(0.17920 * 0.021152), rel=5e-5)
+
+
+def test_an_empty_profile_does_not_hide_an_invalid_state():
+    """A cell with no melt still needs a finite state. An empty array cannot mask NaN."""
+    config = _config('mgsio3')
+    with pytest.raises(RuntimeError, match='no viscosity'):
+        melt_viscosity(config, np.nan, np.empty(0))
+    with pytest.raises(RuntimeError, match='no viscosity'):
+        mean_melt_viscosity(config, np.array([0.0]), np.zeros(1), np.zeros(1))
