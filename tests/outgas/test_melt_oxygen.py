@@ -418,3 +418,68 @@ def test_without_the_terms_a_solve_leaves_the_row_of_before(monkeypatch):
     assert chem.targets[0]['O'] == row['O_kg_total'] == 3.3e21
     assert row['O_kg_from_silicate'] == 0.0
     assert set(vol_list) <= {k.split('_')[0] for k in row}
+
+
+def _mantle_row(**extra):
+    """Row whose melt and solid hold S and nitride N with the O that they set free."""
+    row = {'S2_kg_liquid': S_MELT, 'S2_kg_trapped': 0.5 * S_MELT, 'N_kg_nitride': N_MELT}
+    row |= {'N2_kg_liquid': 1.2 * N_MELT, 'N2_kg_trapped': N_MELT}
+    row['N_kg_nitride_trapped'] = 0.2 * N_MELT
+    per_s, per_n = melt_oxygen.oxygen_per_kg(_config())
+    row['O_kg_from_silicate_trapped'] = 0.5 * per_s * S_MELT + 0.2 * per_n * N_MELT
+    row['O_kg_from_silicate'] = 1.5 * per_s * S_MELT + 1.2 * per_n * N_MELT
+    return row | extra
+
+
+@pytest.mark.physics_invariant
+def test_every_row_holds_the_silicate_o_of_its_own_sulfur_and_nitrogen():
+    """The run stops on a row whose O from the silicate is not that of its dissolved and trapped
+    S and nitride N: a relative error of 1e-8, a trapped part of its own, a nitride above its N2
+    or a mass that is not finite. A run without the terms has no such O."""
+    check, config, good = melt_oxygen.assert_silicate_oxygen, _config(), _mantle_row()
+    check(config, good)
+    check(_config('none'), _row())
+    per_s, per_n = melt_oxygen.oxygen_per_kg(config)
+    whole, part = good['O_kg_from_silicate'], good['O_kg_from_silicate_trapped']
+    faults = {
+        'off by 1e-8': {'O_kg_from_silicate': whole * (1.0 + 1e-8)},
+        'S only': {'O_kg_from_silicate': 1.5 * per_s * S_MELT},
+        '1 O per N': {'O_kg_from_silicate': whole - 0.4 * per_n * N_MELT},
+        'trap without its O': {'O_kg_from_silicate_trapped': 0.0},
+        'trapped nitride left out': {'O_kg_from_silicate_trapped': 0.5 * per_s * S_MELT},
+        'trapped part too large': {'O_kg_from_silicate_trapped': part * (1.0 + 1e-8)},
+        'below 0': {'N_kg_nitride': -N_MELT},
+        'nitride above its N2': {'N2_kg_liquid': 0.9 * N_MELT},
+        'not finite': {'O_kg_from_silicate': float('nan')},
+    }
+    for name, fault in faults.items():
+        with pytest.raises(RuntimeError, match='silicate'):
+            check(config, good | fault)
+            pytest.fail(name)
+    with pytest.raises(RuntimeError, match='silicate'):
+        check(_config('none'), good)
+
+
+@pytest.mark.physics_invariant
+def test_the_o_closure_takes_the_scale_that_the_solver_balances():
+    """CALLIOPE balances O to its tolerance times the O that silicate and volatiles exchange. For
+    the melt of c05 that is 2.15e22 kg against 7.9e19 kg in the volatiles, so a residual of 1e18
+    kg is inside a tolerance of 1e-4 and 3e18 kg is not. Trapped O is no part of a solve."""
+    from proteus.utils.coupler import assert_mass_conservation
+
+    row = _row(7.9e19) | {f'{e}_kg_{r}': 0.0 for e in 'HCNSO' for r in ('atm', 'liquid')}
+    row |= {'M_planet': 5e24, 'O_kg_from_silicate': 2.15e22}
+    row |= {f'{e}_kg_atm': row[f'{e}_kg_total'] for e in 'HCNS'}
+
+    def check(miss, **extra):
+        kwargs = {'check_element_closure': True, 'closure_rtol': 1e-4}
+        assert_mass_conservation(row | {'O_kg_atm': 7.9e19 - miss} | extra, **kwargs)
+
+    check(1.0e18)
+    for miss, extra in (
+        (3.0e18, {}),
+        (1.0e18, {'O_kg_from_silicate': 0.0}),
+        (1.0e18, {'O_kg_from_silicate_trapped': 2.0e22}),
+    ):
+        with pytest.raises(RuntimeError, match='closure failed for O'):
+            check(miss, **extra)

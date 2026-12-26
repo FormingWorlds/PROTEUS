@@ -1,0 +1,6 @@
+{
+ "g8_a": {"planet_mass": 0.7635908, "core_frac": 0.5263382, "H_ppmw": 4246.163, "C_ppmw": 106.242, "N_ppmw": 13.91717, "S_ppmw": 2647.375, "dIW": 1.884668},
+ "e4_01": {"planet_mass": 2.243479, "core_frac": 0.2980495, "H_ppmw": 263.8693, "C_ppmw": 154.5594, "N_ppmw": 3968.46, "S_ppmw": 435.0523, "dIW": -3.232002},
+ "g3_a": {"planet_mass": 2.910556, "core_frac": 0.1654181, "H_ppmw": 1547.998, "C_ppmw": 19.50995, "N_ppmw": 5405.084, "S_ppmw": 25.27464, "dIW": -4.696147},
+ "c05": {"planet_mass": 0.7, "core_frac": 0.7, "H_ppmw": 10.0, "C_ppmw": 10.0, "N_ppmw": 10000.0, "S_ppmw": 10000.0, "dIW": -6.0}
+}
