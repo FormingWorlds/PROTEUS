@@ -317,12 +317,12 @@ def get_obs(out_csv: str | Path, observables) -> dict:
         OSError, HelpfileFormatError: If the helpfile is missing, unreadable or has no row.
         KeyError: If an observable is not a column of the helpfile.
     """
-    row = dict(read_helpfile_table(out_csv, min_rows=1).iloc[-1])
-    if row['P_surf'] < 1e-30:
+    df_row = dict(read_helpfile_table(out_csv, min_rows=1).iloc[-1])
+    if df_row['P_surf'] < 1e-30:
         lost = [f'{g}_vmr' for g in gas_list] + [f'{e}_kg_atm' for e in element_list]
-        row.update(dict.fromkeys(['atm_kg_per_mol', *lost], 0.0))
+        df_row.update(dict.fromkeys(['atm_kg_per_mol', *lost], 0.0))
     try:
-        return {obs: row[obs] for obs in observables}
+        return {obs: df_row[obs] for obs in observables}
     except KeyError as e:
         raise KeyError(f"Requested observable '{e.args[0]}' not found") from e
 

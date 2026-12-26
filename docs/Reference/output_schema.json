@@ -3713,7 +3713,6 @@
         "atmos_chem",
         "atmos_clim",
         "escape",
-        "inference",
         "interior_energetics",
         "interior_struct",
         "main loop",
@@ -31566,12 +31565,6 @@
       "kind": "read",
       "reason": "dynamic key f'{element}{key}'",
       "function": "reservoir_mass"
-    },
-    {
-      "file": "src/proteus/inference/objective.py",
-      "kind": "read",
-      "reason": "dynamic key obs",
-      "function": "get_obs"
     },
     {
       "file": "src/proteus/interior_struct/common.py",
