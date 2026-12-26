@@ -75,6 +75,7 @@ def test_a_flux_that_follows_the_surface_loads(core_bc, surface_d):
         ('interior_energetics.module', 'spider'),
         ('interior_energetics.module', 'dummy'),
         ('interior_energetics.surface_bc_mode', 'grey_body'),
+        ('interior_energetics.const_properties', True),
         ('interior_energetics.aragog.solver_method', 'radau'),
         ('interior_energetics.aragog.core_bc', 'gradient'),
         ('interior_energetics.aragog.lid_mush_base', True),

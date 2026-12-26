@@ -345,12 +345,16 @@ def test_radiogenic_flux_changes_the_time_to_equilibrium():
 @pytest.mark.physics_invariant
 def test_a_flux_that_follows_the_surface_reaches_balance_with_its_step_means():
     """Step means of 80 and 60 W/m2 over a source of 20 W/m2 belong to 50 and 200 yr, so the
-    balance is 300 yr away. F_atm stays at 300 W/m2 and never gives a balance."""
+    balance comes at 500 yr, 200 yr after the last row. Means that fall faster put it before the
+    last row, and the estimate is then half the last step of 200 yr. F_atm stays at 300 W/m2 and
+    never gives a balance."""
     rows = _long_hf(n_rows=3, f_atm=300.0)
     rows['Time'], rows['F_int'], rows['F_tidal'] = [0.0, 100.0, 300.0], [0.0, 80.0, 60.0], 20.0
     assert _estimate_radeq(rows, -2, -1) == np.inf
     rows['F_atm_T_magma'] = 2000.0
-    assert _estimate_radeq(rows, -2, -1) == pytest.approx(300.0, rel=1e-12)
+    assert _estimate_radeq(rows, -2, -1) == pytest.approx(200.0, rel=1e-12)
+    rows['F_int'] = [0.0, 400.0, 60.0]
+    assert _estimate_radeq(rows, -2, -1) == pytest.approx(100.0, rel=1e-12)
 
 
 def test_estimate_radeq_extrapolates_to_flux_zero():

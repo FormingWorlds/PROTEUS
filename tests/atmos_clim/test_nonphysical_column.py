@@ -142,7 +142,9 @@ def test_nonphysical_column_allows_a_negative_net_flux(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _config(surf_state='skin', surface_d=D_SKIN, interior='aragog', log10visc=-1.0):
+def _config(
+    surf_state='skin', surface_d=D_SKIN, interior='aragog', log10visc=-1.0, law='follow'
+):
     """Config with the fields ``run_atmosphere`` reads for an AGNI call."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -155,7 +157,9 @@ def _config(surf_state='skin', surface_d=D_SKIN, interior='aragog', log10visc=-1
             surface_k=K_SKIN,
             surface_convection_coefficient=0.089,
         ),
-        interior_energetics=SimpleNamespace(module=interior, melt_log10visc=log10visc),
+        interior_energetics=SimpleNamespace(
+            module=interior, melt_log10visc=log10visc, surface_flux_law=law
+        ),
     )
 
 
@@ -679,6 +683,37 @@ def test_carried_fluxes_keep_the_temperature_and_the_slope_of_their_solve(
         assert {key: hf_row[key] for key in law} == law
         first = 1.0e4 + slope * (T_magma - 2000.0)
         assert first_heat_loss(hf_row) == pytest.approx(first, abs=1e-6)
+
+
+def test_a_resume_with_the_held_flux_takes_no_slope_from_older_rows(tmp_path):
+    """The rows before the resume hold a slope. After a rejected solve the held flux carries
+    their F_atm, and its own row has slope and reference temperature 0."""
+    old = {**_FLUX_ROW, 'atm_converged': 1.0, 'F_atm_slope': 18.4, 'F_atm_T_magma': 2000.0}
+    own = {'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}
+    for law, expected in (('held', (0.0, 0.0)), ('follow', (18.4, 2000.0))):
+        hf_row = _row() | own
+        solve = _solve(-130.0, False, FILLED) | own
+        _run(_atmos(), hf_row, solve, tmp_path, hf_all=pd.DataFrame([old]), law=law)
+        assert hf_row['F_atm'] == pytest.approx(_FLUX_ROW['F_atm'], rel=1e-12)
+        assert (hf_row['F_atm_slope'], hf_row['F_atm_T_magma']) == expected
+
+
+@pytest.mark.physics_invariant
+def test_a_resume_that_starts_to_follow_takes_the_temperature_of_the_carried_solve(tmp_path):
+    """The older rows were written with the held flux. A rejected solve 20 K above their last
+    good one carries F_atm with the T_magma of that solve and the slope of a black body there,
+    so the heat loss of the next step starts above F_atm."""
+    old = {**_FLUX_ROW, 'atm_converged': 1.0, 'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}
+    old['boundary_layer_thickness'] = D_SKIN
+    hf_row = _row(T_magma=old['T_magma'] + 20.0)
+    solve = _solve(-130.0, False, FILLED, T_magma=hf_row['T_magma'])
+    solve |= {'F_atm_slope': 99.0, 'F_atm_T_magma': hf_row['T_magma']}
+    _run(_atmos(), hf_row, solve, tmp_path, hf_all=pd.DataFrame([old]))
+    assert hf_row['F_atm_T_magma'] == old['T_magma']
+    surface = 4.0 * old['F_olr'] / old['T_surf']
+    slope = 1.0 / (1.0 / surface + D_SKIN / K_SKIN)
+    assert hf_row['F_atm_slope'] == pytest.approx(slope, rel=1e-12)
+    assert first_heat_loss(hf_row) == pytest.approx(old['F_atm'] + 20.0 * slope, rel=1e-12)
 
 
 def _reject(atmos_o, hf_row, T_magma, tmp_path, F_own=214.0, hf_all=None):

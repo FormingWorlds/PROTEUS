@@ -10,6 +10,7 @@ import pytest
 
 from proteus.interior_energetics.surface_flux_law import (
     SURFACE_CHANGE_MAX,
+    StepHeatError,
     check_step_heat,
     start_flux_law,
 )
@@ -102,10 +103,12 @@ def test_a_row_without_the_law_starts_with_a_black_body():
 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
-@pytest.mark.parametrize('dt_actual', [5.0, 0.0])
+@pytest.mark.parametrize('dt_actual', [5.0, 0.0, 4.99999])
 def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual):
     """``run_solver`` gives the solver the law before the solve, books the mean of the step and
-    compares it with the law. The held flux, and a call without time, get no check."""
+    compares it with the law. The held flux, and a call without time, get no check. A step that
+    ends just before the giant impact at 15 yr is booked to 15 yr; the check then takes the heat
+    over the time that the solver ran."""
     from proteus.interior_energetics import aragog
 
     seen = []
@@ -134,16 +137,18 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     )
     runner._config.interior_energetics.surface_bc_mode = 'flux'
     runner._config.interior_energetics.aragog = SimpleNamespace(core_bc='quasi_steady')
-    interior_o = SimpleNamespace(aragog_solver=solver)
+    interior_o = SimpleNamespace(aragog_solver=solver, t_next_impact=15.0)
     time, output = aragog.AragogRunner.run_solver(
         runner, row(Time=10.0), interior_o, {}, write_data=False
     )
-    assert (time, output) == (10.0 + dt_actual, {'F_int': 77.0})
+    booked = 5.0 if dt_actual else 0.0  # [yr]
+    assert (time, output) == (10.0 + booked, {'F_int': 77.0})
     given_law = (
         (18.4, 1990.0, SURFACE_CHANGE_MAX, True) if follows else (None, None, None, False)
     )
-    checked = [(True, 77.0)] if follows and dt_actual else []
-    assert seen == [given_law, follows, *checked]
+    assert seen[:2] == [given_law, follows]
+    checked = [(True, pytest.approx(77.0 * booked / dt_actual, rel=1e-12))] if dt_actual else []
+    assert seen[2:] == (checked if follows else [])
 
 
 def cooled(patch, x=3.0, drop=80.0, slope=25.0):
@@ -170,7 +175,7 @@ def test_the_booked_heat_is_the_mean_of_the_law(monkeypatch):
     assert mean == pytest.approx(633.4, abs=0.1)
     assert check_step_heat(solver, mean) is None
     for wrong in (2000.0, 2000.0 * np.exp(-3.0), 1.01 * mean, 0.99 * mean, float('nan')):
-        with pytest.raises(RuntimeError, match='not the mean of the law'):
+        with pytest.raises(StepHeatError, match='not the mean of the law'):
             check_step_heat(solver, wrong)
 
 
@@ -184,7 +189,7 @@ def test_every_step_of_a_layer_passes_with_its_own_mean(x, drop, slope):
         solver, mean = cooled(patch, x, drop, slope)
         check_step_heat(solver, mean)
         error = 0.01 * abs(slope * drop) * -np.expm1(-x) + 1e-5
-        with pytest.raises(RuntimeError, match='not the mean of the law'):
+        with pytest.raises(StepHeatError, match='not the mean of the law'):
             check_step_heat(solver, mean - error)
-        with pytest.raises(RuntimeError, match='not the mean of the law'):
+        with pytest.raises(StepHeatError, match='not the mean of the law'):
             check_step_heat(solver, mean + error)

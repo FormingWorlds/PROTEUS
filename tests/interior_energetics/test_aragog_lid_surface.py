@@ -463,6 +463,7 @@ def test_a_flux_that_follows_the_surface_books_the_mean_of_the_step():
                 out, row, surface_bc_mode='flux', t_end=30025.0, follows=follows
             )
             assert got['F_int'] == pytest.approx(F_int, rel=1e-12)
+            assert got['lid_F_diff'] == pytest.approx(0.0, abs=1e-9)  # no lid is on
 
 
 @pytest.mark.parametrize('end_weight', [float('nan'), 0.0])

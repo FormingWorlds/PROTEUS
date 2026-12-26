@@ -15,6 +15,7 @@ from proteus.atmos_clim.flux_slope import (
     first_heat_loss,
     solved_flux_slope,
 )
+from proteus.atmos_clim.surface_skin import convective_layer_thickness
 
 pytest.importorskip('hypothesis')
 from hypothesis import given, settings  # noqa: E402
@@ -49,9 +50,10 @@ def column(share, monkeypatch=None, d=0.01, transparent=False):
     return SimpleNamespace(transparent=transparent, skin_k=K_LAYER, skin_d=d)
 
 
-def solved(F=1.0e4, T_surf=1500.0, converged=True, nonphysical=''):
-    """Output of 1 solve."""
+def solved(F=1.0e4, T_surf=1500.0, converged=True, nonphysical='', F_atm=None):
+    """Output of 1 solve, with a net flux of ``F`` unless ``F_atm`` gives another one."""
     return {
+        'F_atm': F if F_atm is None else F_atm,
         'F_olr': F,
         'T_surf': T_surf,
         'agni_converged': converged,
@@ -130,6 +132,37 @@ def test_a_surface_without_gas_has_the_slope_of_a_black_body(surface_d):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('F_ins', [2.6e5, 2.868e5, 2.9e5])
+@pytest.mark.parametrize('transparent', [True, False])
+def test_the_layer_of_a_small_flux_keeps_its_thickness(monkeypatch, F_ins, transparent):
+    """Convection sets the thickness from the net flux down to 100 W/m2 and holds it below that
+    flux, also where the planet gains heat. A black surface at 1500 K under a warmer sky: the
+    slope is the derivative of the flux with the layer of the code. With 4/3 k/d at each flux it
+    is more than 15 % too large near the balance."""
+
+    def solve(T_magma):
+        def rest(T):
+            F = Stefan_Boltzmann * T**4 - F_ins
+            d = convective_layer_thickness(F, 0.1, 12.0, K_LAYER, 0.089)
+            return F - K_LAYER * (T_magma - T) / d
+
+        T = brentq(rest, 1000.0, 2000.0, xtol=1e-10)
+        return Stefan_Boltzmann * T**4 - F_ins, T
+
+    F, T_surf = solve(1500.0)
+    exact = (solve(1500.05)[0] - solve(1499.95)[0]) / 0.1
+    d = convective_layer_thickness(F, 0.1, 12.0, K_LAYER, 0.089)
+    G, outer = K_LAYER / d, 4.0 * Stefan_Boltzmann * T_surf**3
+    atmos = column(G / (outer + G), monkeypatch, d, transparent)
+    out = solved(Stefan_Boltzmann * T_surf**4, T_surf, F_atm=F)
+    slope = solved_flux_slope(atmos, config('convection'), row(d=d), out)
+    assert slope == pytest.approx(exact, rel=1e-4)
+    assert (F > 1000.0) == (F_ins < 2.7e5) and (F < 0.0) == (F_ins > 2.88e5)
+    if F < 100.0:
+        assert 1.0 / (1.0 / outer + 0.75 / G) > 1.15 * slope
+
+
+@pytest.mark.physics_invariant
 @settings(max_examples=300, deadline=None)
 @given(
     share=st.floats(-0.5, 1.5),
@@ -151,26 +184,43 @@ def test_the_slope_lies_between_0_and_the_conductance_of_the_layer(share, d, sur
 
 
 @pytest.mark.parametrize(
-    'share, output',
+    'share, output, transparent',
     [
-        (float('nan'), solved()),
-        (0.5, solved(converged=False)),
-        (0.5, solved(nonphysical='64 bands hold the fill value')),
+        (float('nan'), solved(), False),
+        (float('inf'), solved(), False),
+        (float('-inf'), solved(), False),
+        (0.5, solved(converged=False), False),
+        (0.5, solved(converged=False), True),
+        (0.5, solved(nonphysical='64 bands hold the fill value'), False),
     ],
-    ids=['no_matrix', 'not_converged', 'unusable'],
+    ids=['no_matrix', 'overflow', 'negative', 'not_converged', 'transparent', 'unusable'],
 )
 @pytest.mark.parametrize('before', [18.4, 0.0])
 def test_a_column_without_a_slope_keeps_that_of_the_row_before(
-    monkeypatch, caplog, share, output, before
+    monkeypatch, caplog, share, output, transparent, before
 ):
-    """Also a slope of 0 is kept. Without a row that holds the law the slope is that of a black
-    body, and a warning says which of the 2 it is."""
-    atmos = column(share, monkeypatch)
+    """Also a slope of 0 is kept, and a failed solve of a transparent column gives none. Without
+    a row that holds the law the slope is that of a black body, and a warning says which of the 2
+    it is."""
+    atmos = column(share, monkeypatch, transparent=transparent)
     assert solved_flux_slope(atmos, config(), row(before, 2000.0), output) == before
     assert 'the row before' in caplog.text
     first = solved_flux_slope(atmos, config(), row(), output)
     assert first == black_body_slope({**row(), **output}, config()) > 20.0
     assert 'a black body' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'share, said', [(1.2, True), (-0.2, True), (1.0005, False), (0.5, False)]
+)
+def test_a_share_far_outside_its_range_is_named(monkeypatch, caplog, share, said):
+    """A share of the surface below 0 or above 1 is an error of the matrix. The slope stays at
+    its limit, and a warning gives the share when the error is above 1 %."""
+    atmos = column(share, monkeypatch)
+    assert solved_flux_slope(atmos, config(), row(), solved()) == pytest.approx(
+        K_LAYER / 0.01 * (1.0 - min(max(share, 0.0), 1.0)), abs=1e-12
+    )
+    assert (f'{share:.4g}' in caplog.text) is said
 
 
 def test_the_first_heat_loss_moves_along_the_slope():

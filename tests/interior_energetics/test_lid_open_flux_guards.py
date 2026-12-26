@@ -171,11 +171,14 @@ def test_a_row_without_lid_columns_counts_the_clip():
     assert status.call_count == 0
 
 
-def test_an_accepted_state_out_of_the_tables_ends_the_run():
-    """The Aragog error for an accepted state outside the EOS tables is passed up with
-    status 21; it is not absorbed as a failed step that keeps the previous state."""
+@pytest.mark.parametrize('kind', ['outside the tables', 'heat of the step'])
+def test_a_wrong_accepted_state_ends_the_run(kind):
+    """An accepted state outside the EOS tables, or a step whose booked heat is not that of its
+    flux, is passed up with status 21; it is not absorbed as a failed step that keeps the
+    previous state."""
     from aragog.solver.entropy_solver import AcceptedStateRangeError
 
+    from proteus.interior_energetics.surface_flux_law import StepHeatError
     from proteus.interior_energetics.wrapper import run_interior
     from tests.interior_energetics.test_wrapper import (
         _make_run_interior_config,
@@ -188,13 +191,14 @@ def test_an_accepted_state_out_of_the_tables_ends_the_run():
     interior_o = _mock_interior_o()
     interior_o.ic = 2
     runner = MagicMock()
-    runner.run_solver.side_effect = AcceptedStateRangeError('cell 48 entropy 1e5 at t=1 yr')
+    error = AcceptedStateRangeError if kind == 'outside the tables' else StepHeatError
+    runner.run_solver.side_effect = error(f'{kind}, cell 48')
     with (
         patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner),
         patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
         patch('proteus.interior_energetics.timestep.next_step', return_value=10.0),
-        pytest.raises(AcceptedStateRangeError, match='cell 48'),
+        pytest.raises(error, match='cell 48'),
     ):
         run_interior({}, config, hf_all, dict(hf_row), interior_o, MagicMock())
     assert interior_o.aragog_fail_count == 0

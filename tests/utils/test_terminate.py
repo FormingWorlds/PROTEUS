@@ -185,6 +185,25 @@ def test_a_flux_that_follows_the_surface_is_balanced_by_its_step_mean(patch_stat
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'later',
+    [{'interior_converged': -1.0}, {'step_dE_impact_J': 1.0e30}],
+    ids=['kept', 'impact'],
+)
+def test_a_step_mean_of_an_older_mantle_shows_no_balance(patch_statusfile, later):
+    """F_int of a kept interior row belongs to an earlier step, and that of an impact row to the
+    mantle before the impact. The held flux reads F_atm of the row, which is new in both cases."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_atm=70.0, F_int=20.0, F_tidal=15.0, F_radio=5.0, F_atm_T_magma=2000.0)
+    assert terminate._check_radeqm(h) is True
+    h.hf_row.update(later)
+    assert terminate._check_radeqm(h) is False
+    h.hf_row.update(F_atm=20.0, F_atm_T_magma=0.0)
+    assert terminate._check_radeqm(h) is True
+
+
+@pytest.mark.unit
 def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
     """Energy balance: prevent_warming=True exits when cooling stops (status 14)."""
     cfg = _cfg()
