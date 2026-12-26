@@ -58,8 +58,9 @@ def test_agni_greygas_dummy_interior_coupling():
 
     Integration tier: the first AGNI solve dominates the wall time, so it
     starts from the analytic T(p) guess with a 200 K step cap for the first
-    3 loops. The default isothermal start runs on Linux in
-    test_slow_agni_aragog.py.
+    3 loops, on 20 levels: most of the solve is rainout, whose cost grows
+    with about the square of the level count. The default isothermal start
+    and 50 levels run on Linux in test_slow_agni_aragog.py.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         config_path = PROTEUS_ROOT / 'input' / 'dummy.toml'
@@ -83,6 +84,7 @@ def test_agni_greygas_dummy_interior_coupling():
         runner.config.planet.tsurf_init = 2000.0
         runner.config.atmos_clim.agni.ini_profile = 'analytic'
         runner.config.atmos_clim.agni.dx_max_ini = 200.0
+        runner.config.atmos_clim.num_levels = 20
 
         # The dummy interior does not advance model time, so cap the
         # iteration count to bound the number of AGNI solves (init
