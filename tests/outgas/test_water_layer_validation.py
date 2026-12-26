@@ -66,6 +66,24 @@ def test_iapws_function_gives_the_check_values_of_the_release():
     assert abs(ice_VI / 1e3 / P[0] - 1.0) > 0.01
 
 
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_vapour_pressure_and_ice_III_give_the_published_values():
+    """The 2 laws that the model takes from IAPWS. The vapour pressure is Table 13.1 of Wagner &
+    Pruss (2002), pp. 486 to 491, to its last digit, and 611.657 Pa at the triple point. The
+    melting line has the triple points of IAPWS R14-08, Table 2: 208.566 MPa at 251.165 K and
+    350.1 MPa at 256.164 K. Psat 1 K away and ice V below 256 K miss by over 1 %."""
+    T = np.array([300.0, 450.0, 584.0, 600.0, 640.0])
+    P = np.array([0.003537, 0.93220, 9.9800, 12.345, 20.265])  # [MPa]
+    np.testing.assert_allclose(wl.vapour_pressure(T) / 1e6, P, rtol=1.5e-4)
+    assert np.all(np.abs(wl.vapour_pressure(T + 1.0) / 1e6 / P - 1.0) > 0.01)
+    assert wl.vapour_pressure(273.16) == pytest.approx(611.657, rel=1e-5)
+    line = water().melting_pressure([251.165, 256.164])
+    np.testing.assert_allclose(line, [208.566e6, 350.1e6], rtol=1e-3)
+    ice_V = 350.1e6 * (1.0 - 1.18721 * (1.0 - (251.165 / 256.164) ** 8))
+    assert abs(ice_V / line[0] - 1.0) > 0.1
+
+
 def _line_through_single_nodes():
     """Melting line [K, Pa] with 1 point for each temperature node of the excerpt."""
     data = excerpt()

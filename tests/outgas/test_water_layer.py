@@ -27,6 +27,7 @@ from ._water_layer_helpers import (
     columns,
     config,
     excerpt,
+    iapws_melting_pressure,
     solved_row,
     water,
 )
@@ -108,13 +109,83 @@ def test_water_that_is_ice_at_the_sea_surface_counts_as_ice(P_gas, T_surf, state
 
 
 @pytest.mark.physics_invariant
+def test_a_split_never_has_ice_without_mass_or_depth():
+    """Water that ends within a few rounding steps of the top of the ice is an ocean until the
+    ice has a mass and a thickness. Its mass closes on both sides."""
+    kinds = set()
+    for T_surf in (275.0, 330.0, 380.0):
+        P, volume, P_ice, _ = wl._column(water(), 1.0e7, T_surf)
+        first = wl._shell(P - P[0], volume, P_ice - P[0], R_EARTH, G)[2][-1]
+        for n in range(-40, 41):
+            layer = wl.split_water(
+                water(), first * (1.0 + n * 1e-16), 1.0e7, T_surf, R_EARTH, G
+            )
+            ice = layer.state == wl.ICE_BELOW_OCEAN
+            assert (layer.M_ice > 0.0, layer.D_ice > 0.0) == (ice, ice)
+            assert (layer.P_ice_top > 0.0, layer.T_ice_top > 0.0) == (ice, ice)
+            assert layer.M_ocean + layer.M_ice == pytest.approx(first, rel=1e-13)
+            kinds.add(layer.state)
+    assert kinds == {wl.OCEAN, wl.ICE_BELOW_OCEAN}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'radius, gravity, mass', [(1.0e5, 0.05, 1.0e26), (2.0e4, 0.01, 1.0e25)]
+)
+def test_a_layer_much_deeper_than_its_body_closes(radius, gravity, mass):
+    """Ice 275 times and 686 times as deep as the radius of the rock: the load of a flat layer
+    is over 10,000 times the real one, so a root search with a tolerance relative to it loses
+    1e-9 to 5e-9 of the mass. The mass is that of a shell of ice Ih, 905 to 920 kg m-3."""
+    layer = wl.split_water(water(), mass, 1.0e5, 250.0, radius, gravity)
+    assert layer.state == wl.ICE_UNDER_GAS
+    assert layer.M_ice == pytest.approx(mass, rel=1e-11)
+    shell = 4.0 / 3.0 * np.pi * ((radius + layer.D_ice) ** 3 - radius**3)
+    assert 905.0 < mass / shell < 1150.0
+
+
+@pytest.mark.physics_invariant
+def test_cold_ocean_ends_at_ice_III():
+    """Below 0.20 GPa of gas and between 253.3 and 256 K the base of the ocean meets ice III.
+    IAPWS R14-08 puts it at 268.7 MPa for 254 K. A line that starts with ice V puts it at 355
+    MPa and makes the ice up to 3 K warmer than the ocean that touches it."""
+    for T_surf in (253.3, 254.0, 255.0, 255.9):
+        P, T, _ = water().isentrope(2.0e8, T_surf)
+        layer = _split(10, P_gas=2.0e8, T_surf=T_surf)
+        assert layer.state == wl.ICE_BELOW_OCEAN
+        T_ocean = np.interp(np.log(layer.P_ice_top), np.log(P), T)
+        assert layer.T_ice_top == pytest.approx(T_ocean, abs=0.02)
+        ice_III = iapws_melting_pressure(layer.T_ice_top)
+        assert layer.P_ice_top == pytest.approx(ice_III, rel=2e-3)
+    assert water().melting_pressure(254.0) == pytest.approx(0.2687e9, rel=1e-3)
+    assert _split(1, P_gas=3.5e8, T_surf=254.0).state == wl.ICE_UNDER_GAS
+
+
+@pytest.mark.physics_invariant
+def test_ice_density_comes_from_ice_nodes_only():
+    """A pressure row without a pure ice node takes the density of the ice at the next higher
+    pressure that has one, not that of the vapour in the row."""
+    data = excerpt()
+    low = {key: data[key][:1] for key in ('rho', 's')}
+    low |= {'P': [100.0], 'phase': np.full((1, data['T'].size), 'vapor')}
+    low['rho'] = np.full_like(low['rho'], 0.24)
+    full = {key: np.concatenate([low[key], data[key]]) for key in low} | {'T': data['T']}
+    table = wl.build_water_table(*columns(full))
+    assert table.rho_ice[0] == table.rho_ice[1] == water().rho_ice[0]
+    assert 900.0 < table.rho_ice[0] < 940.0
+
+
+@pytest.mark.physics_invariant
 def test_nodes_beside_the_melting_line_are_ice_or_liquid_as_their_phase_says():
     """The melting line joins the middles of the steps between the nodes, so only nodes within
     7.2 % in pressure of it can have the other phase: under 0.3 % of the nodes that are not
-    vapour, below the end of the line in pressure and temperature."""
+    vapour, below the end of the line in pressure and temperature. Beside ice III the table has
+    1 edge at 253 K, where the line is that of IAPWS: 10 nodes at 255 K differ there."""
     data, table = excerpt(), water()
     P, T = np.meshgrid(data['P'], data['T'], indexing='ij')
-    judged = (data['phase'] != 'vapor') & (P < table.P[-1]) & (T < table.line_T[-1])
+    ice_III = (P > 208.566e6) & (P < 3.548e8) & (T < 256.164)
+    moved = ice_III & (P >= table.melting_pressure(T)) & (data['phase'] == 'liquid')
+    assert 5 <= moved.sum() <= 15 and np.ptp(T[moved]) == 0.0
+    judged = (data['phase'] != 'vapor') & (P < table.P[-1]) & (T < table.line_T[-1]) & ~moved
     solid = np.char.startswith(data['phase'][judged], 'solid')
     frozen = np.array([table.is_frozen(p, t) for p, t in zip(P[judged], T[judged])])
     wrong = np.flatnonzero(frozen != solid)
@@ -149,13 +220,13 @@ def test_cold_water_under_thin_gas_is_ice(phase):
     low |= {'P': thin, 'phase': np.where(ice, 'solid-ice-Ih', phase)}
     full = {key: np.concatenate([low[key], data[key]]) for key in low} | {'T': data['T']}
     table = wl.build_water_table(*columns(full))
-    for P_gas in (0.0, 100.0, 300.0, 1.0e5):
+    for P_gas in (0.0, 100.0, 300.0, 1.0e3, 1.0e5):
         cold, warm = (
             wl.split_water(table, OCEAN, P_gas, T, R_EARTH, G) for T in (260.0, 275.0)
         )
-        assert cold is not None and warm is not None
+        assert cold is not None and (warm is None) == (P_gas < 690.0)  # it boils at 698 Pa
         assert (cold.state, cold.M_ice) == (wl.ICE_UNDER_GAS, pytest.approx(OCEAN))
-        assert (warm.state, warm.M_ice) == (wl.OCEAN, 0.0)
+        assert warm is None or (warm.state, warm.M_ice) == (wl.OCEAN, 0.0)
 
 
 @pytest.mark.physics_invariant
@@ -209,16 +280,65 @@ def test_shell_that_ends_on_a_phase_change_has_the_volume_of_the_upper_phase():
     assert depth[-1] == pytest.approx(1.0e5 + 4.0e4, rel=1e-12)
 
 
-@pytest.mark.parametrize('T_surf', [646.5, 660.0, 700.0])
-def test_a_sea_surface_that_is_not_liquid_gives_no_split(caplog, T_surf):
-    """Below 100 bar water boils at 584 K, so no ocean exists at these temperatures: the row
-    is not evaluated and 1 warning says so. An extrapolated liquid has a density below 0."""
-    assert _split(1.0, T_surf=T_surf) is None
-    row = solved_row(1.0, T_surf=T_surf)
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'P_gas, T_surf',
+    [
+        pytest.param(1.0e7, 585.0, id='vapour-1-K-above-boiling'),
+        pytest.param(1.0e7, 600.0, id='vapour'),
+        pytest.param(1.0e7, 644.0, id='vapour-near-critical'),
+        pytest.param(1.0e7, 700.0, id='vapour-above-critical'),
+        pytest.param(1.0e5, 500.0, id='steam-at-1-bar'),
+        pytest.param(0.0, 300.0, id='no-gas'),
+        pytest.param(3.0e7, 648.0, id='1-K-above-critical'),
+        pytest.param(1.0e8, 800.0, id='supercritical'),
+        pytest.param(1.0e9, 5000.0, id='hotter-than-the-table'),
+        pytest.param(1.0e5, 99.0, id='colder-than-the-table'),
+    ],
+)
+def test_a_sea_surface_that_is_not_liquid_gives_no_split(caplog, P_gas, T_surf):
+    """No ocean exists above the boiling point (584.1 K at 100 bar) and above the critical
+    temperature, 647.1 K. The row is not evaluated and 1 warning says so. The liquid of the
+    table, extrapolated, is still 490 kg m-3 at 600 K, so its density cannot tell."""
+    assert _split(1.0, P_gas=P_gas, T_surf=T_surf) is None
+    row = solved_row(1.0, T_surf=T_surf, P_gas=P_gas * 1e-5)
     with caplog.at_level(logging.WARNING, logger=WATER_LOG):
         _report(row)
     assert [row[key] for key in WATER_KEYS] == [0.0] * len(WATER_KEYS)
     assert len(caplog.records) == 1 and 'outside the range' in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'P_gas, T_surf, state',
+    [
+        pytest.param(1.0e7, 584.0, wl.OCEAN, id='just-below-boiling'),
+        pytest.param(2.3e7, 647.0, wl.OCEAN, id='just-below-critical'),
+        pytest.param(1.2e10, 660.0, wl.ICE_UNDER_GAS, id='ice-VII-above-critical'),
+        pytest.param(1.0e5, 101.0, wl.ICE_UNDER_GAS, id='coldest-ice'),
+    ],
+)
+def test_water_next_to_the_limits_of_the_range_is_split(P_gas, T_surf, state):
+    """The range ends at the boiling point, at the critical temperature for a liquid and at
+    100 K for ice, and not before them."""
+    layer = _split(0.1, P_gas=P_gas, T_surf=T_surf)
+    assert layer is not None and layer.state == state
+    assert layer.M_ocean + layer.M_ice == pytest.approx(0.1 * OCEAN, rel=1e-9)
+    assert layer.P_base > P_gas
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('T_surf', [280.0, 373.0, 500.0, 600.0, 640.0])
+def test_an_ocean_in_balance_with_its_steam_is_liquid(T_surf):
+    """A steam atmosphere holds the vapour pressure of its ocean, and the weight of the gas can
+    come out lower after rain. The pressure of the AGNI column shows that the water does not
+    boil; with a column 3 % below the vapour pressure it does."""
+    P_sat = float(wl.vapour_pressure(T_surf))
+    row = solved_row(1.0, T_surf=T_surf, P_gas=0.5e-5 * P_sat)
+    held = _report(row | {'P_surf_clim': 1e-5 * P_sat})
+    boiling = _report(row | {'P_surf_clim': 0.97e-5 * P_sat})
+    assert (held['water_state'], boiling['water_state']) == (wl.OCEAN, wl.NOT_EVALUATED)
+    assert held['P_gas'] == pytest.approx(0.5e-5 * P_sat, rel=1e-6)
 
 
 def test_the_table_ends_inside_its_melting_line():
@@ -342,6 +462,7 @@ def test_report_changes_no_other_column(oceans, state):
         pytest.param({}, {'CO2_kg_atm': np.inf}, id='infinite-other-inventory'),
         pytest.param({}, {'P_surf': -np.inf}, id='infinite-negative-pressure'),
         pytest.param({}, {'P_surf': -100.0}, id='negative-pressure'),
+        pytest.param({}, {'P_surf_clim': np.nan}, id='unknown-column-pressure'),
         pytest.param({}, {'gravity': 0.0}, id='zero-gravity'),
         pytest.param({}, {'gravity': -9.81}, id='negative-gravity'),
         pytest.param({}, {'R_int': np.inf}, id='infinite-radius'),
@@ -386,6 +507,23 @@ def test_a_rejected_atmosphere_solve_writes_its_ice_and_does_not_warn(caplog):
         assert (row['water_state'], warned) == (wl.ICE_BELOW_OCEAN, set())
         _report(solved_row(120), warned)
     assert len(caplog.records) == 1 and warned == {'ice'}
+
+
+@pytest.mark.parametrize('error', [RuntimeError, ValueError, FloatingPointError, IndexError])
+def test_a_failed_split_costs_the_report_only(caplog, error):
+    """A split that fails its own check, or in any other way, leaves the 9 columns at 0. The
+    run goes on, and only the first such row warns, with the reason."""
+    warned = set()
+    with (
+        patch.object(wl, 'split_water', side_effect=error('no closure')) as split,
+        caplog.at_level(logging.WARNING, logger=WATER_LOG),
+    ):
+        for _ in range(3):
+            row = _report(solved_row(120) | dict.fromkeys(WATER_KEYS, 7.0), warned)
+            assert [row[key] for key in WATER_KEYS] == [0.0] * len(WATER_KEYS)
+    assert split.call_count == 3
+    assert len(caplog.records) == 1 and 'no closure' in caplog.text
+    assert warned == {'split'}
 
 
 def test_a_rejected_atmosphere_solve_does_not_use_up_the_range_warning(caplog):

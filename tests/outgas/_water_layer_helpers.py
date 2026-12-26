@@ -51,19 +51,20 @@ def water():
 
 
 def iapws_melting_pressure(T):
-    """Melting pressure [Pa] of ice V, VI and VII at ``T`` [K], 256.164 to 715 K.
+    """Melting pressure [Pa] of ice III, V, VI and VII at ``T`` [K], 251.165 to 715 K.
 
-    IAPWS R14-08(2011), Eqs. 3 to 5. It measures how far the melting line of the PALEOS table
-    is from the international standard; the model does not use it.
+    IAPWS R14-08(2011), Eqs. 2 to 5. It measures how far the melting line of the model is from
+    the international standard. The model takes ice III from Eq. 2 too, in code of its own.
     """
     T = np.asarray(T, float)
     x5, x6, x7 = T / 256.164, T / 273.31, T / 355.0
+    ice_III = 208.566e6 * (1.0 - 0.299948 * (1.0 - (T / 251.165) ** 60))
     ice_V = 350.1e6 * (1.0 - 1.18721 * (1.0 - x5**8))
     ice_VI = 632.4e6 * (1.0 - 1.07476 * (1.0 - x6**4.6))
     ice_VII = 2216.0e6 * np.exp(
         1.73683 * (1.0 - 1.0 / x7) - 0.0544606 * (1.0 - x7**5) + 0.806106e-7 * (1.0 - x7**22)
     )
-    return np.where(T < 273.31, ice_V, np.where(T < 355.0, ice_VI, ice_VII))
+    return np.select([T < 256.164, T < 273.31, T < 355.0], [ice_III, ice_V, ice_VI], ice_VII)
 
 
 def config(water_layer='report', module='agni', offline=True):

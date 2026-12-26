@@ -1,6 +1,6 @@
 """Property tests of ``proteus.outgas.water_layer`` over the range of the water table.
 
-Invariants checked: for any sea surface from 240 to 800 K, gas from 1 bar to 10 GPa, and water
+Invariants checked: for any sea surface from 90 to 3000 K, gas from 1 bar to 10 GPa, and water
 from 0 to 700 Earth oceans, the masses close, the pressures rise with depth, and the state
 names what the masses say; more water gives at least as much ocean and as much ice; the
 melting pressure and the melting temperature are inverse functions.
@@ -29,12 +29,17 @@ SURFACE = {
 }
 
 
+def _boils(P, T):
+    """True when the vapour pressure at ``T`` [K] is above ``P`` [Pa], or above 647.096 K."""
+    return T > 647.096 or wl.vapour_pressure(T) > P
+
+
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
 @given(
     oceans=st.floats(0.0, 700.0),
-    radius=st.floats(3.0e6, 1.4e7),
-    **SURFACE | {'T_surf': st.floats(240.0, 800.0)},
+    radius=st.floats(1.0e5, 1.4e7),
+    **SURFACE | {'T_surf': st.floats(90.0, 3000.0), 'gravity': st.floats(0.02, 40.0)},
 )
 @example(oceans=1e-12, radius=R_EARTH, T_surf=300.0, log_P=7.0, gravity=9.81)
 @example(oceans=4e-10, radius=3.0e6, T_surf=240.0, log_P=10.0, gravity=4.0)
@@ -44,17 +49,21 @@ SURFACE = {
 @example(oceans=1.0, radius=R_EARTH, T_surf=639.0, log_P=5.0, gravity=9.81)
 @example(oceans=0.1, radius=R_EARTH, T_surf=647.0, log_P=7.0, gravity=9.81)
 @example(oceans=0.1, radius=R_EARTH, T_surf=700.0, log_P=7.3, gravity=9.81)
+@example(oceans=700.0, radius=2.0e4, T_surf=250.0, log_P=5.0, gravity=0.01)
+@example(oceans=1.0, radius=R_EARTH, T_surf=585.0, log_P=7.0, gravity=9.81)
 def test_split_closes_the_mass_and_orders_the_pressures(oceans, radius, T_surf, log_P, gravity):
     """Ocean plus ice is the water given, P_gas <= P_ice_top <= P_base, and each state has
     the masses it names. Each phase has a density of its own. None appears only for water
-    deeper than the table and for a sea surface too hot to be liquid (322 kg m-3 at 638.3 K and
-    1 bar)."""
+    deeper than the table and for a sea surface that boils, is above the critical temperature
+    or is colder than 100 K."""
     mass, P_gas = oceans * OCEAN, 10.0**log_P
     layer = wl.split_water(water(), mass, P_gas, T_surf, radius, gravity)
     if layer is None:
         plane = P_gas + mass * gravity / (4.0 * np.pi * radius**2)
-        assert plane > water().P[-1] or T_surf > 638.0
+        assert plane > water().P[-1] or T_surf < 100.0 or _boils(P_gas, T_surf)
         return
+    assert T_surf >= 100.0 or mass < 1.0
+    assert layer.M_ocean == 0.0 or not _boils(0.98 * P_gas, T_surf)
     held = layer.M_ocean + layer.M_ice
     assert held == pytest.approx(mass if mass >= 1.0 else 0.0, rel=1e-9)
     assert (layer.state == wl.NO_WATER) == (mass < 1.0)
@@ -65,7 +74,7 @@ def test_split_closes_the_mass_and_orders_the_pressures(oceans, radius, T_surf, 
         assert 322.0 < layer.M_ocean / (area * layer.D_ocean) < 5.0e3
     if layer.M_ice > 0.0:
         assert P_gas <= layer.P_ice_top <= layer.P_base
-        assert 240.0 <= layer.T_ice_top < water().line_T[-1]
+        assert 100.0 <= layer.T_ice_top < water().line_T[-1]
         assert 900.0 < layer.M_ice / (4 * np.pi * radius**2 * layer.D_ice) < 1.0e4
 
 

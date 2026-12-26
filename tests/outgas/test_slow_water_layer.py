@@ -61,14 +61,17 @@ def test_excerpt_holds_the_nodes_of_the_table(nodes):
 @pytest.mark.physics_invariant
 def test_cold_water_under_thin_gas_is_ice_in_the_full_table(path):
     """Below 611 Pa the table has ice beside vapour, down to 253 K at 100 Pa. Water there
-    freezes at 273 K all the same."""
+    freezes at 273 K all the same, and above it boils."""
     full = wl.read_water_table(str(path))
     for P_gas in (0.0, 100.0, 300.0, 600.0, 1.0e3, 1.0e5):
         cold, warm = (
             wl.split_water(full, 1.4e21, P_gas, T, 6.371e6, 9.81) for T in (272.0, 274.5)
         )
         assert (cold.state, cold.M_ice) == (wl.ICE_UNDER_GAS, pytest.approx(1.4e21))
-        assert (warm.state, warm.M_ice) == (wl.OCEAN, 0.0)
+        if P_gas < 670.0:  # the vapour pressure at 274.5 K is 674 Pa
+            assert warm is None
+        else:
+            assert (warm.state, warm.M_ice) == (wl.OCEAN, 0.0)
 
 
 @pytest.mark.physics_invariant
