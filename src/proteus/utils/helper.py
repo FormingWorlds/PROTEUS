@@ -552,12 +552,38 @@ def within(path: str, folder: str) -> bool:
         p = os.path.dirname(p)
 
 
+def _uses_folder(path: str, folder: str) -> bool:
+    """Check every component used to reach an input, including intermediate links."""
+    try:
+        target = os.stat(folder)
+    except FileNotFoundError:
+        return False
+
+    current = Path.cwd()
+    pending = list(reversed(Path(path).parts))
+    links = 0
+    while pending:
+        current /= pending.pop()
+        try:
+            if current.is_symlink():
+                links += 1
+                if links > 40:
+                    raise ValueError(f'Too many symbolic links in {path}')
+                pending.extend(reversed(current.readlink().parts))
+                current = current.parent
+            elif os.path.samestat(current.stat(), target):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+    return False
+
+
 def holds(folder: str, paths, resolved: bool = True) -> bool:
-    """Whether removing ``folder`` takes one of ``paths``: by name, also through a link
-    inside it, or with ``resolved`` by the file the path resolves to."""
-    f = os.path.abspath(folder)
+    """Whether removal of the folder would remove an input or a link on its path."""
+    folder = os.path.abspath(folder)
     return any(
-        os.path.commonpath([os.path.abspath(p), f]) == f or (resolved and within(p, folder))
+        os.path.commonpath([os.path.abspath(p), folder]) == folder
+        or (resolved and _uses_folder(p, folder))
         for p in paths
     )
 
@@ -576,11 +602,11 @@ def check_output_folder(folder: str, root: str, label: str) -> None:
         ValueError: If `folder` does not lie inside `root`.
     """
     folder, root = os.path.abspath(folder), os.path.abspath(root)
-    if (
-        os.path.commonpath([root, folder]) != root
-        or folder == root
-        or (os.path.exists(root) and not within(os.path.dirname(folder), root))
-    ):
+    if os.path.exists(root):
+        inside = within(os.path.dirname(folder), root)
+    else:
+        inside = os.path.commonpath([root, folder]) == root and folder != root
+    if not inside:
         raise ValueError(f'{label} must name a folder inside {root}')
 
 

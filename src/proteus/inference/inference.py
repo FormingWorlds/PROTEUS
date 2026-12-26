@@ -333,7 +333,11 @@ def validate_study_inputs(config: dict, study: str) -> None:
         FileNotFoundError: If no case of `init_grid` has a helpfile.
     """
     root = get_output_root(get_proteus_dir())
-    check_output_folder(study, root, f'the output {study} of the study')
+    study = os.path.abspath(study)
+    label = f"study output '{study}'"
+    check_output_folder(study, root, label)
+    if os.path.islink(study):
+        raise ValueError(f'{label} must name a folder inside {root}, not a symbolic link')
     if holds(study, [config['ref_config']]):
         raise ValueError(
             f'ref_config {config["ref_config"]} lies in the output folder of the study, and '
@@ -599,6 +603,10 @@ def run_inference(config):
 
     # dictionary of directories
     dirs = get_proteus_directories(config['output'])
+    # safe_rm collapses parent components before it follows links. Use the same path for writes.
+    dirs['output'] = os.path.abspath(dirs['output'])
+    if '..' in Path(config['output']).parts:
+        config['output'] = dirs['output']
 
     spectral_cache, abort_on_failure = validate_config(config, dirs)
 
