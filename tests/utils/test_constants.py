@@ -460,7 +460,7 @@ def test_noble_solar_mass_ratios_match_protosolar_abundances():
 
     Discrimination: 0.01 in a logarithm is 2.3 %, the present-day column is
     15 to 19 % lower, and a number ratio is lower by M_X / M_H (4 to 130). All
-    lie outside the tolerance of 0.2 %, which covers the rounding to 3 digits.
+    lie outside the tolerance of 0.15 %, which covers the rounding to 3 digits.
     """
     protosolar = {'He': 10.992, 'Ne': 8.24, 'Ar': 6.59, 'Kr': 3.40, 'Xe': 2.39}
     present_day = {'He': 10.922, 'Ne': 8.15, 'Ar': 6.50, 'Kr': 3.31, 'Xe': 2.30}
@@ -468,7 +468,7 @@ def test_noble_solar_mass_ratios_match_protosolar_abundances():
     for gas, log_abundance in protosolar.items():
         mass_per_h = element_mmw[gas] / element_mmw['H']
         expected = 10 ** (log_abundance - 12) * mass_per_h
-        assert noble_solar_mass_ratio[gas] == pytest.approx(expected, rel=2e-3)
+        assert noble_solar_mass_ratio[gas] == pytest.approx(expected, rel=1.5e-3)
         photosphere_today = 10 ** (present_day[gas] - 12) * mass_per_h
         assert noble_solar_mass_ratio[gas] > 1.1 * photosphere_today
 
