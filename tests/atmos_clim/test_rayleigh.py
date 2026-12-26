@@ -80,7 +80,7 @@ def prep_spec(monkeypatch):
     def run(cmd, *, input, cwd, **kwargs):
         text = Path(cwd, 'band.sf').read_text()
         star = Path(cwd, 'star.dat').read_text()
-        tool.calls.append(SimpleNamespace(cmd=cmd, input=input, file=text, **kwargs))
+        tool.calls.append(SimpleNamespace(cmd=cmd, input=input, file=text, star=star, **kwargs))
         n_gas = int(re.search(r'gaseous absorbers = +(\d+)', text)[1])
         rows = star.partition('*BEGIN_DATA\n')[2].partition('*END')[0]
         wl, weight = np.array([row.split() for row in rows.splitlines()], dtype=float).T
@@ -179,8 +179,9 @@ def test_coefficients_equal_the_planck_average_of_the_scattering_law(
 
 
 def test_prep_spec_gets_short_names_and_the_4_blocks_that_it_needs(prep_spec, tmp_path):
-    """The reduced file holds blocks 0, 1, 4 and 18 and no opacities, and every file name in
-    the input is relative, because SOCRATES reads at most 132 bytes of a name."""
+    """The reduced file holds blocks 0, 1, 4 and 18 and no opacities, the header of the star
+    file states flux per metre of wavelength, and every file name in the input is relative,
+    because SOCRATES reads at most 132 bytes of a name."""
     folder = tmp_path / ('long' * 40)
     folder.mkdir()
     rayleigh.rayleigh_coefficients(
@@ -189,6 +190,7 @@ def test_prep_spec_gets_short_names_and_the_4_blocks_that_it_needs(prep_spec, tm
     (call,) = prep_spec.calls
     assert re.findall(r'BLOCK: TYPE = +(\d+)', call.file) == ['0', '1', '4', '18']
     assert call.input.split() == ['band.sf', 'a', '3', 'star.dat', 'c', 'a', '-1']
+    assert call.star.splitlines()[1:4] == ['W m-3', 'm', '*BEGIN_DATA']
     assert call.cmd == ['/fake/socrates/bin/prep_spec']
     assert call.check and call.timeout == 60
 
@@ -244,9 +246,24 @@ def test_a_spectrum_that_covers_all_bands_runs_no_tool(prep_spec, tmp_path):
     """With flux in every band, however small, nothing changes and prep_spec does not run."""
     spectrum = _spectrum(3, [])
     spectrum.Solar.solar_flux_band[0] = 5e-324  # the smallest number above 0
-    rayleigh.fill_dark_bands(spectrum, str(tmp_path / 'not-read.sf'), T_STAR)
+    rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', 3), T_STAR)
     assert prep_spec.calls == []
     assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas.memory == -1.0)
+
+
+def test_a_gas_that_does_not_scatter_in_a_band_keeps_the_coefficient_0(prep_spec, tmp_path):
+    """Below the first wavelength of the law of a gas its coefficient is 0, a valid value."""
+
+    def change(table):
+        table[0, 1] = 0.0
+        return table
+
+    prep_spec.change = change
+    spectrum = _spectrum(2, [0, 1])
+    rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', 2), T_STAR)
+    table = spectrum.Rayleigh.rayleigh_coeff_gas.memory
+    assert table[1, 0] == 0.0
+    assert table[0, 0] > 0 and table[1, 1] == pytest.approx(2 * table[0, 1], rel=1e-9)
 
 
 @pytest.mark.physics_invariant
