@@ -4532,14 +4532,18 @@ def test_accretion_mode_on_the_spider_structure_stops_before_the_solve(
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('sma, ecc', [(0.05, 0.0), (0.5, 0.3), (1.0, 0.0)])
-def test_the_structure_solve_starts_from_the_temperature_of_star_light(tmp_path, sma, ecc):
+@pytest.mark.parametrize(
+    'sma, ecc, albedo', [(0.05, 0.0, 0.0), (0.5, 0.3, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 0.3)]
+)
+def test_the_structure_solve_starts_from_the_temperature_of_star_light(
+    tmp_path, sma, ecc, albedo
+):
     """The first structure solve gets the radiative equilibrium temperature of the start orbit.
 
     For a black body star of radius R and temperature T the balance of the absorbed and the
-    emitted flux gives T_eqm = T sqrt(R / a) (f / sqrt(1 - e^2))^(1/4), with the redistribution
-    factor f and light that falls in at the zenith on a planet that reflects nothing. A fixed
-    2000 K is off by a factor above 1.5 at each of the 3 orbits.
+    emitted flux gives T_eqm = T sqrt(R / a) (f (1 - A) / sqrt(1 - e^2))^(1/4), with the
+    redistribution factor f, the Bond albedo A of the config and light that falls in at the
+    zenith. A fixed 2000 K is off by a factor above 1.5 in each case.
     """
     from proteus.utils.constants import AU, R_sun
 
@@ -4550,7 +4554,7 @@ def test_the_structure_solve_starts_from_the_temperature_of_star_light(tmp_path,
     c.star.dummy.calculate_radius = False
     c.orbit.semimajoraxis, c.orbit.eccentricity = sma, ecc
     c.orbit.instellation_method = 'sma'
-    c.orbit.s0_factor, c.orbit.zenith_angle, c.atmos_clim.albedo_pl = 0.25, 0.0, 0.0
+    c.orbit.s0_factor, c.orbit.zenith_angle, c.atmos_clim.albedo_pl = 0.25, 0.0, albedo
     solved = {}
     noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if 'update_stellar' not in t]
     assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 2
@@ -4567,10 +4571,12 @@ def test_the_structure_solve_starts_from_the_temperature_of_star_light(tmp_path,
         stack.enter_context(pytest.raises(_StopHere))
         p.start(resume=False, offline=True)
 
-    exact = 5772.0 * (0.9 * R_sun / (sma * AU)) ** 0.5 * (0.25 / (1 - ecc**2) ** 0.5) ** 0.25
+    absorbed = 0.25 * (1 - albedo) / (1 - ecc**2) ** 0.5
+    exact = 5772.0 * (0.9 * R_sun / (sma * AU)) ** 0.5 * absorbed**0.25
     assert solved['T_eqm'] == pytest.approx(exact, rel=1e-6)
     assert max(exact / 2000.0, 2000.0 / exact) > 1.5
     assert solved['F_ins'] > 0.0
+    assert p.hf_row['albedo_pl'] == pytest.approx(0.0, abs=0.0)  # the atmosphere step sets it
 
 
 @pytest.mark.parametrize(
