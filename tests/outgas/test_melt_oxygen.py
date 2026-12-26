@@ -1,0 +1,414 @@
+"""Unit tests of the oxygen budget with dissolved sulfide and nitride.
+
+Sources under test: ``proteus.outgas.common`` (``oxygen_budget``, ``oxygen_per_kg``),
+``proteus.outgas.calliope``, ``proteus.outgas.fo2_start``, ``proteus.outgas.wrapper`` and the mass
+sums of ``proteus.interior_energetics.wrapper``, ``proteus.interior_struct`` and
+``proteus.escape.wrapper``. A stand-in replaces the CALLIOPE solve.
+
+Invariants: the budget ``O_kg_total - O_kg_from_silicate`` changes by escape only; the oxygen that
+the silicate gave up counts once in the planet; ``O_kg_total`` is the O of the volatiles.
+"""
+
+from __future__ import annotations
+
+import copy
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+pytest.importorskip('calliope')
+
+from proteus.outgas import calliope as wrapper_calliope  # noqa: E402
+from proteus.outgas import common, fo2_start  # noqa: E402
+from proteus.outgas.common import expected_keys  # noqa: E402
+from proteus.outgas.wrapper import (  # noqa: E402
+    calc_target_elemental_inventories,
+    run_desiccated,
+    run_outgassing,
+)
+from proteus.utils.constants import element_list, gas_list, vol_list  # noqa: E402
+
+from ._from_o_budget_helpers import _earth_hf_row, _make_from_o_budget_config  # noqa: E402
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+# O that S(2-) and N(3-) replace [kg/kg]: 1 O per S, 1.5 O per N
+O_PER_S, O_PER_N = 15.999 / 32.06, 1.5 * 15.999 / 14.007
+S_MELT, N_MELT = 7.0e20, 6.0e18  # sulfide S and nitride N of the stand-in melt [kg]
+GIVEN = O_PER_S * S_MELT + O_PER_N * N_MELT  # O from the silicate [kg]
+
+
+def _config(law='sulfide_nitride', source='from_O_budget', O_mode='kg'):
+    """The config of the budget tests with the setting ``law``; the seed is made at the start."""
+    config = _make_from_o_budget_config()
+    config.outgas.calliope.melt_oxygen = law
+    config.outgas.prevent_desaturation = False
+    config.outgas.h2_binodal = config.outgas.vapourise = False
+    config.outgas.trap_mode = 'none'
+    config.interior_struct.zalmoxis.global_miscibility = False
+    config.interior_struct.module = 'spider'
+    config.planet.fO2_source = source
+    config.planet.elements.O_mode = O_mode
+    config.planet.elements.O_seed_at = 'start'
+    config.params.resume = False
+    return config
+
+
+def _row(O_kg=1.0e22, **extra):
+    """Helpfile row before an outgassing call, all gas columns 0."""
+    row = {k: 0.0 for k in expected_keys()} | _earth_hf_row(O_kg)
+    return row | {'M_core': 1.94e24} | extra
+
+
+class _Solver:
+    """Stand-in for both CALLIOPE solves: the melt always holds S_MELT and N_MELT, a buffered solve
+    puts 5e21 kg of O into the volatiles, and ``O_kg_total`` is the signed budget of CALLIOPE."""
+
+    def __init__(self, off=0.0):
+        self.targets, self.options, self.off = [], [], off
+
+    def __call__(self, target, opts, **kwargs):
+        self.targets.append(dict(target))
+        self.options.append(dict(opts))
+        out = {f'{s}_{k}': 0.0 for s in gas_list for k in ('bar', 'vmr', 'kg_atm', 'kg_liquid')}
+        conserving = 'fO2_hint' in kwargs
+        budget = target['O'] * (1.0 + self.off) if conserving else 5.0e21 - GIVEN
+        out |= {
+            'P_surf': 100.0,
+            'M_atm': budget + GIVEN,
+            'atm_kg_per_mol': 0.02,
+            'O_res': 1.0e6,
+        }
+        out |= {'O_kg_total': budget, 'O_kg_from_silicate': GIVEN, 'N_kg_nitride': N_MELT}
+        out |= {'O2_kg_atm': budget + GIVEN, 'O_kg_atm': budget + GIVEN, 'O_kg_liquid': 0.0}
+        out |= {'S2_kg_liquid': S_MELT, 'S_kg_liquid': S_MELT, 'N2_kg_liquid': 1.2 * N_MELT}
+        out |= {'S_ppmw_melt': 1.7e2, 'N_ppmw_melt': 2.0, 'S_ppmw_limit': 1.0e3}
+        return out | {'N_ppmw_limit': 9.5e4, 'melt_overfull': 0, 'fO2_shift_derived': -1.0}
+
+
+@pytest.fixture
+def solver(monkeypatch):
+    """The stand-in under both entry points of CALLIOPE."""
+    chem = _Solver(off=3.0e-7)
+    monkeypatch.setattr(wrapper_calliope, 'equilibrium_atmosphere', chem)
+    monkeypatch.setattr(wrapper_calliope, 'equilibrium_atmosphere_authoritative_O', chem)
+    return chem
+
+
+@pytest.mark.physics_invariant
+def test_the_budget_is_the_volatile_o_less_the_o_of_the_silicate():
+    """c05 of the January set at the start: 7.9e19 kg of O in the volatiles and 2.146e22 kg from
+    the silicate leave a budget below 0; a row without the columns keeps its whole O."""
+    row = {'O_kg_total': 7.893e19, 'O_kg_from_silicate': 6.26e21 + 1.52e22}
+    assert common.oxygen_budget(row) == pytest.approx(-2.138107e22, rel=1e-6)
+    assert common.oxygen_budget(row) < 0.0
+    # Discrimination: the wrong sign gives +2.15e22
+    assert (
+        abs(common.oxygen_budget(row) - (row['O_kg_total'] + row['O_kg_from_silicate'])) > 4e22
+    )
+    assert common.oxygen_budget({'O_kg_total': 3.0e21}) == pytest.approx(3.0e21, rel=1e-15)
+    assert common.oxygen_budget({}) == pytest.approx(0.0, abs=0.0)
+
+
+@pytest.mark.physics_invariant
+def test_the_law_counts_1_o_per_s_and_3_o_per_2_n_and_only_with_calliope():
+    """The 3 settings give 0, 1 O per S and also 1.5 O per N; another outgassing module has no
+    such terms, whatever the CALLIOPE table of the config says."""
+    config = _config('sulfide_nitride')
+    assert common.oxygen_per_kg(config) == pytest.approx((O_PER_S, O_PER_N), rel=1e-4)
+    # Discrimination: 1 O per N gives 1.142, and mol for kg gives 1 and 1.5
+    assert abs(common.oxygen_per_kg(config)[1] - O_PER_N / 1.5) > 0.5
+    assert common.oxygen_per_kg(_config('sulfide')) == pytest.approx((O_PER_S, 0.0), rel=1e-4)
+    assert common.oxygen_per_kg(_config('none')) == (0.0, 0.0)
+    config.outgas.module = 'atmodeller'
+    assert common.oxygen_per_kg(config) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize('law', ['none', 'sulfide', 'sulfide_nitride'])
+def test_the_setting_reaches_calliope_and_an_old_calliope_is_refused(monkeypatch, law):
+    """The options hold the setting. A CALLIOPE without the terms ignores the option without an
+    error, so the run stops there, except with 'none'."""
+    config, row = _config(law), _row()
+    assert wrapper_calliope.construct_options({}, config, row)['melt_oxygen'] == law
+    monkeypatch.setitem(__import__('sys').modules, 'calliope.melt_oxygen', None)
+    if law == 'none':
+        assert wrapper_calliope.construct_options({}, config, row)['melt_oxygen'] == 'none'
+    else:
+        with pytest.raises(RuntimeError, match='melt_oxygen'):
+            wrapper_calliope.construct_options({}, config, row)
+    config.outgas.module = 'atmodeller'
+    assert wrapper_calliope.construct_options({}, config, row)['melt_oxygen'] == 'none'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('O_kg', [1.0e22, 2.0e20], ids=['budget-above-0', 'budget-below-0'])
+def test_a_solve_takes_the_budget_and_gives_back_the_volatile_o(solver, O_kg):
+    """The target is the budget of the row, also below 0. After the solve the budget is the same
+    to round-off, although the solver misses it by 3e-7, and the total is the O of the volatiles."""
+    row = _row(O_kg, O_kg_from_silicate=0.6 * GIVEN)
+    before = common.oxygen_budget(row)
+    assert (before < 0.0) == (O_kg < 1.0e21)
+    wrapper_calliope.calc_surface_pressures({}, _config(), row)
+    assert solver.targets[-1]['O'] == pytest.approx(before, rel=1e-15)
+    assert common.oxygen_budget(row) == pytest.approx(before, rel=1e-14, abs=1e-15 * GIVEN)
+    assert row['O_kg_from_silicate'] == pytest.approx(GIVEN, rel=1e-15)
+    assert row['O_kg_total'] == pytest.approx(O_kg + 0.4 * GIVEN, rel=1e-14)
+    assert row['N_kg_nitride'] == pytest.approx(N_MELT, rel=1e-15)
+    assert abs(solver.targets[-1]['O'] - O_kg) > 1e20  # the volatile O is not the target
+
+
+@pytest.mark.physics_invariant
+def test_a_solve_at_a_held_offset_adds_the_o_of_the_silicate(solver):
+    """At a held fO2 the solver gives its signed budget; the row holds the 5e21 kg of O that the
+    volatiles have, not the 4.6e21 kg of the budget."""
+    row = _row()
+    wrapper_calliope.calc_surface_pressures({}, _config(source='user_constant'), row)
+    assert row['O_kg_total'] == pytest.approx(5.0e21, rel=1e-14)
+    assert row['O_kg_total'] - row['O_kg_atm'] - row['O_kg_liquid'] == pytest.approx(
+        0.0, abs=1e7
+    )
+    assert abs(5.0e21 - GIVEN - row['O_kg_total']) > 1e20
+
+
+@pytest.mark.physics_invariant
+def test_the_seed_stores_both_masses_and_a_reset_restores_them(solver):
+    """The seed keeps the O of the volatiles and the part from the silicate. A reset of the
+    element totals puts both back, so the next solve takes the budget of the seed; without a seed
+    or with a budget of the user the second mass starts at 0."""
+    config, row = _config(O_mode='ic_chemistry'), _row()
+    run_outgassing({}, config, row, initial=True)
+    assert row['O_kg_seed'] == pytest.approx(5.0e21, rel=1e-14)
+    assert row['O_kg_seed_from_silicate'] == pytest.approx(GIVEN, rel=1e-14)
+    row['O_kg_from_silicate'] *= 0.3  # as after a colder solve
+    calc_target_elemental_inventories({}, config, row)
+    assert common.oxygen_budget(row) == pytest.approx(5.0e21 - GIVEN, rel=1e-14)
+    inventory = sum(row[f'{e}_kg_total'] for e in 'HCNSO')
+    assert row['M_ele'] == pytest.approx(inventory - GIVEN, rel=1e-14)
+    run_outgassing({}, config, row, initial=True)
+    assert solver.targets[-1]['O'] == pytest.approx(5.0e21 - GIVEN, rel=1e-14)
+    fo2_start.drop_seed(row)
+    calc_target_elemental_inventories({}, config, row)
+    assert row['O_kg_total'] == row['O_kg_from_silicate'] == 0.0
+    user = _config(O_mode='kg')
+    row['O_kg_from_silicate'] = GIVEN
+    calc_target_elemental_inventories({}, user, row)
+    assert common.oxygen_budget(row) == pytest.approx(user.planet.elements.O_budget, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_the_reference_seed_conserves_the_budget_of_its_molten_copy(solver):
+    """The seed at the reference temperature hands its budget, not its volatile O, to the check
+    solve and to the solve of the start row."""
+    config, row = _config(O_mode='ic_chemistry'), _row()
+    config.planet.elements.O_seed_at, config.planet.elements.O_seed_T = 'reference', 2173.0
+    config.outgas.fO2_shift_IW = -1.0
+    run_outgassing({}, config, row, initial=True)
+    assert [t['O'] for t in solver.targets[1:]] == pytest.approx(
+        [5.0e21 - GIVEN] * 2, rel=1e-14
+    )
+    assert [o['T_magma'] for o in solver.options] == [2173.0, 2173.0, 1800.0]
+    assert row['T_O_seed'] == 2173.0
+    assert row['O_kg_seed_from_silicate'] == pytest.approx(GIVEN, rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+def test_the_closure_warning_takes_the_o_scale_of_the_solver(caplog):
+    """CALLIOPE accepts an O residual relative to the O from the silicate plus a budget above 0.
+    For a budget near 0 the bound of the warning rests on the first part, so a residual that
+    CALLIOPE accepts gives no warning, and one 20 times above its bound does."""
+    config = _config(O_mode='ic_chemistry')
+    config.outgas.solver_rtol = 1e-4
+    row = {'O_kg_total': 1.0e21, 'O_kg_from_silicate': 1.0e21, 'fO2_shift_uncertainty': 0.0}
+    row |= {'Time': 1.0, 'fO2_shift_IW_derived': -1.0}
+    for res, count in ((9.0e17, 0), (2.0e18, 1)):
+        caplog.clear()
+        with caplog.at_level('WARNING'):
+            fo2_start.check_conserving_call(
+                config, row | {'O_res': res}, initial=False, prev_uncertainty=0.0, O_budget=0.0
+            )
+        assert sum('O closure' in r.message for r in caplog.records) == count, res
+
+
+@pytest.mark.physics_invariant
+def test_the_planet_counts_the_o_of_the_silicate_once():
+    """The rock mass still holds the O that sulfide and nitride replaced, so the element mass, the
+    escape baseline and the structure target leave it out: with and without the terms, the planet
+    and the interior keep their mass."""
+    from proteus.escape.wrapper import readable_total
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.interior_struct.dummy import inventory_mass
+    from proteus.interior_struct.zalmoxis import _structure_target_masses
+
+    plain = _row(6.0e21, M_int=5.9e24)
+    terms = plain | {'O_kg_total': 6.0e21 + GIVEN, 'O_kg_from_silicate': GIVEN}
+    for row in (plain, terms):
+        for e in 'HCNSO':
+            row[f'{e}_kg_atm'] = 0.7 * row[f'{e}_kg_total']
+    terms['O_kg_atm'] = plain['O_kg_atm'] + GIVEN
+    config = _config()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.zalmoxis.dry_mantle = True
+    masses = []
+    for row in (plain, terms):
+        update_planet_mass(row)
+        masses.append((row['M_ele'], row['M_planet'], readable_total(row), inventory_mass(row)))
+        masses[-1] += _structure_target_masses(config, row)[1:3]
+    assert masses[1] == pytest.approx(masses[0], rel=1e-14)
+    assert GIVEN > 1e-2 * masses[0][0]  # counted 2 times it would show
+    config.interior_struct.zalmoxis.dry_mantle = False
+    wet = [_structure_target_masses(config, row) for row in (plain, terms)]
+    assert wet[1] == pytest.approx(wet[0], rel=1e-14)
+    # An O inventory that each solve derives is not kept, so neither is its part of the silicate
+    config.planet.fO2_source = 'user_constant'
+    _, volatiles, kept, _ = _structure_target_masses(config, terms)
+    assert kept == pytest.approx(sum(terms[f'{e}_kg_atm'] for e in 'HCNS'), rel=1e-14)
+    assert volatiles == pytest.approx(wet[0][1], rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+def test_escape_leaves_o_that_the_melt_supplies_again():
+    """O of a very reduced gas is below the mass threshold while the melt holds 1e4 times more
+    behind its sulfide. The floor would delete it at each step and the melt would give it again,
+    so O keeps what escape leaves; with a melt without such O the floor empties it."""
+    from proteus.escape.wrapper import calc_new_elements
+
+    row = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total')}
+    row |= {'H_kg_atm': 1.0e20, 'H_kg_total': 1.0e20, 'O_kg_atm': 4.0e15, 'O_kg_total': 4.0e15}
+    row['O_kg_from_silicate'] = 1.0e20
+    kwargs = {'min_thresh': 1.0e16, 'esc_mass': 1.0e17, 'floor': True, 'config': _config()}
+    parts = {}
+    left = calc_new_elements(row, 1.0, 'outgas', parts=parts, **kwargs)
+    assert left['O'] == pytest.approx(4.0e15 * (1.0 - 1.0e17 / 1.00004e20), rel=1e-12)
+    assert parts['O'][1] == 0.0
+    row['O_kg_from_silicate'] = 1.0e15
+    assert calc_new_elements(row, 1.0, 'outgas', parts=parts, **kwargs)['O'] == 0.0
+    assert parts['O'][1] > 0.99 * 4.0e15
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('trap_mode', ['none', 'front'])
+def test_a_desiccated_row_books_the_net_mass(trap_mode):
+    """Desiccation empties the gas and, without trapping, the melt with its sulfide, nitride and
+    their O; the mass it books is the drop of the element mass that counts this O once. With
+    trapping the melt stays with its O."""
+    config = _config()
+    config.outgas.trap_mode = trap_mode
+    row = _row(0.0, O_kg_from_silicate=GIVEN, N_kg_nitride=N_MELT, M_desiccated=0.0)
+    row |= {'S_kg_liquid': S_MELT, 'S2_kg_liquid': S_MELT, 'S_kg_total': S_MELT + 1e15}
+    row |= {'N_kg_liquid': N_MELT, 'N2_kg_liquid': N_MELT, 'N_kg_total': N_MELT + 1e15}
+    row |= {'H_kg_total': 1e15, 'C_kg_total': 0.0, 'O_kg_total': 5e14, 'O_kg_atm': 5e14}
+    row |= {'S_kg_atm': 1e15, 'N_kg_atm': 1e15, 'H_kg_atm': 1e15}
+    run_desiccated({}, config, row, False)
+    kept = trap_mode == 'front'
+    assert row['O_kg_from_silicate'] == pytest.approx(GIVEN if kept else 0.0, rel=1e-15)
+    assert row['N_kg_nitride'] == pytest.approx(N_MELT if kept else 0.0, rel=1e-15)
+    held = 0.0 if kept else S_MELT + N_MELT - GIVEN
+    assert row['M_desiccated'] == pytest.approx(3.5e15 + held, rel=1e-9)
+    assert row['O_kg_total'] == 0.0
+
+
+@pytest.mark.parametrize(
+    ('stored', 'requested', 'refused'),
+    [
+        ('sulfide_nitride', 'sulfide_nitride', None),
+        ('none', 'none', None),
+        (None, 'none', None),
+        (None, 'sulfide_nitride', 'none'),
+        ('sulfide', 'sulfide_nitride', 'sulfide'),
+        ('sulfide_nitride', 'none', 'sulfide_nitride'),
+        (3, 'none', 'none'),
+    ],
+)
+def test_a_resume_keeps_the_setting_of_the_run(tmp_path, stored, requested, refused):
+    """The O columns of a run rest on 1 setting. A record without the key is a run without the
+    terms. The error names the setting that continues the run."""
+    line = '' if stored is None else f'melt_oxygen = {stored!r}\n'
+    text = f'config_version = "3.4"\n[outgas]\nmodule = "calliope"\n[outgas.calliope]\n{line}'
+    (tmp_path / 'init_coupler.toml').write_text(text)
+    config = _config(requested)
+    if refused is None:
+        fo2_start.check_resume_melt_oxygen(config, tmp_path)
+        assert (tmp_path / 'init_coupler.toml').read_text() == text
+        return
+    with pytest.raises(ValueError, match=f'melt_oxygen = "{refused}"'):
+        fo2_start.check_resume_melt_oxygen(config, tmp_path)
+    config.outgas.module = 'atmodeller'  # no terms there
+    if refused == 'none':
+        fo2_start.check_resume_melt_oxygen(config, tmp_path)
+
+
+def test_a_resume_outside_the_start_mode_drops_both_seed_masses():
+    """A resume with a budget in kg follows its last row, so no seed column stays behind."""
+    import pandas as pd
+
+    rows = pd.DataFrame(
+        [{'O_kg_seed': 5e21, 'T_O_seed': 2173.0, 'O_kg_seed_from_silicate': GIVEN, 'Time': t}
+         for t in (0.0, 1.0)]
+    )  # fmt: skip
+    fo2_start.restore_seed(_config(O_mode='kg'), rows)
+    assert rows.loc[1, list(fo2_start.SEED_COLUMNS)].tolist() == [0.0, 0.0, 0.0]
+    assert rows.loc[0, 'O_kg_seed_from_silicate'] == pytest.approx(GIVEN, rel=1e-15)
+
+
+def test_the_new_columns_are_in_the_schema_and_an_older_run_reads_them_as_0(tmp_path):
+    """Every column of the terms has its place in the helpfile; a file of a run without them
+    resumes with zeros, which is what the setting 'none' writes."""
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, ZeroHelpfileRow
+
+    new = ['O_kg_from_silicate', 'O_kg_from_silicate_trapped', 'O_kg_seed_from_silicate']
+    new += ['N_kg_nitride', 'N_kg_nitride_trapped', 'melt_overfull']
+    new += [f'{e}_ppmw_{k}' for e in 'SN' for k in ('melt', 'limit')]
+    assert set(new) <= set(GetHelpfileKeys())
+    import pandas as pd
+
+    old = pd.DataFrame([ZeroHelpfileRow() | {'O_kg_total': 3e21}]).drop(columns=new)
+    old.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    read = ReadHelpfileFromCSV(str(tmp_path))
+    assert (read[new] == 0.0).all(axis=None)
+    assert common.oxygen_budget(read.iloc[0].to_dict()) == pytest.approx(3e21, rel=1e-12)
+
+
+def test_the_config_refuses_an_unknown_setting_and_the_lid_seal():
+    """The setting takes 3 names, and its default counts both terms. The lid seal moves sulfur and
+    nitrogen without a chemistry solve, so it runs without the terms only."""
+    from proteus.config._config import lid_seal_requirements
+    from proteus.config._outgas import Calliope
+
+    assert Calliope().melt_oxygen == 'sulfide_nitride'
+    assert Calliope(melt_oxygen='sulfide').melt_oxygen == 'sulfide'
+    for bad in ('nitride', '', None, True, 1.0):
+        with pytest.raises(ValueError, match='melt_oxygen'):
+            Calliope(melt_oxygen=bad)
+    config = SimpleNamespace(
+        outgas=SimpleNamespace(
+            lid_seal=SimpleNamespace(enabled=True), trap_mode='none', vapourise=False,
+            module='calliope', calliope=Calliope(),
+        ),
+        interior_energetics=SimpleNamespace(module='aragog'),
+        params=SimpleNamespace(
+            stop=SimpleNamespace(solid=SimpleNamespace(freeze_volatiles=False))
+        ),
+        escape=SimpleNamespace(effective_reservoir='outgas'),
+        interior_struct=SimpleNamespace(module='spider'),
+    )  # fmt: skip
+    with pytest.raises(ValueError, match='melt_oxygen'):
+        lid_seal_requirements(config, None, None)
+    config = copy.deepcopy(config)
+    config.outgas.calliope.melt_oxygen = 'none'
+    assert lid_seal_requirements(config, None, None) is None
+
+
+@pytest.mark.physics_invariant
+def test_without_the_terms_a_solve_leaves_the_row_of_before(monkeypatch):
+    """With 'none' CALLIOPE gives 0 for both masses; the O target and the O total are then the
+    same numbers, bit for bit, as without the columns."""
+    chem = _Solver()
+    monkeypatch.setitem(globals(), 'GIVEN', 0.0)
+    config = _config('none')
+    row = _row(3.3e21)
+    with patch.object(wrapper_calliope, 'equilibrium_atmosphere_authoritative_O', chem):
+        wrapper_calliope.calc_surface_pressures({}, config, row)
+    assert chem.targets[0]['O'] == row['O_kg_total'] == 3.3e21
+    assert row['O_kg_from_silicate'] == 0.0
+    assert set(vol_list) <= {k.split('_')[0] for k in row}
