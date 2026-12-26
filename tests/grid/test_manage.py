@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 import traceback
 from pathlib import Path
 from unittest import mock
@@ -2889,6 +2890,43 @@ def test_write_config_files_cross_field_rules_checked_when_a_case_is_read(
     for key, value in dims.items():
         got = getattr(ie if key in ie_keys else ie.aragog, key)
         assert got == (pytest.approx(value, rel=1e-12) if isinstance(value, float) else value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('first', ['moldiff_on', 'vulcan.use_condense'])
+@pytest.mark.parametrize('condense', [False, True], ids=['valid', 'refused'])
+def test_write_config_files_checks_condensation_after_all_keys_are_set(
+    fake_proteus_dir, tmp_path, monkeypatch, first, condense
+):
+    """A case without molecular diffusion passes with condensation off and is refused with it on,
+    for either order of its two keys. Each base differs from its case in both keys, so the
+    order in which they are set decides whether a refused combination exists part-way."""
+    monkeypatch.setitem(sys.modules, 'vulcan', object())  # the package can be absent
+    cfg = tmp_path / 'base_chem.toml'
+    cfg.write_text(
+        'config_version = "3.4"\n[atmos_chem]\nmodule = "vulcan"\nmoldiff_on = true\n'
+        f'[atmos_chem.vulcan]\nuse_condense = {str(not condense).lower()}\n'
+    )
+    dims = {'moldiff_on': False, 'vulcan.use_condense': condense}
+    g = Grid(name='chem_grid', base_config_path=str(cfg))
+    for key in sorted(dims, key=lambda k: k != first):
+        g.add_dimension(key, f'atmos_chem.{key}')
+        g.set_dimension_direct(key, [dims[key]])
+    g.generate()
+    assert next(iter(g.flat[0])) == f'atmos_chem.{first}'
+    monkeypatch.setattr(gm.os, 'sync', lambda: None)
+    if condense:
+        where = ', '.join(f'{k} = {v!r}' for k, v in g.flat[0].items())
+        with pytest.raises(ValueError, match='use_condense = true needs') as refusal:
+            g.write_config_files()
+        assert str(refusal.value).startswith(f'Grid case 0 ({where}): ')
+        return
+    try:
+        g.write_config_files()
+        chem = read_config_object(g._get_tmpcfg(0)).atmos_chem
+    except ValueError as exc:
+        pytest.fail(f'valid grid case was refused: {exc}')
+    assert (chem.moldiff_on, chem.vulcan.use_condense) == (False, False)
 
 
 @pytest.mark.unit
