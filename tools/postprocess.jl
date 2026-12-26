@@ -46,7 +46,7 @@ function update_atmos_from_nc!(atmos::atmosphere.Atmos_t, fpath::String)
     end
 
     # gas VMRs
-    raw_vmrs::Array{Float64, 2} = gas_profiles(ds)
+    raw_vmrs::Array{Float64, 2} = gas_profiles(ds; close_on_error=true)
     input_vmrs::Dict{String, Array{Float64,1}} = Dict()      # dict of Arrays
     input_vmrs_scalar::Dict{String, Float64} = Dict()        # dict of Floats (surface values)
     for i in 1:num_gas
@@ -101,7 +101,7 @@ function setup_atmos_from_nc!(output_dir::String, ncfile::String, spfile::String
     end
 
     # gas VMRs
-    raw_vmrs::Array{Float64, 2} = gas_profiles(ds)
+    raw_vmrs::Array{Float64, 2} = gas_profiles(ds; close_on_error=true)
     input_vmrs::Dict{String, Array{Float64,1}} = Dict()      # dict of Arrays
     input_vmrs_scalar::Dict{String, Float64} = Dict()        # dict of Floats (surface values)
     for i in 1:num_gas
