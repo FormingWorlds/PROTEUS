@@ -391,18 +391,30 @@ def _run_args(monkeypatch, tmp_path, interior_o, module='aragog', melt_viscosity
 
 @pytest.mark.physics_invariant
 def test_run_obliqua_passes_the_mean_melt_viscosity_of_the_law(monkeypatch, tmp_path):
-    """With the melt viscosity law Obliqua gets 1 melt viscosity: the mean of ln(eta) over the
-    mass of the melt, here 1 part at 0.17920 and 3 parts at 0.021152 Pa s, with a solid node
-    that does not count. The mean without the melt fractions, 0.0616 Pa s, is out."""
+    """With the melt viscosity law and Aragog, Obliqua gets 1 melt viscosity: the mean of ln(eta)
+    over the mass of the melt. Here 3 parts are at 135 GPa and 5944 K, 0.013666 Pa s, and 1 part
+    at 0 GPa and 2000 K, 0.17920 Pa s; a solid node does not count. A weight without the melt
+    fraction or without the cell mass, or a pressure in bar, is out. With the dummy interior the
+    tides keep the constant."""
+    deep, shallow = 0.013666, 0.17920  # Pa s
     interior_o = _make_interior_t(3)
-    interior_o.phi = np.array([0.0, 0.25, 0.75])
-    interior_o.temp, interior_o.pres = np.array([1500.0, 2000.0, 2500.0]), np.zeros(3)
-    args, _ = _run_args(monkeypatch, tmp_path, interior_o)
-    assert args[-1]['orbit']['obliqua']['visc_l'] == 100.0
-    args, _ = _run_args(monkeypatch, tmp_path, interior_o, melt_viscosity='mgsio3')
-    visc_l = args[-1]['orbit']['obliqua']['visc_l']
-    assert visc_l == pytest.approx((0.17920 * 0.021152**3) ** 0.25, rel=1e-4)
-    assert abs(visc_l - (0.17920 * 0.021152) ** 0.5) > 0.02
+    interior_o.phi = np.array([0.5, 0.0, 1.0])
+    interior_o.mass = np.array([6e20, 1e20, 1e20])
+    interior_o.temp = np.array([5944.0, 1500.0, 2000.0])
+    interior_o.pres = np.array([135e9, 50e9, 0.0])
+
+    def visc_l(**config):
+        args, _ = _run_args(monkeypatch, tmp_path, interior_o, **config)
+        return args[-1]['orbit']['obliqua']['visc_l']
+
+    law = visc_l(melt_viscosity='mgsio3')
+    assert law == pytest.approx((deep**3 * shallow) ** 0.25, rel=1e-4)
+    by_fraction, by_mass = (deep * shallow**2) ** (1 / 3), (deep**6 * shallow) ** (1 / 7)
+    assert min(abs(by_fraction / law - 1.0), abs(by_mass / law - 1.0)) > 0.2
+    interior_o.pres *= 1e-5
+    assert abs(visc_l(melt_viscosity='mgsio3') / law - 1.0) > 0.2
+    for config in ({}, {'melt_viscosity': 'mgsio3', 'module': 'dummy'}):
+        assert visc_l(**config) == pytest.approx(100.0, rel=1e-12)
 
 
 def test_run_obliqua_passes_the_interior_melt_bulk_profile(monkeypatch, tmp_path):

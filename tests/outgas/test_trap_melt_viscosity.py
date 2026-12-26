@@ -31,9 +31,9 @@ def _law(config):
     return config
 
 
-def _viscosity(temperature, pressure=0.0):
-    """Viscosity of the law [Pa s]."""
-    return melt_viscosity(_law(_config()), np.asarray(temperature), np.asarray(pressure))
+def _viscosity(temperature, pressure):
+    """Viscosity of the law [Pa s] at a temperature [K] and a pressure [Pa]."""
+    return melt_viscosity(_law(_config()), temperature, pressure)
 
 
 def _front_step(config, **cells):
@@ -56,67 +56,67 @@ def _layer_steps(config, **cells) -> dict:
 
 @pytest.mark.physics_invariant
 def test_the_front_drains_with_the_harmonic_mean_of_the_law():
-    """Cells 0 to 5 of the front are at 2000 K and the others at 2500 K, so the inverse
-    viscosity integrates to 5.5 spacings at 1/eta(2000 K), 1 spacing at the mean of both, and
-    4.93 spacings at 1/eta(2500 K). The percolation time goes with the viscosity, so against the
-    constant of 100 Pa s it is the harmonic mean / 100. The viscosity at the mean temperature of
-    the front, 0.055 Pa s, is out."""
-    cells = np.full(_N_BASIC - 1, 2500.0)
-    cells[:6] = 2000.0
-    stiff, thin = _viscosity([2000.0, 2500.0])
+    """Cells 0 to 5 of the front are at 2500 K and 60 GPa and the others at 2500 K and 25 GPa, so
+    the inverse viscosity integrates to 5.5 spacings at 1/eta of the first state, 1 spacing at
+    the mean of both, and 4.93 spacings at 1/eta of the second. The percolation time goes with
+    the viscosity, so against the constant of 100 Pa s it is the harmonic mean / 100. The
+    arithmetic mean, and the viscosity at a pressure of 0 or in bar, are out."""
+    pressure = np.full(_N_BASIC - 1, 25e9)
+    pressure[:6] = 60e9
+    stiff, thin = _viscosity(2500.0, np.array([60e9, 25e9]))
     top = 0.2 * 40.0 / 0.7
     mean = top / (5.5 / stiff + 0.5 * (1.0 / stiff + 1.0 / thin) + (top - 6.5) / thin)
-    constant, law = (
-        _front_step(_drainage_config()),
-        _front_step(_law(_drainage_config()), temp=cells),
-    )
+    constant = _front_step(_drainage_config())
+    law = _front_step(_law(_drainage_config()), pres=pressure)
     assert law.guard_reason == constant.guard_reason == ''
     assert law.tau_d / constant.tau_d == pytest.approx(mean / 100.0, rel=1e-9)
-    assert abs(_viscosity(2240.0) / mean - 1.0) > 0.1
+    assert stiff > 2.0 * thin and abs(0.5 * (stiff + thin) / mean - 1.0) > 0.1
+    assert max(_viscosity(2500.0, np.array([0.0, 6e5]))) < 0.5 * mean
     assert law.f_tl < constant.f_tl
 
 
 @pytest.mark.physics_invariant
 def test_each_mush_node_drains_with_the_law_at_its_own_state():
-    """The mush is nodes 6 and 7, one at 2000 K and one at 2500 K. The percolation time of the
-    layer follows its top node, 7: it is within 3 % of the time with the constant that this node
-    has, and 40 % from that of the other. The water that the mush keeps lies between the 2
-    constants, and it changes when the nodes exchange their temperatures; 1 mean viscosity for
-    the layer gives the same water both ways."""
-    cells = np.full(_N, 2500.0)
-    cells[7] = 2000.0
+    """The mush is nodes 6 and 7, one at 2100 K and one at 2500 K, both at 135 GPa. The percolation
+    time of the layer follows its top node, 7: it is within 5 % of the time with the constant that
+    this node has, and that of the other differs 32 times. The water that the mush keeps lies
+    between the 2 constants, and it changes when the nodes exchange their temperatures; 1 mean
+    viscosity for the layer gives the same water both ways."""
+    cells, pres = np.full(_N, 2500.0), np.full(_N, 135e9)
+    cells[7] = 2100.0
     swapped = cells.copy()
     swapped[6:] = cells[6:][::-1]
-    cold_top, hot_top = (_layer_steps(_law(_config()), temp=t) for t in (cells, swapped))
+    cold_top = _layer_steps(_law(_config()), temp=cells, pres=pres)
+    hot_top = _layer_steps(_law(_config()), temp=swapped, pres=pres)
     stiff, thin = (
-        _layer_steps(_config(melt_log10visc=np.log10(v))) for v in _viscosity([2000.0, 2500.0])
+        _layer_steps(_config(melt_log10visc=np.log10(v)))
+        for v in _viscosity(np.array([2100.0, 2500.0]), 135e9)
     )
-    assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.03)
-    assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.03)
-    assert stiff['trap_tau_D'] > 1.4 * thin['trap_tau_D']
+    assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.05)
+    assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.05)
+    assert stiff['trap_tau_D'] > 20.0 * thin['trap_tau_D']
     for row in (cold_top, hot_top):
         assert thin['H2O_kg_solid'] < row['H2O_kg_solid'] < stiff['H2O_kg_solid']
-    assert cold_top['H2O_kg_solid'] != pytest.approx(hot_top['H2O_kg_solid'], rel=5e-3)
+    assert cold_top['H2O_kg_solid'] != pytest.approx(hot_top['H2O_kg_solid'], rel=0.1)
 
 
 @pytest.mark.physics_invariant
 def test_cells_of_one_state_drain_as_the_constant_of_the_same_viscosity():
-    """All cells at 2000 K and 0 GPa have 0.17920 Pa s, so both schemes give the step of the
-    constant with that value, to 1e-9. The default constant of 100 Pa s keeps more melt."""
-    eta = float(_viscosity(2000.0))
-    assert eta == pytest.approx(0.17920, rel=5e-5)
-    layers = [
-        _layer_steps(_law(_config()), temp=np.full(_N, 2000.0)),
-        _layer_steps(_config(melt_log10visc=np.log10(eta))),
-        _layer_steps(_config()),
-    ]
+    """All cells at 5944 K and 135 GPa have 0.013666 Pa s, so both schemes give the step of the
+    constant with that value. The default constant of 100 Pa s keeps more melt."""
+    log10_eta = np.log10(0.013666)  # the 5 digits of a separate evaluation of the formula
+    T, P = 5944.0, 135e9
+    law = _layer_steps(_law(_config()), temp=np.full(_N, T), pres=np.full(_N, P))
+    matched = _layer_steps(_config(melt_log10visc=log10_eta))
+    default = _layer_steps(_config())
     for key in ('trap_tau_D', 'H2O_kg_solid', 'trap_kg_step'):
-        assert layers[0][key] == pytest.approx(layers[1][key], rel=1e-9)
-        assert layers[0][key] != pytest.approx(layers[2][key], rel=1e-2)
+        assert law[key] == pytest.approx(matched[key], rel=5e-5)
+        assert law[key] != pytest.approx(default[key], rel=1e-2)
     front = _drainage_config()
-    front.interior_energetics.melt_log10visc = np.log10(eta)
-    law = _front_step(_law(_drainage_config()), temp=np.full(_N_BASIC - 1, 2000.0))
-    assert law.f_tl == pytest.approx(_front_step(front).f_tl, rel=1e-9)
+    front.interior_energetics.melt_log10visc = log10_eta
+    n = _N_BASIC - 1
+    law = _front_step(_law(_drainage_config()), temp=np.full(n, T), pres=np.full(n, P))
+    assert law.f_tl == pytest.approx(_front_step(front).f_tl, rel=5e-5)
 
 
 def test_a_cell_without_a_temperature_stops_the_step():
@@ -129,4 +129,4 @@ def test_a_cell_without_a_temperature_stops_the_step():
         cells[-1] = np.nan
         with pytest.raises(RuntimeError, match='no viscosity'):
             step(_law(config()), temp=cells)
-        step(config(), temp=cells)
+        assert step(config(), temp=cells) == step(config())

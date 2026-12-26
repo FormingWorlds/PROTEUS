@@ -1,4 +1,4 @@
-"""Unit tests for proteus.interior_energetics.melt_viscosity: the melt viscosity of the run.
+"""Unit tests for proteus.utils.melt_viscosity: the melt viscosity of the run.
 
 The option ``interior_energetics.melt_viscosity`` selects the constant ``melt_log10visc`` or the
 law of Aragog for liquid MgSiO3, at the temperature [K] and the pressure [Pa] of the melt.
@@ -19,11 +19,10 @@ pytest.importorskip('aragog.rheology_melt')
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
-def _config(mode, log10visc=2.0):
+def _config(mode, log10visc=2.0, module='aragog'):
     """The config fields that the melt viscosity reads."""
-    return SimpleNamespace(
-        interior_energetics=SimpleNamespace(melt_viscosity=mode, melt_log10visc=log10visc)
-    )
+    fields = {'module': module, 'melt_viscosity': mode, 'melt_log10visc': log10visc}
+    return SimpleNamespace(interior_energetics=SimpleNamespace(**fields))
 
 
 @pytest.mark.parametrize('log10visc', [-6.0, -1.7, 2, 30.0])
@@ -50,10 +49,24 @@ def test_the_law_takes_kelvin_and_pascal():
     assert np.all(np.abs(bar[2:] / expected[2:] - 1.0) > 0.1)
 
 
-@pytest.mark.parametrize('state', [(math.nan, 0.0), (2000.0, math.nan), ([2e3, math.nan], 0.0)])
+@pytest.mark.parametrize(
+    'state',
+    [
+        (math.nan, 0.0),
+        (2000.0, math.nan),
+        ([2e3, math.nan], 0.0),
+        (0.0, 0.0),
+        (-500.0, 0.0),
+        (math.inf, 0.0),
+        ([2e3, 0.0], [0.0, 1e9]),
+        (2000.0, math.inf),
+        (2000.0, -math.inf),
+    ],
+)
 def test_a_state_without_a_viscosity_stops_the_run(state):
-    """A NaN in the temperature or the pressure gives no viscosity, so the call raises with the
-    state in its message; the same call with finite numbers passes."""
+    """A temperature that is not finite and above 0 K, or a pressure that is not finite, gives no
+    viscosity, so the call raises with the state in its message; finite numbers pass. The law
+    itself holds its value below 1400 K, so 0 K, an array that nobody filled, would pass it."""
     with pytest.raises(RuntimeError, match='no viscosity'):
         melt_viscosity(_config('mgsio3'), *map(np.asarray, state))
     assert melt_viscosity(_config('mgsio3'), np.asarray(2e3), np.asarray(0.0)) > 0.0
@@ -89,5 +102,27 @@ def test_the_mean_over_the_melt_is_geometric_and_weighted_by_its_mass():
     mean = mean_melt_viscosity(config, T, P, np.array([1.0, 3.0, 0.0]))
     assert mean == pytest.approx((0.17920 * 0.021152**3) ** 0.25, rel=1e-4)
     assert abs(mean - 0.0607) > 0.02
-    # A mantle without melt has no such mean and keeps the constant
-    assert mean_melt_viscosity(config, T, P, np.zeros(3)) == 10.0
+
+
+@pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
+def test_the_mean_without_melt_or_without_a_mantle_profile_is_the_constant(mode):
+    """A mantle without melt has no mean, and only Aragog has a temperature and a pressure for
+    each cell, so both cases keep 10**melt_log10visc, to the last bit."""
+    T, P, melt = np.array([2000.0, 2500.0]), np.zeros(2), np.array([1.0, 3.0])
+    solid = mean_melt_viscosity(_config(mode, 1.3), T, P, np.zeros(2))
+    dummy = mean_melt_viscosity(_config(mode, 1.3, module='dummy'), T, P, melt)
+    assert (solid, dummy) == (10.0**1.3, 10.0**1.3)
+    aragog = mean_melt_viscosity(_config(mode, 1.3), T, P, melt)
+    assert (aragog == 10.0**1.3) is (mode == 'constant')
+
+
+@pytest.mark.parametrize(
+    'melt', [[1.0, math.nan], [math.nan] * 2, [math.inf, 1.0], [1.0, -1.0], [1.0, -0.99]]
+)
+def test_a_melt_mass_that_is_no_mass_stops_the_run(melt):
+    """A melt mass that is negative or not finite raises; as a weight it would give a NaN, or a
+    mean far outside the viscosities of the cells."""
+    T, P = np.array([2000.0, 2500.0]), np.zeros(2)
+    with pytest.raises(RuntimeError, match='melt mass'):
+        mean_melt_viscosity(_config('mgsio3'), T, P, np.array(melt))
+    assert 0.02 < mean_melt_viscosity(_config('mgsio3'), T, P, np.array([1.0, 0.0])) < 0.2

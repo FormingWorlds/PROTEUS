@@ -48,6 +48,7 @@ def _make_config(*, heat_radiogenic: bool = False, heat_tidal: bool = False):
     config.interior_energetics.rfront_wid = 0.15
     config.interior_energetics.solid_log10visc = 22.0
     config.interior_energetics.melt_log10visc = 2.0
+    config.interior_energetics.melt_viscosity = 'constant'
     config.interior_energetics.grain_size = 0.1
     config.interior_energetics.solid_cond = 4.0
     config.interior_energetics.melt_cond = 4.0

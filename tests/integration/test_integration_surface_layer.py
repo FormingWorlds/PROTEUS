@@ -13,6 +13,7 @@ from helpers import PROTEUS_ROOT
 from scipy.constants import Stefan_Boltzmann
 
 from proteus import Proteus
+from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
@@ -77,7 +78,8 @@ def test_the_layer_of_each_row_follows_the_heat_loss_of_the_row_before(tmp_path)
 def test_the_layer_of_each_row_takes_the_law_at_its_magma_temperature(tmp_path):
     """With melt_viscosity = 'mgsio3' the thickness of each row gives back the viscosity of the
     law at T_magma and P_surf of the row. The magma cools, so the melt gets stiffer from the
-    first row to the last, and no row has the 0.1 Pa s of the constant."""
+    first row to the last, and no row has the 0.1 Pa s of the constant. A resume with the
+    constant stops."""
     from aragog.rheology_melt import log10_melt_viscosity
 
     rows = _leg(tmp_path / 'law', 14, resume=False, melt_viscosity='mgsio3')
@@ -87,6 +89,8 @@ def test_the_layer_of_each_row_takes_the_law_at_its_magma_temperature(tmp_path):
     d = rows['boundary_layer_thickness'].to_numpy()
     eta = d**4 * rows['gravity'].to_numpy() * before / scale  # Pa s
     law = 10.0 ** log10_melt_viscosity(rows['T_magma'].to_numpy(), rows['P_surf'] * 1e5)
-    np.testing.assert_allclose(eta[1:], law[1:], rtol=1e-6)
+    np.testing.assert_allclose(eta, law, rtol=1e-6)
     assert rows['T_magma'].iloc[-1] < rows['T_magma'].iloc[1] and eta[-1] > 1.1 * eta[1]
     assert np.all(np.abs(eta / 0.1 - 1.0) > 0.1)
+    with pytest.raises(ResumeSeparationLawError, match='melt_viscosity'):
+        _leg(tmp_path / 'law', 24, resume=True)

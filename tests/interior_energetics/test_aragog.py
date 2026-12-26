@@ -108,6 +108,7 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.adams_williamson_rhos = 4078.95095544
     config.interior_energetics.adiabatic_bulk_modulus = 260e9
     config.interior_energetics.melt_log10visc = 2.0
+    config.interior_energetics.melt_viscosity = 'constant'
     config.interior_energetics.solid_log10visc = 22.0
     config.interior_energetics.melt_cond = 4.0
     config.interior_energetics.solid_cond = 4.0
@@ -830,6 +831,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.spider.matprop_smooth_width = 0.017
     ie.aragog.separation_viscosity, ie.aragog.separation_buoyancy = 'melt', 'solid'
     ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
+    ie.melt_viscosity = 'mgsio3'
     ie.solid_cond, ie.melt_cond = 4.3, 2.9
     ie.trans_conduction, ie.trans_convection = False, False
     ie.trans_grav_sep, ie.trans_mixing = True, True
@@ -896,6 +898,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'cubic_hermite',
         0.0,
     )
+    assert (mixed.melt_viscosity, jax_params.melt_viscosity) == ('mgsio3', 'mgsio3')
     assert solid.rheology.enabled and jax_params.rheology.enabled
     # Set from a builder constant, or left at the Aragog default (PROTEUS has no such field).
     assert (jax_params.bottom_up_grav_sep, jax_params.phase_smoothing_width) == (True, 0.01)
@@ -912,6 +915,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'kappah_floor',
     }
     compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
+    compared |= {'melt_viscosity'}
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
     handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
