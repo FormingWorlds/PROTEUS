@@ -627,11 +627,13 @@ def test_a_planet_that_gains_heat_keeps_the_layer_of_the_smallest_heat_loss(dirs
 
 @pytest.mark.physics_invariant
 def test_skin_step_takes_the_heat_loss_of_the_row_and_the_melt_viscosity(caplog):
-    """The skin step writes the law at the F_atm and the gravity of the row, over any interior
-    value, with the skin state for every reader; surface_k is written as it is."""
+    """The skin step writes the law at the F_atm of the row, not at its F_int, and at its
+    gravity. It replaces a thickness that the row holds, writes surface_k as it is, and gives
+    every reader the skin state."""
     config = _convection_config(surface_k=3.7)
     row = _hf_row()
-    row.update(F_atm=3.0e4, gravity=23.0, T_magma=2500.0, boundary_layer_thickness=40.0)
+    row.update(F_atm=3.0e4, F_int=9.0e4, gravity=23.0, T_magma=2500.0)
+    row['boundary_layer_thickness'] = 40.0
     with caplog.at_level(logging.INFO, logger='fwl.proteus.atmos_clim.surface_skin'):
         assert update_surface_skin(config, row) == 'skin'
     d = _thickness(flux=3.0e4, gravity=23.0, conductivity=3.7)
@@ -722,7 +724,7 @@ WRONG_SIGNS = {
         *({'viscosity': x} for x in (math.nan, math.inf, 0.0, -0.1)),
         *({'gravity': x} for x in (math.nan, 0.0, -9.81)),
         {'conductivity': -2.0},
-        {'density': -2400.0},
+        *({'density': x} for x in (1e-200, -2400.0)),  # 1e-200 squared is 0
         *map(dict, combinations(WRONG_SIGNS.items(), 2)),
     ],
     ids=str,
