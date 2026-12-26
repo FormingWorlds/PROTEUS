@@ -617,7 +617,7 @@ def test_from_o_budget_solve_gets_the_same_fixed_seed():
     ],
 )
 def test_each_solve_path_sets_the_iw_buffer_and_melt_oxygen(source, solver, tmp_path):
-    """Both solves use the PROTEUS IW buffer and exclude oxygen from the silicate."""
+    """Both solves use the PROTEUS IW buffer and the full gas and melt oxygen sum."""
     config = _cold_start_config()
     config.planet.fO2_source = source
     with (
