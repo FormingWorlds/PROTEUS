@@ -722,11 +722,7 @@ def run_lid_seal_step(
     on a remelt.
     """
     from proteus.outgas.compaction import BRANCH_REMELT
-    from proteus.outgas.wrapper import (
-        check_ic_oxygen_budget,
-        run_crystallized,
-        run_outgassing_and_vapourisation,
-    )
+    from proteus.outgas.wrapper import run_crystallized, run_outgassing_and_vapourisation
 
     seal = config.outgas.lid_seal
     reset_step_columns(hf_row)
@@ -757,7 +753,6 @@ def run_lid_seal_step(
         assert_sealed_row(hf_row)
     else:
         run_outgassing_and_vapourisation(dirs, config, hf_row, first_iter)
-        check_ic_oxygen_budget(config, hf_row)
         if (
             not (init_stage or impact)
             and delta >= seal.delta_close

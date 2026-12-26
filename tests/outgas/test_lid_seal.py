@@ -501,10 +501,7 @@ def test_leak_of_an_extended_atmosphere_equals_that_under_a_weaker_gravity(facto
 def _step(row, interior, sealed, *, init_stage=False, trap_mode='none', hf_all=None, **seal):
     cfg = _config(**seal)
     cfg.outgas.trap_mode = trap_mode
-    with (
-        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation') as solve,
-        patch('proteus.outgas.wrapper.check_ic_oxygen_budget'),
-    ):
+    with patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation') as solve:
         state = run_lid_seal_step(
             {},
             cfg,
@@ -535,34 +532,6 @@ def test_step_closes_after_the_solve_and_not_in_the_init_stage():
     assert _step(row, interior, False, delta_close=0.3)[0] is False
     assert row['seal_delta'] == row['lid_delta'] and row['seal_phi_top'] == interior.phi[-1]
     assert row['seal_path'] == 0.0  # an open step names no path
-
-
-def test_an_open_step_checks_the_oxygen_budget_and_a_held_step_does_not():
-    """The open step runs the oxygen budget check after its solve, once; a held
-    step has no solve and does not run it."""
-    cfg, interior = _config(delta_close=0.3), _interior([0.6, 0.2])
-    rows = {False: {**_row(), 'lid_weight': 1.0, 'lid_delta': 0.1}}
-    rows[True] = {**_sealed_row(), 'lid_weight': 1.0, 'lid_delta': 0.5, 'esc_rate_total': 0.0}
-    for sealed, row in rows.items():
-        with (
-            patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation'),
-            patch('proteus.outgas.wrapper.check_ic_oxygen_budget') as check,
-        ):
-            run_lid_seal_step(
-                {},
-                cfg,
-                row,
-                interior,
-                sealed,
-                hf_all=None,
-                first_iter=False,
-                init_stage=False,
-                dt=10.0,
-            )
-        assert row['seal_active'] == float(sealed)
-        assert check.call_count == (0 if sealed else 1), sealed
-        if not sealed:
-            assert check.call_args.args == (cfg, row)
 
 
 @pytest.mark.parametrize(

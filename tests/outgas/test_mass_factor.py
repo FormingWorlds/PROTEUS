@@ -69,6 +69,7 @@ def _row(**over):
     row |= {'H2O_bar': 300.0, 'CO2_bar': 100.0, 'H2O_vmr': 0.75, 'CO2_vmr': 0.25}
     row |= {'P_surf': 400.0, 'P_vol': 400.0, 'P_vap': 0.0, 'atm_kg_per_mol': 0.0245}
     row |= {'R_int': R_INT, 'gravity': GRAVITY, 'O_kg_seed': 3.0e21}
+    row |= {'atm_mass_passes': 0.0, 'atm_mass_unsettled': 0.0}
     row |= {'atm_mass_factor': 1.0, 'atm_extended': 0.0, 'atm_mass_factor_used': 1.0} | over
     mass = row['P_surf'] * 1e5 * 4.0 * math.pi * row['R_int'] ** 2 / gas_gravity(row)
     moles = mass / row['atm_kg_per_mol']
@@ -121,7 +122,7 @@ def test_a_row_without_the_columns_reads_as_a_flat_layer():
     before = dict(row)
     assert gas_gravity(row) == pytest.approx(GRAVITY, rel=1e-15)
     update_mass_factor(_config(), row, initial=True)
-    assert row == before | {'atm_mass_factor_used': 1.0}
+    assert row == pytest.approx(before | {'atm_mass_factor_used': 1.0}, rel=1e-14)
 
 
 @pytest.mark.physics_invariant
@@ -369,12 +370,13 @@ def test_flag_that_goes_on_in_a_pass_gives_the_flat_mass(
     def solve_pass():
         update_mass_factor(_config(), row, initial=False, weight=PASS_WEIGHT)
         _solve_column(row, lam, kappa, cold)
+        return True
 
-    settle_mass_factor(_config(), row, SimpleNamespace(converged=True), solve_pass)
+    passes = settle_mass_factor(_config(), row, solve_pass)
     assert (row['atm_extended'], row['atm_mass_unsettled']) == (1.0, 0.0)
     assert row['atm_mass_factor_used'] == pytest.approx(1.0, rel=1e-14)
     assert row['P_surf'] == pytest.approx(p_flat, rel=1e-12)
-    assert 2.0 <= row['atm_mass_passes'] <= 6.0
+    assert 2 <= passes == row['atm_mass_passes'] <= 6
 
 
 @pytest.mark.physics_invariant
@@ -474,34 +476,32 @@ def test_resumed_run_takes_the_factor_of_the_last_row(tmp_path, stored):
 
 
 class _Shell:
-    """Planet whose column has the factor ``c0 (P / P0)**k``, with a fixed gas mass."""
+    """Planet whose column has the factor ``c0 (P / P0)**k``, with a fixed gas mass. The column
+    of pass ``fails`` does not converge."""
 
-    def __init__(self, c0, k, flagged=(), fails=(), **over):
-        self.c0, self.k, self.flagged, self.fails = c0, k, flagged, fails
-        self.row, self.config, self.passes = _row(**over), _config(), 0
-        self.atmos = SimpleNamespace(converged=True, _atm='first', levels_stale_iters=0)
+    def __init__(self, c0, k, fails=None, **over):
+        self.c0, self.k, self.fails, self.passes = c0, k, fails, 0
+        self.row, self.config = _row(**over), _config()
         self.p0 = self.row['P_surf'] * self.row['atm_mass_factor_used']
         self.column()
 
     def column(self):
-        """Solve a column; ``fails`` and ``flagged`` list the passes with such a column."""
-        self.atmos.converged = self.passes not in self.fails
-        self.atmos._atm = f'column {self.passes}'
-        self.atmos.levels_stale_iters = 0 if self.atmos.converged else 1
-        self.row['T_surf'] = 2000.0 + self.passes
-        if self.atmos.converged:
-            self.row['atm_mass_factor'] = self.c0 * (self.row['P_surf'] / self.p0) ** self.k
-            self.row['atm_extended'] = float(self.passes in self.flagged)
+        """Solve a column."""
+        self.row['atm_mass_factor'] = self.c0 * (self.row['P_surf'] / self.p0) ** self.k
 
     def solve_pass(self):
         """Move the pressures to the new factor, as an outgassing at fixed masses does."""
         self.passes += 1
+        if self.passes == self.fails:
+            return False
         update_mass_factor(self.config, self.row, initial=False, weight=PASS_WEIGHT)
         self.column()
+        return True
 
     def settle(self):
         """Run the passes of the row and return its gas mass over that of its column, less 1."""
-        settle_mass_factor(self.config, self.row, self.atmos, self.solve_pass)
+        kept = settle_mass_factor(self.config, self.row, self.solve_pass)
+        assert kept == self.row['atm_mass_passes'] == self.passes - (self.fails is not None)
         assert self.row['P_surf'] * self.row['atm_mass_factor_used'] == pytest.approx(
             self.p0, rel=1e-12
         )
@@ -521,7 +521,7 @@ def test_gas_mass_of_a_row_fits_its_own_column(c0, k, used):
     before = abs(math.log(planet.row['atm_mass_factor'] / used))
     assert abs(planet.settle()) <= MASS_TOL
     assert planet.row['atm_mass_unsettled'] == 0.0
-    assert planet.row['atm_mass_passes'] == planet.passes <= 5
+    assert planet.passes <= 5
     # A pass leaves at most 31 % of the difference (k = -0.1), so few passes are enough
     needed = math.log(max(before / 3.9e-3, 1.0)) / math.log(1.0 / 0.31)
     assert planet.passes <= math.ceil(needed)
@@ -545,31 +545,23 @@ def test_row_that_does_not_settle_gets_the_flag(caplog):
 @pytest.mark.parametrize(
     'factor, failed, unsettled', [(1.64, 1, 1.0), (1.64, 2, 1.0), (1.08, 3, 0.0)]
 )
-def test_column_that_fails_in_a_pass_leaves_the_last_good_one(
-    factor, failed, unsettled, caplog
-):
-    """The row and the records of the solver go back to the last converged column, the gas mass
-    stays the one of its pressures, and no further pass starts. The live column stays: AGNI can
-    have replaced it. The flag says whether that column is within 0.5 %."""
-    planet = _Shell(factor, 0.0, fails=(failed,))
+def test_column_that_fails_ends_the_passes(factor, failed, unsettled, caplog):
+    """No further pass starts after a column that does not converge, and that pass does not
+    count. The flag says whether the column before it is within 0.5 %."""
+    planet = _Shell(factor, 0.0, fails=failed)
     with caplog.at_level(logging.WARNING):
         error = planet.settle()
     assert planet.passes == failed
-    assert planet.row['atm_mass_passes'] == failed - 1
-    assert planet.row['T_surf'] == 2000.0 + failed - 1
-    assert planet.atmos.converged and planet.atmos.levels_stale_iters == 0
-    assert planet.atmos._atm == f'column {failed}'
     assert error == pytest.approx(factor ** -((1.0 - PASS_WEIGHT) ** (failed - 1)) - 1.0)
     assert planet.row['atm_mass_unsettled'] == unsettled == float(abs(error) > MASS_TOL)
     assert 'did not converge' in caplog.text
 
 
 @pytest.mark.physics_invariant
-def test_row_in_which_the_flag_goes_off_gets_the_shell_mass():
-    """An extended column counts as a flat layer. The row in which its flag goes off takes the
-    mass of the shell itself, not in the row after."""
-    planet = _Shell(1.8, 0.05, atm_extended=1.0)
-    assert planet.row['atm_mass_factor_used'] == 1.0
+def test_row_after_an_extended_one_gets_the_shell_mass():
+    """An extended column counts as a flat layer. The row whose own column needs no flag
+    starts from the flat mass and takes the mass of the shell itself, not in the row after."""
+    planet = _Shell(1.8, 0.05, atm_mass_factor_used=1.0)
     assert abs(planet.settle()) <= MASS_TOL
     assert planet.row['atm_mass_factor_used'] == pytest.approx(1.75, abs=0.05)
     assert planet.row['P_surf'] == pytest.approx(400.0 / 1.75, rel=0.03)
@@ -588,7 +580,7 @@ def test_row_without_a_difference_makes_no_pass(config, over):
     """Flat-layer runs and a planet without gas solve 1 column only."""
     row = _row(atm_mass_factor=1.9) | over
     before, solves = dict(row), []
-    settle_mass_factor(config, row, SimpleNamespace(converged=True), lambda: solves.append(1))
+    assert settle_mass_factor(config, row, lambda: solves.append(1)) == 0
     assert not solves
     assert row == before | {'atm_mass_passes': 0.0, 'atm_mass_unsettled': 0.0}
 
@@ -609,6 +601,6 @@ def test_lost_atmosphere_takes_the_factor_1():
     like the factor of the column, and not a number that belongs to no pressure."""
     row = _row(atm_mass_factor_used=1.35)
     row |= {'P_surf': 0.0, 'P_vol': 0.0, 'M_atm': 0.0}
-    settle_mass_factor(_config(), row, SimpleNamespace(converged=True), lambda: None)
+    settle_mass_factor(_config(), row, lambda: False)
     assert row['atm_mass_factor_used'] == 1.0
     assert row['atm_mass_passes'] == row['atm_mass_unsettled'] == 0.0

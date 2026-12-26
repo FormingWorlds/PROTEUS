@@ -1345,11 +1345,11 @@ def GetHelpfileKeys():
         'P_vap',            # rock vapour surface pressure [bar]
         'P_vol',            # volatiles surface pressure [bar]
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
-        'atm_extended',     # 1 when the gas mass of the last converged AGNI column depends on where it ends, here or at the pressures without this flag [1]
-        'atm_mass_factor',  # gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity, P_surf in Pa [1]
-        'atm_mass_factor_used',  # mass factor in the pressures of this row, within 0.5 % of atm_mass_factor unless atm_mass_unsettled or atm_extended is 1 [1]
-        'atm_mass_passes',  # repeats of the outgassing and the AGNI column in this row [1]
-        'atm_mass_unsettled',  # 1 when the gas mass of this row is more than 0.5 % off the shell of its column [1]
+        'atm_extended',     # 1 when the gas mass of the last usable AGNI column depends on where it ends, here or at the pressures without this flag [1]
+        'atm_mass_factor',  # gas mass of the last usable AGNI column over the flat mass 4 pi R_int^2 P_surf/gravity, P_surf in Pa [1]
+        'atm_mass_factor_used',  # factor c between gas mass and pressure in this row, M_atm = 4 pi R_int^2 c P_surf/gravity; 1 for a flat layer [1]
+        'atm_mass_passes',  # repeats of the outgassing and the AGNI column in this row that converged [1]
+        'atm_mass_unsettled',  # 1 when the gas mass of this row is more than 0.5 % off the shell that its column needs [1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
         # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K

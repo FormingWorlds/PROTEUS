@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Callable
 from proteus.utils.constants import gas_list
 
 if TYPE_CHECKING:
-    from proteus.atmos_clim.common import Atmos_t
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -26,7 +25,7 @@ log = logging.getLogger('fwl.' + __name__)
 MASS_TOL = 5e-3
 # A row makes a pass above this difference, below MASS_TOL to leave room for the integral of c
 _PASS_ABOVE = 0.8 * MASS_TOL
-_MAX_PASSES = 5
+_MAX_PASSES = 5  # and 1 more to the flat layer when the last column gets the flag
 # Share of the change of ln(c) that a pass takes. The column answers the new pressure and moves
 # ln(c) back by k times that share; for k from 0 to 0.6 a pass leaves at most 23 %.
 PASS_WEIGHT = 0.77
@@ -77,11 +76,12 @@ def column_factor(config: Config, hf_row: dict) -> float:
 def update_mass_factor(
     config: Config, hf_row: dict, *, initial: bool, weight: float = 1.0
 ) -> None:
-    """Take the mass factor of the last column and move the pressures of the row onto it.
+    """Take the mass factor of the last column and put the pressures of the row onto it.
 
-    Called before each outgassing solve. The gas masses stay as they are and every
-    pressure [bar] changes by the ratio of the old to the new factor. This keeps an atmosphere
-    in balance that no solve updates in this step (a frozen mantle, a sealed crust).
+    Called before each outgassing solve. The gas masses stay as they are, and every
+    pressure [bar] changes by the ratio that gives ``P_surf = M_atm g / (4 pi R_int^2 c)`` with
+    the present gravity and radius. This keeps an atmosphere in balance that no solve updates in
+    this step (a frozen mantle, a sealed crust). A run with a flat layer keeps its pressures.
 
     Parameters
     ----------
@@ -93,29 +93,33 @@ def update_mass_factor(
         Whether the run is in its init stage. A new factor then clears ``O_kg_seed``: the
         oxygen budget is seeded again, and the run starts at the configured fO2.
     weight : float
-        Share of the change of ln(c) that the row takes [1].
+        Share of the change of ln(c) that the row takes [1]. The step to the flat layer of an
+        extended atmosphere is always whole.
     """
     old = _valid_factor(hf_row.get('atm_mass_factor_used', 0.0))
     new = column_factor(config, hf_row)
-    if weight != 1.0:
+    if weight != 1.0 and hf_row['atm_extended'] == 0.0:
         new = old * (new / old) ** weight
+    flat = bool(flat_layer_reason(config))
     # After the init stage each row of this version holds a factor
-    older_row = not (initial or hf_row.get('atm_mass_factor_used'))
-    if older_row and not flat_layer_reason(config):
+    if not (flat or initial or hf_row.get('atm_mass_factor_used')):
         log.warning(
             'The resumed run took the gas mass of a flat layer. It goes on with the shell of '
             'the AGNI column, which can change the pressure; outgas.spherical_mass = false keeps '
             'the flat layer.'
         )
     hf_row['atm_mass_factor_used'] = new
-    if new == old:
+    if initial and new != old:
+        hf_row['O_kg_seed'] = 0.0
+    ratio = old / new
+    if not flat and hf_row.get('P_surf', 0.0) > 0.0 and hf_row.get('M_atm', 0.0) > 0.0:
+        ratio = _pressure_of_the_gas(hf_row) / hf_row['P_surf']
+    if ratio == 1.0:
         return
     for key in ('P_surf', 'P_vol', 'P_vap'):
-        hf_row[key] = float(hf_row.get(key, 0.0)) * old / new
+        hf_row[key] = float(hf_row.get(key, 0.0)) * ratio
     for s in gas_list:
-        hf_row[f'{s}_bar'] = float(hf_row.get(f'{s}_bar', 0.0)) * old / new
-    if initial:
-        hf_row['O_kg_seed'] = 0.0
+        hf_row[f'{s}_bar'] = float(hf_row.get(f'{s}_bar', 0.0)) * ratio
 
 
 def gas_gravity(hf_row: dict) -> float:
@@ -126,52 +130,63 @@ def gas_gravity(hf_row: dict) -> float:
     return float(hf_row['gravity']) / _valid_factor(hf_row.get('atm_mass_factor_used', 0.0))
 
 
+def _pressure_of_the_gas(hf_row: dict) -> float:
+    """Surface pressure [bar] under the gas mass of the row, ``M_atm`` [kg]."""
+    area = 4.0 * math.pi * float(hf_row['R_int']) ** 2
+    return float(hf_row['M_atm']) * gas_gravity(hf_row) / area * 1e-5
+
+
 def _mass_error(config: Config, hf_row: dict) -> float:
-    """Gas mass of the row over that of the shell of its column, minus 1 [1]; 0 without gas."""
-    if not hf_row['P_surf'] > 0.0:
+    """Gas mass of the row over that of the shell of its column, minus 1 [1].
+
+    0 without gas and in a run with a flat layer.
+    """
+    if flat_layer_reason(config) or not hf_row['P_surf'] > 0.0:
         return 0.0
-    return hf_row['atm_mass_factor_used'] / column_factor(config, hf_row) - 1.0
+    pressure = _pressure_of_the_gas(hf_row) * hf_row['atm_mass_factor_used']  # at a factor of 1
+    return pressure / (hf_row['P_surf'] * column_factor(config, hf_row)) - 1.0
 
 
-def settle_mass_factor(
-    config: Config, hf_row: dict, atmos_o: Atmos_t, solve_pass: Callable[[], None]
-) -> None:
+def settle_mass_factor(config: Config, hf_row: dict, solve_pass: Callable[[], bool]) -> int:
     """Repeat the outgassing and the AGNI column until the gas mass fits the column.
 
-    Called after the first column of a row. A column that does not converge in a pass is
-    dropped: the row goes back to its last converged column and makes no more passes. A row
-    that ends more than ``MASS_TOL`` off gets the flag ``atm_mass_unsettled`` and a warning.
+    Called after the first column of a row. A pass whose column does not converge ends the
+    passes. A row that ends more than ``MASS_TOL`` off gets the flag ``atm_mass_unsettled`` and
+    a warning.
 
     Parameters
     ----------
     config : Config
         Configuration object.
     hf_row : dict
-        Helpfile row of this iteration; gets ``atm_mass_passes`` and ``atm_mass_unsettled``.
-    atmos_o : Atmos_t
-        Atmosphere object; its records of the last solve go back with the row.
+        Helpfile row of this iteration. Gets ``atm_mass_unsettled``; the passes are added to
+        ``atm_mass_passes``, so row 0 counts those of both of its starts.
     solve_pass : callable
-        Takes ``PASS_WEIGHT`` of the change of the factor and solves the gas and the column.
+        Takes ``PASS_WEIGHT`` of the change of the factor, solves the gas and the column and
+        returns True. When the column does not converge, it puts the row back and returns False.
+
+    Returns
+    -------
+    int
+        Number of passes that the row keeps.
     """
-    hf_row['atm_mass_passes'] = 0.0
-    while (
-        abs(_mass_error(config, hf_row)) > _PASS_ABOVE
-        and hf_row['atm_mass_passes'] < _MAX_PASSES
+    if not hf_row['P_surf'] > 0.0:
+        hf_row['atm_mass_factor_used'] = 1.0  # the factor of a column without gas
+    passes = 0
+    while abs(_mass_error(config, hf_row)) > _PASS_ABOVE and (
+        passes < _MAX_PASSES + (hf_row['atm_extended'] != 0.0)
     ):
-        row, records = dict(hf_row), {k: v for k, v in vars(atmos_o).items() if k != '_atm'}
-        solve_pass()
-        if not atmos_o.converged:
+        if not solve_pass():
             log.warning('The column of a pass did not converge; the row keeps the one before')
-            hf_row.clear()
-            hf_row.update(row)
-            vars(atmos_o).update(records)
             break
-        hf_row['atm_mass_passes'] += 1.0
+        passes += 1
     error = _mass_error(config, hf_row)
+    hf_row['atm_mass_passes'] += passes
     hf_row['atm_mass_unsettled'] = float(abs(error) > MASS_TOL)
     if hf_row['atm_mass_unsettled']:
         log.warning(
             'The gas mass is %+.2f %% off the shell of the AGNI column after %d passes',
             100.0 * error,
-            hf_row['atm_mass_passes'],
+            passes,
         )
+    return passes

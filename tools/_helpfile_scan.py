@@ -204,7 +204,7 @@ SUPPRESSED_DYNAMIC_WRITES = {
     # hf_row.clear(); hf_row.update(start) restores the start row after a failed reference seed.
     ('outgas/fo2_start.py', 'seed_call'),
     # hf_row.clear(); hf_row.update(row) goes back to the last converged column of the row.
-    ('outgas/mass_factor.py', 'settle_mass_factor'),
+    ('proteus.py', '_repeat_gas_and_column'),
 }
 
 # Producers that assemble their key through a local variable the visitor

@@ -4121,14 +4121,14 @@ def _expected_pass(struct, n, last):
         'calc_target_elemental_inventories'
         if init
         else '_check_crystallization check_desiccation',
-        'run_outgassing_and_vapourisation check_ic_oxygen_budget',
+        'run_outgassing_and_vapourisation',
         'equilibrate_dummy_structure rescale_mantle_split refresh_mass_dependent_orbit'
         if dummy_init
         else '',
         'update_planet_mass',
         'check_planet_mass' if dummy_init else '',
         'assert_mass_conservation assert_surface_pressure_consistency warn_dry_gravity',
-        'update_surface_skin run_atmosphere _check_atmosphere_deadlock',
+        'update_surface_skin run_atmosphere _check_atmosphere_deadlock check_ic_oxygen_budget',
         '_end_init_stage_if_due assert_gravity_follows_mass',
         'CreateHelpfileFromDict' if first else 'ExtendHelpfile',
         'check_fo2_warnings',
@@ -4434,57 +4434,179 @@ def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
 
 
 @pytest.mark.parametrize(
-    'state, gas_solves',
+    'state, solve',
     [
-        ({}, 1),
-        ({'init_stage': True}, 1),
-        ({'desiccated': True}, 0),
-        ({'crystallized': True}, 0),
-        ({'lid_sealed': True, 'init_stage': True}, 0),
+        ({}, 'gas'),
+        ({'init_stage': True}, 'gas'),
+        ({'desiccated': True, 'crystallized': True, 'lid_sealed': True}, 'no_gas'),
+        ({'crystallized': True}, 'frozen'),
+        ({'lid_sealed': True}, 'sealed'),
+        ({'lid_sealed': False}, 'sealed'),
     ],
-    ids=['magma-ocean', 'init-stage', 'no-gas', 'frozen', 'sealed-lid'],
+    ids=['magma-ocean', 'init-stage', 'no-gas', 'frozen', 'sealed-lid', 'open-lid'],
 )
-@pytest.mark.parametrize('write, converged', [(True, True), (True, False), (False, True)])
-def test_pass_solves_the_gas_only_when_the_mantle_exchanges_it(
-    state, gas_solves, write, converged
-):
-    """A pass takes a part of the new factor, solves the gas unless the mantle holds it back,
-    closes the planet mass and solves the column under the stellar spectrum of the row. Only a
-    converged column of a snapshot row is written, and only the init stage sets the targets."""
+def test_outgassing_of_a_row_takes_the_path_of_its_mantle(state, solve):
+    """The outgassing takes its share of the new mass factor, runs the solve that belongs to the
+    mantle, and closes the planet mass. Only the init stage sets the targets, and only later
+    rows look for a frozen or a dry planet. The seal step gives the state of the lid."""
+    from types import SimpleNamespace
+
+    from proteus.proteus import Proteus
+
+    calls = MagicMock()
+    calls.seed_due.return_value = due = object()
+    calls.sealed.return_value = lid = object()
+    calls.dry.return_value = False
+    calls.seal_enabled.return_value = 'lid_sealed' in state
+    flags = {'init_stage': False, 'desiccated': False, 'crystallized': False}
+    p = SimpleNamespace(
+        **(flags | {'lid_sealed': False} | state),
+        config=object(),
+        directories={},
+        hf_row={},
+        hf_all=object(),
+        interior_o=SimpleNamespace(dt=10.0),
+        _check_crystallization=calls.check_frozen,
+        _close_outgassing=calls.close,
+    )
+    init, was_sealed = p.init_stage, p.lid_sealed
+    with (
+        patch('proteus.outgas.mass_factor.update_mass_factor', calls.factor),
+        patch('proteus.outgas.fo2_start.seed_due', calls.seed_due),
+        patch('proteus.outgas.lid_seal.seal_enabled', calls.seal_enabled),
+        patch('proteus.outgas.lid_seal.run_lid_seal_step', calls.sealed),
+        patch('proteus.outgas.wrapper.calc_target_elemental_inventories', calls.targets),
+        patch('proteus.outgas.wrapper.check_desiccation', calls.dry),
+        patch('proteus.outgas.wrapper.run_crystallized', calls.frozen),
+        patch('proteus.outgas.wrapper.run_desiccated', calls.no_gas),
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', calls.gas),
+    ):
+        Proteus._run_outgassing(p, weight=0.5)
+    row, config = p.hf_row, p.config
+    expected = [call.factor(config, row, initial=init, weight=0.5), call.seed_due(config, row)]
+    if init:
+        expected += [call.targets({}, config, row)]
+    else:
+        expected += [call.check_frozen()] + [call.dry(config, row)] * (solve != 'no_gas')
+    expected += {
+        'gas': [call.gas({}, config, row, init)],
+        'no_gas': [call.no_gas({}, config, row, init)],
+        'frozen': [call.frozen(config, row, 10.0)],
+        'sealed': [
+            call.sealed(
+                {},
+                config,
+                row,
+                p.interior_o,
+                was_sealed,
+                hf_all=p.hf_all,
+                first_iter=init,
+                init_stage=init,
+                dt=10.0,
+            )
+        ],
+    }[solve] + [call.close(due)]
+    assert [c for c in calls.mock_calls if c[0] != 'seal_enabled'] == expected
+    assert row == {'outgas_called': 0.0}
+    assert p.lid_sealed is {'sealed': lid, 'no_gas': False}.get(solve, was_sealed)
+
+
+@pytest.mark.parametrize('converged', [True, False])
+def test_pass_starts_from_the_row_before_the_outgassing(converged):
+    """A pass keeps the factor and the surface temperature of the last column and takes all else
+    from the row and the lid before the outgassing. A column that does not converge leaves the
+    row, the lid and the records of the atmosphere as they were, without a new key."""
     from types import SimpleNamespace
 
     from proteus.outgas.mass_factor import PASS_WEIGHT
     from proteus.proteus import Proteus
 
-    calls = MagicMock()
-    calls.seed_due.return_value = due = object()
-    flags = {'init_stage': False, 'desiccated': False, 'crystallized': False} | state
+    given = {'atm_mass_factor': 1.6, 'atm_mass_factor_used': 1.2, 'atm_extended': 0.0}
+    given |= {'T_surf': 1900.0}
+    start = {'P_surf': 400.0, 'p_xuv': 1.0e-3} | dict.fromkeys(given, 1.0)
+    row = {'P_surf': 300.0, 'p_xuv': 1.0, 'seal_t_close': 5.0} | given
+    seen = {}
+
+    def outgassing(weight):
+        seen.update(p.hf_row, sealed=p.lid_sealed, weight=weight)
+        p.hf_row['P_surf'], p.lid_sealed = 250.0, True
+
+    def column(update_stellar_spectrum, write_data):
+        assert not (update_stellar_spectrum or write_data)
+        p.hf_row['leak'], p.atmos_o.converged = 7.0, converged
+
     p = SimpleNamespace(
-        **({'lid_sealed': False} | flags),
-        config=object(),
-        directories={},
-        hf_row={},
-        atmos_o=SimpleNamespace(converged=converged),
-        _close_outgassing=calls.close,
-        _solve_atmosphere=calls.column,
+        hf_row=dict(row),
+        lid_sealed=True,
+        init_stage=True,
+        config=SimpleNamespace(interior_struct=SimpleNamespace(module='spider')),
+        atmos_o=SimpleNamespace(converged=True),
+        _run_outgassing=outgassing,
+        _solve_atmosphere=column,
     )
+    same_row = p.hf_row
     with (
-        patch('proteus.outgas.mass_factor.update_mass_factor', calls.factor),
-        patch('proteus.outgas.fo2_start.seed_due', calls.seed_due),
-        patch('proteus.outgas.wrapper.calc_target_elemental_inventories', calls.targets),
-        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', calls.gas),
-        patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot', calls.write),
+        patch('proteus.atmos_clim.agni.keep_column', lambda atmos_o: dict(vars(atmos_o))),
+        patch(
+            'proteus.atmos_clim.agni.restore_column', lambda atmos_o, k: vars(atmos_o).update(k)
+        ),
     ):
-        Proteus._repeat_gas_and_column(p, write)
-    init = p.init_stage
-    expected = [call.factor(p.config, p.hf_row, initial=init, weight=PASS_WEIGHT)]
-    expected += [call.seed_due(p.config, p.hf_row)]
-    expected += [call.targets({}, p.config, p.hf_row)] * (gas_solves and init)
-    expected += [call.gas({}, p.config, p.hf_row, init)] * gas_solves
-    expected += [call.close(due), call.column(update_stellar_spectrum=False, write_data=False)]
-    expected += [call.write(p.atmos_o, p.config, {}, p.hf_row)] * (write and converged)
-    assert calls.mock_calls == expected
-    assert 0.0 < PASS_WEIGHT < 1.0
+        assert Proteus._repeat_gas_and_column(p, start, False) is converged
+    assert seen == start | given | {'sealed': False, 'weight': PASS_WEIGHT}
+    assert p.hf_row is same_row
+    if converged:
+        assert p.hf_row == start | given | {'P_surf': 250.0, 'leak': 7.0}
+    else:
+        assert p.hf_row == row
+        assert p.lid_sealed and p.atmos_o.converged
+
+
+@pytest.mark.parametrize('energetics, mesh', [('aragog', False), ('spider', True)])
+def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energetics, mesh):
+    """A pass of the init stage solves the dummy structure for its own gas and writes its files.
+    When its column fails, the files hold the radius of the row again, not of the pass."""
+    from types import SimpleNamespace
+
+    from proteus.interior_struct.dummy import solve_dummy_structure
+    from proteus.proteus import Proteus
+    from proteus.utils.constants import M_earth
+    from tests.interior_struct.test_dummy_mass_budget import _config
+
+    config = _config()
+    config.interior_energetics.module = energetics
+    (tmp_path / 'data').mkdir()
+    nodes = 20 if mesh else 0
+    p = SimpleNamespace(
+        hf_row={'atm_mass_factor': 1.6, 'atm_mass_factor_used': 1.2, 'atm_extended': 0.0},
+        lid_sealed=False,
+        init_stage=True,
+        config=config,
+        directories={'output': str(tmp_path)},
+        atmos_o=SimpleNamespace(converged=True),
+        _spider_mesh_nodes=lambda: nodes,
+    )
+    p.hf_row['T_surf'] = 3000.0
+    solve_dummy_structure(config, p.hf_row, str(tmp_path), nodes, mass=1.00 * M_earth)
+    files = {f.name: f.read_bytes() for f in (tmp_path / 'data').iterdir()}
+    assert ('spider_mesh.dat' in files) == mesh
+
+    def outgassing(weight):
+        solve_dummy_structure(config, p.hf_row, str(tmp_path), nodes, mass=0.99 * M_earth)
+
+    def column(**_kwargs):
+        now = {f.name: f.read_bytes() for f in (tmp_path / 'data').iterdir()}
+        assert now['zalmoxis_output.dat'] != files['zalmoxis_output.dat']
+        p.atmos_o.converged = False
+
+    p._run_outgassing, p._solve_atmosphere = outgassing, column
+    row = dict(p.hf_row)
+    with (
+        patch('proteus.atmos_clim.agni.keep_column'),
+        patch('proteus.atmos_clim.agni.restore_column'),
+    ):
+        assert not Proteus._repeat_gas_and_column(p, dict(row), False)
+    assert p.hf_row == row
+    assert {f.name: f.read_bytes() for f in (tmp_path / 'data').iterdir()} == files
 
 
 @pytest.mark.parametrize(
@@ -4504,7 +4626,8 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
 ):
     """Row 0 starts again on a new interior in its initial state, with the reference state of
     the structure updates taken from the new start, and a second call does nothing. The clock
-    goes back to 0 yr: above it, the interior step reads the previous row, which row 0 lacks."""
+    and the age of the star go back by the 1 yr of the first solve before the start loop, which
+    fits the core mass to the gas only at 0 yr."""
     from types import SimpleNamespace
 
     from proteus.proteus import Proteus
@@ -4521,6 +4644,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
             'T_magma': 3000.0,
             'Phi_global': 1.0,
             'Time': 1.0,
+            'age_star': 1.0e8 + 1.0,
         },
         interior_o=(old := SimpleNamespace(ic=2)),
         _shell_start_checked=False,
@@ -4530,6 +4654,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
     p._equilibrate_start = lambda: Proteus._equilibrate_start(p)
 
     def new_start(_dirs, _config, hf_row, _output):
+        assert (hf_row['Time'], hf_row['age_star']) == (0.0, 1.0e8)
         hf_row['T_magma'], hf_row['Phi_global'] = 3100.0, 0.9
 
     with patch(
@@ -4559,7 +4684,7 @@ def test_mass_factor_knows_the_init_stage_and_the_log_names_the_rule_once(tmp_pa
         patch.object(mass_factor, 'log_mass_rule') as rule,
     ):
         rows, _, _ = _shell_planet(tmp_path)
-    of_rows = [c.kwargs['initial'] for c in update.call_args_list if 'weight' not in c.kwargs]
+    of_rows = [c.kwargs['initial'] for c in update.call_args_list if c.kwargs['weight'] == 1.0]
     assert of_rows == [True] * 4 + [False] * 2
     assert len(update.call_args_list) == 6 + rows['atm_mass_passes'].sum()
     rule.assert_called_once()
@@ -7967,7 +8092,7 @@ def test_dummy_init_rows_seed_oxygen_anew_in_each_trial_after_a_new_mass_factor(
     p.config.planet.elements.O_mode = 'ic_chemistry'
     made, made_per_row = [], {}  # seeds made in the current row, and their count per row
 
-    def _factor(config, row, initial):
+    def _factor(config, row, initial, weight):
         made.clear()
         if p.loops['total'] in (0, 2):
             row['O_kg_seed'] = 0.0
@@ -7989,10 +8114,6 @@ def test_dummy_init_rows_seed_oxygen_anew_in_each_trial_after_a_new_mass_factor(
         patch('proteus.interior_struct.dummy.equilibrate_dummy_structure', side_effect=_trials),
         patch('proteus.outgas.mass_factor.update_mass_factor', side_effect=_factor),
         patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', side_effect=_solve),
-        patch('proteus.outgas.wrapper.calc_target_elemental_inventories'),
-        patch('proteus.interior_struct.dummy.check_planet_mass'),
-        patch('proteus.interior_struct.dummy.rescale_mantle_split'),
-        patch('proteus.orbit.wrapper.refresh_mass_dependent_orbit'),
         stop_at_loop=5,
     )
     assert p.loops['init_loops'] >= 3

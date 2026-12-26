@@ -48,6 +48,7 @@ from proteus.utils.julia_common import make_log_syncer
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from proteus.atmos_clim.common import Atmos_t
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -1059,6 +1060,33 @@ def deallocate_atmos(atmos):
     """
     jl.AGNI.atmosphere.deallocate_b(atmos)
     safe_rm(str(atmos.fastchem_work))
+
+
+# Sets the fields of the struct ``to`` to those of ``from``, all but the SOCRATES objects
+_COPY_FIELDS = """
+(from, to) -> for name in fieldnames(typeof(to))
+    in_socrates = nameof(parentmodule(fieldtype(typeof(to), name))) === :SOCRATES
+    if isdefined(from, name) && !in_socrates
+        setfield!(to, name, getfield(from, name))
+    end
+end
+"""
+
+
+def keep_column(atmos_o: Atmos_t) -> dict:
+    """Copy the last AGNI solve: the records of ``atmos_o`` and the fields of its struct."""
+    return vars(atmos_o) | {'_atm': jl.deepcopy(atmos_o._atm)}
+
+
+def restore_column(atmos_o: Atmos_t, kept: dict) -> None:
+    """Put ``atmos_o`` back to the solve that :func:`keep_column` copied.
+
+    The struct keeps its own SOCRATES objects, which each flux calculation fills anew. The copy
+    holds only their addresses, and :func:`deallocate_atmos` can have freed them since.
+    """
+    atmos = atmos_o._atm
+    jl.seval(_COPY_FIELDS)(kept['_atm'], atmos)
+    vars(atmos_o).update(kept, _atm=atmos)
 
 
 def _validate_stored_profile(p_old, t_old) -> tuple[bool, str]:

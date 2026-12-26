@@ -81,10 +81,11 @@ def shell_mass_factor(
     x = np.union1d(efolds, np.arange(0.0, efolds[-1] + _EFOLDS_ABOVE, _MAX_STEP))
     scale_height = np.interp(x, efolds, p_over_rho) / (gravity * r_int)  # at r_int, over r_int
     flat = 4.0 * np.pi * const_G * p[0] / gravity**2  # flat gas mass over the planet mass
+    inv_r_min = r_int / r_max
 
-    def gas_per_efold(x, gas, inv_r):  # nothing above r_max acts on the gas below it
-        area = np.maximum(inv_r, r_int / r_max) ** -4
-        return flat * np.exp(-x) * area / (1.0 + gas)
+    def gas_per_efold(efold, gas_below, r_ratio):
+        # Nothing above r_max acts on the gas below it
+        return flat * np.exp(-efold) * np.maximum(r_ratio, inv_r_min) ** -4 / (1.0 + gas_below)
 
     gas = np.zeros_like(x)  # gas mass below each level over the planet mass
     for _ in range(_REPEATS):
@@ -93,27 +94,32 @@ def shell_mass_factor(
         gas = cumulative_trapezoid(gas_per_efold(x, gas, inv_r), x, initial=0.0)
 
     # Room to the 2 ends of the shell in inverse radii, negative outside
-    room = np.array(
-        [(1.0 + gas) * inv_r - BOUND_SCALE_HEIGHTS * scale_height, inv_r - r_int / r_max]
-    )
-    inside = np.flatnonzero(np.all(room >= 0.0, axis=0))
-    if inside.size == 0:
+    bound_room = (1.0 + gas) * inv_r - BOUND_SCALE_HEIGHTS * scale_height
+    starts, stops = zip(_inside(bound_room), _inside(inv_r - inv_r_min))
+    enter, leave = np.maximum(*starts), np.minimum(*stops)
+    steps = np.flatnonzero(enter <= leave)
+    if steps.size == 0:
         return 1.0, np.inf
-    top = inside[-1]
-    levels = np.array([x, gas, inv_r, scale_height])
-    end = levels[:, top]
-    if top + 1 < x.size:
-        # The shell ends on the way to the next level, where the first room is used up
-        below, above = room[:, top], room[:, top + 1]
-        used_up = above < 0.0
-        part = np.min(below[used_up] / (below - above)[used_up])
-        end = end + part * (levels[:, top + 1] - end)
-    x_top, gas_top, inv_r_top, scale_height_top = end
+    top = steps[-1]  # the shell ends in this step
+    x_top, gas_top, inv_r_top, scale_height_top = (
+        a[top] + leave[top] * (a[top + 1] - a[top]) for a in (x, gas, inv_r, scale_height)
+    )
     if not 0.0 < gas_top < _MOST_GAS:  # 0 is bound at the ground only
         return 1.0, np.inf
     r_over_h = (1.0 + gas_top) * inv_r_top / scale_height_top  # dx = r/H dln(r)
     growth = r_over_h * gas_per_efold(x_top, gas_top, inv_r_top) / gas_top
     return float(gas_top / flat), float(growth)
+
+
+def _inside(room: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Shares [1] of each step between 2 levels at which ``room`` starts and stops to be >= 0.
+
+    A step that is outside all the way starts after it stops.
+    """
+    below, above = room[:-1], room[1:]
+    crossing = below / np.where(below == above, 1.0, below - above)
+    enter = np.where(below >= 0.0, 0.0, np.where(above >= 0.0, crossing, 2.0))
+    return enter, np.where(above >= 0.0, 1.0, np.where(below >= 0.0, crossing, -1.0))
 
 
 def _column_profile(atmos, p_surf: float) -> tuple[np.ndarray, np.ndarray, float] | None:
@@ -143,21 +149,22 @@ def _column_profile(atmos, p_surf: float) -> tuple[np.ndarray, np.ndarray, float
     return p, temp * np.interp(-np.log(p), -np.log(p_cell), r_specific), p_gas
 
 
-def _settles_unflagged(p: np.ndarray, factor_and_growth) -> bool:
+def _settles_unflagged(p: np.ndarray, factor: float, growth: float, factor_and_growth) -> bool:
     """Whether a flagged column at the pressures ``p`` [Pa] needs no flag from now on.
 
     Without the flag each row divides the flat pressure by the factor of the column before,
     and a lower pressure of a heavy gas pulls less on itself. Each column on the way to the
     pressure that settles must stay below the limit with the margin ``EXTENDED_HOLD``.
+    ``factor`` and ``growth`` are those of the column itself.
     """
-    pressure = p
+    pressure = p[0]
     for _ in range(_ROWS_AHEAD):
-        factor, growth = factor_and_growth(pressure)
         if growth > EXTENDED_HOLD * EXTENDED_SLOPE:
             return False
-        if abs(pressure[0] * factor / p[0] - 1.0) < 1e-4:
+        if abs(pressure * factor / p[0] - 1.0) < 1e-4:
             return True
-        pressure = p / factor
+        pressure = p[0] / factor
+        factor, growth = factor_and_growth(p / factor)
     return False
 
 
@@ -221,7 +228,7 @@ def agni_mass_factor(
     was_extended = float(hf_row.get('atm_extended', 0.0)) != 0.0
     extended = growth > EXTENDED_SLOPE
     if coupled and was_extended and not extended:
-        extended = not _settles_unflagged(p, factor_and_growth)
+        extended = not _settles_unflagged(p, factor, growth, factor_and_growth)
     if extended and not was_extended:
         log.warning(
             'The atmosphere is so extended that its mass depends on where it ends '

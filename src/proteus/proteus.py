@@ -346,6 +346,77 @@ class Proteus:
         """
         return float(self.config.planet.tsurf_init)
 
+    def _run_outgassing(self, weight: float = 1.0) -> None:
+        """Exchange the volatiles of the row between the mantle and the atmosphere.
+
+        ``weight`` is the share of a new gas mass factor that the row takes
+        (:func:`proteus.outgas.mass_factor.update_mass_factor`).
+
+        Raises
+        ------
+        OxygenTraceSpent
+            If the oxygen budget of the solve is spent.
+        """
+        from proteus.outgas.fo2_start import seed_due
+        from proteus.outgas.lid_seal import run_lid_seal_step, seal_enabled
+        from proteus.outgas.mass_factor import update_mass_factor
+        from proteus.outgas.wrapper import (
+            calc_target_elemental_inventories,
+            check_desiccation,
+            run_crystallized,
+            run_desiccated,
+            run_outgassing_and_vapourisation,
+        )
+
+        update_mass_factor(self.config, self.hf_row, initial=self.init_stage, weight=weight)
+        o_seed_due = seed_due(self.config, self.hf_row)  # row 0, or a new factor
+
+        # Recalculate mass targets during init phase, since these will be adjusted
+        #    depending on the true melt fraction and T_magma found by SPIDER at runtime.
+        if self.init_stage:
+            calc_target_elemental_inventories(self.directories, self.config, self.hf_row)
+
+        else:
+            # Check crystallization under equilibrium melting curves.
+            # Defer evaluation on an impact step while the mantle relaxes.
+            self._check_crystallization()
+
+            # Check desiccation (can happen even if crystallized, via escape)
+            if not self.desiccated:
+                self.desiccated = check_desiccation(self.config, self.hf_row)
+
+        # Handle volatile exchange
+        logging.getLogger('fwl.' + __name__).info('Solving for atmosphere composition...')
+        self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
+        if self.desiccated:
+            # no volatiles
+            run_desiccated(self.directories, self.config, self.hf_row, self.init_stage)
+            self.lid_sealed = False
+
+        elif self.crystallized:
+            # post solidification
+            run_crystallized(self.config, self.hf_row, self.interior_o.dt)
+
+        elif seal_enabled(self.config):
+            self.lid_sealed = run_lid_seal_step(
+                self.directories,
+                self.config,
+                self.hf_row,
+                self.interior_o,
+                self.lid_sealed,
+                hf_all=self.hf_all,
+                first_iter=self.init_stage,
+                init_stage=self.init_stage,
+                dt=self.interior_o.dt,
+            )
+
+        else:
+            run_outgassing_and_vapourisation(
+                self.directories, self.config, self.hf_row, self.init_stage
+            )
+
+        self._close_outgassing(o_seed_due)
+
     def _close_outgassing(self, o_seed_due: bool) -> None:
         """Fit the planet to the gas of an outgassing solve: masses, checks and surface skin.
 
@@ -353,7 +424,7 @@ class Proteus:
         dummy structure then makes again.
         """
         from proteus.atmos_clim.surface_skin import update_surface_skin
-        from proteus.interior_energetics.wrapper import get_nlevb, update_planet_mass
+        from proteus.interior_energetics.wrapper import update_planet_mass
         from proteus.orbit.wrapper import refresh_mass_dependent_orbit
         from proteus.outgas.lid_seal import seal_enabled
         from proteus.outgas.trapping import derived_total_elements, trapping_active
@@ -379,14 +450,13 @@ class Proteus:
                     self.directories, self.config, self.hf_row, True
                 )
 
-            spider = self.config.interior_energetics.module == 'spider'
             m_mantle_trial = float(self.hf_row['M_mantle'])
             dummy_struct.equilibrate_dummy_structure(
                 self.config,
                 self.hf_row,
                 self.directories['output'],
                 _inventory,
-                num_spider_nodes=get_nlevb(self.config) if spider else 0,
+                num_spider_nodes=self._spider_mesh_nodes(),
             )
             # The interior and orbit steps of this loop ran on the trial structure
             dummy_struct.rescale_mantle_split(self.hf_row, m_mantle_trial)
@@ -416,6 +486,13 @@ class Proteus:
 
         # Conductive skin for the atmosphere step, from the condensates just solved for
         update_surface_skin(self.config, self.hf_row)
+
+    def _spider_mesh_nodes(self) -> int:
+        """Number of nodes of the SPIDER mesh file that a structure solve writes, 0 for none."""
+        from proteus.interior_energetics.wrapper import get_nlevb
+
+        spider = self.config.interior_energetics.module == 'spider'
+        return get_nlevb(self.config) if spider else 0
 
     def _new_interior(self):
         """Interior object of a run, without a solver state."""
@@ -459,10 +536,12 @@ class Proteus:
         factor = self.hf_row['atm_mass_factor_used']
         if abs(factor - 1.0) <= self.config.interior_struct.zalmoxis.equilibrate_tol:
             return False
+        # Row 0 took its time step already: the start loop and row 0 begin at 0 yr again
+        self.hf_row['age_star'] -= self.hf_row['Time']
+        self.hf_row['Time'] = 0.0
         self._equilibrate_start()
         self.interior_o = self._new_interior()
         self.interior_o.ic = 1
-        self.hf_row['Time'] = 0.0  # as at the end of each row of the init stage
         logging.getLogger('fwl.' + __name__).info(
             'Row 0 starts again on the structure under the shell (mass factor %.3f)', factor
         )
@@ -514,34 +593,56 @@ class Proteus:
                 for key, val in _saved_atm_bc.items():
                     self.hf_row[key] = val
 
-    def _repeat_gas_and_column(self, write_data: bool) -> None:
+    def _repeat_gas_and_column(self, start: dict, was_sealed: bool) -> bool:
         """Solve the gas and the atmosphere column of this row again with a new mass factor.
 
-        A frozen or sealed mantle exchanges nothing: the pressures only follow the factor,
-        because its outgassing step takes the time step and must run once per row.
-        """
-        from proteus.atmos_clim.wrapper import write_atmosphere_snapshot
-        from proteus.outgas.fo2_start import seed_due
-        from proteus.outgas.mass_factor import PASS_WEIGHT, update_mass_factor
-        from proteus.outgas.wrapper import (
-            calc_target_elemental_inventories,
-            run_outgassing_and_vapourisation,
-        )
+        The pass starts from the row before its outgassing, so that the leak of a sealed crust,
+        the escape from a frozen mantle and the XUV level of the escape step enter the row once.
+        A column that does not converge is dropped: the row, the atmosphere and the files of a
+        dummy structure go back to the last converged column.
 
-        update_mass_factor(
-            self.config, self.hf_row, initial=self.init_stage, weight=PASS_WEIGHT
-        )
-        o_seed_due = seed_due(self.config, self.hf_row)
-        if not (self.desiccated or self.crystallized or self.lid_sealed):
-            if self.init_stage:
-                calc_target_elemental_inventories(self.directories, self.config, self.hf_row)
-            run_outgassing_and_vapourisation(
-                self.directories, self.config, self.hf_row, self.init_stage
-            )
-        self._close_outgassing(o_seed_due)
+        Parameters
+        ----------
+        start : dict
+            Row before the outgassing of this iteration.
+        was_sealed : bool
+            Whether the crust was sealed then.
+
+        Returns
+        -------
+        bool
+            Whether the column converged.
+        """
+        from proteus.atmos_clim.agni import keep_column, restore_column
+        from proteus.outgas.mass_factor import PASS_WEIGHT
+
+        row, sealed, column = dict(self.hf_row), self.lid_sealed, keep_column(self.atmos_o)
+        # The last column gives the factor and the guess of the surface temperature
+        self.hf_row.clear()
+        self.hf_row.update(start)
+        for key in ('atm_mass_factor', 'atm_mass_factor_used', 'atm_extended', 'T_surf'):
+            self.hf_row[key] = row[key]
+        self.lid_sealed = was_sealed
+        self._run_outgassing(weight=PASS_WEIGHT)
         self._solve_atmosphere(update_stellar_spectrum=False, write_data=False)
-        if write_data and self.atmos_o.converged:
-            write_atmosphere_snapshot(self.atmos_o, self.config, self.directories, self.hf_row)
+        if self.atmos_o.converged:
+            return True
+        self.hf_row.clear()
+        self.hf_row.update(row)
+        self.lid_sealed = sealed
+        restore_column(self.atmos_o, column)
+        if self.init_stage and self.config.interior_struct.module == 'dummy':
+            from proteus.interior_struct.dummy import solve_dummy_structure
+
+            solve_dummy_structure(  # writes the files of the row again
+                self.config,
+                dict(row),
+                self.directories['output'],
+                self._spider_mesh_nodes(),
+                mass=row['M_int_struct'],
+                check_range=False,
+            )
+        return False
 
     def _check_atmosphere_deadlock(self) -> None:
         """Detect and abort on an atmosphere-interior coupling deadlock.
@@ -1007,23 +1108,18 @@ class Proteus:
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
         from proteus.outgas.common import OxygenTraceSpent
-        from proteus.outgas.fo2_start import seed_due
-        from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
+        from proteus.outgas.lid_seal import restore_seal_state
         from proteus.outgas.mass_factor import (
             log_mass_rule,
             settle_mass_factor,
-            update_mass_factor,
         )
         from proteus.outgas.trapping import run_trapping
 
         #    outgassing
         from proteus.outgas.wrapper import (
-            calc_target_elemental_inventories,
             check_desiccation,
+            check_ic_oxygen_budget,
             desiccated_after_trapping,
-            run_crystallized,
-            run_desiccated,
-            run_outgassing_and_vapourisation,
         )
 
         #   stellar spectrum and evolution
@@ -1617,6 +1713,7 @@ class Proteus:
                 self.hf_row['step_dE_impact_core_J'] = 0.0
                 self.hf_row['step_dE_impact_core_refit_J'] = 0.0
                 self.hf_row['f_remelt'] = 0.0
+                self.hf_row['atm_mass_passes'] = 0.0
             reset_outcomes(self.hf_row)
             log.info(' ')
             PrintSeparator()
@@ -1761,66 +1858,12 @@ class Proteus:
             ############### OUTGASSING
             PrintHalfSeparator()
             _t0_outgas = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-            update_mass_factor(self.config, self.hf_row, initial=self.init_stage)
-            o_seed_due = seed_due(self.config, self.hf_row)  # row 0, or a new factor
-
-            # Recalculate mass targets during init phase, since these will be adjusted
-            #    depending on the true melt fraction and T_magma found by SPIDER at runtime.
-            if self.init_stage:
-                calc_target_elemental_inventories(self.directories, self.config, self.hf_row)
-
-            else:
-                # Check crystallization under equilibrium melting curves.
-                # Defer evaluation on an impact step while the mantle relaxes.
-                self._check_crystallization()
-
-                # Check desiccation (can happen even if crystallized, via escape)
-                if not self.desiccated:
-                    self.desiccated = check_desiccation(self.config, self.hf_row)
-
-            # Handle volatile exchange
-            log.info('Solving for atmosphere composition...')
-            first_iter = self.init_stage
-            self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
+            before = dict(self.hf_row), self.lid_sealed
             try:
-                if self.desiccated:
-                    # no volatiles
-                    run_desiccated(self.directories, self.config, self.hf_row, first_iter)
-                    self.lid_sealed = False
-
-                elif self.crystallized:
-                    # post solidification
-                    run_crystallized(self.config, self.hf_row, self.interior_o.dt)
-
-                elif seal_enabled(self.config):
-                    self.lid_sealed = run_lid_seal_step(
-                        self.directories,
-                        self.config,
-                        self.hf_row,
-                        self.interior_o,
-                        self.lid_sealed,
-                        hf_all=self.hf_all,
-                        first_iter=first_iter,
-                        init_stage=self.init_stage,
-                        dt=self.interior_o.dt,
-                    )
-
-                else:
-                    run_outgassing_and_vapourisation(
-                        self.directories, self.config, self.hf_row, first_iter
-                    )
-
-                    # Issue #677: once, at the first outgas call, compare the user O budget with the
-                    # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
-                    # from_O_budget, where the user budget is the input).
-                    from proteus.outgas.wrapper import check_ic_oxygen_budget
-
-                    check_ic_oxygen_budget(self.config, self.hf_row)
+                self._run_outgassing()
             except OxygenTraceSpent as exc:
                 stop_o_trace_spent(self, exc)
                 break
-
-            self._close_outgassing(o_seed_due)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['outgas'] = time.perf_counter() - _t0_outgas
@@ -1832,12 +1875,13 @@ class Proteus:
             _t0_atmos = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
 
             self._solve_atmosphere(update_stellar_spectrum, write_data=is_snapshot)
-            settle_mass_factor(
-                self.config,
-                self.hf_row,
-                self.atmos_o,
-                lambda: self._repeat_gas_and_column(write_data=is_snapshot),
+            passes = settle_mass_factor(
+                self.config, self.hf_row, lambda: self._repeat_gas_and_column(*before)
             )
+            if passes and is_snapshot:
+                write_atmosphere_snapshot(
+                    self.atmos_o, self.config, self.directories, self.hf_row
+                )
 
             # Atmosphere-interior coupling deadlock detection.
             # If the atmosphere solver failed AND the interior state has
@@ -1865,6 +1909,9 @@ class Proteus:
 
             if self._repeat_start():
                 continue
+            # Issue #677: once, compare an O budget of the input with the O_kg_total that the
+            # chemistry of row 0 derives, and stop above 50 % divergence.
+            check_ic_oxygen_budget(self.config, self.hf_row)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['atmos'] = time.perf_counter() - _t0_atmos
