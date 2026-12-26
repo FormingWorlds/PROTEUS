@@ -4908,6 +4908,20 @@ def test_start_structure_sees_the_pressure_of_the_shell(tmp_path, factor, starts
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('fails_at', [1, 2], ids=['first-column', 'first-pass'])
+def test_run_says_that_its_start_kept_the_flat_layer(tmp_path, caplog, fails_at):
+    """Row 0 keeps the flat 100 bar when its first column or its first pass fails. Row 1 finds
+    the shell at 100 bar / 1.6, too late for a second start: the start loop runs once, and the
+    run says once in which row it took the factor, and which one."""
+    rows, calls, _ = _shell_planet(tmp_path, fails_at=fails_at, start_loop=True)
+    assert rows['P_surf'].to_numpy() == pytest.approx([100.0] + [100.0 / 1.6] * 5, rel=5e-3)
+    assert _notes(calls, 'start_loop_at') == [(100.0, 0.0)]
+    said = [m for m in caplog.messages if 'start structure under a flat layer' in m]
+    assert len(said) == 1
+    assert 'in row 1' in said[0] and 'mass factor of the shell 1.60' in said[0]
+
+
+@pytest.mark.physics_invariant
 def test_every_column_of_a_row_has_the_layer_of_the_last_converged_heat_loss(tmp_path):
     """Column n loses 1e5 / n W m-2. Row 2 rejects column 7, and rows 3 and 5 repeat their column
     because the mass factor changes. Each column of a row lies on the layer of the last converged
