@@ -748,6 +748,7 @@ def test_the_flags_of_real_dispatches_have_bits(caplog):
     from proteus.escape.dispatcher import FLAG_UNKNOWN_BIT
 
     rows = [_row(), _row(F_xuv=1.0e3), _mars_row(), _mars_row(H2_vmr=0.0, CO2_vmr=1.0)]
+    assert rows[-1]['CO2_vmr'] == 1 and rows[-1]['H2_vmr'] == 0
     seen = 0
     for row in rows:
         with caplog.at_level(logging.WARNING):
@@ -781,6 +782,25 @@ def _isothermal_inverse_radius(row, mu, p):
 
     scale = kb * row['T_eqm'] / (G * row['M_planet'] * mu)
     return 1.0 / row['R_int'] - scale * np.log(row['P_surf'] * 1e5 / p)
+
+
+@pytest.mark.physics_invariant
+def test_zero_xuv_allows_thermal_escape():
+    """Zero XUV suppresses the energy-limited wind but permits thermal escape."""
+    bound = _row(F_xuv=0.0)
+    lit = _row(F_xuv=10.0)
+    unbound = _mars_row()
+    unbound['F_xuv'] = 0.0
+
+    jeans = run_dispatcher(_config(), bound, atmos_o=_atmos(bound), dt=1.0)
+    wind = run_dispatcher(_config(), lit, atmos_o=_atmos(lit), dt=1.0)
+    boiloff = run_dispatcher(_config(), unbound, atmos_o=None, dt=1.0)
+
+    assert bound['esc_regime'] == REGIME_CODES['hydrostatic']
+    assert lit['esc_regime'] == REGIME_CODES['hydrodynamic:EL']
+    assert unbound['esc_regime'] == REGIME_CODES['boiloff']
+    assert 0 < jeans < wind
+    assert boiloff > 0
 
 
 @pytest.mark.physics_invariant

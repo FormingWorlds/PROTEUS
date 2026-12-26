@@ -12,7 +12,7 @@ import copy
 import os
 import re
 from contextlib import ExitStack
-from itertools import chain
+from itertools import chain, product
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -1395,20 +1395,16 @@ def test_escape_requires_a_stellar_xuv_source(star_module, tracks, module, schem
         Config(star=star, escape=escape)
     message = str(error.value)
     assert f'escape.module = "{module}"' in message
-    assert (tracks if star_module == 'mors' else star_module or 'none') in message
+    assert f'star.module = "{star_module or "none"}"' in message
+    if star_module == 'mors':
+        assert 'star.mors.tracks = "baraffe"' in message
+    if module == 'zephyrus':
+        assert 'escape.zephyrus.scheme = "el"' in message
+        assert 'escape.zephyrus.scheme = "dispatcher"' in message
+    else:
+        assert 'escape.zephyrus.scheme' not in message
     assert 'star.module = "mors"' in message
     assert 'star.mors.tracks = "spada"' in message
-
-
-@pytest.mark.parametrize('module', ['zephyrus', 'boreas'])
-def test_spada_supplies_xuv_even_during_zero_bolometric_scaling(module):
-    """A temporary zero flux does not make the track incompatible."""
-    from proteus.config._star import Star
-
-    star = Star(bol_scale=0.0, bol_scale_start=0.1, bol_scale_duration=0.1)
-    cfg = SimpleNamespace(escape=SimpleNamespace(module=module), star=star)
-    assert star.mors.tracks == 'spada'
-    assert spada_zephyrus(cfg, None, None) is None
 
 
 def test_xuv_requirement_is_independent_of_bolometric_scaling(caplog):
@@ -1420,15 +1416,7 @@ def test_xuv_requirement_is_independent_of_bolometric_scaling(caplog):
     st = hypothesis.strategies
     caplog.set_level('WARNING')
 
-    @hypothesis.settings(derandomize=True, deadline=None)
-    @hypothesis.given(
-        st.sampled_from([None, 'dummy', 'zephyrus', 'boreas']),
-        st.sampled_from(['el', 'dispatcher']),
-        st.sampled_from([None, 'dummy', 'mors']),
-        st.sampled_from(['baraffe', 'spada']),
-        st.floats(min_value=0, allow_infinity=False),
-    )
-    def check(escape, scheme, source, tracks, scale):
+    def check_pair(escape, scheme, source, tracks, scale):
         """Check the selected tracks even when the flux scale changes."""
         star = Star(
             module=source,
@@ -1451,7 +1439,20 @@ def test_xuv_requirement_is_independent_of_bolometric_scaling(caplog):
             with pytest.raises(ValueError, match='XUV'):
                 spada_zephyrus(cfg, None, None)
 
-    check()
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=10)
+    @hypothesis.example(0.0)
+    @hypothesis.given(st.floats(min_value=0, allow_infinity=False))
+    def check_scale(scale):
+        """Exercise every module and track combination at each scale."""
+        for pair in product(
+            [None, 'dummy', 'zephyrus', 'boreas'],
+            ['el', 'dispatcher'],
+            [None, 'dummy', 'mors'],
+            ['baraffe', 'spada'],
+        ):
+            check_pair(*pair, scale)
+
+    check_scale()
 
 
 @pytest.mark.unit
@@ -4067,6 +4068,9 @@ def test_default_config_with_a_dummy_star_loads_and_warns(caplog, module, source
     assert source in warnings[0].message
     assert 'F_xuv is 0' in warnings[0].message
     assert 'no XUV-driven loss' in warnings[0].message
+    if module is None:
+        assert 'initial F_xuv' in warnings[0].message
+        assert 'before the first stellar update' in warnings[0].message
     with pytest.raises(ValueError, match='XUV'):
         Config(star=star, escape=Escape(zephyrus=Zephyrus(scheme='el')))
 
