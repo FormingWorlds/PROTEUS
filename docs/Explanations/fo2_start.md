@@ -70,7 +70,7 @@ Why does the O budget change while PROTEUS builds the start structure? Because t
 
 Once a structure solve has changed the mantle mass, the code drops the seed after each pass. The next chemistry solve makes it again: the next pass of the loop, or row 0 after the last pass. A mantle that keeps its mass through the whole loop keeps its seed. The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the rule for the dummy structure.
 
-**Size of the effect.** The more gas a planet has, the more O the seed of the first mantle holds in excess. Take a planet of 0.7 M$_\oplus$ with 4 % H by mass of the mantle and a start offset of IW+6. The seed of its first mantle holds 35 % more O than its final mantle needs. Near IW+6 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so this excess goes into O$_2$: on the final mantle at $T_\mathrm{ref}$, the first seed gives IW+10.7, and not IW+6. A planet with 10 ppmw each of H, C, N and S has an excess of about 0.01 %.
+**Size of the effect.** The more gas a planet has, the more O the seed of the first mantle holds in excess. Take a planet of 0.8 M$_\oplus$ with 3.5 % H by mass of the mantle and a start offset of IW+5.5. The seed of its first mantle holds 29 % more O than its final mantle needs. Near IW+5.5 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so this excess goes into O$_2$: on the final mantle at $T_\mathrm{ref}$, the first seed gives IW+10.6, and not IW+5.5. A planet with 10 ppmw each of H, C, N and S has an excess of about 0.01 %.
 
 **Where this is checked.** [Validation: a started planet holds the oxygen of its start offset](../Validation/outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset).
 
