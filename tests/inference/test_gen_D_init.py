@@ -671,3 +671,26 @@ def test_init_sample_count_follows_init_samps_n_workers_and_grid(monkeypatch, tm
         init_mod, 'get_proteus_directories', lambda name: {'output': str(tmp_path / name)}
     )
     assert init_mod.init_sample_count(base | {'init_grid': 'g', 'init_samps': 'none'}) is None
+
+
+def test_airless_grid_case_counts_each_missing_element_ratio_as_a_full_miss(tmp_path):
+    """For positive targets without sigma, each absent ratio adds 1 to the squared distance."""
+    grid = tmp_path / 'grid'
+    case = grid / 'case_0'
+    case.mkdir(parents=True)
+    (case / 'status').write_text('15\n')
+    (case / 'init_coupler.toml').write_text('[planet]\nmass_tot = 1.0\n')
+    target = {'C/O_atm': 0.2, 'S/O_atm': 0.1, 'O/H_atm': 13.0}
+    columns = {'P_surf': 0.0, **dict.fromkeys(target, 0.0)}
+    pd.DataFrame([columns]).to_csv(case / 'runtime_helpfile.csv', sep='\t', index=False)
+    out = tmp_path / 'study'
+    out.mkdir()
+
+    count = init_mod.sample_from_grid(
+        str(out), {'planet.mass_tot': [0.5, 2.0]}, target, str(grid), with_observables=True
+    )
+
+    data = pd.read_csv(out / 'init.csv')
+    assert count == len(data) == 1
+    assert data.loc[0, 'y'] == pytest.approx(-np.log10(3.0), abs=1e-9)
+    assert data.loc[0, ['s_0', 's_1', 's_2']].tolist() == [0.0, 0.0, 0.0]
