@@ -2926,3 +2926,68 @@ def test_viscosity_phi_defaults_to_global_and_top_needs_the_adiabat(
     mock_config.interior_energetics.boundary.viscosity_phi = 'top'
     with pytest.raises(ValueError, match='adiabat'):
         _make_runner(mock_config, tmp_path, _adiabat_interior(1), 'linear')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('melt_model', ['linear', 'adiabat'])
+def test_the_melt_of_a_limited_rise_fits_the_temperature_that_starts_the_next_step(
+    mock_config, tmp_path, monkeypatch, melt_model
+):
+    """Tides of 3e-4 W/kg heat the mantle by 85 K in 100 yr, and the row takes 20 K of it.
+
+    The next step starts from the row, so the melt is that of the limited temperature and a
+    mantle that warms further does not crystallise. The melt of the solved temperature,
+    0.461, is far outside the tolerance.
+    """
+    import pandas as pd
+
+    from proteus.interior_energetics.wrapper import run_interior
+
+    write_mantle_mesh(tmp_path, _ADB_R_CORE, _ADB_R_INT, _ADB_M_MANTLE)
+    patch_adiabat_inputs(monkeypatch, dtdp=0.0, curve_dtdp=0.0, tsol=1400.0, tliq=1800.0)
+    energetics = mock_config.interior_energetics
+    energetics.module = 'boundary'
+    energetics.boundary.melt_model = melt_model
+    energetics.boundary.T_solidus, energetics.boundary.T_liquidus = 1400.0, 1800.0
+    energetics.boundary.sensible_heat = 'whole'  # the same heat capacity in both models
+    energetics.const_log10visc, energetics.latent_heat_of_fusion = 12.0, 4.0e6
+    energetics.tmagma_atol, energetics.tmagma_rtol = 20.0, 0.0
+    energetics.heat_tidal = True
+    mock_config.interior_struct.module = 'zalmoxis'
+    mock_config.planet.prevent_warming = False
+    mock_config.planet.fO2_source = 'user_constant'
+
+    start = {'T_magma': 1500.0, 'T_surf': 1500.0, 'Phi_global': 0.25, 'F_int': 0.0}
+    # No heat loss and a heavy atmosphere, so the change of T_surf does not end the step.
+    row = _adiabat_hf_row() | start | {'F_atm': 0.0, 'M_atm': 1e22}
+    row |= dict.fromkeys(
+        ('M_mantle', 'M_mantle_liquid', 'M_mantle_solid', 'Phi_global_vol', 'T_pot'), 0.0
+    )
+    row['T_magma_clipped'] = 0
+    interior_o = _adiabat_interior(1 if melt_model == 'linear' else 8, ic=2)
+    interior_o.update_rheology = interior_o.write_tides = lambda *_, **__: None
+    dirs = {'output': str(tmp_path)}
+
+    rows = [row]
+    for heating in (3.0e-4, 1.0e-5):
+        interior_o.tides = np.full(interior_o.nlev_s, heating)
+        row = dict(rows[-1])
+        with (
+            patch('proteus.interior_energetics.boundary.next_step', return_value=100.0),
+            patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        ):
+            history = pd.DataFrame(rows)
+            run_interior(dirs, mock_config, history, row, interior_o, None, False, False)
+        melt = (row['T_magma'] - 1400.0) / 400.0
+        assert row['Phi_global'] == pytest.approx(melt, rel=1e-9)
+        assert row['Phi_global_vol'] == pytest.approx(melt, rel=1e-9)
+        assert row['M_mantle_liquid'] == pytest.approx(melt * _ADB_M_MANTLE, rel=1e-9)
+        assert row['T_pot'] == row['T_magma']
+        assert np.asarray(interior_o.phi) == pytest.approx(melt, rel=1e-9)
+        rows.append(row | {'Time': row['Time'] + interior_o.dt})
+
+    limited, warmer = rows[1:]
+    assert limited['T_magma'] == pytest.approx(1520.0, rel=1e-12)
+    assert (limited['T_magma_clipped'], warmer['T_magma_clipped']) == (1, 0)
+    assert 1.0 < warmer['T_magma'] - limited['T_magma'] < 20.0
+    assert warmer['Phi_global'] > limited['Phi_global']

@@ -3139,7 +3139,6 @@ def test_the_rise_limit_acts_on_temperatures_only():
         out = _solver_output(3000.0 + dT, 2800.0 + dT_surf, phi)
         _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
 
-        assert hf_row['Phi_global'] == phi
         assert hf_row['T_magma'] == min(out['T_magma'], 3050.0)
         assert hf_row['T_surf'] == min(out['T_surf'], 2850.0)
         assert hf_row['T_magma_clipped'] == int(out['T_magma'] > 3050.0)
@@ -3150,33 +3149,40 @@ def test_the_rise_limit_acts_on_temperatures_only():
 
 
 @pytest.mark.unit
-def test_run_interior_prevent_warming_clamp_skipped_when_ic_not_2():
-    """The Phi/T_magma/T_surf/F_int clamp only fires when ic == 2.
+@pytest.mark.parametrize(
+    ('prevent_warming', 'T_magma', 'phi', 'clipped'),
+    [(False, 3020.0, 0.7, 1), (True, 3000.0, 0.4, 0)],
+)
+def test_the_first_step_after_a_restart_has_the_limits_of_every_step(
+    prevent_warming, T_magma, phi, clipped
+):
+    """A restart continues at ic = 2 from the last stored row, here one with a limited rise.
 
-    ic == 0 means "initial condition from scratch"; ic == 1 means "restart";
-    ic == 2 means "subsequent step". The prevent_warming clamp targets only
-    the third case (per wrapper.run_interior limiter block).
+    The rise limit changes only T_magma and marks the row again; prevent_warming holds
+    T_magma and the melt fraction at the stored row, and then no rise is left to limit.
     """
+    config = _make_run_interior_config(prevent_warming=prevent_warming)
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row |= hf_all.iloc[-1].to_dict() | {'T_magma_clipped': 1}
+    out = _solver_output(3050.0, 2805.0, 0.7)
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+
+    assert hf_row['T_magma'] == pytest.approx(T_magma, rel=1e-12)
+    assert hf_row['Phi_global'] == pytest.approx(phi, rel=1e-12)
+    assert hf_row['T_magma_clipped'] == clipped
+
+
+@pytest.mark.unit
+def test_run_interior_limits_nothing_at_the_start_of_a_run():
+    """At Time = 0 (ic = 1) there is no accepted row, so no limit applies to the first state."""
     config = _make_run_interior_config(prevent_warming=True)
-    hf_all, hf_row = _make_run_interior_state(prev_f_int=-3.0)
-    out = {
-        # 50 K jump, well above tmagma_atol=20 -> runaway-T cap fires.
-        'T_magma': 3050.0,
-        'T_surf': 2805.0,  # +5 K, below cap -> survives
-        'Phi_global': 0.7,
-        'F_int': 2.0,  # would have been clamped to 1e-8 under ic=2
-        'M_mantle': 4.0e24,
-        'M_mantle_liquid': 1.0e24,
-        'M_mantle_solid': 3.0e24,
-        'M_core': 2.0e24,
-    }
-    _run_interior_with_dummy(config, hf_all, hf_row, ic=1, output=out)
-    # F_int passes through (no prevent_warming clamp on ic != 2).
-    assert hf_row['F_int'] == pytest.approx(2.0)
-    # The runaway-T limiter is NOT gated on ic so it still fires here.
-    assert hf_row['T_magma'] == pytest.approx(3020.0)
-    assert hf_row['Phi_global'] == pytest.approx(0.7)
-    assert hf_row['T_surf'] == pytest.approx(2805.0)
+    _, hf_row = _make_run_interior_state()
+    hf_row['Time'] = 0.0
+    out = _solver_output(3500.0, 3300.0, 0.7)
+    _run_interior_with_dummy(config, None, hf_row, ic=1, output=out)
+
+    assert {k: hf_row[k] for k in out} == out
+    assert hf_row['T_magma'] != pytest.approx(2995.0 + 20.0, rel=1e-3)
 
 
 @pytest.mark.unit
@@ -9647,10 +9653,12 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
 def test_the_row_records_whether_its_interior_step_was_solved(module, solved):
     """A kept interior state looks like a solved one in every other column, so the row holds
-    interior_converged = +1 after a solve and -1 after a step that kept the old state."""
+    interior_converged = +1 after a solve and -1 after a step that kept the old state. The mark
+    of a limited rise in the row before does not stay on either."""
     config = _make_run_interior_config(prevent_warming=False, module=module)
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     hf_row.update(interior_converged=0.0, RF_depth=0.4, boundary_layer_thickness=0.0)
+    hf_row['T_magma_clipped'] = 1  # of the row before
     T_before = hf_row['T_magma']
     interior_o = _mock_interior_o()
     interior_o.ic, interior_o.dt, interior_o._spider_cumulative_time = 2, 0.0, 100.0
@@ -9667,6 +9675,7 @@ def test_the_row_records_whether_its_interior_step_was_solved(module, solved):
     ):
         run_interior({'spider': '/tmp/spider'}, config, hf_all, hf_row, interior_o)
     assert hf_row['interior_converged'] == (1 if solved else -1)
+    assert hf_row['T_magma_clipped'] == 0
     assert hf_row['T_magma'] == pytest.approx(T_before - (7.0 if solved else 0.0), rel=1e-12)
     assert getattr(interior_o, f'{module}_fail_count') == (0 if solved else 1)
 
