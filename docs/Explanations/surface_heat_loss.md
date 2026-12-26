@@ -6,7 +6,7 @@ The atmosphere is solved once per step, but the surface of the mantle can cool d
 
 ## Why does a held heat loss swing?
 
-Think of the part of the mantle that cools with the surface as one layer. It has the heat capacity $C$ per surface area [J m$^{-2}$ K$^{-1}$]. Its heat loss rises by $\lambda$ [W m$^{-2}$ K$^{-1}$] when it is 1 K hotter. After a disturbance it returns to its balance in about the response time
+Think of the part of the mantle that cools with the surface as one layer. It has the heat capacity $C$ per surface area \[J m$^{-2}$ K$^{-1}$\]. Its heat loss rises by $\lambda$ \[W m$^{-2}$ K$^{-1}$\] when it is 1 K hotter. After a disturbance it returns to its balance in about the response time
 
 $$\tau = \frac{C}{\lambda}.$$
 
@@ -28,9 +28,9 @@ With `"follow"`, Aragog uses at each moment $t$ of the step
 
 $$F(t) = F_\mathrm{atm} + s\,\bigl(T(t) - T_\mathrm{ref}\bigr).$$
 
-- $F_\mathrm{atm}$ is the net flux of the last atmosphere solve [W m$^{-2}$], the helpfile column `F_atm`.
-- $s$ is the slope, `F_atm_slope` [W m$^{-2}$ K$^{-1}$].
-- $T_\mathrm{ref}$ is the magma temperature of this solve, `F_atm_T_magma` [K].
+- $F_\mathrm{atm}$ is the net flux of the last atmosphere solve \[W m$^{-2}$\], the helpfile column `F_atm`.
+- $s$ is the slope, `F_atm_slope` \[W m$^{-2}$ K$^{-1}$\].
+- $T_\mathrm{ref}$ is the magma temperature of this solve, `F_atm_T_magma` \[K\].
 - $T(t)$ is the temperature at the top of the mantle at the time $t$.
 
 Weather models use the same idea. Their radiation code is too slow to run at every step, so Hogan & Bozzo (2015)[^cite-hoganbozzo2015] store the derivative of the radiation flux with the surface flux, and correct the flux at the steps in between.
@@ -45,11 +45,11 @@ AGNI finds the temperatures of the column with Newton's method. This method uses
 
 $$F - G\,(T_\mathrm{magma} - T_\mathrm{surf}) = 0, \qquad G = \frac{k}{d},$$
 
-with the conductivity $k$ [W m$^{-1}$ K$^{-1}$] and the thickness $d$ [m] of the layer. One linear equation then gives the slope,
+with the conductivity $k$ \[W m$^{-1}$ K$^{-1}$\] and the thickness $d$ \[m\] of the layer. One linear equation then gives the slope,
 
-$$s = G\,\bigl(1 - G\,[J^{-1}]_{nn}\bigr),$$
+$$s = G\,\bigl(1 - G\,(J^{-1})_{nn}\bigr),$$
 
-where $[J^{-1}]_{nn}$ is the last diagonal entry of the inverse matrix. The slope lies between 0 and $G$.
+where $(J^{-1})_{nn}$ is the last diagonal entry of the inverse matrix. The slope lies between 0 and $G$.
 
 | Case | Slope |
 |---|---|
