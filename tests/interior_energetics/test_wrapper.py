@@ -8324,6 +8324,7 @@ def _heat_content_probe(eos, P, vol, S0, Sf, n_quad=16):
         entropy_eos=eos,
         _P_stag_flat=np.asarray(P, dtype=float),
         _volume_flat=np.asarray(vol, dtype=float),
+        _mass_flat=eos.rho * np.asarray(vol, dtype=float),
     )
     return EntropySolver._step_heat_content(carrier, S0, Sf, n_quad=n_quad)
 
@@ -8332,7 +8333,7 @@ def _heat_content_probe(eos, P, vol, S0, Sf, n_quad=16):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_impact_heat_quadrature_matches_the_closed_form_integral():
-    """The booked injection equals the analytic integral of rho*T dS by volume.
+    """The booked injection equals the analytic integral of T dS by cell mass.
 
     Pins the magnitude of the impact heat, which the conservation residual
     cannot check because the term enters both sides of the budget and cancels.

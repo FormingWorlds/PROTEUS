@@ -901,7 +901,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     assert (mixed.melt_viscosity, jax_params.melt_viscosity) == ('mgsio3', 'mgsio3')
     assert solid.rheology.enabled and jax_params.rheology.enabled
     # Set from a builder constant, or left at the Aragog default (PROTEUS has no such field).
-    assert (jax_params.bottom_up_grav_sep, jax_params.phase_smoothing_width) == (True, 0.01)
+    assert jax_params.phase_smoothing_width == pytest.approx(0.01, rel=1e-12)
     assert jax_params.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
     assert energy.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
     # A new PhaseParams argument or stored field fails here until it is handled above.
@@ -918,7 +918,10 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     compared |= {'melt_viscosity'}
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
-    handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    handled = compared | {'phase_smoothing_width', 'convective_threshold'}
+    if hasattr(jax_params, 'bottom_up_grav_sep'):  # only in some Aragog versions, on by default
+        assert jax_params.bottom_up_grav_sep == pytest.approx(1.0, rel=1e-12)
+        handled |= {'bottom_up_grav_sep'}
     if hasattr(energy, 'mlt_switch_width'):
         from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
 
