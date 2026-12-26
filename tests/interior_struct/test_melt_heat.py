@@ -478,17 +478,17 @@ OUTSIDE = 'Accepted structure has 2 mantle nodes outside the melt table liquid.d
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('solve', ['first', 'adiabat'])
 @pytest.mark.parametrize(
-    'wanted, refusal, energetics',
+    'wanted, refusal, energetics, error, compared',
     [
-        (5000.0, OUTSIDE, 'aragog'),
-        (100.0, OUTSIDE, 'aragog'),
-        (5000.0, 'Accepted structure breaks gravity', 'aragog'),
-        (5000.0, OUTSIDE, 'boundary'),
+        (5000.0, OUTSIDE, 'aragog', InitialConditionError, True),
+        (100.0, OUTSIDE, 'aragog', StructureInvariantError, True),
+        (5000.0, 'Accepted structure breaks gravity', 'aragog', StructureInvariantError, False),
+        (5000.0, OUTSIDE, 'boundary', StructureInvariantError, False),
     ],
     ids=['too_hot', 'possible', 'other_refusal', 'no_entropy_tables'],
 )
 def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
-    tmp_path, monkeypatch, start_on, solve, wanted, refusal, energetics
+    tmp_path, monkeypatch, start_on, solve, wanted, refusal, energetics, error, compared
 ):
     """The first structure takes an estimated P_cmb, so it can leave the melt table before the
     entropy of the start is solved. The run then stops with the wanted and the possible superheat
@@ -514,16 +514,16 @@ def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
     config.interior_energetics.module = energetics
     config.interior_struct.eos_dir = None
     row = {'P_cmb': 0.5e9 if solve == 'first' else 1.0e9, 'R_int': 6.0e6, 'M_int': 6.0e24}
-    with pytest.raises((InitialConditionError, StructureInvariantError)) as found:
+    with pytest.raises(error) as found:
         wrapper.determine_interior_radius_with_zalmoxis({}, config, None, row, str(tmp_path))
-    if (wanted, refusal, energetics) == (5000.0, OUTSIDE, 'aragog'):
+    assert folder.called is compared
+    if error is InitialConditionError:
         assert found.value.__context__ is refused
         possible = f'{_superheat(2400.0):.0f} K'
         for part in ('5000 K', possible, 'P_cmb=1 GPa', str(tmp_path), 'delta_T_super'):
             assert part in str(found.value)
     else:
         assert found.value is refused
-        assert folder.called is (wanted == 100.0)
 
 
 def test_a_refused_structure_of_another_start_stays_as_it_is(tmp_path, monkeypatch):
