@@ -487,32 +487,33 @@ def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, 
 @pytest.mark.parametrize(
     'body, told, refused',
     [
-        ('[atmos_chem]\nmodule = "vulcan"', True, None),
-        ('[atmos_chem]\nmodule = "vulcan"\n[atmos_chem.vulcan]\natol = 0.1', True, None),
-        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.9', False, None),
-        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.02', False, None),
-        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 2.5', False, None),
-        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 3.0', False, '<= 2.5: 3.0'),
-        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.019', False, '>= 0.02: 0.019'),
-        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = nan', False, '>= 0.02: nan'),
-        ('[atmos_chem]\nmodule = "none"\nvulcan.rtol = 3', False, '<= 2.5: 3.0'),
-        ('[atmos_chem]\nmodule = "dummy"', False, None),
-        ('', False, None),
+        ('[atmos_chem]\nmodule = "vulcan"', 'rtol = 0.1 instead of 0.9 and keeps it', None),
+        ('[atmos_chem]\nmodule = "vulcan"\n[atmos_chem.vulcan]\natol = 0.1', 'keeps it', None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.9', 'keeps', None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.02', 'keeps', None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 2.5', 'keeps', None),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 3.0', None, '<= 2.5: 3.0'),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = 0.019', None, '>= 0.02: 0.019'),
+        ('[atmos_chem]\nmodule = "vulcan"\nvulcan.rtol = nan', None, '>= 0.02: nan'),
+        ('[atmos_chem]\nmodule = "none"\nvulcan.rtol = 3', None, '<= 2.5: 3.0'),
+        ('[atmos_chem]\nmodule = "none"\nvulcan.rtol = 0.9', None, None),
+        ('[atmos_chem]\nmodule = "dummy"', None, None),
+        ('', None, None),
     ],
 )
 def test_migration_names_the_step_tolerance_of_vulcan(
     tmp_path, capsys, version, body, told, refused
 ):
-    """No version covers the new default of the step tolerance, so the tool prints 1 line for a
-    VULCAN file that omits it, and 1 for a stated value that the loader refuses. It writes the
-    tolerance into no file."""
+    """No version covers the step tolerance, so the tool prints 1 line for each VULCAN file: the
+    new default if the file omits it, else that it stays fixed. A stated value that the loader
+    refuses gives 1 line for every module. The tool writes the tolerance into no file."""
     src = _write(tmp_path, f'config_version = "{version}"\n{body}\n')
     assert mig.main([str(src)]) == 0
     printed = capsys.readouterr().out
     lines = [line for line in printed.splitlines() if 'atmos_chem.vulcan.rtol' in line]
-    assert len(lines) == int(told or refused is not None)
+    assert len(lines) == int(bool(told or refused))
     if told:
-        assert 'atmos_chem.vulcan.rtol = 0.1 instead of 0.9 and keeps it' in lines[0]
+        assert told in lines[0]
     new = src.with_suffix('.v3_4.toml')
     assert new.read_text().count('rtol') == body.count('rtol')
     with pytest.raises(ValueError) if refused else nullcontext():
