@@ -1199,7 +1199,9 @@ def test_run_inference_refuses_a_study_that_would_delete_its_grid(
     with pytest.raises(Exception) as exc:
         inference_mod.run_inference(config)
     assert _files(root) == before
-    assert exc.type is ValueError and re.search('init_grid.*overlaps the grid case', str(exc.value))
+    assert exc.type is ValueError and re.search(
+        'init_grid.*overlaps the grid case', str(exc.value)
+    )
 
 
 @pytest.mark.parametrize('grid', ['gird', 'study', 'empty', '', True, 1.5, float('nan')])
