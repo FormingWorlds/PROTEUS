@@ -30702,7 +30702,7 @@
     {
       "name": "esc_energy_ratio",
       "unit": "1",
-      "description": "rate of a boil-off or Roche-lobe loss over the rate that star and interior can pay for: 1 at the energy limit, above 1 the loss is too fast; 0 for other branches, without loss, and where the gas needs no power",
+      "description": "power that a boil-off or Roche-lobe loss needs over the power of star and interior, both as means over the part of the orbit that loses gas: 1 at the energy limit, above 1 the loss is too fast; 0 for other branches, without loss, and where the gas needs no power",
       "group": "Atmospheric escape",
       "origin": "literal",
       "producers": [

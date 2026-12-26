@@ -32,14 +32,13 @@ def clear_budget(hf_row: dict) -> None:
 def store_budget(hf_row: dict, result) -> None:
     """Write the energy budget of a dispatched loss to the helpfile row.
 
-    ``esc_energy_ratio`` [1] is the rate over the one that star and interior pay for, inf
-    without any power. ``esc_limit_interior`` [kg s-1] is the rate that the interior alone
-    pays for. Both are 0 without loss and for a rate that has no such limit. If the heat of
-    the gas pays for its lift and its speed, they are 0 and -1. On an eccentric orbit both
-    limits are means over the orbit. The nozzle counts the phases that lose gas, and a phase that
-    needs no power with its gas flow. Boil-off counts each phase with at most its gas flow, and
-    reports the limit at apoapsis if the limit acts nowhere. So 0 and -1 mean that no phase
-    needs power.
+    ``esc_energy_ratio`` [1] is the power that the loss needs over the power of star and interior,
+    inf without any power. Both are means over the part of the orbit that loses gas.
+    ``esc_limit_interior`` [kg s-1] is the rate that the interior alone pays for. Both columns are 0
+    without loss and for a rate that has no such limit. If the heat of the gas pays for its lift
+    and its speed on this whole part, they are 0 and -1. On an eccentric orbit
+    ``esc_limit_interior`` is the mean of the smaller of gas flow and limit, or the rate at which
+    the limit starts to act if it acts nowhere.
 
     Parameters
     ----------
@@ -53,8 +52,10 @@ def store_budget(hf_row: dict, result) -> None:
     if key is None or result.mdot <= 0.0:
         return
     budget = result.diagnostics['energy'][key]
-    limit, interior = float(budget['rate_limit_kg_s']), float(budget['rate_interior_kg_s'])
-    hf_row['esc_energy_ratio'] = float(result.mdot) / limit if limit > 0.0 else math.inf
+    needed, available = budget['power_needed_W'], budget['power_available_W']
+    interior = float(budget['rate_interior_kg_s'])
+    dark = math.inf if needed > 0.0 else 0.0
+    hf_row['esc_energy_ratio'] = float(needed / available) if available > 0.0 else dark
     hf_row['esc_limit_interior'] = interior if math.isfinite(interior) else -1.0
 
 
