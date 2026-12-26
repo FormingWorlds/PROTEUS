@@ -100,12 +100,14 @@ class ToyPlanet:
 
     def __init__(self):
         self.calls, self.fail_from, self.drift, self.mass_miss = [], np.inf, 0.0, 0.0
-        self.node_error = 0.0
+        self.node_error, self.mass_jump = 0.0, 0.0
 
     def __call__(self, config, outdir, hf_row, num_spider_nodes=0, **kwargs):
         self.calls.append(dict(kwargs, T_start=hf_row.get('T_surface_initial')))
         if len(self.calls) >= self.fail_from:
             raise RuntimeError('toy solve failed')
+        if kwargs.get('newton_tol', 1.0) < self.mass_jump:
+            raise RuntimeError('no radius gives the mass within the tolerance')
         target = zmod.load_zalmoxis_configuration(config, hf_row)
         T_surf, arrays = target['surface_temperature'], kwargs.get('temperature_arrays')
         r_T = arrays or (np.array([3.0e6, 6.0e6]), np.array([2.2 * T_surf, T_surf]))
@@ -119,7 +121,9 @@ class ToyPlanet:
         path = Path(outdir) / 'data' / 'zalmoxis_output.dat'
         np.savetxt(path, np.c_[r, P, np.full(40, 4e3), np.full(40, 9.8), T])
         mass = target['planet_mass']
-        hf_row.update(M_int=mass * (1 + self.mass_miss), M_int_target=mass, R_int=R)
+        hf_row.update(
+            M_int=mass * (1 + self.mass_miss + self.mass_jump), M_int_target=mass, R_int=R
+        )
         hf_row.update(
             M_core=target['core_mass_target'], R_core=r[0], P_cmb=P_cmb, P_center=4e11
         )
@@ -273,7 +277,7 @@ def test_structure_core_and_energetics_start_on_one_isentrope(world):
     assert row['DeltaT_adiabat'] == pytest.approx(T_cmb - row['T_surface_initial'], rel=1e-9)
     first, *others = world.planet.calls
     assert 'temperature_function' not in first and len(others) > 1
-    assert {call['newton_tol'] for call in others} == {accretion_start.START_NEWTON_TOL}
+    assert {call['newton_tol'] for call in others} == {accretion_start.MASS_RTOL}
     assert {call['T_start'] for call in world.planet.calls} == {row['T_surface_initial']}
 
 
@@ -346,6 +350,16 @@ def test_a_start_that_does_not_converge_stops_the_run(world, fault, value, miss)
     with pytest.raises(RuntimeError, match=f'is {miss} K off the isentrope after 15 solves'):
         _start(world)
     assert len(world.planet.calls) == 1 + accretion_start.MAX_STRUCTURE_SOLVES
+
+
+@pytest.mark.physics_invariant
+def test_the_start_accepts_the_small_jumps_of_the_structure_mass(world):
+    """The mass of a solved structure jumps by about 1e-7 of it where its radius changes by less
+    than 1 mm, so no solve meets a tighter tolerance. The start allows 3 times that jump."""
+    world.planet.mass_jump = 3e-7
+    row = _start(world)
+    assert row['M_int'] / row['M_int_target'] - 1.0 == pytest.approx(3e-7, rel=1e-6)
+    assert row['T_surface_initial'] > 1500.0
 
 
 @pytest.mark.physics_invariant
