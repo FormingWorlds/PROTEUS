@@ -3204,7 +3204,8 @@ def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
             110.0,
             _solver_output(2990.0, 2790.0, 0.3),
         )
-        run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), False, False)
+        history = hf_all if time > 0.0 else None
+        run_interior({}, config, history, hf_row, interior_o, MagicMock(), False, False)
 
     assert runner.return_value.run_solver.call_args.args[3] == pytest.approx(T_p_max, rel=1e-12)
     assert hf_row['T_magma'] == 2990.0

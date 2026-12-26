@@ -2175,7 +2175,7 @@ def _adiabat_runner(
     return runner, interior_o
 
 
-def _run_to(runner, interior_o, tmp_path, T_p_final, T_surf_final=1600.0):
+def _run_to(runner, interior_o, tmp_path, T_p_final, T_surf_final=1600.0, T_p_max=np.inf):
     """Run one solver step whose integration ends at the given temperatures."""
     sol = SimpleNamespace(
         t=np.array([runner.curr_time, runner.curr_time + runner.dt]),
@@ -2184,7 +2184,8 @@ def _run_to(runner, interior_o, tmp_path, T_p_final, T_surf_final=1600.0):
         message='',
     )
     with patch('proteus.interior_energetics.boundary.solve_ivp', return_value=sol):
-        return runner.run_solver(_adiabat_hf_row(), interior_o, {'output': str(tmp_path)})
+        dirs = {'output': str(tmp_path)}
+        return runner.run_solver(_adiabat_hf_row(), interior_o, dirs, T_p_max)
 
 
 @pytest.mark.physics_invariant
@@ -2957,9 +2958,9 @@ def test_the_melt_of_a_limited_rise_fits_the_temperature_that_starts_the_next_st
     mock_config.planet.prevent_warming = False
     mock_config.planet.fO2_source = 'user_constant'
 
-    start = {'T_magma': 1500.0, 'T_surf': 1500.0, 'Phi_global': 0.25, 'F_int': 0.0}
     # No heat loss and a heavy atmosphere, so the change of T_surf does not end the step.
-    row = _adiabat_hf_row() | start | {'F_atm': 0.0, 'M_atm': 1e22}
+    row = _adiabat_hf_row(1500.0)
+    row.update(T_surf=1500.0, Phi_global=0.25, F_int=0.0, F_atm=0.0, M_atm=1e22)
     row |= dict.fromkeys(
         ('M_mantle', 'M_mantle_liquid', 'M_mantle_solid', 'Phi_global_vol', 'T_pot'), 0.0
     )
@@ -2991,3 +2992,45 @@ def test_the_melt_of_a_limited_rise_fits_the_temperature_that_starts_the_next_st
     assert (limited['T_magma_clipped'], warmer['T_magma_clipped']) == (1, 0)
     assert 1.0 < warmer['T_magma'] - limited['T_magma'] < 20.0
     assert warmer['Phi_global'] > limited['Phi_global']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('viscosity_model', [1, 2, 3])
+@pytest.mark.parametrize('viscosity_phi', ['global', 'top'])
+def test_a_limited_step_reports_the_state_of_a_step_that_ends_at_the_limit(
+    mock_config, tmp_path, monkeypatch, viscosity_phi, viscosity_model
+):
+    """A solution at 1985 K with a limit of 1920 K gives every output and profile of a solution
+    that ends at 1920 K. Only the mark differs. The melting curves and the adiabat rise with
+    pressure, so the shells, the mass and the volume melt fraction all differ."""
+    boundary = mock_config.interior_energetics.boundary
+    boundary.viscosity_model, boundary.viscosity_phi = viscosity_model, viscosity_phi
+    boundary.include_core_heat_capacity = True
+    mock_config.interior_struct.core_heatcap = 800.0
+    results = []
+    for T_p, T_p_max in ((1985.0, 1920.0), (1920.0, 1920.0), (1985.0, np.inf)):
+        runner, interior_o = _adiabat_runner(
+            mock_config, tmp_path, monkeypatch, dtdp=ADIABAT_DTDP, curve_dtdp=CURVE_DTDP
+        )
+        _, out = _run_to(runner, interior_o, tmp_path, T_p, T_p_max=T_p_max)
+        names = ('phi', 'mass', 'visc', 'density', 'temp', 'pres', 'radius')
+        arrays = [getattr(interior_o, k) for k in names] + [*interior_o.temp_profile]
+        results.append((out.pop('T_magma_clipped'), out, np.concatenate(arrays)))
+
+    limited, at_limit, free = results
+    assert [r[0] for r in results] == [1, 0, 0]
+    assert limited[1] == at_limit[1]
+    np.testing.assert_array_equal(limited[2], at_limit[2])
+    assert limited[1]['Phi_global'] < 0.95 * free[1]['Phi_global']
+    assert limited[1]['Phi_global'] != pytest.approx(limited[1]['Phi_global_vol'], rel=1e-3)
+
+
+@pytest.mark.parametrize('T_p', [1.0e6, 1.0e9, np.inf, np.nan, -5.0])
+def test_a_limit_does_not_hide_a_solution_out_of_range(mock_config, tmp_path, T_p):
+    """The run stops with status 21 on a mantle at or above 1e6 K, not on the limited value."""
+    interior_o = _adiabat_interior(1)
+    runner = _make_runner(mock_config, tmp_path, interior_o, 'linear')
+    with pytest.raises(ValueError, match='T_magma is out of range'):
+        _run_to(runner, interior_o, tmp_path, T_p, T_p_max=1520.0)
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '21'
+    assert interior_o.phi is None
