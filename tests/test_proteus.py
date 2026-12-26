@@ -4628,6 +4628,118 @@ def test_pass_starts_from_the_row_before_the_outgassing(converged):
     assert p.lid_sealed
 
 
+def _settled_outgassing(config, row, factor, *, given=1.0, **state):
+    """Run the outgassing of ``row`` and the passes for columns of the mass factor ``factor``.
+
+    The outgassing is that of the loop, up to the closing of the planet mass. ``given`` is the
+    factor of the row before, and ``state`` sets the mantle of the planet. Returns the row and
+    the number of its passes.
+    """
+    from types import SimpleNamespace
+
+    from proteus.outgas.mass_factor import settle_mass_factor
+    from proteus.proteus import Proteus
+
+    config.outgas.module, config.outgas.spherical_mass = 'calliope', True
+    config.atmos_clim = SimpleNamespace(module='agni')
+    config.planet = SimpleNamespace(fO2_source='user_constant')
+    columns = {'atm_mass_factor': given, 'atm_mass_factor_used': given, 'atm_extended': 0.0}
+    p = SimpleNamespace(
+        config=config,
+        hf_row=row | columns | {'atm_mass_passes': 0.0, 'T_surf': 1000.0},
+        hf_all=None,
+        directories={},
+        init_stage=False,
+        desiccated=False,
+        crystallized=False,
+        lid_sealed=False,
+        atmos_o=SimpleNamespace(converged=True),
+        _check_crystallization=lambda: None,
+        _close_outgassing=lambda _due: None,
+    )
+    vars(p).update(state)
+    p._run_outgassing = lambda **share: Proteus._run_outgassing(p, **share)
+    p._solve_atmosphere = lambda **_: p.hf_row.update(atm_mass_factor=factor)
+    before = dict(p.hf_row), p.lid_sealed
+    with (
+        patch('proteus.atmos_clim.agni.keep_column'),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+    ):
+        p._run_outgassing()
+        p._solve_atmosphere()
+        passes = settle_mass_factor(
+            config, p.hf_row, lambda: Proteus._repeat_gas_and_column(p, *before)
+        )
+    return p.hf_row, passes
+
+
+@pytest.mark.physics_invariant
+def test_leak_of_a_sealed_crust_enters_a_repeated_row_once():
+    """The gas under a closed crust leaks for 10,000 yr with a time constant of 10,000 yr, and
+    the new column needs 4 passes. The row then holds the masses and pressures of a row that
+    knew its factor from the start: it lost 1 leak, not 5. Every element keeps its mass."""
+
+    from tests.outgas import test_lid_seal as lid
+
+    row = lid._eq_row(lid.ATM, {'H2O': 6.0e21, 'CO2': 7.0e19})
+    row |= {'lid_weight': 1.0, 'lid_delta': 0.5, 'seal_path': 1.0}
+    interior = lid._interior([0.6, 0.2])
+    interior.dt = 1.0e4  # yr
+    state = {'lid_sealed': True, 'interior_o': interior}
+
+    def config():
+        return lid._config(solubility=True, tau_leak=1.0e4, delta_close=0.3)
+
+    held = {s: row[f'{s}_kg_sealed'] for s in ('H2O', 'CO2')}
+    repeated, passes = _settled_outgassing(config(), row, 1.6, **state)
+    used = repeated['atm_mass_factor_used']
+    assert (passes, used) == (4, pytest.approx(1.6, rel=5e-3))
+    single, none = _settled_outgassing(config(), row, used, given=used, **state)
+    assert none == 0
+    for key in (k for k in single if 'atm_mass' not in k):
+        assert repeated[key] == pytest.approx(single[key], rel=1e-12), key
+    for s, kg in held.items():
+        assert repeated[f'{s}_kg_sealed'] + repeated[f'{s}_kg_atm'] == pytest.approx(
+            kg + lid.ATM[s], rel=1e-12
+        )
+    # One time constant leaves more than 1/e of the gas, 5 leave less than 5 %
+    assert held['CO2'] / np.e < repeated['CO2_kg_sealed'] < 0.7 * held['CO2']
+
+
+@pytest.mark.physics_invariant
+def test_escape_from_a_frozen_mantle_enters_a_repeated_row_once():
+    """Water over a solid mantle loses a fifth of its hydrogen in this step, gas by gas, and the
+    new column needs 4 passes. The row loses this mass once: it ends with 4/5 of the water and
+    the oxygen of the rest as O2, and its totals still belong to its gases."""
+    from types import SimpleNamespace
+
+    from proteus.outgas.fractionated_debit import plan_frozen_debit
+    from proteus.utils.constants import element_list
+    from tests.outgas.test_fractionated_debit import _elements, _frozen_row
+
+    water = 1.0e19  # kg
+    row = _frozen_row({'H2O': water}) | {'R_int': 6.371e6, 'gravity': 9.81}
+    row['P_vol'] = row['P_surf'] = water * 9.81 / (4.0 * np.pi * 6.371e6**2) * 1.0e-5
+    target = {e: row[f'{e}_kg_total'] for e in element_list}
+    target['H'] *= 0.8
+    row |= {f'{e}_kg_total': kg for e, kg in plan_frozen_debit(row, target).items()}
+    config = SimpleNamespace(
+        outgas=SimpleNamespace(), escape=SimpleNamespace(effective_reservoir='pxuv')
+    )
+    state = {'crystallized': True, 'interior_o': SimpleNamespace(dt=1.0e6)}
+    repeated, passes = _settled_outgassing(config, row, 1.6, **state)
+    assert passes == 4
+    assert repeated['H2O_kg_atm'] == pytest.approx(0.8 * water, rel=1e-12)
+    assert repeated['O2_kg_atm'] == pytest.approx(
+        0.2 * _elements({'H2O': water})['O'], rel=1e-4
+    )
+    for e in ('H', 'O'):
+        assert repeated[f'{e}_kg_atm'] == pytest.approx(repeated[f'{e}_kg_total'], rel=1e-12)
+    flat = repeated['M_atm'] * 9.81 / (4.0 * np.pi * 6.371e6**2) * 1.0e-5
+    assert repeated['P_surf'] == pytest.approx(flat / 1.6, rel=5e-3)
+    assert '_esc_frozen_atm_kg' not in repeated
+
+
 @pytest.mark.parametrize('energetics, mesh', [('aragog', False), ('spider', True)])
 def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energetics, mesh):
     """A pass of the init stage solves the dummy structure for its own gas and writes its files.
