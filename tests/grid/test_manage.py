@@ -3084,12 +3084,16 @@ def test_grid_pair_matches_complete_config(fake_proteus_dir, monkeypatch, name, 
         grid.set_dimension_direct(key, [case[key]])
     grid.generate()
     assert list(grid.flat[0]) == keys
-    grid.write_config_files()
+    try:
+        grid.write_config_files()
+    except ValueError as exc:
+        pytest.fail(f'Valid grid case {keys} was refused: {exc}')
     actual = read_config_object(grid._get_tmpcfg(0))
     for key in keys:
         assert attrgetter(key)(actual) == attrgetter(key)(expected)
 
 
+@pytest.mark.parametrize('bad_first', [True, False])
 @pytest.mark.parametrize(
     'key, value',
     [
@@ -3104,16 +3108,20 @@ def test_grid_pair_matches_complete_config(fake_proteus_dir, monkeypatch, name, 
     ],
 )
 def test_invalid_grid_value_names_case_and_restores_validation(
-    fake_proteus_dir, monkeypatch, key, value
+    fake_proteus_dir, monkeypatch, key, value, bad_first
 ):
-    """A bad value stops the second case and leaves ordinary assignments checked."""
+    """A bad value in either position stops case 1 and leaves ordinary assignments checked."""
     monkeypatch.setattr(gm.os, 'sync', lambda: None)
     cfg = fake_proteus_dir / 'base.toml'
     cfg.write_text('config_version = "3.4"\n')
     grid = Grid(name='invalid', base_config_path=str(cfg))
-    grid.flat = [{'params.out.plot_fmt': 'pdf'}, {'params.out.plot_fmt': 'pdf', key: value}]
-    with pytest.raises(ValueError, match='Grid case 1') as error:
+    good = {'params.out.plot_fmt': 'pdf'}
+    bad = {key: value}
+    grid.flat = [good, bad | good if bad_first else good | bad]
+    with pytest.raises((ValueError, TypeError, AttributeError)) as error:
         grid.write_config_files()
+    assert isinstance(error.value, ValueError)
+    assert 'Grid case 1' in str(error.value)
     assert key in str(error.value).partition('): ')[2]
     assert f'{key} = {value!r}' in str(error.value)
     assert 'params.out.plot_fmt' in str(error.value)
