@@ -112,11 +112,10 @@ def test_the_key_names_only_the_equilibrium_curve(process, tmp_path):
         assert opts.table_value(opts.MANTLE_MELTING_CURVE, str(tmp_path)) == 'equilibrium'
 
 
-@pytest.mark.parametrize('module', ['zalmoxis', 'dummy'])
 @pytest.mark.parametrize('eos', [TWO_PHASE, 'PALEOS-2phase:MgSiO3-highres'])
-def test_a_run_with_all_that_the_curve_needs_takes_it(process, tmp_path, eos, module):
+def test_a_run_with_all_that_the_curve_needs_takes_it(process, tmp_path, eos):
     """A new run sets the curve with the melt, the entropy and the liquidus that belong to it."""
-    chosen = opts.select_table_options(_curve_config(eos=eos, module=module), str(tmp_path))
+    chosen = opts.select_table_options(_curve_config(eos=eos), str(tmp_path))
     assert chosen['interior_struct.zalmoxis.mantle_melting_curve'] == 'equilibrium'
     assert opts.key_parts() == '_liq=exact_brg=debye893_melt=twostate_curve=equilibrium'
 
@@ -147,17 +146,20 @@ def test_the_curve_is_refused_without_its_melt_entropy_and_liquidus(process, tmp
         ('PALEOS-API-2phase:MgSiO3', 'zalmoxis'),
         ('WolfBower2018:MgSiO3', 'zalmoxis'),
         (TWO_PHASE, 'spider'),
+        (TWO_PHASE, 'dummy'),
     ],
 )
 def test_the_curve_is_refused_without_the_2_phase_paleos_tables(process, tmp_path, eos, module):
     """The curve is that of the 2 PALEOS files. A mantle of one table, of a table that is
-    calculated for the run or of another EOS has another curve, and a run that reads no PALEOS
-    table has no use for it."""
+    calculated for the run or of another EOS has another curve. Without the Zalmoxis structure
+    the interior takes its melting curves from the files of ``melting_dir``."""
     before = dict(process)
     with pytest.raises(RuntimeError, match='mantle_melting_curve') as found:
         opts.select_table_options(_curve_config(eos=eos, module=module), str(tmp_path))
     has = str(found.value).partition('the run has')[2]
-    named = f'mantle_eos = {eos!r}' if eos != TWO_PHASE else "interior_struct.module = 'spider'"
+    named = (
+        f'mantle_eos = {eos!r}' if eos != TWO_PHASE else f'interior_struct.module = {module!r}'
+    )
     assert named in has and process == before
 
 
