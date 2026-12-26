@@ -53,13 +53,12 @@ from proteus.utils.logs import setup_logger
 PROTEUS_DIR = get_proteus_dir()
 
 
-def _validate_case_fields(config: Config, case: dict):
-    """Check each converted value before the TOML loader can coerce it, e.g. -0.1 to int 0."""
-    for key in case:
-        path, _, name = key.rpartition('.')
-        section = attrgetter(path)(config) if path else config
-        field = getattr(attrs.fields(type(section)), name)
-        attrs.setters.validate(section, field, getattr(section, name))
+def _validate_case_field(config: Config, key: str):
+    """Run the field validator before the loader can convert a value such as -0.1 to 0."""
+    path, _, name = key.rpartition('.')
+    section = attrgetter(path)(config) if path else config
+    field = getattr(attrs.fields(type(section)), name)
+    attrs.setters.validate(section, field, getattr(section, name))
 
 
 class _HeldRecords(logging.Handler):
@@ -509,11 +508,14 @@ class Grid:
                 with attrs.validators.disabled():
                     for key, value in gp.items():
                         recursive_setattr(thisconf, key, value)
-                _validate_case_fields(thisconf, gp)
+                for key in gp:
+                    _validate_case_field(thisconf, key)
             except (AttributeError, TypeError, ValueError) as exc:
                 where = ', '.join(f'{k} = {v!r}' for k, v in gp.items())
                 reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else exc
-                raise ValueError(f'Grid case {i} ({where}): {reason}') from None
+                raise ValueError(
+                    f'Grid case {i} ({where}): while checking {key}: {reason}'
+                ) from None
             if 'interior_energetics.rtol' in gp:  # a base alias would conflict on reload
                 ie = thisconf.interior_energetics
                 ie.num_tolerance = ie.spider.tolerance_rel = _TOL_UNSET

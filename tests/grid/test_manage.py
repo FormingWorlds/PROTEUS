@@ -77,7 +77,7 @@ def base_config_path(tmp_path):
 def _stub_case_config(monkeypatch, factory):
     """Use a file stub with no attrs fields for tests of grid dispatch and paths."""
     monkeypatch.setattr(gm, 'read_config_object', lambda path: factory())
-    monkeypatch.setattr(gm, '_validate_case_fields', lambda config, case: None)
+    monkeypatch.setattr(gm, '_validate_case_field', lambda config, key: None)
 
 
 @pytest.fixture
@@ -3004,19 +3004,29 @@ _GRID_PAIRS = {
 }
 
 
-def _leaf_rules(section):
-    """Yield the validators that read their section when a grid sets a field."""
+def _instance_rules(rule):
+    """Unwrap combined and optional validators that read a second field."""
     from proteus.config import _reads_instance
 
+    if hasattr(rule, '_validators'):
+        for child in rule._validators:
+            yield from _instance_rules(child)
+    elif hasattr(rule, 'validator'):
+        yield from _instance_rules(rule.validator)
+    elif inspect.isfunction(rule) and _reads_instance(rule.__code__):
+        yield rule.__name__
+
+
+def _leaf_rules(section, prefix=''):
+    """Yield the rule and path for each grid field that reads its section."""
     for field in attrs.fields(type(section)):
+        path = prefix + field.name
         value = getattr(section, field.name)
         if attrs.has(type(value)):
-            yield from _leaf_rules(value)
+            yield from _leaf_rules(value, path + '.')
         elif not isinstance(section, gm.Config):
-            for rule in getattr(field.validator, '_validators', (field.validator,)):
-                rule = getattr(rule, 'validator', rule)
-                if inspect.isfunction(rule) and _reads_instance(rule.__code__):
-                    yield rule.__name__
+            for name in _instance_rules(field.validator):
+                yield name, path
 
 
 def test_grid_detects_a_rule_inside_an_optional_validator():
@@ -3045,9 +3055,14 @@ def test_grid_pairs_cover_cross_field_validators():
     """A new leaf validator that reads its section needs a pair in both orders."""
     rules = set(_leaf_rules(gm.Config()))
     # _gt0_or_unset passes the instance to a number check that reads no fields.
-    rules.remove('_gt0_or_unset')
-    assert 'valid_surface_skin' in rules
-    assert rules == {name.partition(':')[0] for name in _GRID_PAIRS}
+    rules = {(name, path) for name, path in rules if name != '_gt0_or_unset'}
+    covered = {
+        (label.partition(':')[0], key)
+        for label, (_, case) in _GRID_PAIRS.items()
+        for key in case
+    }
+    assert ('valid_surface_skin', 'atmos_clim.surface_d') in rules
+    assert not rules - covered
 
 
 @pytest.mark.parametrize('name', _GRID_PAIRS)
