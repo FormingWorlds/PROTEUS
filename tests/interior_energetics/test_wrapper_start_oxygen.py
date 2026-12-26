@@ -31,35 +31,26 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 T_REF, T_START = 2173.0, 4200.0  # reference and start temperature of the seed [K]
 FREE_O2 = 1.8e-11  # free O2 at IW+0 as a share of the O of H2O and CO2; 1.8e-5 at IW+6
-INTERIOR_SHIFT = (
-    -2.76e-5
-)  # relative change of the mantle mass by the mesh of the interior module
-STEAM = {'H_budget': 4.0e4, 'C_budget': 10.0}  # [ppmw]; the gas takes a quarter of the planet
+INTERIOR_SHIFT = -2.76e-5  # relative change of the mantle mass by the interior module [1]
 
 
 class _Gas:
     """Stand-in module: H and C share their O with H2 and CO by the offset, and free O2 adds to it.
 
     O = base * (1 / (1 + 10**(-x / 2)) + FREE_O2 * 10**x), with base the O of the budgets as H2O
-    and CO2, and x [dex] the offset less IW+0 at T_REF and less IW-1 at T_START. A solve listed in
-    ``fail`` (1 is the first) raises.
+    and CO2, and x [dex] the offset at T_REF, or the offset plus 1 at T_START. It only has to rise
+    with the offset; it is no equilibrium law. A solve listed in ``fail`` (1 is the first) raises.
     """
 
-    def __init__(self, fail=()):
-        self.sources, self.fail = [], set(fail)
+    def __init__(self):
+        self.sources, self.fail = [], set()
 
     @staticmethod
-    def _base(row):
-        return 7.94 * row['H_kg_total'] + 2.66 * row['C_kg_total']
-
-    @staticmethod
-    def _x0(row):
-        return -(row['T_magma'] - T_REF) / (T_START - T_REF)
-
-    def oxygen(self, row, offset):
+    def oxygen(row, offset):
         """O mass [kg] that the budgets of ``row`` hold at ``offset`` [dex]."""
-        x = offset - self._x0(row)
-        return self._base(row) * (1.0 / (1.0 + 10.0 ** (-x / 2.0)) + FREE_O2 * 10.0**x)
+        x = offset + (row['T_magma'] - T_REF) / (T_START - T_REF)
+        base = 7.94 * row['H_kg_total'] + 2.66 * row['C_kg_total']
+        return base * (1.0 / (1.0 + 10.0 ** (-x / 2.0)) + FREE_O2 * 10.0**x)
 
     def offset(self, row):
         """Offset [dex] at which the budgets of ``row`` hold its O mass."""
@@ -96,23 +87,24 @@ def _config(path, **changes):
     config.planet.temperature_mode = 'isothermal'  # no adiabat between the solves
     config.outgas.module, config.outgas.fO2_shift_IW = 'calliope', 6.0
     config.interior_struct.core_frac = 0.1
-    elements = {'H_mode': 'ppmw', 'C_mode': 'ppmw', 'O_seed_T': T_REF, 'O_seed_at': 'reference'}
-    for key, value in (elements | STEAM).items():
-        setattr(config.planet.elements, key, value)
+    elements = config.planet.elements
+    elements.H_mode = elements.C_mode = 'ppmw'
+    elements.H_budget, elements.C_budget = 4.0e4, 10.0  # the gas takes a quarter of the planet
+    elements.O_seed_T, elements.O_seed_at = T_REF, 'reference'
     for key, value in changes.items():
         recursive_setattr(config, f'planet.{key.replace("__", ".")}', value)
     return config
 
 
-def _start(config, gas, structure=_structure, *, loop=True):
-    """Row after the first structure solve and, with ``loop``, the equilibration loop."""
+def _start(config, gas=None, structure=_structure):
+    """Row after the first structure solve and, with ``gas``, the equilibration loop."""
     row = ZeroHelpfileRow() | {'T_magma': T_START, 'Phi_global': 1.0, 'gravity': 9.8}
     structure(config, '', row)
     row['M_mantle'] = row['M_int'] - row['M_core']
-    if loop:
+    if gas is not None:
         with (
             patch('proteus.outgas.wrapper._solve_chemistry', gas),
-            patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=structure),
+            patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', structure),
             patch('proteus.interior_struct.zalmoxis.generate_spider_tables', return_value=None),
         ):
             equilibrate_initial_state({}, config, row, '')
@@ -139,21 +131,55 @@ def test_row_zero_holds_the_oxygen_of_a_fixed_offset_solve_on_its_own_mantle(con
     at IW+6, 2173 K on the final mantle to 1e-12, and the offset there is IW+6 to 1e-3 dex."""
     config, gas = _config(config_minimal), _Gas()
     row = _init_row(config, gas, _start(config, gas))
-    first = _start(config, None, loop=False)
-    assert (
-        row['M_mantle'] < 0.9 * first['M_mantle']
-    )  # the seed of the first pass misses by 10 %
-    exact = gas.oxygen(_seed_state(row), 6.0)
-    assert row['O_kg_total'] / row['H_kg_total'] == pytest.approx(
-        exact / row['H_kg_total'], rel=1e-12
-    )
+    assert row['M_mantle'] < 0.9 * _start(config)['M_mantle']  # the first seed misses by 10 %
+    state = _seed_state(row)
+    exact, H = gas.oxygen(state, 6.0), row['H_kg_total']
+    assert row['O_kg_total'] / H == pytest.approx(exact / H, rel=1e-12)
     assert row['O_kg_seed'] == row['O_kg_total'] and row['T_O_seed'] == T_REF
-    assert gas.offset(_seed_state(row)) == pytest.approx(
-        6.0, abs=fo2_start.start_shift_limit(0.0)
-    )
+    limit = fo2_start.start_shift_limit(0.0)
+    assert gas.offset(state) == pytest.approx(6.0, abs=limit)
     # A seed on the mantle of the last structure solve lies outside that limit
-    late = _seed_state(row) | {'O_kg_total': row['O_kg_total'] / (1.0 + INTERIOR_SHIFT)}
-    assert gas.offset(late) - 6.0 > 10.0 * fo2_start.start_shift_limit(0.0)
+    late = state | {'O_kg_total': row['O_kg_total'] / (1.0 + INTERIOR_SHIFT)}
+    assert gas.offset(late) - 6.0 > 10.0 * limit
+
+
+@pytest.mark.physics_invariant
+def test_each_structure_solve_takes_out_the_oxygen_of_its_own_mantle(config_minimal):
+    """Every structure solve of the loop sees the H and O of a solve at IW+6 on the mantle that the
+    solve before gave, so the loop does not run on an O budget of an older mantle."""
+    config, gas, seen = _config(config_minimal), _Gas(), []
+
+    def recorded(config, outdir, row, **_):
+        seen.append(dict(row))
+        return _structure(config, outdir, row)
+
+    _start(config, gas, recorded)
+    mantles = [row['M_mantle'] for row in seen[1:]]  # the first solve comes before the loop
+    assert len(set(mantles)) == len(mantles) >= 4
+    for row in seen[1:]:
+        assert row['H_kg_total'] == pytest.approx(4.0e-2 * row['M_mantle'], rel=1e-12)
+        exact = gas.oxygen(_seed_state(row), 6.0)
+        assert row['O_kg_total'] == pytest.approx(exact, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed_at, T', [('reference', T_REF), ('start', T_START)])
+def test_a_loop_that_ends_on_a_fixed_mantle_still_seeds_row_zero(config_minimal, seed_at, T):
+    """The first pass moves the mantle and the last one does not; row 0 still makes the seed, since
+    the mesh of the interior module moves the mantle once more."""
+    config, gas = _config(config_minimal, elements__O_seed_at=seed_at), _Gas()
+
+    def stepped(config, outdir, row, **_):
+        row['M_int'] = 4.0e24 if gas.sources else 5.0e24
+        row['M_core'], row['R_int'] = 0.1 * row['M_int'], 6.0e6
+        return 3.0e6, None
+
+    row = _init_row(config, gas, _start(config, gas, stepped))
+    assert row['M_mantle'] == pytest.approx(3.6e24 * (1.0 + INTERIOR_SHIFT), rel=1e-12)
+    state = _seed_state(row, T)
+    assert row['O_kg_seed'] == pytest.approx(gas.oxygen(state, 6.0), rel=1e-12)
+    assert row['T_O_seed'] == T
+    assert gas.offset(state) == pytest.approx(6.0, abs=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -202,7 +228,8 @@ def test_a_user_budget_or_a_buffered_run_is_never_seeded(config_minimal, changes
     config, gas = _config(config_minimal, **changes), _Gas()
 
     def marked(config, outdir, row, **_):
-        row['O_kg_seed'] = 7.0  # no solve outside the start mode reads or writes this column
+        if not gas.sources:  # before the loop; no later step reads or writes this column
+            row['O_kg_seed'] = 7.0
         return _structure(config, outdir, row)
 
     row = _init_row(config, gas, _start(config, gas, marked))
@@ -218,14 +245,12 @@ def test_a_failed_last_seed_leaves_no_oxygen_of_the_old_mantle(config_minimal):
     config, gas = _config(config_minimal), _Gas()
     row = _start(config, gas)
     n = len(gas.sources)
-    gas.fail = {
-        n + 1,
-        n + 2,
-    }  # the seed at the reference state, then the one at the start state
+    gas.fail = {n + 1, n + 2}  # the seed at the reference state, then that at the start state
     with pytest.raises(RuntimeError, match='failed at T_ref'):
         _init_row(config, gas, row)
     assert fo2_start.seed_due(config, row)
     assert row['O_kg_total'] == pytest.approx(0.0, abs=0.0)
+    assert row['T_O_seed'] == pytest.approx(0.0, abs=0.0)
     with pytest.raises(RuntimeError, match='no finite positive O seed'):
         run_outgassing({}, config, row, initial=False)
 
@@ -273,5 +298,6 @@ def test_oxygen_per_hydrogen_of_row_zero_holds_for_every_planet(
     row = _init_row(config, gas, _start(config, gas), shift)
     T = T_REF if seed_at == 'reference' else T_START
     assert row['T_O_seed'] == T
-    assert row['O_kg_seed'] == pytest.approx(gas.oxygen(_seed_state(row, T), offset), rel=1e-12)
-    assert gas.offset(_seed_state(row, T)) == pytest.approx(offset, abs=1e-6)
+    state = _seed_state(row, T)
+    assert row['O_kg_seed'] == pytest.approx(gas.oxygen(state, offset), rel=1e-12)
+    assert gas.offset(state) == pytest.approx(offset, abs=1e-6)

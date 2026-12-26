@@ -3,7 +3,8 @@
 Modules under test: ``proteus.interior_energetics.wrapper.equilibrate_initial_state`` and
 ``proteus.outgas.fo2_start``. Each planet starts as in a run: the structure solve, the start
 loop that takes the gas mass out of the planet, and the first output row. The O of row 0 must be
-that of a solve at the start offset, 2173 K and full melt on the mantle of row 0.
+that of a solve at the start offset, 2173 K and full melt on the mantle of row 0. The structure
+uses the analytic equation of state of Zalmoxis, which needs no tables.
 See ``docs/Validation/outgas/fo2_start.md``.
 """
 
@@ -56,23 +57,25 @@ def points():
 
 
 def _figure(points):
-    """Offset error at T_REF and O per H error of each planet, with their limits."""
+    """Offset at T_REF and O per H of the 2 seeds of each planet, less those of the exact solve."""
     import matplotlib.pyplot as plt
 
-    x = np.arange(len(points))
-    shift, first, ratio = np.array([points[p] for p in PLANETS]).T
-    fig, (ax, bx) = plt.subplots(1, 2, figsize=(7.8, 3.6), layout='constrained')
-    ax.plot(x, first, 's', color='C1', fillstyle='none', label='seed of the first pass')
+    x, grey = np.arange(len(points)), plt.rcParams['text.color']
+    shift, first, by_hand, ratio, excess = np.array([points[p] for p in PLANETS]).T
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(7.8, 4.0), layout='constrained')
+    ax.axhline(0.0, color=grey, lw=0.8, alpha=0.5)
+    ax.plot(x, first, 's', color='C1', fillstyle='none', ms=9, label='first seed')
+    ax.plot(x, by_hand, '+', color='C2', label='by hand')
     ax.plot(x, shift.round(3), 'o', color='C0', label='seed of the run')
-    ax.set(ylabel=f'Offset at {T_REF:.0f} K minus start offset [dex]')
-    ax.axhline(0.0, color=plt.rcParams['text.color'], lw=0.8, alpha=0.5)
-    bx.plot(x, np.maximum(ratio, 1e-2 * O_PER_H_TOL), 'o', color='C0', label='seed of the run')
-    bx.axhline(O_PER_H_TOL, color=plt.rcParams['text.color'], ls='--', lw=1, label='limit')
-    bx.set(ylabel='Relative error of O per H [1]', yscale='log')
+    ax.set(ylabel='Offset error [dex]')
+    bx.axhline(O_PER_H_TOL, color=grey, ls='--', lw=1, label='limit')
+    bx.plot(x, excess, 's', color='C1', fillstyle='none', ms=9)
+    bx.plot(x, np.maximum(ratio, 1e-2 * O_PER_H_TOL), 'o', color='C0')
+    bx.set(ylabel='O per H, error [1]', yscale='log', ylim=(3e-7, 3.0))
+    bx.minorticks_off()
     for a, title in ((ax, '(a) Offset'), (bx, '(b) O per H')):
         a.set(xticks=x, xticklabels=list(PLANETS), xlabel='Planet', title=title, xmargin=0.12)
-    handles = {h.get_label(): h for a in (ax, bx) for h in a.get_legend_handles_labels()[0]}
-    legend = fig.legend(handles.values(), handles, loc='outside lower center', ncols=3)
+    legend = fig.legend(loc='outside lower center', ncols=4)
     fig.canvas.draw()  # the legend stays outside the axes, so it crosses no mark
     assert not any(legend.get_window_extent().overlaps(a.get_window_extent()) for a in (ax, bx))
     return fig
@@ -97,7 +100,7 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
         num_timesteps=1,
         interior_energetics__module='dummy',
         planet__mass_tot=mass,
-        planet__temperature_mode='liquidus_super',
+        planet__temperature_mode='isothermal',
         planet__fO2_source='from_O_budget',
         planet__elements__H_budget=H,
         planet__elements__C_budget=C,
@@ -105,13 +108,18 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
         planet__elements__S_budget=S,
         interior_struct__core_frac=core,
         interior_struct__core_frac_mode='mass',
-        interior_struct__zalmoxis__dry_mantle=False,
+        # The mantle mass follows from the mass budget, so a fast equation of state will do
+        interior_struct__zalmoxis__core_eos='Analytic:iron',
+        interior_struct__zalmoxis__mantle_eos='Analytic:MgSiO3',
+        interior_struct__zalmoxis__newton_relative_tolerance=1e-7,
         outgas__fO2_shift_IW=offset,
         params__stop__iters__minimum=0,
         params__stop__iters__maximum=1,
     )
     config, row = runner.config, runner.hf_all.iloc[0].to_dict()
     assert row['T_O_seed'] == T_REF  # no fallback to the start state
+    assert row['O_kg_seed'] == row['O_kg_total']
+    assert row['H_kg_total'] == pytest.approx(1e-6 * H * row['M_mantle'], rel=1e-9)
     exact = _solve(config, row, fO2_source='user_constant')
     ratio = abs(
         row['O_kg_total'] / row['H_kg_total'] * exact['H_kg_total'] / exact['O_kg_total'] - 1
@@ -121,7 +129,8 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     limit = max(1e-3, u)  # u [dex]: what the O tolerance of the solver allows
     assert abs(back - offset) <= limit, (name, back, limit)
 
-    # The mantle before the loop: the planet less its core, with no gas taken out
+    # The mantle before the loop: the planet less its core, with no gas taken out. The gravity
+    # and radius stay those of row 0, which moves the O by less than 1e-5.
     whole = mass * M_earth
     full = row | {'M_int': whole, 'M_core': core * whole, 'M_mantle': (1.0 - core) * whole}
     first = _solve(config, full, fO2_source='user_constant')['O_kg_total']
@@ -133,7 +142,7 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     by_hand = np.log10(1.0 + excess * exact['O_kg_total'] / exact['O2_kg_total'])
     assert shifted - offset == pytest.approx(by_hand, abs=0.1), name
 
-    points[name] = (back - offset, shifted - offset, ratio)
+    points[name] = (back - offset, shifted - offset, by_hand, ratio, excess)
     if len(points) == len(PLANETS):
         validation_plot = request.getfixturevalue('validation_plot')
         validation_plot(lambda: _figure(points), 'outgas_fo2_start_planets')
