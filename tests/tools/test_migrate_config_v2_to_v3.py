@@ -1176,6 +1176,11 @@ def test_grid_axis_renames(tmp_path, monkeypatch):
     assert out['ref_config'] == 'input/base.toml'  # header preserved
     assert out['planet.elements.H_budget']['step'] == pytest.approx(5e3)
     assert any('H_mode' in w for w in report.warnings)
+    assert 'Migrate the base separately' in ' '.join(report.warnings)
+    assert report.renamed == [
+        ('delivery.elements.H_ppmw', 'planet.elements.H_budget'),
+        ('delivery.elements.SH_ratio', 'planet.elements.S_budget'),
+    ]
 
 
 def test_translated_key_outside_the_schema_is_refused_by_name(monkeypatch):
@@ -1438,7 +1443,11 @@ def test_continuum_notice(tmp_path, capsys, module, setting, warn):
         ('C_kg', 'kg'),
         ('C_ppmw', 'ppmw'),
         ('CH_ratio', 'C/H'),
+        ('N_kg', 'kg'),
+        ('N_ppmw', 'ppmw'),
         ('NH_ratio', 'N/H'),
+        ('S_kg', 'kg'),
+        ('S_ppmw', 'ppmw'),
         ('SH_ratio', 'S/H'),
     ],
 )
@@ -1517,24 +1526,96 @@ def test_grid_refuses_unchecked_or_mixed_budgets(tmp_path, capsys, source, extra
         'planet.elements.use_metallicity',
     ],
 )
-def test_grid_refuses_unmapped_or_conditional_axes(tmp_path, bad):
+def test_grid_refuses_unmapped_or_conditional_axes(tmp_path, capsys, bad):
     """The migrated budget must apply in every case of the grid."""
     base = tmp_path / 'base.toml'
     base.write_text('version = "2.0"\n')
     axis = {'method': 'direct', 'values': [1]}
-    with pytest.raises(ValueError, match=bad):
-        mig.translate_grid({'ref_config': str(base), 'delivery.elements.C_kg': axis, bad: axis})
+    src = tmp_path / 'grid.toml'
+    mig._dump_toml({'ref_config': str(base), 'delivery.elements.C_kg': axis, bad: axis}, src)
+    assert mig.main([str(src), '--grid']) == 1
+    assert bad in capsys.readouterr().err
+    assert not src.with_suffix('.v3.toml').exists()
 
 
 @pytest.mark.parametrize(
-    'content', ['version = "3.4"', 'version = "2.0"\n[delivery]\ninitial = "volatiles"']
+    'content,reason',
+    [
+        ('version = "3.4"', '3.4'),
+        ('config_version = "3.4"', '3.4'),
+        ('version = "2.0"\n[delivery]\ninitial = "volatiles"', 'volatiles'),
+    ],
 )
-def test_grid_requires_original_element_config(tmp_path, content):
+def test_grid_requires_original_element_config(tmp_path, content, reason):
     """Neither a converted file nor partial pressures describe the source masses."""
     base = tmp_path / 'base.toml'
     base.write_text(content)
     grid = {'delivery.elements.C_kg': {'method': 'direct', 'values': [1.0]}}
     with pytest.raises(ValueError, match='ref_config'):
         mig.translate_grid(grid)
-    with pytest.raises(ValueError, match='C_kg'):
+    with pytest.raises(ValueError, match='C_kg') as exc:
         mig.translate_grid({'ref_config': str(base), **grid})
+    message = str(exc.value)
+    assert str(base.resolve()) in message
+    assert reason in message and 'ref_config' in message and '2.0' in message
+
+
+def test_grid_base_lookup_and_hydrogen_with_metallicity(tmp_path, monkeypatch):
+    """Only distinct base files are ambiguous. Metallicity leaves H in kg."""
+    root = tmp_path / 'repo'
+    root.mkdir()
+    monkeypatch.setattr(mig, '_DATA', root / 'tools' / 'migrate_data')
+    monkeypatch.chdir(tmp_path)
+    base = root / 'base.toml'
+    base.write_text('version = "2.0"\n[delivery.elements]\nuse_metallicity = true\n')
+    axis = {'method': 'direct', 'values': [2e20]}
+    grid = {'ref_config': base.name, 'delivery.elements.H_kg': axis}
+    out, _ = mig.translate_grid(grid)
+    assert out['planet.elements.H_mode']['values'] == ['kg']
+    assert out['planet.elements.H_budget'] == axis
+    local = tmp_path / base.name
+    local.symlink_to(base)
+    assert mig.translate_grid(grid)[0] == out
+    local.unlink()
+    local.write_text(base.read_text())
+    with pytest.raises(ValueError, match='two possible base files'):
+        mig.translate_grid(grid)
+
+
+def test_grid_without_element_axes_still_needs_base_migration():
+    """A mass axis can be renamed even if the original base is unavailable."""
+    grid = {
+        'ref_config': 'missing.toml',
+        'struct.mass_tot': {'method': 'direct', 'values': [2]},
+    }
+    out, report = mig.translate_grid(grid)
+    assert out['planet.mass_tot'] == grid['struct.mass_tot']
+    assert 'Migrate the base separately' in ' '.join(report.warnings)
+
+
+def test_grid_carbon_conflicts_name_the_limiting_ratio(tmp_path):
+    """The base mass can matter at the lower end of a carbon ratio grid."""
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n[delivery.elements]\nC_kg = 1e20\nCH_ratio = 0.5\n')
+    axis = {'method': 'direct', 'values': [1e-10, 0.5]}
+    with pytest.raises(ValueError, match='CH_ratio') as exc:
+        mig.translate_grid({'ref_config': str(base), 'delivery.elements.CH_ratio': axis})
+    assert 'C_kg' in str(exc.value) and 'above 1e-10' in str(exc.value)
+    with pytest.raises(ValueError, match='C_ppmw') as exc:
+        mig.translate_grid({'ref_config': str(base), 'delivery.elements.C_ppmw': axis})
+    assert 'delivery.elements.CH_ratio, delivery.elements.C_kg' in str(exc.value)
+
+
+def test_non_grid_translation_error_propagates(tmp_path, monkeypatch):
+    """A config error must reach the caller without writing a grid or a config."""
+
+    def fail(_data):
+        """Raise an error outside the grid converter."""
+        raise ValueError('invalid config')
+
+    src = tmp_path / 'config.toml'
+    src.write_text('version = "2.0"\n')
+    monkeypatch.setattr(mig, 'translate', fail)
+    with pytest.raises(ValueError, match='invalid config'):
+        mig.main([str(src)])
+    assert not src.with_suffix('.v3.toml').exists()
