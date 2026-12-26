@@ -5716,6 +5716,32 @@ def test_resume_first_atmosphere_call_uses_interior_t_magma(tmp_path, interior_m
     assert captured['T_magma'] == pytest.approx(interior_t_magma, rel=1e-12)
 
 
+@pytest.mark.unit
+def test_each_step_keeps_the_melt_fraction_of_the_row_before(tmp_path, monkeypatch):
+    """The structure solve of a step finds the melt fraction of the last completed row next to
+    that of the interior step: on the first step of a resume that of the stored row."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    stored = _make_resume_checkpoint_df().assign(Phi_global=0.7)
+    phis, seen = iter([0.4, 0.3, 0.6]), []
+
+    def _fake_run_interior(*args, **kwargs):
+        args[3]['Phi_global'] = next(phis)
+
+    def _structure(self):
+        seen.append((self.hf_row.get('_Phi_global_prev'), self.hf_row['Phi_global']))
+
+    monkeypatch.setattr(type(p), '_solve_structure_baseline_if_needed', _structure)
+
+    def _stop_on_third(*args, **kwargs):
+        if len(seen) == 3:
+            raise _StopAfterAtmosphereCall
+
+    _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
+    assert seen == [(0.7, 0.4), (0.4, 0.3), (0.3, 0.6)]
+    # The value lives for one step only: the helpfile does not store it.
+    assert '_Phi_global_prev' not in p.hf_all.columns
+
+
 def _run_resumed_loop_until_stop(
     p, hf_df, fake_interior, fake_atmosphere, terminate_after=None, fake_outgas=None
 ):

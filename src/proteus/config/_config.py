@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
+from functools import reduce
+from operator import attrgetter
 
 import tomlkit
 from attrs import asdict, define, field
@@ -1067,6 +1070,20 @@ def spider_struct_needs_mass_from_interior(instance, attribute, value):
         )
 
 
+def skin_lid_onset(config) -> float | None:
+    """Default onset thickness [m] of the Aragog sub-grid lid, None for a saturation skin.
+
+    ``solid_cond * surface_d / surface_k``: a linear lid of the solid conductivity has at
+    this thickness the conductance of the skin. A saturation skin has no fixed thickness.
+    """
+    atm = config.atmos_clim
+    # the skin validator makes surface_d and surface_k both numbers or both 'saturation'
+    if isinstance(atm.surface_d, str):
+        return None
+    solid_cond = float(config.interior_energetics.solid_cond)
+    return solid_cond * float(atm.surface_d) / float(atm.surface_k)
+
+
 @define
 class Config:
     """Root config parameters.
@@ -1180,6 +1197,32 @@ class Config:
         ),
     )
 
+    def linked_defaults(self) -> dict[str, bool | float | str | None]:
+        """Value in use of each unset setting whose default follows other settings.
+
+        Returns
+        -------
+        dict
+            The value by dotted key. None for a thickness that the setting would refuse: a
+            saturation skin has no lid onset thickness, and an extreme input can give 0 or
+            infinity. A setting with a given value is absent.
+        """
+        lid_seal = self.outgas.lid_seal
+        in_use = {
+            'accretion.remelt': self.accretion.remelt_mode,
+            'escape.hill_clamp': self.escape.effective_hill_clamp,
+            'escape.reservoir': self.escape.effective_reservoir,
+            'escape.zephyrus.tidal': self.escape.zephyrus.effective_tidal,
+            'interior_energetics.aragog.lid_delta_on': skin_lid_onset(self),
+            'outgas.lid_seal.delta_open': lid_seal.delta_open_value,
+            'outgas.lid_seal.phi_open': lid_seal.phi_open_value,
+        }
+        return {
+            key: None if isinstance(v, float) and not 0.0 < v < math.inf else v
+            for key, v in in_use.items()
+            if attrgetter(key)(self) is None
+        }
+
     def write(self, out: str, overrides: dict | None = None):
         """
         Write configuration to a new TOML file.
@@ -1247,6 +1290,14 @@ class Config:
                 for field_name in _STEP_CAP_FIELDS:
                     if aragog.get(field_name) == 0.0:
                         del aragog[field_name]
+
+        # A setting whose default follows other settings is left out while it is unset, so
+        # the file keeps the default and loads without the warning for the text "none".
+        for dotted_key in self.linked_defaults():
+            *parents, leaf = dotted_key.split('.')
+            table = reduce(dict.get, parents, cfg)
+            if table[leaf] == 'none':
+                del table[leaf]
 
         # Write a temporary file next to out and move it into place, so a write that stops
         # part-way (a full disk) leaves the previous file whole.
