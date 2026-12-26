@@ -150,14 +150,14 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ('surface_d', 'expected'),
-    [(0.01, 0.01), ('saturation', 5.9)],
-    ids=['numeric-skin-from-config', 'saturation-skin-from-helpfile'],
+    [(0.01, 0.01), ('saturation', 5.9), ('convection', 5.9)],
+    ids=['numeric-skin-from-config', 'saturation-from-helpfile', 'convection-from-helpfile'],
 )
 def test_postproc_once_reports_the_skin_thickness_in_effect(
     tmp_path, monkeypatch, surface_d, expected
 ):
-    """A skin from saturation is read from the helpfile `boundary_layer_thickness`
-    column (5.9 m); a numeric skin is the config value, whatever that column holds."""
+    """A skin from saturation or convection is read from the helpfile column
+    `boundary_layer_thickness` (5.9 m); a numeric skin is the config value, whatever that column holds."""
     import types
 
     chili_postproc = _load_chili_postproc_module()

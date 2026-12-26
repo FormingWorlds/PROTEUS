@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import glob
 import logging
+import math
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -1700,6 +1701,38 @@ def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
     return atmos
 
 
+def _skin_balance(
+    flux: np.ndarray, transparent: bool, config: Config, flux_before: float
+) -> tuple[float, float]:
+    """Flux that AGNI compares with the skin flux, and the largest difference it accepts.
+
+    The nonlinear solver compares the flux at the bottom. Its tolerance bounds the 4-norm of
+    all residuals, so it bounds this one too. The transparent search compares the flux at the
+    top, and accepts a squared difference below the tolerance from the fluxes before it.
+
+    Parameters
+    ----------
+    flux : np.ndarray
+        Total flux at each level after the solve, top to bottom [W m-2].
+    transparent : bool
+        True after the transparent search.
+    config : Config
+        Configuration options and other variables.
+    flux_before : float
+        Largest absolute total flux before the solve [W m-2].
+
+    Returns
+    -------
+    tuple[float, float]
+        Net upward flux and largest accepted difference [W m-2].
+    """
+    agni = config.atmos_clim.agni
+    if transparent:
+        return float(flux[0]), math.sqrt(agni.solution_atol + agni.solution_rtol * flux_before)
+    largest = float(np.max(np.abs(flux[-4:])))
+    return float(flux[-1]), agni.solution_atol + agni.solution_rtol * largest
+
+
 def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') -> None:
     """Write the AGNI atmosphere struct to the NetCDF file ``data/<time><suffix>``.
 
@@ -1812,6 +1845,7 @@ def run_agni(
 
     # Surface state for this iteration: a saturation skin is 'fixed' until a layer forms
     sol_type = agni_sol_type(config, hf_row)
+    flux_before = float(np.max(np.abs(np.array(atmos.flux_tot))))  # W m-2
 
     # Transparent case
     if bool(atmos.transparent):
@@ -1952,6 +1986,9 @@ def run_agni(
     # exhausted via the "Maximum attempts" path. The main coupling loop uses
     # this to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
+    output['skin_balance'] = _skin_balance(  # not in the helpfile
+        tot_flux, bool(atmos.transparent), config, flux_before
+    )
     # Transient: why the column cannot set the energy balance, '' when it can.
     output['atm_nonphysical'] = nonphysical
     output['p_xuv'] = p_xuv  # Pressure at Rxuv   [bars]

@@ -7689,7 +7689,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable the ultra-thin boundary layer parameterisation.",
+      "description": "Take the drop over the ultra-thin boundary layer inside the interior model: T_interior = T_surf + param_utbl_const * T_surf^3, in Aragog only with surface_bc_mode = 'grey_body'. Incompatible with atmos_clim.surface_d = 'convection' in both.",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 0,
@@ -7710,7 +7710,7 @@
           "value": 0
         }
       ],
-      "description": "Ultra-thin boundary layer scaling constant [K-1].",
+      "description": "Coefficient of T_surf^3 [K] in the drop over the ultra-thin boundary layer [K-2].",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 1,
@@ -7729,7 +7729,7 @@
         "grey_body"
       ],
       "bounds": null,
-      "description": "Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. Incompatible with interior_energetics.aragog.top_cell_dt_limit = true.",
+      "description": "Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d = 'convection'.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 6,
@@ -7807,8 +7807,17 @@
       "accepts_none": false,
       "default": "2.0",
       "choices": null,
-      "bounds": null,
-      "description": "log10 viscosity of molten silicate [Pa s]. Matches SPIDER -melt_log10visc (2.0 = 1e2 Pa s).",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -6
+        },
+        {
+          "op": "<=",
+          "value": 30
+        }
+      ],
+      "description": "log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 0,
@@ -10974,10 +10983,35 @@
       "default": "0.01",
       "choices": null,
       "bounds": null,
-      "description": "Conductive skin thickness [m], or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'saturation' needs `surf_state='skin'`; while the layers are negligible the surface is fixed (T_surf = T_magma).",
+      "description": "Conductive skin thickness [m], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity `interior_energetics.melt_log10visc` and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible.",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 1,
+      "group": "Surface boundary condition",
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_clim.surface_convection_coefficient",
+      "toml_section": "atmos_clim",
+      "class": "AtmosClim",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.089",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0.05
+        },
+        {
+          "op": "<=",
+          "value": 0.2
+        }
+      ],
+      "description": "Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015].",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 3,
       "group": "Surface boundary condition",
       "group_qualifier": null
     },
@@ -14234,9 +14268,12 @@
         "atmos_clim.surface_k"
       ],
       "touches": [
-        "surf_state"
+        "dummy.fixed_flux",
+        "module",
+        "surf_state",
+        "surface_k"
       ],
-      "doc": "surface_d and surface_k are each a positive number, or both 'saturation'."
+      "doc": "surface_d and surface_k are each a positive number, or both 'saturation'; surface_d can also be 'convection'."
     },
     {
       "validator": "warn_if_dummy",
@@ -14384,6 +14421,33 @@
         "atmos_clim.module"
       ],
       "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
+    },
+    {
+      "validator": "convection_skin_needs_a_matching_interior",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim.surface_d",
+        "interior_energetics.const_properties",
+        "interior_energetics.module",
+        "interior_energetics.param_utbl",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "doc": "With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.surface_bc_mode = 'grey_body', which ignores the flux through the layer, interior_energetics.param_utbl, a second model of the same temperature drop, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."
+    },
+    {
+      "validator": "convection_skin_warns_about_a_stiff_melt",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim.surface_d",
+        "interior_energetics.melt_log10visc"
+      ],
+      "doc": "With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt."
     },
     {
       "validator": "dummy_struct_mantle_eos",

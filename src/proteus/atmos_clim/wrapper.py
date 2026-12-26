@@ -25,7 +25,7 @@ from proteus.atmos_clim.common import (
     require_spfile_path,
 )
 from proteus.atmos_clim.escape_profile import store_escape_profile
-from proteus.atmos_clim.surface_skin import effective_surf_state
+from proteus.atmos_clim.surface_skin import assert_skin_carries_flux, effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
 from proteus.utils.helper import UpdateStatusfile, format_subyear_time
@@ -670,6 +670,7 @@ def run_atmosphere(
     # (not persisted to helpfile). AGNI sets this from its Newton solver;
     # JANUS / dummy / transparent always succeed and default to True.
     atmos_o.converged = bool(atm_output.pop('agni_converged', True))
+    skin_balance = atm_output.pop('skin_balance', (np.nan, np.nan))  # NaN fails the check
     fluxes_carried = carry_converged_fluxes(
         atmos_o, atm_output, hf_row, hf_all, config, dirs, atm_output.pop('atm_nonphysical', '')
     )
@@ -717,6 +718,10 @@ def run_atmosphere(
     hf_row['atm_levels_stale'] = float(atmos_o.levels_stale_iters)
     hf_row['atm_nonphysical_iters'] = float(atmos_o.nonphysical_iters)
     hf_row['atm_fluxes_carried'] = 1.0 if fluxes_carried else 0.0
+    # JANUS gives no limit for its surface balance
+    atm = config.atmos_clim
+    if atm.surface_d == 'convection' and atm.module != 'janus' and atmos_o.converged:
+        assert_skin_carries_flux(dirs, hf_row, *skin_balance)
 
     # Copy special cases
     hf_row['rho_obs'] = 3 * hf_row['M_planet'] / (4 * pi * hf_row['R_obs'] ** 3)

@@ -647,9 +647,10 @@ from outgassing, and the solidification test still uses the interior melt fracti
 - The carried surface keeps the skin balance
   $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
   while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve
-  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. An unusable column still
-  takes the recorded flux if the skin changes or a lid acts. Its surface temperature
-  can then disagree with that balance.
+  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$.
+  The skin can change thickness with saturation or [convection](surface_layer.md).
+  An unusable column still takes the recorded flux if the skin changes or a lid acts.
+  Its surface temperature can then disagree with that balance.
 - After a resume, the record comes from the committed rows. A row written before the band
   check existed can hold a column at the fill value with `atm_converged` = +1. Its
   $F_\mathrm{olr}$ (the band count) is positive, so the resume cannot reject it, and the

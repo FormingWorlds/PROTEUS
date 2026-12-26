@@ -2806,6 +2806,44 @@ def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('transparent', [False, True])
+@pytest.mark.parametrize('largest', [1, 2, 3, 4])
+def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
+    monkeypatch, tmp_path, largest, transparent
+):
+    """The balance holds the flux and the tolerance that AGNI compares with the skin. The
+    nonlinear solver takes the flux at the bottom and atol + rtol times the largest |flux| of
+    the 4 deepest levels. The transparent search takes the flux at the top, and accepts a
+    squared difference of atol + rtol times the largest |flux| before the search. A flux that
+    prevent_warming replaces stays in the balance as it was solved."""
+    flux = [-900.0, -800.0, -100.0, -120.0, -90.0, -110.0]  # W m-2, top to bottom
+    flux[-largest] = -400.0
+
+    def solve(atmos, *args, sol_type):
+        assert sol_type == 2  # the skin
+        atmos.flux_tot = flux
+        return atmos if transparent else (atmos, True)
+
+    name = '_solve_transparent' if transparent else '_solve_energy'
+    monkeypatch.setattr(agni_mod, name, solve)
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config(prevent_warming=True)
+    config.atmos_clim.surface_d, config.atmos_clim.surf_state_int = 'convection', 2
+    config.atmos_clim.agni.solution_atol = 0.2
+    config.atmos_clim.agni.solution_rtol = 5e-3
+    atmos = _make_run_agni_atmos(transparent=transparent)
+    atmos.flux_tot = [3.0e4, -5.0e4, 2.0e4, 1.0e4, 1.0e4, 1.0e4]  # before the solve
+    row = {'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8}
+    dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
+    searched, solved = (0.2 + 5e-3 * 5.0e4) ** 0.5, 0.2 + 5e-3 * 400.0  # W m-2
+    expected = (-900.0, searched) if transparent else (flux[-1], solved)
+    assert output['skin_balance'] == pytest.approx(expected, rel=1e-12)
+    assert output['F_atm'] == pytest.approx(1e-8, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
 def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     """In transparent mode, R_obs = R_int (no atmosphere adds radius).
 

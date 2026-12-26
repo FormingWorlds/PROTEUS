@@ -57,6 +57,7 @@ nav:
       - Start at a buffer offset and keep the oxygen: Tutorials/fo2_start.md
       - Dissolve hydrogen in the magma ocean: Tutorials/h2_melt.md
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
+      - Surface layer from convection: Tutorials/surface_layer.md
       - The core temperature of the structure solve: Tutorials/core_table.md
       - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
       - A young star and its planet: Tutorials/young_star.md
@@ -76,6 +77,7 @@ nav:
           - Code architecture: Explanations/code_architecture.md
           - Coupling loop: Explanations/coupling_loop.md
           - Sub-grid lid and the surface skin: Explanations/lid_coupling.md
+          - Surface layer of the magma ocean: Explanations/surface_layer.md
           - Dummy modules: Explanations/dummy_modules.md
           - Test framework: Explanations/test_framework.md
 
@@ -90,6 +92,7 @@ nav:
           - Condensation of sulfur (agni.py): Validation/atmos_clim/sulfur_condensation.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Reflected light of a young star (agni.py): Validation/atmos_clim/star_colour.md
+          - Surface layer from convection (surface_skin.py): Validation/atmos_clim/surface_layer.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
@@ -174,6 +177,7 @@ nav:
           - Escape:
               - Wrapper: Reference/api/escape_wrapper.md
               - Shared code: Reference/api/escape_common.md
+          - Surface layer: Reference/api/atmos_clim_surface_skin.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md

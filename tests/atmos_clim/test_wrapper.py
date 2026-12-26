@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import os
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -26,7 +27,9 @@ import pytest
 
 import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.common import Atmos_t, LevelsSource
+from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.constants import AU, const_R, const_sigma
+from proteus.utils.helper import ReadStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1798,3 +1801,103 @@ def test_run_atmosphere_fixes_the_surface_until_a_saturation_skin_forms(thicknes
 
     assert seen['T_surf'] == pytest.approx(T_surf_seen, rel=1e-12)
     assert 0.0 < seen['T_surf'] <= hf_row['T_magma']
+
+
+def _solve_with(config, tmp_path, **output):
+    """Run one iteration whose atmosphere module returns ``output``; return the row."""
+    F_atm = 1.0e5  # W m-2
+    atmos_o = Atmos_t()
+    atmos_o._atm = object()
+    hf_row = {
+        'T_magma': 2500.0,
+        'T_surf': 2400.0,
+        'boundary_layer_thickness': 5.0e-3,
+        'boundary_layer_conductivity': 2.0,
+        'M_planet': 6.0e24,
+        'R_obs': 6.4e6,
+        'F_int': F_atm,
+        'F_atm': F_atm,
+        'axial_period': 86400.0,
+        'atm_kg_per_mol': 0.018,
+        'R_int': 6.371e6,
+        'R_star': 6.96e8,
+        'F_olr': F_atm,
+        'F_sct': 0.0,
+        'F_ins': 1361.0,
+        'separation': AU,
+        'semimajorax': AU,
+        'eccentricity': 0.0,
+    }
+    output = {'F_atm': F_atm, 'F_olr': F_atm, 'F_sct': 0.0, 'albedo': 0.0, **output}
+    with (
+        patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_: a),
+        patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, output)),
+        patch('proteus.atmos_clim.janus.RunJANUS', return_value=(None, output)),
+        patch('proteus.atmos_clim.dummy.RunDummyAtm', return_value=output),
+    ):
+        args = ({'output': str(tmp_path)}, {'total': 5}, [1.0], [1.0], False, None, hf_row)
+        atmos_wrapper.run_atmosphere(atmos_o, config, *args)
+    assert 'skin_balance' not in hf_row
+    return hf_row
+
+
+def _skin_config(prevent_warming=False, **atmos):
+    """Config of an iteration with AGNI and a skin from convection, unless ``atmos`` differs."""
+    return SimpleNamespace(
+        atmos_clim=AtmosClim(**{'surface_d': 'convection', 'rayleigh': False, **atmos}),
+        interior_energetics=SimpleNamespace(module='aragog'),
+        planet=SimpleNamespace(prevent_warming=prevent_warming),
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['agni', 'dummy'])
+def test_run_atmosphere_checks_the_flux_through_a_convection_skin(module, tmp_path):
+    """The skin of 5 mm and 2 W m-1 K-1 conducts 1e5 W m-2 from 2500 K to 2250 K. A converged
+    solve must return this flux to within its own limit: 0.5 K too hot is 200 W m-2, which
+    passes at a limit of 300 and fails at 100 W m-2. A solve without a balance fails too."""
+    solve = partial(_solve_with, _skin_config(module=module), tmp_path)
+    for T_surf, limit in ((2250.0, 1.0), (2250.5, 300.0)):
+        row = solve(T_surf=T_surf, skin_balance=(1.0e5, limit))
+        assert row['T_surf'] == pytest.approx(T_surf, rel=1e-12)
+    assert ReadStatus(tmp_path) != 22
+    with pytest.raises(RuntimeError, match='does not carry'):
+        solve(T_surf=2250.5, skin_balance=(1.0e5, 100.0))
+    assert ReadStatus(tmp_path) == 22
+    with pytest.raises(RuntimeError, match='does not carry'):
+        solve(T_surf=2250.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['agni', 'dummy'])
+def test_run_atmosphere_checks_the_solved_flux_of_a_heated_planet(module, tmp_path):
+    """prevent_warming raises F_atm of a heated planet to 1e-8 W m-2. The skin must carry the
+    flux from before, here 4e4 W m-2 downward, which makes the surface 100 K hotter than the
+    magma; a surface 0.01 K hotter than the magma, which carries 4 W m-2, stops the run."""
+    config = _skin_config(prevent_warming=True, module=module)
+    solve = partial(_solve_with, config, tmp_path, F_atm=1e-8, skin_balance=(-4.0e4, 1.0))
+    assert solve(T_surf=2600.0)['F_atm'] == pytest.approx(1e-8, rel=1e-12)
+    with pytest.raises(RuntimeError, match='does not carry'):
+        solve(T_surf=2500.01)
+    assert ReadStatus(tmp_path) == 22
+
+
+@pytest.mark.parametrize(
+    ('atmos', 'output'),
+    [
+        ({'surface_d': 0.01}, {'skin_balance': (1.0e5, 1.0)}),
+        (
+            {'surface_d': 'saturation', 'surface_k': 'saturation'},
+            {'skin_balance': (1.0e5, 1.0)},
+        ),
+        ({}, {'skin_balance': (1.0e5, 1.0), 'agni_converged': False}),
+        ({'module': 'janus'}, {}),
+    ],
+    ids=['numeric-skin', 'saturation-skin', 'rejected-solve', 'janus'],
+)
+def test_run_atmosphere_leaves_other_solves_to_the_module(atmos, output, tmp_path):
+    """A numeric skin, a skin from saturation, a solve that AGNI rejected and JANUS, which
+    returns no limit, keep a surface 200 K hotter than the skin allows."""
+    row = _solve_with(_skin_config(**atmos), tmp_path, T_surf=2450.0, **output)
+    assert row['T_surf'] == pytest.approx(2450.0, rel=1e-12)
+    assert row['atm_converged'] == (1.0 if 'agni_converged' not in output else -1.0)

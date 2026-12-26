@@ -770,8 +770,9 @@ config_version = "3.4"
 
     # Surface boundary condition
     surf_state                = "skin"       # energy balance: mixed_layer | fixed | skin
-    surface_d                 = 0.01         # conductive skin thickness [m]
-    surface_k                 = 2.0          # conductive skin conductivity [W/m/K]
+    surface_d                 = 0.01         # conductive skin thickness [m], or "convection" | "saturation"
+    surface_k                 = 2.0          # conductive skin conductivity [W/m/K], or "saturation"
+    surface_convection_coefficient = 0.089   # heat flux coefficient [1] (surface_d = "convection")
 
     # Solver limits (agni, janus only)
     tmp_minimum               = 0.5          # temperature floor [K]

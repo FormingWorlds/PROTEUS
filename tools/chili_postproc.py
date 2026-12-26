@@ -104,8 +104,8 @@ def postproc_once(simdir: str, plot: bool = True):
     out['phi(vol_frac)'] = np.array(hf_all['Phi_global_vol'])
     out['fO2_melt(bar)'] = np.array(hf_all['O2_bar'])
     out['fO2_solid(bar)'] = out['fO2_melt(bar)']  # assumes homogeneous fO2
-    # A skin from saturation changes in time; the helpfile holds the skin in effect
-    if config.atmos_clim.surface_d == 'saturation':
+    # A skin from saturation or convection changes in time; the helpfile holds the one in effect
+    if isinstance(config.atmos_clim.surface_d, str):
         out['thick_surf_bl(m)'] = np.array(hf_all['boundary_layer_thickness'], dtype=float)
     else:
         out['thick_surf_bl(m)'] = np.ones_like(out['t(yr)']) * config.atmos_clim.surface_d

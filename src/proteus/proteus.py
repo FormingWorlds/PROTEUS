@@ -1782,7 +1782,8 @@ class Proteus:
             if not self.dry_gravity_warned:
                 self.dry_gravity_warned = warn_dry_gravity(self.config, self.hf_row)
 
-            # Conductive skin for the atmosphere step, from the condensates just solved for
+            # Conductive skin for the atmosphere step: fixed, from the last heat loss, or from
+            # the condensates just solved for
             update_surface_skin(self.config, self.hf_row)
 
             if _IT_TIMING_ENABLED:

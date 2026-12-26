@@ -1194,14 +1194,17 @@ class Interior:
     tmagma_tides_step: float
         Maximum change in T_magma allowed when tides are active [K].
     param_utbl: bool
-        Enable the ultra-thin boundary layer parameterisation.
+        Take the drop over the ultra-thin boundary layer inside the interior model:
+        T_interior = T_surf + param_utbl_const * T_surf^3, in Aragog only with surface_bc_mode
+        = 'grey_body'. Incompatible with atmos_clim.surface_d = 'convection' in both.
     param_utbl_const: float
-        Ultra-thin boundary layer scaling constant [K-1].
+        Coefficient of T_surf^3 [K] in the drop over the ultra-thin boundary layer [K-2].
     surface_bc_mode: str
         Surface boundary condition for SPIDER/Aragog: 'flux' (prescribed
         F_atm from the atmosphere module) or 'grey_body' (native grey-body
         boundary condition computed inside the interior solver).
-        Incompatible with interior_energetics.aragog.top_cell_dt_limit = true.
+        'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true
+        and with atmos_clim.surface_d = 'convection'.
     const_properties: bool
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
@@ -1332,8 +1335,9 @@ class Interior:
     interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1
     -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The
     atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct,
-    R_obs), but its F_atm output is not used by the interior. Incompatible with
-    interior_energetics.aragog.top_cell_dt_limit = true."""
+    R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with
+    interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d =
+    'convection'."""
 
     # -----------------------------------------------------------------
     # EOS and rheology parameters exposed to config. Defaults match
@@ -1364,9 +1368,10 @@ class Interior:
     (_MeshParameters.adiabatic_bulk_modulus). SPIDER derives its own."""
 
     # Phase viscosities (log10 Pa s).
-    melt_log10visc: float = field(default=2.0)
-    """log10 viscosity of molten silicate [Pa s]. Matches SPIDER
-    -melt_log10visc (2.0 = 1e2 Pa s)."""
+    melt_log10visc: float = field(default=2.0, validator=(_finite_number, ge(-6), le(30)))
+    """log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER
+    -melt_log10visc. Sets the skin thickness as well with
+    atmos_clim.surface_d = 'convection'."""
 
     solid_log10visc: float = field(default=22.0)
     """log10 viscosity of solid silicate [Pa s]. Matches SPIDER
