@@ -358,7 +358,8 @@ def _check_record(record, hf_row: dict, rtol=1e-9, *, skip=(), recovering=False)
             held = record.trapped(sp)
             if recovering and 0.0 <= held < raw < np.inf:
                 continue
-            total = float(hf_row.get(f'{"N2" if sp == NITRIDE else sp}_kg_total', 0.0))
+            whole = 'N2' if sp == NITRIDE else sp
+            total = float(hf_row.get(f'{whole}_kg_total', 0.0))
             scale = max(held, raw, total if 0.0 <= total < np.inf else 0.0)
             gap = abs(held - raw)
             if 0.0 <= held < np.inf and 0.0 <= raw < np.inf and gap <= rtol * scale:

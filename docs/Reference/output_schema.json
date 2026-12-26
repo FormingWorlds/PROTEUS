@@ -32038,12 +32038,6 @@
       "function": "solve_threshold"
     },
     {
-      "file": "src/proteus/outgas/fo2_start.py",
-      "kind": "write",
-      "reason": "hf_row.update(...) bulk write",
-      "function": "drop_seed"
-    },
-    {
       "file": "src/proteus/outgas/layer_trapping.py",
       "kind": "read",
       "reason": "dynamic key reservoir_key(sp, 'trapped')",
@@ -32052,32 +32046,8 @@
     {
       "file": "src/proteus/outgas/layer_trapping.py",
       "kind": "read",
-      "reason": "dynamic key f\"{('N2' if sp == NITRIDE else sp)}_kg_total\"",
-      "function": "_check_record"
-    },
-    {
-      "file": "src/proteus/outgas/layer_trapping.py",
-      "kind": "read",
       "reason": "dynamic key reservoir_key(sp, 'liquid')",
       "function": "run_layer_trapping"
-    },
-    {
-      "file": "src/proteus/outgas/melt_oxygen.py",
-      "kind": "read",
-      "reason": "dynamic key k",
-      "function": "melt_silicate_oxygen"
-    },
-    {
-      "file": "src/proteus/outgas/melt_oxygen.py",
-      "kind": "read",
-      "reason": "dynamic key n",
-      "function": "assert_silicate_oxygen"
-    },
-    {
-      "file": "src/proteus/outgas/trapping.py",
-      "kind": "read",
-      "reason": "template <species>_kg_liquid",
-      "function": "_bury"
     },
     {
       "file": "src/proteus/outgas/trapping.py",

@@ -1399,23 +1399,13 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/outgas/common.py::solve_threshold`: `template <s>_bar`
 - `src/proteus/outgas/layer_trapping.py::_check_record`: `dynamic key reservoir_key(sp, 'trapped')`
-- `src/proteus/outgas/layer_trapping.py::_check_record`: `dynamic key f"{('N2' if sp == NITRIDE else sp)}_kg_total"`
 - `src/proteus/outgas/layer_trapping.py::run_layer_trapping`: `dynamic key reservoir_key(sp, 'liquid')`
-- `src/proteus/outgas/melt_oxygen.py::melt_silicate_oxygen`: `dynamic key k`
-- `src/proteus/outgas/melt_oxygen.py::assert_silicate_oxygen`: `dynamic key n`
-- `src/proteus/outgas/trapping.py::_bury`: `template <species>_kg_liquid`
 - `src/proteus/outgas/trapping.py::released_mass`: `dynamic key key`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
 - `src/proteus/utils/solve_outcomes.py::failed_times`: `dynamic key column`
-
-### Writes with computed keys
-
-A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
-
-- `src/proteus/outgas/fo2_start.py::drop_seed`: `hf_row.update(...) bulk write`
 <!-- END GENERATED: helpfile-matrix -->
 
 ### Accretion mode columns (when `temperature_mode = 'accretion'`)

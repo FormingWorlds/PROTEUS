@@ -35,9 +35,8 @@ def oxygen_budget(hf_row: dict) -> float:
 
 def melt_silicate_oxygen(hf_row: dict) -> float:
     """O from the silicate [kg] that belongs to the S and N of the melt, without the trapped part."""
-    keys = ('O_kg_from_silicate', 'O_kg_from_silicate_trapped')
-    given, trapped = (float(hf_row.get(k, 0.0)) for k in keys)
-    return max(0.0, given - trapped)
+    given = float(hf_row.get('O_kg_from_silicate', 0.0))
+    return max(0.0, given - float(hf_row.get('O_kg_from_silicate_trapped', 0.0)))
 
 
 def oxygen_per_kg(config: Config) -> tuple[float, float]:
@@ -65,25 +64,24 @@ def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
         If a mass [kg] is not finite or below 0, or one of these relations does not hold.
     """
     per_s, per_n = oxygen_per_kg(config)
-    names = {
-        'S2': ('S2_kg_liquid', 'S2_kg_trapped'),
-        'N2': ('N2_kg_liquid', 'N2_kg_trapped'),
-        'nitride': ('N_kg_nitride', 'N_kg_nitride_trapped'),
-        'O': ('O_kg_from_silicate', 'O_kg_from_silicate_trapped'),
-    }
-    kg = {k: np.array([float(hf_row.get(n, 0.0)) for n in v]) for k, v in names.items()}
-    held = per_s * kg['S2'] + per_n * kg['nitride']  # of the melt, of the trapped melt
-    given = np.array([kg['O'][0] - kg['O'][1], kg['O'][1]])
-    margin = 1.0 + ROW_RTOL * np.sum(np.abs(kg['O']))
-    values = np.concatenate(list(kg.values()))
+    # Each pair: the melt, the trapped melt [kg]
+    s2 = np.array([hf_row.get('S2_kg_liquid', 0.0), hf_row.get('S2_kg_trapped', 0.0)])
+    n2 = np.array([hf_row.get('N2_kg_liquid', 0.0), hf_row.get('N2_kg_trapped', 0.0)])
+    nitride = np.array(
+        [hf_row.get('N_kg_nitride', 0.0), hf_row.get('N_kg_nitride_trapped', 0.0)]
+    )
+    whole = float(hf_row.get('O_kg_from_silicate', 0.0))
+    trapped = float(hf_row.get('O_kg_from_silicate_trapped', 0.0))
+    given, held = np.array([whole - trapped, trapped]), per_s * s2 + per_n * nitride
+    masses = np.concatenate([s2, n2, nitride, [whole, trapped]])
     if (
-        not np.all(np.isfinite(values) & (values >= 0.0))
-        or np.any(np.abs(given - held) > margin)
-        or np.any(kg['nitride'] > kg['N2'] * (1.0 + ROW_RTOL) + 1.0)
+        not np.all(np.isfinite(masses) & (masses >= 0.0))
+        or np.any(np.abs(given - held) > 1.0 + ROW_RTOL * whole)
+        or np.any(nitride > n2 * (1.0 + ROW_RTOL) + 1.0)
     ):
         raise RuntimeError(
             'The O from the silicate is not that of the dissolved and trapped S and N: '
             f'melt {given[0]:.12e} kg against {held[0]:.12e} kg, trapped {given[1]:.12e} kg '
-            f'against {held[1]:.12e} kg, nitride N {kg["nitride"].tolist()} of '
-            f'{kg["N2"].tolist()} kg N2. A step moved S or N without its O.'
+            f'against {held[1]:.12e} kg, nitride N {nitride.tolist()} kg of '
+            f'{n2.tolist()} kg N2. A step moved S or N without its O.'
         )

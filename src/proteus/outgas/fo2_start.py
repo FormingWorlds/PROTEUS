@@ -156,7 +156,7 @@ def restore_seed(config: Config, hf_all: pd.DataFrame) -> None:
 
 def drop_seed(hf_row: dict) -> None:
     """Set the seed columns to 0, so the next call of the start mode makes a new seed."""
-    hf_row.update(dict.fromkeys(SEED_COLUMNS, 0.0))
+    hf_row['O_kg_seed'] = hf_row['O_kg_seed_from_silicate'] = hf_row['T_O_seed'] = 0.0
 
 
 def check_resume_melt_oxygen(config: Config, output_dir: Path | str) -> None:
