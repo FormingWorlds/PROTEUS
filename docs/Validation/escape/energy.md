@@ -16,9 +16,9 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 
 ## Boil-off stops at the power at hand
 
-**Why this check exists.** PROTEUS passes the mass, the radii, the fluxes, the heat capacity and the whole atmosphere column to ZEPHYRUS. A wrong unit of the opacity or the wrong temperature of the wind changes the boil-off rate. A limit that is not applied lets the gas leave 43 times too fast in 1 of these cases.
+**Why this check exists.** PROTEUS passes the mass, the radii, the fluxes, the heat capacity and the whole atmosphere column to ZEPHYRUS. A wrong unit of the opacity or the wrong temperature of the wind changes the boil-off rate. A limit that is not applied lets the gas leave 48 times too fast in 1 of these cases.
 
-**What it tests.** The test runs the dispatcher through PROTEUS on 7 atmosphere columns, each with the limit off and on. 6 columns are isothermal, of pure hydrogen or helium, on a planet of 5 Earth masses. Their level at 20 mbar, where the wind starts, is at 0.3, 0.5 and 0.8 Bondi radii. The Bondi radius is the radius where the wind reaches its sound speed. The last column is the first loss step of a coupled run, for a planet of 0.76 Earth masses. Its 20 mbar level is above the Bondi radius.
+**What it tests.** The test runs the dispatcher through PROTEUS on 7 atmosphere columns, each with the limit off and on. 6 columns are isothermal, of pure hydrogen or helium, on a planet of 5 Earth masses. Their level at 20 mbar, where the wind starts, is at 0.3, 0.5 and 0.8 Bondi radii. The Bondi radius is the radius where the wind reaches its sound speed. The last column is a loss step of a planet of 0.77 Earth masses, with rounded values. Its 20 mbar level is above the Bondi radius.
 
 **How we know the right answer.** Without the limit the rate is $4 \pi G M\,\mathcal{M} / (\kappa c_s)$ (Owen & Wu 2016), with the planet mass $M$, the gravitational constant $G$, the opacity $\kappa$ (m$^2$ kg$^{-1}$) and the sound speed $c_s$. $\mathcal{M}$ is the Mach number of the wind at the 20 mbar level. Below the Bondi radius the test finds it as the root of the Parker equation, while ZEPHYRUS takes a closed form. Above the Bondi radius both hold it at 1, because no more gas can leave than at the sound speed. With the limit the rate is the smaller of this value and the first law: the power of star and interior over the energy that 1 kg of gas needs. The test writes the first law again, with the disc of the starlight from the roots of a cubic equation.
 
@@ -42,7 +42,7 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 
 **Why this check exists.** The first case tests single steps. In a run each step changes the gas, the surface temperature and the radius that the next step reads. If the run reads a value of the wrong step, or if the limit is not applied in the loop, the planet loses its gas at the wrong time.
 
-**What it tests.** The planet of 0.76 Earth masses from the first case evolves with its interior, its atmosphere and its outgassing beside a star of 0.51 solar masses. It loses its gas by boil-off. The test takes each loss step of this run until 1.21 × 10$^{22}$ kg are gone, 10 steps in total. It checks 3 things: the energy of each step, the rate that PROTEUS finds for the stored state, and the time that the loss takes. A second run without the limit shows the wrong result.
+**What it tests.** A planet of 0.76 Earth masses evolves with its interior, its atmosphere and its outgassing beside a star of 0.51 solar masses. It loses its gas by boil-off. The test takes each loss step of this run until 1.21 × 10$^{22}$ kg are gone, 10 steps in total. It checks 3 things: the energy of each step, the rate that PROTEUS finds for the stored state, and the time that the loss takes. A second run without the limit shows the wrong result.
 
 **How we know the right answer.** The first law gives the largest rate of each step, as in the first case. The time was estimated before the run: the gas mass over the first limited rate is 63 years. The planet cools and shrinks while it loses gas, so the estimate holds within a factor of 2, from 30 to 130 years.
 
@@ -58,7 +58,7 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 ??? info "Test details"
     - Reference: first law of a steady stream, with the potential of planet and star of Erkaev et al. (2007), for each step; an estimate from the first step for the time.
     - Tolerance: relative 1e-6 for the energy and the rate of each step; 30 to 130 years for the time. The run without the limit must lose the gas in less than 30 years and need more than 40 times the power.
-    - Data: `tests/data/escape/g8_7_coupled_loss.json`, 2 runs of PROTEUS with Aragog, AGNI, CALLIOPE and ZEPHYRUS.
+    - Data: `tests/data/escape/boil_off_coupled_loss.json`, 2 runs of PROTEUS with Aragog, AGNI, CALLIOPE and ZEPHYRUS.
     - Test id: `tests/escape/test_energy.py::test_a_coupled_run_loses_its_gas_at_the_power_at_hand`
     - Command: `pytest -m reference_pinned tests/escape/test_energy.py --validation-plots`
     - Last compared: 24 December 2026.
