@@ -53,7 +53,6 @@ def store_budget(hf_row: dict, result) -> None:
         Verdict of the dispatcher.
     """
     hf_row['esc_energy_ratio'] = hf_row['esc_limit_interior'] = 0.0
-    hf_row['_esc_too_fast'] = False
     key = BUDGET_KEYS.get(result.rate_branch)
     if key is None or result.mdot <= 0.0:
         return
