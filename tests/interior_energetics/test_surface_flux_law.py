@@ -170,7 +170,7 @@ def test_the_booked_heat_is_the_mean_of_the_law(monkeypatch):
     value that is no number stop the run."""
     t = np.array([0.0, 1e-3, 0.5, 7.0, 40.0])
     solver, flux = solved_step(monkeypatch, t, 2000.0 - 2.0 * t, 20.0)
-    assert flux[0] == 2000.0 and flux[-1] == pytest.approx(400.0, rel=1e-12)
+    np.testing.assert_allclose(flux[[0, -1]], [2000.0, 400.0], rtol=0, atol=0)
     assert check_step_heat(solver, 1200.0) is None
     for wrong in (2000.0, 400.0, 1200.0 * 1.00001, 1200.0 * 0.99999, float('nan')):
         with pytest.raises(StepHeatError, match='not the mean of the law'):
@@ -192,7 +192,7 @@ def test_a_step_with_few_uneven_nodes_passes_with_its_own_mean(steps, falls, slo
     with pytest.MonkeyPatch.context() as patch:
         solver, flux = solved_step(patch, t, 2000.0 - np.array(falls[: t.size]), slope)
         mean = sum(0.5 * (flux[1:] + flux[:-1]) * np.diff(t)) / t[-1]
-        check_step_heat(solver, mean)
+        assert check_step_heat(solver, mean) is None
         for error in (-1e-5, 1e-5):
             with pytest.raises(StepHeatError, match='not the mean of the law'):
                 check_step_heat(solver, mean + error * np.abs(flux).max())
