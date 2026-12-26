@@ -11,13 +11,15 @@ from __future__ import annotations
 import importlib.util
 import logging
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import attrs
 import numpy as np
 import pytest
+from zalmoxis.invariants import StructureInvariantError
 
 from proteus.config._struct import Zalmoxis
-from proteus.interior_energetics import common
+from proteus.interior_energetics import common, wrapper
 from proteus.interior_energetics.common import (
     InitialConditionError,
     solve_superliquidus_entropy_from_tables,
@@ -465,6 +467,48 @@ def test_a_melt_that_ends_below_the_liquidus_gives_no_molten_start(start_on, dee
     assert 'lower planet.delta_T_super' not in str(e.value)
     assert e.value.from_ini_dsdr is by_ini_dsdr
     assert e.value.margin == pytest.approx(_superheat(end), abs=1e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('solve', ['first', 'adiabat'])
+@pytest.mark.parametrize(
+    'melt, wanted, error',
+    [
+        ('twostate', 5000.0, InitialConditionError),
+        ('twostate', 100.0, StructureInvariantError),
+        ('paleos', 5000.0, StructureInvariantError),
+    ],
+    ids=['too_hot', 'possible', 'melt_of_the_files'],
+)
+def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
+    tmp_path, monkeypatch, process, start_on, solve, melt, wanted, error
+):
+    """The first structure takes an estimated P_cmb, so it can leave the melt table before the
+    entropy of the start is solved. The run then stops with the wanted and the possible superheat
+    when the P-S tables do not reach it. Any other refusal of a structure stays as it is."""
+    refused = StructureInvariantError('2 mantle nodes outside the melt table liquid.dat')
+    start_on(1.0, _below(2400.0), melt=melt)  # sets up the analytic tables
+    process[MELT] = melt
+    results = [refused] if solve == 'first' else [(3.0e6, None), refused]
+    monkeypatch.setattr(zmod, 'zalmoxis_solver', MagicMock(side_effect=results))
+    folder = MagicMock(return_value={'eos_dir': str(tmp_path)})
+    monkeypatch.setattr(zmod, 'generate_spider_tables', folder)
+    adiabat = (lambda r, P: 4000.0, np.array([1e5, 1e9]), np.array([4000.0, 4000.0]))
+    monkeypatch.setattr(wrapper, '_build_superliquidus_adiabat_tp', lambda *a: adiabat)
+    monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 80)
+    config = tables._config(wanted, module='zalmoxis')
+    config.interior_energetics.module = 'aragog'
+    config.interior_struct.eos_dir = None
+    row = {'P_cmb': 1.0e9, 'R_int': 6.0e6, 'R_core': 3.0e6, 'M_int': 6.0e24}
+    with pytest.raises(error) as found:
+        wrapper.determine_interior_radius_with_zalmoxis({}, config, None, row, str(tmp_path))
+    if error is InitialConditionError:
+        assert found.value.__context__ is refused
+        for part in ('5000 K', f'{_superheat(2400.0):.0f} K', str(tmp_path), 'delta_T_super'):
+            assert part in str(found.value)
+    else:
+        assert found.value is refused
+    assert folder.called is (melt == 'twostate')
 
 
 def test_a_resume_records_the_melt_that_it_keeps(tmp_path, process):
