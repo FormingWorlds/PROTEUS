@@ -7,10 +7,14 @@ module splits the condensed water into a liquid ocean and the ice below it, writ
 result to the helpfile and warns once when ice would form. It reports only: no other module
 reads its columns.
 
-Every property comes from the PALEOS water table (Attia et al. 2026, A&A 713, A225), a
+Density and entropy come from the PALEOS water table (Attia et al. 2026, A&A 713, A225), a
 regridded AQUA equation of state (Haldemann et al. 2020, A&A 643, A105):
 
-- The melting line is the boundary between the liquid and the solid nodes of the table.
+- The melting line of the ices V, VI and VII is the boundary between the liquid and the solid
+  nodes of the table. Ice III, where the table has 1 temperature for the edge, melts at the
+  pressure of IAPWS R14-08.
+- The sea surface is liquid below the critical temperature while the gas has at least the
+  vapour pressure of water (IAPWS).
 - The ocean follows the isentrope from the sea surface at (``P_gas``, ``T_surf``).
 - Ice starts where the isentrope meets the melting line. The ice below it has the density
   of the solid nodes next to the melting line.
@@ -44,11 +48,31 @@ P_DEEP = 1.0e7  # [Pa] above this, a liquid node followed by a solid one is on t
 # Nodes this near to a phase boundary hold a mean of 2 phases: (pressure, temperature) nodes.
 MIXED = (6, 2)
 BEYOND_LINE = 2.0  # the liquid goes on to this multiple of its last pure pressure
-RHO_CRITICAL = 322.0  # [kg m-3] critical density of water; the liquid is denser
+T_COLDEST = 100.0  # [K] lowest temperature of the PALEOS water table
+T_CRITICAL, P_CRITICAL = 647.096, 22.064e6  # [K], [Pa] critical point of water
+BOILS = 1.01  # water boils when its vapour pressure is above this multiple of the pressure
 
 NOT_EVALUATED, NO_WATER, OCEAN, ICE_BELOW_OCEAN, ICE_UNDER_GAS = range(5)
 
 H_IN_WATER = 2.0 * element_mmw['H'] / (2.0 * element_mmw['H'] + element_mmw['O'])
+
+
+def vapour_pressure(T):
+    """Vapour pressure [Pa] of liquid water at ``T`` [K], from 273.16 K to ``T_CRITICAL``.
+
+    Wagner & Pruss (2002, J. Phys. Chem. Ref. Data 31, 387), Eq. 2.5 (p. 398), the IAPWS
+    equation. The saturation curve of AGNI is the same to 1e-6.
+    """
+    x = 1.0 - np.asarray(T, float) / T_CRITICAL
+    a = (-7.85951783, 1.84408259, -11.7866497, 22.6807411, -15.9618719, 1.80122502)
+    series = sum(c * x**n for c, n in zip(a, (1.0, 1.5, 3.0, 3.5, 4.0, 7.5)))
+    return P_CRITICAL * np.exp(T_CRITICAL / T * series)
+
+
+def _ice_III_line():
+    """Melting line [K, Pa] of ice III, 251.165 to 256.164 K: IAPWS R14-08(2011), Eq. 2."""
+    T = np.linspace(251.165, 256.164, 11)
+    return T, 208.566e6 * (1.0 - 0.299948 * (1.0 - (T / 251.165) ** 60))
 
 
 @dataclass(frozen=True)
@@ -67,14 +91,16 @@ class WaterTable:
     P_liquid : np.ndarray
         Largest pressure [Pa] at which each temperature node may be used as liquid.
     rho_ice : np.ndarray
-        Density [kg m-3] of the warmest pure ice at each pressure node.
+        Density [kg m-3] of the warmest pure ice at each pressure node, or at the next higher
+        node that has pure ice.
     line_T, line_P : np.ndarray
-        Melting line of the ices III, V, VI and VII: temperature [K] and pressure [Pa].
+        Melting line, temperature [K] and pressure [Pa]: ice III from its equation, then the
+        ices V, VI and VII from the nodes.
     cold_T : np.ndarray
-        Temperature [K] below which water is ice at each pressure node: ice Ih, ice III above
-        0.21 GPa and the first ``line_T`` from the start of the melting line. At low pressure,
-        where the ice of the table borders the vapour, it is the value of the first pressure
-        node with both ice and liquid.
+        Temperature [K] below which water is ice at each pressure node: the edge of ice Ih, and
+        the first ``line_T`` from the start of the melting line. At low pressure, where the ice
+        of the table borders the vapour, it is the value of the first pressure node with both
+        ice and liquid.
     """
 
     P: np.ndarray
@@ -221,16 +247,19 @@ def build_water_table(P, T, rho, s, phase) -> WaterTable:
     rho, s, phase = grid(rho), grid(s), grid(phase)
     solid = np.char.startswith(phase, 'solid')
     liquid = (phase == 'liquid') | (phase == 'supercritical')
-    line_T, line_P = _melting_line(P, T, liquid, solid)
+    line_T, line_P = map(np.append, _ice_III_line(), _melting_line(P, T, liquid, solid))
 
     keep = P < line_P[-1]
     P, rho, s, phase, solid, liquid = (x[keep] for x in (P, rho, s, phase, solid, liquid))
     pure = liquid & ~_grow(~liquid)
     wet = np.flatnonzero(pure.sum(axis=0) > 1)
     last = P.size - 1 - np.argmax(pure[::-1, wet], axis=0)
+    pure_ice = solid & ~_grow(~solid)
     warmest_ice, warmest_pure_ice = (
-        T.size - 1 - np.argmax(ice[:, ::-1], axis=1) for ice in (solid, solid & ~_grow(~solid))
+        T.size - 1 - np.argmax(ice[:, ::-1], axis=1) for ice in (solid, pure_ice)
     )
+    icy = np.flatnonzero(pure_ice.any(axis=1))
+    icy = icy[np.minimum(np.searchsorted(icy, np.arange(P.size)), icy.size - 1)]
     cold_T = np.where(P < line_P[0], 0.0, line_T[0])
     cold = np.flatnonzero((P < line_P[0]) & solid.any(axis=1) & liquid.any(axis=1))
     cold_T[cold] = np.sqrt(T[warmest_ice[cold]] * T[warmest_ice[cold] + 1])
@@ -250,7 +279,7 @@ def build_water_table(P, T, rho, s, phase) -> WaterTable:
         rho_liquid=fill(rho),
         s_liquid=fill(s),
         P_liquid=np.maximum.accumulate(BEYOND_LINE * P[np.append(last[0], last)]),
-        rho_ice=rho[np.arange(P.size), warmest_pure_ice],
+        rho_ice=rho[icy, warmest_pure_ice[icy]],
         line_T=line_T,
         line_P=line_P,
         cold_T=cold_T,
@@ -302,16 +331,34 @@ def _column(table: WaterTable, P_top: float, T_top: float):
     w = np.clip(excess[k - 1] / (excess[k - 1] - excess[k]), 0.0, 1.0)
     P_ice = float(P[k - 1] * (P[k] / P[k - 1]) ** w)
     deep, volume = table.ice(P_ice)
+    liquid = 1.0 / rho
     return (
         np.concatenate([P[:k], [P_ice], deep]),
-        np.concatenate([1.0 / rho[:k], [np.interp(P_ice, P, 1.0 / rho)], volume]),
+        np.concatenate([liquid[:k], [np.interp(P_ice, P, liquid)], volume]),
         P_ice,
         float(table.melting_temperature(P_ice)),
     )
 
 
+def _in_range(table: WaterTable, P_top: float, T_surf: float, P_sea: float) -> bool:
+    """True when water at the sea surface is ice or liquid and inside the table.
+
+    ``P_top`` [Pa] is the pressure in the table and ``P_sea`` [Pa] the one that keeps the water
+    from boiling.
+    """
+    if T_surf < T_COLDEST or table.is_frozen(P_top, T_surf):
+        return T_surf >= T_COLDEST
+    return T_surf <= T_CRITICAL and bool(vapour_pressure(T_surf) <= BOILS * P_sea)
+
+
 def split_water(
-    table: WaterTable, mass: float, P_gas: float, T_surf: float, radius: float, gravity: float
+    table: WaterTable,
+    mass: float,
+    P_gas: float,
+    T_surf: float,
+    radius: float,
+    gravity: float,
+    P_column: float = 0.0,
 ) -> WaterLayer | None:
     """Split condensed water into a liquid ocean and the ice below it.
 
@@ -329,12 +376,15 @@ def split_water(
         Radius of the rock surface [m], the base of the water.
     gravity : float
         Gravity [m s-2], constant over the layer.
+    P_column : float
+        Surface pressure of the atmosphere column [Pa]. The water boils when its vapour
+        pressure is above ``P_column`` and above ``P_gas``.
 
     Returns
     -------
     WaterLayer or None
         The split, or None when the water goes deeper than the melting line of the table
-        (38 GPa) or when it is not liquid at the sea surface.
+        (38 GPa), when it boils or is supercritical at the sea surface, or below 100 K.
 
     Notes
     -----
@@ -345,30 +395,35 @@ def split_water(
     if mass < 1.0:
         return WaterLayer(state=NO_WATER)
     P_top = max(P_gas, table.P[0])
+    if not _in_range(table, P_top, T_surf, max(P_gas, P_column)):
+        return None
     P, volume, P_ice, T_ice = _column(table, P_top, T_surf)
-    if not 0.0 < volume[0] < 1.0 / RHO_CRITICAL:
-        return None
     load, load_ice = P - P_top, P_ice - P_top
-
-    def missing(base):
-        return _shell(load, volume, base, radius, gravity)[2][-1] - mass
-
-    if missing(load[-1]) < 0.0:
+    _, deepest, most = _shell(load, volume, load[-1], radius, gravity)
+    if most[-1] < mass:
         return None
-    plane = mass * gravity / (4.0 * np.pi * radius**2)  # the load without curvature
-    base = brentq(missing, 0.0, load[-1], xtol=1e-12 * plane, rtol=1e-14)
+    # The mass per load is largest at the top of the deepest layer: 1e-12 of the mass or less.
+    area = 4.0 * np.pi * (radius + deepest[-1]) ** 2
+    base = brentq(
+        lambda x: _shell(load, volume, x, radius, gravity)[2][-1] - mass,
+        0.0,
+        load[-1],
+        xtol=1e-12 * mass * gravity / area,
+        rtol=1e-14,
+    )
     x, depth, above = _shell(load, volume, base, radius, gravity)
     P_base = P_top + base
-    if base <= load_ice:
+    top = int(np.searchsorted(x, load_ice)) if base > load_ice else -1
+    M_ice, D_ice = float(above[-1] - above[top]), float(depth[-1] - depth[top])
+    if min(M_ice, D_ice) <= 0.0:  # no ice, or ice thinner than the rounding of the shell
         layer = WaterLayer(OCEAN, M_ocean=mass, D_ocean=float(depth[-1]), P_base=P_base)
     else:
-        top = int(np.searchsorted(x, load_ice))
         layer = WaterLayer(
             state=ICE_BELOW_OCEAN if top else ICE_UNDER_GAS,
             M_ocean=float(above[top]),
-            M_ice=float(above[-1] - above[top]),
+            M_ice=M_ice,
             D_ocean=float(depth[top]),
-            D_ice=float(depth[-1] - depth[top]),
+            D_ice=D_ice,
             P_ice_top=P_ice,
             T_ice_top=T_ice,
             P_base=P_base,
@@ -465,9 +520,9 @@ def _split_row(config: Config, hf_row: dict, warned: set) -> tuple[WaterLayer, f
         return skipped
     positive = [hf_row[key] for key in ('T_surf', 'R_int', 'gravity')]
     masses = [hf_row[f'{gas}_{part}'] for gas in gas_list for part in ('ocean', 'kg_atm')]
-    if not np.all(np.isfinite([*positive, hf_row['P_surf'], *masses])):
-        return skipped
-    if min(positive) <= 0.0 or hf_row['P_surf'] < 0.0:
+    pressures = hf_row['P_surf'], hf_row['P_surf_clim']
+    finite = np.all(np.isfinite([*positive, *pressures, *masses]))
+    if not finite or min(positive) <= 0.0 or hf_row['P_surf'] < 0.0:
         return skipped
     mass, P_gas = _condensed_water(hf_row)
     if mass < 1.0:
@@ -475,13 +530,12 @@ def _split_row(config: Config, hf_row: dict, warned: set) -> tuple[WaterLayer, f
     table = _load_table(config.params.offline, warned)
     if table is None:
         return skipped
-    layer = split_water(
-        table, mass, P_gas, hf_row['T_surf'], hf_row['R_int'], hf_row['gravity']
-    )
+    layer = split_water(table, mass, P_gas, *positive, P_column=hf_row['P_surf_clim'] * 1e5)
     if layer is None and hf_row['atm_converged'] == 1.0:
         text = (
             'The condensed water is outside the range of the water table: deeper than 38 GPa, '
-            'or not liquid at the sea surface. Its ice is not reported.'
+            'or at the sea surface above its boiling point, supercritical or colder than '
+            '100 K. Its ocean and ice are not reported.'
         )
         _warn_once(warned, 'range', text)
     return skipped if layer is None else (layer, P_gas)
@@ -497,14 +551,23 @@ def report_water_layer(config: Config, hf_row: dict, warned: set) -> None:
         ``params.offline``.
     hf_row : dict
         Current helpfile row. Read: the ``<gas>_ocean`` [kg m-2] and ``<gas>_kg_atm`` [kg] columns,
-        ``P_surf`` [bar], ``T_surf`` [K], ``R_int`` [m], ``gravity`` [m s-2] and
-        ``atm_converged``. Written: the 9 columns below. They are 0 in a row that the report
-        does not evaluate. A rejected atmosphere solve gets its columns but no warning of ice
-        or of water outside the table.
+        ``P_surf`` and ``P_surf_clim`` [bar], ``T_surf`` [K], ``R_int`` [m], ``gravity``
+        [m s-2] and ``atm_converged``. Written: the 9 columns below. They are 0 in a row that
+        the report does not evaluate. A rejected atmosphere solve gets its columns but no
+        warning of ice or of water outside the table.
     warned : set
         Names of the warnings that this run has logged; new names are added.
+
+    Notes
+    -----
+    A split that fails does not stop the run: the columns are 0 and the first such row warns.
     """
-    layer, P_gas = _split_row(config, hf_row, warned)
+    try:
+        layer, P_gas = _split_row(config, hf_row, warned)
+    except Exception as exc:
+        layer, P_gas = WaterLayer(state=NOT_EVALUATED), 0.0
+        text = f'The split into ocean and ice failed and is not reported ({exc!r}).'
+        _warn_once(warned, 'split', text)
     hf_row['P_gas'] = P_gas * 1e-5  # [bar]
     hf_row['H_kg_ocean'] = layer.M_ocean * H_IN_WATER
     hf_row['O_kg_ocean'] = layer.M_ocean * (1.0 - H_IN_WATER)

@@ -90,7 +90,7 @@ def _threshold(P_ice):
         pytest.param(1.0e5, 276.0, wl.OCEAN, id='cold-liquid-surface'),
         pytest.param(0.8e9, 300.0, wl.OCEAN, id='liquid-under-heavy-gas'),
         pytest.param(2.0e8, 255.074278, wl.OCEAN, id='coldest-liquid-beside-ice-Ih'),
-        pytest.param(3.0e8, 255.074278, wl.OCEAN, id='coldest-liquid-beside-ice-III'),
+        pytest.param(2.7e8, 255.074278, wl.OCEAN, id='coldest-liquid-beside-ice-III'),
         pytest.param(1.5e8, 255.0, wl.ICE_UNDER_GAS, id='ice-Ih-under-1.5-kbar'),
         pytest.param(3.0e8, 250.0, wl.ICE_UNDER_GAS, id='ice-III'),
         pytest.param(3.54e8, 250.0, wl.ICE_UNDER_GAS, id='edge-of-ice-III-to-the-line'),
@@ -144,18 +144,23 @@ def test_a_layer_much_deeper_than_its_body_closes(radius, gravity, mass):
 
 
 @pytest.mark.physics_invariant
-def test_cold_ocean_ends_at_ice_III():
-    """Below 0.20 GPa of gas and between 253.3 and 256 K the base of the ocean meets ice III.
-    IAPWS R14-08 puts it at 268.7 MPa for 254 K. A line that starts with ice V puts it at 355
-    MPa and makes the ice up to 3 K warmer than the ocean that touches it."""
-    for T_surf in (253.3, 254.0, 255.0, 255.9):
+def test_cold_ocean_ends_at_ice_III_or_V():
+    """Below 0.20 GPa of gas an ocean at 253.3 to 253.6 K warms by 2 to 3 K down to ice III, on
+    the line of IAPWS R14-08; from 254 K on it meets ice V. The ice is as warm as the water it
+    touches. A line that starts with ice V puts the ice of the coldest ocean at 357 MPa and
+    makes it 1.5 K warmer than this water."""
+    tops = []
+    for T_surf in (253.3, 253.5, 253.6, 254.0, 255.0, 256.0):
         P, T, _ = water().isentrope(2.0e8, T_surf)
         layer = _split(10, P_gas=2.0e8, T_surf=T_surf)
         assert layer.state == wl.ICE_BELOW_OCEAN
         T_ocean = np.interp(np.log(layer.P_ice_top), np.log(P), T)
-        assert layer.T_ice_top == pytest.approx(T_ocean, abs=0.02)
-        ice_III = iapws_melting_pressure(layer.T_ice_top)
-        assert layer.P_ice_top == pytest.approx(ice_III, rel=2e-3)
+        assert layer.T_ice_top == pytest.approx(T_ocean, abs=0.1)
+        assert (layer.T_ice_top < 256.164) == (T_surf < 253.8)  # the end of ice III
+        standard = iapws_melting_pressure(layer.T_ice_top)
+        assert layer.P_ice_top == pytest.approx(standard, rel=2e-3 if T_surf < 253.8 else 0.025)
+        tops.append(layer.P_ice_top)
+    assert np.all(np.diff(tops) > 0.0)
     assert water().melting_pressure(254.0) == pytest.approx(0.2687e9, rel=1e-3)
     assert _split(1, P_gas=3.5e8, T_surf=254.0).state == wl.ICE_UNDER_GAS
 

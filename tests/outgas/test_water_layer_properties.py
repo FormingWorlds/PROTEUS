@@ -29,6 +29,11 @@ SURFACE = {
 }
 
 
+def _shell_volume(r, depth):
+    """Volume [m3] of a shell of ``depth`` [m] on the radius ``r`` [m], exact for thin shells."""
+    return 4.0 / 3.0 * np.pi * depth * (3.0 * r**2 + 3.0 * r * depth + depth**2)
+
+
 def _boils(P, T):
     """True when the vapour pressure at ``T`` [K] is above ``P`` [Pa], or above 647.096 K."""
     return T > 647.096 or wl.vapour_pressure(T) > P
@@ -69,13 +74,14 @@ def test_split_closes_the_mass_and_orders_the_pressures(oceans, radius, T_surf, 
     assert (layer.state == wl.NO_WATER) == (mass < 1.0)
     assert (layer.M_ocean > 0.0) == (layer.state in (wl.OCEAN, wl.ICE_BELOW_OCEAN))
     assert (layer.M_ice > 0.0) == (layer.state in (wl.ICE_BELOW_OCEAN, wl.ICE_UNDER_GAS))
-    if layer.M_ocean > 0.0:  # over the sphere at the base of the ocean, which is the smallest
-        area = 4 * np.pi * (radius + layer.D_ice) ** 2
-        assert 322.0 < layer.M_ocean / (area * layer.D_ocean) < 5.0e3
+    if layer.M_ocean > 0.0:
+        assert (
+            322.0 < layer.M_ocean / _shell_volume(radius + layer.D_ice, layer.D_ocean) < 2.5e3
+        )
     if layer.M_ice > 0.0:
         assert P_gas <= layer.P_ice_top <= layer.P_base
         assert 100.0 <= layer.T_ice_top < water().line_T[-1]
-        assert 900.0 < layer.M_ice / (4 * np.pi * radius**2 * layer.D_ice) < 1.0e4
+        assert 900.0 < layer.M_ice / _shell_volume(radius, layer.D_ice) < 2.5e3
 
 
 @pytest.mark.physics_invariant
