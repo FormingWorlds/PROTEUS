@@ -2844,7 +2844,7 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
     config.atmos_clim.agni.solution_rtol = 5e-3
     atmos = _make_run_agni_atmos(transparent=transparent)
     atmos.flux_tot = [3.0e4, -5.0e4, 2.0e4, 1.0e4, 1.0e4, 1.0e4]  # before the solve
-    row = {'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8}
+    row = _clip_test_hf_row()
     dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
     searched, solved = (0.2 + 5e-3 * 5.0e4) ** 0.5, 0.2 + 5e-3 * 400.0  # W m-2
@@ -2881,7 +2881,7 @@ def test_run_agni_rejects_a_transparent_search_that_failed_under_a_convection_sk
     config.atmos_clim.surface_d, config.atmos_clim.surf_state_int = surface_d, 2
     atmos = _make_run_agni_atmos(transparent=True)
     atmos.flux_tot = [3.0e4, first, 2.0e4]  # W m-2
-    row = {'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8}
+    row = _clip_test_hf_row()
     dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
     accepted = surface_d != 'convection' or (found and bool(np.isfinite(first)))
@@ -3332,7 +3332,7 @@ def test_run_agni_reports_the_gas_mass_of_a_converged_column_only(monkeypatch, c
     monkeypatch.setattr(
         agni_mod, '_solve_energy', lambda atm, *a, **kw: (atm, case != 'rejected')
     )
-    monkeypatch.setattr(agni_mod, '_solve_transparent', lambda atm, *a, **kw: atm)
+    monkeypatch.setattr(agni_mod, '_solve_transparent', lambda atm, *a, **kw: (atm, True))
     reason = 'fill value' if case.startswith('fill-value') else ''
     monkeypatch.setattr(agni_mod, 'nonphysical_column', lambda *a: reason)
 
