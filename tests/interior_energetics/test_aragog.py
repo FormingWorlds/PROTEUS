@@ -837,6 +837,9 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.kappah_floor = 1.0e-6
     ie.aragog.phase_smoothing = 'cubic_hermite'
     ie.aragog.rheology.enabled, ie.aragog.rheology.mlt_bottom_slope = True, 0.42
+    ie.aragog.separation_subcell = 'separation_subcell' in {
+        f.name for f in dataclasses.fields(PhaseParams)
+    }  # only in some Aragog versions
     kw, jax_params = _numpy_and_jax_params(tmp_path, config)
     energy, solid, liquid, mixed = (
         kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
@@ -926,6 +929,9 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         )
         assert jax_params.cmb_from_node_1 is False
         handled |= {'mlt_switch_width', 'cmb_from_node_1'}
+    if ie.aragog.separation_subcell:
+        assert energy.separation_subcell is jax_params.separation_subcell is True
+        handled |= {'separation_subcell'}
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []

@@ -170,12 +170,17 @@ def _outcome(converter, value):
 @pytest.mark.parametrize('value', ['false', 'true', 0, 1, None])
 def test_the_lid_and_rheology_switches_refuse_a_non_bool_when_built_directly(value):
     """Code that builds the Aragog config sections without the loader also gets a bool or an
-    error: lid_mush_base and rheology.enabled refuse any other value, naming the field."""
+    error: lid_mush_base, separation_subcell and rheology.enabled refuse any other value, naming
+    the field."""
     from proteus.config._interior import Aragog, Rheology
 
     with pytest.raises(TypeError, match='`lid_mush_base` must be a bool'):
         Aragog(lid_mush_base=value)
+    with pytest.raises(TypeError, match='`separation_subcell` must be a bool'):
+        Aragog(separation_subcell=value)
     with pytest.raises(TypeError, match='`enabled` must be a bool'):
         Rheology(enabled=value)
     assert Aragog(lid_mush_base=False).lid_mush_base is False
+    assert Aragog(separation_subcell=True).separation_subcell is True
+    assert Aragog().separation_subcell is False
     assert Rheology(enabled=True).enabled is True

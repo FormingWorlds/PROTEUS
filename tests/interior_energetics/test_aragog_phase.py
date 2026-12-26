@@ -790,6 +790,44 @@ def test_solid_rheology_kwargs_refuses_an_aragog_without_the_wiring():
     assert 'rheology' in str(err.value)
 
 
+def _subcell_config(value):
+    """A config namespace that holds only the sub-cell switch of the separation flux."""
+    aragog = SimpleNamespace(separation_subcell=value)
+    return SimpleNamespace(interior_energetics=SimpleNamespace(aragog=aragog))
+
+
+def _energy_with_subcell(separation_subcell=False):
+    """Stand-in for the energy parameters of an aragog that has the setting."""
+
+
+def _energy_without_subcell(conduction, convection):
+    """Stand-in for the energy parameters of an aragog that does not have it."""
+
+
+def test_the_subcell_keyword_follows_the_setting():
+    """Off passes no keyword, also to an aragog without the setting; on passes true."""
+    from proteus.interior_energetics.aragog_phase import separation_subcell_kwargs
+
+    name = 'proteus.interior_energetics.aragog_phase._EnergyParameters'
+    for energy in (_energy_with_subcell, _energy_without_subcell):
+        with patch(name, energy):
+            assert separation_subcell_kwargs(_subcell_config(False)) == {}
+    with patch(name, _energy_with_subcell):
+        assert separation_subcell_kwargs(_subcell_config(True)) == {'separation_subcell': True}
+
+
+def test_the_subcell_setting_refuses_an_aragog_that_does_not_have_it():
+    """An aragog without the setting would run with the cell means, so the run stops, and the
+    message names the setting."""
+    from proteus.interior_energetics.aragog_phase import separation_subcell_kwargs
+
+    name = 'proteus.interior_energetics.aragog_phase._EnergyParameters'
+    with patch(name, _energy_without_subcell):
+        with pytest.raises(RuntimeError, match='needs an aragog with this setting') as err:
+            separation_subcell_kwargs(_subcell_config(True))
+    assert 'interior_energetics.aragog.separation_subcell = true' in str(err.value)
+
+
 def test_jax_phase_params_carry_the_rheology_switch():
     """The JAX site passes the switch: on reaches PhaseParams, off leaves the default."""
     from aragog.rheology import SolidRheologyParams

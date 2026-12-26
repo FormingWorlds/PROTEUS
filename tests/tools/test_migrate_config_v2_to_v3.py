@@ -258,6 +258,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.phi_step_cap',
         'interior_energetics.aragog.scalar_gravity_override',
         'interior_energetics.aragog.separation_buoyancy',
+        # Off by default, so a migrated config keeps the flux from the cell means.
+        'interior_energetics.aragog.separation_subcell',
         'interior_energetics.aragog.rheology.enabled',
         # Read only with the rheology on, which a migrated config keeps off.
         'interior_energetics.aragog.rheology.mlt_bottom_slope',
