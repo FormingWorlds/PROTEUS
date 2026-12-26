@@ -121,7 +121,7 @@ for t in (0, 50, 100, 200, 300, 450):
 
 The surface cools by 216 K in 450 years, and the core-mantle boundary by 1 K: the mantle loses its heat from the top. The first row is slightly hotter than the start of step 3 at both ends of the mantle:
 
-- At the surface, 1915 K against 1911 K. The planet now lies under an atmosphere of 1130 bar, and the temperature rises with pressure along the isentrope.
+- At the surface, 1915 K against 1911 K. The planet now lies under an atmosphere of about 1150 bar, and the temperature rises with pressure along the isentrope.
 - At the core-mantle boundary, 4854 K against 4843 K. `planet.ini_dsdr` makes the start of Aragog 11 K hotter ([what the balance leaves out](../Explanations/accretion_start.md#what-the-balance-leaves-out)).
 
 The block plots the mantle at the start and at the end of the run:

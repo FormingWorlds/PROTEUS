@@ -750,7 +750,8 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     """``proteus get interiordata`` downloads the structure EOS tables when the
     config selects the zalmoxis structure module, forwarding the configured
     core / mantle / ice EOS identifiers. Without the 'nur' rheology it asks for no
-    2-phase moduli pair; with it, the same call asks for that pair.
+    2-phase moduli pair; with it, the same call asks for that pair. The accretion start
+    adds the PALEOS iron table to the configured core.
     """
     from types import SimpleNamespace
 
@@ -765,6 +766,7 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
         )
 
     fake_config = SimpleNamespace(
+        planet=SimpleNamespace(temperature_mode='adiabatic'),
         interior_struct=SimpleNamespace(
             module='zalmoxis',
             zalmoxis=SimpleNamespace(
@@ -800,6 +802,14 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     res = runner.invoke(cli.cli, ['get', 'interiordata', '--config-path', str(cfg)])
     assert res.exit_code == 0, res.output
     assert calls == [('PALEOS:MgSiO3', 'PALEOS:iron', '', '', False, True)]
+
+    # the accretion start reads the iron table whatever the core is
+    calls.clear()
+    fake_config.planet.temperature_mode = 'accretion'
+    fake_config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
+    res = runner.invoke(cli.cli, ['get', 'interiordata', '--config-path', str(cfg)])
+    assert res.exit_code == 0, res.output
+    assert calls == [('PALEOS:MgSiO3', 'Seager2007:iron+PALEOS:iron', '', '', False, True)]
 
 
 @pytest.mark.unit
