@@ -37,6 +37,9 @@ _INPUTS = st.fixed_dictionaries(
 )
 _PHI = st.one_of(st.just(0.0), st.just(1.0), st.floats(0.0, 1.0))
 _STEPS = st.lists(st.tuples(_PHI, st.floats(0.0, 0.2)), min_size=1, max_size=4)
+# Frozen, this planet has less O than its C takes as CO, so no offset holds the budget
+DRY = {'planet_mass': 1.0, 'core_frac': 0.5, 'dIW': -1.5}
+DRY |= {'H_ppmw': 1.0, 'C_ppmw': 10.0, 'N_ppmw': 3200.0, 'S_ppmw': 1.0}
 
 
 def _check(planet):
@@ -71,6 +74,7 @@ def _check(planet):
     PLANETS[CASES['oxygen_poor']], 'sulfide_nitride', [(0.3, 0.1), (0.05, 0.1), (0.0, 0.0)]
 )
 @example(PLANETS[CASES['sulfur_rich']], 'sulfide', [(0.3, 0.2), (0.0, 0.2), (1.0, 0.0)])
+@example(DRY, 'sulfide_nitride', [(0.0, 0.0)])
 def test_a_random_planet_keeps_its_oxygen_or_stops_with_the_cause(
     trap_mode, inputs, law, steps
 ):
@@ -84,7 +88,8 @@ def test_a_random_planet_keeps_its_oxygen_or_stops_with_the_cause(
         except RuntimeError as err:
             cause = 'lacks' if 'kg of O' in str(err) else 'no solution'
             event(f'stop: {cause}')
-            assert cause == 'lacks' or 'Could not find solution' in str(err), err
+            stops = ('kg of O', 'Could not find solution', 'no state found that holds the O')
+            assert any(text in str(err) for text in stops), err
             assert law != 'none' or cause != 'lacks'
             return
         _check(planet)
