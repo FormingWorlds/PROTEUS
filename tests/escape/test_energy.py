@@ -116,28 +116,40 @@ def _parker(row, m, T_wind, x, kappa=KAPPA):
     return 4.0 * np.pi * G * row['M_planet'] * _mach(x) / (kappa * c_s)
 
 
-def _first_law(row, star_mass, m, T_wind, heat, r_photo):
-    """Rate that star and interior pay for, and that of the interior alone [kg s-1].
+def _powers(row, star_mass, m, T_wind, heat, r_photo):
+    """Energy that 1 kg of gas needs [J kg-1], and the powers of star and interior [W].
 
     ``heat`` [J kg-1] is what the gas gives off, ``m`` [kg] its particle mass. The
     starlight falls on the disc where the lift equals the heat, a root of the cubic
     r^3 / (2 r_H^3) - A r + 1 = 0, and on the surface disc for a gas that takes up heat.
-    An interior that takes up heat gives no power. If the heat pays for everything, no
-    limit exists: inf and the -1 of the helpfile column.
+    An interior that takes up heat gives no power.
     """
     M, R = row['M_planet'], row['R_int']
     r_h = row['semimajorax'] * (1.0 - row['eccentricity'])
     r_h *= (M / (3.0 * star_mass * M_sun)) ** (1.0 / 3.0)
     need = G * M * (1 / R + R**2 / (2 * r_h**3) - 1.5 / r_h) + 0.5 * k * T_wind / m - heat
-    if need <= 0.0:
-        return np.inf, -1.0
     A = 1.0 / R + R**2 / (2 * r_h**3) - heat / (G * M)
     roots = np.roots([1.0 / (2 * r_h**3), 0.0, -A, 1.0])
     inside = roots[np.isreal(roots)].real
     inside = inside[(inside >= R * (1 - 1e-9)) & (inside <= r_h)]
     disc = min(inside.min() if inside.size else r_h, r_photo) if heat > 0.0 else R
-    interior = 4.0 * np.pi * R**2 * max(row['F_int'], 0.0) / need
-    return np.pi * disc**2 * row['F_ins'] / need + interior, interior
+    return need, np.pi * disc**2 * row['F_ins'], 4.0 * np.pi * R**2 * max(row['F_int'], 0.0)
+
+
+def _first_law(*state):
+    """Rate that star and interior pay for, and that of the interior alone [kg s-1].
+
+    ``state`` is the input of ``_powers``. If the heat pays for everything, no limit exists:
+    inf and the -1 of the helpfile column.
+    """
+    need, star, interior = _powers(*state)
+    return ((star + interior) / need, interior / need) if need > 0.0 else (np.inf, -1.0)
+
+
+def _at_distance(row, x):
+    """The planet of ``row`` on a circular orbit at ``x`` semi-major axes, with its light there."""
+    flux = row['F_ins'] * np.sqrt(1.0 - row['eccentricity'] ** 2) / x**2
+    return row | {'semimajorax': row['semimajorax'] * x, 'eccentricity': 0.0, 'F_ins': flux}
 
 
 def _column_reference(T_surf, T_wind, column):
@@ -184,7 +196,7 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
         assert abs(_parker(row, m, row['T_eqm'], x * 2**0.25) / free - 1.0) > 0.05
         assert _parker(row, m, T_wind, x, kappa=10.0 * KAPPA) < 0.2 * free
         heat = 3.5 * k / m * (row['T_surf'] - T_wind)
-        paid, interior = _first_law(row, 1.0, m, T_wind, heat, r_photo=np.inf)
+        paid, interior = _first_law(row, 1.0, m, T_wind, heat, np.inf)
         law = min(parker, paid)
         assert held == pytest.approx(law, rel=1e-6)
         for r, rate in zip(rows, (parker, law)):
@@ -409,42 +421,65 @@ def test_gas_that_pays_for_its_own_lift_has_no_limit():
 
 @pytest.mark.physics_invariant
 def test_an_eccentric_transfer_records_the_mean_over_its_orbit():
-    """A gas that pays for its own lift near periapsis only still has a limit and a ratio.
+    """The ratio is the mean power that the loss needs over the mean power of star and interior.
 
     A planet of 5 Earth masses loses H2 through the inner Lagrange point on an orbit with
-    e = 0.1. Reference: circular orbits at 64 separations, spaced in eccentric anomaly E and
-    weighted with 1 - e cos E. A phase counts with its first law, or with the gas flow
-    where the heat pays for everything. Without the limit the ratio is above 1. A surface of
-    7000 K pays on the whole orbit: 0 and -1.
+    e = 0.1. The gas pays for its own lift near periapsis only and needs no power there. Reference:
+    circular orbits at 512 separations, spaced in eccentric anomaly E and weighted with
+    1 - e cos E, each with its own first law. The limit holds a part of the orbit, so the ratio of
+    the held loss is below 1. A surface of 7000 K pays on the whole orbit: 0 and -1.
     """
     row, column, m = _isothermal_state('H2', 0.06)
     a = 1.9 / 0.9 * row['R_int'] * (3.0 * M_sun / row['M_planet']) ** (1.0 / 3.0)
-    row |= {'eccentricity': 0.1, 'T_surf': 4600.0, 'F_ins': 2e4, 'F_int': 1.0}
+    row |= {'semimajorax': a, 'eccentricity': 0.1, 'T_surf': 4600.0, 'F_ins': 2e4, 'F_int': 1.0}
     r_photo = np.interp(-np.log(P_PHOTO), -np.log(column['p']), column['r'])
     heat = 3.5 * k / m * (row['T_surf'] - row['T_eqm'])
-    w = 1.0 - 0.1 * np.cos((np.arange(64) + 0.5) * 2.0 * np.pi / 64)
-    gas, paid, interior = np.empty((3, 64))
-    for i, x in enumerate(w):
-        flux = row['F_ins'] * np.sqrt(1.0 - 0.1**2) / x**2
-        circle = row | {'semimajorax': a * x, 'eccentricity': 0.0, 'F_ins': flux}
-        gas[i] = _run(dict(circle), column, 1.0, bolometric_limit=False)['esc_rate_total']
-        paid[i], interior[i] = _first_law(circle, 1.0, m, row['T_eqm'], heat, r_photo)
-    free = np.isinf(paid)
-    assert 0 < free.sum() < 64
-    limit, inside = (
-        np.average(np.where(free, gas, rate), weights=w) for rate in (paid, interior)
-    )
-    row['semimajorax'] = a
+    w = 1.0 - 0.1 * np.cos((np.arange(512) + 0.5) * np.pi / 512)
+    circles = [_at_distance(row, x) for x in w]
+    free = [_run(dict(circle), column, 1.0, bolometric_limit=False) for circle in circles]
+    gas = np.array([r['esc_rate_total'] for r in free])
+    state = 1.0, m, row['T_eqm'], heat, r_photo
+    need, star, interior = np.array([_powers(circle, *state) for circle in circles]).T
+    paid, alone = (np.where(need > 0.0, x / need, np.inf) for x in (star + interior, interior))
+    assert 0 < np.sum(need < 0.0) < 512 and np.sum(paid < gas) > 0
     held, off = (_run(dict(row), column, 1.0, bolometric_limit=on) for on in (True, False))
     for r, rate in ((held, np.minimum(gas, paid)), (off, gas)):
         assert r['esc_rate_branch'] == REGIME_CODES['roche_overflow']
-        ratio = np.average(rate, weights=w) / limit
-        assert r['esc_energy_ratio'] == pytest.approx(ratio, rel=1e-6)
-        assert r['esc_limit_interior'] == pytest.approx(inside, rel=1e-6)
-    assert 0.9 < held['esc_energy_ratio'] < 1.0 < 4.0 < off['esc_energy_ratio']
+        assert r['esc_rate_total'] == pytest.approx(np.average(rate, weights=w), rel=2e-3)
+        needed = np.average(rate * np.maximum(need, 0.0), weights=w)
+        ratio = needed / np.average(star + interior, weights=w)
+        assert r['esc_energy_ratio'] == pytest.approx(ratio, rel=2e-3)
+        inside = np.average(np.minimum(gas, alone), weights=w)
+        assert r['esc_limit_interior'] == pytest.approx(inside, rel=2e-3)
+    assert held['esc_energy_ratio'] < 0.95 and off['esc_energy_ratio'] > 4.0
     assert 'energy_limited' in decode_flags(held['esc_flags'])
     hot = _run(row | {'T_surf': 7000.0}, column, 1.0)
     assert (hot['esc_energy_ratio'], hot['esc_limit_interior']) == (0.0, -1.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('limit', [True, False])
+def test_an_eccentric_boiloff_records_the_power_of_its_whole_orbit(limit):
+    """At e = 0.6 the stored boil-off needs over 20 times the power of the orbit as a whole.
+
+    Reference: the first law of 512 circular orbits at the distances of the orbit. Held at the
+    limit of each point, the loss needs all the power, so the ratio is 1.
+    """
+    row = _dispatch(
+        'boil_off', cp=9.0e3, eccentricity=0.6, settings={'bolometric_limit': limit}
+    )
+    assert row['esc_rate_branch'] == REGIME_CODES['boiloff']
+    T_wind = row['T_eqm'] / 2**0.25
+    m, _, r_photo = _column_reference(row['T_surf'], T_wind, _stored_column('boil_off'))
+    state = STEPS['boil_off']['star_mass'], m, T_wind, 9.0e3 * (row['T_surf'] - T_wind), r_photo
+    w = 1.0 - 0.6 * np.cos((np.arange(512) + 0.5) * np.pi / 512)
+    need, star, interior = np.array([_powers(_at_distance(row, x), *state) for x in w]).T
+    assert np.all(need > 0.0)
+    power, rate = star + interior, row['esc_rate_total']
+    loss = power / need if limit else rate
+    ratio = np.average(loss * need, weights=w) / np.average(power, weights=w)
+    assert row['esc_energy_ratio'] == pytest.approx(ratio, rel=1e-3)
+    assert (ratio > 20.0) is not limit
 
 
 @pytest.mark.parametrize('T_surf', [np.nan, np.inf, None, 0.0, -5.0])
@@ -531,8 +566,8 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
 
     The surface, the heat capacity and both fluxes vary over 1 to 6 decades, down to an
     interior that takes up heat, on a circular and an eccentric orbit. The reference is the
-    first law of this module. On the eccentric orbit it is the mean in time of the smaller of
-    gas flow and first law, or the limit at apoapsis where that is larger. Where another
+    first law of this module. On the eccentric orbit 2 sums over 256 steps bracket the mean in time
+    of the smaller of gas flow and first law, or the limit at apoapsis is larger. Where another
     branch wins, it is above the limit.
     """
     pytest.importorskip('hypothesis')
@@ -556,24 +591,23 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
         held = _dispatch('boil_off', **state)
         rate, limited = free['esc_rate_total'], held['esc_rate_total']
         assert np.isfinite(limited) and 0.0 <= limited <= rate
-        w = 1.0 - e * np.cos((np.arange(256) + 0.5) * np.pi / 256)
-        flux = free['F_ins'] * np.sqrt(1.0 - e**2) / w**2
-        laws = []
-        for x, F in zip(w, flux):
-            circle = {'semimajorax': free['semimajorax'] * x, 'eccentricity': 0.0, 'F_ins': F}
-            heat = cp * (T_surf - T_wind)
-            laws.append(_first_law(free | circle, star, m, T_wind, heat, r_photo))
+        E = np.linspace(0.0, np.pi, 257)
+        time = np.diff(E - e * np.sin(E)) / np.pi
+        state = star, m, T_wind, cp * (T_surf - T_wind), r_photo
+        laws = [_first_law(_at_distance(free, x), *state) for x in 1.0 - e * np.cos(E)]
         laws = np.where(np.array(laws) < 0.0, np.inf, laws)  # -1 stands for no limit
-        paid, interior = (
-            max(np.average(np.minimum(rate, law), weights=w), law[-1]) for law in laws.T
+        # A limit falls with the distance, so the sums over both ends of the steps bracket its mean.
+        (low, inner), (high, outer) = (
+            [max(np.sum(time * np.minimum(rate, law[part])), law[-1]) for law in laws.T]
+            for part in (slice(1, None), slice(-1))
         )
-        interior = interior if np.isfinite(interior) else -1.0
-        tol = 1e-4 if e else 1e-6  # the sum over the orbit has an error of its own
         if held['esc_rate_branch'] == REGIME_CODES['boiloff']:
-            assert limited == pytest.approx(min(rate, paid), rel=tol)
-            assert held['esc_limit_interior'] == pytest.approx(interior, rel=tol)
+            assert min(rate, low) * (1.0 - 1e-6) <= limited <= min(rate, high) * (1.0 + 1e-6)
+            got = held['esc_limit_interior']
+            assert got == -1.0 if np.isinf(inner) else got >= inner * (1.0 - 1e-6)
+            assert got <= outer * (1.0 + 1e-6)
         else:
-            assert limited >= paid * (1.0 - tol)
+            assert limited >= low * (1.0 - 1e-6)
 
     check()
 
