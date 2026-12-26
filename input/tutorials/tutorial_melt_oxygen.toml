@@ -1,0 +1,83 @@
+# Tutorial: oxygen from sulfur and nitrogen in the melt (docs/Tutorials/melt_oxygen.md).
+# A reduced planet of 1 Earth mass with much sulfur freezes under a grey atmosphere.
+# Interior, structure, star and atmosphere are the dummy modules, so a run takes minutes;
+# the chemistry is that of CALLIOPE.
+
+config_version = "3.4"
+
+[params.out]
+    path = "tutorial_melt_oxygen"
+
+[params.dt]
+    initial = 1e2           # [yr]
+    minimum = 1e2           # [yr]
+    maximum = 1e5           # [yr]
+    [params.stop.time]
+        maximum = 1e9       # [yr]
+    [params.stop.solid]
+        enabled  = true
+        phi_crit = 0.01     # the run stops at this melt fraction of the mantle [1]
+    [params.stop.escape]
+        enabled = false
+    [params.stop.radeqm]
+        enabled = false
+
+[star]
+    module = "dummy"
+    [star.dummy]
+        radius = 1.0        # [R_sun]
+
+[orbit]
+    module        = "none"
+    semimajoraxis = 1.0     # [AU]
+
+[planet]
+    fO2_source       = "from_O_budget"  # the fO2 follows the oxygen that the planet keeps
+    mass_tot         = 1.0              # [M_earth]
+    temperature_mode = "adiabatic_from_cmb"
+    volatile_mode    = "elements"
+    [planet.elements]
+        O_mode   = "ic_chemistry"       # a reference solve at fO2_shift_IW makes the oxygen budget
+        H_mode   = "ppmw"
+        H_budget = 100.0
+        C_mode   = "ppmw"
+        C_budget = 100.0
+        N_mode   = "ppmw"
+        N_budget = 300.0
+        S_mode   = "ppmw"
+        S_budget = 1000.0
+
+[interior_struct]
+    module         = "dummy"
+    core_frac      = 0.55
+    core_frac_mode = "radius"
+
+[interior_energetics]
+    module = "dummy"
+    [interior_energetics.dummy]
+        mantle_tliq = 2700.0            # [K]
+        mantle_tsol = 1700.0            # [K]
+
+[outgas]
+    module       = "calliope"
+    fO2_shift_IW = -3                   # [log10 units]; the start offset
+    [outgas.calliope]
+        melt_oxygen = "sulfide_nitride" # 1 O per S and 1.5 O per N of nitride
+
+[atmos_clim]
+    module     = "dummy"
+    surf_state = "fixed"
+    rayleigh   = false
+    albedo_pl  = 0.1
+    [atmos_clim.dummy]
+        gamma = 0.5
+
+[escape]
+    module = "dummy"
+    [escape.dummy]
+        rate = 1e7                      # [kg s-1]
+
+[atmos_chem]
+    module = "dummy"
+    mode   = "offline"
+    times  = "end"
