@@ -157,6 +157,44 @@ def test_row_zero_holds_the_oxygen_of_a_fixed_offset_solve_on_its_own_mantle(con
 
 
 @pytest.mark.physics_invariant
+def test_each_structure_solve_takes_out_the_oxygen_of_its_own_mantle(config_minimal):
+    """Every structure solve of the loop sees the H and O of a solve at IW+6 on the mantle that the
+    solve before gave, so the loop does not run on an O budget of an older mantle."""
+    config, gas, seen = _config(config_minimal), _Gas(), []
+
+    def recorded(config, outdir, row, **_):
+        seen.append(dict(row))
+        return _structure(config, outdir, row)
+
+    _start(config, gas, recorded)
+    mantles = [row['M_mantle'] for row in seen[1:]]  # the first solve comes before the loop
+    assert len(set(mantles)) == len(mantles) >= 4
+    for row in seen[1:]:
+        assert row['H_kg_total'] == pytest.approx(4.0e-2 * row['M_mantle'], rel=1e-12)
+        exact = gas.oxygen(_seed_state(row), 6.0)
+        assert row['O_kg_total'] == pytest.approx(exact, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed_at, T', [('reference', T_REF), ('start', T_START)])
+def test_a_loop_that_ends_on_a_fixed_mantle_still_seeds_row_zero(config_minimal, seed_at, T):
+    """The first pass moves the mantle and the last one does not; row 0 still makes the seed, since
+    the mesh of the interior module moves the mantle once more."""
+    config, gas = _config(config_minimal, elements__O_seed_at=seed_at), _Gas()
+
+    def stepped(config, outdir, row, **_):
+        row['M_int'] = 4.0e24 if gas.sources else 5.0e24
+        row['M_core'], row['R_int'] = 0.1 * row['M_int'], 6.0e6
+        return 3.0e6, None
+
+    row = _init_row(config, gas, _start(config, gas, stepped))
+    assert row['M_mantle'] == pytest.approx(3.6e24 * (1.0 + INTERIOR_SHIFT), rel=1e-12)
+    assert row['O_kg_seed'] == pytest.approx(gas.oxygen(_seed_state(row, T), 6.0), rel=1e-12)
+    assert row['T_O_seed'] == T
+    assert gas.offset(_seed_state(row, T)) == pytest.approx(6.0, abs=1e-6)
+
+
+@pytest.mark.physics_invariant
 def test_later_rows_of_the_initialisation_keep_the_seed_of_row_zero(config_minimal):
     """Rows 1 and 2 of the initialisation solve from the O budget that row 0 seeded."""
     config, gas = _config(config_minimal), _Gas()
@@ -202,7 +240,8 @@ def test_a_user_budget_or_a_buffered_run_is_never_seeded(config_minimal, changes
     config, gas = _config(config_minimal, **changes), _Gas()
 
     def marked(config, outdir, row, **_):
-        row['O_kg_seed'] = 7.0  # no solve outside the start mode reads or writes this column
+        if not gas.sources:  # before the loop; no later step reads or writes this column
+            row['O_kg_seed'] = 7.0
         return _structure(config, outdir, row)
 
     row = _init_row(config, gas, _start(config, gas, marked))
@@ -226,6 +265,7 @@ def test_a_failed_last_seed_leaves_no_oxygen_of_the_old_mantle(config_minimal):
         _init_row(config, gas, row)
     assert fo2_start.seed_due(config, row)
     assert row['O_kg_total'] == pytest.approx(0.0, abs=0.0)
+    assert row['T_O_seed'] == pytest.approx(0.0, abs=0.0)
     with pytest.raises(RuntimeError, match='no finite positive O seed'):
         run_outgassing({}, config, row, initial=False)
 
