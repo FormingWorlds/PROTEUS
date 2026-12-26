@@ -1683,18 +1683,20 @@ def _config_field_map():
     """Map each 2.0 field to its 3.4 field as the translation of a whole config places it."""
     places = {}
     for interior, atmos in (('spider', 'agni'), ('aragog', 'janus'), ('dummy', 'dummy')):
-        flat = mig._load_v2_defaults()
-        flat.update({'struct.module': 'zalmoxis', 'delivery.module': 'none'})
-        flat.update({'interior.module': interior, 'atmos_clim.module': atmos})
-        flat.update({'star.mass': 1.0, 'atmos_clim.surf_state': 'fixed'})
+        flat = mig._load_v2_defaults() | mig._flatten(_minimal_spider_v2())
+        flat |= {'struct.module': 'zalmoxis', 'interior.module': interior}
+        flat |= {'atmos_clim.module': atmos}
+        flat = {key: value for key, value in flat.items() if value != '<REQUIRED>'}
         places.update(mig.translate(mig._unflatten(flat))[1].renamed)
     return places
 
 
-def test_grid_accounts_for_every_v2_field():
+def test_grid_accounts_for_every_v2_field(monkeypatch):
     """Each 2.0 field ends at the 3.4 field a config gives it, or is refused by name."""
     from proteus.config.orphans import field_path_kind
 
+    # only the field map is read here, not the run that the module mix describes
+    monkeypatch.setattr(mig, '_validate', lambda nested: None)
     places, refused, wrong = _config_field_map(), set(), {}
     for old in set(mig._load_v2_defaults()) - {'version'} - mig._ELEMENT_FIELDS:
         try:
@@ -1720,8 +1722,8 @@ def test_grid_accounts_for_every_v2_field():
         ('atmos_chem.when', 'atmos_chem.mode'),
         ('orbit.evolve', 'orbit.star_planet_model'),
         ('orbit.mass_sat', 'orbit.satellite.mass_sat'),
-        ('interior.dummy.mantle_rho', 'no counterpart in 3.4'),
-        ('struct.mass_totl', 'no counterpart in 3.4'),
+        ('interior.dummy.mantle_rho', 'no 3.4 counterpart'),
+        ('struct.mass_totl', 'no 3.4 counterpart'),
     ],
 )
 def test_grid_refusal_says_what_to_do(tmp_path, capsys, old, advice):

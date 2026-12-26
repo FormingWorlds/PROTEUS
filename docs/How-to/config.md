@@ -155,6 +155,7 @@ It preserves comments except those on the lines it removes.
 
 For a grid, translate the reference configuration as well, because the tool updates only the version in the grid file.
 Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
+Add `--grid` for a 2.0 grid file: the tool gives each axis the name, unit and values of its 3.4 field, or writes no file and names the axis that you must change.
 
 ### Resume a run
 

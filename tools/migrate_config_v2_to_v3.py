@@ -946,11 +946,81 @@ def _validate(nested_v3):
 # Grid-config translation
 # ----------------------------------------------------------------------------
 
-_GRID_AXIS_RENAMES = {
-    'struct.corefrac': 'interior_struct.core_frac',
-    'struct.mass_tot': 'planet.mass_tot',
-    'interior.F_initial': 'interior_energetics.flux_guess',
+# 2.0 fields of the grid whose 3.4 counterpart depends on other fields, with the next step.
+_INI_TMAGMA = 'sweep planet.tsurf_init with planet.temperature_mode = "isothermal" in the base'
+_GRID_ADVICE = {
+    'interior.spider.ini_entropy': 'sweep planet.ini_entropy with planet.temperature_mode = '
+    '"isentropic" in the base',
+    'interior.spider.ini_dsdr': 'sweep planet.ini_dsdr with planet.temperature_mode = '
+    '"isentropic" in the base',
+    'interior.aragog.ini_tmagma': _INI_TMAGMA,
+    'interior.dummy.ini_tmagma': _INI_TMAGMA,
+    'delivery.elements.use_metallicity': 'set it in the base, one grid for each value',
+    _CHEM_WHEN: 'sweep atmos_chem.mode and set atmos_chem.times in the base',
+    'orbit.evolve': 'sweep orbit.star_planet_model, for example "none" and "sp0d"',
+    'orbit.satellite': 'set orbit.planet_satellite_model and '
+    'orbit.satellite.include_satellite in the base',
+    'orbit.mass_sat': 'sweep orbit.satellite.mass_sat, in Earth masses',
+    'orbit.semimajoraxis_sat': 'sweep orbit.satellite.semimajoraxis_sat, in Earth radii',
 }
+
+# 2.0 fields of one module that 3.4 shares between modules: path -> (3.4 path, module).
+_MODULE_AXES = {
+    old: (new, module)
+    for module, renames in INTERIOR_RENAMES.items()
+    for old, new in renames.items()
+} | {
+    f'atmos_clim.{module}.{field}': (f'atmos_clim.{field}', module)
+    for module in ('agni', 'janus')
+    for field in _ATMOS_SHARED
+}
+
+
+def _translate_grid_axis(key, table, report):
+    """Return the 3.4 path and table of one 2.0 grid axis.
+
+    Parameters
+    ----------
+    key : str
+        Dotted path of the axis, a field of the 2.0 or the 3.4 schema.
+    table : dict
+        The axis table with its ``method`` and the keys that method reads.
+    report : MigrationReport
+        Receives a warning for a field that belonged to one module in 2.0.
+
+    Raises
+    ------
+    ValueError
+        If the axis has no single 3.4 field, or its values cannot be converted.
+    """
+    _stub_pipeline()
+    from proteus.config.orphans import field_path_kind
+
+    if key in _GRID_ADVICE:
+        raise ValueError(f'grid axis {key} is not one field in 3.4: {_GRID_ADVICE[key]}')
+    new, module = _MODULE_AXES.get(key, (RENAMES.get(key, key), None))
+    if key.startswith('delivery.volatiles.'):
+        new = key.replace('delivery.volatiles.', 'planet.gas_prs.')
+    if field_path_kind(new) != 'field':
+        raise ValueError(
+            f'grid axis {key} has no 3.4 counterpart: remove it, or sweep a field of the '
+            '3.4 configuration reference'
+        )
+    if module:
+        report.warnings.append(
+            f'{new} applies to every module in 3.4. In 2.0, {key} applied only to '
+            f'"{module}": keep the axis only if the base selects that module.'
+        )
+    if key in TRANSFORMS:
+        direct = isinstance(table, dict) and table.get('method') == 'direct'
+        values = table.get('values') if direct else None
+        if not isinstance(values, list) or any(isinstance(v, (dict, list)) for v in values):
+            raise ValueError(
+                f'grid axis {key} has other values in 3.4: list its 2.0 values '
+                'with method = "direct" to convert them'
+            )
+        table = {**table, 'values': [TRANSFORMS[key](v) for v in values]}
+    return new, table
 
 
 def _check_grid_base(grid, axes):
@@ -1024,10 +1094,8 @@ def translate_grid(grid_toml: dict):
     for key, val in grid_toml.items():
         if key in ('version', 'config_version'):
             continue
-        new_key = _GRID_AXIS_RENAMES.get(key, key)
-        if key.startswith('delivery.elements.'):
-            if key not in _ELEMENT_FIELDS:
-                raise ValueError(f'Unsupported element axis {key}')
+        new_key = key
+        if key in _ELEMENT_FIELDS:
             axes.append(key)
             name = key.rsplit('.', 1)[1]
             prefix = f'planet.elements.{name[0]}'
@@ -1036,6 +1104,8 @@ def translate_grid(grid_toml: dict):
             new_key = f'{prefix}_budget'
             add(key, f'{prefix}_mode', {'method': 'direct', 'values': [mode]})
             report.warnings.append(f'{new_key} uses {prefix}_mode = "{mode}".')
+        elif '.' in key:
+            new_key, val = _translate_grid_axis(key, val, report)
         add(key, new_key, val)
         if new_key != key:
             report.renamed.append((key, new_key))
