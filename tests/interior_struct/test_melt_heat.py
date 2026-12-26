@@ -25,6 +25,7 @@ from proteus.interior_energetics.common import (
 from proteus.interior_struct import table_options as opts
 from proteus.interior_struct import zalmoxis as zmod
 from proteus.interior_struct.table_options import BRG_ENTROPY as BRG
+from proteus.interior_struct.table_options import LIQUIDUS_CURVE
 from proteus.interior_struct.table_options import MELT_HEAT as MELT
 from tests.interior_energetics import test_liquidus_super_tables as tables
 from tests.interior_struct.test_liquidus_super_ic import (
@@ -59,6 +60,7 @@ def process(monkeypatch):
         names = {f'set_{option.name}': _set, f'get_{option.name}': lambda: values[option]}
         return SimpleNamespace(**names)
 
+    monkeypatch.setitem(opts._generator_values, LIQUIDUS_CURVE, 'flat')
     monkeypatch.setattr(opts, 'zalmoxis_module', _module)
     monkeypatch.setattr(
         zmod, 'zalmoxis_module', lambda option: SimpleNamespace(__file__=__file__)
@@ -73,9 +75,10 @@ def _melt_config(melt='twostate', brg='debye893', **run):
     return config
 
 
-def _key(brg, melt):
+def _key(brg, melt, liquidus=None):
     """Key of P-S tables; without the part of an option that is None."""
-    parts = ''.join(f'_{k}={v}' for k, v in (('brg', brg), ('melt', melt)) if v)
+    options = (('liq', liquidus), ('brg', brg), ('melt', melt))
+    parts = ''.join(f'_{k}={v}' for k, v in options if v)
     return MAIN_KEY + parts + MAIN_GEN
 
 
@@ -149,34 +152,40 @@ def test_a_run_builds_its_own_tables_for_each_melt(tmp_path, monkeypatch, proces
 
 def test_a_resume_keeps_each_option_of_its_start(tmp_path_factory, process):
     """A resume takes each option from the key of its tables, else from the run record, else it is
-    ``'paleos'``, for each combination of the 2 options and for each value in the config."""
+    the first value of the option, for each combination of the 3 options and of the config. The
+    key that these values give names the same options as the tables."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
-    brgs = ('debye893', 'paleos')
+    brgs, curves = ('debye893', 'paleos'), ('flat', 'exact')
+    named = st.tuples(st.sampled_from(brgs), st.sampled_from((None, 'twostate')))
+    held = st.tuples(st.sampled_from((None, *brgs)), st.sampled_from((None, *MELTS)))
 
     @hypothesis.settings(max_examples=150, deadline=None)
     @hypothesis.given(
-        tables=st.none()
-        | st.tuples(st.sampled_from(brgs), st.sampled_from((None, 'twostate'))),
-        record=st.none()
-        | st.tuples(st.sampled_from((None, *brgs)), st.sampled_from((None, *MELTS))),
-        config=st.tuples(st.sampled_from(brgs), st.sampled_from(MELTS)),
+        tables=st.none() | st.tuples(st.sampled_from((None, 'exact')), named),
+        record=st.none() | st.tuples(st.sampled_from((None, *curves)), held),
+        config=st.tuples(*map(st.sampled_from, (curves, brgs, MELTS))),
     )
     def _check(tables, record, config):
         folder = tmp_path_factory.mktemp('run')
         if tables:
-            _seed_tables(folder / 'data' / 'spider_eos', _key(*tables))
+            marker = _key(*tables[1], tables[0])
+            _seed_tables(folder / 'data' / 'spider_eos', marker)
         if record:
-            _write_record(folder, brg_entropy=record[0], melt_heat=record[1])
-        source = tables or record or (None, None)
-        expected = [value or 'paleos' for value in source]
-        chosen = opts.select_table_options(
-            _melt_config(config[1], config[0], resume=True), str(folder)
-        )
-        assert list(chosen) == [f'interior_struct.zalmoxis.{o.name}' for o in (BRG, MELT)]
-        assert list(chosen.values()) == expected == [process[BRG], process[MELT]]
+            curve, (brg, melt) = record
+            _write_record(folder, liquidus_curve=curve, brg_entropy=brg, melt_heat=melt)
+        curve, (brg, melt) = tables or record or (None, (None, None))
+        started = _melt_config(config[2], config[1], resume=True)
+        started.interior_struct.zalmoxis.liquidus_curve = config[0]
+        assert opts.select_table_options(started, str(folder)) == {
+            'interior_struct.zalmoxis.liquidus_curve': curve or 'flat',
+            'interior_struct.zalmoxis.brg_entropy': brg or 'paleos',
+            'interior_struct.zalmoxis.melt_heat': melt or 'paleos',
+        }
+        assert process == {BRG: brg or 'paleos', MELT: melt or 'paleos'}
         if tables:
             opts.check_tables(str(folder / 'data' / 'spider_eos'))
+            assert opts.key_parts() == marker[len(MAIN_KEY) : -len(MAIN_GEN)]
 
     _check()
 
@@ -476,7 +485,7 @@ def test_a_resume_on_tables_of_the_other_melt_stops(tmp_path, process, held, use
     same = _resume_after(tmp_path, lambda: process.update({MELT: held}), TWO_PHASE)
     assert same == (None, [str(folder)])
     raised, folders = _resume_after(tmp_path, lambda: process.update({MELT: used}), TWO_PHASE)
-    assert 'must read one MgSiO3 melt' in str(raised) and folders == []
+    assert 'must keep one MgSiO3 melt' in str(raised) and folders == []
 
 
 @pytest.mark.parametrize('value', ['"two"', '"PALEOS"', '["twostate"]', 'true', 'nan', '1'])

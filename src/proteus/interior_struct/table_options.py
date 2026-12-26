@@ -1,9 +1,11 @@
-"""Options of a run that change the PALEOS MgSiO3 tables for every Zalmoxis reader.
+"""Options of a run that change the tables made from PALEOS MgSiO3.
 
-Zalmoxis holds each option for the whole process: the P-S and P-T tables, the initial adiabats and
-the adiabatic gradient of the structure solve follow it. PROTEUS sets the options once per start,
-before the first solve. A resumed run keeps the values it was started with, because its snapshots
-hold entropies that only match the tables of those values.
+Zalmoxis holds the entropy and the melt for the whole process: the P-S and P-T tables, the initial
+adiabats and the adiabatic gradient of the structure solve follow them. The form of the liquidus is
+an argument of the generators of the P-S tables, so PROTEUS holds it. PROTEUS sets the options once
+per start, before the first solve. A resumed run keeps the values it was started with, also in the
+tables that it builds after a giant impact, because its snapshots hold entropies that only match
+the tables of those values.
 """
 
 from __future__ import annotations
@@ -22,47 +24,58 @@ from proteus.utils.helper import PALEOS_REGISTRY_KEYS, energetics_eos_key
 
 log = logging.getLogger('fwl.' + __name__)
 
-AS_IN_FILE = 'paleos'  # value of each option that reads the PALEOS files as they are
+AS_IN_FILE = 'paleos'  # value of the options that reads the PALEOS files as they are
 LAST_ZALMOXIS_WITHOUT_OPTION = (26, 12, 10)  # release; every later one has an option
 
 
 @dataclass(frozen=True)
 class TableOption:
-    """An option that Zalmoxis holds for the process.
+    """An option of the P-S tables.
 
     Attributes
     ----------
     name : str
-        Field of ``interior_struct.zalmoxis``; Zalmoxis has ``set_<name>`` and ``get_<name>``.
-    module : str
-        Module of ``zalmoxis.eos`` that holds the option.
+        Field of ``interior_struct.zalmoxis``.
+    module : str or None
+        Module of ``zalmoxis.eos`` that holds the option, with ``set_<name>`` and ``get_<name>``;
+        None for an argument of the table generators, see :func:`generator_keywords`.
     key : str
         Name of the option in the key of the P-S tables.
     label : str
         What the option selects, for the messages.
     later_default : str
         Value of tables that are later than ``LAST_ZALMOXIS_WITHOUT_OPTION`` and whose key does
-        not name the option. Earlier tables hold ``AS_IN_FILE``.
+        not name the option.
+    first : str
+        Value of every earlier table and run.
     """
 
     name: str
-    module: str
+    module: str | None
     key: str
     label: str
     later_default: str
+    first: str = AS_IN_FILE
 
 
+LIQUIDUS_CURVE = TableOption(
+    'liquidus_curve', None, 'liq', 'liquidus', later_default='flat', first='flat'
+)
 BRG_ENTROPY = TableOption(
     'brg_entropy', 'paleos_overlay', 'brg', 'bridgmanite entropy', later_default='debye893'
 )
 MELT_HEAT = TableOption(
     'melt_heat', 'melt_overlay', 'melt', 'MgSiO3 melt', later_default=AS_IN_FILE
 )
-OPTIONS = (BRG_ENTROPY, MELT_HEAT)
+OPTIONS = (LIQUIDUS_CURVE, BRG_ENTROPY, MELT_HEAT)  # in the order of the key
+
+_generator_values = {LIQUIDUS_CURVE: LIQUIDUS_CURVE.first}  # held here for the process
 
 
 def zalmoxis_module(option: TableOption):
-    """The Zalmoxis module that holds the option; None for a Zalmoxis without it."""
+    """The Zalmoxis module that holds the option; None without such a module."""
+    if option.module is None:
+        return None
     try:
         return importlib.import_module(f'zalmoxis.eos.{option.module}')
     except ImportError:
@@ -70,9 +83,41 @@ def zalmoxis_module(option: TableOption):
 
 
 def selected_value(option: TableOption) -> str:
-    """Value of the option that Zalmoxis uses now."""
+    """Value of the option in this process."""
+    if option in _generator_values:
+        return _generator_values[option]
     module = zalmoxis_module(option)
-    return AS_IN_FILE if module is None else getattr(module, f'get_{option.name}')()
+    return option.first if module is None else getattr(module, f'get_{option.name}')()
+
+
+def use_value(option: TableOption, value: str) -> bool:
+    """Set the option for this process; False when the installed Zalmoxis does not have it."""
+    if option in _generator_values:
+        _generator_values[option] = value
+        return True
+    module = zalmoxis_module(option)
+    if module is not None:
+        getattr(module, f'set_{option.name}')(value)
+    return module is not None
+
+
+def generator_keywords() -> dict[str, str]:
+    """Arguments of the Zalmoxis table generators for the liquidus of this process; none for
+    ``'flat'``, which every Zalmoxis writes.
+
+    RuntimeError when the installed Zalmoxis has no other liquidus.
+    """
+    from zalmoxis import eos_export
+
+    curve = selected_value(LIQUIDUS_CURVE)
+    if curve == LIQUIDUS_CURVE.first:
+        return {}
+    if not hasattr(eos_export, 'LIQUIDUS_CURVES'):
+        raise RuntimeError(
+            f'interior_struct.zalmoxis.liquidus_curve = {curve!r} needs a Zalmoxis with '
+            'zalmoxis.eos_export.LIQUIDUS_CURVES; update fwl-zalmoxis'
+        )
+    return {'liquidus_curve': curve}
 
 
 def key_parts() -> str:
@@ -84,8 +129,8 @@ def key_parts() -> str:
     return ''.join(
         f'_{o.key}={selected_value(o)}'
         for o in OPTIONS
-        if zalmoxis_module(o)
-        and (selected_value(o) != AS_IN_FILE or o.later_default != AS_IN_FILE)
+        if (selected_value(o) != o.first or o.later_default != o.first)
+        and (o in _generator_values or zalmoxis_module(o))
     )
 
 
@@ -93,9 +138,9 @@ def table_value(option: TableOption, eos_dir: str) -> str | None:
     """Value of the option of the P-S tables in ``eos_dir``, from their key; None without a key.
 
     A key without the option comes from a PROTEUS or a Zalmoxis without it. Such tables hold the
-    default of the Zalmoxis release in the key: ``'paleos'`` up to 26.12.10, ``later_default`` in
+    default of the Zalmoxis release in the key: ``first`` up to 26.12.10, ``later_default`` in
     later releases. A development version counts as the release before it. A key without a release
-    number means ``'paleos'``.
+    number means ``first``.
     """
     from proteus.interior_struct.zalmoxis import _stored_ps_key
 
@@ -107,7 +152,7 @@ def table_value(option: TableOption, eos_dir: str) -> str | None:
     release = re.search(r'_gen=(\d+)-(\d+)-(\d+)', key)
     if release and tuple(map(int, release.groups())) > LAST_ZALMOXIS_WITHOUT_OPTION:
         return option.later_default
-    return AS_IN_FILE
+    return option.first
 
 
 def reads_paleos_tables(config: Config) -> bool:
@@ -140,7 +185,7 @@ def check_tables(eos_dir: str) -> None:
         if held not in (None, used):
             raise RuntimeError(
                 f'The P-S tables in {eos_dir} hold {option.name} = {held!r}, the run uses '
-                f'{used!r}: the structure and the energetics must read one {option.label}'
+                f'{used!r}: a run must keep one {option.label}'
             )
 
 
@@ -158,14 +203,13 @@ def recorded_value(option: TableOption, output_dir: str) -> str:
 
     The key of the P-S tables names it. Only a run without P-S tables reads it from
     ``init_coupler.toml``; a record that does not parse or holds another value there raises
-    RuntimeError. When neither names the option, the run read the PALEOS tables as they are,
-    ``'paleos'``.
+    RuntimeError. When neither names the option, the run had its ``first`` value.
     """
     if held := _recorded_table_value(option, output_dir):
         return held
     path = Path(output_dir) / 'init_coupler.toml'
     if not path.is_file():
-        return AS_IN_FILE
+        return option.first
     try:
         value = read_config(path)
     except ValueError as exc:
@@ -177,7 +221,7 @@ def recorded_value(option: TableOption, output_dir: str) -> str:
         if not isinstance(value, dict):
             raise RuntimeError(f'{unknown}{value!r} in place of the section with {name}')
         if name not in value:
-            return AS_IN_FILE
+            return option.first
         value = value[name]
     if value not in getattr(attrs.fields(Zalmoxis), option.name).validator.options:
         raise RuntimeError(f'{unknown}{value!r}')
@@ -192,7 +236,7 @@ def select_value(option: TableOption, config: Config, output_dir: str) -> str:
     ``output_dir`` and logs a WARNING when the config names another one.
 
     RuntimeError when the record that a resume needs is broken, or when a run that reads PALEOS
-    tables needs another value than ``'paleos'`` and the installed Zalmoxis has no such option.
+    tables needs another value than ``first`` and the installed Zalmoxis has no such option.
     """
     value, resume = getattr(config.interior_struct.zalmoxis, option.name), config.params.resume
     # A resume keeps its PALEOS tables also when the config now names another mantle EOS.
@@ -210,11 +254,8 @@ def select_value(option: TableOption, config: Config, output_dir: str) -> str:
                 value,
             )
         value = recorded
-    module = zalmoxis_module(option)
-    if module is not None:
-        getattr(module, f'set_{option.name}')(value)
-    elif reads_paleos and value != AS_IN_FILE:
-        other = '' if resume else f" or set {option.name} = 'paleos'"
+    if not use_value(option, value) and reads_paleos and value != option.first:
+        other = '' if resume else f' or set {option.name} = {option.first!r}'
         raise RuntimeError(
             f'interior_struct.zalmoxis.{option.name} = {value!r} needs a Zalmoxis with '
             f'zalmoxis.eos.{option.module}; update fwl-zalmoxis{other}'

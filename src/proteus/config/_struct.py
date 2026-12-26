@@ -169,6 +169,16 @@ class Zalmoxis:
         largest possible superheat. A resumed run keeps the melt it was started with, as for
         ``brg_entropy``. The elastic moduli for the tides come from the PALEOS
         melt with both values.
+    liquidus_curve: str
+        Form of the liquidus in the P-S tables that PROTEUS builds from PALEOS for SPIDER and
+        Aragog; other tables do not follow it. With ``'exact'`` it is the entropy of the PALEOS
+        melt at the liquidus temperature at each pressure. With ``'flat'`` it is a smooth fit
+        that does not fall with pressure, although the entropy of the melt falls above about
+        145 GPa. The flat liquidus is too hot at the top of the tables, by over 100 K for 1
+        Earth mass and over 1000 K for 10. The fall of the exact one can shorten the time step
+        when the mantle starts to freeze. A resumed run keeps the form it was started with, and
+        logs a warning when this field differs. New ``'exact'`` tables need a Zalmoxis that has
+        this option, and a run stops without it.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
         Required for 3-layer models (with ice layer) and for T-dependent
@@ -263,6 +273,7 @@ class Zalmoxis:
     mushy_zone_factor: float = field(default=0.8, validator=(ge(0.7), le(1.0)))
     brg_entropy: str = field(default='debye893', validator=in_(('debye893', 'paleos')))
     melt_heat: str = field(default='paleos', validator=in_(('paleos', 'twostate')))
+    liquidus_curve: str = field(default='flat', validator=in_(('flat', 'exact')))
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -489,6 +500,7 @@ DOC_GROUPS = {
                 'mushy_zone_factor',
                 'brg_entropy',
                 'melt_heat',
+                'liquidus_curve',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),

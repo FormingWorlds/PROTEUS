@@ -78,7 +78,9 @@ def _config(
         planet=SimpleNamespace(temperature_mode=start),
         interior_struct=SimpleNamespace(
             module=module,
-            zalmoxis=SimpleNamespace(brg_entropy=option, melt_heat='paleos', mantle_eos=eos),
+            zalmoxis=SimpleNamespace(
+                brg_entropy=option, melt_heat='paleos', liquidus_curve='flat', mantle_eos=eos
+            ),
         ),
         interior_energetics=SimpleNamespace(
             module=energetics, boundary=SimpleNamespace(melt_model=melt_model)
@@ -526,7 +528,7 @@ def test_tables_that_differ_only_in_the_name_of_the_entropy_give_no_warning(capl
     assert 'ignores the new table generator' in caplog.text
 
 
-@pytest.mark.parametrize('changed', opts.OPTIONS, ids=['entropy', 'melt'])
+@pytest.mark.parametrize('changed', [BRG, opts.MELT_HEAT], ids=['entropy', 'melt'])
 def test_the_generator_identity_covers_the_module_of_each_option(
     tmp_path, monkeypatch, changed
 ):
@@ -1093,7 +1095,7 @@ def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, keyed)
     for eos in mantles:
         raised, folders = _resume_with(tmp_path, overlay, 'debye893', eos=eos)
         if keyed:
-            assert 'must read one bridgmanite entropy' in str(raised) and folders == []
+            assert 'must keep one bridgmanite entropy' in str(raised) and folders == []
         else:
             assert (raised, folders) == (None, [str(folder)])
 
@@ -1135,7 +1137,7 @@ def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared
     if shared:
         assert (raised, folders) == (None, [str(cache)])
         raised, _ = _resume_with(tmp_path, overlay, 'paleos')
-        assert 'must read one bridgmanite entropy' in str(raised)
+        assert 'must keep one bridgmanite entropy' in str(raised)
     else:
         assert isinstance(raised, RuntimeError) and folders == []
         assert str(folder) in str(raised) and missing[0] in str(raised)

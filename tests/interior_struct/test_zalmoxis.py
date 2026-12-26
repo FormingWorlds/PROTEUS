@@ -4802,13 +4802,12 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 @pytest.fixture(autouse=True)
 def _keep_table_options():
     """Set the table options of the process back: Proteus.start chooses them for its run."""
-    from proteus.interior_struct.table_options import OPTIONS, selected_value, zalmoxis_module
+    from proteus.interior_struct.table_options import OPTIONS, selected_value, use_value
 
     before = {option: selected_value(option) for option in OPTIONS}
     yield
     for option, value in before.items():
-        if module := zalmoxis_module(option):
-            getattr(module, f'set_{option.name}')(value)
+        use_value(option, value)
 
 
 _UNIFIED = object()
@@ -4938,21 +4937,27 @@ def _seed_tables(eos_dir, marker):
         (eos_dir / name).write_text('OLD')
 
 
-def _resume_stubbed(tmp_path, monkeypatch, seed=None, brg_entropy=('debye893', 'debye893')):
+def _resume_stubbed(
+    tmp_path,
+    monkeypatch,
+    seed=None,
+    brg_entropy=('debye893', 'debye893'),
+    liquidus_curve='flat',
+):
     """Resume the run in ``tmp_path / 'run'`` with Proteus.start up to its main loop, with
     stubbed table generators; ``seed`` gets the current key first and sets up the tables.
-    ``brg_entropy`` gives the entropy in the run record and in the config.
-    Return the run, the mock of the phase-boundary build and the key."""
-    from proteus.interior_struct.table_options import BRG_ENTROPY, zalmoxis_module
+    ``brg_entropy`` gives the entropy in the run record and in the config, ``liquidus_curve``
+    the liquidus in the config. Return the run, the mock of the phase-boundary build and the key."""
+    from proteus.interior_struct.table_options import BRG_ENTROPY, use_value
     from tests.test_proteus import _make_proteus_instance, _resume_to_main_loop
 
     recorded, option = brg_entropy
-    if overlay := zalmoxis_module(BRG_ENTROPY):
-        overlay.set_brg_entropy(recorded)
+    use_value(BRG_ENTROPY, recorded)
     run = tmp_path / 'run'
     (run / 'data').mkdir(parents=True, exist_ok=True)
     p = _make_proteus_instance(run, interior_module='aragog')
     p.config.interior_struct.zalmoxis.brg_entropy = option
+    p.config.interior_struct.zalmoxis.liquidus_curve = liquidus_curve
     with (run / 'init_coupler.toml').open('a') as record:
         record.write(f'\n[interior_struct.zalmoxis]\nbrg_entropy = "{recorded}"\n')
     _, bounds, _, key = _generate_tables_stubbed(

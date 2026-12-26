@@ -40,6 +40,7 @@ from proteus.interior_struct.table_options import (
     MELT_HEAT,
     OPTIONS,
     check_tables,
+    generator_keywords,
     key_parts,
     selected_value,
     zalmoxis_module,
@@ -3088,8 +3089,9 @@ def generate_spider_tables(config: Config, outdir: str):
     ZalmoxisMissingEOSFilesError
         When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
     RuntimeError
-        When the kept tables of a resumed run hold another table option than the run,
-        or when Zalmoxis does not write each file of the table set.
+        When the kept tables of a resumed run hold another table option than the run, when
+        the installed Zalmoxis does not have the liquidus of the run, or when it does not
+        write each file of the table set.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3219,6 +3221,7 @@ def generate_spider_tables(config: Config, outdir: str):
             f'cache key {existing_key} does not match {cache_key}' if existing_key else reason,
         )
 
+    liquidus = generator_keywords()
     with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root)) as gen_dir:
         # Generate phase boundaries
         log.info(
@@ -3234,6 +3237,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
+            **liquidus,
         )
 
         # Generate full EOS tables
@@ -3252,6 +3256,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
+            **liquidus,
         )
 
     return grid_in_use()

@@ -56,7 +56,7 @@ def folders(tmp_path_factory):
             found[melt] = zmod.generate_spider_tables(_run(melt), str(outdir))['eos_dir']
     yield found
     for option, value in before.items():
-        getattr(opts.zalmoxis_module(option), f'set_{option.name}')(value)
+        opts.use_value(option, value)
     zmod._clear_superliquidus_cache()
 
 
