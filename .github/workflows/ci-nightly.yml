@@ -300,6 +300,7 @@ jobs:
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
               tests/outgas/test_fo2_start_validation.py
+              tests/outgas/test_melt_oxygen_planets.py
           - shard: aragog-resume
             tier: critical
             os: ubuntu-latest
@@ -314,9 +315,9 @@ jobs:
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_accretion_oxygen_ledger.py
               tests/integration/test_slow_impact_structure.py
-          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test, the impact structure test and the fO2 start validation, in 1 shard (5 concurrent runner slots).
+          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test, the impact structure test, the fO2 start validation and the melt oxygen planets, in 1 shard (5 concurrent runner slots).
           # The first 2 check the booking of impactor oxygen and the structure after an impact, which have no platform branch, so the Linux run covers them.
-          # The fO2 start validation runs only the outgassing modules, and src/proteus/outgas has no platform branch either.
+          # The last 2 run only the outgassing modules, and src/proteus/outgas has no platform branch either.
           - shard: aragog
             tier: critical
             os: macos-latest

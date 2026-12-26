@@ -2,7 +2,7 @@
 
 The functions of the main loop run as they are, in its order: trapping, escape, outgassing with
 the real CALLIOPE, and the mass checks. The melt fraction, the temperature and the lost mass of
-each step are given. The planet table holds the inputs of 4 planets [Earth masses, ppmw].
+each step are given. The table holds the inputs of 67 planets [Earth masses, ppmw, dex].
 """
 
 from __future__ import annotations
@@ -15,9 +15,10 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-PLANETS = json.loads(
+TABLE = json.loads(
     (ROOT / 'tests' / 'data' / 'outgas' / 'melt_oxygen_planets.json').read_text()
 )
+PLANETS = {name: dict(zip(TABLE['inputs'], row)) for name, row in TABLE['planets'].items()}
 M_EARTH, R_EARTH, G = 5.9722e24, 6.371e6, 6.6743e-11
 N_NODES = 20
 
@@ -30,7 +31,8 @@ def config_of(planet: dict, law: str = 'sulfide_nitride', trap_mode: str = 'none
     outgas, elements = config.outgas, config.planet.elements
     outgas.module, outgas.fO2_shift_IW = 'calliope', planet['dIW']
     outgas.trap_mode, outgas.calliope.melt_oxygen = trap_mode, law
-    outgas.solver_rtol, outgas.solver_atol = 1e-9, 1e-10
+    # CALLIOPE narrows the offset to 1e-8 dex, which closes O to 1e-8 and not to 1e-9
+    outgas.solver_rtol, outgas.solver_atol = 1e-8, 1e-10
     outgas.calliope.solubility = True
     config.planet.fO2_source = 'from_O_budget'
     elements.O_mode, elements.O_seed_at, elements.O_seed_T = 'ic_chemistry', 'reference', 2173.0
@@ -39,6 +41,10 @@ def config_of(planet: dict, law: str = 'sulfide_nitride', trap_mode: str = 'none
     for e in 'HCNS':
         setattr(elements, f'{e}_mode', 'ppmw')
         setattr(elements, f'{e}_budget', planet[f'{e}_ppmw'])
+    for gas in ('He', 'Ne', 'Ar', 'Kr', 'Xe'):  # at the ratio to H of the Sun
+        setattr(outgas.calliope, f'include_{gas}', True)
+        setattr(elements, f'{gas}_mode', 'solar')
+        setattr(elements, f'{gas}_budget', 1.0)
     return config
 
 
