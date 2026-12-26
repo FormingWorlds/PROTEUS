@@ -775,7 +775,7 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
                 ice_layer_eos=None,
                 dry_mantle=True,
             ),
-        )
+        ),
     )
 
     monkeypatch.setattr(
