@@ -120,24 +120,34 @@ def ncdf_flag_to_bool(var) -> bool | None:
 def _composition_levels(ds) -> slice:
     """Select the pressure order for gas, condensate and partial pressure arrays.
 
+    AGNI stores composition in pressure order, even in files with heights.
+    JANUS stores it bottom first without a composition_order attribute and
+    top first with composition_order="pressure". A height grid identifies
+    JANUS only if neither model has a version attribute.
+
     Parameters
     ----------
     ds : netCDF4.Dataset
-        Open atmosphere snapshot. Unmarked JANUS files store composition bottom first.
+        Open atmosphere snapshot.
 
     Returns
     -------
     slice
         Level indices from the top of the atmosphere to the surface.
+
+    Raises
+    ------
+    ValueError
+        If a JANUS file specifies an unknown composition order.
     """
     attrs = ds.ncattrs()
-    if 'JANUS_version' not in attrs and 'z' not in ds.variables:
+    if 'AGNI_version' in attrs or ('JANUS_version' not in attrs and 'z' not in ds.variables):
         return slice(None)
     if 'composition_order' not in attrs:
         return slice(None, None, -1)
     order = ds.getncattr('composition_order')
     if not isinstance(order, str) or order != 'pressure':
-        raise ValueError(f'Unknown JANUS composition_order {order!r}')
+        raise ValueError(f'Unknown JANUS composition_order {order!r} in {ds.filepath()}')
     return slice(None)
 
 
@@ -247,10 +257,11 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
                 out[fk] = False
 
     # The gas fields and both partial pressure grids use the same level order.
+    extra_keys = tuple(extra_keys)
     if any(key in extra_keys for key in ('x_gas', 'x_cond', 'p_vol', 'pl_vol')):
         try:
             levels = _composition_levels(ds)
-        except ValueError:
+        except Exception:
             ds.close()
             raise
 
@@ -280,7 +291,7 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
                 out[gas_lbl + '_vmr'] = np.array(gas_x[:, igas])
 
         elif key in ('x_cond', 'p_vol', 'pl_vol'):
-            out[key] = np.array(ds.variables[key][levels, :])
+            out[key] = np.array(ds.variables[key][levels])
 
         elif key == 'aerosols':
             if 'aerosols' in ds.variables.keys():
