@@ -24,6 +24,7 @@ Functions tested:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import warnings
@@ -8108,6 +8109,34 @@ def test_resume_names_melting_curves_without_matching_limits(
     found = [r.getMessage() for r in caplog.records if r.name.endswith('melting_guard')]
     assert len(found) == (message is not None)
     assert message is None or message in found[0]
+
+
+@pytest.mark.parametrize('stored_to, taken_to, stops', [(397, 500, False), (500, 397, True)])
+def test_a_resume_checks_the_mesh_against_the_tables_it_takes(
+    tmp_path, stored_to, taken_to, stops
+):
+    """A resume can replace the entropy tables of the run folder. The mesh, 398 GPa deep, is
+    compared with the range of the tables that the solver then reads, before the main loop."""
+    from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
+
+    p = _resumed_run_with_melting_curves(tmp_path, None, 'spider')
+    p.config.interior_struct.module = 'dummy'
+    stored, taken = tmp_path / 'data' / 'spider_eos', tmp_path / 'taken'
+    _write_ps_tables(taken)
+    for folder, valid_to in ((stored, stored_to), (taken, taken_to)):
+        limits = {'set': 'my_set', 'valid_from': 0.0, 'valid_to': valid_to * 1e9}
+        text = json.dumps(limits | {'reason': f'edge {valid_to}'})
+        (folder / 'melting_curve_limits.json').write_text(text)
+    (tmp_path / 'data' / 'spider_mesh.dat').write_text('6.0e6 1.0e5\n3.0e6 3.98e11\n')
+    tables = {'eos_dir': str(taken), 'solidus_path': 'solidus', 'liquidus_path': 'liquidus'}
+    atmosphere = MagicMock(side_effect=_StopAfterAtmosphereCall)
+    with (
+        patch('proteus.interior_struct.zalmoxis.generate_spider_tables', return_value=tables),
+        pytest.raises(MeltingCurveRangeError, match='edge 397') if stops else nullcontext(),
+    ):
+        _run_resumed_loop_until_stop(p, _make_resume_checkpoint_df(), None, atmosphere)
+    assert atmosphere.call_count == int(not stops)
+    assert p.directories['spider_eos_dir'] == str(taken)
 
 
 @pytest.mark.physics_invariant
