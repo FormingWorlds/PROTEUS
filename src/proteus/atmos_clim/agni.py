@@ -19,6 +19,7 @@ from proteus.atmos_clim.common import (
     lid_boundary,
     require_spfile_path,
 )
+from proteus.atmos_clim.rayleigh import fill_dark_bands
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
@@ -110,6 +111,8 @@ _REQUIRED_ATMOS_FIELDS = (
     'transspec_tmp',
     # Chemistry workspace
     'fastchem_work',
+    # Spectral data of SOCRATES, with the Rayleigh coefficients
+    'spectrum',
 )
 
 
@@ -928,6 +931,10 @@ def init_agni_atmos(
     # Stored spectral file is now valid, so store it in the cache if requested.
     if cache_store_key:
         store_in_cache(config.atmos_clim.spectral_cache, cache_store_key, io_dir)
+
+    # The spectral file, cached or new, holds the coefficient 0 where the star has no flux
+    if config.atmos_clim.rayleigh and spectral_file is None:
+        fill_dark_bands(atmos.spectrum, base_sf, hf_row['T_star'])
 
     # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
     nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)
