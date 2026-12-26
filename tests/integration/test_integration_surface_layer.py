@@ -100,7 +100,7 @@ def test_a_rejected_atmosphere_does_not_set_the_layer_live_and_after_a_resume(
     rows = _leg(tmp_path / 'run', 20, resume=True)
     assert len(first) >= 11 and len(rows) == len(whole) == len(solves) >= 20
 
-    ok = rows['atm_converged'].to_numpy() == 1.0
+    ok = rows['atm_converged'].to_numpy() == 1
     assert ok.tolist() == [not (n <= 2 or 7 <= n <= 13) for n in range(1, len(rows) + 1)]
     F = rows['F_atm'].to_numpy()
     assert rows['atm_fluxes_carried'].tolist()[6:13] == [1.0] * 3 + [0.0] * 4

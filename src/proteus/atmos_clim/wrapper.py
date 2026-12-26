@@ -279,9 +279,11 @@ def rejected_row_carries(
         return False
     if rejected <= ATMOS_REJECTED_CARRY_MAX:
         return True
-    convection = config.atmos_clim.surface_d == 'convection'
-    keys = ('T_magma',) if convection else ('T_magma', 'T_surf')
-    near = all(abs(hf_row[key] - record[key]) <= ATMOS_REJECTED_NEAR_DT for key in keys)
+    near = all(
+        abs(hf_row[key] - record[key]) <= ATMOS_REJECTED_NEAR_DT
+        for key in ('T_magma', 'T_surf')
+        if key == 'T_magma' or config.atmos_clim.surface_d != 'convection'
+    )
     carried = hf_all['atm_fluxes_carried'].tail(rejected - 1) == 1.0
     return bool(rejected <= ATMOS_REJECTED_NEAR_MAX and near and carried.all())
 
