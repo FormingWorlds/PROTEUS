@@ -67,7 +67,11 @@ class ResumeSeparationLawError(RuntimeError):
 
 
 def _interior_table(path) -> dict:
-    """Read the interior table. Only an absent file can have no record on disk."""
+    """Return the ``interior_energetics`` table of the TOML file at ``path``.
+
+    An absent file or table gives {}. A file that cannot be read or parsed, or an entry that
+    is not a table, raises ResumeSeparationLawError.
+    """
     try:
         with open(path, 'rb') as f:
             raw = tomllib.load(f)

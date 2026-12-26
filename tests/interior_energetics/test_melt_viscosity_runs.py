@@ -37,14 +37,14 @@ RUNS = {
 
 
 def _replay_skin(case, run):
-    """Recompute the surface layer with the current code at each archived state after the first."""
+    """Recompute the surface layer of each row after the first from the F_atm of the row before."""
     config = read_config_object(_ROOT / TOOL.CONFIG)
     if case != 'law':
         config.interior_energetics.melt_viscosity = 'constant'
         config.interior_energetics.melt_log10visc = -1.69897 if case == 'thin' else 2.0
     expected = run.boundary_layer_thickness.to_numpy()[1:]
     thickness = []
-    for row, flux in zip(run.iloc[1:].to_dict('records'), run.F_atm):
+    for row, flux in zip(run.iloc[1:].to_dict('records'), run.F_atm.iloc[:-1]):
         row['F_atm'] = flux
         del row['boundary_layer_thickness']
         update_surface_skin(config, row)

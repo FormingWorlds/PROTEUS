@@ -72,11 +72,12 @@ def rows_digest(path: Path) -> str:
 
 
 def solver_steps(log: str, table: pd.DataFrame) -> np.ndarray:
-    """Match each solve to its initial mantle melt fraction by mass and step count.
+    """Return 1 row per solve: melt mass fraction at its start [1] and its internal steps.
 
-    Aragog prints times in years to 3 significant digits. Its logged melt fraction is a
-    mean over cells. The helpfile weights each cell by its mass. Zero-duration initial
-    evaluations have no step count. Reject incomplete logs and retries.
+    A solve is matched to a helpfile interval by its times, which Aragog prints in years to
+    3 significant digits. The fraction comes from the helpfile, which weights each cell by its
+    mass, because the logged one is a mean over cells. Zero-duration initial evaluations have
+    no step count. Incomplete logs and retries raise ValueError.
     """
     t = table['Time'].to_numpy()
     phi = table['Phi_global'].to_numpy()

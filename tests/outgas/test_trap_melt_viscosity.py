@@ -99,14 +99,18 @@ def test_each_mush_node_drains_with_the_law_at_its_own_state(hot_pressure):
         _layer_steps(_config(melt_log10visc=np.log10(v)))
         for v in _viscosity(np.array([2100.0, 2500.0]), np.array([135e9, hot_pressure]))
     )
+    # Top node 7: each value is the mean of its 2 boundaries in _interior.
+    rho_s, rho_l, gravity = 3825.0, 3425.0, 9.84375  # [kg m-3], [kg m-3], [m s-2]
+    thickness = 7e5  # mush, nodes 6 and 7 [m]
+    # Porosity of node 7 at its melt mass fraction of 0.4, the bound on its pore melt.
+    phi = 0.4 * rho_s / (0.4 * rho_s + 0.6 * rho_l)
     for row, t, p in ((cold_top, 2100.0, 135e9), (hot_top, 2500.0, hot_pressure)):
-        # Node 7 spans the last 2 gravity samples. Its initial porosity bounds the pore melt.
-        phi = 0.4 * 3825.0 / (0.4 * 3825.0 + 0.6 * 3425.0)
+        porosity = min(row['psi_top'], phi)
         speed = darcy_velocity(
-            min(row['psi_top'], phi), 1e-3, 400.0, 9.84375, _viscosity(t, p), buoyancy='mixture'
+            porosity, 1e-3, rho_s - rho_l, gravity, _viscosity(t, p), buoyancy='mixture'
         )
-        assert row['trap_tau_D'] == pytest.approx(7e5 / speed / secs_per_year, rel=1e-10)
-    if np.all(pres == pres[0]):
+        assert row['trap_tau_D'] == pytest.approx(thickness / speed / secs_per_year, rel=1e-10)
+    if hot_pressure == 135e9:
         assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.05)
         assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.05)
     assert stiff['trap_tau_D'] > 20.0 * thin['trap_tau_D']
