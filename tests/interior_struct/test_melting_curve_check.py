@@ -113,7 +113,7 @@ def test_a_module_with_the_published_liquidus_stops_the_run(
     name, a pressure and the 2 temperatures."""
     pair = (lambda P: 0.8 * curves.paleos_liquidus(P)), getattr(curves, liquidus)
     monkeypatch.setattr(module, reader, lambda *args: pair)
-    with pytest.raises(RuntimeError, match=f'{named}.* GPa') as found:
+    with pytest.raises(RuntimeError, match=rf'{named}.* GPa: \S+ K, not \S+ K') as found:
         check_melting_curve(_config(), FOLDER)
     assert "mantle_melting_curve = 'equilibrium'" in str(found.value)
 
@@ -187,6 +187,19 @@ def test_tables_more_than_5_K_off_stop_the_run(equilibrium, offset, stops):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('row', [0, 95, 1349], ids=['1 bar', '24.6 GPa', '350 GPa'])
+def test_one_wrong_row_of_the_tables_stops_the_run(equilibrium, row):
+    """The check reads the liquidus at each pressure of the tables, also at the first and last."""
+    P = np.linspace(1e5, 3.5e11, 1350)
+    T = curves.equilibrium_liquidus(P)
+    T[row] += 6.0
+    equilibrium['tables'] = _tables(lambda at: np.interp(at, P, T), P)
+    with pytest.raises(RuntimeError, match='liquidus of the tables') as message:
+        check_melting_curve(_config(), FOLDER)
+    assert f'at {P[row] / 1e9:.1f} GPa' in str(message.value)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('n_P, P_max', [(100, 3.5e11), (1350, 7.7e12)])
 def test_coarse_tables_on_the_curve_pass(equilibrium, n_P, P_max):
     """100 pressures at 1 Earth mass and 1350 at 50 Earth masses: between its pressures a table is
@@ -253,8 +266,8 @@ def test_the_tables_of_a_run_are_checked_when_it_takes_them(tmp_path, monkeypatc
     folder = tmp_path / 'run' / 'data' / 'spider_eos'
     for _ in range(2):  # built at the first call, stored at the second
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
-    build, stored = (Path(call.args[1]) for call in checked.call_args_list)
-    assert stored == folder and build.parent.parent == folder.parent != build.parent
+    build, *stored = (Path(call.args[1]) for call in checked.call_args_list)
+    assert stored == [folder] * 2 and build.parent.parent == folder.parent != build.parent
     checked.side_effect = RuntimeError('another curve')
     with pytest.raises(RuntimeError, match='another curve'):
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
@@ -284,8 +297,8 @@ def test_a_new_run_is_checked_before_its_first_step(tmp_path):
 @pytest.mark.parametrize('tables', ['complete', 'without a mask', None])
 def test_a_resume_is_checked_before_its_first_step(tmp_path, monkeypatch, tables):
     """A resumed run checks its modules and its restored tables, also when it has no tables, and
-    a refusal stops it before the interior step. PROTEUS builds an incomplete set again and checks
-    the new one, so the check at the restore leaves such a set out."""
+    a refusal stops it before the interior step. The check at the restore leaves an incomplete set
+    out, because a run that needs its tables builds such a set again."""
     folder = tmp_path / 'data' / 'spider_eos'
     if tables:
         _seed_tables(folder, 'P_max=3.500000e+11_brg=paleos_gen=27-1-2-aaaaaaaaaaaa')
