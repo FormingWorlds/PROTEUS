@@ -13,6 +13,7 @@ import pytest
 from proteus.config._atmos_clim import (
     Agni,
     AtmosClim,
+    Janus,
     surf_state_to_int,
     valid_agni,
     valid_p_obs,
@@ -208,6 +209,44 @@ def test_valid_aerosols_enabled_rejects_dummy_module():
     assert (
         valid_aerosols_enabled(instance, SimpleNamespace(name='aerosols_enabled'), True) is None
     )
+
+
+@pytest.mark.unit
+def test_aerosols_are_refused_with_janus():
+    """JANUS has no aerosol scattering, so the flag is refused there and named for AGNI."""
+    with pytest.raises(ValueError, match="aerosols_enabled = true needs .*'agni'"):
+        AtmosClim(module='janus', aerosols_enabled=True)
+    assert AtmosClim(module='janus').aerosols_enabled is False
+    assert AtmosClim(module='agni', aerosols_enabled=True).aerosols_enabled is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', ['agni', 'janus', 'dummy'])
+def test_shared_cloud_alpha_is_refused_above_zero(module):
+    """No module reads ``atmos_clim.cloud_alpha``, so only 0 loads; the JANUS option of the
+    same name takes the whole range."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(alpha=st.floats(min_value=0.0, max_value=1.0))
+    def check(alpha):
+        if alpha > 0:
+            with pytest.raises(ValueError, match='atmos_clim.janus.cloud_alpha'):
+                AtmosClim(module=module, cloud_alpha=alpha)
+        assert Janus(cloud_alpha=alpha).cloud_alpha == alpha
+
+    check()
+    assert AtmosClim(module=module, cloud_alpha=0.0).cloud_alpha == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('bad', [-0.1, 1.5, float('nan'), float('inf'), True, '0.5', None])
+def test_shared_cloud_alpha_refuses_other_values(bad):
+    """Values outside [0, 1], not-a-number and wrong types do not load."""
+    with pytest.raises((ValueError, TypeError)):
+        AtmosClim(cloud_alpha=bad)
+    assert AtmosClim(cloud_alpha=0).cloud_alpha == 0
 
 
 @pytest.mark.unit

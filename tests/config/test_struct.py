@@ -408,3 +408,22 @@ def test_lowt_extension_property_only_bools_pass():
 
     _check()
     assert Zalmoxis(lowt_extension=False).lowt_extension is False
+
+
+@pytest.mark.parametrize('module', ['zalmoxis', 'dummy', 'spider'])
+@pytest.mark.parametrize('density', ['self', 10738.33])
+def test_numeric_core_density_warns_where_the_structure_derives_it(module, density, caplog):
+    """Zalmoxis and the dummy structure derive the core density, so a number gives one
+    warning; the SPIDER structure applies the number and refuses ``'self'``."""
+    args = dict(module=module, core_density=density)
+    if module == 'spider':
+        args = _spider_kwargs(core_density=density, melting_dir='Monteux-600', eos_dir='x')
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.config._struct'):
+        if (module, density) == ('spider', 'self'):
+            with pytest.raises(ValueError, match='core_density'):
+                Struct(**args)
+        else:
+            assert Struct(**args).core_density == density
+    found = [r.getMessage() for r in caplog.records if 'core_density' in r.getMessage()]
+    assert len(found) == (module != 'spider' and density != 'self')
+    assert all(f'module = {module!r}' in m for m in found)

@@ -9,6 +9,8 @@ See docs/How-to/testing.md for the test standards.
 
 from __future__ import annotations
 
+import logging
+
 import attrs
 import pytest
 
@@ -119,3 +121,33 @@ def test_mixing_length_and_core_boundary_reject_unknown_values():
                 Aragog(core_bc=value)
 
     check()
+
+
+@pytest.mark.parametrize('surface', ['flux', 'grey_body'])
+@pytest.mark.parametrize('module', ['aragog', 'spider', 'boundary', 'dummy'])
+def test_param_utbl_loads_only_where_a_solver_reads_it(module, surface):
+    """SPIDER applies the ultra-thin boundary layer in both surface modes and Aragog only
+    to its grey body; elsewhere the option is refused, and off it always loads."""
+    from proteus.config._interior import Interior
+
+    args = dict(module=module, surface_bc_mode=surface)
+    if module == 'spider' or (module, surface) == ('aragog', 'grey_body'):
+        assert Interior(param_utbl=True, **args).param_utbl is True
+    else:
+        with pytest.raises(ValueError, match=f"param_utbl = true .*{module}.*'{surface}'"):
+            Interior(param_utbl=True, **args)
+    assert Interior(param_utbl=False, **args).param_utbl is False
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider', 'boundary', 'dummy'])
+@pytest.mark.parametrize('radiogenic', [True, False])
+def test_dummy_interior_warns_once_that_it_has_no_radiogenic_heat(module, radiogenic, caplog):
+    """Only the dummy interior ignores ``heat_radiogenic``; the warning names the option
+    that sets its internal heating."""
+    from proteus.config._interior import Interior
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.config._interior'):
+        Interior(module=module, heat_radiogenic=radiogenic)
+    found = [r.getMessage() for r in caplog.records if 'heat_radiogenic' in r.getMessage()]
+    assert len(found) == (module == 'dummy' and radiogenic)
+    assert all('interior_energetics.dummy.heat_internal' in m for m in found)
