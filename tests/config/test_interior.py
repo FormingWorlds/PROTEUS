@@ -9,6 +9,8 @@ See docs/How-to/testing.md for the test standards.
 
 from __future__ import annotations
 
+import math
+
 import attrs
 import pytest
 
@@ -133,8 +135,9 @@ def test_melt_log10visc_accepts_exactly_the_finite_numbers_from_minus_6_to_30():
     @hypothesis.settings(max_examples=300, deadline=None)
     @hypothesis.given(value=numbers | st.none() | st.booleans() | st.text(max_size=5))
     @hypothesis.example(-6.0)
+    @hypothesis.example(math.nextafter(-6.0, -7.0))
     @hypothesis.example(30)
-    @hypothesis.example(30.000001)
+    @hypothesis.example(math.nextafter(30.0, 31.0))
     @hypothesis.example(True)
     @hypothesis.example('2.0')
     def check(value):

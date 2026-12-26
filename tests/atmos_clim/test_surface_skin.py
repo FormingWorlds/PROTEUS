@@ -720,7 +720,7 @@ WRONG_SIGNS = {
     [
         *({'flux': x} for x in (math.nan, math.inf, -math.inf)),
         *({'viscosity': x} for x in (math.nan, math.inf, 0.0, -0.1)),
-        *({'gravity': x} for x in (math.nan, -9.81)),
+        *({'gravity': x} for x in (math.nan, 0.0, -9.81)),
         {'conductivity': -2.0},
         {'density': -2400.0},
         *map(dict, combinations(WRONG_SIGNS.items(), 2)),
@@ -849,4 +849,14 @@ def test_the_dummy_atmosphere_refuses_a_surface_at_or_below_0_K(dirs, warmer, su
     assert row['T_surf'] == pytest.approx(20.0, rel=1e-6)
     with pytest.raises(RuntimeError, match='Could not find solution'):
         _dummy_solve(dirs, conducted * (2000.0 - warmer), **white)
+    assert ReadStatus(dirs['output']) == 22
+
+
+def test_the_dummy_atmosphere_refuses_a_search_that_did_not_converge(dirs, monkeypatch):
+    """A root search that ends without convergence stops the run with status 22, also when its
+    last temperature is a plausible one."""
+    search = SimpleNamespace(root=2400.0, converged=False, iterations=40)
+    monkeypatch.setattr('scipy.optimize.root_scalar', lambda *args, **kwargs: search)
+    with pytest.raises(RuntimeError, match='Could not find solution'):
+        _dummy_solve(dirs, 0.0)
     assert ReadStatus(dirs['output']) == 22
