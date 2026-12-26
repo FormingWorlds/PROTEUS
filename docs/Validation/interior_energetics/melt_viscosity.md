@@ -91,6 +91,8 @@ The tests call `melt_viscosity` in `src/proteus/utils/melt_viscosity.py` and `up
 
 The step counts include each solve that covers a time span above 0. The row from 95 to 45 % melt counts the solves that start with a melt mass fraction in that range, and the last row counts all solves. The test requires an outward atmospheric heat flux and a surface colder than the magma in every row. It checks that the total hydrogen does not increase after time zero. This check alone cannot establish conservation of hydrogen.
 
+**Scatter between equal runs.** Tiny changes of the start can grow in a coupled run. In 5 more runs with the law the initial superheat of 500 K is changed by 1e-10 to 5e-10 K. All 6 runs reach each melt fraction between 90 and 50 % within 0.03 % of the same time, and with the same heat loss within 0.13 %. Over this range the law changes the time by 46 to 76 % and the heat loss by 31 to 214 % against 100 Pa s, so its effect is more than 1000 times this scatter.
+
 **Known limit.** The law describes dry MgSiO$_3$. It changes the interior as well as the surface layer, so this comparison cannot isolate the effect of the layer on the cooling time. Trapped hydrogen is present in 57 of 68 rows at 0.02 Pa s and 56 of 66 rows with the law. The step count and the computer time depend on the planet, as [the next section](#what-the-law-costs) shows.
 
 ??? info "Test details"
@@ -125,7 +127,25 @@ The start is the part of a run before the mantle falls to 95 % melt. Its largest
 
 The model times do not all show the same effect. In the Earth-mass planet the law acts in the mantle and also makes the surface layer thinner, so the shorter time holds both effects. In the planet close to its star the layer keeps its thickness, and only the mantle uses the law.
 
-No test checks the computer times. The archive has those of the first pair in the column `runtime`. The other 2 pairs are not in the archive. They used development versions of PROTEUS and Aragog, in which Aragog calculates the Jacobian of its solver with fewer operations.
+### Down to 10 % melt
+
+This table compares 2 more pairs with 320 mantle levels and a surface layer of fixed thickness, down to 10 % melt. Each cell gives the computer time after the setup, from the first coupled step to the melt fraction, for 100 Pa s and for the law, and then their ratio.
+
+| Melt mass fraction | 1 Earth mass | Another planet |
+|---|---|---|
+| 80 % | 578 and 552 s, 0.95 | 505 and 546 s, 1.08 |
+| 50 % | 1259 and 1002 s, 0.80 | 1008 and 1021 s, 1.01 |
+| 30 % | 2044 and 1618 s, 0.79 | 1371 and 1526 s, 1.11 |
+| 20 % | 2680 and 2248 s, 0.84 | 3091 and 2637 s, 0.85 |
+| 15 % | 3311 and 2618 s, 0.79 | 4946 and 4031 s, 0.82 |
+| 10 % | 4181 and 3329 s, 0.80 | 7563 and 6446 s, 0.85 |
+| Model time to reach 10 % melt | 180.0 and 109.8 kyr | 401.6 and 346.2 kyr |
+
+At 10 % melt the runs with the law need 0.80 and 0.85 times the computer time of those with 100 Pa s, and at none of these melt fractions more than 1.11 times. With the setup the ratios at 10 % melt are 0.81 and 0.85.
+
+The 2 runs of each of these pairs ran on the same machine, but with different development versions of the 2 codes. A further run of the Earth-mass planet with 100 Pa s used the versions of the run with the law and stopped below 50 % melt. It reaches 80 and 50 % melt at the same model times as the run with 100 Pa s in the table. Against it the law needs 1.01 and 0.82 times the computer time, so the versions do not explain the result for this planet.
+
+No test checks the computer times. The archive has those of the first pair in the column `runtime`. The other runs are not in the archive. The second pair and the planet close to its star used development versions of PROTEUS and Aragog, in which Aragog calculates the Jacobian of its solver with fewer operations.
 
 Last verified: 2026-12-26
 
