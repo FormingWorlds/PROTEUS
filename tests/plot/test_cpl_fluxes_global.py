@@ -96,6 +96,20 @@ def test_plot_fluxes_global_full_path_plots_seven_flux_components(monkeypatch, t
     assert mock_fig.savefig.call_count == 1
 
 
+def test_absorbed_starlight_leaves_out_the_reflected_light(draw_real, tmp_path):
+    """In each row the net flux of a balanced column is OLR less ASF, so ASF is the incoming
+    light less F_sct: 1361 W m-2 * 0.375 * cos(48.2 deg) = 340.2 W m-2 at zero albedo."""
+    (tmp_path / 'plots').mkdir()
+    hf = _make_hf_all(n=8)[1:]
+    hf['F_atm'] = hf['F_olr'] + hf['F_sct'] - 340.18 * (1.0 - hf['albedo_pl'])
+
+    (fig,) = draw_real(fluxes_mod.plot_fluxes_global, hf, str(tmp_path), _make_config())
+
+    asf = next(line for line in fig.axes[0].lines if line.get_label() == 'ASF').get_ydata()
+    np.testing.assert_allclose(asf, hf['F_olr'] - hf['F_atm'], atol=0.05)
+    assert asf[-1] == pytest.approx(340.18 * 0.70 - 50.0, abs=0.05)
+
+
 def test_plot_fluxes_global_uses_config_plot_format_in_filename(monkeypatch, tmp_path):
     """The saved file extension is the configured plot_fmt from config.
     A regression that hardcoded 'pdf' would lose user preference.

@@ -109,6 +109,9 @@ def _full_helpfile(n=8, n_gases=1):
         'F_int': np.linspace(120.0, 50.0, n),
         'F_atm': np.linspace(115.0, 48.0, n),
         'F_olr': np.linspace(250.0, 240.0, n),
+        'F_sct': np.linspace(150.0, 10.0, n),
+        'R_core': np.linspace(3.44e6, 3.10e6, n),
+        'R_int': np.linspace(7.16e6, 6.40e6, n),
         'T_surf': np.linspace(3000.0, 1500.0, n),
         'T_magma': np.linspace(3200.0, 1800.0, n),
         'RF_depth': np.linspace(0.0, 0.4, n),
@@ -209,6 +212,41 @@ def test_plot_global_takes_its_neutral_colours_from_the_style(draw_real, tmp_pat
         assert to_rgb(ax._left_title.get_color()) == pytest.approx(to_rgb(style.text))
     # Module and species colours do not follow the style.
     assert to_rgb(panel['(c)'].lines[0].get_color()) == pytest.approx(to_rgb('#ff7f0e'))
+
+
+def _lines(fig):
+    return {line.get_label(): line for ax in fig.axes for line in ax.lines}
+
+
+def test_core_line_is_the_radius_fraction_of_each_row(draw_real, tmp_path):
+    """The core-mantle boundary and the rheological front share an axis in planet radii, so the
+    boundary is R_core / R_int of each row. The mass fraction 0.325 of the config lies outside."""
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    hf = _full_helpfile()
+
+    (fig,) = draw_real(global_mod.plot_global, hf, str(tmp_path), config)
+
+    core = _lines(fig)['C-M boundary']
+    np.testing.assert_allclose(core.get_xdata(), hf['Time'])
+    np.testing.assert_allclose(core.get_ydata(), hf['R_core'] / hf['R_int'], rtol=1e-12)
+    assert core.get_ydata().min() > 0.47  # 0.4804 at the start, 0.4844 at the end
+
+
+def test_absorbed_starlight_leaves_out_the_reflected_light(draw_real, tmp_path):
+    """ASF is the light that enters the column less the light it sends back:
+    1366 W m-2 * 0.7 * 0.375 * cos(48.2 deg) = 239.0 W m-2, less F_sct of each row."""
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    hf = _full_helpfile()
+
+    (fig,) = draw_real(global_mod.plot_global, hf, str(tmp_path), config)
+
+    asf = _lines(fig)['ASF'].get_ydata()
+    np.testing.assert_allclose(asf, 239.0 - hf['F_sct'], atol=0.05)
+    assert asf[0] == pytest.approx(89.0, abs=0.05)  # 150 W m-2 below the incoming light
 
 
 # Font sizes of a presentation style, larger than the matplotlib defaults.

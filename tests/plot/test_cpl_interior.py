@@ -68,14 +68,14 @@ def _make_aragog_entropy_ds(n_lev: int = 5) -> _AragogEntropyDS:
     """Build an aragog entropy-solver snapshot covering the full phase range.
 
     phi_s spans 0..1 so the three masks (MASK_SO / MASK_MI / MASK_ME) are
-    each populated. Pressure increases monotonically with depth, as does
-    temperature. ``Ftotal_b`` is staggered so the 0.5*(fb[:-1]+fb[1:])
-    averaging path is exercised.
+    each populated. The nodes run from the core up, as in the files of a run.
+    ``Ftotal_b`` is staggered so the 0.5*(fb[:-1]+fb[1:]) averaging path is
+    exercised.
     """
     return _AragogEntropyDS(
         {
-            'pres_s': np.linspace(0.1, 130.0, n_lev),  # GPa
-            'radius_s': np.linspace(6.371e6, 3.485e6, n_lev),  # m
+            'pres_s': np.linspace(130.0, 0.1, n_lev),  # GPa
+            'radius_s': np.linspace(3485.0, 6371.0, n_lev),  # km, from the core up
             'temp_s': np.linspace(1800.0, 4500.0, n_lev),  # K
             'phi_s': np.linspace(0.0, 1.0, n_lev),
             'log10visc_s': np.linspace(15.0, 21.0, n_lev),
@@ -89,8 +89,8 @@ def _make_aragog_temperature_ds(n_lev: int = 5) -> _AragogTemperatureDS:
     """Build an aragog T-solver snapshot (basic-node variables only)."""
     return _AragogTemperatureDS(
         {
-            'pres_b': np.linspace(0.1, 130.0, n_lev),
-            'radius_b': np.linspace(6.371e6, 3.485e6, n_lev),
+            'pres_b': np.linspace(130.0, 0.1, n_lev),
+            'radius_b': np.linspace(3485.0, 6371.0, n_lev),
             'temp_b': np.linspace(1800.0, 4500.0, n_lev),
             'phi_b': np.linspace(0.0, 1.0, n_lev),
             'log10visc_b': np.linspace(15.0, 21.0, n_lev),
@@ -227,6 +227,24 @@ def test_plot_interior_aragog_entropy_converts_temperature_to_kK(tmp_path, monke
 # ---------------------------------------------------------------------------
 # plot_interior: aragog T-solver branch
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('make', [_make_aragog_entropy_ds, _make_aragog_temperature_ds])
+def test_plot_interior_leaves_the_snapshots_unchanged(draw_real, tmp_path, make):
+    """A run draws the mantle map from the same arrays after this figure. The melt fraction
+    panel is in percent, and the snapshot still holds the fraction from 0 to 1."""
+    (tmp_path / 'plots').mkdir()
+    data = [make() for _ in range(3)]
+
+    (fig,) = draw_real(
+        interior_mod.plot_interior, str(tmp_path), [10, 100, 1000], data, 'aragog'
+    )
+
+    drawn = np.concatenate([line.get_xdata() for line in fig.axes[1].lines])
+    assert (drawn.min(), drawn.max()) == (0.0, 100.0)
+    for ds in data:
+        for key, values in make().items():
+            np.testing.assert_array_equal(ds[key], values, err_msg=key)
 
 
 def test_plot_interior_aragog_temperature_solver_branch(tmp_path, monkeypatch):
