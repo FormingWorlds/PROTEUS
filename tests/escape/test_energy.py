@@ -407,6 +407,46 @@ def test_gas_that_pays_for_its_own_lift_has_no_limit():
     assert 'energy_limited' not in decode_flags(row['esc_flags'])
 
 
+@pytest.mark.physics_invariant
+def test_an_eccentric_transfer_records_the_mean_over_its_orbit():
+    """A gas that pays for its own lift near periapsis only still has a limit and a ratio.
+
+    A planet of 5 Earth masses loses H2 through the inner Lagrange point on an orbit with
+    e = 0.1. Reference: circular orbits at 64 separations, spaced in eccentric anomaly E and
+    weighted with 1 - e cos E. A phase counts with its first law, or with the gas flow
+    where the heat pays for everything. Without the limit the ratio is above 1. A surface of
+    7000 K pays on the whole orbit: 0 and -1.
+    """
+    row, column, m = _isothermal_state('H2', 0.06)
+    a = 1.9 / 0.9 * row['R_int'] * (3.0 * M_sun / row['M_planet']) ** (1.0 / 3.0)
+    row |= {'eccentricity': 0.1, 'T_surf': 4600.0, 'F_ins': 2e4, 'F_int': 1.0}
+    r_photo = np.interp(-np.log(P_PHOTO), -np.log(column['p']), column['r'])
+    heat = 3.5 * k / m * (row['T_surf'] - row['T_eqm'])
+    w = 1.0 - 0.1 * np.cos((np.arange(64) + 0.5) * 2.0 * np.pi / 64)
+    gas, paid, interior = np.empty((3, 64))
+    for i, x in enumerate(w):
+        flux = row['F_ins'] * np.sqrt(1.0 - 0.1**2) / x**2
+        circle = row | {'semimajorax': a * x, 'eccentricity': 0.0, 'F_ins': flux}
+        gas[i] = _run(dict(circle), column, 1.0, bolometric_limit=False)['esc_rate_total']
+        paid[i], interior[i] = _first_law(circle, 1.0, m, row['T_eqm'], heat, r_photo)
+    free = np.isinf(paid)
+    assert 0 < free.sum() < 64
+    limit, inside = (
+        np.average(np.where(free, gas, rate), weights=w) for rate in (paid, interior)
+    )
+    row['semimajorax'] = a
+    held, off = (_run(dict(row), column, 1.0, bolometric_limit=on) for on in (True, False))
+    for r, rate in ((held, np.minimum(gas, paid)), (off, gas)):
+        assert r['esc_rate_branch'] == REGIME_CODES['roche_overflow']
+        ratio = np.average(rate, weights=w) / limit
+        assert r['esc_energy_ratio'] == pytest.approx(ratio, rel=1e-6)
+        assert r['esc_limit_interior'] == pytest.approx(inside, rel=1e-6)
+    assert 0.9 < held['esc_energy_ratio'] < 1.0 < 4.0 < off['esc_energy_ratio']
+    assert 'energy_limited' in decode_flags(held['esc_flags'])
+    hot = _run(row | {'T_surf': 7000.0}, column, 1.0)
+    assert (hot['esc_energy_ratio'], hot['esc_limit_interior']) == (0.0, -1.0)
+
+
 @pytest.mark.parametrize('T_surf', [np.nan, np.inf, None, 0.0, -5.0])
 def test_a_step_without_a_surface_temperature_has_no_escape(caplog, T_surf):
     """The heat of the gas needs T_surf, so a step without a positive one loses no gas.
