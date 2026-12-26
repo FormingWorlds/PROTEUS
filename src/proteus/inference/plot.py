@@ -622,7 +622,7 @@ def plot_result_correlation(pars: dict, obs: dict, directory):
             ax.axhline(y=obs[obs_keys[j]], color='g', alpha=0.5, label='Observed')
 
             # these variables are more natural on a log-scale
-            if variable_is_logarithmic(obs_keys[j]):
+            if variable_is_logarithmic(obs_keys[j]) and np.all(yy > 0):
                 ax.set_yscale('log')
             if variable_is_logarithmic(par_keys[i]):
                 ax.set_xscale('log')

@@ -22,6 +22,7 @@ from proteus.inference.failures import (
 from proteus.inference.loss import eval_obj, observable_row
 from proteus.inference.runner import ProteusRunner
 from proteus.inference.transforms import unnormalize_parameters
+from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS
 from proteus.utils.constants import element_list, gas_list
 from proteus.utils.coupler import (
     HelpfileFormatError,
@@ -32,6 +33,15 @@ from proteus.utils.helper import ReadStatus
 
 dtype = torch.double
 BAD_OBJ_VALUE = -20.0
+LOST_ATMOSPHERE_PSURF_BAR = 1e-30
+_LOST_ATMOSPHERE_KEYS = {
+    *EMPTY_ATMOSPHERE_KEPT_KEYS,
+    *(f'{gas}_vmr_xuv' for gas in gas_list),
+    *(f'{element}_kg_atm' for element in element_list),
+    'C/O_atm',
+    'S/O_atm',
+    'O/H_atm',
+}
 # Completion statuses excluded from every fit, whatever `failure_codes` holds: 19 (volatile
 # O spent, the run ends short of its target) and 29 (planet evaporated).
 ALWAYS_EXCLUDED_STATUSES = frozenset({19, 29})
@@ -300,9 +310,9 @@ def worker_spectral_cache(output: str, enabled: bool) -> str:
 def get_obs(out_csv: str | Path, observables) -> dict:
     """Simulated observables of a run, from the last row of its helpfile.
 
-    A run that has lost its atmosphere (`P_surf` below 1e-30 bar) keeps the mixing ratios and
-    the mean molecular weight of its last atmosphere in that row; they are returned as zero,
-    as are the element masses of the atmosphere.
+    Below 1e-30 bar, zero marks the absence of an atmosphere for the surface and
+    XUV mixing ratios, mean molar mass, atmospheric element masses and element ratios.
+    An element ratio in an empty atmosphere has no physical value.
 
     Parameters
     ----------
@@ -318,9 +328,9 @@ def get_obs(out_csv: str | Path, observables) -> dict:
         KeyError: If an observable is not a column of the helpfile.
     """
     df_row = dict(read_helpfile_table(out_csv, min_rows=1).iloc[-1])
-    if df_row['P_surf'] < 1e-30:
-        lost = [f'{g}_vmr' for g in gas_list] + [f'{e}_kg_atm' for e in element_list]
-        df_row.update(dict.fromkeys(['atm_kg_per_mol', *lost], 0.0))
+    if df_row['P_surf'] < LOST_ATMOSPHERE_PSURF_BAR:
+        for key in _LOST_ATMOSPHERE_KEYS.intersection(df_row):
+            df_row[key] = 0.0
     try:
         return {obs: df_row[obs] for obs in observables}
     except KeyError as e:

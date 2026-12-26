@@ -82,7 +82,8 @@ With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the r
     - Failed and excluded runs no longer enter the GP. The acquisition still avoids their points.
     - Each worker seeds its own torch generator with `seed + 1 +` its worker number, so a study proposes other points than an earlier one with the same `seed`.
     - The cases of an `init_grid` are scored by their status file, as worker runs are: an error, status 19 or 29 (see [Failed and excluded simulations](#failed-and-excluded-simulations)), a status in `failure_codes` or no status file leaves a case out of the fit.
-    - A case of an `init_grid` that lost its atmosphere (`P_surf` below 1e-30 bar) is scored as a worker run is, with mixing ratios and a mean molecular weight of zero. The last row of its `runtime_helpfile.csv` still holds the values of its last atmosphere. The results summary and `result_correlation.png` show zero too.
+    - For both an `init_grid` case and a worker run, a surface pressure below 1e-30 bar means that the planet has lost its atmosphere. The fit uses zero for surface and XUV mixing ratios, mean molar mass, atmospheric element masses and the ratios `C/O_atm`, `S/O_atm` and `O/H_atm`. These ratios are undefined without gas. Zero marks their absence and gives a 100% relative error for a positive target without `sigma`. A missing column is an error.
+    - The results summary and `result_correlation.png` use worker runs only. They use the same values as the fit. A panel with a zero value uses a linear vertical axis so that the point is visible.
     - A worker run that stops with status 19 is left out of the fit, as a run with status 29 is.
     - The element budgets `C_budget`, `N_budget`, `O_budget` and `S_budget` are sampled in log10, as `H_budget` is, so a lower bound of 0 is refused.
     - A key that is not in the table below stops the study at start.

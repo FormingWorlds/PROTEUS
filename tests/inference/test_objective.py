@@ -1411,7 +1411,9 @@ def test_get_obs_airless_ratios_and_xuv(tmp_path, pressure):
     columns = {'P_surf': pressure, 'p_obs': 0.0011, **row}
     csv.write_text('\t'.join(columns) + '\n' + '\t'.join(map(str, columns.values())) + '\n')
     expected = dict.fromkeys(row, 0.0) if pressure < 1e-30 else row
-    assert objective_mod.get_obs(csv, ['p_obs', *row]) == {'p_obs': 0.0011, **expected}
+    result = objective_mod.get_obs(csv, ['p_obs', *row])
+    assert list(result) == ['p_obs', *row]
+    assert result == {'p_obs': 0.0011, **expected}
 
 
 @pytest.mark.parametrize('column', ['Xe_vmr', 'atm_kg_per_mol', 'C_kg_atm'])
@@ -1419,5 +1421,6 @@ def test_get_obs_airless_requires_the_requested_column(tmp_path, column):
     """A missing column is an error even when the surface pressure is zero."""
     csv = tmp_path / 'runtime_helpfile.csv'
     csv.write_text('P_surf\tR_int\n0.0\t7.1e6\n')
+    assert objective_mod.get_obs(csv, ['R_int']) == {'R_int': 7.1e6}
     with pytest.raises(KeyError, match=column):
-        objective_mod.get_obs(csv, [column])
+        objective_mod.get_obs(csv, ['R_int', column])

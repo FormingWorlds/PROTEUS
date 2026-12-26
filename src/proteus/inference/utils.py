@@ -22,7 +22,8 @@ from gpytorch.kernels import MaternKernel, RBFKernel
 from gpytorch.priors.torch_priors import LogNormalPrior
 
 from proteus.inference.loss import EPS_CLIP, eval_obj
-from proteus.inference.objective import BAD_OBJ_VALUE, get_obs
+from proteus.inference.objective import BAD_OBJ_VALUE
+from proteus.inference.objective import get_obs as read_observables
 from proteus.inference.transforms import unnormalize_parameters
 from proteus.utils.helper import recursive_get
 
@@ -217,7 +218,7 @@ def print_results(D, logs, config, output, n_init):
     observables = list(true_y.keys())
 
     # Simulated observables, as the objective scored them
-    sim_opt = list(get_obs(out_path, observables).values())
+    sim_opt = list(read_observables(out_path, observables).values())
 
     # Load and flatten the input TOML for this run
     in_path = Path(output) / 'workers' / f'w_{w}' / f'i_{id}' / 'init_coupler.toml'
@@ -394,6 +395,24 @@ def get_kernel(kernel: str, d: int) -> MaternKernel | RBFKernel:
     return get_kernel_w_prior(
         ard_num_dims=d, use_rbf_kernel=nus[kernel] is None, nu=nus[kernel]
     )
+
+
+def get_obs(out_csv: str | Path, observables) -> pd.Series:
+    """Return the last simulated values as a Series in the requested order.
+
+    Parameters
+    ----------
+    out_csv : str or Path
+        Path to the runtime helpfile.
+    observables : iterable of str
+        Columns to read in helpfile units.
+
+    Returns
+    -------
+    pandas.Series
+        The values used to score the run, indexed by column name.
+    """
+    return pd.Series(read_observables(out_csv, observables))
 
 
 def get_obj(true_obs: dict, n, path):
