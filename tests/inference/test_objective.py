@@ -1416,6 +1416,14 @@ def test_get_obs_airless_ratios_and_xuv(tmp_path, pressure):
     assert result == {'p_obs': 0.0011, **expected}
 
 
+def test_get_obs_reads_the_last_row_of_a_run_that_lost_its_atmosphere(tmp_path):
+    """The end of the run is scored, not the atmosphere that the planet started with."""
+    csv = tmp_path / 'runtime_helpfile.csv'
+    csv.write_text('P_surf\tR_int\tCO2_vmr\n90.0\t7.2e6\t0.5\n0.0\t7.1e6\t0.5\n')
+    result = objective_mod.get_obs(csv, ['R_int', 'CO2_vmr'])
+    assert result == {'R_int': 7.1e6, 'CO2_vmr': 0.0}
+
+
 @pytest.mark.parametrize('column', ['Xe_vmr', 'atm_kg_per_mol', 'C_kg_atm'])
 def test_get_obs_airless_requires_the_requested_column(tmp_path, column):
     """A missing column is an error even when the surface pressure is zero."""
