@@ -252,11 +252,12 @@ def _coefficient_figure(short, long, table):
 def test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution(validation_plot):
     """Below 290 nm N2 and H2 only scatter. The share of the light of a black ground at 3500 K
     that leaves is 1 / (1 + 0.83 tau) per band, the exact two-stream solution with the Elsasser
-    diffusivity 1.66, within 1 % at 0.1 to 10 bar. With the coefficient 0 it is 1."""
+    diffusivity 1.66, within 1 %. The extra column at 0.02 bar gives optically thin H2.
+    With the coefficient 0 the share is 1."""
     tau, share = {}, {}
-    for gas in ('N2', 'H2'):
+    for gas, pressures in [('N2', (0.1, 1.0, 10.0)), ('H2', (0.02, 0.1, 1.0, 10.0))]:
         tau[gas], share[gas] = [], []
-        for p_surf in (0.1, 1.0, 10.0):
+        for p_surf in pressures:
             with _atmosphere({gas: 1.0}, p_surf, 3500.0) as atmos:
                 short, long = _band_limits(atmos)
                 agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
