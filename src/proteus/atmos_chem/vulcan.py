@@ -668,7 +668,6 @@ def run_vulcan(
 
     # Convergence
     vcfg.st_factor = config.atmos_chem.vulcan.st_factor
-    vcfg.conv_step = config.atmos_chem.vulcan.conv_step
     vcfg.yconv_cri = config.atmos_chem.vulcan.yconv_cri  # check steady-state
     vcfg.slope_cri = config.atmos_chem.vulcan.slope_cri  # check steady-state
     vcfg.yconv_min = config.atmos_chem.vulcan.yconv_min

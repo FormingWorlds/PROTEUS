@@ -580,7 +580,6 @@ config_version = "3.4"
         slope_cri             = 0.0001       # convergence criterion (rate of change)
         yconv_min             = 0.5          # alternative mixing-ratio criterion at slow change
         st_factor             = 0.5          # test period starts at this fraction of model time
-        conv_step             = 100          # test period reaches back at most this many steps
 
         # Numerical
         clip_fl               = 1e-20        # stellar flux floor [erg/s/cm2/nm]

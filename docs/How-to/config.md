@@ -138,7 +138,7 @@ For example, a 3.1 file can receive both spectral settings, `planet.fO2_source =
 A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.
 
-The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
+The tool updates `config_version` and removes the unused keys `atmos_chem.vulcan.conv_step`, `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
 
 !!! warning "Transparent pressure limit in version 3.4"

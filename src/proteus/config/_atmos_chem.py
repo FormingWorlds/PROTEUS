@@ -162,8 +162,6 @@ class Vulcan:
         Steady state - alternative max change in mixing ratio, accepted when the rate of change is also below VULCAN's diffusion-limited slope.
     st_factor : float
         Steady state - the test period starts at this fraction of the elapsed model time, in (0, 1).
-    conv_step : int
-        Steady state - maximum number of solver steps the test period reaches back.
     use_vm_mol : bool
         Use the upwind scheme for molecular diffusion. Must be false, because VULCAN does not support it yet.
     use_vz : bool
@@ -217,7 +215,6 @@ class Vulcan:
     slope_cri: float = field(default=1e-4)
     yconv_min: float = field(default=0.5, validator=gt(0))
     st_factor: float = field(default=0.5, validator=(gt(0), lt(1)))
-    conv_step: int = field(default=100, validator=gt(0))
     use_vm_mol: bool = field(default=False, validator=valid_use_vm_mol)
     use_vz: bool = field(default=False)
     use_condense: bool = field(default=False)

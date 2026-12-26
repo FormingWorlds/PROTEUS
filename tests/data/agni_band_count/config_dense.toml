@@ -618,7 +618,6 @@ yconv_cri = 0.05
 slope_cri = 0.0001
 yconv_min = 0.5
 st_factor = 0.5
-conv_step = 100
 use_vm_mol = false
 use_vz = true
 use_condense = false

@@ -59,6 +59,7 @@ def pins_from(version: str) -> dict:
 # Keys no longer read: Obliqua takes the melt bulk modulus and the drained frame modulus
 # from the interior rheology profiles.
 RETIRED = (
+    'atmos_chem.vulcan.conv_step',
     'orbit.obliqua.solid.bulk_l',
     'orbit.obliqua.solid.dbulk_power',
 )
