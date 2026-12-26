@@ -63,16 +63,19 @@ ROUND_OFF = 1e-12  # largest relative change of a start temperature
 
 class _Attempts(logging.Handler):
     """Keep the end of each solver attempt that `_solve_energy` logs: 'succeeded', or the reason
-    why it failed. An exception of AGNI has the reason 'unparsed'."""
+    why it failed. An exception of AGNI adds 'exception' before the reason."""
 
     def __init__(self):
         super().__init__(logging.INFO)
         self.ends = []
 
     def emit(self, record):
-        end = re.match(r'Attempt \d+ (?:failed \(reason: )?([^)]+)\)?', record.getMessage())
+        message = record.getMessage()
+        end = re.match(r'Attempt \d+ (?:failed \(reason: )?([^)]+)\)?', message)
         if end:
             self.ends.append(end[1])
+        elif 'raised a Julia-side exception' in message:
+            self.ends.append('exception')
 
 
 @contextmanager
@@ -353,14 +356,14 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
 
 
 def _converged(solve):
-    """Check the column and the attempts. Return False only for 3 iteration limits."""
+    """Check a solve. Return False only if all 3 attempts reach the iteration limit."""
     assert np.isfinite(solve['flux'])
     assert np.all(np.isfinite(solve['tmp'])) and np.all(solve['tmp'] > 0)
     attempts = solve['attempts']
     if not solve['ok']:
         assert attempts == ['max_iterations'] * 3
         return False
-    assert 1 <= len(attempts) <= 3
+    assert len(attempts) <= 3
     assert attempts == ['max_iterations'] * (len(attempts) - 1) + ['succeeded']
     return True
 
@@ -411,15 +414,18 @@ def test_an_exception_after_the_iteration_limit_is_an_error(monkeypatch):
 @nightly
 @pytest.mark.physics_invariant
 def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setup, monkeypatch):
-    """At 1498 K, compare the first solution with a solve from colder upper layers.
+    """At a surface of 1498 K, compare the first solution with a solve from colder upper layers.
 
-    The colder start has the default 200 steps per attempt. Only 3 iteration limits
-    with a finite state give an expected failure. Compare all layers on convergence.
+    The solve from the colder start has the default 200 steps per attempt. It is an expected
+    failure only if all 3 attempts reach that limit with a finite state. If it converges,
+    compare the net flux and every layer.
     """
     right = _first_solve(setup, 'end')
     assert _converged(right)
     stored = json.loads(STORE.read_text())['end_result']
     assert abs(right['flux'] - stored['flux'][0]) <= FLUX_TOL
+    i = np.argmin(np.abs(right['p'] - 661e5))  # the layer that passes 1313 K
+    assert abs(right['tmp'][i] - stored['layer_tmp'][0]) <= TMP_TOL
 
     monkeypatch.setattr(setup[0].atmos_clim.agni, 'max_steps', 200)
     far = _first_solve(setup, 'far')
