@@ -627,6 +627,8 @@ def test_check_termination_strict_requires_two_iterations(monkeypatch, patch_sta
     # First pass sets finished_prev but does not exit
     assert terminate.check_termination(h) is False
     assert h.finished_prev is True
+    # The model still runs, so its status is already that of a running model
+    assert [entry[1] for entry in patch_statusfile] == [13, 1]
     # Second pass with same condition should exit
     assert terminate.check_termination(h) is True
     assert h.finished_both is True
