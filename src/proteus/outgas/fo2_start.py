@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
-from proteus.outgas.common import melt_silicate_oxygen
+from proteus.outgas.melt_oxygen import melt_silicate_oxygen
 
 if TYPE_CHECKING:
     import pandas as pd

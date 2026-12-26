@@ -1,6 +1,6 @@
 """Unit tests of the oxygen budget with dissolved sulfide and nitride.
 
-Sources under test: ``proteus.outgas.common`` (``oxygen_budget``, ``oxygen_per_kg``),
+Sources under test: ``proteus.outgas.melt_oxygen``,
 ``proteus.outgas.calliope``, ``proteus.outgas.fo2_start``, ``proteus.outgas.wrapper`` and the mass
 sums of ``proteus.interior_energetics.wrapper``, ``proteus.interior_struct`` and
 ``proteus.escape.wrapper``. A stand-in replaces the CALLIOPE solve.
@@ -20,7 +20,7 @@ import pytest
 pytest.importorskip('calliope')
 
 from proteus.outgas import calliope as wrapper_calliope  # noqa: E402
-from proteus.outgas import common, fo2_start  # noqa: E402
+from proteus.outgas import fo2_start, melt_oxygen  # noqa: E402
 from proteus.outgas.common import expected_keys  # noqa: E402
 from proteus.outgas.wrapper import (  # noqa: E402
     calc_target_elemental_inventories,
@@ -101,14 +101,15 @@ def test_the_budget_is_the_volatile_o_less_the_o_of_the_silicate():
     """c05 of the January set at the start: 7.9e19 kg of O in the volatiles and 2.146e22 kg from
     the silicate leave a budget below 0; a row without the columns keeps its whole O."""
     row = {'O_kg_total': 7.893e19, 'O_kg_from_silicate': 6.26e21 + 1.52e22}
-    assert common.oxygen_budget(row) == pytest.approx(-2.138107e22, rel=1e-6)
-    assert common.oxygen_budget(row) < 0.0
+    assert melt_oxygen.oxygen_budget(row) == pytest.approx(-2.138107e22, rel=1e-6)
+    assert melt_oxygen.oxygen_budget(row) < 0.0
     # Discrimination: the wrong sign gives +2.15e22
     assert (
-        abs(common.oxygen_budget(row) - (row['O_kg_total'] + row['O_kg_from_silicate'])) > 4e22
+        abs(melt_oxygen.oxygen_budget(row) - (row['O_kg_total'] + row['O_kg_from_silicate']))
+        > 4e22
     )
-    assert common.oxygen_budget({'O_kg_total': 3.0e21}) == pytest.approx(3.0e21, rel=1e-15)
-    assert common.oxygen_budget({}) == pytest.approx(0.0, abs=0.0)
+    assert melt_oxygen.oxygen_budget({'O_kg_total': 3.0e21}) == pytest.approx(3.0e21, rel=1e-15)
+    assert melt_oxygen.oxygen_budget({}) == pytest.approx(0.0, abs=0.0)
 
 
 @pytest.mark.physics_invariant
@@ -116,13 +117,15 @@ def test_the_law_counts_1_o_per_s_and_3_o_per_2_n_and_only_with_calliope():
     """The 3 settings give 0, 1 O per S and also 1.5 O per N; another outgassing module has no
     such terms, whatever the CALLIOPE table of the config says."""
     config = _config('sulfide_nitride')
-    assert common.oxygen_per_kg(config) == pytest.approx((O_PER_S, O_PER_N), rel=1e-4)
+    assert melt_oxygen.oxygen_per_kg(config) == pytest.approx((O_PER_S, O_PER_N), rel=1e-4)
     # Discrimination: 1 O per N gives 1.142, and mol for kg gives 1 and 1.5
-    assert abs(common.oxygen_per_kg(config)[1] - O_PER_N / 1.5) > 0.5
-    assert common.oxygen_per_kg(_config('sulfide')) == pytest.approx((O_PER_S, 0.0), rel=1e-4)
-    assert common.oxygen_per_kg(_config('none')) == (0.0, 0.0)
+    assert abs(melt_oxygen.oxygen_per_kg(config)[1] - O_PER_N / 1.5) > 0.5
+    assert melt_oxygen.oxygen_per_kg(_config('sulfide')) == pytest.approx(
+        (O_PER_S, 0.0), rel=1e-4
+    )
+    assert melt_oxygen.oxygen_per_kg(_config('none')) == (0.0, 0.0)
     config.outgas.module = 'atmodeller'
-    assert common.oxygen_per_kg(config) == (0.0, 0.0)
+    assert melt_oxygen.oxygen_per_kg(config) == (0.0, 0.0)
 
 
 @pytest.mark.parametrize('law', ['none', 'sulfide', 'sulfide_nitride'])
@@ -147,11 +150,11 @@ def test_a_solve_takes_the_budget_and_gives_back_the_volatile_o(solver, O_kg):
     """The target is the budget of the row, also below 0. After the solve the budget is the same
     to round-off, although the solver misses it by 3e-7, and the total is the O of the volatiles."""
     row = _row(O_kg, O_kg_from_silicate=0.6 * GIVEN)
-    before = common.oxygen_budget(row)
+    before = melt_oxygen.oxygen_budget(row)
     assert (before < 0.0) == (O_kg < 1.0e21)
     wrapper_calliope.calc_surface_pressures({}, _config(), row)
     assert solver.targets[-1]['O'] == pytest.approx(before, rel=1e-15)
-    assert common.oxygen_budget(row) == pytest.approx(before, rel=1e-14, abs=1e-15 * GIVEN)
+    assert melt_oxygen.oxygen_budget(row) == pytest.approx(before, rel=1e-14, abs=1e-15 * GIVEN)
     assert row['O_kg_from_silicate'] == pytest.approx(GIVEN, rel=1e-15)
     assert row['O_kg_total'] == pytest.approx(O_kg + 0.4 * GIVEN, rel=1e-14)
     assert row['N_kg_nitride'] == pytest.approx(N_MELT, rel=1e-15)
@@ -182,7 +185,7 @@ def test_the_seed_stores_both_masses_and_a_reset_restores_them(solver):
     assert row['O_kg_seed_from_silicate'] == pytest.approx(GIVEN, rel=1e-14)
     row['O_kg_from_silicate'] *= 0.3  # as after a colder solve
     calc_target_elemental_inventories({}, config, row)
-    assert common.oxygen_budget(row) == pytest.approx(5.0e21 - GIVEN, rel=1e-14)
+    assert melt_oxygen.oxygen_budget(row) == pytest.approx(5.0e21 - GIVEN, rel=1e-14)
     inventory = sum(row[f'{e}_kg_total'] for e in 'HCNSO')
     assert row['M_ele'] == pytest.approx(inventory - GIVEN, rel=1e-14)
     run_outgassing({}, config, row, initial=True)
@@ -193,7 +196,9 @@ def test_the_seed_stores_both_masses_and_a_reset_restores_them(solver):
     user = _config(O_mode='kg')
     row['O_kg_from_silicate'] = GIVEN
     calc_target_elemental_inventories({}, user, row)
-    assert common.oxygen_budget(row) == pytest.approx(user.planet.elements.O_budget, rel=1e-15)
+    assert melt_oxygen.oxygen_budget(row) == pytest.approx(
+        user.planet.elements.O_budget, rel=1e-15
+    )
 
 
 @pytest.mark.physics_invariant
@@ -367,7 +372,7 @@ def test_the_new_columns_are_in_the_schema_and_an_older_run_reads_them_as_0(tmp_
     old.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
     read = ReadHelpfileFromCSV(str(tmp_path))
     assert (read[new] == 0.0).all(axis=None)
-    assert common.oxygen_budget(read.iloc[0].to_dict()) == pytest.approx(3e21, rel=1e-12)
+    assert melt_oxygen.oxygen_budget(read.iloc[0].to_dict()) == pytest.approx(3e21, rel=1e-12)
 
 
 def test_the_config_refuses_an_unknown_setting_and_the_lid_seal():

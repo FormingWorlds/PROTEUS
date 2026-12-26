@@ -180,35 +180,6 @@ MELT_CONTENT_KEYS = (
 )
 
 
-def oxygen_budget(hf_row: dict) -> float:
-    """O [kg] that a closed planet conserves: O of the volatiles less the O from the silicate.
-
-    Sulfide and nitride take the place of O in the silicate melt, and that O joins the
-    volatiles. The budget changes by escape and accretion alone, and it can be below 0.
-    """
-    return float(hf_row.get('O_kg_total', 0.0)) - float(hf_row.get('O_kg_from_silicate', 0.0))
-
-
-def melt_silicate_oxygen(hf_row: dict) -> float:
-    """O from the silicate [kg] that belongs to the S and N of the melt, without the trapped part."""
-    keys = ('O_kg_from_silicate', 'O_kg_from_silicate_trapped')
-    given, trapped = (float(hf_row.get(k, 0.0)) for k in keys)
-    return max(0.0, given - trapped)
-
-
-def oxygen_per_kg(config) -> tuple[float, float]:
-    """O [kg/kg] that the silicate gives up per S and per nitride N of the melt.
-
-    The values of CALLIOPE for ``outgas.calliope.melt_oxygen``; 0 for another module.
-    """
-    law = config.outgas.calliope.melt_oxygen if config.outgas.module == 'calliope' else 'none'
-    if law == 'none':
-        return 0.0, 0.0
-    from calliope.melt_oxygen import oxygen_per_kg as calliope_oxygen_per_kg
-
-    return calliope_oxygen_per_kg(law)
-
-
 def expected_keys():
     """Helpfile keys that an outgassing module writes on every call.
 

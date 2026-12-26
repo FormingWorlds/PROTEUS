@@ -933,11 +933,8 @@ def calc_new_elements(
             Volatile element whole-planet inventories [kg]
     """
     # Imported here: proteus.outgas imports this module at load.
-    from proteus.outgas.common import (
-        melt_silicate_oxygen,
-        o_is_trace_constraint,
-        o_trace_others,
-    )
+    from proteus.outgas.common import o_is_trace_constraint, o_trace_others
+    from proteus.outgas.melt_oxygen import melt_silicate_oxygen
     from proteus.outgas.trapping import unreachable_mass
 
     # which reservoir?

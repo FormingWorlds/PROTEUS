@@ -21,13 +21,9 @@ from calliope.solve import (
 
 from proteus.escape.common import mass_threshold
 from proteus.interior_chem.redox import IW_BUFFER
-from proteus.outgas.common import (
-    expected_keys,
-    oxygen_budget,
-    oxygen_per_kg,
-    solve_threshold,
-)
+from proteus.outgas.common import expected_keys, solve_threshold
 from proteus.outgas.fo2_start import call_fO2_source
+from proteus.outgas.melt_oxygen import oxygen_budget, oxygen_per_kg
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -435,7 +431,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     Solves the gas-melt equilibrium for the element totals [kg] in ``hf_row``
     and copies the partial pressures [bar], mixing ratios and reservoir masses
     [kg] of ``expected_keys`` into the row. Under ``planet.fO2_source =
-    'from_O_budget'`` the :func:`~proteus.outgas.common.oxygen_budget` of the row is a
+    'from_O_budget'`` the :func:`~proteus.outgas.melt_oxygen.oxygen_budget` of the row is a
     constraint and keeps its value, except at the seed call of the fO2 start mode
     (``proteus.outgas.fo2_start``); otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
     If the solver exhausts its guesses without a result, repeat the search

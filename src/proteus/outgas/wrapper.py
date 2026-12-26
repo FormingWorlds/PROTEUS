@@ -15,14 +15,13 @@ from proteus.outgas.common import (
     EMPTY_ATMOSPHERE_KEPT_KEYS,
     expected_keys,
     o_is_trace_constraint,
-    oxygen_budget,
-    oxygen_per_kg,
     set_element_ratios,
 )
 from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
 from proteus.outgas.lid_seal import clear_seal, sealed_mass
+from proteus.outgas.melt_oxygen import oxygen_budget, oxygen_per_kg
 from proteus.outgas.trap_bookkeeping import set_species_totals
 from proteus.outgas.trapping import (
     escapable_inventory,
@@ -589,7 +588,8 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             o_kg = fo2_start.seed_call(
                 config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
             )
-            if max(o_kg or 0.0, hf_row['O_kg_seed']) <= config.outgas.mass_thresh:
+            held = max(hf_row['O_kg_seed'], hf_row['O_kg_seed_from_silicate'])
+            if held <= config.outgas.mass_thresh:
                 log.warning(
                     'The initial oxygen budget (%.3e kg) is at or below outgas.mass_thresh '
                     '(%.3e kg). It is too small to hold the configured offset of IW%+.3f. '
