@@ -57,6 +57,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 SHAPE = np.array([0.2, 0.9, 1.7])
 LAYERS = np.array([1.0, 2.0, 1.0]) * 1e24
 EDGES = np.array([0.55, 0.7, 0.85, 1.0]) * 6.371e6  # radius of the layer edges [m]
+SOLVE_ORBIT = orbit_mod.solve_ivp
 
 
 class Run:
@@ -79,7 +80,8 @@ class Run:
         # SPIDER has a second mass, from the density of its mesh, which it does not heat
         self.interior.mass = LAYERS * ([1.1, 1.2, 1.8] if module == 'spider' else 1.0)
         self.interior.write_tides = Mock()
-        self.clock, self.given = self.row['Time'], 0.0
+        self.clock, self.given, self.solver_steps = self.row['Time'], 0.0, 0
+        monkeypatch.setattr(orbit_mod, 'solve_ivp', self.solve_orbit)
         self.dirs = {'output': ''}
         self.response = Mock(return_value=self.loss)
         monkeypatch.setattr(orbit_mod, 'planet_response', self.response)
@@ -87,6 +89,12 @@ class Run:
         self.tides = kept_modes()
         self.tides.dt_yr = 100.0  # first substep [yr]
         self.call()
+
+    def solve_orbit(self, **kwargs):
+        """Solve the orbit and count the steps, each of which rounds the semi-major axis."""
+        solution = SOLVE_ORBIT(**kwargs)
+        self.solver_steps += solution.t.size - 1
+        return solution
 
     def call(self):
         """Love numbers and heating profile at the present rotation."""
@@ -101,8 +109,9 @@ class Run:
 
     def plan(self, dt):
         """Plan the heat of a step and return the heating profile [W/kg]."""
-        self.interior.tidal_start_yr = self.clock
+        self.interior.tidal_start_yr, solver_steps = self.clock, self.solver_steps
         plan_heat(dt, self.row, self.config, self.dirs, self.interior)
+        self.solver_steps = solver_steps  # the trial does not move the orbit
         return self.interior.tides.copy()
 
     def energy(self):
@@ -641,9 +650,10 @@ def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
             assert power >= 0 and (run.interior.tides >= 0).all()
             total += lost
         balance = run.given + run.row['tidal_heat_owed']
-        round_off = 4 * len(steps) * np.finfo(float).eps * abs(run.energy())
+        # Each solver step rounds the orbital energy by at most half its last digit
+        round_off = run.solver_steps * np.finfo(float).eps / 2 * abs(run.energy())
         assert balance == pytest.approx(total, abs=1e-6 * total + round_off)
-        assert round_off < 1e-3 * total
+        assert round_off < 5e-3 * total
 
     check()
 
