@@ -894,7 +894,7 @@ def _require_config(mantle_eos, *, resume=False, ice=None):
     config.interior_struct.melting_dir = 'Monteux-600'
     zc = config.interior_struct.zalmoxis
     zc.core_eos, zc.mantle_eos, zc.ice_layer_eos = 'PALEOS:iron', mantle_eos, ice
-    zc.mushy_zone_factor, zc.dry_mantle = 0.8, True
+    zc.mushy_zone_factor, zc.dry_mantle, zc.liquidus_curve = 0.8, True, 'flat'
     config.interior_energetics.module = 'aragog'
     config.planet.temperature_mode = 'adiabatic'
     config.params.resume = resume
@@ -4638,6 +4638,7 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
         config = MagicMock()
         config.interior_struct.zalmoxis.mantle_eos = mantle_eos
         config.interior_struct.zalmoxis.mushy_zone_factor = mzf
+        config.interior_struct.zalmoxis.liquidus_curve = 'flat'
         config.interior_struct.zalmoxis.lookup_nP = 8
         config.interior_struct.zalmoxis.lookup_nS = 8
         config.planet.mass_tot = 1.0

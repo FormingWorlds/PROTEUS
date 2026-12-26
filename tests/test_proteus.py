@@ -3948,6 +3948,7 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     config = MagicMock()
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
+    config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.eos_dir = None
     config.interior_energetics.module = 'dummy'
@@ -5756,6 +5757,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     config = MagicMock()
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
+    config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.zalmoxis.global_miscibility = miscibility
     config.interior_struct.eos_dir = None
