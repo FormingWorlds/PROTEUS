@@ -4344,6 +4344,25 @@ def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
     assert rows['atm_mass_unsettled'][1:].to_list() == [0.0] * 5
 
 
+def test_mass_factor_knows_the_init_stage_and_the_log_names_the_rule_once(tmp_path):
+    """Only the 4 rows of the init stage take their mass factor as initial ones, for which a new
+    factor seeds the oxygen again; the later rows keep the oxygen budget. The run logs once
+    which gas mass it uses."""
+    from proteus.outgas import mass_factor
+
+    with (
+        patch.object(
+            mass_factor, 'update_mass_factor', wraps=mass_factor.update_mass_factor
+        ) as update,
+        patch.object(mass_factor, 'log_mass_rule') as rule,
+    ):
+        rows, _, _ = _shell_planet(tmp_path)
+    of_rows = [c.kwargs['initial'] for c in update.call_args_list if 'weight' not in c.kwargs]
+    assert of_rows == [True] * 4 + [False] * 2
+    assert len(update.call_args_list) == 6 + rows['atm_mass_passes'].sum()
+    rule.assert_called_once()
+
+
 @pytest.mark.physics_invariant
 def test_frozen_mantle_takes_its_step_once_per_row(tmp_path):
     """With a frozen mantle the outgassing step removes the escaped mass over the time step.

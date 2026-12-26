@@ -189,6 +189,22 @@ def test_shell_ends_at_the_hill_radius_and_not_at_a_level(efolds):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('bound_at, hill_at', [(1.0095, 1.0005), (1.0005, 1.0095)])
+def test_shell_ends_at_the_lower_of_two_limits_inside_one_step(bound_at, hill_at):
+    """The last bound level and the Hill radius lie inside the same step of the integral. The
+    shell ends at the lower one; the other end has 1 % less growth."""
+    lam, end = 4.0 + bound_at, min(bound_at, hill_at)  # bound up to lam - 4 e-folds
+    r_max = R_EARTH / (1.0 - hill_at / lam)
+    p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / lam)
+    _, growth = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, r_max)
+    exact = quad(lambda x: (1.0 - x / lam) ** -4 * np.exp(-x), 0.0, end, epsrel=1e-12)[0]
+    # d ln(c) / d ln(r) = lam (r/R)^3 exp(-x) / c
+    expected = lam * (1.0 - end / lam) ** -3 * np.exp(-end) / exact
+    assert growth == pytest.approx(expected, rel=3e-3)
+    assert 0.0 < growth < lam
+
+
+@pytest.mark.physics_invariant
 def test_unbound_gas_gives_the_flat_mass_and_the_flag():
     """Gas with fewer than 4 scale heights per radius at every level has no static shell, and
     a Hill radius inside the planet leaves no room for one: factor 1, flagged. At exactly 4 the
