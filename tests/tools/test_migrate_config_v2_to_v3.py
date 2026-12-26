@@ -1424,3 +1424,81 @@ def test_continuum_notice(tmp_path, capsys, module, setting, warn):
             'AGNI now includes the gas continuum by default (atmos_clim.continua), '
             'so AGNI runs with a spectral file give different results.'
         )
+
+
+@pytest.mark.parametrize(
+    'source,mode',
+    [
+        ('H_oceans', 'oceans'),
+        ('H_kg', 'kg'),
+        ('H_ppmw', 'ppmw'),
+        ('C_kg', 'kg'),
+        ('C_ppmw', 'ppmw'),
+        ('CH_ratio', 'C/H'),
+        ('NH_ratio', 'N/H'),
+        ('SH_ratio', 'S/H'),
+    ],
+)
+def test_grid_writes_units_with_budget(tmp_path, capsys, source, mode):
+    """Each budget keeps its axis values and selects exactly one unit per case."""
+    import tomllib
+
+    from proteus.grid.dimensions import dimension_values
+
+    base = tmp_path / 'base.toml'
+    base.write_text(f'version = "2.0"\n[delivery.elements]\n{source} = 4.0\n')
+    axis = {'method': 'direct', 'values': [1.25, 3.75]}
+    src = tmp_path / 'old.toml'
+    mig._dump_toml({'ref_config': str(base), f'delivery.elements.{source}': axis}, src)
+    assert mig.main([str(src), '--grid']) == 0
+    data = tomllib.loads(src.with_suffix('.v3.toml').read_text())
+    prefix = f'planet.elements.{source[0]}'
+    assert data[prefix + '_budget'] == axis
+    assert dimension_values(data[prefix + '_mode']) == [mode]
+    assert f'{prefix}_mode = "{mode}"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize(
+    'other',
+    ['delivery.elements.H_kg', 'planet.elements.H_budget', 'planet.elements.H_mode'],
+)
+def test_grid_collision_keeps_output(tmp_path, capsys, other, reverse):
+    """Neither input order can discard an axis or replace the output."""
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n')
+    keys = ['delivery.elements.H_oceans', other]
+    if reverse:
+        keys.reverse()
+    grid = {key: {'method': 'direct', 'values': [i + 1]} for i, key in enumerate(keys)}
+    src, dest = tmp_path / 'grid.toml', tmp_path / 'output.toml'
+    mig._dump_toml({'ref_config': str(base), **grid}, src)
+    dest.write_bytes(b'keep')
+    assert mig.main([str(src), '--grid', '-o', str(dest)]) == 1
+    error = capsys.readouterr().err
+    assert all(key in error for key in keys)
+    assert dest.read_bytes() == b'keep'
+
+
+@pytest.mark.parametrize(
+    'source,extra',
+    [
+        ('H_oceans', 'H_kg = 2e20'),
+        ('C_kg', 'C_ppmw = 12.0'),
+        ('C_kg', 'CH_ratio = 0.25'),
+        ('C_kg', 'use_metallicity = true'),
+        ('C_kg', None),
+        ('H_kg', 'H_ppmw = 5.0'),
+    ],
+)
+def test_grid_refuses_unchecked_or_mixed_budgets(tmp_path, capsys, source, extra):
+    """A missing base or a second contribution makes a single mode unsafe."""
+    base = tmp_path / 'base.toml'
+    if extra:
+        base.write_text(f'version = "2.0"\n[delivery.elements]\n{extra}\n')
+    src = tmp_path / 'grid.toml'
+    key = f'delivery.elements.{source}'
+    mig._dump_toml({'ref_config': str(base), key: {'method': 'direct', 'values': [2]}}, src)
+    assert mig.main([str(src), '--grid']) == 1
+    assert key in capsys.readouterr().err
+    assert not src.with_suffix('.v3.toml').exists()
