@@ -40,7 +40,7 @@ reference points.
 | `adiabatic` | `tsurf_init` | Adiabat anchored at the surface, integrated downward |
 | `adiabatic_from_cmb` | `tcmb_init` | Adiabat anchored at the CMB at a fixed temperature, integrated upward |
 | `liquidus_super` | `delta_T_super` | Solves for the coolest fully molten adiabat with at least $\Delta T_\mathrm{super}$ of superheat above the configured liquidus (default: Fei et al. 2021[^cite-fei2021] MgSiO$_3$) at its most-constraining depth. Mass-robust and independent of the liquidus parameterisation; clamps to the largest achievable superheat and warns if the superheat cannot be reached within the EOS table, and raises if no fully molten adiabat exists within the table. $\Delta T_\mathrm{super} = 0$ makes the mantle marginally molten. |
-| `accretion` | `f_accretion`, `f_differentiation` | Temperature from gravitational accretion and core-mantle differentiation energy retention (White and Li, 2025) |
+| `accretion` | `f_accretion`, `f_differentiation` | Temperature from gravitational accretion and core-mantle differentiation energy retention (White and Li, 2025). Needs `interior_struct.module = "zalmoxis"` and a mantle with one table for solid and melt, `mantle_eos = "PALEOS:MgSiO3"` ([how it works](../../Explanations/accretion_start.md)) |
 | `isentropic` | `ini_entropy`, `ini_dsdr` | Entropy-based IC; the interior solver maps $S \to T(P)$ via its EOS table |
 
 ### Redox state

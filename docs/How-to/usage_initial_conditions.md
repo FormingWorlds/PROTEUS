@@ -57,6 +57,8 @@ throughout the mantle with a controlled superheat margin (see below). The
 integrates it upward to the surface; the surface modes anchor at the surface
 and integrate downward; the remaining modes set the profile from accretion
 energetics, White & Li (2025)[^cite-white2025], or from the specific entropy itself.
+The `accretion` mode starts from the temperature that star light gives the planet and
+needs `mantle_eos = "PALEOS:MgSiO3"` ([how it works](../Explanations/accretion_start.md)).
 
 The default needs nothing beyond the mode name, because `delta_T_super` already
 defaults to 500 K:

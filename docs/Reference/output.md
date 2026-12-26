@@ -225,7 +225,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `T_magma_clipped` | `1` | 1 where the step clipped a rise of T_magma, else 0 | `interior_energetics/wrapper.py` | always |   |
 | `T_cmb` | `K` | core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
 | `T_cmb_node` | `K` | mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
-| `T_eqm` | `K` | grey radiative equilibrium temperature | `proteus.py`<br>`star/wrapper.py` | always | escape, interior_energetics, interior_struct, star |
+| `T_eqm` | `K` | grey radiative equilibrium temperature | `star/wrapper.py` | always | escape, interior_energetics, interior_struct, star |
 | `T_skin` | `K` | grey radiative skin temperature | `star/wrapper.py` | always | atmos_clim |
 | `T_surface_initial` | `K` | self-consistent T_surf from accretion mode | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics |
 | `T_surf_accr` | `K` | surface temperature from accretion energy balance | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
@@ -344,7 +344,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `rho_obs` | `kg m-3` | transit bulk density | `atmos_clim/wrapper.py` | always |   |
 | `transit_depth` | `1` | primary transit light curve depth | `atmos_clim/wrapper.py` | always | plot |
 | `eclipse_depth` | `1` | secondary eclipse light curve depth | `atmos_clim/wrapper.py` | always | plot |
-| `albedo_pl` | `1` | INPUT bond albedo from config: constant value (0 to 1) | `atmos_clim/wrapper.py` | always | atmos_clim, plot, star |
+| `albedo_pl` | `1` | INPUT bond albedo from config: constant value (0 to 1) | `atmos_clim/wrapper.py`<br>`proteus.py` | always | atmos_clim, plot, star |
 | `bond_albedo` | `1` | OUTPUT calculated bond albedo from radtrans: SW_UP/SW_DN, zero if no scattering | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 
 ### Atmospheric composition from outgassing
@@ -1365,8 +1365,8 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 
 | Column | Units | Description |
 |--------|-------|-------------|
-| `T_surf_accr` | K | Surface temperature from accretion energy balance |
-| `DeltaT_accretion` | K | Accretion-energy temperature contribution |
+| `T_surf_accr` | K | Surface temperature from star light and the heat of growth ([how it works](../Explanations/accretion_start.md)) |
+| `DeltaT_accretion` | K | Warming by the retained heat of accretion; the heat of core formation is not in it |
 
 ### Heat sources in Aragog and SPIDER
 

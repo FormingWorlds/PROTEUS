@@ -1505,10 +1505,6 @@
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/star/wrapper.py",
           "condition": "always"
         }
@@ -3563,6 +3559,10 @@
       "producers": [
         {
           "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
           "condition": "always"
         }
       ],
