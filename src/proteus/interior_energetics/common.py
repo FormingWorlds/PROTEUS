@@ -757,12 +757,10 @@ def solve_superliquidus_entropy_from_tables(
                 S_lo = mid
         S = S_hi
 
-    if clamped and calculated:
-        T_end = float(eos.temperature(P[:1], np.array([S]))[0])
-        raise unreachable_superheat(delta, sh_hi, P_cmb, T_end, eos_dir)
-
     achieved, P_bind = _probe(S)
     T_prof = np.asarray(eos.temperature(P, np.full_like(P, S)), dtype=float)
+    if clamped and calculated:
+        raise unreachable_superheat(delta, achieved, P_cmb, float(T_prof[0]), eos_dir)
     T_deep = float(np.asarray(eos.temperature(P[-1:], np.array([S + dS_deep])))[0])
     out = {
         'S_target': float(S),
