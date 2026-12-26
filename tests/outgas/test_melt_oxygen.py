@@ -517,3 +517,22 @@ def test_a_budget_that_no_state_holds_stops_with_its_cause(solver, tmp_path, mel
     with pytest.raises(RuntimeError, match=f'{cause}.*melt_oxygen'):
         wrapper_calliope.calc_surface_pressures({'output': str(tmp_path)}, config, row)
     assert not solver.targets  # the solver was not asked
+
+
+def test_the_lowest_budget_has_the_margin_of_calliope(solver, tmp_path):
+    """CALLIOPE takes a budget below its lowest one by the tolerance of its O balance, and at
+    least by 10 kg; the check before it refuses no budget that it takes."""
+    config, row = _config(), _row(0.0, Phi_global=0.7)
+    config.outgas.solver_rtol = 1e-4
+    lowest = O_PER_S * row['S_kg_total'] + O_PER_N * row['N_kg_total']
+    for below, stops in ((0.5e-4, False), (2e-4, True)):
+        solver.targets.clear()
+        trial = row | {'O_kg_from_silicate': lowest * (1.0 + below)}
+        if stops:
+            with pytest.raises(RuntimeError, match='all S and N'):
+                wrapper_calliope.calc_surface_pressures(
+                    {'output': str(tmp_path)}, config, trial
+                )
+        else:
+            wrapper_calliope.calc_surface_pressures({'output': str(tmp_path)}, config, trial)
+            assert solver.targets[0]['O'] < -lowest
