@@ -15,6 +15,8 @@ os.environ['MKL_NUM_THREADS'] = '1'  # noqa
 os.environ['OPENBLAS_NUM_THREADS'] = '1'  # noqa
 os.environ['NUMEXPR_NUM_THREADS'] = '1'  # noqa
 os.environ['VECLIB_MAXIMUM_THREADS'] = '1'  # noqa
+# jaxlib sizes its CPU thread pools from NPROC, else from all visible cores
+os.environ.setdefault('NPROC', '1')
 
 # Optional --deterministic mode: extra-strict numerical reproducibility for
 # coupled runs that fail on noise-floor floating-point divergence. Activated
