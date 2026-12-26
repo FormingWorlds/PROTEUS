@@ -31,6 +31,7 @@ The system performs Bayesian optimization to infer planet parameters by:
     |:-------------------|:----------------------------------------------------------------------|
     | `inference.py`     | Main entry point                                                      |
     | `gen_D_init.py`    | Generate initial data                                                 |
+    | `grid_match.py`    | Compare the initial grid with the study                               |
     | `async_BO.py`      | Parallel BO implementation                                            |
     | `BO.py`            | Single BO step implementation                                         |
     | `composite.py`     | Functionality for one GP per observable                               |
@@ -66,7 +67,9 @@ A study empties its output folder when it starts. It therefore stops at start, w
 - `ref_config` lies in the output folder of the study;
 - a case of the grid was made with other settings than the study.
 
-For the last condition, the `init_coupler.toml` of each case that has a helpfile is compared with `ref_config`. Every setting that the study does not infer must be equal, apart from output settings, the spectral cache and the Aragog step caps, since a case of another planet or setup would shift the fit. The message names each setting that differs. Infer it too, or start from the `ref_config.toml` in the folder of the grid. A case outside the ranges in `[parameters]` still enters the fit, and the log gives the number of these cases.
+PROTEUS compares the `init_coupler.toml` of each case that has a helpfile with `ref_config` at the parameter values of that case. The other settings must agree, including the Aragog step caps. The comparison ignores output settings, offline and resume flags, the spectral cache and permission to change laws on resume.
+
+If the settings differ, choose another grid, use the reference configuration of the grid or include the differing numeric settings in the fit. Each inferred parameter must have a finite numeric value in the grid, positive on a logarithmic axis. Values outside the ranges in `[parameters]` still enter the fit, and the log gives the number of such cases.
 
 An example configuration file is available at `input/inference/example.infer.toml`. The study saves the config as given to `copy.infer.toml` in its output folder, so the study can be rerun from that copy.
 

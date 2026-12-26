@@ -231,7 +231,9 @@ def test_sample_from_grid_warns_of_cases_outside_the_ranges(monkeypatch, tmp_pat
         case = grid_dir / f'case_{i}'
         case.mkdir(parents=True)
         (case / 'runtime_helpfile.csv').write_text('R_obs\n2.5\n', encoding='utf-8')
-        (case / 'init_coupler.toml').write_text(f'[planet]\nmass_tot = {mass}\n')
+        (case / 'init_coupler.toml').write_text(
+            f'[planet]\nmass_tot = {mass}\n[orbit]\nsemimajoraxis = {i + 1}.0\n'
+        )
     monkeypatch.setattr(
         init_mod, 'get_proteus_directories', lambda _output: {'output': str(tmp_path)}
     )
@@ -240,7 +242,10 @@ def test_sample_from_grid_warns_of_cases_outside_the_ranges(monkeypatch, tmp_pat
         with caplog.at_level('WARNING'):
             n = init_mod.sample_from_grid(
                 output='ignored',
-                params={'planet.mass_tot': bounds},
+                params={
+                    'planet.mass_tot': bounds,
+                    'orbit.semimajoraxis': [0.5, bounds[1] - 0.5],
+                },
                 observables={'R_obs': 1.0},
                 grid_dir=str(grid_dir),
             )
