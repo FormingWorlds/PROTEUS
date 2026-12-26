@@ -170,7 +170,9 @@ def rtol_notice(doc) -> str | None:
     if chem.get('module') != 'vulcan':
         return None
     if stated:
-        return f'VULCAN now keeps {VULCAN_RTOL} fixed during the run, so its results can change.'
+        return (
+            f'VULCAN now keeps {VULCAN_RTOL} fixed during the run, so its results can change.'
+        )
     return (
         f'VULCAN now uses {VULCAN_RTOL} = {Vulcan().rtol} instead of 0.9 and keeps it during '
         'the run, so its results change. 0.9 gives the start value of earlier runs.'
