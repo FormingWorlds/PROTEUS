@@ -3139,6 +3139,7 @@ def test_the_rise_limit_acts_on_temperatures_only():
     @hypothesis.given(phi_prev=melt, phi=melt, dT=change, dT_surf=change)
     @hypothesis.example(phi_prev=0.4, phi=0.7, dT=80.0, dT_surf=80.0)
     @hypothesis.example(phi_prev=1.0, phi=0.0, dT=80.0, dT_surf=-80.0)
+    @hypothesis.example(phi_prev=0.4, phi=0.5, dT=50.0, dT_surf=50.0)
     def check(phi_prev, phi, dT, dT_surf):
         hf_all, hf_row = _make_run_interior_state()
         hf_all.loc[0, 'Phi_global'] = phi_prev
@@ -3178,20 +3179,22 @@ def test_the_first_step_after_a_restart_has_the_limits_of_every_step(
 
 
 @pytest.mark.parametrize(
-    ('time', 'impact', 'prevent_warming', 'T_p_max'),
+    ('time', 'impact', 'prevent_warming', 'ic', 'T_p_max'),
     [
-        (100.0, False, False, 3000.0 + 20.0 + 0.01 * 3000.0),
-        (0.0, False, False, np.inf),
-        (100.0, True, False, np.inf),
-        (100.0, False, True, np.inf),
+        (100.0, False, False, 2, 3000.0 + 20.0 + 0.01 * 3000.0),
+        (0.0, False, False, 2, np.inf),
+        (100.0, True, False, 2, np.inf),
+        (100.0, False, True, 2, np.inf),
+        (100.0, False, True, 1, 3000.0 + 20.0 + 0.01 * 3000.0),
     ],
-    ids=['ordinary', 'start', 'impact', 'prevent_warming'],
+    ids=['ordinary', 'start', 'after_an_impact', 'prevent_warming', 'prevent_warming_at_ic_1'],
 )
 def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
-    time, impact, prevent_warming, T_p_max
+    time, impact, prevent_warming, ic, T_p_max
 ):
     """The limit counts from T_magma of the stored row (3000 K), not of the current one (2995 K);
-    the start of a run, an impact step and prevent_warming give the solver no limit."""
+    the start of a run, the step after an impact and prevent_warming give the solver no limit.
+    prevent_warming holds the row only at ic = 2, so at ic = 1 the limit stays."""
     from proteus.interior_energetics.wrapper import run_interior
 
     config = _make_run_interior_config(prevent_warming=prevent_warming, module='boundary')
@@ -3199,7 +3202,7 @@ def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
     hf_all, hf_row = _make_run_interior_state()
     hf_row['Time'] = time
     interior_o = MagicMock(spec=Interior_t)
-    interior_o.ic, interior_o.impact_reset = 2, impact
+    interior_o.ic, interior_o.impact_reset = ic, impact
     with (
         patch('proteus.interior_energetics.boundary.BoundaryRunner') as runner,
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
@@ -3212,7 +3215,7 @@ def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
         run_interior({}, config, history, hf_row, interior_o, MagicMock(), False, False)
 
     assert runner.return_value.run_solver.call_args.args[3] == pytest.approx(T_p_max, rel=1e-12)
-    assert hf_row['T_magma'] == 2990.0
+    assert hf_row['T_magma'] == pytest.approx(2990.0, rel=1e-12)
     assert hf_row['T_magma_clipped'] == 0
 
 
@@ -7585,15 +7588,18 @@ def test_remelt_returns_the_dummy_mantle_to_a_fully_molten_consistent_state():
     at the reset temperature (above the liquidus) the melt fraction is 1 and
     the entire mantle mass is liquid. Rewriting only the temperature and
     leaving the melt fraction at its cooled value would be an impossible
-    state, so the derived quantities must move with it.
+    state, so the derived quantities must move with it. The new temperature is not the
+    limited one of the step, so the mark of the limit goes back to 0.
     """
     config = _remelt_config('dummy', tsurf_init=4000.0)
     hf_row = _remelt_hf_row(T_magma=2100.0)  # cooled, partly solid
+    hf_row['T_magma_clipped'] = 1
     interior_o = SimpleNamespace(impact_reset=False)
 
     remelt_mantle({'output': '/tmp/unused'}, config, hf_row, interior_o)
 
     assert hf_row['T_magma'] == pytest.approx(4000.0, rel=1e-12)
+    assert hf_row['T_magma_clipped'] == 0
     # The invariant: fully molten, so melt fraction is exactly 1 and all of
     # the mantle mass (M_int - M_core) is liquid.
     assert hf_row['Phi_global'] == pytest.approx(1.0, rel=1e-12)
@@ -9022,7 +9028,7 @@ def test_run_interior_top_cell_dt_limit_on_skips_tmagma_clip_but_keeps_prevent_w
 
     # With prevent_warming=False and top_cell_dt_limit=True, the +50 K step is unclipped.
     assert hf_row['T_magma'] == pytest.approx(3050.0, rel=1e-12)
-    assert hf_row['T_surf'] == 2795.0
+    assert hf_row['T_surf'] == pytest.approx(2795.0, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(0.7, rel=1e-12)
 
     # With prevent_warming=True and top_cell_dt_limit=True, prevent_warming still clamps
@@ -9043,7 +9049,7 @@ def test_run_interior_top_cell_dt_limit_on_skips_tmagma_clip_but_keeps_prevent_w
         )
 
     assert hf_row_pw['T_magma'] == pytest.approx(3000.0, rel=1e-12)
-    assert hf_row_pw['T_surf'] == 2795.0
+    assert hf_row_pw['T_surf'] == pytest.approx(2795.0, rel=1e-12)
     assert hf_row_pw['Phi_global'] == pytest.approx(0.4, rel=1e-12)
     assert hf_row_pw['F_int'] == pytest.approx(1.0e-8, rel=1e-12)
 

@@ -2996,41 +2996,59 @@ def test_the_melt_of_a_limited_rise_fits_the_temperature_that_starts_the_next_st
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('viscosity_model', [1, 2, 3])
-@pytest.mark.parametrize('viscosity_phi', ['global', 'top'])
+@pytest.mark.parametrize('melt', ['linear', 'global', 'top'])
 def test_a_limited_step_reports_the_state_of_a_step_that_ends_at_the_limit(
-    mock_config, tmp_path, monkeypatch, viscosity_phi, viscosity_model
+    mock_config, tmp_path, monkeypatch, melt, viscosity_model
 ):
-    """A solution at 1985 K with a limit of 1920 K gives every output and profile of a solution
-    that ends at 1920 K. Only the mark differs. The melting curves and the adiabat rise with
-    pressure, so the shells, the mass and the volume melt fraction all differ."""
+    """A solution at 2080 K with a limit of 1960 K gives every output, profile and debug row of
+    a solution that ends at 1960 K. Only the mark differs.
+
+    The cases are the linear melt model and the adiabat with both choices of `viscosity_phi`.
+    There the melting curves and the adiabat rise with pressure, so the shells, the mass and
+    the volume melt fraction all differ. The liquidus at the top is 2020 K, between the 2
+    temperatures, so the depth of the rheological front differs too.
+    """
     boundary = mock_config.interior_energetics.boundary
-    boundary.viscosity_model, boundary.viscosity_phi = viscosity_model, viscosity_phi
+    boundary.viscosity_model = viscosity_model
+    boundary.viscosity_phi = 'top' if melt == 'top' else 'global'
     boundary.include_core_heat_capacity = True
+    boundary.logging = True
     mock_config.interior_struct.core_heatcap = 800.0
-    results = []
-    for T_p, T_p_max in ((1985.0, 1920.0), (1920.0, 1920.0), (1985.0, np.inf)):
-        runner, interior_o = _adiabat_runner(
-            mock_config, tmp_path, monkeypatch, dtdp=ADIABAT_DTDP, curve_dtdp=CURVE_DTDP
-        )
+
+    def solve(T_p, T_p_max):
+        """Return the mark, the other outputs and all profiles of one step."""
+        if melt == 'linear':
+            interior_o = _adiabat_interior(1)
+            runner = _make_runner(mock_config, tmp_path, interior_o, 'linear')
+        else:
+            runner, interior_o = _adiabat_runner(
+                mock_config, tmp_path, monkeypatch, dtdp=ADIABAT_DTDP, curve_dtdp=CURVE_DTDP
+            )
         _, out = _run_to(runner, interior_o, tmp_path, T_p, T_p_max=T_p_max)
+        out['debug_row'] = (tmp_path / 'boundary_solver_debug.csv').read_text().split()[-1]
         names = ('phi', 'mass', 'visc', 'density', 'temp', 'pres', 'radius')
-        arrays = [getattr(interior_o, k) for k in names] + [*interior_o.temp_profile]
-        results.append((out.pop('T_magma_clipped'), out, np.concatenate(arrays)))
+        arrays = [getattr(interior_o, k) for k in names] + [*(interior_o.temp_profile or [])]
+        return out.pop('T_magma_clipped'), out, np.concatenate(arrays)
 
-    limited, at_limit, free = results
-    assert [r[0] for r in results] == [1, 0, 0]
-    assert limited[1] == at_limit[1]
-    np.testing.assert_array_equal(limited[2], at_limit[2])
-    assert limited[1]['Phi_global'] < 0.95 * free[1]['Phi_global']
-    assert limited[1]['Phi_global'] != pytest.approx(limited[1]['Phi_global_vol'], rel=1e-3)
+    limited_mark, limited, limited_profiles = solve(2080.0, 1960.0)
+    end_mark, at_limit, end_profiles = solve(1960.0, 1960.0)
+    free_mark, free, _ = solve(2080.0, np.inf)
+    assert (limited_mark, end_mark, free_mark) == (1, 0, 0)
+    assert limited == at_limit
+    np.testing.assert_array_equal(limited_profiles, end_profiles)
+    for key in ('Phi_global', 'RF_depth', 'boundary_layer_thickness', 'debug_row'):
+        assert limited[key] != free[key]
+    assert limited['Phi_global'] < 0.95 * free['Phi_global']
+    if melt != 'linear':
+        assert limited['Phi_global'] < 0.99 * limited['Phi_global_vol']
 
 
-@pytest.mark.parametrize('T_p', [1.0e6, 1.0e9, np.inf, np.nan, -5.0])
-def test_a_limit_does_not_hide_a_solution_out_of_range(mock_config, tmp_path, T_p):
-    """The run stops with status 21 on a mantle at or above 1e6 K, not on the limited value."""
-    interior_o = _adiabat_interior(1)
-    runner = _make_runner(mock_config, tmp_path, interior_o, 'linear')
+@pytest.mark.parametrize('T_p', [1.0e6, 1.0e9, np.inf, np.nan, 0.0, -5.0])
+def test_a_limit_does_not_hide_a_solution_out_of_range(
+    boundary_runner, mock_interior, tmp_path, T_p
+):
+    """The run stops with status 21 on the solved temperature: 0 K or below, or 1e6 K or above."""
     with pytest.raises(ValueError, match='T_magma is out of range'):
-        _run_to(runner, interior_o, tmp_path, T_p, T_p_max=1520.0)
+        _run_to(boundary_runner, mock_interior, tmp_path, T_p, T_p_max=1520.0)
     assert (tmp_path / 'status').read_text().splitlines()[0] == '21'
-    assert interior_o.phi is None
+    assert mock_interior.phi is None
