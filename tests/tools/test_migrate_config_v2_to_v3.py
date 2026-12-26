@@ -1619,3 +1619,36 @@ def test_non_grid_translation_error_propagates(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='invalid config'):
         mig.main([str(src)])
     assert not src.with_suffix('.v3.toml').exists()
+
+
+def test_grid_preserves_mass_axes_without_rescaling(tmp_path):
+    """Migration must leave the order, type and value of each sample to the grid reader."""
+    import struct
+
+    pytest.importorskip('hypothesis')
+    from hypothesis import given
+    from hypothesis import strategies as st
+
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n')
+    sample = st.booleans() | st.integers() | st.floats(allow_nan=True, allow_infinity=True)
+
+    @given(st.sampled_from('HCNS'), st.sampled_from(['kg', 'ppmw']), st.lists(sample))
+    def check(element, unit, values):
+        """Compare float bits so that NaN and signed zero survive the comparison."""
+
+        def signature(items):
+            """Distinguish integers from booleans and preserve every float bit."""
+            return [
+                (type(v), struct.pack('d', v) if isinstance(v, float) else v) for v in items
+            ]
+
+        expected = signature(values)
+        key = f'delivery.elements.{element}_{unit}'
+        axis = {'method': 'direct', 'values': values}
+        out, _ = mig.translate_grid({'ref_config': str(base), key: axis})
+        prefix = f'planet.elements.{element}'
+        assert signature(out[prefix + '_budget']['values']) == expected
+        assert out[prefix + '_mode'] == {'method': 'direct', 'values': [unit]}
+
+    check()
