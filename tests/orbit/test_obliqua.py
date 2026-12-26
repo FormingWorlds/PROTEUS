@@ -117,6 +117,7 @@ def _make_interior_t(nlev_s: int):
     interior_o.bulk = np.full(nlev_s, 2e11)
     interior_o.phi = np.zeros(nlev_s)
     interior_o.temp = np.full(nlev_s, 1500.0)  # [K]
+    interior_o.temp_melt = None
     interior_o.pres = np.zeros(nlev_s)  # [Pa]
     interior_o.perm = np.full(nlev_s, 1e-12)
     # bulk modulus profiles the interior rheology sets: drained and melt

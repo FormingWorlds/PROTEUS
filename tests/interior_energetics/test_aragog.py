@@ -4199,6 +4199,37 @@ def test_final_snapshot_keeps_the_resume_state(tmp_path, core_bc, diagnostics):
         assert ('Jcond_b' in ds.variables) == diagnostics
 
 
+@pytest.mark.parametrize('law', ['constant', 'mgsio3', 'another_law'])
+def test_run_solver_keeps_the_phase_temperature_for_a_viscosity_law(tmp_path, law):
+    """A law of the melt viscosity gets the phase temperature [K] at the end of the solve, which
+    differs from the EOS temperature near the solidus. The constant reads no temperature."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    out = _snapshot_output()
+    out.dt_actual = 80.0
+    end = np.asarray(out.T_stag) + 35.0
+    solver, phase = _StateSolver(4100.0), SimpleNamespace(T=np.zeros((end.size, 1)))
+    solver.state = SimpleNamespace(phase_staggered=SimpleNamespace(temperature=lambda: phase.T))
+
+    def solve(*args):
+        phase.T = end[:, None]
+        return out
+
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._use_jax, runner._config = False, MagicMock()
+    runner._config.interior_energetics.aragog.core_bc = 'bower2018'
+    runner._config.interior_energetics.melt_viscosity = law
+    runner._solve_with_retry, runner._build_helpfile_output = solve, lambda *a, **k: {}
+    interior_o = SimpleNamespace(aragog_solver=solver)
+    hf_row = {'boundary_layer_thickness': 0.01, 'Time': 202.0}
+    runner.run_solver(hf_row, interior_o, {'output': str(tmp_path)}, write_data=False)
+    if law == 'constant':
+        assert interior_o.temp_melt is None
+    else:
+        np.testing.assert_array_equal(interior_o.temp_melt, end)
+    np.testing.assert_array_equal(interior_o.temp, out.T_stag)
+
+
 @pytest.mark.parametrize('core_bc', ['energy_balance', 'bower2018'])
 def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     """Every in-loop snapshot written by ``run_solver`` carries the CMB
@@ -4624,7 +4655,7 @@ def test_stored_profiles_carry_the_basic_node_drainage_fields():
     phase[:] = 0.0
     np.testing.assert_array_equal(interior.temp_melt, np.linspace(2400.0, 2600.0, n - 1))
     np.testing.assert_array_equal(interior.temp, out.T_stag)
-    AragogRunner._store_profiles(interior, out)
+    AragogRunner._store_profiles(interior, out, None)
     assert interior.temp_melt is None
     np.testing.assert_allclose(interior.phi_b, out.phi_basic, rtol=0.0)
     np.testing.assert_allclose(interior.rho_b, out.rho_basic, rtol=0.0)
@@ -4639,7 +4670,7 @@ def test_stored_profiles_carry_the_basic_node_drainage_fields():
     for name in ('phi_basic', 'rho_basic', 'rho_solid_b', 'rho_melt_b', 'g_b'):
         delattr(out, name)
     bare = SimpleNamespace()
-    AragogRunner._store_profiles(bare, out)
+    AragogRunner._store_profiles(bare, out, None)
     assert bare.phi_b is None and bare.g_b is None
     np.testing.assert_allclose(bare.phi, out.phi_stag, rtol=0.0)
 

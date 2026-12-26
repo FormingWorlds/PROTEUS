@@ -134,6 +134,7 @@ def _interior(x, **overrides):
         rho_melt_b=np.linspace(3800.0, 3400.0, _N + 1),
         g_b=np.linspace(10.5, 9.8, _N + 1),
         temp=np.full(_N, 2500.0),
+        temp_melt=None,
         pres=np.zeros(_N),
         trap_record=None,
     )

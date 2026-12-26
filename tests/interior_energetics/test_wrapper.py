@@ -8444,6 +8444,10 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
             assert self._solution.status == 0  # aragog's get_state reads it
             self.recorded_y = self._solution.y
             self.recorded_t = self._solution.t
+            T_phase = self.recorded_y - 150.0  # the phase follows the evaluated state
+            self.state = SimpleNamespace(
+                phase_staggered=SimpleNamespace(temperature=lambda: T_phase)
+            )
             return SimpleNamespace(
                 phi_stag=np.full(len(self._S0), 0.73),
                 phi_global=0.73,
@@ -8485,6 +8489,7 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
     # 2. Key write in _remelt_aragog with non-unity melt fraction (0.73)
     config = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
     config.interior_energetics.module = 'aragog'
+    config.interior_energetics.melt_viscosity = 'mgsio3'
     config.planet.temperature_mode = 'isothermal'
     config.planet.tsurf_init = 3850.0
 
@@ -8557,6 +8562,8 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
     for name, value in (('phi', 0.73), ('visc', 1.0), ('density', 4000.0), ('mass', 1e22)):
         np.testing.assert_array_equal(getattr(interior_o, name), np.full(80, value))
     np.testing.assert_array_equal(interior_o.temp, np.full(80, 3800.0))
+    # The melt viscosity of the impact step reads the phase temperature of the molten state.
+    np.testing.assert_array_equal(interior_o.temp_melt, solver._S0 - 150.0)
     np.testing.assert_array_equal(interior_o.radius, np.linspace(3.4e6, 6.3e6, 81))
     np.testing.assert_array_equal(interior_o.pres, np.linspace(1.4e11, 1e5, 80))
 

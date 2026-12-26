@@ -194,6 +194,7 @@ def _aragog_interior(
         rho_melt_b=rho_l,
         g_b=g_b,
         temp=np.full(_N_BASIC - 1, 2500.0),
+        temp_melt=None,
         pres=np.zeros(_N_BASIC - 1),
     )
 

@@ -12,7 +12,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from proteus.outgas.compaction import darcy_velocity
+from proteus.interior_energetics.common import Interior_t
+from proteus.outgas.compaction import BRANCH_FALLBACK, darcy_velocity
 from proteus.outgas.trapping import run_trapping
 from proteus.utils.constants import secs_per_year
 from proteus.utils.melt_viscosity import melt_viscosity
@@ -147,9 +148,10 @@ def test_a_cell_without_a_temperature_stops_the_step():
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', ['constant', 'mgsio3'])
 @pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf, 1.01])
 @pytest.mark.parametrize('layers', [False, True])
-def test_bad_previous_melt_fraction_cannot_change_the_reservoirs(layers, bad):
+def test_bad_previous_melt_fraction_cannot_change_the_reservoirs(layers, bad, law):
     """The mass that held the dissolved gas must be known before any transfer."""
     if layers:
         config, row, prev = _config(), _hf_row(_X_FREEZE), _hf_all()
@@ -157,20 +159,70 @@ def test_bad_previous_melt_fraction_cannot_change_the_reservoirs(layers, bad):
     else:
         config, row, prev = _drainage_config(), _front_row(), _front_all()
         interior = _aragog_interior(np.linspace(0.30, 1.0, _N_BASIC))
+    config.interior_energetics.melt_viscosity = law
     prev.loc[0, 'Phi_global'] = bad
     before = row.copy()
     with pytest.raises(RuntimeError, match='melt fraction'):
-        run_trapping(_law(config), row, prev, interior)
+        run_trapping(config, row, prev, interior)
     assert row == before
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', ['constant', 'mgsio3'])
 @pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf])
-def test_the_law_refuses_a_corrupt_layer_mass_before_drainage(bad):
-    """A supplied node mass must be finite and positive even when density is available."""
-    row, interior = _hf_row(_X_FREEZE), _interior(_X_FREEZE)
+@pytest.mark.parametrize(
+    'where, name',
+    [
+        ('row', 'M_mantle'),
+        ('row', 'Phi_global'),
+        ('previous', 'M_mantle'),
+        ('previous', 'trap_Phi_ocean'),
+        ('node', 'mass'),
+        ('node', 'phi'),
+    ],
+)
+def test_a_bad_mass_or_melt_fraction_stops_the_layers_before_drainage(where, name, bad, law):
+    """A mass is finite and above 0 and a melt fraction lies in 0 to 1, in the 2 rows and at each
+    node, for each choice of the viscosity. The reservoirs keep their values."""
+    row, previous, interior = _hf_row(_X_FREEZE), _hf_all(), _interior(list(_X_FREEZE))
+    if where == 'node':
+        getattr(interior, name)[6] = bad
+    elif where == 'row':
+        row[name] = bad
+    else:
+        previous.loc[0, name] = bad
     before = row.copy()
-    interior.mass[6] = bad
-    with pytest.raises(RuntimeError, match='mass'):
-        run_trapping(_law(_config()), row, _hf_all(), interior)
+    config = _config()
+    config.interior_energetics.melt_viscosity = law
+    with pytest.raises(RuntimeError, match='mass|melt fraction'):
+        run_trapping(config, row, previous, interior)
     assert row == before
     assert interior.trap_record is None
+
+
+def test_an_interior_without_a_solve_takes_the_fallback_with_each_viscosity():
+    """The first solve after a resume can be skipped. The interior then has zero masses and no
+    phase densities, so the step traps at the partition coefficients alone, as documented."""
+    rows = []
+    for law in ('constant', 'mgsio3'):
+        config, row = _config(), _hf_row(_X_FREEZE)
+        config.interior_energetics.melt_viscosity = law
+        step = run_trapping(config, row, _hf_all(), Interior_t(_N + 1))
+        assert step.branch == BRANCH_FALLBACK
+        rows.append(row)
+    assert rows[0] == rows[1]
+    assert rows[0]['H2O_kg_solid'] > 0.0
+
+
+@pytest.mark.parametrize('law', ['constant', 'mgsio3'])
+def test_a_melt_fraction_1_rounding_error_above_1_is_molten(law):
+    """A mass-weighted mean of ones can exceed 1 by a rounding error, which is no fault."""
+    config = _config()
+    config.interior_energetics.melt_viscosity = law
+    rows = []
+    for phi in (1.0, 1.0 + 2.0**-52):
+        previous = _hf_all()
+        previous.loc[0, 'Phi_global'] = phi
+        rows.append(_hf_row(_X_FREEZE))
+        run_trapping(config, rows[-1], previous, _interior(_X_FREEZE))
+    assert rows[1]['H2O_kg_solid'] == pytest.approx(rows[0]['H2O_kg_solid'], rel=1e-12)

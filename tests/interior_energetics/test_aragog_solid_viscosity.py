@@ -47,7 +47,7 @@ def test_stored_profiles_give_trapping_the_blended_viscosity():
     snapshot."""
     out = _output()
     interior = SimpleNamespace()
-    AragogRunner._store_profiles(interior, out)
+    AragogRunner._store_profiles(interior, out, None)
 
     np.testing.assert_array_equal(interior.visc, out.visc_stag)
     assert not hasattr(interior, 'visc_solid') and not hasattr(interior, 'visc_solid_b')

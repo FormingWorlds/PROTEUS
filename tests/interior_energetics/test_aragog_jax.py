@@ -317,7 +317,7 @@ def test_extract_output_mass_closure(tmp_path):
     with patch('aragog.jax.phase.evaluate_phase', return_value=fake_props):
         out = runner._extract_output(result, {'F_atm': 1e5}, interior_o)
 
-    config.interior_energetics.melt_viscosity = 'mgsio3'
+    config.interior_energetics.melt_viscosity = 'another_law'  # any choice but the constant
     fake_props.temperature = np.linspace(3990.0, 3010.0, n_stag)
     with patch('aragog.jax.phase.evaluate_phase', return_value=fake_props):
         runner._extract_output(result, {'F_atm': 1e5}, interior_o)
