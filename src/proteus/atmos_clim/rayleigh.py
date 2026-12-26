@@ -139,13 +139,16 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
 
     rayleigh = spectrum.Rayleigh
     if gases.size == 1:  # AGNI stores the coefficients of a file with 1 gas without a gas index
-        table, where, new = 'rayleigh_coeff', dark, new[:, 0]
+        name, where, new = 'rayleigh_coeff', (), new[:, 0]
     elif np.array_equal(gases, np.asarray(rayleigh.index_rayleigh)[: gases.size]):
-        table, where, new = 'rayleigh_coeff_gas', (slice(gases.size), dark), new.T
+        name, where = 'rayleigh_coeff_gas', (slice(gases.size),)
     else:
         raise RuntimeError(f'The gases of {spectral_file} are not those that AGNI uses')
-    np.asarray(getattr(rayleigh, table))[where] = new
-    if not np.array_equal(np.asarray(getattr(rayleigh, table))[where], new):
+    # numpy only gets a copy of these arrays, so the Julia array itself takes the values.
+    table = getattr(rayleigh, name)
+    for band, value in zip(dark.tolist(), new):
+        table[(*where, band)] = value
+    if not np.array_equal(np.asarray(getattr(rayleigh, name))[(*where, dark)].T, new):
         raise RuntimeError('SOCRATES did not take the new Rayleigh coefficients')
     log.info(
         'Rayleigh coefficients of %d bands without stellar flux: Planck weights at %.0f K',
