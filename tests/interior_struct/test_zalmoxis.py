@@ -5902,3 +5902,121 @@ def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(modul
     assert isinstance(hf_row['T_magma'], float)
     # Edge case: the structure array itself is left as it was.
     assert temperature[-2] == pytest.approx(2950.0, rel=1e-15)
+
+
+# Rows at 15.336 and 15.474 Myr of a GJ 9827 d run (CALLIOPE, Sossi et al. 2023 water law): the
+# structure solve at the second row reads the water that the first row dissolved.
+_LATE_MUSH = {
+    'M_mantle': 1.3691234576135883e25,
+    'H2O_kg_liquid': 1.196668775412932e21,
+    '_Phi_global_prev': 9.522589197245203e-4,
+    'Phi_global': 2.6897989245644514e-4,
+}
+_LATE_MUSH_P_H2O = 30682.44912746571  # bar
+
+
+def _paleos_profile(row):
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+
+    return build_volatile_profile(row, 'PALEOS:MgSiO3')
+
+
+@pytest.mark.physics_invariant
+def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freezes():
+    """At the end of the mush the melt fraction falls 3.5 times in one step, and the water
+    fraction stays at the solubility of the outgassing solve that dissolved it.
+
+    The reference is 524 ppm (p / bar)^0.5 for peridotite melt (Sossi et al. 2023,
+    https://doi.org/10.1016/j.epsl.2022.117894), 0.0918 here. Dividing by the melt of the
+    new row gives 0.325.
+    """
+    w = _paleos_profile(_LATE_MUSH).w_liquid['PALEOS:H2O']
+
+    assert w == pytest.approx(524e-6 * _LATE_MUSH_P_H2O**0.5, rel=1e-3)
+    wrong = _LATE_MUSH['H2O_kg_liquid'] / (_LATE_MUSH['Phi_global'] * _LATE_MUSH['M_mantle'])
+    assert wrong > 3.5 * w
+    # Edge case: a mantle without melt holds no dissolved water.
+    solid = _paleos_profile(_LATE_MUSH | {'Phi_global': 0.0})
+    assert solid.w_liquid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
+
+
+@pytest.mark.physics_invariant
+def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
+    """For all melt fractions of the row and of the row before, melt + solid + the water that
+    left the melt as it froze = the inventory. The solid never holds more than its water
+    fraction, and the melt only when rock melted into it; an absent phase holds nothing."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    m_mantle, fraction = 4.0e24, st.floats(0.0, 1.0)
+
+    @hypothesis.settings(max_examples=300, deadline=None)
+    @hypothesis.given(fraction, fraction, st.floats(1e-6, 0.4), st.floats(1e-6, 0.4))
+    @hypothesis.example(0.0, 1.0, 0.1, 0.1)
+    @hypothesis.example(1.0, 0.0, 0.1, 0.1)
+    @hypothesis.example(0.5, 0.5, 0.1, 0.1)
+    @hypothesis.example(1.0 - 2**-53, 1.0, 0.1, 0.4)
+    @hypothesis.example(2.2e-311, 0.0, 1e-6, 0.25)
+    @hypothesis.example(0.6, 1e-12, 0.15, 0.12)
+    @hypothesis.example(0.6, 0.3, 0.1, 0.2)
+    @hypothesis.example(0.1, 0.5, 0.15, 0.0)
+    @hypothesis.example(1.0 - 2**-53, 1.0, 0.0, 0.4)
+    @hypothesis.example(5e-324, 0.5, 0.375, 0.25)
+    def _check(phi_prev, phi_now, w_melt, w_rock):
+        m_melt, m_rock = phi_prev * m_mantle * w_melt, (1.0 - phi_prev) * m_mantle * w_rock
+        row = {'M_mantle': m_mantle, '_Phi_global_prev': phi_prev, 'Phi_global': phi_now}
+        profile = _paleos_profile(row | {'H2O_kg_liquid': m_melt, 'H2O_kg_solid': m_rock})
+        w_liquid, w_solid = profile.w_liquid['PALEOS:H2O'], profile.w_solid['PALEOS:H2O']
+        in_melt, in_rock = w_liquid * phi_now * m_mantle, w_solid * (1.0 - phi_now) * m_mantle
+
+        froze = m_melt * (1.0 - phi_now / phi_prev) if phi_now < phi_prev else 0.0  # kg
+        assert in_melt + in_rock + froze == pytest.approx(m_melt + m_rock, rel=1e-9, abs=1e-9)
+        assert 0.0 <= w_solid <= w_rock * (1 + 1e-9)
+        limit = w_melt if phi_now <= phi_prev else max(w_melt, w_rock)
+        assert 0.0 <= w_liquid <= limit * (1 + 1e-9)
+        if phi_prev <= phi_now < 1.0:
+            assert w_solid == pytest.approx(w_rock, rel=1e-9)
+        if phi_now < phi_prev:  # freezing alone moves no water into the solid
+            assert in_rock == pytest.approx(m_rock, rel=1e-9)
+            if phi_now > 0.0 and m_melt > 1e-200:
+                assert w_liquid == pytest.approx(w_melt, rel=1e-9)
+        if phi_now == 0.0:
+            assert w_liquid == pytest.approx(0.0, abs=1e-30)
+        if phi_now >= 1.0:
+            assert w_solid == pytest.approx(0.0, abs=1e-30)
+
+    _check()
+
+
+@pytest.mark.physics_invariant
+def test_volatile_profile_of_a_row_without_a_row_before():
+    """A row without the melt fraction of the row before, or with an equal one, divides by the
+    phase masses of the row to the last bit; round-off below 0 or above 1 is a solid or a molten
+    mantle."""
+    row = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 6.1e22, 'H2O_kg_solid': 4e22, 'Phi_global': 0.4}
+    for phi in (0.27, 0.4):
+        for extra in ({}, {'_Phi_global_prev': phi}):
+            profile = _paleos_profile(row | {'Phi_global': phi} | extra)
+            assert profile.w_liquid['PALEOS:H2O'] == 6.1e22 / (phi * 4.0e24)
+            assert profile.w_solid['PALEOS:H2O'] == 4e22 / ((1.0 - phi) * 4.0e24)
+    molten = _paleos_profile(row | {'_Phi_global_prev': 1.0 + 1e-9})
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
+    solid = _paleos_profile(row | {'_Phi_global_prev': -1e-9})
+    assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
+    # The same round-off in the melt fraction of the row itself; no rock melts in either case.
+    molten = _paleos_profile(row | {'Phi_global': 1.0 + 1e-9, '_Phi_global_prev': 1.0})
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
+    solid = _paleos_profile(row | {'Phi_global': -1e-9, '_Phi_global_prev': 0.0})
+    assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('key', ['Phi_global', '_Phi_global_prev'])
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), float('-inf')])
+def test_volatile_profile_refuses_a_melt_fraction_that_is_not_finite(key, bad):
+    """A mantle with a mass and no finite melt fraction stops the solve, also when the row holds
+    the phase masses of the interior."""
+    row = _LATE_MUSH | {'M_mantle_liquid': 1.0e22, 'M_mantle_solid': 1.3e25}
+    # The phase masses alone would give 1.197e21 / 1.0e22 = 0.12.
+    assert _paleos_profile(row).w_liquid['PALEOS:H2O'] == pytest.approx(0.0918, rel=1e-3)
+    with pytest.raises(ValueError, match='melt fraction'):
+        _paleos_profile(row | {key: bad})
