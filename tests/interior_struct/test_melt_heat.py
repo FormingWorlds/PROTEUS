@@ -16,7 +16,6 @@ from unittest.mock import MagicMock
 import attrs
 import numpy as np
 import pytest
-from zalmoxis.invariants import StructureInvariantError
 
 from proteus.config._struct import Zalmoxis
 from proteus.interior_energetics import common, wrapper
@@ -43,6 +42,8 @@ from tests.interior_struct.test_table_options import (
     _resume_after,
 )
 from tests.interior_struct.test_zalmoxis import _generate_tables_stubbed, _seed_tables
+
+StructureInvariantError = pytest.importorskip('zalmoxis.invariants').StructureInvariantError
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 

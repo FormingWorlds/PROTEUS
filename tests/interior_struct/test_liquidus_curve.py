@@ -134,8 +134,9 @@ def test_a_new_run_with_the_other_curve_builds_new_tables(tmp_path, monkeypatch)
     of the same curve are."""
     built = []
     for curve in ('flat', 'exact', 'exact', 'flat'):
-        _, bounds, *_ = _tables(tmp_path, monkeypatch, curve, resume=False)
+        found, bounds, *_ = _tables(tmp_path, monkeypatch, curve, resume=False)
         built.append(bounds.call_count)
+        assert opts.table_value(LIQUIDUS_CURVE, found['eos_dir']) == curve
     assert built == [1, 1, 0, 1]
 
 
@@ -276,12 +277,14 @@ def test_a_resume_without_tables_reads_the_run_record(tmp_path, line, expected):
 
 
 def test_a_broken_run_record_stops_the_resume(tmp_path):
-    """An unknown curve in ``init_coupler.toml`` stops the resume with the file and the value."""
+    """An unknown curve in ``init_coupler.toml`` stops the resume with the file and the value,
+    before the process takes a curve."""
     text = 'interior_struct.zalmoxis.liquidus_curve = "Exact"'
     (tmp_path / 'init_coupler.toml').write_text(text)
     match = "liquidus_curve is unknown: .*init_coupler.toml holds 'Exact'"
     with pytest.raises(RuntimeError, match=match):
-        _run_curve(_config('flat'), tmp_path)
+        _run_curve(_config('exact'), tmp_path)
+    assert opts.selected_value(LIQUIDUS_CURVE) == 'flat'
 
 
 def test_an_exact_curve_needs_a_zalmoxis_that_writes_it(tmp_path, monkeypatch):
