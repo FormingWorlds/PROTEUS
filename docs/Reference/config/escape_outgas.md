@@ -299,7 +299,7 @@ Cross-field constraints enforced when the config file loads:
 - ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled.
 - The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds, and applies unfractionated escape; it handles front trapping but not the layer scheme.
 - prevent_desaturation holds nothing unless atmodeller forms condensates.
-- BOREAS and energy-limited ZEPHYRUS (scheme "el") require the MORS Spada tracks. For a star without XUV data, the default ZEPHYRUS dispatcher warns that there is no XUV-driven loss. Boil-off and Jeans escape can still occur.
+- BOREAS and energy-limited ZEPHYRUS (scheme "el") require the MORS Spada tracks. For a star without XUV data, the default ZEPHYRUS dispatcher warns that there is no XUV-driven loss. Boil-off and Jeans escape can still occur. With star.module = "none", select a stellar model before the first stellar update.
 - The front and layer trapping schemes read the profiles the Aragog interior exports.
 - Dummy escape requires a non-negative escape rate.
 - Check the escape reservoir against the escape model.

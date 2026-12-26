@@ -30,6 +30,7 @@ def spada_zephyrus(instance, attribute, value):
     """BOREAS and energy-limited ZEPHYRUS (scheme "el") require the MORS Spada tracks.
     For a star without XUV data, the default ZEPHYRUS dispatcher warns that
     there is no XUV-driven loss. Boil-off and Jeans escape can still occur.
+    With star.module = "none", select a stellar model before the first stellar update.
     """
     escape = instance.escape.module
     if escape not in ('zephyrus', 'boreas'):
@@ -44,16 +45,27 @@ def spada_zephyrus(instance, attribute, value):
         source += f' with star.mors.tracks = "{tracks}"'
 
     if instance.escape.uses_dispatcher:
-        log.warning(
-            'With %s, F_xuv is 0 W m-2. The ZEPHYRUS dispatcher gives no XUV-driven loss.',
-            source,
-        )
+        if module is None:
+            log.warning(
+                'With %s, the initial F_xuv is 0 W m-2 and there is no XUV-driven loss. '
+                'Set star.module to "dummy" or "mors" before the first stellar update.',
+                source,
+            )
+        else:
+            log.warning(
+                'With %s, F_xuv is 0 W m-2. The ZEPHYRUS dispatcher gives no XUV-driven loss.',
+                source,
+            )
         return
 
+    mode = f'escape.module = "{escape}"'
+    remedy = 'Set star.module = "mors" and star.mors.tracks = "spada"'
+    if escape == 'zephyrus':
+        mode += ' with escape.zephyrus.scheme = "el"'
+        remedy += ', set escape.zephyrus.scheme = "dispatcher" for thermal escape'
     raise ValueError(
-        f'escape.module = "{escape}" requires XUV flux, which {source} does not supply. '
-        'Set star.module = "mors" and star.mors.tracks = "spada", '
-        'or set escape.module = "none" to disable escape.'
+        f'{mode} requires XUV flux, which {source} does not supply. '
+        f'{remedy}, or set escape.module = "none" to disable escape.'
     )
 
 

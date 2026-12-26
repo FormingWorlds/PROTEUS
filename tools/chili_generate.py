@@ -20,10 +20,10 @@ Cases
   alpha (protocol Table 4), derived from the Earth base with the
   TRAPPIST star and orbit deltas, the protocol's redox state and stop
   rule, and ``RUN_SETTINGS``. Escape is disabled in these cases:
-  ZEPHYRUS pairs only with the Spada evolution tracks, and a 0.09 M_sun
-  star needs the Baraffe tracks, so the escape treatment for the
-  TRAPPIST cases awaits a protocol decision. The configs are generated
-  for completeness; their runs are validated separately.
+  the protocol uses energy-limited ZEPHYRUS (scheme "el"), which needs
+  XUV flux from the Spada tracks. The 0.09 M_sun star uses Baraffe
+  tracks, which provide no XUV flux. The escape treatment for these
+  cases awaits a protocol decision.
 
 Usage
 -----
@@ -69,8 +69,6 @@ CASE_DELTAS: dict[str, dict] = {
         'base': 'tutorial_earth.toml',
         'set': {
             'params.out.path': 'chili_tr1b',
-            # ZEPHYRUS requires the Spada tracks; escape for the
-            # TRAPPIST cases awaits a protocol decision.
             'escape.module': 'none',
             'star.mass': 0.0898,
             'star.age_ini': 0.05,
@@ -85,8 +83,6 @@ CASE_DELTAS: dict[str, dict] = {
         'base': 'tutorial_earth.toml',
         'set': {
             'params.out.path': 'chili_tr1e',
-            # ZEPHYRUS requires the Spada tracks; escape for the
-            # TRAPPIST cases awaits a protocol decision.
             'escape.module': 'none',
             'star.mass': 0.0898,
             'star.age_ini': 0.05,
@@ -101,8 +97,6 @@ CASE_DELTAS: dict[str, dict] = {
         'base': 'tutorial_earth.toml',
         'set': {
             'params.out.path': 'chili_tr1a',
-            # ZEPHYRUS requires the Spada tracks; escape for the
-            # TRAPPIST cases awaits a protocol decision.
             'escape.module': 'none',
             'star.mass': 0.0898,
             'star.age_ini': 1.00,

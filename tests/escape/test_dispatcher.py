@@ -747,7 +747,7 @@ def test_the_flags_of_real_dispatches_have_bits(caplog):
 
     from proteus.escape.dispatcher import FLAG_UNKNOWN_BIT
 
-    rows = [_row(), _row(F_xuv=1.0e3), _mars_row(), _mars_row(H2_vmr=0.0, CO2_vmr=1.0)]
+    rows = [_row(), _row(F_xuv=1.0e3), _mars_row(), _mars_row(H2=0.0, CO2=1.0)]
     assert rows[-1]['CO2_vmr'] == 1 and rows[-1]['H2_vmr'] == 0
     seen = 0
     for row in rows:

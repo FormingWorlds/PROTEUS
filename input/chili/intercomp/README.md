@@ -20,10 +20,11 @@ of the runs on the CHILI docs page (PROTEUS d0c7f080), where the PROTEUS
 default takes it against the mixture on the Blake-Kozeny-Carman and
 Rumpf-Gupte regimes. The TRAPPIST-1 cases (`tr1b`, `tr1e`, `tr1a`)
 derive from the Earth base with the protocol's star and orbit settings;
-the escape module is off there (`escape.module = "none"`) because
-ZEPHYRUS pairs only with the Spada evolution tracks while a 0.09 M_sun
-star needs Baraffe, and the escape treatment for those cases awaits a
-protocol decision. The `*.grid.toml` files are `proteus grid` specs
+the escape module is off there (`escape.module = "none"`).
+The protocol uses energy-limited ZEPHYRUS (`scheme = "el"`), which needs
+XUV flux from the Spada tracks. The 0.09 M_sun star uses Baraffe tracks,
+which provide no XUV flux. The escape treatment for these cases awaits
+a protocol decision. The `*.grid.toml` files are `proteus grid` specs
 sweeping the protocol H and C inventories.
 
 The submitted CHILI runs omitted the gas continuum, but the generated cases include it.
