@@ -2548,6 +2548,28 @@ def test_the_solver_is_pointed_at_the_current_tables_before_each_solve(tmp_path)
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('const', [True, False])
+def test_const_properties_use_no_table_in_the_solve_or_the_start_check(const, tmp_path):
+    """The JAX right-hand side and the PALEOS start check read tables that a run with
+    constant properties does not have, so both are left out there and only there."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = _jax_factory_config()
+    config.interior_energetics.const_properties = const
+    solver = MagicMock()
+    interior_o = SimpleNamespace(aragog_solver=solver, _spider_eos_dir=str(tmp_path))
+    module = 'proteus.interior_energetics.aragog.'
+    with (
+        patch(module + '_cached_entropy_eos_jax', side_effect=OSError('table read')) as jax_eos,
+        patch(module + 'generates_paleos_tables', return_value=False) as start_check,
+    ):
+        AragogRunner._maybe_install_jax_cvode_factory(config, interior_o)
+        AragogRunner._verify_entropy_ic(config, interior_o, str(tmp_path))
+    assert jax_eos.call_count == start_check.call_count == (0 if const else 1)
+    assert solver.set_jax_cvode_factory.called is (not const)
+
+
+@pytest.mark.unit
 def test_a_failed_factory_install_leaves_no_factory_behind(monkeypatch):
     """A failed install must not leave a previous factory in charge.
 
