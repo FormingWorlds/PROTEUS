@@ -38,7 +38,7 @@ _POSITIVE = (
 def test_vulcan_positive_options_refuse_zero_and_negative(name):
     """A tolerance, timestep, number of updates or particle radius of zero or below is
     refused, and a small positive value is kept unchanged."""
-    assert getattr(Vulcan(**{name: 1e-30}), name) == pytest.approx(1e-30, rel=1e-12)
+    assert getattr(Vulcan(**{name: 1e-30}), name) == pytest.approx(1e-30, rel=1e-12, abs=0)
     for bad in (0, -1e-30):
         with pytest.raises(ValueError, match=name):
             Vulcan(**{name: bad})

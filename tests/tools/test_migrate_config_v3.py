@@ -275,6 +275,22 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert mig.drop_retired(doc) == []  # nothing left to remove
 
 
+@pytest.mark.parametrize('path', mig.RETIRED)
+def test_each_retired_key_alone_is_refused_and_then_removed(tmp_path, path):
+    """The loader names the key it refuses in a file of the current version; without it, it loads."""
+    doc = tomlkit.parse('config_version = "3.4"\n' + _SOLID)
+    mig.drop_retired(doc)
+    *parents, key = path.split('.')
+    mig._table(doc, parents)[key] = 2.0
+    src = _write(tmp_path, tomlkit.dumps(doc))
+    with pytest.raises(Exception, match=key):
+        read_config_object(src)
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    assert key not in out.read_text()
+    assert read_config_object(out).atmos_chem.vulcan.st_factor == pytest.approx(0.4, rel=1e-12)
+
+
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
 @pytest.mark.parametrize(
     'source', [None, 'user_constant', 'from_O_budget', 'from_mantle_redox']
