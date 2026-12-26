@@ -1227,7 +1227,7 @@ def GetHelpfileKeys():
         'lid_T_node',       # top basic node of the Aragog mesh [K]
         'lid_F_open',       # start flux of the open part 1 - w, per open area [W m-2]
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
-        'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode [W m-2]
+        'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode and with surface_flux_law = 'follow' [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_slope_guard',  # slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant [1]
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
@@ -1244,7 +1244,7 @@ def GetHelpfileKeys():
         'U_grav_undiff',    # gravitational binding energy (undifferentiated) [J]
 
         # Planet energy fluxes
-        'F_int',            # flux from top of interior [W m-2]
+        'F_int',            # flux from top of interior, the mean over the step with surface_flux_law = 'follow' [W m-2]
         'F_atm',            # flux from top of atmosphere [W m-2]
         'F_atm_slope',      # change of F_atm per kelvin of T_magma, for surface_flux_law = 'follow'; 0 with the held flux [W m-2 K-1]
         'F_atm_T_magma',    # T_magma of the atmosphere solve that gave F_atm and F_atm_slope; 0 with the held flux [K]

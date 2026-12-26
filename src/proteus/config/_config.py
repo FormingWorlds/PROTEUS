@@ -827,8 +827,8 @@ def lid_requires_the_skin_atmosphere(instance, attribute, value):
 
 
 def surface_flux_law_needs_aragog_and_agni(instance, attribute, value):
-    """``surface_flux_law = 'follow'`` needs the CVODE solver of Aragog, a surface without a lid
-    whose flux the atmosphere sets, and the slope of an AGNI column that is solved with a skin."""
+    """``surface_flux_law = 'follow'`` needs Aragog with CVODE, EOS tables and no mush-base lid,
+    an AGNI atmosphere over a skin that is not from saturation, and ``prevent_warming`` off."""
     ie, atm = instance.interior_energetics, instance.atmos_clim
     if ie.surface_flux_law == 'held':
         return

@@ -1380,7 +1380,7 @@
     {
       "name": "lid_F_diff",
       "unit": "W m-2",
-      "description": "F_int of the step minus the F_atm it started from; 0 in grey_body mode",
+      "description": "F_int of the step minus the F_atm it started from; 0 in grey_body mode and with surface_flux_law = 'follow'",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [
@@ -1654,7 +1654,7 @@
     {
       "name": "F_int",
       "unit": "W m-2",
-      "description": "flux from top of interior",
+      "description": "flux from top of interior, the mean over the step with surface_flux_law = 'follow'",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -1744,7 +1744,7 @@
       ],
       "consumers": [
         "atmos_clim",
-        "interior_energetics"
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -1761,9 +1761,7 @@
         }
       ],
       "consumers": [
-        "atmos_clim",
-        "interior_energetics",
-        "utils"
+        "atmos_clim"
       ],
       "consumers_possible": []
     },

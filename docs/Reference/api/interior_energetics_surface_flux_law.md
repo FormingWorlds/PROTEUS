@@ -1,9 +1,9 @@
 # `proteus.interior_energetics.surface_flux_law`
 
-These functions give Aragog a heat loss that follows the temperature of its surface during a step, and check the heat that the row books.
+These functions prepare Aragog for a heat loss that follows the magma temperature during a step, and check the result.
 
-- `start_flux_law` sets the flux, its slope and the reference temperature before a step.
-- `check_step_heat` compares the booked mean heat loss with the sum over the internal steps of the solver, and stops the run when they differ.
+- `start_flux_law` gives the solver the slope and the reference temperature of the row, and limits the change of the surface temperature in the step to 100 K. With the held flux, and before the first atmosphere solve, it changes nothing.
+- `check_step_heat` computes the mean heat loss of the step a second time, from the internal steps of the solver. When it differs from the booked one, `StepHeatError` stops the run.
 
 For how this part works, see [Heat loss of the mantle during a step](../../Explanations/surface_heat_loss.md).
 

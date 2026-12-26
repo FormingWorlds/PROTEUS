@@ -4,7 +4,9 @@ These functions say how much the net flux of an atmosphere column changes when t
 
 - `solved_flux_slope` gives the slope of a row after the AGNI solve. The row stores it as `F_atm_slope`.
 - `black_body_slope` gives the slope of a surface without gas, in series with the surface layer.
-- `first_heat_loss` gives the heat loss at the start of the next step. The time step control reads it.
+- `flux_law` gives the slope and the reference temperature of a row, also of a row that was written with the held flux.
+- `follows_surface` says if a row holds such a law.
+- `first_heat_loss` moves `F_atm` along the slope to the `T_magma` of the row. The top-cell drain cap of the time step reads it.
 
 For how this part works, see [Heat loss of the mantle during a step](../../Explanations/surface_heat_loss.md).
 
