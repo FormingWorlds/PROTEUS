@@ -196,6 +196,35 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     assert row == before
 
 
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_solve(tmp_path):
+    """Between a CALLIOPE solve and the next structure solve the melt fraction falls 4 times:
+    the water fraction of the structure stays at the peridotite law of Sossi et al. (2023),
+    524 ppm (p / bar)^0.5, https://doi.org/10.1016/j.epsl.2022.117894."""
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+    from proteus.outgas.wrapper import run_outgassing
+    from proteus.utils.constants import gas_list
+
+    config = _cold_start_config()
+    config.outgas.module, config.outgas.trap_mode = 'calliope', 'none'
+    config.outgas.h2_binodal = config.outgas.prevent_desaturation = False
+    config.interior_struct.zalmoxis.global_miscibility = False
+    hf_row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
+    hf_row |= _surface_pressure_hf_row() | {'Phi_global': 0.2}
+    run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
+    law = 524e-6 * hf_row['H2O_bar'] ** 0.5
+
+    def water_fraction(phi):
+        row = hf_row | {'_Phi_global_prev': 0.2, 'Phi_global': phi}
+        return build_volatile_profile(row, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
+
+    for phi in (0.2, 0.05, 1e-6):
+        assert water_fraction(phi) == pytest.approx(law, rel=1e-9)
+    # Error contract: more melt than at the solve dilutes the water below the law.
+    assert water_fraction(0.8) == pytest.approx(law / 4, rel=1e-9)
+
+
 def test_oxygen_budget_out_of_range_stops_after_one_solve(monkeypatch, tmp_path):
     """No offset at 1800 K holds 1e27 kg of O: the error names the budget and the nearest
     offset, the status is 27, the solve is not repeated and the row stays as it was."""

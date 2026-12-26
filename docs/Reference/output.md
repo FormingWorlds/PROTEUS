@@ -251,10 +251,12 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `tau_atm_surface` | `1` | optical depth at surface, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_Ra_max` | `1` | maximum Rayleigh number across levels | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_t_conv_over_t_rad` | `1` | convective vs radiative timescale ratio | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim |
+| `interior_converged` | `1` | interior solve outcome: +1 solved, -1 failed: the old state is kept (a skipped step) or, in the boundary interior, the step ends early, 0 no record | `interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`utils/solve_outcomes.py` | always; interior_energetics.module = "boundary" | utils |
+| `struct_converged` | `1` | outcome of the structure updates: +1 solved, -1 or -2 for 1 or 2 failures with the old structure kept, 0 no update, a rejected radius increase or no record | `interior_energetics/wrapper.py`<br>`utils/solve_outcomes.py` | always | interior_energetics, utils |
+| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim, utils |
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim |
-| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics, utils |
+| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics |
 | `F_tidal` | `W m-2` | tidal power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
 | `F_radio` | `W m-2` | radiogenic power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_cmb` | `W m-2` | heat flux at the CMB (signed, +out-of-core) | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
@@ -959,6 +961,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `outgas_called` | `1` | 1 if an outgassing solve ran in the step, else 0 | `outgas/atmodeller.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller" | outgas |
+| `outgas_converged` | `1` | outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/wrapper.py`<br>`utils/solve_outcomes.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope" | utils |
 
 ### Lid seal
 
@@ -1355,6 +1358,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
+- `src/proteus/utils/solve_outcomes.py::failed_times`: `dynamic key column`
 <!-- END GENERATED: helpfile-matrix -->
 
 ### Accretion mode columns (when `temperature_mode = 'accretion'`)

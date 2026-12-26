@@ -3461,6 +3461,72 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
     assert any('Maximum attempts' in rec.message for rec in caplog.records)
 
 
+def _clocked_solver(step_seconds, converging_attempt, calls):
+    """Stand-in for `solve_energy_b` with the 2 stops of AGNI's step loop, in its order: the
+    time limit, then the step limit. ``step_seconds(step)`` is the time [s] that a step takes.
+    Attempt ``converging_attempt`` converges at step 60, the others do not."""
+
+    def _solve(_atmos, max_steps, max_runtime, **_kwargs):
+        runtime = step = 0
+        while True:
+            step += 1
+            if runtime > max_runtime:
+                stop = 'time'
+            elif step > max_steps:
+                stop = 'steps'
+            elif step == 60 and len(calls) + 1 == converging_attempt:
+                stop = 'converged'
+            else:
+                runtime += step_seconds(step)
+                continue
+            calls.append((stop, step, max_runtime))
+            return stop == 'converged'
+
+    return _solve
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'loops_total, configured, max_steps',
+    [(0, 437, 200), (1, 70, 200), (2, 437, 200), (3, 437, 437), (5, 70, 70)],
+)
+@pytest.mark.parametrize('converging_attempt', [1, 3, None])
+def test_solve_energy_result_does_not_depend_on_the_clock(
+    monkeypatch, converging_attempt, loops_total, configured, max_steps
+):
+    """A solve ends on the same step for the same reason on a clock that stands still, on one
+    that jumps past every finite limit, and on a slow machine with 31 s per step. An attempt
+    that does not converge ends on the step limit, 200 steps in the first 3 loops and the
+    configured number after them, and the next one starts, up to 3. No attempt gets a time
+    limit."""
+    config = _make_solve_energy_config()
+    config.atmos_clim.agni.max_steps = configured
+    expected = [('steps', max_steps + 1, np.inf)] * 3
+    if converging_attempt:
+        expected[converging_attempt - 1 :] = [('converged', 60, np.inf)]
+    clocks = {
+        'still': lambda step: 0.0,
+        'jump': lambda step: np.inf if step == 3 else 0.0,
+        'slow': lambda step: 31.0,
+    }
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+    ends = {}
+    for name, clock in clocks.items():
+        ends[name] = []
+        solver = SimpleNamespace(
+            solve_energy_b=_clocked_solver(clock, converging_attempt, ends[name])
+        )
+        monkeypatch.setattr(
+            agni_mod, 'jl', SimpleNamespace(AGNI=SimpleNamespace(solver=solver))
+        )
+        _, success = agni_mod._solve_energy(
+            _make_run_agni_atmos(), loops_total, {'output': '/tmp'}, config
+        )
+        assert success is (converging_attempt is not None)
+
+    assert ends == dict.fromkeys(clocks, expected)
+
+
 @pytest.mark.parametrize('broyden', [True, False])
 def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyden):
     """`atmos_clim.agni.broyden` reaches the first `solve_energy_b` call,

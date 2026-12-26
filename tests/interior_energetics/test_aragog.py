@@ -898,7 +898,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     )
     assert solid.rheology.enabled and jax_params.rheology.enabled
     # Set from a builder constant, or left at the Aragog default (PROTEUS has no such field).
-    assert (jax_params.bottom_up_grav_sep, jax_params.phase_smoothing_width) == (True, 0.01)
+    assert jax_params.phase_smoothing_width == pytest.approx(0.01, rel=1e-12)
     assert jax_params.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
     assert energy.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
     # A new PhaseParams argument or stored field fails here until it is handled above.
@@ -914,7 +914,10 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
-    handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    handled = compared | {'phase_smoothing_width', 'convective_threshold'}
+    if hasattr(jax_params, 'bottom_up_grav_sep'):  # only in some Aragog versions, on by default
+        assert jax_params.bottom_up_grav_sep == pytest.approx(1.0, rel=1e-12)
+        handled |= {'bottom_up_grav_sep'}
     if hasattr(energy, 'mlt_switch_width'):
         from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
 
@@ -4710,17 +4713,17 @@ def test_the_critical_rayleigh_setting_reaches_aragog(value, sent):
 def test_the_shell_settings_reach_the_aragog_core_budget():
     """The shell settings of the config pass through the wrapper's dict into the aragog
     budget's resolved shell, and the config refuses values aragog would reject."""
-    import attrs
     from aragog.core.module import build_core_module_budget
 
     from proteus.config._interior import AragogCoreModule
+    from proteus.interior_energetics.aragog_core import config_core_params
 
     cfg = AragogCoreModule(
         stratification=True, layer_base_fraction=0.55, layer_k_mix=3.0e6, layer_g_mix=2.0e-4
     )
-    params = attrs.asdict(cfg)
-    # The wrapper strips the first two, the aragog solver the last two, before the factory.
-    for key in ('f_ohm', 'flux_geometry', 'q_radio', 'ra_crit_cmb'):
+    params = config_core_params(cfg)
+    # the aragog solver strips these 2 before the factory
+    for key in ('q_radio', 'ra_crit_cmb'):
         params.pop(key)
     budget = build_core_module_budget(params, r_cmb=3.48e6, p_cmb_fallback=136e9)
     assert budget.shell.r_base == pytest.approx(0.55 * 3.48e6, rel=1e-12)

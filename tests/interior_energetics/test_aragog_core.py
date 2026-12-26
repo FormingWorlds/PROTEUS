@@ -219,15 +219,12 @@ GEOMETRY = [
 ]
 
 
-def _core_solver():
+def _core_solver(**settings):
     """A real core budget fitted to the first structure, frozen as the wrapper does."""
-    import attrs
-
     from proteus.config._interior import AragogCoreModule
+    from proteus.interior_energetics.aragog_core import config_core_params
 
-    params = attrs.asdict(AragogCoreModule())
-    for key in ('f_ohm', 'flux_geometry'):
-        params.pop(key)
+    params = config_core_params(AragogCoreModule(**settings))
     r_cmb, p_cmb, p_cen = GEOMETRY[0]
     params.update(m_core=M_CORE, p_cen=p_cen)
     solver = _RealSolver(
@@ -289,6 +286,120 @@ def _mass_mean(old, new, t_old, t_new, n=4000):
     rho = 0.5 * (np.asarray(old.density(r_old)) + np.asarray(new.density(r_new)))
     ratio = np.asarray(new.adiabat(r_new, t_new)) / np.asarray(old.adiabat(r_old, t_old))
     return float(np.mean(C_P * np.log(ratio) - ALPHA * dP / rho))
+
+
+def _parcel_entropy(profiles, t_cmb, exponent, shift, n=200):
+    """c_p (ln T - n ln(P + P_h)) [J kg-1 K-1] of ``n`` equal-mass parcels, from the temperature
+    and pressure of the profile at their radii."""
+    r = np.linspace(0.0, profiles.r_cmb, 20001)
+    mass = np.asarray(profiles.enclosed_mass(r))
+    r = np.interp((np.arange(n) + 0.5) / n * mass[-1], mass, r)
+    t, p = np.asarray(profiles.adiabat(r, t_cmb)), np.asarray(profiles.pressure(r))
+    return C_P * (np.log(t) - exponent * np.log(p + shift))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize(('exponent', 'shift'), [(0.37, 21e9), (0.25, 0.0)])
+def test_liquid_core_follows_the_pressure_law_at_a_structure_update(exponent, shift, caplog):
+    """The update keeps the specific entropy of each liquid parcel and T/(P + P_h)^n at the CMB."""
+    from proteus.interior_energetics.aragog_core import _carried_temperature
+
+    solver, interior = _core_solver(
+        adiabat_mode='power_law', adiabat_exponent=exponent, adiabat_pressure_shift=shift
+    )
+    t_old = 6500.0
+    with caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.aragog_core'):
+        old = _update(solver, interior, 1, t_old)
+    new, t_new = solver._core_module_budget, solver._T_core_init
+    p0, p1 = GEOMETRY[0][1], GEOMETRY[1][1]
+    expected = ((p1 + shift) / (p0 + shift)) ** exponent
+    if shift:
+        assert (p1 / p0) ** exponent != pytest.approx(expected, rel=1e-12)
+    assert t_new / t_old == pytest.approx(expected, rel=1e-12)
+    assert f'liquid T_core ratio {expected:.9f}' in caplog.text
+    assert f'all parcels {expected:.6f} to {expected:.6f}' in caplog.text
+    assert 'not the old one compressed' not in caplog.text
+    assert interior._core_struct_booked == pytest.approx(
+        new.heat_content(t_old * expected) - old.heat_content(t_old), rel=1e-12
+    )
+    back, _, _, frozen = _carried_temperature(new, old, t_new, M_CORE)
+    assert not frozen
+    assert back == pytest.approx(t_old, rel=1e-12)
+    entropy = _parcel_entropy(old.profiles, t_old, exponent, shift)
+    np.testing.assert_allclose(
+        _parcel_entropy(new.profiles, t_new, exponent, shift), entropy, rtol=0, atol=1e-8
+    )
+    # Without the update of the temperature every parcel loses entropy [J kg-1 K-1].
+    assert np.all(_parcel_entropy(new.profiles, t_old, exponent, shift) < entropy - 10)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_liquid_core_pressure_ratio(validation_plot):
+    """Check compression and expansion against constant T/(P + P_h)^n at fixed mass.
+
+    n = 0.37 and P_h = 21 GPa are the fit of Aragog to the liquid iron of Li et al. (2022),
+    https://doi.org/10.1029/2021JE007015.
+    """
+    from aragog.core import build_core_module_budget
+
+    from proteus.interior_energetics.aragog_core import _carried_temperature
+
+    shift, exponent = 21e9, 0.37
+    params = dict(
+        adiabat_mode='power_law', adiabat_pressure_shift=shift, adiabat_exponent=exponent
+    )
+    budgets = [
+        build_core_module_budget(params, r_cmb=r, p_cmb_fallback=p, m_core=M_CORE, p_cen=centre)
+        for r, p, centre in GEOMETRY
+    ]
+    pressure = np.array([p for _, p, _ in GEOMETRY])
+    p0, t0 = pressure[1], 6500.0
+    ratios = []
+    for budget in budgets:
+        temperature, _, _, frozen = _carried_temperature(budgets[1], budget, t0, M_CORE)
+        assert not frozen
+        ratios.append(temperature / t0)
+    expected = ((pressure + shift) / (p0 + shift)) ** exponent
+    np.testing.assert_allclose(ratios, expected, rtol=1e-12, atol=0)
+    assert np.all(np.abs((pressure[::2] / p0) ** exponent - expected[::2]) > 1e-3)
+
+    def figure():
+        """Compare CMB temperature ratios at the three measured pressures in GPa."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        p = np.linspace(pressure.min(), pressure.max())
+        ax.plot(p / 1e9, ((p + shift) / (p0 + shift)) ** exponent, label='Pressure law')
+        ax.plot(p / 1e9, (p / p0) ** exponent, '--', label='Without shift')
+        ax.plot(pressure / 1e9, ratios, 'o', mfc='none', label='Core update')
+        ax.set(xlabel='CMB pressure [GPa]', ylabel='CMB temperature ratio [1]')
+        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=3, frameon=False)
+        fig.tight_layout()
+        fig.canvas.draw()
+        for artist in (legend, ax.xaxis.label, ax.yaxis.label):
+            assert not artist.get_window_extent().overlaps(ax.get_window_extent())
+        return fig
+
+    validation_plot(figure, 'core_update_pressure_ratio')
+
+
+@pytest.mark.physics_invariant
+def test_pressure_law_keeps_the_entropy_of_fusion():
+    """The change in solid mass supplies the entropy above the liquid adiabat."""
+    from proteus.interior_energetics.aragog_core import _inner_core_mass
+
+    solver, interior = _core_solver(adiabat_mode='power_law', adiabat_pressure_shift=21e9)
+    t_old = solver._core_module_budget.t_onset - 150.0
+    old = _update(solver, interior, 1, t_old, heat=False)
+    new, t_new = solver._core_module_budget, solver._T_core_init
+    t_liquid = t_old * ((GEOMETRY[1][1] + 21e9) / (GEOMETRY[0][1] + 21e9)) ** 0.37
+    dm = _inner_core_mass(new, t_new) - _inner_core_mass(old, t_old)
+    assert abs(t_new - t_liquid) > 1e-6
+    assert t_new == pytest.approx(
+        t_liquid * np.exp(new.ds_fusion * dm / (M_CORE * new.profiles.c_p)), abs=1e-8
+    )
 
 
 @pytest.mark.unit

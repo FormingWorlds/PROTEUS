@@ -54,7 +54,24 @@ is read, with an error that names the parameter.
 the configuration with every parameter resolved, including all the defaults
 that were filled in for the options you did not set. This is the
 fully-expanded configuration the simulation actually used.
-Three escape settings are the exception: `escape.reservoir`, `escape.hill_clamp`, and `escape.zephyrus.tidal` stay `"none"` when the file leaves them unset, because their default follows the escape scheme. The same file records the escape module and scheme. With `escape.module = "zephyrus"` and `escape.zephyrus.scheme = "dispatcher"` they resolve to `pxuv`, no Hill clip, and the tidal factor. Under `el` they resolve to `outgas`, the Hill clip, and no tidal factor. Any other escape module uses `outgas` and the Hill clip, and has no tidal factor.
+A setting whose default comes from the run itself, such as `orbit.axial_period`,
+stays `"none"`.
+
+**Some defaults follow other settings.** When you leave one of these 7 settings unset, its value depends on the settings in the last column. `init_coupler.toml` records the value that the run used.
+
+| Setting | Value when unset | Follows |
+|---|---|---|
+| `escape.reservoir` | `"pxuv"` under the ZEPHYRUS dispatcher, else `"outgas"` | `escape.module`, `escape.zephyrus.scheme` |
+| `escape.hill_clamp` | `false` under the ZEPHYRUS dispatcher, else `true` | `escape.module`, `escape.zephyrus.scheme` |
+| `escape.zephyrus.tidal` | `true` for the scheme `"dispatcher"`, `false` for `"el"` | `escape.zephyrus.scheme` |
+| `accretion.remelt` | `"computed"` with Morrigan, else `"full"` | `accretion.module` |
+| `interior_energetics.aragog.lid_delta_on` | `solid_cond * surface_d / surface_k` | `interior_energetics.solid_cond`, `atmos_clim.surface_d`, `atmos_clim.surface_k` |
+| `outgas.lid_seal.delta_open` | `0.5 * delta_close` | `outgas.lid_seal.delta_close` |
+| `outgas.lid_seal.phi_open` | `phi_close + 0.05` | `outgas.lid_seal.phi_close` |
+
+The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. At the start of a run from a file with `"none"` for any of them, PROTEUS logs one warning with the values it takes. With a saturation skin, an unset `lid_delta_on` has no value, so the warning and the record leave it out.
+
+If you start a new run from a copy of `init_coupler.toml` and change a setting in the last column, remove the settings that follow it. Otherwise they keep the values of the earlier run, or PROTEUS refuses the file: `escape.reservoir = "pxuv"`, for example, needs the dispatcher.
 
 **Some parameters apply to just one module.** The `mors` stellar evolution
 module uses `star.mors.age_now`, which defaults to 4.567 Gyr. The `dummy`

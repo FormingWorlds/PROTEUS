@@ -36,7 +36,7 @@ config_version = "3.4"
         C_budget = 2.73e18           # [kg]
 
 [interior_struct.zalmoxis]
-    lowt_extension = true
+    lowt_extension = false
     update_interval = 0.0            # [yr]; 0 keeps the structure of the initial state
 
 [interior_energetics]

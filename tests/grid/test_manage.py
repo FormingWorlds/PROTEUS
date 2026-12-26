@@ -1459,6 +1459,32 @@ class TestGridFromConfig:
         assert '"planet.mass_tot"' in str(exc.value)
         assert old.read_text() == 'kept\n'
 
+    @pytest.mark.parametrize('mode_first', [True, False])
+    def test_a_grid_lists_the_core_temperature_law_in_any_order(
+        self, fake_proteus_dir, monkeypatch, mode_first
+    ):
+        """The mode of the core temperature law can come before or after its exponent and
+        pressure shift [Pa]; a grid that leaves the mode at 'exact' stops."""
+        section = 'interior_energetics.aragog.core_module.'
+        mode = {section + 'adiabat_mode': {'method': 'direct', 'values': ['power_law']}}
+        numbers = {
+            section + 'adiabat_pressure_shift': {'method': 'direct', 'values': [0.0, 7e9]},
+            section + 'adiabat_exponent': {'method': 'direct', 'values': [0.3]},
+        }
+        dimensions = {**mode, **numbers} if mode_first else {**numbers, **mode}
+        path = _valid_grid(fake_proteus_dir, monkeypatch, **dimensions)
+        grid_from_config(str(path), test_run=True, check_interval=0.0)
+        cores = [
+            read_config_object(file).interior_energetics.aragog.core_module
+            for file in (fake_proteus_dir / 'output/unit_grid/cfgs').glob('*.toml')
+        ]
+        assert {c.adiabat_pressure_shift for c in cores} == {0.0, 7e9}
+        assert all((c.adiabat_mode, c.adiabat_exponent) == ('power_law', 0.3) for c in cores)
+
+        path = _valid_grid(fake_proteus_dir, monkeypatch, **numbers)
+        with pytest.raises(ValueError, match="needs adiabat_mode = 'power_law'"):
+            grid_from_config(str(path), test_run=True, check_interval=0.0)
+
     @pytest.mark.parametrize(
         ('table', 'match'),
         [

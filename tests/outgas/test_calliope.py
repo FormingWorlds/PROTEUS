@@ -855,6 +855,7 @@ def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
     solve.assert_called_once()
     assert solve.call_args.kwargs['nguess'] == cfg.outgas.calliope.nguess
     assert row['P_surf'].hex() == first.hex()
+    assert row['outgas_converged'] == (-1 if fallback else 1)
     warn.assert_not_called()
 
 
@@ -923,6 +924,7 @@ def test_retry_reports_fallback():
     ):
         calc_surface_pressures({}, _cold_start_config(), row)
     assert row['P_surf'] == pytest.approx(85.25)
+    assert row['outgas_converged'] == -1
     assert solve.call_count == 2
     assert 'fallback' in warn.call_args.args[0]
     assert warn.call_args.args[1] == 1000

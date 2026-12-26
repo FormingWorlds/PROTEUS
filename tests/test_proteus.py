@@ -46,13 +46,15 @@ STALL_MAX_CONFIGURED = 41
 
 
 def _record_matching_separation_laws(config, output, buoyancy='mixture'):
-    """Give a mock config the 'mixture' separation laws, the rheology and the lid off, and its run
-    directory an init_coupler.toml that records ``buoyancy``; return the text of that record."""
+    """Give a mock config the 'mixture' separation laws, the 'exact' core law, the rheology and
+    the lid off, and its run directory an init_coupler.toml that records ``buoyancy``; return
+    the text of that record."""
     aragog = config.interior_energetics.aragog
     aragog.separation_viscosity = aragog.separation_buoyancy = 'mixture'
     aragog.allow_resume_law_change = False
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
     aragog.lid_mush_base = False  # and without the lid
+    aragog.core_module.adiabat_mode = 'exact'  # and with constant core expansivity
     aragog.cmb_cell_thickness = 0.0  # and on the uniform mesh
     aragog.surface_cell_thickness = 'uniform'
     config.interior_energetics.mixing_length = 'constant'  # the record holds it too
@@ -125,6 +127,8 @@ def _make_proteus_instance(
 
 # All the lazy imports inside start() that must be mocked to reach the resume path.
 _START_PATCHES = [
+    'proteus.proteus.restore_fail_counts',
+    'proteus.proteus.summarise_outcomes',
     'proteus.atmos_chem.wrapper.run_chemistry',
     'proteus.atmos_clim.run_atmosphere',
     'proteus.atmos_clim.common.Atmos_t',
@@ -2772,6 +2776,49 @@ def test_check_atmosphere_deadlock_reads_the_count_the_wrapper_produces(tmp_path
 
 
 @pytest.mark.parametrize(
+    ('cooling', 'solves', 'message'),
+    [
+        (0.5, STALL_MAX_CONFIGURED, f'{STALL_MAX_CONFIGURED} consecutive solves'),
+        (0.0, 4, '3 consecutive AGNI failures'),
+    ],
+    ids=['interior-cools', 'interior-frozen'],
+)
+def test_an_atmosphere_that_never_converges_ends_with_status_22(
+    tmp_path, cooling, solves, message
+):
+    """A planet at a balanced flux whose atmosphere never converges again runs on past the
+    energy balance stop and ends as an atmosphere error: at the stall cap while the interior
+    cools, or after 3 repeats of a frozen state."""
+    from proteus.atmos_clim.common import Atmos_t
+    from proteus.atmos_clim.wrapper import carry_converged_levels
+    from proteus.utils.terminate import check_termination
+    from tests.utils.test_terminate import _cfg, _handler
+
+    cfg = _cfg()
+    p = _make_deadlock_proteus(tmp_path)
+    p.config, p.atmos_o, p.lockfile = cfg, Atmos_t(), str(tmp_path / 'keepalive')
+    p.loops = {'total': 3, 'total_loops': 1000, 'total_min': 1}
+    (tmp_path / 'keepalive').touch()
+    p.atmos_o.converged = False
+    row = {**_handler(cfg).hf_row, 'F_atm': 0.5, 'atm_converged': -1.0, 'T_magma': 3000.0}
+    with (
+        patch('proteus.proteus.UpdateStatusfile') as error,
+        patch('proteus.utils.terminate.UpdateStatusfile') as stop,
+        pytest.raises(RuntimeError, match=message),
+    ):
+        for n in range(1, STALL_MAX_CONFIGURED + 2):
+            row = {**row, 'T_magma': row['T_magma'] - cooling}
+            p.hf_row = row
+            carry_converged_levels(p.atmos_o, row)
+            p._check_atmosphere_deadlock()
+            p.hf_all = pd.DataFrame([row])
+            assert check_termination(p) is False
+    assert n == solves
+    assert [call.args[1] for call in error.call_args_list] == [22]
+    stop.assert_not_called()
+
+
+@pytest.mark.parametrize(
     ('stored', 'expected'),
     [(24.0, 24), (7.0, 7), (0.0, 0), (float('nan'), 0)],
     ids=['one_short_of_the_cap', 'mid_streak', 'not_stalling', 'unreadable'],
@@ -3948,6 +3995,8 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
+        # The fake helpfile has no columns to count failed solves in.
+        stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(
             patch('proteus.utils.coupler.UpdatePlots', side_effect=_record_plot)
         )
@@ -5153,6 +5202,8 @@ def _run_main_loop_recording_mass(
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
+        # The fake helpfile has no columns to count failed solves in.
+        stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(patch('proteus.utils.coupler.UpdatePlots'))
         stack.enter_context(
             patch('proteus.utils.coupler.assert_mass_conservation', side_effect=_spy_guard)
@@ -5662,6 +5713,32 @@ def test_resume_first_atmosphere_call_uses_interior_t_magma(tmp_path, interior_m
     # from the interior value.
     assert abs(interior_t_magma - checkpoint_t_surf) > 100.0
     assert captured['T_magma'] == pytest.approx(interior_t_magma, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_each_step_keeps_the_melt_fraction_of_the_row_before(tmp_path, monkeypatch):
+    """The structure solve of a step finds the melt fraction of the last completed row next to
+    that of the interior step: on the first step of a resume that of the stored row."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    stored = _make_resume_checkpoint_df().assign(Phi_global=0.7)
+    phis, seen = iter([0.4, 0.3, 0.6]), []
+
+    def _fake_run_interior(*args, **kwargs):
+        args[3]['Phi_global'] = next(phis)
+
+    def _structure(self):
+        seen.append((self.hf_row.get('_Phi_global_prev'), self.hf_row['Phi_global']))
+
+    monkeypatch.setattr(type(p), '_solve_structure_baseline_if_needed', _structure)
+
+    def _stop_on_third(*args, **kwargs):
+        if len(seen) == 3:
+            raise _StopAfterAtmosphereCall
+
+    _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
+    assert seen == [(0.7, 0.4), (0.4, 0.3), (0.3, 0.6)]
+    # The value lives for one step only: the helpfile does not store it.
+    assert '_Phi_global_prev' not in p.hf_all.columns
 
 
 def _run_resumed_loop_until_stop(
