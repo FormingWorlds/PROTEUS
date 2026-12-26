@@ -189,7 +189,7 @@ def test_run_proteus_success_handles_escaped_atmosphere(monkeypatch, tmp_path):
     # No status file was written, which is reported as such rather than as a
     # generic error: a run that dies during start-up and a run that reaches
     # the main loop and fails there call for different investigations.
-    assert status == objective_mod.STATUS_MISSING
+    assert status == failures_mod.STATUS_MISSING
     assert status != 20
 
 
@@ -341,7 +341,7 @@ def test_run_proteus_raises_on_missing_observable(monkeypatch, tmp_path):
         output='dummy_output',
     )
     assert obs['P_surf'] == pytest.approx(1.0)
-    assert status == objective_mod.STATUS_MISSING
+    assert status == failures_mod.STATUS_MISSING
 
 
 def test_prot_builder_unnormalizes_and_calls_J(monkeypatch):
@@ -438,7 +438,7 @@ def test_run_proteus_failure_distinguishes_a_missing_status_from_a_generic_error
             output='dummy_output',
         )
     failure = excinfo.value
-    assert failure.status == objective_mod.STATUS_MISSING
+    assert failure.status == failures_mod.STATUS_MISSING
     assert 'no readable status file' in failure.status_desc
     # Discrimination: the previous behaviour reported code 20 for this case,
     # which reads as a configuration fault the user does not have.
@@ -748,14 +748,14 @@ def test_J_aborts_on_a_clean_run_that_stopped_in_an_error_state(monkeypatch, tmp
     # own account of itself is absent. A check on `20 <= status <= 28` alone
     # would miss it.
     with pytest.raises(objective_mod.ProteusRunFailure) as missing:
-        _run(objective_mod.STATUS_MISSING, worker=0, iter=1)
-    assert missing.value.status == objective_mod.STATUS_MISSING
+        _run(failures_mod.STATUS_MISSING, worker=0, iter=1)
+    assert missing.value.status == failures_mod.STATUS_MISSING
 
     # The record is written before the abort, so an aborted study still says
     # on disk what stopped it rather than leaving only the traceback.
     recorded = failures_mod.read_failure_records(tmp_path)
     # Ordered by (worker, iter), so the status-25 run at iter 0 comes first.
-    assert [r['status'] for r in recorded] == [25, objective_mod.STATUS_MISSING]
+    assert [r['status'] for r in recorded] == [25, failures_mod.STATUS_MISSING]
 
     # Discrimination against a fix that aborts on `failed or excluded`: an
     # excluded status is scored as a poor sample and returns normally.
@@ -827,7 +827,7 @@ def test_J_treats_the_documented_error_codes_as_failures(monkeypatch, tmp_path):
     assert _score(1) == pytest.approx(objective_mod.BAD_OBJ_VALUE)
     # An unreadable status file is treated as a failure, because the run's own
     # account of itself is missing and its output cannot be trusted.
-    assert _score(objective_mod.STATUS_MISSING) == pytest.approx(objective_mod.BAD_OBJ_VALUE)
+    assert _score(failures_mod.STATUS_MISSING) == pytest.approx(objective_mod.BAD_OBJ_VALUE)
 
 
 def test_J_separates_an_excluded_outcome_from_a_failed_run(monkeypatch, tmp_path, caplog):
@@ -1388,28 +1388,26 @@ def test_J_with_observables_appends_the_compared_observables(monkeypatch, tmp_pa
     assert torch.isnan(failed[0, 1:]).all()
 
 
-def test_unscored_status_calls_errors_and_missing_statuses_failures():
+def test_unscored_status_fails_every_status_that_is_not_a_completion():
     """Errors (20 to 28, and 30 for a grid case killed for memory), runs without a final status
-    (0, 1) and a missing status (-1) are failures, also when a study lists them in
-    failure_codes."""
-    for status in (20, 25, 28, 30, 0, 1, -1):
-        assert objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
-    assert objective_mod.unscored_status(25, [25]) == objective_mod.CATEGORY_FAILURE
-    assert objective_mod.unscored_status(30, [30]) == objective_mod.CATEGORY_FAILURE
+    (0, 1), a missing status (-1) and an unknown code (31) are failures, also when a study
+    lists them in failure_codes."""
+    for status in (20, 25, 28, 30, 0, 1, -1, 31):
+        for codes in ([], [status]):
+            assert (
+                objective_mod.unscored_status(status, codes) == objective_mod.CATEGORY_FAILURE
+            )
 
 
-def test_unscored_status_agrees_with_the_comment_of_every_status():
-    """For every known status, only a comment that starts with 'Completed' can be scored."""
-    failures = {
-        status
-        for status in STATUS_COMMENTS
-        if objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
+def test_unscored_status_sorts_every_known_status_by_its_comment():
+    """A known status is a failure unless its comment starts with 'Completed'. Of the
+    completions, 19 and 29 are excluded and the others are scored."""
+    expected = {
+        status: None if text.startswith('Completed') else objective_mod.CATEGORY_FAILURE
+        for status, text in STATUS_COMMENTS.items()
     }
-    not_completed = {
-        status for status, text in STATUS_COMMENTS.items() if not text.startswith('Completed')
-    }
-    assert 30 in not_completed and 10 not in not_completed
-    assert failures == not_completed
+    expected |= {19: objective_mod.CATEGORY_EXCLUDED, 29: objective_mod.CATEGORY_EXCLUDED}
+    assert {s: objective_mod.unscored_status(s, []) for s in STATUS_COMMENTS} == expected
 
 
 def test_unscored_status_excludes_listed_completions_and_scores_the_rest():

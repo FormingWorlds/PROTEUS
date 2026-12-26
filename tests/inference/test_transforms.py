@@ -448,22 +448,22 @@ def test_J_returns_bad_value_on_failure_status(monkeypatch):
 @pytest.mark.physics_invariant
 def test_J_returns_bad_value_for_user_failure_code(monkeypatch):
     """User-supplied failure_codes cause J to return BAD_OBJ_VALUE for
-    the matching status code, even if it is not in the default bad range.
+    the matching completion status.
 
-    Discrimination: status 96 without failure_codes=[96] must allow a
-    real objective to be computed; status 96 with failure_codes=[96] must
+    Discrimination: status 12 without failure_codes=[12] must allow a
+    real objective to be computed; status 12 with failure_codes=[12] must
     return BAD_OBJ_VALUE.
     """
     import proteus.inference.objective as obj_mod
 
-    # Status code of 96 is not assigned
+    # 12: completed at the maximum number of iterations
     def fake_run(*args, **kwargs):
-        return ({'R_obs': 1.0}, 96)
+        return ({'R_obs': 1.0}, 12)
 
     monkeypatch.setattr(obj_mod, 'run_proteus', fake_run)
     x = torch.tensor([[0.5]], dtype=torch.double)
 
-    # Without including 96 in failure_codes, status 96 is treated as success
+    # Without including 12 in failure_codes, status 12 is treated as success
     y_no_flag = obj_mod.J(
         x,
         parameters=[_LIN_KEY],
@@ -476,7 +476,7 @@ def test_J_returns_bad_value_for_user_failure_code(monkeypatch):
     )
     assert y_no_flag.item() != pytest.approx(obj_mod.BAD_OBJ_VALUE)
 
-    # With 96 in failure_codes, J must return BAD_OBJ_VALUE
+    # With 12 in failure_codes, J must return BAD_OBJ_VALUE
     y_flagged = obj_mod.J(
         x,
         parameters=[_LIN_KEY],
@@ -485,7 +485,7 @@ def test_J_returns_bad_value_for_user_failure_code(monkeypatch):
         iter=0,
         ref_config='ref.toml',
         output='out',
-        failure_codes=[96],
+        failure_codes=[12],
     )
     assert y_flagged.item() == pytest.approx(obj_mod.BAD_OBJ_VALUE, rel=1e-9)
 
