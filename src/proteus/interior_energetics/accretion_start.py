@@ -206,7 +206,7 @@ def solve_accretion_start(
     """Solve the structure on the isentrope of the accretion start.
 
     Each solve takes the mantle temperature from the isentrope and the core temperature from the
-    core profile through the isentrope at the core-mantle boundary. The solves repeat until the
+    core profile through the deepest mantle node. The solves repeat until the
     structure that comes out lies on the isentrope at its own pressures.
 
     Parameters
@@ -247,14 +247,12 @@ def solve_accretion_start(
         return eos.temperature_scalar(max(float(P), P_HEAT), entropy)
 
     for n in range(1, MAX_STRUCTURE_SOLVES + 1):
-        T_core = isentrope(None, hf_row['P_cmb'])
         mesh_file, solved = _solve_structure_with_adiabat_or_rollback(
             config,
             outdir,
             hf_row,
             num_spider_nodes,
             isentrope,
-            core_t_anchor=T_core,
             newton_tol=MASS_RTOL,
         )
         if not solved:
@@ -262,9 +260,8 @@ def solve_accretion_start(
         P, T = np.loadtxt(
             os.path.join(outdir, 'data', 'zalmoxis_output.dat'), usecols=(1, 4), unpack=True
         )
-        T_cmb = isentrope(None, hf_row['P_cmb'])
         misses = [t - isentrope(None, p) for p, t in zip(P, T)]
-        miss = np.max(np.abs([T_cmb - T_core, *misses]))  # NaN if a node has no temperature
+        miss = np.max(np.abs(misses))  # NaN if a node has no temperature
         log.info('Accretion start: solve %d is %.2g K off the isentrope', n, miss)
         if miss < T_PROFILE_ATOL:
             break
@@ -274,6 +271,7 @@ def solve_accretion_start(
             f'{MAX_STRUCTURE_SOLVES} solves, limit {T_PROFILE_ATOL} K'
         )
     check_start(config, hf_row, eos, entropy, P)
+    T_cmb = isentrope(None, hf_row['P_cmb'])
     hf_row['DeltaT_adiabat'] = T_cmb - hf_row['T_surface_initial']
     log.info(
         'Accretion start: %.1f K at 1 bar, %.0f K at the core-mantle boundary (%.1f GPa)',

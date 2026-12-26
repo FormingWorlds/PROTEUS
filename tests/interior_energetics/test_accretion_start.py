@@ -353,6 +353,21 @@ def test_a_start_that_does_not_converge_stops_the_run(world, fault, value, miss)
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('T_eqm', [280.0, 1700.0])
+def test_a_planet_that_keeps_no_heat_starts_at_the_temperature_of_star_light(world, T_eqm):
+    """Both shares are 0. The start then holds only the error of the entropy that the tables give
+    for a temperature, here 1e-5 J/kg/K, and it passes."""
+    world.config.planet.f_accretion = world.config.planet.f_differentiation = 0.0
+    world.row['T_eqm'] = T_eqm
+    exact = world.eos.entropy_at_temperature
+    world.eos.entropy_at_temperature = lambda P, T: exact(P, T) + 1e-5
+    row = _start(world)
+    assert row['T_surface_initial'] == pytest.approx(T_eqm, rel=1e-9)
+    assert row['DeltaT_accretion'] == pytest.approx(0.0, abs=1e-6)
+    assert row['DeltaT_adiabat'] > 100.0
+
+
+@pytest.mark.physics_invariant
 def test_the_start_accepts_the_small_jumps_of_the_structure_mass(world):
     """The mass of a solved structure jumps by about 1e-7 of it where its radius changes by less
     than 1 mm, so no solve meets a tighter tolerance. The start allows 3 times that jump."""
