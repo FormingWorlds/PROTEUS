@@ -86,14 +86,14 @@ def _figure(points):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('name', PLANETS)
 def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
-    name, proteus_multi_timestep_run, points, request
+    name, proteus_multi_timestep_run, points, request, caplog
 ):
     """Validation: the O per H of row 0 is that of a fixed-offset solve at 2173 K and full melt on
     the mantle of row 0 to a relative 1e-4, and the O of row 0 gives the start offset back at
     2173 K within the uncertainty of the solve (at least 1e-3 dex). The O of a seed on the mantle
     of the first pass, before the loop takes the gas mass out, lies far outside both limits, by the
-    amount that O2 gives when it takes up the whole excess (0.1 dex). The planet of row 0 has the
-    configured mass to 0.3 %."""
+    amount that O2 gives when it takes up the whole excess (0.1 dex). The start loop converges, and
+    the planet of row 0 has the configured mass to 0.3 %."""
     from proteus.utils.constants import M_earth
 
     mass, core, H, C, N, S, offset = PLANETS[name]
@@ -119,6 +119,7 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
         params__stop__iters__maximum=1,
     )
     config, row = runner.config, runner.hf_all.iloc[0].to_dict()
+    assert 'Equilibration converged after' in caplog.text
     assert row['T_O_seed'] == T_REF  # no fallback to the start state
     assert row['O_kg_seed'] == row['O_kg_total']
     assert row['M_planet'] == pytest.approx(mass * M_earth, rel=MASS_TOL)

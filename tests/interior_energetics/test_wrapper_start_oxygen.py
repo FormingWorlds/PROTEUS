@@ -188,7 +188,7 @@ def test_a_loop_that_ends_on_a_fixed_mantle_still_seeds_row_zero(
         return 3.0e6, None
 
     row = _start(config, gas, stepped)
-    assert masses[0] != masses[1] == masses[-1] and len(masses) >= 3  # 2 passes or more
+    assert masses[0] != masses[1] and len(set(masses[1:])) == 1 and len(masses) >= 3
     assert (row['O_kg_seed'], row['T_O_seed']) == (0.0, 0.0)
     _init_row(config, gas, row)
     assert row['M_mantle'] == pytest.approx(masses[-1] * (1.0 + INTERIOR_SHIFT), rel=1e-12)
@@ -197,6 +197,18 @@ def test_a_loop_that_ends_on_a_fixed_mantle_still_seeds_row_zero(
     assert row['O_kg_seed'] == pytest.approx(gas.oxygen(state, 6.0), rel=1e-12)
     assert row['T_O_seed'] == T
     assert gas.offset(state) == pytest.approx(6.0, abs=1e-6)
+
+
+@pytest.mark.physics_invariant
+def test_a_loop_without_convergence_still_seeds_row_zero(config_minimal, caplog):
+    """A loop that uses all its passes warns, and row 0 seeds O on its own mantle all the same."""
+    config, gas = _config(config_minimal), _Gas()
+    config.interior_struct.zalmoxis.equilibrate_max_iter = 1
+    row = _start(config, gas)
+    assert 'Equilibration did not converge after 1 iterations' in caplog.text
+    assert (row['O_kg_seed'], row['T_O_seed']) == (0.0, 0.0)
+    _init_row(config, gas, row)
+    assert row['O_kg_seed'] == pytest.approx(gas.oxygen(_seed_state(row), 6.0), rel=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -224,7 +236,7 @@ def test_a_loop_that_leaves_the_mantle_alone_seeds_once(config_minimal):
     row = _start(config, gas, rigid)
     seed = row['O_kg_seed']
     assert seed == gas.oxygen(_seed_state(row), 6.0) > 1e23
-    assert row['T_O_seed'] == T_REF  # the loop keeps it with the seed
+    assert row['T_O_seed'] == T_REF
     _init_row(config, gas, row, shift=0.0)
     assert gas.sources.count('user_constant') == 1
     assert row['O_kg_seed'] == row['O_kg_total'] == seed
@@ -243,16 +255,23 @@ def test_a_loop_that_leaves_the_mantle_alone_seeds_once(config_minimal):
     ids=['kg', 'ppmw', 'FeO', 'fixed-offset', 'mantle-redox'],
 )
 def test_a_user_budget_or_a_buffered_run_is_never_seeded(config_minimal, changes):
-    """Outside the start mode the loop leaves the seed columns as they are and seeds nothing."""
+    """Outside the start mode the loop leaves the seed columns as they are and seeds nothing; row 0
+    holds the budget of the user, or the O of a solve at the fixed offset."""
     config, gas = _config(config_minimal, **changes), _Gas()
 
     def marked(config, outdir, row, **_):
-        if not gas.sources:  # before the loop; no later step reads or writes these columns
+        if not gas.sources:  # before the loop
             row['O_kg_seed'], row['T_O_seed'] = 7.0, 8.0
         return _structure(config, outdir, row)
 
     row = _init_row(config, gas, _start(config, gas, marked))
-    assert (row['O_kg_seed'], row['T_O_seed']) == (7.0, 8.0)
+    assert (row['O_kg_seed'], row['T_O_seed']) == pytest.approx((7.0, 8.0), rel=0.0, abs=0.0)
+    O_kg = {  # FeO holds 15.999 g of O in 71.844 g
+        'kg': 1.1e24,
+        'ppmw': 0.33 * row['M_mantle'],
+        'FeO_mantle_wt_pct': 0.08 * 15.999 / 71.844 * row['M_mantle'],
+    }.get(config.planet.elements.O_mode, gas.oxygen(row, 6.0))
+    assert row['O_kg_total'] == pytest.approx(O_kg, rel=1e-5)
     source = config.planet.fO2_source
     assert len(gas.sources) >= 3 and set(gas.sources) == {source}
 
