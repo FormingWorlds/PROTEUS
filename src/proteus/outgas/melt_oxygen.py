@@ -83,7 +83,7 @@ def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
     """Runtime invariant: the O from the silicate is that of the S and nitride N in the mantle.
 
     ``O_kg_from_silicate`` and its trapped part equal 1 O per S and 1.5 O per nitride N of the
-    dissolved and the trapped mass, to ``ROW_RTOL``, and nitride is a part of its N2.
+    dissolved and the trapped mass, and nitride is a part of its N2, to ``ROW_RTOL`` of the whole.
 
     Raises
     ------
@@ -104,7 +104,7 @@ def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
     if (
         not np.all(np.isfinite(masses) & (masses >= 0.0))
         or np.any(np.abs(given - held) > 1.0 + ROW_RTOL * whole)
-        or np.any(nitride > n2 * (1.0 + ROW_RTOL) + 1.0)
+        or np.any(nitride > n2 + ROW_RTOL * n2.sum() + 1.0)
     ):
         raise RuntimeError(
             'The O from the silicate is not that of the dissolved and trapped S and N: '

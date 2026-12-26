@@ -357,13 +357,14 @@ def move_mass(hf_row: dict, name: str, mass: float) -> None:
 def move_nitride(hf_row: dict, mass: float) -> None:
     """Take nitride N [kg] out of the melt into the solid, or back where ``mass`` is below 0.
 
-    A move is limited to what its source holds, so the whole nitride stays the same.
+    Its N2 has moved before it. A move is limited to what its source holds, and the solid keeps
+    no more nitride than N2, so a full return leaves no round-off. The whole stays the same.
     """
     melt, solid = float(hf_row.get('N_kg_nitride', 0.0)), trapped_kg(hf_row, NITRIDE)
-    mass = max(min(float(mass), melt), -solid)
-    if mass != 0.0:
-        hf_row['N_kg_nitride'] = melt - mass
-        hf_row['N_kg_nitride_trapped'] = solid + mass
+    kept = min(max(solid + min(float(mass), melt), 0.0), trapped_kg(hf_row, 'N2'))
+    if kept != solid:
+        hf_row['N_kg_nitride'] = melt + (solid - kept)
+        hf_row['N_kg_nitride_trapped'] = kept
 
 
 def nitride_of_burial(hf_row: dict, step: TrappingStep) -> float:
