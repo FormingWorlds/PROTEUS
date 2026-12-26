@@ -1390,9 +1390,9 @@ def test_J_with_observables_appends_the_compared_observables(monkeypatch, tmp_pa
 
 def test_unscored_status_fails_every_status_that_is_not_a_completion():
     """Errors (20 to 28, and 30 for a grid case killed for memory), runs without a final status
-    (0, 1), a missing status (-1) and an unknown code (31) are failures, also when a study
+    (0 to 9), a missing status (-1) and an unknown code (31) are failures, also when a study
     lists them in failure_codes."""
-    for status in (20, 25, 28, 30, 0, 1, -1, 31):
+    for status in (20, 25, 28, 30, *range(10), -1, 31):
         for codes in ([], [status]):
             assert (
                 objective_mod.unscored_status(status, codes) == objective_mod.CATEGORY_FAILURE
