@@ -9,7 +9,7 @@ import os
 import numpy as np
 
 from proteus.config import read_config
-from proteus.utils.helper import list_snapshot_times, snapshot_path_for_time
+from proteus.utils.helper import list_snapshot_times, recursive_get, snapshot_path_for_time
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -112,10 +112,7 @@ def offchem_read_grid(grid_dir):
         grid_years.append(gp_years)
 
         # OPTIONS dictionary
-        options = read_config(fol + '/init_coupler.toml')
-
-        gp_opts = dict(options[0])
-        grid_opts.append(gp_opts)
+        grid_opts.append(read_config(fol + '/init_coupler.toml'))
 
         # offchem data
         gp_data = []  # for each year in this gp
@@ -140,8 +137,8 @@ def offchem_slice_grid(years, opts, data, cvar_filter):
     variable filter. It returns a subset of the total grid, in which every
     grid point matches the required control variable arguments.
 
-    For example, if `cvar_filter = {"semimajoraxis": 0.1}`, then it would only
-    return grid points which ran with a `semimajoraxis` of `0.1` exactly. All
+    For example, if `cvar_filter = {"orbit.semimajoraxis": 0.1}`, then it would only
+    return grid points which ran with an `orbit.semimajoraxis` of `0.1` exactly. All
     other grid points are excluded from the return value.
 
     Parameters
@@ -153,7 +150,7 @@ def offchem_slice_grid(years, opts, data, cvar_filter):
         data : np.ndarray
             Array of `offchem_read_year` output dicts [gpoints, nyears]
         cvar_filter : dict
-            Dictionary of control variables
+            Wanted value per config key, with the sections of the key joined by dots
 
     Returns
     ----------
@@ -182,12 +179,14 @@ def offchem_slice_grid(years, opts, data, cvar_filter):
         # For each filter key
         for k in cvar_filter.keys():
             # Mismatching keys (this can just be ignored I think?)
-            if k not in gp_opts.keys():
+            try:
+                value = recursive_get(gp_opts, k.split('.'))
+            except (KeyError, TypeError):
                 log.warning("Filter key '%s' is not present in OPTIONS", k)
                 continue
 
             # Does not match
-            if cvar_filter[k] != gp_opts[k]:
+            if cvar_filter[k] != value:
                 exclude = True
                 break
 
