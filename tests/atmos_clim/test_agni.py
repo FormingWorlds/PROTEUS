@@ -3342,6 +3342,7 @@ def _make_solve_energy_config(*, loops_total=5):
                 solution_atol=1e-3,
                 solution_rtol=1e-3,
                 fdo=2,
+                convection_moist=False,
             ),
         ),
         params=SimpleNamespace(out=SimpleNamespace(logging='WARNING')),
@@ -3596,6 +3597,31 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
         assert retry['broyden'] is False
         assert retry['perturb_all'] is True
         assert retry['ls_method'] == 1
+
+
+@pytest.mark.parametrize(
+    ('moist', 'expected'),
+    [(False, {}), (True, {'fd_rel': 1e-7, 'fd_abs': 1e-8})],
+    ids=['dry', 'moist'],
+)
+def test_solve_energy_narrows_the_finite_differences_for_moist_convection(
+    monkeypatch, moist, expected
+):
+    """With `convection_moist = true` each of the 3 attempts gets finite differences of 1e-7 of the
+    temperature plus 1e-8 K. The flux of a condensing column follows from an excess of 3e-5 to 3e-4
+    in the gradient, which AGNI's default width of 1e-4 smears out. Dry convection passes no width,
+    so AGNI keeps its own."""
+    attempts = []
+    solver = SimpleNamespace(solve_energy_b=lambda _atmos, **kw: attempts.append(kw))
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=SimpleNamespace(solver=solver)))
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+    config = _make_solve_energy_config()
+    config.atmos_clim.agni.convection_moist = moist
+
+    agni_mod._solve_energy(_make_run_agni_atmos(), 5, {'output': '/tmp'}, config)
+
+    widths = [{k: v for k, v in kw.items() if k.startswith('fd_')} for kw in attempts]
+    assert widths == [expected] * 3
 
 
 # ---------------------------------------------------------------------------
