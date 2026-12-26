@@ -166,14 +166,20 @@ from there if the result is below the tables:
 - SPIDER extrapolates the surface from the 2 uppermost cells, and an update of the mesh moves the
   entropy between the cells. The lowest entropy at the start is therefore 1.5 times the lowest minus
   0.5 times the highest entropy of the cells.
-- The fall is 2 times the heat flow through the surface at the end of the call, times the length of
-  the call, divided by the lowest product of mass and temperature of a cell at the start.
+- The fall is 2 times the heat flow out of the surface at the end of the call, times the length of
+  the call, divided by the lowest product of mass and temperature of a cell at the start. It is 0
+  when heat flows into the surface.
 
-A refused state counts as a failed attempt, and so does a snapshot that SPIDER did not write
-completely. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries
-again with 0.3 times the time step and 5 times the tolerance. After 8 failed attempts it writes
-status 21, keeps the interior state of the previous step and goes on; 3 failed calls in a row stop
-the run. The status file can therefore show 21 while the run goes on.
+If the start snapshot lacks one of these values, only the tables set the limits. The check does not
+see a wrong heat flow in the end state, because the fall is calculated from it.
+
+A refused state counts as a failed attempt, and so does a call that leaves no snapshot or an
+incomplete one. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries
+again with 0.3 times the time step and 5 times the tolerance. A cap on the time step, for example
+`params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all attempts at the same
+length. After 8 failed attempts PROTEUS writes status 21, keeps the interior state of the previous
+step and goes on; 3 failed calls in a row stop the run. The status file can therefore show 21 while
+the run goes on.
 
 A warning needs no action when a later attempt of the same call succeeds. When the run
 stops, read the message, or the last warning that names an entropy when SPIDER itself failed in

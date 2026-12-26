@@ -1186,8 +1186,11 @@ def _snapshots(dirs: dict) -> list[str]:
 
 
 def _field(state: dict, *names: str) -> np.ndarray:
-    """Values [SI] of the named fields of a SPIDER snapshot, one after the other."""
+    """Values [SI] of the named fields of a SPIDER snapshot, one after the other.
+    A field without values is a ValueError."""
     fields = [state['data'][name] for name in names]
+    if not all(field['values'] for field in fields):
+        raise ValueError(f'no values in one of {names}')
     return np.concatenate(
         [float(field['scaling']) * np.array(field['values'], float) for field in fields]
     )
@@ -1201,17 +1204,19 @@ def _entropy_fall(state: dict, start: dict) -> float:
     that gives all the heat falls by heat / (mass * temperature), and the surface node by up to
     1.5 times this value, because SPIDER extrapolates it from the 2 uppermost cells. The fall
     returned here is 2 times this value for the cell with the lowest mass * temperature. This
-    product comes from the start, because a fault changes it in the end state.
+    product comes from the start, because a fault changes it in the end state. Heat that enters the
+    surface explains no fall.
 
     Parameters
     ----------
     state, start : dict
-        SPIDER snapshots at the end and at the start of the call. After a new entropy both are
-        the end state: this gives 0, or NaN when the time or the surface power is not finite.
+        SPIDER snapshots at the end and at the start of the call. The end state in both gives 0,
+        or NaN when the time or the surface power is not finite.
     """
     seconds = (float(state['time_years']) - float(start['time_years'])) * secs_per_year
-    heat = abs(float(_field(state, 'Etot_b')[0]) * seconds)  # [J], basic node 0 is the surface
-    return 2 * heat / _field(start, 'capacitance_s').min()
+    heat = float(_field(state, 'Etot_b')[0]) * seconds  # [J], basic node 0 is the surface
+    loss = max(heat, 0.0) if np.isfinite(heat) else np.nan
+    return 2 * loss / _field(start, 'capacitance_s').min()
 
 
 def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> str | None:
@@ -1225,7 +1230,8 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     With a start snapshot this 1/4 counts from the lowest entropy that the heat loss of the call
     can explain (`_entropy_fall`), when that is below the tables. The fall counts from the lowest
     surface that SPIDER can start from: it extrapolates the surface from 2 cells, whose entropy
-    a new mesh interpolates between the lowest and the highest of the start.
+    a new mesh interpolates between the lowest and the highest of the start. A start snapshot
+    without one of these fields gives no fall.
 
     Parameters
     ----------
@@ -1240,23 +1246,28 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     Returns
     -------
     str or None
-        Text that names the incomplete file, or the node furthest outside the limits, its
-        pressure [Pa], its entropy [J/kg/K] and the limits. None for a valid state and without
-        a snapshot. With ``interior_energetics.const_properties``, which has no tables, only
-        the file is checked.
+        Text that names the missing or incomplete file, or the node furthest outside the limits,
+        its pressure [Pa], its entropy [J/kg/K] and the limits. None for a valid state. With
+        ``interior_energetics.const_properties``, which has no tables, only the file is checked.
     """
     snapshots = _snapshots(dirs)
     if not snapshots:
-        return None
+        return f'SPIDER wrote no snapshot in {dirs["output/data"]}'
+    incomplete = (ValueError, KeyError, TypeError, IndexError)
     try:
         state = json.loads(Path(snapshots[-1]).read_bytes())
         S, pressure = (_field(state, f'{name}_b', f'{name}_s') for name in ('S', 'pressure'))
-        origin = json.loads(start) if start else state
-        fall = _entropy_fall(state, origin)
-        cells = _field(origin, 'S_s')
-        S_start = 1.5 * cells.min() - 0.5 * cells.max() if start else np.inf
-    except (ValueError, KeyError, TypeError, IndexError) as error:
+        # The next call reads these fields from this file as its start
+        S_start, fall = np.inf, _entropy_fall(state, state)
+    except incomplete as error:
         return f'SPIDER wrote an incomplete snapshot {snapshots[-1]}: {error!r}'
+    try:
+        if start:
+            origin = json.loads(start)
+            cells = _field(origin, 'S_s')
+            S_start, fall = 1.5 * cells.min() - 0.5 * cells.max(), _entropy_fall(state, origin)
+    except incomplete as error:
+        log.warning(f'The start snapshot of SPIDER gives no entropy limit: {error!r}')
     if config.interior_energetics.const_properties:
         return None
 
