@@ -55,6 +55,8 @@ PROTEUS computes $d$ once per iteration, after the interior and the outgassing a
 
 An old flux gives a slightly wrong thickness, but the error dies out fast. A flux that is wrong by a factor $x$ gives a new flux that is wrong by less than $x^{1/4}$, as long as a hotter surface loses more heat. For a planet without gas at 2000 K and a first guess that is 270 times too small, the layer is 4.1, 1.26 and 1.04 times its final value in the first 3 iterations.
 
+When VULCAN solves the climate of a snapshot again with AGNI (`atmos_chem.vulcan.couple_agni = true`), the layer keeps the thickness of that snapshot.
+
 ### How does PROTEUS check the flux?
 
 After each converged atmosphere step, PROTEUS compares the flux that the layer conducts with the flux that the atmosphere solver balanced against it:
@@ -68,7 +70,7 @@ This is the flux of the current step, before `planet.prevent_warming` changes `F
 ## Limits
 
 - **Small heat loss.** The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
-- **Heat gain.** The law describes a surface that cools. For a planet that gains heat, PROTEUS keeps the layer of a loss of 100 W m$^{-2}$. This thickness is an assumption, not a result of the law. It matters for a strong gain: under star light of 2 MW m$^{-2}$, the surface of a magma of 1800 K without gas is 620 K hotter than the magma.
+- **Heat gain.** The law describes a surface that cools. For a planet that gains heat, PROTEUS keeps the layer of a loss of 100 W m$^{-2}$. This thickness is an assumption, not a result of the law. It matters for a strong gain: under star light of 2 MW m$^{-2}$, the surface of a magma of 1800 K and 0.1 Pa s without gas is 620 K hotter than the magma.
 - **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid. With `melt_viscosity = "mgsio3"` this melt stiffens as it cools, to 109 Pa s at 1500 K, but it still holds no crystals.
 - **Giant impacts.** The first iteration after an impact still has the small flux from before it, so its layer is too thick and its surface too cold. The next iterations remove this.
 
@@ -76,7 +78,7 @@ This is the flux of the current step, before `planet.prevent_warming` changes `F
 
 - **Conductivity.** This is the least certain constant. With $k$ = 4 in place of 2 W m$^{-1}$ K$^{-1}$, the layer is 1.41 times thicker and the temperature drop is 0.71 times as large.
 - **Coefficient.** Katsaros et al. (1977)[^cite-katsaros1977] measured 0.156 in water that cools by evaporation. The layer is then 0.66 times as thick.
-- **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants. A corrected entropy of the melt gives a layer that is 6 to 13 % thicker.
+- **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants.
 - **Composition.** The constants are those of MgSiO$_3$, not of mantle rock.
 - **Temperature of the viscosity.** The melt inside the layer is colder than the magma, and so it is stiffer. Solomatov (2015)[^cite-solomatov2015] judges that a contrast of up to 10 times has no significant effect on the heat flux. At a loss of 10$^5$ W m$^{-2}$ the law `"mgsio3"` gives a contrast of 1.2 over a magma of 3000 K and of 13 over one of 2000 K. If the law acted at the mean temperature of the layer, the layer would be 3 % thicker at 3000 K and 61 % thicker at 2000 K.
 

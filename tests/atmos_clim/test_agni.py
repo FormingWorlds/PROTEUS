@@ -2741,19 +2741,21 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
     """The balance holds the flux and the tolerance that AGNI compares with the skin. The
     nonlinear solver takes the flux at the bottom and atol + rtol times the largest |flux| of
     the 4 deepest levels. The transparent search takes the flux at the top, and accepts a
-    squared difference of atol + rtol times the largest |flux| before the search. A flux that
-    prevent_warming replaces stays in the balance as it was solved."""
+    squared difference of atol + rtol times the largest |flux| before the search; it fails here,
+    so the run does not count the solve as converged. A flux that prevent_warming replaces
+    stays in the balance as it was solved."""
     flux = [-900.0, -800.0, -100.0, -120.0, -90.0, -110.0]  # W m-2, top to bottom
     flux[-largest] = -400.0
 
-    def solve(atmos, *args, sol_type):
+    def solve(atmos, *args, sol_type, **kwargs):
         assert sol_type == 2  # the skin
         atmos.flux_tot = flux
-        return atmos if transparent else (atmos, True)
+        return False if transparent else (atmos, True)
 
-    name = '_solve_transparent' if transparent else '_solve_energy'
-    monkeypatch.setattr(agni_mod, name, solve)
-    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    fake_jl = _make_run_agni_jl()
+    fake_jl.AGNI.solver = SimpleNamespace(solve_transparent_b=solve)
+    monkeypatch.setattr(agni_mod, '_solve_energy', solve)
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
     config = _make_run_agni_config(prevent_warming=True)
     config.atmos_clim.surface_d, config.atmos_clim.surf_state_int = 'convection', 2
@@ -2768,6 +2770,43 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
     expected = (-900.0, searched) if transparent else (flux[-1], solved)
     assert output['skin_balance'] == pytest.approx(expected, rel=1e-12)
     assert output['F_atm'] == pytest.approx(1e-8, rel=1e-12)
+    assert output['agni_converged'] is not transparent
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('surface_d', ['convection', 0.01])
+@pytest.mark.parametrize(
+    ('first', 'found', 'largest'),
+    [
+        (-5.0e4, True, 5.0e4),
+        (-5.0e4, False, 5.0e4),
+        (np.nan, False, 3.0e4),
+        (np.inf, True, 3.0e4),
+        (-np.inf, True, 3.0e4),
+    ],
+)
+def test_run_agni_rejects_a_transparent_search_that_failed_under_a_convection_skin(
+    monkeypatch, tmp_path, caplog, first, found, largest, surface_d
+):
+    """AGNI returns False when its search for the surface temperature fails, as it does after a
+    NaN flux. An infinite flux before the search makes its tolerance infinite, so AGNI accepts
+    the first try. Under a convection skin each of these solves counts as not converged, with a
+    warning; a numeric skin keeps them. The limit comes from the finite fluxes in every case."""
+    fake_jl = _make_run_agni_jl()
+    fake_jl.AGNI.solver = SimpleNamespace(solve_transparent_b=lambda *args, **kwargs: found)
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config()
+    config.atmos_clim.surface_d, config.atmos_clim.surf_state_int = surface_d, 2
+    atmos = _make_run_agni_atmos(transparent=True)
+    atmos.flux_tot = [3.0e4, first, 2.0e4]  # W m-2
+    row = {'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8}
+    dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
+    accepted = surface_d != 'convection' or (found and bool(np.isfinite(first)))
+    assert output['agni_converged'] is accepted
+    assert ('found no surface temperature' in caplog.text) is not accepted
+    assert output['skin_balance'][1] == pytest.approx((1e-3 + 1e-3 * largest) ** 0.5, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -3189,9 +3228,10 @@ def test_run_agni_clip_disabled_leaves_the_level_alone(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_solve_transparent_passes_config_tolerances(monkeypatch):
+@pytest.mark.parametrize('found', [True, False])
+def test_solve_transparent_passes_config_tolerances(monkeypatch, found):
     """_solve_transparent must pass solution_atol and solution_rtol
-    from config to AGNI's solve_transparent_b.
+    from config to AGNI's solve_transparent_b, and return its success.
 
     Discrimination: pin the kwargs of the Julia call. A regression
     that hardcoded atol/rtol would not match the config values.
@@ -3200,6 +3240,7 @@ def test_solve_transparent_passes_config_tolerances(monkeypatch):
 
     def fake_solve_transparent_b(atmos, **kwargs):
         captured.update(kwargs)
+        return found
 
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
@@ -3214,13 +3255,13 @@ def test_solve_transparent_passes_config_tolerances(monkeypatch):
     config.atmos_clim.surf_state_int = 2
 
     atmos = _make_run_agni_atmos(transparent=True)
-    result = agni_mod._solve_transparent(atmos, config)
+    result, converged = agni_mod._solve_transparent(atmos, config)
 
     assert captured['conv_atol'] == pytest.approx(1e-4, rel=1e-12)
     assert captured['conv_rtol'] == pytest.approx(1e-5, rel=1e-12)
     assert captured['sol_type'] == 2
     assert captured['max_steps'] == 120
-    assert result is atmos
+    assert result is atmos and converged is found
 
 
 # ---------------------------------------------------------------------------
