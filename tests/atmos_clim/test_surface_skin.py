@@ -587,7 +587,6 @@ def test_bare_surface_has_a_drop_with_the_cube_of_its_temperature(validation_plo
     assert np.log(exact[1] / exact[0]) / np.log(2500 / 1500) == pytest.approx(3.0, rel=1e-10)
     b = drop / T_surf**3
     np.testing.assert_allclose(b, 1.608e-7, rtol=1e-3)
-    assert np.all((b > 0.5e-7) & (b < 2.0e-7))
 
     def figure():
         import matplotlib.pyplot as plt
@@ -819,11 +818,39 @@ def test_the_dummy_atmosphere_balances_the_skin_within_its_own_limit(
     assert np.sign(flux) == np.sign(1.0 - light)
     conducted = row['boundary_layer_conductivity'] / row['boundary_layer_thickness']
     radiated = 4.0 * const_sigma * (1.0 - gamma) * emitting**3
-    assert limit == pytest.approx(1e-7 * (conducted + radiated), rel=1e-10, abs=0.0)
+    assert limit == pytest.approx(1e-7 * (conducted + radiated), rel=1e-4, abs=0.0)
     assert assert_skin_carries_flux(dirs, row, flux, limit) is None
     row['boundary_layer_thickness'] *= 2.0
     with pytest.raises(RuntimeError, match='does not carry'):
         assert_skin_carries_flux(dirs, row, flux, limit)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('F_ins', 'T_magma', 'melt_log10visc', 'gamma', 'albedo'),
+    [
+        (2.0e6, 4000.0, 20.0, 1.0, 0.1),
+        (2.0e6, 300.0, 30.0, 0.0, 0.5),
+        (3.80015099e7, 1448.36177, 18.6282946, 1.0, 0.0),
+        (1.19968612e6, 5112.08525, 26.6886665, 1.0, 0.0),
+    ],
+)
+def test_the_limit_of_the_dummy_holds_the_rounding_of_its_fluxes(
+    dirs, F_ins, T_magma, melt_log10visc, gamma, albedo
+):
+    """With a thick layer and strong star light, the skin and the atmosphere agree to the
+    rounding of their fluxes, but 1e-7 K times their change per K is below it. The limit holds
+    both, so the solve passes. The rounding part is below 1e-14 of the star light, and a flux
+    that is 1e-12 of the star light above the limit stops the run."""
+    row, (flux, limit) = _dummy_solve(
+        dirs, F_ins, T_magma, gamma, albedo, melt_log10visc=melt_log10visc
+    )
+    assert assert_skin_carries_flux(dirs, row, flux, limit) is None
+    conducted = row['boundary_layer_conductivity'] / row['boundary_layer_thickness']
+    radiated = 4.0 * const_sigma * (1.0 - gamma) ** 4 * row['T_surf'] ** 3
+    assert 0.0 < limit - 1e-7 * (conducted + radiated) < 1e-14 * F_ins
+    with pytest.raises(RuntimeError, match='does not carry'):
+        assert_skin_carries_flux(dirs, row, flux + limit + 1e-12 * F_ins, limit)
 
 
 @pytest.mark.physics_invariant
