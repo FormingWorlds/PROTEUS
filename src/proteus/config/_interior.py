@@ -1341,10 +1341,8 @@ class Interior:
     # SPIDER (-kappah_floor) and Aragog (kappah_floor in energy config).
     kappah_floor: float = field(default=10.0, validator=ge(0))
 
-    # Ultra-thin thermal boundary layer parameterization (Bower et al. 2018, Eq. 18).
-    # Corrects the surface temperature for the unresolved boundary layer:
-    #   T_interior = T_surf + param_utbl_const * T_surf^3
-    # Applies to SPIDER and to the grey body of Aragog. Default off.
+    # Ultra-thin thermal boundary layer (Bower et al. 2018, Eq. 18) of SPIDER and of the grey
+    # body of Aragog: T_interior = T_surf + param_utbl_const * T_surf^3.
     param_utbl: bool = field(default=False)
     param_utbl_const: float = field(default=1e-7, validator=gt(0))
 
