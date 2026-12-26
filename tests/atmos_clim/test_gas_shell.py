@@ -126,6 +126,34 @@ def test_thin_gas_follows_the_scale_height_and_not_the_pressure():
 
 
 @pytest.mark.physics_invariant
+def test_shell_that_is_bound_only_between_two_levels_keeps_its_gas():
+    """The gas cools within 0.01 e-folds, becomes bound and reaches the Hill radius before the
+    next level. The factor is the integral up to that radius, and levels in between that add no
+    new information do not change it. Without the bound part there would be no shell at all."""
+    efolds, end = np.array([0.0, 1.0, 1.01, 18.0]), 1.007
+    scale_height = np.array([0.26, 0.26, 0.14, 0.14])  # over the ground radius
+
+    def height(x):
+        """Fall of R/r over the first ``x`` e-folds."""
+        parts = np.unique(np.r_[efolds[efolds < x], x])
+        return np.trapezoid(np.interp(parts, efolds, scale_height), parts)
+
+    r_max = R_EARTH / (1.0 - height(end))
+    exact = quad(
+        lambda x: (1.0 - height(x)) ** -4 * np.exp(-x), 0.0, end, points=[1.0], epsrel=1e-10
+    )[0]
+    assert exact > 1.08
+    results = []
+    for x in (efolds, np.union1d(efolds, np.linspace(1.0, 1.01, 11))):
+        p_over_rho = STRONG_G * R_EARTH * np.interp(x, efolds, scale_height)
+        results.append(
+            shell_mass_factor(1e8 * np.exp(-x), p_over_rho, R_EARTH, STRONG_G, r_max)
+        )
+    assert [c for c, _ in results] == pytest.approx([exact] * 2, rel=2e-4)
+    assert results[0][1] == pytest.approx(results[1][1], rel=1e-2)
+
+
+@pytest.mark.physics_invariant
 def test_heavy_gas_layer_pulls_itself_below_the_flat_mass():
     """50,000 bar of CO2 on an Earth adds to the gravity, so the factor falls below 1."""
     p, p_over_rho = adiabat(5e9, 1500.0, 1500.0, 0.04401, 0.2)

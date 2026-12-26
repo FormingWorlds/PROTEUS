@@ -62,16 +62,18 @@ def _config(spherical=True, outgas='calliope', atmos='agni'):
 
 
 def _row(**over):
-    """Row of 300 bar of H2O and 100 bar of CO2 in balance with the flat mass."""
+    """Row of 300 bar of H2O and 100 bar of CO2 over the gas mass that belongs to it."""
     row = {k: 0.0 for e in element_list for k in (f'{e}_kg_atm', f'{e}_kg_total')}
     for s in gas_list:
         row |= {f'{s}_{q}': 0.0 for q in ('kg_atm', 'mol_atm', 'bar', 'vmr')}
     row |= {'H2O_bar': 300.0, 'CO2_bar': 100.0, 'H2O_vmr': 0.75, 'CO2_vmr': 0.25}
     row |= {'P_surf': 400.0, 'P_vol': 400.0, 'P_vap': 0.0, 'atm_kg_per_mol': 0.0245}
-    row |= {'R_int': R_INT, 'gravity': GRAVITY, 'M_atm': 400e5 * AREA / GRAVITY}
-    row |= {'atm_mass_factor': 1.0, 'atm_extended': 0.0, 'atm_mass_factor_used': 1.0}
-    row |= {'O_kg_seed': 3.0e21, 'M_vol_atm': row['M_atm']}
-    return row | over
+    row |= {'R_int': R_INT, 'gravity': GRAVITY, 'O_kg_seed': 3.0e21}
+    row |= {'atm_mass_factor': 1.0, 'atm_extended': 0.0, 'atm_mass_factor_used': 1.0} | over
+    mass = row['P_surf'] * 1e5 * 4.0 * math.pi * row['R_int'] ** 2 / gas_gravity(row)
+    moles = mass / row['atm_kg_per_mol']
+    row |= {'H2O_kg_atm': 0.75 * moles * 0.018, 'CO2_kg_atm': 0.25 * moles * 0.044}
+    return row | {'M_atm': mass, 'M_vol_atm': mass} | over
 
 
 @pytest.mark.parametrize(
@@ -187,6 +189,26 @@ def test_frozen_atmosphere_follows_a_new_factor(lost):
 
 
 @pytest.mark.physics_invariant
+@settings(max_examples=40, deadline=None)
+@given(size=st.floats(0.95, 1.05), old=FACTORS, new=FACTORS)
+@example(size=0.99, old=1.6, new=1.4)
+def test_frozen_atmosphere_keeps_its_mass_on_a_planet_that_changes_size(size, old, new):
+    """The planet shrinks or grows at a fixed interior mass while the mantle is frozen. The
+    pressure then follows g / R^2 as well as the factor, and the mixture stays the same.
+    The ratio of the factors alone misses the mass by 4 % for a radius 1 % smaller."""
+    row = _row(atm_mass_factor_used=old, atm_mass_factor=new)
+    row['R_int'] *= size
+    row['gravity'] /= size**2
+    mass = row['M_atm']
+    update_mass_factor(_config(), row, initial=False)
+    run_crystallized(_config(), row, dt=10.0)
+    area = 4.0 * math.pi * row['R_int'] ** 2
+    assert row['P_surf'] * 1e5 * area / gas_gravity(row) == pytest.approx(mass, rel=1e-12)
+    assert row['H2O_bar'] + row['CO2_bar'] == pytest.approx(row['P_surf'], rel=1e-12)
+    assert row['H2O_bar'] == pytest.approx(0.75 * row['P_surf'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('factor', [0.95, 1.0, 1.5, 2.0])
 def test_calliope_gets_the_gravity_that_ties_the_shell_mass_to_the_pressure(factor):
     """CALLIOPE turns a pressure into a mass with P A / g. With the gravity it gets, that mass
@@ -259,19 +281,25 @@ def test_pressure_settles_although_the_factor_is_one_row_late(mass_earth, mmw, p
     assert np.all(steps[1:5] < 0.5 * steps[:4])
 
 
+def _solve_column(row, lam, kappa, cold):
+    """Give ``row`` the factor and the flag of its column. ``lam`` [1] is the ground radius in
+    scale heights at the ground; the temperature follows ``(p/P_surf)**kappa`` down to the
+    share ``cold``."""
+    atmos, column_row = agni_column(p_ground=row['P_surf'] * 1e5, lam=lam)
+    for p, temp in ((atmos.p, atmos.tmp), (atmos.pl, atmos.tmpl)):
+        temp *= np.maximum((p / (row['P_surf'] * 1e5)) ** kappa, cold)
+    atmos.layer_ρ *= 1500.0 / atmos.tmp * G_EARTH * R_EARTH / (row['gravity'] * row['R_int'])
+    row['atm_mass_factor'], row['atm_extended'] = agni_mass_factor(atmos, column_row | row)
+
+
 def _coupled_rows(p_flat, lam, kappa=0.0, cold=1.0, n=10, r_int=R_EARTH, gravity=G_EARTH):
-    """Pressures [bar], flags and factors of ``n`` rows at a fixed gas mass. ``lam``
-    [1] is the ground radius in scale heights at the ground. The temperature follows
-    ``(p/P_surf)**kappa`` down to the share ``cold``; ``lam`` can hold one value per row."""
+    """Pressures [bar], flags and factors of ``n`` rows at a fixed gas mass, without passes.
+    ``lam`` can hold one value per row (:func:`_solve_column`)."""
     row = _row(P_surf=p_flat, P_vol=p_flat, R_int=r_int, gravity=gravity)
     rows = []
     for lam_row in np.broadcast_to(lam, n):
         update_mass_factor(_config(), row, initial=False)
-        atmos, column_row = agni_column(p_ground=row['P_surf'] * 1e5, lam=lam_row)
-        for p, temp in ((atmos.p, atmos.tmp), (atmos.pl, atmos.tmpl)):
-            temp *= np.maximum((p / (row['P_surf'] * 1e5)) ** kappa, cold)
-        atmos.layer_ρ *= 1500.0 / atmos.tmp * G_EARTH * R_EARTH / (gravity * r_int)
-        row['atm_mass_factor'], row['atm_extended'] = agni_mass_factor(atmos, column_row | row)
+        _solve_column(row, lam_row, kappa, cold)
         rows.append((row['P_surf'], row['atm_extended'], row['atm_mass_factor']))
     return np.array(rows).T
 
@@ -316,6 +344,37 @@ def test_flag_holds_for_gas_that_weighs_as_much_as_the_planet(
     assert not flag[0]
     assert np.sum(np.abs(np.diff(flag))) == 1
     assert np.all(flag[-6:])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'p_flat, lam, kappa, cold, r_int, gravity',
+    [
+        (5e3, 14.81, 0.0, 1.0, R_EARTH, G_EARTH),
+        (5e4, 4.8, 0.28, 0.2, R_EARTH, G_EARTH),
+        (3.528e5, 3.617, 0.1307, 0.3606, 3.63e6, 4.441),
+    ],
+    ids=['first-pass', 'third-pass', 'fifth-pass'],
+)
+def test_flag_that_goes_on_in_a_pass_gives_the_flat_mass(
+    p_flat, lam, kappa, cold, r_int, gravity
+):
+    """The first column needs no flag, and a column at a lower pressure in the same row does.
+    The row then ends on the flat layer itself, within 6 passes, and not on a part of the way
+    back: that left up to 66 % more gas than the pressure of a flat layer holds."""
+    row = _row(P_surf=p_flat, P_vol=p_flat, R_int=r_int, gravity=gravity)
+    _solve_column(row, lam, kappa, cold)
+    assert row['atm_extended'] == 0.0
+
+    def solve_pass():
+        update_mass_factor(_config(), row, initial=False, weight=PASS_WEIGHT)
+        _solve_column(row, lam, kappa, cold)
+
+    settle_mass_factor(_config(), row, SimpleNamespace(converged=True), solve_pass)
+    assert (row['atm_extended'], row['atm_mass_unsettled']) == (1.0, 0.0)
+    assert row['atm_mass_factor_used'] == pytest.approx(1.0, rel=1e-14)
+    assert row['P_surf'] == pytest.approx(p_flat, rel=1e-12)
+    assert 2.0 <= row['atm_mass_passes'] <= 6.0
 
 
 @pytest.mark.physics_invariant
@@ -466,7 +525,7 @@ def test_gas_mass_of_a_row_fits_its_own_column(c0, k, used):
     # A pass leaves at most 31 % of the difference (k = -0.1), so few passes are enough
     needed = math.log(max(before / 3.9e-3, 1.0)) / math.log(1.0 / 0.31)
     assert planet.passes <= math.ceil(needed)
-    assert planet.row['M_atm'] == _row()['M_atm']
+    assert planet.row['M_atm'] == _row(atm_mass_factor_used=used)['M_atm']
 
 
 @pytest.mark.physics_invariant
@@ -522,14 +581,34 @@ def test_row_in_which_the_flag_goes_off_gets_the_shell_mass():
         (_config(spherical=False), {}),
         (_config(outgas='atmodeller'), {}),
         (_config(), {'P_surf': 0.0}),
-        (_config(), {'atm_mass_factor_used': 1.9 * 0.997}),
     ],
-    ids=['switched-off', 'atmodeller', 'no-gas', 'within-the-limit'],
+    ids=['switched-off', 'atmodeller', 'no-gas'],
 )
 def test_row_without_a_difference_makes_no_pass(config, over):
-    """Flat-layer runs, a planet without gas and a row within 0.4 % solve 1 column only."""
+    """Flat-layer runs and a planet without gas solve 1 column only."""
     row = _row(atm_mass_factor=1.9) | over
     before, solves = dict(row), []
     settle_mass_factor(config, row, SimpleNamespace(converged=True), lambda: solves.append(1))
     assert not solves
     assert row == before | {'atm_mass_passes': 0.0, 'atm_mass_unsettled': 0.0}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('miss, passes', [(3.9e-3, 0), (4.1e-3, 1), (4.9e-3, 1)])
+@pytest.mark.parametrize('sign', [1, -1], ids=['too-much-gas', 'too-little-gas'])
+def test_row_makes_a_pass_above_0p4_percent(miss, passes, sign):
+    """The limit of a row is 0.5 %. A pass starts at 0.4 % already, which leaves room for the
+    error of the integral."""
+    planet = _Shell(1.9, 0.0, atm_mass_factor_used=1.9 * (1.0 + sign * miss))
+    planet.settle()
+    assert planet.passes == planet.row['atm_mass_passes'] == passes
+
+
+def test_lost_atmosphere_takes_the_factor_1():
+    """A row that loses its gas had the factor of the column before. Without gas it holds 1,
+    like the factor of the column, and not a number that belongs to no pressure."""
+    row = _row(atm_mass_factor_used=1.35)
+    row |= {'P_surf': 0.0, 'P_vol': 0.0, 'M_atm': 0.0}
+    settle_mass_factor(_config(), row, SimpleNamespace(converged=True), lambda: None)
+    assert row['atm_mass_factor_used'] == 1.0
+    assert row['atm_mass_passes'] == row['atm_mass_unsettled'] == 0.0
