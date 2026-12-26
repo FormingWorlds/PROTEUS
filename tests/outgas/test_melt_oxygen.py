@@ -261,14 +261,44 @@ def test_the_planet_counts_the_o_of_the_silicate_once():
         masses[-1] += _structure_target_masses(config, row)[1:3]
     assert masses[1] == pytest.approx(masses[0], rel=1e-14)
     assert GIVEN > 1e-2 * masses[0][0]  # counted 2 times it would show
-    config.interior_struct.zalmoxis.dry_mantle = False
-    wet = [_structure_target_masses(config, row) for row in (plain, terms)]
-    assert wet[1] == pytest.approx(wet[0], rel=1e-14)
     # An O inventory that each solve derives is not kept, so neither is its part of the silicate
     config.planet.fO2_source = 'user_constant'
     _, volatiles, kept, _ = _structure_target_masses(config, terms)
-    assert kept == pytest.approx(sum(terms[f'{e}_kg_atm'] for e in 'HCNS'), rel=1e-14)
-    assert volatiles == pytest.approx(wet[0][1], rel=1e-14)
+    assert kept == pytest.approx(sum(terms[f'{e}_kg_total'] for e in 'HCNS'), rel=1e-14)
+    assert volatiles == pytest.approx(masses[0][-2], rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('melt', ['mixed', 'nitride'])
+def test_a_wet_interior_loses_the_o_that_it_gives_to_the_gas(melt):
+    """A wet structure holds what is in the mantle, so its target is the planet less the gas, and
+    the O of the silicate that is in the gas is not in it. The dissolved mass is then net of
+    that O. It is below 0 for a melt with nitride alone, which holds 14 kg of N for 24 kg of O
+    that left, and the planet still keeps its mass."""
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.interior_struct.zalmoxis import _structure_target_masses
+    from proteus.utils.constants import M_earth
+
+    if melt == 'mixed':
+        row = _row(6.0e21 + GIVEN, O_kg_from_silicate=GIVEN)
+        for e in 'HCNSO':
+            row[f'{e}_kg_atm'] = 0.7 * row[f'{e}_kg_total']
+    else:
+        row = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total')}
+        row |= {'N_kg_total': 1.4e21, 'O_kg_total': 2.4e21, 'O_kg_atm': 2.4e21}
+        row['O_kg_from_silicate'] = 2.4e21
+    config = _config()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.zalmoxis.dry_mantle = False
+    planet, gas, kept, net = _structure_target_masses(config, row)
+    atmosphere = sum(row[f'{e}_kg_atm'] for e in 'HCNSO')
+    assert gas == kept == pytest.approx(atmosphere, rel=1e-14)
+    dissolved = sum(row[f'{e}_kg_total'] - row[f'{e}_kg_atm'] for e in 'HCNSO')
+    assert net == pytest.approx(dissolved - row['O_kg_from_silicate'], rel=1e-12)
+    assert (net < 0.0) == (melt == 'nitride')
+    row |= {'M_int': planet - gas, 'M_dissolved_target': net}
+    update_planet_mass(row)
+    assert row['M_planet'] == pytest.approx(M_earth, rel=1e-14)
 
 
 @pytest.mark.physics_invariant
