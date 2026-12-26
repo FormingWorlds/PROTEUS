@@ -2824,7 +2824,7 @@ def test_config_spada_zephyrus_requires_mors_spada():
         escape=SimpleNamespace(module='zephyrus', uses_dispatcher=False),
         star=SimpleNamespace(module='dummy'),  # Not MORS
     )
-    with pytest.raises(ValueError, match='ZEPHYRUS must be used with MORS'):
+    with pytest.raises(ValueError, match='XUV'):
         spada_zephyrus(instance, SimpleNamespace(), None)
 
     # Discrimination: flipping star.module to mors + tracks=spada must reach

@@ -27,22 +27,27 @@ log = logging.getLogger('fwl.' + __name__)
 
 
 def spada_zephyrus(instance, attribute, value):
-    """ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks.
+    """ZEPHYRUS and BOREAS require stellar XUV flux from the MORS Spada tracks.
 
-    Energy-limited escape needs the XUV flux those tracks provide, so the "el"
-    scheme requires them. The dispatcher stays meaningful without XUV (boil-off
-    and Jeans escape do not need it), so it only warns.
+    The ZEPHYRUS dispatcher can select an XUV wind even if the initial
+    escape regime needs no XUV flux.
     """
-    if (instance.escape.module == 'zephyrus') and not (
-        (instance.star.module == 'mors') and (instance.star.mors.tracks == 'spada')
-    ):
-        if instance.escape.uses_dispatcher:
-            log.warning(
-                'ZEPHYRUS without MORS and the Spada tracks: the XUV-driven escape '
-                'branches see the XUV flux of the configured star model.'
-            )
+    escape = instance.escape.module
+    if escape not in ('zephyrus', 'boreas'):
+        return
+
+    star = instance.star
+    source = f'star.module = "{star.module or "none"}"'
+    if star.module == 'mors':
+        if star.mors.tracks == 'spada':
             return
-        raise ValueError('ZEPHYRUS must be used with MORS and the Spada evolution tracks')
+        source += f' with star.mors.tracks = "{star.mors.tracks}"'
+
+    raise ValueError(
+        f'escape.module = "{escape}" requires XUV flux, which {source} does not supply. '
+        'Set star.module = "mors" and star.mors.tracks = "spada", '
+        'or set escape.module = "none" to disable escape.'
+    )
 
 
 def instmethod_dummy(instance, attribute, value):

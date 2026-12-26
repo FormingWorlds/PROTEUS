@@ -14649,11 +14649,9 @@
       ],
       "touches": [
         "escape.module",
-        "escape.uses_dispatcher",
-        "star.module",
-        "star.mors.tracks"
+        "star"
       ],
-      "doc": "ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks."
+      "doc": "ZEPHYRUS and BOREAS require stellar XUV flux from the MORS Spada tracks."
     },
     {
       "validator": "spectrum_matches_perturber",
