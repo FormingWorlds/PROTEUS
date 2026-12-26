@@ -4018,13 +4018,15 @@ def test_constant_properties_need_a_solver_and_a_start_that_use_them(module, mod
     config = SimpleNamespace(
         interior_energetics=interior, planet=SimpleNamespace(temperature_mode=mode)
     )
-    if mode == 'isentropic' and module in ('aragog', 'spider'):
-        check(config, None, interior)
-    else:
-        with pytest.raises(ValueError, match=f'const_properties = true .*{module}.*{mode}'):
+    errors = {}
+    for interior.const_properties in (True, False):
+        try:
             check(config, None, interior)
-    interior.const_properties = False
-    check(config, None, interior)
+        except ValueError as error:
+            errors[interior.const_properties] = str(error)
+    loads = mode == 'isentropic' and module in ('aragog', 'spider')
+    assert list(errors) == ([] if loads else [True])
+    assert loads or re.search(f'const_properties = true .*{module}.*{mode}', errors[True])
 
 
 def test_a_config_file_with_constant_properties_and_a_table_start_is_refused(tmp_path):
