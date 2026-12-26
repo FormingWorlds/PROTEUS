@@ -180,6 +180,7 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
 # merge loops whose sources are declared in MERGE_SITES.
 SUPPRESSED_DYNAMIC_WRITES = {
     ('proteus.py', 'start'),
+    ('proteus.py', '_solve_atmosphere'),
     ('atmos_clim/wrapper.py', 'carry_converged_levels'),
     ('atmos_clim/wrapper.py', 'run_atmosphere'),
     ('interior_energetics/wrapper.py', 'run_interior'),
@@ -202,6 +203,8 @@ SUPPRESSED_DYNAMIC_WRITES = {
     ('orbit/common.py', 'run_adaptive_orbit_substeps'),
     # hf_row.clear(); hf_row.update(start) restores the start row after a failed reference seed.
     ('outgas/fo2_start.py', 'seed_call'),
+    # hf_row.clear(); hf_row.update(row) goes back to the last converged column of the row.
+    ('outgas/mass_factor.py', 'settle_mass_factor'),
 }
 
 # Producers that assemble their key through a local variable the visitor

@@ -397,11 +397,8 @@ class Proteus:
         if dummy_init:
             dummy_struct.check_planet_mass(self.config, self.hf_row)
 
-        # Vapourisation moves non-volatile mass into M_atm that M_planet
-        # does not track, so only the M_atm <= M_planet half is dropped in
-        # that mode. An excess larger than the vapour column explains still
-        # warns, and PrintCurrentState reports the vapour budget every
-        # iteration. Non-conservation is a simplification of vapourisation.
+        # Rock vapour enters M_atm without leaving the interior, a simplification: only the
+        # species sum is then a hard check, and a larger excess of M_atm warns.
         assert_mass_conservation(
             self.hf_row,
             require_atm_le_planet=not self.config.outgas.vapourise,
@@ -411,10 +408,7 @@ class Proteus:
             closure_rtol=self.config.outgas.solver_rtol,
         )
 
-        # P_surf = P_vol + P_vap, and P_vap == 0 when rock
-        # vapourisation is disabled. Cheap end-of-outgas guardrail against
-        # a code path updating P_surf without keeping the partial
-        # pressures in sync.
+        # P_surf = P_vol + P_vap: catches a step that sets P_surf without its partial pressures
         assert_surface_pressure_consistency(self.config, self.hf_row)
 
         if not self.dry_gravity_warned:
@@ -478,11 +472,8 @@ class Proteus:
         """Solve the atmosphere column of the row, above the solvus where there is one."""
         from proteus.atmos_clim import run_atmosphere
 
-        # When global_miscibility is enabled, the atmosphere lower
-        # boundary is the solvus (binodal surface), not the magma
-        # ocean surface. Override the hf_row values that AGNI reads
-        # so the atmosphere is computed from the solvus outward.
-        # Save originals to restore after the atmosphere step.
+        # With global_miscibility the column starts at the solvus (binodal surface), not at the
+        # magma ocean: AGNI reads these values of the row, which go back after the solve.
         _saved_atm_bc = {}
         R_sol = solvus_radius(
             self.config,

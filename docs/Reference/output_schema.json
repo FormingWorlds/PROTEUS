@@ -31913,12 +31913,6 @@
       "function": "calc_surface_pressures_atmodeller"
     },
     {
-      "file": "src/proteus/outgas/mass_factor.py",
-      "kind": "write",
-      "reason": "hf_row.update(...) bulk write",
-      "function": "settle_mass_factor"
-    },
-    {
       "file": "src/proteus/plot/cpl_global.py",
       "kind": "read",
       "reason": "dynamic key k",
@@ -31935,12 +31929,6 @@
       "kind": "read",
       "reason": "dynamic key ecc_col",
       "function": "_plot_orbit_snapshot"
-    },
-    {
-      "file": "src/proteus/proteus.py",
-      "kind": "write",
-      "reason": "dynamic key key",
-      "function": "_solve_atmosphere"
     },
     {
       "file": "src/proteus/utils/coupler.py",
