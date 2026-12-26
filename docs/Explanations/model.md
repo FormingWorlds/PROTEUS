@@ -116,7 +116,7 @@ At each node, Aragog, the trapping and the tides take the temperature from the p
 
 ### What the law changes in a run
 
-Thin melt separates from the crystals faster, and it gives a thinner surface layer, so the planet loses heat faster. In the [Earth-mass example](../Validation/interior_energetics/melt_viscosity.md#an-earth-mass-planet-with-the-law) the mantle reaches 50 % melt after 35.2 kyr of model time with the law and 64.8 kyr with 100 Pa s. The interior solver takes a similar number of steps in both runs. This number does not measure computer time, and it depends on the planet: a mantle that loses heat faster can have a thin freezing front, and Aragog then needs [more steps](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html) with the law.
+Thin melt separates from the crystals faster, and it gives a thinner surface layer, so the planet loses heat faster. In the [Earth-mass example](../Validation/interior_energetics/melt_viscosity.md#an-earth-mass-planet-with-the-law) the mantle reaches 50 % melt after 35.2 kyr of model time with the law and 64.8 kyr with 100 Pa s. The cost of the law depends on the planet. In this example Aragog takes 0.7 times as many steps with the law as with 100 Pa s from 95 to 50 % melt. In a planet close to its star it takes [15 times as many](../Validation/interior_energetics/melt_viscosity.md#what-the-law-costs). The [Aragog page](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html) explains why a thin melt can need more steps. The computer time does not grow in the same way, because the law also changes the number of coupled steps.
 
 ### Which settings take the law?
 

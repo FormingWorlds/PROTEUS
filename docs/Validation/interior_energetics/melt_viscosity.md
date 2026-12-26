@@ -84,14 +84,14 @@ The tests call `melt_viscosity` in `src/proteus/utils/melt_viscosity.py` and `up
 |---|---|---|---|
 | Time to reach 80 % melt | 18.2 kyr | 5.8 kyr | 5.4 kyr |
 | Time to reach 50 % melt | 64.8 kyr | 34.1 kyr | 35.2 kyr |
-| Layer at 80 % melt | 43.6 mm | 4.2 mm | 4.3 mm |
+| Layer at 80 % melt | 43.6 mm | 4.1 mm | 4.3 mm |
 | Layer at 50 % melt | 60.5 mm | 6.6 mm | 15.3 mm |
-| Solver steps from 95 to 45 % melt | 12,671 | 8,884 | 12,719 |
-| Solver steps in the full run | 15,846 | 11,554 | 15,023 |
+| Solver steps from 95 to 45 % melt | 15,249 | 10,414 | 10,612 |
+| Solver steps in the full run | 18,905 | 13,148 | 12,918 |
 
 The step counts include each solve that covers a time span above 0. The row from 95 to 45 % melt counts the solves that start with a melt mass fraction in that range, and the last row counts all solves. The test requires an outward atmospheric heat flux and a surface colder than the magma in every row. It checks that the total hydrogen does not increase after time zero. This check alone cannot establish conservation of hydrogen.
 
-**Known limit.** The law describes dry MgSiO$_3$. It changes the interior as well as the surface layer, so this comparison cannot isolate the effect of the layer on the cooling time. Trapped hydrogen is present in 57 of 68 rows at 0.02 Pa s and 56 of 66 rows with the law. The step count depends on the planet and on how fast it loses heat.
+**Known limit.** The law describes dry MgSiO$_3$. It changes the interior as well as the surface layer, so this comparison cannot isolate the effect of the layer on the cooling time. Trapped hydrogen is present in 57 of 68 rows at 0.02 Pa s and 56 of 66 rows with the law. The step count and the computer time depend on the planet, as [the next section](#what-the-law-costs) shows.
 
 ??? info "Test details"
     - Reference: the run with a constant of 0.02 Pa s.
@@ -99,6 +99,33 @@ The step counts include each solve that covers a time span above 0. The row from
     - Data and tool: as for the case above.
     - Test id: `tests/interior_energetics/test_melt_viscosity_runs.py::test_the_law_cools_the_planet_like_a_melt_of_its_own_viscosity`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_melt_viscosity_runs.py --validation-plots`
+
+## What the law costs
+
+A run with the law can need fewer or many more solver steps than a run with 100 Pa s. The computer time follows a different rule, because each coupled step also calls the atmosphere solver. The law changes the number of coupled steps as well.
+
+This table compares 3 pairs of runs. The 2 runs of a pair ran on the same machine and differ only in the viscosity: 100 Pa s or the law. A cell with 2 values gives 100 Pa s first.
+
+| | 1 Earth mass, archive | 1 Earth mass, second pair | Planet close to its star |
+|---|---|---|---|
+| Mantle levels | 80 | 80 | 320 |
+| Surface layer (`surface_d`) | `"convection"` | `"convection"` | 10 mm, fixed |
+| Model time to reach 50 % melt | 64.8 and 35.2 kyr | 64.7 and 35.1 kyr | 12.0 and 5.1 kyr |
+| Coupled steps from 95 to 50 % melt | 34 and 46 | 34 and 46 | 71 and 30 |
+| Solver steps from 95 to 50 % melt | 15,071 and 10,522 | 15,091 and 10,257 | 3,614 and 54,427 |
+| Computer time to 50 % melt, with the start | 1634 and 1814 s | 1745 and 1738 s | 3450 and 2643 s |
+| Ratio with the start | 1.11 | 1.00 | 0.77 |
+| Computer time from 95 to 50 % melt | 420 and 496 s | 359 and 492 s | 1944 and 1236 s |
+| Ratio without the start | 1.18 | 1.37 | 0.64 |
+
+The start is the part of a run before the mantle falls to 95 % melt. Its largest part is the setup before the first coupled step, 990 to 1190 s in these runs. Without the start the ratio depends on the melt fraction at which the comparison ends. At 80, 70, 60 and 50 % melt it is 1.11 to 1.22 in the archive, 1.37 to 1.64 in the second pair and 0.64 to 0.95 in the planet close to its star.
+
+- **1 Earth mass.** The noise of the machines is large: the archive entries `main` and `constant` agree in every row, but their computer times differ by 7 % with the start and by 6 % without it. The 2 pairs give 1.00 and 1.11 with the start, so these runs show no clear cost of the law in the total. After the start the law is slower in both pairs, because it needs more coupled steps.
+- **Planet close to its star.** The law needs 15 times as many solver steps, and each coupled step takes 1.5 times as long. The run is still faster, because it needs fewer than half the coupled steps.
+
+The model times do not all show the same effect. In the Earth-mass planet the law acts in the mantle and also makes the surface layer thinner, so the shorter time holds both effects. In the planet close to its star the layer keeps its thickness, and only the mantle uses the law.
+
+No test checks the computer times. The archive has those of the first pair in the column `runtime`. The other 2 pairs are not in the archive. They used development versions of PROTEUS and Aragog, in which Aragog calculates the Jacobian of its solver with fewer operations.
 
 Last verified: 2026-12-26
 
