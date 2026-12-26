@@ -1361,26 +1361,39 @@ def test_spada_zephyrus_requires_mors_spada():
     assert spada_zephyrus(inst, None, None) is None
 
 
-@pytest.mark.unit
-def test_spada_zephyrus_only_warns_under_the_dispatcher(caplog):
-    """The dispatcher runs without the Spada tracks, with a warning.
+@pytest.mark.parametrize(
+    'star_module, tracks', [('dummy', 'spada'), ('mors', 'baraffe'), (None, 'spada')]
+)
+@pytest.mark.parametrize(
+    'module, scheme', [('zephyrus', 'el'), ('zephyrus', 'dispatcher'), ('boreas', 'el')]
+)
+def test_escape_requires_a_stellar_xuv_source(star_module, tracks, module, scheme):
+    """Reject missing XUV before the optional escape package check."""
+    from proteus.config._escape import Escape, Zephyrus
+    from proteus.config._star import Mors, Star, StarDummy
 
-    Boil-off and Jeans escape need no XUV flux, so the dispatcher stays
-    meaningful under a star model without one; energy-limited escape does
-    not, and keeps the hard requirement.
-    """
-    import logging
-
-    inst = SimpleNamespace(
-        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=True),
-        star=SimpleNamespace(module='dummy'),
+    star = Star(
+        module=star_module, mors=Mors(tracks=tracks), dummy=StarDummy(calculate_radius=True)
     )
-    with caplog.at_level(logging.WARNING):
-        assert spada_zephyrus(inst, None, None) is None
-    assert 'Spada' in caplog.text
-    inst.escape.uses_dispatcher = False
-    with pytest.raises(ValueError, match='Spada'):
-        spada_zephyrus(inst, None, None)
+    escape = Escape(module=module, zephyrus=Zephyrus(scheme=scheme))
+    with pytest.raises(ValueError, match='XUV') as error:
+        Config(star=star, escape=escape)
+    message = str(error.value)
+    assert f'escape.module = "{module}"' in message
+    assert (tracks if star_module == 'mors' else star_module or 'none') in message
+    assert 'star.module = "mors"' in message
+    assert 'star.mors.tracks = "spada"' in message
+
+
+@pytest.mark.parametrize('module', ['zephyrus', 'boreas'])
+def test_spada_supplies_xuv_even_during_zero_bolometric_scaling(module):
+    """A temporary zero flux does not make the track incompatible."""
+    from proteus.config._star import Star
+
+    star = Star(bol_scale=0.0, bol_scale_start=0.1, bol_scale_duration=0.1)
+    cfg = SimpleNamespace(escape=SimpleNamespace(module=module), star=star)
+    assert star.mors.tracks == 'spada'
+    assert spada_zephyrus(cfg, None, None) is None
 
 
 @pytest.mark.unit
@@ -3972,26 +3985,19 @@ def test_an_interrupted_write_leaves_the_previous_file_whole(tmp_path):
     assert [f.name for f in tmp_path.iterdir()] == ['init_coupler.toml']
 
 
-@pytest.mark.unit
-def test_default_config_with_a_dummy_star_loads_and_warns(caplog):
-    """The default dispatcher runs with a non-MORS star; the config loads with a warning.
+@pytest.mark.parametrize('module', ['none', 'dummy'])
+@pytest.mark.parametrize('star_module', ['dummy', 'mors'])
+def test_escape_without_xuv_accepts_dummy_and_baraffe(module, star_module):
+    """A prescribed loss rate or disabled escape needs no XUV luminosity."""
+    from proteus.config._escape import Escape
+    from proteus.config._star import Mors, Star, StarDummy
 
-    A full Config with the default escape and a dummy star constructs, while
-    the same Config under the energy-limited scheme is refused.
-    """
-    import logging
-
-    from proteus.config import Config
-    from proteus.config._escape import Escape, Zephyrus
-    from proteus.config._star import Star, StarDummy
-
-    star = Star(module='dummy', dummy=StarDummy(calculate_radius=True))
-    with caplog.at_level(logging.WARNING):
-        cfg = Config(star=star)
-    assert cfg.escape.uses_dispatcher is True
-    assert 'Spada' in caplog.text
-    with pytest.raises(ValueError, match='Spada'):
-        Config(star=star, escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')))
+    star = Star(
+        module=star_module, mors=Mors(tracks='baraffe'), dummy=StarDummy(calculate_radius=True)
+    )
+    cfg = Config(star=star, escape=Escape(module=module))
+    assert cfg.escape.module == none_if_none(module)
+    assert cfg.star.module == star_module
 
 
 def test_dummy_without_oxygen_keys_names_the_fixed_offset(tmp_path):
