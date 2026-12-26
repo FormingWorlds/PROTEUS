@@ -328,7 +328,7 @@ def validate_study_inputs(config: dict, study: str) -> None:
 
     Raises:
         ValueError: If `study` does not lie inside the PROTEUS output folder, if `ref_config` or a
-            case of `init_grid` lies in `study`, or `study` in a case.
+            case of `init_grid` or one of its inputs lies in `study`, or `study` in a case.
         FileNotFoundError: If no case of `init_grid` has a helpfile.
     """
     root = get_output_root(get_proteus_dir())
@@ -349,7 +349,11 @@ def validate_study_inputs(config: dict, study: str) -> None:
     if not any((case / 'runtime_helpfile.csv').is_file() for case in cases):
         raise FileNotFoundError(f'init_grid: no case_*/runtime_helpfile.csv in {grid}')
     for case in cases:
-        if holds(study, [case]) or within(study, case):
+        paths = [case]
+        for name in ('runtime_helpfile.csv', 'init_coupler.toml', 'status'):
+            if (case / name).is_symlink():
+                paths.append(case / name)
+        if holds(study, paths) or within(study, case):
             raise ValueError(
                 f'init_grid: the output folder {study}, which the study empties, overlaps the '
                 f'grid case {case}. Choose another `output`'

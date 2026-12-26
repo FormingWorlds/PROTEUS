@@ -58,11 +58,12 @@ To apply case (1), set `init_samps` to the number of initial samples and `init_g
 
 If you instead would like to initialise under case (2), where a pre-computed grid provides the initial samples, set the config variable `init_grid='outname'` where `outname` is the name of the folder containing the grid inside the shared PROTEUS output folder. Then set `init_samps='none'`.
 
-A study empties its output folder when it starts. It therefore stops at start, with every file still in place, if:
+A study empties its output folder when it starts. In each of these cases it stops before it removes any files.
 
-- `output` does not name a folder inside the PROTEUS output folder, for example because it is empty or `'.'`;
-- the grid has no `case_*` folder with a `runtime_helpfile.csv`, for example because its name is mistyped;
-- a case of the grid lies in the output folder of the study, or the output folder lies in a case;
+- `output` does not name a folder inside the PROTEUS output folder, for example because it is empty or `'.'`.
+- The grid has no `case_*` folder with a `runtime_helpfile.csv`, for example because its name is mistyped.
+- A case of the grid lies in the output folder of the study, or the output folder lies in a case.
+- A case links to a helpfile, config or status file in the output folder of the study.
 - `ref_config` lies in the output folder of the study.
 
 An example configuration file is available at `input/inference/example.infer.toml`. The study saves the config as given to `copy.infer.toml` in its output folder, so the study can be rerun from that copy.
