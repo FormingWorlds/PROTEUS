@@ -1396,6 +1396,40 @@ def test_spada_supplies_xuv_even_during_zero_bolometric_scaling(module):
     assert spada_zephyrus(cfg, None, None) is None
 
 
+def test_xuv_requirement_is_independent_of_bolometric_scaling():
+    """Only the chosen stellar source determines whether XUV data are available."""
+    from proteus.config._star import Mors, Star, StarDummy
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(
+        st.sampled_from([None, 'dummy', 'zephyrus', 'boreas']),
+        st.sampled_from([None, 'dummy', 'mors']),
+        st.sampled_from(['baraffe', 'spada']),
+        st.floats(min_value=0, allow_infinity=False),
+    )
+    def check(escape, source, tracks, scale):
+        """Check the selected tracks even when the flux scale changes."""
+        star = Star(
+            module=source,
+            mors=Mors(tracks=tracks),
+            dummy=StarDummy(calculate_radius=True),
+            bol_scale=scale,
+            bol_scale_start=0.1,
+            bol_scale_duration=0.1,
+        )
+        cfg = SimpleNamespace(escape=SimpleNamespace(module=escape), star=star)
+        if escape in (None, 'dummy') or (source, tracks) == ('mors', 'spada'):
+            assert spada_zephyrus(cfg, None, None) is None
+        else:
+            with pytest.raises(ValueError, match='XUV'):
+                spada_zephyrus(cfg, None, None)
+
+    check()
+
+
 @pytest.mark.unit
 def test_janus_escape_requires_escape_stop_flag():
     """Janus escape needs stop.escape.enabled=True to prevent runaway mass loss."""
