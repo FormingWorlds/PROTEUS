@@ -2396,7 +2396,9 @@ def test_run_spider_retries_after_a_snapshot_that_is_not_complete(
     ],
     ids=['missing', 'no-values'],
 )
-def test_run_spider_uses_the_table_limits_after_a_start_without_capacity(tmp_path, spoil):
+def test_run_spider_uses_the_table_limits_after_a_start_without_capacity(
+    tmp_path, caplog, spoil
+):
     """A start snapshot without the capacity gives no fall, so only the tables set the limits."""
     dirs, config = _entropy_refusal_env(tmp_path)
     start = Path(dirs['output/data'], '100.json')
@@ -2409,6 +2411,7 @@ def test_run_spider_uses_the_table_limits_after_a_start_without_capacity(tmp_pat
         dirs, config, [('1000100.json', [499.0] + [2800.0] * 10, None)]
     )
     assert 'has 499.0 J/kg/K. PROTEUS accepts 500.0 to 5000.0' in str(error)
+    assert 'The start snapshot of SPIDER gives no entropy limit' in caplog.text
     result, found = _run_spider_with_states(
         dirs, config, [('1000100.json', [501.0] + [2800.0] * 10, None)]
     )
