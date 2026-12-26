@@ -151,7 +151,7 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
     if not np.array_equal(np.asarray(getattr(rayleigh, name))[(*where, dark)].T, new):
         raise RuntimeError('SOCRATES did not take the new Rayleigh coefficients')
     log.info(
-        'Rayleigh coefficients of %d bands without stellar flux: Planck weights at %.0f K',
-        dark.size,
+        'Rayleigh scattering uses Planck weights at %.0f K in bands %s',
         t_star,
+        ', '.join(map(str, dark + 1)),
     )
