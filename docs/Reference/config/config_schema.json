@@ -11646,7 +11646,7 @@
           "value": 0
         }
       ],
-      "description": "Relative tolerance used once condensation stops.",
+      "description": "Relative tolerance once VULCAN holds the condensed gases fixed. No effect here: PROTEUS never lets VULCAN hold them.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

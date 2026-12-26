@@ -250,7 +250,7 @@ steady-state mixing ratios from a chemical reaction network.
 | `mtol_conv` | float | `1e-20` | Mixing ratio below which a species is ignored in the steady-state test. Must be > 0. |
 | `flux_atol` | float | `1.0` | Absolute tolerance on the actinic flux \[photons cm-2 s-1 nm-1\]. Must be > 0. |
 | `rtol` | float | `0.1` | Largest relative error of a solver step. It holds for the whole run. A larger value allows longer steps. Must be >= 0.02 and <= 2.5. |
-| `post_conden_rtol` | float | `0.1` | Relative tolerance used once condensation stops. Must be > 0. |
+| `post_conden_rtol` | float | `0.1` | Relative tolerance once VULCAN holds the condensed gases fixed. No effect here: PROTEUS never lets VULCAN hold them. Must be > 0. |
 | `couple_agni` | bool | `false` | Solve the climate again with AGNI while the chemistry runs, from the composition VULCAN computes, until the temperature and the chemistry agree. The eddy diffusion then also comes from AGNI, unless `atmos_chem.Kzz_const` is set. Needs `atmos_clim.module = 'agni'` with `atmos_clim.agni.solve_energy = true`. |
 | `agni_call_frq` | int | `0` | With `couple_agni`, VULCAN solver steps between climate updates; 0 updates the climate only when the chemistry reaches a steady state. Must be >= 0. |
 | `agni_T_rtol` | float | `0.01` | With `couple_agni`, the run ends when the climate update made at a steady state changes the temperature by at most this fraction in every layer. Must be > 0. |

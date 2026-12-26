@@ -66,7 +66,7 @@ The sulfur gases of this column rise and fall again and again, so a run never se
 - **With the first reaction, 0.9 gets stuck.** The steps shrink to about 0.01 s and stay there. After 17,200 steps the run was at 655 s.
 - **With the second reaction, 0.9 needs fewer steps, but it can fail.** The 5 runs of a row differ only by a noise of 10$^{-12}$ in the start gas. In 1 run with 0.9, VULCAN took a slow phase for a steady state and stopped at 5 × 10$^7$ s. In another one the steps stayed at about 300 s from 1.7 × 10$^7$ s on.
 
-PROTEUS keeps the tolerance fixed during a run. It switches off the rule of VULCAN that changes it (`use_adapt_rtol`). The rule raises the tolerance by 25 % each 1000 steps as long as the atoms are conserved. So a run of 5000 steps would start with 0.1 and end with 0.3.
+PROTEUS keeps the tolerance fixed during a run. It switches off a rule of VULCAN (`use_adapt_rtol`) that raises the tolerance by 25 % each 1000 steps while the atoms are conserved. With this rule, 0.1 becomes 0.3 in 5000 steps.
 
 ## Sources and checks
 

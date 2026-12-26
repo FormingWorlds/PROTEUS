@@ -126,7 +126,7 @@ python tools/migrate_config_v3.py old.toml -o new.toml
 
 The tool preserves explicit settings that PROTEUS reads.
 For omitted settings it writes the defaults of the input version, except for the gas continuum and `atmos_chem.vulcan.rtol`.
-It prints 1 line if a file selects VULCAN without `atmos_chem.vulcan.rtol`, and 1 line if the stated value is outside 0.02 to 2.5.
+It prints 1 line about `atmos_chem.vulcan.rtol` for each file that selects VULCAN, and for each file with a value outside 0.02 to 2.5.
 For example, a 3.1 file can receive both spectral settings, `planet.fO2_source = "user_constant"` and `atmos_clim.agni.psurf_thresh = 0.1`.
 A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.

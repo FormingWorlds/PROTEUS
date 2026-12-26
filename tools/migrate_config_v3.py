@@ -165,7 +165,7 @@ def rtol_notice(doc) -> str | None:
     if stated:
         try:
             Vulcan(rtol=float(chem['vulcan']['rtol']))
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             return f'PROTEUS refuses the new file: {VULCAN_RTOL}: {exc}'
     if chem.get('module') != 'vulcan':
         return None

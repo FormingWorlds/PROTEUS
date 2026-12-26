@@ -195,7 +195,7 @@ class Vulcan:
     rtol : float
         Largest relative error of a solver step. It holds for the whole run. A larger value allows longer steps.
     post_conden_rtol : float
-        Relative tolerance used once condensation stops.
+        Relative tolerance once VULCAN holds the condensed gases fixed. No effect here: PROTEUS never lets VULCAN hold them.
     couple_agni : bool
         Solve the climate again with AGNI while the chemistry runs, from the composition VULCAN computes, until the temperature and the chemistry agree. The eddy diffusion then also comes from AGNI, unless `atmos_chem.Kzz_const` is set. Needs `atmos_clim.module = 'agni'` with `atmos_clim.agni.solve_energy = true`.
     agni_call_frq : int

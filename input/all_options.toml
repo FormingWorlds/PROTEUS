@@ -1017,7 +1017,7 @@ config_version = "3.4"
         mtol_conv             = 1e-20        # ignore species below this VMR in the convergence test
         flux_atol             = 1.0          # actinic flux tolerance [photons/s/cm2/nm]
         rtol                  = 0.1          # largest relative error of a step, 0.02 to 2.5
-        post_conden_rtol      = 0.1          # relative tolerance once condensation stops
+        post_conden_rtol      = 0.1          # no effect: PROTEUS never holds the condensed gases
         clip_fl               = 1e-20        # stellar flux floor [erg/s/cm2/nm]
         clip_vmr              = 1e-10        # neglect species below this VMR
 
