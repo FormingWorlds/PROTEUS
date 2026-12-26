@@ -3181,28 +3181,20 @@ def test_the_first_step_after_a_restart_has_the_limits_of_every_step(
 @pytest.mark.parametrize(
     ('time', 'impact', 'prevent_warming', 'ic', 'T_p_max'),
     [
-        (100.0, False, False, 2, 3000.0 + 20.0 + 0.01 * 3000.0),
-        (0.0, False, False, 2, np.inf),
-        (0.0, False, False, 1, np.inf),
-        (100.0, True, False, 2, np.inf),
-        (100.0, False, True, 2, np.inf),
-        (100.0, False, True, 1, 3000.0 + 20.0 + 0.01 * 3000.0),
-    ],
-    ids=[
-        'ordinary',
-        'start',
-        'start_no_rows',
-        'after_an_impact',
-        'prevent_warming',
-        'prevent_warming_at_ic_1',
+        pytest.param(100.0, False, False, 2, 3050.0, id='ordinary'),
+        pytest.param(0.0, False, False, 2, np.inf, id='start'),
+        pytest.param(0.0, False, False, 1, np.inf, id='start_no_rows'),
+        pytest.param(100.0, True, False, 2, np.inf, id='after_an_impact'),
+        pytest.param(100.0, False, True, 2, np.inf, id='prevent_warming'),
+        pytest.param(100.0, False, True, 1, 3050.0, id='prevent_warming_at_ic_1'),
     ],
 )
 def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
     time, impact, prevent_warming, ic, T_p_max
 ):
-    """The limit counts from T_magma of the stored row (3000 K), not of the current one (2995 K);
-    the start of a run, the step after an impact and prevent_warming give the solver no limit.
-    prevent_warming holds the row only at ic = 2, so at ic = 1 the limit stays."""
+    """The limit counts from T_magma of the stored row (3000 K), not of the current one (2995 K):
+    3000 + 20 + 0.01 * 3000 = 3050 K. The start of a run, the step after an impact and
+    prevent_warming (it holds the row only at ic = 2) give the solver no limit."""
     from proteus.interior_energetics.wrapper import run_interior
 
     config = _make_run_interior_config(prevent_warming=prevent_warming, module='boundary')
@@ -7745,7 +7737,7 @@ def test_aragog_remelt_carries_the_molten_profile_past_the_next_restore():
         io.aragog_solver.set_initial_entropy(molten)
         return molten
 
-    hf_row = {}
+    hf_row = {'T_magma_clipped': 1}
     with patch(
         'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
         side_effect=_fake_set_ic,
@@ -7762,6 +7754,7 @@ def test_aragog_remelt_carries_the_molten_profile_past_the_next_restore():
     solver.set_initial_entropy(interior_o._last_entropy)
     np.testing.assert_allclose(solver._S0, molten)
     assert interior_o.impact_reset is True
+    assert hf_row['T_magma_clipped'] == 0
     # The next structure update measures the compression work from the re-melted state.
     assert interior_o.remelt_pending_reset is True
 

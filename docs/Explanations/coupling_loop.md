@@ -283,11 +283,11 @@ $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
 ### Steps with a limited rise of temperature
 
-`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. There is no such limit at the start of a run, in the first step after a [giant impact](#execution-order-per-iteration), and in the Aragog steps that the drain time limit above covers. The re-melt of an impact sets `T_magma` after the interior step, so its row has `T_magma_clipped` = 0. Where a [sub-grid lid](lid_coupling.md) acts in the step, the run stops instead.
+`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. There is no such limit at the start of a run and in the Aragog steps that the drain time limit above covers. A [giant impact](#execution-order-per-iteration) sets `T_magma` again after the interior step, so its row has `T_magma_clipped` = 0, and the next step has no limit. Where a [sub-grid lid](lid_coupling.md) acts in the step, the run stops instead.
 
 - **Aragog and SPIDER** keep their own state, so the interior loses no heat and `Phi_global` is the solved melt fraction. In such a row outgassing uses the limited temperature with the solved melt fraction (`planet.prevent_warming` still limits both).
 - **The boundary interior** starts each step from `T_magma`, so its melt fraction is that of the limited temperature. The heat above the limit is lost.
-- **The dummy interior** also starts from `T_magma`, but it ends each step when the limit is reached, also after an impact, so it loses no heat.
+- **The dummy interior** also starts from `T_magma`, but it shortens each step to stay within the limit, also after an impact. It loses no heat.
 
 ## Convergence and termination
 
