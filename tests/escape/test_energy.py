@@ -27,7 +27,7 @@ from proteus.escape.dispatcher import (
     decode_flags,
     run_dispatcher,
 )
-from proteus.escape.energy import warn_energy_ratio
+from proteus.escape.energy import store_budget, warn_energy_ratio
 from proteus.escape.wrapper import limit_escape_step
 from proteus.utils.constants import M_earth, M_sun, element_list, gas_list
 
@@ -608,8 +608,40 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
             assert got <= outer * (1.0 + 1e-6)
         else:
             assert limited >= low * (1.0 - 1e-6)
+        free['Time'] = held['Time'] = 1.0
+        assert not warn_energy_ratio(held)
+        if limited == rate or limited < rate * (1.0 - 1e-6):
+            assert warn_energy_ratio(free) is (limited < rate)
 
     check()
+
+
+@pytest.mark.physics_invariant
+def test_a_loss_too_fast_on_a_part_of_the_orbit_is_warned(caplog):
+    """The power of the whole orbit can pay for a loss that is too fast far from the star.
+
+    A planet of 5 Earth masses boils off H2 at e = 0.4. The first law of circular orbits at
+    its distances pays for the gas flow at periapsis and falls short at apoapsis, so the run
+    is warned although the ratio of the whole orbit is below 1.
+    """
+    row, column, m = _isothermal_state('H2', 0.25)
+    row |= {'eccentricity': 0.4, 'Time': 22.0}
+    r_photo = np.interp(-np.log(P_PHOTO), -np.log(column['p']), column['r'])
+    T_wind = row['T_eqm'] / 2**0.25
+    heat = 3.5 * k / m * (row['T_surf'] - T_wind)
+    rate = _parker(row, m, T_wind, 0.25)
+    paid = {
+        x: _first_law(_at_distance(row, x), 1.0, m, T_wind, heat, r_photo)[0]
+        for x in (0.6, 1.4)
+    }
+    assert paid[1.4] < 0.9 * rate and rate < 0.9 * paid[0.6]
+    held, off = (_run(dict(row), column, 1.0, bolometric_limit=on) for on in (True, False))
+    assert off['esc_rate_total'] == pytest.approx(rate, rel=1e-3)
+    assert held['esc_rate_total'] < 0.99 * rate and 0.5 < off['esc_energy_ratio'] < 0.9
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
+        assert warn_energy_ratio(held) is False
+        assert warn_energy_ratio(off) is True
+    assert len(caplog.records) == 1 and 'on a part of an eccentric orbit' in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -623,13 +655,21 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
         (42.5, True),
     ],
 )
-def test_a_ratio_above_one_is_warned(caplog, ratio, logged):
+def test_a_rate_above_its_limit_is_warned(caplog, ratio, logged):
     """The warning names the ratio, the time and the setting, and comes only above the limit.
 
-    A ratio that rounds to 1 is a loss at the energy limit, so it logs nothing.
+    On a circular orbit the rate is ``ratio`` times its limit. A ratio that rounds to 1 is a
+    loss at the energy limit, so it logs nothing.
     """
+    budget = {'power_needed_W': ratio, 'power_available_W': 1.0, 'rate_interior_kg_s': 0.0}
+    budget['rate_limit_kg_s'] = 1.0 / ratio if ratio else np.inf
+    result = SimpleNamespace(
+        rate_branch='boiloff', mdot=1.0, diagnostics={'energy': {'boiloff': budget}}
+    )
+    row = {'Time': 22.0}
+    store_budget(row, result)
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
-        assert warn_energy_ratio({'esc_energy_ratio': ratio, 'Time': 22.0}) is logged
+        assert warn_energy_ratio(row) is logged
     text = (
         'At 22 yr the gas loss needs more power than star and interior give '
         f'(esc_energy_ratio = {ratio!r})'
