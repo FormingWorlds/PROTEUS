@@ -370,6 +370,31 @@ def test_run_dummy_int_initialization():
 
 
 @pytest.mark.unit
+def test_run_dummy_int_starts_at_the_computed_start_temperature():
+    """The first step takes the start temperature of the row where the run computed one."""
+    hf_row = {
+        'F_atm': 100.0,
+        'R_int': 6e6,
+        'M_core': 2e24,
+        'P_surf': 1e5,
+        'Time': 0.0,
+        'T_magma': 0.0,
+        'T_surface_initial': 1897.0,
+    }
+    interior_o = Interior_t(nlev_b=2)
+    interior_o.ic = 1
+    interior_o.tides = [0.0]
+
+    _, output = run_dummy_int(
+        _create_mock_config(tsurf_init=3000.0), {}, hf_row, pd.DataFrame(), interior_o
+    )
+
+    assert output['T_magma'] == pytest.approx(1897.0, rel=1e-12)
+    # (1897 - 1500) / (2500 - 1500): partly molten, where tsurf_init is above the liquidus
+    assert output['Phi_global'] == pytest.approx(0.397, rel=1e-9)
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_run_dummy_int_rf_depth_uses_structure_core_radius():
     """RF_depth uses the structure-derived core radius fraction R_core/R_int,

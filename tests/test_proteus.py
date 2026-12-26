@@ -4500,30 +4500,45 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
 
 
 @pytest.mark.parametrize(
-    'mode, struct, refused',
+    'mode, struct, mantle_eos, refused',
     [
-        ('accretion', 'spider', True),
-        ('accretion', 'zalmoxis', False),
-        ('isothermal', 'spider', False),
+        ('accretion', 'spider', 'PALEOS:MgSiO3', True),
+        ('accretion', 'dummy', 'PALEOS:MgSiO3', True),
+        ('accretion', 'zalmoxis', 'Seager2007:MgSiO3', True),
+        ('accretion', 'zalmoxis', 'WolfBower2018:MgSiO3', True),
+        ('accretion', 'zalmoxis', 'PALEOS:MgSiO3', False),
+        ('accretion', 'zalmoxis', 'PALEOS-2phase:MgSiO3', False),
+        ('accretion', 'zalmoxis', 'PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1', False),
+        ('isothermal', 'spider', 'WolfBower2018:MgSiO3', False),
+    ],
+    ids=[
+        'spider',
+        'dummy',
+        'seager',
+        'wolf_bower',
+        'one_table',
+        'two_phase',
+        'mixture',
+        'other_start',
     ],
 )
-def test_accretion_mode_on_the_spider_structure_stops_before_the_solve(
-    tmp_path, mode, struct, refused
+def test_accretion_mode_needs_zalmoxis_and_a_paleos_mantle(
+    tmp_path, mode, struct, mantle_eos, refused
 ):
-    """The accretion temperature mode needs the Zalmoxis structure: with the SPIDER structure
-    a run stops with an error that names both, before it solves the structure. Each of the 2
-    alone goes through the solve to the orbit."""
+    """The accretion start needs the masses of the Zalmoxis structure and the PALEOS tables of
+    solid and liquid rock. A run without them stops before it solves the structure; every other
+    run goes through the solve to the orbit."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
     p.config.planet.temperature_mode = mode
     p.config.interior_struct.module = struct
-    p.config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    p.config.interior_struct.zalmoxis.mantle_eos = mantle_eos
     p.config.interior_struct.zalmoxis.equilibrate_init = False
     with ExitStack() as stack:
         mocks = {t: stack.enter_context(patch(t)) for t in _MAIN_LOOP_NOOP_PATCHES}
         stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
         with pytest.raises((ValueError, _StopHere)) as stop:
             p.start(resume=False, offline=True)
-    message = "temperature_mode='accretion' requires interior_struct.module='zalmoxis'"
+    message = "requires interior_struct.module='zalmoxis' and a PALEOS mantle_eos"
     assert (message in str(stop.value)) == refused == (stop.type is ValueError)
     mocks['proteus.utils.data.download_sufficient_data'].assert_called_once()
     solve = mocks['proteus.interior_energetics.wrapper.solve_structure']
@@ -4614,52 +4629,6 @@ def test_the_structure_solve_starts_from_the_temperature_of_star_light(
         return fig
 
     validation_plot(figure, 'star_light_start_temperature')
-
-
-@pytest.mark.parametrize(
-    'mantle_eos, mode, refused',
-    [
-        ('PALEOS-2phase:MgSiO3', 'accretion', True),
-        ('PALEOS-2phase:MgSiO3-highres', 'accretion', True),
-        ('PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1', 'accretion', True),
-        ('PALEOS:MgSiO3', 'accretion', False),
-        ('Seager2007:MgSiO3', 'accretion', False),
-        ('WolfBower2018:MgSiO3', 'accretion', False),
-        ('PALEOS-2phase:MgSiO3', 'isentropic', False),
-    ],
-    ids=[
-        'two_phase',
-        'two_phase_highres',
-        'mixture',
-        'one_table',
-        'seager',
-        'wolf_bower',
-        'other_start',
-    ],
-)
-def test_accretion_mode_needs_one_table_for_the_mantle(tmp_path, mantle_eos, mode, refused):
-    """The accretion start reads the heat capacity and the adiabat from one table of the mantle.
-
-    A PALEOS mantle without such a table stops before the structure solve, with an error that
-    names both options. A mantle that is not from PALEOS uses constants, and every other start
-    mode runs with 2-phase tables.
-    """
-    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
-    p.config.planet.temperature_mode = mode
-    p.config.interior_struct.module = 'zalmoxis'
-    p.config.interior_struct.zalmoxis.mantle_eos = mantle_eos
-    p.config.interior_struct.zalmoxis.equilibrate_init = False
-    with ExitStack() as stack:
-        mocks = {t: stack.enter_context(patch(t)) for t in _MAIN_LOOP_NOOP_PATCHES}
-        stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
-        with pytest.raises((ValueError, _StopHere)) as stop:
-            p.start(resume=False, offline=True)
-    assert (stop.type is ValueError) == refused
-    if refused:
-        for text in ("planet.temperature_mode = 'accretion'", mantle_eos, 'heat capacity'):
-            assert text in str(stop.value)
-    solve = mocks['proteus.interior_energetics.wrapper.solve_structure']
-    assert solve.call_count == (0 if refused else 1)
 
 
 @pytest.mark.parametrize(

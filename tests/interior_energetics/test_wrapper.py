@@ -7481,7 +7481,7 @@ def test_remelt_below_the_liquidus_warns_and_is_not_fully_molten(caplog):
     # (2200 - 1700) / (2700 - 1700) = 0.5, not fully molten.
     assert hf_row['Phi_global'] == pytest.approx(0.5, rel=1e-9)
     assert any('below' in m and 'liquidus' in m for m in caplog.messages)
-    assert 'planet.tsurf_init=2200 K' in caplog.text
+    assert 'the start temperature 2200 K (planet.tsurf_init' in caplog.text
     assert 'T_magma reset to 2200 K' in caplog.text
 
 
@@ -8026,8 +8026,8 @@ def test_aragog_remelt_reads_the_tables_of_the_grown_planet(tmp_path):
 
 @pytest.mark.unit
 def test_remelt_of_a_hotter_partly_solid_mantle_names_tsurf_init(caplog):
-    """A mantle kept at its own temperature below the liquidus warns with tsurf_init,
-    not with the kept temperature."""
+    """A mantle kept at its own temperature below the liquidus warns with the start
+    temperature, not with the kept temperature."""
     config = _remelt_config('dummy', tsurf_init=2000.0, mantle_tliq=2700.0, mantle_tsol=1700.0)
     hf_row = _remelt_hf_row(T_magma=2200.0)
 
@@ -8035,7 +8035,7 @@ def test_remelt_of_a_hotter_partly_solid_mantle_names_tsurf_init(caplog):
         remelt_mantle({'output': '/tmp/unused'}, config, hf_row, SimpleNamespace())
 
     assert hf_row['Phi_global'] == pytest.approx(0.5, rel=1e-9)
-    assert 'molten at 2200 K: planet.tsurf_init=2000 K' in caplog.text
+    assert 'molten at 2200 K: the start temperature 2000 K (planet.tsurf_init' in caplog.text
     assert 'T_magma kept at 2200 K' in caplog.text
 
 
@@ -8061,6 +8061,31 @@ def test_remelt_never_cools_a_hotter_scalar_mantle(caplog, module):
     assert hf_row['Phi_global'] == pytest.approx(1.0, rel=1e-12)
     assert hf_row['T_surf'] == (4500.0 if module == 'boundary' else 3000.0)
     assert 'T_magma kept at 4500 K' in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', ['dummy', 'boundary'])
+def test_remelt_returns_a_scalar_mantle_to_the_start_temperature_of_the_run(module):
+    """A run whose start temperature is computed re-melts to it, not to tsurf_init."""
+    hf_row = dict(_remelt_hf_row(T_magma=1800.0), T_surface_initial=3200.0)
+
+    remelt_mantle(
+        {'output': '/tmp/unused'},
+        _remelt_config(module, tsurf_init=4000.0),
+        hf_row,
+        SimpleNamespace(impact_reset=False),
+    )
+
+    assert hf_row['T_magma'] == pytest.approx(3200.0, rel=1e-12)
+    # A run without a computed start keeps the configured temperature
+    hf_row = dict(_remelt_hf_row(T_magma=1800.0), T_surface_initial=0.0)
+    remelt_mantle(
+        {'output': '/tmp/unused'},
+        _remelt_config(module, tsurf_init=4000.0),
+        hf_row,
+        SimpleNamespace(impact_reset=False),
+    )
+    assert hf_row['T_magma'] == pytest.approx(4000.0, rel=1e-12)
 
 
 @pytest.mark.unit

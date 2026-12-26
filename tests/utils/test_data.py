@@ -1983,19 +1983,20 @@ def test_download_zalmoxis_eos_strips_spaces_in_a_mixture(mock_static, mock_fetc
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    'dry, volatiles, mode, pair',
+    'dry, volatiles, mode, pair, iron',
     [
-        (True, '', 'adiabatic', False),
-        (False, 'PALEOS:H2O+Chabrier:H', 'adiabatic', False),
-        (True, '', 'liquidus_super', True),
-        (True, '', 'adiabatic_from_cmb', True),
+        (True, '', 'adiabatic', False, ''),
+        (False, 'PALEOS:H2O+Chabrier:H', 'adiabatic', False, ''),
+        (True, '', 'liquidus_super', True, ''),
+        (True, '', 'adiabatic_from_cmb', True, ''),
+        (True, '', 'accretion', False, '+PALEOS:iron'),
     ],
 )
 def test_download_zalmoxis_eos_for_config_adds_the_volatiles_of_a_wet_mantle(
-    monkeypatch, dry, volatiles, mode, pair
+    monkeypatch, dry, volatiles, mode, pair, iron
 ):
-    """With dry_mantle = false the fetch includes the dissolved-volatile EOS, and with a
-    CMB or liquidus anchor the 2-phase pair it reads."""
+    """With dry_mantle = false the fetch includes the dissolved-volatile EOS, with a CMB or
+    liquidus anchor the 2-phase pair it reads, and with the accretion start the iron table."""
     from types import SimpleNamespace
 
     from proteus.utils import data as dmod
@@ -2003,7 +2004,10 @@ def test_download_zalmoxis_eos_for_config_adds_the_volatiles_of_a_wet_mantle(
     calls = []
     monkeypatch.setattr(dmod, 'download_zalmoxis_eos', lambda **kw: calls.append(kw))
     zconf = SimpleNamespace(
-        mantle_eos='PALEOS:MgSiO3', core_eos='PALEOS:iron', ice_layer_eos=None, dry_mantle=dry
+        mantle_eos='PALEOS:MgSiO3',
+        core_eos='Seager2007:iron',
+        ice_layer_eos=None,
+        dry_mantle=dry,
     )
     dmod.download_zalmoxis_eos_for_config(
         SimpleNamespace(
@@ -2014,7 +2018,7 @@ def test_download_zalmoxis_eos_for_config_adds_the_volatiles_of_a_wet_mantle(
     assert calls == [
         dict(
             mantle_eos='PALEOS:MgSiO3',
-            core_eos='PALEOS:iron',
+            core_eos='Seager2007:iron' + iron,
             ice_layer_eos='',
             volatile_eos=volatiles,
             anchor_pair=pair,

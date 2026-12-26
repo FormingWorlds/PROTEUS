@@ -1555,6 +1555,24 @@ def test_boundary_runner_init_uses_history_temperatures_for_ic2(
     assert runner.T_surf_0 > runner.T_p_0
 
 
+@pytest.mark.parametrize('start, expected', [(1897.0, 1897.0), (0.0, 3500.0)])
+def test_boundary_runner_starts_at_the_computed_start_temperature(
+    mock_config, mock_dirs, mock_hf_row, mock_hf_all, mock_interior, mock_atmos, start, expected
+):
+    """The first step takes the start temperature of the row, and the configured 3500 K where
+    the run computed none."""
+    mock_interior.ic = 1
+    mock_hf_row['T_surface_initial'] = start
+
+    with patch('proteus.interior_energetics.boundary.next_step', return_value=0.0):
+        runner = BoundaryRunner(
+            mock_config, mock_dirs, mock_hf_row, mock_hf_all, mock_interior, mock_atmos
+        )
+
+    assert runner.T_p_0 == pytest.approx(expected, rel=1e-12)
+    assert runner.T_surf_0 == pytest.approx(expected, rel=1e-12)
+
+
 def test_boundary_layer_thickness_returns_tiny_delta_at_equal_temperatures(
     boundary_runner,
 ):

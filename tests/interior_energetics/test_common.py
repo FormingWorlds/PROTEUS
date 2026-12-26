@@ -915,47 +915,6 @@ def test_compute_initial_entropy_fallback_when_zalmoxis_missing(monkeypatch, cap
     assert S != pytest.approx(3200.0, rel=1e-6)
 
 
-def test_compute_initial_entropy_uses_t_surface_initial_override(monkeypatch, caplog):
-    """When hf_row['T_surface_initial'] > 0, the helper overrides
-    config.planet.tsurf_init with the accretion-derived value before any
-    EOS lookup. The Zalmoxis-fallback path logs the override message.
-    """
-    import sys
-    from types import SimpleNamespace
-
-    from proteus.interior_energetics.common import compute_initial_entropy
-
-    # Force the Zalmoxis-unavailable path so we can intercept the log
-    # message without needing a real EOS install.
-    monkeypatch.setitem(sys.modules, 'zalmoxis.eos_export', None)
-    monkeypatch.setitem(sys.modules, 'proteus.interior_struct.zalmoxis', None)
-
-    config = SimpleNamespace(
-        planet=SimpleNamespace(
-            temperature_mode='adiabatic',
-            tsurf_init=2400.0,
-        )
-    )
-    hf_row = {'T_surface_initial': 3100.0}  # accretion-derived override
-    with caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.common'):
-        compute_initial_entropy(config, hf_row=hf_row, fallback=3300.0)
-
-    # Override log message must mention both the old and the new tsurf so
-    # users can confirm the accretion override fired.
-    override_msgs = [r.message for r in caplog.records if 'Overriding tsurf_init' in r.message]
-    assert len(override_msgs) == 1, (
-        f'override log must fire exactly once on positive T_surface_initial; '
-        f'got {len(override_msgs)} occurrences'
-    )
-    # Negative / zero override must NOT fire (anti-happy-path: the gate
-    # is `T_computed > 0`, not just truthy).
-    caplog.clear()
-    hf_row_zero = {'T_surface_initial': 0.0}
-    with caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.common'):
-        compute_initial_entropy(config, hf_row=hf_row_zero, fallback=3300.0)
-    assert not any('Overriding tsurf_init' in r.message for r in caplog.records)
-
-
 def test_compute_initial_entropy_adiabatic_from_cmb_uses_pcmb_fallback(monkeypatch, caplog):
     """When P_cmb is missing from hf_row, adiabatic_from_cmb mode falls back
     to a Noack & Lasbleis (2020) mass-aware estimate and logs a warning.

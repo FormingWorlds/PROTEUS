@@ -1190,6 +1190,24 @@ def test_require_paleos_tables_checks_the_lowt_extension_at_start_up(
     assert want in str(err.value) and 'solid' in str(err.value)
 
 
+@pytest.mark.unit
+def test_require_paleos_tables_asks_for_the_iron_of_the_accretion_heat(tmp_path, monkeypatch):
+    """The accretion start takes the heat of the core from the PALEOS iron table, also with
+    another core EOS; the other modes do not read that table."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    registry = _paleos_registry(tmp_path, missing='iron')
+    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lambda: registry)
+    config = _require_config('PALEOS:MgSiO3')
+    config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
+    config.interior_struct.zalmoxis.lowt_extension = False
+    assert zmod.require_paleos_tables(config, str(tmp_path)) is None
+
+    config.planet.temperature_mode = 'accretion'
+    with pytest.raises(zmod.ZalmoxisMissingEOSFilesError, match=r'iron\.dat'):
+        zmod.require_paleos_tables(config, str(tmp_path))
+
+
 def _lowt_on(tmp_path, monkeypatch, registry, mantle, resume=False):
     """Config with the switch on and a table generator that must not be called."""
     import zalmoxis.eos_export
@@ -2457,6 +2475,7 @@ def _run_gate_solver(
     config_edit=None,
     density_cache=None,
     core_table=None,
+    solver_kwargs=None,
 ):
     """Invoke zalmoxis_solver with the heavy solve mocked out.
 
@@ -2506,6 +2525,8 @@ def _run_gate_solver(
         Initial ``_density_cache`` (the density seed); the default is an empty cache.
     core_table : tuple or None, optional
         ``core_temperature_arrays`` of the solve.
+    solver_kwargs : dict, optional
+        Further keywords of ``zalmoxis_solver``.
     """
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
 
@@ -2581,54 +2602,49 @@ def _run_gate_solver(
             temperature_function=tf,
             temperature_arrays=temperature_arrays,
             core_temperature_arrays=core_table,
+            **(solver_kwargs or {}),
         )
 
     return main_mock, rho_mock, mixed_mock, hf_row, model_results, cmb_radius, mesh_file
 
 
 @pytest.mark.physics_invariant
-def test_the_accretion_thermal_state_gets_the_core_fraction_of_the_solve(tmp_path, monkeypatch):
-    """With 2.117e23 kg of buffered oxygen the structure is solved for a core fraction of
-    0.325 * (M_earth - 7.43e20) / (M_earth - 7.43e20 - 2.117e23) = 0.3370, and the accretion
-    thermal state splits the same structure at the same fraction, not at core_frac = 0.325."""
+@pytest.mark.parametrize('newton_tol', [None, 1e-7])
+def test_a_structure_solve_starts_at_the_accretion_start_and_leaves_it(
+    tmp_path, monkeypatch, newton_tol
+):
+    """In accretion mode the solver gets the surface temperature of the row, not ``tsurf_init``,
+    and the mass tolerance of the caller. It writes no start value. Its core fraction, with
+    2.117e23 kg of buffered oxygen, is 0.325 * (M_earth - 7.43e20) / (M_earth - 7.43e20 - 2.117e23)
+    = 0.3370, not core_frac = 0.325."""
     from proteus.utils.constants import M_earth
 
-    thermal = {
-        'T_cmb': 5200.0,
-        'T_surf_accr': 2900.0,
-        'U_differentiated': -2.5e32,
-        'U_undifferentiated': -2.3e32,
-        'Delta_T_accretion': 2600.0,
-        'Delta_T_differentiation': 1700.0,
-        'Delta_T_adiabat': 2300.0,
-        'core_state': 'liquid',
-        'T_profile': np.linspace(5200.0, 2900.0, 60),
-        'radii': np.linspace(0.0, 6.4e6, 60),
-        'pressure': np.linspace(3.6e11, 1.0e5, 60),
-    }
-
     def _accretion(config):
-        config.planet.temperature_mode = 'accretion'
+        config.planet.temperature_mode, config.planet.tsurf_init = 'accretion', 4000.0
         config.outgas.module, config.planet.fO2_source = 'calliope', 'user_constant'
+        config.interior_struct.zalmoxis.outer_solver = 'newton'
+        config.interior_struct.zalmoxis.newton_tol = 1e-4
 
+    start = {'T_surface_initial': 1897.0, 'T_surf_accr': 1897.0, 'DeltaT_accretion': 900.0}
     buffered = {'H_kg_total': 4.70e20, 'C_kg_total': 2.73e20, 'O_kg_total': 2.117e23}
-    buffered['T_eqm'] = 412.0
-    with patch('zalmoxis.energetics.initial_thermal_state', return_value=thermal) as state:
-        main_mock, _, _, hf_row, _, _, _ = _run_gate_solver(
-            tmp_path,
-            monkeypatch,
-            'Seager2007:silicate',
-            None,
-            None,
-            hf_extra=buffered,
-            config_edit=_accretion,
-        )
+    main_mock, _, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        None,
+        None,
+        hf_extra={**buffered, **start},
+        config_edit=_accretion,
+        solver_kwargs={} if newton_tol is None else {'newton_tol': newton_tol},
+    )
+    params = main_mock.call_args.args[0]
+    assert params['surface_temperature'] == pytest.approx(1897.0, rel=1e-15)
+    assert params['newton_tol'] == pytest.approx(newton_tol or 1e-4, rel=1e-15)
     expected = 0.325 * (M_earth - 7.43e20) / (M_earth - 7.43e20 - 2.117e23)
-    fraction = state.call_args.kwargs['core_mass_fraction']
-    assert fraction == pytest.approx(expected, rel=1e-12)
-    assert fraction - 0.325 > 0.011
-    assert state.call_args.kwargs['T_radiative_eq'] == pytest.approx(412.0, rel=1e-15)
-    assert hf_row['T_surf_accr'] == pytest.approx(2900.0, rel=1e-15)
+    assert params['core_mass_fraction'] == pytest.approx(expected, rel=1e-12)
+    assert expected - 0.325 > 0.011
+    assert {k: hf_row[k] for k in start} == start
+    assert not {'U_grav_diff', 'DeltaT_adiabat', '_initial_T_profile'} & hf_row.keys()
     assert hf_row['M_core_target'] == pytest.approx(0.325 * (M_earth - 7.43e20), rel=1e-14)
 
 
