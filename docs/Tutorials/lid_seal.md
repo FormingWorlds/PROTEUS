@@ -11,8 +11,8 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 [Volatiles held under a closed crust](../Explanations/lid_seal.md) explains the rule.
 
 !!! note "Oxygen in the example results"
-    For comparison with the numerical results below, set `planet.fO2_source = "user_constant"` to hold IW+2 fixed.
-    The tutorial configuration uses the oxygen budget, so the offset can change.
+    The tutorial conserves the oxygen of the planet, so the offset from the iron-wüstite buffer changes.
+    It is IW+1.51 when the seal closes and IW+0.89 at the end of the run without the seal.
 
 ## Prerequisites
 
@@ -23,7 +23,7 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
 
-The examples in steps 4 to 6 use the PALEOS v2 tables and CALLIOPE 26.12.28. The [validation cases](../Validation/outgas/lid_seal.md) use rows of these runs.
+The examples in steps 4 to 6 use the PALEOS v2 tables and the solubility laws of CALLIOPE 26.12.28. The [validation cases](../Validation/outgas/lid_seal.md) use rows of these runs.
 Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration
@@ -90,7 +90,7 @@ held: H2O 6.925e+18 kg, CO2 3.237e+17 kg
 ```
 
 The seal closes when the top mesh cell freezes.
-The top cell of this mesh is 65.6 km thick, so the crust jumps from 0 to 65.6 km in one step, and any `delta_close` up to 65.6 km closes the seal at the same step.
+The top cell of this mesh is 65.6 km thick, so the crust jumps from 0 to 65.6 km in one step, and any `delta_close` up to 65.5 km closes the seal at the same step.
 About a fifth of the mantle is still molten, and its dissolved water and CO$_2$ are now held under the crust.
 
 ## Step 5: when does each volatile start to leak?
@@ -120,7 +120,7 @@ held / floor of water on the rows where it leaks: at least 1.000248
 ```
 
 On the first held step $\Phi$ falls from 0.22003 to 0.21946, and water and CO$_2$ leak from that step on.
-From then on the held water follows its floor down and stays above it.
+From then on the floor falls overall as the mantle freezes, and the held water follows it down and stays above it.
 
 ## Step 6: compare the 2 atmospheres
 
@@ -143,7 +143,7 @@ H2O in the melt without the seal: 6.909e+18 kg
 mantle melt fraction without the seal: 0.050
 ```
 
-At 140 kyr the atmosphere with the seal holds 0.57 % less water than the atmosphere without it, because the leak lags the freezing melt. Use the full precision of the output rows to calculate the difference.
+At 140 kyr the atmosphere with the seal holds 0.57 % less water than the atmosphere without it. A shorter `tau_leak` can reverse this difference ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)). Use the full precision of the output rows to calculate the difference.
 
 ### Plot the tutorial runs
 
