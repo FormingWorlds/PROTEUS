@@ -489,12 +489,12 @@ class Outgas:
         `xtol` of its root solve, atmodeller as `atol`. Unused by the dummy
         module.
     spherical_mass: bool
-        Whether the gas mass per surface pressure is that of the hydrostatic shell of the last
-        AGNI column (`atm_mass_factor` in the helpfile) or, with `false`, that of a flat layer.
-        A shell usually holds more gas than a flat layer at the same pressure, so `true` usually
-        lowers the surface pressure. A column whose mass depends on where it ends
-        (`atm_extended`) keeps the flat layer. Used with `atmos_clim.module = 'agni'`;
-        atmodeller keeps a flat layer. `atm_mass_factor_used` gives the factor of each row.
+        Which gas mass belongs to a surface pressure. `true` takes the hydrostatic shell of the
+        AGNI column, which usually holds more gas than a flat layer and so lowers the surface
+        pressure of a given gas mass. `false` takes a flat layer. A run also takes a flat layer
+        with atmodeller, with another atmosphere module than AGNI, and for a column whose mass
+        depends on where it ends (`atm_extended`). The helpfile column `atm_mass_factor_used`
+        gives the ratio of the gas mass to that of a flat layer.
     trap_mode: str
         Solid-phase volatile trapping during mantle crystallisation.
         Choices: 'none' (off), 'front' (F_tl from the drainage of melt

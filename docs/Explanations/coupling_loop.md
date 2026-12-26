@@ -103,10 +103,11 @@ upstream modules.
    equilibrium partitioning of volatiles between atmosphere, melt, and solid.
    Writes partial pressures, mixing ratios, and atmospheric mass to `hf_row`.
    The surface pressure uses the mass factor of the last AGNI column. When the
-   column of step 9 has another factor, steps 8 and 9 repeat in the same row (see
+   gas mass is more than 0.4 % off the mass of the shell that step 9 finds,
+   steps 8 and 9 repeat in the same row (see
    [The gas mass fits the column of its own row](gas_mass.md#the-gas-mass-fits-the-column-of-its-own-row)
    and [the cases with a flat layer](gas_mass.md#when-the-flat-mass-stays)).
-   After this step, on each of the 3 outgassing paths (see
+   After this step, on each of the 4 outgassing paths (see
    [the order of the volatile steps](outgas.md#the-order-of-the-volatile-steps)),
    the loop calls `update_planet_mass` and `assert_mass_conservation` to
    check the whole-planet mass budget.
@@ -389,7 +390,7 @@ With `params.stop.escape.enabled = true`, a run can end once the surface pressur
 - **Limit above the stop.** The run goes on between the two pressures without gas opacity. PROTEUS does not warn about this order.
 - **Stop held back.** `params.stop.time.minimum` (1000 yr by default) and `params.stop.iters.minimum` delay the end of the run, and `params.stop.strict = true` needs 2 rows in sequence. The pressure can then fall below the limit before the run ends.
 
-Check also that escape can reach `p_stop`. Unless `escape.reservoir = "bulk"`, escape removes nothing while the atmosphere holds less element mass than `outgas.mass_thresh`, 10$^{16}$ kg by default. In a flat layer, a mass $M$ of gas gives a surface pressure of $M g / (4 \pi R^2)$ for a planet of radius $R$ and surface gravity $g$. With AGNI, an extended atmosphere has this pressure divided by its [mass factor](gas_mass.md). For the planet of 1 Earth mass below ($R$ = 6285 km, $g$ = 10.09 m s$^{-2}$), 10$^{16}$ kg gives 0.0020 bar in a flat layer. For a lower `p_stop`, lower `outgas.mass_thresh` too.
+Check also that escape can reach `p_stop`. Unless `escape.reservoir = "bulk"`, escape removes nothing while the atmosphere holds less element mass than `outgas.mass_thresh`, 10$^{16}$ kg by default. In a flat layer, a mass $M$ of gas gives a surface pressure of $M g / (4 \pi R^2)$ for a planet of radius $R$ and surface gravity $g$. With AGNI, an extended atmosphere has this pressure divided by the [mass factor](gas_mass.md) of the outgassing. For the planet of 1 Earth mass below ($R$ = 6285 km, $g$ = 10.09 m s$^{-2}$), 10$^{16}$ kg gives 0.0020 bar in a flat layer. For a lower `p_stop`, lower `outgas.mass_thresh` too.
 
 Three short runs show these cases for a steam atmosphere. A step with escape removes 1/4 of the atmosphere, the largest share that PROTEUS allows. The melt releases most of that gas again, so the pressure falls by 2.5% in such a step. The runs use `input/dummy.toml` with AGNI, a conducting skin, no rainout or oceans, dummy escape at 10$^6$ kg/s and no minimum time. Each run starts just above the pressure that it tests. They were run once, not by a test.
 

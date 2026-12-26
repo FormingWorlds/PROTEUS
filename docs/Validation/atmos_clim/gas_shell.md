@@ -10,9 +10,9 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 
 **Why this check exists.** The mass factor needs the area, the gravity and the density at each height. If the code dropped one of them, or ended the shell at the wrong level, light and hot atmospheres would get the wrong surface pressure.
 
-**What it tests.** The gas has one temperature, and its own pull is negligible. The only parameter is then $\lambda$, the radius of the ground in scale heights (the scale height is the height over which the pressure falls by a factor $e$). The test runs 14 values from $\lambda = 6$, hot hydrogen on an Earth, to 300. The factor must equal the exact integral. The flag for an atmosphere without a clear end must be on for $\lambda \le 14$ and off for $\lambda \ge 17$.
+**What it tests.** The gas has one temperature, and its own pull is negligible. The only parameter is then $\lambda$, the radius of the ground in scale heights. The scale height is the height over which the pressure falls by a factor $e$, and such a step is an e-fold. The test runs 14 values from $\lambda = 6$, hot hydrogen on an Earth, to 300. The factor must equal the exact integral. The flag for an atmosphere without a clear end must be on for $\lambda \le 14$ and off for $\lambda \ge 17$.
 
-**How we know the right answer.** For one temperature the radius follows from the pressure in closed form: $R/r = 1 - x/\lambda$ after $x$ e-folds of pressure. So $c = \int (1 - x/\lambda)^{-4} e^{-x}\,\mathrm{d}x$, from the ground to the end of the shell, the level at which the radius is 4 scale heights. For $\lambda > 22$ the test stops at 1 Pa instead, 18.4 e-folds up, where almost no gas is left. The test solves this integral with another method than the code.
+**How we know the right answer.** Let $R$ be the radius of the ground and $r$ that of a gas layer. For one temperature $r$ follows from the pressure in closed form: $R/r = 1 - x/\lambda$ after $x$ e-folds of pressure. So $c = \int (1 - x/\lambda)^{-4} e^{-x}\,\mathrm{d}x$, from the ground to the end of the shell, the level at which the radius is 4 scale heights. For $\lambda > 22$ the test stops at 1 Pa instead, 18.4 e-folds up, where almost no gas is left. The test solves this integral with another method than the code.
 
 **Why it matters.** The chemistry divides by $c$ to get the surface pressure. The flag decides whether it uses $c$ at all.
 
@@ -22,7 +22,7 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 <figcaption>Mass factor of the code against the exact integral, the first order and a flat layer.</figcaption>
 </figure>
 
-**How to read the plot.** The x axis is $\lambda$, on a log scale: light, hot gas is on the left. The y axis is the mass factor $c$. The solid line is the exact integral. The dots and the open squares are the code, and the test asserts that they lie on the solid line; the tolerance is too small to see. The squares have the flag. The dashed line is the first order $1 + 4/\lambda$ and the dotted line is the flat layer; both are for context, and the test asserts that the code differs from the first order.
+**How to read the plot.** The x axis is $\lambda$, on a log scale: light, hot gas is on the left. The y axis is the mass factor $c$. The solid line is the exact integral. The dots and the open squares are the code, and the test asserts that they lie on the solid line; the tolerance is too small to see. The squares have the flag. The dashed line is the first order $1 + 4/\lambda$, and the dotted line is the flat layer. The test also asserts that the code differs from the dashed line, except at $\lambda = 6$, where the shell ends after 2 e-folds and lies below the dashed line.
 
 **Known limit.** The case checks the flag at 14 values of $\lambda$. Other tests of the same file check when a column loses the flag.
 
@@ -36,7 +36,7 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 
 **Why this check exists.** The factor comes from one part of the code, and the chemistry in another part uses it, one step later. If the chemistry used the wrong gravity, or multiplied by $c$ where it must divide, its gas mass would not fit the atmosphere above its surface pressure.
 
-**What it tests.** An Earth with a molten mantle at 3000 K gets 5 hydrogen budgets from $10^{21}$ to $4 \times 10^{22}$ kg. The oxygen fugacity is held at IW$-$2, 2 log units below the iron-wüstite buffer. The real CALLIOPE solver finds the surface pressure and the gas mass. The test uses a set temperature profile, not an AGNI column: an adiabat from 3000 K at the ground, held at 1000 K where it would fall lower. The mass factor of this profile goes into the next chemistry solve, as in a run, for 8 steps. The gas mass of the chemistry must then equal the mass of the shell above its own surface pressure. The same 5 budgets run with a flat layer for contrast.
+**What it tests.** An Earth with a molten mantle at 3000 K gets 5 hydrogen budgets from $10^{21}$ to $4 \times 10^{22}$ kg. The oxygen fugacity is held at IW$-$2, 2 log units below the iron-wüstite buffer. The real CALLIOPE solver finds the surface pressure and the gas mass. The test uses a set temperature profile, not an AGNI column: an adiabat from 3000 K at the ground, held at 1000 K where it would fall lower. The test solves the chemistry 8 times, each time with the mass factor of the profile before. A run repeats a row with [its own rule](../../Reference/api/outgas_mass_factor.md#how-a-row-settles) instead. The gas mass of the chemistry must then equal the mass of the shell above its own surface pressure. The same 5 budgets run with a flat layer for contrast.
 
 **How we know the right answer.** The test computes the mass of the shell a second time, in steps of radius from the ground upwards, with the hydrostatic balance and the gas density. The code integrates over pressure instead.
 
@@ -50,7 +50,7 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 
 **How to read the plot.** The x axis is the hydrogen budget in kg, on a log scale. The top panel shows the surface pressure in bar, also on a log scale. The bottom panel shows the gas mass of the chemistry over the mass of the shell above that pressure. The solid line with circles uses the mass of the shell, and the dashed line with squares uses a flat layer. The test asserts the circles of the bottom panel at 1 and the squares below 0.7. In the top panel it asserts that the circles lie below the squares.
 
-**Known limit.** The two integrals share the temperature profile and the gas constant, so an error in those does not show here. Neither case on this page reads a solved AGNI column.
+**Known limit.** The two integrals share the temperature profile and the gas constant, so an error in those does not show here. Neither case on this page reads a solved AGNI column or tests the rule for the repeats of a run.
 
 ??? info "Test details"
     - Reference: hydrostatic balance and mass, integrated over radius from the ground to 1 Pa.
