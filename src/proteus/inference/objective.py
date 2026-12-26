@@ -8,6 +8,7 @@ from pathlib import Path
 import toml
 import torch
 
+from proteus.grid.summarise import status_category
 from proteus.inference.correlation import CorrelationWhitener
 from proteus.inference.failures import (
     ABORT_ON_FAILURE_ENV,
@@ -440,11 +441,12 @@ def run_proteus(
 def unscored_status(status: int, failure_codes) -> str | None:
     """Why a run that ended on `status` gets no fit quality, or None for a run to score.
 
-    CATEGORY_FAILURE for an error status (20 to 28, e.g. 25 when stopped via the keepalive
-    file), a run that never reached the main loop (0, 1), or no readable status;
+    CATEGORY_FAILURE for an error of `status_category` (e.g. 25 when stopped via the keepalive
+    file, 30 for a grid case killed for memory), a run without a final status (0, 1), or no
+    readable status;
     CATEGORY_EXCLUDED for a normal completion in `failure_codes` or ALWAYS_EXCLUDED_STATUSES.
     """
-    if 20 <= status <= 28 or status in (0, 1, STATUS_MISSING):
+    if status_category(status) in ('Error', 'Running') or status == STATUS_MISSING:
         return CATEGORY_FAILURE
     if status in failure_codes or status in ALWAYS_EXCLUDED_STATUSES:
         return CATEGORY_EXCLUDED

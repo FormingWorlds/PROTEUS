@@ -67,7 +67,7 @@ With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the r
 !!! note "Changes for studies set up with an earlier version"
     - Failed and excluded runs no longer enter the GP. The acquisition still avoids their points.
     - Each worker seeds its own torch generator with `seed + 1 +` its worker number, so a study proposes other points than an earlier one with the same `seed`.
-    - The cases of an `init_grid` are scored by their status file, as worker runs are: an error, status 19 or 29 (see [Failed and excluded simulations](#failed-and-excluded-simulations)), a status in `failure_codes` or no status file leaves a case out of the fit.
+    - The cases of an `init_grid` are scored by their status file, as worker runs are: an error (status 20 to 28, or 30 for a case killed for memory), status 19 or 29 (see [Failed and excluded simulations](#failed-and-excluded-simulations)), a status in `failure_codes` or no status file leaves a case out of the fit.
     - A worker run that stops with status 19 is left out of the fit, as a run with status 29 is.
     - The element budgets `C_budget`, `N_budget`, `O_budget` and `S_budget` are sampled in log10, as `H_budget` is, so a lower bound of 0 is refused.
     - A key that is not in the table below stops the study at start.
