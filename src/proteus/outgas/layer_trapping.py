@@ -37,6 +37,7 @@ from proteus.outgas.compaction import (
 from proteus.outgas.layer_drainage import node_geometry
 from proteus.outgas.node_record import (
     RECORD_SPECIES,
+    RECORD_TRACERS,
     adopt_unrecorded,
     advance_record,
     seed_record,
@@ -49,15 +50,19 @@ from proteus.outgas.node_record_io import (
     write_record,
 )
 from proteus.outgas.trap_bookkeeping import (
+    NITRIDE,
     TrappingStep,
     apply_to_reservoirs,
     critical_melt_fraction,
     front_speed,
     melt_concentration,
     mixing_diffusivity,
+    move_nitride,
     mush_viscosity,
+    nitride_of_burial,
     partition_coefficients,
     record_step,
+    reservoir_key,
     species_carried,
     trapped_kg,
 )
@@ -341,10 +346,10 @@ def _describe(step: TrappingStep, layers, hf_row: dict, prev: dict, mass) -> Non
 def _check_record(record, hf_row: dict, rtol=1e-9, *, skip=(), recovering=False) -> set[str]:
     """Return the species warned about for invalid or inconsistent trapped masses [kg]."""
     warned = set()
-    for sp in RECORD_SPECIES:
+    for sp in RECORD_TRACERS:
         if sp in skip:
             continue
-        raw = float(hf_row.get(f'{sp}_kg_trapped', 0.0))
+        raw = float(hf_row.get(reservoir_key(sp, 'trapped'), 0.0))
         if record is None:
             if 0.0 <= raw < np.inf:
                 continue
@@ -353,7 +358,7 @@ def _check_record(record, hf_row: dict, rtol=1e-9, *, skip=(), recovering=False)
             held = record.trapped(sp)
             if recovering and 0.0 <= held < raw < np.inf:
                 continue
-            total = float(hf_row.get(f'{sp}_kg_total', 0.0))
+            total = float(hf_row.get(f'{"N2" if sp == NITRIDE else sp}_kg_total', 0.0))
             scale = max(held, raw, total if 0.0 <= total < np.inf else 0.0)
             gap = abs(held - raw)
             if 0.0 <= held < np.inf and 0.0 <= raw < np.inf and gap <= rtol * scale:
@@ -478,6 +483,7 @@ def _fallback(config, hf_row: dict, prev: dict, interior_o, dm_rm: float, melt_m
     """
     step = TrappingStep(mode='layers', dm_rm=dm_rm, f_tl=0.0, melt_mass=melt_mass)
     step.branch = BRANCH_FALLBACK
+    nitride = 0.0
     if dm_rm > 0.0 and melt_mass > 0.0:
         part = partition_coefficients(config)
         for sp in RECORD_SPECIES:
@@ -489,6 +495,7 @@ def _fallback(config, hf_row: dict, prev: dict, interior_o, dm_rm: float, melt_m
                 step.supply_capped.append(sp)
             if min(wanted, kg) > 0.0:
                 step.trapped_kg[sp] = min(wanted, kg)
+        nitride = nitride_of_burial(hf_row, step)
     elif dm_rm < 0.0:
         phi_prev = float(prev.get('Phi_global', 0.0))
         solid_prev = 1.0 - phi_prev
@@ -498,6 +505,7 @@ def _fallback(config, hf_row: dict, prev: dict, interior_o, dm_rm: float, melt_m
             back = share * trapped_kg(hf_row, sp)
             if back > 0.0:
                 step.trapped_kg[sp] = -back
+        nitride = -share * trapped_kg(hf_row, NITRIDE)
         record = getattr(interior_o, 'trap_record', None)
         if record is not None:
             for store in (record.crystal, record.pore):
@@ -506,6 +514,7 @@ def _fallback(config, hf_row: dict, prev: dict, interior_o, dm_rm: float, melt_m
         step.remelted = True
         step.branch = BRANCH_REMELT
     apply_to_reservoirs(hf_row, step.trapped_kg)
+    move_nitride(hf_row, nitride)
     record_step(hf_row, step)
     return step
 
@@ -559,7 +568,7 @@ def run_layer_trapping(
     if ocean_prev is not None:
         melt_mass = float(prev.get('M_mantle', hf_row.get('M_mantle', 0.0))) * ocean_prev
     record = _usable_record(interior_o, profiles['n'])
-    trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
+    trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_TRACERS}
     frozen = prev.get('trap_branch') == BRANCH_FALLBACK and prev.get('trap_kg_step', 0) > 0
     warned = _check_record(record, hf_row, recovering=frozen)
     if record is None and any(kg > 0.0 for kg in trapped.values()):
@@ -571,8 +580,8 @@ def run_layer_trapping(
     # The melt concentrations of the previous chemistry solve, on the melt it
     # dissolved into; a species whose elements the run does not carry is not buried.
     liquid = {
-        sp: float(hf_row.get(f'{sp}_kg_liquid', 0.0))
-        for sp in RECORD_SPECIES
+        sp: float(hf_row.get(reservoir_key(sp, 'liquid'), 0.0))
+        for sp in RECORD_TRACERS
         if species_carried(hf_row, sp)
     }
     concentration = {
@@ -611,6 +620,7 @@ def run_layer_trapping(
         ),
         ocean_melt=float(hf_row.get('M_mantle', prev.get('M_mantle', 0.0))) * phi_ocean,
     )
+    nitride = layers.take(NITRIDE)
     step = TrappingStep(mode='layers', dm_rm=dm_rm, f_tl=0.0, melt_mass=melt_mass)
     _describe(step, layers, hf_row, prev, profiles['mass'])
     step.phi_ocean = phi_ocean
@@ -623,9 +633,10 @@ def run_layer_trapping(
         step.remelted = True
         step.branch = BRANCH_REMELT
     apply_to_reservoirs(hf_row, step.trapped_kg)
+    move_nitride(hf_row, nitride)
     if record is None:
         # Assign older trapped mass after the new record takes this step's burials.
-        trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
+        trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_TRACERS}
         adopt_unrecorded(new_record, profiles['mass'], trapped)
     _check_record(new_record, hf_row, skip=warned)
     interior_o.trap_record = new_record

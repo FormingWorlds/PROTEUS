@@ -121,13 +121,15 @@ from proteus.outgas.layer_drainage import (
 )
 from proteus.outgas.layer_mixing import face_conductance, mix_layer_totals, ocean_factor
 from proteus.outgas.node_entry import EntryDrainage, drain_record, entry_fractions
-from proteus.outgas.trap_bookkeeping import melt_concentration
+from proteus.outgas.trap_bookkeeping import NITRIDE, melt_concentration
 from proteus.utils.constants import noble_gases, secs_per_year, vol_list
 
 log = logging.getLogger('fwl.' + __name__)
 
 # Species the per-node record carries: the volatiles and the noble gases.
 RECORD_SPECIES = tuple(vol_list) + tuple(noble_gases)
+# What each node stores: the species, and the nitride N as a tracer that is a part of N2.
+RECORD_TRACERS = (*RECORD_SPECIES, NITRIDE)
 
 
 @dataclass
@@ -211,8 +213,8 @@ class NodeRecord:
             t_matrix=np.zeros(n),
             t_held=np.zeros(n),
             psi_carried=psi.copy(),
-            crystal={s: np.zeros(n) for s in RECORD_SPECIES},
-            pore={s: np.zeros(n) for s in RECORD_SPECIES},
+            crystal={s: np.zeros(n) for s in RECORD_TRACERS},
+            pore={s: np.zeros(n) for s in RECORD_TRACERS},
         )
 
 
@@ -270,6 +272,17 @@ class LayerStep:
     remelt_kg: dict[str, float] = field(default_factory=dict)  # of it, by remelting [kg]
     mixed_kg: dict[str, float] = field(default_factory=dict)  # net mixed in from the ocean [kg]
     capped: list[str] = field(default_factory=list)  # species limited by the melt
+
+    def take(self, tracer: str) -> float:
+        """Remove a tracer from the species masses and return its net move [kg].
+
+        A tracer is a part of a species, so a sum over the species leaves it out.
+        """
+        moves = (self.buried_kg, self.released_kg, self.remelt_kg, self.mixed_kg)
+        for moved in moves:
+            moved.pop(tracer, None)
+        self.capped = [name for name in self.capped if name != tracer]
+        return self.moved_kg.pop(tracer, 0.0)
 
 
 @dataclass
@@ -776,10 +789,10 @@ def advance_record(
                 record.size,
                 mesh.n,
             )
-        species = list(RECORD_SPECIES)
+        species = list(RECORD_TRACERS)
         new, step, moves = _first_sight(mesh, time_now, bury_found_mush)
     else:
-        species = sorted(set(RECORD_SPECIES) | set(record.pore) | set(record.crystal))
+        species = sorted(set(RECORD_TRACERS) | set(record.pore) | set(record.crystal))
         new, step, moves = _evolve(
             record, mesh, species, (float(time_prev), float(time_now)), params, part, conc
         )

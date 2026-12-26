@@ -18,6 +18,7 @@ import numpy as np
 
 from proteus.outgas.common import VOLATILE_ELEMENT_STOICH, element_masses_from_species
 from proteus.outgas.compaction import BRANCH_GUARD, BRANCH_NONE
+from proteus.outgas.melt_oxygen import oxygen_per_kg
 from proteus.utils.constants import noble_gases, vol_element_list, vol_gas_list, vol_list
 from proteus.utils.helper import eval_gas_mmw
 
@@ -31,8 +32,12 @@ _FALLBACK_LOGGED: set[str] = set()
 
 # Dissolved species the step can bury: the volatiles and the noble gases.
 TRAPPED_SPECIES = tuple(vol_list) + tuple(noble_gases)
-# Every trapped reservoir once: the species, then the volatile elements.
-TRAPPED_COLUMNS = (*TRAPPED_SPECIES, *vol_element_list)
+# The N of N2 that the melt holds as nitride, a tracer that moves with N2: the O that trapped melt
+# set free depends on it. No mass sum takes it, since the N2 columns hold it already.
+NITRIDE = 'N_nitride'
+_NITRIDE_COLUMNS = {'liquid': 'N_kg_nitride', 'trapped': 'N_kg_nitride_trapped'}
+# Every trapped reservoir once: the species, the volatile elements and the nitride tracer.
+TRAPPED_COLUMNS = (*TRAPPED_SPECIES, *vol_element_list, NITRIDE)
 
 
 @dataclass
@@ -255,14 +260,20 @@ def partition_coefficients(config: Config) -> dict[str, float]:
     -------
     dict
         ``outgas.D_const_<species>`` [1] per trapped species; 0 for a species,
-        such as a noble gas, that has no such field.
+        such as a noble gas, that has no such field. The nitride takes the value of N2.
     """
-    return {s: float(getattr(config.outgas, f'D_const_{s}', 0.0)) for s in TRAPPED_SPECIES}
+    part = {s: float(getattr(config.outgas, f'D_const_{s}', 0.0)) for s in TRAPPED_SPECIES}
+    return part | {NITRIDE: part['N2']}
+
+
+def reservoir_key(name: str, reservoir: str) -> str:
+    """Helpfile column [kg] of a species, an element or the nitride in one reservoir."""
+    return _NITRIDE_COLUMNS[reservoir] if name == NITRIDE else f'{name}_kg_{reservoir}'
 
 
 def trapped_kg(hf_row: dict, name: str) -> float:
-    """Mass of one species or element that trapping has buried [kg], else zero."""
-    mass = float(hf_row.get(f'{name}_kg_trapped', 0.0))
+    """Mass of one species, element or the nitride that trapping has buried [kg], else zero."""
+    mass = float(hf_row.get(reservoir_key(name, 'trapped'), 0.0))
     if not np.isfinite(mass) or mass <= 0.0:
         return 0.0
     return mass
@@ -299,6 +310,7 @@ def species_carried(hf_row: dict, species: str) -> bool:
     An element the run does not carry can still show trace melt mass from the
     chemistry solve; burying it would create mass its total never held.
     """
+    species = 'N2' if species == NITRIDE else species
     elements = VOLATILE_ELEMENT_STOICH.get(species, {species: 1})
     return all(float(hf_row.get(f'{e}_kg_total', 0.0)) > 0.0 for e in elements)
 
@@ -337,6 +349,38 @@ def move_mass(hf_row: dict, name: str, mass: float) -> None:
         mmw = eval_gas_mmw(name)
         hf_row[f'{name}_mol_liquid'] = hf_row[f'{name}_kg_liquid'] / mmw
         hf_row[f'{name}_mol_solid'] = hf_row[f'{name}_kg_solid'] / mmw
+
+
+def move_nitride(hf_row: dict, mass: float) -> None:
+    """Take nitride N [kg] out of the melt into the solid, or back where ``mass`` is below 0.
+
+    A move is limited to what its source holds, so the whole nitride stays the same.
+    """
+    melt, solid = float(hf_row.get('N_kg_nitride', 0.0)), trapped_kg(hf_row, NITRIDE)
+    mass = max(min(float(mass), melt), -solid)
+    if mass != 0.0:
+        hf_row['N_kg_nitride'] = melt - mass
+        hf_row['N_kg_nitride_trapped'] = solid + mass
+
+
+def nitride_of_burial(hf_row: dict, step: TrappingStep) -> float:
+    """Nitride N [kg] in the N2 a step buries out of the melt of the row, before it moves."""
+    n2 = float(hf_row.get('N2_kg_liquid', 0.0))
+    buried = step.trapped_kg.get('N2', 0.0)
+    return float(hf_row.get('N_kg_nitride', 0.0)) * buried / n2 if n2 > 0.0 else 0.0
+
+
+def set_trapped_oxygen(config: Config, hf_row: dict) -> None:
+    """Give the trapped S and nitride N the O [kg] that they set free from the silicate.
+
+    A move between melt and solid leaves the whole ``O_kg_from_silicate`` as it is.
+    """
+    if not float(hf_row.get('O_kg_from_silicate', 0.0)) > 0.0:
+        return
+    per_s, per_n = oxygen_per_kg(config)
+    hf_row['O_kg_from_silicate_trapped'] = per_s * trapped_kg(hf_row, 'S2') + per_n * (
+        trapped_kg(hf_row, NITRIDE)
+    )
 
 
 def record_step(hf_row: dict, step: TrappingStep) -> None:
