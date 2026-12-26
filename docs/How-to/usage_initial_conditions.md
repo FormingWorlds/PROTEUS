@@ -57,8 +57,9 @@ throughout the mantle with a controlled superheat margin (see below). The
 integrates it upward to the surface; the surface modes anchor at the surface
 and integrate downward; the remaining modes set the profile from accretion
 energetics, White & Li (2025)[^cite-white2025], or from the specific entropy itself.
-The `accretion` mode starts from the temperature that star light gives the planet and
-needs `mantle_eos = "PALEOS:MgSiO3"` ([how it works](../Explanations/accretion_start.md)).
+The `accretion` mode starts from the temperature that star light gives the planet and counts
+the heat of melting. It needs the Zalmoxis structure and a PALEOS mantle
+([how it works](../Explanations/accretion_start.md), [tutorial](../Tutorials/accretion_start.md)).
 
 The default needs nothing beyond the mode name, because `delta_T_super` already
 defaults to 500 K:
@@ -74,13 +75,13 @@ defaults to 500 K:
 In every mode, `planet.tsurf_init` is the initial magma temperature of the dummy
 and boundary energetics, the floor of their full re-melt after a giant impact (a partial re-melt with melt fraction $f$ moves the temperature the share $f$ of the way to it), and
 the temperature of the initial flux guess when `interior_energetics.flux_guess`
-is negative. Its other uses depend on the mode:
+is negative. In the `accretion` mode, the surface temperature of the start takes the first 2 of these 3 roles. The other uses of `tsurf_init` depend on the mode:
 
 | Mode | Structure solve | Spider and Aragog energetics |
 |------|-----------------|------------------------------|
 | `isothermal`, `linear`, `adiabatic` | surface temperature of the Zalmoxis solve and of the dummy structure | initial magma surface temperature; the Aragog re-melt after an impact takes it again in the melted share of the mantle |
 | `isentropic` | surface temperature of the Zalmoxis solve and of the dummy structure | not used (except the Aragog cross-check below); they start from `ini_entropy` |
-| `accretion` | surface temperature of the Zalmoxis solve; not used by the dummy structure | the accretion thermal state that the Zalmoxis solve writes; `tsurf_init` when that state is absent |
+| `accretion` | not used; the heat of accretion sets the surface temperature | not used; they start on the isentrope of the structure |
 | `adiabatic_from_cmb` | Zalmoxis: surface end of the first-guess profile, temperature of zero-pressure nodes, and temperature of the structure nodes below the CMB; not used by the dummy structure | not used (except the Aragog cross-check below); the entropy comes from `tcmb_init` at the CMB |
 | `liquidus_super` | Zalmoxis takes the surface and CMB temperatures of the solved super-liquidus adiabat in the `adiabatic_from_cmb` roles, see below for `tsurf_init`; not used by the dummy structure | not used; they start on the solved adiabat |
 
@@ -94,8 +95,8 @@ PALEOS mantle with spider or aragog energetics).
 The structure nodes below the CMB are part of the Zalmoxis profile only; the
 energetics set their own core temperature. With Aragog and a Zalmoxis PALEOS
 mantle, a fresh run also compares its entropy initial condition with an
-adiabat anchored at `tsurf_init` (at the accretion surface temperature when
-Zalmoxis wrote one), in every mode but `liquidus_super`; this check only logs and
+adiabat anchored at `tsurf_init` (in the `accretion` mode at the surface temperature
+of the start), in every mode but `liquidus_super`; this check only logs and
 writes a diagnostic file.
 
 ## What to favour

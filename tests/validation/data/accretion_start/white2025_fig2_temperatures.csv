@@ -1,0 +1,11 @@
+# Core-mantle boundary temperatures behind Fig. 2 of White & Li (2025), https://doi.org/10.1029/2024JE008550.
+# Source: sheet Fig2 of White_FigureData.xlsx, https://doi.org/10.5281/zenodo.13899084, licence CC-BY 4.0; core mass
+# fraction 0.32. Columns 3 to 6: 4 % or 8 % of the accretion energy retained, alone or with 50 % of the differentiation energy.
+# The sheet gives radii only. The masses come from integrating the structure model of the same record (dif_constR.m: Vinet,
+# iron 6889.75 kg/m3, 162.5 GPa, 5.5; MgSiO3 4103 kg/m3, 265.5 GPa, 4.16) at these radii. Earth radii (6371 km), Earth masses (5.9724e24 kg), K.
+radius_earth,mass_earth,T_4_K,T_8_K,T_4_50_K,T_8_50_K
+1,1.040,3630,5810,5090,7270
+1.25,2.229,5910,10100,8150,12400
+1.5,4.300,9410,16800,12700,20100
+1.75,7.783,14000,25700,18400,30100
+2,13.611,20100,37600,25900,43400

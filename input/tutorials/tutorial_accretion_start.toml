@@ -1,0 +1,108 @@
+# Tutorial docs/Tutorials/accretion_start.md: a planet of 1 Earth mass that starts at the temperature
+# after its accretion, with Zalmoxis, Aragog and CALLIOPE, to 450 yr; star, orbit, atmosphere, escape
+# and chemistry are dummy modules.
+config_version = "3.4"
+
+[params.out]
+path = "tutorial_accretion_start"
+plot_mod = 0
+
+[params.dt]
+initial = 50.0
+minimum = 5.0
+maximum = 50.0
+
+[params.stop.time]
+maximum = 450.0
+minimum = 100.0
+
+[params.stop.solid]
+enabled = false
+
+[params.stop.escape]
+enabled = false
+
+[params.stop.radeqm]
+enabled = false
+
+[star]
+module = "dummy"
+
+[star.dummy]
+radius = 1.0
+
+[orbit]
+module = "dummy"
+semimajoraxis = 1.0
+eccentricity = 0.1
+
+[orbit.dummy]
+H_tide = 1e-09
+Imk2 = -0.01
+
+[planet]
+mass_tot = 1.0
+temperature_mode = "accretion"  # start at the temperature after accretion
+f_accretion = 0.04               # share of the accretion heat that the planet keeps
+f_differentiation = 0.5          # share of the core formation heat that the planet keeps
+volatile_mode = "elements"
+
+[planet.elements]
+O_mode = "ic_chemistry"
+O_budget = 0.0
+H_mode = "ppmw"
+H_budget = 500.0
+C_mode = "ppmw"
+C_budget = 100.0
+N_mode = "ppmw"
+N_budget = 5.0
+S_mode = "ppmw"
+S_budget = 200.0
+
+[interior_struct]
+module = "zalmoxis"
+core_frac = 0.325
+core_frac_mode = "mass"
+
+[interior_struct.zalmoxis]
+update_interval = 100.0  # ceiling of the structure update triggers [yr]
+update_dphi_abs = 0.999
+update_dtmagma_frac = 0.999
+update_dw_comp_abs = 0.999
+update_stale_ceiling = 0
+num_levels = 150
+mantle_eos = "PALEOS:MgSiO3"
+solver_max_iter_inner = 100
+update_min_interval = 0.0
+
+[interior_energetics]
+module = "aragog"
+grain_size = 0.001
+
+[interior_energetics.aragog]
+core_bc = "energy_balance"
+
+[outgas]
+fO2_shift_IW = 2
+module = "calliope"
+
+[atmos_clim]
+module = "dummy"
+p_top = 1e-6  # top of the dummy chemistry grid
+surf_state = "fixed"
+rayleigh = false
+albedo_pl = 0.1
+
+[atmos_clim.dummy]
+gamma = 0.5
+
+[escape]
+module = "dummy"
+
+[escape.dummy]
+rate = 0.0
+
+[atmos_chem]
+module = "dummy"
+mode = "offline"
+times = "end"

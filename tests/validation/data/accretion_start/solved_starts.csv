@@ -1,0 +1,12 @@
+# Solved accretion starts of dry planets: 32 % of the mass in the core, 278.3 K from star light, 4 % of the heat of accretion,
+# 50 % of the heat of core formation, mantle PALEOS:MgSiO3, solidus 0.8 of the liquidus, core profile power_law.
+# Source: determine_interior_radius_with_zalmoxis up to the energetics step, with the settings of test_slow_accretion_start.py.
+mass_earth,T_surf_K,T_cmb_K,P_cmb_Pa
+0.5,1623.50,3148.72,7.902986e+10
+1,1897.15,4834.96,1.374299e+11
+1.04,1930.28,4910.46,1.419224e+11
+2.23,2823.85,6811.54,2.770090e+11
+3,3337.03,7794.23,3.672008e+11
+4.3,4122.69,10575.40,5.152573e+11
+5,4506.63,12210.53,5.955083e+11
+5.7,4858.37,13895.32,6.760775e+11
