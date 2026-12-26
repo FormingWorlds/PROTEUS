@@ -24,6 +24,7 @@ from proteus.atmos_clim.flux_slope import black_body_slope, solved_flux_slope
 from proteus.atmos_clim.surface_skin import update_surface_skin
 from proteus.config import read_config_object
 from proteus.star.wrapper import write_spectrum
+from proteus.utils.constants import const_c, const_G, const_h, const_k, const_sigma
 from proteus.utils.coupler import ZeroHelpfileRow, set_directories
 from proteus.utils.data import download_spectral_file
 
@@ -66,7 +67,9 @@ def setup():
             download_spectral_file(cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands)
         agni_mod.activate_julia(dirs, 1)
         wavelength = np.geomspace(150.0, 2.5e4, 3000)  # [nm]
-        star = wavelength**-5 / np.expm1(1.438777e7 / (wavelength * 3000.0))
+        star = wavelength**-5 / np.expm1(
+            const_h * const_c / (const_k * wavelength * 1e-9 * 3000.0)
+        )
         row = {'star_spec_time': 0.0, 'star_spec_age': 5e7}
         write_spectrum(wavelength, 1e5 * star / star.max(), row, dirs['output'])
         yield cfg, dirs
@@ -80,8 +83,8 @@ def _column(setup, column, layer):
     row = ZeroHelpfileRow()
     row.update({f'{name}_vmr': share for name, share in gas.items()})
     row.update(P_surf=P_surf, F_ins=F_ins, gravity=GRAVITY, R_int=RADIUS, T_surf=T_magma - 1.0)
-    row.update(M_int=GRAVITY * RADIUS**2 / 6.6743e-11, hill_radius=1e10, axial_period=1e6)
-    row.update(T_magma=T_magma, F_atm=0.05 * 5.67e-8 * T_magma**4)
+    row.update(M_int=GRAVITY * RADIUS**2 / const_G, hill_radius=1e10, axial_period=1e6)
+    row.update(T_magma=T_magma, F_atm=0.05 * const_sigma * T_magma**4)
     update_surface_skin(cfg, row)
     star = os.path.join(dirs['output/data'], '0p000.sflux')
     return agni_mod.init_agni_atmos(dirs, cfg, row, star, use_cache=False), row
@@ -95,22 +98,29 @@ def _solves(setup, column, layer):
     """
     cfg, dirs = setup
     atmos, row = _column(setup, column, layer)
-    T_magma, solved = row['T_magma'], {}
-    for T in (T_magma, T_magma + STEP, T_magma - STEP):
-        row['T_magma'], last = T, np.inf
-        while abs(row['F_atm'] - last) > 0.01 + 1e-6 * abs(last):
-            last = row['F_atm'] if layer == 'convection' else np.nan
-            update_surface_skin(cfg, row)
-            agni_mod.update_agni_atmos(atmos, row, dirs, cfg)
-            _, out = agni_mod.run_agni(
-                atmos, 5 * bool(solved), dirs, cfg, row, write_data=False
-            )
-            row.update({key: out[key] for key in ('F_atm', 'F_olr', 'T_surf', 'F_atm_slope')})
-            row['F_atm_T_magma'] = out['F_atm_T_magma']
-        solved[T] = dict(row, good=out['agni_converged'] and not out['atm_nonphysical'])
-    agni_mod.deallocate_atmos(atmos)
-    middle, warm, cold = (solved[T_magma + dT] for dT in (0.0, STEP, -STEP))
-    assert middle['good'] and warm['good'] and cold['good'], (column, layer)
+    T_magma = row['T_magma']
+    solved = []
+    loop = 0
+    try:
+        for T in (T_magma, T_magma + STEP, T_magma - STEP):
+            row['T_magma'] = T
+            for _ in range(12):
+                last = row['F_atm']
+                update_surface_skin(cfg, row)
+                agni_mod.update_agni_atmos(atmos, row, dirs, cfg)
+                _, out = agni_mod.run_agni(atmos, loop, dirs, cfg, row, write_data=False)
+                loop = 5
+                assert out['agni_converged'] and not out['atm_nonphysical'], (column, layer, T)
+                for key in ('F_atm', 'F_olr', 'T_surf', 'F_atm_slope', 'F_atm_T_magma'):
+                    row[key] = out[key]
+                if layer != 'convection' or abs(row['F_atm'] - last) <= 0.01 + 1e-6 * abs(last):
+                    break
+            else:
+                pytest.fail(f'No steady surface layer for {column} at {T} K')
+            solved.append(row.copy())
+    finally:
+        agni_mod.deallocate_atmos(atmos)
+    middle, warm, cold = solved
     exact = (warm['F_atm'] - cold['F_atm']) / (2.0 * STEP)
     return middle['F_atm_slope'], black_body_slope(middle, cfg), exact
 
@@ -156,6 +166,8 @@ def _draw(found):
         ax.set_xticks(x, list(COLUMNS))
         ax.set_xlim(-0.5, len(x) - 0.5)
         ax.set_title('Layer of 1 cm' if layer == 0.01 else 'Layer from convection')
+    for label, ax in zip(('(a)', '(b)'), axes, strict=True):
+        ax.set_title(f'{label} {ax.get_title()}')
     axes[0].set_ylabel(r'Slope of the heat loss [W m$^{-2}$ K$^{-1}$]')
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     handles, names = axes[0].get_legend_handles_labels()
@@ -171,11 +183,12 @@ def _draw(found):
 @nightly
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_slope_is_the_derivative_of_the_solved_flux(setup, validation_plot):
+def test_the_slope_is_the_derivative_of_the_solved_flux(setup, validation_plot, caplog):
     """Validation: the slope from the matrix of the column agrees with 2 more solves at 5 K more
     and 5 K less within 3 % or 0.005 W m-2 K-1. A layer that convection sets gets thinner at a
     higher flux, which the solves repeat. The slope of a black body misses each thick column."""
     found = {(c, d): _solves(setup, c, d) for c in COLUMNS for d in LAYERS}
+    assert 'No slope from this atmosphere column' not in caplog.text
     for (column, layer), (slope, black_body, exact) in found.items():
         limit = max(SLOPE_RTOL * abs(exact), SLOPE_ATOL)
         assert slope == pytest.approx(exact, abs=limit), (column, layer)
