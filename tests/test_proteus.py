@@ -4203,7 +4203,14 @@ def _recording_patches(targets):
 
 
 def _shell_planet(
-    tmp_path, *, crystallized=False, fails_at=None, factor=1.6, start_loop=False, write_mod=1
+    tmp_path,
+    *,
+    crystallized=False,
+    fails_at=None,
+    factor=1.6,
+    seal=False,
+    start_loop=False,
+    write_mod=1,
 ):
     """Drive the main loop over 6 passes with a column of the mass factor ``factor``.
 
@@ -4211,6 +4218,7 @@ def _shell_planet(
     committed rows, the recorded calls and the pressure [bar] of each column. ``factor`` can
     be a function of the planet. ``fails_at`` numbers a column that fails. ``start_loop`` gives
     the planet a Zalmoxis structure with a start loop, a stand-in that solves the gas of the row.
+    ``seal`` gives it a crust that closes in the first row and stays closed.
     """
     import copy
     from types import SimpleNamespace
@@ -4238,6 +4246,11 @@ def _shell_planet(
     def escape(_config, hf_row, _dt):
         hf_row['M_atm'] *= 0.9
         hf_row['P_surf'] *= 0.9
+
+    def seal_step(dirs, config, hf_row, _interior_o, was_sealed, **_kwargs):
+        gas(dirs, config, hf_row, True)
+        manager.lid_before(was_sealed)
+        return True
 
     def start(dirs, config, hf_row, _output):
         gas(dirs, config, hf_row, True)
@@ -4272,7 +4285,7 @@ def _shell_planet(
         'proteus.utils.coupler.assert_mass_conservation',
     ]
     manager, patches = _recording_patches(names)
-    manager.seal_enabled.return_value = False
+    manager.seal_enabled.return_value = seal
     manager.run_interior.side_effect = interior
     manager.run_outgassing_and_vapourisation.side_effect = gas
     manager.run_crystallized.side_effect = escape
@@ -4298,6 +4311,7 @@ def _shell_planet(
             lambda atmos_o, kept: vars(atmos_o).update(kept),
         ),
         patch('proteus.outgas.fo2_warnings.check_fo2_warnings'),
+        patch('proteus.outgas.lid_seal.run_lid_seal_step', side_effect=seal_step),
         patch('proteus.outgas.trapping.run_trapping'),
         patch('proteus.outgas.wrapper.desiccated_after_trapping', return_value=False),
         patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
@@ -4360,6 +4374,19 @@ def test_snapshot_holds_the_column_of_the_row_after_a_failed_pass(tmp_path):
     for surface, column in _notes(calls, 'written'):
         assert column == surface
     assert _notes(calls, 'written')[-1] == (11.0, 11)
+
+
+@pytest.mark.physics_invariant
+def test_each_pass_of_a_row_sees_the_lid_before_that_row(tmp_path):
+    """The crust closes in row 0 and the mass factor changes in row 3. The passes of row 0 start
+    from the open crust and those of row 3 from the closed one: the crust closes once."""
+    rows, calls, _ = _shell_planet(
+        tmp_path, seal=True, factor=lambda p: 1.2 if p.loops['total'] >= 3 else 1.6
+    )
+    solves = [1 + int(n) for n in rows['atm_mass_passes']]
+    assert min(solves[0], solves[3]) > 1
+    seen = [closed for (closed,) in _notes(calls, 'lid_before')]
+    assert seen == [False] * solves[0] + [True] * sum(solves[1:])
 
 
 @pytest.mark.physics_invariant
