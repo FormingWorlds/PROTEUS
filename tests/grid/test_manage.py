@@ -74,6 +74,12 @@ def base_config_path(tmp_path):
     return src
 
 
+def _stub_case_config(monkeypatch, factory):
+    """Use a file stub with no attrs fields for tests of grid dispatch and paths."""
+    monkeypatch.setattr(gm, 'read_config_object', lambda path: factory())
+    monkeypatch.setattr(gm, '_validate_case_fields', lambda config, case: None)
+
+
 @pytest.fixture
 def grid_with_mocks(fake_proteus_dir, base_config_path, monkeypatch):
     """Construct a Grid with read_config_object and setup_logger patched.
@@ -725,7 +731,7 @@ class TestWriteConfigFiles:
                 with open(path, 'w') as h:
                     h.write('# fake conf\n')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         # recursive_setattr would walk the attrs object; we stub it because
         # our _FakeConf is not a Config schema.
         monkeypatch.setattr(gm, 'recursive_setattr', lambda obj, attr, val: None)
@@ -759,7 +765,7 @@ class TestWriteConfigFiles:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(
             gm,
             'recursive_setattr',
@@ -882,11 +888,10 @@ class TestWriteConfigFiles:
             text = f.read()
         assert line in text
 
-    def test_a_value_refused_at_assignment_names_the_case_and_the_key(
+    def test_invalid_mass_names_the_case_and_the_key_before_write(
         self, fake_proteus_dir, monkeypatch
     ):
-        """A value an attrs validator refuses when the grid sets it carries the case index
-        and the dotted key, as a value refused at the read-back does."""
+        """The mass check names the case and key before the grid writes the file."""
         from helpers import PROTEUS_ROOT
 
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
@@ -1036,7 +1041,7 @@ class TestSlurmConfig:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1072,7 +1077,7 @@ class TestSlurmConfig:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1100,7 +1105,7 @@ class TestSlurmConfig:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1128,7 +1133,7 @@ class TestSlurmConfig:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1157,7 +1162,7 @@ class TestSlurmConfig:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1190,7 +1195,7 @@ class TestSlurmConfig:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1269,7 +1274,7 @@ class TestGridRun:
                 with open(path, 'w') as h:
                     h.write('# fake\n')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1310,7 +1315,7 @@ class TestGridRun:
                 with open(path, 'w') as h:
                     h.write('')
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: _FakeConf())
+        _stub_case_config(monkeypatch, _FakeConf)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
         monkeypatch.setattr(gm.subprocess, 'run', lambda *a, **k: mock.MagicMock())
@@ -1619,7 +1624,7 @@ class TestGridFromConfig:
         # Stub dispatch so the test does not actually try to run a grid.
         monkeypatch.setattr(Grid, 'run', lambda self, *a, **k: None)
         monkeypatch.setattr(Grid, 'slurm_config', lambda self, *a, **k: None)
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+        _stub_case_config(monkeypatch, mock.MagicMock)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1658,7 +1663,7 @@ class TestGridFromConfig:
             'slurm_config',
             lambda self, *a, **k: call_record.__setitem__('slurm', call_record['slurm'] + 1),
         )
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+        _stub_case_config(monkeypatch, mock.MagicMock)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -1711,7 +1716,7 @@ class TestGridFromConfig:
         )
         calls = []
         monkeypatch.setattr(Grid, 'slurm_config', lambda self, *a, **k: calls.append(k))
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+        _stub_case_config(monkeypatch, mock.MagicMock)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
         grid_from_config(str(grid_path), test_run=True, check_interval=0.0)
@@ -1735,7 +1740,7 @@ class TestGridFromConfig:
         )
         calls = []
         monkeypatch.setattr(Grid, 'slurm_config', lambda self, *a, **k: calls.append(k))
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+        _stub_case_config(monkeypatch, mock.MagicMock)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
         grid_from_config(str(grid_path), test_run=True, check_interval=0.0)
@@ -2676,7 +2681,7 @@ class TestGridFromConfig:
             'slurm_config',
             lambda self, *a, **k: call_record.__setitem__('slurm', call_record['slurm'] + 1),
         )
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+        _stub_case_config(monkeypatch, mock.MagicMock)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -2727,7 +2732,7 @@ class TestGridFromConfig:
             return None
 
         monkeypatch.setattr(Grid, 'run', _capture_run)
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+        _stub_case_config(monkeypatch, mock.MagicMock)
         monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
         monkeypatch.setattr(gm.os, 'sync', lambda: None)
 
@@ -2765,7 +2770,7 @@ class TestGridFromConfig:
             },
         )
 
-        monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+        _stub_case_config(monkeypatch, mock.MagicMock)
         # Block dispatch in case it slips past the size check.
         run_called = {'n': 0}
         slurm_called = {'n': 0}
@@ -3277,7 +3282,7 @@ def test_grid_from_config_numbers_dimensions_in_file_order(fake_proteus_dir, mon
     )
     captured = {}
     monkeypatch.setattr(Grid, 'run', lambda self, *a, **k: captured.setdefault('g', self))
-    monkeypatch.setattr(gm, 'read_config_object', lambda p: mock.MagicMock())
+    _stub_case_config(monkeypatch, mock.MagicMock)
     monkeypatch.setattr(gm, 'recursive_setattr', lambda *a, **k: None)
     monkeypatch.setattr(gm.os, 'sync', lambda: None)
     grid_from_config(str(grid_path), test_run=True, check_interval=0.0)

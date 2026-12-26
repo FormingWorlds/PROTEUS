@@ -16,7 +16,9 @@ import time
 from copy import deepcopy
 from datetime import datetime
 from getpass import getuser
+from operator import attrgetter
 
+import attrs
 import numpy as np
 import toml
 
@@ -49,6 +51,15 @@ from proteus.utils.helper import (
 from proteus.utils.logs import setup_logger
 
 PROTEUS_DIR = get_proteus_dir()
+
+
+def _validate_case_fields(config: Config, case: dict):
+    """Check each converted value before the TOML loader can coerce it, e.g. -0.1 to int 0."""
+    for key in case:
+        path, _, name = key.rpartition('.')
+        section = attrgetter(path)(config) if path else config
+        field = getattr(attrs.fields(type(section)), name)
+        attrs.setters.validate(section, field, getattr(section, name))
 
 
 class _HeldRecords(logging.Handler):
@@ -476,14 +487,15 @@ class Grid:
         self._cfgs_adopted = True
 
     def write_cases(self, folder: str):
-        """Write each case config into ``folder`` and read it back with the config loader.
+        """Set all fields of each case, check them together, then write and reload the case.
+
+        Converters run on assignment. The grid prepares cases before it starts workers
+        because the pause in attrs validation applies to the whole process.
 
         Raises
         ------
         ValueError
-            If a value is refused when it is set, as 'Grid case i (key = value): reason',
-            or if a written case does not load, as 'Grid case i (key = value, ...): ' and
-            the loader's message, which names the case file without its folder.
+            If a value or combination fails, with the case index, keys and values.
         """
         log.info('Writing config files')
         base_config = read_config_object(self.conf)
@@ -493,12 +505,15 @@ class Grid:
         for i, gp in enumerate(self.flat):
             thisconf: Config = deepcopy(base_config)
             thisconf.params.out.path = self.name + '/' + str(self.CONFIG_BASENAME % i) + '/'
-            for key in gp.keys():
-                try:
-                    recursive_setattr(thisconf, key, gp[key])
-                except (TypeError, ValueError) as exc:
-                    reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else exc
-                    raise ValueError(f'Grid case {i} ({key} = {gp[key]!r}): {reason}') from None
+            try:
+                with attrs.validators.disabled():
+                    for key, value in gp.items():
+                        recursive_setattr(thisconf, key, value)
+                _validate_case_fields(thisconf, gp)
+            except (AttributeError, TypeError, ValueError) as exc:
+                where = ', '.join(f'{k} = {v!r}' for k, v in gp.items())
+                reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else exc
+                raise ValueError(f'Grid case {i} ({where}): {reason}') from None
             if 'interior_energetics.rtol' in gp:  # a base alias would conflict on reload
                 ie = thisconf.interior_energetics
                 ie.num_tolerance = ie.spider.tolerance_rel = _TOL_UNSET
