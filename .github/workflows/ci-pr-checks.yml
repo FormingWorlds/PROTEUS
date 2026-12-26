@@ -196,6 +196,9 @@ jobs:
             -p no:faulthandler \
             --durations=25 | tee pytest-unit.log
 
+      - name: Check gas profile order in the Julia readers
+        run: julia --project=AGNI tests/tools/test_composition.jl
+
       - name: Parse Linux unit junit XML
         id: parse-junit
         if: always()

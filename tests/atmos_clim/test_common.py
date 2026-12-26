@@ -1321,7 +1321,9 @@ def test_janus_warns_below_256_bands(caplog, module, bands, warned):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('kind', ['agni', 'agni_z', 'legacy', 'janus_r', 'pressure', 'invalid'])
+@pytest.mark.parametrize(
+    'kind', ['agni', 'agni_z', 'agni_description', 'legacy', 'janus_r', 'pressure', 'invalid']
+)
 def test_composition_follows_pressure_in_atmosphere_snapshots(tmp_path, kind):
     """Read both JANUS orders and preserve AGNI levels on both pressure grids."""
     import netCDF4 as nc
@@ -1337,11 +1339,14 @@ def test_composition_follows_pressure_in_atmosphere_snapshots(tmp_path, kind):
         np.array([1e5, 5e4, 0.0]),
         np.array([200.0, 250.0, 300.0]),
         {'H2O': water, 'N2': 1 - water},
-        janus=kind not in ('agni', 'agni_z'),
+        janus=kind not in ('agni', 'agni_z', 'agni_description'),
     )
     with nc.Dataset(path, 'r+') as ds:
-        if kind == 'agni_z':
-            ds.AGNI_version = '1'
+        if kind in ('agni_z', 'agni_description'):
+            if kind == 'agni_z':
+                ds.AGNI_version = '1'
+            else:
+                ds.description = 'AGNI atmosphere data'
             ds.renameVariable('r', 'z')
             ds.renameVariable('rl', 'zl')
         if kind == 'janus_r':
@@ -1370,11 +1375,63 @@ def test_composition_follows_pressure_in_atmosphere_snapshots(tmp_path, kind):
             assert str(path) in str(error.value)
         return
     keys = ['x_gas', *fields]
-    profile = read_ncdf_profile(
-        path, extra_keys=iter(keys) if kind == 'pressure' else keys, combine_edges=False
-    )
+    profile = read_ncdf_profile(path, extra_keys=keys, combine_edges=False)
     np.testing.assert_array_equal(profile['p'], p)
     np.testing.assert_array_equal(profile['H2O_vmr'], water)
     np.testing.assert_array_equal(profile['N2_vmr'], 1 - water)
     for key, values in fields.items():
         np.testing.assert_array_equal(profile[key], values)
+
+
+@pytest.mark.parametrize('fault', ['invalid_order', 'missing_gases'])
+def test_profile_error_closes_snapshot(tmp_path, fault):
+    """An invalid marker or absent gas names must leave no open dataset."""
+    import netCDF4 as nc
+
+    from tests.atmos_clim.test_escape_profile import _write_snapshot
+
+    p = np.array([10.0, 1e5])
+    path = _write_snapshot(
+        tmp_path,
+        1.0,
+        p,
+        np.array([1e5, 0.0]),
+        np.array([200.0, 300.0]),
+        {'N2': np.ones(2)},
+        janus=True,
+    )
+    with nc.Dataset(path, 'r+') as ds:
+        if fault == 'invalid_order':
+            ds.composition_order = 'invalid'
+        else:
+            ds.renameVariable('gases', 'other')
+    ds = nc.Dataset(path)
+    with patch('netCDF4.Dataset', return_value=ds):
+        error = ValueError if fault == 'invalid_order' else KeyError
+        with pytest.raises(error, match='invalid|gases'):
+            read_ncdf_profile(path, extra_keys=['x_gas'])
+        assert not ds.isopen()
+
+
+@pytest.mark.physics_invariant
+def test_extra_keys_apply_to_each_snapshot(tmp_path):
+    """A single iterator requests the gas profile at both times."""
+    from tests.atmos_clim.test_escape_profile import _write_snapshot
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    p = np.array([10.0, 1e5])
+    for time in (1, 2):
+        water = np.array([0.01 * time, 0.9])
+        _write_snapshot(
+            data,
+            time,
+            p,
+            np.array([1e5, 0.0]),
+            np.array([200.0, 300.0]),
+            {'H2O': water, 'N2': 1 - water},
+            janus=True,
+        )
+    profiles = read_atmosphere_data(str(tmp_path), [1, 2], extra_keys=iter(['x_gas']))
+    np.testing.assert_array_equal(profiles[0]['H2O_vmr'], [0.01, 0.9])
+    np.testing.assert_array_equal(profiles[1]['H2O_vmr'], [0.02, 0.9])
