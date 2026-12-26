@@ -487,9 +487,10 @@ def start_on(tmp_path, monkeypatch):
     return _start
 
 
-def _superheat(S):
-    """Superheat [K] of the entropy ``S`` at 1 GPa, where the analytic liquidus is closest."""
-    return tables.A * S + tables.T0 - tables.L0 - (tables.L1 - tables.B) * 1.0
+def _superheat(S, P_cmb=1.0):
+    """Superheat [K] of the entropy ``S`` at ``P_cmb`` [GPa], where the analytic liquidus is
+    closest."""
+    return tables.A * S + tables.T0 - tables.L0 - (tables.L1 - tables.B) * P_cmb
 
 
 @pytest.mark.physics_invariant
@@ -570,7 +571,8 @@ def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
     when the P-S tables do not reach it. Any other refusal of a structure stays as it is.
 
     The row of the first solve can hold the P_cmb of the planet before an impact, here 0.5 GPa;
-    the superheat is compared at the estimate for the planet of the config, 1 GPa."""
+    the superheat is compared at the estimate for the planet of the config, 1 GPa. The second
+    solve compares at the P_cmb that the first one gave the row, here also 0.5 GPa."""
     refused = StructureInvariantError(refusal)
     start_on(1.0, _below(2400.0))  # sets up the analytic tables
     results = [refused] if solve == 'first' else [(3.0e6, None), refused]
@@ -588,14 +590,15 @@ def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
     config = tables._config(wanted, module='zalmoxis')
     config.interior_energetics.module = energetics
     config.interior_struct.eos_dir = None
-    row = {'P_cmb': 0.5e9 if solve == 'first' else 1.0e9, 'R_int': 6.0e6, 'M_int': 6.0e24}
+    row = {'P_cmb': 0.5e9, 'R_int': 6.0e6, 'M_int': 6.0e24}
     with pytest.raises(error) as found:
         wrapper.determine_interior_radius_with_zalmoxis({}, config, None, row, str(tmp_path))
     assert folder.called is compared
     if error is InitialConditionError:
         assert found.value.__context__ is refused
-        possible = f'{_superheat(2400.0):.0f} K'
-        for part in ('5000 K', possible, 'P_cmb=1 GPa', str(tmp_path), 'delta_T_super'):
+        P_cmb = 1.0 if solve == 'first' else 0.5
+        possible, at = f'{_superheat(2400.0, P_cmb):.0f} K', f'P_cmb={P_cmb:.0f} GPa'
+        for part in ('5000 K', possible, at, str(tmp_path), 'delta_T_super'):
             assert part in str(found.value)
     else:
         assert found.value is refused
