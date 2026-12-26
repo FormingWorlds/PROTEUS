@@ -632,6 +632,7 @@ def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
     @example(spin=1.5, steps=[(2.5, 0.05), (2.5, 1.0), (2.5, 1.0)])
     @example(spin=1.5, steps=[(2.5, 0.0), (2.0, 1.0), (2.5, 1.0)])
     @example(spin=1.5, steps=[(2.5, 0.0), (2.5, 0.0), (2.9, 0.37), (1.0, 1.0)])
+    @example(spin=1.0564695119087215, steps=[(1.0, 0.05), (1.0, 1.0)])
     def check(spin, steps):
         run = Run(monkeypatch, ocean, spin, 0.1, module)
         total = 0.0
