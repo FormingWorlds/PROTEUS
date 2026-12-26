@@ -112,7 +112,7 @@ The table lists the relevant defaults.
 | 3.3 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
 | 3.4 | `atmos_clim.agni.psurf_thresh` | 0.1 bar | 0.0001 bar |
 
-By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
+By default, a [chemistry solve at the start](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
 The first output row can have another offset if the starting temperature differs.
 Later solves find the offset that matches the available oxygen.
 For a fixed offset, set `planet.fO2_source = "user_constant"`.
@@ -164,7 +164,7 @@ Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
 4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
 
 Even an explicit request for `from_O_budget` with `ic_chemistry` requires the original oxygen seed.
-The first chemistry solve sets this initial oxygen mass in kg.
+A chemistry solve at the start sets this initial oxygen mass in kg.
 The row selected for the restart must contain a finite, positive `O_kg_seed`.
 If the saved run has no seed, start a new run to set one.
 To keep the oxygen mass of the saved row instead, use `planet.fO2_source = "from_O_budget"` with `planet.elements.O_mode = "kg"`.
