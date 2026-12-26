@@ -4263,8 +4263,10 @@ def _shell_planet(
         manager.start_loop_at(hf_row['P_surf'], hf_row['Time'])  # the row itself changes later
         manager.melt_before_start(hf_row.get('_Phi_global_prev'))
 
-    def column(atmos_o, *_args, write_data):
+    def column(atmos_o, *args, write_data):
         columns.append(p.hf_row['P_surf'])
+        new_spectrum, rows_before = args[-3:-1]
+        manager.solved(new_spectrum, 0 if rows_before is None else len(rows_before))
         if write_data:
             on_disk.write_text(str(len(columns)))
         manager.xuv_level(p.hf_row['p_xuv'])
@@ -4368,10 +4370,13 @@ def test_oxygen_of_the_input_is_compared_with_the_gas_that_the_row_keeps(tmp_pat
 def test_each_column_of_a_row_reads_the_level_that_escape_asks_for(tmp_path, start_loop):
     """The column moves the XUV level of its row where that lies above the Hill radius. The next
     column of the same row starts from the level of the escape step, not from the moved one, and
-    so does the first column of a second start."""
+    so does the first column of a second start. Only the first column of the run takes the new
+    spectrum of the star, and each column knows the rows before its own."""
     _, calls, columns = _shell_planet(tmp_path, start_loop=start_loop)
     assert len(columns) == 6 + 4 + start_loop
     assert _notes(calls, 'xuv_level') == [(1.0e-3,)] * len(columns)
+    row_0 = [(True, 0)] + [(False, 0)] * (4 + start_loop)
+    assert _notes(calls, 'solved') == row_0 + [(False, rows) for rows in range(1, 6)]
 
 
 @pytest.mark.physics_invariant
@@ -4387,9 +4392,11 @@ def test_second_start_takes_the_dissolved_masses_of_its_own_melt(tmp_path):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('start_loop', [False, True], ids=['one-start', 'two-starts'])
 def test_failed_write_leaves_no_column_that_the_row_dropped(tmp_path, start_loop):
-    """Only row 0 of the 6 rows repeats its column. The last column of each row is the one on
-    disk; when the write fails there is no file, and not that of a column at another pressure."""
-    rows, _, columns = _shell_planet(tmp_path / 'good', start_loop=start_loop)
+    """Only row 0 of the 6 rows repeats its column. Each row and the end of the run write 1
+    column, the last one of the row. When the write fails there is no file, and not that of a
+    column at another pressure."""
+    rows, calls, columns = _shell_planet(tmp_path / 'good', start_loop=start_loop)
+    assert len(_notes(calls, 'write_atmosphere_snapshot')) == 6 + 1
     assert (tmp_path / 'good/data/column.txt').read_text() == str(len(columns))
     assert rows['atm_mass_passes'][0] == 4
     _shell_planet(tmp_path / 'full', start_loop=start_loop, write_fails=True)
@@ -4455,7 +4462,7 @@ def test_first_row_repeats_gas_and_column_until_the_mass_fits(tmp_path):
     first = """run_interior _solve_structure_baseline_if_needed
         calc_target_elemental_inventories run_outgassing_and_vapourisation update_planet_mass
         assert_mass_conservation update_surface_skin run_atmosphere""".split()
-    notes = {'xuv_level', 'written', 'oxygen_checked_at'}
+    notes = {'xuv_level', 'solved', 'written', 'oxygen_checked_at'}
     names = [c[0] for c in calls if c[0] not in notes]
     end = names.index('_check_atmosphere_deadlock')
     assert names[:end] == first + first[2:] * passes + ['write_atmosphere_snapshot']
@@ -4836,6 +4843,8 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
             'age_star': 1.0e8 + 1.0,
             'n_impacts_applied': impacts,
             '_Phi_global_prev': 1.0,
+            'p_xuv': 1.0,  # moved by the first column
+            'R_xuv': 7.0e6,
         },
         interior_o=(old := SimpleNamespace(ic=2)),
         _shell_start_checked=False,
@@ -4851,12 +4860,14 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
     with patch(
         'proteus.interior_energetics.wrapper.equilibrate_initial_state', side_effect=new_start
     ) as start:
-        level = {'p_xuv': 1.0e-3, 'R_xuv': 0.0}
-        assert [Proteus._repeat_start(p, level) for _ in range(2)] == [bool(starts), False]
+        asked = {'p_xuv': 1.0e-3, 'R_xuv': 0.0}
+        assert [Proteus._repeat_start(p, asked) for _ in range(2)] == [bool(starts), False]
     assert start.call_count == starts
     assert ('giant impact' in caplog.text) == bool(impacts)
     refs = {k: v for k, v in p.hf_row.items() if k.startswith('struct_ref')}
     assert p.hf_row['Time'] == (0.0 if starts else 1.0)
+    level = {key: p.hf_row[key] for key in asked}
+    assert level == (asked if starts else {'p_xuv': 1.0, 'R_xuv': 7.0e6})
     if starts:
         assert p.interior_o is not old and p.interior_o.ic == 1
         assert refs == {'struct_ref_T_magma': 3100.0, 'struct_ref_Phi': 0.9}
