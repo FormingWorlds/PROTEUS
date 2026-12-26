@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-A tidal Love number $k(\sigma)$ describes how a body deforms under a tide of angular frequency $\sigma$ in rad/s. Its imaginary part sets the dissipation. We check the sign at negative frequency, compare heat with mechanical work, integrate two profiles over the mantle and measure the power outside the harmonics that PROTEUS requests for a very eccentric star orbit. A discrepancy can change the cooling rate of a planet or leave out harmonics that the orbit step needs. Validation compares the result with a physical reference. Each case explains the comparison and gives the tolerance in the test details. The heat tests integrate saved model outputs, so they do not notice a change of the wrapper. The unit tests in `tests/orbit/test_obliqua.py` cover the wrapper with a stand-in for Obliqua.
+How much heat do tides release in a planet, and where does it go? A tidal Love number $k(\sigma)$ describes how a body deforms under a tide of angular frequency $\sigma$ in rad/s, and its imaginary part sets the dissipation. We compare 4 results with a physical reference: the sign at negative frequency, the heat that the mantle receives, its profile with depth, and the power outside the harmonics that PROTEUS requests for a very eccentric star orbit. An error can change the cooling rate of a planet or leave out harmonics that the orbit step needs. Each case explains the comparison and gives the tolerance in the test details. The heat tests integrate saved model outputs, so they do not notice a change of the wrapper, which the unit tests in `tests/orbit/test_obliqua.py` cover with a stand-in for Obliqua.
 
 | Test id | Reference | Scope |
 |---|---|---|
@@ -40,9 +40,14 @@ A tidal Love number $k(\sigma)$ is the transfer function from a real-valued inpu
 
 ## Energy lost to tides in the planet
 
-**Why this check exists.** The orbit solver calculates the loss of mechanical energy. The interior solver reads a heating rate for each shell. If a step loses heat in the transfer, these two energy budgets can disagree. For `sp1d` the heating rate comes from a [trial of the orbit step](../../Explanations/orbit.md#heat-of-a-step-of-the-star-orbit). For `ps1d` it is the rate of the last Obliqua call.
+**Why this check exists.** The orbit solver calculates how much mechanical energy the planet loses. The interior solver heats each shell of the mantle. If a step loses heat between the two, their energy budgets disagree.
 
-**What it tests.** We compare saved outputs for a stellar tide (`sp1d`, orbit at 0.05 au) and a satellite tide (`ps1d`, orbit at 10 Earth radii). Each orbit starts at eccentricity 0.05. The planet rotates once in 4 hours. Only the solid layer dissipates energy. Its model (`solid0d`) spreads the power uniformly over the layer volume. We repeat each case with SPIDER and Aragog and halve the time step from 4 yr to 2 yr.
+**What it tests.** We compare saved outputs for 2 tides:
+
+- a star raises the tide in a planet at 0.05 au (`sp1d`);
+- a satellite raises the tide from 10 Earth radii (`ps1d`).
+
+Each orbit starts at eccentricity 0.05. The planet rotates once in 4 hours. Only the solid layer dissipates energy. Its model (`solid0d`) spreads the power uniformly over the layer volume. We repeat each case with SPIDER and Aragog and halve the time step from 4 yr to 2 yr.
 
 **How we know the right answer.** The reference is the loss of orbital and spin energy due to tides in the planet. Let $G$ denote the gravitational constant, $M_p$ and $M_c$ the masses of the planet and its companion, and $a$ their semimajor axis. With moment of inertia $C_p$ and spin frequency $\Omega_p$ for the planet, the loss in joules is
 
@@ -50,26 +55,27 @@ $$
 E_{\rm loss}=-\int\left[\frac{G M_p M_c}{2a^2}\dot a_p + C_p\Omega_p\dot\Omega_p\right]dt .
 $$
 
-The calculation uses only the contribution $\dot a_p$ from the tide in the planet. Masses and inertia stay constant within each accepted orbit substep. We compare the loss with both the time integral of `F_tidal` times the area at the top of the mantle and the heat that reaches the mantle. SPIDER derives the flux from the same shell power. Aragog uses the table density for the flux and the phase density for the entropy equation. These give the same power to round-off here. The flux integral uses the final power of each step. For Aragog the heat integral also uses the power within the step.
-
-SPIDER starts at age 0 while the orbit starts at 1 yr. In the first interval the interior advances by less than a millionth of a year and the orbit advances by 1 yr. The second interval ends at a common age but starts at different ages. For `sp1d` SPIDER then also receives the heat of the first interval. We exclude these 2 intervals because the integration times differ. The 2 yr SPIDER runs also have an interval from about 2 to 4 yr, which lies before the common time span and is left out. No interior step was skipped here. After a skipped step, `sp1d` gives the missing heat to the next step, which the [energy balance of a despinning planet](response.md#energy-balance-of-a-despinning-planet) tests. `ps1d` has no such account.
-
-Each Aragog run has 7 steps. The first takes 1 yr. We compare the next 3 steps of 4 yr with the next 6 steps of 2 yr. Zalmoxis rejected the core pressure range on steps 1 to 7 of each run, so Aragog kept the last accepted structure. Its radius and shell masses enter the heat budget and its inertia enters the spin work. This comparison cannot measure the error from holding that structure constant.
+The calculation uses only the contribution $\dot a_p$ from the tide in the planet. Masses and inertia stay constant within each accepted orbit substep. We compare the loss with the time integral of `F_tidal` times the area at the top of the mantle, and with the heat that reaches the mantle. For `sp1d` this heat comes from a [trial of the orbit step](../../Explanations/orbit.md#heat-of-a-step-of-the-star-orbit) and from the heat still owed from earlier steps. For `ps1d` it comes from the last Obliqua call.
 
 **Why it matters.** A heat deficit can make the mantle cool too fast even if the orbit evolves as expected.
+
+**Known limit.** Zalmoxis rejected the core pressure range on steps 1 to 7 of each Aragog run, so Aragog kept the last accepted structure. Its radius and shell masses enter the heat budget and its inertia enters the spin work. This comparison cannot measure the error from holding that structure constant. No interior step was skipped here. `sp1d` keeps the heat of a skipped step and gives it to later steps, which the [energy balance of a despinning planet](response.md#energy-balance-of-a-despinning-planet) tests with a failed step. `ps1d` has no such account.
 
 ![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy.svg#only-light){ width="100%" }
 ![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Each row represents one interior and one tide. Panel (a) shows the excess heat as a percentage of the mechanical loss for each step size. Panel (b) shows the difference between the 4 yr and 2 yr integrals as a percentage of the 2 yr integral. Circles and squares denote 4 and 2 yr in (a), and work and heat in (b). Zero means agreement. The limits of 1% at 4 yr and 0.5% at 2 yr lie outside the plot. They also apply to the flux integral at the top of the mantle. The limit in (b) is 0.5%.
+**How to read the plot.** Each row is one interior with one tide, and zero means agreement. Panel (a) shows the excess heat as a percentage of the mechanical loss, both summed over the common time span, for steps of 4 yr (circles) and 2 yr (squares). Panel (b) shows the difference between the 4 yr and 2 yr integrals as a percentage of the 2 yr integral, for the loss (circles) and the heat (squares). The limits lie outside the plot: 1% at 4 yr and 0.5% at 2 yr in (a), and 0.5% in (b). The test applies the limits of (a) also to each single step, and all limits also to the flux integral, which the plot does not show.
 
 ??? info "Test details"
 
     - Reference: integrate the planetary contribution to orbital and spin work by the trapezoidal rule over accepted orbit substeps. The two interiors have different structures. Compare each with its own orbital solution.
-    - Data: `tests/validation/data/tidal_energy.csv` gives the work, flux, area and heat for each step on the common time span. SPIDER contributes 4 or 8 intervals from about 4 to 20 yr. Aragog contributes 3 or 6 intervals from 2 to 14 yr. The runs with longer time coverage extend beyond the comparison.
-    - Heat: `tidal_profiles.npz` uses keys of the form `spi_sp_4_0` for the interior, tide, step in years and interval index from 0. For SPIDER the two rows contain `Htidal_s` in W/kg and `rho_s` times `volume_s` in kg from each terminal snapshot. For Aragog they contain quadrature times in years and the phase power in W from the entropy solver. No lid is active. The test integrates these data without a new coupled run.
+    - Data: `tests/validation/data/tidal_energy.csv` gives the work, flux, area and heat for each step on the common time span. The runs with longer time coverage extend beyond the comparison.
+    - SPIDER intervals: 4 or 8 from about 4 to 20 yr. SPIDER starts at age 0 while the orbit starts at 1 yr. In the first interval the interior advances by less than a millionth of a year and the orbit by 1 yr. The second interval ends at a common age but starts at different ages. For `sp1d` SPIDER then also receives the heat of the first interval. We exclude these 2 intervals because the integration times differ. The 2 yr runs also have an interval from about 2 to 4 yr, which lies before the common time span.
+    - Aragog intervals: 3 or 6 from 2 to 14 yr. Each run has 7 steps. The first takes 1 yr. We compare the next 3 steps of 4 yr with the next 6 steps of 2 yr.
+    - Heat and flux: SPIDER derives the flux from the same shell power. Aragog uses the table density for the flux and the phase density for the entropy equation. These give the same power to round-off here. The flux integral uses the final power of each step. For Aragog the heat integral also uses the power within the step.
+    - Heat profiles: `tidal_profiles.npz` uses keys of the form `spi_sp_4_0` for the interior, tide, step in years and interval index from 0. For SPIDER the two rows contain `Htidal_s` in W/kg and `rho_s` times `volume_s` in kg from each terminal snapshot. For Aragog they contain quadrature times in years and the phase power in W from the entropy solver. No lid is active. The test integrates these data without a new coupled run.
     - Tolerance: less than 1% at 4 yr and 0.5% at 2 yr, both per step and over the common span. Each integral must change by less than 0.5% when the step is halved. The heat integral must match the saved value to a relative tolerance of 1e-12.
-    - Runs: Obliqua 7cc73b28, Aragog 26.12.22, SPIDER c9a3fd43 and Zalmoxis 26.12.10, with a planet of 1 Earth mass around a star of 1 solar mass. The satellite has 1.2% of the mass of the planet. The atmosphere is a fixed flux of 100 W/m². With `solid0d` Obliqua gives no real part (NaN) for the static tide, and PROTEUS then stores the fluid limit 1.5 for degree 2. A static tide does no work.
+    - Runs: Obliqua 7cc73b28, Aragog 26.12.22, SPIDER c9a3fd43 and Zalmoxis 26.12.10, with a planet of 1 Earth mass around a star of 1 solar mass. The satellite has 1.2% of the mass of the planet. The atmosphere is a fixed flux of 100 W/m². With `solid0d` Obliqua gives NaN for the static tide. PROTEUS then sets the imaginary part to 0, because a static tide does no work, and the real part to the fluid limit 1.5 for degree 2.
     - Last compared: 2026-12-26.
     - Test id: `tests/orbit/test_obliqua.py::test_obliqua_coupled_energy`
     - Command: `pytest tests/orbit/test_obliqua.py::test_obliqua_coupled_energy --validation-plots`
