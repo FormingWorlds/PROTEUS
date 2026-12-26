@@ -1,7 +1,6 @@
 # Tutorial: oxygen from sulfur and nitrogen in the melt (docs/Tutorials/melt_oxygen.md).
 # A reduced planet of 1 Earth mass with much sulfur freezes under a grey atmosphere.
-# Interior, structure, star and atmosphere are the dummy modules, so a run takes minutes;
-# the chemistry is that of CALLIOPE.
+# The chemistry is that of CALLIOPE; all other modules are dummies, so a run takes about 1 minute.
 
 config_version = "3.4"
 

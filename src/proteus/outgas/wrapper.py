@@ -153,10 +153,8 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
             given = float(hf_row.get('O_kg_seed_from_silicate', 0.0))
             hf_row['O_kg_from_silicate'] = given if hf_row['O_kg_total'] > 0.0 else 0.0
 
-    # Update total mass of tracked volatiles+noble gases. This includes oxygen and
-    # therefore reflects the atmospheric+dissolved O mass that CALLIOPE
-    # produces from the fO2 buffer, once: the rock mass holds the O that the silicate gave
-    # up. Does not include rock vapours.
+    # Total mass of volatiles and noble gases, with the O of the gas and the melt but without
+    # rock vapour. The O that the silicate gave up is in the rock mass, so it is taken off here.
     hf_row['M_ele'] = 0.0
     for e in vol_element_list + noble_gases:
         hf_row['M_ele'] += float(hf_row.get(e + '_kg_total', 0.0))
