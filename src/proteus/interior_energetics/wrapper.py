@@ -21,10 +21,11 @@ from proteus.interior_energetics.common import (
     InitialConditionError,
     Interior_t,
     MissingMeltingCurveError,
+    _load_entropy_eos,
     _mantle_note,
     finish_snapshot,
 )
-from proteus.interior_struct.common import solvus_radius
+from proteus.interior_struct.common import initial_surface_temperature, solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
 from proteus.utils.constants import (
     TDEP_EOS_PREFIXES,
@@ -1474,6 +1475,7 @@ def _solve_structure_with_adiabat_or_rollback(
     num_spider_nodes: int,
     temperature_function,
     core_t_anchor: float | None = None,
+    newton_tol: float | None = None,
 ) -> tuple[str | None, bool]:
     """Run one structure solve against ``temperature_function`` with rollback.
 
@@ -1489,8 +1491,9 @@ def _solve_structure_with_adiabat_or_rollback(
     failed adiabat geometry against a linear-guess EOS mesh.
 
     This is the shared core of the IC two-pass re-solve
-    (:func:`_resolve_adiabatic_ic_structure`) and the equilibration-loop
-    re-solve (:func:`equilibrate_initial_state`).
+    (:func:`_resolve_adiabatic_ic_structure`), the equilibration-loop
+    re-solve (:func:`equilibrate_initial_state`) and the accretion start
+    (:func:`proteus.interior_energetics.accretion_start.solve_accretion_start`).
 
     Parameters
     ----------
@@ -1512,6 +1515,8 @@ def _solve_structure_with_adiabat_or_rollback(
         CMB temperature [K] of the core temperature table: the core temperature of the run for a
         solve after a giant impact; None takes the deepest mantle T of the sampled adiabat,
         and gives no core table when the previous structure cannot be sampled.
+    newton_tol : float or None, optional
+        Mass tolerance of the solve, see :func:`zalmoxis_solver`.
 
     Returns
     -------
@@ -1569,6 +1574,7 @@ def _solve_structure_with_adiabat_or_rollback(
             temperature_function=temperature_function,
             temperature_arrays=adiabat_arrays,
             core_temperature_arrays=core_table,
+            newton_tol=newton_tol,
         )
         # Mass-anchor contract: a too-loosely-converged adiabat solve is
         # treated as a failure, same as the time-evolution re-solve path.
@@ -1604,15 +1610,14 @@ def _solve_structure_with_adiabat_or_rollback(
                 _exc,
             )
         log.warning(
-            'liquidus_super IC adiabat re-solve failed (%s); restored the '
-            'linear-guess structure (R_int=%.1f km).',
+            'IC adiabat re-solve failed (%s); restored the previous structure (R_int=%.1f km).',
             exc,
             R_int_prev / 1e3,
         )
         return None, False
 
     log.info(
-        'liquidus_super IC adiabat re-solve: R_int %.1f km -> %.1f km '
+        'IC adiabat re-solve: R_int %.1f km -> %.1f km '
         '(adiabat IC is isentropic and hydrostatically consistent).',
         R_int_prev / 1e3,
         R_int_adiabat / 1e3,
@@ -1697,6 +1702,28 @@ def _resolve_adiabatic_ic_structure(
     return adiabat_mesh_file if adiabat_mesh_file else linear_mesh_file
 
 
+def _store_ps_tables(config: Config, outdir: str, dirs: dict) -> None:
+    """Write the P-S tables of the run and keep their paths in ``dirs``.
+
+    Zalmoxis writes the tables that SPIDER and Aragog's entropy solver read, from a unified or
+    two-phase PALEOS mantle. For any other mantle EOS (WolfBower2018, RTPress100TPa) it returns
+    None and the static FWL_DATA tables are used. The accretion start reads the tables with
+    every energetics module.
+    """
+    from proteus.interior_struct.zalmoxis import generate_spider_tables
+
+    accretion = config.planet.temperature_mode == 'accretion'
+    if config.interior_energetics.module not in ('spider', 'aragog') and not accretion:
+        return
+    spider_tables = generate_spider_tables(config, outdir)
+    if spider_tables is None:
+        _provide_spider_eos_tables(config, outdir, dirs)
+        return
+    dirs['spider_eos_dir'] = spider_tables['eos_dir']
+    dirs['spider_solidus_ps'] = spider_tables['solidus_path']
+    dirs['spider_liquidus_ps'] = spider_tables['liquidus_path']
+
+
 def determine_interior_radius_with_zalmoxis(
     dirs: dict,
     config: Config,
@@ -1726,7 +1753,8 @@ def determine_interior_radius_with_zalmoxis(
     thermal_solve : bool, optional
         Whether to run an interior thermal solve or update mechanical mass and
         structure only (default is True). False is the structure solve after a giant
-        impact: with the super-liquidus start-up re-solve (``temperature_mode =
+        impact, which keeps the start temperature of the accretion start in the row: with
+        the super-liquidus start-up re-solve (``temperature_mode =
         "liquidus_super"``, not SPIDER) its core temperature table goes through the row
         ``T_cmb``, else the deepest mantle T of a sampled previous structure, else no core
         table; other modes give that solve no core table.
@@ -1739,6 +1767,10 @@ def determine_interior_radius_with_zalmoxis(
     """
 
     log.info('Using Zalmoxis to solve for interior structure')
+    from proteus.interior_energetics.accretion_start import (
+        set_start_temperature,
+        solve_accretion_start,
+    )
     from proteus.interior_struct.zalmoxis import zalmoxis_solver
 
     nlev_b = get_nlevb(config)
@@ -1763,6 +1795,11 @@ def determine_interior_radius_with_zalmoxis(
             'does not mutate config)',
         )
         _temp_mode_override = 'adiabatic'
+
+    accretion_start = config.planet.temperature_mode == 'accretion' and thermal_solve
+    _store_ps_tables(config, outdir, dirs)
+    if accretion_start:
+        set_start_temperature(config, hf_row, _load_entropy_eos(dirs['spider_eos_dir']))
 
     # Request SPIDER mesh file if interior module is SPIDER.
     # Pass the override as a parameter instead of mutating config.planet.
@@ -1796,6 +1833,10 @@ def determine_interior_radius_with_zalmoxis(
             spider_mesh_file,
             core_t_anchor=None if thermal_solve or not t_row > 0 else t_row,
         )
+    if accretion_start:
+        spider_mesh_file = solve_accretion_start(
+            config, dirs['spider_eos_dir'], outdir, hf_row, num_spider_nodes
+        )
 
     # Store mesh file path for subsequent SPIDER calls
     if spider_mesh_file:
@@ -1808,20 +1849,6 @@ def determine_interior_radius_with_zalmoxis(
     # Mesh convergence starts inactive (no blending needed at init)
     dirs['mesh_shift_active'] = False
     dirs['mesh_convergence_steps'] = 0
-
-    # Zalmoxis writes the P-S tables that SPIDER and Aragog's entropy solver read, from a
-    # unified or two-phase PALEOS mantle; for any other mantle EOS (WolfBower2018,
-    # RTPress100TPa) it returns None and the static FWL_DATA P-S tables are used.
-    if config.interior_energetics.module in ('spider', 'aragog'):
-        from proteus.interior_struct.zalmoxis import generate_spider_tables
-
-        spider_tables = generate_spider_tables(config, outdir)
-        if spider_tables is not None:
-            dirs['spider_eos_dir'] = spider_tables['eos_dir']
-            dirs['spider_solidus_ps'] = spider_tables['solidus_path']
-            dirs['spider_liquidus_ps'] = spider_tables['liquidus_path']
-        else:
-            _provide_spider_eos_tables(config, outdir, dirs)
 
     # NOTE: run_interior runs with the *original* temperature_mode (restored
     # by the finally block above), not the overridden 'adiabatic'.  This is
@@ -1862,6 +1889,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         When a structure solve of the loop leaves ``R_int`` or ``M_int`` not finite and
         positive; the loop has no fall-back for it, so the run stops.
     """
+    from proteus.interior_energetics.accretion_start import solve_accretion_start
     from proteus.interior_struct.zalmoxis import generate_spider_tables, zalmoxis_solver
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
@@ -1915,9 +1943,14 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         #    adiabat is available, the structure is solved against it with a
         #    mass-anchor guard and rollback; on failure the iteration degrades
         #    to the linear-guess solve so init never aborts where the linear
-        #    path would have converged. SPIDER and non-liquidus_super runs take
-        #    the linear-guess solve unchanged.
-        if adiabat_tfunc is not None:
+        #    path would have converged. The accretion start solves for its
+        #    isentrope with the new composition and stops the run on a failure.
+        #    SPIDER and all other modes take the linear-guess solve unchanged.
+        if config.planet.temperature_mode == 'accretion':
+            spider_mesh_file = solve_accretion_start(
+                config, dirs['spider_eos_dir'], outdir, hf_row, num_spider_nodes
+            )
+        elif adiabat_tfunc is not None:
             spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
                 config,
                 outdir,
@@ -2042,7 +2075,8 @@ def _remelt_scalar_backend(
     from proteus.interior_energetics.remelt import remelt_temperature
 
     t_end = float(hf_row['T_magma'])
-    t_reset = remelt_temperature(t_end, config.planet.tsurf_init, f)
+    t_start = initial_surface_temperature(config, hf_row)
+    t_reset = remelt_temperature(t_end, t_start, f)
     state = melt_state_from_temperature(config, hf_row, t_reset)
     hf_row.update(state)
     # The boundary backend starts with the surface at the magma temperature.
@@ -2059,16 +2093,16 @@ def _remelt_scalar_backend(
 
     if f == 1.0 and state['Phi_global'] < 1.0:
         log.warning(
-            '    mantle re-melt left it only %.0f%% molten at %.0f K: planet.tsurf_init=%.0f K '
-            'is below the liquidus. Raise planet.tsurf_init for a full re-melt.',
+            '    mantle re-melt left it only %.0f%% molten at %.0f K: the start temperature '
+            '%.0f K (planet.tsurf_init, or that of the accretion start) is below the liquidus.',
             100.0 * state['Phi_global'],
             t_reset,
-            config.planet.tsurf_init,
+            t_start,
         )
     if f < 1.0:
         verb = 'raised to' if t_reset > t_end else 'kept at'
     else:
-        verb = 'reset to' if t_reset == config.planet.tsurf_init else 'kept at'
+        verb = 'reset to' if t_reset == t_start else 'kept at'
     log.info(
         '    mantle re-melted: T_magma %s %.0f K (melt fraction %.2f)',
         verb,

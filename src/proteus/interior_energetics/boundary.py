@@ -25,6 +25,7 @@ from proteus.interior_energetics.resolved_mantle import (
 from proteus.interior_energetics.rheology_prf import eval_rheoparam
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_energetics.wrapper import get_core_heatcap
+from proteus.interior_struct.common import initial_surface_temperature
 from proteus.utils.constants import (
     const_G,
     const_R,
@@ -152,7 +153,7 @@ class BoundaryRunner:
             self.T_p_0 = hf_row.get('T_magma')
             self.T_surf_0 = hf_row.get('T_surf')
         else:
-            self.T_p_0 = config.planet.tsurf_init
+            self.T_p_0 = initial_surface_temperature(config, hf_row)
             self.T_surf_0 = self.T_p_0
 
         self.T_solidus = config.interior_energetics.boundary.T_solidus

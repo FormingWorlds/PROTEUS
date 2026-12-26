@@ -17,6 +17,13 @@ log = logging.getLogger('fwl.' + __name__)
 DRY_GRAVITY_WARN_SHARE = 4e-3
 
 
+def initial_surface_temperature(config: Config, hf_row: dict | None) -> float:
+    """Surface temperature at which the run starts [K]: ``T_surface_initial`` of the row, which only
+    the accretion start writes, else ``planet.tsurf_init``."""
+    T_start = float((hf_row or {}).get('T_surface_initial') or 0.0)
+    return T_start if T_start > 0.0 else float(config.planet.tsurf_init)
+
+
 def solvus_radius(
     config: Config,
     R_solvus: float | None,

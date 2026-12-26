@@ -1762,7 +1762,6 @@ def _populate_energy_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
 # ExtendHelpfile leaves them out of the CSV without a warning.
 _ALLOWED_NON_SCHEMA_KEYS = frozenset(
     {
-        'core_state_initial',  # string: 'liquid'/'mixed'/'solid'
         'M_int_target',  # mass target of the latest structure solve [kg]
         'O_kg_user_ic',  # user oxygen budget [kg]; check_ic_oxygen_budget sets it to -1.0
     }
@@ -1794,8 +1793,7 @@ def ExtendHelpfile(current_hf: pd.DataFrame, new_row: dict):
     # - Unknown keys (new_row has but schema doesn't) are silently dropped
     #   by `columns=GetHelpfileKeys()` in the DataFrame construction, which
     #   means resume would lose those values. We WARN here rather than raise
-    #   so existing hf_row private/transient fields (underscore-prefixed keys)
-    #   and string-valued fields (core_state_initial) don't break runs.
+    #   so a module that writes an extra key does not break runs.
     # Private (underscore-prefixed) keys are intentionally transient and
     # are excluded from both checks.
 

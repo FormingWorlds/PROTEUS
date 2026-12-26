@@ -331,12 +331,11 @@ def test_extend_helpfile_warns_on_unknown_keys(caplog):
     """ExtendHelpfile should WARN (not raise) on unknown keys so the CSV
     silently-drop-key bug is surfaced in logs. Private (underscore-prefixed)
     keys are intentionally skipped. Explicitly-allowlisted non-schema keys
-    like ``core_state_initial`` are also skipped."""
+    like ``M_int_target`` are also skipped."""
     import logging
 
     row = ZeroHelpfileRow()
     row['_transient_scratch'] = 3000.0  # private transient key: must not warn
-    row['core_state_initial'] = 'liquid'  # allowlisted string key: must not warn
     row['M_int_target'] = 5.9e24  # allowlisted structure mass target [kg]: must not warn
     row['O_kg_user_ic'] = 1.0e21  # allowlisted oxygen budget [kg]: must not warn
     row['M_int_target_prev'] = 1.0  # allowlisted name plus a suffix: must warn

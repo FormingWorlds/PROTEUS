@@ -10,6 +10,7 @@ import pandas as pd
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_energetics.wrapper import get_core_heatcap
+from proteus.interior_struct.common import initial_surface_temperature
 from proteus.utils.constants import secs_per_year
 
 if TYPE_CHECKING:
@@ -148,7 +149,7 @@ def run_dummy_int(
         )
 
     # Physical parameters
-    tmp_init = config.planet.tsurf_init  # Initial magma temperature
+    tmp_init = initial_surface_temperature(config, hf_row)  # Initial magma temperature
     area = 4 * np.pi * hf_row['R_int'] ** 2
 
     # Interior heat capacity [J K-1]

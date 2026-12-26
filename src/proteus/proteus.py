@@ -38,6 +38,7 @@ from proteus.utils.helper import (
     PrintSeparator,
     ReadStatus,
     UpdateStatusfile,
+    generates_paleos_tables,
     is_write_snapshot,
     multiple,
 )
@@ -1073,20 +1074,13 @@ class Proteus:
             # Validate cross-config constraints
             if (
                 self.config.planet.temperature_mode == 'accretion'
-                and self.config.interior_struct.module == 'spider'
+                and not generates_paleos_tables(self.config.interior_struct)
             ):
                 raise ValueError(
-                    "temperature_mode='accretion' requires "
-                    "interior_struct.module='zalmoxis' (needs Zalmoxis "
-                    'structure for gravitational energy computation)'
+                    "planet.temperature_mode='accretion' requires interior_struct.module="
+                    "'zalmoxis' and a PALEOS mantle_eos: the heat of melting and the start "
+                    'profile come from the PALEOS tables of solid and liquid rock'
                 )
-            if (
-                self.config.planet.temperature_mode == 'accretion'
-                and self.config.interior_struct.module == 'zalmoxis'
-            ):
-                from proteus.interior_struct.zalmoxis import require_accretion_table
-
-                require_accretion_table(self.config.interior_struct.zalmoxis.mantle_eos)
 
             # Solve interior structure
             _t0 = time.perf_counter()

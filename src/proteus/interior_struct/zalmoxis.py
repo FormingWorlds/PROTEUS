@@ -32,7 +32,11 @@ from proteus.data import (
     EOS_WOLF_BOWER_2018,
     dataset_dir,
 )
-from proteus.interior_struct.common import solvus_radius, stored_core_target
+from proteus.interior_struct.common import (
+    initial_surface_temperature,
+    solvus_radius,
+    stored_core_target,
+)
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
 from proteus.outgas.trapping import remelted_fraction
 from proteus.utils.constants import (
@@ -724,11 +728,11 @@ def _resolve_zalmoxis_anchor_temperatures(
     entropy; an Aragog resume that falls back to a fresh initial entropy
     solves it again at the current P_cmb.
 
-    For all other modes, returns ``config.planet.tcmb_init`` and
-    ``config.planet.tsurf_init`` verbatim.
+    For 'accretion', the surface temperature is ``hf_row['T_surface_initial']``. For all other
+    modes, returns ``config.planet.tcmb_init`` and ``config.planet.tsurf_init`` verbatim.
     """
     if mode != 'liquidus_super':
-        return config.planet.tcmb_init, float(config.planet.tsurf_init)
+        return config.planet.tcmb_init, initial_surface_temperature(config, hf_row)
 
     def last_pair() -> tuple[float, float, str]:
         # The last pair stands in only for the same superheat and mantle EOS.
@@ -2132,39 +2136,14 @@ def energetics_entry(mantle_eos: str, mat_dicts: dict) -> tuple[str | None, dict
     return key, mat_dicts.get(key or '', {})
 
 
-def require_accretion_table(mantle_eos: str) -> None:
-    """Refuse the accretion start for a PALEOS mantle without one table of its own.
-
-    The start reads the heat capacity and the adiabatic gradient of the mantle from one table
-    that covers solid and melt. A mantle that is not from PALEOS uses constants for both.
-
-    Parameters
-    ----------
-    mantle_eos : str
-        ``interior_struct.zalmoxis.mantle_eos``.
-
-    Raises
-    ------
-    ValueError
-        If ``mantle_eos`` has a PALEOS component and no table file of its own.
-    """
-    entry = load_zalmoxis_material_dictionaries().get(mantle_eos, {})
-    if 'PALEOS' in mantle_eos and 'eos_file' not in entry:
-        raise ValueError(
-            "planet.temperature_mode = 'accretion' cannot start from "
-            f'interior_struct.zalmoxis.mantle_eos = {mantle_eos!r}: it needs the heat capacity '
-            'and the adiabatic gradient of the mantle from one table for solid and melt, and '
-            "this mantle has none. Set mantle_eos = 'PALEOS:MgSiO3'."
-        )
-
-
 def require_paleos_tables(config: Config, outdir: str) -> None:
     """Stop the run before any solve when a table of its EOS set is missing.
 
     Requires every table file of the core, mantle and ice-layer EOS and,
     for a mantle with a PALEOS component, the MgSiO3 2-phase pair; a resumed
     SPIDER run that keeps its P-S tables is held only to its layer tables. The
-    liquidus_super initial adiabat requires the pair for any mantle. With
+    liquidus_super initial adiabat requires the pair for any mantle, the accretion
+    start the PALEOS iron table for any core. With
     ``dry_mantle = false`` the dissolved-volatile tables are also required. A
     mantle with a non-MgSiO3 component gets one WARNING that names the tables
     its energetics and its liquidus_super initial adiabat use.
@@ -2194,6 +2173,8 @@ def require_paleos_tables(config: Config, outdir: str) -> None:
     liquidus_super = config.planet.temperature_mode == 'liquidus_super'
     if liquidus_super:
         layers['anchor'] = twophase_registry_key(zc.mantle_eos)
+    if config.planet.temperature_mode == 'accretion':
+        layers['heat of the start'] = 'PALEOS:iron'
     # Aragog re-solves the initial condition on the pair when the mesh changes.
     check_zalmoxis_eos_files(
         layers,
@@ -3399,6 +3380,7 @@ def zalmoxis_solver(
     temperature_arrays=None,
     seed_boundary_temperatures: bool = True,
     core_temperature_arrays=None,
+    newton_tol: float | None = None,
 ):
     """Run the Zalmoxis solver to compute the interior structure of a planet.
 
@@ -3451,6 +3433,9 @@ def zalmoxis_solver(
         ``struct_core_T_excess``; a core node beyond the table by more than
         ``MAX_CORE_T_EXCESS`` of its pressure range raises RuntimeError. None leaves the core
         temperature to ``temperature_function`` and ``temperature_arrays``.
+    newton_tol : float or None, optional
+        Relative mass tolerance of the Newton outer solver, in place of
+        ``interior_struct.zalmoxis.newton_tol``. The Picard outer solver does not read it.
 
     Returns
     -------
@@ -3472,6 +3457,8 @@ def zalmoxis_solver(
         temperature_mode_override=temperature_mode_override,
         external_temperature_source=external_temperature_source,
     )
+    if newton_tol is not None:
+        config_params['newton_tol'] = newton_tol
 
     # Build volatile profile from dissolved volatile masses (if available).
     # This enables phi(r)-weighted volatile blending inside the Zalmoxis ODE.
@@ -4027,139 +4014,6 @@ def zalmoxis_solver(
     log.debug(
         f'Overall Convergence Status: {converged} with Pressure: {converged_pressure}, Density: {converged_density}, Mass: {converged_mass}'
     )
-
-    # Self-consistent initial thermal state (White+Li 2025, Boujibar+2020).
-    # Honor temperature_mode_override here as well: the accretion thermal
-    # state only runs when the user actually wants accretion mode, not
-    # when SPIDER has forced a local adiabatic override.
-    _effective_temp_mode = temperature_mode_override or config.planet.temperature_mode
-    if _effective_temp_mode == 'accretion':
-        from zalmoxis.energetics import initial_thermal_state
-
-        cmf = config_params['core_mass_fraction']
-        mantle_eos = config.interior_struct.zalmoxis.mantle_eos
-
-        # Build PALEOS-derived nabla_ad and C_p when PALEOS EOS is configured.
-        # This uses the actual EOS tables for the adiabatic gradient and heat
-        # capacities instead of the constant defaults (Gruneisen adiabat,
-        # Dulong-Petit C_Fe=450, C_sil=1250 J/kg/K from White+Li 2025).
-        nabla_ad_func = None
-        cp_iron_func = None
-        cp_silicate_func = None
-        C_iron = 450.0
-        C_silicate = 1250.0
-
-        if 'PALEOS' in mantle_eos:
-            try:
-                import math
-
-                from scipy.interpolate import LinearNDInterpolator
-                from zalmoxis.eos.interpolation import load_paleos_unified_table
-
-                # Get EOS file paths from the material dictionaries
-                mat_dicts = load_zalmoxis_material_dictionaries()
-                mantle_mat = mat_dicts.get(mantle_eos, {})
-                core_mat = mat_dicts.get(config.interior_struct.zalmoxis.core_eos, {})
-
-                # Build nabla_ad(P, T) from PALEOS MgSiO3 unified table
-                mantle_file = mantle_mat.get('eos_file', '')
-                if mantle_file and os.path.isfile(mantle_file):
-                    _cache = load_paleos_unified_table(mantle_file)
-
-                    def _paleos_nabla_ad(P_Pa, T_K, _c=_cache):
-                        if P_Pa <= 0 or T_K <= 0:
-                            return 0.3
-                        lp = max(_c['logp_min'], min(math.log10(P_Pa), _c['logp_max']))
-                        lt = max(_c['logt_min'], min(math.log10(T_K), _c['logt_max']))
-                        try:
-                            v = float(_c['nabla_ad_interp']([[lp, lt]])[0])
-                            if np.isfinite(v) and v > 0:
-                                return v
-                        except Exception:
-                            pass
-                        return 0.3
-
-                    nabla_ad_func = _paleos_nabla_ad
-                    log.info('Using PALEOS nabla_ad(P,T) for initial thermal state adiabat')
-
-                # Build C_p(P, T) interpolators from PALEOS tables for
-                # mass-weighted integration over the radial structure
-                def _build_cp_func(eos_file, fallback_cp):
-                    """Build a C_p(P, T) interpolator from a PALEOS table."""
-                    if not eos_file or not os.path.isfile(eos_file):
-                        return None
-                    _data = np.genfromtxt(eos_file, usecols=range(9), comments='#')
-                    _P, _T, _cp = _data[:, 0], _data[:, 1], _data[:, 5]
-                    _valid = (_P > 0) & np.isfinite(_cp) & (_cp > 0) & (_cp < 5000)
-                    if np.sum(_valid) < 10:
-                        return None
-                    _lp = np.log10(_P[_valid])
-                    _lt = np.log10(_T[_valid])
-                    _interp = LinearNDInterpolator(list(zip(_lp, _lt)), _cp[_valid])
-
-                    def _cp_func(P_Pa, T_K, _i=_interp, _fb=fallback_cp):
-                        if P_Pa <= 0 or T_K <= 0:
-                            return _fb
-                        v = float(_i(math.log10(P_Pa), math.log10(T_K)))
-                        if np.isfinite(v) and 0 < v < 5000:
-                            return v
-                        return _fb
-
-                    return _cp_func
-
-                core_file = core_mat.get('eos_file', '')
-                cp_iron_func = _build_cp_func(core_file, C_iron)
-                cp_silicate_func = _build_cp_func(mantle_file, C_silicate)
-
-                if cp_iron_func is not None:
-                    log.info('Using PALEOS C_p(P,T) for iron (mass-weighted integration)')
-                if cp_silicate_func is not None:
-                    log.info('Using PALEOS C_p(P,T) for silicate (mass-weighted integration)')
-
-            except Exception as e:
-                log.warning(
-                    'Could not build PALEOS thermal properties: %s. Using constants.', e
-                )
-
-        thermal = initial_thermal_state(
-            model_results,
-            core_mass_fraction=cmf,
-            T_radiative_eq=hf_row['T_eqm'],
-            f_accretion=config.planet.f_accretion,
-            f_differentiation=config.planet.f_differentiation,
-            C_iron=C_iron,
-            C_silicate=C_silicate,
-            nabla_ad_func=nabla_ad_func,
-            cp_iron_func=cp_iron_func,
-            cp_silicate_func=cp_silicate_func,
-        )
-        hf_row['T_surf_accr'] = thermal['T_surf_accr']
-        # Key consumed by Aragog setup_solver and _set_entropy_ic
-        hf_row['T_surface_initial'] = thermal['T_surf_accr']
-        hf_row['U_grav_diff'] = thermal['U_differentiated']
-        hf_row['U_grav_undiff'] = thermal['U_undifferentiated']
-        hf_row['DeltaT_accretion'] = thermal['Delta_T_accretion']
-        hf_row['DeltaT_differentiation'] = thermal['Delta_T_differentiation']
-        hf_row['DeltaT_adiabat'] = thermal['Delta_T_adiabat']
-        hf_row['core_state_initial'] = thermal['core_state']
-
-        # Store the adiabatic T(r) profile for interior solver initialization.
-        # SPIDER/Aragog use this to set the initial temperature/entropy profile.
-        hf_row['_initial_T_profile'] = thermal['T_profile']
-        hf_row['_initial_T_radii'] = thermal['radii']
-        hf_row['_initial_T_pressure'] = thermal['pressure']
-
-        log.info(
-            'Initial thermal state (White+Li 2025): T_CMB=%.0f K, '
-            'T_surf_accr=%.0f K, DeltaT_G=%.0f K, DeltaT_D=%.0f K, '
-            'DeltaT_ad=%.0f K, core=%s',
-            thermal['T_cmb'],
-            thermal['T_surf_accr'],
-            thermal['Delta_T_accretion'],
-            thermal['Delta_T_differentiation'],
-            thermal['Delta_T_adiabat'],
-            thermal['core_state'],
-        )
 
     # Update the surface radius, interior radius, and mass in the hf_row
     hf_row['R_int'] = planet_radius

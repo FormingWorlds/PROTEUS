@@ -777,7 +777,8 @@ def compute_initial_entropy(
     Converts the initial surface temperature to specific entropy using
     the PALEOS EOS tables (via Zalmoxis). Both SPIDER and Aragog use this
     to derive a physically consistent initial condition from
-    config.planet.tsurf_init (or the accretion-mode override).
+    config.planet.tsurf_init, or in ``accretion`` mode from the start
+    temperature in the row (``accretion_start.start_entropy``).
 
     In ``liquidus_super`` mode, for every structure module, the entropy is
     solved on the interior P-S tables in ``spider_eos_dir`` against their own
@@ -796,13 +797,13 @@ def compute_initial_entropy(
     config : Config
         PROTEUS configuration.
     hf_row : dict, optional
-        Helpfile row. When provided, checks for T_surface_initial
-        (computed by Zalmoxis accretion mode) to override tsurf_init.
+        Helpfile row. ``accretion`` mode reads its ``T_surface_initial``, the
+        modes that solve an anchor at the core-mantle boundary its ``P_cmb``.
     fallback : float
         Entropy value [J/kg/K] returned when PALEOS is unavailable.
     spider_eos_dir : str, optional
-        Directory of the interior P-S tables; required in ``liquidus_super``
-        mode.
+        Directory of the interior P-S tables; required in the ``liquidus_super``
+        and ``accretion`` modes.
 
     Returns
     -------
@@ -821,8 +822,8 @@ def compute_initial_entropy(
         when the anchor clamps and the P-S adiabat at the anchor entropy,
         less the ``ini_dsdr`` allowance, is below the P-S liquidus somewhere.
     FileNotFoundError
-        In ``liquidus_super`` mode with another structure module, when no
-        ``spider_eos_dir`` is given.
+        In ``liquidus_super`` mode with another structure module and in
+        ``accretion`` mode, when no ``spider_eos_dir`` is given.
     """
     # Direct-entropy mode: skip all EOS lookups and return the user-set value.
     # This is the CHILI-compatible path for SPIDER (and, once the "self" mode
@@ -925,6 +926,11 @@ def compute_initial_entropy(
         return float(
             solve_superliquidus_entropy_from_tables(config, hf_row, spider_eos_dir)['S_target']
         )
+
+    if config.planet.temperature_mode == 'accretion':
+        from proteus.interior_energetics.accretion_start import start_entropy
+
+        return start_entropy(hf_row, _load_entropy_eos(spider_eos_dir or ''))
 
     # adiabatic_from_cmb: invert (P_cmb, tcmb_init) -> S via the same entropy
     # tables the interior solver integrates with. Because S is conserved along
@@ -1062,15 +1068,6 @@ def compute_initial_entropy(
 
     # Determine effective surface temperature
     tsurf = config.planet.tsurf_init
-    if hf_row is not None:
-        T_computed = hf_row.get('T_surface_initial', 0)
-        if T_computed and T_computed > 0:
-            log.info(
-                'Overriding tsurf_init with accretion thermal state: %.0f K -> %.0f K',
-                tsurf,
-                T_computed,
-            )
-            tsurf = T_computed
 
     # Try P-S inversion first (same tables as the entropy solver).
     # This is the preferred path: it uses the exact same EOS tables

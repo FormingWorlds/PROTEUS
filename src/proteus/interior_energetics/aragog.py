@@ -60,6 +60,7 @@ from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIX
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_energetics.wrapper import get_core_density, get_core_heatcap
+from proteus.interior_struct.common import initial_surface_temperature
 from proteus.utils.constants import radnuc_data, secs_per_year
 from proteus.utils.data import (
     RELOCATE_HINT,
@@ -1375,26 +1376,13 @@ class AragogRunner:
                 f"Aragog IC: unsupported interior_struct.module = '{config.interior_struct.module}'"
             )
 
-        # When initial_thermal_state = 'self_consistent', Zalmoxis computes
-        # T_surface from accretion + differentiation energy (White+Li 2025)
-        # and passes it via hf_row. This overrides the config tsurf_init.
-        tsurf_init = config.planet.tsurf_init
-        T_surface_computed = hf_row.get('T_surface_initial', 0)
-        if T_surface_computed and T_surface_computed > 0:
-            log.info(
-                'Overriding tsurf_init with self-consistent thermal state: %.0f K -> %.0f K',
-                tsurf_init,
-                T_surface_computed,
-            )
-            tsurf_init = T_surface_computed
-
         initial_condition = _InitialConditionParameters(
             # 1 = linear profile
             # 2 = user-defined profile
             # 3 = adiabatic profile
             initial_condition=initial_condition_temperature_profile,
             # initial top temperature (K)
-            surface_temperature=tsurf_init,
+            surface_temperature=initial_surface_temperature(config, hf_row),
             basal_temperature=7000.0,
             init_file=init_file_temperature_profile,
         )
@@ -1940,9 +1928,8 @@ class AragogRunner:
         outdir : str
             Output directory. Accepted for call-signature compatibility; unused.
         hf_row : dict, optional
-            Helpfile row. Passed through to compute_initial_entropy so
-            it can honour Zalmoxis's accretion-mode T_surface_initial
-            override.
+            Helpfile row. Passed through to compute_initial_entropy, which
+            reads the surface temperature of the accretion start from it.
         """
         from proteus.interior_energetics.common import compute_initial_entropy
 
@@ -2123,13 +2110,7 @@ class AragogRunner:
 
                 T_surf = float(solve_superliquidus_adiabat(config, hf_row)['surface_T'])
             else:
-                # config.planet.tsurf_init unless hf_row carries an accretion
-                # override (T_surface_initial from Zalmoxis White+Li mode).
-                T_surf = float(config.planet.tsurf_init)
-                if hf_row is not None:
-                    T_surface_computed = hf_row.get('T_surface_initial', 0)
-                    if T_surface_computed and T_surface_computed > 0:
-                        T_surf = float(T_surface_computed)
+                T_surf = initial_surface_temperature(config, hf_row)
 
             # Surface pressure: use 1 bar (same as _set_entropy_ic and
             # common.compute_initial_entropy) to keep the cross-check
