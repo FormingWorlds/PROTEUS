@@ -1228,8 +1228,8 @@ def GetHelpfileKeys():
         'DeltaT_accretion',  # accretion-energy DeltaT contribution [K]
         'DeltaT_adiabat',   # adiabatic DeltaT contribution [K]
         'DeltaT_differentiation',  # core-mantle differentiation DeltaT contribution [K]
-        'U_grav_diff',      # gravitational binding energy (differentiated) [J]
-        'U_grav_undiff',    # gravitational binding energy (undifferentiated) [J]
+        'U_grav_diff',      # gravitational binding energy (differentiated, no compression) [J]
+        'U_grav_undiff',    # gravitational binding energy (undifferentiated, no compression) [J]
 
         # Planet energy fluxes
         'F_int',            # flux from top of interior [W m-2]

@@ -1542,7 +1542,7 @@
       "producers": [
         {
           "file": "src/proteus/interior_energetics/accretion_start.py",
-          "condition": "always"
+          "condition": "planet.temperature_mode = \"accretion\""
         }
       ],
       "consumers": [
@@ -1559,7 +1559,7 @@
       "producers": [
         {
           "file": "src/proteus/interior_energetics/accretion_start.py",
-          "condition": "always"
+          "condition": "planet.temperature_mode = \"accretion\""
         }
       ],
       "consumers": [],
@@ -1574,7 +1574,7 @@
       "producers": [
         {
           "file": "src/proteus/interior_energetics/accretion_start.py",
-          "condition": "always"
+          "condition": "planet.temperature_mode = \"accretion\""
         }
       ],
       "consumers": [
@@ -1591,7 +1591,7 @@
       "producers": [
         {
           "file": "src/proteus/interior_energetics/accretion_start.py",
-          "condition": "always"
+          "condition": "planet.temperature_mode = \"accretion\""
         }
       ],
       "consumers": [],
@@ -1606,7 +1606,7 @@
       "producers": [
         {
           "file": "src/proteus/interior_energetics/accretion_start.py",
-          "condition": "always"
+          "condition": "planet.temperature_mode = \"accretion\""
         }
       ],
       "consumers": [],
@@ -1615,13 +1615,13 @@
     {
       "name": "U_grav_diff",
       "unit": "J",
-      "description": "gravitational binding energy (differentiated)",
+      "description": "gravitational binding energy (differentiated, no compression)",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/accretion_start.py",
-          "condition": "always"
+          "condition": "planet.temperature_mode = \"accretion\""
         }
       ],
       "consumers": [],
@@ -1630,13 +1630,13 @@
     {
       "name": "U_grav_undiff",
       "unit": "J",
-      "description": "gravitational binding energy (undifferentiated)",
+      "description": "gravitational binding energy (undifferentiated, no compression)",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/accretion_start.py",
-          "condition": "always"
+          "condition": "planet.temperature_mode = \"accretion\""
         }
       ],
       "consumers": [],

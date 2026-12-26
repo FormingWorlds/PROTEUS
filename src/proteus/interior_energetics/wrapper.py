@@ -1798,7 +1798,7 @@ def determine_interior_radius_with_zalmoxis(
 
     accretion_start = config.planet.temperature_mode == 'accretion' and thermal_solve
     _store_ps_tables(config, outdir, dirs)
-    if accretion_start:
+    if accretion_start:  # the solve below starts at this temperature, the next on its isentrope
         set_start_temperature(config, hf_row, _load_entropy_eos(dirs['spider_eos_dir']))
 
     # Request SPIDER mesh file if interior module is SPIDER.

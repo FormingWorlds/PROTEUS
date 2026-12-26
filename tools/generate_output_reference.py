@@ -79,6 +79,7 @@ TOUCHED_PATTERNS: dict[tuple[str, str], str] = {
 # Conditions for backend files reached through a dispatch layer that the
 # module map's entry table does not name directly.
 FILE_CONDITIONS = {
+    'interior_energetics/accretion_start.py': 'planet.temperature_mode = "accretion"',
     'interior_energetics/aragog_jax.py': 'interior_energetics.module = "aragog"',
     'interior_struct/zalmoxis.py': 'interior_struct.module = "zalmoxis"',
     'interior_struct/dummy.py': 'interior_struct.module = "dummy"',

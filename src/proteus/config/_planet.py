@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 
-from attr.validators import ge, gt, in_, lt, optional
+from attr.validators import ge, gt, in_, le, lt, optional
 from attrs import define, field
 
 from ._converters import none_if_none
@@ -558,8 +558,8 @@ class Planet:
     tsurf_init: float = field(default=4000.0, validator=gt(0))
     tcmb_init: float = field(default=6000.0, validator=gt(0))
     tcenter_init: float = field(default=6000.0, validator=gt(0))
-    f_accretion: float = field(default=0.04, validator=ge(0))
-    f_differentiation: float = field(default=0.50, validator=ge(0))
+    f_accretion: float = field(default=0.04, validator=(ge(0), le(1)))
+    f_differentiation: float = field(default=0.50, validator=(ge(0), le(1)))
 
     # Isentropic IC: set the initial specific entropy directly. Used when
     # temperature_mode = 'isentropic' (CHILI protocol). The interior solver

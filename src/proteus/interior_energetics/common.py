@@ -1066,7 +1066,6 @@ def compute_initial_entropy(
         )
         return S_target
 
-    # Determine effective surface temperature
     tsurf = config.planet.tsurf_init
 
     # Try P-S inversion first (same tables as the entropy solver).

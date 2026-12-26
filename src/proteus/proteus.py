@@ -38,7 +38,6 @@ from proteus.utils.helper import (
     PrintSeparator,
     ReadStatus,
     UpdateStatusfile,
-    generates_paleos_tables,
     is_write_snapshot,
     multiple,
 )
@@ -793,6 +792,7 @@ class Proteus:
         from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
+        from proteus.interior_energetics.accretion_start import check_accretion_setup
         from proteus.interior_energetics.common import Interior_t
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
@@ -1022,6 +1022,7 @@ class Proteus:
         # Is the model resuming from a previous state?
         if not self.config.params.resume:
             # New simulation
+            check_accretion_setup(self.config)
             self._require_paleos_tables()
 
             # SPIDER initial condition
@@ -1066,21 +1067,12 @@ class Proteus:
             # The row holds no albedo until the atmosphere step sets it.
             set_initial_orbit(self.hf_row, self.config)
             self.hf_row['albedo_pl'] = self.config.atmos_clim.albedo_pl
-            update_stellar_quantities(
-                self.hf_row, self.config, stellar_track=self.stellar_track
-            )
-            self.hf_row['albedo_pl'] = 0.0
-
-            # Validate cross-config constraints
-            if (
-                self.config.planet.temperature_mode == 'accretion'
-                and not generates_paleos_tables(self.config.interior_struct)
-            ):
-                raise ValueError(
-                    "planet.temperature_mode='accretion' requires interior_struct.module="
-                    "'zalmoxis' and a PALEOS mantle_eos: the heat of melting and the start "
-                    'profile come from the PALEOS tables of solid and liquid rock'
+            try:
+                update_stellar_quantities(
+                    self.hf_row, self.config, stellar_track=self.stellar_track
                 )
+            finally:
+                self.hf_row['albedo_pl'] = 0.0
 
             # Solve interior structure
             _t0 = time.perf_counter()

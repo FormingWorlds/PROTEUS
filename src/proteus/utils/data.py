@@ -862,8 +862,8 @@ def download_zalmoxis_eos_for_config(config) -> None:
         return
     zconf = struct_cfg.zalmoxis
     ice = getattr(zconf, 'ice_layer_eos', None)
-    core = getattr(zconf, 'core_eos', '')
-    if getattr(getattr(config, 'planet', None), 'temperature_mode', None) == 'accretion':
+    core = zconf.core_eos
+    if config.planet.temperature_mode == 'accretion':
         core += '+PALEOS:iron'  # the heat of the start reads this table for any core
     download_zalmoxis_eos(
         mantle_eos=getattr(zconf, 'mantle_eos', ''),

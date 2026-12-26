@@ -227,13 +227,13 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `T_cmb_node` | `K` | mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
 | `T_eqm` | `K` | grey radiative equilibrium temperature | `star/wrapper.py` | always | escape, interior_energetics, star |
 | `T_skin` | `K` | grey radiative skin temperature | `star/wrapper.py` | always | atmos_clim |
-| `T_surface_initial` | `K` | self-consistent T_surf from accretion mode | `interior_energetics/accretion_start.py` | always | interior_energetics |
-| `T_surf_accr` | `K` | surface temperature from accretion energy balance | `interior_energetics/accretion_start.py` | always |   |
-| `DeltaT_accretion` | `K` | accretion-energy DeltaT contribution | `interior_energetics/accretion_start.py` | always | interior_energetics |
-| `DeltaT_adiabat` | `K` | adiabatic DeltaT contribution | `interior_energetics/accretion_start.py` | always |   |
-| `DeltaT_differentiation` | `K` | core-mantle differentiation DeltaT contribution | `interior_energetics/accretion_start.py` | always |   |
-| `U_grav_diff` | `J` | gravitational binding energy (differentiated) | `interior_energetics/accretion_start.py` | always |   |
-| `U_grav_undiff` | `J` | gravitational binding energy (undifferentiated) | `interior_energetics/accretion_start.py` | always |   |
+| `T_surface_initial` | `K` | self-consistent T_surf from accretion mode | `interior_energetics/accretion_start.py` | planet.temperature_mode = "accretion" | interior_energetics |
+| `T_surf_accr` | `K` | surface temperature from accretion energy balance | `interior_energetics/accretion_start.py` | planet.temperature_mode = "accretion" |   |
+| `DeltaT_accretion` | `K` | accretion-energy DeltaT contribution | `interior_energetics/accretion_start.py` | planet.temperature_mode = "accretion" | interior_energetics |
+| `DeltaT_adiabat` | `K` | adiabatic DeltaT contribution | `interior_energetics/accretion_start.py` | planet.temperature_mode = "accretion" |   |
+| `DeltaT_differentiation` | `K` | core-mantle differentiation DeltaT contribution | `interior_energetics/accretion_start.py` | planet.temperature_mode = "accretion" |   |
+| `U_grav_diff` | `J` | gravitational binding energy (differentiated, no compression) | `interior_energetics/accretion_start.py` | planet.temperature_mode = "accretion" |   |
+| `U_grav_undiff` | `J` | gravitational binding energy (undifferentiated, no compression) | `interior_energetics/accretion_start.py` | planet.temperature_mode = "accretion" |   |
 
 ### Planet energy fluxes
 

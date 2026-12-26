@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.utils.constants import M_earth
+from proteus.utils.helper import eos_components
 
 if TYPE_CHECKING:
     from aragog.eos.entropy import EntropyEOS
@@ -32,6 +33,9 @@ log = logging.getLogger('fwl.' + __name__)
 # Pressure at which the planet takes up the heat, and the first pressure of the P-S tables [Pa]
 P_HEAT = 1.0e5
 
+# Widest solidus, as a share of the liquidus, whose melting interval the P-S tables resolve
+MAX_MUSHY_ZONE_FACTOR = 0.95
+
 # Limits that each accepted start keeps; a start outside of them stops the run
 HEAT_CLOSURE_RTOL = 1.0e-4  # heat of the start against the heat that the planet keeps
 MASS_RTOL = 1.0e-6  # structure mass against its target
@@ -42,11 +46,51 @@ START_NEWTON_TOL = 1.0e-7
 MAX_STRUCTURE_SOLVES = 15
 
 
+def check_accretion_setup(config: Config) -> None:
+    """Stop an accretion run whose planet or solver the heat balance does not describe.
+
+    ``Proteus.start`` calls this for a new run. The configuration file itself stays valid, so that
+    the output of finished runs can still be read.
+
+    Raises
+    ------
+    ValueError
+        With ``planet.temperature_mode = 'accretion'``, for a planet that is not iron under pure
+        MgSiO3 from PALEOS, for energetics without the P-S tables, or for a structure solver
+        without a mass tolerance. The message names each setting to change.
+    """
+    if config.planet.temperature_mode != 'accretion':
+        return
+    struct, zalmoxis = config.interior_struct, config.interior_struct.zalmoxis
+    rock = ['PALEOS:MgSiO3'], ['PALEOS-2phase:MgSiO3']
+    needs = {
+        "interior_struct.module = 'zalmoxis'": struct.module == 'zalmoxis',
+        "mantle_eos = 'PALEOS:MgSiO3' or 'PALEOS-2phase:MgSiO3'": (
+            eos_components(zalmoxis.mantle_eos) in rock
+        ),
+        "ice_layer_eos = 'none'": zalmoxis.ice_layer_eos is None,
+        "outer_solver = 'newton'": zalmoxis.outer_solver == 'newton',
+        f'mushy_zone_factor <= {MAX_MUSHY_ZONE_FACTOR}': (
+            zalmoxis.mushy_zone_factor <= MAX_MUSHY_ZONE_FACTOR
+        ),
+        'interior_energetics.const_properties = false': (
+            not config.interior_energetics.const_properties
+        ),
+    }
+    missing = [need for need, met in needs.items() if not met]
+    if missing:
+        raise ValueError(
+            "planet.temperature_mode = 'accretion' needs "
+            + ' and '.join(missing)
+            + ': the heat '
+            'balance holds for iron and MgSiO3 on the PALEOS tables'
+        )
+
+
 def heat_curve(config: Config, core_mass_fraction: float) -> tuple[np.ndarray, np.ndarray]:
     """Temperature [K] and enthalpy [J/kg] of the planet at 1 bar, with the heat of melting.
 
-    The rock melts between the solidus and the liquidus that the run uses. The start-up check of
-    PROTEUS refuses a mantle EOS without PALEOS tables of solid and liquid rock.
+    The rock melts between the solidus and the liquidus that the run uses.
     """
     from zalmoxis.energetics import isobaric_heat_curve
 
@@ -89,7 +133,8 @@ def set_start_temperature(config: Config, hf_row: dict, eos: EntropyEOS) -> None
         PROTEUS configuration.
     hf_row : dict
         Row with ``T_eqm`` [K] and the volatile inventories. The masses are the targets of the
-        structure solve of this row. The row gets ``T_surface_initial``, ``T_surf_accr``,
+        structure solve of this row. A ``T_eqm`` below the tables counts as their first
+        temperature, 100 K. The row gets ``T_surface_initial``, ``T_surf_accr``,
         ``DeltaT_accretion``, ``DeltaT_differentiation`` [K], ``U_grav_undiff`` and
         ``U_grav_diff`` [J].
     eos : EntropyEOS
@@ -110,17 +155,16 @@ def set_start_temperature(config: Config, hf_row: dict, eos: EntropyEOS) -> None
     accretion, core_formation = _kept_heat(config, mass, core_fraction)
     heat = accretion + core_formation
     T_eqm = float(hf_row['T_eqm'])
+    curve, T_end = heat_curve(config, core_fraction), _last_temperature(eos)
     try:
-        T_surf = warmed_temperature(
-            T_eqm, heat, heat_curve(config, core_fraction), _last_temperature(eos)
-        )
+        T_surf = warmed_temperature(T_eqm, heat, curve, T_end)
     except ValueError as exc:
         raise InitialConditionError(
             "planet.temperature_mode = 'accretion' has no start for "
             f'{mass / M_earth:.3f} Earth masses of rock and iron: {exc}'
         ) from exc
 
-    warming = T_surf - T_eqm
+    warming = T_surf - max(T_eqm, float(curve[0][0]))
     share = accretion / heat if heat > 0.0 else 0.0
     hf_row['T_surface_initial'] = hf_row['T_surf_accr'] = T_surf
     hf_row['DeltaT_accretion'] = share * warming
@@ -140,8 +184,21 @@ def set_start_temperature(config: Config, hf_row: dict, eos: EntropyEOS) -> None
 
 
 def start_entropy(hf_row: dict, eos: EntropyEOS) -> float:
-    """Entropy [J/kg/K] of the isentrope through ``T_surface_initial`` of the row at 1 bar."""
-    return float(eos.entropy_at_temperature(P_HEAT, float(hf_row['T_surface_initial'])))
+    """Entropy [J/kg/K] of the isentrope through ``T_surface_initial`` of the row at 1 bar.
+
+    Raises
+    ------
+    InitialConditionError
+        If the row has no start temperature: the tables would give their coldest rock.
+    """
+    from proteus.interior_energetics.common import InitialConditionError
+
+    T_start = float(hf_row['T_surface_initial'])
+    if not T_start > 0.0:
+        raise InitialConditionError(
+            f'The row has no temperature of the accretion start: T_surface_initial = {T_start} K'
+        )
+    return float(eos.entropy_at_temperature(P_HEAT, T_start))
 
 
 def solve_accretion_start(
@@ -207,7 +264,8 @@ def solve_accretion_start(
             os.path.join(outdir, 'data', 'zalmoxis_output.dat'), usecols=(1, 4), unpack=True
         )
         T_cmb = isentrope(None, hf_row['P_cmb'])
-        miss = max(abs(T_cmb - T_core), *(abs(t - isentrope(None, p)) for p, t in zip(P, T)))
+        misses = [t - isentrope(None, p) for p, t in zip(P, T)]
+        miss = np.max(np.abs([T_cmb - T_core, *misses]))  # NaN if a node has no temperature
         log.info('Accretion start: solve %d is %.2g K off the isentrope', n, miss)
         if miss < T_PROFILE_ATOL:
             break
@@ -248,9 +306,9 @@ def check_start(
 
     mass, core_fraction = hf_row['M_int'], hf_row['M_core'] / hf_row['M_int']
     kept = sum(_kept_heat(config, mass, core_fraction))
-    curve = heat_curve(config, core_fraction)
-    T_ends = float(hf_row['T_eqm']), eos.temperature_scalar(P_HEAT, entropy)
-    taken = float(np.diff(np.interp(T_ends, *curve))[0])
+    ends = float(hf_row['T_eqm']), eos.temperature_scalar(P_HEAT, entropy)
+    h_star_light, h_surface = np.interp(ends, *heat_curve(config, core_fraction))
+    taken = h_surface - h_star_light
     # 1 J/kg is the round-off when the planet keeps no heat
     if not abs(taken - kept) <= HEAT_CLOSURE_RTOL * kept + 1.0:
         raise RuntimeError(
@@ -262,7 +320,7 @@ def check_start(
     if not mass_error <= MASS_RTOL:
         raise RuntimeError(
             f'Accretion start: the structure misses its target mass by {mass_error:.2e}, limit '
-            f'{MASS_RTOL:.0e}. Use interior_struct.zalmoxis.outer_solver = "newton".'
+            f'{MASS_RTOL:.0e}'
         )
 
     outside = np.max(P) > eos.P_max

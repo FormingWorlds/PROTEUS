@@ -3446,6 +3446,10 @@
         {
           "op": ">=",
           "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
         }
       ],
       "description": "Accretion heat retention [0-1] (accretion mode, White & Li (2025)[^cite-white2025]).",
@@ -3467,6 +3471,10 @@
         {
           "op": ">=",
           "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
         }
       ],
       "description": "Differentiation heat retention [0-1] (accretion mode).",
