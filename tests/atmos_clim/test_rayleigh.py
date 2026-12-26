@@ -242,6 +242,17 @@ def test_only_the_bands_without_stellar_flux_change(prep_spec, tmp_path, n_gas, 
             assert np.all(table[:, band] == -1.0)
 
 
+def test_the_log_names_the_bands_in_spectral_file_order(prep_spec, tmp_path, caplog):
+    """The log lists each band once, with the band numbers of the spectral file."""
+    with caplog.at_level('INFO', logger=rayleigh.log.name):
+        rayleigh.fill_dark_bands(
+            _spectrum(2, [0, 3]), _spectral_file(tmp_path / 'x.sf', 2), T_STAR
+        )
+    messages = [r.getMessage() for r in caplog.records if r.name == rayleigh.log.name]
+    assert len(messages) == 1
+    assert 'bands 1, 4' in messages[0] and '3300 K' in messages[0]
+
+
 def test_a_spectrum_that_covers_all_bands_runs_no_tool(prep_spec, tmp_path):
     """With flux in every band, however small, nothing changes and prep_spec does not run."""
     spectrum = _spectrum(3, [])
