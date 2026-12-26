@@ -947,53 +947,83 @@ def _validate(nested_v3):
 # ----------------------------------------------------------------------------
 
 _GRID_AXIS_RENAMES = {
-    'delivery.elements.H_ppmw': 'planet.elements.H_budget',
-    'delivery.elements.H_kg': 'planet.elements.H_budget',
-    'delivery.elements.H_oceans': 'planet.elements.H_budget',
-    'delivery.elements.CH_ratio': 'planet.elements.C_budget',
-    'delivery.elements.C_ppmw': 'planet.elements.C_budget',
-    'delivery.elements.C_kg': 'planet.elements.C_budget',
-    'delivery.elements.NH_ratio': 'planet.elements.N_budget',
-    'delivery.elements.SH_ratio': 'planet.elements.S_budget',
     'struct.corefrac': 'interior_struct.core_frac',
     'struct.mass_tot': 'planet.mass_tot',
     'interior.F_initial': 'interior_energetics.flux_guess',
 }
 
 
-def translate_grid(grid_toml: dict):
-    """Translate a 2.0 grid-config dict to 3.4.
+def _check_grid_base(grid, axes):
+    """Refuse a budget when a second term or a switch changes its meaning."""
+    ref = grid.get('ref_config')
+    if not isinstance(ref, str) or not ref:
+        raise ValueError(f'{axes[0]} requires ref_config')
+    path = Path(ref)
+    root_path = _DATA.parents[1] / path
+    if root_path.is_file():
+        if path.is_file() and not path.samefile(root_path):
+            raise ValueError(f'{axes[0]} has two possible base files. Use an absolute path.')
+        path = root_path
+    try:
+        with path.open('rb') as stream:
+            base = _flatten(tomllib.load(stream))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'Cannot check {axes[0]} against {ref}: {exc}') from exc
+    if (
+        str(base.get('version')) != '2.0'
+        or base.get('delivery.initial', 'elements') != 'elements'
+    ):
+        raise ValueError(f'{axes[0]} requires a 2.0 base with element delivery')
+    for switch in (
+        'delivery.initial',
+        'planet.volatile_mode',
+        'planet.elements.use_metallicity',
+    ):
+        if switch in grid:
+            raise ValueError(f'Cannot combine {axes[0]} with {switch}')
+    for key in axes:
+        element = key.rsplit('.', 1)[1][0]
+        if element != 'H' and base.get('delivery.elements.use_metallicity'):
+            raise ValueError(f'{key} conflicts with use_metallicity in {ref}')
+        for other in _ELEMENT_FIELDS - {key}:
+            if other.startswith(f'delivery.elements.{element}') and base.get(other):
+                raise ValueError(f'{key} conflicts with {other} in {ref}')
 
-    Renames axis table names to 3.4 Config paths and adds ``config_version``.
-    The base config referenced by ``ref_config`` must be migrated separately.
-    """
+
+def translate_grid(grid_toml: dict):
+    """Translate a 2.0 grid to 3.4 and check its axes against the original base."""
     report = MigrationReport()
     out = {'config_version': CURRENT_VERSION}
+    owners = {}
+    axes = []
+
+    def add(target, value):
+        """Keep exactly one source for each output field."""
+        if target in owners:
+            raise ValueError(f'{owners[target]} and {key} both set {target}')
+        owners[target] = key
+        out[target] = value
+
     for key, val in grid_toml.items():
         if key in ('version', 'config_version'):
             continue
-        if '.' not in key:  # header field (output, ref_config, use_slurm, ...)
-            out[key] = val
-            continue
-        # axis table
         new_key = _GRID_AXIS_RENAMES.get(key, key)
-        out[new_key] = val
+        if key.startswith('delivery.elements.'):
+            if key not in _ELEMENT_FIELDS:
+                raise ValueError(f'Unsupported element axis {key}')
+            axes.append(key)
+            name = key.rsplit('.', 1)[1]
+            prefix = f'planet.elements.{name[0]}'
+            mode = f'{name[0]}/H' if name.endswith('_ratio') else name.split('_')[1]
+            new_key = f'{prefix}_budget'
+            add(f'{prefix}_mode', {'method': 'direct', 'values': [mode]})
+            report.warnings.append(f'{new_key} uses {prefix}_mode = "{mode}".')
+        add(new_key, val)
         if new_key != key:
             report.renamed.append((key, new_key))
-            if new_key in (
-                'planet.elements.H_budget',
-                'planet.elements.C_budget',
-                'planet.elements.N_budget',
-                'planet.elements.S_budget',
-            ):
-                mode = {'H': 'ppmw', 'C': 'C/H', 'N': 'N/H', 'S': 'S/H'}[
-                    new_key.split('.')[-1][0]
-                ]
-                report.warnings.append(
-                    f'Axis {new_key} requires the base config to set '
-                    f'{new_key.rsplit(".", 1)[0]}.{new_key.split(".")[-1][0]}_mode = '
-                    f'"{mode}".'
-                )
+    if axes:
+        _check_grid_base(grid_toml, axes)
+        report.warnings.append('Migrate the base separately and point ref_config to that file.')
     return out, report
 
 
@@ -1043,6 +1073,11 @@ def main(argv=None):
             f'rejects. This is a fault in the migration tables, not in the input.\n{exc}',
             file=sys.stderr,
         )
+        return 1
+    except ValueError as exc:
+        if not args.grid:
+            raise
+        print(f'Cannot migrate {args.input}: {exc}', file=sys.stderr)
         return 1
 
     out = args.output or args.input.with_suffix('.v3.toml')

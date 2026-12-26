@@ -1146,8 +1146,11 @@ def test_clean_spider_config_warns_only_about_legacy_observe_synthesis():
     assert report.dropped_unknown == []
 
 
-def test_grid_axis_renames():
+def test_grid_axis_renames(tmp_path, monkeypatch):
     """Grid axis table names map to 3.4 Config paths and config_version is set."""
+    monkeypatch.chdir(tmp_path)
+    Path('input').mkdir()
+    Path('input/base.toml').write_text('version = "2.0"\n')
     grid = {
         'version': '2.0',
         'output': 'g/',
@@ -1502,3 +1505,36 @@ def test_grid_refuses_unchecked_or_mixed_budgets(tmp_path, capsys, source, extra
     assert mig.main([str(src), '--grid']) == 1
     assert key in capsys.readouterr().err
     assert not src.with_suffix('.v3.toml').exists()
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        'delivery.elements.X_kg',
+        'delivery.elements.use_metallicity',
+        'delivery.initial',
+        'planet.volatile_mode',
+        'planet.elements.use_metallicity',
+    ],
+)
+def test_grid_refuses_unmapped_or_conditional_axes(tmp_path, bad):
+    """The migrated budget must apply in every case of the grid."""
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n')
+    axis = {'method': 'direct', 'values': [1]}
+    with pytest.raises(ValueError, match=bad):
+        mig.translate_grid({'ref_config': str(base), 'delivery.elements.C_kg': axis, bad: axis})
+
+
+@pytest.mark.parametrize(
+    'content', ['version = "3.4"', 'version = "2.0"\n[delivery]\ninitial = "volatiles"']
+)
+def test_grid_requires_original_element_config(tmp_path, content):
+    """Neither a converted file nor partial pressures describe the source masses."""
+    base = tmp_path / 'base.toml'
+    base.write_text(content)
+    grid = {'delivery.elements.C_kg': {'method': 'direct', 'values': [1.0]}}
+    with pytest.raises(ValueError, match='ref_config'):
+        mig.translate_grid(grid)
+    with pytest.raises(ValueError, match='C_kg'):
+        mig.translate_grid({'ref_config': str(base), **grid})
