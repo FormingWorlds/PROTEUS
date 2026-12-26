@@ -117,7 +117,7 @@ It also checks the closed form $1/(D + \Phi(1 - D))$ of the scaled rate over $\P
 This case has no plot: it checks one step against an identity.
 
 ??? info "Test details"
-    - Reference: the exact step with the floor of the end state; the laws of Sossi et al. (2023)[^cite-sossi2023] and Dixon et al. (1995)[^cite-dixon1995] written in the test.
+    - Reference: the exact step with the floor of the end state; the laws of Sossi et al. (2023)[^cite-sossi2023], with the absorption coefficient of Bondar et al. (2026)[^cite-bondar2026], and Dixon et al. (1995)[^cite-dixon1995] written in the test.
     - Tolerance: relative 1e-9 for the distance to the floor, 1e-12 for the mass moved; exact for a species below its floor.
     - Test ids: `tests/outgas/test_lid_seal.py::test_leak_relaxes_toward_the_floor_of_the_end_state`, `tests/outgas/test_lid_seal.py::test_sealed_mass_below_its_floor_does_not_leak`
     - Command: `pytest tests/outgas/test_lid_seal.py`
@@ -140,8 +140,8 @@ This case has no plot; the table gives its result. Each error is the largest ove
 | $10^3$ | $4.1\times10^{-5}$ | $1.1\times10^{-5}$ | 3.82 | $1.9\times10^{-3}$ |
 | $10^4$ | $4.4\times10^{-5}$ | $1.1\times10^{-5}$ | 3.98 | $1.9\times10^{-3}$ |
 | $10^5$ | $1.7\times10^{-5}$ | $4.3\times10^{-6}$ | 4.00 | $5.6\times10^{-4}$ |
-| $10^6$ | $2.1\times10^{-6}$ | $5.3\times10^{-7}$ | 4.00 | $4.4\times10^{-4}$ |
-| $10^7$ | $2.4\times10^{-6}$ | $6.0\times10^{-7}$ | 3.99 | $1.2\times10^{-3}$ |
+| $10^6$ | $2.1\times10^{-6}$ | $5.3\times10^{-7}$ | 4.00 | $3.9\times10^{-4}$ |
+| $10^7$ | $2.0\times10^{-6}$ | $5.1\times10^{-7}$ | 3.99 | $1.2\times10^{-3}$ |
 
 Only the error over each atmospheric mass is asserted per mass (below $1.5\times10^{-3}$); the $1.9\times10^{-3}$ entries are the held CO$_2$ and N$_2$ (see the Known limit below).
 
@@ -331,4 +331,5 @@ The tests in `tests/outgas/test_lid_seal.py` and the code itself also check, wit
 [^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024je008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).
 [^cite-schaefer2015]: L. Schaefer, D. Sasselov, *[The persistence of oceans on Earth-like planets: insights from the deep-water cycle](https://doi.org/10.1088/0004-637X/801/1/40)*, The Astrophysical Journal, 801, 40, 2015. [SciX](https://scixplorer.org/abs/2015ApJ...801...40S/abstract).
 [^cite-sossi2023]: P. A. Sossi, P. M. E. Tollan, J. Badro, D. J. Bower, *[Solubility of water in peridotite liquids and the prevalence of steam atmospheres on rocky planets](https://doi.org/10.1016/j.epsl.2022.117894)*, Earth and Planetary Science Letters, 601, 117894, 2023. [SciX](https://scixplorer.org/abs/2023E%26PSL.60117894S/abstract).
+[^cite-bondar2026]: D. Bondar, A. C. Withers, D. Di Genova, A. Zandonà, H. Bureau, H. Khodja, A. Kurnosov, H. Fei, T. Katsura, *[Compositional dependence of molar absorptivities for infrared absorption bands of H2O in rhyolitic to peridotitic glasses](https://doi.org/10.1016/j.chemgeo.2026.123668)*, Chemical Geology, 722, 123668, 2026.
 [^cite-dixon1995]: J. E. Dixon, E. M. Stolper, J. R. Holloway, *[An experimental study of water and carbon dioxide solubilities in mid-ocean ridge basaltic liquids. Part I: Calibration and solubility models](https://doi.org/10.1093/oxfordjournals.petrology.a037267)*, Journal of Petrology, 36, 1607-1631, 1995. [SciX](https://scixplorer.org/abs/1995JPet...36.1607D/abstract).

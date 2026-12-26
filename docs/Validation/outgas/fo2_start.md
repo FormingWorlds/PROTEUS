@@ -145,7 +145,7 @@ Over all 12 sweeps the slope lies between 3.8e-09 and 0.999 times the steep limi
 
 - The 5 M$_\oplus$ IW+0 and IW+2 states and the 1 M$_\oplus$ IW+0 state with atmodeller are in neither regime at some temperatures; there the test asserts only the O checks (items 1 and 5) and the slope range.
 - Below 2500 K the test does not assert the regime A band. The 1 M$_\oplus$ IW$-$4 states stay within 0.0017 dex of the H$_2$O line down to 1500 K.
-- The 5 M$_\oplus$ IW$-$4 states leave the band below 2500 K. They lie above the H$_2$O line by 0.050 dex (CALLIOPE) and 0.229 dex (atmodeller) at 2250 K, by 0.071 and 0.337 dex at 2173 K (one solve outside the test) and by 1.01 and 1.09 dex at 1500 K. On cooling, the C leaves CO: CALLIOPE forms CH$_4$ (2.0 bar at 2250 K, 26 bar at 1500 K) and atmodeller forms graphite ($2.9 \times 10^{20}$ kg at 2250 K). Both take up H$_2$, so H$_2$/H$_2$O falls and fO$_2$ rises. Twice the change of $\log_{10}$(H$_2$/H$_2$O) from the seed gives the distance from the line to $10^{-4}$ dex.
+- The 5 M$_\oplus$ IW$-$4 states move away from the H$_2$O line below 2500 K. With atmodeller the state leaves the band; with CALLIOPE it stays inside. They lie above the H$_2$O line by 0.050 dex (CALLIOPE) and 0.229 dex (atmodeller) at 2250 K, by 0.071 and 0.337 dex at 2173 K (one solve outside the test) and by 1.01 and 1.09 dex at 1500 K. On cooling, the C leaves CO: CALLIOPE forms CH$_4$ (2.0 bar at 2250 K, 26 bar at 1500 K) and atmodeller forms graphite ($2.9 \times 10^{20}$ kg at 2250 K). Both take up H$_2$, so H$_2$/H$_2$O falls and fO$_2$ rises. Twice the change of $\log_{10}$(H$_2$/H$_2$O) from the seed gives the distance from the line to $10^{-4}$ dex.
 
 ??? info "Test details"
     - Setup: the CALLIOPE solves run with `solver_rtol` and `solver_atol` at $10^{-10}$, so here $r = 10^{-10}$ for CALLIOPE.
@@ -185,7 +185,7 @@ Over all 12 sweeps the slope lies between 3.8e-09 and 0.999 times the steep limi
 | 5 M$_\oplus$, atmodeller, IW+2 | 3937 K | +1.47 | 0.925 | 587 | 717 |
 | 1 M$_\oplus$, CALLIOPE, IW+2, $\Phi$ = 0.23 | 1823 K | +2.01 | 1.000 | 454 | 454 |
 
-At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 3.8 bar of CH$_4$ at $T_\mathrm{ref}$. Its H returns as H$_2$ at $T_0$, and row 0 lies 0.09 dex below the H$_2$O line of the case above, taken from $T_\mathrm{ref}$ to $T_0$ (atmodeller: 0.001 dex). With condensates, atmodeller would form graphite at 2173 K on this planet and seed 17 % less O. The test does not assert these values.
+At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 3.8 bar of CH$_4$ at $T_\mathrm{ref}$. Its H returns as H$_2$ at $T_0$, and row 0 lies 0.09 dex below the H$_2$O line of the case above, taken from $T_\mathrm{ref}$ to $T_0$ (atmodeller: 0.001 dex above). With condensates, atmodeller would form graphite at 2173 K on this planet and seed 17 % less O. The test does not assert these values.
 
 <figure markdown>
 ![Change in IW offset at the start temperature and absolute error in dex at 2173 K](../../assets/validation/outgas_fo2_start_reference.svg#only-light)
