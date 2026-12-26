@@ -94,7 +94,7 @@ A lower pressure also dissolves less gas in the melt. The pressure can therefore
 
 Outgassing runs before the atmosphere step ([coupling loop](coupling_loop.md#execution-order-per-iteration)), so it takes $c$ from the AGNI column of the row before. The new column can have another $c$: the planet cools, the atmosphere loses gas, or the flag goes off. When the 2 factors differ by more than 0.4 %, PROTEUS repeats the outgassing and the column in the same row. It stops as soon as they agree, and after 5 repeats at the latest.
 
-A new factor changes the pressure, and the column answers the new pressure: $c$ moves a part of the way back. In runs of 5 planets with 9,000 to 240,000 bar, this part was 9 to 58 % of the change of $\ln c$. Each repeat therefore takes only 0.77 of the change. For any answer between 0 and 60 %, a repeat then leaves at most 23 % of the difference.
+A new factor changes the pressure, and the column answers the new pressure: $c$ moves a part of the way back. In runs of 5 planets with 13,000 to 320,000 bar under a flat layer, this part was 9 to 58 % of the change of $\ln c$. Each repeat therefore takes only 0.77 of the change. For any answer between 0 and 60 %, a repeat then leaves at most 23 % of the difference.
 
 - A row that is still more than 0.5 % off gets the flag `atm_mass_unsettled`, and the log has a warning.
 - If the column of a repeat does not converge, the row keeps the last column that did.
