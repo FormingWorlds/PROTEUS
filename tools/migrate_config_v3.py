@@ -8,7 +8,7 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.2 to 3.3: pin the fixed IW offset with ``planet.fO2_source = "user_constant"``.
 - 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
 
-No version covers the default step tolerance of VULCAN, ``atmos_chem.vulcan.rtol``, which went from 0.9 to 0.1 and now holds for the whole run. The tool leaves it as it is and prints a notice if a file selects VULCAN without it, or states a value that the loader refuses.
+No version covers the default step tolerance of VULCAN, ``atmos_chem.vulcan.rtol``, which went from 0.9 to 0.1 and now holds for the whole run. The tool leaves it as it is. It prints a notice for each file that selects VULCAN, and for each value that the loader refuses.
 
 The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
@@ -161,18 +161,20 @@ def rtol_notice(doc) -> str | None:
     from proteus.config._atmos_chem import Vulcan
 
     chem = doc.get('atmos_chem', {})
-    if not _has(doc, VULCAN_RTOL):
-        if chem.get('module') != 'vulcan':
-            return None
-        return (
-            f'VULCAN now uses {VULCAN_RTOL} = {Vulcan().rtol} instead of 0.9 and keeps it during '
-            'the run, so its results change. 0.9 gives the start value of earlier runs.'
-        )
-    try:
-        Vulcan(rtol=float(chem['vulcan']['rtol']))
-    except (TypeError, ValueError) as exc:
-        return f'PROTEUS refuses the new file: {VULCAN_RTOL}: {exc}'
-    return None
+    stated = _has(doc, VULCAN_RTOL)
+    if stated:
+        try:
+            Vulcan(rtol=float(chem['vulcan']['rtol']))
+        except (TypeError, ValueError) as exc:
+            return f'PROTEUS refuses the new file: {VULCAN_RTOL}: {exc}'
+    if chem.get('module') != 'vulcan':
+        return None
+    if stated:
+        return f'VULCAN now keeps {VULCAN_RTOL} fixed during the run, so its results can change.'
+    return (
+        f'VULCAN now uses {VULCAN_RTOL} = {Vulcan().rtol} instead of 0.9 and keeps it during '
+        'the run, so its results change. 0.9 gives the start value of earlier runs.'
+    )
 
 
 def _flat(data: dict, prefix: str = '') -> dict:

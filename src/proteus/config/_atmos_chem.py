@@ -193,7 +193,7 @@ class Vulcan:
     flux_atol : float
         Absolute tolerance on the actinic flux [photons cm-2 s-1 nm-1].
     rtol : float
-        Largest relative error of a solver step. It holds for the whole run, or until condensation stops (`post_conden_rtol`). A larger value takes longer steps.
+        Largest relative error of a solver step. It holds for the whole run. A larger value allows longer steps.
     post_conden_rtol : float
         Relative tolerance used once condensation stops.
     couple_agni : bool

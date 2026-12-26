@@ -111,7 +111,7 @@ The format version does not cover the VULCAN network: `atmos_chem.vulcan.network
 To repeat a result of the 2024 network, set `"SNCHO_2024"`. The migration tools do not change this key.
 
 The format version also does not cover the step tolerance of VULCAN: an omitted `atmos_chem.vulcan.rtol` was 0.9 and is now 0.1, in files of version 3.4 too.
-The chemistry then takes shorter steps, and [a cold column with much water reaches its end](../Explanations/chemical_networks.md#why-is-the-default-step-tolerance-01).
+The chemistry then takes shorter steps, and [a cold column with much water does not get stuck](../Explanations/chemical_networks.md#why-is-the-default-step-tolerance-01).
 The tolerance now also stays fixed during a run, for each value of `rtol`. Before, VULCAN changed it during the run (its option `use_adapt_rtol`).
 So 0.9 gives back the start value of earlier runs, but not exactly their result.
 PROTEUS now refuses values outside 0.02 to 2.5.
