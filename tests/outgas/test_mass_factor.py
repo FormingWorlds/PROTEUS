@@ -411,6 +411,29 @@ def test_flag_that_goes_on_in_a_pass_stays_on_in_that_row():
 
 
 @pytest.mark.physics_invariant
+def test_flag_of_the_first_column_does_not_stay_on():
+    """The gas mass did not change since the row before, whose factor of 1.8 is too high for the
+    present gas. At this low pressure the first column needs the flag. No later one does: the
+    row ends on the shell, with less than the flat pressure."""
+    row = _row(P_surf=100.0, P_vol=100.0) | {'atm_mass_factor': 1.8, 'atm_extended': 0.0}
+    pressures, flags = [], []
+
+    def solve():
+        pressures.append(row['P_surf'])
+        _solve_column(row, 18.5 * (row['P_surf'] / 100.0) ** 0.4, 0.0, 1.0)
+        flags.append(row['atm_extended'])
+
+    update_mass_factor(_config(), row, initial=False)
+    solve()
+    assert _settle(row, solve) == 5
+    assert flags == [1.0] + [0.0] * 5
+    assert pressures[:2] == pytest.approx([100.0 / 1.8, 100.0], rel=1e-12)
+    assert (row['atm_extended'], row['atm_mass_unsettled']) == (0.0, 0.0)
+    assert row['P_surf'] == pytest.approx(100.0 / row['atm_mass_factor'], rel=5e-3)
+    assert row['atm_mass_factor'] > 1.3
+
+
+@pytest.mark.physics_invariant
 def test_flag_goes_off_when_the_gas_cools():
     """A cooling hydrogen atmosphere starts with the flag and the flat pressure. The flag goes
     off once, and the pressure then follows the mass of the shell."""
