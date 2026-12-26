@@ -8134,14 +8134,17 @@ def test_a_resume_checks_the_mesh_against_the_tables_it_takes(
         (folder / 'melting_curve_limits.json').write_text(text)
     (tmp_path / 'data' / 'spider_mesh.dat').write_text('6.0e6 1.0e5\n3.0e6 3.98e11\n')
     tables = {'eos_dir': str(taken), 'solidus_path': 'solidus', 'liquidus_path': 'liquidus'}
-    atmosphere = MagicMock(side_effect=_StopAfterAtmosphereCall)
+    interior, atmosphere = MagicMock(), MagicMock(side_effect=_StopAfterAtmosphereCall)
     with (
         patch('proteus.interior_struct.zalmoxis.generate_spider_tables', return_value=tables),
         pytest.raises(MeltingCurveRangeError, match='edge 397') if stops else nullcontext(),
     ):
-        _run_resumed_loop_until_stop(p, _make_resume_checkpoint_df(), None, atmosphere)
-    assert atmosphere.call_count == int(not stops)
-    assert p.directories['spider_eos_dir'] == str(taken)
+        _run_resumed_loop_until_stop(p, _make_resume_checkpoint_df(), interior, atmosphere)
+    assert interior.call_count == atmosphere.call_count == int(not stops)
+    taken_paths = [
+        p.directories[f'spider_{k}'] for k in ('eos_dir', 'solidus_ps', 'liquidus_ps')
+    ]
+    assert taken_paths == list(tables.values())
 
 
 @pytest.mark.physics_invariant

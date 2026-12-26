@@ -127,6 +127,7 @@ The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a 
 ### Translate a configuration file
 
 Use this command for versions 3.0 through 3.3, and for a 3.4 file with a key that PROTEUS no longer reads.
+In a 3.4 file it only removes those keys and writes no default.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
