@@ -2423,7 +2423,7 @@
     {
       "name": "M_dissolved_target",
       "unit": "kg",
-      "description": "dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module)",
+      "description": "dissolved volatile and noble-gas element mass less O_kg_from_silicate inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module)",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [

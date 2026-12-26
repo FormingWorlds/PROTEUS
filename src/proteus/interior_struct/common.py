@@ -107,13 +107,16 @@ def stored_core_target(hf_row: dict) -> float:
 def stored_dissolved_target(hf_row: dict) -> float:
     """Return ``M_dissolved_target`` [kg], or zero when absent (dry mantle, another structure).
 
+    The mass is net of the O that S and N of the melt freed from the silicate, so it is
+    negative for a melt that holds nitride and little else.
+
     Raises
     ------
     ValueError
-        If the column is not finite or is negative, which is not a dissolved mass.
+        If the column is not finite, which is not a dissolved mass.
     """
     stored = float(hf_row.get('M_dissolved_target') or 0.0)
-    if not math.isfinite(stored) or stored < 0.0:
+    if not math.isfinite(stored):
         raise ValueError(
             f'M_dissolved_target is not a dissolved mass ({stored!r} kg). '
             'The helpfile row is corrupt.'

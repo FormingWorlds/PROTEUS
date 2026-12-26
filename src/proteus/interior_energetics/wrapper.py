@@ -315,7 +315,7 @@ def update_planet_mass(hf_row: dict):
     The atmospheric and dissolved O mass produced by CALLIOPE (from fO2) is
     therefore counted in M_planet through M_ele, keeping the bookkeeping
     symmetric so M_atm cannot exceed M_planet at high H budgets. The part
-    ``O_kg_from_silicate`` is taken off, because ``M_int`` still holds it.
+    ``O_kg_from_silicate`` is taken off, because ``M_int - M_dissolved_target`` still holds it.
 
     The rock-forming elements of ``vap_element_list`` are deliberately NOT
     summed here. Rock vapour is added to the atmosphere without being

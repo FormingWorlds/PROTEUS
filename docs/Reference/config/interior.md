@@ -134,6 +134,7 @@ This core mass depends on the oxygen inventory of that row, so it differs with t
 
 With `dry_mantle = false` the structure target holds the dissolved inventory, which `M_ele` also counts.
 The helpfile column `M_dissolved_target` is the dissolved mass inside the target of the last accepted solve, and 0 with `dry_mantle = true`.
+It is less the oxygen that the silicate gave up for dissolved sulfur and nitrogen (`O_kg_from_silicate`), so it can be below 0 in a melt that holds nitride and little else.
 `M_planet` is `M_int - M_dissolved_target + M_ele`, so the dissolved inventory counts once.
 Between solves `M_int` is the interior module's integral of the last solved structure, so the value of that solve is taken off even while outgassing moves volatiles between the melt and the atmosphere.
 A run that resumes from a helpfile without `M_dissolved_target`, or with 0 in it, sets it from the inventories of its last row and logs a warning.
