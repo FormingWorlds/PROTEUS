@@ -214,23 +214,23 @@ Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each
 **What it tests.** The test starts 5 planets, from the first structure solve through the start loop to row 0, the first output row. Zalmoxis solves the structure and CALLIOPE the chemistry. The interior, the atmosphere and the escape are dummy modules. The start loop must converge, and the mass of each planet in row 0 must be the configured mass to 0.3 %. For each planet the test then asserts 4 things:
 
 1. The O per H of row 0 equals that of a fixed-offset solve at 2173 K and $\Phi = 1$ on the mantle of row 0, to a relative $10^{-4}$.
-2. The O of row 0, solved at 2173 K, gives the start offset back within $\max(10^{-3}, u)$ dex. Here $u$ is the offset range that the O tolerance of the solver leaves open. It is 0.3 to 0.6 dex at IW+6, where O$_2$ holds only about $10^{-6}$ to $10^{-5}$ of the O.
+2. The O of row 0, solved at 2173 K, gives the start offset back within $\max(10^{-3}, u)$ dex. Here $u$ is the offset range that the O tolerance of the solver leaves open. It is 0.1 to 0.4 dex at IW+5.5, where O$_2$ holds only about $3 \times 10^{-7}$ to $3 \times 10^{-6}$ of the O.
 3. The seed of the first mantle holds more than 1 % too much O, and its offset misses the start offset by more than 5 times that limit. So the test can tell the 2 seeds apart. The test makes this seed again from the planet mass less its core, with the radius and gravity of row 0, which moves its O by less than a relative $10^{-4}$.
 4. This miss agrees with an estimate by hand to 0.1 dex.
 
 **How we know the right answer.** The start offset defines it: the O of one fixed-offset solve at $T_\mathrm{ref}$ on the planet that the run has. The test makes this solve itself, apart from the run.
 
-The miss of the first seed also follows by hand. At a fixed temperature and melt mass, nearly all of the extra O goes into O$_2$. With the relative excess $\epsilon$ of the O, and the share $x$ of the O that is in O$_2$ at the start offset, the O$_2$ mass grows by the factor $1 + \epsilon / x$, and the offset rises by $\log_{10}(1 + \epsilon / x)$ dex. Planet A has $\epsilon = 0.35$ and $x = 8.2 \times 10^{-6}$, which gives 4.6 dex.
+The miss of the first seed also follows by hand. At a fixed temperature and melt mass, nearly all of the extra O goes into O$_2$. With the relative excess $\epsilon$ of the O, and the share $x$ of the O that is in O$_2$ at the start offset, the O$_2$ mass grows by the factor $1 + \epsilon / x$, and the offset rises by $\log_{10}(1 + \epsilon / x)$ dex. Planet A has $\epsilon = 0.29$ and $x = 2.7 \times 10^{-6}$, which gives 5.0 dex.
 
 **Why it matters.** The O budget of the start sets the fO$_2$ of the whole evolution. O$_2$ also absorbs infrared light and adds to the surface pressure, so an excess of O changes how fast a planet cools. The dummy atmosphere of this test does not show that part.
 
 | Planet | Mass [M$_\oplus$] | Core mass fraction | H, C, N, S [ppmw] | Start offset | First seed: excess of O | First seed: offset at $T_\mathrm{ref}$ | Offset by hand |
 |---|---|---|---|---|---|---|---|
-| A | 0.7 | 0.10 | 40,000, 10, 10,000, 10,000 | IW+6.00 | 35.1 % | IW+10.70 | IW+10.63 |
-| B | 0.727 | 0.60 | 39,141, 1,244, 370, 2,046 | IW+3.76 | 14.1 % | IW+10.08 | IW+10.07 |
-| C | 4.79 | 0.56 | 22,786, 43, 3,876, 307 | IW+3.80 | 9.2 % | IW+10.42 | IW+10.37 |
-| D | 10 | 0.10 | 40,000, 10,000, 10, 10 | IW+6.00 | 35.7 % | IW+11.79 | IW+11.72 |
-| E | 10 | 0.70 | 40,000, 10,000, 10,000, 10,000 | IW+6.00 | 12.7 % | IW+11.18 | IW+11.16 |
+| A | 0.8 | 0.15 | 35,000, 20, 8,000, 8,000 | IW+5.50 | 28.7 % | IW+10.59 | IW+10.53 |
+| B | 0.8 | 0.60 | 35,000, 1,200, 400, 2,000 | IW+3.80 | 12.8 % | IW+10.02 | IW+10.02 |
+| C | 4.5 | 0.55 | 25,000, 50, 3,500, 300 | IW+4.00 | 10.2 % | IW+10.49 | IW+10.43 |
+| D | 9 | 0.15 | 35,000, 8,000, 20, 20 | IW+5.50 | 29.2 % | IW+11.60 | IW+11.53 |
+| E | 9 | 0.65 | 35,000, 8,000, 8,000, 8,000 | IW+5.50 | 12.8 % | IW+11.12 | IW+11.10 |
 
 The run itself misses the O per H of the independent solve by less than a relative $10^{-6}$ for each planet.
 
