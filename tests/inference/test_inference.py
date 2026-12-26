@@ -1165,6 +1165,7 @@ def _grid_study(monkeypatch, tmp_path, **config):
         ('grid', 'grid', {}),
         ('./study/../grid/', 'grid', {}),
         ('.', 'grid', {}),
+        ('no_such_folder/../grid', 'grid', {}),
         ('grid/case_000001', 'grid', {}),
         ('grid/case_000001/fit', 'grid', {}),
         ('grid', 'alias', {'alias': 'grid'}),
@@ -1175,6 +1176,7 @@ def _grid_study(monkeypatch, tmp_path, **config):
         'same_name',
         'same_folder',
         'grid_inside_study',
+        'same_folder_through_a_missing_one',
         'study_is_a_case',
         'study_inside_a_case',
         'grid_is_a_link_to_the_study',
@@ -1197,7 +1199,7 @@ def test_run_inference_refuses_a_study_that_would_delete_its_grid(
     with pytest.raises(Exception) as exc:
         inference_mod.run_inference(config)
     assert _files(root) == before
-    assert exc.type is ValueError and re.search('init_grid.*would delete', str(exc.value))
+    assert exc.type is ValueError and re.search('init_grid.*overlaps the grid case', str(exc.value))
 
 
 @pytest.mark.parametrize('grid', ['gird', 'study', 'empty', '', True, 1.5, float('nan')])

@@ -14,6 +14,7 @@ import math
 import os
 import shutil
 import time
+from pathlib import Path
 
 import toml
 import torch
@@ -41,7 +42,7 @@ from proteus.inference.correlation import (
     validate_correlation,
 )
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV, summarise_failures
-from proteus.inference.gen_D_init import create_init, init_sample_count
+from proteus.inference.gen_D_init import create_init, grid_directory, init_sample_count
 from proteus.inference.loss import validate_sigma
 from proteus.inference.noise import apply_noise
 from proteus.inference.objective import (
@@ -313,6 +314,46 @@ def truth_outside_bounds(parameters: dict, truth: dict | None) -> dict[str, floa
     return {k: v for k, v in truth.items() if not bounds[k][0] <= v <= bounds[k][1]}
 
 
+def lies_in(path: str | Path, folder: str | Path) -> bool:
+    """Whether `path` is `folder` or lies inside it, as named or with its links followed."""
+    folder = os.path.abspath(folder)  # the path that safe_rm removes
+    names = {Path(os.path.abspath(path)), Path(os.path.realpath(path))}
+    return os.path.exists(folder) and any(
+        p.exists() and p.samefile(folder) for name in names for p in (name, *name.parents)
+    )
+
+
+def validate_study_inputs(config: dict, study: str) -> None:
+    """Refuse a study whose output folder overlaps the grid or holds the reference config.
+
+    Parameters
+    ----------
+    - config (dict): Inference config with the full path in `ref_config`.
+    - study (str): Output folder of the study, which is emptied when the study starts.
+
+    Raises:
+        ValueError: If `ref_config` or a case of `init_grid` lies in `study`, or `study` in a case.
+        FileNotFoundError: If no case of `init_grid` has a helpfile.
+    """
+    if lies_in(config['ref_config'], study):
+        raise ValueError(
+            f'ref_config {config["ref_config"]} lies in the output folder of the study, and '
+            'starting the study would delete it. Copy it to another folder'
+        )
+    grid = grid_directory(config)
+    if grid is None:
+        return
+    cases = sorted(Path(grid).glob('case_*'))
+    if not any((case / 'runtime_helpfile.csv').is_file() for case in cases):
+        raise FileNotFoundError(f'init_grid: no case_*/runtime_helpfile.csv in {grid}')
+    for case in cases:
+        if lies_in(case, study) or lies_in(study, case):
+            raise ValueError(
+                f'init_grid: the output folder {study}, which the study empties, overlaps the '
+                f'grid case {case}. Choose another `output`'
+            )
+
+
 def validate_reference_config(
     ref_config: str, parameters: dict, spectral_cache: bool = True
 ) -> None:
@@ -437,6 +478,7 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
     config['ref_config'] = os.path.join(dirs['proteus'], config['ref_config'])
     if not os.path.isfile(config['ref_config']):
         raise FileNotFoundError('Cannot find reference config: ' + config['ref_config'])
+    validate_study_inputs(config, dirs['output'])
 
     # Whether workers share prepared spectral files, which replaces the
     # reference config's own atmos_clim.spectral_cache setting.
