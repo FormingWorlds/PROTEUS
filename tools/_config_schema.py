@@ -98,12 +98,19 @@ POST_INIT_CHECKS = {
         'paths': (
             'interior_energetics.module',
             'interior_energetics.surface_bc_mode',
-            'interior_energetics.param_utbl',
             'interior_energetics.aragog.lid_mush_base',
             'interior_energetics.aragog.rheology.enabled',
             'interior_energetics.aragog.core_bc',
             'interior_energetics.kappah_floor',
             'interior_energetics.const_properties',
+        ),
+    },
+    ('_interior', '_check_param_utbl'): {
+        'classes': ('Interior',),
+        'paths': (
+            'interior_energetics.module',
+            'interior_energetics.surface_bc_mode',
+            'interior_energetics.param_utbl',
         ),
     },
 }

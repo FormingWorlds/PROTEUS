@@ -311,7 +311,7 @@ config_version = "3.4"
 
     # Ultra-thin boundary layer parameterization
     param_utbl                = false        # enable UTBL
-    param_utbl_const          = 1e-7         # UTBL scaling constant [K-1]
+    param_utbl_const          = 1e-7         # UTBL scaling constant [K-2]
 
     # Hydrostatic EOS (Adams-Williamson)
     adams_williamson_rhos     = 3200.0             # surface density [kg/m^3]; Mercury mantle (SPIDER and Aragog)
@@ -461,7 +461,7 @@ config_version = "3.4"
     # Radiative properties (agni, janus only)
     rayleigh                  = true         # Rayleigh scattering
     cloud_enabled             = false        # water cloud radiative effects
-    cloud_alpha               = 0.0          # condensate retention fraction (0 to 1)
+    cloud_alpha               = 0.0          # read by no module, only 0 (JANUS: janus.cloud_alpha)
     aerosols_enabled          = false        # enable aerosol radiative effects (agni only)
     albedo_pl                 = 0.0          # planetary bond albedo (0 to 1)
     surf_greyalbedo           = 0.1          # grey surface albedo (used when agni.surf_material = "greybody")

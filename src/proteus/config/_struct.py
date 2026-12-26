@@ -455,9 +455,7 @@ class Struct:
         if self.module == 'zalmoxis':
             energetics_eos_key(self.zalmoxis.mantle_eos)
         if self.melting_dir is not None and generates_paleos_tables(self):
-            import logging as _logging
-
-            _logging.getLogger('fwl.' + __name__).warning(
+            logging.getLogger('fwl.' + __name__).warning(
                 'interior_struct.melting_dir=%r is not read: with module = "zalmoxis" and '
                 'the PALEOS mantle EOS %s, the solidus and liquidus are derived from PALEOS.',
                 self.melting_dir,

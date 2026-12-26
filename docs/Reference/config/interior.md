@@ -351,7 +351,7 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `const_properties` | bool | `false` | Enable constant-properties mode: bypass the EOS tables and use the analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for controlled parity tests. |
+| `const_properties` | bool | `false` | Enable constant-properties mode: bypass the EOS tables and use the analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for controlled parity tests. Needs Aragog or SPIDER and planet.temperature_mode = 'isentropic'. |
 | `const_rho` | float | `4000.0` | Constant density \[kg/m3\]. SPIDER and Aragog read it only when const_properties = true. The dummy interior also uses it for its mantle mass when the helpfile row has no M_int or M_core. Must be > 0. |
 | `const_Cp` | float | `1000.0` | Constant heat capacity \[J/kg/K\]. Must be > 0. |
 | `const_alpha` | float | `1e-05` | Constant thermal expansivity \[1/K\]. Must be > 0. |
@@ -604,10 +604,12 @@ Cross-field constraints enforced when the config file loads:
 - Aragog requires constant mixing length for the energy_balance and gradient core conditions.
 - Reject the Aragog solid rheology when another interior module runs.
 - Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions.
+- Reject ``param_utbl`` where no solver reads it.
 - Require top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.
 - Require ``interior_struct.melting_dir`` for Aragog without a PALEOS table set.
 - Advise when a configured melting curve folder is bypassed by the boundary backend.
 - Boundary backend assumes a fixed surface state coupling.
+- Constant properties need Aragog or SPIDER and an isentropic start.
 - Check the mantle EOS that the dummy structure hands to SPIDER or Aragog.
 - Require a PALEOS or temperature-dependent energetics key for SPIDER or Aragog.
 - The low-temperature solid extension is run only with the Aragog interior.
@@ -619,7 +621,7 @@ Cross-field constraints enforced when the config file loads:
 - The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
 - Aragog requires at least one energy transport term to be enabled.
 - Validate Boundary backend's solidus/liquidus ordering.
-- Dummy interior requires the liquidus to sit above the solidus.
+- Dummy interior requires the liquidus above the solidus and warns that it ignores ``heat_radiogenic``.
 - SPIDER requires at least one energy transport term to be enabled.
 - Reject 235U/U + 238U/U above 1 (both mass ratios, kg/kg).
 - Validate Zalmoxis EOS format strings and reject unsupported miscibility options.

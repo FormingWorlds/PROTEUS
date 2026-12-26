@@ -48,8 +48,8 @@ def valid_continua(instance, attribute, value):
 def valid_aerosols_enabled(instance, attribute, value):
     """Aerosol scattering needs AGNI with band-resolved RT.
 
-    Reuses the dummy guard from ``warn_if_dummy``, rejects JANUS, which has
-    no aerosol scattering, and rejects the
+    Reuses the dummy guard from ``warn_if_dummy``, rejects JANUS, which has no aerosol
+    scattering, and rejects the
     AGNI grey-gas combination: grey gas has no spectral bands, so a
     Mie-scattering aerosol library is either silently ignored or
     crashes on the Julia side. The check fires only when aerosols
@@ -75,8 +75,8 @@ def valid_aerosols_enabled(instance, attribute, value):
 
 
 def valid_shared_cloud_alpha(instance, attribute, value):
-    """Refuse a shared ``cloud_alpha`` above 0: only ``janus.cloud_alpha`` is read."""
-    if value > 0:
+    """Refuse a shared ``cloud_alpha`` other than 0: only ``janus.cloud_alpha`` is read."""
+    if isinstance(value, bool) or value != 0:
         raise ValueError(
             f'No module reads atmos_clim.cloud_alpha = {value}. JANUS reads '
             'atmos_clim.janus.cloud_alpha; set that one and remove this one.'
@@ -597,7 +597,7 @@ class AtmosClim:
     surface_k = field(default=2.0, validator=valid_surface_skin)
     aerosols_enabled: bool = field(default=False, validator=valid_aerosols_enabled)
     cloud_enabled: bool = field(default=False, validator=warn_if_dummy)
-    cloud_alpha: float = field(default=0.0, validator=(ge(0), valid_shared_cloud_alpha))
+    cloud_alpha: float = field(default=0.0, validator=valid_shared_cloud_alpha)
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
     rayleigh: bool = field(default=True, validator=valid_rayleigh)

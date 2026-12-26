@@ -312,11 +312,6 @@ def _check_aragog_lid(interior) -> None:
         raise ValueError(
             f'{key} cannot be used with interior_energetics.aragog.core_bc = {aragog.core_bc!r}'
         )
-    if interior.param_utbl:
-        raise ValueError(
-            f'{key} cannot be used with interior_energetics.param_utbl = true: the lid replaces '
-            'the surface flux that the ultra-thin boundary layer acts on'
-        )
     if not interior.kappah_floor > 0.0:
         raise ValueError(
             f'{key} needs interior_energetics.kappah_floor > 0, got {interior.kappah_floor!r}: '
@@ -862,10 +857,8 @@ class Aragog:
 
 
 def valid_interiordummy(instance, attribute, value):
-    """Dummy interior requires the liquidus to sit above the solidus.
-
-    Warns that ``heat_radiogenic = true`` does nothing there.
-    """
+    """Dummy interior requires the liquidus above the solidus and warns that it ignores
+    ``heat_radiogenic``."""
     if instance.module != 'dummy':
         return
     if instance.heat_radiogenic:
@@ -1231,7 +1224,8 @@ class Interior:
     const_properties: bool
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
-        controlled parity tests.
+        controlled parity tests. Needs Aragog or SPIDER and
+        planet.temperature_mode = 'isentropic'.
     rheology_elastic_prf: str
         Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.
     rheology: MushRheology

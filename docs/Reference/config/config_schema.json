@@ -7896,7 +7896,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable constant-properties mode: bypass the EOS tables and use the analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for controlled parity tests.",
+      "description": "Enable constant-properties mode: bypass the EOS tables and use the analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for controlled parity tests. Needs Aragog or SPIDER and planet.temperature_mode = 'isentropic'.",
       "doc_source": "attributes",
       "group_order": 10,
       "group_position": 0,
@@ -10999,12 +10999,7 @@
       "accepts_none": false,
       "default": "0.0",
       "choices": null,
-      "bounds": [
-        {
-          "op": ">=",
-          "value": 0
-        }
-      ],
+      "bounds": null,
       "description": "Read by no module; only 0 is accepted. JANUS reads `atmos_clim.janus.cloud_alpha`.",
       "doc_source": "attributes",
       "group_order": 1,
@@ -14344,6 +14339,17 @@
       "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
     },
     {
+      "validator": "const_properties_need_an_isentropic_start",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "planet.temperature_mode"
+      ],
+      "doc": "Constant properties need Aragog or SPIDER and an isentropic start."
+    },
+    {
       "validator": "dummy_struct_mantle_eos",
       "module": "_config.py",
       "attached_to": [
@@ -14780,7 +14786,6 @@
         "interior_energetics.const_properties",
         "interior_energetics.kappah_floor",
         "interior_energetics.module",
-        "interior_energetics.param_utbl",
         "interior_energetics.surface_bc_mode"
       ],
       "touches": [
@@ -14790,7 +14795,6 @@
         "interior_energetics.const_properties",
         "interior_energetics.kappah_floor",
         "interior_energetics.module",
-        "interior_energetics.param_utbl",
         "interior_energetics.surface_bc_mode"
       ],
       "doc": "Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act."
@@ -14837,6 +14841,21 @@
         "interior_energetics.surface_bc_mode"
       ],
       "doc": "Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions."
+    },
+    {
+      "validator": "_check_param_utbl",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.module",
+        "interior_energetics.param_utbl",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "touches": [
+        "interior_energetics.module",
+        "interior_energetics.param_utbl",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "doc": "Reject ``param_utbl`` where no solver reads it."
     },
     {
       "validator": "_check_top_cell_dt_rel_dT_pair",
@@ -14894,7 +14913,7 @@
         "heat_radiogenic",
         "module"
       ],
-      "doc": "Dummy interior requires the liquidus to sit above the solidus."
+      "doc": "Dummy interior requires the liquidus above the solidus and warns that it ignores ``heat_radiogenic``."
     },
     {
       "validator": "valid_spider",

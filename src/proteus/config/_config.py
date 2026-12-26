@@ -888,6 +888,23 @@ def aragog_needs_melting_curves(instance, attribute, value):
     )
 
 
+def const_properties_need_an_isentropic_start(instance, attribute, value):
+    """Constant properties need Aragog or SPIDER and an isentropic start.
+
+    The other start modes take the initial entropy from the EOS tables, and with constant
+    properties that entropy gives another temperature than the configured one.
+    """
+    module, mode = value.module, instance.planet.temperature_mode
+    if not value.const_properties or (module in ('aragog', 'spider') and mode == 'isentropic'):
+        return
+    raise ValueError(
+        "interior_energetics.const_properties = true needs interior_energetics.module = 'aragog' "
+        f"or 'spider', not {module!r}, and planet.temperature_mode = 'isentropic', not {mode!r}: "
+        'planet.ini_entropy then sets the start temperature '
+        'const_T_ref * exp((ini_entropy - const_S_ref) / const_Cp).'
+    )
+
+
 def dummy_struct_mantle_eos(instance, attribute, value):
     """Check the mantle EOS that the dummy structure hands to SPIDER or Aragog.
 
@@ -1154,6 +1171,7 @@ class Config:
             boundary_melting_dir_advisory,
             energetics_needs_a_thermal_mantle_eos,
             aragog_needs_melting_curves,
+            const_properties_need_an_isentropic_start,
             dummy_struct_mantle_eos,
             nur_rheology_requires_aragog_paleos,
             tides_need_elastic_moduli,

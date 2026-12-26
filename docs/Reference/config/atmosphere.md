@@ -38,7 +38,7 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | `rayleigh` | bool | `true` | Include Rayleigh scattering (AGNI, JANUS only). |
 | `continua` | bool | `true` | Include the continuum absorption of the spectral file in AGNI: collision-induced absorption and the H2O continuum. Leave it on for science runs; off is for tests and comparisons. JANUS always includes it. |
 | `cloud_enabled` | bool | `false` | Enable water cloud radiative effects (AGNI, JANUS only). |
-| `cloud_alpha` | float | `0.0` | Read by no module; only 0 is accepted. JANUS reads `atmos_clim.janus.cloud_alpha`. Must be >= 0. |
+| `cloud_alpha` | float | `0.0` | Read by no module; only 0 is accepted. JANUS reads `atmos_clim.janus.cloud_alpha`. |
 | `aerosols_enabled` | bool | `false` | Enable aerosol radiative effects (AGNI with a spectral file only; refused elsewhere). |
 | `albedo_pl` | float | `0.0` | Planetary bond albedo (0 to 1). Must be >= 0 and <= 1. |
 | `surf_greyalbedo` | float | `0.1` | Grey surface albedo. Must be >= 0 and <= 1. |
