@@ -1493,7 +1493,7 @@ def test_runs_without_scattering_or_with_an_own_file_keep_their_coefficients(
 ):
     """Nothing is filled without Rayleigh scattering, for a grey gas, or for a spectral file
     that the user gives, which AGNI uses as it is."""
-    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, 'none')
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
     ctx.config.atmos_clim.rayleigh = case != 'no_scattering'
     if case != 'no_scattering':
         ctx.config.atmos_clim.agni.spectral_file = (
