@@ -80,7 +80,7 @@ The [reference page](../Reference/api/atmos_clim_gas_shell.md#how-the-flag-is-se
 
 **Question.** What changes in a run?
 
-**Short answer.** Wherever the outgassing step turns a pressure into a gas mass or back, it uses $g/c$ in place of $g$.
+**Short answer.** Wherever the outgassing step turns a pressure into a gas mass or back, it uses $g/c$ in place of $g$. This is the default, `outgas.spherical_mass = true`.
 
 The mass and the pressure are then tied by
 
@@ -104,11 +104,16 @@ A lower pressure also dissolves less gas in the melt. The pressure therefore fal
 
 - Each repeat starts from the state before the outgassing of this row. So the escape from the atmosphere of a frozen mantle and the leak through a closed crust enter the row once, at the last pressure.
 - If the column of a repeat does not converge, the row keeps the last column that did, and the repeats end.
-- A row that is still more than 0.5 % off gets the flag `atm_mass_unsettled`, and the log has a warning.
+- If a repeat puts the flag `atm_extended` on, the flag stays on until the end of the row, and the row takes the flat mass. This holds also when the column at the flat pressure would not need the flag.
+- A row that is still more than 0.5 % off gets the mark `atm_mass_unsettled`, and the log has a warning.
+
+**When 5 repeats are enough.** This depends on how fast $c$ changes with the pressure, $k = \mathrm{d}\ln c / \mathrm{d}\ln p_s$. At a fixed gas mass, a repeat leaves the share $0.23 - 0.77k$ of the difference. For $k = 0$ that is 23 %, and 5 repeats leave less than 0.1 %. When the first column of the row is a factor of 1.4 off, 5 repeats settle the row for $k$ from about -0.25 to 0.85. A smaller difference settles in a wider range.
+
+**What the mark means.** In a row with `atm_mass_unsettled = 1`, the surface pressure and the column belong to 2 different gas masses. The outgassing still conserves every element, with the factor `atm_mass_factor_used`. The ratio of this factor to `atm_mass_factor` gives the size of the difference; for a flagged column, compare it with 1. The next row starts from the factor of the last column, so one marked row does little harm. When many rows in succession have the mark, do not use their surface pressure and temperature.
 
 ### The start of a run
 
-No column exists at the start, so the start loop, which brings the structure and the gas of the planet into balance, uses $c = 1$. Row 0 then finds the factor of its column. When this factor changes the pressure by more than the tolerance of the start loop (`interior_struct.zalmoxis.equilibrate_tol`), the loop runs once more with it. The interior gets its start temperature on the new structure, and PROTEUS solves row 0 again from the start time of the run. So the structure and the melt start under the pressure of the gas that the planet has. A run without the start loop (`interior_struct.zalmoxis.equilibrate_init = false`, or another structure module) does not do this.
+No column exists at the start, so the start loop, which brings the structure and the gas of the planet into balance, uses $c = 1$. Row 0 then finds the factor of its column. When this factor changes the pressure by more than the tolerance of the start loop (`interior_struct.zalmoxis.equilibrate_tol`), the loop runs once more with it. The interior gets its start temperature on the new structure, and PROTEUS solves row 0 again from the start time of the run. So the structure and the melt start under the pressure of the gas that the planet has. When a giant impact falls in row 0, the run keeps its first start, and the log has a warning. A run without the start loop (`interior_struct.zalmoxis.equilibrate_init = false`, or another structure module) does not do this.
 
 ### Partial pressures and oxygen at the start
 
@@ -122,7 +127,7 @@ No column exists at the start, so the start loop, which brings the structure and
 
 **Short answer.** The factor that the outgassing takes is 1 in these cases:
 
-- `outgas.spherical_mass = false`;
+- `outgas.spherical_mass = false` (the default is `true`);
 - `outgas.module = "atmodeller"`: atmodeller has its own flat geometry, so its surface pressure is too high for light and hot gas;
 - `atmos_clim.module` is not `"agni"`: JANUS and the dummy module give no factor;
 - before the first AGNI column;

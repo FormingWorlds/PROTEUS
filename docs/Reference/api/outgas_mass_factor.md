@@ -14,8 +14,9 @@ For how this part works, see [Gas mass of an extended atmosphere](../../Explanat
 A repeat starts when the gas mass of the row is more than 0.4 % off the mass of the shell. A new factor changes the pressure, and the column answers the new pressure: $\ln c$ moves a part of the way back. In runs of 5 planets with 13,000 to 320,000 bar under a flat layer, this part was 9 to 58 % of the change. Each repeat therefore takes only 0.77 of the change of $\ln c$. For any answer between 0 and 60 %, a repeat then leaves at most 23 % of the difference.
 
 - A row makes at most 5 repeats, and 1 more when its last column gets the flag `atm_extended`. The step to the factor 1 of a flagged column is always whole.
+- A flag that goes on in a repeat stays on until the end of the row.
 - A repeat whose column does not converge is dropped: the row and the AGNI atmosphere go back to the last column that converged.
-- `atm_mass_unsettled` is 1 when the row ends more than 0.5 % off.
+- `atm_mass_unsettled` is 1 when the row ends more than 0.5 % off. [When 5 repeats are enough](../../Explanations/gas_mass.md#the-gas-mass-fits-the-column-of-its-own-row) and what the mark means are on the page of the gas mass.
 
 ::: proteus.outgas.mass_factor
     options:

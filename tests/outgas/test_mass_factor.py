@@ -560,6 +560,21 @@ def test_gas_mass_of_a_row_fits_its_own_column(c0, k, used):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'k, settled', [(-0.4, False), (-0.25, True), (0.0, True), (0.85, True), (1.0, False)]
+)
+def test_five_passes_settle_a_row_whose_column_answers_moderately(k, settled):
+    """The first column is a factor of 1.4 off, and ln(c) follows k ln(P). A pass leaves the
+    share 0.23 - 0.77 k of the difference, so 5 passes settle the row from k = -0.25 to 0.85."""
+    planet = _Shell(1.4, k)
+    miss = math.log1p(planet.settle())
+    share = 0.23 - 0.77 * k
+    assert miss == pytest.approx(-math.log(1.4) * share**planet.passes, rel=1e-9)
+    assert planet.row['atm_mass_unsettled'] == float(not settled)
+    assert planet.passes == 5 or settled
+
+
+@pytest.mark.physics_invariant
 def test_row_that_does_not_settle_gets_the_flag(caplog):
     """A column that overreacts to its pressure (k = 1.6, a stand-in beyond any gas here) swings.
     The row stops after 5 passes with the flag and a warning that gives the size."""
