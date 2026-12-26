@@ -648,6 +648,28 @@ def test_skin_step_takes_the_heat_loss_of_the_row_and_the_melt_viscosity(caplog)
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'converged, F_atm, F_layer',
+    [
+        ([1, 1, -1, -1], [2e5, 1e5, 1e5, 3e4], 1e5),
+        ([1, -1, 1], [2e5, 3e4, 5e4], 5e4),
+        ([-1, -1], [2e5, 3e4], 3e4),
+        ([0, 0], [2e5, 3e4], 3e4),
+        (None, [3e4], 3e4),
+    ],
+    ids=['gap', 'converged', 'no-converged-row', 'file-without-the-mark', 'no-row'],
+)
+def test_the_layer_takes_the_heat_loss_of_the_last_converged_solve(converged, F_atm, F_layer):
+    """The committed rows name the converged solves with atm_converged = 1. Without such a row
+    the layer takes the F_atm of the row, as in the first iteration."""
+    row = _hf_row() | {'F_atm': F_atm[-1], 'gravity': 10.0}
+    rows = converged and pd.DataFrame({'atm_converged': converged, 'F_atm': F_atm})
+    update_surface_skin(_convection_config(), row, rows)
+    assert row['boundary_layer_thickness'] == pytest.approx(_thickness(flux=F_layer), rel=1e-12)
+    assert row['F_atm'] == F_atm[-1]
+
+
+@pytest.mark.physics_invariant
 def test_one_setting_sets_the_melt_viscosity_of_the_layer_and_of_aragog():
     """melt_log10visc from 2 to -1 makes the layer 1000^(-1/4) = 0.178 times as thick, and the
     Aragog melt phase of the same config takes the same viscosity."""

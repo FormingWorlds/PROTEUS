@@ -6,6 +6,9 @@ Every module is its dummy version, so the run needs no data. The test follows
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import tomlkit
@@ -13,6 +16,7 @@ from helpers import PROTEUS_ROOT
 from scipy.constants import Stefan_Boltzmann
 
 from proteus import Proteus
+from proteus.atmos_clim import dummy
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
@@ -70,3 +74,44 @@ def test_the_layer_of_each_row_follows_the_heat_loss_of_the_row_before(tmp_path)
     np.testing.assert_allclose(np.delete(skin, last), np.delete(F, last), rtol=1e-5)
     assert d[-1] > d[1] and F[-1] < F[1]
     assert np.all(d < 0.01) and np.all(rows['T_surf'] < rows['T_magma'])
+
+
+@pytest.mark.physics_invariant
+def test_a_rejected_atmosphere_does_not_set_the_layer_live_and_after_a_resume(
+    tmp_path, monkeypatch
+):
+    """Solves 1 and 2 are rejected before any solve converges, and solves 7 to 13 later on, each
+    with 0.2 of its flux. The layer of every row follows the F_atm of the last converged row, or
+    without one that of the row before. The run stops after solve 11, in the middle of the gap, in
+    a row that kept its own flux. The resumed run gives the layer of the run without a stop."""
+    solves = []
+
+    def solve(dirs, config, hf_row):
+        out = dummy.RunDummyAtm(dirs, config, hf_row)
+        solves.append(len(solves) + 1)
+        rejected = solves[-1] <= 2 or 7 <= solves[-1] <= 13
+        return out | {'F_atm': 0.2 * out['F_atm'], 'agni_converged': False} if rejected else out
+
+    solver = SimpleNamespace(RunDummyAtm=solve)
+    monkeypatch.setitem(sys.modules, 'proteus.atmos_clim.dummy', solver)
+    whole = _leg(tmp_path / 'whole', 20, resume=False)
+    solves.clear()
+    first = _leg(tmp_path / 'run', 11, resume=False)
+    rows = _leg(tmp_path / 'run', 20, resume=True)
+    assert len(first) >= 11 and len(rows) == len(whole) == len(solves) >= 20
+
+    ok = rows['atm_converged'].to_numpy() == 1.0
+    assert ok.tolist() == [not (n <= 2 or 7 <= n <= 13) for n in range(1, len(rows) + 1)]
+    F = rows['F_atm'].to_numpy()
+    assert rows['atm_fluxes_carried'].tolist()[6:13] == [1.0] * 3 + [0.0] * 4
+    F_layer = [Stefan_Boltzmann * 4000.0**4]
+    for i in range(1, len(rows)):
+        converged = np.flatnonzero(ok[:i])
+        F_layer.append(F[converged[-1]] if converged.size else F[i - 1])
+    scale = 0.1 * CONDUCTIVITY**2 / (0.089**3 * 2400.0**2 * 2400.0 * 7e-5)
+    expected = (scale / (rows['gravity'].to_numpy() * np.array(F_layer))) ** 0.25  # m
+    d = rows['boundary_layer_thickness'].to_numpy()
+    np.testing.assert_allclose(d, expected, rtol=1e-9)
+    np.testing.assert_allclose(d, whole['boundary_layer_thickness'], rtol=1e-9)
+    # The flux of the row before gives a layer 1.4 times as thick after a row with its own flux
+    assert np.max((F_layer[1:] / F[:-1]) ** 0.25) > 1.4
