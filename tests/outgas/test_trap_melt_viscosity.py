@@ -56,18 +56,20 @@ def _layer_steps(config, **cells) -> dict:
 
 @pytest.mark.physics_invariant
 def test_the_front_drains_with_the_harmonic_mean_of_the_law():
-    """Cells 0 to 5 of the front are at 2500 K and 60 GPa and the others at 2500 K and 25 GPa, so
+    """Cells 0 to 5 of the front are at 2300 K and 60 GPa and the others at 2500 K and 25 GPa, so
     the inverse viscosity integrates to 5.5 spacings at 1/eta of the first state, 1 spacing at
     the mean of both, and 4.93 spacings at 1/eta of the second. The percolation time goes with
     the viscosity, so against the constant of 100 Pa s it is the harmonic mean / 100. The
     arithmetic mean, and the viscosity at a pressure of 0 or in bar, are out."""
     pressure = np.full(_N_BASIC - 1, 25e9)
     pressure[:6] = 60e9
-    stiff, thin = _viscosity(2500.0, np.array([60e9, 25e9]))
+    temperatures = np.full(_N_BASIC - 1, 2500.0)
+    temperatures[:6] = 2300.0
+    stiff, thin = _viscosity(np.array([2300.0, 2500.0]), np.array([60e9, 25e9]))
     top = 0.2 * 40.0 / 0.7
     mean = top / (5.5 / stiff + 0.5 * (1.0 / stiff + 1.0 / thin) + (top - 6.5) / thin)
     constant = _front_step(_drainage_config())
-    law = _front_step(_law(_drainage_config()), pres=pressure)
+    law = _front_step(_law(_drainage_config()), pres=pressure, temp_melt=temperatures)
     assert law.guard_reason == constant.guard_reason == ''
     assert law.tau_d / constant.tau_d == pytest.approx(mean / 100.0, rel=1e-9)
     assert stiff > 2.0 * thin and abs(0.5 * (stiff + thin) / mean - 1.0) > 0.1
@@ -76,21 +78,24 @@ def test_the_front_drains_with_the_harmonic_mean_of_the_law():
 
 
 @pytest.mark.physics_invariant
-def test_each_mush_node_drains_with_the_law_at_its_own_state():
-    """The mush is nodes 6 and 7, one at 2100 K and one at 2500 K, both at 135 GPa. The percolation
+@pytest.mark.parametrize('hot_pressure', [135e9, 100e9])
+def test_each_mush_node_drains_with_the_law_at_its_own_state(hot_pressure):
+    """The mush is nodes 6 and 7, one at 2100 K and one at 2500 K, at 135 GPa or less. The percolation
     time of the layer follows its top node, 7: it is within 5 % of the time with the constant that
-    this node has, and that of the other differs 32 times. The water that the mush keeps lies
+    this node has, and that of the other differs by a factor above 20. The water that the mush keeps lies
     between the 2 constants, and it changes when the nodes exchange their temperatures; 1 mean
     viscosity for the layer gives the same water both ways."""
-    cells, pres = np.full(_N, 2500.0), np.full(_N, 135e9)
-    cells[7] = 2100.0
+    cells, pres = np.full(_N, 2500.0), np.full(_N, hot_pressure)
+    cells[7], pres[7] = 2100.0, 135e9
     swapped = cells.copy()
     swapped[6:] = cells[6:][::-1]
-    cold_top = _layer_steps(_law(_config()), temp=cells, pres=pres)
-    hot_top = _layer_steps(_law(_config()), temp=swapped, pres=pres)
+    swapped_p = pres.copy()
+    swapped_p[6:] = pres[6:][::-1]
+    cold_top = _layer_steps(_law(_config()), temp_melt=cells, pres=pres)
+    hot_top = _layer_steps(_law(_config()), temp_melt=swapped, pres=swapped_p)
     stiff, thin = (
         _layer_steps(_config(melt_log10visc=np.log10(v)))
-        for v in _viscosity(np.array([2100.0, 2500.0]), 135e9)
+        for v in _viscosity(np.array([2100.0, 2500.0]), np.array([135e9, hot_pressure]))
     )
     assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.05)
     assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.05)

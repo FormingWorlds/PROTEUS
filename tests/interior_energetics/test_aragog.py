@@ -4619,7 +4619,13 @@ def test_stored_profiles_carry_the_basic_node_drainage_fields():
         g_b=np.linspace(11.0, 9.8, n),
     )
     interior = SimpleNamespace()
+    phase = np.linspace(2400.0, 2600.0, n - 1)
+    AragogRunner._store_profiles(interior, out, phase)
+    phase[:] = 0.0
+    np.testing.assert_array_equal(interior.temp_melt, np.linspace(2400.0, 2600.0, n - 1))
+    np.testing.assert_array_equal(interior.temp, out.T_stag)
     AragogRunner._store_profiles(interior, out)
+    assert interior.temp_melt is None
     np.testing.assert_allclose(interior.phi_b, out.phi_basic, rtol=0.0)
     np.testing.assert_allclose(interior.rho_b, out.rho_basic, rtol=0.0)
     for name in ('rho_solid_b', 'rho_melt_b', 'g_b'):

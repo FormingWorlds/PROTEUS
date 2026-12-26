@@ -254,6 +254,22 @@ def test_the_percolation_speed_takes_one_viscosity_per_node():
                 darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, viscosity, buoyancy='mixture')
 
 
+@pytest.mark.parametrize('bad', [np.ones((3, 1)), np.ones(2), np.array([])])
+def test_darcy_speed_pairs_a_viscosity_with_each_node(bad):
+    """A column times a row would produce a grid of speeds for one column of nodes."""
+    phi = np.array([0.1, 0.3, 0.4])
+    eta = [0.02, 0.1, 100.0]
+
+    def speed(porosity, viscosity):
+        """Percolation speed [m/s] for the specified porosity and viscosity [Pa s]."""
+        return darcy_velocity(porosity, 1e-3, 400.0, 9.8, viscosity, buoyancy='mixture')
+
+    np.testing.assert_allclose(speed(phi, eta), [speed(p, v) for p, v in zip(phi, eta)])
+    np.testing.assert_allclose(speed(0.3, eta), [speed(0.3, v) for v in eta])
+    with pytest.raises(ValueError, match='node'):
+        speed(phi, bad)
+
+
 def test_a_buoyancy_that_names_no_mode_is_refused():
     """Every value but the strings 'mixture' and 'solid' is refused by the velocity and by the
     drainage integral, so a wrong type cannot select a law by truthiness."""

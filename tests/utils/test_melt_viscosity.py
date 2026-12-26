@@ -146,3 +146,17 @@ def test_an_empty_profile_does_not_hide_an_invalid_state():
         melt_viscosity(config, np.nan, np.empty(0))
     with pytest.raises(RuntimeError, match='no viscosity'):
         mean_melt_viscosity(config, np.array([0.0]), np.zeros(1), np.zeros(1))
+
+
+@pytest.mark.parametrize('log_eta', [-400.0, 400.0, np.nan])
+def test_the_law_must_return_a_finite_positive_viscosity(monkeypatch, log_eta):
+    """An invalid log viscosity in a single cell must stop the calculation."""
+    from aragog.rheology_melt import MELT_VISCOSITY_LAWS
+
+    def invalid(temperature, pressure):
+        """Return log10 of a viscosity [Pa s] for each cell."""
+        return np.array([0.0, log_eta])
+
+    monkeypatch.setitem(MELT_VISCOSITY_LAWS, 'mgsio3', invalid)
+    with np.errstate(over='ignore'), pytest.raises(RuntimeError, match='no viscosity'):
+        melt_viscosity(_config('mgsio3'), np.full(2, 2000.0), np.zeros(2))
