@@ -18,6 +18,7 @@ import pytest
 torch = pytest.importorskip('torch')
 pytest.importorskip('botorch')
 pytest.importorskip('gpytorch')
+pytest.importorskip('hypothesis')
 
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
