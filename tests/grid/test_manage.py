@@ -3019,6 +3019,28 @@ def _leaf_rules(section):
                     yield rule.__name__
 
 
+def test_grid_detects_a_rule_inside_an_optional_validator():
+    """A rule on a second field needs its own case even if another field uses it."""
+    from proteus.config._params import max_bigger_than_min
+
+    @attrs.define
+    class Limits:
+        """Two upper bounds that share one lower bound."""
+
+        minimum: int = 0
+        high: int = attrs.field(default=1, validator=max_bigger_than_min)
+        cap: int | None = attrs.field(
+            default=None,
+            validator=attrs.validators.optional(
+                attrs.validators.and_(attrs.validators.gt(0), max_bigger_than_min)
+            ),
+        )
+
+    rules = set(_leaf_rules(Limits()))
+    assert ('max_bigger_than_min', 'high') in rules
+    assert ('max_bigger_than_min', 'cap') in rules
+
+
 def test_grid_pairs_cover_cross_field_validators():
     """A new leaf validator that reads its section needs a pair in both orders."""
     rules = set(_leaf_rules(gm.Config()))
@@ -3077,6 +3099,7 @@ def test_invalid_grid_value_names_case_and_restores_validation(
     grid.flat = [{'params.out.plot_fmt': 'pdf'}, {'params.out.plot_fmt': 'pdf', key: value}]
     with pytest.raises(ValueError, match='Grid case 1') as error:
         grid.write_config_files()
+    assert key in str(error.value).partition('): ')[2]
     assert f'{key} = {value!r}' in str(error.value)
     assert 'params.out.plot_fmt' in str(error.value)
     assert not attrs.validators.get_disabled()
