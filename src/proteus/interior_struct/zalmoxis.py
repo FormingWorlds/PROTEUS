@@ -1284,7 +1284,10 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
     held fO2, rock vapour) is not kept, so the core base keeps it while the structure target
     leaves out its volatile part. The dissolved mass is ``<e>_kg_total -
     <e>_kg_atm`` over the elements that ``update_planet_mass`` sums into ``M_ele``, not
-    below 0, and 0 with ``dry_mantle``. Element columns absent from the row count as 0.
+    below 0, less the O that S and N of the melt freed from the silicate
+    (``O_kg_from_silicate``), so nitride alone makes it negative; it is 0 with ``dry_mantle``.
+    A dry structure is the rock with that O, which is taken off the volatiles instead.
+    Element columns absent from the row count as 0.
     """
     from proteus.interior_struct.common import volatile_mass_change
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
@@ -1307,8 +1310,12 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
             M_kept += mass
         if not dry_mantle and e in summed:
             M_dissolved += total - atm
+    given = float(hf_row.get('O_kg_from_silicate', 0.0))
+    if dry_mantle:
+        kept_given = given if 'O' in kept else 0.0
+        return total_planet_mass, M_volatiles - given, M_kept - kept_given, 0.0
     # With no melt left, the outgassing solve can put an atmosphere a round-off above its total.
-    return total_planet_mass, M_volatiles, M_kept, max(M_dissolved, 0.0)
+    return total_planet_mass, M_volatiles, M_kept, max(M_dissolved, 0.0) - given
 
 
 def restore_dissolved_target(config: Config, hf_all) -> None:
@@ -1323,10 +1330,10 @@ def restore_dissolved_target(config: Config, hf_all) -> None:
     if struct.module != 'zalmoxis' or struct.zalmoxis.dry_mantle or len(hf_all) == 0:
         return
     row = hf_all.iloc[-1].to_dict()
-    if float(row.get('M_dissolved_target') or 0.0) > 0.0:
+    if float(row.get('M_dissolved_target') or 0.0) != 0.0:
         return
     dissolved = _structure_target_masses(config, row)[3]
-    if dissolved <= 0.0:
+    if dissolved == 0.0:
         return
     hf_all.loc[hf_all.index[-1], 'M_dissolved_target'] = dissolved
     log.warning(

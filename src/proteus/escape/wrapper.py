@@ -113,6 +113,7 @@ def escapable_mass(
 def readable_total(hf_row: dict) -> float:
     """Return the summed whole-planet inventory over the readable elements [kg].
 
+    The O that the silicate gave to the volatiles is left out: the rock mass holds it.
     An element an upstream failure left unreadable is skipped rather than
     carried into the sum, where it would make every later difference unreadable
     too and stop the accounting for elements that are perfectly fine.
@@ -132,7 +133,8 @@ def readable_total(hf_row: dict) -> float:
         mass = float(hf_row.get(f'{e}_kg_total', 0.0))
         if np.isfinite(mass):
             total += mass
-    return total
+    given = float(hf_row.get('O_kg_from_silicate', 0.0))
+    return total - given if np.isfinite(given) else total
 
 
 def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -> float:
@@ -419,6 +421,7 @@ def run_escape(
         # O_kg_total, escape/common.py now produces esc_rate_O, so esc_kg_cum
         # implicitly carries the O contribution).
         m_vol_baseline = sum(float(hf_row.get(f'{e}_kg_total', 0.0)) for e in element_list)
+        m_vol_baseline -= float(hf_row.get('O_kg_from_silicate', 0.0))  # as readable_total
         hf_row['M_vol_initial'] = m_vol_baseline
         # Reset the escape and desiccation ledgers alongside the baseline so the
         # ratio (lost vs escaped) starts from a consistent zero.
@@ -931,6 +934,7 @@ def calc_new_elements(
     """
     # Imported here: proteus.outgas imports this module at load.
     from proteus.outgas.common import o_is_trace_constraint, o_trace_others
+    from proteus.outgas.melt_oxygen import melt_silicate_oxygen
     from proteus.outgas.trapping import unreachable_mass
 
     # which reservoir?
@@ -997,6 +1001,8 @@ def calc_new_elements(
         exempt = e in noble_gases
         if e == 'O' and o_is_trace_constraint(config):
             exempt = o_trace_others(seen_by_solve(hf_row, config, tgt), min_thresh)
+        elif e == 'O':  # the melt refills the gas with O while S and N leave it
+            exempt = melt_silicate_oxygen(hf_row) > min_thresh
         # A volatile whose reachable mass falls below min_thresh is depleted, as
         # check_desiccation reads it, and goes to its unreachable mass.
         escaped_to = max(locked, new_total)

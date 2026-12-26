@@ -170,6 +170,16 @@ def set_element_ratios(hf_row: dict) -> None:
                 hf_row[key] = hf_row[f'{e2}_kg_atm'] / hf_row[f'{e1}_kg_atm']
 
 
+# Content of the melt against its limits, from the last CALLIOPE solve
+MELT_CONTENT_KEYS = (
+    'S_ppmw_melt',
+    'S_ppmw_limit',
+    'N_ppmw_melt',
+    'N_ppmw_limit',
+    'melt_overfull',
+)
+
+
 def expected_keys():
     """Helpfile keys that an outgassing module writes on every call.
 
@@ -190,6 +200,9 @@ def expected_keys():
         'fO2_shift_uncertainty',
         'O_res',
         'H2_miscible',
+        'O_kg_from_silicate',
+        'N_kg_nitride',
+        *MELT_CONTENT_KEYS,
     ]
 
     # reservoirs
