@@ -1938,14 +1938,9 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         calc_target_elemental_inventories(dirs, config, hf_row)
         run_outgassing(dirs, config, hf_row, initial=True)
 
-        # 2. Re-compute structure with updated composition (volatile_profile is
-        #    built inside zalmoxis_solver from hf_row). When the super-liquidus
-        #    adiabat is available, the structure is solved against it with a
-        #    mass-anchor guard and rollback; on failure the iteration degrades
-        #    to the linear-guess solve so init never aborts where the linear
-        #    path would have converged. The accretion start solves for its
-        #    isentrope with the new composition and stops the run on a failure.
-        #    SPIDER and all other modes take the linear-guess solve unchanged.
+        # 2. Structure with the new composition: the accretion start stops on a failed
+        #    solve; a failed super-liquidus adiabat falls back to the linear guess,
+        #    which all other modes take.
         if config.planet.temperature_mode == 'accretion':
             spider_mesh_file = solve_accretion_start(
                 config, dirs['spider_eos_dir'], outdir, hf_row, num_spider_nodes

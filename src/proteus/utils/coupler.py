@@ -1787,16 +1787,9 @@ def ExtendHelpfile(current_hf: pd.DataFrame, new_row: dict):
     _populate_energy_residual(current_hf, new_row)
     _populate_core_residual(current_hf, new_row)
 
-    # Validate keys. We guard in both directions:
-    # - Missing keys (schema expects but new_row lacks) are a real bug (a
-    #   module forgot to set a value) and must raise.
-    # - Unknown keys (new_row has but schema doesn't) are silently dropped
-    #   by `columns=GetHelpfileKeys()` in the DataFrame construction, which
-    #   means resume would lose those values. We WARN here rather than raise
-    #   so a module that writes an extra key does not break runs.
-    # Private (underscore-prefixed) keys are intentionally transient and
-    # are excluded from both checks.
-
+    # A schema key without a value is a bug in a module and raises. A key outside of the
+    # schema would not reach the CSV: it warns, and a private key (leading underscore)
+    # is left out of both checks.
     schema = set(GetHelpfileKeys())
 
     row_keys = {k for k in new_row.keys() if not k.startswith('_')}
