@@ -237,6 +237,33 @@ def test_setup_solver_zalmoxis_wolfbower_temp(tmp_path, mantle_eos):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('start, expected', [(1897.0, 1897.0), (0.0, 3500.0)])
+def test_the_initial_profile_of_aragog_starts_at_the_start_temperature(
+    tmp_path, start, expected
+):
+    """The surface of the initial profile takes the accretion start of the row, else tsurf_init."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = _make_aragog_config(struct_module='spider')
+    config.planet.tsurf_init = 3500.0
+    hf_row = dict.fromkeys(('T_magma', 'T_eqm', 'F_atm'), 300.0)
+    hf_row.update(R_int=6.371e6, gravity=9.81, T_surface_initial=start)
+    (tmp_path / 'spider_eos').mkdir()
+    interior_o = MagicMock(tides=np.zeros(20), _spider_eos_dir=str(tmp_path / 'spider_eos'))
+    _seed_lookup_tables(tmp_path)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters'),
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos', return_value=_EOS),
+        patch('proteus.interior_energetics.aragog._InitialConditionParameters') as profile,
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+    profile.assert_called_once()
+    assert profile.call_args.kwargs['surface_temperature'] == pytest.approx(expected)
+
+
+@pytest.mark.unit
 def test_setup_solver_eos_fallback(tmp_path):
     """setup_solver reads the lookup tables from the versioned dataset directory."""
     from proteus.interior_energetics.aragog import AragogRunner

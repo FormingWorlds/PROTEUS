@@ -476,6 +476,38 @@ def test_aragog_verify_runs_and_overrides_on_warn(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('start, expected', [(1897.0, 1897.0), (0.0, 2500.0)])
+def test_the_aragog_cross_check_takes_the_start_temperature(tmp_path, start, expected):
+    """The independent adiabat starts at the accretion start of the row, else at tsurf_init."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = MagicMock()
+    config.interior_struct.module = 'zalmoxis'
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    config.planet.temperature_mode, config.planet.tsurf_init = 'accretion', 2500.0
+    P = np.array([1e5, 5e10, 1.35e11])
+    interior_o = MagicMock()
+    interior_o.aragog_solver = _make_mock_entropy_solver(P, np.full(3, expected / 0.4))
+    zalmoxis = 'proteus.interior_struct.zalmoxis.'
+    registry = {
+        'PALEOS:MgSiO3': {'eos_file': '/fake/paleos.dat'},
+        'PALEOS-2phase:MgSiO3': _FAKE_PAIR,
+    }
+    result = {'P': P, 'T': np.full(3, expected), 'S_target': expected / 0.4}
+    with (
+        patch('zalmoxis.eos_export.compute_entropy_adiabat', return_value=result) as adiabat,
+        patch(zalmoxis + 'load_zalmoxis_material_dictionaries', return_value=registry),
+        patch(zalmoxis + 'load_zalmoxis_solidus_liquidus_functions', return_value=None),
+        patch('os.path.isfile', return_value=True),
+    ):
+        AragogRunner._verify_entropy_ic(
+            config, interior_o, str(tmp_path), {'T_surface_initial': start}
+        )
+    adiabat.assert_called_once()
+    assert adiabat.call_args.kwargs['T_surface'] == pytest.approx(expected)
+
+
+@pytest.mark.unit
 def test_aragog_verify_logs_on_large_mismatch_but_does_not_raise(tmp_path, caplog):
     """
     A 10 % discrepancy is logged as a debug note about table boundary

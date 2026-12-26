@@ -35,10 +35,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 ROOT = Path(__file__).parents[2]
 CMF = 0.32
 C_FE, C_SOL, C_LIQ = 800.0, 1200.0, 1700.0  # heat capacities [J/kg/K]
-T_MELT, L_ROCK = (
-    1831.013,
-    7.0e5,
-)  # liquidus of the run at 1 bar [K], heat of melting there [J/kg]
+T_MELT = 1831.013  # liquidus of the run at 1 bar [K]
+L_ROCK = 7.0e5  # heat of melting at the liquidus [J/kg]
 K_AD = 0.065  # d ln T / d ln P of the toy isentrope
 S_END = 4200.0  # last entropy of the toy tables [J/kg/K], 4933 K at 1 bar
 P_TABLE = 1.0e12
@@ -69,11 +67,11 @@ def tables(tmp_path_factory):
     )
 
 
-def _enthalpy(T, solidus=0.8 * T_MELT, liquidus=T_MELT):
+def _enthalpy(T, solidus=0.8 * T_MELT, liquidus=T_MELT, cmf=CMF):
     """Closed form of the enthalpy of the toy planet at 1 bar [J/kg]."""
     solid, liquid = C_SOL * T, C_LIQ * (T - T_MELT) + C_SOL * T_MELT + L_ROCK
     melt = np.clip((T - solidus) / (liquidus - solidus), 0.0, 1.0)
-    return CMF * C_FE * T + (1 - CMF) * ((1 - melt) * solid + melt * liquid)
+    return cmf * C_FE * T + (1 - cmf) * ((1 - melt) * solid + melt * liquid)
 
 
 class ToyEOS:
@@ -102,6 +100,7 @@ class ToyPlanet:
 
     def __init__(self):
         self.calls, self.fail_from, self.drift, self.mass_miss = [], np.inf, 0.0, 0.0
+        self.node_error = 0.0
 
     def __call__(self, config, outdir, hf_row, num_spider_nodes=0, **kwargs):
         self.calls.append(dict(kwargs, T_start=hf_row.get('T_surface_initial')))
@@ -116,6 +115,7 @@ class ToyPlanet:
         P_cmb = 1.4e11 * (6.4e6 / R) ** 4 * target['planet_mass'] / M_earth
         P = np.linspace(P_cmb, 1e5, 40)
         T = np.interp(r, *r_T)
+        T[20] += self.node_error
         path = Path(outdir) / 'data' / 'zalmoxis_output.dat'
         np.savetxt(path, np.c_[r, P, np.full(40, 4e3), np.full(40, 9.8), T])
         mass = target['planet_mass']
@@ -182,10 +182,10 @@ def _start(world, **kwargs):
     return world.row
 
 
-def _kept(mass, f_a=0.04, f_d=0.50):
+def _kept(mass, f_a=0.04, f_d=0.50, cmf=CMF):
     from zalmoxis.energetics import retained_heat
 
-    return sum(retained_heat(mass, CMF, f_a, f_d))
+    return sum(retained_heat(mass, cmf, f_a, f_d))
 
 
 @pytest.mark.physics_invariant
@@ -221,6 +221,7 @@ def test_each_start_closes_the_heat_or_names_the_end_of_the_tables(tables, confi
         f_d=st.floats(0.0, 1.0),
     )
     @example(mass=1.0, T_eqm=280.0, f_a=0.0, f_d=0.0)
+    @example(mass=1.0, T_eqm=40.0, f_a=0.0, f_d=0.0)
     @example(mass=10.0, T_eqm=2500.0, f_a=0.2, f_d=1.0)
     def check(mass, T_eqm, f_a, f_d):
         config = copy.deepcopy(config_file)
@@ -251,6 +252,8 @@ def test_each_start_closes_the_heat_or_names_the_end_of_the_tables(tables, confi
                     kept, rel=2e-4, abs=20.0
                 )
                 assert T_surf >= T_low * (1 - 1e-12) and row['DeltaT_accretion'] >= 0.0
+                warming = row['DeltaT_accretion'] + row['DeltaT_differentiation']
+                assert T_low + warming == pytest.approx(T_surf, rel=1e-12)
 
     check()
 
@@ -290,10 +293,10 @@ def test_the_start_does_not_depend_on_tsurf_init(world, module):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('mzf', [0.8, 1.0], ids=['interval', 'one_temperature'])
+@pytest.mark.parametrize('mzf', [0.8, 0.95], ids=['default', 'narrow'])
 def test_the_start_follows_the_melting_curve_of_the_run(world, monkeypatch, mzf):
     """At 0.6 Earth masses the start is partly molten. A liquidus 300 K lower melts more rock with
-    the same heat, so the start is colder, also for rock that melts at 1 temperature."""
+    the same heat, so the start is colder, also with a narrow melting interval."""
     world.config.planet.mass_tot = 0.6
     world.config.interior_struct.zalmoxis.mushy_zone_factor = mzf
     paleos = _start(world)['T_surface_initial']
@@ -306,10 +309,9 @@ def test_the_start_follows_the_melting_curve_of_the_run(world, monkeypatch, mzf)
     second = _start(world)['T_surface_initial']
     assert paleos - second > 50.0
     for start, end in ((paleos, T_MELT), (second, liquidus)):
-        # At 1 melting temperature the enthalpy steps: the heat lies between both sides of it
-        heat = _enthalpy(np.array([start - 0.01, start + 0.01]), mzf * end - 1e-5, end)
+        assert start > mzf * end
         kept = _kept(0.6 * M_earth) + _enthalpy(280.0)
-        assert heat[0] * (1 - 1e-4) < kept < heat[1] * (1 + 1e-4)
+        assert _enthalpy(start, mzf * end, end) == pytest.approx(kept, rel=1e-4)
 
 
 def test_a_planet_too_large_for_the_tables_stops_before_its_structure_is_solved(world):
@@ -331,12 +333,28 @@ def test_a_failed_solve_on_the_isentrope_stops_the_run(world):
     assert len(world.planet.calls) == 3
 
 
-def test_a_start_that_does_not_converge_stops_the_run(world):
-    """A structure that grows with every solve never meets the isentrope of its pressures."""
-    world.planet.drift = 200.0
-    with pytest.raises(RuntimeError, match='K off the isentrope after 15 solves, limit 1.0 K'):
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'fault, value, miss',
+    [('drift', 200.0, r'[\d.]+'), ('node_error', 1.5, '1.5'), ('node_error', np.nan, 'nan')],
+    ids=['drift', 'one_node', 'nan'],
+)
+def test_a_start_that_does_not_converge_stops_the_run(world, fault, value, miss):
+    """A structure that grows with every solve never meets the isentrope of its pressures, and 1
+    node off the isentrope or without a temperature is enough to refuse a structure."""
+    setattr(world.planet, fault, value)
+    with pytest.raises(RuntimeError, match=f'is {miss} K off the isentrope after 15 solves'):
         _start(world)
     assert len(world.planet.calls) == 1 + accretion_start.MAX_STRUCTURE_SOLVES
+
+
+@pytest.mark.physics_invariant
+def test_the_solves_of_the_start_end_with_the_check_of_its_invariants(world):
+    """A structure 3e-6 off its mass passes every solve, and the check at the end refuses it."""
+    world.planet.mass_miss = 3e-6
+    with pytest.raises(RuntimeError, match='misses its target mass by 3.00e-06, limit 1e-06'):
+        _start(world)
+    assert len(world.planet.calls) > 2 and world.row['DeltaT_adiabat'] == 0.0
 
 
 @pytest.mark.physics_invariant
@@ -400,11 +418,11 @@ def test_the_equilibration_loop_solves_the_start_of_each_composition(world):
         wmod.equilibrate_initial_state(world.dirs, world.config, world.row, world.outdir)
     row = world.row
     assert row['M_int'] < 0.96 * M_earth
-    heat = _enthalpy(row['T_surface_initial']) - _enthalpy(280.0)
     share = row['M_core'] / row['M_int']
-    assert share == pytest.approx(CMF, rel=0.06)
+    ends = np.array([280.0, row['T_surface_initial']])
+    heat = np.diff(_enthalpy(ends, cmf=share))[0]
     assert row['T_surface_initial'] < dry - 20.0
-    assert heat == pytest.approx(_kept(row['M_int']), rel=0.02)
+    assert heat == pytest.approx(_kept(row['M_int'], cmf=share), rel=1e-4)
     assert 'temperature_function' in world.planet.calls[-1]
 
 
@@ -429,14 +447,24 @@ def test_the_structure_after_an_impact_keeps_the_start_temperature(world):
     assert anchor[1] == before['T_surface_initial'] != world.config.planet.tsurf_init
 
 
-def test_the_start_entropy_needs_the_tables_of_the_energetics(world, monkeypatch):
+def test_the_start_entropy_needs_the_tables_of_the_energetics(config_file, tmp_path):
     """Without a table directory there is no fallback entropy: the run stops."""
-    from proteus.interior_energetics import common
+    row = {'T_surface_initial': 2000.0}
+    for folder in (None, str(tmp_path / 'none')):
+        with pytest.raises(FileNotFoundError, match='table directory not found'):
+            compute_initial_entropy(config_file, row, spider_eos_dir=folder)
 
-    monkeypatch.undo()
-    with pytest.raises(FileNotFoundError, match='table directory not found'):
-        compute_initial_entropy(world.config, {'T_surface_initial': 2000.0})
-    assert callable(common._load_entropy_eos)
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('start', [0.0, np.nan, -5.0])
+def test_a_row_without_a_start_temperature_gives_no_entropy(world, start):
+    """The tables would give the entropy of their coldest rock, near 100 K, for such a row."""
+    world.row['T_surface_initial'] = start
+    with pytest.raises(InitialConditionError, match='T_surface_initial'):
+        compute_initial_entropy(world.config, world.row, spider_eos_dir='tables')
+    world.row['T_surface_initial'] = 1900.0
+    entropy = compute_initial_entropy(world.config, world.row, spider_eos_dir='tables')
+    assert world.eos.temperature_scalar(1e5, entropy) == pytest.approx(1900.0)
 
 
 @pytest.mark.parametrize('start, expected', [(1900.0, 1900.0), (0.0, 3200.0), (None, 3200.0)])

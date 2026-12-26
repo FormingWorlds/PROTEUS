@@ -8067,25 +8067,17 @@ def test_remelt_never_cools_a_hotter_scalar_mantle(caplog, module):
 @pytest.mark.parametrize('module', ['dummy', 'boundary'])
 def test_remelt_returns_a_scalar_mantle_to_the_start_temperature_of_the_run(module):
     """A run whose start temperature is computed re-melts to it, not to tsurf_init."""
-    hf_row = dict(_remelt_hf_row(T_magma=1800.0), T_surface_initial=3200.0)
-
-    remelt_mantle(
-        {'output': '/tmp/unused'},
-        _remelt_config(module, tsurf_init=4000.0),
-        hf_row,
-        SimpleNamespace(impact_reset=False),
-    )
-
-    assert hf_row['T_magma'] == pytest.approx(3200.0, rel=1e-12)
-    # A run without a computed start keeps the configured temperature
-    hf_row = dict(_remelt_hf_row(T_magma=1800.0), T_surface_initial=0.0)
-    remelt_mantle(
-        {'output': '/tmp/unused'},
-        _remelt_config(module, tsurf_init=4000.0),
-        hf_row,
-        SimpleNamespace(impact_reset=False),
-    )
-    assert hf_row['T_magma'] == pytest.approx(4000.0, rel=1e-12)
+    # A run without a computed start (0 K) keeps the configured temperature
+    for start, expected in ((3200.0, 3200.0), (0.0, 4000.0)):
+        hf_row = dict(_remelt_hf_row(T_magma=1800.0), T_surface_initial=start)
+        remelt_mantle(
+            {'output': '/tmp/unused'},
+            _remelt_config(module, tsurf_init=4000.0),
+            hf_row,
+            SimpleNamespace(impact_reset=False),
+        )
+        assert hf_row['T_magma'] == pytest.approx(expected, rel=1e-12)
+        assert hf_row['T_surface_initial'] == pytest.approx(start)  # the re-melt keeps it
 
 
 @pytest.mark.unit

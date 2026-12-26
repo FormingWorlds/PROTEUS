@@ -2,7 +2,7 @@
 
 Covers the initial entropy gradient rules: ini_dsdr must be finite in every
 temperature mode, and a liquidus_super initial condition takes no positive
-gradient.
+gradient. The retained shares of the accretion start lie between 0 and 1.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -62,6 +62,26 @@ def test_non_finite_ini_dsdr_is_rejected_in_every_mode(mode, dsdr):
     with pytest.raises(ValueError, match='is not finite') as exc:
         Planet(temperature_mode=mode, ini_dsdr=dsdr)
     assert 'planet.ini_dsdr' in str(exc.value)
+
+
+@pytest.mark.parametrize('name', ['f_accretion', 'f_differentiation'])
+@settings(deadline=None)
+@given(share=st.floats())
+def test_the_retained_share_of_a_heat_is_between_0_and_1(name, share):
+    """A planet cannot keep more heat than its growth and its core formation release."""
+    if 0.0 <= share <= 1.0:
+        assert getattr(Planet(**{name: share}), name) == pytest.approx(share, abs=0.0)
+    else:
+        with pytest.raises(ValueError, match=name):
+            Planet(**{name: share})
+
+
+@pytest.mark.parametrize('name', ['f_accretion', 'f_differentiation'])
+def test_the_whole_heat_is_the_largest_share(name):
+    """1 is a share, the next larger number is not."""
+    assert getattr(Planet(**{name: 1.0}), name) == pytest.approx(1.0, abs=0.0)
+    with pytest.raises(ValueError, match=name):
+        Planet(**{name: 1.0000001})
 
 
 @pytest.mark.parametrize('choice', ['mgsio3', 'bulk_BSE', 'mgsio3_kd'])

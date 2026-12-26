@@ -24,6 +24,7 @@ Functions tested:
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import warnings
@@ -4500,49 +4501,58 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
 
 
 @pytest.mark.parametrize(
-    'mode, struct, mantle_eos, refused',
+    'setting, value, named',
     [
-        ('accretion', 'spider', 'PALEOS:MgSiO3', True),
-        ('accretion', 'dummy', 'PALEOS:MgSiO3', True),
-        ('accretion', 'zalmoxis', 'Seager2007:MgSiO3', True),
-        ('accretion', 'zalmoxis', 'WolfBower2018:MgSiO3', True),
-        ('accretion', 'zalmoxis', 'PALEOS:MgSiO3', False),
-        ('accretion', 'zalmoxis', 'PALEOS-2phase:MgSiO3', False),
-        ('accretion', 'zalmoxis', 'PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1', False),
-        ('isothermal', 'spider', 'WolfBower2018:MgSiO3', False),
-    ],
-    ids=[
-        'spider',
-        'dummy',
-        'seager',
-        'wolf_bower',
-        'one_table',
-        'two_phase',
-        'mixture',
-        'other_start',
+        ('interior_struct.module', 'spider', 'interior_struct.module'),
+        ('interior_struct.module', 'dummy', 'interior_struct.module'),
+        ('interior_struct.zalmoxis.mantle_eos', 'Seager2007:MgSiO3', 'mantle_eos'),
+        ('interior_struct.zalmoxis.mantle_eos', 'WolfBower2018:MgSiO3', 'mantle_eos'),
+        ('interior_struct.zalmoxis.mantle_eos', 'PALEOS:H2O', 'mantle_eos'),
+        ('interior_struct.zalmoxis.mantle_eos', 'PALEOS:iron', 'mantle_eos'),
+        (
+            'interior_struct.zalmoxis.mantle_eos',
+            'PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1',
+            'mantle_eos',
+        ),
+        ('interior_struct.zalmoxis.ice_layer_eos', 'PALEOS:H2O', 'ice_layer_eos'),
+        ('interior_struct.zalmoxis.outer_solver', 'picard', 'outer_solver'),
+        ('interior_struct.zalmoxis.mushy_zone_factor', 0.99, 'mushy_zone_factor'),
+        ('interior_energetics.const_properties', True, 'const_properties'),
+        ('interior_struct.zalmoxis.mushy_zone_factor', 0.95, None),
+        ('interior_struct.zalmoxis.mantle_eos', 'PALEOS:MgSiO3', None),
+        ('interior_struct.zalmoxis.mantle_eos', 'PALEOS-2phase:MgSiO3', None),
+        ('planet.temperature_mode', 'isothermal', None),
     ],
 )
-def test_accretion_mode_needs_zalmoxis_and_a_paleos_mantle(
-    tmp_path, mode, struct, mantle_eos, refused
+def test_accretion_mode_refuses_a_planet_that_its_heat_balance_does_not_describe(
+    tmp_path, setting, value, named
 ):
-    """The accretion start needs the masses of the Zalmoxis structure and the PALEOS tables of
-    solid and liquid rock. A run without them stops before it solves the structure; every other
-    run goes through the solve to the orbit."""
+    """The balance holds for iron and MgSiO3 with a melting interval, on the P-S tables, solved to
+    1e-6 of the mass. Any other setup stops before the run reads a table or solves the structure,
+    and the error names the setting. The same setup with another start goes on."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
-    p.config.planet.temperature_mode = mode
-    p.config.interior_struct.module = struct
-    p.config.interior_struct.zalmoxis.mantle_eos = mantle_eos
-    p.config.interior_struct.zalmoxis.equilibrate_init = False
+    p.config.planet.temperature_mode = 'accretion'
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_energetics.const_properties = False
+    zalmoxis = p.config.interior_struct.zalmoxis
+    zalmoxis.mantle_eos, zalmoxis.ice_layer_eos = 'PALEOS:MgSiO3', None
+    zalmoxis.outer_solver, zalmoxis.mushy_zone_factor = 'newton', 0.8
+    zalmoxis.equilibrate_init = False
+    if value == 'isothermal':  # the same check with every other setting wrong
+        p.config.interior_struct.module, zalmoxis.outer_solver = 'dummy', 'picard'
+    *path, name = setting.split('.')
+    setattr(functools.reduce(getattr, path, p.config), name, value)
     with ExitStack() as stack:
         mocks = {t: stack.enter_context(patch(t)) for t in _MAIN_LOOP_NOOP_PATCHES}
+        tables = stack.enter_context(patch.object(type(p), '_require_paleos_tables'))
         stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
         with pytest.raises((ValueError, _StopHere)) as stop:
             p.start(resume=False, offline=True)
-    message = "requires interior_struct.module='zalmoxis' and a PALEOS mantle_eos"
-    assert (message in str(stop.value)) == refused == (stop.type is ValueError)
-    mocks['proteus.utils.data.download_sufficient_data'].assert_called_once()
     solve = mocks['proteus.interior_energetics.wrapper.solve_structure']
-    assert solve.call_count == (0 if refused else 1)
+    assert stop.type is (_StopHere if named is None else ValueError)
+    assert solve.call_count == tables.call_count == (1 if named is None else 0)
+    if named is not None:
+        assert named in str(stop.value) and "temperature_mode = 'accretion'" in str(stop.value)
 
 
 def _row_at_the_structure_solve(path, sma, ecc, albedo):
@@ -4607,13 +4617,10 @@ def test_the_structure_solve_starts_from_the_temperature_of_star_light(
 
         fig, ax = plt.subplots(figsize=(6, 4.6))
         sma = np.geomspace(0.02, 5.0, 40)
-        lines = (((0.0, 0.0), 'e = 0, A = 0', '-'), ((0.8, 0.0), 'e = 0.8, A = 0', '-.'))
-        for k, ((e, a), name, style) in enumerate(
-            (*lines, ((0.0, 0.7), 'e = 0, A = 0.7', '--'))
-        ):
-            ax.plot(
-                sma, exact(sma, e, a), style, color=f'C{k}', label=f'energy balance, {name}'
-            )
+        lines = ((0.0, 0.0, '-'), (0.8, 0.0, '-.'), (0.0, 0.7, '--'))
+        for k, (e, a, style) in enumerate(lines):
+            label = f'energy balance, e = {e:g}, A = {a:g}'
+            ax.plot(sma, exact(sma, e, a), style, color=f'C{k}', label=label)
         ax.plot(
             [c[0] for c in cases], starts, 'o', mfc='none', color='C3', label='start of a run'
         )
