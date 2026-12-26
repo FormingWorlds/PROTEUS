@@ -28,10 +28,6 @@ import toml
 pytest.importorskip('torch')
 pytest.importorskip('botorch')
 pytest.importorskip('gpytorch')
-pytest.importorskip('hypothesis')
-
-from hypothesis import given, settings  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
 
 import proteus.inference.async_BO as async_BO  # noqa: E402
 import proteus.inference.inference as inference_mod  # noqa: E402
@@ -1323,14 +1319,25 @@ def test_run_inference_refuses_a_reference_config_in_its_own_output(monkeypatch,
     assert beside.read_text(encoding='utf-8') == Path(BASE_CONFIG).read_text(encoding='utf-8')
 
 
-_SEGMENTS = st.lists(st.sampled_from(['a', 'b', 'case_0', 'case_1', '..', '.']), max_size=4)
-
-
-@settings(deadline=None, max_examples=200)
-@given(study=_SEGMENTS, grid=_SEGMENTS)
-def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_other_data(study, grid):
+def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_other_data():
     """For any pair of nested folder names, the check refuses a study if and only if emptying
     its folder removes a case, or the folder lies in a case or not inside the output folder."""
+    hypothesis = pytest.importorskip('hypothesis')
+    from hypothesis import strategies as st
+
+    segments = st.lists(st.sampled_from(['a', 'b', 'case_0', 'case_1', '..', '.']), max_size=4)
+
+    @hypothesis.settings(deadline=None, max_examples=200)
+    @hypothesis.given(study=segments, grid=segments)
+    def check(study, grid):
+        """Compare the refusal with the files lost in a disposable tree."""
+        _check_study_paths(study, grid)
+
+    check()
+
+
+def _check_study_paths(study, grid):
+    """Compare path validation with removal of a temporary study folder."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve() / 'p' / 'q' / 'r' / 's' / 'output'
         root.mkdir(parents=True)
