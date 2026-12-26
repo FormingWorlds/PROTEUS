@@ -4414,7 +4414,8 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
     total, struct, start_loop, factor, starts
 ):
     """Row 0 starts again on a new interior in its initial state, with the reference state of
-    the structure updates taken from the new start, and a second call does nothing."""
+    the structure updates taken from the new start, and a second call does nothing. The clock
+    goes back to 0 yr: above it, the interior step reads the previous row, which row 0 lacks."""
     from types import SimpleNamespace
 
     from proteus.proteus import Proteus
@@ -4426,7 +4427,12 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
             interior_struct=SimpleNamespace(module=struct, zalmoxis=zalmoxis)
         ),
         directories={'output': 'out'},
-        hf_row={'atm_mass_factor_used': factor, 'T_magma': 3000.0, 'Phi_global': 1.0},
+        hf_row={
+            'atm_mass_factor_used': factor,
+            'T_magma': 3000.0,
+            'Phi_global': 1.0,
+            'Time': 1.0,
+        },
         interior_o=(old := SimpleNamespace(ic=2)),
         _shell_start_checked=False,
         _new_interior=lambda: SimpleNamespace(ic=0),
@@ -4443,6 +4449,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
         assert [Proteus._repeat_start(p) for _ in range(2)] == [bool(starts), False]
     assert start.call_count == starts
     refs = {k: v for k, v in p.hf_row.items() if k.startswith('struct_ref')}
+    assert p.hf_row['Time'] == (0.0 if starts else 1.0)
     if starts:
         assert p.interior_o is not old and p.interior_o.ic == 1
         assert refs == {'struct_ref_T_magma': 3100.0, 'struct_ref_Phi': 0.9}
