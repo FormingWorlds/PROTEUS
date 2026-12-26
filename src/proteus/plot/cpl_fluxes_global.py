@@ -67,7 +67,7 @@ def plot_fluxes_global(
 
     # Configure plot
     ax.set_yscale('symlog')
-    ax.set_ylabel('Unsigned flux [W m$^{-2}$]')
+    ax.set_ylabel('Flux [W m$^{-2}$]')
     ax.set_xscale('log')
     ax.set_xlabel('Time [yr]')
     ax.set_xlim(time[0], time[-1])

@@ -242,10 +242,10 @@ core radius = 3.44 Mm (0.54 R$_\oplus$, 0.48 of the planet radius),
 surface gravity = 7.76 m s$^{-2}$, CMB pressure = 102 GPa,
 center pressure = 339 GPa.
 
-In (e), the dashed purple line is drawn at the core mass fraction
-(0.325). The rheological front (orange), defined as the radius where
-$\Phi$ = 0.4, stays at the core-mantle boundary in radius (~0.48 of the
-planet radius, above the mass-fraction reference) until ~3 $\times$ 10$^5$ yr,
+In (e), the core-mantle boundary is at ~0.48 of the planet radius; the
+dashed purple line shows it in the plot of your own run, and stands at the
+core mass fraction (0.325) in the figure above. The rheological front (orange), defined as the radius where
+$\Phi$ = 0.4, stays at the core-mantle boundary until ~3 $\times$ 10$^5$ yr,
 when the global melt fraction is ~0.5. It then moves outward, to ~0.86 of
 the planet radius at 4 $\times$ 10$^5$ yr and ~0.97 at 10$^6$ yr. The global melt fraction (dotted)
 decreases from 1.0 to 0.05, at which point the run terminates.
