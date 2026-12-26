@@ -31,15 +31,15 @@ def planck_weights(wl, t_star: float):
 
     Parameters
     ----------
-        wl : array_like
-            Wavelengths [m]
-        t_star : float
-            Temperature [K], above 0
+    wl : array_like
+        Wavelengths [m]
+    t_star : float
+        Temperature [K], above 0
 
     Returns
     -------
-        numpy.ndarray
-            Weights [1], from `MIN_WEIGHT` to 1
+    numpy.ndarray
+        Weights [1], from `MIN_WEIGHT` to 1
     """
     wl = np.asarray(wl, dtype=float)
     x = const_h * const_c / (wl * const_k * t_star)
@@ -54,24 +54,24 @@ def rayleigh_coefficients(spectral_file: str, wl_min: float, wl_max: float, t_st
 
     Parameters
     ----------
-        spectral_file : str
-            Spectral file with the gases (block 0) and the band limits (block 1)
-        wl_min, wl_max : float
-            Range that the weights cover [m]; a band outside it gets 0
-        t_star : float
-            Temperature of the Planck function [K]
+    spectral_file : str
+        Spectral file with the gases (block 0) and the band limits (block 1)
+    wl_min, wl_max : float
+        Range that the weights cover [m]; a band outside it gets 0
+    t_star : float
+        Temperature of the Planck function [K]
 
     Returns
     -------
-        coeff : numpy.ndarray
-            Mass scattering coefficients [m2 kg-1], shape (bands, gases)
-        gases : numpy.ndarray
-            Position of each gas in the gas list of the file, from 1
+    coeff : numpy.ndarray
+        Mass scattering coefficients [m2 kg-1], shape (bands, gases)
+    gases : numpy.ndarray
+        Position of each gas in the gas list of the file, from 1
 
     Raises
     ------
-        RuntimeError
-            `prep_spec` wrote no coefficients.
+    RuntimeError
+        `prep_spec` wrote no coefficients.
     """
     # Gases, bands, and gases and continua per band. Without blocks 4 and 18 prep_spec counts
     # with memory it never set; without the opacities it needs no `_k` file.
@@ -113,18 +113,18 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
 
     Parameters
     ----------
-        spectrum : SOCRATES.StrSpecData
-            Spectral data of an allocated AGNI atmosphere
-        spectral_file : str
-            Spectral file from which AGNI built the spectral data
-        t_star : float
-            Effective temperature of the star [K]
+    spectrum : SOCRATES.StrSpecData
+        Spectral data of an allocated AGNI atmosphere
+    spectral_file : str
+        Spectral file from which AGNI built the spectral data
+    t_star : float
+        Effective temperature of the star [K]
 
     Raises
     ------
-        RuntimeError
-            The gases of the spectral file and of the spectral data differ, a new coefficient
-            is negative or not finite, or the memory of SOCRATES did not change.
+    RuntimeError
+        The gases of the spectral file and of the spectral data differ, a new coefficient
+        is negative or not finite, or the memory of SOCRATES did not change.
     """
     dark = np.flatnonzero(np.asarray(spectrum.Solar.solar_flux_band) == 0)
     if not dark.size:
