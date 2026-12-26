@@ -1273,7 +1273,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `P_surf_clim` | `bar` | total surface pressure, after rainout | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" |   |
+| `P_surf_clim` | `bar` | total surface pressure, after rainout | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | outgas |
 | `ocean_areacov` | `1` | ocean surface-area fraction | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" |   |
 | `ocean_maxdepth` | `m` | maximum depth of oceans | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" |   |
 | `H2O_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |

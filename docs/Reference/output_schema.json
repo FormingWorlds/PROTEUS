@@ -30726,7 +30726,9 @@
           "condition": "atmos_clim.module = \"janus\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {

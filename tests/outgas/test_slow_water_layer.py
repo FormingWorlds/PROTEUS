@@ -99,7 +99,7 @@ def test_full_table_and_excerpt_start_the_ice_at_the_same_pressure(path):
 def test_isentrope_has_the_adiabatic_gradient_of_the_table(path, nodes, validation_plot):
     """From 30 MPa down to 3 % above the melting temperature, d ln T / d ln P of the isentrope is the
     ``nabla_ad`` column at each pressure node that has 2 pure liquid neighbours in temperature:
-    to 5 % at each node, and to 0.5 % for the integral over ln P, for 280 to 500 K. An
+    to 5 % at each node, and to 0.5 % for the mean over these nodes, for 280 to 500 K. An
     isothermal ocean has the slope 0."""
     table = wl.read_water_table(str(path))
     wet = np.isin(nodes['phase'], ('liquid', 'supercritical'))

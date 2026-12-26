@@ -82,9 +82,7 @@ def solved_row(oceans, T_surf=300.0, P_gas=100.0, gravity=9.81, other=None):
     ``other`` maps further condensates to their mass per area [kg m-2].
     """
     area = 4.0 * np.pi * R_EARTH**2
-    row = {f'{gas}_ocean': 0.0 for gas in gas_list} | (
-        {f'{gas}_ocean': load for gas, load in (other or {}).items()}
-    )
+    row = {f'{gas}_ocean': (other or {}).get(gas, 0.0) for gas in gas_list}
     row['H2O_ocean'] = oceans * OCEAN / area
     row |= {f'{gas}_kg_atm': 1.01 * area * row[f'{gas}_ocean'] for gas in gas_list}
     load = sum(row[f'{gas}_ocean'] for gas in gas_list)

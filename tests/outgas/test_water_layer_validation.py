@@ -22,6 +22,7 @@ from ._water_layer_helpers import R_EARTH, excerpt, iapws_melting_pressure, wate
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 DATA = Path(__file__).parents[1] / 'validation' / 'data' / 'water_layer'
+IAPWS_TABLE_2 = ([251.165, 256.164], [0.208566, 0.3501])  # [K], [GPa], both ends of ice III
 IAPWS_TABLE_3 = ([265.0, 320.0, 550.0], [0.479640, 1.35676, 6.30871])  # [K], [GPa]
 G_EARTH = 6.6743e-11 * 5.9722e24 / R_EARTH**2  # [m s-2]
 
@@ -78,9 +79,9 @@ def test_vapour_pressure_and_ice_III_give_the_published_values():
     np.testing.assert_allclose(wl.vapour_pressure(T) / 1e6, P, rtol=1.5e-4)
     assert np.all(np.abs(wl.vapour_pressure(T + 1.0) / 1e6 / P - 1.0) > 0.01)
     assert wl.vapour_pressure(273.16) == pytest.approx(611.657, rel=1e-5)
-    line = water().melting_pressure([251.165, 256.164])
-    np.testing.assert_allclose(line, [208.566e6, 350.1e6], rtol=1e-3)
-    ice_V = 350.1e6 * (1.0 - 1.18721 * (1.0 - (251.165 / 256.164) ** 8))
+    line = water().melting_pressure(IAPWS_TABLE_2[0]) / 1e9
+    np.testing.assert_allclose(line, IAPWS_TABLE_2[1], rtol=1e-3)
+    ice_V = 0.3501 * (1.0 - 1.18721 * (1.0 - (251.165 / 256.164) ** 8))
     assert abs(ice_V / line[0] - 1.0) > 0.1
 
 
@@ -122,8 +123,8 @@ def test_melting_line_of_the_table_is_the_line_that_built_it(validation_plot):
 
     def figure():
         fig, (ax, low) = _axes()
-        T = np.linspace(258.0, 714.0, 229)
-        ax.semilogy(T, line(T) / 1e9, lw=2.5, label='PALEOS table')
+        T = np.linspace(251.2, 714.0, 464)
+        ax.semilogy(T, line(T) / 1e9, lw=2.5, label='code')
         curves = {
             'AQUA Eq. 23': (hot[hot < 715], _aqua_ice_VII, ':'),
             'IAPWS R14-08': (T, iapws_melting_pressure, '--'),
@@ -134,9 +135,10 @@ def test_melting_line_of_the_table_is_the_line_that_built_it(validation_plot):
             (h,) = ax.semilogy(t, law(t) / 1e9, style, label=label)
             low.plot(t, 100 * (law(t) / line(t) - 1), style, color=h.get_color())
         ax.semilogy(*IAPWS_TABLE_3, 'o', mfc='none', color='C2', label='IAPWS Table 3')
+        ax.semilogy(*IAPWS_TABLE_2, 's', mfc='none', color='C2', label='IAPWS Table 2')
         low.axhspan(-2.5, 2.5, alpha=0.2, lw=0)
-        ax.set_ylabel('Melting pressure [GPa]')
-        low.set_ylabel('Difference to\nthe table [%]')
+        ax.set_ylabel('Pressure [GPa]')
+        low.set_ylabel('Difference [%]')
         low.set_xlabel('Temperature [K]')
         return _finish(fig, ax, 3)
 
@@ -160,16 +162,15 @@ def test_melting_line_obeys_clapeyron_with_the_table(validation_plot):
 
     def both(temp):
         i = np.argmin(np.abs(table.P - table.melting_pressure(temp)))
-        k = np.argmin(np.abs(data['P'] - table.P[i]))
         j = np.searchsorted(table.P_liquid, table.P[i])
-        n = np.flatnonzero(pure[k])[-3:]  # the 3 warmest pure nodes, carried to the line
+        n = np.flatnonzero(pure[i])[-3:]  # the 3 warmest pure nodes, carried to the line
         x = np.log(temp)
         s, rho = (
             np.interp(x, np.log(table.T[j:]), v[i, j:])
             for v in (table.s_liquid, table.rho_liquid)
         )
         s_i, rho_i = (
-            np.polyval(np.polyfit(np.log(data['T'][n]), data[v][k, n], 1), x)
+            np.polyval(np.polyfit(np.log(data['T'][n]), data[v][i, n], 1), x)
             for v in ('s', 'rho')
         )
         dPdT = np.exp(np.polyval(fit, x)) * np.polyval(slope, x) / temp

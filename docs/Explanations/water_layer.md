@@ -44,17 +44,21 @@ After each atmosphere step `proteus.outgas.water_layer` does 4 steps:
 
 If the water at the sea surface is ice itself, the whole layer counts as ice directly under the gas.
 
+The sea surface must be liquid or ice. Water boils when its vapour pressure is higher than the pressure of the gas, and above 647.1 K it is a supercritical fluid. The code takes the vapour pressure from Wagner & Pruß (2002)[^cite-wagner2002], Eq. 2.5, the law that AGNI uses too. It allows 1 % in pressure, 0.7 K at 100 bar. The pressure of the gas is the larger of `P_gas` and `P_surf_clim`, because the vapour above an ocean has exactly its vapour pressure, and rain can take `P_gas` below it.
+
 **Example.** An Earth-mass planet holds 120 Earth oceans below 100 bar of gas at 300 K. The ocean is 189 km deep and holds 88 of them. The other 32 are a layer of ice VII, 55 km thick, that starts at 2.27 GPa and 363 K.
 
 ## The melting line
 
-Density, entropy and phase come from the PALEOS water table by Attia et al. (2026)[^cite-attia2026], which Zalmoxis uses for the water in a planet. This table is a finer grid of the AQUA equation of state by Haldemann et al. (2020)[^cite-haldemann2020].
+Density and entropy come from the PALEOS water table by Attia et al. (2026)[^cite-attia2026], which Zalmoxis uses for the water in a planet. This table is a finer grid of the AQUA equation of state by Haldemann et al. (2020)[^cite-haldemann2020].
 
-The melting line comes from the same table. For each temperature the code finds the 2 neighbouring pressures where the phase changes from liquid to solid, and it puts the line between them. For ice VII this is Eq. 23 of Haldemann et al. (2020), to 2.5 % in pressure at any temperature. No second melting curve is in the model.
+The melting line of the ices V, VI and VII comes from the same table. For each temperature the code finds the 2 neighbouring pressures where the phase changes from liquid to solid, and it puts the line between them. For ice VII this is Eq. 23 of Haldemann et al. (2020), to 2.5 % in pressure at any temperature.
 
-The line starts at 257 K and 0.35 GPa, where the liquid meets ice V. Colder liquid exists at lower pressure, between ice Ih and the ices III and V: down to 253 K from 0.16 to 0.35 GPa. There the code takes the warmest ice node at each pressure as the limit. In this small region the table has 1 temperature for the edge of ice III, where the laboratory curve rises from 251 to 256 K. Under less than 611 Pa of gas the ice of the table borders the vapour and not the liquid. There the code keeps the edge of the lowest pressure at which the table has both ice and liquid. This edge is 273.3 K, 0.2 K above the triple point of water.
+This part of the line starts at 257 K and 0.355 GPa, where the liquid meets ice V. Colder liquid exists at lower pressure, between ice Ih and ice III. The table has 1 temperature, 253 K, for the whole edge of ice III, but the measured melting temperature rises from 251.2 K at 0.209 GPa to 256.2 K at 0.350 GPa. For ice III the code therefore uses the melting pressure of the international standard IAPWS R14-08[^cite-iapws2011], Eq. 2. An ocean below 0.2 GPa of gas at 253.3 K ends at ice III, at 0.30 GPa and 255 K. The isentrope and the line of ice III cross at a small angle, so this pressure has an uncertainty of a few percent.
 
-The line differs from the international standard IAPWS R14-08[^cite-iapws2011]:
+Ice Ih lies at lower pressure than these ices. There the code puts the limit between the warmest ice node and the next node of the table, at the geometric mean of the 2 temperatures. The nodes are 1.5 % apart, so this limit is good to about 2 K. Under less than 611 Pa of gas the ice of the table borders the vapour and not the liquid. There the code keeps the edge of the lowest pressure at which the table has both ice and liquid. This edge is 273.3 K, 0.2 K above the triple point of water.
+
+The line of the table differs from the international standard:
 
 - from 257 to 350 K by at most 1.9 %;
 - from 360 to 600 K the standard is 0 to 11 % higher;
@@ -82,11 +86,13 @@ This table gives the water for the first ice, in Earth oceans, for the planet of
 - **Contact with the rock.** The report gives the thickness and the state of the ice. It does not say if the ice separates the ocean from the rock. Heat from the rock can melt the base of the ice, and this melt is not in the model.
 - **Well-mixed ocean.** The whole ocean has the entropy of the mean sea surface. On a planet with cold poles the deep water can be colder, and then ice starts with less water.
 - **Warm sea surface.** Above 350 K the pressure and the mass at which the ice starts depend strongly on the melting line of ice VII, which laboratory data do not fix. See [the melting line](#the-melting-line).
-- **Cold sea surface.** Below about 273 K the sea surface is ice, or below 253 to 273 K under 10 MPa to 0.35 GPa of gas, and all condensed water counts as ice. This is an upper limit, because an ocean can lie under a lid of ice Ih. The heat flow that sets the thickness of this lid is not in the model.
+- **Cold sea surface.** Below about 273 K the sea surface is ice, or below 251 to 273 K under 10 MPa to 0.35 GPa of gas, and all condensed water counts as ice. This is an upper limit, because an ocean can lie under a lid of ice Ih. The heat flow that sets the thickness of this lid is not in the model.
 - **Dissolved gas and salt** do not change the density or the melting line. Other condensates, such as a CO$_2$ ocean, count in the weight on the gas side only.
 - **Pressure of the gas.** `P_gas` is the weight of the gas that stays above the ocean. `P_surf_clim`, the surface pressure of the AGNI column, can be lower or higher: when water condenses, AGNI keeps the partial pressure of the other gases and not their mass.
 - **Constant gravity** over the layer. The real gravity falls with height above the rock. The first ice then needs 1 to 3 % more water for a sea surface of 275 to 350 K and 8 % more at 400 K, and the ice layer of the example above has 29 Earth oceans and not 32.
-- **Deep or hot water.** The melting line of the table ends at 38 GPa and 1096 K. For water that goes deeper the columns are 0, and the run warns once. The same holds for a sea surface at which water is less dense than at its critical point, 322 kg m$^{-3}$: it is not a liquid there. AGNI condenses no water above the critical temperature, 647 K.
+- **Deep or hot water.** The melting line of the table ends at 38 GPa and 1096 K. For water that goes deeper the columns are 0, and the run warns once. The same holds for a sea surface that boils, that is hotter than the critical temperature, or that is colder than 100 K, where the table starts. Colder than 240 K the ice keeps the density that it has near its melting temperature, 2 % too low for ice Ih at 100 K.
+- **Failed split.** The code checks that the ocean and the ice hold the condensed water to 1 part in $10^9$. If this check or another step of the split fails, the columns are 0, the run warns once with the reason, and it goes on.
+- **Ice of zero thickness.** Water that ends within the rounding error of the top of the ice counts as an ocean. State 3 always has ice with a mass and a thickness.
 - **Trace of water.** Less than 1 kg on the planet counts as no water.
 
 ## Settings and output
@@ -114,6 +120,7 @@ The masses in these columns are part of `H_kg_atm` and `O_kg_atm`, so they must 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-haldemann2020]: J. Haldemann, Y. Alibert, C. Mordasini, W. Benz, *[AQUA: a collection of H$_2$O equations of state for planetary models](https://doi.org/10.1051/0004-6361/202038367)*, Astronomy & Astrophysics, 643, A105, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...643A.105H/abstract).
 [^cite-iapws2011]: International Association for the Properties of Water and Steam, *[Revised Release on the Pressure along the Melting and Sublimation Curves of Ordinary Water Substance](https://iapws.org/documents/release/MeltSub)*, IAPWS R14-08(2011), 2011.
+[^cite-wagner2002]: W. Wagner, A. Pruß, *[The IAPWS Formulation 1995 for the Thermodynamic Properties of Ordinary Water Substance for General and Scientific Use](https://doi.org/10.1063/1.1461829)*, Journal of Physical and Chemical Reference Data, 31, 387-535, 2002. [SciX](https://scixplorer.org/abs/2002JPCRD..31..387W/abstract).
 [^cite-frank2004]: M. R. Frank, Y. Fei, J. Hu, *[Constraining the equation of state of fluid H$_2$O to 80 GPa using the melting curve, bulk modulus, and thermal expansivity of Ice VII](https://doi.org/10.1016/j.gca.2003.12.007)*, Geochimica et Cosmochimica Acta, 68, 2781-2790, 2004. [SciX](https://scixplorer.org/abs/2004GeCoA..68.2781F/abstract).
 [^cite-dunaeva2010]: A. N. Dunaeva, D. V. Antsyshkin, O. L. Kuskov, *[Phase diagram of H$_2$O: Thermodynamic functions of the phase transitions of high-pressure ices](https://doi.org/10.1134/S0038094610030044)*, Solar System Research, 44, 202-222, 2010. [SciX](https://scixplorer.org/abs/2010SoSyR..44..202D/abstract).
 [^cite-lin2004]: J.-F. Lin, B. Militzer, V. V. Struzhkin, E. Gregoryanz, R. J. Hemley, H.-K. Mao, *[High pressure-temperature Raman measurements of H$_2$O melting to 22 GPa and 900 K](https://doi.org/10.1063/1.1784438)*, The Journal of Chemical Physics, 121, 8423-8427, 2004. [SciX](https://scixplorer.org/abs/2004JChPh.121.8423L/abstract).
