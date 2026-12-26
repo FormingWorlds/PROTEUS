@@ -233,7 +233,8 @@ def test_offchem_slice_grid_warns_when_filter_excludes_every_point(caplog):
     assert s_opts.shape == (0,)
 
 
-def test_offchem_slice_grid_warns_on_filter_key_not_in_options(caplog):
+@pytest.mark.parametrize('key', ['unknown_key', 'name.below'])
+def test_offchem_slice_grid_warns_on_filter_key_not_in_options(caplog, key):
     """A filter key absent from a grid point's options must trigger
     a warning. The point itself is then included (the source's
     `continue` skips the exclusion check for unknown keys).
@@ -253,9 +254,9 @@ def test_offchem_slice_grid_warns_on_filter_key_not_in_options(caplog):
     data = np.array([[{'x': 1}]], dtype=dict)
     with caplog.at_level(logging.WARNING, logger='fwl'):
         s_years, s_opts, s_data = offchem_slice_grid(
-            years, opts, data, cvar_filter={'unknown_key': 'whatever'}
+            years, opts, data, cvar_filter={key: 'whatever'}
         )
-    assert "'unknown_key'" in caplog.text
+    assert f"'{key}'" in caplog.text
     assert 'is not present in OPTIONS' in caplog.text
     # The single grid point survives because the unknown filter key
     # is treated as a no-op exclusion check.

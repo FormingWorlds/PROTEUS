@@ -172,7 +172,7 @@ def _check_spinrate(handler: Proteus) -> bool:
     axial_period = handler.hf_row['axial_period']
     breakup_period = handler.hf_row['breakup_period']
     offset = handler.config.params.stop.disint.offset_spin
-    log.debug('    axr, bur = %.3e, %.3e  s' % (axial_period, breakup_period))
+    log.debug('    axr, bur = %.3e, %.3e  s' % (axial_period, breakup_period + offset))
 
     if axial_period <= breakup_period + offset:
         UpdateStatusfile(handler.directories, 16)
@@ -219,7 +219,7 @@ def _check_satellite_spinrate(handler: Proteus) -> bool:
     axial_period_sat = handler.hf_row['axial_period_sat']
     breakup_period_sat = handler.hf_row['breakup_period_sat']
     offset = handler.config.params.stop.disint_sat.offset_spin
-    log.debug('    axr, bur = %.3e, %.3e  s' % (axial_period_sat, breakup_period_sat))
+    log.debug('    axr, bur = %.3e, %.3e  s' % (axial_period_sat, breakup_period_sat + offset))
 
     if axial_period_sat <= breakup_period_sat + offset:
         UpdateStatusfile(handler.directories, 18)
@@ -433,13 +433,13 @@ def check_termination(handler: Proteus) -> bool:
             # convergence no longer satisfied - reset flags
             else:
                 handler.finished_prev = False
-                UpdateStatusfile(handler.directories, 1)
                 log.warning('Termination criteria no longer satisfied')
 
         # previous iteration DID NOT satisfy criteria...
         else:
             handler.finished_prev = finished
             if finished:
+                UpdateStatusfile(handler.directories, 1)  # still running until satisfied twice
                 log.info('Termination criteria satisfied once')
 
     # Did not satisfy the criteria for termination (model will continue)

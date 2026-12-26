@@ -496,13 +496,16 @@ def test_check_termination_wires_up_satellite_escape_check(monkeypatch, patch_st
 def test_a_planet_without_a_satellite_meets_no_satellite_criterion(
     monkeypatch, patch_statusfile, criterion
 ):
-    """The satellite columns are zero in a run without a satellite, so a distance of zero is
-    not above a Roche limit of zero. The criteria act only on a satellite that exists."""
+    """The satellite columns are zero in a run without a satellite, and a zero distance is
+    within a zero Roche limit. The criteria act only on a satellite that exists. The escape
+    criterion is met by a distance of 100 Earth radii."""
     cfg = _cfg()
     getattr(cfg.params.stop, criterion).enabled = True
     h = _handler(cfg)
-    for key in ('separation', 'roche_limit', 'axial_period', 'breakup_period', 'semimajorax'):
+    for key in ('separation', 'roche_limit', 'axial_period', 'breakup_period'):
         h.hf_row[f'{key}_sat'] = 0.0
+    cfg.params.stop.satellite.sma_max = 60.0
+    h.hf_row['semimajorax_sat'] = 100.0 * R_earth
     h.loops['total'] = 5  # satisfy min_iter so exit is allowed
     monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
 
@@ -645,7 +648,7 @@ def test_check_termination_strict_resets_if_condition_lost(monkeypatch, patch_st
     h.hf_row['Time'] = 0.0
     assert terminate.check_termination(h) is False
     assert h.finished_prev is False
-    # The status is that of a running model again, not the one of the lost criterion
+    # The model still runs after the first pass, so its status is not that of the criterion
     assert [entry[1] for entry in patch_statusfile] == [13, 1]
 
 
