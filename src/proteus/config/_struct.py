@@ -168,8 +168,8 @@ class Zalmoxis:
         145 GPa. The flat liquidus is too hot at the top of the tables, by over 100 K for 1
         Earth mass and over 1000 K for 10. The fall of the exact one can shorten the time step
         when the mantle starts to freeze. A resumed run keeps the form it was started with, and
-        logs a warning when this field differs. A run that needs ``'exact'`` stops when the
-        installed Zalmoxis does not have it.
+        logs a warning when this field differs. New ``'exact'`` tables need a Zalmoxis that has
+        this option, and a run stops without it.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
         Required for 3-layer models (with ice layer) and for T-dependent

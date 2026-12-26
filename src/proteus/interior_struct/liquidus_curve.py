@@ -21,16 +21,24 @@ FLAT = 'flat'  # the only form before the option existed
 
 
 def table_liquidus_curve(eos_dir: str) -> str | None:
-    """Liquidus of the P-S tables in ``eos_dir``, ``'flat'`` or ``'exact'``, from their key.
-
-    A key names only the exact one. None without a key.
-    """
+    """Liquidus of the P-S tables in ``eos_dir``: ``'exact'`` if their key names it, else
+    ``'flat'``; None without a key."""
     from proteus.interior_struct.zalmoxis import _stored_ps_key
 
     key = _stored_ps_key(eos_dir)
     if key is None:
         return None
     return 'exact' if '_liq=exact' in key else FLAT
+
+
+def check_table_liquidus_curve(eos_dir: str, curve: str) -> None:
+    """Raise RuntimeError when the P-S tables in ``eos_dir`` have a key with another liquidus than
+    ``curve``."""
+    held = table_liquidus_curve(eos_dir)
+    if held not in (None, curve):
+        raise RuntimeError(
+            f'The P-S tables in {eos_dir} hold liquidus_curve = {held!r}, the run uses {curve!r}'
+        )
 
 
 def run_liquidus_curve(config: Config, output_dir: str) -> str:

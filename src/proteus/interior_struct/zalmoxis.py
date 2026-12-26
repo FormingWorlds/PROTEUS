@@ -40,7 +40,11 @@ from proteus.interior_struct.brg_entropy import (
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
-from proteus.interior_struct.liquidus_curve import generator_keywords, run_liquidus_curve
+from proteus.interior_struct.liquidus_curve import (
+    check_table_liquidus_curve,
+    generator_keywords,
+    run_liquidus_curve,
+)
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -3100,7 +3104,7 @@ def generate_spider_tables(config: Config, outdir: str):
     ZalmoxisMissingEOSFilesError
         When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
     RuntimeError
-        When the kept tables of a resumed run hold another bridgmanite entropy than the run,
+        When the kept tables of a resumed run hold another bridgmanite entropy or liquidus,
         when the run needs the exact liquidus and Zalmoxis does not have it, or when Zalmoxis
         does not write each file of the table set.
     """
@@ -3129,6 +3133,7 @@ def generate_spider_tables(config: Config, outdir: str):
         )
         if resumed is not None:
             check_table_brg_entropy(resumed['eos_dir'])
+            check_table_liquidus_curve(resumed['eos_dir'], curve)
             return resumed
 
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:

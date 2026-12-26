@@ -95,9 +95,8 @@ def check_table_brg_entropy(eos_dir: str) -> None:
 
 
 def recorded_in_tables(output_dir: str, read) -> str | None:
-    """Setting that ``read(folder)`` takes from the key of the P-S tables that the run in
-    ``output_dir`` recorded, from the first set with a key; a set that lacks a table comes last.
-    None without a key."""
+    """First setting that ``read(folder)`` finds in the keys of the P-S table folders of the run in
+    ``output_dir``; a folder that lacks a table comes last. None without a key."""
     from proteus.interior_struct.zalmoxis import _recorded_ps_folders, holds_ps_tables
 
     folders = sorted(_recorded_ps_folders(output_dir), key=holds_ps_tables, reverse=True)
