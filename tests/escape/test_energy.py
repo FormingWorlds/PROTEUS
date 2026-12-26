@@ -16,8 +16,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
-from scipy.constants import G, atomic_mass, k
+from scipy.constants import G, k
 from scipy.optimize import brentq
+from zephyrus.constants import amu
 
 from proteus.config._escape import Escape, Zephyrus
 from proteus.escape.dispatcher import (
@@ -90,7 +91,7 @@ def _isothermal_state(gas, x):
     """
     T_eqm, M = 1000.0, 5.0 * M_earth
     element, mass_amu = {'H2': ('H', 2.016), 'He': ('He', 4.0026)}[gas]
-    m = mass_amu * atomic_mass
+    m = mass_amu * amu
     r_bondi = G * M * m / (2.0 * k * T_eqm / 2**0.25)
     scale = G * M * m / (k * T_eqm)
     r = np.append(np.linspace(x / 1.5, x, 30), np.geomspace(x, 5.0, 31)[1:]) * r_bondi
@@ -168,7 +169,7 @@ def _column_reference(T_surf, T_wind, column):
     mmw = sum(x * species_mass_amu(g) for g, x in column['vmr'].items())
     mmw /= sum(column['vmr'].values())
     at_photo = [np.interp(-np.log(P_PHOTO), -np.log(p), y) for y in (mmw, r)]
-    return at_photo[0] * atomic_mass, heat, at_photo[1]
+    return at_photo[0] * amu, heat, at_photo[1]
 
 
 @pytest.mark.physics_invariant
@@ -347,6 +348,7 @@ def test_stored_loss_steps_are_held_at_the_power_at_hand(name, branch, held, rat
     assert row['esc_energy_ratio'] == pytest.approx(1.0, rel=1e-9)
     for case in (free, row):
         assert case['esc_limit_interior'] == pytest.approx(interior, rel=2e-3)
+        assert warn_energy_ratio(case | {'Time': 1.0}) is (case is free)
     # The gas leaves with the mass shares of the atmosphere: neither branch sorts it by weight.
     atmosphere = {e: STEPS[name]['row'].get(f'{e}_kg_atm', 0.0) for e in element_list}
     assert min(atmosphere[e] for e in ('H', 'O', 'C', 'S', 'He')) > 0.0
@@ -462,8 +464,8 @@ def test_an_eccentric_transfer_records_the_mean_over_its_orbit():
 def test_an_eccentric_boiloff_records_the_power_of_its_whole_orbit(limit):
     """At e = 0.6 the stored boil-off needs over 20 times the power of the orbit as a whole.
 
-    Reference: the first law of 512 circular orbits at the distances of the orbit. Held at the
-    limit of each point, the loss needs all the power, so the ratio is 1.
+    Reference: the Parker wind and the first law of 512 circular orbits at the distances of the
+    orbit. Held at the limit of each point, the loss needs all the power, so the ratio is 1.
     """
     row = _dispatch(
         'boil_off', cp=9.0e3, eccentricity=0.6, settings={'bolometric_limit': limit}
@@ -475,11 +477,14 @@ def test_an_eccentric_boiloff_records_the_power_of_its_whole_orbit(limit):
     w = 1.0 - 0.6 * np.cos((np.arange(512) + 0.5) * np.pi / 512)
     need, star, interior = np.array([_powers(_at_distance(row, x), *state) for x in w]).T
     assert np.all(need > 0.0)
-    power, rate = star + interior, row['esc_rate_total']
-    loss = power / need if limit else rate
+    power = star + interior
+    x_photo = r_photo * 2.0 * k * T_wind / (G * row['M_planet'] * m)
+    wind = _parker(row, m, T_wind, x_photo)
+    loss = np.minimum(wind, power / need) if limit else np.full(w.size, wind)
+    assert row['esc_rate_total'] == pytest.approx(np.average(loss, weights=w), rel=1e-3)
     ratio = np.average(loss * need, weights=w) / np.average(power, weights=w)
     assert row['esc_energy_ratio'] == pytest.approx(ratio, rel=1e-3)
-    assert (ratio > 20.0) is not limit
+    assert bool(ratio > 20.0) is not limit
 
 
 @pytest.mark.parametrize('T_surf', [np.nan, np.inf, None, 0.0, -5.0])
@@ -507,6 +512,9 @@ def test_an_interior_that_takes_up_heat_pays_for_no_loss():
     )
     free = _dispatch('boil_off', F_int=0.0, F_ins=0.0, settings={'bolometric_limit': False})
     assert free['esc_energy_ratio'] == np.inf and warn_energy_ratio(free | {'Time': 1.0})
+    paid = _dispatch('boil_off', cp=3.0e4, F_int=0.0, F_ins=0.0)
+    assert paid['esc_rate_total'] > 1e12 and paid['esc_energy_ratio'] == 0.0
+    assert not warn_energy_ratio(paid | {'Time': 1.0})
 
 
 @pytest.mark.physics_invariant
@@ -571,7 +579,7 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
     branch wins, it is above the limit.
     """
     pytest.importorskip('hypothesis')
-    from hypothesis import given, settings
+    from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
     star, T_wind = STEPS['boil_off']['star_mass'], STEPS['boil_off']['row']['T_eqm'] / 2**0.25
@@ -585,6 +593,9 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
         F_ins=st.floats(0.0, 1e7),
         e=st.sampled_from([0.0, 0.2]),
     )
+    @example(
+        T_surf=3166.750849362103, cp=1.95e4, F_int=1e3, F_ins=2e4, e=0.2
+    )  # need close to 0
     def check(T_surf, cp, F_int, F_ins, e):
         state = {'cp': cp, 'T_surf': T_surf, 'F_int': F_int, 'F_ins': F_ins, 'eccentricity': e}
         free = _dispatch('boil_off', settings={'bolometric_limit': False}, **state)
@@ -637,42 +648,46 @@ def test_a_loss_too_fast_on_a_part_of_the_orbit_is_warned(caplog):
     assert paid[1.4] < 0.9 * rate and rate < 0.9 * paid[0.6]
     held, off = (_run(dict(row), column, 1.0, bolometric_limit=on) for on in (True, False))
     assert off['esc_rate_total'] == pytest.approx(rate, rel=1e-3)
-    assert held['esc_rate_total'] < 0.99 * rate and 0.5 < off['esc_energy_ratio'] < 0.9
+    assert held['esc_rate_total'] < 0.99 * rate
+    assert 0.5 < held['esc_energy_ratio'] < 0.99 * off['esc_energy_ratio'] < 0.9
+    assert 'energy_limited' in decode_flags(held['esc_flags'])
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
         assert warn_energy_ratio(held) is False
         assert warn_energy_ratio(off) is True
-    assert len(caplog.records) == 1 and 'on a part of an eccentric orbit' in caplog.text
+    assert len(caplog.records) == 1 and 'on all or a part of the orbit' in caplog.text
 
 
+@pytest.mark.parametrize('branch, key', [('boiloff', 'boiloff'), ('roche_overflow', 'nozzle')])
 @pytest.mark.parametrize(
-    ('ratio', 'logged'),
+    'ratio, excess, logged',
     [
-        (0.0, False),
-        (1.0, False),
-        (1.0 + 1e-12, False),
-        (1.00000001, True),
-        (1.0001, True),
-        (42.5, True),
+        (0.0, 0.0, False),
+        (1.0, 1.0, False),
+        (1.0, 1.0 + 1e-12, False),
+        (1.00000001, 1.00000001, True),
+        (0.7, 1.2, True),
+        (42.5, 42.5, True),
     ],
 )
-def test_a_rate_above_its_limit_is_warned(caplog, ratio, logged):
+def test_a_rate_above_its_limit_is_warned(caplog, branch, key, ratio, excess, logged):
     """The warning names the ratio, the time and the setting, and comes only above the limit.
 
-    On a circular orbit the rate is ``ratio`` times its limit. A ratio that rounds to 1 is a
-    loss at the energy limit, so it logs nothing.
+    ``excess`` is the rate over its limit. It differs from the power ratio if the loss is too
+    fast on a part of an eccentric orbit only. A value that rounds to 1 is a loss at the limit.
     """
-    budget = {'power_needed_W': ratio, 'power_available_W': 1.0, 'rate_interior_kg_s': 0.0}
-    budget['rate_limit_kg_s'] = 1.0 / ratio if ratio else np.inf
+    budget = {'power_needed_W': ratio, 'power_available_W': 1.0, 'rate_interior_kg_s': 5.0}
+    budget['rate_limit_kg_s'] = 1.0 / excess if excess else np.inf
     result = SimpleNamespace(
-        rate_branch='boiloff', mdot=1.0, diagnostics={'energy': {'boiloff': budget}}
+        rate_branch=branch, mdot=1.0, diagnostics={'energy': {key: budget}}
     )
     row = {'Time': 22.0}
     store_budget(row, result)
+    assert row['esc_limit_interior'] == 5.0  # not cut at the rate
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
         assert warn_energy_ratio(row) is logged
     text = (
-        'At 22 yr the gas loss needs more power than star and interior give '
-        f'(esc_energy_ratio = {ratio!r})'
+        'At 22 yr the gas loss needs more power than star and interior give, on all or a part '
+        f'of the orbit (esc_energy_ratio = {ratio!r} as a mean)'
     )
     assert (text in caplog.text) is logged and len(caplog.records) == int(logged)
     assert ('escape.zephyrus.bolometric_limit = true caps it' in caplog.text) is logged
