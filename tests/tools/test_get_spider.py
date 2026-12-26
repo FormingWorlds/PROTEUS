@@ -101,7 +101,7 @@ def test_a_spider_that_cannot_start_gives_a_warning_with_the_reason(tmp_path):
 
 @pytest.mark.parametrize(
     'end, cause',
-    [('kill -SEGV $$', 'died with <Signals.SIGSEGV: 11>'), ('exit 3', 'exit status 3')],
+    [('kill -TERM $$', 'died with <Signals.SIGTERM: 15>'), ('exit 3', 'exit status 3')],
     ids=['signal', 'status'],
 )
 def test_a_spider_that_fails_without_an_error_text_gives_its_end(tmp_path, end, cause):
