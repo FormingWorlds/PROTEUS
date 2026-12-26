@@ -533,6 +533,57 @@ def natural_sort(lst):
     return sorted(lst, key=alphanum_key)
 
 
+def within(path: str, folder: str) -> bool:
+    """Whether ``path`` is ``folder`` or lies below it, links resolved; folders are
+    compared by identity, so a case variant on a case-insensitive file system matches."""
+    try:
+        target = os.stat(folder)
+    except OSError:
+        return False
+    p = os.path.realpath(path)
+    while True:
+        try:
+            if os.path.samestat(os.stat(p), target):
+                return True
+        except OSError:
+            pass  # a part that cannot be stat'ed (missing or unreadable) is no match; go up
+        if os.path.dirname(p) == p:
+            return False
+        p = os.path.dirname(p)
+
+
+def holds(folder: str, paths, resolved: bool = True) -> bool:
+    """Whether removing ``folder`` takes one of ``paths``: by name, also through a link
+    inside it, or with ``resolved`` by the file the path resolves to."""
+    f = os.path.abspath(folder)
+    return any(
+        os.path.commonpath([os.path.abspath(p), f]) == f or (resolved and within(p, folder))
+        for p in paths
+    )
+
+
+def check_output_folder(folder: str, root: str, label: str) -> None:
+    """Refuse an output folder that is ``root``, holds it or lies outside it, also through a
+    link above the folder.
+
+    Parameters
+    ----------
+    - folder (str): Folder that is about to be emptied.
+    - root (str): Folder that holds the output of every run or grid.
+    - label (str): What names the folder, for the message.
+
+    Raises:
+        ValueError: If `folder` does not lie inside `root`.
+    """
+    folder, root = os.path.abspath(folder), os.path.abspath(root)
+    if (
+        os.path.commonpath([root, folder]) != root
+        or folder == root
+        or (os.path.exists(root) and not within(os.path.dirname(folder), root))
+    ):
+        raise ValueError(f'{label} must name a folder inside {root}')
+
+
 def safe_rm(fpath: str):
     """
     Safely remove a file or folder

@@ -43,8 +43,11 @@ from proteus.utils.helper import (
     STATUS_MISSING,
     ReadStatus,
     UpdateStatusfile,
+    check_output_folder,
     get_proteus_dir,
+    holds,
     recursive_setattr,
+    within,
 )
 from proteus.utils.logs import setup_logger
 
@@ -71,35 +74,6 @@ def _output_root() -> str:
     return os.path.join(PROTEUS_DIR, 'output')
 
 
-def _within(path: str, folder: str) -> bool:
-    """Whether ``path`` is ``folder`` or lies below it, links resolved; folders are
-    compared by identity, so a case variant on a case-insensitive file system matches."""
-    try:
-        target = os.stat(folder)
-    except OSError:
-        return False
-    p = os.path.realpath(path)
-    while True:
-        try:
-            if os.path.samestat(os.stat(p), target):
-                return True
-        except OSError:
-            pass  # a part that cannot be stat'ed (missing or unreadable) is no match; go up
-        if os.path.dirname(p) == p:
-            return False
-        p = os.path.dirname(p)
-
-
-def _holds(folder: str, paths, resolved: bool = True) -> bool:
-    """Whether removing ``folder`` takes one of ``paths``: by name, also through a link
-    inside it, or with ``resolved`` by the file the path resolves to."""
-    f = os.path.abspath(folder)
-    return any(
-        os.path.commonpath([os.path.abspath(p), f]) == f or (resolved and _within(p, folder))
-        for p in paths
-    )
-
-
 def _check_symlink_dir(folder: str, inputs: tuple = ()):
     """Refuse a symlink folder that is a link, that is or lies in PROTEUS_DIR, the output
     folder (where output/ links to included) or the run output root (PROTEUS_OUTPUT_PATH),
@@ -111,9 +85,9 @@ def _check_symlink_dir(folder: str, inputs: tuple = ()):
         raise ValueError(f'symlink folder {folder} is not a folder')
     protected = (PROTEUS_DIR, _output_root(), get_output_root(PROTEUS_DIR))
     if (
-        any(_within(folder, p) for p in protected)
-        or any(_within(p, folder) for p in (*protected, os.path.expanduser('~')))
-        or _holds(folder, inputs)
+        any(within(folder, p) for p in protected)
+        or any(within(p, folder) for p in (*protected, os.path.expanduser('~')))
+        or holds(folder, inputs)
     ):
         raise ValueError(
             f'symlink folder {folder} (resolved {os.path.realpath(folder)}) lies in the '
@@ -229,16 +203,9 @@ class Grid:
         """Refuse a grid output that is PROTEUS/output itself or lies outside it, also
         through a link in output/, or that holds the grid file or the base config (a
         linked old output only by name, since it is only unlinked)."""
-        root = os.path.abspath(_output_root())
-        parent = os.path.dirname(self.outdir.rstrip('/'))
-        if (
-            os.path.commonpath([root, self.outdir]) != root
-            or self.outdir == root + '/'
-            or (os.path.exists(root) and not _within(parent, root))  # a link in the name
-        ):
-            raise ValueError(f"grid output '{self.name}' must name a folder inside {root}")
+        check_output_folder(self.outdir, _output_root(), f"grid output '{self.name}'")
         out = self.outdir.rstrip('/')
-        if _holds(out, self._inputs, resolved=not os.path.islink(out)):
+        if holds(out, self._inputs, resolved=not os.path.islink(out)):
             raise ValueError(
                 f"grid output '{self.name}' holds the grid file or the base config: "
                 'copy it out of the output folder first'

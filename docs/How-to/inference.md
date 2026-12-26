@@ -60,6 +60,7 @@ If you instead would like to initialise under case (2), where a pre-computed gri
 
 A study empties its output folder when it starts. It therefore stops at start, with every file still in place, if:
 
+- `output` does not name a folder inside the PROTEUS output folder, for example because it is empty or `'.'`;
 - the grid has no `case_*` folder with a `runtime_helpfile.csv`, for example because its name is mistyped;
 - a case of the grid lies in the output folder of the study, or the output folder lies in a case;
 - `ref_config` lies in the output folder of the study.

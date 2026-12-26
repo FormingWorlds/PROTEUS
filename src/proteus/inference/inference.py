@@ -61,8 +61,12 @@ from proteus.inference.posterior import (
     write_posterior,
 )
 from proteus.inference.utils import print_results, str_time, validate_acqf
-from proteus.utils.coupler import get_proteus_directories, variable_is_logarithmic
-from proteus.utils.helper import safe_rm
+from proteus.utils.coupler import (
+    get_output_root,
+    get_proteus_directories,
+    variable_is_logarithmic,
+)
+from proteus.utils.helper import check_output_folder, get_proteus_dir, holds, safe_rm, within
 from proteus.utils.logs import setup_logger
 
 # Use double precision for all tensor computations
@@ -314,17 +318,8 @@ def truth_outside_bounds(parameters: dict, truth: dict | None) -> dict[str, floa
     return {k: v for k, v in truth.items() if not bounds[k][0] <= v <= bounds[k][1]}
 
 
-def lies_in(path: str | Path, folder: str | Path) -> bool:
-    """Whether `path` is `folder` or lies inside it, as named or with its links followed."""
-    folder = os.path.abspath(folder)  # the path that safe_rm removes
-    names = {Path(os.path.abspath(path)), Path(os.path.realpath(path))}
-    return os.path.exists(folder) and any(
-        p.exists() and p.samefile(folder) for name in names for p in (name, *name.parents)
-    )
-
-
 def validate_study_inputs(config: dict, study: str) -> None:
-    """Refuse a study whose output folder overlaps the grid or holds the reference config.
+    """Refuse a study that would delete the output of all runs, its grid or its reference config.
 
     Parameters
     ----------
@@ -332,10 +327,13 @@ def validate_study_inputs(config: dict, study: str) -> None:
     - study (str): Output folder of the study, which is emptied when the study starts.
 
     Raises:
-        ValueError: If `ref_config` or a case of `init_grid` lies in `study`, or `study` in a case.
+        ValueError: If `study` does not lie inside the PROTEUS output folder, if `ref_config` or a
+            case of `init_grid` lies in `study`, or `study` in a case.
         FileNotFoundError: If no case of `init_grid` has a helpfile.
     """
-    if lies_in(config['ref_config'], study):
+    root = get_output_root(get_proteus_dir())
+    check_output_folder(study, root, f'the output {study} of the study')
+    if holds(study, [config['ref_config']]):
         raise ValueError(
             f'ref_config {config["ref_config"]} lies in the output folder of the study, and '
             'starting the study would delete it. Copy it to another folder'
@@ -347,7 +345,7 @@ def validate_study_inputs(config: dict, study: str) -> None:
     if not any((case / 'runtime_helpfile.csv').is_file() for case in cases):
         raise FileNotFoundError(f'init_grid: no case_*/runtime_helpfile.csv in {grid}')
     for case in cases:
-        if lies_in(case, study) or lies_in(study, case):
+        if holds(study, [case]) or within(study, case):
             raise ValueError(
                 f'init_grid: the output folder {study}, which the study empties, overlaps the '
                 f'grid case {case}. Choose another `output`'

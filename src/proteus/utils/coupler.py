@@ -43,6 +43,7 @@ from proteus.utils.helper import (
     UpdateStatusfile,
     format_subyear_time,
     get_proteus_dir,
+    holds,
     parse_subyear_time,
     safe_rm,
 )
@@ -3327,6 +3328,23 @@ def get_output_root(root_dir: str) -> str:
     if env_value is None or not env_value.strip():
         return os.path.join(root_dir, 'output')
     return os.path.expanduser(os.path.expandvars(env_value))
+
+
+def refuse_to_empty_output_root(folder: str) -> None:
+    """Refuse a run folder that is the PROTEUS output folder, holds it or is a link to it,
+    since a fresh run empties its folder.
+
+    Raises
+    ------
+    ValueError
+        If emptying ``folder`` would remove the output of every run.
+    """
+    root = get_output_root(get_proteus_dir())
+    if holds(folder, [root]):
+        raise ValueError(
+            f'params.out.path names {folder}, which holds the output of every run in {root}; '
+            'a new run would delete them. Name a folder inside it'
+        )
 
 
 def get_proteus_directories(outdir='_unset') -> dict[str, str]:

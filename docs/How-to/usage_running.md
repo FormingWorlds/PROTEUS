@@ -225,6 +225,8 @@ export PROTEUS_OUTPUT_PATH=/scratch/$USER/proteus_output
 
 With that set, a run whose `params.out.path` is `trial1` lands in `/scratch/$USER/proteus_output/trial1/`, and its `data/`, `observe/`, `offchem/`, and `plots/` subfolders follow. Use an absolute path; `~` and `$VAR` references are expanded. Leaving the variable unset (or empty) keeps the default `<PROTEUS>/output/` location, so existing setups are unaffected. Only the run output moves: input files and the code tree are unchanged. When resuming or plotting a relocated run, keep the same `PROTEUS_OUTPUT_PATH` in the environment so PROTEUS looks in the right place.
 
+A new run empties its own folder. PROTEUS therefore refuses to start a run whose `params.out.path` is the output folder itself (for example `"."`), a folder above it, or a link to it, since that would delete every other run.
+
 ## Timing a run
 
 For a quick look at where the wall time of a run goes, set `PROTEUS_TIMING=1` before `proteus start`. The log then gets one `[INIT_TIMING]` line before the main loop, with the seconds spent in each init step (`data`, `structure`, `equilibrate`, `stellar`, `orbit`), and one `[IT_TIMING]` line per iteration, with the seconds spent in each module and `init_stage=1` for the first iterations, while the model settles. Each line ends with `other` (time not in a listed step) and `total`. A step that did not run is left out: `structure` and `equilibrate` on a resumed run, `equilibrate` without the Zalmoxis equilibration, and in `[IT_TIMING]` a module that was not called in that iteration. Independently of `PROTEUS_TIMING`, every Aragog run logs `[BACKEND] aragog solver=<name>`, the integrator that runs. PROTEUS reads the variable once at start-up, and leaving it unset costs nothing measurable.

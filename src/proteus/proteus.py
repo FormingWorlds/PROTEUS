@@ -851,6 +851,7 @@ class Proteus:
             print_module_configuration,
             print_stoptime,
             print_system_configuration,
+            refuse_to_empty_output_root,
             remove_excess_files,
             select_resumable_snapshot,
             validate_module_versions,
@@ -878,6 +879,7 @@ class Proteus:
         self.config.params.offline = offline
 
         if not self.config.params.resume:
+            refuse_to_empty_output_root(self.directories['output'])
             CleanDir(self.directories['output'])
             CleanDir(self.directories['output/data'])
             CleanDir(self.directories['output/observe'])
