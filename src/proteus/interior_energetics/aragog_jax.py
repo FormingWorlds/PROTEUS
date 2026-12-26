@@ -315,7 +315,7 @@ class AragogJAXRunner:
         interior_o.temp = T
         interior_o.temp_melt = (
             np.asarray(props.temperature)
-            if self._config.interior_energetics.melt_viscosity == 'mgsio3'
+            if self._config.interior_energetics.melt_viscosity != 'constant'
             else None
         )
         interior_o.pres = np.asarray(P)

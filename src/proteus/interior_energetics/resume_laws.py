@@ -103,7 +103,7 @@ def _aragog_table(interior: dict) -> tuple[str | None, dict]:
 def _where(stored_path: str, module, modules=('aragog',)) -> str:
     """The record named in a refusal, with why it holds no law when its module is not in ``modules``."""
     if module is None:
-        return f'{stored_path}, which is missing, unreadable or names no interior module'
+        return f'{stored_path}, which is missing or names no interior module'
     if module not in modules:
         return f'{stored_path}, which names interior module {module!r}'
     return stored_path

@@ -17,8 +17,7 @@ if TYPE_CHECKING:
 
 def melt_temperature(interior):
     """Return each node's phase temperature [K], or its EOS temperature without a phase profile."""
-    phase = getattr(interior, 'temp_melt', None)
-    return interior.temp if phase is None else phase
+    return interior.temp if interior.temp_melt is None else interior.temp_melt
 
 
 def melt_viscosity(config: Config, temperature, pressure) -> float | np.ndarray:
@@ -102,7 +101,4 @@ def mean_melt_viscosity(config: Config, temperature, pressure, melt_mass) -> flo
         return constant
     # Scaling by the largest mass keeps the sum finite and the largest weight at 1.
     weights = np.asarray(melt_mass, dtype=float) / np.max(melt_mass)
-    result = float(np.exp(np.average(ln_viscosity, weights=weights)))
-    if not 0.0 < result < np.inf:
-        raise RuntimeError(f'Invalid mean melt viscosity of {result} Pa s.')
-    return result
+    return float(np.exp(np.average(ln_viscosity, weights=weights)))
