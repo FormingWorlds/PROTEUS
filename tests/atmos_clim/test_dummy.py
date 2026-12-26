@@ -1,9 +1,10 @@
 """Dummy climate when the volatile inventory cannot form a gas."""
+
 from __future__ import annotations
 
 import pytest
 
-from proteus.atmos_clim.dummy import RunDummyAtm
+from proteus.atmos_clim.dummy import RunDummyAtm, _observed_radius
 from proteus.config import read_config_object
 from proteus.outgas.dummy import calc_surface_pressures_dummy
 
@@ -37,3 +38,13 @@ def test_dummy_oxygen_alone_has_no_atmospheric_height(config_dummy, fixed_flux):
     assert result['F_atm'] > 0.0
     if fixed_flux > 0:
         assert result['F_atm'] == fixed_flux
+
+
+def test_gas_without_a_mean_molar_mass_is_an_error(config_dummy):
+    """Only a column with neither pressure nor molar mass is empty; half of that is a fault."""
+    config = read_config_object(config_dummy)
+    row = {'R_int': 6.0e6, 'gravity': 10.0, 'P_surf': 1.0, 'atm_kg_per_mol': 0.0}
+    with pytest.raises(ZeroDivisionError):
+        _observed_radius(config, row, 1800.0)
+    row['P_surf'] = 0.0
+    assert _observed_radius(config, row, 1800.0) == row['R_int']
