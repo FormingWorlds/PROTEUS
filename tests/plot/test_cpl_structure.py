@@ -536,4 +536,5 @@ def test_plot_structure_legends_match_the_light_panels(draw_real, tmp_path, styl
     assert len(legends) == 2
     for legend in legends:
         assert to_rgb(legend.get_frame().get_facecolor()) == to_rgb('white')
+        assert legend.get_frame().get_alpha() == 1.0
         assert {to_rgb(text.get_color()) for text in legend.get_texts()} == {to_rgb('black')}

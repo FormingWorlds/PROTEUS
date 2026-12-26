@@ -1670,6 +1670,17 @@ def test_grid_preserves_mass_axes_without_rescaling(tmp_path):
             ['nearest'],
         ),
         ('orbit.instellation_method', 'orbit.instellation_method', ['sma'], ['distance']),
+        # kg and m become Earth masses and Earth radii
+        ('orbit.mass_sat', 'orbit.satellite.mass_sat', [5.972e24], [1.0]),
+        ('orbit.semimajoraxis_sat', 'orbit.satellite.semimajoraxis_sat', [6335439.0], [1.0]),
+        # an unset spectral choice named these files in 2.0
+        (
+            'atmos_clim.agni.spectral_group',
+            'atmos_clim.spectral_group',
+            ['none', 'Frostflow'],
+            ['Honeyside', 'Frostflow'],
+        ),
+        ('atmos_clim.janus.spectral_bands', 'atmos_clim.spectral_bands', ['none'], ['48']),
     ],
 )
 def test_grid_translates_plain_axes(old, new, values, expected):
@@ -1718,10 +1729,14 @@ def test_grid_accounts_for_every_v2_field(monkeypatch):
     'old, advice',
     [
         ('interior.spider.ini_entropy', 'planet.ini_entropy'),
+        ('interior.spider.ini_dsdr', 'planet.ini_dsdr'),
         ('interior.aragog.ini_tmagma', 'planet.tsurf_init'),
+        ('interior.dummy.ini_tmagma', 'planet.tsurf_init'),
+        ('delivery.elements.use_metallicity', 'planet.elements.use_metallicity'),
         ('atmos_chem.when', 'atmos_chem.mode'),
         ('orbit.evolve', 'orbit.star_planet_model'),
-        ('orbit.mass_sat', 'orbit.satellite.mass_sat'),
+        ('orbit.satellite', 'orbit.satellite.include_satellite'),
+        ('planet.elements', 'no 3.4 counterpart'),
         ('interior.dummy.mantle_rho', 'no 3.4 counterpart'),
         ('struct.mass_totl', 'no 3.4 counterpart'),
     ],
@@ -1737,15 +1752,51 @@ def test_grid_refusal_says_what_to_do(tmp_path, capsys, old, advice):
 
 
 @pytest.mark.parametrize(
+    'axis, reason',
+    [
+        ({'struct.radius_int': {'method': 'linspace', 'start': 1, 'stop': 2}}, 'direct'),
+        ({'struct.radius_int': {'method': 'linspace', 'values': [1]}}, 'direct'),
+        ({'struct.radius_int': {'method': 'direct', 'values': [True]}}, 'direct'),
+        ({'interior.spider.mixing_length': {'method': 'direct', 'values': [True]}}, 'direct'),
+        ({'struct.module': {'method': 'direct', 'values': [['self']]}}, 'direct'),
+        ({'struct.module': {'method': 'direct', 'values': [{'a': 1}]}}, 'direct'),
+        ({'atmos_clim.albedo_pl': {'method': 'direct', 'values': [0.1, 'a.csv']}}, 'constant'),
+        ({'struct.mass_tot': 1.0}, 'table'),
+        ({'struct': {'mass_tot': {'method': 'direct', 'values': [1]}}}, 'quote'),
+        ({'planet': {'mass_tot': {'method': 'direct', 'values': [1]}}}, 'quote'),
+        ({'atmos_clim': 123}, 'quote'),
+    ],
+)
+def test_grid_refuses_a_table_it_cannot_convert(tmp_path, capsys, axis, reason):
+    """An axis whose values cannot be converted, or that is no quoted axis, writes no file."""
+    src = tmp_path / 'grid.toml'
+    mig._dump_toml(axis, src)
+    assert mig.main([str(src), '--grid']) == 1
+    error = capsys.readouterr().err
+    assert next(iter(axis)) in error and reason in error
+    assert not src.with_suffix('.v3.toml').exists()
+
+
+@pytest.mark.parametrize(
     'old, module',
-    [('interior.spider.num_levels', 'spider'), ('atmos_clim.janus.p_top', 'janus')],
+    [
+        ('interior.spider.num_levels', 'spider'),
+        ('atmos_clim.janus.p_top', 'janus'),
+        ('outgas.calliope.rtol', 'calliope'),
+        ('interior.spider.solver_type', None),
+        ('interior.dummy.mantle_cp', None),
+        ('struct.zalmoxis.num_levels', None),
+        ('atmos_clim.albedo_pl', None),
+    ],
 )
 def test_grid_names_the_module_of_a_shared_axis(old, module):
-    """A field of one module that 3.4 shares between modules comes with a warning."""
-    axis = {'method': 'direct', 'values': [50]}
+    """Only a field of one module that 3.4 shares between modules comes with a warning."""
+    axis = {'method': 'linspace', 'start': 50, 'stop': 60, 'count': 2}
     out, report = mig.translate_grid({old: axis})
     assert axis in out.values()
-    assert any(old in w and f'"{module}"' in w for w in report.warnings)
+    assert len(report.warnings) == (module is not None)
+    if module:
+        assert old in report.warnings[0] and f'"{module}"' in report.warnings[0]
 
 
 def test_grid_axis_is_translated_or_refused_for_any_table():
@@ -1762,20 +1813,30 @@ def test_grid_axis_is_translated_or_refused_for_any_table():
         optional={'values': values | scalar, 'start': scalar, 'stop': scalar, 'count': scalar},
     )
 
+    converted = {'struct.module', 'struct.radius_int', 'struct.zalmoxis.ice_layer_eos'}
+    converted |= {'orbit.mass_sat', 'orbit.semimajoraxis_sat', 'orbit.instellation_method'}
+    converted |= {'interior.spider.mixing_length', 'delivery.initial'}
+    converted |= {
+        f'atmos_clim.{module}.{field}'
+        for module in ('agni', 'janus')
+        for field in ('spectral_group', 'spectral_bands')
+    }
+
     @settings(max_examples=300)
-    @given(st.sampled_from(fields) | st.sampled_from(sorted(mig.TRANSFORMS)), table | scalar)
+    @given(st.sampled_from(fields) | st.sampled_from(sorted(converted)), table | scalar)
     def check(old, axis):
         """Compare the text of the values so that NaN equals NaN."""
-        if old == 'version':
-            return
         try:
             out, _ = mig.translate_grid({old: axis})
         except ValueError as exc:
             assert old in str(exc)
             return
         (new,) = set(out) - {'config_version'}
-        if old in mig.TRANSFORMS:
-            axis = {**axis, 'values': [mig.TRANSFORMS[old](v) for v in axis['values']]}
-        assert repr(out[new]) == repr(axis)
+        if old in converted:
+            assert axis['method'] == out[new]['method'] == 'direct'
+            assert len(out[new]['values']) == len(axis['values'])
+            assert not any(isinstance(v, (bool, list)) for v in axis['values'])
+        else:
+            assert repr(out[new]) == repr(axis)
 
     check()

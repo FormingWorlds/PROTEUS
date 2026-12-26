@@ -56,31 +56,39 @@ def test_style_neutral_mixes_the_text_and_face_colours_of_the_active_style():
 
 
 @pytest.mark.unit
-def test_time_colour_map_is_readable_on_the_background_of_the_style():
-    """The default style and a light grey face take batlowK_r unchanged. On black, every
-    colour has a contrast ratio of at least 3 (WCAG 2.1, graphical objects), which the
-    black end of batlowK_r misses, and the first colour is the same."""
+def test_time_colourmap_is_readable_on_the_background_of_the_style():
+    """The default style and a light grey face take batlowK_r unchanged. On 3 dark faces,
+    every colour has a contrast ratio of at least 3 (WCAG 2.1, graphical objects), which the
+    black end of batlowK_r misses, and the colours are the first 60 % of batlowK_r."""
     import matplotlib as mpl
     from cmcrameri import cm
+    from matplotlib.colors import to_rgba_array
 
-    from proteus.utils.plot import time_colour_map
+    from proteus.utils.plot import time_colourmap
 
     steps = np.linspace(0.0, 1.0, 101)
 
-    def contrast_with_black(rgba):
-        """WCAG contrast ratio of sRGB colours with black, from their relative luminance."""
-        rgb = rgba[:, :3]
-        linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-        return linear @ [0.2126, 0.7152, 0.0722] / 0.05 + 1.0
+    def contrast(rgba, face):
+        """WCAG contrast ratio of sRGB colours with a darker face, from their luminance."""
+
+        def luminance(colours):
+            """Relative luminance of sRGB colours."""
+            rgb = colours[:, :3]
+            linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+            return linear @ [0.2126, 0.7152, 0.0722]
+
+        return (luminance(rgba) + 0.05) / (luminance(to_rgba_array(face)) + 0.05)
 
     for light in ({}, {'axes.facecolor': '#f2f5f7'}):
         with mpl.style.context('default'), mpl.rc_context(light):
-            assert np.array_equal(time_colour_map()(steps), cm.batlowK_r(steps))
-    with mpl.style.context('dark_background'):
-        colours = time_colour_map()(steps)
-    assert contrast_with_black(colours).min() >= 3.0
-    assert contrast_with_black(cm.batlowK_r(steps)).min() < 1.1
-    assert colours[0] == pytest.approx(cm.batlowK_r(0.0), abs=1e-2)
+            assert np.array_equal(time_colourmap()(steps), cm.batlowK_r(steps))
+    for face in ('#000000', '#05070b', '#102030'):
+        dark = {'text.color': 'white', 'axes.facecolor': face}
+        with mpl.style.context('default'), mpl.rc_context(dark):
+            colours = time_colourmap()(steps)
+        assert contrast(colours, face).min() >= 3.0
+        assert contrast(cm.batlowK_r(steps), face).min() < 1.1
+        assert np.allclose(colours, cm.batlowK_r(0.6 * steps), atol=1e-2)
 
 
 @pytest.mark.unit

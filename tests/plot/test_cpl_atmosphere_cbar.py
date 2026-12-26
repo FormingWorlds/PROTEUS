@@ -148,5 +148,7 @@ def test_plot_atmosphere_cbar_last_profile_is_visible(draw_real, tmp_path, style
     )
     ax, cax = fig.axes
     assert ax.lines[-1].get_color() == pytest.approx(style.last_time, abs=1e-2)
+    # see-through lines would mix with a dark face and fall below a readable contrast
+    assert ax.lines[-1].get_alpha() == (1.0 if style.rc else 0.6)
     bar = cax.collections[-1].cmap
     assert bar(1.0) == pytest.approx(style.last_time, abs=1e-2)

@@ -35,7 +35,7 @@ STYLES = {
         face='#102030',
         dark_grey=_between(0x44 / 0xFF),
         mid_grey=_between(0x80 / 0xFF),
-        last_time=cm.batlowK_r(0.7),
+        last_time=cm.batlowK_r(0.6),
     ),
 }
 
