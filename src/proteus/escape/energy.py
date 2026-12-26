@@ -35,9 +35,11 @@ def store_budget(hf_row: dict, result) -> None:
     ``esc_energy_ratio`` [1] is the rate over the one that star and interior pay for, inf
     without any power. ``esc_limit_interior`` [kg s-1] is the rate that the interior alone
     pays for. Both are 0 without loss and for a rate that has no such limit. If the heat of
-    the gas pays for its lift and its speed, they are 0 and -1. On an eccentric orbit the
-    nozzle budget is the mean over the phases that lose gas. A phase that needs no power counts
-    with its gas flow, so 0 and -1 mean that no phase needs power.
+    the gas pays for its lift and its speed, they are 0 and -1. On an eccentric orbit both
+    limits are means over the orbit. The nozzle counts the phases that lose gas, and a phase that
+    needs no power with its gas flow. Boil-off counts each phase with at most its gas flow, and
+    reports the limit at apoapsis if the limit acts nowhere. So 0 and -1 mean that no phase
+    needs power.
 
     Parameters
     ----------
