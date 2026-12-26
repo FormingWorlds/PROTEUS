@@ -503,7 +503,9 @@ def objective_label(config: dict) -> str:
             'huber': f'Huber (k = {param:g})',
             'student-t': f'Student-t (dof = {param:g})',
         }[name]
-    label = 'chi-squared' if config['sigma'] else 'relative'
+    label = 'relative, ln(sim/true) for logarithmic quantities'
+    if config['sigma']:
+        label = 'chi-squared'
     if config['correlation']:
         shared = config.get('correlate_ratios')
         label += ', correlated (shared elements)' if shared else ', correlated'

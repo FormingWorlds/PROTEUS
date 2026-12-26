@@ -795,9 +795,9 @@ def test_a_lost_atmosphere_scores_below_a_thin_one_and_above_a_failed_run():
 
 @pytest.mark.parametrize('name', ['P_surf', 'H2O_vmr', 'atm_kg_per_mol', 'C/O_atm', 'R_obs'])
 def test_targets_without_sigma_must_allow_a_relative_difference(name):
-    """Without [sigma], a target of 0 is refused, and so is one below LOG_CLIP of an observable
-    compared in log10, negative ones included; a negative or tiny linear target is kept. The
-    message names the observable."""
+    """Without [sigma], a target of 0 or below LOG_CLIP in size is refused, and so is a negative one
+    of an observable compared in log10; other linear targets are kept. The message names the
+    observable."""
     log_space = name != 'R_obs'
     with pytest.raises(ValueError, match=f"'{name}'.*(positive|\\[sigma\\])"):
         loss_mod.validate_sigma({name: 0.0}, None)
@@ -807,7 +807,9 @@ def test_targets_without_sigma_must_allow_a_relative_difference(name):
                 loss_mod.validate_sigma({name: bad}, None)
     else:
         assert loss_mod.validate_sigma({name: -2.0}, None) is None
-        assert loss_mod.validate_sigma({name: 1e-25}, None) is None
+        assert loss_mod.validate_sigma({name: 1e-12}, None) is None
+        with pytest.raises(ValueError, match=f"'{name}'.*sigma"):
+            loss_mod.validate_sigma({name: -1e-25}, None)
     assert loss_mod.validate_sigma({name: 0.5}, None) is None
 
 

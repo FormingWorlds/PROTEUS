@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 
 import torch
 
@@ -76,15 +77,16 @@ def observable_space(sim_dict, tru_dict, sigma=None):
         tru = tru_dict[k]
         if compared_in_log(k, sigma):
             tru = max(tru, LOG_CLIP)
-            sig = tru if sigma is None else sigma[k]
             sim_vals.append(math.log10(max(sim, LOG_CLIP)))
             tru_vals.append(math.log10(tru))
-            # First-order conversion to dex, only accurate while sigma << tru.
-            sig_vals.append(sig / (tru * math.log(10.0)))
+            # With sigma, a first-order conversion to dex, only accurate while sigma << tru.
+            sig_vals.append(
+                1 / math.log(10) if sigma is None else sigma[k] / (tru * math.log(10))
+            )
         else:
             sim_vals.append(sim)
             tru_vals.append(tru)
-            sig_vals.append(max(abs(tru), EPS_CLIP) if sigma is None else sigma[k])
+            sig_vals.append((abs(tru) or EPS_CLIP) if sigma is None else sigma[k])
 
     return sim_vals, tru_vals, sig_vals
 
@@ -243,8 +245,9 @@ def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> 
       entry becomes dex * true * ln 10, which `eval_obj` converts back exactly.
 
     Raises:
-        ValueError: If a target is not a finite number or, without sigma, allows no relative
-            difference (0, or negative for a log-compared observable); if an entry is missing,
+        ValueError: If there is no observable; if a target is not a finite number or, without
+            sigma, allows no relative difference (its size, or its value for a log-compared
+            observable, is below LOG_CLIP); if an entry is missing,
             names no observable, is not a positive finite number or '<number> dex', or
             belongs to a log-compared observable whose value is not positive; or if
             `upper_limits` is not a list of distinct observable names or is given without sigma.
@@ -273,7 +276,7 @@ def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> 
             ) from None
         if not (math.isfinite(v) and v > 0):
             raise ValueError(f"sigma for '{k}' must be a positive finite number, got {given!r}")
-        log_space = variable_is_logarithmic(k) or is_element_ratio(k)
+        log_space = compared_in_log(k)
         if dex and not log_space:
             dex_log.add(k)
         if log_space or dex:
@@ -296,20 +299,27 @@ def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> 
 
 def _validate_targets(observables: dict, sigma) -> None:
     """Refuse a target that is not a finite number or, without sigma, has no relative difference."""
+    if not observables:
+        raise ValueError('[observables] must name at least one observable')
     for k, v in observables.items():
         # bool is an int subclass, and TOML `true` is never a target
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        if (
+            isinstance(v, bool)
+            or not isinstance(v, (int, float))
+            or not abs(v) <= sys.float_info.max
+        ):
             raise ValueError(f"Target of '{k}' must be a finite number, got {v!r}")
         if sigma is not None:
             continue
-        if compared_in_log(k) and v <= 0:
+        if compared_in_log(k) and v < LOG_CLIP:
             raise ValueError(
                 f"Observable '{k}' is compared as ln(simulated / target), so its target must "
-                f'be positive, got {v!r}'
+                f'be positive and at least {LOG_CLIP:g}, got {v!r}'
             )
-        if v == 0:
+        if abs(v) < LOG_CLIP:
             raise ValueError(
-                f"The target of '{k}' is 0, which has no relative difference; give a [sigma]"
+                f"The target of '{k}' is 0 or below {LOG_CLIP:g} in size, which gives no "
+                f'relative difference; give a [sigma], got {v!r}'
             )
 
 
