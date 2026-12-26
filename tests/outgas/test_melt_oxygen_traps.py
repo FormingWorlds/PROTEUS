@@ -25,7 +25,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas import melt_oxygen  # noqa: E402
 from proteus.outgas.compaction import BRANCH_DARCY  # noqa: E402
-from proteus.outgas.trap_bookkeeping import TrappingStep  # noqa: E402
+from proteus.outgas.trap_bookkeeping import TrappingStep, move_nitride  # noqa: E402
 from proteus.outgas.trapping import run_trapping, trapped_mass_withheld  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -322,3 +322,19 @@ def test_any_path_of_freezing_and_remelting_conserves_the_oxygen(mode, mixing, p
             assert 0.0 <= row['N_kg_nitride'] <= row['N2_kg_liquid'] + 1e-9 * N_MELT
             assert 0.0 <= row.get('O_kg_from_silicate_trapped', 0.0)
             _chemistry(row, share)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('left_kg', [0.0, 131072.0, -131072.0])
+def test_a_full_return_leaves_no_nitride_without_its_nitrogen(left_kg):
+    """The sums of N2 and nitride over the nodes differ by round-off, here 3e-16 of the nitride.
+    When all N2 is back in the melt no nitride stays in the solid, and the whole is as before."""
+    row = {'N_kg_nitride': 1.0e20, 'N_kg_nitride_trapped': 4.0e20}
+    row |= {'N2_kg_liquid': 1.3e22, 'N2_kg_solid': 0.0, 'N2_kg_trapped': 0.0}
+    move_nitride(row, -(4.0e20 - left_kg))
+    assert row['N_kg_nitride_trapped'] == 0.0
+    assert row['N_kg_nitride'] == pytest.approx(5.0e20, rel=1e-15)
+    # a move that leaves N2 in the solid leaves its nitride there too
+    row |= {'N_kg_nitride': 1.0e20, 'N_kg_nitride_trapped': 4.0e20, 'N2_kg_trapped': 1.0e22}
+    move_nitride(row, -1.0e20)
+    assert (row['N_kg_nitride'], row['N_kg_nitride_trapped']) == (2.0e20, 3.0e20)

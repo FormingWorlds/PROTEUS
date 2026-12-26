@@ -452,6 +452,10 @@ def test_every_row_holds_the_silicate_o_of_its_own_sulfur_and_nitrogen():
         'nitride above its N2': {'N2_kg_liquid': 0.9 * N_MELT},
         'not finite': {'O_kg_from_silicate': float('nan')},
     }
+    # a full return can leave the round-off of the whole nitride beside a trapped N2 of 0
+    back = {'S2_kg_trapped': 0.0, 'N2_kg_trapped': 0.0, 'O_kg_from_silicate_trapped': 0.0}
+    back |= {'O_kg_from_silicate': whole - part}
+    check(config, good | back | {'N_kg_nitride_trapped': 1e-15 * N_MELT})
     for name, fault in faults.items():
         with pytest.raises(RuntimeError, match='silicate'):
             check(config, good | fault)
