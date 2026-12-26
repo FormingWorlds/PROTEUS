@@ -514,6 +514,7 @@ def test_an_interior_that_takes_up_heat_pays_for_no_loss():
     assert free['esc_energy_ratio'] == np.inf and warn_energy_ratio(free | {'Time': 1.0})
     paid = _dispatch('boil_off', cp=3.0e4, F_int=0.0, F_ins=0.0)
     assert paid['esc_rate_total'] > 1e12 and paid['esc_energy_ratio'] == 0.0
+    assert paid['esc_limit_interior'] == -1.0
     assert not warn_energy_ratio(paid | {'Time': 1.0})
 
 
@@ -663,8 +664,9 @@ def test_a_loss_too_fast_on_a_part_of_the_orbit_is_warned(caplog):
     [
         (0.0, 0.0, False),
         (1.0, 1.0, False),
-        (1.0, 1.0 + 1e-12, False),
-        (1.00000001, 1.00000001, True),
+        (0.5, 0.5, False),
+        (1.0, 1.0 + 0.5e-9, False),
+        (1.0, 1.0 + 2e-9, True),
         (0.7, 1.2, True),
         (42.5, 42.5, True),
     ],
@@ -673,21 +675,25 @@ def test_a_rate_above_its_limit_is_warned(caplog, branch, key, ratio, excess, lo
     """The warning names the ratio, the time and the setting, and comes only above the limit.
 
     ``excess`` is the rate over its limit. It differs from the power ratio if the loss is too
-    fast on a part of an eccentric orbit only. A value that rounds to 1 is a loss at the limit.
+    fast on a part of an eccentric orbit only. An excess of 1e-9 is round-off, so a loss at the
+    limit. The interior gives 3 quarters of the power.
     """
-    budget = {'power_needed_W': ratio, 'power_available_W': 1.0, 'rate_interior_kg_s': 5.0}
-    budget['rate_limit_kg_s'] = 1.0 / excess if excess else np.inf
+    limit = 1.0 / excess if excess else np.inf
+    budget = {'power_needed_W': ratio, 'power_available_W': 1.0}
+    budget |= {'rate_limit_kg_s': limit, 'rate_interior_kg_s': 0.75 * limit}
     result = SimpleNamespace(
         rate_branch=branch, mdot=1.0, diagnostics={'energy': {key: budget}}
     )
     row = {'Time': 22.0}
     store_budget(row, result)
-    assert row['esc_limit_interior'] == 5.0  # not cut at the rate
+    assert row['esc_limit_interior'] == (
+        0.75 * limit if excess else -1.0
+    )  # not cut at the rate
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
         assert warn_energy_ratio(row) is logged
     text = (
         'At 22 yr the gas loss needs more power than star and interior give, on all or a part '
-        f'of the orbit (esc_energy_ratio = {ratio!r} as a mean)'
+        f'of the orbit (esc_energy_ratio = {ratio!r}, a ratio of means over the orbit)'
     )
     assert (text in caplog.text) is logged and len(caplog.records) == int(logged)
     assert ('escape.zephyrus.bolometric_limit = true caps it' in caplog.text) is logged

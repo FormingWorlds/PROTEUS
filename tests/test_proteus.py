@@ -988,7 +988,7 @@ def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
 
     assert warned == [False, True, True, True]
     records = [text for text in caplog.messages if 'needs more power' in text]
-    assert len(records) == 1 and 'esc_energy_ratio = 0.7 as a mean)' in records[0]
+    assert len(records) == 1 and 'esc_energy_ratio = 0.7, a ratio of means' in records[0]
 
 
 @pytest.mark.unit
