@@ -283,6 +283,65 @@ def test_rows_keep_the_mass_factor_of_the_last_converged_column(tmp_path):
     assert seen == [(1.0, 0.0), (1.42, 1.0), (1.42, 1.0), (1.42, 1.0), (0.97, 0.0)]
 
 
+@pytest.mark.physics_invariant
+def test_a_dropped_pass_leaves_the_carried_fluxes_of_the_next_rows_alone(tmp_path):
+    """A row repeats its converged column for a new gas mass, and the second column is rejected
+    and dropped. The row keeps its own solve and does not count as a rejected one: the next 3
+    rejected rows still take its fluxes with T_magma 2 K away, and the fourth takes its own."""
+    from proteus.proteus import Proteus
+
+    atmos_o, hf_row = _atmos(), _row()
+    committed, out = [], {}
+
+    def column(**_kwargs):
+        rows = pd.DataFrame(committed) if committed else None
+        _run(atmos_o, p.hf_row, out['next'], tmp_path, rows)
+
+    def outgassing(weight):
+        p.hf_row['P_surf'] = 80.0
+
+    p = SimpleNamespace(
+        hf_row=hf_row,
+        atmos_o=atmos_o,
+        lid_sealed=False,
+        init_stage=False,
+        config=None,
+        _run_outgassing=outgassing,
+        _solve_atmosphere=column,
+    )
+    start = dict(hf_row) | {'atm_mass_factor_used': 1.0, 'P_surf': 100.0}
+    hf_row.update(start)
+    _run(
+        atmos_o,
+        hf_row,
+        _solve(243.93) | {'atm_mass_factor': 1.4, 'atm_extended': 0.0},
+        tmp_path,
+    )
+    kept = dict(hf_row)
+    out['next'] = _solve(900.0, converged=False)
+    with (
+        patch.object(agni_mod, 'keep_column', lambda atmos_o: dict(vars(atmos_o))),
+        patch.object(agni_mod, 'restore_column', lambda atmos_o, k: vars(atmos_o).update(k)),
+    ):
+        assert Proteus._repeat_gas_and_column(p, start, False) is False
+    assert hf_row == kept
+    assert (hf_row['atm_converged'], hf_row['atm_fluxes_carried']) == (1.0, 0.0)
+    assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
+    committed.append(dict(hf_row))
+    hf_row['T_magma'] -= 2.0  # outside the 1 K of the longer carry
+    seen = []
+    for _ in range(4):
+        column()
+        seen.append((hf_row['F_atm'], hf_row['atm_fluxes_carried'], hf_row['atm_levels_stale']))
+        committed.append(dict(hf_row))
+    assert seen == [
+        (243.93, 1.0, 1.0),
+        (243.93, 1.0, 2.0),
+        (243.93, 1.0, 3.0),
+        (900.0, 0.0, 4.0),
+    ]
+
+
 def test_run_atmosphere_surface_follows_t_magma_over_carried_rows(tmp_path):
     """Over 2 carried rows the surface keeps the recorded offset while
     T_magma moves, so it stays continuous with the converged rows."""

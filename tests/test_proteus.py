@@ -4604,6 +4604,8 @@ def _shell_planet(
     crystallized=False,
     fails_at=None,
     factor=1.6,
+    flux=None,
+    melt=None,
     seal=False,
     start_loop=False,
     write_fails=False,
@@ -4617,11 +4619,15 @@ def _shell_planet(
     the planet a Zalmoxis structure with a start loop, a stand-in that solves the gas of the row.
     ``seal`` gives it a crust that closes in the first row and stays closed. A column on disk is
     the file ``data/column.txt`` with its number; with ``write_fails`` the write of a snapshot
-    leaves no new file, as a failed AGNI write does.
+    leaves no new file, as a failed AGNI write does. ``flux`` gives the heat loss [W m-2] of a
+    column from its number; the surface layer then comes from convection. ``melt`` gives the melt
+    fraction [1] of a row from its number; the melt holds 1e21 kg of H2O after each solve.
     """
     import copy
     from types import SimpleNamespace
 
+    from proteus.atmos_clim.surface_skin import update_surface_skin
+    from proteus.interior_struct.held_volatiles import booked_masses
     from proteus.outgas.mass_factor import gas_gravity
     from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
 
@@ -4630,11 +4636,19 @@ def _shell_planet(
     p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
     p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
     p.config.star.age_ini = 0.1  # Gyr
+    if flux:
+        atmos_clim = p.config.atmos_clim
+        atmos_clim.surface_d, atmos_clim.surface_k = 'convection', 2.0
+        atmos_clim.surface_convection_coefficient = 0.089
+        p.config.interior_energetics.melt_log10visc = -1.0
     columns, on_disk = [], tmp_path / 'data' / 'column.txt'
 
     def interior(_dirs, _config, _hf_all, hf_row, _interior_o, **_kwargs):
         if p.loops['total'] or not columns:  # no step asks again at a second start
             hf_row['p_xuv'] = 1.0e-3  # bar, the level that the escape step asks for
+        if melt:
+            hf_row['Phi_global'] = melt(p.loops['total'])
+            manager.held_after_step(booked_masses(hf_row)['PALEOS:H2O'][0])
 
     def freeze():
         p.crystallized = crystallized and not p.init_stage
@@ -4642,6 +4656,8 @@ def _shell_planet(
     def gas(_dirs, _config, hf_row, _first):
         hf_row |= {'R_int': 1.0e6, 'gravity': 1.0, 'M_atm': 4.0e19 * np.pi}  # 100 bar if flat
         hf_row['P_surf'] = 100.0 * gas_gravity(hf_row)
+        if melt:
+            hf_row |= {'M_mantle': 4.0e24, 'H2O_kg_liquid': 1.0e21}
 
     def escape(_config, hf_row, _dt):
         hf_row['M_atm'] *= 0.9
@@ -4656,6 +4672,9 @@ def _shell_planet(
         gas(dirs, config, hf_row, True)
         manager.start_loop_at(hf_row['P_surf'], hf_row['Time'])  # the row itself changes later
         manager.melt_before_start(hf_row.get('_Phi_global_prev'))
+        if melt:
+            hf_row['Phi_global'] = hf_row['Phi_global'] or 1.0  # the planet starts molten
+            manager.held_at_start(booked_masses(hf_row)['PALEOS:H2O'][0])
 
     def column(atmos_o, *args, write_data):
         columns.append(p.hf_row['P_surf'])
@@ -4670,6 +4689,10 @@ def _shell_planet(
         p.hf_row |= {'T_surf': float(len(columns)), 'p_xuv': 1.0}
         if atmos_o.converged:
             p.hf_row['atm_mass_factor'] = factor(p) if callable(factor) else factor
+        if flux:
+            manager.layer(p.hf_row['boundary_layer_thickness'])
+            p.hf_row['F_atm'] = flux(len(columns))
+            p.hf_row['atm_converged'] = 1.0 if atmos_o.converged else -1.0
 
     def write(atmos_o, _config, _dirs, hf_row):
         manager.written(hf_row['T_surf'], atmos_o._atm.column)
@@ -4696,6 +4719,8 @@ def _shell_planet(
     ]
     manager, patches = _recording_patches(names)
     manager.seal_enabled.return_value = seal
+    if flux:
+        manager.update_surface_skin.side_effect = update_surface_skin
     manager.run_interior.side_effect = interior
     manager.run_outgassing_and_vapourisation.side_effect = gas
     manager.run_crystallized.side_effect = escape
@@ -4883,6 +4908,55 @@ def test_start_structure_sees_the_pressure_of_the_shell(tmp_path, factor, starts
 
 
 @pytest.mark.physics_invariant
+def test_every_column_of_a_row_has_the_layer_of_the_last_converged_heat_loss(tmp_path):
+    """Column n loses 1e5 / n W m-2. Row 2 rejects column 7, and rows 3 and 5 repeat their column
+    because the mass factor changes. Each column of a row lies on the layer of the last converged
+    column before that row: in row 3 that of column 6 and not of the rejected one, and never that
+    of the column before it in the same row. The layer goes with the flux to the power -1/4."""
+    from proteus.atmos_clim.surface_skin import convective_layer_thickness
+
+    rows, calls, columns = _shell_planet(
+        tmp_path,
+        fails_at=7,
+        factor=lambda p: [1.6, 1.6, 1.6, 1.2, 1.2, 1.6][p.loops['total']],
+        flux=lambda n: 1.0e5 / n,
+    )
+    assert rows['atm_converged'].to_list() == [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
+    solves = [1 + int(n) for n in rows['atm_mass_passes']]
+    assert solves[0] == 5 and min(solves[3], solves[5]) >= 3
+    assert solves[1] == solves[2] == solves[4] == 1 and sum(solves) == len(columns)
+    last = np.cumsum(solves)  # number of the last column of each row
+    layer = [
+        convective_layer_thickness(1.0e5 / n, 0.1, 1.0, 2.0, 0.089)
+        for n in (last[0], last[1], last[1], last[3], last[4])  # rows 1 to 5
+    ]
+    seen = np.split(np.array([d for (d,) in _notes(calls, 'layer')]), last[:-1])
+    assert len(set(seen[0])) == 1  # row 0 has the flux of the start for all its columns
+    for of_row, d in zip(seen[1:], layer):
+        assert of_row == pytest.approx(d, rel=1e-12)
+    assert rows['boundary_layer_thickness'][1:].to_numpy() == pytest.approx(layer, rel=1e-12)
+    assert layer[4] / layer[3] - 1.0 > 0.01  # the row before has another layer
+
+
+@pytest.mark.physics_invariant
+def test_each_structure_holds_the_melt_volatiles_of_its_own_step(tmp_path):
+    """The structure of a start loop books the whole 1e21 kg of H2O in the melt, at the second
+    start too, although the interior of the first one froze half of the melt. In a later row melt
+    that froze in the step leaves its share, the ratio of the melt fractions after and before the
+    step. Once the volatile exchange has stopped, the melt keeps the whole mass."""
+    melt = [0.5, 0.4, 0.3, 0.2, 0.1, 0.05]
+    _, calls, _ = _shell_planet(
+        tmp_path, start_loop=True, crystallized=True, melt=lambda row: melt[row]
+    )
+    assert [m for (m,) in _notes(calls, 'held_at_start')] == [1.0e21, 1.0e21]
+    held = [m / 1.0e21 for (m,) in _notes(calls, 'held_after_step')]
+    # Rows 0 (both starts) to 3 exchange volatiles; row 3 ends the init stage and stops it
+    assert held[:5] == pytest.approx([0.5, 1.0, 0.8, 0.75, 2.0 / 3.0], rel=1e-12)
+    assert held[5] == pytest.approx(0.5, rel=1e-12)
+    assert held[6:] == pytest.approx([1.0], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
 def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
     """Column 3, in the second pass of row 0, fails: the row keeps the pressure and surface
     temperature of column 2, its snapshot is that of column 2, and row 1 finds the shell."""
@@ -4973,7 +5047,7 @@ def test_outgassing_of_a_row_takes_the_path_of_its_mantle(state, solve):
         ],
     }[solve] + [call.close(due)]
     assert [c for c in calls.mock_calls if c[0] != 'seal_enabled'] == expected
-    assert row == {'outgas_called': 0.0}
+    assert row == {'desiccated': float(p.desiccated), 'outgas_called': 0.0}
     assert p.lid_sealed is {'sealed': lid, 'no_gas': False}.get(solve, was_sealed)
 
 
