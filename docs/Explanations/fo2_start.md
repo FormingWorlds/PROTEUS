@@ -57,10 +57,22 @@ The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing m
         3. The row-0 solve takes the seed as the O budget at the start state. It fills row 0 and writes `fO2_shift_IW_derived`.
     - If one of the 3 solves fails, or the check solve misses the start offset, the code makes the seed at the start state instead and logs a WARNING.
     - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or after this fallback $T_0$, not below `outgas.T_floor`.
-2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again.
+2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. While the start loop changes the mantle mass, the code makes the seed again ([The seed follows the mantle mass](#the-seed-follows-the-mantle-mass)). After row 0 it puts `O_kg_seed` back into `O_kg_total`, and the seed stays.
 3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The escape floor also removes O when its reachable mass falls below `outgas.mass_thresh`; with atmodeller, only when H, C, N and S are all at or below it too ([Mass that the escape floor removes](outgas.md#mass-that-the-escape-floor-removes)). A desiccated planet loses the O of its atmosphere, and of its melt unless trapping is on. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. With CALLIOPE the result must lie between IW$-$12 and the offset at which O$_2$ reaches $10^7$ bar ([Limits](#limits)).
 
 A resumed run keeps the `O_kg_seed` of the last row of the output file and continues with the `O_kg_total` of that row. A resume outside this mode sets `O_kg_seed` and `T_O_seed` to 0, because the O of that run follows another rule; a later resume in this mode then stops ([Warnings and errors](#warnings-and-errors)). The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the first guess of the solver and the rule for the dummy structure.
+
+## The seed follows the mantle mass
+
+How does the O budget fit a mantle that loses mass during the start? The code makes the seed again each time, so the O of row 0 belongs to the mantle of row 0.
+
+`planet.mass_tot` is the mass of the whole planet, with its atmosphere. The first chemistry solve finds a mantle with no atmosphere above it yet, so this mantle is too heavy. With the Zalmoxis structure, a start loop then repeats 2 steps: a chemistry solve, and a structure solve of the planet without the gas. The mantle becomes lighter, and with it each budget in ppmw of the mantle.
+
+When a structure solve changes the mantle mass, the code drops the seed. The next chemistry solve makes it again: the next pass of the loop, or row 0 after the last pass. A mantle that keeps its mass keeps its seed. The dummy structure makes the seed again in the same way ([details](../Reference/api/outgas_fo2_start.md#details-of-the-solves)).
+
+**Size of the effect.** The more gas a planet has, the more O a seed of the first mantle would hold in excess. Near IW+6 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so O$_2$ takes up the excess and fO$_2$ rises steeply. Take a planet of 0.7 M$_\oplus$ with 4 % H by mass of the mantle and a start offset of IW+6. A seed of its first mantle would hold 24 % too much O and give IW+10.2 at $T_\mathrm{ref}$. For the same planet with 10 ppmw each of H, C, N and S and a start offset of IW$-$6, the excess is 0.01 %.
+
+**Where this is checked.** [Validation: a started planet holds the oxygen of its start offset](../Validation/outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset).
 
 ## Where the start offset holds
 
@@ -143,7 +155,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 ## Limits
 
 - The seed is the free O of one solve. It does not include the O of the rock, so a change of the mantle redox state does not enter the budget. For a melt redox model, use `fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
-- The seed is made at the first call. A later step of the initialisation stage can change the other budgets. For example, a budget in ppmw (parts per million by weight of the mantle) changes with the mantle mass of the structure solve. The gravity, the melt mass and the temperature also change. The derived offset then moves; with a start-state seed, the start offset warning reports a move above its limit. The [Reference page](../Reference/api/outgas_fo2_start.md#the-start-offset-warning) gives an example.
+- Row 0 makes the last seed. If a later row of the initialisation stage has another mantle mass, melt mass or temperature, the derived offset moves; with a start-state seed, the start offset warning reports a move above its limit.
 - The IW buffer of both modules is a fit over 1000 to 3000 K.
 - The CALLIOPE fits of the H$_2$O and CO$_2$ equilibrium constants cover 1500 to 3000 K (`janaf_H2`, `janaf_CO`). Every CALLIOPE solve outside this range, the seed included, uses extrapolated constants.
 - A start-state seed above 3000 K is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
