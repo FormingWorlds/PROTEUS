@@ -13,19 +13,23 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.integrate import simpson
 
-from proteus.atmos_clim.flux_slope import black_body_slope
+from proteus.atmos_clim.flux_slope import flux_law
 
 if TYPE_CHECKING:
     from proteus.config import Config
 
 # Largest change of the surface temperature in 1 Aragog step [K]. The flux of a black body leaves
-# its tangent by 0.5 % of the heat within a fall of 100 K, and by 5 % within 300 K.
+# its tangent at 2000 K by 0.5 % of the heat within a fall of 100 K, and by 5 % within 300 K.
 SURFACE_CHANGE_MAX = 100.0
 
 # Largest difference between the booked mean flux and the Simpson sum over the steps of the
 # solver, relative to the change of the flux in the step, with a floor in W m-2.
 STEP_HEAT_RTOL = 1.0e-3
 STEP_HEAT_ATOL = 1.0e-6
+
+
+class StepHeatError(RuntimeError):
+    """The heat that a step books is not the heat of its flux, so the run cannot go on."""
 
 
 def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
@@ -52,11 +56,8 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
         return False
     if not (hf_row['F_olr'] > 0.0 and hf_row['T_surf'] > 0.0):
         return False
-    slope, T_ref = float(hf_row['F_atm_slope']), float(hf_row['F_atm_T_magma'])
-    if T_ref == 0.0:
-        slope, T_ref = black_body_slope(hf_row, config), float(hf_row['T_magma'])
     bc = solver.parameters.boundary_conditions
-    bc.surface_flux_slope, bc.surface_flux_reference_temperature = slope, T_ref
+    bc.surface_flux_slope, bc.surface_flux_reference_temperature = flux_law(hf_row, config)
     solver.parameters.energy.surface_temperature_step_cap = SURFACE_CHANGE_MAX
     solver.keep_energy_trace = True
     return True
@@ -73,11 +74,11 @@ def check_step_heat(solver, F_int: float) -> None:
     solver : EntropySolver
         Aragog solver after a step with `start_flux_law`.
     F_int : float
-        Mean heat loss of the step that the row books [W m-2].
+        Booked heat of the step over its area and the time that the solver ran [W m-2].
 
     Raises
     ------
-    RuntimeError
+    StepHeatError
         If the 2 means differ by more than ``STEP_HEAT_RTOL`` of the change of the flux in the
         step and by more than ``STEP_HEAT_ATOL``.
     """
@@ -93,7 +94,7 @@ def check_step_heat(solver, F_int: float) -> None:
     mean = simpson(flux, x=t) / (t[-1] - t[0])
     limit = max(STEP_HEAT_RTOL * np.ptp(flux), STEP_HEAT_ATOL)
     if not abs(F_int - mean) <= limit:
-        raise RuntimeError(
+        raise StepHeatError(
             f'The booked heat loss of the step, {F_int:.8g} W m-2, is not the mean of the law '
             f'over the step, {mean:.8g} W m-2 (limit {limit:.3g} W m-2)'
         )

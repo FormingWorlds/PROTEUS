@@ -78,6 +78,36 @@ def test_the_layer_counts_once(monkeypatch):
     assert outer == pytest.approx(3.92 * slope, rel=2e-3)
 
 
+@pytest.mark.parametrize(
+    'setting, value, name',
+    [
+        ('oceans', False, 'oceans'),
+        ('chemistry', 'eq', 'chem'),
+        ('rainout', False, 'rainout'),
+        ('latent_heat', True, 'latent'),
+        ('convection', False, 'convect'),
+        ('sens_heat', True, 'sens'),
+        ('conduction', False, 'cond'),
+    ],
+)
+def test_the_matrix_holds_the_physics_of_the_solve(monkeypatch, setting, value, name):
+    """Each setting of the AGNI solve switches its own term of the matrix, and no other one."""
+    asked = []
+
+    def share(atmos, **physics):
+        asked.append(physics)
+        return 0.5
+
+    monkeypatch.setattr(flux_slope, '_surface_share', lambda: share)
+    cfg = config()
+    solved_flux_slope(column(None), cfg, row(), solved())
+    setattr(cfg.atmos_clim.agni, setting, value)
+    solved_flux_slope(column(None), cfg, row(), solved())
+    before, after = asked
+    assert {key for key in before if before[key] != after[key]} == {name}
+    assert after[name] is (value == 'eq' if setting == 'chemistry' else value)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('outer', [0.0, 5.0, 150.0, 5000.0])
 def test_a_layer_from_convection_gets_thinner_as_its_flux_rises(monkeypatch, outer):

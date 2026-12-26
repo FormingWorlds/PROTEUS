@@ -103,12 +103,12 @@ def test_a_row_without_the_law_starts_with_a_black_body():
 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
-@pytest.mark.parametrize('dt_actual', [5.0, 0.0, 4.99999])
+@pytest.mark.parametrize('dt_actual', [30.0, 0.0, 30.0 - 4e-5])
 def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual):
     """``run_solver`` gives the solver the law before the solve, books the mean of the step and
     compares it with the law. The held flux, and a call without time, get no check. A step that
-    ends just before the giant impact at 15 yr is booked to 15 yr; the check then takes the heat
-    over the time that the solver ran."""
+    ends 4e-5 yr before a giant impact at 50 million yr is booked up to the impact; the check then
+    takes the heat over the time that the solver ran."""
     from proteus.interior_energetics import aragog
 
     seen = []
@@ -137,18 +137,18 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     )
     runner._config.interior_energetics.surface_bc_mode = 'flux'
     runner._config.interior_energetics.aragog = SimpleNamespace(core_bc='quasi_steady')
-    interior_o = SimpleNamespace(aragog_solver=solver, t_next_impact=15.0)
+    interior_o = SimpleNamespace(aragog_solver=solver, t_next_impact=5.0e7 + 30.0)
     time, output = aragog.AragogRunner.run_solver(
-        runner, row(Time=10.0), interior_o, {}, write_data=False
+        runner, row(Time=5.0e7), interior_o, {}, write_data=False
     )
-    booked = 5.0 if dt_actual else 0.0  # [yr]
-    assert (time, output) == (10.0 + booked, {'F_int': 77.0})
+    booked = 30.0 if dt_actual else 0.0  # [yr]
+    assert (time, output) == (5.0e7 + booked, {'F_int': 77.0})
     given_law = (
         (18.4, 1990.0, SURFACE_CHANGE_MAX, True) if follows else (None, None, None, False)
     )
     assert seen[:2] == [given_law, follows]
-    checked = [(True, pytest.approx(77.0 * booked / dt_actual, rel=1e-12))] if dt_actual else []
-    assert seen[2:] == (checked if follows else [])
+    checked = [(True, 77.0 * booked / dt_actual)] if follows and dt_actual else []
+    assert seen[2:] == checked
 
 
 def cooled(patch, x=3.0, drop=80.0, slope=25.0):

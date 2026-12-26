@@ -7,6 +7,7 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
+from proteus.atmos_clim.flux_slope import SETTLED_DT_MAGMA, follows_surface
 from proteus.utils.constants import R_earth
 from proteus.utils.helper import UpdateStatusfile, format_subyear_time
 
@@ -75,17 +76,22 @@ def _check_radeqm(handler: Proteus) -> bool:
         return False
 
     # Balance: the heat loss equals the tidal and radiogenic heat. A loss that follows the surface
-    # settles inside the step, so its step mean F_int is the loss; F_atm of the row stays above.
-    follows = handler.hf_row.get('F_atm_T_magma', 0.0) > 0.0
-    F_loss = handler.hf_row['F_int'] if follows else handler.hf_row['F_atm']
-    F_eps = F_loss - handler.hf_row['F_tidal'] - handler.hf_row['F_radio']
+    # settles inside the step, so its step mean F_int is the loss. F_atm, of the mantle after the
+    # step, can then differ from the sources by its change over SETTLED_DT_MAGMA.
+    row = handler.hf_row
+    F_loss = row['F_int'] if follows_surface(row) else row['F_atm']
+    F_eps = F_loss - row['F_tidal'] - row['F_radio']
     F_ref = (
         abs(F_loss) * handler.config.params.stop.radeqm.rtol
         + handler.config.params.stop.radeqm.atol
     )
     log.debug('    val, req = %.3e, %.3e  W m-2' % (F_eps, F_ref))
 
-    if abs(F_eps) <= F_ref:
+    balanced = abs(F_eps) <= F_ref
+    if follows_surface(row):
+        F_next = row['F_atm'] - row['F_tidal'] - row['F_radio']
+        balanced &= abs(F_next) <= max(F_ref, row['F_atm_slope'] * SETTLED_DT_MAGMA)
+    if balanced:
         UpdateStatusfile(handler.directories, 14)
         _msg_termination('Planet has reached global energy balance')
         return True

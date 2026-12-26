@@ -836,6 +836,7 @@ def surface_flux_law_needs_aragog_and_agni(instance, attribute, value):
     needs = (
         (f'{pre}module', ie.module, ('aragog',)),
         (f'{pre}surface_bc_mode', ie.surface_bc_mode, ('flux',)),
+        (f'{pre}const_properties', ie.const_properties, (False,)),
         (f'{pre}aragog.solver_method', ara.solver_method, ('cvode',)),
         (
             f'{pre}aragog.core_bc',

@@ -25,6 +25,7 @@ from proteus.atmos_clim.common import (
     require_spfile_path,
 )
 from proteus.atmos_clim.escape_profile import store_escape_profile
+from proteus.atmos_clim.flux_slope import flux_law
 from proteus.atmos_clim.surface_skin import assert_skin_carries_flux, effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
@@ -321,7 +322,8 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         rec = {key: row[key] for key in ('F_atm', 'F_olr', 'F_sct', 'T_magma', 'T_surf')}
         rec['albedo'] = row['bond_albedo']
         row.setdefault('boundary_layer_thickness', 0.0)
-        rec |= {key: row.get(key, 0.0) for key in ('F_atm_slope', 'F_atm_T_magma')}
+        if config.interior_energetics.surface_flux_law == 'follow':
+            rec['F_atm_slope'], rec['F_atm_T_magma'] = flux_law(row, config)
         rec |= _flux_regime(row, config)
         if effective_surf_state(config, row) == 'skin':
             rec |= _skin_drop(row, config, float(row['T_surf']))
@@ -716,7 +718,9 @@ def run_atmosphere(
         )
     store_escape_profile(atmos_o, config, hf_row)
 
-    # Store variables common to `hf_row` and `atm_output`
+    # Store variables common to `hf_row` and `atm_output`. A solve without a slope leaves the held
+    # flux in the row, also where a resumed row holds the slope of another setting.
+    atm_output = {'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0, **atm_output}
     for key in atm_output.keys():
         if key in hf_row.keys():
             hf_row[key] = atm_output[key]

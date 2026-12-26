@@ -75,6 +75,7 @@ class SnapshotClimate:
         self.config_solve = copy.deepcopy(config)
         self.config_solve.atmos_clim.agni.chemistry = None
         self.config_solve.params.out.plot_mod = None  # keep the plots of the run
+        self.config_solve.interior_energetics.surface_flux_law = 'held'  # no slope is read here
 
         snapshot = snapshot_path_for_time(
             os.path.join(dirs['output'], 'data'), self.time, '_atm.nc'

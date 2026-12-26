@@ -2612,7 +2612,8 @@ class AragogRunner:
                 follows=follows,
             )
             if follows and out.dt_actual > 0.0:
-                check_step_heat(solver, output['F_int'])
+                booked = sim_time - hf_row['Time']  # [yr], up to the impact that the step meets
+                check_step_heat(solver, output['F_int'] * booked / out.dt_actual)
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
@@ -3274,6 +3275,7 @@ class AragogRunner:
         F_radio = out.Q_radio_total / area_surf
         F_tidal = out.Q_tidal_total / area_surf
         F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end, follows)
+        lid_can_act = surface_bc_mode == 'flux' and not follows
 
         return {
             'M_mantle': out.M_mantle,
@@ -3287,8 +3289,9 @@ class AragogRunner:
             'lid_T_base': _lid_out(out, 'lid_T_base'),
             'lid_T_node': float(out.T_basic[-1]),
             'lid_weight_max': _lid_out(out, 'lid_weight_max'),
-            # the lid booking exists only in flux mode; grey_body books the surface node
-            'lid_F_diff': F_int - hf_row['F_atm'] if surface_bc_mode == 'flux' else 0.0,
+            # booked only under a lid in flux mode: grey_body books the surface node, and a flux
+            # that follows the surface has no lid
+            'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
             # positive outward [W m-2]: the held F_atm or the mean of the step in flux mode, the

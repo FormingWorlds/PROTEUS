@@ -685,17 +685,22 @@ def test_carried_fluxes_keep_the_temperature_and_the_slope_of_their_solve(
         assert first_heat_loss(hf_row) == pytest.approx(first, abs=1e-6)
 
 
-def test_a_resume_with_the_held_flux_takes_no_slope_from_older_rows(tmp_path):
-    """The rows before the resume hold a slope. After a rejected solve the held flux carries
-    their F_atm, and its own row has slope and reference temperature 0."""
-    old = {**_FLUX_ROW, 'atm_converged': 1.0, 'F_atm_slope': 18.4, 'F_atm_T_magma': 2000.0}
-    own = {'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}
-    for law, expected in (('held', (0.0, 0.0)), ('follow', (18.4, 2000.0))):
-        hf_row = _row() | own
-        solve = _solve(-130.0, False, FILLED) | own
-        _run(_atmos(), hf_row, solve, tmp_path, hf_all=pd.DataFrame([old]), law=law)
-        assert hf_row['F_atm'] == pytest.approx(_FLUX_ROW['F_atm'], rel=1e-12)
-        assert (hf_row['F_atm_slope'], hf_row['F_atm_T_magma']) == expected
+@pytest.mark.parametrize('converged', [True, False])
+def test_a_resume_with_the_held_flux_takes_no_slope_from_older_rows(tmp_path, converged):
+    """The rows before the resume hold a slope. The solves of the held flux give none, so the next
+    row has slope and reference temperature 0, also where a rejected solve takes their F_atm. With
+    'follow' the row holds the law of its solve, or of the carried one."""
+    law = {'F_atm_slope': 18.4, 'F_atm_T_magma': 2000.0}
+    own = {'F_atm_slope': 9.0, 'F_atm_T_magma': 1990.0}
+    old = {**_FLUX_ROW, 'atm_converged': 1.0, **law}
+    for setting, given in (('held', {}), ('follow', own)):
+        hf_row = _row() | law
+        solve = (_solve(1.0e4) if converged else _solve(-130.0, False, FILLED)) | given
+        _run(_atmos(), hf_row, solve, tmp_path, hf_all=pd.DataFrame([old]), law=setting)
+        F_atm = 1.0e4 if converged else _FLUX_ROW['F_atm']
+        assert hf_row['F_atm'] == pytest.approx(F_atm, rel=1e-12)
+        expected = (own if converged else law) if given else dict.fromkeys(law, 0.0)
+        assert {key: hf_row[key] for key in law} == expected
 
 
 @pytest.mark.physics_invariant
@@ -705,7 +710,7 @@ def test_a_resume_that_starts_to_follow_takes_the_temperature_of_the_carried_sol
     so the heat loss of the next step starts above F_atm."""
     old = {**_FLUX_ROW, 'atm_converged': 1.0, 'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}
     old['boundary_layer_thickness'] = D_SKIN
-    hf_row = _row(T_magma=old['T_magma'] + 20.0)
+    hf_row = _row(T_magma=old['T_magma'] + 20.0) | {'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}
     solve = _solve(-130.0, False, FILLED, T_magma=hf_row['T_magma'])
     solve |= {'F_atm_slope': 99.0, 'F_atm_T_magma': hf_row['T_magma']}
     _run(_atmos(), hf_row, solve, tmp_path, hf_all=pd.DataFrame([old]))

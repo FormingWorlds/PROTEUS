@@ -2851,7 +2851,7 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
 def test_run_agni_returns_the_law_of_the_flux(monkeypatch, tmp_path, law):
     """With 'follow' the output holds the slope of the solved column and the T_magma of the
     solve; the slope reads the finished output and leaves the column alone before that. The held
-    flux gives 0 for both and asks for no slope."""
+    flux gives neither and asks for no slope."""
     asked = []
 
     def slope(atmos, config, hf_row, output):
@@ -2871,9 +2871,8 @@ def test_run_agni_returns_the_law_of_the_flux(monkeypatch, tmp_path, law):
     atmos = _make_run_agni_atmos(transparent=True)
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
     follows = law == 'follow'
-    assert (output['F_atm_slope'], output['F_atm_T_magma']) == (
-        (18.4, 2000.0) if follows else (0.0, 0.0)
-    )
+    pair = {key: output[key] for key in ('F_atm_slope', 'F_atm_T_magma') if key in output}
+    assert pair == ({'F_atm_slope': 18.4, 'F_atm_T_magma': 2000.0} if follows else {})
     assert asked == ([(2000.0, output['F_olr'], True)] if follows else [])
     assert np.isfinite(output['F_atm'])
 

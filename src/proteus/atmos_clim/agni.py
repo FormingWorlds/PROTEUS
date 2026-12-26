@@ -2024,9 +2024,8 @@ def run_agni(
             hf_row[g + '_vmr_xuv'] = 0.0
 
     # Last, because the slope evaluates the column again at other temperatures
-    follows = config.interior_energetics.surface_flux_law == 'follow'
-    slope = solved_flux_slope(atmos, config, hf_row, output) if follows else 0.0
-    output['F_atm_slope'] = slope
-    output['F_atm_T_magma'] = float(hf_row['T_magma']) if follows else 0.0
+    if config.interior_energetics.surface_flux_law == 'follow':
+        output['F_atm_slope'] = solved_flux_slope(atmos, config, hf_row, output)
+        output['F_atm_T_magma'] = float(hf_row['T_magma'])
 
     return atmos, output
