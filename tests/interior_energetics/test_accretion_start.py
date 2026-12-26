@@ -227,6 +227,7 @@ def test_each_start_closes_the_heat_or_names_the_end_of_the_tables(tables, confi
     @example(mass=1.0, T_eqm=280.0, f_a=0.0, f_d=0.0)
     @example(mass=1.0, T_eqm=40.0, f_a=0.0, f_d=0.0)
     @example(mass=10.0, T_eqm=2500.0, f_a=0.2, f_d=1.0)
+    @example(mass=1.0, T_eqm=1894.0, f_a=1e-40, f_d=0.0)
     def check(mass, T_eqm, f_a, f_d):
         config = copy.deepcopy(config_file)
         config.planet.mass_tot, config.planet.f_accretion, config.planet.f_differentiation = (
@@ -255,7 +256,7 @@ def test_each_start_closes_the_heat_or_names_the_end_of_the_tables(tables, confi
                 assert _enthalpy(T_surf) - _enthalpy(T_low) == pytest.approx(
                     kept, rel=2e-4, abs=20.0
                 )
-                assert T_surf >= T_low * (1 - 1e-12) and row['DeltaT_accretion'] >= 0.0
+                assert T_surf >= T_low and row['DeltaT_accretion'] >= 0.0
                 warming = row['DeltaT_accretion'] + row['DeltaT_differentiation']
                 assert T_low + warming == pytest.approx(T_surf, rel=1e-12)
 
