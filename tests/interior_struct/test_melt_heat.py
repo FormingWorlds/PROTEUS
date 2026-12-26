@@ -9,6 +9,7 @@ The rules that hold for each table option are in ``test_table_options.py``.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import logging
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -28,6 +29,7 @@ from proteus.interior_struct import zalmoxis as zmod
 from proteus.interior_struct.table_options import BRG_ENTROPY as BRG
 from proteus.interior_struct.table_options import LIQUIDUS_CURVE
 from proteus.interior_struct.table_options import MELT_HEAT as MELT
+from proteus.utils import structure_estimate
 from tests.interior_energetics import test_liquidus_super_tables as tables
 from tests.interior_struct.test_liquidus_super_ic import (
     TestSolveSuperliquidusAdiabat as _AnchorCase,
@@ -470,26 +472,32 @@ def test_a_melt_that_ends_below_the_liquidus_gives_no_molten_start(start_on, dee
     assert e.value.margin == pytest.approx(_superheat(end), abs=1e-6)
 
 
+OUTSIDE = 'Accepted structure has 2 mantle nodes outside the melt table liquid.dat'
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('solve', ['first', 'adiabat'])
 @pytest.mark.parametrize(
-    'melt, wanted, error',
+    'wanted, refusal, energetics',
     [
-        ('twostate', 5000.0, InitialConditionError),
-        ('twostate', 100.0, StructureInvariantError),
-        ('paleos', 5000.0, StructureInvariantError),
+        (5000.0, OUTSIDE, 'aragog'),
+        (100.0, OUTSIDE, 'aragog'),
+        (5000.0, 'Accepted structure breaks gravity', 'aragog'),
+        (5000.0, OUTSIDE, 'boundary'),
     ],
-    ids=['too_hot', 'possible', 'melt_of_the_files'],
+    ids=['too_hot', 'possible', 'other_refusal', 'no_entropy_tables'],
 )
 def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
-    tmp_path, monkeypatch, process, start_on, solve, melt, wanted, error
+    tmp_path, monkeypatch, start_on, solve, wanted, refusal, energetics
 ):
     """The first structure takes an estimated P_cmb, so it can leave the melt table before the
     entropy of the start is solved. The run then stops with the wanted and the possible superheat
-    when the P-S tables do not reach it. Any other refusal of a structure stays as it is."""
-    refused = StructureInvariantError('2 mantle nodes outside the melt table liquid.dat')
-    start_on(1.0, _below(2400.0), melt=melt)  # sets up the analytic tables
-    process[MELT] = melt
+    when the P-S tables do not reach it. Any other refusal of a structure stays as it is.
+
+    The row of the first solve can hold the P_cmb of the planet before an impact, here 0.5 GPa;
+    the superheat is compared at the estimate for the planet of the config, 1 GPa."""
+    refused = StructureInvariantError(refusal)
+    start_on(1.0, _below(2400.0))  # sets up the analytic tables
     results = [refused] if solve == 'first' else [(3.0e6, None), refused]
     monkeypatch.setattr(zmod, 'zalmoxis_solver', MagicMock(side_effect=results))
     folder = MagicMock(return_value={'eos_dir': str(tmp_path)})
@@ -497,19 +505,49 @@ def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
     adiabat = (lambda r, P: 4000.0, np.array([1e5, 1e9]), np.array([4000.0, 4000.0]))
     monkeypatch.setattr(wrapper, '_build_superliquidus_adiabat_tp', lambda *a: adiabat)
     monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 80)
+    monkeypatch.setattr(
+        structure_estimate,
+        'resolve_P_cmb',
+        lambda row, config: (row['P_cmb'], False) if row else (1.0e9, True),
+    )
     config = tables._config(wanted, module='zalmoxis')
-    config.interior_energetics.module = 'aragog'
+    config.interior_energetics.module = energetics
     config.interior_struct.eos_dir = None
-    row = {'P_cmb': 1.0e9, 'R_int': 6.0e6, 'R_core': 3.0e6, 'M_int': 6.0e24}
-    with pytest.raises(error) as found:
+    row = {'P_cmb': 0.5e9 if solve == 'first' else 1.0e9, 'R_int': 6.0e6, 'M_int': 6.0e24}
+    with pytest.raises((InitialConditionError, StructureInvariantError)) as found:
         wrapper.determine_interior_radius_with_zalmoxis({}, config, None, row, str(tmp_path))
-    if error is InitialConditionError:
+    if (wanted, refusal, energetics) == (5000.0, OUTSIDE, 'aragog'):
         assert found.value.__context__ is refused
-        for part in ('5000 K', f'{_superheat(2400.0):.0f} K', str(tmp_path), 'delta_T_super'):
+        possible = f'{_superheat(2400.0):.0f} K'
+        for part in ('5000 K', possible, 'P_cmb=1 GPa', str(tmp_path), 'delta_T_super'):
             assert part in str(found.value)
     else:
         assert found.value is refused
-    assert folder.called is (melt == 'twostate')
+        assert folder.called is (wanted == 100.0)
+
+
+def test_a_refused_structure_of_another_start_stays_as_it_is(tmp_path, monkeypatch):
+    """Only a ``liquidus_super`` start has a superheat to name."""
+    refused = StructureInvariantError(OUTSIDE)
+    monkeypatch.setattr(zmod, 'zalmoxis_solver', MagicMock(side_effect=refused))
+    monkeypatch.setattr(zmod, 'generate_spider_tables', folder := MagicMock())
+    monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 80)
+    config = tables._config(5000.0, module='zalmoxis')
+    config.planet.temperature_mode, config.interior_struct.eos_dir = 'adiabatic', None
+    with pytest.raises(StructureInvariantError) as found:
+        wrapper.determine_interior_radius_with_zalmoxis({}, config, None, {}, str(tmp_path))
+    assert found.value is refused
+    folder.assert_not_called()
+
+
+def test_zalmoxis_names_the_melt_table_when_it_refuses_a_structure():
+    """PROTEUS tells this refusal from the others by these words of the Zalmoxis error, which
+    the tests above use."""
+    if importlib.util.find_spec('zalmoxis.eos.melt_overlay') is None:
+        pytest.skip('the installed Zalmoxis has no melt option')
+    words = 'outside the melt table'
+    assert words in inspect.getsource(importlib.import_module('zalmoxis.solver'))
+    assert words in OUTSIDE
 
 
 def test_a_resume_records_the_melt_that_it_keeps(tmp_path, process):

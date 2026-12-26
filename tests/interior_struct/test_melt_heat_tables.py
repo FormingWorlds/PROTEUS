@@ -44,23 +44,29 @@ def _run(melt, superheat=500.0, *, liquidus='flat', mass=1.0):
     return config
 
 
-@pytest.fixture(scope='module')
-def folders(tmp_path_factory):
-    """The table folder of each melt, written by PROTEUS."""
+@pytest.fixture(scope='module', autouse=True)
+def _options_of_the_process():
+    """Skip without the PALEOS files; give the process its table options back at the end."""
     liquid = zmod.load_zalmoxis_material_dictionaries()['PALEOS-2phase:MgSiO3']
     if not Path(liquid['melted_mantle']['eos_file']).is_file():
         pytest.skip('no PALEOS MgSiO3 tables in FWL_DATA')
     before = {option: opts.selected_value(option) for option in opts.OPTIONS}
+    yield
+    for option, value in before.items():
+        opts.use_value(option, value)
+    zmod._clear_superliquidus_cache()
+
+
+@pytest.fixture(scope='module')
+def folders(tmp_path_factory):
+    """The table folder of each melt, written by PROTEUS."""
     found = {}
     with pytest.MonkeyPatch.context() as patch:
         patch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
         for melt in overlay.MELT_HEAT_OPTIONS:
             outdir = tmp_path_factory.mktemp(melt)
             found[melt] = zmod.generate_spider_tables(_run(melt), str(outdir))['eos_dir']
-    yield found
-    for option, value in before.items():
-        opts.use_value(option, value)
-    zmod._clear_superliquidus_cache()
+    return found
 
 
 @pytest.mark.physics_invariant
@@ -88,7 +94,7 @@ def test_the_melt_changes_the_melt_tables_only(folders):
 
 
 @pytest.mark.physics_invariant
-def test_the_exact_liquidus_belongs_to_the_calculated_melt(tmp_path, monkeypatch, folders):
+def test_the_exact_liquidus_belongs_to_the_calculated_melt(tmp_path, monkeypatch):
     """With both options the melt at the written liquidus of a planet of 10 Earth masses has the
     PALEOS liquidus temperature within 5 K. The liquidus entropy falls at high pressure and
     stays above the solidus."""

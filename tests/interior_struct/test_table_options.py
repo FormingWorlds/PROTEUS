@@ -11,6 +11,7 @@ import errno
 import importlib.util
 import logging
 import os
+import re
 import signal
 from contextlib import ExitStack
 from pathlib import Path
@@ -335,6 +336,20 @@ def test_a_broken_run_record_stops_the_resume(tmp_path, overlay, caplog, text, r
     assert str(tmp_path / 'init_coupler.toml') in str(found.value)
     assert reason in str(found.value)
     assert overlay.calls == [] and caplog.text == ''
+
+
+@pytest.mark.parametrize('option', opts.OPTIONS, ids=lambda option: option.name)
+def test_an_unknown_value_in_the_key_of_the_tables_stops_the_resume(tmp_path, caplog, option):
+    """A key that a later PROTEUS wrote can name a value that this one does not know. The error
+    names the folder and the value; no message says that the run keeps it."""
+    before = opts.selected_value(option)
+    folder = tmp_path / 'data' / 'spider_eos'
+    _seed_tables(folder, f'{MAIN_KEY}_{option.key}=bogus{MAIN_GEN}')
+    match = f"{option.name} = 'bogus'.*{re.escape(str(tmp_path))}"
+    with pytest.raises(RuntimeError, match=match):
+        opts.select_value(option, _config(resume=True), str(tmp_path))
+    assert opts.selected_value(option) == before
+    assert 'keeps its' not in caplog.text
 
 
 @pytest.mark.parametrize('held, other', [('paleos', 'debye893'), ('debye893', 'paleos')])

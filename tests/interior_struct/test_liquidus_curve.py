@@ -314,18 +314,12 @@ def test_a_finished_exact_table_set_needs_no_zalmoxis_that_writes_it(tmp_path, m
     assert second == first and '_liq-exact' in first['eos_dir']
 
 
-@pytest.mark.parametrize('value', ['bogus', 'Exact', '', None, True])
-def test_the_process_takes_no_unknown_liquidus(tmp_path, monkeypatch, value):
-    """A liquidus outside the config choices, as in the key of tables that a later PROTEUS wrote,
-    stops the run and leaves the choice of the process."""
-    with pytest.raises(ValueError, match='liquidus_curve.*flat.*exact'):
-        opts.use_value(LIQUIDUS_CURVE, value)
-    assert opts.selected_value(LIQUIDUS_CURVE) == 'flat'
-    if value == 'bogus':
-        key = _tables(tmp_path, monkeypatch, 'flat', resume=False)[-1]
-        _seed_tables(tmp_path / 'run' / 'data' / 'spider_eos', key + '_liq=bogus')
-        with pytest.raises(ValueError, match='bogus'):
-            _tables(tmp_path, monkeypatch, 'flat', resume=True)
+def test_an_exact_curve_needs_a_zalmoxis_that_names_it(tmp_path, monkeypatch):
+    """A Zalmoxis with the option but without this curve stops the run as an older one does."""
+    monkeypatch.setattr('zalmoxis.eos_export.LIQUIDUS_CURVES', ('flat',), raising=False)
+    with pytest.raises(RuntimeError, match="liquidus_curve = 'exact'.*update fwl-zalmoxis"):
+        _tables(tmp_path, monkeypatch, 'exact', resume=False)
+    assert not (tmp_path / 'run' / 'data' / 'spider_eos').exists()
 
 
 def test_config_options_are_the_ones_of_zalmoxis():
