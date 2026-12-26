@@ -223,6 +223,31 @@ def test_sample_from_grid_skips_a_case_whose_helpfile_row_is_ragged(
     assert pd.read_csv(output_dir / 'init.csv')['x_0'].tolist() == pytest.approx([0.2, 0.3])
 
 
+def test_sample_from_grid_warns_of_cases_outside_the_ranges(monkeypatch, tmp_path, caplog):
+    """The log counts the cases below or above the range of a parameter, and a case at the
+    end of the range is not counted; all of them stay in the dataset."""
+    grid_dir = tmp_path / 'grid'
+    for i, mass in enumerate([0.5, 1.0, 2.0, 5.0, 9.0]):
+        case = grid_dir / f'case_{i}'
+        case.mkdir(parents=True)
+        (case / 'runtime_helpfile.csv').write_text('R_obs\n2.5\n', encoding='utf-8')
+        (case / 'init_coupler.toml').write_text(f'[planet]\nmass_tot = {mass}\n')
+    monkeypatch.setattr(
+        init_mod, 'get_proteus_directories', lambda _output: {'output': str(tmp_path)}
+    )
+    for bounds, message in (([1.0, 5.0], '2 of 5 grid cases lie outside'), ([0.5, 9.0], None)):
+        caplog.clear()
+        with caplog.at_level('WARNING'):
+            n = init_mod.sample_from_grid(
+                output='ignored',
+                params={'planet.mass_tot': bounds},
+                observables={'R_obs': 1.0},
+                grid_dir=str(grid_dir),
+            )
+        assert n == 5 and len(pd.read_csv(tmp_path / 'init.csv')) == 5
+        assert message in caplog.text if message else 'outside' not in caplog.text
+
+
 def test_sample_from_grid_skips_a_case_without_a_helpfile(monkeypatch, tmp_path, caplog):
     """A case with no helpfile, or with a directory in its place, is skipped like an
     unreadable one. The directory case pins the OSError half of the except clause."""

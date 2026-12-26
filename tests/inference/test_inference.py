@@ -1145,7 +1145,7 @@ def _add_case(case):
     """Write a finished grid case into the folder `case`."""
     case.mkdir(parents=True)
     (case / 'runtime_helpfile.csv').write_text('Time\tR_obs\n1.0\t6.0e6\n', encoding='utf-8')
-    (case / 'init_coupler.toml').write_text('[planet]\nmass_tot = 1.0\n', encoding='utf-8')
+    shutil.copyfile(BASE_CONFIG, case / 'init_coupler.toml')
 
 
 def _files(root):
@@ -1247,6 +1247,23 @@ def test_run_inference_refuses_a_missing_grid_before_emptying_output(
         inference_mod.run_inference(config)
     assert _files(root) == before
     assert exc.type is FileNotFoundError and 'runtime_helpfile.csv' in str(exc.value)
+
+
+def test_run_inference_refuses_a_grid_of_another_setup_before_emptying_output(
+    monkeypatch, tmp_path
+):
+    """A grid made with another orbit than the reference config stops the study at start,
+    with the earlier study still in place."""
+    config, root = _grid_study(monkeypatch, tmp_path, output='study', init_grid='grid')
+    record = root / 'grid' / 'case_000001' / 'init_coupler.toml'
+    run = toml.load(record)
+    run['orbit']['semimajoraxis'] = 0.25
+    record.write_text(toml.dumps(run), encoding='utf-8')
+    before = _files(root)
+    with pytest.raises(Exception) as exc:
+        inference_mod.run_inference(config)
+    assert _files(root) == before
+    assert exc.type is ValueError and 'orbit.semimajoraxis: grid 0.25' in str(exc.value)
 
 
 @pytest.mark.parametrize('study', ['study', 'gri', 'grid2', 'grid/fit'])
