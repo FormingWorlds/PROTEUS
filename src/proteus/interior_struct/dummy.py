@@ -501,16 +501,16 @@ def _build_temperature_profile(config, r_stag, P_stag, R_c, R_p, alpha_m, Cp_m, 
 
     elif mode == 'liquidus_super':
         # Coarse CMB-anchored placeholder T(r) for the dummy structure only:
-        # T_cmb = T_liq_Fei2021(P_cmb) + delta_T_super, integrated upward with
+        # T_cmb = T_liq(P_cmb) + delta_T_super, integrated upward with
         # constant alpha/Cp/g. The energetics initial entropy does not use this
         # anchor; it is solved on the run's P-S tables, so this anchor affects
         # only the dummy structure's density profile.
         try:
-            from zalmoxis.melting_curves import paleos_liquidus
+            from zalmoxis.melting_curves import get_melting_curve_function
         except (ImportError, ModuleNotFoundError) as e:
             raise RuntimeError(
                 'liquidus_super mode requires Zalmoxis '
-                '(zalmoxis.melting_curves.paleos_liquidus); import failed: '
+                '(zalmoxis.melting_curves.get_melting_curve_function); import failed: '
                 f"{e}. Use temperature_mode='adiabatic_from_cmb' for a "
                 'structure-solver-free initial condition.'
             )
@@ -524,11 +524,12 @@ def _build_temperature_profile(config, r_stag, P_stag, R_c, R_p, alpha_m, Cp_m, 
                 P_cmb / 1e9,
                 FEI2021_LIQUIDUS_P_CALIB_PA / 1e9,
             )
-        T_liq = float(paleos_liquidus(P_cmb))
+        liquidus = get_melting_curve_function('PALEOS-liquidus')  # the curve of the run
+        T_liq = float(liquidus(P_cmb))
         delta = float(config.planet.delta_T_super)
         T_cmb = T_liq + delta
         log.info(
-            'Dummy liquidus_super: P_cmb=%.2e Pa -> T_liq_Fei2021=%.0f K '
+            'Dummy liquidus_super: P_cmb=%.2e Pa -> T_liq=%.0f K '
             '+ delta_T_super=%.0f K = T_cmb=%.0f K',
             P_cmb,
             T_liq,
@@ -545,7 +546,7 @@ def _build_temperature_profile(config, r_stag, P_stag, R_c, R_p, alpha_m, Cp_m, 
         # over a deep, high-gravity mantle and dip below the liquidus toward
         # the surface. Clamp to the local liquidus so the profile stays molten,
         # consistent with the superliquidus intent of this mode.
-        T_liq_profile = paleos_liquidus(P_stag)
+        T_liq_profile = liquidus(P_stag)
         undershoot = T < T_liq_profile
         if np.any(undershoot):
             log.warning(

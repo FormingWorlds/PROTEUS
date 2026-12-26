@@ -226,9 +226,9 @@ def liquidus_temperature(pres) -> np.ndarray:
     """Liquidus temperature [K] at ``pres`` [Pa] for a PALEOS mantle.
 
     The Nur profile requires a PALEOS mantle EOS, for which the run's melting curves use
-    the Zalmoxis ``'PALEOS-liquidus'`` (Belonoshko et al. 2005 below 2.55 GPa, Fei et al.
-    2021 above; see ``load_zalmoxis_solidus_liquidus_functions``), so the crystals are
-    capped at the same curve the interior melts on.
+    the Zalmoxis ``'PALEOS-liquidus'`` (the curve of ``mantle_melting_curve``; see
+    ``load_zalmoxis_solidus_liquidus_functions``), so the crystals are capped at the same
+    curve the interior melts on.
     """
     from zalmoxis.melting_curves import get_melting_curve_function
 

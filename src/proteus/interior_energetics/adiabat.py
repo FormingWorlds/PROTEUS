@@ -564,9 +564,10 @@ def load_paleos_melting_curves(config: Config) -> tuple[Callable, Callable]:
     """
     PALEOS MgSiO3 solidus and liquidus as functions of pressure.
 
-    The liquidus is the Zalmoxis `PALEOS-liquidus`: Belonoshko et al. (2005)
-    below 2.55 GPa and Fei et al. (2021) above. The solidus is that liquidus
-    scaled by `interior_struct.zalmoxis.mushy_zone_factor`, built by the same
+    The liquidus is the Zalmoxis `PALEOS-liquidus`, the curve that
+    `interior_struct.zalmoxis.mantle_melting_curve` selects: Belonoshko et al. (2005)
+    below 2.55 GPa and Fei et al. (2021) above, or the curve of equal Gibbs
+    energies. The solidus is that liquidus scaled by `interior_struct.zalmoxis.mushy_zone_factor`, built by the same
     helper the structure solve uses, so the two share one mushy zone.
 
     Parameters

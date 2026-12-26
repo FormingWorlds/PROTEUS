@@ -887,6 +887,7 @@ class Proteus:
             update_planet_mass,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
+        from proteus.interior_struct.melting_curve_check import check_melting_curve
         from proteus.interior_struct.table_options import check_tables, select_table_options
 
         #    synthetic observations
@@ -1108,6 +1109,7 @@ class Proteus:
             # New simulation
             select_table_options(self.config, self.directories['output'])
             self._require_paleos_tables()
+            check_melting_curve(self.config)
 
             # SPIDER initial condition
             self.interior_o.ic = 1
@@ -1433,6 +1435,7 @@ class Proteus:
                         eos_dir_restored, f'{curve}_P-S.dat'
                     )
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
+            check_melting_curve(self.config, eos_dir_restored)
 
             if (
                 self.config.interior_struct.module == 'zalmoxis'
