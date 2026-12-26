@@ -4907,7 +4907,9 @@ def _generate_tables_stubbed(
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', bounds)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', tables)
 
-    config = MagicMock() if config is None else config
+    if config is None:
+        config = MagicMock()
+        config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8

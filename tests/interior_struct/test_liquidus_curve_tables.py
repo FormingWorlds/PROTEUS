@@ -72,11 +72,12 @@ def test_aragog_reads_the_paleos_liquidus_with_the_exact_curve(
     def figure():
         import matplotlib.pyplot as plt
 
+        bin_size = 200  # pressures
         fig, ax = plt.subplots(figsize=(6.5, 4.4))
         for curve, err in error.items():
-            # The largest error of each 200 pressures, at their middle.
-            peaks = np.abs(err).reshape(-1, 200).max(axis=1)
-            ax.plot(P[200 // 2 :: 200] / 1e9, peaks, label=curve)
+            # The largest error of each bin, at the middle of the bin.
+            peaks = np.abs(err).reshape(-1, bin_size).max(axis=1)
+            ax.plot(P[bin_size // 2 :: bin_size] / 1e9, peaks, label=curve)
         ax.axhline(5.0, color=plt.rcParams['text.color'], alpha=0.5, lw=0.8, label='limit')
         ax.set(xscale='log', yscale='log', xlabel='Pressure [GPa]')
         ax.set_ylabel('Liquidus error [K]')

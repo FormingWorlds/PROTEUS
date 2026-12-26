@@ -90,6 +90,7 @@ def _make_proteus_instance(
     config = MagicMock()
     config.interior_struct.module = struct_module
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
+    config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_energetics.module = interior_module
     _record_matching_separation_laws(config, tmp_path)
