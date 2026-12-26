@@ -2386,14 +2386,21 @@ def test_the_default_melt_viscosity_warns_once_with_a_convection_skin(caplog):
 
 
 @pytest.mark.parametrize('interior', ['aragog', 'spider', 'dummy'])
-@pytest.mark.parametrize('switch', ['param_utbl', 'const_properties'])
-def test_convection_skin_needs_an_interior_with_the_same_melt_and_no_own_layer(
-    interior, switch, config_minimal, caplog
+@pytest.mark.parametrize(
+    ('switch', 'on', 'off'),
+    [
+        ('surface_bc_mode', 'grey_body', 'flux'),
+        ('param_utbl', True, False),
+        ('const_properties', True, False),
+    ],
+)
+def test_convection_skin_needs_an_interior_that_cools_through_the_same_layer(
+    interior, switch, on, off, config_minimal, caplog
 ):
-    """param_utbl takes the drop over the same layer inside the interior, and const_properties
-    gives the interior const_log10visc in place of melt_log10visc, so the loader refuses each
-    with surface_d = 'convection', without the warning on the viscosity. The dummy interior
-    reads neither, and both load with a skin of 1 cm."""
+    """With grey_body the interior ignores the flux through the layer, param_utbl is a second
+    model of the same drop, and const_properties replaces melt_log10visc by const_log10visc, so
+    the loader refuses each with surface_d = 'convection', without the warning on the viscosity.
+    The dummy interior reads none of them, and all load with a skin of 1 cm."""
     from proteus.config import read_config, structure_config
 
     base = read_config(config_minimal)
@@ -2408,14 +2415,14 @@ def test_convection_skin_needs_an_interior_with_the_same_melt_and_no_own_layer(
         return structure_config(raw, 'case.toml')
 
     if interior == 'dummy':
-        assert getattr(load('convection', True).interior_energetics, switch) is True
+        assert getattr(load('convection', on).interior_energetics, switch) == on
     else:
         with pytest.raises(ValueError, match="surface_d = 'convection'") as excinfo:
-            load('convection', True)
+            load('convection', on)
         assert switch in str(excinfo.value)
         assert '100 Pa s' not in caplog.text
-    assert load('convection', False).atmos_clim.surface_d == 'convection'
-    assert getattr(load(0.01, True).interior_energetics, switch) is True
+    assert load('convection', off).atmos_clim.surface_d == 'convection'
+    assert getattr(load(0.01, on).interior_energetics, switch) == on
 
 
 @pytest.mark.unit

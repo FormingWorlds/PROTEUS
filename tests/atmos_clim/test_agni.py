@@ -2746,25 +2746,22 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
     flux = [-900.0, -800.0, -100.0, -120.0, -90.0, -110.0]  # W m-2, top to bottom
     flux[-largest] = -400.0
 
-    def solve(atmos, *args, **kwargs):
+    def solve(atmos, *args, sol_type):
+        assert sol_type == 2  # the skin
         atmos.flux_tot = flux
         return atmos if transparent else (atmos, True)
 
     name = '_solve_transparent' if transparent else '_solve_energy'
     monkeypatch.setattr(agni_mod, name, solve)
-    atmosphere = SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None)
-    fake_jl = SimpleNamespace(
-        AGNI=SimpleNamespace(atmosphere=atmosphere, energy=_FAKE_AGNI_ENERGY)
-    )
-    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
     monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
     config = _make_run_agni_config(prevent_warming=True)
+    config.atmos_clim.surface_d, config.atmos_clim.surf_state_int = 'convection', 2
     config.atmos_clim.agni.solution_atol = 0.2
     config.atmos_clim.agni.solution_rtol = 5e-3
     atmos = _make_run_agni_atmos(transparent=transparent)
-    atmos.flux_tot = [3.0e4, -5.0e4, 2.0e4]  # before the solve
-    row = {'P_surf': 1.0, 'R_int': 6.371e6, 'R_xuv': 6.5e6, 'p_xuv': 1e-3, 'gravity': 9.8}
-    row.update(H2O_vmr=0.5, CO2_vmr=0.5, Time=0.0)
+    atmos.flux_tot = [3.0e4, -5.0e4, 2.0e4, 1.0e4, 1.0e4, 1.0e4]  # before the solve
+    row = {'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8}
     dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
     searched, solved = (0.2 + 5e-3 * 5.0e4) ** 0.5, 0.2 + 5e-3 * 400.0  # W m-2
