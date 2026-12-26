@@ -158,9 +158,9 @@ def update_surface_skin(config: Config, hf_row: dict) -> str:
 
     This is the only writer of the two columns, which every atmosphere module reads.
     Numeric config values are written as they are. With 'convection' the thickness
-    follows from the heat loss ``F_atm`` that the row holds from the step before and from the
-    viscosity of the melt at ``T_magma`` and ``P_surf``, see ``convective_layer_thickness``. With 'saturation' the condensate
-    layers are stacked in series, d = sum(d_i) and k = d / sum(d_i / k_i), and a stack
+    follows from the heat loss ``F_atm`` that the row holds from the step before and from
+    the viscosity of the melt at ``T_magma`` and ``P_surf``, see
+    ``convective_layer_thickness``. With 'saturation' the condensate layers are stacked in series, d = sum(d_i) and k = d / sum(d_i / k_i), and a stack
     with a resistance d / k below SKIN_RESISTANCE_MIN writes zeros (a fixed surface).
 
     Sets:
