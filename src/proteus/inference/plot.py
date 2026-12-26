@@ -20,13 +20,10 @@ from matplotlib import cm
 from matplotlib.ticker import MaxNLocator
 
 from proteus import Proteus
+from proteus.inference.objective import get_obs
 from proteus.inference.transforms import unnormalize_parameters
 from proteus.plot import plot_dispatch
-from proteus.utils.coupler import (
-    HelpfileFormatError,
-    read_helpfile_table,
-    variable_is_logarithmic,
-)
+from proteus.utils.coupler import HelpfileFormatError, variable_is_logarithmic
 from proteus.utils.helper import recursive_get
 
 log = logging.getLogger('fwl.' + __name__)
@@ -586,14 +583,14 @@ def plot_result_correlation(pars: dict, obs: dict, directory):
 
         # Read helpfile for observables
         try:
-            help = read_helpfile_table(hf_path, min_rows=1)
+            sim = get_obs(hf_path, obs_keys)
         except (OSError, HelpfileFormatError) as err:
             log.warning(f'Unreadable helpfile for {c}: {err}')
             continue
 
         # Get parameters and observables
         xx = [recursive_get(conf, k.split('.')) for k in par_keys]
-        yy = list(help.iloc[-1][obs_keys].T)
+        yy = list(sim.values())
 
         # Store these
         X.append(xx)

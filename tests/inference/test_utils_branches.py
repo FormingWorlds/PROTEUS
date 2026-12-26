@@ -208,8 +208,9 @@ def test_print_results_reports_no_composition_for_a_lost_atmosphere(tmp_path, ca
     config = {'observables': {'H2O_vmr': 0.5}, 'parameters': {'planet.mass_tot': [0.5, 1.5]}}
 
     with caplog.at_level('INFO'):
-        print_results(D, [{'worker': 0, 'task_id': 0}], config, str(tmp_path), n_init=0)
+        best = print_results(D, [{'worker': 0, 'task_id': 0}], config, str(tmp_path), n_init=0)
 
+    assert str(best) == str(case / 'init_coupler.toml')
     line = next(m for m in caplog.messages if m.startswith('H2O_vmr'))
     assert line.split()[1:] == ['5.0000e-01', '0.0000e+00', '-100.000']
 

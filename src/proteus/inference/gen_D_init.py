@@ -20,16 +20,13 @@ from proteus.inference.loss import eval_obj, observable_row
 from proteus.inference.objective import (
     BAD_OBJ_VALUE,
     child_timeout_s,
+    get_obs,
     prot_builder,
     unscored_status,
 )
 from proteus.inference.transforms import normalize_parameters
 from proteus.inference.utils import save_dataset_csv
-from proteus.utils.coupler import (
-    HelpfileFormatError,
-    get_proteus_directories,
-    read_helpfile_table,
-)
+from proteus.utils.coupler import HelpfileFormatError, get_proteus_directories
 from proteus.utils.helper import ReadStatus, recursive_get
 
 # Use double precision for all tensor computations
@@ -128,9 +125,10 @@ def sample_from_grid(
     """Build initial BO data from an existing PROTEUS grid.
 
     Reads `case_*` directories in `grid_dir`, extracts parameter values from
-    each `init_coupler.toml`, computes objective values from the final row of
-    each `runtime_helpfile.csv`, normalizes inputs to [0, 1], and writes
-    `init.csv` to the inference output directory. A case whose status file gives no fit
+    each `init_coupler.toml`, reads the observables of each
+    `runtime_helpfile.csv` with `get_obs`, as a run of the study does, computes objective
+    values from them, normalizes inputs to [0, 1], and writes `init.csv` to the inference
+    output directory. A case whose status file gives no fit
     quality under the rule of `J` (`unscored_status`) is scored BAD_OBJ_VALUE with NaN
     observables, as `J` scores a failed or excluded run.
 
@@ -162,13 +160,13 @@ def sample_from_grid(
     # First, read data and config files from the grid
     grid_path = Path(grid_dir)
     cases = sorted(grid_path.glob('case_*'))
-    helps = []
+    sims = []
     confs = []
     statuses = []
     for c in cases:
         # Data
         try:
-            helps.append(read_helpfile_table(c / 'runtime_helpfile.csv', min_rows=1))
+            sims.append(get_obs(c / 'runtime_helpfile.csv', observables))
         except (OSError, HelpfileFormatError) as err:
             log.warning('Skipping %s: %s', c.name, err)
             continue
@@ -178,7 +176,7 @@ def sample_from_grid(
             confs.append(toml.load(f))
         statuses.append(ReadStatus(c))
 
-    if cases and not helps:
+    if cases and not sims:
         raise HelpfileFormatError(
             f'No readable helpfile in any of {len(cases)} cases in {grid_path}'
         )
@@ -190,7 +188,7 @@ def sample_from_grid(
     dims = len(keys)
 
     # Determine number of samples (number of grid points)
-    nsamp = len(helps)
+    nsamp = len(sims)
 
     # Parameter bounds
     bounds = torch.tensor(
@@ -212,16 +210,13 @@ def sample_from_grid(
         nrm_x = normalize_parameters(raw_x, bounds, keys).flatten()
         X[i, :] = nrm_x[:]  # store (list of floats)
 
-        # Get values of OUTPUT observables from grid point data (list of floats)
-        obs_y = helps[i].iloc[-1][observables.keys()].T
-
         # Evaluate objective and store (float); a case J would not score gets its score
         if unscored_status(statuses[i], failure_codes) is not None:
             Y[i] = BAD_OBJ_VALUE
             S[i] = float('nan')
             continue
-        Y[i] = eval_obj(obs_y, observables, sigma, whitener, loss)
-        S[i] = observable_row(obs_y, observables, sigma)
+        Y[i] = eval_obj(sims[i], observables, sigma, whitener, loss)
+        S[i] = observable_row(sims[i], observables, sigma)
 
     n_outside = int(((X < -1e-9) | (X > 1 + 1e-9)).any(dim=1).sum())
     if n_outside:

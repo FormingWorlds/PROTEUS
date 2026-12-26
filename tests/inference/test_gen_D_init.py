@@ -165,7 +165,7 @@ def test_sample_from_grid_builds_and_saves_dataset(monkeypatch, tmp_path):
     for i, mass in enumerate([1.0, 2.0]):
         case = grid_dir / f'case_{i}'
         case.mkdir(parents=True)
-        pd.DataFrame([{'R_obs': 1.5 + i}]).to_csv(
+        pd.DataFrame([{'P_surf': 1.0, 'R_obs': 1.5 + i}]).to_csv(
             case / 'runtime_helpfile.csv', sep=' ', index=False
         )
         (case / 'init_coupler.toml').write_text(
@@ -197,7 +197,7 @@ def test_sample_from_grid_skips_a_case_whose_helpfile_row_is_ragged(
     grid_dir = tmp_path / 'grid'
     output_dir = tmp_path / 'output'
     output_dir.mkdir(parents=True)
-    rows = ['R_obs\n1.5\n4.5 9.0\n', 'R_obs\n2.5\n', 'R_obs\n3.5\n']
+    rows = ['R_obs\n1.5\n4.5 9.0\n', 'P_surf R_obs\n1.0 2.5\n', 'P_surf R_obs\n1.0 3.5\n']
     for i, (mass, text) in enumerate(zip([1.0, 2.0, 3.0], rows)):
         case = grid_dir / f'case_{i}'
         case.mkdir(parents=True)
@@ -230,7 +230,7 @@ def test_sample_from_grid_warns_of_cases_outside_the_ranges(monkeypatch, tmp_pat
     for i, mass in enumerate([0.5, 1.0, 2.0, 5.0, 9.0]):
         case = grid_dir / f'case_{i}'
         case.mkdir(parents=True)
-        (case / 'runtime_helpfile.csv').write_text('R_obs\n2.5\n', encoding='utf-8')
+        (case / 'runtime_helpfile.csv').write_text('P_surf R_obs\n1.0 2.5\n', encoding='utf-8')
         (case / 'init_coupler.toml').write_text(f'[planet]\nmass_tot = {mass}\n')
     monkeypatch.setattr(
         init_mod, 'get_proteus_directories', lambda _output: {'output': str(tmp_path)}
@@ -252,7 +252,7 @@ def test_sample_from_grid_skips_a_case_without_a_helpfile(monkeypatch, tmp_path,
     """A case with no helpfile, or with a directory in its place, is skipped like an
     unreadable one. The directory case pins the OSError half of the except clause."""
     grid_dir = tmp_path / 'grid'
-    for i, text in enumerate([None, 'dir', 'R_obs\n2.5\n']):
+    for i, text in enumerate([None, 'dir', 'P_surf R_obs\n1.0 2.5\n']):
         case = grid_dir / f'case_{i}'
         case.mkdir(parents=True)
         if text == 'dir':
@@ -314,7 +314,7 @@ def test_sample_from_grid_scores_with_observable_correlation(monkeypatch, tmp_pa
     output_dir.mkdir(parents=True)
     case = grid_dir / 'case_0'
     case.mkdir(parents=True)
-    pd.DataFrame([{'T_obs': 450.0, 'R_obs': 7.0e6}]).to_csv(
+    pd.DataFrame([{'P_surf': 1.0, 'T_obs': 450.0, 'R_obs': 7.0e6}]).to_csv(
         case / 'runtime_helpfile.csv', sep=' ', index=False
     )
     (case / 'status').write_text('13\n')

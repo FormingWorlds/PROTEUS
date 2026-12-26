@@ -22,10 +22,8 @@ from gpytorch.kernels import MaternKernel, RBFKernel
 from gpytorch.priors.torch_priors import LogNormalPrior
 
 from proteus.inference.loss import EPS_CLIP, eval_obj
-from proteus.inference.objective import BAD_OBJ_VALUE
+from proteus.inference.objective import BAD_OBJ_VALUE, get_obs
 from proteus.inference.transforms import unnormalize_parameters
-from proteus.utils.constants import gas_list
-from proteus.utils.coupler import read_helpfile_table
 from proteus.utils.helper import recursive_get
 
 # Use double precision for tensor computations
@@ -213,14 +211,13 @@ def print_results(D, logs, config, output, n_init):
 
     # Read simulator output for this run
     out_path = Path(output) / 'workers' / f'w_{w}' / f'i_{id}' / 'runtime_helpfile.csv'
-    df = read_helpfile_table(out_path, min_rows=1)
 
     # True observables from config
     true_y = pd.Series(config['observables'])
     observables = list(true_y.keys())
 
-    # Simulated observables: last row of the CSV
-    sim_opt = list(df.iloc[-1][observables].T)
+    # Simulated observables, as the objective scored them
+    sim_opt = list(get_obs(out_path, observables).values())
 
     # Load and flatten the input TOML for this run
     in_path = Path(output) / 'workers' / f'w_{w}' / f'i_{id}' / 'init_coupler.toml'
@@ -397,33 +394,6 @@ def get_kernel(kernel: str, d: int) -> MaternKernel | RBFKernel:
     return get_kernel_w_prior(
         ard_num_dims=d, use_rbf_kernel=nus[kernel] is None, nu=nus[kernel]
     )
-
-
-def get_obs(out_csv, observables: list[str]):
-    """Read the final simulated observables from a runtime helpfile.
-
-    Applies an atmosphere-escaped fallback (zero VMR/MMW) when surface pressure
-    has effectively collapsed.
-
-    Parameters
-    ----------
-    - out_csv (str | Path): Path to `runtime_helpfile.csv`.
-    - observables (list[str]): Observable columns to extract.
-
-    Returns
-    ----------
-    - pandas.Series: Final-row observable values keyed by observable name.
-    """
-    df_row = read_helpfile_table(out_csv, min_rows=1).iloc[-1]
-
-    # Handle case where atmosphere has escaped
-    #   Set VMRs and MMW to zero
-    if df_row['P_surf'] < 1e-30:
-        df_row['atm_kg_per_mol'] = 0.0
-        for g in gas_list:
-            df_row[g + '_vmr'] = 0.0
-
-    return df_row[observables].T
 
 
 def get_obj(true_obs: dict, n, path):

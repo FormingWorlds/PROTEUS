@@ -631,14 +631,14 @@ def test_plot_result_correlation_multi_par_multi_obs(monkeypatch, tmp_path, capl
     case_locked.mkdir(parents=True)
     (case_locked / 'init_coupler.toml').write_text('[planet]\nmass_tot = 2.8\n')
     (case_locked / 'runtime_helpfile.csv').write_text('P_surf\n3.0\n', encoding='utf-8')
-    real_read = plot_mod.read_helpfile_table
+    real_read = plot_mod.get_obs
 
-    def read_or_deny(path, **kwargs):
+    def read_or_deny(path, observables):
         if 'i_3' in str(path):
             raise PermissionError(f'Permission denied: {path}')
-        return real_read(path, **kwargs)
+        return real_read(path, observables)
 
-    monkeypatch.setattr(plot_mod, 'read_helpfile_table', read_or_deny)
+    monkeypatch.setattr(plot_mod, 'get_obs', read_or_deny)
 
     axis = MagicMock()
     axis.__getitem__.return_value = axis
@@ -686,7 +686,9 @@ def test_plot_result_correlation_shows_no_composition_for_a_lost_atmosphere(
         pars={'planet.mass_tot': [0.7, 3.0]}, obs={'H2O_vmr': 0.5}, directory=str(tmp_path)
     )
 
+    axis.scatter.assert_called_once()
     mass, vmr = axis.scatter.call_args.args
+    assert len(mass) == 2
     assert dict(zip(mass, vmr, strict=True)) == {1.0: 0.0, 2.0: 0.75}
 
 

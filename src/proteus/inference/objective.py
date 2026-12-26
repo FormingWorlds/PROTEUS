@@ -297,6 +297,36 @@ def worker_spectral_cache(output: str, enabled: bool) -> str:
     return str(Path(get_proteus_directories(output)['output']) / SPECTRAL_CACHE_DIR)
 
 
+def get_obs(out_csv: str | Path, observables) -> dict:
+    """Simulated observables of a run, from the last row of its helpfile.
+
+    A run that has lost its atmosphere (`P_surf` below 1e-30 bar) keeps the mixing ratios and
+    the mean molecular weight of its last atmosphere in that row; they are returned as zero,
+    as are the element masses of the atmosphere.
+
+    Parameters
+    ----------
+    - out_csv (str | Path): Path to `runtime_helpfile.csv`.
+    - observables (Iterable[str]): Observable columns to read.
+
+    Returns
+    ----------
+    - dict: Value of each observable, in the order of `observables` and the units of the helpfile.
+
+    Raises:
+        OSError, HelpfileFormatError: If the helpfile is missing, unreadable or has no row.
+        KeyError: If an observable is not a column of the helpfile.
+    """
+    row = dict(read_helpfile_table(out_csv, min_rows=1).iloc[-1])
+    if row['P_surf'] < 1e-30:
+        lost = [f'{g}_vmr' for g in gas_list] + [f'{e}_kg_atm' for e in element_list]
+        row.update(dict.fromkeys(['atm_kg_per_mol', *lost], 0.0))
+    try:
+        return {obs: row[obs] for obs in observables}
+    except KeyError as e:
+        raise KeyError(f"Requested observable '{e.args[0]}' not found") from e
+
+
 def run_proteus(
     parameters: dict,
     worker: int,
@@ -411,30 +441,13 @@ def run_proteus(
     # helpfile (killed mid-write, stopped before the first row, or corrupted
     # on disk) is a failed sample, not a crash of the study.
     try:
-        df_row = dict(read_helpfile_table(out_csv, min_rows=1).iloc[-1])
+        return get_obs(out_csv, observables), status
     except (OSError, HelpfileFormatError) as err:
         # A missing file, or one that is empty, truncated, ragged or not UTF-8.
         raise _failure(
             f'exited cleanly but produced no readable output ({out_csv.name}: {err})',
             exit_code=0,
         ) from err
-
-    # Handle case where atmosphere has escaped
-    #   Set VMRs and MMW to zero
-    if bool(df_row['P_surf'] < 1e-30):
-        df_row['atm_kg_per_mol'] = 0.0
-        for g in gas_list:
-            df_row[g + '_vmr'] = 0.0
-        for e in element_list:
-            df_row[f'{e}_kg_atm'] = 0.0
-
-    # Make into dict
-    try:
-        observables_dict = {obs: df_row[obs] for obs in observables}
-    except KeyError as e:
-        raise KeyError(f"Requested observable '{e.args[0]}' not found") from e
-
-    return observables_dict, status
 
 
 def unscored_status(status: int, failure_codes) -> str | None:
