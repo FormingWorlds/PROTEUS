@@ -645,6 +645,12 @@ def lid_seal_requirements(instance, attribute, value):
             'outgas.lid_seal.enabled = true requires outgas.module = "calliope", not '
             f'"{instance.outgas.module}": the leak rebuilds the pressures as CALLIOPE does.'
         )
+    if instance.outgas.calliope.solubility_H2 != 'none':
+        raise ValueError(
+            'outgas.lid_seal.enabled = true cannot be combined with '
+            f'outgas.calliope.solubility_H2 = "{instance.outgas.calliope.solubility_H2}": the '
+            'leak has no dissolved equilibrium of H2 and would release all of it.'
+        )
     if instance.escape.effective_reservoir not in ('outgas', 'bulk'):
         raise ValueError(
             'outgas.lid_seal.enabled = true requires unfractionated escape, '
@@ -678,6 +684,32 @@ def prevent_desaturation_warns_without_condensates(instance, attribute, value):
         )
 
 
+def h2_law_warnings(instance, attribute, value):
+    """Warnings only: where an H2 law of CALLIOPE has no effect, and where its H2 has no volume.
+
+    Another outgassing module does not read the law. A wet Zalmoxis mantle counts the
+    dissolved H2 at the density of the silicate.
+    """
+    law, module = instance.outgas.calliope.solubility_H2, instance.outgas.module
+    struct = instance.interior_struct
+    if law == 'none':
+        return
+    if module != 'calliope':
+        log.warning(
+            'outgas.calliope.solubility_H2 = "%s" has no effect with outgas.module = "%s"%s',
+            law,
+            module,
+            ': set outgas.atmodeller.solubility_H2' if module == 'atmodeller' else '',
+        )
+    elif struct.module == 'zalmoxis' and not struct.zalmoxis.dry_mantle:
+        log.warning(
+            'outgas.calliope.solubility_H2 = "%s": the structure counts the dissolved H2 at the '
+            'density of the silicate, so the radius is too small (about 1 %% for 0.3 wt%% of H2 '
+            'in the melt of 1 Earth mass)',
+            law,
+        )
+
+
 def saturation_skin_warns_without_condensates(instance, attribute, value):
     """A skin from saturation stays fixed unless atmodeller forms condensates."""
     if instance.atmos_clim.surface_d != 'saturation':
@@ -694,6 +726,48 @@ def saturation_skin_warns_without_condensates(instance, attribute, value):
             "atmos_clim.surface_d = 'saturation' keeps the surface fixed with "
             'outgas.atmodeller.include_condensates = false'
         )
+
+
+def convection_skin_warns_about_a_stiff_melt(instance, attribute, value):
+    """With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0
+    (1 Pa s), which is stiffer than a hot melt."""
+    log10visc = instance.interior_energetics.melt_log10visc
+    if instance.atmos_clim.surface_d != 'convection' or log10visc <= 0:
+        return
+    log.warning(
+        "atmos_clim.surface_d = 'convection' derives the skin thickness from "
+        'interior_energetics.melt_log10visc = %s (%.3g Pa s). Liquid MgSiO3 at 1 bar has '
+        'about 0.2 Pa s at 2000 K and less when it is hotter; the thickness goes as the '
+        'viscosity to the power 1/4',
+        log10visc,
+        10.0**log10visc,
+    )
+
+
+def convection_skin_needs_a_matching_interior(instance, attribute, value):
+    """With surface_d = 'convection' and Aragog or SPIDER, refuse
+    interior_energetics.surface_bc_mode = 'grey_body', which ignores the flux through the layer,
+    interior_energetics.param_utbl, a second model of the same temperature drop, and
+    interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."""
+    if instance.atmos_clim.surface_d != 'convection':
+        return
+    if instance.interior_energetics.module not in ('aragog', 'spider'):
+        return
+    if instance.interior_energetics.surface_bc_mode == 'grey_body':
+        setting = "surface_bc_mode = 'grey_body'"
+        why = 'the interior then cools as a bare black body and ignores the flux of the layer'
+    elif instance.interior_energetics.param_utbl:
+        setting = 'param_utbl = true'
+        why = 'it is a second model of the temperature drop over this layer'
+    elif instance.interior_energetics.const_properties:
+        setting = 'const_properties = true'
+        why = 'the interior then uses const_log10visc, not melt_log10visc'
+    else:
+        return
+    raise ValueError(
+        f'interior_energetics.{setting} cannot be used with atmos_clim.surface_d = '
+        f"'convection': {why}"
+    )
 
 
 def lowt_extension_requires_aragog(instance, attribute, value):
@@ -744,8 +818,8 @@ def observe_resolved_atmosphere(instance, attribute, value):
 def lid_requires_the_skin_atmosphere(instance, attribute, value):
     """A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
 
-    The fixed-flux dummy (``fixed_flux > 0``), the saturation skin and ``prevent_warming`` are
-    refused with the lid.
+    The fixed-flux dummy (``fixed_flux > 0``), the skins from saturation and from convection,
+    and ``prevent_warming`` are refused with the lid.
 
     The interior-side rules of the lid are in ``_interior._check_aragog_lid``.
     """
@@ -782,6 +856,12 @@ def lid_requires_the_skin_atmosphere(instance, attribute, value):
             'interior_energetics.aragog.lid_mush_base = true cannot be used with '
             "atmos_clim.surface_d = 'saturation': that skin has no thickness while no condensate "
             'layer has formed, and a condensate layer over the lid is not modelled.'
+        )
+    if atm.surface_d == 'convection':
+        raise ValueError(
+            'interior_energetics.aragog.lid_mush_base = true cannot be used with '
+            "atmos_clim.surface_d = 'convection': under a lid F_atm is the mean over the lid and "
+            'the open melt, and the skin thickness needs the heat loss of the open melt.'
         )
 
 
@@ -1071,13 +1151,14 @@ def spider_struct_needs_mass_from_interior(instance, attribute, value):
 
 
 def skin_lid_onset(config) -> float | None:
-    """Default onset thickness [m] of the Aragog sub-grid lid, None for a saturation skin.
+    """Default onset thickness [m] of the Aragog sub-grid lid, None without a fixed skin.
 
     ``solid_cond * surface_d / surface_k``: a linear lid of the solid conductivity has at
-    this thickness the conductance of the skin. A saturation skin has no fixed thickness.
+    this thickness the conductance of the skin. A skin from saturation or convection has no
+    fixed thickness.
     """
     atm = config.atmos_clim
-    # the skin validator makes surface_d and surface_k both numbers or both 'saturation'
+    # with a number in surface_d the skin validator makes surface_k a number too
     if isinstance(atm.surface_d, str):
         return None
     solid_cond = float(config.interior_energetics.solid_cond)
@@ -1169,11 +1250,17 @@ class Config:
             trapping_requires_aragog,
             lid_seal_requirements,
             prevent_desaturation_warns_without_condensates,
+            h2_law_warnings,
         ),
     )
     atmos_clim: AtmosClim = field(
         factory=AtmosClim,
-        validator=(saturation_skin_warns_without_condensates, lid_requires_the_skin_atmosphere),
+        validator=(
+            convection_skin_needs_a_matching_interior,
+            lid_requires_the_skin_atmosphere,
+            saturation_skin_warns_without_condensates,
+            convection_skin_warns_about_a_stiff_melt,
+        ),
     )
     atmos_chem: AtmosChem = field(factory=AtmosChem, validator=chemistry_climate_needs_agni)
     escape: Escape = field(
@@ -1204,8 +1291,8 @@ class Config:
         -------
         dict
             The value by dotted key. None for a thickness that the setting would refuse: a
-            saturation skin has no lid onset thickness, and an extreme input can give 0 or
-            infinity. A setting with a given value is absent.
+            skin from saturation or convection has no lid onset thickness, and an extreme input
+            can give 0 or infinity. A setting with a given value is absent.
         """
         lid_seal = self.outgas.lid_seal
         in_use = {

@@ -58,12 +58,12 @@ If the column is absent, PROTEUS warns once and starts the count at zero.
 Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.
 The default value of zero disables the limit immediately.
 
-When the requested mass loss exceeds the per-step escape limit, the helpfile records the upper limit on the next timestep in `escape_dt_limit` (years).
+On each step with escape, the helpfile records the upper limit on the next timestep in `escape_dt_limit` (years). On a longer step, the same escape rate would ask for more than the share `escape.step_max_frac` of the mass that is left.
 The controller applies the escape timestep floor to this value.
 An impact can shift the time in the row without changing the step length used by escape.
 A restart therefore uses the saved limit from the last complete snapshot.
 The first step uses this limit even if you change the escape settings at restart.
-Zero means that no limit applies. If the column is absent, PROTEUS warns and uses zero.
+Zero means that no limit applies, because the last step lost no mass. If the column is absent, PROTEUS warns and uses zero.
 
 ### Resuming a run with star-planet tides
 
@@ -235,13 +235,15 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
 
-On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
+On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The complete files in the archive are not changed. When an earlier stop cut the archive while the run added files to it, the resume first [removes the cut end](troubleshooting.md#resume-stops-the-archive-lost-data): the files of a stopped append are still in `data/`. When the cut file is not there, for example in a copy of the run folder that was not complete, the resume stops and does not change the archive. Archiving skips a file whose archived copy has the same size and modification time.
 
 Archiving makes the files inaccessible for analysis or plotting. Extract the archives from a run using:
 
 ```console
 proteus extract-archives -c [cfgfile]
 ```
+
+This deletes the archive after the unpack, so do not use it on a run that is still active. The archive stays when it can hold a file that was not unpacked.
 
 This is reversible. To pack the data files back into `.tar` archives:
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ import pytest
 from proteus.config._atmos_clim import (
     Agni,
     AtmosClim,
+    Dummy,
     surf_state_to_int,
     valid_agni,
     valid_p_obs,
@@ -512,6 +514,93 @@ def test_saturation_skin_loads_from_toml_and_a_half_pair_is_refused(tmp_path):
     (tmp_path / 'half.toml').write_text(text)
     with pytest.raises(ValueError, match="surface_k='saturation'"):
         read_config_object(tmp_path / 'half.toml')
+
+
+# AtmosClim with the skin thickness from convection; keyword arguments set other fields
+_atmos_clim = partial(AtmosClim, surface_d='convection')
+
+
+@pytest.mark.unit
+def test_convection_skin_loads_with_a_conductivity_and_the_skin_state(tmp_path):
+    """surface_d = 'convection' loads from TOML with a numeric surface_k and with the given
+    coefficient, or with 0.089 when the file gives none; the default skin stays 1 cm."""
+    from proteus.config import read_config_object
+
+    root = Path(__file__).resolve().parents[2]
+    text = (root / 'input' / 'all_options.toml').read_text()
+    text, n = re.subn(r'surface_d(\s*)=\s*0\.01', r"surface_d\1= 'convection'", text)
+    assert n == 1
+    for line, coefficient in (('', 0.089), ('surface_convection_coefficient = 0.156', 0.156)):
+        case, n = re.subn(r'surface_convection_coefficient\s*=\s*0\.089', line, text)
+        assert n == 1
+        (tmp_path / 'case.toml').write_text(case)
+        atm = read_config_object(tmp_path / 'case.toml').atmos_clim
+        assert (atm.surface_d, atm.surf_state) == ('convection', 'skin')
+        assert atm.surface_k == pytest.approx(2.0, rel=1e-15)
+        assert atm.surface_convection_coefficient == pytest.approx(coefficient, rel=1e-15)
+    assert AtmosClim().surface_d == pytest.approx(0.01, rel=1e-15)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('changes', 'match'),
+    [
+        ({'surf_state': 'fixed'}, "surf_state='skin'"),
+        ({'surface_k': 'saturation'}, 'surface_k'),
+        ({'surface_k': 'convection'}, 'surface_k'),
+        ({'surface_k': math.inf}, 'surface_k'),
+        ({'surface_d': 'Convection'}, 'surface_d'),
+        (
+            {'module': 'dummy', 'rayleigh': False, 'dummy': Dummy(fixed_flux=1.0e4)},
+            'fixed_flux',
+        ),
+    ],
+    ids=['fixed-state', 'saturation-k', 'convection-k', 'infinite-k', 'case', 'fixed-flux'],
+)
+def test_convection_skin_refuses_what_gives_no_layer(changes, match):
+    """The layer needs the skin state, a finite conductivity and an atmosphere that solves
+    the skin balance; surface_k itself never takes 'convection'."""
+    with pytest.raises(ValueError, match=match):
+        _atmos_clim(**changes)
+    # The grey dummy atmosphere solves the balance
+    assert _atmos_clim(module='dummy', rayleigh=False).surface_d == 'convection'
+
+
+@pytest.mark.unit
+def test_convection_coefficient_accepts_exactly_0_05_to_0_2():
+    """Property: a number is accepted if and only if it lies in [0.05, 0.2]; a bool, a
+    string, None, NaN and the infinities are refused, and an accepted one gives a layer."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    from proteus.atmos_clim.surface_skin import convective_layer_thickness
+
+    values = st.one_of(
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.floats(0.0, 0.3),
+        st.booleans(),
+        st.text(max_size=5),
+        st.none(),
+    )
+
+    @hypothesis.settings(max_examples=300, deadline=None)
+    @hypothesis.given(values)
+    @hypothesis.example(0.05)
+    @hypothesis.example(0.2)
+    @hypothesis.example(math.nextafter(0.05, 0.0))
+    @hypothesis.example(math.nextafter(0.2, 1.0))
+    @hypothesis.example(True)
+    @hypothesis.example('0.089')
+    def check(value):
+        number = isinstance(value, float)
+        if number and 0.05 <= value <= 0.2:
+            c = _atmos_clim(surface_convection_coefficient=value).surface_convection_coefficient
+            assert c == value
+            assert 0.0 < convective_layer_thickness(1e5, 0.1, 10.0, 2.0, c) < math.inf
+        else:
+            with pytest.raises((TypeError, ValueError), match='surface_convection_coefficient'):
+                _atmos_clim(surface_convection_coefficient=value)
+
+    check()
 
 
 @pytest.mark.unit

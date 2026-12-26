@@ -665,7 +665,6 @@ def _make_full_mock_config(
     config.interior_struct.core_frac_mode = 'mass'
     config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.num_levels = 100

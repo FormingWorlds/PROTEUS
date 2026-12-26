@@ -1144,74 +1144,12 @@ class TestImpactClamp:
         names = [format_subyear_time(t) for t in [1.0e5, *got]]
         assert len(set(names)) == len(names)
 
-    @pytest.mark.physics_invariant
-    def test_the_growth_cap_regrows_from_the_floor_after_a_short_landing(self):
-        """After a 2e-3 yr landing step under a 1.1 growth cap the next step is the
-        627.5 yr floor, and 22 steps of 1.1x growth reach 5000 yr again."""
-        ends = self._steps_to(1.055e5 + 2.0e-3, cap=0.0, growth=1.1, after=30)
-        steps = np.diff([1.0e5, *ends])
-        assert steps[1] == pytest.approx(2.0e-3, rel=1e-6)
-        assert steps[2] == pytest.approx(100.0 + 0.005 * 105500.002, rel=1e-9)
-        assert int(np.argmax(steps[2:] >= 5.0e3)) == 22
-
     def test_the_impact_ceiling_bounds_a_step_extended_onto_the_impact(self):
         """With impact_maximum = 100 yr the 8000 yr step that the snap-forward extends
         onto an impact 5e-4 yr further is still cut by the 600 yr ceiling, into 14 steps."""
         ends = self._steps_to(1.08e5 + 5.0e-4, cap=100.0)
         assert ends[-1] == 1.08e5 + 5.0e-4
         assert ends[0] - 1.0e5 == pytest.approx(8000.0005 / 14, rel=1e-12)
-
-    def test_the_growth_base_after_a_landing_is_the_floor_not_the_step_before(self):
-        """With the proportional method (Time/52, about 1923 yr) after a 2e-3 yr landing
-        that followed 5000 yr steps, the 1.1 growth cap starts from the 600 yr floor."""
-        from proteus.interior_energetics.timestep import next_step
-
-        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 1)), 1.0e5 + 2.0e-3]
-        hf_all = _make_hf_all(n_rows=len(times))
-        hf_all['Time'] = times
-        hf_all['n_impacts_applied'] = [0.0] * (len(times) - 1) + [1.0]
-        config = _make_config(max_growth_factor=1.1)
-        config.params.dt.method = 'proportional'
-        hf_row = {'Time': times[-1], 'F_atm': 1.0e4, 'Phi_global': 1.0}
-        dt = next_step(config, {}, hf_row, hf_all, 1.0)
-        assert dt == pytest.approx(1.1 * (100.0 + 0.005 * times[-1]), rel=1e-9)
-        assert dt < times[-1] / 52.0
-
-    @pytest.mark.parametrize(
-        'times, n_impacts, expected',
-        [
-            (
-                [*(1.0e5 + 5.0e3 * np.arange(-10, 1)), 1.0e5 + 2e-3, 1.0e5 + 4e-3],
-                [0.0] * 11 + [1.0, 2.0],
-                1.1 * (100.0 + 0.005 * (1.0e5 + 4e-3)),
-            ),
-            ([1.0e5, 1.0e5 + 2e-3], [0.0, 1.0], 10.0),
-            ([1.0e5, 1.0e5 + 2e-3, 1.0e5 + 4e-3], [0.0, 1.0, 2.0], 10.0),
-            (
-                [*(1.0e5 + 5.0e3 * np.arange(-10, 1)), 1.0e5 + 227.48, 1.0e5 + 227.482]
-                + [1.0e5 + 227.484],
-                [0.0] * 12 + [1.0, 2.0],
-                1.1 * 227.48,
-            ),
-        ],
-        ids=['two landings', 'second row', 'landings on rows 1 and 2', 'after a short step'],
-    )
-    def test_the_growth_base_skips_earlier_landings(self, times, n_impacts, expected):
-        """After two 2e-3 yr landings in a row the 1.1 growth cap starts from the 600 yr
-        floor (proportional method, about 1923 yr), or from a shorter 227.48 yr step
-        before them; after landings from the second row on it leaves the 10 yr initial
-        step."""
-        from proteus.interior_energetics.timestep import next_step
-
-        hf_all = _make_hf_all(n_rows=len(times))
-        hf_all['Time'] = times
-        hf_all['n_impacts_applied'] = n_impacts
-        config = _make_config(max_growth_factor=1.1)
-        config.params.dt.method = 'proportional'
-        hf_row = {'Time': times[-1], 'F_atm': 1.0e4, 'Phi_global': 1.0}
-        dt = next_step(config, {}, hf_row, hf_all, 1.0)
-        assert dt == pytest.approx(expected, rel=1e-9)
-        assert dt > 1.1 * 2e-3
 
     def test_the_snap_forward_extends_a_step_held_at_dt_maximum(self):
         """With dt.maximum = 8000 yr, a stop time at 1e9 yr and an impact 5e-4 yr past
@@ -1235,22 +1173,6 @@ class TestImpactClamp:
         )
         assert hf_row['Time'] + dt == t_impact
         assert format_subyear_time(hf_row['Time']) != format_subyear_time(t_impact)
-
-    def test_the_growth_base_after_a_landing_keeps_a_ramp_below_the_floor(self):
-        """A growth ramp below the 604 yr floor (227.48 yr before a 100 yr landing)
-        continues at 1.1 x 227.48 yr after the landing."""
-        from proteus.interior_energetics.timestep import next_step
-
-        times = [*(1.0e5 + 5.0e3 * np.arange(-8, 1)), 1.0e5 + 188.0]
-        times += [times[-1] + 206.8, times[-1] + 206.8 + 227.48]
-        times.append(times[-1] + 100.0)
-        hf_all = _make_hf_all(n_rows=len(times))
-        hf_all['Time'] = times
-        hf_all['n_impacts_applied'] = [0.0] * (len(times) - 1) + [1.0]
-        hf_row = {'Time': times[-1], 'F_atm': 1.0e4, 'Phi_global': 1.0}
-        dt = next_step(_make_config(max_growth_factor=1.1), {}, hf_row, hf_all, 1.0)
-        assert dt == pytest.approx(1.1 * 227.48, rel=1e-9)
-        assert dt < 100.0 + 0.005 * hf_row['Time']
 
     def test_the_snap_forward_extends_a_step_ending_short_of_the_stop_time(self):
         """A step held at dt.maximum ending 2e-4 yr before the stop time and 4e-4 yr
@@ -1405,6 +1327,296 @@ class TestImpactClamp:
         # ceil(2000 / 600) = 4 equal steps, not ceil(2000 / 50) = 40.
         assert dt == pytest.approx(500.0, rel=1e-9), f'Expected 500 yr, got {dt}'
         assert dt > 50.0
+
+
+class TestStepAfterImpact:
+    """After a giant impact the step control starts again: it reads the rows from the impact
+    row on, takes ``dt.initial`` until its window is full, and measures its floor from the
+    time of the impact."""
+
+    @staticmethod
+    def _history(times, t_impacts):
+        """Rows at ``times`` [yr] with the impact counter of impacts at ``t_impacts`` [yr]."""
+        hf_all = _make_hf_all(n_rows=len(times))
+        hf_all['Time'] = times
+        hf_all['n_impacts_applied'] = [float(sum(t >= x for x in t_impacts)) for t in times]
+        return hf_all
+
+    @staticmethod
+    def _next(hf_all, config=None, **interior):
+        """Step [yr] that next_step takes from the last row."""
+        from proteus.interior_energetics.timestep import next_step
+
+        hf_row = hf_all.iloc[-1].to_dict()
+        interior_o = _make_interior_o(**interior)
+        return next_step(config or _make_config(), {}, hf_row, hf_all, 1.0, interior_o)
+
+    @pytest.mark.physics_invariant
+    def test_the_first_step_loses_a_small_part_of_the_impact_heat(self):
+        """An impact of a tenth of an Earth mass puts 5.33e30 J into the mantle at 790,206 yr,
+        after steps of 4000 yr, and the atmosphere then takes 1.32e5 W m-2 from a surface of
+        radius 6.792e6 m. The interior holds that flux over the next step, which must lose
+        less than 5 % of the heat; a step of 3200 yr loses 1.4 times the heat."""
+        from proteus.utils.constants import secs_per_year
+
+        F_atm, radius, heat = 131858.0, 6.792e6, 5.33e30
+        times = 790206.0 + 4.0e3 * np.arange(-11, 1)
+        hf_all = self._history(times, [790206.0])
+        hf_all['F_atm'] = [200.0] * 11 + [F_atm]
+        hf_all['Phi_global'] = [0.4] * 11 + [0.53]
+
+        def lost(dt):
+            return F_atm * 4.0 * np.pi * radius**2 * dt * secs_per_year / heat
+
+        dt = self._next(hf_all)
+        assert 0.0 < lost(dt) < 0.05
+        assert dt == pytest.approx(10.0, rel=1e-12)
+        assert lost(3200.0) == pytest.approx(1.4, abs=0.1)
+
+    @pytest.mark.parametrize(
+        'window, n_after', [(3, 1), (3, 6), (3, 7), (1, 4), (1, 5), (5, 8)]
+    )
+    def test_the_window_fills_before_the_step_grows(self, window, n_after):
+        """The first window + 3 rows from the impact row on take dt.initial = 10 yr. The next
+        takes the floor, 100 yr plus 0.005 of the time since the impact, not of the time."""
+        step = 220.0
+        after = 1.0e8 + step * np.arange(n_after)
+        times = [*(1.0e8 + 5.0e3 * np.arange(-10, 0)), *after]
+        config = _make_config()
+        config.params.dt.scale_decr, config.params.dt.window = 0.1, window
+        hf_all = self._history(times, [1.0e8])
+        hf_all.loc[hf_all.index[-1], 'F_atm'] = 5.0e4  # a flux change that slows the step down
+        floor = 100.0 + 0.005 * step * (n_after - 1)
+        dt = self._next(hf_all, config)
+        assert dt == pytest.approx(10.0 if n_after <= window + 3 else floor, rel=1e-9)
+        assert dt < 100.0 + 0.005 * 1.0e8
+
+    @pytest.mark.physics_invariant
+    def test_steps_below_dt_initial_grow_from_dt_initial(self):
+        """Six short steps after an impact end when dt.initial = 10 yr has just passed: the step
+        then grows from 10 yr, not from the last step of 5 yr."""
+        config = _make_config()
+        config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + np.r_[0:6, 10])]
+        dt = self._next(self._history(times, [1.0e5]), config)
+        assert dt == pytest.approx(16.0, rel=1e-9)
+        assert dt > 1.5 * 8.0  # growth from the last step gives 8 yr
+
+    @pytest.mark.physics_invariant
+    def test_a_carried_flux_holds_the_last_step_when_it_is_below_dt_initial(self):
+        """Rows of 2 and 4 yr after an impact, shortened by another limit, end on a row with the
+        fluxes of an earlier solve: the step stays 2 yr, or shrinks from 2 yr, and does not
+        go up to dt.initial."""
+        config = _make_config()
+        config.params.dt.initial = 30.0
+        config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + np.r_[0:10:2, 12:16:2])]
+        hf_all = self._history(times, [1.0e5])
+        assert self._next(hf_all, config) == pytest.approx(48.0, rel=1e-9)
+        hf_all['atm_fluxes_carried'] = [0.0] * 16 + [1.0]
+        assert self._next(hf_all, config) == pytest.approx(2.0, rel=1e-9)
+        hf_all.loc[hf_all.index[-1], 'F_atm'] = 5.0e3  # a slowdown, to 0.8 of the last step
+        assert self._next(hf_all, config) == pytest.approx(1.6, rel=1e-9)
+
+    @pytest.mark.physics_invariant
+    def test_the_slow_growth_after_a_slowdown_ends_at_the_impact(self):
+        """A slowdown before the impact leaves 4 speed-ups with the smaller factor. The steps of
+        dt.initial clear them, so the first growth after the impact is 1.6 and not 1.1."""
+        from proteus.interior_energetics.timestep import next_step
+
+        interior_o = _make_interior_o()
+        interior_o.dt_hysteresis_remaining = 4
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 200.0 * np.arange(7))]
+        config = _make_config(hysteresis_iters=4)
+        steps, counts = [], []
+        for n_rows in range(11, 18):
+            hf_all = self._history(times[:n_rows], [1.0e5])
+            row = hf_all.iloc[-1].to_dict()
+            steps.append(next_step(config, {}, row, hf_all, 1.0, interior_o))
+            counts.append(interior_o.dt_hysteresis_next)
+            interior_o.dt_hysteresis_remaining = interior_o.dt_hysteresis_next
+        assert steps == pytest.approx([10.0] * 6 + [1.6 * 200.0], rel=1e-9)
+        assert counts == [0] * 7
+
+    @pytest.mark.physics_invariant
+    def test_each_impact_starts_the_control_again(self):
+        """A second impact, after 8 steps of 220 yr since the first, gives a new window of 10 yr
+        steps, and a third impact 4 yr ahead is landed on."""
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 220.0 * np.arange(9))]
+        assert self._next(self._history(times, [1.0e5])) > 100.0
+        hf_all = self._history(times, [1.0e5, times[-1]])
+        assert self._next(hf_all) == pytest.approx(10.0, rel=1e-12)
+        assert self._next(hf_all, t_next_impact=times[-1] + 4.0) == pytest.approx(4.0, rel=1e-9)
+
+    @pytest.mark.parametrize('method', ['adaptive', 'proportional', 'maximum'])
+    def test_a_short_landing_step_does_not_limit_the_growth(self, method):
+        """The growth cap compares steps after the impact only: a landing step of 2e-3 yr is
+        followed by dt.initial = 10 yr and then by 11 yr under a cap of 1.1."""
+        config = _make_config(max_growth_factor=1.1)
+        config.params.dt.method = method
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 1)), 1.0e5 + 2.0e-3]
+        dt = self._next(self._history(times, [times[-1]]), config)
+        assert dt == pytest.approx(10.0, rel=1e-12)
+        times += [times[-1] + 10.0 * k for k in range(1, 7)]
+        dt = self._next(self._history(times, [1.0e5 + 2.0e-3]), config)
+        assert dt == pytest.approx(11.0, rel=1e-6)
+
+    def test_the_proportional_step_counts_from_the_impact(self):
+        """The proportional method takes 1/52 of the time since the impact, not of the time."""
+        config = _make_config()
+        config.params.dt.method = 'proportional'
+        times = [*(1.0e8 + 5.0e3 * np.arange(-10, 0)), *(1.0e8 + 2.0e4 * np.arange(8))]
+        config.params.dt.minimum_rel = 1.0e-5
+        dt = self._next(self._history(times, [1.0e8]), config)
+        assert dt == pytest.approx(1.4e5 / 52.0, rel=1e-9)
+        assert dt < 0.01 * times[-1] / 52.0
+
+    @pytest.mark.physics_invariant
+    def test_the_metal_activity_limit_counts_its_floor_from_the_impact(self):
+        """A tenfold change of the metal activity after an impact cuts the step to the floor,
+        100 yr plus 0.005 of the 1320 yr since the impact, not of the time. The same change at
+        the impact, over a landing step of 5000 yr, does not cut the first step of 300 yr."""
+        config = _make_config(afe_max_rel_change=0.03, metal_saturation=True)
+        times = [*(1.0e8 + 5.0e3 * np.arange(-10, 0)), *(1.0e8 + 220.0 * np.arange(7))]
+        hf_all = self._history(times, [1.0e8])
+        hf_all['a_fe_max_mantle'] = [0.1] * 16 + [1.0]
+        assert self._next(hf_all, config) == pytest.approx(106.6, rel=1e-9)
+        config.params.dt.initial = 300.0
+        hf_all['a_fe_max_mantle'] = [0.1] * 10 + [1.0] * 7
+        assert self._next(hf_all.iloc[:11], config) == pytest.approx(300.0, rel=1e-9)
+
+    @pytest.mark.physics_invariant
+    def test_a_restart_at_the_impact_keeps_the_steps_through_the_first_growth(self, tmp_path):
+        """A helpfile restart preserves every 10 yr step and the first step above the floor."""
+        from proteus.utils.coupler import (
+            GetHelpfileKeys,
+            ReadHelpfileFromCSV,
+            WriteHelpfileToCSV,
+        )
+
+        times = 790206.0 + 4.0e3 * np.arange(-11, 1)
+        live = self._history(times, [790206.0]).reindex(
+            columns=GetHelpfileKeys(), fill_value=0.0
+        )
+        WriteHelpfileToCSV(str(tmp_path), live)
+        restored = ReadHelpfileFromCSV(str(tmp_path))
+        assert restored['n_impacts_applied'].tolist() == [0.0] * 11 + [1.0]
+        for expected in [10.0] * 6 + [100.3, 160.48]:
+            for history in (live, restored):
+                step = self._next(history)
+                assert step == pytest.approx(expected, rel=1e-9)
+                row = history.iloc[-1].copy()
+                row['Time'] += step
+                history.loc[len(history)] = row
+
+    @pytest.mark.physics_invariant
+    def test_the_step_is_positive_and_starts_at_dt_initial_for_any_history(self):
+        """For any past steps, any impact row and any flux: the step is finite and positive,
+        at most dt.initial until the window is full, and unchanged when the rows from before
+        the impact change. Without an impact the counter has no effect."""
+        hypothesis = pytest.importorskip('hypothesis')
+        st = hypothesis.strategies
+
+        @hypothesis.settings(max_examples=150, deadline=None)
+        @hypothesis.given(
+            steps=st.lists(st.floats(1.0e-3, 1.0e6), min_size=8, max_size=20),
+            row=st.integers(0, 20),
+            flux=st.lists(st.floats(-1.0e3, 1.0e6), min_size=21, max_size=21),
+            start=st.floats(10.0, 1.0e9),
+        )
+        def check(steps, row, flux, start):
+            times = start + np.concatenate([[0.0], np.cumsum(steps)])
+            impact = [times[row]] if 0 < row < len(times) else []
+            hf_all = self._history(times, impact)
+            hf_all['F_atm'] = flux[: len(times)]
+            dt = self._next(hf_all)
+            assert np.isfinite(dt) and dt > 0.0
+            if not impact:
+                assert dt == self._next(hf_all.drop(columns='n_impacts_applied'))
+                return
+            if len(times) - row <= 6:
+                assert dt <= 10.0
+            hf_all.loc[: row - 1, 'F_atm'] = 1.0
+            assert self._next(hf_all) == dt
+
+        check()
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_cooling_after_an_impact_follows_the_closed_form(validation_plot):
+    """A reservoir that keeps the flux of a row over the next step, as the interior does,
+    and cools as F = F0 (theta / theta0)^4, with theta = T - 1700 K, has the closed form
+    theta = theta0 (1 + t / tau)^(-1/3), tau = C theta0 / (3 F0 A). With the steps of
+    next_step after an impact that heats it from 1797 to 3713 K, T stays within 1 % for
+    100 kyr, and the error falls by 4 with steps 4 times smaller. A step control that does not
+    know of the impact is off by over 50 %."""
+    from proteus.config._params import TimeStepParams
+    from proteus.interior_energetics.timestep import next_step
+    from proteus.utils.constants import secs_per_year
+
+    t_impact, t_end = 790206.0, 1.0e5  # yr
+    T_before, T_after, T_base = 1797.0, 3713.0, 1700.0  # K
+    heat, F_after, area = 5.33e30, 131858.0, 4.0 * np.pi * 6.792e6**2  # J, W m-2, m2
+    capacity = heat / (T_after - T_before)  # J K-1
+    tau = capacity * (T_after - T_base) / (3.0 * F_after * area) / secs_per_year
+
+    def exact(t):
+        return T_base + (T_after - T_base) * (1.0 + np.asarray(t) / tau) ** (-1.0 / 3.0)
+
+    def march(refine, knows_impact=True):
+        """Time since the impact [yr] and temperature [K] of each row."""
+        config = _make_config()
+        config.params.dt = TimeStepParams(
+            initial=10.0 / refine,
+            minimum=100.0 / refine,
+            minimum_rel=1.0e-5 / refine,
+            atol=0.04 / refine,
+            rtol=0.11 / refine,
+        )
+        hf_all = _make_hf_all(n_rows=9, dt_prev=4.0e3, phi=0.4)
+        hf_all['Time'] += t_impact - hf_all['Time'].iloc[-1]
+        hf_all['F_atm'] = 200.0
+        hf_all.loc[hf_all.index[-1], 'F_atm'] = F_after
+        if knows_impact:
+            hf_all['n_impacts_applied'] = [0.0] * 8 + [1.0]
+        t, T = [0.0], [T_after]
+        while t[-1] < t_end:
+            row = hf_all.iloc[-1].to_dict()
+            dt = next_step(config, {}, row, hf_all, 1.0, _make_interior_o())
+            T.append(T[-1] - row['F_atm'] * area * dt * secs_per_year / capacity)
+            t.append(t[-1] + dt)
+            theta = max(T[-1] - T_base, 0.0) / (T_after - T_base)
+            row |= {'Time': row['Time'] + dt, 'F_atm': F_after * theta**4}
+            hf_all.loc[len(hf_all)] = row
+        return np.array(t), np.array(T)
+
+    t, T = march(1.0)
+    t_fine, T_fine = march(4.0)
+    t_blind, T_blind = march(1.0, knows_impact=False)
+    error = np.max(np.abs(T / exact(t) - 1.0))
+    error_fine = np.max(np.abs(T_fine / exact(t_fine) - 1.0))
+    assert error < 0.01
+    assert error / error_fine == pytest.approx(4.0, rel=0.15)
+    assert np.max(np.abs(T_blind / exact(t_blind) - 1.0)) > 0.5
+    assert np.all(np.diff(T) < 0.0) and T[-1] > T_base
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        line = np.geomspace(5.0, t_end, 200)
+        ax.semilogx(line, exact(line), label='Closed form')
+        k = np.unique(np.searchsorted(t, np.geomspace(10.0, t_end, 25)))
+        ax.semilogx(t[k], T[k], 'o', ms=5, mfc='none', label='next_step')
+        ax.semilogx(t_blind[1:], T_blind[1:], 's', ms=5, label='next_step, impact not known')
+        ax.set_xlabel('Time since the impact [yr]')
+        ax.set_ylabel('Temperature [K]')
+        ax.minorticks_off()
+        fig.legend(loc='outside upper center', ncols=3, fontsize=8)
+        return fig
+
+    validation_plot(figure, 'interior_energetics_timestep_impact')
 
 
 class TestImpactAndBolscaleClampsTogether:

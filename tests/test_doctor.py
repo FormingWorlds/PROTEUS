@@ -1094,14 +1094,13 @@ class TestReleaseTagNote:
             ' 26.10.06]'
         )
 
+    @pytest.mark.parametrize('dist', ['fwl-aragog', 'fwl-mors'])
     @pytest.mark.parametrize('source', ['CI variable', 'PROTEUS checkout'])
-    def test_aragog_clone_on_the_paired_branch_gets_no_note(
-        self, tmp_path, monkeypatch, source
-    ):
-        """An Aragog clone on the branch PROTEUS is on, here on a line of history without the
-        tag, is the paired branch of the installer: no note. The PROTEUS branch comes from
+    def test_clone_on_the_paired_branch_gets_no_note(self, tmp_path, monkeypatch, source, dist):
+        """An Aragog or MORS clone on the branch PROTEUS is on, here on a line of history without
+        the tag, is the paired branch of the installer: no note. The PROTEUS branch comes from
         GITHUB_HEAD_REF or from the PROTEUS checkout. The same clone gets the note when PROTEUS
-        is on another branch, and as fwl-mors, whose setup script pairs no branch."""
+        is on another branch, and as fwl-vulcan, whose setup script pairs no branch."""
         from packaging.requirements import Requirement
 
         checkout = tmp_path / 'aragog'
@@ -1123,11 +1122,11 @@ class TestReleaseTagNote:
                 return _release_tag_note(str(checkout), None, Requirement(f'{dist}>=26.10.6'))
 
         expected = '; on branch tl/paired-feature; PROTEUS expects the release tag 26.10.06'
-        assert note('fwl-aragog') == ''
-        assert note('fwl-mors') == expected
+        assert note(dist) == ''
+        assert note('fwl-vulcan') == expected
         monkeypatch.setenv('GITHUB_REF_NAME', 'other-feature')
         monkeypatch.delenv('GITHUB_HEAD_REF', raising=False)
-        assert note('fwl-aragog') == expected
+        assert note(dist) == expected
 
     def test_older_tag_is_named_as_found(self, tmp_path):
         """A clone at the older tag 26.10.05 is named by that tag and its commit, and the check
@@ -1249,8 +1248,9 @@ class TestReleaseTagNote:
     def test_git_calls_of_the_check_are_read_only_with_a_timeout(self, tmp_path):
         """Every git call of the check of an editable clone behind its tag, the note's
         included, has the timeout of the note and is on the read-only list of the test git
-        guard, and the note costs at most 4 calls more than the check without a floor, which
-        gives no note: the top level, the branch, the tags and the ancestry of HEAD."""
+        guard, and the note costs at most 4 calls on the clone more than the check without a
+        floor, which gives no note: the top level, the branch, the tags and the ancestry of
+        HEAD. The branch of PROTEUS, which can pair the clone, costs at most 1 call."""
         checkout = tmp_path / 'MORS'
         commits = _tagged_module(checkout)
         git(checkout, 'reset', '-q', '--hard', commits[0])
@@ -1260,7 +1260,9 @@ class TestReleaseTagNote:
         assert all(argv[0] == 'git' for argv, _ in calls)
         assert [timeout for _, timeout in calls] == [_GIT_NOTE_TIMEOUT_S] * len(calls)
         assert [argv for argv, _ in calls if not git_call_is_read_only(argv[1:])] == []
-        assert 0 < len(calls) - len(plain) <= 4
+        on_clone = [argv for argv, _ in calls if str(checkout) in argv]
+        assert 0 < len(on_clone) - len(plain) <= 4
+        assert len(calls) - len(on_clone) <= 1
         assert 0 < _GIT_NOTE_TIMEOUT_S <= 30
 
     def test_check_keeps_the_index_of_a_clone_with_stale_stat_data(self, tmp_path):
@@ -1767,7 +1769,7 @@ class TestCheckGitModulePinMismatch:
         assert 'tools/get_agni.sh' in r.fix_cmd
         # The SOCRATES rebuild must run before the AGNI one, else AGNI would
         # regenerate against the stale tree and be wiped again.
-        assert r.fix_cmd.index('get_socrates.sh') < r.fix_cmd.index('get_agni.sh')
+        assert r.fix_cmd.index('get_socrates.sh') < r.fix_cmd.index('get_agni.sh 0')
         # Discrimination: the broken behaviour was a bare SOCRATES refresh with
         # no AGNI step; that command has no shell chain.
         assert '&&' in r.fix_cmd
@@ -2275,11 +2277,11 @@ class TestCheckGitModuleStandard:
         self, tmp_path, monkeypatch
     ):
         """RAD_DIR pointing to nonexistent folder reports not installed naming RAD_DIR."""
-        monkeypatch.setenv('RAD_DIR', str(tmp_path / 'nowhere'))
+        monkeypatch.setenv('RAD_DIR', str(tmp_path / 'no where'))
         r = check_git_module('SOCRATES', {}, required=True)
         assert r.status == FAIL
         assert r.message == 'not installed'
-        assert r.fix_cmd == 'bash tools/get_socrates.sh "$RAD_DIR"'
+        assert r.fix_cmd == f"bash tools/get_socrates.sh '{tmp_path}/no where'"
 
         monkeypatch.delenv('RAD_DIR', raising=False)
         r_unset = check_git_module('SOCRATES', {}, required=True)
@@ -2343,7 +2345,8 @@ class TestCheckGitModuleStandard:
         assert r.fix_cmd == (
             f'move {shlex.quote(str(socrates_dir))} away or delete it, then run: '
             f'cd {shlex.quote(str(root))} && '
-            'bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0'
+            f"bash tools/get_agni.sh --check && bash tools/get_socrates.sh '{socrates_dir}' && "
+            f"RAD_DIR='{socrates_dir}' bash tools/get_agni.sh 0"
         )
         assert r.auto_fixable is False
 
@@ -2355,7 +2358,7 @@ class TestCheckGitModuleStandard:
         r = check_git_module('SOCRATES', {}, required=True)
         assert r.status == FAIL
         assert r.message == 'not installed'
-        assert r.fix_cmd == 'bash tools/get_socrates.sh "$RAD_DIR"'
+        assert r.fix_cmd == f'bash tools/get_socrates.sh {socrates_dir}'
 
     def test_agni_clone_without_commit_warns_cannot_compare_pin(self, tmp_path):
         """A git repository without commits at a pinned module path warns."""
@@ -2617,6 +2620,14 @@ class TestUpdateEntry:
         assert 'Nothing to update' in out
         # Discrimination: early return means the dry-run banner never prints.
         assert 'Dry run' not in out
+
+    @pytest.mark.parametrize('dry_run', [True, False])
+    def test_a_failure_without_an_automatic_fix_fails_only_the_real_run(self, capsys, dry_run):
+        """A dry run reports True, also when no check has a fix that it could run."""
+        manual = CheckResult('CVODE', 'environment', FAIL, 'missing', 'by hand', False)
+        with patch('proteus.doctor.run_all_checks', return_value=[manual]):
+            assert update_entry(dry_run=dry_run) is dry_run
+        assert 'none of them have an automatic fix' in capsys.readouterr().out
 
     def test_dry_run_lists_fixes_without_executing(self, capsys):
         """Dry run lists the fixable commands but executes none of them."""
@@ -3408,7 +3419,8 @@ class TestBelowFloorAdvice:
             for s in (PROTEUS_ROOT / 'tools').glob('get_*.sh')
             if 'checkout_paired_or_floor ' in s.read_text()
         }
-        assert paired == set(_PAIRED_MODULES) == {'fwl-aragog', 'fwl-zalmoxis'}
+        assert paired == {'fwl-aragog', 'fwl-python_module', 'fwl-zalmoxis'}
+        assert set(_PAIRED_MODULES) == {'fwl-aragog', 'fwl-zalmoxis', *_PYTHON_MODULE_REPOS}
         text = (PROTEUS_ROOT / 'tools' / 'get_python_module.sh').read_text()
         accepted = re.search(r'^modules="([^"]*)"$', text, re.MULTILINE).group(1).split()
         assert sorted(_PYTHON_MODULE_REPOS.values()) == sorted(accepted)
@@ -4442,3 +4454,125 @@ class TestAtmodellerSource:
         source = [(r.status, r.message) for r in results if r.name == 'atmodeller source']
         assert source == [(FAIL, 'check error: boom')]
         assert any(r.name == 'fwl-atmodeller' for r in results)
+
+
+def _socrates_and_agni(tmp_path, wrapper: bool, agni: bool = True) -> dict:
+    """A SOCRATES build in tmp_path/socrates, with or without the wrapper library that AGNI builds
+    into it, and an AGNI folder with its Project.toml; returns the PROTEUS directories."""
+    rad = tmp_path / 'socrates'
+    (rad / 'bin').mkdir(parents=True)
+    (rad / 'bin' / 'radlib.a').write_text('')
+    (rad / 'julia' / 'lib').mkdir(parents=True)
+    if wrapper:
+        (rad / 'julia' / 'lib' / 'libSOCRATES_C.so').write_text('')
+    if agni:
+        (tmp_path / 'AGNI').mkdir()
+        (tmp_path / 'AGNI' / 'Project.toml').write_text('name = "AGNI"\n')
+    return {'proteus': str(tmp_path), 'agni': str(tmp_path / 'AGNI')}
+
+
+def _all_checks(dirs: dict) -> list:
+    """run_all_checks on the PROTEUS directories ``dirs``, without the package and pin checks.
+
+    The package check is a stub, since the real one calls git in the installed checkouts."""
+    from proteus.doctor import PASS, CheckResult, run_all_checks
+
+    package = CheckResult('package', 'versions', PASS, 'not checked')
+    with (
+        patch('proteus.doctor._dependency_specs', return_value={}),
+        patch('proteus.doctor.check_python_package', return_value=package),
+        patch('proteus.doctor._module_pins', return_value={}),
+        patch('proteus.doctor.get_proteus_directories', return_value=dirs),
+    ):
+        return run_all_checks()
+
+
+@pytest.mark.parametrize('wrapper', [False, True], ids=['wrapper missing', 'wrapper built'])
+def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
+    """A SOCRATES build without the wrapper library of AGNI fails the doctor with the command that
+    builds it; with the library the check passes."""
+    from proteus.doctor import FAIL, PASS
+
+    dirs = _socrates_and_agni(tmp_path, wrapper)
+    monkeypatch.setenv('RAD_DIR', str(tmp_path / 'socrates'))
+    (result,) = [r for r in _all_checks(dirs) if r.name == 'SOCRATES wrapper']
+    assert result.status == (PASS if wrapper else FAIL)
+    assert 'libSOCRATES_C.so' in result.message
+    if wrapper:
+        assert result.fix_cmd is None
+    else:
+        assert result.auto_fixable is True
+        fix = [f'RAD_DIR={tmp_path}/socrates', 'bash', 'tools/get_agni.sh', '0']
+        assert shlex.split(result.fix_cmd) == fix
+
+
+@pytest.mark.parametrize('rad', ['socrates', 'link/../socrates', '/link/../socrates', '/abs'])
+def test_socrates_fixes_name_rad_dir_as_an_absolute_path(
+    tmp_path, monkeypatch, mock_own_clone, rad
+):
+    """With a RAD_DIR relative to a working folder whose name has a space, or with '..', both fixes
+    name the real path of the build, since the fixes run in the PROTEUS folder and build inside
+    AGNI; '..' after a link leads to the parent of the link target, not to the folder beside the
+    link. An absolute link stays as it is."""
+    from proteus.doctor import FAIL, check_socrates_wrapper
+
+    cwd, build = tmp_path / 'my root', tmp_path / 'my root'
+    if 'link' in rad:
+        build = tmp_path / 'real'
+        (build / 'sub').mkdir(parents=True)
+        cwd.mkdir()
+        (cwd / 'link').symlink_to(build / 'sub')
+        (cwd / 'socrates').mkdir()  # the folder that '..' by name reaches
+    dirs = _socrates_and_agni(build, wrapper=False)
+    want = str(build / 'socrates')
+    if rad == '/abs':
+        want = f'{cwd}/abs'
+        (cwd / 'abs').symlink_to(cwd / 'socrates')
+    monkeypatch.chdir(cwd)
+    monkeypatch.setenv('RAD_DIR', f'{cwd}{rad}' if rad.startswith('/') else rad)
+    result = check_socrates_wrapper(dirs)
+    assert result.status == FAIL
+    build_agni = [f'RAD_DIR={want}', 'bash', 'tools/get_agni.sh', '0']
+    assert shlex.split(result.fix_cmd) == build_agni
+    pins = {'socrates': {'ref': 'a' * 40}}
+    with (
+        patch('proteus.doctor._module_pins', return_value=pins),
+        patch('proteus.doctor._git_head', return_value='c' * 40),
+        patch('proteus.doctor._get_socrates_version', return_value='soc-test'),
+    ):
+        off_pin = check_git_module('SOCRATES', {})
+    check = ['bash', 'tools/get_agni.sh', '--check', '&&']
+    build_socrates = ['bash', 'tools/get_socrates.sh', want, '&&']
+    assert shlex.split(off_pin.fix_cmd) == [*check, *build_socrates, *build_agni]
+
+
+@pytest.mark.parametrize(
+    ('case', 'rad_status'),
+    [
+        ('no AGNI', 'PASS'),
+        ('AGNI folder without Project.toml', 'PASS'),
+        ('RAD_DIR unset', 'FAIL'),
+        ('no SOCRATES build', 'WARN'),
+    ],
+)
+def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(
+    tmp_path, monkeypatch, case, rad_status
+):
+    """Without an installed AGNI, or without a SOCRATES build in RAD_DIR, there is no wrapper to
+    expect: the check gives no result, and the RAD_DIR check reports the missing build. An absent
+    AGNI is installed by ``proteus update``."""
+    from proteus import doctor
+
+    dirs = _socrates_and_agni(tmp_path, wrapper=False, agni=case != 'no AGNI')
+    if case == 'AGNI folder without Project.toml':
+        (tmp_path / 'AGNI' / 'Project.toml').unlink()
+    if case == 'no SOCRATES build':
+        (tmp_path / 'socrates' / 'bin' / 'radlib.a').unlink()
+    if case == 'RAD_DIR unset':
+        monkeypatch.delenv('RAD_DIR', raising=False)
+    else:
+        monkeypatch.setenv('RAD_DIR', str(tmp_path / 'socrates'))
+    assert doctor.check_socrates_wrapper(dirs) is None
+    results = _all_checks(dirs)
+    assert 'SOCRATES wrapper' not in [r.name for r in results]
+    assert [r.status for r in results if r.name == 'RAD_DIR'] == [getattr(doctor, rad_status)]

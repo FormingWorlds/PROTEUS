@@ -14,6 +14,7 @@ Testing standards:
 from __future__ import annotations
 
 import os
+import shutil
 import tarfile
 from collections import Counter
 from unittest.mock import patch
@@ -920,3 +921,660 @@ def test_lifecycle_snapshot_reappend_no_inflation(tmp_path):
     # that stored nothing cannot pass.
     assert len(snapshot_names) == 2 * len(_CYCLE_TIMES)
     assert set(counts.values()) == {1}
+
+
+# ---------------------------------------------------------------------------
+# An archive whose last append was stopped, or that lost data
+# ---------------------------------------------------------------------------
+
+
+def _end_of_files(tar_path) -> int:
+    """Place in a whole archive where its last file ends, before the zero blocks."""
+    with tarfile.open(tar_path) as tar:
+        tar.getmembers()
+        return tar.offset
+
+
+def _stopped_append(data_dir):
+    """Archive 2 snapshots, then append 2 more, and give what a stop during that append leaves.
+
+    Returns the contents of all 4 snapshots, the bytes of the full archive, the place where the
+    append began, and the folder with the 2 new snapshots still loose beside the old archive.
+    """
+    data_dir.mkdir(parents=True)
+    files = {f'{t}p000_int.nc': bytes([t]) * (700 + t) for t in (1, 2, 3, 4)}
+    names = list(files)
+    for name in names[:2]:
+        (data_dir / name).write_bytes(files[name])
+    archive_mod.archive_old(str(data_dir), 1e9)
+    tar = data_dir / 'data.tar'
+    start = _end_of_files(tar)
+    for name in names[2:]:
+        (data_dir / name).write_bytes(files[name])
+    old = tar.read_bytes()
+    for before in (3.5, 1e9):  # one after the other, as glob gives no fixed order
+        archive_mod.archive_old(str(data_dir), before)
+    full = tar.read_bytes()
+    tar.write_bytes(old)
+    for name in names[2:]:
+        (data_dir / name).write_bytes(files[name])
+    return files, full, start
+
+
+def _damaged_archive(data_dir, damage):
+    """Write 4 snapshots into an archive, change its bytes with ``damage``, leave no loose file."""
+    files, full, _ = _stopped_append(data_dir)
+    for name in files:
+        (data_dir / name).unlink(missing_ok=True)
+    damaged = bytearray(full)
+    (data_dir / 'data.tar').write_bytes(full)
+    with tarfile.open(data_dir / 'data.tar') as tar:
+        members = tar.getmembers()
+    damage(damaged, members)
+    (data_dir / 'data.tar').write_bytes(damaged)
+    return files, bytes(damaged)
+
+
+_USES = {
+    'resume': archive_mod.extract_latest,
+    'append': lambda folder: archive_mod.archive_old(folder, 1e9),
+    'full_unpack': lambda folder: archive_mod.extract(folder, remove_tar=True),
+}
+
+
+@pytest.mark.parametrize('use', _USES)
+@pytest.mark.parametrize('zeros', [False, True], ids=['cut', 'zeros_at_the_end'])
+def test_a_stopped_append_costs_no_snapshot(tmp_path, use, zeros):
+    """A stop during an append leaves an archive that ends in the middle of a file, or, after a
+    lost page, in zeros. The next use works and every snapshot keeps its bytes, for a stop at
+    the start, one byte before and after, and in the middle of each block of 512 bytes.
+
+    Discrimination: tarfile raises ReadError for an archive cut inside a file.
+    """
+    files, full, start = _stopped_append(tmp_path / 'run' / 'data')
+    places = {start + 512 * i + d for i in range(20) for d in (-1, 0, 1, 256)} | {len(full)}
+    places = sorted(p for p in places if start <= p <= len(full))
+    assert len(places) > 40
+    for place in places:
+        data_dir = tmp_path / f'{place}' / 'data'
+        shutil.copytree(tmp_path / 'run' / 'data', data_dir)
+        stopped = full[:place].ljust(len(full), b'\0') if zeros else full[:place]
+        (data_dir / 'data.tar').write_bytes(stopped)
+
+        _USES[use](str(data_dir))
+        archive_mod.extract(str(data_dir), remove_tar=True)
+
+        assert _loose_files(data_dir) == files, place
+
+
+@pytest.mark.parametrize('size', [0, 1, 511, 512, 1300])
+def test_a_stop_in_the_first_file_leaves_an_archive_that_takes_files(tmp_path, size):
+    """The first write of the archive is stopped after ``size`` bytes, the snapshots are loose.
+    The next pass writes them, and warns that it dropped the incomplete end."""
+    data_dir = tmp_path / 'data'
+    files, full, _ = _stopped_append(data_dir)
+    (data_dir / 'data.tar').write_bytes(full[:size])
+    for name, content in files.items():
+        (data_dir / name).write_bytes(content)
+
+    archive_mod.archive_old(str(data_dir), 1e9)
+
+    assert [p.name for p in data_dir.iterdir()] == ['data.tar']
+    assert _tar_contents(data_dir / 'data.tar') == files
+
+
+def test_a_cut_archive_is_repaired_once_and_a_whole_one_is_not_written(tmp_path, caplog):
+    """The repair cuts the archive to its complete files, says so in the log, and leaves an
+    archive that ends in 1024 zero bytes. A whole archive keeps its bytes and gives no warning.
+    """
+    data_dir = tmp_path / 'data'
+    _, full, start = _stopped_append(data_dir)
+    tar = data_dir / 'data.tar'
+    tar.write_bytes(full[: start + 1600])
+
+    with caplog.at_level('WARNING'):
+        archive_mod.repair(str(data_dir))
+    assert caplog.text.count('Removed the incomplete end') == 1
+    assert tar.read_bytes() == full[:start] + bytes(1024)
+    assert set(_tar_contents(tar)) == {'1p000_int.nc', '2p000_int.nc'}
+
+    caplog.clear()
+    for whole in (tar.read_bytes(), full):
+        tar.write_bytes(whole)
+        tar.chmod(0o400)
+        archive_mod.repair(str(data_dir))
+        tar.chmod(0o600)
+        assert tar.read_bytes() == whole
+    assert caplog.text == ''
+
+
+def test_the_repair_of_a_folder_without_an_archive_writes_nothing(tmp_path, caplog):
+    """A run without an archive gets no archive and no warning."""
+    (tmp_path / '1p000_int.nc').write_bytes(b'x')
+    archive_mod.repair(str(tmp_path))
+    assert os.listdir(tmp_path) == ['1p000_int.nc']
+    assert caplog.text == ''
+
+
+_READERS = {
+    'resume': archive_mod.extract_latest,
+    'full_unpack': archive_mod.extract,
+    'named': lambda folder: archive_mod.extract_names(folder, ['1p000_int.nc', '2p000_int.nc']),
+}
+_CHANGERS = {
+    'append': archive_mod.append,
+    'archive_old': lambda folder: archive_mod.archive_old(folder, 1e9),
+    'repair': archive_mod.repair,
+}
+
+
+def _truncated_copy(data_dir, *loose):
+    """An archive cut inside the data of its third file; of the files that the append was
+    adding, only those named in ``loose`` are in the folder. Returns contents and bytes."""
+    files, full, start = _stopped_append(data_dir)
+    cut = full[: start + 1600]
+    (data_dir / 'data.tar').write_bytes(cut)
+    for name in ('3p000_int.nc', '4p000_int.nc'):
+        if name not in loose:
+            (data_dir / name).unlink()
+    return files, cut
+
+
+@pytest.mark.parametrize('use', _READERS)
+@pytest.mark.parametrize('loose', [(), ('3p000_int.nc', '4p000_int.nc')])
+def test_a_reader_leaves_a_cut_archive_as_it_is(tmp_path, caplog, use, loose):
+    """Reading an archive that is cut inside a file gives the complete files and one warning
+    that names the cut file, and changes no byte of the archive."""
+    data_dir = tmp_path / 'data'
+    files, cut = _truncated_copy(data_dir, *loose)
+
+    _READERS[use](str(data_dir))
+
+    assert (data_dir / 'data.tar').read_bytes() == cut
+    assert _loose_files(data_dir) == {
+        n: files[n] for n in ('1p000_int.nc', '2p000_int.nc', *loose)
+    }
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    assert '3p000_int.nc' in warning
+    assert archive_mod.member_names(str(data_dir)) == {'1p000_int.nc', '2p000_int.nc'}
+
+
+@pytest.mark.parametrize('use', _CHANGERS)
+def test_the_append_refuses_a_cut_archive_whose_last_file_is_not_loose(tmp_path, use):
+    """In a truncated copy of an archive the cut file can be the only copy. The append stops
+    with an error that names the file, and changes neither the archive nor the loose files.
+
+    Discrimination: 4p000_int.nc is loose, so a check for any loose file would cut.
+    """
+    data_dir = tmp_path / 'data'
+    files, cut = _truncated_copy(data_dir, '4p000_int.nc')
+
+    with pytest.raises(tarfile.ReadError, match='3p000_int.nc.*#resume-stops-the-archive'):
+        _CHANGERS[use](str(data_dir))
+
+    assert (data_dir / 'data.tar').read_bytes() == cut
+    assert _loose_files(data_dir) == {'4p000_int.nc': files['4p000_int.nc']}
+
+
+def _older_copy_and_a_cut_newer_one(data_dir):
+    """An archive with a whole copy of 1p000_int.nc, written at 1000.5 s, and at its end a cut
+    copy that was written at 2000.5 s. Returns its bytes."""
+    data_dir.mkdir()
+    path = data_dir / '1p000_int.nc'
+    for content, time in ((b'old' * 300, 1000.5), (b'newer' * 300, 2000.5)):
+        path.write_bytes(content)
+        os.utime(path, (time, time))
+        archive_mod.archive_old(str(data_dir), 1e9)
+    tar = data_dir / 'data.tar'
+    with tarfile.open(tar) as archive:
+        cut_at = archive.getmembers()[-1].offset_data + 700
+    cut = tar.read_bytes()[:cut_at]
+    tar.write_bytes(cut)
+    return cut
+
+
+@pytest.mark.parametrize('use', _READERS)
+def test_an_unpacked_older_copy_does_not_replace_the_cut_file(tmp_path, caplog, use):
+    """Every reader puts the older copy into the folder. It is not the file that was cut: a full
+    unpack keeps the archive, also the second time, and the repair refuses it."""
+    data_dir = tmp_path / 'data'
+    cut = _older_copy_and_a_cut_newer_one(data_dir)
+    _READERS[use](str(data_dir))
+    assert _loose_files(data_dir) == {'1p000_int.nc': b'old' * 300}
+
+    for _ in range(2):
+        caplog.clear()
+        archive_mod.extract(str(data_dir), remove_tar=True)
+        assert 'Kept' in caplog.text
+        assert (data_dir / 'data.tar').read_bytes() == cut
+    with pytest.raises(tarfile.ReadError, match='1p000_int.nc'):
+        archive_mod.repair(str(data_dir))
+    assert (data_dir / 'data.tar').read_bytes() == cut
+
+
+@pytest.mark.parametrize(
+    'time, taken', [(2000.5, True), (2000, True), (9e8, True), (1999, False)]
+)
+def test_the_loose_copy_is_at_least_as_new_as_the_cut_file(tmp_path, time, taken):
+    """The loose file of a stopped append has the time of the cut file. A copy of the run folder
+    can round it down to a whole second or give a later time. An earlier one is another file."""
+    results = []
+    for use in ('repair', 'full_unpack'):
+        data_dir = tmp_path / use
+        data_dir.mkdir()
+        cut = _older_copy_and_a_cut_newer_one(data_dir / 'data')
+        path, tar = data_dir / 'data' / '1p000_int.nc', data_dir / 'data' / 'data.tar'
+        path.write_bytes(b'newer' * 300)
+        os.utime(path, (time, time))
+        if use == 'full_unpack':
+            archive_mod.extract(str(tar.parent), remove_tar=True)
+            results.append(not tar.exists())
+        elif taken:
+            archive_mod.repair(str(tar.parent))
+            results.append(_tar_contents(tar) == {'1p000_int.nc': b'old' * 300})
+        else:
+            with pytest.raises(tarfile.ReadError):
+                archive_mod.repair(str(tar.parent))
+            results.append(tar.read_bytes() != cut)
+        assert path.read_bytes() == b'newer' * 300
+    assert results == [taken, taken]
+
+
+def test_the_repair_is_on_disk_before_the_resume_goes_on(tmp_path, monkeypatch):
+    """The resume can delete the loose copy of a dropped row soon after the repair. After a crash
+    of the machine the archive must then not be cut again, so the repair is flushed to disk."""
+    data_dir = tmp_path / 'data'
+    _, full, start = _stopped_append(data_dir)
+    tar = data_dir / 'data.tar'
+    tar.write_bytes(full[: start + 1600])
+    flushed = []
+    monkeypatch.setattr(
+        archive_mod, '_fsync', lambda path, **_: flushed.append((path, tar.read_bytes()))
+    )
+
+    archive_mod.repair(str(data_dir))
+
+    assert flushed == [(str(tar), full[:start] + bytes(1024))]
+    assert (data_dir / '3p000_int.nc').is_file()
+
+
+def test_a_cut_before_the_name_of_the_next_file_loses_no_file(tmp_path, caplog):
+    """A cut inside the headers of the third file, before its name is complete, holds nothing of
+    that file. The append removes the rest with a warning, and a full unpack removes the
+    archive, also when no file is loose."""
+    files, full, start = _stopped_append(tmp_path / 'run' / 'data')
+    expected = {n: files[n] for n in ('1p000_int.nc', '2p000_int.nc')}
+    for place in (start, start + 1, start + 512, start + 1024, start + 1535):
+        data_dir = tmp_path / f'{place}' / 'data'
+        data_dir.mkdir(parents=True)
+        tar = data_dir / 'data.tar'
+        for use in ('repair', 'full_unpack'):
+            caplog.clear()
+            tar.write_bytes(full[:place])
+            if use == 'repair':
+                archive_mod.repair(str(data_dir))
+                assert tar.read_bytes() == full[:start] + bytes(1024), place
+                assert _tar_contents(tar) == expected
+            else:
+                archive_mod.extract(str(data_dir), remove_tar=True)
+                assert _loose_files(data_dir) == expected
+                assert not tar.exists()
+            assert 'incomplete' in caplog.text
+
+
+@pytest.mark.parametrize('use', ['repair', 'full_unpack'])
+def test_a_file_that_lacks_only_its_padding_is_complete(tmp_path, use):
+    """The third file has 703 bytes in two blocks of 512. An archive cut after byte 703, inside
+    the zeros that fill the second block, holds all of it, so no use drops the file."""
+    files, full, start = _stopped_append(tmp_path / 'run' / 'data')
+    expected = {n: c for n, c in files.items() if n != '4p000_int.nc'}
+    data = start + 1536
+    assert full[data : data + 703] == files['3p000_int.nc']
+    for place in (data + 703, data + 704, data + 1023):
+        data_dir = tmp_path / f'{place}' / 'data'
+        data_dir.mkdir(parents=True)
+        tar = data_dir / 'data.tar'
+        tar.write_bytes(full[:place])
+        if use == 'repair':
+            archive_mod.repair(str(data_dir))
+            assert _tar_contents(tar) == expected
+        else:
+            archive_mod.extract(str(data_dir), remove_tar=True)
+            assert _loose_files(data_dir) == expected
+
+
+@pytest.mark.parametrize('use', _READERS)
+def test_a_reader_during_an_append_leaves_the_archive_to_the_append(tmp_path, monkeypatch, use):
+    """Another process reads the archive while the append has written half of a file. The archive
+    keeps its bytes, and the append then ends with every file in the archive. The file is larger
+    than the zeros at the end of the old archive, so the archive is cut inside it."""
+    data_dir = tmp_path / 'data'
+    files, _, _ = _stopped_append(data_dir)
+    tar = data_dir / 'data.tar'
+    for name in ('3p000_int.nc', '4p000_int.nc'):
+        files[name] = files[name][:1] * 30000
+        (data_dir / name).write_bytes(files[name])
+    reads = []
+
+    copy = tarfile.copyfileobj
+
+    def copy_with_a_reader(src, dst, length, **kwargs):
+        """Copy a file of the append; the reader starts once, after half of the first one."""
+        monkeypatch.setattr(tarfile, 'copyfileobj', copy)
+        copy(src, dst, length // 2, **kwargs)
+        dst.flush()
+        before = tar.read_bytes()
+        _READERS[use](str(data_dir))
+        reads.append(tar.read_bytes() == before)
+        copy(src, dst, length - length // 2, **kwargs)
+
+    monkeypatch.setattr(tarfile, 'copyfileobj', copy_with_a_reader)
+    archive_mod.archive_old(str(data_dir), 1e9)
+
+    assert reads == [True]
+    assert _tar_contents(tar) == files
+
+
+@pytest.mark.parametrize('same', ['nothing', 'size', 'time'])
+def test_a_full_unpack_keeps_an_archive_that_changed_meanwhile(
+    tmp_path, monkeypatch, caplog, same
+):
+    """A run ends its append while another process unpacks the archive. The unpack saw no
+    complete copy of the new files, so it keeps the archive that now holds the only one. A small
+    file can go into the zeros at the end of the archive, which then keeps its size, and a coarse
+    clock of the file system can give the same time."""
+    data_dir = tmp_path / 'data'
+    files, full, start = _stopped_append(data_dir)
+    tar = data_dir / 'data.tar'
+    tar.write_bytes(full if same == 'size' else full[: start + 1600])
+    before = tar.stat()
+    unpack = archive_mod._extract_missing
+
+    def unpack_and_end_the_append(*args, **kwargs):
+        unpack(*args, **kwargs)
+        tar.write_bytes(full)
+        time = before.st_mtime_ns + (0 if same == 'time' else 10**9)
+        os.utime(tar, ns=(time, time))
+
+    monkeypatch.setattr(archive_mod, '_extract_missing', unpack_and_end_the_append)
+    archive_mod.extract(str(data_dir), remove_tar=True)
+
+    assert tar.exists()
+    assert _tar_contents(tar) == files
+    assert 'Kept' in caplog.text
+
+
+@pytest.mark.parametrize('loose', [True, False])
+def test_the_full_name_of_a_cut_file_decides(tmp_path, loose):
+    """A file name of more than 100 bytes stands in full only in the extra records of the archive.
+    The repair looks for this name in the folder, not for the short one of the header."""
+    name = f'1p000_{"x" * 120}_int.nc'
+    (tmp_path / name).write_bytes(b'x' * 30000)
+    archive_mod.archive_old(str(tmp_path), 1e9)
+    (tar,) = tmp_path.glob('*.tar')
+    cut = tar.read_bytes()[:20000]
+    tar.write_bytes(cut)
+    if loose:
+        (tmp_path / name).write_bytes(b'x' * 30000)
+        archive_mod.repair(str(tmp_path))
+        assert tar.read_bytes() == bytes(1024)
+    else:
+        with pytest.raises(tarfile.ReadError, match=name):
+            archive_mod.repair(str(tmp_path))
+        assert tar.read_bytes() == cut
+
+
+def test_a_cut_file_with_unreadable_records_is_refused_by_the_name_in_its_header(tmp_path):
+    """The extra records of the third file are damaged and its data are cut, so tarfile cannot
+    read the file. The header before its data still names it."""
+    data_dir = tmp_path / 'data'
+    _, cut = _truncated_copy(data_dir)
+    damaged = bytearray(cut)
+    damaged[len(cut) - 1600 + 512] = ord('Z')
+    (data_dir / 'data.tar').write_bytes(damaged)
+
+    with pytest.raises(tarfile.ReadError, match='cut inside 3p000_int.nc'):
+        archive_mod.repair(str(data_dir))
+    assert (data_dir / 'data.tar').read_bytes() == damaged
+
+
+def test_a_link_without_a_target_is_no_copy_of_the_cut_file(tmp_path):
+    """A link that points nowhere has the name of the cut file, but none of its data."""
+    data_dir = tmp_path / 'data'
+    _, cut = _truncated_copy(data_dir)
+    (data_dir / '3p000_int.nc').symlink_to(tmp_path / 'gone.nc')
+
+    with pytest.raises(tarfile.ReadError, match='3p000_int.nc'):
+        archive_mod.repair(str(data_dir))
+    assert (data_dir / 'data.tar').read_bytes() == cut
+
+
+@pytest.mark.parametrize('use', _READERS)
+def test_a_reader_of_an_archive_without_a_complete_file_unpacks_nothing(tmp_path, use):
+    """The first write of the archive was stopped before any byte reached the disk. tarfile
+    cannot open such a file, and the loose files are all there."""
+    (tmp_path / '1p000_int.nc').write_bytes(b'x')
+    tar = tmp_path / f'{tmp_path.name}.tar'
+    tar.write_bytes(b'')
+
+    _READERS[use](str(tmp_path))
+
+    assert tar.read_bytes() == b''
+    assert sorted(os.listdir(tmp_path)) == sorted(['1p000_int.nc', tar.name])
+
+
+def _lost_header(damaged, members):
+    """The header blocks of the second file became zeros; the later files are whole."""
+    second = members[1]
+    damaged[second.offset : second.offset_data] = bytes(second.offset_data - second.offset)
+
+
+def _changed_header(damaged, members):
+    """One byte of the first header of the last file changed, so its checksum is wrong."""
+    damaged[members[-1].offset + 3] ^= 0xFF
+
+
+def _lost_name_header(damaged, members):
+    """The second header of the last file, which holds its name, became zeros. Its first
+    header and its data are whole."""
+    damaged[members[-1].offset_data - 512 : members[-1].offset_data] = bytes(512)
+
+
+def _changed_records(damaged, members):
+    """The extra records between the two headers of the last file cannot be read."""
+    damaged[members[-1].offset + 512] = ord('Z')
+
+
+@pytest.mark.parametrize('use', _USES)
+@pytest.mark.parametrize(
+    'damage', [_lost_header, _changed_header, _lost_name_header, _changed_records]
+)
+def test_an_archive_damaged_before_its_end_is_refused_and_kept(tmp_path, use, damage):
+    """Data after the damaged place are no stopped append: they can be the only copy of a file,
+    the last one included. Every use stops with an error that names the archive and changes no
+    byte of it.
+
+    Discrimination: tarfile takes most such places for the end of the archive, and a full
+    unpack then removes the only copy of the files after them.
+    """
+    data_dir = tmp_path / 'data'
+    _, damaged = _damaged_archive(data_dir, damage)
+    (data_dir / '9p000_int.nc').write_bytes(b'new')
+
+    with pytest.raises(tarfile.ReadError, match='data.tar.*#resume-stops-the-archive'):
+        _USES[use](str(data_dir))
+
+    assert (data_dir / 'data.tar').read_bytes() == damaged
+    assert (data_dir / '9p000_int.nc').read_bytes() == b'new'
+
+
+@pytest.mark.parametrize(
+    'content, lost',
+    [(b'x' * 512, 'records'), (bytes(2**20) + b'x', 'headers')],
+    ids=['ends_with_the_file', 'data_after_1_MiB_of_zeros'],
+)
+def test_the_last_byte_of_a_damaged_archive_counts(tmp_path, content, lost):
+    """The only copy of a file is refused also when its last block is the last block of the
+    archive, and when 1 MiB of zeros stands before its first other value."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    (data_dir / '1p000_int.nc').write_bytes(content)
+    archive_mod.archive_old(str(data_dir), 1e9)
+    tar = data_dir / 'data.tar'
+    with tarfile.open(tar) as archive:
+        (member,) = archive.getmembers()
+    damaged = bytearray(tar.read_bytes())
+    if lost == 'records':
+        _changed_records(damaged, [member])
+        del damaged[member.offset_data + len(content) :]
+    else:
+        damaged[: member.offset_data] = bytes(member.offset_data)
+    tar.write_bytes(damaged)
+
+    with pytest.raises(tarfile.ReadError, match='lost data at byte 0'):
+        archive_mod.extract(str(data_dir), remove_tar=True)
+    assert tar.read_bytes() == damaged
+
+
+def test_a_stop_inside_an_archived_tar_file_is_repaired(tmp_path):
+    """The file that the stopped append was writing is a tar file itself. The headers in its
+    data are no later files of the archive, so the repair cuts it off and the loose copy stays.
+    """
+    data_dir = tmp_path / 'data'
+    files, full, _ = _stopped_append(tmp_path / 'inner' / 'data')
+    data_dir.mkdir()
+    (data_dir / 'old.tar').write_bytes(full)
+    archive_mod.create(str(data_dir))
+    tar = data_dir / 'data.tar'
+    tar.write_bytes(tar.read_bytes()[: len(full) // 2])
+    (data_dir / 'old.tar').write_bytes(full)
+
+    archive_mod.append(str(data_dir))
+
+    assert _tar_contents(tar) == {'old.tar': full}
+    assert os.listdir(data_dir) == ['data.tar']
+
+
+def test_the_archive_is_on_disk_before_the_loose_files_go(tmp_path, monkeypatch):
+    """A loose snapshot is removed only after the archive that holds it and the name of the
+    archive in its folder were flushed to disk, so a crash of the machine cannot take both
+    copies. A file system that cannot flush a folder does not stop the run."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    for name in ('1p000_int.nc', '2p000_int.nc'):
+        (data_dir / name).write_bytes(b'x' * 900)
+    calls = []
+    fsync, remove = os.fsync, archive_mod.safe_rm
+
+    def flushed(fd):
+        paths = [data_dir / 'data.tar', data_dir]
+        names = [p.name for p in paths if os.path.samestat(os.fstat(fd), os.stat(p))]
+        calls.append(('fsync', names, len(_tar_contents(paths[0]))))
+        if names == ['data']:
+            raise OSError('this file system cannot flush a folder')
+        return fsync(fd)
+
+    monkeypatch.setattr(archive_mod.os, 'fsync', flushed)
+    monkeypatch.setattr(
+        archive_mod, 'safe_rm', lambda f: (calls.append(('remove',)), remove(f))
+    )
+    archive_mod.archive_old(str(data_dir), 1e9)
+
+    flushes = [('fsync', ['data.tar'], 2), ('fsync', ['data'], 2)]
+    assert calls == [*flushes, ('remove',), ('remove',)]
+    assert [p.name for p in data_dir.iterdir()] == ['data.tar']
+
+
+def test_any_stop_in_any_append_keeps_every_file(tmp_path):
+    """Property: for random file sizes (empty files and whole blocks included) and any place of
+    the stop, the next full unpack gives every file back with its bytes."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    sizes = st.lists(st.sampled_from([0, 1, 511, 512, 513, 1024, 3000]), min_size=1, max_size=4)
+    runs = iter(range(10**6))
+
+    @settings(max_examples=60, deadline=None)
+    @given(old=sizes, new=sizes, where=st.floats(0, 1), zeros=st.booleans())
+    def check(old, new, where, zeros):
+        data_dir = tmp_path / f'{next(runs)}' / 'data'
+        data_dir.mkdir(parents=True)
+        files = {f'{i}p000_int.nc': bytes([i + 1]) * n for i, n in enumerate(old + new)}
+        names = list(files)
+
+        def write(some):
+            for name in some:
+                (data_dir / name).write_bytes(files[name])
+
+        write(names[: len(old)])
+        archive_mod.archive_old(str(data_dir), 1e9)
+        tar = data_dir / 'data.tar'
+        start = _end_of_files(tar)
+        write(names[len(old) :])
+        archive_mod.archive_old(str(data_dir), 1e9)
+        full = tar.read_bytes()
+        write(names[len(old) :])
+        place = start + int(where * (len(full) - start))
+        tar.write_bytes(full[:place] + (bytes(len(full) - place) if zeros else b''))
+
+        archive_mod.extract(str(data_dir), remove_tar=True)
+        assert _loose_files(data_dir) == files
+        assert not tar.exists()
+
+    check()
+
+
+def test_the_repair_never_drops_the_only_copy_of_a_file(tmp_path):
+    """Property: for random file sizes, any place of a cut and any set of loose files, the repair
+    keeps every complete file. It refuses, and changes no byte, exactly when the name of the cut
+    file can be read and that file is not loose. The offsets in the whole archive give the
+    expected answer."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    sizes = st.lists(st.sampled_from([0, 1, 511, 512, 513, 3000]), min_size=1, max_size=5)
+    runs = iter(range(10**6))
+
+    @settings(max_examples=100, deadline=None)
+    @given(
+        sizes=sizes,
+        last=st.integers(0, 4),
+        where=st.floats(0, 1),
+        loose=st.sets(st.integers(0, 4)),
+    )
+    @example(sizes=[3000], last=0, where=0.9, loose=set())
+    @example(sizes=[3000], last=0, where=0.9, loose={0})
+    def check(sizes, last, where, loose):
+        data_dir = tmp_path / f'{next(runs)}' / 'data'
+        data_dir.mkdir(parents=True)
+        files = {f'{i}p000_int.nc': bytes([i + 1]) * n for i, n in enumerate(sizes)}
+        for name, content in files.items():
+            (data_dir / name).write_bytes(content)
+        archive_mod.archive_old(str(data_dir), 1e9)
+        tar = data_dir / 'data.tar'
+        with tarfile.open(tar) as archive:
+            members = archive.getmembers()
+        end = [*(m.offset for m in members[1:]), _end_of_files(tar)]
+        last %= len(members)
+        start = members[last].offset
+        cut = tar.read_bytes()[: start + int(where * (end[last] - start))]
+        tar.write_bytes(cut)
+        for i in loose.intersection(range(len(sizes))):
+            (data_dir / f'{i}p000_int.nc').write_bytes(b'loose')
+
+        ends = {m.name: m.offset_data + m.size for m in members}
+        complete = {n: files[n] for n, end in ends.items() if end <= len(cut)}
+        named = [m.name for m in members if m.offset_data <= len(cut) < ends[m.name]]
+        refused = any(not (data_dir / name).exists() for name in named)
+        if refused:
+            with pytest.raises(tarfile.ReadError, match=named[0]):
+                archive_mod.repair(str(data_dir))
+            assert tar.read_bytes() == cut
+        else:
+            archive_mod.repair(str(data_dir))
+            assert _tar_contents(tar) == complete
+        assert archive_mod.member_names(str(data_dir)) == set(complete)
+
+    check()

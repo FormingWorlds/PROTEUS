@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from proteus.escape.common import mass_threshold
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
 from proteus.outgas import fo2_start
@@ -19,7 +20,8 @@ from proteus.outgas.common import (
 from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
-from proteus.outgas.lid_seal import clear_seal, seal_enabled, sealed_mass
+from proteus.outgas.lid_seal import clear_seal, sealed_mass
+from proteus.outgas.trap_bookkeeping import set_species_totals
 from proteus.outgas.trapping import (
     escapable_inventory,
     locked_condensed_mass,
@@ -64,7 +66,7 @@ def _resolve_oxygen_budget(config: Config, hf_row: dict) -> float | None:
     (or atmodeller) supply the equilibrium-derived value on the first
     outgas call. This is the default and defers the IC O budget to the
     fO2-buffered equilibrium. In the fO2 start mode (``fo2_start``) the
-    caller then takes ``O_kg_seed`` once the first call has set it.
+    caller then takes ``O_kg_seed`` once a seed call has set it.
 
     Modes:
         'ppmw' : O_kg = O_budget * 1e-6 * M_reservoir, where M_reservoir
@@ -109,7 +111,7 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
     Calculate total amount of volatile elements in the planet.
 
     This function pre-populates ``hf_row['O_kg_total']`` from the user's O_mode/
-    O_budget settings, or from ``O_kg_seed`` in the fO2 start mode once the first
+    O_budget settings, or from ``O_kg_seed`` in the fO2 start mode once a seed
     call has set it; otherwise, with O_mode == 'ic_chemistry', the first outgas
     call sets it. The atmosphere+dissolved O thus enters
     the M_ele aggregation and the Zalmoxis dry-mass subtraction, closing
@@ -279,7 +281,7 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     The escape-balance gate guards against the failure mode where an
     upstream AGNI or outgas failure wipes the atmosphere as a side
     effect (e.g. NaN volume mixing ratios that get zeroed downstream),
-    causing all `*_kg_total` to collapse below `mass_thresh` in a single
+    causing all `*_kg_total` to collapse below the threshold in a single
     iteration without `esc_kg_cumulative` having moved. The CHILI sweep
     R7/R21 cascades fired this exact pattern: AGNI failed, the
     atmosphere was wiped, and the old check_desiccation reported success
@@ -319,12 +321,13 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
             ', '.join(unreadable),
         )
         return False
+    threshold = mass_threshold(config, hf_row)
     for e in vol_element_list + noble_gases:
         # Mass trapped in the solid, or held in condensates kept from re-vapourising,
         # can neither escape nor outgas, so only the escapable inventory counts;
         # otherwise it would block desiccation forever.
         reachable = escapable_inventory(hf_row, e, config) + sealed_mass(hf_row, e)
-        if reachable > config.outgas.mass_thresh:
+        if reachable > threshold:
             log.info('Not desiccated, %s = %.2e kg reachable' % (e, reachable))
             return False  # return, and allow run_outgassing to proceed
 
@@ -380,7 +383,7 @@ def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, st
     A step whose trapping returns mass to the melt, by remelting or, in
     ``layers``, by melt draining back to the ocean, puts it where
     :func:`run_desiccated` keeps it while trapping is on. Once the mass the
-    melt holds brings an element above ``mass_thresh`` the planet holds
+    melt holds brings an element above the mass threshold the planet holds
     volatiles again, and the flag clears so that escape and outgassing take
     that mass from there.
 
@@ -557,6 +560,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     prev_uncertainty = float(hf_row.get('fO2_shift_uncertainty', np.nan))
     hf_row['fO2_shift_uncertainty'] = np.nan
     hf_row['outgas_called'] = 1.0
+    hf_row['H2_miscible'] = 0.0  # CALLIOPE sets it, atmodeller does not
     # CALLIOPE writes -1 for a fallback, atmodeller 0 where it does not solve
     hf_row['outgas_converged'] = 1.0
 
@@ -606,14 +610,15 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         hf_row['fO2_shift_uncertainty'] = 0.0
 
     trace = o_is_trace_constraint(config) and solved
-    if not initial and trace and o_kg is not None and o_kg <= config.outgas.mass_thresh:
+    threshold = mass_threshold(config, hf_row)
+    if not initial and trace and o_kg is not None and o_kg <= threshold:
         diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
         change = diw - diw_before
         log.info(
-            'The O the solve sees, %.3e kg, is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
+            'The O the solve sees, %.3e kg, is at or below the mass threshold %.1e kg: atmodeller keeps '
             'O as a trace mass constraint (from_O_budget); derived fO2 IW%+.2f, step change %s',
             o_kg,
-            config.outgas.mass_thresh,
+            threshold,
             diw,
             f'{change:+.2f}' if np.isfinite(change) else 'n/a',
         )
@@ -685,6 +690,7 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     dt : float
         Length of the current step [yr], used to size the escaped mass.
     """
+    hf_row['H2_miscible'] = 0.0  # no gas and melt in equilibrium
     # Uniform scaling holds only while escape takes the gases in proportion to
     # their abundance; fractionating escape debits each element from its gases.
     reservoir = getattr(config.escape, 'effective_reservoir', 'outgas')
@@ -743,27 +749,12 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
         )
     retained = max(0.0, (m_elements - esc_step_kg) / m_elements)
 
-    # Scale the atmospheric reservoirs by the retained fraction. Uniform
-    # scaling preserves composition, so `*_vmr` and `atm_kg_per_mol` (mmw)
-    # are left unchanged.
-    # Scale every gas reservoir by the retained fraction when the frozen
-    # atmosphere escapes. The noble gases are members of gas_list, so their
-    # atmospheric mass shrinks with the reactive volatiles; otherwise a later
-    # escape step that debits the noble total would leave the noble
-    # atmospheric mass stale and larger than the total.
-    held = seal_enabled(config)  # the seal refuses freeze_volatiles: only a held step
+    # Uniform scaling keeps the composition, so `*_vmr` and `atm_kg_per_mol` stay.
     for s in gas_list:
-        kg, mol = hf_row.get(f'{s}_kg_atm', 0.0), hf_row.get(f'{s}_mol_atm', 0.0)
-        hf_row[f'{s}_kg_atm'] = kg * retained
+        hf_row[f'{s}_kg_atm'] = hf_row.get(f'{s}_kg_atm', 0.0) * retained
+        hf_row[f'{s}_mol_atm'] = hf_row.get(f'{s}_mol_atm', 0.0) * retained
         hf_row[f'{s}_bar'] = hf_row.get(f'{s}_bar', 0.0) * retained
-        if not held:
-            continue
-        # A held step leaks moles into this atmosphere, so they and the species totals follow.
-        hf_row[f'{s}_mol_atm'] = mol * retained
-        if f'{s}_mol_total' in hf_row:
-            hf_row[f'{s}_mol_total'] -= mol * (1.0 - retained)
-        if s not in element_list and f'{s}_kg_total' in hf_row:
-            hf_row[f'{s}_kg_total'] -= kg * (1.0 - retained)
+    set_species_totals(hf_row)
     # Element reservoirs whose symbol is not also a species name. The loop above
     # already scales the rock formers and noble gases through the species they
     # share a symbol with; H, O, C, N and S have no such twin, and escape sizes
@@ -853,7 +844,7 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
     for k in expected_keys():
         if k not in EMPTY_ATMOSPHERE_KEPT_KEYS and not k.endswith(held):
             hf_row[k] = 0.0
-    clear_seal(hf_row)  # a sealed rest below mass_thresh leaves with the atmosphere
+    clear_seal(hf_row)  # a sealed rest below the mass threshold leaves with the atmosphere
     for n, total in totals.items():
         if not np.isfinite(total):
             hf_row[f'{n}_kg_total'] = total

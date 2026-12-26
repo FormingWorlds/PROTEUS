@@ -63,6 +63,7 @@ If the sign were wrong, a correction would make the surface pressure worse inste
 | Test | What it checks |
 |---|---|
 | `tests/interior_struct/test_common.py::test_a_dry_structure_warns_above_0_4_percent_of_dissolved_volatiles` | no warning at 0.39 %, a warning at 0.41 % that names the share, the direction and the docs page; the row stays as it was |
+| `tests/interior_struct/test_common.py::test_the_dry_gravity_warning_names_the_wet_option_only_where_it_loads` | the warning advises `dry_mantle = false` only for a mantle that loads with it (MgSiO$_3$) |
 | `tests/interior_struct/test_common.py::test_the_dry_gravity_warning_starts_above_its_threshold_and_counts_the_sealed_melt` | no warning at exactly 0.4 %, and the volatiles under a sealed lid count once |
 | `tests/interior_struct/test_common.py::test_each_volatile_element_counts_in_the_dry_gravity_warning` | each volatile element in the melt counts; the solid mantle and the atmosphere do not |
 | `tests/interior_struct/test_common.py::test_a_wet_zalmoxis_mantle_does_not_warn` | a wet Zalmoxis mantle gives no warning |

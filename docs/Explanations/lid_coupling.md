@@ -8,7 +8,7 @@ This page assumes you know the [coupling loop](coupling_loop.md): the interior r
 
 ## The skin and the lid
 
-**The skin.** With the default `atmos_clim.surf_state = "skin"`, a thin conductive layer sits between the melt and the surface. It stands for the boundary layer at the top of a molten surface. Its thickness $d$ is `atmos_clim.surface_d` (default 0.01 m) and its conductivity $k$ is `atmos_clim.surface_k` (default 2 W m$^{-1}$ K$^{-1}$); [atmosphere settings](../Reference/config/atmosphere.md) lists both. The skin conductance is
+**The skin.** With the default `atmos_clim.surf_state = "skin"`, a thin conductive layer sits between the melt and the surface. It stands for the boundary layer at the top of a molten surface. Its thickness $d$ is `atmos_clim.surface_d` (default 0.01 m) and its conductivity $k$ is `atmos_clim.surface_k` (default 2 W m$^{-1}$ K$^{-1}$); [atmosphere settings](../Reference/config/atmosphere.md) lists both. Without a lid, the thickness can also follow from the heat loss ([Surface layer of the magma ocean](surface_layer.md)). The skin conductance is
 
 $$G_\mathrm{skin} = \frac{k}{d},$$
 
@@ -172,7 +172,7 @@ The interior writes every column except `lid_F_open` and `lid_F_resid` at each s
 
 ## Limits
 
-- **Refused settings and stops.** JANUS does not read the lid. The lid is refused at load with JANUS, with an `atmos_clim.surf_state` other than `"skin"`, with the dummy at `atmos_clim.dummy.fixed_flux > 0`, with `planet.prevent_warming = true`, with `atmos_clim.surface_d = "saturation"` and with an `interior_energetics.surface_bc_mode` other than `"flux"`. A clip of `T_magma` in a step where a lid acts stops the run, and so does a live lid with a zero skin. [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) gives the reasons.
+- **Refused settings and stops.** JANUS does not read the lid. The lid is refused at load with JANUS, with an `atmos_clim.surf_state` other than `"skin"`, with the dummy at `atmos_clim.dummy.fixed_flux > 0`, with `planet.prevent_warming = true`, with `atmos_clim.surface_d = "saturation"` or `"convection"` and with an `interior_energetics.surface_bc_mode` other than `"flux"`. A clip of `T_magma` in a step where a lid acts stops the run, and so does a live lid with a zero skin. [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) gives the reasons.
 - **One column.** The lid and the open part share one surface temperature in a 1-D column, blended by $w$. The model has no map of where on the planet a crust lies.
 - **The cap.** Rule 3 caps the flux of the lid part only. The open part takes `F_atm` less the lid term and follows its melt with $G_\mathrm{eff}(w)$, a first-order response with the slope of the rows.
 - **The floor.** $T_m = \max(T_\mathrm{node}, T_b)$ is a model construct of the coupling. The mesh keeps its own top node below $T_b$; only the call, the open flux and the row `T_magma` read the floored value. With `lid_mush_base` the row `T_magma` is floored at every lid weight, $w = 0$ included. The row `T_magma` then lies above the top node of the mesh by $T_b - T_\mathrm{node}$; [The first lid rows](../Reference/lid_coupling.md#the-first-lid-rows) gives this offset in the stored runs.

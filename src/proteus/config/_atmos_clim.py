@@ -6,13 +6,13 @@ import os
 import sys
 from typing import Literal, Union
 
-from attrs import define, field
+from attrs import define, field, fields
 from attrs.validators import ge, gt, in_, le
 
 from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
-from ._interior import _number_as_float
+from ._interior import _finite_number, _number_as_float
 from ._outgas import _finite_nonnegative, _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
@@ -82,12 +82,23 @@ def valid_p_obs(instance, attribute, value):
 
 
 def valid_surface_skin(instance, attribute, value):
-    """surface_d and surface_k are each a positive number, or both 'saturation'.
+    """surface_d and surface_k are each a positive number, or both 'saturation'; surface_d
+    can also be 'convection'.
 
     'saturation' derives the skin from the saturated condensate layers and needs
     `surf_state = 'skin'`, which then falls back to 'fixed' while no layer has formed.
+    'convection' derives the thickness from the heat flux of the magma ocean. It needs
+    `surf_state = 'skin'`, a finite number for `surface_k`, and an atmosphere that solves
+    the balance of the skin, so not the dummy with `fixed_flux > 0`.
     """
     name = attribute.name
+    if name == 'surface_d' and value == 'convection':
+        if instance.surf_state != 'skin':
+            raise ValueError("`surface_d='convection'` requires `surf_state='skin'`")
+        _finite_positive(instance, fields(AtmosClim).surface_k, instance.surface_k)
+        if instance.module == 'dummy' and instance.dummy.fixed_flux > 0:
+            raise ValueError("`surface_d='convection'` requires `dummy.fixed_flux = 0`")
+        return
     if value == 'saturation':
         other = 'surface_k' if name == 'surface_d' else 'surface_d'
         if getattr(instance, other) != 'saturation':
@@ -96,7 +107,8 @@ def valid_surface_skin(instance, attribute, value):
             raise ValueError(f"`{name}='saturation'` requires `surf_state='skin'`")
         return
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
-        raise ValueError(f"`{name}` must be a positive number or 'saturation', got {value!r}")
+        derived = "'convection' or 'saturation'" if name == 'surface_d' else "'saturation'"
+        raise ValueError(f'`{name}` must be a positive number or {derived}, got {value!r}')
 
 
 def surf_state_to_int(surf_state: str) -> int:
@@ -524,10 +536,15 @@ class AtmosClim:
     overlap_method: str
         Gas overlap method. Choices: 'ro', 'rorr', 'ee'.
     surface_d: float | str
-        Conductive skin thickness [m], or 'saturation' (together with `surface_k`)
-        to use the total thickness of the saturated condensate layers, such as
-        graphite, that float on the surface. 'saturation' needs `surf_state='skin'`;
-        while the layers are negligible the surface is fixed (T_surf = T_magma).
+        Conductive skin thickness [m], or 'convection' to derive it at each step from the
+        heat flux of the convecting magma ocean, the melt viscosity
+        `interior_energetics.melt_log10visc` and `surface_convection_coefficient`, or
+        'saturation' (together with `surface_k`) to use the total thickness of the
+        saturated condensate layers, such as graphite, that float on the surface.
+        'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface
+        is fixed (T_surf = T_magma) while the layers are negligible.
+    surface_convection_coefficient: float
+        Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015].
     surface_k: float | str
         Conductive skin thermal conductivity [W m-1 K-1], or 'saturation' to combine
         the conductivities of the stacked condensate layers in series,
@@ -578,6 +595,9 @@ class AtmosClim:
     # Radiative and surface properties
     surf_state: str = field(default='skin', validator=(in_(('mixed_layer', 'fixed', 'skin')),))
     surface_d = field(default=0.01, validator=valid_surface_skin)
+    surface_convection_coefficient: float = field(
+        default=0.089, validator=(_finite_number, ge(0.05), le(0.2))
+    )
     surface_k = field(default=2.0, validator=valid_surface_skin)
     aerosols_enabled: bool = field(default=False, validator=valid_aerosols_enabled)
     cloud_enabled: bool = field(default=False, validator=warn_if_dummy)
@@ -632,7 +652,11 @@ DOC_GROUPS = {
                 'surf_greyalbedo',
             ),
         ),
-        ('Surface boundary condition', None, ('surf_state', 'surface_d', 'surface_k')),
+        (
+            'Surface boundary condition',
+            None,
+            ('surf_state', 'surface_d', 'surface_k', 'surface_convection_coefficient'),
+        ),
         ('Solver limits', None, ('tmp_minimum',)),
     ),
     'Agni': (

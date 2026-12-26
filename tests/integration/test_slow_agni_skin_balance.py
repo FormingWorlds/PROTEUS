@@ -118,7 +118,11 @@ def _solve(rtol=None):
 
         # AGNI inserts a stellar spectrum into its copy of the spectral file; F_ins is 0.
         os.makedirs(dirs['output/data'], exist_ok=True)
-        write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+        write_spectrum(
+            *_stellar_spectrum(),
+            {'star_spec_time': 0.0, 'star_spec_age': 4.6e9},
+            dirs['output'],
+        )
 
         hf_row = ZeroHelpfileRow()
         hf_row.update(STATE)
@@ -129,7 +133,7 @@ def _solve(rtol=None):
         update_surface_skin(cfg, hf_row)
 
         agni_mod.activate_julia(dirs, 0)
-        star = os.path.join(dirs['output/data'], '0.sflux')  # the file write_spectrum wrote
+        star = os.path.join(dirs['output/data'], '0p000.sflux')  # the file write_spectrum wrote
         atmos = agni_mod.init_agni_atmos(dirs, cfg, hf_row, star)
         atmos = agni_mod.update_agni_atmos(atmos, hf_row, dirs, cfg)
         # loops_total 0 is the first row of a run: easy start, dx_max_ini, 200 Newton steps.

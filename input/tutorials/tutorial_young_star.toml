@@ -1,0 +1,65 @@
+# Tutorial: a young star and its planet (docs/Tutorials/young_star.md).
+# A star of 1 solar mass evolves from 3 to 303 Myr; the planet and its other modules are dummy models.
+# Every option that is not set here takes its default (see all_options.toml).
+
+config_version = "3.4"
+
+[params]
+    [params.out]
+        path     = "tutorial_young_star"
+        plot_mod = 200               # draw the plots of the run only now and then
+    [params.dt]
+        method     = "proportional"  # each step is the time of the run over propconst
+        propconst  = 12.0
+        minimum    = 1.0e5           # [yr]
+        maximum    = 5.0e7           # [yr]
+        starspec   = 1.0e8           # [yr]; a new spectrum at the first step after this time
+    [params.stop.time]
+        maximum = 3.0e8              # [yr]
+    [params.stop.solid]
+        enabled = false
+    [params.stop.escape]
+        enabled = false
+    [params.stop.radeqm]
+        enabled = false
+
+[star]
+    module  = "mors"
+    mass    = 1.0                    # [M_sun]
+    age_ini = 0.003                  # [Gyr]; the age at the start of the run
+    [star.mors]
+        tracks          = "spada"
+        spectrum_source = "phoenix"
+        age_now         = 4.567      # [Gyr]; the age at which the star has its spectrum of today
+
+[orbit]
+    semimajoraxis = 1.0              # [AU]
+
+[planet]
+    fO2_source       = "user_constant"
+    temperature_mode = "adiabatic_from_cmb"
+    [planet.elements]
+        H_mode   = "ppmw"
+        H_budget = 1.0e3
+
+[interior_struct]
+    module = "dummy"
+
+[interior_energetics]
+    module      = "dummy"
+    tmagma_rtol = 0.2                # large steps of the dummy interior, for a short run
+
+[outgas]
+    module = "dummy"
+
+[atmos_clim]
+    module   = "dummy"               # a grey atmosphere: it sees only the total light
+    rayleigh = false
+
+[escape]
+    module = "dummy"
+    [escape.dummy]
+        rate = 0.0
+
+[atmos_chem]
+    module = "dummy"

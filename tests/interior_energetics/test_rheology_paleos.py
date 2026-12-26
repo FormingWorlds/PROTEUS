@@ -380,14 +380,17 @@ def test_unwritable_cache_keeps_the_parsed_grid(tables, caplog, monkeypatch):
     assert list(cache.iterdir()) == []  # neither the target nor a temporary file
     monkeypatch.undo()
 
-    # the cache file gets the mode of a plain open() under the umask, here 0o644, not the
-    # owner-only 0o600 of the temporary file, so other users of a shared FWL_DATA read it
-    old = os.umask(0o022)
-    try:
-        rpal.write_npz_atomic(target, grid)
-    finally:
-        os.umask(old)
-    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+    # The mode is that of a plain open() under each umask, also one without write access,
+    # so other users of a shared FWL_DATA can read the file.
+    for mask, mode in ((0o022, 0o644), (0o077, 0o600), (0o222, 0o444)):
+        old = os.umask(mask)
+        try:
+            rpal.write_npz_atomic(target, grid)
+        finally:
+            os.umask(old)
+        assert stat.S_IMODE(target.stat().st_mode) == mode
+        with np.load(target) as data:
+            assert np.array_equal(data['rho'], grid['rho'], equal_nan=True)
 
 
 def test_table_paths_and_cache_dir_follow_fwl_data(tmp_path, monkeypatch):

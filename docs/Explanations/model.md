@@ -95,15 +95,17 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 ## Atmosphere climate: AGNI, JANUS
 
-The atmosphere climate module solves the radiative-convective equilibrium structure of the atmosphere given the surface temperature, surface pressure, atmospheric composition, and incoming stellar spectrum.
+The atmosphere climate module solves the radiative-convective equilibrium structure of the atmosphere given the surface temperature, surface pressure, atmospheric composition, and incoming stellar spectrum. [How much starlight the planet absorbs](#how-much-starlight-the-planet-absorbs) explains the share of the stellar flux that the column receives.
 
-**[AGNI](https://www.h-nicholls.space/AGNI/)** (Julia) is a radiative-convective atmosphere model that uses the SOCRATES spectral radiative transfer library (Fortran) as its radiation core. AGNI solves for the self-consistent atmospheric temperature profile by iterating a Newton solver on the radiative-convective flux balance. It supports grey-gas and correlated-k radiative transfer, Rayleigh scattering, clouds, and condensation of volatile species. AGNI returns the outgoing longwave radiation (OLR), Bond albedo, and atmospheric temperature-pressure profile.
+**[AGNI](https://www.h-nicholls.space/AGNI/)** (Julia) is a radiative-convective atmosphere model that uses the SOCRATES spectral radiative transfer library (Fortran) as its radiation core. AGNI solves for the self-consistent atmospheric temperature profile by iterating a Newton solver on the radiative-convective flux balance. It supports grey-gas and correlated-k radiative transfer, Rayleigh scattering, clouds, and condensation of volatile species ([where sulfur rains out](sulfur_condensation.md)). AGNI returns the outgoing longwave radiation (OLR), Bond albedo, and atmospheric temperature-pressure profile.
+
+If the first energy solve fails, see [how AGNI starts a second attempt](coupling_loop.md#how-agni-starts-a-second-attempt).
 
 **[JANUS](https://proteus-framework.org/JANUS/)** (Python) is a 1D convective atmosphere module that computes a radiative-convective profile using a band-averaged two-stream approach. JANUS is faster than AGNI but makes stronger simplifying assumptions (e.g. no iterative Newton solve; a prescribed adiabatic lower atmosphere). It is useful for parameter sweeps and initial exploration.
 
-With `surf_state = 'skin'`, a conductive skin of thickness `surface_d` and conductivity `surface_k` separates the magma from the atmosphere, and carries the flux $k\,(T_\mathrm{magma} - T_\mathrm{surf}) / d$. 
+With `surf_state = 'skin'`, a conductive skin of thickness `surface_d` and conductivity `surface_k` separates the magma from the atmosphere, and carries the flux $k\,(T_\mathrm{magma} - T_\mathrm{surf}) / d$. With `surface_d = 'convection'` the thickness follows from the heat loss of the magma ocean at each step; see [Surface layer of the magma ocean](surface_layer.md).
 
-Instead, setting both to `'saturation'` derives the skin from the condensates formed at the surface, such as graphite. Each condensate is spread over the surface as a layer at its density, and the layers are stacked in series: $d = \sum_i d_i$ and $k = d / \sum_i (d_i / k_i)$, with a constant conductivity per condensate (`condensate_conductivity` in `proteus.utils.constants`). 
+Instead, setting both `surface_d` and `surface_k` to `'saturation'` derives the skin from the condensates formed at the surface, such as graphite. Each condensate is spread over the surface as a layer at its density, and the layers are stacked in series: $d = \sum_i d_i$ and $k = d / \sum_i (d_i / k_i)$, with a constant conductivity per condensate (`condensate_conductivity` in `proteus.utils.constants`). 
 
 With `surf_state = 'skin'`, every level of the AGNI column carries the skin flux in equilibrium. AGNI stops before exact equilibrium: it accepts a profile when the 4-norm (the 4th root of the sum of the 4th powers) of its flux residuals (the flux change across each layer, and the gap between the bottom flux and the skin flux) is below `agni.solution_atol` plus `agni.solution_rtol` times $c_\mathrm{max}$, the largest absolute net flux of the 4 deepest levels. At the defaults (0.5 W m$^{-2}$ and 3e-3) and 50 layers, so 51 residuals, a level flux can then differ from the skin flux by up to $51^{3/4}$ times this threshold, $0.057\,c_\mathrm{max}$ plus 9.5 W m$^{-2}$. Below $c_\mathrm{max}$ of about 167 W m$^{-2}$ (atol/rtol), as in late columns near equilibrium with the interior, the atol term is the larger one, so there `solution_rtol` changes little. `F_atm`, the flux of the top level, is the heat loss that the interior module takes for the next step, so this balance sets the cooling of the interior. [Energy balance of a hot, thick column](../Validation/atmos_clim/agni.md#energy-balance-of-a-hot-thick-column) derives this bound and checks it on 1 column.
 
@@ -144,9 +146,38 @@ Config section: `[atmos_chem]`. Reference: [Atmosphere configuration](../Referen
 
 ## Stellar evolution: MORS
 
-**[MORS](https://proteus-framework.org/MORS/)** (Python) provides stellar evolutionary tracks and spectral energy distributions. It supports two track families: **Spada**, from Spada et al. (2013)[^cite-spada2013] (rotation-dependent tracks with activity-calibrated XUV luminosities, suitable for solar-type stars) and **Baraffe**, from Baraffe et al. (2015)[^cite-baraffe2015] (mass-luminosity tracks for low-mass stars). MORS interpolates the stellar mass, radius, effective temperature, bolometric luminosity, and XUV luminosity at any stellar age, and synthesises a wavelength-resolved spectrum by scaling a modern reference spectrum (observed MUSCLES data, solar NREL data, or a synthetic PHOENIX spectrum) to the historical luminosity.
+**[MORS](https://proteus-framework.org/MORS/)** (Python) provides stellar evolutionary tracks and spectral energy distributions. It supports two track families: **Spada**, from Spada et al. (2013)[^cite-spada2013] (rotation-dependent tracks with activity-calibrated XUV luminosities, suitable for solar-type stars) and **Baraffe**, from Baraffe et al. (2015)[^cite-baraffe2015] (mass-luminosity tracks for low-mass stars). For the mass in the config, or the nearest mass that the tracks have, MORS interpolates the radius, effective temperature, bolometric luminosity, and, for Spada tracks, the XUV luminosity at any stellar age. It also makes the spectrum of the star at that age: it starts from the spectrum of today (observed MUSCLES data, solar NREL data, or a synthetic PHOENIX spectrum) and changes the brightness and the colour with the track. [The light of the star](star_light.md) explains how a run uses this spectrum, and [Light of a star in a run](../Validation/star/star_light.md) checks it. A PHOENIX star outside the mass range of its tracks also needs its own `star.mors.phoenix_log_g`.
 
 Config section: `[star]`. Reference: [Star and orbit configuration](../Reference/config/star_orbit.md).
+
+### How much starlight the planet absorbs
+
+Which share of the stellar flux enters one atmosphere column, and how warm is the planet in balance with it? With the default options the column stands for the mean of the whole planet, and its share is 1/4.
+
+The factor 1/4 is geometry: a planet of radius $R$ catches starlight on a disk of area $\pi R^2$ and spreads it over a sphere of area $4 \pi R^2$. Two options of `[orbit]` set the share: the zenith angle $\theta$ (`zenith_angle`), between the starlight and the vertical, and the factor $f$ (`s0_factor`). The absorbed flux is
+
+$$F_\mathrm{abs} = S\,(1 - A)\,f \cos\theta,$$
+
+with $S$ the stellar flux at the planet (`F_ins`, W m$^{-2}$) and $A$ the Bond albedo (`atmos_clim.albedo_pl`). The atmosphere module takes this flux at the top of its column. The equilibrium temperature balances the same flux, $T_\mathrm{eqm} = (F_\mathrm{abs}/\sigma)^{1/4}$, with $\sigma$ the Stefan-Boltzmann constant.
+
+Set the 2 options as a pair:
+
+| The column stands for | `zenith_angle` | `s0_factor` | Share $f \cos\theta$ |
+|---|---|---|---|
+| the whole planet (default) | 48.19° | 0.375 | 0.25 |
+| the whole planet, at a steeper path of the light | 54.74° | 0.433 | 0.25 |
+| the day side | 48.19° | 0.75 | 0.5 |
+| the point below the star | 0° | 1 | 1 |
+
+The cosine of 48.19° is 2/3, the mean over the day side when each place counts by the starlight it receives. A factor of 0.25 is the complete geometry only at 0°: with 54.74° the share is 0.14, not 0.25.
+
+For Earth, $S$ = 1361 W m$^{-2}$ and $A$ = 0.3 give $F_\mathrm{abs}$ = 238 W m$^{-2}$ and $T_\mathrm{eqm}$ = 255 K.
+
+`T_eqm` decides whether [escape](#atmospheric-escape-zephyrus) is a boil-off, and sets the space temperature of the grey-body surface (`interior_energetics.surface_bc_mode`). JANUS takes `T_skin`, $2^{-1/4}\,T_\mathrm{eqm}$, for the top of its column when `atmos_clim.janus.tropopause = "skin"`. The star step updates both at the start, when more than `params.dt.starinst` years passed since the last update, and after a time step that PROTEUS cuts at an edge of a `star.bol_scale` interval.
+
+The Bond albedo $A$ is the only reflection in $F_\mathrm{abs}$. When the gas or the surface (`atmos_clim.surf_greyalbedo`) reflects more light in the atmosphere module, the column absorbs less than $F_\mathrm{abs}$, and `T_eqm` does not change.
+
+**Where this is checked.** [Equilibrium temperature of 4 planets](../Validation/star/wrapper.md#equilibrium-temperature-of-4-planets) and [absorbed starlight in AGNI](../Validation/atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column).
 
 ## Atmospheric escape: ZEPHYRUS
 
@@ -162,13 +193,35 @@ Both schemes can apply the tidal reduction of the escape barrier for close-in pl
 
 The dispatcher places its XUV wind base near a nanobar for hydrogen, so the default top of the climate column is $10^{-10}$ bar (`atmos_clim.p_top`). With 50 levels, the radius of the photosphere that the escape rates use agrees within 0.3% with 30 and 80 levels on an H$_2$O and CO$_2$ atmosphere. Conductive heat transport in AGNI (`atmos_clim.agni.conduction`, on by default) improves the stability of the temperature of the optically thin upper atmosphere, above about $10^{-4}$ bar. That temperature still depends on the number of levels, so the hydrostatic branch starts its thermosphere from the mean temperature of the top three pressure decades (`escape.zephyrus.T_anchor_decades`). A hot hydrogen envelope can be too weakly bound for a hydrostatic column to exist at all. Its photospheric radius then grows with the number of levels, and so does the boil-off rate, while the boil-off verdict holds.
 
+### Does a fast loss have enough energy?
+
+ZEPHYRUS sets no energy limit on boil-off and on the loss through the inner Lagrange point. These 2 rates follow from the gas alone and can ask for more power than there is. The helpfile column `esc_energy_ratio` gives the power that the loss needs over the power at hand. It changes no rate.
+
+**Above 1 the loss is too fast, so its duration is not a result.** The run logs 1 warning, at the first such step. For example, a planet of 0.77 Earth masses that boils off at 2.6 × 10$^{14}$ kg s$^{-1}$ needs 2.7 times the power at hand. A ratio below 1 does not prove that the rate is possible, because part of the power at hand radiates away.
+
+$$
+\frac{\dot M \left[ \dfrac{G M}{r_\mathrm{H}} \left( \dfrac{1}{x} + \dfrac{x^2}{2} - \dfrac{3}{2} \right) + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T \right]}{\pi r_\mathrm{H}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}} , \qquad x = \min \left( \frac{R_\mathrm{int}}{r_\mathrm{H}}, 1 \right)
+$$
+
+$\dot M$ is the escape rate (kg s$^{-1}$), and the bracket is the energy that 1 kg of gas needs (J kg$^{-1}$):
+
+- **Lift.** The gas rises from the surface, at the radius $R_\mathrm{int}$, to the Hill radius $r_\mathrm{H}$ (m) of a planet of mass $M$ (kg). $G$ is the gravitational constant. The pull of the star helps, as in Erkaev et al. (2007)[^cite-erkaev2007].
+- **Speed.** It reaches its sound speed $c_s$ (m s$^{-1}$).
+- **Heat.** It cools from the surface temperature $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$ (K) and gives off heat. Gas that warms takes up heat, so the need grows. The integral follows the column up to the point where the gas first reaches $T_\mathrm{out}$. If no level reaches it, the integral goes on from the nearest temperature on the way, at a level or at the surface. $c_p$ is its heat capacity (J kg$^{-1}$ K$^{-1}$). AGNI gives $c_p$ of each level. Without it (JANUS, the isothermal stand-in column, a snapshot without a usable $c_p$) the gas has the constant value of a diatomic gas, $\tfrac{7}{2} k / m$, with the Boltzmann constant $k$ and the mean particle mass $m$. Heat of condensation is not counted.
+
+The power at hand is all starlight $F_\mathrm{ins}$ on a disc of the Hill radius, plus the interior heat flux $F_\mathrm{int}$ (W m$^{-2}$) through the surface. An interior that takes up heat counts as 0. The equation is for a circular orbit. On an eccentric orbit the lift takes $r_\mathrm{H}$ at the closest approach, where it is smallest. The starlight on the disc keeps the value of a circular orbit with the same semi-major axis, because $r_\mathrm{H}$ grows with the distance as the flux falls. $F_\mathrm{ins}$ is the mean flux of the orbit, so with the eccentricity $e$ it takes the factor $\sqrt{1 - e^2} / (1 - e)^2$. PROTEUS updates $F_\mathrm{ins}$ at the interval `params.dt.starinst`. The atmosphere and the ratio use the value of the last update, so the ratio is less exact while the orbit moves between 2 updates.
+
+The ratio is 0 without escape, for every rate with an energy limit of its own, for hydrostatic escape, and where the heat pays for the lift and the speed. It takes the rate before the limit on the loss of 1 step.
+
+**Where this is checked.** [The power that a fast loss needs follows from the first law](../Validation/escape/energy.md#the-power-that-a-fast-loss-needs-follows-from-the-first-law).
+
 Config section: `[escape]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
 ## Volatile outgassing: CALLIOPE, atmodeller
 
 The outgassing module computes the thermodynamic equilibrium partitioning of volatiles between the atmosphere, silicate melt, and solid mantle.
 
-**[CALLIOPE](https://proteus-framework.org/CALLIOPE/)** (Python) solves for the equilibrium partial pressures and dissolved volatile concentrations given the mantle temperature, melt fraction, and total element inventories for H, C, N, S, and O, as in Bower et al. (2019)[^cite-bower2019]. It uses parameterised solubility laws and an oxygen fugacity (fO$_2$) buffer to compute the redox state, as in Nicholls et al. (2024)[^cite-nicholls2024]. The offset from the iron-wüstite (IW) buffer follows the available oxygen by default. CALLIOPE handles the full set of major volcanic gases (H$_2$O, CO$_2$, H$_2$, CO, N$_2$, SO$_2$, S$_2$, CH$_4$).
+**[CALLIOPE](https://proteus-framework.org/CALLIOPE/)** (Python) solves for the equilibrium partial pressures and dissolved volatile concentrations given the mantle temperature, melt fraction, and total element inventories for H, C, N, S, and O, as in Bower et al. (2019)[^cite-bower2019]. It uses parameterised solubility laws and an oxygen fugacity (fO$_2$) buffer to compute the redox state, as in Nicholls et al. (2024)[^cite-nicholls2024]. The offset from the iron-wüstite (IW) buffer follows the available oxygen by default. By default it keeps all H$_2$ in the gas; `outgas.calliope.solubility_H2` can [dissolve H$_2$ in the melt](h2_melt.md). CALLIOPE handles the full set of major volcanic gases (H$_2$O, CO$_2$, H$_2$, CO, N$_2$, SO$_2$, S$_2$, CH$_4$).
 
 **[atmodeller](https://github.com/ExPlanetology/atmodeller)** (Python/JAX) is an alternative outgassing module with a more detailed thermochemical treatment, described by Bower et al. (2025)[^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem. PROTEUS does not install this upstream project: it installs the [FormingWorlds fork](https://github.com/FormingWorlds/atmodeller) of it as the package `fwl-atmodeller`, which keeps the import name `atmodeller`.
 
@@ -214,7 +267,7 @@ The other modules use the surface gravity of the structure, not the atmodeller g
 
 The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the interior radius. CALLIOPE, VULCAN, LavAtmos and others read the column `gravity`; AGNI and JANUS take `M_int` and `R_int` and also read the column. The escape step reads `M_planet` instead.
 
-The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after each interior step sets `M_int` to mantle plus core mass. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). The configuration rejects `interior_struct.zalmoxis.global_miscibility = true`.
+The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after each interior step. That step sets `M_int` to mantle plus core mass; on a solved dummy structure it sets `M_int` to the [structure mass](dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage) `M_int_struct`. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). The configuration rejects `interior_struct.zalmoxis.global_miscibility = true`.
 
 With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
 
@@ -262,13 +315,47 @@ For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below a
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
 - The dummy and SPIDER structures have no wet option.
-- In a time step the structure solve runs before the outgassing, so the dissolved masses that it reads belong to the melt fraction of the previous row. When no rock melts, the mass fraction of a volatile in the melt is its dissolved mass divided by the mantle mass times the larger of the previous and the present melt fraction. A melt that shrinks thus keeps its mass fraction for that solve. A melt that grows also takes the volatiles of the rock that melts, in proportion to its mass, and the solid that is left keeps its mass fraction. The trapping step that follows releases the volatiles from the burial history of the solid, so its release can be larger or smaller. A solid mantle (`Phi_global` = 0) holds no dissolved mass in the structure. If the volatile fractions of a phase add up to more than 0.95, they are scaled down to 0.95.
-- With `params.stop.solid.freeze_volatiles = true` the melt keeps its volatiles once `Phi_global` is at or below `phi_crit`, apart from what trapping buries. As that melt freezes on, its mass fraction in the structure rises above the solubility, one row late, up to the 0.95 limit.
+- In a time step the structure solve runs before the outgassing, so the dissolved masses that it reads belong to the melt fraction of the previous row. When no rock melts, the mass fraction of a volatile in the melt is its dissolved mass divided by the mantle mass times the larger of the previous and the present melt fraction. A melt that shrinks thus keeps its mass fraction for that solve. A melt that grows also takes the volatiles of the rock that melts, in proportion to its mass, and the solid that is left keeps its mass fraction. The trapping step that follows releases the volatiles from the burial history of the solid, so its release can be larger or smaller. [The dissolved mass in the structure](#the-dissolved-mass-in-the-structure) explains how the structure solve uses these fractions.
+- With `params.stop.solid.freeze_volatiles = true` the mantle keeps its volatiles once `Phi_global` is at or below `phi_crit`, and the structure solve holds all of them. As the melt freezes on, its mass fraction rises above the solubility, up to the limit of 0.95. The solid takes what the melt has no room for, and all of it in a mantle without melt.
 - With `outgas.trap_mode = "layers"` the outgassing dissolves volatiles into the magma ocean only, and the structure solve spreads that mass over all the melt.
-- With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
+- With the Zalmoxis structure, `dry_mantle = false` needs a `mantle_eos` of 1 component, and it must be MgSiO$_3$. With another component, such as `PALEOS:H2O` or `Analytic:MgFeSiO3`, or with a mixture (a `+` in `mantle_eos`), the configuration does not load.
+- With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). Dissolved H2 counts at silicate density there ([Hydrogen dissolved in the melt](h2_melt.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
 **Where this is checked.** [The surface gravity with dissolved volatiles](../Validation/interior_struct/dissolved_volatiles.md) checks the 2 formulas and compares 2 sources for the density of dissolved water. No test holds the table.
+
+### The dissolved mass in the structure
+
+Does the solved structure hold the volatile mass that the outgassing put into the mantle?
+
+With a wet mantle (`interior_struct.zalmoxis.dry_mantle = false`), Zalmoxis divides the mantle into shells. It gives each shell the volatile mass fraction
+
+$$w = \phi\,w_\mathrm{l} + (1 - \phi)\,w_\mathrm{s},$$
+
+where $w_\mathrm{l}$ and $w_\mathrm{s}$ are the mass fractions in the melt and in the solid, the same for all shells. $\phi$ is the melt fraction of the shell, from its own temperature and pressure and the melting curves of Zalmoxis. The sum over the shells is the mass that the structure holds:
+
+$$M_\mathrm{held} = M_\mathrm{mantle}\,\left[\Phi\,w_\mathrm{l} + (1 - \Phi)\,w_\mathrm{s}\right],$$
+
+with the mantle mass $M_\mathrm{mantle}$ in kg and the melt share $\Phi$, the mean of $\phi$ over the mantle mass.
+
+$\Phi$ is not known before the solve, and it is not the `Phi_global` of the output row. The interior module has its own equation of state, and at a giant impact also another mantle mass. With the mass fractions of the row, a mantle that grew by 50 % at the same melt share would hold 50 % too much water.
+
+PROTEUS therefore sets the mass fractions from the structure itself:
+
+1. The booked masses $M_\mathrm{l}$ and $M_\mathrm{s}$ are the volatile masses of the melt and of the solid that the last outgassing solve left, moved to the melt fraction of the present step. The solve runs before the outgassing of this step, so they can differ from the masses in the output row of the step. A melt that shrinks keeps its mass fraction, so its booked mass shrinks with it: the outgassing of the step takes the rest. Once `freeze_volatiles` has stopped the outgassing, nothing takes the rest, and the booked masses are the full masses.
+2. PROTEUS estimates $\Phi$ from the temperature that it hands to the solve, the pressures of the last structure and the melting curves. Without a temperature profile or an earlier structure it takes `Phi_global`.
+3. The mass fractions are $w_\mathrm{l} = M_\mathrm{l}/(\Phi M_\mathrm{mantle})$ and $w_\mathrm{s} = M_\mathrm{s}/((1 - \Phi) M_\mathrm{mantle})$.
+4. After the solve, PROTEUS takes $\Phi$ and $M_\mathrm{mantle}$ from the shells of the solved mantle and computes the mass of each species that the melt holds and that the solid holds. If one of them, or their sum, is wrong by more than 1 % of the booked mass of the species, PROTEUS solves the structure again with the $\Phi$ and $M_\mathrm{mantle}$ of this solve.
+
+Limits of the rule:
+
+- **Full or absent phase.** A phase holds at most 0.95 of its mass as volatiles. What does not fit, or belongs to a phase that the structure does not have, goes to the other phase. The log gives a warning when this moves more than 1 % of the booked volatiles. The solve ends with an error when the booked mass is larger than the room in both phases.
+- **Number of solves.** The solve ends with an error when a held mass is still more than 1 % off after 3 new solves. At a structure update PROTEUS then keeps the previous structure.
+- **Concentration.** The mass fraction in the melt of the structure is the solubility value times the melt mass of the interior module over the melt mass of the structure. In a structure with twice the melt it is half.
+- **Resolution.** The melt fraction is known at the levels of the structure (`num_levels`). A melt layer thinner than 1 shell counts with the mean of the 2 levels around it.
+- **Density of a light volatile.** The check counts the mass fractions. Where a volatile has the low density of a gas, Zalmoxis gives it a small weight in the density of the shell. There the density belongs to less volatile mass than the check counts.
+
+**Where this is checked.** [The dissolved water of a wet structure](../Validation/interior_struct/held_volatiles.md) on the Validation tab.
 
 ### Noble gases with very small amounts
 
@@ -304,17 +391,29 @@ In state 1 the O$_2$ mixing ratio is 0.991 against an O$_2$ mole fraction of 0.9
 
 ### When only oxygen is left
 
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
+When no H, C, N or S inventory is above the [mass threshold](outgas.md#terms-used-on-this-page) and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
 
 - `"user_constant"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the configured offset;
 - `"from_mantle_redox"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the offset of the melt redox state;
 - `"from_O_budget"` (the [default](fo2_start.md)): the result depends on the oxygen in the [mass that the solve sees](outgas.md#what-escape-does-to-the-element-totals):
-    - above `outgas.mass_thresh`: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
-    - at or below `outgas.mass_thresh`: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
+    - above the mass threshold: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
+    - at or below the mass threshold: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
 
 Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)).
 
-The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above `outgas.mass_thresh` ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
+The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above the mass threshold ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
+
+### When only noble gases are left
+
+What is the atmosphere when escape has taken H, C, N, S and O but noble gases remain? With atmodeller under `planet.fO2_source = "from_O_budget"`, no solve runs when H, C, N, S and O are all at or below the mass threshold. If at least 1 noble gas is above 1000 mol, all the noble gases together are then the atmosphere; if none is, the surface pressure is 0. The surface pressure is their weight over the surface:
+
+$$P_\mathrm{surf} = \frac{g \sum_i m_i}{4\pi R_\mathrm{int}^2},$$
+
+with the total mass $m_i$ \[kg\] of each noble gas, the surface gravity $g$ \[m s$^{-2}$\] and the interior radius $R_\mathrm{int}$ \[m\]. A rest of H, C, N, S or O, for example from trapping, is [booked in the melt](outgas.md#where-an-element-below-the-mass-threshold-is-booked). The mixing ratios are the mole fractions. The IW offset and the O residual have no value in this state: the helpfile holds 0 in `fO2_shift_IW_derived`, `O_res` and `outgas_called`.
+
+This neglects the noble gas that the melt dissolves, so the pressure is too high over a molten mantle. With the solubility of Jambon et al. (1986)[^cite-jambon1986], a fully molten planet of 1 Earth mass keeps 7 % of its He in the melt. A frozen mantle has no such error. In the initialisation stage the same state is an error, because the oxygen law has no oxygen to start from.
+
+**Where this is checked.** `tests/outgas/test_atmodeller_empty_constraints.py::test_noble_gases_left_alone_are_the_atmosphere` holds the pressure, the mixing ratios and the mean molar mass.
 
 ### The iron-wüstite buffer of both modules
 
@@ -498,6 +597,35 @@ The tutorial [Giant impacts with a partial re-melt](../Tutorials/giant_impact_re
 
 **Where this is checked.** [Partial giant-impact re-melt](../Validation/interior_energetics/remelt.md) on the Validation tab.
 
+### The structure of the planet after an impact
+
+Which radius and core pressure does the planet have right after a giant impact?
+
+Hot rock and hot iron are less dense than cold ones, so the structure must have the temperature of the interior solver.
+With Zalmoxis and Aragog, PROTEUS therefore solves the structure again after the re-melt:
+
+1. PROTEUS adds the rock of the impactor and solves the structure at the new mass. The melted share is not applied yet: with `planet.temperature_mode = "liquidus_super"` this solve takes a fully molten mantle and the core temperature from before the impact. With the other modes it takes the initial temperature profile of the mode (isothermal, linear or adiabatic), and not the temperature of the interior.
+2. The re-melt raises the outermost cells that hold the share $f$ of the mantle mass.
+3. The interior moves to the new structure, as at every [structure update](#structure-interior-coupling): each share of the mantle mass keeps its entropy (of the mantle volume with `mass_coordinates = false`, see the limits below), and the temperature follows from this entropy at the new, higher pressure. The core takes the temperature of the core-mantle boundary, with `core_bc = "core_module"` only when the boundary is hotter.
+4. PROTEUS solves the structure at the temperature of the interior and repeats step 3.
+5. Step 4 repeats until the temperatures that the solve used are within 0.5 % of those of the interior, at the top of the core and in the mantle (the relative difference in each cell without its sign, as a mean over the mantle mass).
+
+The output row of the impact holds the state at the end.
+For example, 0.5 Earth masses of rock hit a planet of 1 Earth mass after 6000 yr, and the solve of step 1 gives a radius of 7578 km.
+With $f = 0.3$ the planet has 7556 km after 1 new solve, because the mantle below the melted cells is cooler than the first solve assumed.
+With $f = 1$ it has 7592 km after 1 new solve, because the core is about 1230 K hotter than before the impact.
+
+Limits:
+
+- **Number of solves.** The run stops with an error when a new solve fails, or when the temperatures still differ by more than 0.5 % after 3 new solves. The last structure then belongs to a planet with another temperature. The status is `Error (Interior model)`, as for every error of the structure or the interior solver during an impact; a missing data file gives `Error (generic case, or configuration issue)`.
+- **Mesh in radius.** With `interior_energetics.aragog.mass_coordinates = false`, Aragog carries the entropy to a new structure by the share of the mantle volume and not of its mass, at each structure update. The melted share of the new planet is then not exactly $f$.
+- **Surface pressure.** The solves take the surface pressure from before the impact, because outgassing comes later in the time step.
+- **Other modules.** The dummy structure takes no temperature profile, so it needs no new solve. SPIDER and the boundary interior cannot apply an impact.
+
+The functions are on the reference page [`impact_structure`](../Reference/api/interior_energetics_impact_structure.md).
+
+**Where this is checked.** [Structure of the planet after a giant impact](../Validation/interior_energetics/impact_structure.md) on the Validation tab.
+
 ## Synthetic observations: petitRADTRANS
 
 **[petitRADTRANS](https://petitradtrans.readthedocs.io/)** (Python) is a radiative transfer code for computing exoplanet transmission and emission spectra. PROTEUS uses petitRADTRANS as a forward model to synthesise what an observer would measure given the simulated atmospheric state.
@@ -584,11 +712,12 @@ PROTEUS gives every Zalmoxis solve that has a mantle temperature profile a core 
 | Structure update, Aragog with `core_bc = "core_module"` | live core | the live core temperature |
 | Structure update, any other `core_bc`, or SPIDER | Gaussian core | `T_cmb` of the last output row |
 | Start of the run | Gaussian core | the deepest mantle temperature |
-| After a giant impact | Gaussian core | `T_cmb` of the last output row (the core temperature before the impact) |
+| Mass added by a giant impact | Gaussian core | `T_cmb` at the end of the time step, before the re-melt |
+| New solve after the re-melt of an impact | Gaussian core | `T_cmb` of the row after the re-melt, at the CMB pressure of the grown planet |
 
-When the last output row has no positive `T_cmb`, the 2 solves that read it, a structure update with the Gaussian core and the solve after a giant impact, take the deepest mantle temperature. When the previous structure cannot be sampled, the start-up solve and the solve after an impact without a positive `T_cmb` get no core table.
+When the last output row has no positive `T_cmb`, the 2 solves that read it, a structure update with the Gaussian core and the solve that adds the mass of an impactor, take the deepest mantle temperature. When the previous structure cannot be sampled, the start-up solve and the solve that adds the mass of an impactor without a positive `T_cmb` get no core table.
 
-The solves at the start of the run and after a giant impact have a mantle temperature profile, and so a core table, only with `planet.temperature_mode = "liquidus_super"` and an interior module other than SPIDER.
+The solves at the start of the run and the solve that adds the mass of an impactor have a mantle temperature profile, and so a core table, only with `planet.temperature_mode = "liquidus_super"` and an interior module other than SPIDER.
 
 Zalmoxis reads the table at the pressure of each core node. Past the ends of the table it extrapolates linearly from the end interval.
 
@@ -627,8 +756,8 @@ The [interior reference](../Reference/config/interior.md#core-evolution-interior
 ### When the core table stops a solve or a run, and when it is ignored
 
 - A solve stops when a core node lies past the table by more than 0.1 of the table pressure range. It also stops when the Zalmoxis result lacks one of its 2 core table outputs, `core_T_used` and `core_T_max_excess`. What PROTEUS does next depends on the solve:
-    - At a structure update, PROTEUS keeps the previous structure. After 8 failed structure updates in a row, the run stops.
-    - At the start of the run and after a giant impact, Zalmoxis solves the structure twice: first with its own temperature guess and no core table, then on the mantle temperature profile with the core table. When the second solve stops, PROTEUS keeps a structure solved without the core table: the first solve or, in the start-up loop that iterates the structure with the outgassing, a new solve on the temperature guess.
+    - At a structure update with a core node past the table, PROTEUS fits a new core table to the structure of the stopped solve and solves once more. This happens for example after an impact that melts a small part of a cooled mantle, because the structure before the update has a fully molten mantle and so a much lower pressure in the core. When the update still has no structure, PROTEUS keeps the previous one. The run stops after 8 failed structure updates in a row, and at once when the solve after the re-melt of an impact fails.
+    - At the start of the run, and when it adds the mass of an impactor, Zalmoxis solves the structure twice: first with its own temperature guess and no core table, then on the mantle temperature profile with the core table. When the second solve stops, PROTEUS keeps a structure solved without the core table: the first solve or, in the start-up loop that iterates the structure with the outgassing, a new solve on the temperature guess.
 - The run stops when PROTEUS cannot build the core table, for example when the Gaussian core cannot be fitted to the last structure. PROTEUS builds the table before the solve, so this error keeps no earlier structure.
 - The run stops when a core temperature of an accepted solve differs from the table temperature at the node pressure by more than a relative 1e-9, or is not finite, not positive or rises outward.
 - A core equation of state (EOS) that does not depend on temperature ignores the table; `struct_core_T_used` is then 0.
@@ -638,7 +767,7 @@ The [interior reference](../Reference/config/interior.md#core-evolution-interior
 - **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content. With `core_bc = "energy_balance"`, `step_dE_struct_core_J` books that change (`step_dE_impact_core_J` at the update after a giant impact); with the other modes no output column books it.
 - **Constant expansion coefficient.** With the default `adiabat_mode = "exact"`, the core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant.
 - **No tabulated isentrope.** An isentrope is the curve of temperature against pressure at constant entropy. With the default `core_eos` the structure solve takes the core density from the PALEOS iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from the liquid isentrope of that table. In [2 examples](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include), the temperature at the centre differs from that isentrope by 7 to 19 %.
-- **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve.
+- **After a giant impact.** The solve that adds the mass of the impactor takes the core temperature before the impact. The new solve after the re-melt takes the core temperature after it (see [the structure of the planet after an impact](#the-structure-of-the-planet-after-an-impact)).
 
 **Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
 
@@ -688,5 +817,7 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
+[^cite-erkaev2007]: N. V. Erkaev, Yu. N. Kulikov, H. Lammer, F. Selsis, D. Langmayr, G. F. Jaritz, H. K. Biernat, *[Roche lobe effects on the atmospheric loss from “Hot Jupiters”](https://doi.org/10.1051/0004-6361:20066929)*, Astronomy & Astrophysics, 472, 329-334, 2007. [SciX](https://scixplorer.org/abs/2007A%26A...472..329E/abstract).
+[^cite-jambon1986]: A. Jambon, H. Weber, O. Braun, *[Solubility of He, Ne, Ar, Kr and Xe in a basalt melt in the range 1250-1600 °C. Geochemical implications](https://doi.org/10.1016/0016-7037(86)90193-6)*, Geochimica et Cosmochimica Acta, 50, 401-408, 1986. [SciX](https://scixplorer.org/abs/1986GeCoA..50..401J/abstract).
 
 [^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.

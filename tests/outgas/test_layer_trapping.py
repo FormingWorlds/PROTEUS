@@ -289,8 +289,8 @@ def test_the_structure_holds_the_water_of_the_mantle_through_freezing_and_remelt
 ):
     """The mantle freezes to a melt fraction of 0.8 and 0.4 with outgassing on, then freezes and
     remelts with outgassing locked. The structure solve of each step, before trapping, holds the
-    whole water of the mantle, less the part of the melt that froze in the step; in a step
-    without freezing or melting, melt and solid each hold their own. From the lock on, the mantle
+    whole water of the mantle; with outgassing on, less the part of the melt that froze in the
+    step. In a step without freezing or melting, melt and solid each hold their own. From the lock on, the mantle
     keeps the water it had at the lock."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
@@ -316,6 +316,7 @@ def test_the_structure_holds_the_water_of_the_mantle_through_freezing_and_remelt
     for i, phi in enumerate((0.8, 0.4, *locked)):
         last = rows[-1]
         row = last | {'Time': last['Time'] + 1.0e4, '_Phi_global_prev': last['Phi_global']}
+        row['_Phi_frozen_below'] = 1.0 if i >= 2 else -1.0
         interior.phi = x_of(phi)
         row['Phi_global'] = float(np.mean(interior.phi))
         share = row['Phi_global'] / last['Phi_global']
@@ -324,7 +325,10 @@ def test_the_structure_holds_the_water_of_the_mantle_through_freezing_and_remelt
         profile = build_volatile_profile(row, 'PALEOS:MgSiO3')
         in_melt = profile.w_liquid['PALEOS:H2O'] * row['Phi_global'] * _M_MANTLE
         in_rock = profile.w_solid['PALEOS:H2O'] * (1.0 - row['Phi_global']) * _M_MANTLE
-        held = in_melt + in_rock + melt * max(0.0, 1.0 - share)
+        froze = (
+            melt * max(0.0, 1.0 - share) if i < 2 else 0.0
+        )  # its water goes to the outgassing
+        held = in_melt + in_rock + froze
         assert held == pytest.approx(melt + rock, rel=1e-12), f'step {i}'
         if row['Phi_global'] == last['Phi_global']:
             assert in_melt == pytest.approx(melt, rel=1e-12)

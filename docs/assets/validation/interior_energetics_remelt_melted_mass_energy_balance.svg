@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[energy_balance]; command: pytest 'tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[energy_balance]' --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["Structural mass", "Cell volume", "EOS mass $\\rho(P, S_\\mathrm{end})V$"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.3, 0.3, 0.3, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 0.32999347616710256, 0.11874680633021675, 0.0047302548625891]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[energy_balance-zalmoxis]; command: pytest 'tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[energy_balance-zalmoxis]' --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["Structural mass", "Cell volume", "EOS mass $\\rho(P, S_\\mathrm{end})V$"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.3, 0.3, 0.3, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 0.3654717983621408, 0.12865322966238943, 0.009134985366911624]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1140,16 +1140,16 @@ z
    <g id="patch_4">
     <path d="M 191.649522 239.19 
 L 249.602538 239.19 
-L 249.602538 79.86915 
-L 191.649522 79.86915 
+L 249.602538 62.740216 
+L 191.649522 62.740216 
 z
 " clip-path="url(#pa323129c6f)" style="fill: #10151b"/>
    </g>
    <g id="patch_5">
     <path d="M 307.555555 239.19 
 L 365.508571 239.19 
-L 365.508571 113.368665 
-L 307.555555 113.368665 
+L 365.508571 94.62644 
+L 307.555555 94.62644 
 z
 " clip-path="url(#pa323129c6f)" style="fill: #10151b"/>
    </g>

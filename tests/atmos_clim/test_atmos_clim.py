@@ -25,6 +25,7 @@ Related documentation:
 
 from __future__ import annotations
 
+import math
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1088,3 +1089,39 @@ def test_dummy_net_flux_is_the_flux_of_the_run(surf_state):
     T = 1500.0
     want = const_sigma * (0.5 * T) ** 4 + 1361.0 * 0.7 * 0.1 - 1361.0 * 0.7 * 0.9
     assert net_flux(config, hf_row, T) == pytest.approx(want, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fixed_flux', [-1.0, 250.0])
+def test_rundummyatm_without_gas_puts_every_level_at_the_surface(fixed_flux):
+    """A planet that lost all its gas has a mean molar mass of 0: no layer lies above the
+    surface, so the observed and the XUV level are at R_int. A NaN molar mass stays visible."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config = MagicMock()
+    config.atmos_clim.dummy.gamma = 0.4
+    config.atmos_clim.dummy.height_factor = 3.0
+    config.atmos_clim.dummy.fixed_flux = fixed_flux
+    config.orbit.zenith_angle = 0.0
+    config.orbit.s0_factor = 1.0
+    config.atmos_clim.surf_greyalbedo = 0.1
+    config.atmos_clim.surf_state = 'fixed'
+    config.planet.prevent_warming = False
+    row = {
+        'boundary_layer_thickness': 0.01,  # m
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
+        'T_magma': 1200.0,  # K
+        'albedo_pl': 0.3,
+        'F_ins': 1000.0,  # W m-2
+        'atm_kg_per_mol': 0.0,  # kg mol-1
+        'gravity': 10.0,  # m s-2
+        'R_int': 6.0e6,  # m
+        'P_surf': 0.0,  # bar
+    }
+    out = RunDummyAtm({}, config, dict(row))
+    assert (out['R_obs'], out['R_xuv']) == (row['R_int'], row['R_int'])
+    assert out['g_xuv'] == row['gravity']
+    assert out['p_obs'] == 0.0 and out['F_atm'] > 0.0
+    broken = RunDummyAtm({}, config, row | {'atm_kg_per_mol': float('nan')})
+    assert math.isnan(broken['R_obs'])

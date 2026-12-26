@@ -280,7 +280,7 @@ The circles show the sum over cells.
 The test compares the reported power with this sum and the flux times area with the reported power.
 Each comparison has a relative tolerance of $10^{-9}$.
 The squares use the same rate with the structural mantle mass.
-At the first point, the cell integral gives 108.46 TW and the structural mass gives 132.35 TW.
+At the first point, the cell integral gives 109.75 TW and the structural mass gives 126.22 TW.
 This difference reflects the choice of mass, while the table below compares 2 ways to evaluate density on the same cells.
 
 **Known limit.** The ratio of the heated mass to the structural mantle mass can vary as the mantle cools.

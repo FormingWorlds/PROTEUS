@@ -96,7 +96,7 @@ listed below its table.
 | `"mors"` | `star/wrapper.py:init_star` | Stellar evolution via the mors package |
 | `none` | not applicable | No stellar evolution |
 
-- `star.mors.tracks`: selects the Spada or Baraffe evolution tracks within MORS (`star/wrapper.py:get_new_spectrum`).
+- `star.mors.tracks`: selects the Spada or Baraffe evolution tracks within MORS (`star/wrapper.py:init_star`).
 
 ## Observations (`observe.module`)
 

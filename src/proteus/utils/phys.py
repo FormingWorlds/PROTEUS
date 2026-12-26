@@ -27,6 +27,33 @@ def surface_gravity(mass: float, radius: float) -> float:
     return const_G * mass / (radius * radius)
 
 
+def absorbed_stellar_flux(F_ins, albedo_pl, orbit):
+    """Stellar flux [W m-2] that the atmosphere column absorbs, per unit area of the planet.
+
+    ``F_ins * (1 - albedo_pl) * s0_factor * cos(zenith_angle)``. The product of the last
+    2 factors is the share of the geometry: 1/4 is the mean over the whole planet (disk over
+    sphere). ``albedo_pl`` is the only reflection in this flux; light that the gas or the
+    surface reflects in the atmosphere module is not taken off.
+
+    Parameters
+    ----------
+    F_ins : float, numpy.ndarray or pandas.Series
+        Stellar flux at the planet [W m-2].
+    albedo_pl : float, numpy.ndarray or pandas.Series
+        Bond albedo of the planet, 0 to 1.
+    orbit : proteus.config._orbit.Orbit
+        Orbit options, for ``s0_factor`` (greater than 0) and ``zenith_angle``
+        [deg] (0 to below 90).
+
+    Returns
+    -------
+    float, numpy.ndarray or pandas.Series
+        Absorbed flux [W m-2].
+    """
+    cos_zenith = np.cos(orbit.zenith_angle * np.pi / 180.0)
+    return F_ins * (1.0 - albedo_pl) * orbit.s0_factor * cos_zenith
+
+
 def planck_wav(tmp: float, wav: float):
     """
     Evaluate the planck function at a given temperature and wavelength.

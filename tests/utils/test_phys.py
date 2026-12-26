@@ -1,4 +1,4 @@
-"""Unit tests for ``proteus.utils.phys.planck_wav``.
+"""Unit tests for ``proteus.utils.phys``: ``planck_wav`` and ``absorbed_stellar_flux``.
 
 Validates the Planck spectral flux density at standard astrophysical
 temperatures + wavelengths against the closed-form Stefan-Boltzmann /
@@ -12,9 +12,11 @@ Testing standards:
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import proteus.utils.phys as phys_mod
+from proteus.config._orbit import Orbit
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30), pytest.mark.physics_invariant]
 
@@ -114,3 +116,28 @@ def test_planck_wav_hemispheric_integration_multiplies_by_pi():
     # low); a misplaced cubic-vs-quartic exponent would be many orders
     # of magnitude wrong, so this 10x-wide band still discriminates.
     assert 1e12 < flx1 < 1e13
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize(
+    'zenith_angle, s0_factor, share, tol',
+    [
+        (48.19, 0.375, 0.25, 1e-5),  # planet mean, angle weighted by the starlight
+        (54.7356103172, 0.4330127019, 0.25, 1e-9),  # planet mean at arccos(1/sqrt 3)
+        (0.0, 1.0, 1.0, 1e-15),  # point below the star
+        (60.0, 1.0, 0.5, 1e-15),  # day side mean of a planet that keeps 1 face to the star
+        (89.9, 1.0, 0.00174532836590, 1e-11),  # star near the horizon
+    ],
+)
+def test_absorbed_stellar_flux_gives_the_share_of_the_geometry(
+    zenith_angle, s0_factor, share, tol
+):
+    """The absorbed flux over S (1 - A) is the share of the geometry, 1/4 for a planet mean."""
+    orbit = Orbit(zenith_angle=zenith_angle, s0_factor=s0_factor)
+    absorbed = phys_mod.absorbed_stellar_flux(1361.0, 0.3, orbit)
+    assert absorbed == pytest.approx(1361.0 * 0.7 * share, rel=tol)
+    # Rows of a run, as in the flux plots: the 2nd has half the flux and half of 1 - albedo.
+    rows = phys_mod.absorbed_stellar_flux(
+        np.array([1361.0, 680.5, 0.0]), np.array([0.3, 0.65, 0.3]), orbit
+    )
+    np.testing.assert_allclose(rows, [absorbed, absorbed / 4, 0.0], rtol=1e-14)

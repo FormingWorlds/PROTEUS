@@ -160,7 +160,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum interval at which to recalculate the stellar spectrum [yr].",
+      "description": "Interval after which the next step recalculates the stellar spectrum [yr]. A star with an evolution track also gets a new spectrum when its effective temperature changes by more than 50 K or its log10(g) by more than 0.1. An impact also triggers an update if the distance used to scale the spectrum changes.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -181,7 +181,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum interval at which to recalculate instellation flux [yr].",
+      "description": "Interval between instellation updates [yr]. A giant impact also triggers an update on the impact row.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -222,7 +222,7 @@
           "value": 0
         }
       ],
-      "description": "Proportionality constant (proportional method).",
+      "description": "Proportionality constant (proportional method): a step is the model time, or the time since the last giant impact, divided by it.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -352,7 +352,7 @@
           "value": 0
         }
       ],
-      "description": "Minimum absolute time-step size [yr]; escape and the drain cap stop at ``minimum * escape.step_dt_floor_frac``, and other caps, among them growth, evection, bolometric clamp, the final-time cap, solver retries, mushy-zone limiting, and impact landing steps, can go lower.",
+      "description": "Minimum absolute time-step size [yr] after the static and initial steps. Escape and the drain cap stop at ``minimum * escape.step_dt_floor_frac``, and other caps, among them growth, evection, bolometric clamp, the final-time cap, solver retries, mushy-zone limiting, and impact landing steps, can go lower.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -373,7 +373,7 @@
           "value": 0
         }
       ],
-      "description": "Minimum relative time-step size [dimensionless].",
+      "description": "Minimum relative time-step size [dimensionless]. The floor of a step is dtfloor = ``minimum + minimum_rel * t``, where t is the model time, or the time since the last giant impact.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -436,7 +436,7 @@
           "value": 0
         }
       ],
-      "description": "Initial time-step size [yr].",
+      "description": "Time-step size [yr] while there are at most ``window + 3`` rows, counted from the start of the run (initialisation included) or from the row of the last giant impact. This includes rows with carried fluxes. Steps in the first 2 yr of model time are 1 yr.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -671,7 +671,7 @@
           "value": 0
         }
       ],
-      "description": "Ceiling [yr] for the step that reaches a scheduled giant impact. Such a step is otherwise clamped only to the time left before the impact, which after a long quiescent phase can itself be large. With the ceiling set, a reaching step longer than ``max(impact_maximum, dtfloor)`` (dtfloor = dt.minimum + dt.minimum_rel * Time) is cut to an equal fraction of the time left; later steps are evaluated again, and the step that lands is no longer than ``max(impact_maximum, dtfloor)``. Set to 0 (default) to disable. Independent of this setting, the step that lands on an impact can be shorter than dtfloor, a step ending at most 1e-3 yr short of an impact is extended onto it (unless the step already reaches stop.time.maximum), and an impact is applied at the end of the first step that reaches its time. Impacts each less than 1e-3 yr after the one before form a chain that the step aims at the last of, so an impact in a chain can be applied later than its time by up to the chain span; a chain spanning 1e-3 yr or more is logged as a warning.",
+      "description": "Ceiling [yr] for the step that reaches a scheduled giant impact. Such a step is otherwise clamped only to the time left before the impact, which after a long quiescent phase can itself be large. With the ceiling set, a reaching step longer than ``max(impact_maximum, dtfloor)`` (see ``minimum_rel``) is cut to an equal fraction of the time left; later steps are evaluated again, and the step that lands is no longer than ``max(impact_maximum, dtfloor)``. Set to 0 (default) to disable. Independent of this setting, the step that lands on an impact can be shorter than dtfloor, a step ending at most 1e-3 yr short of an impact is extended onto it (unless the step already reaches stop.time.maximum), and an impact is applied at the end of the first step that reaches its time. Impacts each less than 1e-3 yr after the one before form a chain that the step aims at the last of, so an impact in a chain can be applied later than its time by up to the chain span; a chain spanning 1e-3 yr or more is logged as a warning.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -692,7 +692,7 @@
           "value": 0
         }
       ],
-      "description": "Cap on the dt growth ratio between consecutive steps [dimensionless]. Bounds dtswitch / dtprev, preventing large jumps that can wedge the interior solver; 0 (default) disables the cap. After a step that landed on a giant impact, dtprev is the larger of that step and ``min(dtfloor, last step that did not land on an impact)``, or dtfloor when there is no such step.",
+      "description": "Cap on the dt growth ratio between consecutive steps [dimensionless]. Bounds dtswitch / dtprev, preventing large jumps that can wedge the interior solver; 0 (default) disables the cap. The step that lands on a giant impact does not count as dtprev.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -713,7 +713,7 @@
           "value": 0
         }
       ],
-      "description": "Largest relative change of the Fe-metal activity (``a_fe_max_mantle``, melt-redox tracker) allowed between two consecutive steps [dimensionless]. The next step is capped at ``dt_prev * afe_max_rel_change / |Δa_Fe / a_Fe|``, the change of the last step extrapolated at its own rate, and not below ``minimum + minimum_rel * Time``. Applies only while both of the last two steps tested a cell (``a_fe_max_mantle > 0``), i.e. under ``planet.fO2_source = \"from_mantle_redox\"`` with ``planet.interior_chem.metal_saturation = true``. Default 0.03; 0 disables the cap.",
+      "description": "Largest relative change of the Fe-metal activity (``a_fe_max_mantle``, melt-redox tracker) allowed between two consecutive steps [dimensionless]. The next step is capped at ``dt_prev * afe_max_rel_change / |Δa_Fe / a_Fe|``, the change of the last step extrapolated at its own rate, and not below dtfloor (see ``minimum_rel``). Applies only while both of the last two steps tested a cell (``a_fe_max_mantle > 0``), i.e. under ``planet.fO2_source = \"from_mantle_redox\"`` with ``planet.interior_chem.metal_saturation = true``. Default 0.03; 0 disables the cap.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -975,7 +975,7 @@
           "value": 1000000.0
         }
       ],
-      "description": "Model will terminate when surface pressure is less than this value [bar].",
+      "description": "Model will terminate when surface pressure is at or below this value [bar]. It does not stop before params.stop.time.minimum. For a low value, the element mass threshold falls below outgas.mass_thresh, so that escape can reach the pressure ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1367,7 +1367,7 @@
       "default": "4.567",
       "choices": null,
       "bounds": null,
-      "description": "Observed estimated age of the star [Gyr].",
+      "description": "Observed estimated age of the star [Gyr]. The star has the spectrum of spectrum_source or star_path at this age.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1383,7 +1383,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).",
+      "description": "Name of the star, to find its spectrum. See [stellar spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1486,8 +1486,17 @@
       "accepts_none": false,
       "default": "0.0",
       "choices": null,
-      "bounds": null,
-      "description": "Stellar metallicity [Fe/H] to be used for PHOENIX synthetic spectra, if spectrum_source is 'phoenix'.",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -4.0
+        },
+        {
+          "op": "<=",
+          "value": 1.0
+        }
+      ],
+      "description": "Stellar metallicity [Fe/H] of the PHOENIX spectra, -4.0 to +1.0, rounded to the nearest grid point. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1502,8 +1511,17 @@
       "accepts_none": false,
       "default": "0.0",
       "choices": null,
-      "bounds": null,
-      "description": "Alpha-element enhancement [alpha/Fe] to be used for PHOENIX synthetic spectra, if spectrum_source is 'phoenix'.",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -0.2
+        },
+        {
+          "op": "<=",
+          "value": 1.2
+        }
+      ],
+      "description": "Alpha-element enhancement [alpha/M] of the PHOENIX spectra, -0.2 to +1.2, rounded and used like phoenix_FeH. A value other than 0 becomes 0 at all ages when PHOENIX has no such files for the metallicity or for a temperature of the star, see [PHOENIX synthetic spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#phoenix-synthetic-spectra).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1545,7 +1563,7 @@
           "value": 0
         }
       ],
-      "description": "Surface gravity [cgs]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
+      "description": "Surface gravity, log10(g [cm s-2]). If 'none', it is calculated from the mass and the radius, if spectrum_source is 'phoenix'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1566,7 +1584,7 @@
           "value": 0
         }
       ],
-      "description": "Effective temperature [K]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
+      "description": "Effective temperature [K]. If 'none', it is calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1788,7 +1806,7 @@
           "value": 90
         }
       ],
-      "description": "Characteristic angle of incoming stellar radiation, relative to the zenith [deg].",
+      "description": "Characteristic angle of incoming stellar radiation, relative to the zenith [deg]. The absorbed flux scales with its cosine, so set it together with s0_factor.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1809,7 +1827,7 @@
           "value": 0
         }
       ],
-      "description": "Scale factor applies to incoming stellar radiation to represent planetary rotation.",
+      "description": "Scale factor for the incoming stellar radiation. s0_factor * cos(zenith_angle) is the share of the stellar flux that the column receives: 1/4 for the mean of the whole planet, as with the defaults.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3750,7 +3768,7 @@
         "ic_chemistry"
       ],
       "bounds": null,
-      "description": "How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing call sets the O budget.",
+      "description": "How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' that O, solved at the state of O_seed_at for the mantle of the first output row, is the O budget.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4278,7 +4296,7 @@
         "from_mantle_redox"
       ],
       "bounds": null,
-      "description": "How the chemistry solver treats atmospheric fO2. 'user_constant': fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget' (default): the free O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed IW offset. With ``O_mode = 'ic_chemistry'`` the first outgassing call solves at ``outgas.fO2_shift_IW`` and its free O [kg] is the budget from then on (``O_kg_seed``); the fO2 then follows that budget less the escaped O. With atmodeller, escape can take the O budget below ``outgas.mass_thresh``; O then stays a trace mass constraint while H, C, N or S is above ``outgas.mass_thresh``, and the run stops with status 19 when the O the solve sees is at or below min(mass_thresh, 1e6 kg). The fall rate of fO2 and the steps without a solve are in [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. (2024)[^cite-schaefer2024]; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator).",
+      "description": "How the chemistry solver treats atmospheric fO2. 'user_constant': fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget' (default): the free O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed IW offset. With ``O_mode = 'ic_chemistry'`` the start solves for the free O [kg] at ``outgas.fO2_shift_IW``, at the state that ``planet.elements.O_seed_at`` names. This O is the budget of the first output row and from then on (``O_kg_seed``); the fO2 follows that budget less the escaped O, also in the first output row. With atmodeller, escape can take the O budget below ``outgas.mass_thresh``; O then stays a trace mass constraint while H, C, N or S is above ``outgas.mass_thresh``, and the run stops with status 19 when the O the solve sees is at or below min(mass_thresh, 1e6 kg). The fall rate of fO2 and the steps without a solve are in [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. (2024)[^cite-schaefer2024]; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4565,7 +4583,7 @@
       "default": "\"PALEOS:MgSiO3\"",
       "choices": null,
       "bounds": null,
-      "description": "EOS for the mantle layer. Format: \"<source>:<material>\". Tabulated: \"PALEOS:MgSiO3\" (default), \"PALEOS-2phase:MgSiO3\", \"Seager2007:MgSiO3\", \"WolfBower2018:MgSiO3\". Analytic: \"Analytic:MgSiO3\", \"Analytic:MgFeSiO3\", etc.",
+      "description": "EOS for the mantle layer. Format: \"<source>:<material>\". Tabulated: \"PALEOS:MgSiO3\" (default), \"PALEOS-2phase:MgSiO3\", \"Seager2007:MgSiO3\", \"WolfBower2018:MgSiO3\". Analytic: \"Analytic:MgSiO3\", \"Analytic:MgFeSiO3\", etc. With module = \"zalmoxis\" and dry_mantle = false it must be 1 component of MgSiO3: PROTEUS dissolves the volatiles in no other silicate, and a mixture keeps its own fractions, so the structure would not hold the volatiles.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 1,
@@ -4581,7 +4599,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "EOS for the ice/water layer (3-layer model). 'none' for 2-layer model (core + mantle only). Tabulated: \"PALEOS:H2O\", \"Seager2007:H2O\". Analytic: \"Analytic:H2O\".",
+      "description": "Must be 'none': PROTEUS has no model for an ice or water layer. A run normally starts with a molten planet, and the energetics and the outgassing would treat the ice as rock.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
@@ -4647,7 +4665,7 @@
           "value": 1
         }
       ],
-      "description": "Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers.",
+      "description": "Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where a value above 0 loads but changes nothing: the mantle is always the rest of the interior mass above the core (core_frac).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,
@@ -4864,7 +4882,7 @@
           "value": 1
         }
       ],
-      "description": "Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount.",
+      "description": "Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount. H2 does not count with outgas.module = 'calliope' and dry_mantle = true, where the structure does not depend on it.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 2,
@@ -5005,7 +5023,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to.",
+      "description": "Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. A wet mantle needs a mantle_eos of 1 component, MgSiO3.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 6,
@@ -5288,7 +5306,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Melting curve name in FWL_DATA. Required for the SPIDER structure module and for any run without a PALEOS table set; not read with module = 'zalmoxis' and a single PALEOS mantle EOS. With module = 'dummy' and a PALEOS mantle EOS, Aragog requires it but the solve uses the PALEOS set.",
+      "description": "Melting curve name in FWL_DATA. Required for the SPIDER structure module and for any run without a PALEOS table set; not read with module = 'zalmoxis' and a single PALEOS mantle EOS. With module = 'dummy' and a PALEOS mantle EOS, Aragog requires it but the solve uses the PALEOS set. A run stops with MeltingCurveRangeError when the mantle reaches a pressure outside the valid range of the set (Reference, Melting curves).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6482,7 +6500,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Limit the coupling time step by the top-cell radiative drain time tau_drain (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum) and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where tau_drain is finite and the step does not exceed tau_drain (staying active when the escape step floor or an impact-landing snap-forward places the step above tau_drain); planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active. Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) and replaces the step-start heat capacity cp_eff with the chord heat capacity cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow and S_top > S_trial), bounding the linearized unresupplied top-cell drop under the step's linearization dS = q / T_top with q = cp_chord * dT_allow. A lookahead trial that reaches or spans the flat part of the PALEOS solid table (T held at T_sol from the last node below S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice states, and no step of the coupled runs exceeded dT_allow. On an energy basis (integral of T dS = q at constant P_top) the drop also exceeds dT_allow in the liquid, because the exact entropy step is larger than q / T_top: the PALEOS slice scans give at most 1.106 dT_allow at top_cell_dt_rel_dT = 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110 and 1.211 at 1.05. Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top). See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.",
+      "description": "Limit the coupling time step by the top-cell radiative drain time tau_drain (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum) and leave the rise of hf_row['T_magma'] unlimited by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where tau_drain is finite and the step does not exceed tau_drain (staying active when the escape step floor or an impact-landing snap-forward places the step above tau_drain); planet.prevent_warming still clamps T_magma, Phi_global, and F_int when active. Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) and replaces the step-start heat capacity cp_eff with the chord heat capacity cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow and S_top > S_trial), bounding the linearized unresupplied top-cell drop under the step's linearization dS = q / T_top with q = cp_chord * dT_allow. A lookahead trial that reaches or spans the flat part of the PALEOS solid table (T held at T_sol from the last node below S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice states, and no step of the coupled runs exceeded dT_allow. On an energy basis (integral of T dS = q at constant P_top) the drop also exceeds dT_allow in the liquid, because the exact entropy step is larger than q / T_top: the PALEOS slice scans give at most 1.106 dT_allow at top_cell_dt_rel_dT = 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110 and 1.211 at 1.05. Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top). See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -7671,7 +7689,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable the ultra-thin boundary layer parameterisation.",
+      "description": "Take the drop over the ultra-thin boundary layer inside the interior model: T_interior = T_surf + param_utbl_const * T_surf^3, in Aragog only with surface_bc_mode = 'grey_body'. Incompatible with atmos_clim.surface_d = 'convection' in both.",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 0,
@@ -7692,7 +7710,7 @@
           "value": 0
         }
       ],
-      "description": "Ultra-thin boundary layer scaling constant [K-1].",
+      "description": "Coefficient of T_surf^3 [K] in the drop over the ultra-thin boundary layer [K-2].",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 1,
@@ -7711,7 +7729,7 @@
         "grey_body"
       ],
       "bounds": null,
-      "description": "Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. Incompatible with interior_energetics.aragog.top_cell_dt_limit = true.",
+      "description": "Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d = 'convection'.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 6,
@@ -7789,8 +7807,17 @@
       "accepts_none": false,
       "default": "2.0",
       "choices": null,
-      "bounds": null,
-      "description": "log10 viscosity of molten silicate [Pa s]. Matches SPIDER -melt_log10visc (2.0 = 1e2 Pa s).",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -6
+        },
+        {
+          "op": "<=",
+          "value": 30
+        }
+      ],
+      "description": "log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 0,
@@ -8182,7 +8209,7 @@
           "value": 0.0
         }
       ],
-      "description": "Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it as absent. Escape sets a non-noble element whose reachable mass is below it to its unreachable mass; noble gases are exempt. The steps on which this escape floor is off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes). CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.",
+      "description": "Minimum threshold for element mass [kg]. atmodeller leaves H, C, N or S at or below it out of its solve and books them in the melt. Escape sets a non-noble element whose reachable mass is below it to its unreachable mass; noble gases are exempt. A run with a low params.stop.escape.p_stop uses a lower threshold for a thin atmosphere ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)). The steps on which this escape floor is off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes). CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8895,6 +8922,26 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.calliope.solubility_H2",
+      "toml_section": "outgas.calliope",
+      "class": "Calliope",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"none\"",
+      "choices": [
+        "none",
+        "basalt_chaudhari25",
+        "basalt_gilmore26"
+      ],
+      "bounds": null,
+      "description": "Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25' rests on basalt melt at about 1673 K and does not change with temperature. 'basalt_gilmore26' combines basalt data with simulations of H2 in MgSiO3 melt from 2 to 10 GPa; hotter melt dissolves more. In a CALLIOPE run a law needs CALLIOPE 26.12.23 or newer, solubility = true and include_H2 = true, and is refused with outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.",
+      "doc_source": "attributes",
+      "group_order": 1,
+      "group_position": 1,
+      "group": "Solver",
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.calliope.nguess",
       "toml_section": "outgas.calliope",
       "class": "Calliope",
@@ -8911,7 +8958,7 @@
       "description": "Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 1,
+      "group_position": 2,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -8932,7 +8979,7 @@
       "description": "Limit on function evaluations per root search with fsolve.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -8957,7 +9004,7 @@
       "description": "Upper bound [bar] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -10936,10 +10983,35 @@
       "default": "0.01",
       "choices": null,
       "bounds": null,
-      "description": "Conductive skin thickness [m], or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'saturation' needs `surf_state='skin'`; while the layers are negligible the surface is fixed (T_surf = T_magma).",
+      "description": "Conductive skin thickness [m], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity `interior_energetics.melt_log10visc` and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible.",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 1,
+      "group": "Surface boundary condition",
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_clim.surface_convection_coefficient",
+      "toml_section": "atmos_clim",
+      "class": "AtmosClim",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.089",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0.05
+        },
+        {
+          "op": "<=",
+          "value": 0.2
+        }
+      ],
+      "description": "Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015].",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 3,
       "group": "Surface boundary condition",
       "group_qualifier": null
     },
@@ -12894,7 +12966,7 @@
           "value": 1.0
         }
       ],
-      "description": "Largest share of the escapable reservoir a single step may remove. The bulk rate is sized without reference to how much mass remains, so over a long step it can ask for many times the reservoir. The default guards reduced compositions rather than limiting the grid. Measured on production cases, every one at IW-5 asks for more than it at some step and the worst for eighty times the reservoir, while cases from IW-1 to IW+5 stay under a thousandth of it and never meet the cap at all. A larger value lets one step take more of what is left, so a reduced case draws its reservoir down in fewer and coarser steps. The cap keeps binding at every setting in this range, because an unchanged rate settles at ``max_frac / (1 - max_frac)``, which is above the cap for every value it accepts.",
+      "description": "Largest share of the escapable reservoir a single step may remove. The bulk rate is sized without reference to how much mass remains, so over a long step it can ask for many times the reservoir. The share is of the whole escaping reservoir, so a light element that leaves alone can go completely in one step. The default guards reduced compositions rather than limiting the grid. Measured on production cases, every one at IW-5 asks for more than it at some step and the worst for eighty times the reservoir, while cases from IW-1 to IW+5 stay under a thousandth of it and never meet the cap at all. A larger value lets one step take more of what is left, so a reduced case draws its reservoir down in fewer and coarser steps. Each step with escape also limits the next one to the time in which its rate removes this share of the mass left, down to the floor that ``step_dt_floor_frac`` sets. The first step with escape, or one on which the rate jumps, can still ask for more; the cap holds that excess back.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -12919,7 +12991,7 @@
           "value": 1.0
         }
       ],
-      "description": "How far below ``params.dt.minimum`` a capped step may shorten the next one. The floor otherwise overrides the shortened step on 94 % of the steps the cap binds on, leaving the reduction inert where it is needed.",
+      "description": "How far below ``params.dt.minimum`` escape may shorten a step. Where the rate asks for a step below this floor, the cap holds the loss back and it takes longer than the rate gives.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -13744,7 +13816,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Spectrum that continues the run's stellar spectrum past its end for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.",
+      "description": "Spectrum that continues the star's own spectrum past its end (2.5 um for PHOENIX, 5.5 um for most MUSCLES stars) for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14196,9 +14268,12 @@
         "atmos_clim.surface_k"
       ],
       "touches": [
-        "surf_state"
+        "dummy.fixed_flux",
+        "module",
+        "surf_state",
+        "surface_k"
       ],
-      "doc": "surface_d and surface_k are each a positive number, or both 'saturation'."
+      "doc": "surface_d and surface_k are each a positive number, or both 'saturation'; surface_d can also be 'convection'."
     },
     {
       "validator": "warn_if_dummy",
@@ -14348,6 +14423,33 @@
       "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
     },
     {
+      "validator": "convection_skin_needs_a_matching_interior",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim.surface_d",
+        "interior_energetics.const_properties",
+        "interior_energetics.module",
+        "interior_energetics.param_utbl",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "doc": "With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.surface_bc_mode = 'grey_body', which ignores the flux through the layer, interior_energetics.param_utbl, a second model of the same temperature drop, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."
+    },
+    {
+      "validator": "convection_skin_warns_about_a_stiff_melt",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim.surface_d",
+        "interior_energetics.melt_log10visc"
+      ],
+      "doc": "With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt."
+    },
+    {
       "validator": "dummy_struct_mantle_eos",
       "module": "_config.py",
       "attached_to": [
@@ -14368,6 +14470,19 @@
         "interior_struct"
       ],
       "doc": "Require a PALEOS or temperature-dependent energetics key for SPIDER or Aragog."
+    },
+    {
+      "validator": "h2_law_warnings",
+      "module": "_config.py",
+      "attached_to": [
+        "outgas"
+      ],
+      "touches": [
+        "interior_struct",
+        "outgas.calliope.solubility_H2",
+        "outgas.module"
+      ],
+      "doc": "Warnings only: where an H2 law of CALLIOPE has no effect, and where its H2 has no volume."
     },
     {
       "validator": "instmethod_dummy",
@@ -14430,6 +14545,7 @@
         "interior_energetics.module",
         "interior_struct.module",
         "interior_struct.zalmoxis.dry_mantle",
+        "outgas.calliope.solubility_H2",
         "outgas.module",
         "outgas.vapourise",
         "params.stop.solid.freeze_volatiles"
@@ -14947,6 +15063,17 @@
       "doc": "outgas.lid_seal.delta_open [m]: None, or a thickness in (0, delta_close]."
     },
     {
+      "validator": "_h2_law_acts",
+      "module": "_outgas.py",
+      "attached_to": [
+        "outgas.calliope"
+      ],
+      "touches": [
+        "module"
+      ],
+      "doc": "Refuse an H2 law that cannot act in a CALLIOPE run: no solubility or no H2 in the gas."
+    },
+    {
       "validator": "_phi_open",
       "module": "_outgas.py",
       "attached_to": [
@@ -15042,12 +15169,10 @@
         "interior_struct.zalmoxis"
       ],
       "touches": [
-        "core_frac",
-        "core_frac_mode",
         "module",
         "zalmoxis.core_eos",
+        "zalmoxis.dry_mantle",
         "zalmoxis.global_miscibility",
-        "zalmoxis.ice_layer_eos",
         "zalmoxis.mantle_eos",
         "zalmoxis.mantle_mass_fraction",
         "zalmoxis.mushy_zone_factor"

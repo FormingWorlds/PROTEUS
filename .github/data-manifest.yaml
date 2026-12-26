@@ -18,9 +18,11 @@ datasets:
     bands: ["64", "2048"]
   stellar_spectra:
     folders: ["solar", "muscles"]
-  # PHOENIX grid for input/all_options.toml; the setup step keeps only this Teff [K] / log g window.
+  # PHOENIX grid of solar composition; the setup step keeps only this Teff [K] / log g window, which
+  # holds at each age the stars of input/all_options.toml, tests/star/test_slow_star_light.py,
+  # tests/atmos_clim/test_slow_star_colour_reflection.py and test_integration_mors_zephyrus.py.
   stellar_spectra_phoenix:
-    window: Teff5000-6600_logg4.0-5.0
+    window: Teff3000-6600_logg3.5-5.5
 
   # ARAGOG lookup tables (~50 MB compressed).
   interior_lookuptables:
@@ -31,9 +33,10 @@ datasets:
   melting_curves:
     version: 2025-01
 
-  # Stellar evolution tracks used by MORS.
+  # Stellar evolution tracks used by MORS, fetched by the full-data step. The slow test
+  # tests/star/test_slow_star_light.py reads the Baraffe set (2.8 MB).
   mors_evolution_tracks:
-    family: Spada
+    families: ["Spada", "Baraffe"]
 
   # DACE / Zeng-2019 reference catalogs for the cpl_population plots.
   exoplanet_archive:

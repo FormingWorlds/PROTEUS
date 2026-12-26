@@ -414,7 +414,7 @@ def _write_sflux(outdir, years):
     data = outdir / 'data'
     data.mkdir(parents=True, exist_ok=True)
     for y in years:
-        (data / ('%d.sflux' % y)).write_text('# WL(nm) Flux\n')
+        (data / f'{y}.sflux').write_text('# WL(nm) Flux\n')
 
 
 def _write_starfile_snapshot(outdir, time, starfile):
@@ -449,6 +449,13 @@ def test_snapshot_star_file_falls_back_to_the_newest_earlier_spectrum(tmp_path):
 
     assert snapshot_star_file(str(tmp_path), 900.0).endswith(os.sep + '100.sflux')
     assert snapshot_star_file(str(tmp_path), 50.0).endswith(os.sep + '100.sflux')
+    # Files of a run that an older code began: a name with 3 decimals comes with each new spectrum
+    _write_sflux(tmp_path, ['900p200', '900p700', '1000p000'])
+    names = [
+        os.path.basename(snapshot_star_file(str(tmp_path), time))
+        for time in (900.1, 900.2, 900.5, 900.7, 1000.0)
+    ]
+    assert names == ['100.sflux', *['900p200.sflux'] * 2, '900p700.sflux', '1000p000.sflux']
     with pytest.raises(FileNotFoundError, match='No stellar spectrum'):
         snapshot_star_file(str(tmp_path / 'elsewhere'), 900.0)
     (tmp_path / 'modern_only').mkdir()

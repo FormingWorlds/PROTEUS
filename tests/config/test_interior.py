@@ -9,6 +9,8 @@ See docs/How-to/testing.md for the test standards.
 
 from __future__ import annotations
 
+import math
+
 import attrs
 import pytest
 
@@ -117,5 +119,35 @@ def test_mixing_length_and_core_boundary_reject_unknown_values():
         if value not in choices:
             with pytest.raises(ValueError, match='core_bc'):
                 Aragog(core_bc=value)
+
+    check()
+
+
+def test_melt_log10visc_accepts_exactly_the_finite_numbers_from_minus_6_to_30():
+    """Property: a number is accepted if and only if it is finite and in [-6, 30], and it is
+    stored as given; a bool, a string, None and NaN are refused."""
+    from proteus.config._interior import Interior
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    numbers = st.integers() | st.integers(-6, 30) | st.floats() | st.floats(-6.0, 30.0)
+
+    @hypothesis.settings(max_examples=300, deadline=None)
+    @hypothesis.given(value=numbers | st.none() | st.booleans() | st.text(max_size=5))
+    @hypothesis.example(-6.0)
+    @hypothesis.example(math.nextafter(-6.0, -7.0))
+    @hypothesis.example(30)
+    @hypothesis.example(math.nextafter(30.0, 31.0))
+    @hypothesis.example(True)
+    @hypothesis.example('2.0')
+    def check(value):
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if number and -6 <= value <= 30:
+            stored = Interior(melt_log10visc=value).melt_log10visc
+            assert stored == value and type(stored) is type(value)
+            assert 0.0 < 10.0**stored < float('inf')
+        else:
+            with pytest.raises((TypeError, ValueError), match='melt_log10visc'):
+                Interior(melt_log10visc=value)
 
     check()

@@ -605,11 +605,11 @@ def test_orphans_detected_at_top_level_in_toml_file(tmp_path):
 
 
 def test_orphans_proteus_init_raises_on_dirty_config(tmp_path):
-    """The runner names the unknown key and writes status 20 before refusing.
+    """The runner names the unknown key and touches no output folder.
 
     The dummy.toml is used as the valid base; one orphan key is injected into
-    the [planet] section. Proteus resolves the output directory from the config,
-    writes the status file, and then raises before completing initialisation.
+    the [planet] section. A command that reads a run builds the runner too, so
+    the status is left to `proteus start` (`proteus.proteus.failed_load_status`).
     The key has to appear in the exception itself: at this point in startup no
     log handler is attached, so anything reported only through the logger is
     lost and the user is left with a run that stopped for no stated reason.
@@ -628,7 +628,7 @@ def test_orphans_proteus_init_raises_on_dirty_config(tmp_path):
         raw = tomllib.load(f)
     raw['planet']['TYPO_FIELD'] = 'bad_value'
 
-    # Point the output path to a known location so we can inspect the status file.
+    # Point the output path to a known location so we can inspect it.
     out_path = str(tmp_path / 'run_output')
     raw['params']['out']['path'] = out_path
 
@@ -642,13 +642,7 @@ def test_orphans_proteus_init_raises_on_dirty_config(tmp_path):
     # The offending key is carried by the exception, not only by a log line.
     assert 'planet.TYPO_FIELD' in str(excinfo.value)
 
-    # Status file must exist (this checks for regression where file isn't written)
-    status_file = tmp_path / 'run_output' / 'status'
-    assert status_file.exists(), 'Status file must be written before the raise'
-
-    # Status file must be code 20
-    content = status_file.read_text()
-    assert content.startswith('20'), f'Expected status 20, got: {content!r}'
+    assert not (tmp_path / 'run_output').exists()
 
 
 def test_orphans_proteus_init_names_the_unknown_key_before_a_bad_value(tmp_path):
@@ -658,12 +652,6 @@ def test_orphans_proteus_init_names_the_unknown_key_before_a_bad_value(tmp_path)
     first sends the user after a symptom. Dropping the value complaint is no
     better: it can name a missing package or an unreadable path that the key
     alone does not explain, so both belong in the message with the key first.
-
-    A file that fails to structure has no status file written for it, unlike a
-    file whose only fault is the key. The output directory is named inside the
-    configuration, so a file that cannot be structured has nowhere to record
-    anything; the message is the whole of the report. That limit is pinned here
-    so it stays a deliberate one.
     """
     import tomllib
 
@@ -690,12 +678,6 @@ def test_orphans_proteus_init_names_the_unknown_key_before_a_bad_value(tmp_path)
     assert 'must be > 0' in message
     assert message.index('planet.mass_total') < message.index('must be > 0')
 
-    # Nothing was recorded on disk: structuring failed before the output
-    # directory could be resolved, so the refusal lives only in the message.
-    # The sibling test above, where the key is the only fault, does get a
-    # status file, and that contrast is the point.
-    assert not (tmp_path / 'run_output' / 'status').exists()
-
     # Edge case: with the unknown key removed the negative mass is still the
     # only thing reported, so the key does not crowd out an unrelated failure
     # and does not attach itself to a file that has none.
@@ -712,7 +694,7 @@ def test_orphans_proteus_init_names_the_unknown_key_before_a_bad_value(tmp_path)
 
 
 def test_orphans_proteus_init_refuses_a_section_written_as_an_array_of_tables(tmp_path):
-    """The runner refuses ``[[planet]]`` and records it, like any other refusal.
+    """The runner refuses ``[[planet]]``, like an unknown key.
 
     The runner checks the raw file itself rather than letting the strict loader
     do it, so the loader being correct says nothing about this path, which is
@@ -740,12 +722,6 @@ def test_orphans_proteus_init_refuses_a_section_written_as_an_array_of_tables(tm
         Proteus(config_path=array)
     assert 'planet' in str(excinfo.value)
     assert 'Misdeclared' in str(excinfo.value)
-
-    # Recorded on disk as well, so a run stopped this way is distinguishable
-    # from one that died without reaching the check.
-    status_file = tmp_path / 'run_output' / 'status'
-    assert status_file.exists(), 'Status file must be written before the raise'
-    assert status_file.read_text().strip().startswith('20')
 
     # Discriminator: the same file as a plain table is accepted and carries the
     # value, so the refusal is caused by the brackets rather than by this

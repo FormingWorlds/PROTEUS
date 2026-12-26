@@ -1280,16 +1280,21 @@ info "Environment variables configured"
 CURRENT_PHASE=4
 phase 4 "SOCRATES"
 
-socrates_compiled=false
-if [ -n "${RAD_DIR:-}" ] && [ -d "${RAD_DIR}" ]; then
-    if [ -f "${RAD_DIR}/bin/radlib.a" ]; then
-        socrates_compiled=true
-    fi
-fi
+# A build named by RAD_DIR, else the one in the socrates folder that an earlier run made
+socrates_rebuilt=false
+for soc in "${RAD_DIR:-}" "$SCRIPT_DIR/socrates"; do
+    [ -n "$soc" ] && [ -f "$soc/bin/radlib.a" ] && break
+done
 
-if [ "$socrates_compiled" = "true" ]; then
-    info "SOCRATES already installed at $RAD_DIR"
-    set_install_var RAD_DIR "$RAD_DIR"
+if [ -f "$soc/bin/radlib.a" ]; then
+    if [ -n "${RAD_DIR:-}" ] && [ "$RAD_DIR" != "$soc" ]; then
+        warn "No bin/radlib.a in RAD_DIR=$RAD_DIR. Using $soc instead."
+    fi
+    # Julia resolves '..' by name, not through a link
+    case "$soc" in /*) ;; *) soc="$PWD/$soc" ;; esac
+    case "$soc/" in */../*) soc=$(cd -P "$soc" && pwd -P) ;; esac
+    info "SOCRATES already installed at $soc"
+    set_install_var RAD_DIR "$soc"
 else
     # On HPC clusters conda's netcdf can shadow the system one, so the Fortran linker
     # does not see the conda lib/ during the build; Python keeps the conda env.
@@ -1311,6 +1316,7 @@ else
     # Verify compilation succeeded (radlib.a is the primary build artifact)
     if [ -d "$SCRIPT_DIR/socrates" ] && [ -f "$SCRIPT_DIR/socrates/bin/radlib.a" ]; then
         set_install_var RAD_DIR "$SCRIPT_DIR/socrates"
+        socrates_rebuilt=true
         info "SOCRATES installed, RAD_DIR=$RAD_DIR"
     else
         die "SOCRATES compilation failed: socrates/bin/radlib.a was not built."
@@ -1327,6 +1333,21 @@ if [ -d "$SCRIPT_DIR/AGNI" ] && julia_manifest_of "$SCRIPT_DIR/AGNI" >/dev/null;
     info "AGNI already installed at $SCRIPT_DIR/AGNI"
     note_agni_julia_version "$SCRIPT_DIR/AGNI"
     instantiate_julia_project "$SCRIPT_DIR/AGNI"
+    # AGNI builds its wrappers into SOCRATES; a new build, or a failed AGNI build, leaves none
+    if [ "$socrates_rebuilt" = true ] || [ ! -f "$RAD_DIR/julia/lib/libSOCRATES_C.so" ]; then
+        if ! run_logged --takes "a few minutes" "Building AGNI on SOCRATES" \
+            env LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --startup-file=no --project="$SCRIPT_DIR/AGNI" \
+            "$SCRIPT_DIR/AGNI/deps/build.jl" nodata; then
+            if [ "$socrates_rebuilt" = true ]; then
+                die "Could not build AGNI on SOCRATES (deps/build.jl in $SCRIPT_DIR/AGNI); see the error above"
+            fi
+            printf -v agni_retry 'RAD_DIR=%q LD_LIBRARY_PATH="" %q --startup-file=no --project=%q %q nodata' \
+                "$RAD_DIR" "$PYTHON_JULIAPKG_EXE" "$SCRIPT_DIR/AGNI" "$SCRIPT_DIR/AGNI/deps/build.jl"
+            warn "Could not build the AGNI wrapper in $RAD_DIR. AGNI needs this wrapper to run. To repeat the step:"
+            warn "  $agni_retry"
+            FAILED_MODULES="${FAILED_MODULES:-}${FAILED_MODULES:+; }AGNI wrapper ($agni_retry)"
+        fi
+    fi
 else
     run_logged --takes "several minutes" "Installing AGNI and its Julia packages" \
         bash tools/get_agni.sh 0 \

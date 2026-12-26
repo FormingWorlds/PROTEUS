@@ -12,7 +12,7 @@ Invariants tested:
   - _resolve_element: unknown mode raises ValueError
   - construct_guess: returns None at Time < 1 (IC phase)
   - construct_guess: zeros guess for depleted elements
-  - flag_included_volatiles: O2 is always included
+  - flag_included_volatiles: O2 is always included; element budgets decide, not the last pressures
   - calc_surface_pressures: the result does not depend on the caller's RNG state
   - calc_surface_pressures: the caller's RNG stream is restored, also when CALLIOPE raises
   - calc_surface_pressures: the from_O_budget path gets the seed and leaves the global RNG alone
@@ -28,6 +28,7 @@ from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pandas as pd
 import pytest
 
 # calliope is an optional dependency; skip if not installed
@@ -36,17 +37,23 @@ pytest.importorskip('calliope')
 from proteus.outgas.calliope import (
     RANDOM_SEED,
     _resolve_element,
+    absent_elements,
     calc_surface_pressures,
+    calc_target_masses,
     construct_guess,
     construct_options,
     flag_included_volatiles,
+    warn_h2_miscible,
 )
+from proteus.outgas.common import RETURN_FACTOR
+from proteus.outgas.wrapper import run_outgassing
 from proteus.utils.constants import (
     element_list,
     noble_gases,
     noble_solar_mass_ratio,
     vol_list,
 )
+from proteus.utils.coupler import ZeroHelpfileRow
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _HF_ROW,
     _cold_start_config,
@@ -137,7 +144,7 @@ def test_construct_guess_returns_none_at_time_zero():
     """
     hf_row = {'Time': 0.0}
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert result is None
     assert hf_row['Time'] == pytest.approx(0.0, abs=1e-12)  # hf_row untouched
 
@@ -154,7 +161,7 @@ def test_construct_guess_uses_previous_pressures():
         hf_row[f'{s}_bar'] = 10.0
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
 
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert result is not None
     assert isinstance(result, dict)
     # All volatiles should have the previous pressure
@@ -178,7 +185,7 @@ def test_construct_guess_zeros_depleted_element():
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
     target['H'] = 0.1  # below mass_thresh=1.0
 
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert result is not None
     # H-bearing volatiles must have zero guess
     for s in ('H2O', 'H2', 'H2S', 'NH3', 'CH4'):
@@ -206,33 +213,37 @@ def test_flag_included_volatiles_o2_always_included():
         if s != 'O2':
             setattr(config.outgas.calliope, f'include_{s}', False)
 
-    result = flag_included_volatiles(guess=None, config=config)
+    result = flag_included_volatiles(None, set(), config)
     assert result['O2'] is True
     # Other volatiles should be excluded
     assert result['H2O'] is False
 
 
-def test_flag_included_volatiles_zero_pressure_excludes():
-    """A volatile with zero guess pressure is excluded even if the
-    config says to include it.
-
-    Edge case: the element backing a volatile has been fully escaped,
-    so the guess is zero.
-    """
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('empty', 'left_out'),
+    [
+        (None, []),
+        ('H', ['H2O', 'H2', 'CH4', 'H2S', 'NH3']),
+        ('C', ['CO2', 'CH4']),
+        ('N', ['N2', 'NH3']),
+        ('S', ['S2', 'SO2', 'H2S']),
+        ('O', []),  # the solve sets the O of a fixed offset
+    ],
+)
+def test_flag_included_volatiles_follows_the_element_budgets(empty, left_out):
+    """A gas is in the solve when the config includes it and each of its elements besides O
+    has a budget above ``mass_thresh``. Its pressure in the row before does not count."""
     config = MagicMock()
     for s in vol_list:
-        if s != 'O2':
-            setattr(config.outgas.calliope, f'include_{s}', True)
-
-    guess = {s: 10.0 for s in vol_list}
-    guess['H2O'] = 0.0  # depleted
-
-    result = flag_included_volatiles(guess=guess, config=config)
-    assert result['H2O'] is False
-    # CO2 still has positive pressure, should remain included
-    assert result['CO2'] is True
-    # O2 always included
-    assert result['O2'] is True
+        setattr(config.outgas.calliope, f'include_{s}', s != 'CO')
+    target = {e: 1.1e16 for e in 'HCNSO'} | ({empty: 1.0e16} if empty else {})
+    absent = absent_elements(dict.fromkeys([f'{s}_bar' for s in vol_list], 1.0), target, 1.0e16)
+    for bar in (0.0, 10.0):
+        result = flag_included_volatiles(dict.fromkeys(vol_list, bar), absent, config)
+        assert {s for s in vol_list if not result[s]} == {'CO', *left_out}
+    # Without a guess the solve has no earlier state, and the config alone decides.
+    assert flag_included_volatiles(None, absent, config) == {s: s != 'CO' for s in vol_list}
 
 
 # -----------------------------------------------------------------------
@@ -400,7 +411,7 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
     target['He'] = 3.0e16  # He is active
 
-    assert construct_guess(hf_row, target, mass_thresh=1.0) is None
+    assert construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0)) is None
 
     # A trace noble inventory, far below the major-volatile mass threshold,
     # still defers to the cold start. This is the realistic regime (Earth-like
@@ -408,13 +419,117 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
     # that keyed on mass_thresh would miss it and hand CALLIOPE a warm guess
     # with no helium pressure.
     target['He'] = 3.0e12
-    assert construct_guess(hf_row, target, mass_thresh=1.0e16) is None
+    assert construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0e16)) is None
 
     # Discrimination: with no active noble gas the same call returns a dict.
     target['He'] = 0.0
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(hf_row, target, 1.0))
     assert isinstance(result, dict)
     assert result['CO2'] == pytest.approx(10.0, rel=1e-12)
+
+
+# -----------------------------------------------------------------------
+# solubility_H2: the law in the options, the CALLIOPE version, the flag column
+# -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('law', ['none', 'basalt_chaudhari25', 'basalt_gilmore26'])
+@pytest.mark.parametrize('volatile_mode', ['elements', 'gas_prs'])
+def test_construct_options_carries_the_h2_law_in_both_volatile_modes(law, volatile_mode):
+    """The law reaches CALLIOPE from an element budget and from start pressures."""
+    config = _element_mode_config({})
+    config.planet.volatile_mode = volatile_mode
+    config.outgas.calliope.solubility_H2 = law
+    opts = construct_options({}, config, dict(_HF_ROW))
+    assert opts['solubility_H2'] == law
+    assert opts['Phi_global'] == _HF_ROW['Phi_global']  # the melt that dissolves the H2
+
+
+@pytest.mark.parametrize('laws', [None, ('none',), ('none', 'basalt_chaudhari25')])
+def test_a_calliope_without_the_h2_law_is_refused(monkeypatch, laws):
+    """An older CALLIOPE ignores the option, so a law it lacks stops the run; 'none' does not."""
+    from calliope import solubility
+
+    if laws is None:
+        monkeypatch.delattr(solubility, 'H2_LAWS', raising=False)
+    else:
+        monkeypatch.setattr(solubility, 'H2_LAWS', laws, raising=False)
+    config = _element_mode_config({})
+    config.outgas.calliope.solubility_H2 = 'basalt_gilmore26'
+    with pytest.raises(
+        RuntimeError, match=r'basalt_gilmore26.*fwl-calliope 26\.12\.23 or newer'
+    ):
+        construct_options({}, config, dict(_HF_ROW))
+    config.outgas.module = 'atmodeller'  # the law of a CALLIOPE run does not act there
+    assert construct_options({}, config, dict(_HF_ROW))['solubility_H2'] == 'none'
+    config.outgas.module, config.outgas.calliope.solubility_H2 = 'calliope', 'none'
+    assert construct_options({}, config, dict(_HF_ROW))['solubility_H2'] == 'none'
+
+
+@pytest.mark.parametrize(
+    'result, flag', [({'H2_miscible': 1}, 1.0), ({'H2_miscible': 0}, 0.0), ({}, 0.0)]
+)
+def test_h2_miscible_follows_the_last_solve(result, flag):
+    """The flag of a solve replaces that of the step before, also where CALLIOPE gives none."""
+    for before in (0.0, 1.0):
+        hf_row = _surface_pressure_hf_row() | {'H2_miscible': before}
+        hf_row |= {'P_surf': 2.5e4, 'H2_vmr': 0.03}
+        with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result):
+            calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
+        assert hf_row['H2_miscible'] == flag
+        assert isinstance(hf_row['H2_miscible'], float)
+
+
+def _miscible_logs(caplog):
+    """Return the 1-fluid warnings logged since the last call."""
+    messages = [r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()]
+    caplog.clear()
+    return messages
+
+
+def test_each_begin_of_the_miscible_state_logs_1_warning(caplog):
+    """The helpfile after each row of 1 run: a row that starts in the state, or enters it from a
+    row outside it or without a readable flag, logs its own time, temperature and pressure."""
+    flags = [1.0, 1.0, 0.0, 1.0, 1.0, np.nan, 1.0]
+    hf_all = pd.DataFrame({'Time': 10.0 * np.arange(7), 'H2_miscible': flags})
+    hf_all = hf_all.assign(T_magma=3500.0 + hf_all['Time'], P_vol=2.5e4 + hf_all['Time'])
+    logged = []
+    for n in range(1, len(flags) + 1):
+        warn_h2_miscible(hf_all.iloc[:n])
+        logged.append(_miscible_logs(caplog))
+    assert [len(messages) for messages in logged] == [1, 0, 0, 1, 0, 0, 1]
+    assert 't = 30 yr (T_magma = 3530 K, P_vol = 25030 bar)' in logged[3][0]
+    assert 't = 60 yr' in logged[6][0]
+
+
+def test_a_helpfile_without_a_row_or_a_flag_logs_no_miscible_state(caplog):
+    """An empty helpfile, with or without the column, and rows of an older run log nothing."""
+    column = {'H2_miscible': [], 'Time': []}
+    for hf_all in (pd.DataFrame(), pd.DataFrame(column), pd.DataFrame({'Time': [0.0, 1.0]})):
+        assert warn_h2_miscible(hf_all) is None
+    assert _miscible_logs(caplog) == []
+
+
+def test_an_outgassing_solve_logs_no_miscible_state(caplog):
+    """A solve of the structure loops or of the oxygen seed is not a row, so run_outgassing sets
+    the flag of its last solve and leaves the warning to the helpfile."""
+    config = _cold_start_config()
+    config.params.resume = config.outgas.h2_binodal = False
+    config.planet.fO2_source = 'from_O_budget'
+    elements = config.planet.elements
+    elements.O_mode, elements.O_seed_at, elements.O_seed_T = 'ic_chemistry', 'reference', 3000.0
+    result = {'O_kg_total': 7e21, 'O_res': 0.0, 'fO2_shift_derived': 4.0, 'P_surf': 2.5e4}
+    for flags in ([1, 1, 0], [0, 0, 1]):  # seed, its check, the start row
+        solve = MagicMock(side_effect=[result | {'H2_miscible': flag} for flag in flags])
+        hf_row = ZeroHelpfileRow() | _surface_pressure_hf_row()
+        with (
+            patch('proteus.outgas.calliope.equilibrium_atmosphere', solve),
+            patch('proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O', solve),
+        ):
+            run_outgassing({}, config, hf_row, initial=True)
+        assert solve.call_count == 3
+        assert hf_row['H2_miscible'] == flags[-1]
+        assert _miscible_logs(caplog) == []
 
 
 # -----------------------------------------------------------------------
@@ -626,7 +741,57 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
         pytest.raises(RuntimeError, match='stop'),
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
-    assert solve.call_args.kwargs.get('fO2_model') == 'sastre27'
+    assert solve.call_args.args[1].get('fO2_model') == 'sastre27'
+
+
+@pytest.mark.physics_invariant
+def test_pressure_targets_use_the_iw_buffer_of_proteus(monkeypatch):
+    """The element masses [kg] from initial partial pressures do not depend on the default
+    buffer of CALLIOPE, which gets the buffer name and the configured IW offset. Guard: the
+    Fischer buffer gives 18% more S at 1800 K and IW+1.5."""
+    import calliope.solve as solve
+
+    config = _element_mode_config({})
+    config.planet.fO2_source = 'user_constant'
+    config.outgas.fO2_shift_IW = 1.5
+    config.planet.volatile_mode = 'gas_prs'
+    pressures = {'H2O': 20.0, 'CO2': 30.0, 'N2': 1.0, 'S2': 1.0}  # bar
+    config.planet.gas_prs.get_pressure = lambda s: pressures.get(s, 0.0)
+
+    def masses():
+        row = dict(_HF_ROW)
+        calc_target_masses({}, config, row)
+        return {e: row[f'{e}_kg_total'] for e in 'HCNS'}
+
+    expected = masses()
+    monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', 'fischer')
+    target = 'proteus.outgas.calliope.get_target_from_pressures'
+    with patch(target, wraps=solve.get_target_from_pressures) as pressure_targets:
+        assert masses() == expected
+    opts = pressure_targets.call_args.args[0]
+    assert (opts['fO2_model'], opts['fO2_shift_IW']) == ('sastre27', 1.5)
+
+    fischer = solve.get_target_from_pressures(opts | {'fO2_model': 'fischer'})
+    assert fischer['S'] > 1.1 * expected['S'] > 0
+
+
+@pytest.mark.parametrize('law', ['none', 'basalt_gilmore26'])
+@pytest.mark.parametrize('key', ['M_mantle', 'gravity', 'R_int', 'Phi_global', 'T_magma'])
+def test_pressure_targets_refuse_a_planet_that_is_not_finite(law, key):
+    """NaN or infinity in the row stops the element masses [kg] from initial pressures, with the
+    name of the option; CALLIOPE alone would drop the gas or the melt from them in silence."""
+    config = _element_mode_config({})
+    config.planet.fO2_source, config.planet.volatile_mode = 'user_constant', 'gas_prs'
+    config.outgas.fO2_shift_IW = 1.5
+    config.outgas.calliope.solubility_H2 = law
+    config.planet.gas_prs.get_pressure = lambda s: {'H2O': 100.0}.get(s, 0.0)
+    name = {'R_int': 'radius'}.get(key, key)
+    for bad in (np.nan, np.inf):  # outgas.T_floor replaces a T_magma of -inf
+        with pytest.raises(ValueError, match=rf'gas_prs.*not finite.*{name}'):
+            calc_target_masses({}, config, dict(_HF_ROW) | {key: bad})
+    row = dict(_HF_ROW)
+    calc_target_masses({}, config, row)
+    assert row['H_kg_total'] > 1.0e19
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
@@ -685,8 +850,8 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
         with pytest.raises(RuntimeError, match='stop after the call'):
             calc_surface_pressures({'output': str(tmp_path)}, config, hf_row)
 
-    opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
-    fO2_calliope = OxygenFugacity(kwargs['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
+    opts = solve.call_args.args[1]
+    fO2_calliope = OxygenFugacity(opts['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
     fO2_fischer = OxygenFugacity('fischer')(opts['T_magma'], opts['fO2_shift_IW'])
 
     assert opts['T_magma'] == pytest.approx(T_magma)
@@ -1007,3 +1172,72 @@ def test_reference_oxygen_start_retries_each_search():
     ]
     assert row['T_O_seed'] == 2173
     assert row['O_kg_total'] == row['O_kg_seed'] == seed_kg
+
+
+@pytest.mark.physics_invariant
+def test_a_species_returns_to_the_solve_with_its_element():
+    """S below the mass threshold takes S2, SO2 and H2S out of the solve. When the threshold
+    falls below the S mass they come back, except a species the config leaves out."""
+    row = {'Time': 100.0} | {f'{s}_bar': 10.0 for s in vol_list}
+    target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list} | {'S': 8e12}
+    config = MagicMock()
+    config.outgas.calliope.include_H2S = False
+
+    absent = absent_elements(row, target, 9e12)
+    guess = construct_guess(row, target, absent)
+    assert absent == {'S'} and {guess[s] for s in ('S2', 'SO2', 'H2S')} == {0.0}
+    assert not flag_included_volatiles(guess, absent, config)['SO2']
+    row.update({f'{s}_bar': p for s, p in guess.items()})  # the pressures of that solve
+    absent = absent_elements(row, target, 7e12)
+    included = flag_included_volatiles(construct_guess(row, target, absent), absent, config)
+    assert included['SO2'] and included['S2'] and not included['H2S']
+    # An unreadable pressure is not taken for an absent species.
+    assert np.isnan(construct_guess(row | {'SO2_bar': np.nan}, target, absent)['SO2'])
+
+
+@pytest.mark.parametrize(
+    ('gas', 'absent'),
+    [('H2O', 'HCNS'), ('S2', 'HCNS'), ('SO2', 'HCN'), ('H2S', 'CN'), ('CH4', 'NS')],
+)
+def test_a_gas_that_calliope_always_solves_does_not_show_its_element(gas, absent):
+    """H, C, N and S lie 1 % above the threshold, below the mass at which a left-out element
+    returns. A last row with one gas shows its elements as solved, but H2O and S2 show none."""
+    row = {f'{s}_bar': float(s == gas) for s in vol_list}
+    target = dict.fromkeys('HCNSO', 1.01e12)
+    assert absent_elements(row, target, 1.0e12) == set(absent)
+    assert absent_elements(row, target, 1.02e12) == set('HCNS')  # below the threshold itself
+
+
+@pytest.mark.parametrize(
+    ('m_atm', 'factor'),
+    [(0.0, 1.0), (10.0, 1.0), (1.0e12, 1.0), (1.1e12, RETURN_FACTOR)],
+)
+def test_an_element_at_its_limit_is_absent(m_atm, factor):
+    """H, C, N and S at exactly their limit are left out, as atmodeller and the desiccation
+    check do, and take part one float above it. Without a gas in the row the limit is the
+    threshold of 1e12 kg itself, unless the atmosphere is heavier than it."""
+    row = {f'{s}_bar': 0.0 for s in vol_list} | {'M_atm': m_atm}
+    limit = factor * 1.0e12
+    above = np.nextafter(limit, np.inf)
+    assert absent_elements(row, dict.fromkeys('HCNSO', limit), 1.0e12) == set('HCNS')
+    assert absent_elements(row, dict.fromkeys('HCNSO', above), 1.0e12) == set()
+
+
+@pytest.mark.parametrize(('p_stop', 'included'), [(1.0e-3, 1), (3.0, 0)])
+def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, included):
+    """1e13 kg of S beside 7e15 kg of gas stays in the solve with a stop at 0.001 bar
+    (threshold 7e12 kg) and is left out with the stop at 3 bar (1e16 kg). The absolute
+    mass tolerance of CALLIOPE is mass_thresh in both cases."""
+    config = _cold_start_config()
+    config.outgas.mass_thresh = 1.0e16
+    config.params.stop.escape.p_stop = p_stop
+    row = dict(_surface_pressure_hf_row(), Time=1e3, M_atm=7e15, R_int=6.284777e6)
+    row.update({f'{s}_bar': 1e-4 for s in vol_list}, gravity=10.091238)
+    row.update({f'{e}_kg_total': 0.0 for e in element_list})
+    row.update({f'{e}_kg_total': 2e16 for e in 'HCN'}, S_kg_total=1e13)
+    with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value={}) as solve:
+        calc_surface_pressures({'output': '/tmp/test'}, config, row)
+    opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
+    assert opts['SO2_included'] == opts['S2_included'] == included
+    assert kwargs['p_guess']['S2'] == 1e-4 * included
+    assert opts['CO2_included'] == 1 and kwargs['atol'] == config.outgas.mass_thresh

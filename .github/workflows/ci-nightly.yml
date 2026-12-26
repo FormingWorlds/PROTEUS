@@ -313,8 +313,9 @@ jobs:
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_accretion_oxygen_ledger.py
-          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test and the fO2 start validation, in 1 shard (5 concurrent runner slots).
-          # The ledger test checks the booking of impactor oxygen, and src/proteus/accretion has no platform branch, so the Linux run covers it.
+              tests/integration/test_slow_impact_structure.py
+          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test, the impact structure test and the fO2 start validation, in 1 shard (5 concurrent runner slots).
+          # The first 2 check the booking of impactor oxygen and the structure after an impact, which have no platform branch, so the Linux run covers them.
           # The fO2 start validation runs only the outgassing modules, and src/proteus/outgas has no platform branch either.
           - shard: aragog
             tier: critical
@@ -332,14 +333,15 @@ jobs:
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
 
-          # ---- shard: zalmoxis-dummy (real Zalmoxis + dummy
-          # everything else; Linux-only because the test is
-          # skipif(darwin) on macOS) ----
+          # ---- shard: zalmoxis-dummy (real Zalmoxis + dummy interior;
+          # Linux-only: the first test is skipif(darwin) on macOS, and the
+          # second runs Zalmoxis and CALLIOPE, without a platform branch) ----
           - shard: zalmoxis-dummy
             tier: extended
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_zalmoxis_dummy.py
+              tests/integration/test_slow_start_oxygen.py
           # ---- shard: zalmoxis-coupled (real Zalmoxis + real
           # Aragog + real CALLIOPE) ----
           - shard: zalmoxis-coupled
@@ -348,6 +350,8 @@ jobs:
             files: >-
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
               tests/interior_struct/test_slow_structure_core_table.py
+              tests/interior_struct/test_slow_structure_h2.py
+              tests/interior_struct/test_slow_held_volatiles.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           - shard: zalmoxis-coupled
@@ -356,10 +360,13 @@ jobs:
             files: >-
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
               tests/interior_struct/test_slow_structure_core_table.py
+              tests/interior_struct/test_slow_structure_h2.py
+              tests/interior_struct/test_slow_held_volatiles.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
-          # The Linux tests cover AGNI with Aragog, the skin flux balance,
-          # coupled runs, a resume and the effect of band count at 9 atmospheric states.
+          # The Linux tests cover AGNI with Aragog, the skin flux balance, coupled runs, a resume,
+          # the effect of band count at 9 atmospheric states, the condensation of S2 and the light
+          # of a star at any age.
           - shard: agni
             tier: extended
             os: ubuntu-latest
@@ -370,6 +377,9 @@ jobs:
               tests/integration/test_slow_agni_resume.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
+              tests/atmos_clim/test_slow_s2_saturation.py
+              tests/atmos_clim/test_slow_star_colour_reflection.py
+              tests/star/test_slow_star_light.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
           # no real submodule needed; Linux-only, ~25-40 min) ----
           - shard: orbit-evection
@@ -400,7 +410,8 @@ jobs:
               tests/integration/test_slow_janus_aragog.py
               tests/inference/test_bo_convergence.py
               tests/inference/test_inference_slow.py
-          # ---- shard: misc (hypothesis fuzz, dummy integration, PALEOS moduli tables, viscosity-blend slope) ----
+          # ---- shard: misc (hypothesis fuzz, dummy integration, PALEOS moduli tables, viscosity-blend slope, melting guard on the served sets) ----
+          # The macOS shard also runs the star light test, which the agni shard runs on Linux.
           # The viscosity-blend slope fixture takes about 240 s (Linux) and 390 s (macOS) under --cov.
           - shard: misc
             tier: critical
@@ -408,6 +419,7 @@ jobs:
             files: >-
               tests/integration/test_smoke_hypothesis.py
               tests/integration/test_integration_dummy.py
+              tests/interior_energetics/test_slow_melting_guard_served.py
               tests/interior_energetics/test_rheology_paleos_tables.py
               tests/interior_energetics/test_rheological_transition_sk06.py
           - shard: misc
@@ -416,8 +428,10 @@ jobs:
             files: >-
               tests/integration/test_smoke_hypothesis.py
               tests/integration/test_integration_dummy.py
+              tests/interior_energetics/test_slow_melting_guard_served.py
               tests/interior_energetics/test_rheology_paleos_tables.py
               tests/interior_energetics/test_rheological_transition_sk06.py
+              tests/star/test_slow_star_light.py
           # std-config runs one test via matrix.select (-k); Linux-only because it boots AGNI,
           # whose macOS arm64 path is not yet validated.
           # ---- std-config-multi (3 coupled timesteps; ~180 min measured) ----

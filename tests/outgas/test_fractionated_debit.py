@@ -323,6 +323,39 @@ def test_graphite_reaches_the_row_through_the_escape_step():
     assert row['C_kg_atm'] == pytest.approx(c_atm - graphite, rel=1e-9)
 
 
+@pytest.mark.physics_invariant
+def test_the_species_totals_of_a_frozen_planet_follow_the_debit():
+    """After a loss of hydrogen the totals of each gas are its mass and moles in the gas and
+    the mantle: H2O and He fall, and O2, which the debit makes from the water, rises.
+
+    The helium total is also an element total, which escape sets, so the debit leaves it.
+    """
+    row = _frozen_row({'H2O': 1.0e19, 'CO2': 1.0e18, 'He': 1.0e16, 'SiO': 1.0e17})
+    mantle_kg = {'H2O': 4.0e19, 'CO2': 2.0e18, 'O2': 0.0, 'He': 0.0}
+    for g in gas_list:
+        kg = row[f'{g}_kg_atm']
+        row[f'{g}_mol_atm'] = kg / eval_gas_mmw(g)
+        if g == 'SiO':  # rock vapour is outside the planet totals
+            row[f'{g}_kg_total'] = row[f'{g}_mol_total'] = 0.0
+            row[f'{g}_mol_atm'] *= 0.9
+            continue
+        row[f'{g}_kg_solid'] = mantle_kg.get(g, 0.0)
+        row[f'{g}_mol_solid'] = mantle_kg.get(g, 0.0) / eval_gas_mmw(g)
+    target = {e: row[f'{e}_kg_total'] for e in element_list}
+    target['H'] *= 0.7
+    target['He'] *= 0.5
+    for e, m in plan_frozen_debit(row, target).items():
+        row[f'{e}_kg_total'] = m
+    apply_frozen_debit(row)
+    assert row['SiO_kg_total'] == row['SiO_mol_total'] == 0.0
+    assert row['O2_kg_atm'] > 1.0e18 and row['H2O_kg_atm'] < 0.71e19
+    assert row['He_kg_total'] == pytest.approx(0.5e16, rel=1e-12)
+    for g, held in mantle_kg.items():
+        kg = row[f'{g}_kg_atm'] + held
+        assert row[f'{g}_kg_total'] == pytest.approx(kg, rel=1e-12)
+        assert row[f'{g}_mol_total'] == pytest.approx(kg / eval_gas_mmw(g), rel=1e-12)
+
+
 def test_a_debit_planned_on_another_step_is_discarded_with_a_warning(caplog):
     """A plan left from an earlier step is not applied to this one."""
     import logging
@@ -412,8 +445,9 @@ def test_rock_vapour_is_out_of_the_frozen_step_cap_and_shares():
     vapour is not eroded, so over 1e3 yr the water loses 1 and 600 kg/s worth
     of H and O, and the requested 601 kg/s is measured against the 1e16 kg the
     water holds. Over 2e5 yr the request, 0.38 of the water, is capped at a
-    quarter of it, shared 1:600.
+    quarter of it, shared 1:600. The limit of the next step counts the same way.
     """
+    from types import SimpleNamespace
     from unittest.mock import patch
 
     from proteus.escape.wrapper import run_escape
@@ -433,11 +467,17 @@ def test_rock_vapour_is_out_of_the_frozen_step_cap_and_shares():
         for e in ('Mg', 'Fe'):
             row[f'{e}_kg_atm'] = row[f'{e}_kg_total'] = 1.0e18
         before = {e: row[f'{e}_kg_total'] for e in ('H', 'O')}
+        interior_o = SimpleNamespace(escape_dt_limit=float('inf'))
         with patch('proteus.escape.dispatcher.run_dispatcher', side_effect=fake):
-            run_escape(_frozen_pxuv_config(), row, dt=dt, atmosphere_only=True)
+            run_escape(
+                _frozen_pxuv_config(), row, dt=dt, atmosphere_only=True, interior_o=interior_o
+            )
         requested = 601.0 * secs_per_year * dt
         assert row['esc_clamp_frac'] == pytest.approx(requested / 1.0e16, rel=1e-9)
         lost = 0.25 * 1.0e16 if capped else requested
+        # The next step follows the 601 kg/s on the water left, not the bulk 1901 kg/s.
+        limit = 0.25 * (1.0e16 - lost) / requested * dt
+        assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
         assert before['H'] - row['H_kg_total'] == pytest.approx(lost / 601.0, rel=1e-9)
         assert before['O'] - row['O_kg_total'] == pytest.approx(lost * 600.0 / 601.0, rel=1e-9)
         assert row['Si_kg_total'] == pytest.approx(si, rel=1e-15)
@@ -515,3 +555,43 @@ def test_an_element_column_never_goes_below_zero():
     apply_frozen_debit(row)
     assert row['H_kg_atm'] == pytest.approx(0.0, abs=0.0)
     assert row['H2O_kg_atm'] == pytest.approx(0.0, abs=0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('gases', 'left_kg'), [({'CH4': 1.0e18}, 4.0e17), ({'H2': 1.0e18}, None)]
+)
+def test_the_next_step_counts_only_the_gas_that_the_frozen_debit_leaves(gases, left_kg):
+    """A frozen methane atmosphere of 1e18 kg loses 60 % of its H in 1 yr. The carbon of that
+    methane becomes graphite, so 4e17 kg of gas are left, and the next step lasts at most the
+    time in which the wind takes 1/4 of them, 0.663 yr. Without carbon no graphite forms and
+    the gas left is the gas before less the loss."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import secs_per_year
+
+    row = _frozen_row(gases)
+    row.update({f'esc_rate_{e}': 0.0 for e in element_list})
+    lost = 0.6 * 4.0 * element_mmw['H'] / eval_gas_mmw('CH4') * 1.0e18
+
+    def wind(config, hf_row, *args, **kwargs):
+        hf_row['esc_rate_total'] = hf_row['esc_rate_H'] = lost / secs_per_year
+
+    config = SimpleNamespace(
+        escape=SimpleNamespace(
+            module='zephyrus', effective_reservoir='pxuv', step_max_frac=0.25
+        ),
+        outgas=SimpleNamespace(mass_thresh=1e10, prevent_desaturation=False),
+    )
+    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
+    with patch('proteus.escape.wrapper.run_escape_module', side_effect=wind):
+        run_escape(config, row, dt=1.0, atmosphere_only=True, interior_o=interior_o)
+    apply_frozen_debit(row)
+    assert row['esc_step_kg'] == pytest.approx(lost, rel=1e-9)
+    left = sum(row[f'{g}_kg_atm'] for g in gas_list)
+    assert left == pytest.approx(left_kg or 1.0e18 - lost, rel=1e-4)
+    assert interior_o.escape_dt_limit == pytest.approx(0.25 * left / lost, rel=1e-4)
+    if left_kg:
+        assert interior_o.escape_dt_limit == pytest.approx(0.663, abs=1e-3)

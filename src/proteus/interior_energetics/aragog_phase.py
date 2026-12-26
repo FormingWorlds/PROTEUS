@@ -42,11 +42,8 @@ if TYPE_CHECKING:
 
     from proteus.config import Config
 
-# Fixed at both JAX sites, not exposed in the PROTEUS schema. The
-# SPIDER-analogue cubic-Hermite Jgrav smoothing stays on for production;
-# the width matches the hardcoded 1e-2 in the numpy entropy_state
-# smoothing calls.
-_JAX_BOTTOM_UP_GRAV_SEP = True
+# Not in the PROTEUS schema: the width of the phase-boundary smoothing of the
+# separation flux, equal to the default of the numpy solver.
 _JAX_PHASE_SMOOTHING_WIDTH = 0.01
 
 # Fixed at the numpy site: the mixed-phase evaluator is always built in
@@ -316,7 +313,6 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         eddy_diff_thermal=inputs.eddy_diff_thermal,
         eddy_diff_chemical=inputs.eddy_diff_chemical,
         kappah_floor=inputs.kappah_floor,
-        bottom_up_grav_sep=_JAX_BOTTOM_UP_GRAV_SEP,
         phase_smoothing=inputs.phase_smoothing,
         phase_smoothing_width=_JAX_PHASE_SMOOTHING_WIDTH,
         separation_viscosity=inputs.separation_viscosity,

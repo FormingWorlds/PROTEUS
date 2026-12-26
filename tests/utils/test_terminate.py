@@ -804,25 +804,64 @@ def test_a_failed_move_does_not_hide_the_stop(tmp_path, caplog):
 
 @pytest.mark.usefixtures('real_statusfile')
 def test_the_stop_moves_aside_a_spectrum_newer_than_the_kept_one(tmp_path):
-    """The kept row reads the spectrum of its star_spec_time (400 yr); a spectrum the
-    dropped step wrote in the kept row's whole year (500.9 yr, 500.sflux) moves aside."""
+    """The kept row reads the spectrum of its star_spec_time (400.6996 yr, a name rounded up to
+    400.7); a spectrum the dropped step wrote in the same whole year (400.9 yr) moves aside."""
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.utils.terminate import stop_o_trace_spent
 
     handler, data = _stop_case(
         tmp_path,
-        dict(Time=[500.6], star_spec_time=[400.0]),
-        dict(Time=500.9, star_spec_time=500.9),
+        dict(Time=[400.8], star_spec_time=[400.6996], star_spec_dist=[1.5e11]),
+        dict(Time=400.9, star_spec_time=400.9, star_spec_dist=1.5e11),
     )
-    for t in (-1, 400, 500):
+    for t in (-1, 400, '400p700', '400p900'):
         (data / f'{t}.sflux').write_text(str(t))
     stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
     assert sorted(f.name for f in data.iterdir()) == [
         '-1.sflux',
         '400.sflux',
-        '500.sflux.incomplete',
+        '400p700.sflux',
+        '400p900.sflux.incomplete',
     ]
-    assert handler.hf_row['star_spec_time'] == pytest.approx(400.0)
+    assert handler.hf_row['star_spec_time'] == pytest.approx(400.6996)
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_after_a_resume_of_an_older_run_keeps_its_spectra(tmp_path):
+    """A helpfile of an older run has no time of the spectrum; a resume reads its columns as 0.
+    The stop then counts from the time of the kept row (400.8 yr): the spectra of 10 and 400 yr
+    stay, and that of the dropped step (400.9 yr) moves aside."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(
+        tmp_path,
+        dict(Time=[10.0, 400.8], star_spec_time=[0.0, 0.0], star_spec_dist=[0.0, 0.0]),
+        dict(Time=400.9, star_spec_time=400.9, star_spec_dist=1.5e11),
+    )
+    for t in (10, 400, '400p900'):
+        (data / f'{t}.sflux').write_text(str(t))
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    left = sorted(f.name for f in data.iterdir())
+    assert left == ['10.sflux', '400.sflux', '400p900.sflux.incomplete']
+    assert handler.hf_row['Time'] == pytest.approx(400.8)  # the kept row, not the dropped step
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_a_stop_in_the_first_loops_keeps_the_spectrum_of_the_start(tmp_path):
+    """The rows of the first loops have the time 0 and read the spectrum of 1 yr. A stop in the
+    first step after them (1 yr) leaves the file of that spectrum in place."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    spectrum = dict(star_spec_time=1.0, star_spec_dist=1.5e11)
+    handler, data = _stop_case(
+        tmp_path, [dict(Time=0.0, **spectrum)] * 3, dict(Time=1.0, **spectrum)
+    )
+    (data / '1p000.sflux').write_text('kept')
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert [f.name for f in data.iterdir()] == ['1p000.sflux']
+    assert handler.hf_row == dict(Time=0.0, **spectrum)
 
 
 @pytest.mark.usefixtures('real_statusfile')

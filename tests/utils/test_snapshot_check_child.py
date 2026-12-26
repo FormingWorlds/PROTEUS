@@ -40,7 +40,22 @@ def _fresh_snapshot_check_cache():
     coupler_mod._probe_netcdf.cache_clear()
 
 
-# Lines the check child prints after its import of netCDF4 and after a clean open and close.
+# A netCDF4 module whose files open, hold no variables and close.
+_STUB_DATASET = """class Dataset:
+    variables = {}
+    def __init__(self, path):
+        pass
+    def ncattrs(self):
+        return []
+    def set_auto_maskandscale(self, on):
+        pass
+    def set_auto_chartostring(self, on):
+        pass
+    def close(self):
+        pass
+"""
+
+# Lines the check child prints after its import of netCDF4 and after a clean read and close.
 _IMPORTED = "print('snapshot check: netCDF4 imported', flush=True)\n"
 _OPENED = "print('snapshot check: file opened', flush=True)\n"
 _ABORT = 'import os, signal\nos.kill(os.getpid(), signal.SIGABRT)\n'
@@ -188,9 +203,7 @@ def test_the_snapshot_check_child_ignores_a_netcdf4_module_in_the_working_direct
     netCDF4 in the child, so a truncated file still reads as unreadable."""
     work = tmp_path / 'work'
     work.mkdir()
-    (work / 'netCDF4.py').write_text(
-        'class Dataset:\n    def __init__(self, path):\n        pass\n    def close(self):\n        pass\n'
-    )
+    (work / 'netCDF4.py').write_text(_STUB_DATASET)
     corrupt = _write_corrupt_nc(str(tmp_path / 'bad.nc'))
     monkeypatch.chdir(work)
     assert _netcdf_readable(corrupt) is False
@@ -229,7 +242,7 @@ def test_a_cut_empty_or_zeroed_netcdf4_file_is_unreadable(tmp_path):
 
 def test_the_real_check_child_prints_its_lines_after_each_step(tmp_path):
     """The real check script prints the import line after the import of netCDF4 and the open
-    line only after a clean open and close, and exits 3 when the open raises."""
+    line only after a clean open, read and close, and exits 3 when the open raises."""
     imported, opened = coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED
     for path, code, lines in (
         (_write_valid_nc(str(tmp_path / 'ok.nc')), 0, [imported, opened]),
@@ -262,8 +275,7 @@ def test_the_real_check_child_reports_an_abort_by_where_it_happened(
     as readable. Its lines must be printed in order and flushed before the abort."""
     mods = tmp_path / 'mods'
     mods.mkdir()
-    base = 'class Dataset:\n    def __init__(self, path):\n        pass\n    def close(self):\n        pass\n'
-    (mods / 'netCDF4.py').write_text('import atexit, os\n' + base + stub)
+    (mods / 'netCDF4.py').write_text('import atexit, os\n' + _STUB_DATASET + stub)
     monkeypatch.setenv('PYTHONPATH', str(mods))
     try:
         answer = _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc')))
@@ -291,7 +303,7 @@ def test_the_real_check_child_stops_on_a_file_it_may_not_read(tmp_path):
     ids=['dropped_below_2p5_gyr', 'kept_on_its_name_above_2p5_gyr'],
 )
 def test_known_limit_a_zeroed_tail_that_holds_the_recorded_time(tmp_path, rows, kept, dropped):
-    """Known limit (see _netcdf_readable): an interior snapshot of full length whose tail, which
+    """Known limit (see _netcdf_readable): an interior snapshot without a digest whose tail, which
     holds the recorded time written after the arrays, is zeroed opens and records time 0.
     Below about 2.5 Gyr its row is dropped, its readable atmosphere half deleted and the zeroed
     file left under its name; above it the name alone decides and the row is kept."""
@@ -396,3 +408,256 @@ def test_a_damaged_netcdf3_header_gives_no_answer(tmp_path, byte, error):
         coupler_mod.SnapshotCheckError, match='exited with 1: OSError: ' + error
     ):
         _netcdf_readable(str(damaged))
+
+
+# Runs the check script on many files in one child, so that a sweep needs one start of Python.
+_MANY = """
+import sys
+probe, *paths = sys.argv[1:]
+for path in paths:
+    sys.argv = ['-c', path]
+    try:
+        exec(probe, {})
+        code = 0
+    except SystemExit as stop:
+        code = stop.code
+    print('answer', code, flush=True)
+"""
+
+
+def _accepted(folder, copies):
+    """Labels of the file contents in ``copies`` that the check script reads as complete."""
+    paths = {label: folder / f'copy{i}.nc' for i, label in enumerate(copies)}
+    for label, path in paths.items():
+        path.write_bytes(copies[label])
+    files, answers = [str(path) for path in paths.values()], []
+    while len(answers) < len(files):
+        cmd = [sys.executable, '-P', '-c', _MANY, coupler_mod._NETCDF_PROBE]
+        done = subprocess.run(
+            [*cmd, *files[len(answers) :]], capture_output=True, text=True, timeout=50
+        )
+        answers += [line.split()[1] for line in done.stdout.splitlines() if 'answer' in line]
+        if len(answers) < len(files):
+            # HDF5 ended the child on a damaged file, which a resume reads as unreadable
+            assert -done.returncode in coupler_mod._CRASH_SIGNALS, done.stderr[-300:]
+            answers.append('crash')
+    assert set(answers) <= {'0', str(coupler_mod._PROBE_UNREADABLE), 'crash'}
+    return {label for label, answer in zip(paths, answers) if answer == '0'}
+
+
+def _zeroed_tails(whole):
+    """Copies of a file with zeros from 61 places on and in its last 1, 8, 200 and 4096 bytes,
+    without the copies that equal the file."""
+    size = len(whole)
+    places = [size * i // 62 for i in range(1, 62)] + [size - n for n in (1, 8, 200, 4096)]
+    copies = {k: whole[:k].ljust(size, b'\0') for k in places}
+    return {k: copy for k, copy in copies.items() if copy != whole}
+
+
+def _interior_snapshot(folder, writer):
+    """An interior file as the run leaves it: from Aragog alone, with the melt redox state
+    appended, with the trapping record appended, or SPIDER's own redox file."""
+    from proteus.interior_chem.redox import (
+        update_melt_redox,
+        write_fO2_profile_ncdf,
+        write_redox_ncdf,
+    )
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.outgas.node_record_io import write_record
+    from tests.interior_chem.test_redox import _PHI, _make_config, _make_interior
+    from tests.interior_energetics.test_aragog import _snapshot_output
+    from tests.outgas.test_node_record_io import _record
+
+    (folder / 'data').mkdir()
+    interior = _make_interior()
+    update_melt_redox(interior, {'T_magma': 2200.0}, _make_config(0.1))
+    if writer == 'spider_redox':
+        path = folder / 'data' / '100p000_redox.nc'
+        row = {'fO2_shift_IW_mantle': 1.5, 'ferric_frac_mantle': 0.1}
+        assert write_redox_ncdf(str(path), interior.redox_state, 100.0, interior, row)
+        return path
+    record = _record()
+    out = _snapshot_output(record.size if writer == 'aragog_trapping' else _PHI.size)
+    AragogRunner._write_output_ncdf(str(folder), 100.0, out, dSdr_cmb=-5e-8, T_core=5100.0)
+    path = folder / 'data' / '100p000_int.nc'
+    if writer == 'aragog_redox':
+        assert write_fO2_profile_ncdf(str(path), interior.redox_state)
+    elif writer == 'aragog_trapping':
+        write_record(str(path), record)
+    return path
+
+
+@pytest.mark.parametrize(
+    'writer', ['aragog', 'aragog_redox', 'aragog_trapping', 'spider_redox']
+)
+def test_an_interior_snapshot_with_lost_values_is_refused(tmp_path, writer):
+    """The interior files hold their numbers without compression, so a file whose values became
+    zeros still opens. The check refuses it: for the values of each variable in turn, scalars
+    included, and for a tail of zeros from 61 places on and in the last 1, 8, 200 and 4096
+    bytes. It accepts the file as written."""
+    from netCDF4 import Dataset
+
+    path = _interior_snapshot(tmp_path, writer)
+    whole = path.read_bytes()
+    damaged = _zeroed_tails(whole)
+    assert len(damaged) > 50
+    with Dataset(path) as ds:
+        assert len(ds.content_sha256) == 64
+        names = [name for name, var in ds.variables.items() if np.any(var[...])]
+    assert {'time', 'phi_s'} <= set(names)
+    for name in names:
+        path.write_bytes(whole)
+        with Dataset(path, 'a') as ds:
+            ds[name][...] = 0
+        damaged[name] = path.read_bytes()
+
+    assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}
+
+
+def test_an_atmosphere_file_with_lost_values_is_refused(tmp_path):
+    """AGNI writes its arrays compressed: a file with a zeroed tail opens, and the values that
+    were lost cannot be read. The check reads every variable, so it refuses the file."""
+    from netCDF4 import Dataset
+
+    path = tmp_path / 'column.nc'
+    values = np.random.default_rng(3).normal(size=(8, 4000))
+    with Dataset(path, 'w') as ds:
+        ds.createDimension('level', 4000)
+        for i, column in enumerate(values):
+            ds.createVariable(f'v{i}', 'f8', ('level',), zlib=True)[:] = column
+    whole = path.read_bytes()
+    damaged = _zeroed_tails(whole)
+
+    assert len(damaged) > 50
+    assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}
+
+
+def test_an_interior_snapshot_without_a_digest_still_resumes(tmp_path):
+    """A file written before the digest was stored holds no digest. The check accepts it, and
+    the resume keeps its row."""
+    from netCDF4 import Dataset
+
+    data = _snapshot_dir(tmp_path, (10,))
+    _write_valid_nc(str(data / '20_atm.nc'))
+    with Dataset(data / '20_int.nc', 'w') as ds:
+        ds.createDimension('staggered', 4)
+        ds.createVariable('temp_s', 'f8', ('staggered',))[:] = [4000.0, 3500.0, 3000.0, 2500.0]
+        ds.createVariable('time', 'f8', ()).assignValue(20.0)
+    assert _netcdf_readable(str(data / '20_int.nc')) is True
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times((10, 20)))
+
+    assert (out['Time'].tolist(), dropped) == ([10.0, 20.0], [])
+
+
+def test_a_resume_leaves_a_row_whose_interior_values_were_lost(tmp_path):
+    """The entropy of the last row became zeros. The resume goes back one row, keeps the damaged
+    file under its .incomplete name with its bytes, and warns."""
+    from netCDF4 import Dataset
+
+    data = tmp_path / 'data'
+    path = _interior_snapshot(tmp_path, 'aragog')
+    for name in ('50_int.nc', '50_atm.nc', '100_atm.nc'):
+        _write_valid_nc(str(data / name))
+    with Dataset(path) as ds:
+        entropy = np.asarray(ds['entropy_s'][:]).tobytes()
+    damaged = path.read_bytes().replace(entropy, bytes(len(entropy)))
+    path.write_bytes(damaged)
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times((50, 100)))
+
+    assert (out['Time'].tolist(), dropped) == ([50.0], [100])
+    assert not path.exists()
+    assert (data / f'{path.name}.incomplete').read_bytes() == damaged
+
+
+def test_the_check_logs_once_why_it_refuses_a_file(tmp_path, caplog, monkeypatch):
+    """A file whose values changed, a truncated one, one that crashes the child and a truncated
+    SPIDER file each give one warning with the name of the file and a different reason, however
+    often the resume asks. A whole file gives none."""
+    from netCDF4 import Dataset
+
+    changed = _interior_snapshot(tmp_path, 'aragog')
+    whole = str(changed)
+    assert _netcdf_readable(whole) is True
+    assert caplog.text == ''
+    with Dataset(changed) as ds:
+        entropy = np.asarray(ds['entropy_s'][:]).tobytes()
+    changed.write_bytes(changed.read_bytes().replace(entropy, bytes(len(entropy))))
+    truncated = _write_corrupt_nc(str(tmp_path / '30_atm.nc'))
+    crashing = _write_valid_nc(str(tmp_path / '40_atm.nc'))
+    spider = tmp_path / '50.json'
+    spider.write_text('{"step": 5, "data": {')
+
+    def reason(path):
+        caplog.clear()
+        for _ in range(2):
+            assert coupler_mod._snapshot_readable(path) is False
+        (record,) = [r for r in caplog.records if r.levelname == 'WARNING']
+        assert path in record.getMessage()
+        return record.getMessage()
+
+    assert 'the values changed after the file was written' in reason(whole)
+    assert 'OSError' in reason(truncated)
+    assert 'Expecting property name' in reason(str(spider))
+    monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', _IMPORTED + _ABORT)
+    assert 'signal 6' in reason(crashing)
+
+
+@pytest.mark.parametrize(
+    'printed, reason',
+    [('HDF5: a note\nOSError: lost', 'OSError: lost'), ('', 'no reason given')],
+)
+def test_the_reason_is_the_last_line_of_the_check(
+    tmp_path, monkeypatch, caplog, printed, reason
+):
+    """The HDF5 library can print lines of its own before the error that refused the file."""
+    probe = f'import sys\nsys.stderr.write({printed!r})\nsys.exit(3)\n'
+    monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', probe)
+    path = _write_valid_nc(str(tmp_path / '10_int.nc'))
+    assert _netcdf_readable(path) is False
+    assert caplog.messages == [f'Snapshot {path} is damaged: {reason}']
+
+
+@pytest.mark.parametrize('module, name', [('spider', '_redox.nc'), ('aragog', '_int.nc')])
+def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path, module, name):
+    """SPIDER runs keep the melt redox state in their own file, Aragog runs in the interior
+    file. A resume restores it from the whole file and stops at one whose iron amounts became
+    zeros, naming the file and the section of the documentation that says what to do."""
+    from netCDF4 import Dataset
+
+    from proteus.interior_chem.redox import restore_tracker_state
+    from tests.interior_chem.test_redox import _make_interior, _resume_config
+
+    path = _interior_snapshot(tmp_path, f'{module}_redox')
+    config, dirs = _resume_config(module), {'output': str(tmp_path)}
+    interior = _make_interior()
+    assert restore_tracker_state(config, dirs, 100.0, interior) is True
+    assert interior.redox_state.n_fe2_melt > 0
+
+    with Dataset(path) as ds:
+        iron = np.asarray(ds['redox_n_fe2_melt'][...]).tobytes()
+    path.write_bytes(path.read_bytes().replace(iron, bytes(len(iron))))
+    interior = _make_interior()
+
+    with pytest.raises(RuntimeError, match=f'100p000{name}') as err:
+        restore_tracker_state(config, dirs, 100.0, interior)
+    assert 'troubleshooting.html#resume-stops-the-melt-redox-state-is-damaged' in str(err.value)
+    assert interior.redox_state is None
+
+
+@pytest.mark.parametrize('model', ['ps1d_evec', 'sp1d'])
+def test_an_orbit_snapshot_with_lost_values_is_refused(tmp_path, model):
+    """The arrays of an orbit file have a Fletcher checksum, which is 0 for zeros: an array that
+    became zeros together with its checksum still reads. The check refuses the file for a tail
+    of zeros from 61 places on and in the last 1, 8, 200 and 4096 bytes."""
+    from proteus.orbit.resume import save_orbit
+    from tests.orbit.test_resume import _case, _star_case
+
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    whole = next(tmp_path.glob('*_orbit.nc')).read_bytes()
+    damaged = _zeroed_tails(whole)
+
+    assert len(damaged) > 50
+    assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}

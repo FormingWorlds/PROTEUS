@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import glob
+import inspect
 import io
 import json
 import logging
@@ -40,11 +41,14 @@ from proteus.utils.constants import (
     vol_list,
 )
 from proteus.utils.helper import (
+    NETCDF_DIGEST,
     UpdateStatusfile,
     format_subyear_time,
     get_proteus_dir,
+    netcdf_digest,
     parse_subyear_time,
     safe_rm,
+    spectrum_files,
 )
 from proteus.utils.plot import profile_sample_tmin, sample_times
 
@@ -1033,6 +1037,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
         'esc_efficiency',
+        'esc_energy_ratio',
         'esc_f_ion_exo',
         'esc_flags',
         'esc_graphite_kg',
@@ -1047,12 +1052,16 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # zero is a planet with volatiles, which the next step checks
+        'desiccated',
         # outcomes of the solves: zero is no record
         'interior_converged',
         'outgas_converged',
         'struct_converged',
         # fO2 start mode: zero is no uncertainty computed
         'fO2_shift_uncertainty',
+        # zero is a gas and a melt apart; each outgassing solve writes it
+        'H2_miscible',
         # the escape-floor ledger: zero is no mass the floor removed
         'H_kg_floor_deleted',
         'O_kg_floor_deleted',
@@ -1142,7 +1151,7 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
-        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
+        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero after a step without a loss [yr]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]
@@ -1260,7 +1269,7 @@ def GetHelpfileKeys():
         'Phi_global_vol',   # mantle melt volume-fraction [1]
         'RF_depth',         # depth of rheological front [1]
         'M_core',           # dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core [kg]
-        'M_mantle',         # dry mass of mantle [kg]
+        'M_mantle',         # mass of mantle, with the dissolved volatiles where the structure includes them (dry_mantle = false) [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
         'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]
@@ -1344,12 +1353,13 @@ def GetHelpfileKeys():
         # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
         # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
+        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [dex]
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
-        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
+        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [dex]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
+        'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 
@@ -1357,7 +1367,7 @@ def GetHelpfileKeys():
         # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
         'a_fe_max_mantle',  # Fe-metal activity of the tested cell (base or largest) [1]
         'a_fe_max_cell_mantle',  # index of the tested cell (-1: none tested) [1]
-        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [log10 bar]
+        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [dex]
         'fe_metal_kg_mantle',  # cumulative Fe metal formed in the mantle [kg]
         'ferric_frac_mantle',  # global melt Fe3+/FeT from the tracker [1]
         'n_fe_metal_mantle',  # cumulative Fe metal formed in the mantle [mol]
@@ -1370,7 +1380,7 @@ def GetHelpfileKeys():
         'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
         'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees [kg]
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
@@ -1458,6 +1468,7 @@ def GetHelpfileKeys():
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
     # Outgassing call of the step
+    keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; a resumed run starts from it [1]
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
     keys.append('outgas_converged')  # outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record [1]
 
@@ -1522,6 +1533,7 @@ def GetHelpfileKeys():
     keys.append('esc_base_clamp_dex')   # decades between the wind base and the level used [1]
     keys.append('esc_profile_source')   # column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set [1]
     keys.append('esc_flags')            # dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set [1]
+    keys.append('esc_energy_ratio')     # power that a boil-off or Roche-lobe loss needs over the power of star and interior: above 1 the loss is too fast; 0 for other branches and without loss [1]
     keys.append('esc_graphite_kg')      # carbon escape left as graphite over a frozen mantle [kg]
 
     # Climate quantities
@@ -2267,24 +2279,35 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     return hf_all
 
 
-# Lines the check child prints once netCDF4 is imported and once the file opened and closed,
+# Lines the check child prints once netCDF4 is imported and once the file opened, read and closed,
 # its exit code when netCDF4 rejects the content, and the time it may take [s].
 _PROBE_IMPORTED = 'snapshot check: netCDF4 imported'
 _PROBE_OPENED = 'snapshot check: file opened'
 _PROBE_UNREADABLE = 3
 _PROBE_TIMEOUT = 120
 _NETCDF_PROBE = (
-    'import sys\n'
+    'import hashlib, sys\n'
+    'import numpy as np\n'
     'from netCDF4 import Dataset\n'
+    f'{inspect.getsource(netcdf_digest)}\n'
     f'print({_PROBE_IMPORTED!r}, flush=True)\n'
     'try:\n'
-    '    Dataset(sys.argv[1]).close()\n'
+    '    ds = Dataset(sys.argv[1])\n'
+    # netCDF4 raises AttributeError for an attribute that is in the file but cannot be read
+    '    try:\n'
+    f'        stored = [ds.getncattr(n) for n in ds.ncattrs() if n == {NETCDF_DIGEST!r}]\n'
+    '    except AttributeError as exc:\n'
+    '        raise ValueError(str(exc)) from exc\n'
+    '    if stored not in ([], [netcdf_digest(ds)]):\n'
+    "        raise ValueError('the values changed after the file was written')\n"
+    '    ds.close()\n'
     'except (OSError, RuntimeError, ValueError) as exc:\n'
     # a positive errno (permission, I/O; for a netCDF3 file also a damaged header), a path that
     # does not encode or a recursion error gives no answer: the resume stops
     '    if isinstance(exc, (UnicodeEncodeError, RecursionError))'
     " or (getattr(exc, 'errno', None) or 0) > 0:\n"
     '        raise\n'
+    "    print(f'{type(exc).__name__}: {exc}', file=sys.stderr)\n"
     f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
 )
@@ -2312,17 +2335,19 @@ class SnapshotCheckError(RuntimeError):
 
 
 def _netcdf_readable(path: str) -> bool:
-    """Return True if ``path`` exists and opens as a valid netCDF file.
+    """Return True if ``path`` exists and holds a complete netCDF file.
 
-    A disk-full or killed write can leave a snapshot file truncated: it
-    exists on disk but raises when opened. This check lets the resume path
-    skip an incomplete snapshot and fall back to the last complete one.
+    A disk-full or killed write can leave a snapshot file truncated, and a fault of the file
+    system can replace a part of it by zeros. This check lets the resume path
+    skip such a snapshot and fall back to the last complete one.
 
     The file is opened in a separate Python process: on some truncated HDF5 files
     netCDF4 aborts the whole process (SIGABRT) instead of raising, more often with
-    Julia loaded, which would stop the resume that asked. The open reads the header
-    only: a truncated netCDF4 (HDF5) file fails its end-of-file check, but a cut
-    netCDF3 classic file and a file of full length with lost data can still open. Such a
+    Julia loaded, which would stop the resume that asked. A truncated netCDF4 (HDF5) file
+    fails when it is opened. The child then reads every variable: a compressed one with lost
+    data raises, and all values must agree with the digest of the writer
+    (`netcdf_digest`). A file without a digest (an atmosphere file, a cut netCDF3 file or an
+    interior file of an earlier version) can still pass with lost uncompressed values. Such a
     file whose recorded time lies in the lost data (a zeroed tail after the arrays) reads
     time 0. For a row after t = 0 and below about 2.5 Gyr the resume then drops its row,
     deletes the readable other half and leaves the file under its name; above that the
@@ -2343,17 +2368,23 @@ def _netcdf_readable(path: str) -> bool:
 
 
 @functools.lru_cache(maxsize=1024)
+def _log_refusal(path: str, reason: str) -> None:
+    """Log why the content of a snapshot is refused; cached, so a repeated check logs it once."""
+    log.warning('Snapshot %s is damaged: %s', path, reason)
+
+
+@functools.lru_cache(maxsize=1024)
 def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int) -> bool:
-    """Open ``path`` in a child Python process; cached per file version.
+    """Read ``path`` in a child Python process; cached per file version.
 
     The version is the modification time, size, inode and status-change time, so a file
     rewritten in place or replaced is checked again. Exit 0 is readable and exit 3 (netCDF4
     rejected the content: an OSError with a negative or no errno, a RuntimeError or a
-    ValueError) unreadable. Any other exception, an OSError with a positive errno (a
+    ValueError, or its values do not match its digest) unreadable. Any other exception, an OSError with a positive errno (a
     permission or I/O error, and for a netCDF3 classic file also a damaged header), a path
     that does not encode and a RecursionError end the child with exit 1 and raise below. A
     child that crashes (`_CRASH_SIGNALS`, an HDF5 abort) is judged by the lines it printed:
-    after a clean open the file is readable, after the netCDF4 import only it is unreadable,
+    after a clean read the file is readable, after the netCDF4 import only it is unreadable,
     and before the import the check gives no answer. That case, a time-out, a child that
     does not start, a child stopped by another signal and any other exit raise
     `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
@@ -2378,18 +2409,22 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:
         return True
+    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     if probe.returncode == _PROBE_UNREADABLE:
+        _log_refusal(path, lines[-1] if lines else 'no reason given')
         return False
     if -probe.returncode in _CRASH_SIGNALS:
         printed = probe.stdout.decode(errors='replace').splitlines()
-        if _PROBE_OPENED in printed or _PROBE_IMPORTED in printed:
-            return _PROBE_OPENED in printed
+        if _PROBE_OPENED in printed:
+            return True
+        if _PROBE_IMPORTED in printed:
+            _log_refusal(path, f'reading it crashed (signal {-probe.returncode})')
+            return False
         raise SnapshotCheckError(
             f'{what} crashed (signal {-probe.returncode}) before netCDF4 was imported'
         )
     if probe.returncode < 0:
         raise SnapshotCheckError(f'{what} was stopped by signal {-probe.returncode}')
-    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     detail = f': {lines[-1]}' if lines else ''
     raise SnapshotCheckError(f'{what} exited with {probe.returncode}{detail}')
 
@@ -2407,17 +2442,17 @@ def _json_snapshot(path: str) -> tuple[bool, object]:
     try:
         with open(path) as fh:
             return True, json.load(fh)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        _log_refusal(path, f'{type(exc).__name__}: {exc}')
         return False, None
     except OSError as exc:
         raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc
 
 
 def _snapshot_readable(path: str) -> bool:
-    """Whether a snapshot file exists and opens as a complete file.
+    """Whether a snapshot file exists and reads as a complete file.
 
-    A disk-full or killed write can leave a snapshot truncated: it exists on
-    disk but raises when opened. NetCDF halves (interior ``_int.nc``,
+    A disk-full or killed write can leave a snapshot truncated. NetCDF halves (interior ``_int.nc``,
     atmosphere ``_atm.nc``) are validated with :func:`_netcdf_readable`;
     SPIDER's interior half (``.json``) is validated by a full ``json.load``,
     which fails on a partially written file. This lets the resume path skip
@@ -2633,7 +2668,7 @@ def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=())
     A run that ends on an earlier row than its last step (status 19) keeps no such file
     that no row backs. Each moves to the first free ``.incomplete`` name; a name in
     ``kept_names``, a name without a finite time and a move that fails (logged) stay.
-    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    A whole-year name (SPIDER ``'%.0f.json'``) that a later step writes
     again is the kept row's file overwritten, so that step's state stays under it.
 
     Parameters
@@ -2672,6 +2707,24 @@ def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: s
     if suffix is not None:
         names = _interior_snapshot_names(kept_time, interior_module)
         set_aside_after(data_dir, kept_time, suffix, names)
+
+
+def spectrum_time(row) -> float:
+    """Time [yr] of the stellar spectrum of a helpfile row, a dict or a Series.
+
+    The helpfile of an older run does not hold it (``star_spec_dist`` 0); the time of the row
+    then stands for it, as no spectrum of the run up to that row is later.
+    """
+    return row['star_spec_time'] if row.get('star_spec_dist', 0.0) > 0 else row['Time']
+
+
+def _later_spectra(data_dir: str, row: pd.Series) -> list[str]:
+    """Paths of the ``.sflux`` files written after the stellar spectrum of a helpfile row.
+
+    No row up to ``row`` used them, and `latest_sflux_path` would take one of them.
+    """
+    last = parse_subyear_time(format_subyear_time(spectrum_time(row)))  # as in its file name
+    return [path for time, path in spectrum_files(data_dir) if time > last]
 
 
 def _incomplete_name(path: str) -> str:
@@ -2713,9 +2766,10 @@ def select_resumable_snapshot(
     they can never back a resume and would otherwise be swept into the final
     data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares. Before an exception in the walk or the moves leaves (a check without an
-    answer, no resumable row, a failed rename, an interrupt), every moved file is put back
-    and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
+    shares, as is every stellar spectrum after that of the kept row
+    (`_later_spectra`). Before an exception in the walk or the moves leaves (a check
+    without an answer, no resumable row, a failed rename, an interrupt), every moved file
+    is put back and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
     took its name meanwhile or its rename back fails. A delete that fails raises its
     OSError after the moves and leaves the rest under their names, so the next resume drops
     the same rows and deletes them.
@@ -2905,12 +2959,11 @@ def select_resumable_snapshot(
             )
     # The helpfile is truncated below the dropped rows, so their readable files can never
     # back a resume; delete them so the final archive sweep does not pick them up.
+    claimed.update(_later_spectra(data_dir, hf_all.iloc[keep_idx]))
     for path in sorted(claimed):
         safe_rm(path)
     if claimed:
-        log.info(
-            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(claimed)
-        )
+        log.info('Resume: deleted %d readable file(s) written after the kept row', len(claimed))
     kept = format_subyear_time(kept_time)
     for name in {format_subyear_time(t) for t in times[keep_idx + 1 :]} - {kept}:
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
@@ -3400,7 +3453,6 @@ def set_directories(config: Config) -> dict[str, str]:
 
     # FWL data folder
     if os.environ.get('FWL_DATA') is None:
-        UpdateStatusfile(dirs, 20)
         raise EnvironmentError(
             'The FWL_DATA environment variable has not been set. '
             'See https://proteus-framework.org/PROTEUS/How-to/installation.html'
@@ -3413,7 +3465,6 @@ def set_directories(config: Config) -> dict[str, str]:
         # needed for atmosphere models 0 and 1
 
         if os.environ.get('RAD_DIR') is None:
-            UpdateStatusfile(dirs, 20)
             raise EnvironmentError(
                 'The RAD_DIR environment variable has not been set (required by AGNI/JANUS). '
                 'See https://proteus-framework.org/PROTEUS/How-to/installation.html'

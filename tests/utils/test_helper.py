@@ -15,12 +15,15 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from proteus.utils.helper import (
     CleanDir,
     CommentFromStatus,
+    ReadStatus,
     UpdateStatusfile,
     atomic_target,
     find_nearest,
@@ -30,7 +33,11 @@ from proteus.utils.helper import (
     mol_to_ele,
     multiple,
     natural_sort,
+    netcdf_digest,
     recursive_get,
+    shared_target,
+    spectrum_files,
+    status_on_error,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1044,6 +1051,80 @@ def test_latest_at_or_before_takes_the_latest_earlier_time_not_the_nearest():
     assert latest_at_or_before([], 5.0) is None
 
 
+def _write_netcdf(path, profile=(4000.0, 3500.0), flag=1, phase='mush', name='temp', **storage):
+    """Digest of a small file with a profile, a scalar, texts and a scaled variable, the same
+    for each way in which the open file returns its values."""
+    from netCDF4 import Dataset
+
+    with Dataset(path, 'w') as ds:
+        ds.createDimension('level', len(profile))
+        ds.createVariable(name, 'f8', ('level',), **storage)[:] = profile
+        ds.createVariable('flag', 'i4', ()).assignValue(flag)
+        ds.createVariable('phase', str, ('level',))[:] = np.array([phase, 'solid'], object)
+        ds.createDimension('letter', 4)
+        ds.createVariable('gas', 'S1', ('level', 'letter'))._Encoding = 'ascii'
+        ds['gas'][:] = np.array(['H2O', 'CO2'], 'S4')
+        scaled = ds.createVariable('scaled', 'i2', ('level',), fill_value=-1)
+        scaled.scale_factor = 0.5
+        scaled[:] = np.ma.masked_array([1.0, 2.0], [False, True])
+    digests = set()
+    with Dataset(path) as ds:
+        for changed in (False, True):
+            ds.set_auto_maskandscale(changed)
+            ds.set_auto_chartostring(changed)
+            digests.add(netcdf_digest(ds))
+    assert len(digests) == 1
+    return digests.pop()
+
+
+def test_the_digest_depends_on_the_content_and_not_on_the_storage(tmp_path):
+    """Equal variables give one digest, compressed or not. The digest changes with one bit of a
+    number, the sign of zero, a scalar, a text, the name of a variable or its shape."""
+    path = tmp_path / 'a.nc'
+    whole = _write_netcdf(path)
+    assert whole == _write_netcdf(path) == _write_netcdf(path, zlib=True, fletcher32=True)
+    assert len(whole) == 64
+
+    changed = [
+        _write_netcdf(path, profile=(4000.0, np.nextafter(3500.0, 0.0))),
+        _write_netcdf(path, profile=(0.0, 3500.0)),
+        _write_netcdf(path, profile=(-0.0, 3500.0)),
+        _write_netcdf(path, flag=0),
+        _write_netcdf(path, phase='liquid'),
+        _write_netcdf(path, name='temp_s'),
+    ]
+    assert len({whole, *changed}) == 7
+
+
+def test_the_digest_knows_the_type_and_shape_and_not_the_order(tmp_path):
+    """Variables with equal bytes and another type or shape give another digest; the order in
+    which the variables were created gives the same one."""
+    from netCDF4 import Dataset
+
+    def digest(*variables):
+        with Dataset(tmp_path / 'a.nc', 'w') as ds:
+            ds.createDimension('two', 2)
+            ds.createDimension('three', 3)
+            for name, dtype, dims in variables:
+                ds.createVariable(name, dtype, dims)[:] = 0
+        with Dataset(tmp_path / 'a.nc') as ds:
+            return netcdf_digest(ds)
+
+    first, second = ('a', 'f8', ('two', 'three')), ('b', 'f8', ('two',))
+    assert digest(first, second) == digest(second, first)
+    others = [('a', 'i8', ('two', 'three')), ('a', 'f8', ('three', 'two'))]
+    assert len({digest(v, second) for v in (first, *others)}) == 3
+
+
+@pytest.mark.parametrize('profile', [(np.nan, np.inf), (1e300, 5e-324)])
+def test_the_digest_of_unusual_numbers_is_stable(tmp_path, profile):
+    """NaN, infinity and the limits of a double are compared by their bytes, so a file that
+    holds them agrees with its own digest and differs from one with zeros."""
+    path = tmp_path / 'a.nc'
+    assert _write_netcdf(path, profile=profile) == _write_netcdf(path, profile=profile)
+    assert _write_netcdf(path, profile=profile) != _write_netcdf(path, profile=(0.0, 0.0))
+
+
 def test_atomic_target_leaves_no_file_and_keeps_the_old_one_when_the_write_fails(tmp_path):
     """A write that fails after part of the file is on disk leaves neither the partial file nor a
     file under the final name, keeps an earlier file of that name intact, and lets the error out."""
@@ -1060,6 +1141,80 @@ def test_atomic_target_leaves_no_file_and_keeps_the_old_one_when_the_write_fails
             [] if old is None else [final.name]
         )
     assert final.read_bytes() == b'old complete file'
+
+
+def test_shared_target_keeps_the_temporary_file_of_another_writer(tmp_path, monkeypatch):
+    """A writer that cannot create its temporary file leaves the file of the first writer."""
+    final = tmp_path / 'table.npz'
+    monkeypatch.setattr('uuid.uuid4', lambda: SimpleNamespace(hex='0' * 32))
+    with shared_target(final) as first:
+        first.write(b'first ')
+        with pytest.raises(FileExistsError):
+            with shared_target(final):
+                pytest.fail('two writers share one temporary file')
+        assert not final.exists()
+        first.write(b'writer')
+    assert final.read_bytes() == b'first writer'
+    assert list(tmp_path.iterdir()) == [final]
+
+
+def test_shared_target_publishes_one_complete_file(tmp_path, monkeypatch):
+    """Two writers with different bytes never mix, and none changes the umask of the process."""
+    final = tmp_path / 'table.npz'
+    monkeypatch.setattr(os, 'umask', lambda _: pytest.fail('umask changed'))
+    with shared_target(final) as first:
+        first.write(b'a' * 5)
+        with shared_target(final) as second:
+            second.write(b'b' * 9)
+        assert final.read_bytes() == b'b' * 9
+        first.write(b'a' * 5)
+    assert final.read_bytes() == b'a' * 10
+    assert list(tmp_path.iterdir()) == [final]
+
+
+@pytest.mark.parametrize('error', [OSError, KeyboardInterrupt])
+def test_shared_target_keeps_the_old_file_when_the_write_fails(tmp_path, error):
+    """A failed or interrupted write removes its temporary file and keeps the earlier file."""
+    final = tmp_path / 'table.npz'
+    final.write_bytes(b'old')
+    with pytest.raises(error):
+        with shared_target(final) as file:
+            file.write(b'part')
+            raise error
+    assert final.read_bytes() == b'old'
+    assert list(tmp_path.iterdir()) == [final]
+
+
+def test_shared_target_saves_all_bytes_before_the_move(tmp_path, monkeypatch):
+    """The complete file is on the disk before it gets its final name."""
+    final = tmp_path / 'table.npz'
+    replace, seen = os.replace, []
+
+    def sync(descriptor):
+        """Record the size of the file that is saved."""
+        seen.append(('fsync', os.fstat(descriptor).st_size))
+
+    def move(source, target):
+        """Record the size of the file that is moved."""
+        seen.append(('replace', os.stat(source).st_size))
+        replace(source, target)
+
+    monkeypatch.setattr(os, 'fsync', sync)
+    monkeypatch.setattr(os, 'replace', move)
+    with shared_target(final) as file:
+        file.write(b'12345')
+    assert seen == [('fsync', 5), ('replace', 5)]
+    assert final.read_bytes() == b'12345'
+
+
+def test_shared_target_accepts_the_longest_file_name(tmp_path):
+    """Every name that a plain write accepts also works through the temporary file."""
+    final = tmp_path / ('n' * os.pathconf(tmp_path, 'PC_NAME_MAX'))
+    final.write_bytes(b'old')
+    with shared_target(final) as file:
+        file.write(b'new')
+    assert final.read_bytes() == b'new'
+    assert list(tmp_path.iterdir()) == [final]
 
 
 def test_atomic_target_replaces_the_old_file_on_success(tmp_path):
@@ -1193,3 +1348,47 @@ def test_status_reason_respects_the_stop_signal(tmp_path, monkeypatch, signal):
     code, message = (tmp_path / 'status').read_text().splitlines()
     assert code == ('25' if signal else '21')
     assert message == (CommentFromStatus(25) if signal else reason)
+
+
+@pytest.mark.parametrize('cause, status', [(None, 23), (SystemExit(143), 1)])
+def test_status_on_error_records_the_error_of_a_step_and_raises_it(tmp_path, cause, status):
+    """An error of the step records the status of the decorator, and the caller gets the same
+    error. A stop of the run that a library wraps in its own error records nothing here."""
+
+    @status_on_error(23)
+    def step(handler, error):
+        """Fail with `error`."""
+        raise error
+
+    run = SimpleNamespace(directories={'output': str(tmp_path)})
+    UpdateStatusfile(run.directories, 1)
+    error = RuntimeError('call failed')
+    error.__cause__ = cause
+    with pytest.raises(RuntimeError) as caught:
+        step(run, error)
+    assert caught.value is error
+    assert ReadStatus(tmp_path) == status
+    assert (step.__name__, step.__doc__) == ('step', 'Fail with `error`.')
+
+
+def test_spectrum_files_are_sorted_by_their_time(tmp_path):
+    """The names with 3 decimals and the whole years of older runs sort by time and not by name.
+    A name without a time is left out, and the folder can hold a character of a file pattern."""
+    folder = tmp_path / 'run[1]'
+    folder.mkdir()
+    times = {
+        '-1': -1,
+        '0': 0,
+        '9': 9,
+        '10p700': 10.7,
+        '10p701': 10.701,
+        '100': 100,
+        '2000': 2000,
+    }
+    for name in ['notes', *reversed(times)]:
+        (folder / f'{name}.sflux').touch()
+    (folder / '50.txt').touch()
+    files = spectrum_files(str(folder))
+    assert [time for time, _ in files] == pytest.approx(list(times.values()), rel=1e-15)
+    assert [Path(path).name for _, path in files] == [f'{name}.sflux' for name in times]
+    assert spectrum_files(str(tmp_path / 'none')) == []

@@ -44,6 +44,7 @@ from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
 from proteus.config._interior import default_rtol
+from proteus.utils.helper import NETCDF_DIGEST, netcdf_digest
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(900)]
 
@@ -100,7 +101,7 @@ def _last_snapshot(run_dir):
 
 
 def _edit(snapshot, S_top, delta, E_lid, t_ho):
-    """Set the top-cell entropy and the stored lid of ``snapshot``."""
+    """Set the top-cell entropy, the stored lid and the digest of ``snapshot``."""
     with nc.Dataset(snapshot, 'a') as ds:
         ds['entropy_s'][-1] = S_top
         ds['lid_delta_state'][...] = delta
@@ -108,6 +109,7 @@ def _edit(snapshot, S_top, delta, E_lid, t_ho):
         if 'lid_handover_time_state' not in ds.variables:
             ds.createVariable('lid_handover_time_state', np.float64)
         ds['lid_handover_time_state'][...] = t_ho
+        ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
 
 
 def _resume_setup(run_dir):

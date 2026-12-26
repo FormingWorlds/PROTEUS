@@ -115,6 +115,8 @@ def _append_record(path: str, record: NodeRecord) -> None:
     """Write the record's variables into the netCDF file at ``path``, in place."""
     import netCDF4 as nc
 
+    from proteus.utils.helper import NETCDF_DIGEST, netcdf_digest
+
     with nc.Dataset(path, mode='a') as ds:
         dim = ds.dimensions.get('staggered')
         if dim is None or len(dim) != record.size:
@@ -135,6 +137,7 @@ def _append_record(path: str, record: NodeRecord) -> None:
                 var = ds.createVariable(key, np.float64, ('staggered',))
             var[:] = np.asarray(values, dtype=float)
             var.units = units[name]
+        ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
 
 
 def read_record(path: str, n: int | None = None) -> NodeRecord | None:

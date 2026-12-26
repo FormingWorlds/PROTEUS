@@ -38,6 +38,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from helpers import PROTEUS_ROOT
 
 from proteus.config import read_config_object
 from proteus.config._config import (
@@ -46,6 +47,7 @@ from proteus.config._config import (
     boundary_requires_fixed_surface_state,
     check_module_dependencies,
     chemistry_climate_needs_agni,
+    convection_skin_warns_about_a_stiff_melt,
     instmethod_evolve,
     lid_requires_the_skin_atmosphere,
     nur_rheology_requires_aragog_paleos,
@@ -2341,6 +2343,106 @@ def test_saturation_skin_is_silent_with_atmodeller_condensates_or_a_numeric_skin
         assert saturation_skin_warns_without_condensates(on, None, None) is None
         assert saturation_skin_warns_without_condensates(numeric, None, None) is None
     assert not any('saturation' in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('surface_d', 'log10visc', 'warns'),
+    [
+        ('convection', 2.0, True),
+        ('convection', 0.01, True),
+        ('convection', 0.0, False),
+        ('convection', -1.7, False),
+        (0.01, 2.0, False),
+        ('saturation', 2.0, False),
+    ],
+)
+def test_convection_skin_warns_above_1_pa_s(surface_d, log10visc, warns, caplog):
+    """A melt stiffer than 1 Pa s gives one warning with its viscosity when the layer follows
+    from convection; 1 Pa s itself, a thinner melt and any other skin are silent."""
+    instance = _make_config_instance()
+    instance.atmos_clim.surface_d = surface_d
+    instance.interior_energetics.melt_log10visc = log10visc
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        assert convection_skin_warns_about_a_stiff_melt(instance, None, None) is None
+    assert len(caplog.records) == int(warns)
+    if warns:
+        assert f'melt_log10visc = {log10visc}' in caplog.text
+        assert f'{10**log10visc:.3g} Pa s' in caplog.text
+
+
+@pytest.mark.unit
+def test_the_default_melt_viscosity_warns_once_with_a_convection_skin(caplog):
+    """The default 100 Pa s of a loaded config gives the warning once; the default skin of
+    1 cm with the same viscosity gives none."""
+    from proteus.config import read_config, structure_config
+
+    raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        structure_config(raw, 'fixed.toml')
+        assert 'Pa s' not in caplog.text
+        structure_config({**raw, 'atmos_clim': {'surface_d': 'convection'}}, 'layer.toml')
+    assert sum('100 Pa s' in r.getMessage() for r in caplog.records) == 1
+
+
+@pytest.mark.parametrize('interior', ['aragog', 'spider', 'dummy'])
+@pytest.mark.parametrize(
+    ('switch', 'on', 'off'),
+    [
+        ('surface_bc_mode', 'grey_body', 'flux'),
+        ('param_utbl', True, False),
+        ('const_properties', True, False),
+    ],
+)
+def test_convection_skin_needs_an_interior_that_cools_through_the_same_layer(
+    interior, switch, on, off, config_minimal, caplog
+):
+    """With grey_body the interior ignores the flux through the layer, param_utbl is a second
+    model of the same drop, and const_properties replaces melt_log10visc by const_log10visc, so
+    the loader refuses each with surface_d = 'convection', without the warning on the viscosity.
+    The dummy interior reads none of them, and all load with a skin of 1 cm."""
+    from proteus.config import read_config, structure_config
+
+    base = read_config(config_minimal)
+
+    def load(surface_d, value):
+        energetics = {'module': interior, switch: value}
+        raw = {
+            **base,
+            'atmos_clim': {'surface_d': surface_d},
+            'interior_energetics': energetics,
+        }
+        return structure_config(raw, 'case.toml')
+
+    if interior == 'dummy':
+        assert getattr(load('convection', on).interior_energetics, switch) == on
+    else:
+        with pytest.raises(ValueError, match="surface_d = 'convection'") as excinfo:
+            load('convection', on)
+        assert switch in str(excinfo.value)
+        assert '100 Pa s' not in caplog.text
+    assert load('convection', off).atmos_clim.surface_d == 'convection'
+    assert getattr(load(0.01, on).interior_energetics, switch) == on
+
+
+@pytest.mark.unit
+def test_live_lid_on_a_convection_skin_is_refused():
+    """Under a lid F_atm is the mean of the lid and the open melt, not the loss of the melt
+    that sets the layer, so the loader refuses the pair; each of the 2 alone loads."""
+    from proteus.config import read_config, structure_config
+
+    def load(surface_d, lid):
+        raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
+        raw['atmos_clim'] = {'surface_d': surface_d}
+        aragog = {'lid_mush_base': lid, 'rheology': {'enabled': lid}}
+        raw['interior_energetics'] = {'module': 'aragog', 'aragog': aragog}
+        return structure_config(raw, 'case.toml')
+
+    with pytest.raises(ValueError, match="surface_d = 'convection'") as excinfo:
+        load('convection', True)
+    assert 'lid_mush_base' in str(excinfo.value)
+    assert load('convection', False).atmos_clim.surface_d == 'convection'
+    assert load(0.01, True).interior_energetics.aragog.lid_mush_base is True
 
 
 @pytest.mark.unit

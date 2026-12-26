@@ -54,7 +54,12 @@ upstream modules.
    their state, and the deeper mantle keeps its state (see
    [how much of the mantle an impact melts](model.md#how-much-of-the-mantle-an-impact-melts),
    and the tutorial [giant impacts with a partial re-melt](../Tutorials/giant_impact_remelt.md)).
+   With Aragog and Zalmoxis the structure is then solved again at the temperature
+   of the re-melted mantle and of the core (see
+   [the structure of the planet after an impact](model.md#the-structure-of-the-planet-after-an-impact)).
    The orbit takes the impact's change in semi-major axis and eccentricity.
+   PROTEUS recalculates the incident stellar flux on this row before escape and
+   the atmosphere use it, even within the usual `params.dt.starinst` interval.
    How molten a full re-melt leaves the mantle follows that initial condition:
    only `planet.temperature_mode = "liquidus_super"` is fully molten for any
    planet mass and melting curve. Runs only when an accretion module is
@@ -87,10 +92,15 @@ upstream modules.
    iteration.
 
 6. **Stellar evolution** (`update_stellar_quantities`): Interpolates the
-   stellar mass, radius, effective temperature, and luminosity from
+   stellar radius, effective temperature, and luminosity from
    pre-computed evolutionary tracks at the current stellar age. Recomputes
-   the instellation flux and XUV flux. The stellar spectrum is updated on a
-   separate, longer cadence controlled by `params.dt.starspec`. The helpfile
+   the instellation flux and XUV flux. This happens when more than `params.dt.starinst` years
+   have passed, with each new spectrum, on the row of a giant impact, and when the interior limits its time step. The stellar spectrum is
+   updated less often: when more than `params.dt.starspec` years have passed, when the star changes its
+   temperature by more than 50 K or its $\log_{10} g$ by more than 0.1
+   ([The light of the star](star_light.md)), or when an impact changes the distance used to scale it.
+   Chemistry then reads the flux at the new orbit from the spectrum file. The file name holds the time to
+   0.001 yr; of 2 spectra inside 0.001 yr only the later one stays. The helpfile
    stores the times of the last updates and the star age and distance of the
    last spectrum, so a resumed run computes that spectrum again, AGNI builds its
    spectral file from the `.sflux` file of that update, and the run updates at
@@ -167,10 +177,31 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 - **`proportional`**: The timestep is proportional to the current simulation
   time: $\Delta t = t / C$ where $C$ is `params.dt.propconst`.
 
-- **`maximum`**: The timestep is always `params.dt.maximum`. Useful for
-  steady-state runs.
+- **`maximum`** requests `params.dt.maximum` for steady-state runs.
 
-All methods enforce `params.dt.minimum` (which holds except where atmospheric
+Before any of these methods applies, the first 2 model years use a step of
+1 yr (`static`). After that, while the history has at most `params.dt.window` + 3
+rows, the step is `params.dt.initial`, even on a row that carries the flux of an
+earlier solve. A giant impact starts this count again at the impact row.
+
+The controller compares no row from before the impact. The `params.dt.minimum_rel`
+part of the smallest step, like the step of the `proportional` method, counts the
+time from the impact. The reason is the flux: the interior keeps the atmospheric
+flux of a row over the whole next step, and a freshly melted surface radiates about
+$10^5\,\mathrm{W\,m^{-2}}$. For an impact of $0.1\,M_\oplus$ on $1\,M_\oplus$ that
+puts $5.3 \times 10^{30}\,\mathrm{J}$ into the mantle, a step of
+$10\,\mathrm{yr}$ removes 0.5 % of this heat, and a step of $3200\,\mathrm{yr}$
+removes 1.4 times this heat. A partial re-melt under a thin atmosphere is more
+sensitive: in the tutorial
+[giant impacts with a partial re-melt](../Tutorials/giant_impact_remelt.md) the
+surface radiates $9 \times 10^5\,\mathrm{W\,m^{-2}}$ after the impact, and a step of
+$100\,\mathrm{yr}$ removes 80 % of the heat of the re-melt. Set
+`params.dt.initial` to about $10\,\mathrm{yr}$ in such a run. The
+[validation of the time step after an impact](../Validation/interior_energetics/timestep.md)
+gives the error of this rule.
+
+After the static and initial steps, all methods apply `params.dt.minimum`
+(which holds except where atmospheric
 escape, the top-cell drain cap, solver retries, mushy-zone limiting, impact
 landing steps, and other caps, among them growth, evection, bolometric clamp,
 and the final-time cap, shorten the step; escape and the drain cap stop at
@@ -178,6 +209,13 @@ and the final-time cap, shorten the step; escape and the drain cap stop at
 `params.dt.maximum` bounds. During the mushy zone (melt fraction between
 `phi_crit` and `mushy_upper`), the timestep is additionally capped at
 `params.dt.mushy_maximum` to resolve the rapid solidification transition.
+After a step with escape, the next step is at most the time in which the same rate
+removes the share `escape.step_max_frac` of the mass that is left, down to
+`minimum * step_dt_floor_frac`. A step can still ask for more than this share: the
+first step with escape, a step on which the rate jumps or the reservoir shrinks, and
+each step that the floor holds above the limit. The cap holds the excess back, so the
+loss is late by the part of the step that the cap did not allow. These delays add up
+while the floor holds, and the mass left then depends on the cap.
 When `interior_energetics.module = 'aragog'` and
 `interior_energetics.aragog.top_cell_dt_limit = true` (incompatible with
 `interior_energetics.surface_bc_mode = 'grey_body'`), the timestep is further
@@ -185,11 +223,11 @@ capped at the top-cell sensible-heat drain timescale $\tau_\mathrm{drain}$
 (floored at `params.dt.minimum * escape.step_dt_floor_frac`, which can sit
 below `params.dt.minimum`), and the post-step `tmagma_atol`/`tmagma_rtol` clip
 (maximum increase $\mathrm{atol} + \mathrm{rtol} \times T_\mathrm{magma,prev}$)
-on `T_magma`, `T_surf`, and `Phi_global` is skipped on steps where
+on `T_magma` is skipped on steps where
 $\tau_\mathrm{drain}$ is finite and the step does not exceed
 $\tau_\mathrm{drain}$ (staying active when the escape step floor or an
 impact-landing snap-forward places the step above $\tau_\mathrm{drain}$, while
-`planet.prevent_warming` continues to clamp `T_magma`, `T_surf`, `Phi_global`,
+`planet.prevent_warming` continues to clamp `T_magma`, `Phi_global`,
 and `F_int` when active). A 1-point EOS temperature lookahead probes
 $S_\mathrm{trial} = \max(S_\mathrm{top} - c_{p,\mathrm{eff}}\,\Delta
 T_\mathrm{allow} / T_\mathrm{top},\, S_{\min} + 300)$ and replaces
@@ -281,6 +319,14 @@ and $1.077$ at $0.15$ (the 2 plateau states above) and the exact-enthalpy
 maximum to $1.110$ at $0.08$ and $1.211$ at $0.15$, both at
 $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
+### Steps with a limited rise of temperature
+
+`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. There is no such limit at the start of a run and in the Aragog steps that the drain time limit above covers. A [giant impact](#execution-order-per-iteration) sets `T_magma` again after the interior step, so its row has `T_magma_clipped` = 0, and the next step has no limit. Where a [sub-grid lid](lid_coupling.md) acts in the step, the run stops instead.
+
+- **Aragog and SPIDER** keep their own state, so the interior loses no heat and `Phi_global` is the solved melt fraction. In such a row outgassing uses the limited temperature with the solved melt fraction (`planet.prevent_warming` still limits both).
+- **The boundary interior** starts each step from `T_magma`, so its melt fraction is that of the limited temperature. The heat above the limit is lost.
+- **The dummy interior** also starts from `T_magma`, but it shortens each step to stay within the limit, also after an impact. It loses no heat.
+
 ## Convergence and termination
 
 After initialisation, PROTEUS checks the enabled stop criteria at each iteration.
@@ -294,7 +340,7 @@ stop the run immediately, even during initialisation or before the minimum time.
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
 | Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, also $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$. Rows with `atm_converged = -1` are excluded. |
-| Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
+| Atmosphere loss | `params.stop.escape` | Surface pressure at or below `p_stop`. Escape can reach a low `p_stop` because the [mass threshold](outgas.md#the-mass-threshold-of-a-thin-atmosphere) falls with the atmosphere. |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
@@ -349,19 +395,48 @@ A larger difference, or a value that is not finite, raises a `RuntimeError` and 
 
 **Where this is checked.** `tests/utils/test_coupler.py` holds the check, and `tests/test_proteus.py` holds the 2 points in the loop.
 
+## How AGNI starts a second attempt
+
+What temperature does AGNI try if its first energy solve fails? On the first iteration, a surface with a conducting [skin](lid_coupling.md) gets a new estimate. PROTEUS gives the surface and every level of the atmosphere the same temperature. AGNI starts the surface temperature in its energy solve 1 K above the lowest cell centre. It then solves the full energy balance with the same tolerances.
+
+To estimate the temperature, treat the surface as a black body that loses all the heat conducted through the skin. The estimate $T$ in K satisfies
+
+$$
+\sigma T^4 = \frac{k}{d}(T_\mathrm{melt}-T).
+$$
+
+Here $\sigma$ is the Stefan-Boltzmann constant, $k$ is the thermal conductivity in W m$^{-1}$ K$^{-1}$, $d$ is the skin thickness in m and $T_\mathrm{melt}$ is the melt temperature in K. Under a [lid](lid_coupling.md#what-the-atmosphere-call-sees), `lid_boundary` in `atmos_clim/common.py` combines the lid and the open surface as parallel conductors. Then $k/d$ is their combined conductance, where the lid conducts at most as well as the skin. $T_\mathrm{melt}$ is the mean of the lid-base temperature and the open-melt temperature, which is never below the lid base. The weight of each is its conductance times its share of the surface area. The lid page calls this mean $T_\mathrm{magma,call}$. Both fluxes are in W m$^{-2}$. As $T$ rises from zero to $T_\mathrm{melt}$, emission increases and conduction decreases to zero. They agree at just one temperature.
+
+For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estimate is 1724 K. This estimate assumes unit emissivity and leaves out both the absorption by the gas and the light of the star. The final surface can therefore be much hotter than the estimate: under a thick column, or where the star heats the surface more than conduction does, for example through a thick lid. The estimate is only the start value of the second attempt in the first atmosphere solve. The solve itself includes the gas and the star.
+
+- If the first attempt succeeds, the solver keeps its result. A separate [pressure bound](../Reference/lid_coupling.md#agni-start-temperatures) can change the input even to that attempt.
+- On the first iteration, a fixed surface uses a grey radiation estimate on its first retry. A third attempt or a later step does not use the skin estimate.
+- If the estimate lies outside the temperature limits of AGNI, or AGNI refuses the isothermal profile, PROTEUS writes a warning and uses the grey radiation estimate instead. The lower limit is `atmos_clim.tmp_minimum`, or 1 K if that is larger.
+
+**Where this is checked.** [The second attempt in AGNI](../Validation/atmos_clim/agni.md#the-second-attempt-in-agni) checks the estimate against the flux balance and 2 recorded starts.
+
 ## Deadlock detection
 
 When using the AGNI atmosphere module, the Newton solver can occasionally fail
-to converge while the interior state is effectively frozen (bit-exact
-`T_magma` and `Phi_global` between iterations). PROTEUS detects this deadlock
+to converge while the interior state is frozen. PROTEUS detects this deadlock
 by tracking consecutive iterations where:
 
 - The atmosphere solver did not converge
-- The interior state has not changed (within machine precision)
+- `T_magma` and `Phi_global` are equal to the last bit. For the `boundary` interior,
+  `T_surf` must be equal too, because this interior steps it by its own equation
 - The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$)
 
 After three consecutive deadlocked iterations, PROTEUS aborts with a
 diagnostic message identifying the stuck state.
+
+A rejected row that [takes the flux of the last converged solve](#what-a-rejected-row-takes)
+repeats this flux by itself. In the first 3 rows since convergence, only an unusable
+column counts if the row carries the flux. An earlier unusable column does not make
+a physical rejection count. From the fourth row on, the interior state decides, because a planet
+that cools at this flux changes it in each step. Over a solid mantle in the `boundary` interior,
+`T_magma` can stay equal to the last bit while the surface still cools, and the run goes on.
+When the whole state is equal to the last bit, the detector counts the row and stops the run
+after 3 such rows in succession.
 
 ## When does AGNI treat the atmosphere as transparent?
 
@@ -373,7 +448,7 @@ In a transparent atmosphere, radiation from the surface reaches space without ab
 
 In a full column, AGNI samples the grid edge nearest to the observation pressure `atmos_clim.p_obs` when you set it to a number. If the requested pressure exceeds the surface pressure, the reported radius `R_obs` is the surface radius. The output `p_obs` still gives the requested pressure in bar.
 
-At 10 Pa a steam column with a transparent surface temperature of 800 K gives 7.79% less outward flux when gas absorption is included. This difference depends on composition, irradiation and temperature.
+Compare 2 steam columns at 10 Pa with the same magma temperature. The transparent column has a surface temperature of 800 K. The full column, with gas absorption, gives 7.07% less outward flux. This difference depends on composition, irradiation and temperature.
 
 **Where this is checked.** See [Gas opacity near the transparent limit](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit).
 
@@ -385,21 +460,20 @@ With `params.stop.escape.enabled = true`, a run can end once the surface pressur
 - **Limit above the stop.** The run goes on between the two pressures without gas opacity. PROTEUS does not warn about this order.
 - **Stop held back.** `params.stop.time.minimum` (1000 yr by default) and `params.stop.iters.minimum` delay the end of the run, and `params.stop.strict = true` needs 2 rows in sequence. The pressure can then fall below the limit before the run ends.
 
-Check also that escape can reach `p_stop`. Unless `escape.reservoir = "bulk"`, escape removes nothing while the atmosphere holds less element mass than `outgas.mass_thresh`, 10$^{16}$ kg by default. A mass $M$ of gas gives a surface pressure of $M g / (4 \pi R^2)$ for a planet of radius $R$ and surface gravity $g$. For the planet of 1 Earth mass below ($R$ = 6285 km, $g$ = 10.09 m s$^{-2}$), 10$^{16}$ kg gives 0.0020 bar. For a lower `p_stop`, lower `outgas.mass_thresh` too.
+For a low `p_stop`, PROTEUS lowers the mass below which escape treats an element as absent, in step with the mass of the atmosphere ([rule and limits](outgas.md#the-mass-threshold-of-a-thin-atmosphere)). So `outgas.mass_thresh` can keep its default.
 
-Three short runs show these cases for a steam atmosphere. A step with escape removes 1/4 of the atmosphere, the largest share that PROTEUS allows. The melt releases most of that gas again, so the pressure falls by 2.5% in such a step. The runs use `input/dummy.toml` with AGNI, a conducting skin, no rainout or oceans, dummy escape at 10$^6$ kg/s and no minimum time. Each run starts just above the pressure that it tests. They were run once, not by a test.
+Two short runs show the first 2 cases for a steam atmosphere. A step with escape removes 1/4 of the atmosphere, the largest share at the default `escape.step_max_frac` = 0.25 (values up to 1 are allowed). The melt releases most of that gas again, so the pressure falls by 2.5% in such a step. The runs use `input/dummy.toml` with AGNI, a conducting skin, no rainout or oceans, dummy escape at 10$^6$ kg/s and no minimum time. Each run starts just above the pressure that it tests. They were run once, not by a test.
 
-| `p_stop` \[bar\] | `psurf_thresh` \[bar\] | `mass_thresh` \[kg\] | Start \[bar\] | Result |
-|---|---|---|---|---|
-| 0.001 | 0.0001 | 10$^{12}$ | 0.00104 | The run ends at 0.00099 bar with [status 15](../Reference/output.md#status-codes). Every row has a full column. |
-| 0.001 | 0.0001 | 10$^{16}$ | 0.00207 | The pressure stays at 0.00202 bar, because escape removes nothing more (`esc_step_kg` is 0). The run does not reach `p_stop`. |
-| 0.0001 | 0.001 | 10$^{12}$ | 0.00101 | Below 0.001 bar the column is transparent. From the last full row to the first transparent row, `T_surf` falls from 1926 to 1718 K and `F_atm` rises by 8.5%. |
+| `p_stop` \[bar\] | `psurf_thresh` \[bar\] | Start \[bar\] | Result |
+|---|---|---|---|
+| 0.001 | 0.0001 | 0.00104 | The run ends at 0.00099 bar with [status 15](../Reference/output.md#status-codes). Every row has a full column. |
+| 0.0001 | 0.001 | 0.00101 | Below 0.001 bar the column is transparent. From the last full row to the first transparent row, `T_surf` falls from 1926 to 1718 K and `F_atm` rises by 8.5%. |
 
 **Where this is checked.** `test_escape_stop_and_transparent_limit` in `tests/atmos_clim/test_agni.py` gives a falling pressure to the AGNI update and to the stop check. It checks which rows are transparent and which row ends the run.
 
 ## Levels from a rejected atmosphere solve
 
-A solver that rejects its solution still returns an atmospheric structure, and the photospheric and XUV levels read off that structure can sit far outside the planet. Escape reads $R_\mathrm{xuv}$ from the previous iteration, and the energy-limited rate goes as $R_\mathrm{xuv}^3$, so an unusable structure would otherwise become a large mass-loss rate that looks like a physical result. The ZEPHYRUS dispatcher reads the whole column, so a rejected solve also keeps the column of the last converged one for escape, and the helpfile column `esc_profile_source` records which column each escape step read (1 the latest solve, 2 an earlier converged one, 3 an isothermal column at the equilibrium temperature, used with the dummy atmosphere, under AGNI's transparent mode, and before the first converged solve). An envelope so weakly bound that the isothermal column holds fewer than three bound levels (a surface Jeans parameter near 2.5 or below) gets a short isothermal column out to twice the surface radius, on which the dispatcher reads boil-off. A step on which escape does not run writes -1 to `esc_kn_sonic`, `esc_lambda`, `esc_T_exo`, `esc_T_esc_neutral`, `esc_T_esc_plasma`, `esc_f_ion_exo`, `esc_efficiency`, and `esc_T_wind`, and 0 to the regime, branch, column-source, base-clamp, and flag columns. These diagnostics start a run at -1, so they also read -1 under the `el` scheme and every other escape model, and a resumed run whose helpfile predates these columns reads them in the same way.
+A solver that rejects its solution still returns an atmospheric structure, and the photospheric and XUV levels read off that structure can sit far outside the planet. Escape reads $R_\mathrm{xuv}$ from the previous iteration, and the energy-limited rate goes as $R_\mathrm{xuv}^3$, so an unusable structure would otherwise become a large mass-loss rate that looks like a physical result. The ZEPHYRUS dispatcher reads the whole column, so a rejected solve also keeps the column of the last converged one for escape, and the helpfile column `esc_profile_source` records which column each escape step read (1 the latest solve, 2 an earlier converged one, 3 an isothermal column at the equilibrium temperature, used with the dummy atmosphere, under AGNI's transparent mode, and before the first converged solve). An envelope so weakly bound that the isothermal column holds fewer than three bound levels (a surface Jeans parameter near 2.5 or below) gets a short isothermal column out to twice the surface radius, on which the dispatcher reads boil-off. The dispatcher skips a step when `F_xuv`, `F_ins` or `F_int` is not finite, or when it has no column. It has no column when no converged column is stored and PROTEUS cannot build the isothermal one, because the surface pressure is not finite or is at or below `atmos_clim.p_top`, or because the atmosphere holds no gas. A skipped step writes -1 to `esc_kn_sonic`, `esc_lambda`, `esc_T_exo`, `esc_T_esc_neutral`, `esc_T_esc_plasma`, `esc_f_ion_exo`, `esc_efficiency`, and `esc_T_wind`, and 0 to the regime, branch, column-source, base-clamp, flag, and energy-ratio columns. A step on which PROTEUS does not call escape, at the start of a run or on a desiccated planet, sets the escape rates, `esc_energy_ratio`, `esc_clamp_frac` and `esc_step_kg` to 0 and keeps the other dispatcher columns of the last step with escape. A step on which escape refuses the loss after the dispatcher ran, for example because the gas is below the mass threshold, sets the same columns to 0. The columns that a skipped step writes start a run at the same values, so they keep them under the `el` scheme and every other escape model, and a resumed run whose helpfile predates these columns reads the same values.
 
 When the atmosphere solve does not converge, PROTEUS therefore substitutes the
 radius, pressure, temperature and gravity of both levels ($R_\mathrm{obs}$,
@@ -412,8 +486,8 @@ never combined with the pressure, temperature, gravity or composition of a
 rejected structure; the quantities derived from the radius, such as
 $\rho_\mathrm{obs}$ and the transit depth, are computed from the carried value.
 Fluxes and surface state are not carried with the levels: the coupling advances
-on them, and the deadlock detector above needs to see them stop moving. The one
-exception is a column that cannot set the energy balance (next section).
+on them, and the deadlock detector above needs to see them stop moving. They have
+their own rule (next section).
 
 The record of converged levels is not written to the output files, so a resumed
 run starts without one. If the first solve of such a run is rejected, it falls
@@ -438,10 +512,10 @@ run can continue until another stop criterion is met.
 
 ## Fluxes from a column that cannot set the energy balance
 
-What does the run do when the atmosphere returns fluxes that are not usable?
-The row then takes the fluxes of the last converged solve, and the run stops at the
-third such column since that solve. Here a converged solve is one whose column is also
-usable.
+What does the run do when the atmosphere returns fluxes that are not usable, or when its
+solver does not converge? The row then takes the fluxes of the last converged solve, and the
+run stops at the third unusable column since that solve. Here a converged solve is one whose
+column is also usable.
 
 AGNI returns a column: the atmosphere from the surface to the top, with its fluxes.
 It computes them with SOCRATES, a radiative transfer code, band by band across the
@@ -477,27 +551,81 @@ For an unusable column:
   negative $F_\mathrm{atm}$, the surface stays above $T_\mathrm{magma}$. Otherwise, or
   where no skin solve is recorded or that temperature would not be positive, it stays
   the input;
+- a layer from [convection](surface_layer.md) has another thickness $d$ in each row, so
+  PROTEUS multiplies this difference by $d$ over the thickness in the recorded solve. The
+  conductivity is constant in a run, so the layer conducts the same flux as in that solve;
 - the row has `atm_converged` = -1, so the levels are held too (see
   [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve));
 - the run stops with [status 22](../Reference/output.md#status-codes) at the third
   unusable column since the last converged solve (`ATMOS_NONPHYSICAL_MAX` in
   `atmos_clim/wrapper.py`), and at once when no converged solve exists.
 
-A rejected column that passes the check keeps its own fluxes. This includes a column
-with a negative $F_\mathrm{atm}$.
+### What a rejected row takes
+
+A solve that ends at the iteration limit can miss the net flux at the top by a factor of
+2 and more, also when its column passes the check above. The interior would then lose heat at a
+wrong rate for a whole step. So a rejected column takes the fluxes of the last converged
+solve too, with the surface by the rule above, for the first 3 solves in a row without
+convergence (`ATMOS_REJECTED_CARRY_MAX`; a solve with an unusable column counts too). After
+that, the state can have moved too far from the last converged one. The limit is 30 solves
+[while the planet hardly moves](#a-long-gap-on-a-planet-that-hardly-moves). A rejected column
+keeps its own fluxes and surface after this limit, and in 5 more cases:
+
+- **before the first converged solve** of a run;
+- **after a giant impact**, until a solve converges again, because the stored fluxes belong to
+  the colder planet before the impact;
+- **under a live lid, and when the last converged solve had one that is gone**. In 1 step, a
+  lid can change the heat that reaches the surface by orders of magnitude, and the last
+  converged flux is then far from what the new surface passes;
+- **when a saturation skin forms, vanishes or changes thickness or conductivity**.
+  The temperature difference across the skin depends on both thickness and conductivity.
+  The same heat flux then requires a different temperature difference between the
+  magma and the surface. This restriction applies only to `surface_d = "saturation"`;
+- **when the scaling of the star has changed** (`star.bol_scale`), because the stored fluxes
+  belong to another starlight.
+
+A rejected row does not count towards the stop with status 22 at the third unusable column.
 
 Four helpfile columns record the outcome, so a carried row is identifiable from the
 output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
 `atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
 A resume reads back the 2 counts, so each job of a chain keeps them.
 
+### A long gap on a planet that hardly moves
+
+On a planet that cools slowly, AGNI can reject many solves in a row while
+$T_\mathrm{magma}$ falls by only 0.02 K per step. The flux at the top depends on
+$T_\mathrm{magma}$, so the last converged flux is then still close, and the flux of a rejected
+solve can be far off. From the fourth rejected solve in a row to the 30th
+(`ATMOS_REJECTED_NEAR_MAX`), a row takes the stored fluxes when 2 conditions hold:
+
+- the $T_\mathrm{magma}$ and the $T_\mathrm{surf}$ from which AGNI starts the solve are both at
+  most 1 K (`ATMOS_REJECTED_NEAR_DT`) from the values in the row of the last converged solve. The
+  `boundary` interior advances the surface temperature independently, so it can
+  change while the magma temperature stays constant. With a layer from convection,
+  $T_\mathrm{surf}$ also changes with the thickness of the layer;
+- all rows since that solve took the stored fluxes too. Once a row has kept its own flux, this
+  flux has changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
+
+The run log has 1 warning at the start of a gap, with both fluxes, and 1 at its end. Each unusable
+column adds its own warning. The limits of 1 K and 30 solves are choices; the
+[validation page](../Validation/atmos_clim/wrapper.md#a-long-gap-on-a-slowly-cooling-planet-keeps-the-last-converged-flux)
+shows how much the flux changes within them. The carried flux does not make AGNI converge: if no
+solve converges in 30 rows, the next row keeps its own flux. A row with an unusable column is the
+exception: it takes the stored fluxes at any length of the gap, until the third such column stops
+the run.
+
 ### Time step on a carried row
 
-On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
-the adaptive time step does not grow. Where the controller would grow it, the next step
-keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
-`params.dt.minimum_rel` times the model time) if that is larger. The step can still
-shrink.
+After the static and initial steps, the adaptive time step does not grow on a row that takes the
+fluxes of the last converged solve (`atm_fluxes_carried` = 1). Where the controller would grow it,
+the next step keeps the size of the previous step, or the time-step floor if that is larger. The
+floor is `params.dt.minimum` plus `params.dt.minimum_rel` times the model time. After a giant
+impact, this time counts from the impact. The step can still shrink.
+
+A small step before a gap need not make the gap short in model time, because the floor can
+enlarge the next step. With the default values, a step of 100 yr at a model time of 1 Gyr is
+followed by one of about 10,000 yr. Each rejected solve costs all attempts of AGNI.
 
 ### Energy-balance stop on a rejected row
 
@@ -509,17 +637,26 @@ from outgassing, and the solidification test still uses the interior melt fracti
 
 ### Limits
 
-- The record of the last converged solve has no age limit. After a long run of rejected
-  solves with their own fluxes, an unusable column takes the fluxes of a converged solve
+- For an unusable column, the record of the last converged solve has no age limit. After a
+  long run of rejected solves with their own fluxes, it takes the fluxes of a converged solve
   from many rows back, although the planet has changed since then.
 - Nothing clears the record at a giant impact. The first unusable column after an impact
   can take the fluxes of a solve from before it.
+- Where the solve missed only the convergence limit, its own flux can be closer than the
+  carried one. In 90 rejected solves of stored runs, this held for 34 of the 79 carried
+  rows. The largest error was 12 % for a carried flux and 590 % for an own flux.
+- The carried fluxes belong to the starlight of the recorded solve. The slow change of the
+  star since then is not in them, so $F_\mathrm{atm}$ can miss the difference in absorbed
+  light, 7 % of $F_\mathrm{atm}$ in one stored row.
 - The carried surface keeps the skin balance
   $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
   while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve
-  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. A saturation skin whose
-  thickness changes, or a live lid, puts the carried row off that balance. The run keeps
-  the offset, so the surface stays continuous.
+  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$.
+  With saturation the skin can change both. An unusable column still takes the recorded
+  flux if the skin changes or a lid acts. The surface temperature can then disagree with
+  that balance. With convection, only the thickness changes in a run, and the surface
+  follows it. After a resume with another `surface_d` or `surface_k`, the balance can fail
+  until a solve converges, because the recorded difference belongs to the old skin.
 - After a resume, the record comes from the committed rows. A row written before the band
   check existed can hold a column at the fill value with `atm_converged` = +1. Its
   $F_\mathrm{olr}$ (the band count) is positive, so the resume cannot reject it, and the

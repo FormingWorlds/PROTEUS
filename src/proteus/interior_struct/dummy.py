@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -124,6 +125,96 @@ def restore_structure_mass(config: Config, hf_all, last_init: dict) -> None:
         hf_all.loc[last, 'M_int_struct'] = mass
 
 
+def _refuse_another_level_count(config: Config, time: float, outdir: str) -> None:
+    """Raise if the interior snapshot at ``time`` [yr] holds another number of levels than
+    ``interior_energetics.num_levels``. The stored profile counts only when the snapshot gives
+    no level count: an interrupted write can cut it, and the rewrite repairs it."""
+    from proteus.interior_energetics.aragog_resume import read_snapshot_levels
+
+    num_levels = int(config.interior_energetics.num_levels)
+    path, levels = read_snapshot_levels(outdir, time)
+    if levels is None:
+        path = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+        if not os.path.isfile(path):
+            return
+        try:
+            levels = np.loadtxt(path, ndmin=2).shape[0]
+            if levels == 0:
+                raise ValueError('it holds no level')
+        except ValueError as err:
+            raise RuntimeError(
+                f'Resume refused: {path} cannot be read ({err}), and no interior snapshot '
+                f'at {time:.6e} yr holds the entropy to resume from. Start the run again '
+                'from t = 0.'
+            ) from err
+    if levels != num_levels:
+        raise RuntimeError(
+            f'Resume refused: interior_energetics.num_levels = {num_levels}, but {path} '
+            f'holds {levels} levels. Set num_levels to the value of the run.'
+        )
+
+
+def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
+    """Write the mantle profile of a resumed row again, for Aragog to read.
+
+    The profile file holds the last structure solve, which a later impact can have replaced.
+    The structure is solved at ``M_int_struct`` of the row in a scratch directory, and its
+    files replace those of the run only after every check here has passed, so a resume that
+    this function refuses changes no file. ``row`` is not changed.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration of the resumed run.
+    row : dict
+        Helpfile row that the run resumes from. Read: ``Time`` [yr], ``M_int_struct``,
+        ``M_int``, ``M_core`` [kg], ``R_core``, ``R_int`` [m] and ``core_density`` [kg m-3].
+    outdir : str
+        Output directory of the run; the profile goes to ``data/zalmoxis_output.dat``.
+
+    Raises
+    ------
+    RuntimeError
+        If a saved mass, radius or core density is not finite and positive, a stored level
+        count is not ``interior_energetics.num_levels``, or ``M_int`` is more than 1e-9 off
+        ``M_int_struct``. Also if the solved ``M_core``, ``R_core``, ``R_int`` or
+        ``core_density`` is more than 1e-9 off the row.
+    """
+    core_units = {'M_core': 'kg', 'R_core': 'm', 'R_int': 'm', 'core_density': 'kg m-3'}
+    for key, unit in {'M_int_struct': 'kg', 'M_int': 'kg', **core_units}.items():
+        raw = row.get(key)
+        value = np.nan if raw is None else float(raw)
+        if not 0.0 < value < np.inf:
+            raise RuntimeError(
+                f'Resume refused: {key} = {value!r} {unit} of the last row '
+                'is not finite and positive, so the dummy structure profile cannot be written.'
+            )
+    mass = float(row['M_int_struct'])
+    if not np.isclose(row['M_int'], mass, rtol=1e-9, atol=0.0):
+        raise RuntimeError(
+            f'Resume refused: M_int = {row["M_int"]:.9e} kg of the last row is not the mass of '
+            f'the dummy structure, M_int_struct = {mass:.9e} kg. The run integrated Aragog on '
+            'another mantle profile, such as the Adams-Williamson profile that some PROTEUS '
+            'versions use with the dummy structure. Start the run again from t = 0, or resume '
+            'it with the PROTEUS version that wrote it.'
+        )
+    _refuse_another_level_count(config, float(row['Time']), outdir)
+    with tempfile.TemporaryDirectory(dir=outdir) as scratch:
+        solved = dict(row)
+        solve_dummy_structure(config, solved, scratch, mass=mass, check_range=False)
+        for key in ('M_core', 'R_core', 'R_int', 'core_density'):
+            if not np.isclose(solved[key], row[key], rtol=1e-9, atol=0.0):
+                raise RuntimeError(
+                    f'Resume refused: the dummy structure at M_int_struct = {mass:.9e} kg gives '
+                    f'{key} = {solved[key]:.9e}, the last row {row[key]:.9e}. Either '
+                    'interior_struct.core_frac or core_frac_mode differs from the run, or '
+                    'M_int_struct is not the mass of the structure solve that set the row.'
+                )
+        os.makedirs(os.path.join(outdir, 'data'), exist_ok=True)
+        for name in os.listdir(os.path.join(scratch, 'data')):
+            os.replace(os.path.join(scratch, 'data', name), os.path.join(outdir, 'data', name))
+
+
 def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:
     """Scale ``M_mantle_liquid`` and ``M_mantle_solid`` from ``m_mantle_trial`` to ``M_mantle``.
 
@@ -132,8 +223,8 @@ def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:
     """
     if m_mantle_trial > 0.0:
         scale = hf_row['M_mantle'] / m_mantle_trial
-        hf_row['M_mantle_liquid'] *= scale
-        hf_row['M_mantle_solid'] *= scale
+        liquid, solid = hf_row['M_mantle_liquid'] * scale, hf_row['M_mantle_solid'] * scale
+        hf_row['M_mantle_liquid'], hf_row['M_mantle_solid'] = liquid, solid
 
 
 def solve_dummy_structure(

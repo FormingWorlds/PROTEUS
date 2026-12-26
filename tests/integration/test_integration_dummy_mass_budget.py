@@ -10,7 +10,10 @@ Contract clauses checked:
   - M_planet equals planet.mass_tot M_earth plus M_volatile_change on every row
   - each ppmw budget is that fraction of the final mantle on every init row
   - the secant solve of the first init loop converges below 1e-10
-  - with CALLIOPE, M_planet moves after the init stage by the change of O_kg_total
+  - with CALLIOPE and the fO2 of input/dummy.toml, M_planet moves after the init stage by the
+    change of O_kg_total
+  - with Aragog energetics, M_planet closes and falls by the escaped mass, also with CALLIOPE
+    and the default oxygen law, planet.fO2_source = 'from_O_budget'
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ import pytest
 from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
-from proteus.utils.constants import M_earth
+from proteus.utils.constants import M_earth, secs_per_year
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
@@ -54,6 +57,51 @@ def runs(tmp_path_factory):
             runner.config.params.out.archive_mod = 'none'
             runner.start(resume=False, offline=True)
         out[name] = (runner.hf_all, histories, runner.config.planet.mass_tot, h_budget)
+    return out
+
+
+# Escape rate [kg/s] and outgassing module; CALLIOPE runs with the default oxygen law.
+ARAGOG_CASES = {
+    'no escape': (0.0, 'dummy'),
+    'escape 1e10 kg/s': (1.0e10, 'dummy'),
+    'escape 1e10 kg/s, CALLIOPE': (1.0e10, 'calliope'),
+}
+
+
+@pytest.fixture(scope='module')
+def aragog_runs(tmp_path_factory):
+    """Run ``input/dummy.toml`` to 20 yr with Aragog energetics for each of ``ARAGOG_CASES``.
+
+    Escape starts 2 loops after the init stage. The step cap is dt.maximum + dt.maximum_rel
+    times the model time (2 yr + Time here), so escape acts on the last 2 rows.
+    """
+    from proteus.config._interior import default_rtol
+
+    out = {}
+    for name, (rate, outgas) in ARAGOG_CASES.items():
+        runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
+        cfg = runner.config
+        if outgas == 'calliope':
+            cfg.outgas.module = outgas
+            cfg.planet.fO2_source = 'from_O_budget'
+        cfg.interior_energetics.module = 'aragog'
+        cfg.interior_energetics.rtol = default_rtol(
+            'aragog'
+        )  # dummy.toml resolved it for 'dummy'
+        cfg.interior_struct.melting_dir = 'Monteux-600'
+        # A coarse entropy table, as in the slow accretion tests: each run builds its own.
+        cfg.interior_struct.zalmoxis.lookup_nP = 150
+        cfg.interior_struct.zalmoxis.lookup_nS = 60
+        cfg.escape.dummy.rate = rate
+        cfg.params.out.path = str(tmp_path_factory.mktemp('dummy_aragog') / 'output')
+        runner.init_directories()
+        cfg.params.dt.maximum = 2.0
+        cfg.params.stop.time.minimum = 0.0
+        cfg.params.stop.time.maximum = 20.0
+        cfg.params.out.plot_mod = 0
+        cfg.params.out.archive_mod = 'none'
+        runner.start(resume=False, offline=True)
+        out[name] = (runner.hf_all, runner.loops['init_loops'], cfg.planet.mass_tot)
     return out
 
 
@@ -115,6 +163,66 @@ def test_the_planet_mass_and_the_ppmw_budget_close_on_every_row(runs, validation
         return fig
 
     validation_plot(figure, 'interior_struct_dummy_mass_closure')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(900)
+def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
+    aragog_runs, validation_plot
+):
+    """With Aragog energetics on the dummy structure, M_planet = mass_tot M_earth +
+    M_volatile_change on every row, M_int = M_int_struct and M_mantle = M_int - M_core on every
+    row after the init stage, and with escape M_planet falls by the escaped mass, all within
+    1e-9; each escape step removes the prescribed rate times the step, the control nothing."""
+    curves = {}
+    for name, (hf, last_init, mass_tot) in aragog_runs.items():
+        # The row at index init_loops (1 yr) still runs the init solve of the structure.
+        # Each later step is at most 2 yr + Time, and the last one ends at the stop time.
+        times = hf['Time'].iloc[last_init:]
+        np.testing.assert_allclose(times, [1.0, 2.0, 6.0, 14.0, 20.0], rtol=1e-12, err_msg=name)
+        moved = np.ptp(hf['M_int_struct'].iloc[last_init:])
+        assert moved == 0.0, f'{name}: the structure mass must not move after the init stage'
+        post = hf.iloc[last_init + 1 :]
+        rate, outgas = ARAGOG_CASES[name]
+        step = np.diff(hf['esc_kg_cumulative'].to_numpy(), prepend=0.0)
+        dt_s = np.diff(hf['Time'].to_numpy(), prepend=0.0) * secs_per_year
+        expected = np.zeros_like(step)
+        expected[-2:] = rate * dt_s[-2:]  # escape acts on the last 2 steps
+        np.testing.assert_allclose(step, expected, rtol=TOL, atol=0.0, err_msg=name)
+        target = mass_tot * M_earth + hf['M_volatile_change']
+        mass_err = hf['M_planet'] / target - 1.0
+        assert np.all(np.abs(mass_err) <= TOL), name
+        assert np.all(post['M_int'] == post['M_int_struct']), name
+        assert np.all(post['M_mantle'] == post['M_int'] - post['M_core']), name
+        split = post['M_mantle_liquid'] + post['M_mantle_solid']
+        np.testing.assert_allclose(split, post['M_mantle'], rtol=1e-12, err_msg=name)
+        lost = post['esc_kg_cumulative'] - post['esc_kg_cumulative'].iloc[0]
+        fall = post['M_planet'].iloc[0] - post['M_planet']
+        assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name
+        if outgas == 'dummy':  # the CALLIOPE points fall on those of the other escape case
+            curves[name] = (lost, fall)
+    lost = aragog_runs['escape 1e10 kg/s'][0]['esc_kg_cumulative'].iloc[-1]
+    assert lost > 1e2 * TOL * M_earth, 'the escape case must lose a mass above the tolerance'
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.0))
+        for marker, z, (name, (lost, fall)) in zip('os', (3, 2), curves.items()):
+            label = name.split()[0] if name.startswith('escape') else name
+            ax.plot(lost / 1e18, fall / 1e18, marker, label=label, zorder=z)
+        top = max(float(lost.max()) for lost, _ in curves.values()) / 1e18
+        ax.plot([0.0, top], [0.0, top], '-', alpha=0.5, label='equality')
+        ax.set_xlabel('Escaped mass [1e18 kg]')
+        ax.set_ylabel('Mass fall [1e18 kg]')
+        ax.minorticks_off()
+        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        _assert_no_overlap(fig)
+        return fig
+
+    validation_plot(figure, 'interior_struct_dummy_mass_aragog_escape')
 
 
 @pytest.mark.reference_pinned

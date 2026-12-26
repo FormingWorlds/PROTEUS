@@ -91,6 +91,50 @@ def _install_mock_plt(monkeypatch):
     return mock_plt, mock_fig, mock_ax
 
 
+@pytest.mark.parametrize('delimiter', ['\t', ' '])
+def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(
+    monkeypatch, tmp_path, delimiter
+):
+    """The spectrum of today, a copy of the file of the user with tabs or spaces, can end before
+    those of the run, which go on to 1 mm. Each mark has its flux at the plotted wavelength, and
+    none where it has no light. The lines over time hold the spectra of the run only."""
+    _, _, ax = _install_mock_plt(monkeypatch)
+    data = tmp_path / 'data'
+    data.mkdir()
+    wl = np.array([100.0, 200.0, 400.0, 1000.0, 2000.0, 1.0e6])
+    for time in (100, 200):
+        np.savetxt(
+            data / f'{time}.sflux', np.column_stack([wl, wl]), header='h', delimiter='\t'
+        )
+    today = [[300.0, 3.0], [500.0, 5.0], [1000.0, 10.0]]
+    np.savetxt(data / '-1.sflux', today, delimiter=delimiter)
+
+    sflux_mod.plot_sflux_cross(str(tmp_path), wl_targets=[400.0, 2000.0], modern_age=4.6e9)
+
+    marks = [call.args for call in ax.scatter.call_args_list]
+    assert [age for age, _ in marks] == [4.6e9, 4.6e9]
+    np.testing.assert_allclose([flux for _, flux in marks], [4.0, np.nan], rtol=1e-12)
+    assert [list(call.args[0]) for call in ax.plot.call_args_list] == [[100, 200]] * 2
+
+
+def test_the_files_of_a_run_can_have_other_wavelengths(monkeypatch, tmp_path):
+    """A resumed run can write another number of wavelengths than before. Each line has the flux
+    of every file at the wavelength of the last file that is nearest to the target, and a gap
+    where a file has no light."""
+    _, _, ax = _install_mock_plt(monkeypatch)
+    (tmp_path / 'data').mkdir()
+    late = [100.0, 200.0, 400.0, 1000.0]
+    for name, time, wl in (('99p500', 99.5, [250.0, 300.0, 500.0]), ('200', 200.0, late)):
+        _write_sflux(tmp_path / 'data' / f'{name}.sflux', wl, time * np.array(wl))
+
+    sflux_mod.plot_sflux_cross(str(tmp_path), wl_targets=[410.0, 990.0, 110.0])
+
+    lines = [call.args for call in ax.plot.call_args_list]
+    assert [list(times) for times, _ in lines] == [[99.5, 200]] * 3
+    expected = [[3.98e4, 8e4], [np.nan, 2e5], [np.nan, 2e4]]
+    np.testing.assert_allclose([flux for _, flux in lines], expected, rtol=1e-12)
+
+
 def test_plot_sflux_cross_returns_early_when_few_files(monkeypatch, tmp_path):
     """With <=1 .sflux file in output_dir/data, the function logs a
     warning and returns. A regression that proceeded would have called

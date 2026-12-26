@@ -123,7 +123,7 @@ series. Key columns:
     The volatiles are part of the planet mass, and the interior holds the rest
     ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
     `M_planet` stays at `planet.mass_tot` here because no atmospheric escape occurs in this configuration.
-    Other energetics or outgassing modules can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
+    Escape, desiccation, a giant impact, or CALLIOPE and atmodeller with an oxygen total set by the oxygen fugacity (fO2) can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
     Check it with:
 
     ```python
@@ -139,6 +139,68 @@ series. Key columns:
 
     The first and second prints show 1.0 as minimum and maximum; the third
     prints 10000 up to rounding, the H budget of `input/dummy.toml`.
+
+5. **Equilibrium temperature**: `T_eqm` is 383.9 K on every row, because the star is fixed.
+    It is the temperature of a black body that emits as much as the starlight brings in.
+    With the default geometry the column gets 1/4 of the stellar flux
+    ([how much starlight the planet absorbs](../Explanations/model.md#how-much-starlight-the-planet-absorbs)).
+    Check it with the table `df` from above:
+
+    ```python
+    from math import cos, radians
+    from proteus.utils.constants import const_sigma
+
+    row = df.iloc[-1]
+    share = 0.375 * cos(radians(48.19))  # orbit.s0_factor and orbit.zenith_angle
+    starlight = row['F_ins'] * (1 - row['albedo_pl']) * share  # W m-2
+    temperature = (starlight / const_sigma) ** 0.25  # K
+    print(round(starlight, 1), round(temperature, 1), round(row['T_eqm'], 1))
+    ```
+
+    It prints 1231.2 W m$^{-2}$, the blue dashed line of panel (a), and 383.9 K twice.
+    To heat the column like the mean day side, add the line `s0_factor = 0.75` below
+    `[orbit]` in `input/dummy.toml` and run again. Read the table of the new run folder into
+    `df` and replace 0.375 by 0.75 in the line `share`: both temperatures are then 456.5 K.
+
+## A planet that loses its atmosphere
+
+The run above has no escape. This second run takes the atmosphere of a molten planet away until the surface pressure is 0.001 bar.
+
+1. Write the config. The planet has trace volatiles and a constant escape rate, and the run stops at a low pressure:
+
+    ```python
+    import toml
+
+    config = toml.load('input/dummy.toml')
+    config['params']['out']['path'] = 'thin_atmosphere'
+    config['params']['dt'].update(initial=30.0, minimum=30.0, maximum=30.0)  # [yr]
+    config['params']['stop']['time'].update(minimum=0.0)
+    config['params']['stop']['solid'].update(enabled=False)
+    config['params']['stop']['escape'].update(enabled=True, p_stop=0.001)  # [bar]
+    config['planet']['elements'].update(H_budget=0.01, C_budget=0.03, N_budget=0.01, S_budget=0.01)
+    config['escape']['dummy'].update(rate=3e7)  # [kg s-1]
+    with open('input/thin_atmosphere.toml', 'w') as file:
+        toml.dump(config, file)
+    ```
+
+2. Run it. It takes about 1 minute:
+
+    ```bash
+    proteus start --offline -c input/thin_atmosphere.toml
+    ```
+
+3. Compare the last row before escape starts (row 5, counted from 0) with the final row. `Time` is in yr, `P_surf` in bar and the masses are in kg:
+
+    ```python
+    import pandas as pd
+
+    df = pd.read_csv('output/thin_atmosphere/runtime_helpfile.csv', sep=r'\s+')
+    print(df[['Time', 'P_surf', 'M_atm', 'esc_kg_cumulative']].iloc[[5, -1]])
+    ```
+
+The run ends with status 15, "Completed (volatiles escaped)". The pressure falls from about 0.018 bar to just below 0.001 bar in about 890 yr. Escape takes about 8.3 $\times$ 10$^{17}$ kg, 9 times the first atmosphere, because the melt holds 9/10 of the volatiles and outgasses them as the atmosphere shrinks.
+
+The key `params.stop.time.minimum = 0` matters: with its default of 1000 yr the run goes on after it reaches the stop pressure. [The mass threshold of a thin atmosphere](../Explanations/outgas.md#the-mass-threshold-of-a-thin-atmosphere) explains how escape can reach such a low pressure.
 
 ## Next steps
 

@@ -194,11 +194,11 @@ distance: the bolometric and XUV instellation, the stored stellar spectrum,
 the eclipse depth, VULCAN's `star.dat` and `orbit_radius`, and the
 stellar-surface flux petitRADTRANS recovers from the stored spectrum.
 F_ins is refreshed every `params.dt.starinst` and the stored spectrum every
-`params.dt.starspec`. While the orbit evolves, petitRADTRANS and VULCAN undo
-the latest stored spectrum at the current distance, so their stellar flux is
-off by the square of the ratio of the current distance to the one the file
-was written at. AGNI is not affected: it takes only the spectral shape from
-the file and its heating from F_ins.
+`params.dt.starspec`. The orbit can change between two spectra. VULCAN then
+undoes the distance at which the file was written (`star_spec_dist`) and
+dilutes the light to the current distance. petitRADTRANS scales the file by
+the change of F_ins since then. AGNI takes only the spectral shape from the
+file and its heating from F_ins.
 The time-averaged separation `a (1 + e^2 / 2)` stays in use for geometry
 only (the Roche-limit checks and the orbit plots). This applies to every
 eccentric run, not only to `parameterized`.

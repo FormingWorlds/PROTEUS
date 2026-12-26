@@ -24,7 +24,7 @@ from proteus.interior_energetics.resolved_mantle import (
 )
 from proteus.interior_energetics.rheology_prf import eval_rheoparam
 from proteus.interior_energetics.timestep import next_step
-from proteus.interior_energetics.wrapper import get_core_heatcap
+from proteus.interior_energetics.wrapper import check_magma_temperature, get_core_heatcap
 from proteus.utils.constants import (
     const_G,
     const_R,
@@ -790,7 +790,9 @@ class BoundaryRunner:
 
         return [dTp, dTs]
 
-    def run_solver(self, hf_row: dict, interior_o: Interior_t, dirs: dict) -> tuple:
+    def run_solver(
+        self, hf_row: dict, interior_o: Interior_t, dirs: dict, T_p_max: float = np.inf
+    ) -> tuple:
         """
         Run the thermal evolution solver for a single timestep.
 
@@ -800,6 +802,10 @@ class BoundaryRunner:
             Interior model object containing structural and thermodynamic state
         dirs : dict
             Dictionary of directory paths for output files
+        T_p_max : float
+            Largest potential temperature the step can end at [K]. The next step starts
+            from the reported one, so a warmer solution is set to T_p_max before the melt,
+            the viscosity and the profiles are computed. The heat above T_p_max is lost.
 
         Returns
         -------
@@ -868,7 +874,12 @@ class BoundaryRunner:
             log.warning(f'    solver msg: {sol.message}')
 
         # Extract results
-        T_p_final = sol.y[0, -1]
+        T_p_solved = sol.y[0, -1]
+        check_magma_temperature(dirs, T_p_solved)
+        T_p_final = min(T_p_solved, T_p_max)
+        clipped = T_p_final < T_p_solved
+        if clipped:
+            log.warning(f'Limited the rise of T_magma from {T_p_solved:.2f} K')
         T_surf_final = sol.y[1, -1]
         if self.melt_curve is not None:
             # The exact melt state at the end of the step, not the interpolated curve,
@@ -933,6 +944,7 @@ class BoundaryRunner:
 
         output = {
             'T_magma': T_p_final,
+            'T_magma_clipped': int(clipped),
             'T_pot': T_p_final,
             'T_surf': T_surf_final,
             'F_int': self.f_atm,

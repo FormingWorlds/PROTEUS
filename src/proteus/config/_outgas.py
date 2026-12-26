@@ -65,22 +65,29 @@ def _atmodeller_keys_known(instance, attribute, value):
 def _reject_enabled_binodal(instance, attribute, value):
     """Reject `h2_binodal = true` until the feature is production ready.
 
-    This gate is also what keeps the `dry_mantle = false` structure path
-    water-only: `apply_binodal_h2` is the sole producer of a nonzero
-    `H2_kg_liquid`, which `build_volatile_profile` would blend into the
-    mantle EOS as `Chabrier:H`. The wet path's mass-conservation
-    verification covers dissolved H2O only, and the per-shell binodal
-    suppression in the mixed density removes dissolved H2 from the
-    structure without returning it to the atmosphere, so lifting this
-    gate requires extending the wet-path verification to H2 first
-    (Zalmoxis tracker #64).
+    `apply_binodal_h2` overwrites the H2 split of the chemistry solve with the miscibility
+    model of Rogers et al. (2025) and leaves the other gases as they were. The laws of
+    `outgas.calliope.solubility_H2` dissolve H2 inside the chemistry solve instead.
     """
     if value:
         raise ValueError(
             '`outgas.h2_binodal = true` is not yet supported: the H2-silicate '
             'binodal partitioning (Rogers et al. 2025) is not production '
-            'ready. Keep `h2_binodal = false`.'
+            'ready. Keep `h2_binodal = false`; `outgas.calliope.solubility_H2` '
+            'names the laws that dissolve H2 in the melt.'
         )
+
+
+def _h2_law_acts(instance, attribute, value):
+    """Refuse an H2 law that cannot act in a CALLIOPE run: no solubility or no H2 in the gas."""
+    law = value.solubility_H2
+    if instance.module != 'calliope' or law == 'none':
+        return
+    for name in ('solubility', 'include_H2'):
+        if not getattr(value, name):
+            raise ValueError(
+                f'outgas.calliope.solubility_H2 = {law!r} needs outgas.calliope.{name} = true'
+            )
 
 
 @define
@@ -121,6 +128,13 @@ class Calliope:
         If True, include Xe (noble gas; budget set in planet.elements).
     solubility: bool
         Enable solubility of volatiles into melt.
+    solubility_H2: str
+        Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25'
+        rests on basalt melt at about 1673 K and does not change with temperature.
+        'basalt_gilmore26' combines basalt data with simulations of H2 in MgSiO3 melt from 2 to
+        10 GPa; hotter melt dissolves more. In a CALLIOPE run a law needs CALLIOPE 26.12.23 or
+        newer, solubility = true and include_H2 = true, and is refused with
+        outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.
     nguess: int
         Number of initial guesses in the first search. If CALLIOPE exhausts
         them without a result, PROTEUS retries once with 10 times this limit.
@@ -153,6 +167,10 @@ class Calliope:
     include_Kr: bool = field(default=False)
     include_Xe: bool = field(default=False)
     solubility: bool = field(default=True)
+    solubility_H2: str = field(
+        default='none',
+        validator=validators.in_(('none', 'basalt_chaudhari25', 'basalt_gilmore26')),
+    )
     nguess: int = field(default=int(1e3), validator=validators.gt(0))
     nsolve: int = field(default=int(3e3), validator=validators.gt(0))
     # Default 1e5 bar mirrors CALLIOPE's P_GUESS_MAX_BAR (so the default leaves
@@ -455,10 +473,14 @@ class Outgas:
         With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio
         in the melt sets the offset. Dummy outgassing imposes no buffer.
     mass_thresh: float
-        Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
-        as absent. Escape sets a non-noble element whose reachable mass is below it to its
-        unreachable mass; noble gases are exempt. The steps on which this escape floor is
-        off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in
+        Minimum threshold for element mass [kg]. atmodeller leaves H, C, N or S at or
+        below it out of its solve and books them in the melt. Escape sets a non-noble
+        element whose reachable mass is below it to its unreachable mass; noble gases are
+        exempt. A run with a low
+        params.stop.escape.p_stop uses a lower threshold for a thin atmosphere
+        ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).
+        The steps on which this escape floor is off, and the exemption of O under
+        planet.fO2_source = 'from_O_budget', are in
         [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes).
         CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
@@ -623,7 +645,7 @@ class Outgas:
     D_const_SO2: float = field(default=0.0, validator=validators.ge(0.0))
     D_const_H2S: float = field(default=0.0, validator=validators.ge(0.0))
 
-    calliope: Calliope = field(factory=Calliope)
+    calliope: Calliope = field(factory=Calliope, validator=_h2_law_acts)
     atmodeller: Atmodeller = field(factory=Atmodeller, validator=_atmodeller_keys_known)
     lavatmos: Lavatmos = field(factory=Lavatmos)
     lid_seal: LidSeal = field(factory=LidSeal)
@@ -658,7 +680,7 @@ DOC_GROUPS = {
                 'include_Xe',
             ),
         ),
-        ('Solver', None, ('solubility', 'nguess', 'nsolve', 'p_guess_max')),
+        ('Solver', None, ('solubility', 'solubility_H2', 'nguess', 'nsolve', 'p_guess_max')),
     ),
     'Atmodeller': (
         (

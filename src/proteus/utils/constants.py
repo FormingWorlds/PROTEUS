@@ -18,7 +18,7 @@ M_core_earth = 1.94e24  # kg
 FEI2021_LIQUIDUS_P_CALIB_PA = 500e9  # Pa
 # EOS name prefixes of the PALEOS family. The mantle EOS is matched to derive
 # the solidus from mushy_zone_factor; the config validator matches the core
-# and ice-layer EOS too.
+# EOS too.
 PALEOS_EOS_PREFIXES = ('PALEOS:', 'PALEOS-2phase:', 'PALEOS-API:', 'PALEOS-API-2phase:')
 # Temperature-dependent silicate EOS whose energetics read melting_dir and the WB P-S set.
 TDEP_EOS_PREFIXES = ('WolfBower2018', 'RTPress100TPa')
@@ -213,6 +213,16 @@ CONDENSATE_HELD_MASS_KG = 1.0
 # Thermal resistance of the condensed stack below which it is negligible and the surface
 # stays fixed [m2 K W-1]; the skin then lowers T_surf by F * 1e-5 K, about 1 K at 1e5 W m-2.
 SKIN_RESISTANCE_MIN = 1.0e-5
+
+# Liquid MgSiO3 at the magma surface, for the layer thickness from convection: the PALEOS table
+# at 0.01 to 5 GPa and 2500 to 3000 K, rounded.
+SURFACE_MELT_DENSITY = 2400.0  # [kg m-3]
+SURFACE_MELT_HEAT_CAPACITY = 2400.0  # [J kg-1 K-1]
+SURFACE_MELT_EXPANSIVITY = 7.0e-5  # [K-1]
+
+# Smallest heat loss in the layer thickness from convection [W m-2]. The law has no value for a
+# planet that gains heat; the thickness goes as the heat loss to the power -1/4.
+SURFACE_LAYER_FLUX_MIN = 100.0
 
 # Molar masses of elements [kg mol-1], from https://iupac.qmul.ac.uk/AtWt/
 element_mmw = {

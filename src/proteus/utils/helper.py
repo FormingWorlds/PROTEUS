@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import glob
+import hashlib
 import itertools
 import logging
 import math
 import os
 import re
 import shutil
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +71,12 @@ def eos_components(eos: str) -> list[str]:
 def is_mgsio3(component: str) -> bool:
     """Whether an EOS registry key names an MgSiO3 material, e.g. ``'PALEOS:MgSiO3'``."""
     return component.partition(':')[2].startswith('MgSiO3')
+
+
+def can_be_wet(mantle_eos: str) -> bool:
+    """Whether a Zalmoxis mantle can hold dissolved volatiles: 1 component, and it is MgSiO3."""
+    components = eos_components(mantle_eos)
+    return len(components) == 1 and is_mgsio3(components[0])
 
 
 def energetics_eos_key(mantle_eos: str) -> str | None:
@@ -444,6 +453,21 @@ def parse_subyear_time(token: str) -> float:
     return float(token.replace('p', '.'))
 
 
+def spectrum_files(data_dir: str) -> list[tuple[float, str]]:
+    """Time [yr] and path of each stellar spectrum ``<time>.sflux`` of a run, sorted by time.
+
+    A run names them with `format_subyear_time`; the names of older runs hold the whole year,
+    cut and not rounded. ``-1.sflux``, the spectrum of today, comes first with the time -1. A
+    name without a time is left out.
+    """
+    files = []
+    for path in glob.glob(os.path.join(glob.escape(data_dir), '*.sflux')):
+        with contextlib.suppress(ValueError):
+            token = os.path.basename(path).removesuffix('.sflux')
+            files.append((parse_subyear_time(token), path))
+    return sorted(files)
+
+
 def PrintSeparator():
     log.info('===================================================')
     pass
@@ -611,6 +635,74 @@ def atomic_target(path: str):
         safe_rm(partial)
 
 
+# Attribute of a snapshot file that holds the digest of its variables.
+NETCDF_DIGEST = 'content_sha256'
+
+
+def netcdf_digest(ds) -> str:
+    """SHA-256 of the names, types, shapes and stored values of all variables of ``ds``.
+
+    The writers of the interior and orbit files store it as the attribute `NETCDF_DIGEST` after their last variable,
+    because a file that keeps its numbers uncompressed opens and reads without an error when
+    some of them became zeros. The check of a resume runs the source of this function in its
+    child process, so the function uses only ``hashlib`` and ``np`` beside the builtins.
+
+    Parameters
+    ----------
+    ds : netCDF4.Dataset
+        Open file. Its variables then return their stored values, without a mask or scaling.
+
+    Returns
+    -------
+    str
+        Hexadecimal digest.
+    """
+    ds.set_auto_maskandscale(False)
+    ds.set_auto_chartostring(False)
+    digest = hashlib.sha256()
+    for name, var in sorted(ds.variables.items()):
+        values = np.asarray(var[...])
+        digest.update(repr((name, values.dtype.str, values.shape)).encode())
+        # text of variable length comes as Python objects, which have no stored bytes
+        text = values.dtype.hasobject
+        digest.update(repr(values.tolist()).encode() if text else values.tobytes())
+    return digest.hexdigest()
+
+
+@contextlib.contextmanager
+def shared_target(path: str | Path):
+    """Yield an open temporary file that becomes ``path``, a file that several runs share.
+
+    Each call has its own temporary file in the folder of ``path``, so several runs, also on
+    different nodes, can write the same ``path`` at once: a reader sees the earlier file, one
+    complete new file or none. A killed process leaves only its temporary file. The new file
+    has the mode of a plain ``open``, so other users can read it. For a file that one run
+    writes, :func:`atomic_target` also removes the leftover of an earlier crash.
+
+    Parameters
+    ----------
+    path : str or Path
+        Final file path; its folder must exist.
+
+    Yields
+    ------
+    BinaryIO
+        Temporary file, open for writing in binary mode.
+    """
+    folder = os.path.dirname(os.path.abspath(path))
+    tmp = os.path.join(folder, f'.{uuid.uuid4().hex}.tmp')
+    with open(tmp, 'xb') as file:
+        # From here on the temporary file belongs to this call.
+        try:
+            yield file
+            file.flush()
+            os.fsync(file.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            safe_rm(tmp)
+            raise
+
+
 STATUS_COMMENTS = {
     # No readable status file (STATUS_MISSING)
     -1: 'Unknown (no readable status file)',
@@ -663,8 +755,11 @@ def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None):
     check or error site cannot hide the stop. The new file replaces the old one in one
     rename, so a reader (a stop handler, the grid manager) always finds a status. A stop
     recorded during a write that `julia_env.sigterm_held` does not hold, whose exception a
-    finalizer dropped, is written as 25 after it.
+    finalizer dropped, is written as 25 after it. With ``dirs['keep_status']``, which a
+    command that postprocesses a run sets, nothing is written.
     """
+    if dirs.get('keep_status'):
+        return
     from proteus.utils import julia_env
 
     stopped = julia_env.STOP_SIGNAL is not None
@@ -686,6 +781,26 @@ def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None):
         raise
     if not stopped and julia_env.STOP_SIGNAL is not None and not julia_env._writing:
         UpdateStatusfile(dirs, 25)
+
+
+def status_on_error(status: int):
+    """Decorate a step of the run, whose first argument is the `Proteus` object. An error in the
+    step records `status` and is raised again; a stop of the run records nothing here."""
+    from proteus.utils.julia_env import run_was_stopped
+
+    def decorate(step):
+        @functools.wraps(step)
+        def wrapper(handler, *args, **kwargs):
+            try:
+                return step(handler, *args, **kwargs)
+            except Exception as exc:
+                if not run_was_stopped(exc):
+                    UpdateStatusfile(handler.directories, status)
+                raise
+
+        return wrapper
+
+    return decorate
 
 
 # Status of a run with no readable status file.

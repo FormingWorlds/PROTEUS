@@ -3143,9 +3143,12 @@ def _default_signals() -> None:
 def _run_tool(
     site: dict, script: str, *argv: str, cwd: Path | None = None, **kwargs
 ) -> subprocess.CompletedProcess:
-    """Run ``tools/<script>`` of the site copy with ``argv``, from outside the copy."""
+    """Run ``tools/<script>`` of the site copy with ``argv``, from outside the copy.
+
+    ``script`` can hold arguments after the file name, split at spaces."""
+    name, *first = script.split()
     return subprocess.run(
-        ['bash', str(site['root'] / 'tools' / script), *argv],
+        ['bash', str(site['root'] / 'tools' / name), *first, *argv],
         cwd=site['root'].parent if cwd is None else cwd,
         env=site['env'],
         capture_output=True,
@@ -3382,12 +3385,12 @@ def test_optional_module_floor_finds_a_tag_with_other_zero_padding(
 _PAIRED_MODULES = [
     ('get_aragog.sh', 'aragog', 'fwl-aragog'),
     ('get_zalmoxis.sh', 'Zalmoxis', 'fwl-zalmoxis'),
+    ('get_python_module.sh MORS', 'MORS', 'fwl-mors'),
 ]
+_PAIRED_IDS = [m[1].lower() for m in _PAIRED_MODULES]
 
 
-@pytest.mark.parametrize(
-    ('script', 'repo', 'dist'), _PAIRED_MODULES, ids=['aragog', 'zalmoxis']
-)
+@pytest.mark.parametrize(('script', 'repo', 'dist'), _PAIRED_MODULES, ids=_PAIRED_IDS)
 def test_paired_module_floor_finds_a_tag_with_other_zero_padding(tmp_path, script, repo, dist):
     """With no paired branch, the floor 26.4.22 selects the tag 26.04.22 on the second
     of 3 commits, detached, and the clone is installed once.
@@ -3409,9 +3412,7 @@ def test_paired_module_floor_finds_a_tag_with_other_zero_padding(tmp_path, scrip
     assert site['log'].read_text().splitlines() == [f'install -U -e {clone}']
 
 
-@pytest.mark.parametrize(
-    ('script', 'repo', 'dist'), _PAIRED_MODULES, ids=['aragog', 'zalmoxis']
-)
+@pytest.mark.parametrize(('script', 'repo', 'dist'), _PAIRED_MODULES, ids=_PAIRED_IDS)
 def test_paired_module_floor_without_tag_exits_1_before_pip(tmp_path, script, repo, dist):
     """A floor of 26.11.1, above the only tag 26.04.22, exits 1 with the cause and
     does not install; a script that skips the tag checkout installs the tip."""
@@ -3504,11 +3505,9 @@ def _subcommand(line: str) -> str:
     return words[i] if i < len(words) else ''
 
 
-@pytest.mark.parametrize(
-    ('script', 'repo', 'dist'), _PAIRED_MODULES, ids=['aragog', 'zalmoxis']
-)
+@pytest.mark.parametrize(('script', 'repo', 'dist'), _PAIRED_MODULES, ids=_PAIRED_IDS)
 class TestPairedModuleRerun:
-    """get_aragog.sh and get_zalmoxis.sh keep an existing clone and pair a branch only for a new one."""
+    """Each script that pairs a branch keeps an existing clone and pairs only a new one."""
 
     def test_rerun_keeps_a_clone_behind_the_tag(self, tmp_path, script, repo, dist):
         """A clone detached one commit below the tag, with an untracked file, a stash entry
@@ -3723,27 +3722,27 @@ class TestPairedModuleRerun:
 
 
 def test_module_without_a_paired_branch_rule_gets_the_stay_line(tmp_path):
-    """MORS pairs no branch: its clone on a branch named like the PROTEUS feature branch, which
+    """VULCAN pairs no branch: its clone on a branch named like the PROTEUS feature branch, which
     its origin has, gets the stay line with the hand commands and the summary entry of any
     other branch, and no paired-branch line; the clone stays on the branch."""
-    site = _paired_site(tmp_path, 'MORS', 'fwl-mors')
+    site = _paired_site(tmp_path, 'VULCAN', 'fwl-vulcan')
     site['env']['GITHUB_HEAD_REF'] = _PAIRED_BRANCH
-    assert _run_tool(site, 'get_python_module.sh', 'MORS').returncode == 0
-    clone = site['root'] / 'MORS'
+    assert _run_tool(site, 'get_vulcan.sh').returncode == 0
+    clone = site['root'] / 'VULCAN'
     git(clone, 'checkout', '-q', '-b', _PAIRED_BRANCH, f'origin/{_PAIRED_BRANCH}')
     stays = tmp_path / 'stays.txt'
     site['env']['PROTEUS_CLONE_STAYS'] = str(stays)
 
-    result = _run_tool(site, 'get_python_module.sh', 'MORS')
+    result = _run_tool(site, 'get_vulcan.sh')
     assert result.returncode == 0, result.stdout + result.stderr
     out = result.stdout.splitlines()
     assert (
-        f'fwl-mors: {clone} stays as it is: on branch {_PAIRED_BRANCH}, on a line of history'
+        f'fwl-vulcan: {clone} stays as it is: on branch {_PAIRED_BRANCH}, on a line of history'
         ' without the tag; PROTEUS expects the release tag 26.04.22'
     ) in out
     assert f'        git -C {clone} checkout --detach refs/tags/26.04.22' in out
     assert 'is on the paired branch' not in result.stdout
-    assert stays.read_text() == f'MORS (branch {_PAIRED_BRANCH}, other history)\n'
+    assert stays.read_text() == f'VULCAN (branch {_PAIRED_BRANCH}, other history)\n'
     assert git(clone, 'rev-parse', 'HEAD') == site['paired']
 
 
@@ -5036,6 +5035,190 @@ def test_setup_script_without_a_bound_julia_runs_the_path_one(tmp_path, script):
     calls = _julia_calls(site, 'path-julia')
     assert _matches(calls, _JULIA_CALLS[script]), calls
     assert 'PYTHON_JULIAPKG_EXE' not in res.stdout + res.stderr
+
+
+def _agni_site(tmp_path: Path, work: str = '') -> dict:
+    """A ``_julia_site`` with an AGNI clone at the remote branch next, 1 commit past the pin v1.0.0.
+
+    ``work`` puts local work or another harmless state into the clone.
+    """
+    site = _julia_site(tmp_path, bound=False)
+    agni, source = site['root'] / 'AGNI', tmp_path / 'work' / 'AGNI'
+    (source / 'version.txt').write_text('2\n')
+    git(source, 'add', '.')
+    git(source, 'commit', '-q', '-m', 'past the pin')
+    git(source, 'push', '-q', str(tmp_path / 'remotes' / 'AGNI.git'), 'HEAD:refs/heads/next')
+    git(
+        site['root'],
+        'clone',
+        '-q',
+        '-b',
+        'next',
+        str(tmp_path / 'remotes' / 'AGNI.git'),
+        'AGNI',
+    )
+    if work == 'symlink to a clone':
+        agni.rename(tmp_path / 'elsewhere')
+        agni.symlink_to(tmp_path / 'elsewhere')
+    if work == 'modified at the pin':
+        git(agni, 'checkout', '-q', '--detach', 'v1.0.0')
+    elif 'branch' not in work:
+        git(agni, 'checkout', '-q', '--detach')
+    if work in ('modified file', 'modified at the pin'):
+        (agni / 'src' / 'get_agni.sh').write_text('julia "mine $1"\n')
+    elif work not in ('', 'pin not fetched', 'pin only on the remote'):
+        (agni / 'mine.txt').write_text('my work\n')
+        git(agni, 'add', 'mine.txt')
+    if 'commit' in work or 'branch' in work or 'clone' in work:
+        git(agni, 'commit', '-q', '-m', 'my work')
+    if work == 'tagged commit':
+        git(agni, 'tag', 'mine')
+    if work == 'pushed branch':
+        git(agni, 'push', '-q', 'origin', 'HEAD:refs/heads/mine')
+    if work == 'pin not fetched':
+        git(source, 'commit', '-q', '--allow-empty', '-m', 'the new pin')
+        git(source, 'tag', 'v2.0.0')
+        remote = str(tmp_path / 'remotes' / 'AGNI.git')
+        git(source, 'push', '-q', remote, 'HEAD:refs/heads/next', 'v2.0.0')
+        site['env']['AGNI_GIT_REF'] = 'v2.0.0'
+    if work == 'pin only on the remote':
+        git(source, 'commit', '-q', '--allow-empty', '-m', 'a new branch')
+        git(source, 'push', '-q', str(tmp_path / 'remotes' / 'AGNI.git'), 'HEAD:refs/heads/new')
+        site['env']['AGNI_GIT_REF'] = 'new'
+    return site
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'work',
+    [
+        'modified file',
+        'staged new file',
+        'detached commit',
+        'local branch',
+        'symlink to a clone',
+    ],
+)
+def test_get_agni_leaves_a_clone_with_local_work_where_it_is(tmp_path, work):
+    """A clone off the pin with modified files or with commits on no remote branch stays as it is,
+    and no Julia runs. After the printed commands, the clone moves to the pin and a branch and the
+    stash hold the work."""
+    site = _agni_site(tmp_path, work)
+    agni = site['root'] / 'AGNI'
+    state = [('rev-parse', 'HEAD'), ('status', '--porcelain')]
+    before = [git(agni, *args) for args in state]
+    assert (work in ('modified file', 'staged new file')) is bool(before[1])
+
+    for arg in ('--check', '0'):
+        res = _run_julia_script(site, 'get_agni.sh', (arg,))
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert 'stays as it is' in res.stderr and 'v1.0.0' in res.stderr
+        assert [git(agni, *args) for args in state] == before
+        assert _julia_calls(site, 'path-julia') == []
+
+    commands = [ln.strip() for ln in res.stderr.splitlines() if ln.startswith(' ' * 11 + 'git')]
+    assert len(commands) == 3
+    git(agni, 'config', 'user.name', 't')  # git stash makes a commit
+    git(agni, 'config', 'user.email', 't@e.st')
+    subprocess.run(['bash', '-ec', '\n'.join(commands)], check=True, timeout=30)
+    res = _run_julia_script(site, 'get_agni.sh', ('0',))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert git(agni, 'rev-parse', 'HEAD') == git(agni, 'rev-parse', 'v1.0.0')
+    assert git(agni, 'rev-parse', 'my-work') == before[0]
+    assert bool(git(agni, 'stash', 'list')) is bool(before[1])
+    assert len(_julia_calls(site, 'path-julia')) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'work',
+    [
+        '',
+        'pin not fetched',
+        'pin only on the remote',
+        'tagged commit',
+        'pushed branch',
+        'modified at the pin',
+    ],
+    ids=lambda w: w or 'clean',
+)
+def test_get_agni_moves_a_clone_whose_work_is_safe(tmp_path, work):
+    """A clone moves to the pin when a tag or a remote branch holds its commits. Modified files at the
+    pin do not stop the build, as nothing moves. With ``--check``, nothing moves or runs."""
+    site = _agni_site(tmp_path, work)
+    agni = site['root'] / 'AGNI'
+    head, status = git(agni, 'rev-parse', 'HEAD'), git(agni, 'status', '--porcelain')
+    pin = git(tmp_path / 'remotes' / 'AGNI.git', 'rev-parse', site['env']['AGNI_GIT_REF'])
+    assert (head == pin) is bool(status) is (work == 'modified at the pin')
+
+    res = _run_julia_script(site, 'get_agni.sh', ('--check',))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), _julia_calls(site, 'path-julia')) == (head, [])
+
+    res = _run_julia_script(site, 'get_agni.sh', ('0',))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), git(agni, 'status', '--porcelain')) == (pin, status)
+    assert len(_julia_calls(site, 'path-julia')) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('arg', ['--check', '0'])
+def test_get_agni_stops_when_the_remote_lacks_the_pinned_commit(tmp_path, arg):
+    """A clone without the pinned commit after the fetch stays as it is, no Julia runs, and the
+    message names the commit and the remote."""
+    site = _agni_site(tmp_path)
+    agni, pin = site['root'] / 'AGNI', 'a' * 40
+    site['env']['AGNI_GIT_REF'] = pin
+    head = git(agni, 'rev-parse', 'HEAD')
+
+    res = _run_julia_script(site, 'get_agni.sh', (arg,))
+
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert pin in res.stderr and str(tmp_path / 'remotes' / 'AGNI.git') in res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), _julia_calls(site, 'path-julia')) == (head, [])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('arg', ['--check', '0'])
+def test_get_agni_needs_the_remote_only_for_a_clone_off_the_pin(tmp_path, arg):
+    """With the remote out of reach, a clone at the pin passes and builds; a clone off the pin
+    stops and stays."""
+    site = _agni_site(tmp_path)
+    agni = site['root'] / 'AGNI'
+    head = git(agni, 'rev-parse', 'HEAD')
+    (tmp_path / 'remotes' / 'AGNI.git').rename(tmp_path / 'out of reach')
+
+    res = _run_julia_script(site, 'get_agni.sh', (arg,))
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), _julia_calls(site, 'path-julia')) == (head, [])
+
+    git(agni, 'checkout', '-q', 'v1.0.0')
+    res = _run_julia_script(site, 'get_agni.sh', (arg,))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert len(_julia_calls(site, 'path-julia')) == (arg == '0')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('agni', ['empty .git', 'files only', 'absent'])
+def test_get_agni_never_acts_on_the_repository_around_the_folder(tmp_path, agni):
+    """In an AGNI folder that is no clone of its own, git answers for PROTEUS around it: the script
+    stops, and HEAD of PROTEUS stays. An absent AGNI passes ``--check`` without a clone."""
+    site = _julia_site(tmp_path, bound=False)
+    root = site['root']
+    git(root, 'init', '-q', '-b', 'main')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'PROTEUS')
+    git(root, 'tag', 'v1.0.0')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'past the tag')
+    head = git(root, 'rev-parse', 'HEAD')
+    if agni != 'absent':
+        (root / 'AGNI' / ('.git' if agni == 'empty .git' else 'src')).mkdir(parents=True)
+
+    res = _run_julia_script(site, 'get_agni.sh', ('--check',))
+
+    assert res.returncode == (0 if agni == 'absent' else 1), res.stdout + res.stderr
+    assert ('is not a git clone of its own; move it away' in res.stderr) is (agni != 'absent')
+    assert git(root, 'rev-parse', 'HEAD') == head
+    assert (root / 'AGNI').exists() is (agni != 'absent')
 
 
 @pytest.mark.unit

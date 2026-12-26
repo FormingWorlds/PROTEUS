@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import os
@@ -30,6 +31,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
+from proteus.interior_energetics.melting_guard import check_resumed_limits, check_solver
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
@@ -40,6 +42,7 @@ from proteus.utils.helper import (
     UpdateStatusfile,
     is_write_snapshot,
     multiple,
+    status_on_error,
 )
 from proteus.utils.julia_env import (
     exit_if_stopped,
@@ -112,7 +115,8 @@ def _status_on_exit(start):
     other error. When the exception is not itself a stop, a stop that a solver dropped or
     that came during this write then ends the process with 128 + signal. Only a running
     status is replaced: a stop code the raise site wrote is kept, and a check that stops
-    the run before its first status leaves the output folder alone."""
+    the run before its first status leaves the output folder alone. A status that cannot be
+    written, as on a full disk, does not replace the exception."""
 
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
@@ -120,7 +124,7 @@ def _status_on_exit(start):
         try:
             return start(self, *args, **kwargs)
         except BaseException as exc:
-            with sigterm_held():
+            with sigterm_held(), contextlib.suppress(OSError):
                 if ReadStatus(self.directories['output']) in (0, 1):
                     UpdateStatusfile(self.directories, 25 if run_was_stopped(exc) else 20)
             if not isinstance(exc, (KeyboardInterrupt, SystemExit)):
@@ -128,6 +132,32 @@ def _status_on_exit(start):
             raise
 
     return wrapper
+
+
+@contextlib.contextmanager
+def failed_load_status(config_path: Path | str):
+    """Record status 20 for a run to start when the block cannot load its config.
+
+    Only a caller that starts a run uses this: a command that reads a run leaves its status
+    alone. The output folder comes from the TOML text, because the config object is what
+    failed. A file that is not TOML, or that names no folder of its own, records nothing.
+    The error of the block goes on in every case.
+
+    Parameters
+    ----------
+    config_path : Path | str
+        Config file that the block loads.
+    """
+    try:
+        yield
+    except Exception:
+        from proteus.utils.coupler import get_proteus_directories
+
+        with contextlib.suppress(Exception):
+            outdir = str(read_config(config_path)['params']['out']['path'])
+            if outdir.strip() and outdir != 'auto':  # as `set_directories` reads it
+                UpdateStatusfile(get_proteus_directories(outdir), 20)
+        raise
 
 
 def _run_temp_dir(start):
@@ -205,19 +235,11 @@ class Proteus:
 
     def __init__(self, *, config_path: Path | str) -> None:
         # Read and parse configuration file. Keys the schema cannot accept are
-        # collected here but reported further down: resolving the output
-        # directory needs a structured config, and the refusal is recorded in a
-        # status file under that directory.
+        # collected here but reported further down, with any other failure.
         self.config_path = config_path
 
-        # The keys are checked before the config is structured, because a
-        # misspelling is usually what makes a value fail validation and is the
-        # more useful of the two to report. This reads the raw TOML itself and
-        # structures it separately, rather than going through the checked
-        # loader, so that a refusal can still be recorded under the output
-        # directory named inside the file. It applies only when the path
-        # resolves to a file: a caller that substitutes the loader supplies the
-        # parsed config by other means and leaves nothing here to read.
+        # The keys are checked first, because a misspelling is usually what makes a value
+        # fail validation. A caller that substitutes the loader has no file to check.
         orphans: list[str] = []
         mistyped: list[str] = []
         raw: dict | None = None
@@ -237,12 +259,8 @@ class Proteus:
                 else read_config_object(config_path)
             )
         except ValueError as exc:
-            # An unrecognised key is reported first because it is often what
-            # made the rest of the file fail, but the other complaint is kept
-            # alongside it: it may name a missing package or an unreadable
-            # path, which the key on its own does not explain. There is no
-            # output directory to record this in, since resolving one needs the
-            # config that just failed to structure.
+            # The unrecognised key comes first, as it is often the cause; the other
+            # complaint can name a missing package or an unreadable path.
             if orphan_error:
                 raise UnknownConfigKeyError(
                     f'{orphan_error}\nLoading the file also reported:\n{exc}'
@@ -266,9 +284,7 @@ class Proteus:
                 ) from None
             raise
 
-        # Reject unrecognised keys now that the failure can be recorded.
         if orphan_error:
-            UpdateStatusfile(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
         if raw is not None:
             self.none_warning = none_warning(raw, self.config, config_path)
@@ -310,6 +326,7 @@ class Proteus:
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
         self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
+        self.escape_energy_warned = False  # warn_energy_ratio has logged its warning
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -317,14 +334,9 @@ class Proteus:
         self.o_trace_stop = False  # The solve found the trace O budget spent (status 19)
         self.lockfile = '/tmp/none'  # Path to keepalive file
 
-        # Default values for mors.spada cases
-        self.star_props = None
-        self.star_struct = None
-
-        # Default values for mors.baraffe cases
+        # Evolution track of the star and its light at any age, set for star.module = 'mors'
         self.stellar_track = None
-        self.star_modern_fl = None
-        self.star_modern_wl = None
+        self.star_light = None
 
         # Stellar spectrum (wavelengths, fluxes)
         self.star_wl = None
@@ -346,14 +358,23 @@ class Proteus:
     def _check_atmosphere_deadlock(self) -> None:
         """Detect and abort on an atmosphere-interior coupling deadlock.
 
+        Without this check, a run whose solver fails on a frozen state keeps
+        advancing ``Time`` until the stall limit, although nothing changes.
+
         Behaviour:
 
         - If the most recent atmosphere solve converged, reset
           ``agni_deadlock_count`` to 0.
         - If the solve did not converge AND the interior state has not
           moved (bit-exact ``T_magma`` and ``Phi_global``; relative
-          ``F_atm`` change below 1e-6) since the previous committed
-          row, increment the counter.
+          ``F_atm`` change below 1e-6, as AGNI can return slightly
+          different fluxes on each retry) since the previous committed
+          row, increment the counter. The boundary interior steps
+          ``T_surf`` itself, so there it must be bit-exact too; with
+          the others it can be AGNI's unconverged surface. The first
+          ``ATMOS_REJECTED_CARRY_MAX`` rejected rows in a row that carry
+          the last converged ``F_atm`` count only if the current
+          column is unusable.
         - If the solve did not converge but the interior IS moving,
           reset the counter (transient non-convergence, not a
           deadlock).
@@ -369,6 +390,8 @@ class Proteus:
         On the first iteration ``hf_all`` is None: no previous row
         exists, so the deadlock cannot fire. The counter stays at 0.
         """
+        from proteus.atmos_clim.wrapper import ATMOS_REJECTED_CARRY_MAX
+
         log = logging.getLogger('fwl.' + __name__)
         if self.atmos_o.converged:
             self.agni_deadlock_count = 0
@@ -395,11 +418,25 @@ class Proteus:
             cur_F = float(self.hf_row.get('F_atm', 0.0))
             prev_F = float(prev.get('F_atm', 0.0))
             F_rel_change = abs(cur_F - prev_F) / max(abs(prev_F), 1.0)
+            # A row that carries the last converged flux repeats F_atm by itself; after a few
+            # of them, a state that is equal to the last bit still shows a stuck coupling
+            carried_rejection = (
+                stalled <= ATMOS_REJECTED_CARRY_MAX
+                and self.hf_row.get('atm_fluxes_carried', 0.0) == 1.0
+                # Only an unusable column increments the count on this row.
+                and self.hf_row.get('atm_nonphysical_iters', 0.0)
+                == prev.get('atm_nonphysical_iters', 0.0)
+            )
             interior_frozen = (
                 float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
                 and float(prev.get('Phi_global', 0.0))
                 == float(self.hf_row.get('Phi_global', 0.0))
+                and (
+                    self.config.interior_energetics.module != 'boundary'
+                    or float(prev.get('T_surf', 0.0)) == float(self.hf_row.get('T_surf', 0.0))
+                )
                 and F_rel_change < 1.0e-6
+                and not carried_rejection
             )
         else:
             interior_frozen = False
@@ -422,7 +459,7 @@ class Proteus:
         log.error(
             'Atmosphere-interior coupling deadlock detected: '
             'AGNI failed to converge for %d consecutive iterations '
-            'with no change in (T_magma, Phi_global, F_atm). '
+            'with no change in the interior state or F_atm. '
             'Aborting to prevent an indefinite stuck-loop. Try '
             '(a) reducing the interior dt, (b) switching AGNI to '
             'a more robust solver mode, or (c) checking that the '
@@ -484,6 +521,7 @@ class Proteus:
 
         from proteus.interior_energetics.wrapper import (
             _use_superliquidus_adiabat_ic,
+            interior_error_status,
             update_structure_from_interior,
         )
 
@@ -492,9 +530,10 @@ class Proteus:
             return
 
         ref_time, ref_T_magma, ref_Phi = (self.hf_row[k] for k in _STRUCT_REF_KEYS)
-        update_structure_from_interior(
-            self.directories, self.config, self.hf_row, self.interior_o, force=True
-        )
+        with interior_error_status(self.directories):
+            update_structure_from_interior(
+                self.directories, self.config, self.hf_row, self.interior_o, force=True
+            )
 
         # Commit the baseline only when the solve converged. On a fall-back the
         # structure is the stale initial-condition one; retry on the next step.
@@ -522,9 +561,11 @@ class Proteus:
             or 'spider_eos_dir' not in dirs
         ):
             return
+        from proteus.interior_energetics.wrapper import interior_error_status
         from proteus.interior_struct.zalmoxis import generate_spider_tables
 
-        tables = generate_spider_tables(self.config, dirs['output'])
+        with interior_error_status(dirs):
+            tables = generate_spider_tables(self.config, dirs['output'])
         if tables is not None:
             dirs['spider_eos_dir'] = tables['eos_dir']
             dirs['spider_solidus_ps'] = tables['solidus_path']
@@ -545,8 +586,15 @@ class Proteus:
         self.hf_row['age_star'] += t_end - self.hf_row['Time']
         self.hf_row['Time'] = t_end
 
-    def _run_stellar_step(self) -> bool:
+    @status_on_error(23)
+    def _run_stellar_step(self, *, impact_applied: bool = False) -> bool:
         """Update the stellar quantities and the spectrum when their time intervals have passed.
+
+        A star with an evolution track also gets a new spectrum when its Teff or log g has changed
+        by more than the limits of `mors.StarLight.outdated`. The stellar quantities are updated with
+        each new spectrum, so `F_ins` is the total of that spectrum times `bol_scale`. An impact can
+        change the orbit: its row updates the stellar quantities, and the spectrum if the distance
+        used to scale it has changed.
 
         The row keeps the times of the last updates and the star age and distance of the
         last spectrum, so a resumed run computes that spectrum again and updates at the same
@@ -555,14 +603,33 @@ class Proteus:
         from proteus.star.wrapper import (
             flux_weighted_distance,
             update_stellar_quantities,
-            write_spectrum,
         )
 
         log = logging.getLogger('fwl.' + __name__)
 
+        # A resumed run has no spectrum yet; a helpfile without its distance gets a new one.
+        if self.star_wl is None and self.hf_row['star_spec_dist'] > 0:
+            log.info(
+                'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
+            )
+            self._set_stellar_spectrum()
+        held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
+        new_distance = impact_applied and (
+            flux_weighted_distance(self.hf_row) != self.hf_row['star_spec_dist']
+        )
+        new_spectrum = (
+            self.star_wl is None or new_distance or held > self.config.params.dt.starspec
+        )
+        if not new_spectrum and self.star_light is not None:
+            new_spectrum = self.star_light.outdated(
+                self.hf_row['star_spec_age'] / 1e6, self.hf_row['age_star'] / 1e6
+            )  # MORS takes ages in Myr
+
         # Stellar quantities are also updated when the time-step is clamped.
         if (
             self.loops['total'] == 0
+            or impact_applied
+            or new_spectrum
             or getattr(self.interior_o, 'timestep_clamped', False)
             or abs(self.hf_row['Time'] - self.hf_row['star_inst_time'])
             > self.config.params.dt.starinst
@@ -572,17 +639,7 @@ class Proteus:
                 self.hf_row, self.config, stellar_track=self.stellar_track
             )
 
-        # A resumed run has no spectrum yet; a helpfile without its distance gets a new one.
-        if self.star_wl is None and self.hf_row['star_spec_dist'] > 0:
-            log.info(
-                'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
-            )
-            self.star_wl, self.star_fl = self._stellar_spectrum()
-
-        if self.star_wl is not None and (
-            abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
-            <= self.config.params.dt.starspec
-        ):
+        if not new_spectrum:
             log.info('Updated spectrum not required')
             return False
 
@@ -590,31 +647,34 @@ class Proteus:
         self.hf_row['star_spec_time'] = self.hf_row['Time']
         self.hf_row['star_spec_age'] = self.hf_row['age_star']
         self.hf_row['star_spec_dist'] = flux_weighted_distance(self.hf_row)
-        self.star_wl, self.star_fl = self._stellar_spectrum()
-        write_spectrum(self.star_wl, self.star_fl, self.hf_row, self.directories['output'])
+        self._set_stellar_spectrum()
         return True
 
-    def _stellar_spectrum(self):
-        """Stellar spectrum at the row's `star_spec_age` [yr] and `star_spec_dist` [m].
+    def _set_stellar_spectrum(self):
+        """Set and write the spectrum at the row's `star_spec_age` [yr] and `star_spec_dist` [m].
 
-        Returns the wavelengths [nm] and fluxes [erg s-1 cm-2 nm-1] at the top of an
+        Sets the wavelengths [nm] and fluxes [erg s-1 cm-2 nm-1] at the top of an
         atmosphere at that distance, the flux-weighted one that F_ins and F_xuv use, so the
         spectrum and the scalar fluxes derived from the same star agree on an eccentric orbit.
+        The atmosphere reads the file of `star_spec_time`, so a resumed run writes it again.
         """
-        from proteus.star.wrapper import get_new_spectrum, scale_spectrum_to_toa
-
-        wl, fl = get_new_spectrum(
-            self.hf_row['star_spec_age'],
-            self.config,
-            # Variables needed for mors.spada
-            star_struct_modern=self.star_struct,
-            star_props_modern=self.star_props,
-            # Variables needed for mors.baraffe
-            stellar_track=self.stellar_track,
-            modern_wl=self.star_modern_wl,
-            modern_fl=self.star_modern_fl,
+        from proteus.star.wrapper import (
+            get_new_spectrum,
+            scale_spectrum_to_toa,
+            write_spectrum,
         )
-        return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
+
+        self.star_wl, fl = get_new_spectrum(
+            self.hf_row['star_spec_age'], self.config, star_light=self.star_light
+        )
+        self.star_fl = scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
+        write_spectrum(
+            self.star_wl,
+            self.star_fl,
+            self.hf_row,
+            self.directories['output'],
+            wl_black_body=self.star_light.wl_black_body if self.star_light else None,
+        )
 
     def _run_escape_step(self) -> bool:
         """Run escape and record the element mass it removed for the whole-planet structure target.
@@ -624,12 +684,13 @@ class Proteus:
         loop. On a loop without escape the per-step limit and records are reset,
         so last step's request does not carry forward. Returns whether escape ran.
         """
-        from proteus.escape.wrapper import readable_total, run_escape
+        from proteus.escape.energy import warn_energy_ratio
+        from proteus.escape.wrapper import clear_escape_rates, readable_total, run_escape
         from proteus.interior_struct.common import debit_escaped_mass
 
         if self.loops['total'] <= self.loops['init_loops'] + 2 or self.desiccated:
             self.interior_o.escape_dt_limit = np.inf
-            self.hf_row['esc_clamp_frac'] = 0.0
+            clear_escape_rates(self.hf_row)
             self.hf_row['esc_step_kg'] = 0.0
             return False
         PrintHalfSeparator()
@@ -652,6 +713,8 @@ class Proteus:
             interior_o=self.interior_o,
             atmos_o=self.atmos_o,
         )
+        if not self.escape_energy_warned:
+            self.escape_energy_warned = warn_energy_ratio(self.hf_row)
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
         return True
 
@@ -741,6 +804,17 @@ class Proteus:
             + f' {rerun}'
         )
 
+    def _frozen_below(self) -> float:
+        """Melt fraction [1] at or below which the step keeps the volatiles in the mantle.
+
+        1 once the volatile exchange has stopped, ``phi_crit`` where this step can stop it, and
+        -1 without ``freeze_volatiles`` or at start-up, where each step solves the outgassing.
+        """
+        solid = self.config.params.stop.solid
+        if self.crystallized:
+            return 1.0
+        return solid.phi_crit if solid.freeze_volatiles and not self.init_stage else -1.0
+
     def _check_crystallization(self) -> None:
         """Check mantle crystallization and lock outgassing when threshold is crossed."""
         log = logging.getLogger('fwl.' + __name__)
@@ -796,6 +870,7 @@ class Proteus:
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
             get_nlevb,
+            interior_error_status,
             run_interior,
             solve_structure,
             update_planet_mass,
@@ -811,6 +886,7 @@ class Proteus:
         from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
+        from proteus.outgas.calliope import warn_h2_miscible
         from proteus.outgas.common import OxygenTraceSpent
         from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
         from proteus.outgas.trapping import run_trapping
@@ -926,6 +1002,7 @@ class Proteus:
         self.init_stage = True
         self._baseline_structure_done = False
         self.dry_gravity_warned = False
+        self.escape_energy_warned = False
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.
@@ -1065,13 +1142,14 @@ class Proteus:
 
             # Solve interior structure
             _t0 = time.perf_counter()
-            solve_structure(
-                self.directories,
-                self.config,
-                self.hf_all,
-                self.hf_row,
-                self.directories['output'],
-            )
+            with interior_error_status(self.directories):
+                solve_structure(
+                    self.directories,
+                    self.config,
+                    self.hf_all,
+                    self.hf_row,
+                    self.directories['output'],
+                )
             _t_init['structure'] = time.perf_counter() - _t0
 
             # The first dynamic structure update compares with the state after init
@@ -1167,7 +1245,9 @@ class Proteus:
                 raise RuntimeError('Simulation is too short to be resumed')
 
             # Unpack the latest snapshots and the runtime files before choosing a
-            # resume point; the older snapshots stay in the archive.
+            # resume point; the older snapshots stay in the archive. The repair comes
+            # first: it needs the loose files of a stopped append.
+            archive.repair(self.directories['output/data'])
             archive.extract_latest(self.directories['output/data'])
             self._require_paleos_tables()
 
@@ -1185,6 +1265,8 @@ class Proteus:
                 min_rows=self.loops['init_loops'] + 2,
                 replay_impacts=self.config.accretion.module is not None,
             )
+
+            self.escape_energy_warned = bool((self.hf_all['esc_energy_ratio'] > 1.0).any())
 
             # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
             if self.config.interior_struct.module == 'zalmoxis':
@@ -1218,9 +1300,10 @@ class Proteus:
                 float(self.hf_row.get('Phi_global', float('nan'))),
             )
             log.info('')
+            warn_h2_miscible(self.hf_all.iloc[-1:])
 
-            # Check if the planet is desiccated
-            self.desiccated = check_desiccation(self.config, self.hf_row)
+            # The check can differ at this row: without an atmosphere the mass threshold is lower.
+            self.desiccated = self.hf_row.get('desiccated') == 1.0
 
             # Restore the crystallization latch as the run set it: a row at or below
             # phi_crit sets it; an impact row clears it unless a partial re-melt left it solid.
@@ -1301,11 +1384,8 @@ class Proteus:
             # callable-representation baseline.
             self._baseline_structure_done = True
 
-            # Restore Zalmoxis mesh path for resumed SPIDER runs
-            if (
-                self.config.interior_struct.module == 'zalmoxis'
-                and self.config.interior_energetics.module == 'spider'
-            ):
+            # Restore the mesh path of SPIDER; only the Zalmoxis and dummy structures write the file
+            if self.config.interior_energetics.module == 'spider':
                 mesh_path = os.path.join(self.directories['output'], 'data', 'spider_mesh.dat')
                 if os.path.isfile(mesh_path):
                     self.directories['spider_mesh'] = mesh_path
@@ -1314,7 +1394,7 @@ class Proteus:
                         self.directories['spider_mesh_prev'] = prev_path
                     self.directories['mesh_shift_active'] = False
                     self.directories['mesh_convergence_steps'] = 0
-                    log.info('Restored Zalmoxis mesh file: %s', mesh_path)
+                    log.info('Restored the SPIDER mesh file: %s', mesh_path)
 
             # Restore spider_eos tables pointer for resumed SPIDER / Aragog
             # runs. The initial-structure path (solve_structure +
@@ -1350,6 +1430,7 @@ class Proteus:
                 and self.config.interior_energetics.module == 'aragog'
             ):
                 self._resync_zalmoxis_mesh()
+            check_resumed_limits(self.directories, self.config)
 
         log.info(' ')
 
@@ -1376,6 +1457,11 @@ class Proteus:
             last_init = self.hf_all.iloc[self.loops['init_loops']].to_dict()
             dummy_struct.refuse_whole_mass_interior(self.config, last_init)
             dummy_struct.restore_structure_mass(self.config, self.hf_all, last_init)
+            if self.config.interior_energetics.module == 'aragog':
+                # Aragog reads the profile file, which a later impact can have rewritten.
+                dummy_struct.rewrite_structure_profile(
+                    self.config, self.hf_all.iloc[-1].to_dict(), self.directories['output']
+                )
         restore_accretion_state(self)
         change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):
@@ -1392,14 +1478,7 @@ class Proteus:
         # Initialised to -inf so the first eligible iteration always writes.
         self.last_write_time = -np.inf
 
-        # Deadlock detector for the atmosphere-interior coupling.
-        # Counts consecutive iterations in which the atmosphere solver did
-        # NOT converge AND the interior state (T_magma, Phi_global, F_atm)
-        # is bit-exactly identical to the previous iteration. When the
-        # counter reaches `agni_deadlock_max`, the run aborts with status 22.
-        # This catches the failure mode where AGNI returns "Maximum attempts"
-        # and PROTEUS would otherwise silently accept a frozen state and
-        # advance Time indefinitely.
+        # Rejected solves in a row on a frozen interior (`_check_atmosphere_deadlock`)
         self.agni_deadlock_count = 0
 
         pending_record = record if self.config.params.resume else None
@@ -1469,20 +1548,24 @@ class Proteus:
 
             # The dissolved masses belong to this melt fraction until the outgassing of the step
             self.hf_row['_Phi_global_prev'] = self.hf_row['Phi_global']
+            self.hf_row['_Phi_frozen_below'] = self._frozen_below()
 
             # Evolve interior
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             self.interior_o.dt_hysteresis_next = self.interior_o.dt_hysteresis_remaining
-            run_interior(
-                self.directories,
-                self.config,
-                self.hf_all,
-                self.hf_row,
-                self.interior_o,
-                atmos_o=self.atmos_o,
-                write_data=is_snapshot,
-                save_history_on_error=pending_record is None,
-            )
+            with interior_error_status(self.directories):
+                run_interior(
+                    self.directories,
+                    self.config,
+                    self.hf_all,
+                    self.hf_row,
+                    self.interior_o,
+                    atmos_o=self.atmos_o,
+                    write_data=is_snapshot,
+                    save_history_on_error=pending_record is None,
+                )
+                solver = self.interior_o.aragog_solver
+                check_solver(self.directories, self.hf_row, self.config, solver)
             self.interior_o.dt_hysteresis_remaining = self.interior_o.dt_hysteresis_next
             self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:
@@ -1496,10 +1579,11 @@ class Proteus:
 
             # Apply giant impacts due in this step. Remove applied events
             # so each fires exactly once, including across init iterations.
+            impact_applied = False
             if self.impact_events:
                 from proteus.accretion.wrapper import apply_due_impacts
 
-                apply_due_impacts(self, is_snapshot)
+                impact_applied = bool(apply_due_impacts(self, is_snapshot))
 
             # One-time structure baseline in the interior-fed callable
             # representation (dynamic and static runs share an identical start).
@@ -1516,9 +1600,10 @@ class Proteus:
                 from proteus.interior_energetics.wrapper import update_structure_from_interior
 
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-                update_structure_from_interior(
-                    self.directories, self.config, self.hf_row, self.interior_o
-                )
+                with interior_error_status(self.directories):
+                    update_structure_from_interior(
+                        self.directories, self.config, self.hf_row, self.interior_o
+                    )
                 if _IT_TIMING_ENABLED:
                     _t_mod['structure'] = time.perf_counter() - _t0
                 # gc.collect() already called inside update_structure_from_interior()
@@ -1561,7 +1646,7 @@ class Proteus:
             PrintHalfSeparator()
             log.info('Stellar flux management...')
             _t0_stellar = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-            update_stellar_spectrum = self._run_stellar_step()
+            update_stellar_spectrum = self._run_stellar_step(impact_applied=impact_applied)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['stellar'] = time.perf_counter() - _t0_stellar
@@ -1599,6 +1684,7 @@ class Proteus:
             # Handle volatile exchange
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
+            self.hf_row['desiccated'] = float(self.desiccated)
             self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
             try:
                 if self.desiccated:
@@ -1696,7 +1782,8 @@ class Proteus:
             if not self.dry_gravity_warned:
                 self.dry_gravity_warned = warn_dry_gravity(self.config, self.hf_row)
 
-            # Conductive skin for the atmosphere step, from the condensates just solved for
+            # Conductive skin for the atmosphere step: fixed, from the last heat loss, or from
+            # the condensates just solved for
             update_surface_skin(self.config, self.hf_row)
 
             if _IT_TIMING_ENABLED:
@@ -1753,28 +1840,6 @@ class Proteus:
                     for key, val in _saved_atm_bc.items():
                         self.hf_row[key] = val
 
-            # Atmosphere-interior coupling deadlock detection.
-            # If the atmosphere solver failed AND the interior state has
-            # not moved since the previous committed row, increment the
-            # deadlock counter. After `agni_deadlock_max` consecutive such
-            # iterations, abort the run with status 22 ("Atmosphere model
-            # error"). This catches the case where AGNI returns "Maximum
-            # attempts" with no converged solution and the coupling layer
-            # would otherwise silently freeze indefinitely.
-            #
-            # The "frozen" criterion uses bit-exact equality for T_magma and
-            # Phi_global (which truly do not move in a deadlocked interior)
-            # but a small relative tolerance for F_atm (1e-6) so that jittery
-            # AGNI non-convergence noise on the same physical state still
-            # registers as frozen. Without the F_atm tolerance, the detector
-            # would silently miss deadlocks where AGNI returns slightly
-            # different non-converged values on each retry.
-            #
-            # Guard: hf_all is None until the first row is appended at the
-            # bottom of the loop body. On a fresh run's first iteration
-            # there is no "previous" row to compare against, so the
-            # deadlock detector cannot fire yet, so count the failure but do
-            # not abort.
             self._check_atmosphere_deadlock()
 
             if _IT_TIMING_ENABLED:
@@ -1816,6 +1881,7 @@ class Proteus:
             from proteus.outgas.fo2_warnings import check_fo2_warnings
 
             check_fo2_warnings(self.config, self.hf_all)
+            warn_h2_miscible(self.hf_all)
 
             # Write helpfile to disk (gated by is_snapshot, which
             # combines write_mod iteration check and dt_write time check)
@@ -2066,8 +2132,13 @@ class Proteus:
         if len(hf_all) < 1:
             raise Exception('Simulation is too short to be postprocessed')
 
-        # Run offline chemistry at atmos_chem.times, whatever atmos_chem.mode is
-        result = self._postprocess_chemistry(hf_all, network_compiled)
+        # Run offline chemistry at atmos_chem.times, whatever atmos_chem.mode is; its
+        # atmosphere solves must not change the status of the run
+        self.directories['keep_status'] = 'true'
+        try:
+            result = self._postprocess_chemistry(hf_all, network_compiled)
+        finally:
+            del self.directories['keep_status']
 
         # Refresh the chemistry plot
         if result is not None:

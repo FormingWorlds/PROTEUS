@@ -68,8 +68,10 @@ from proteus.utils.data import (
 )
 from proteus.utils.helper import MissingDataError, energetics_eos_key, generates_paleos_tables
 from proteus.utils.helper import (
+    NETCDF_DIGEST,
     atomic_target,
     format_subyear_time,
+    netcdf_digest,
     parse_subyear_time,
     snapshot_path_for_time,
 )
@@ -78,7 +80,7 @@ log = logging.getLogger('fwl.' + __name__)
 
 # Core boundary conditions for which a resume replays a pending structure update:
 # the modes with a test and a run of the replay.
-_REPLAY_CORE_BCS = ('energy_balance',)
+_REPLAY_CORE_BCS = ('energy_balance', 'core_module')
 
 # The effective step caps are fixed by the config, so record them once per
 # process at INFO for provenance rather than on every per-step solve.
@@ -800,16 +802,13 @@ class AragogRunner:
             )
             is True
         )
-        # On resume with top_cell_dt_limit, compute dt once after setup populates aragog_solver.
+        # On resume with top_cell_dt_limit, dt needs the solver, so the set-up computes it.
         dt = (
-            0.0
+            None
             if defer_dt
             else AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
         )
         self.setup_or_update_solver(config, hf_row, interior_o, dt, dirs, hf_all=hf_all)
-        if defer_dt and getattr(interior_o, 'aragog_solver', None) is not None:
-            dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
-            interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
         self.aragog_solver = getattr(interior_o, 'aragog_solver', None)
 
         self._config = config
@@ -865,10 +864,14 @@ class AragogRunner:
         config: Config,
         hf_row: dict,
         interior_o: Interior_t,
-        dt: float,
+        dt: float | None,
         dirs: dict,
         hf_all: pd.DataFrame | None = None,
     ):
+        """Build the solver, or move it to the next step of length ``dt`` [yr]. ``dt = None``
+        takes the step from the restored state, when a resume builds the solver."""
+        if dt is None and not (config.params.resume and interior_o.aragog_solver is None):
+            raise ValueError('dt = None needs a resume that builds the solver')
         if interior_o.aragog_solver is None:
             require_cvode(config)
             log.info('[BACKEND] aragog solver=%s', ode_solver_name(config).lower())
@@ -877,8 +880,9 @@ class AragogRunner:
             # A resume builds the solver on the structure of its snapshot; the update to
             # the structure of the row follows once the snapshot state is restored.
             pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
+            build_row = hf_row
             if pending is None:
-                AragogRunner.setup_solver(config, hf_row, interior_o, dirs['output'])
+                AragogRunner.setup_solver(config, build_row, interior_o, dirs['output'])
             else:
                 keys = aragog_resume.STRUCTURE_ROW_KEYS
                 build_row = {**hf_row, **{k: pending[0][k] for k in keys}}
@@ -887,7 +891,7 @@ class AragogRunner:
                 )
             if config.params.resume:
                 AragogRunner.update_solver(
-                    dt, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
+                    dt or 0.0, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
@@ -958,9 +962,9 @@ class AragogRunner:
                         solver.set_initial_dSdr_cmb(dSdr_cmb)
                     if config.interior_energetics.aragog.core_bc == 'core_module':
                         aragog_core.restore_core_start(hf_row, interior_o, solver)
-                        # The structure of the resumed row is not always the snapshot's.
+                        # The structure the solver is built on is not always the snapshot's.
                         aragog_core.carry_core_across_update(
-                            hf_row,
+                            build_row,
                             interior_o,
                             solver,
                             aragog_core.snapshot_core_state(interior_o, solver),
@@ -973,10 +977,6 @@ class AragogRunner:
                         'Restored entropy IC from snapshot: S_mean=%.1f J/kg/K',
                         float(np.mean(S_snap)),
                     )
-                    if pending is not None:
-                        AragogRunner._replay_structure_update(
-                            config, hf_row, interior_o, dt, hf_all=hf_all
-                        )
             else:
                 # Fresh run: set entropy IC from Zalmoxis T(r) profile
                 AragogRunner._set_entropy_ic(config, interior_o, dirs['output'], hf_row)
@@ -985,6 +985,13 @@ class AragogRunner:
                     interior_o,
                     dirs['output'],
                     hf_row=hf_row,
+                )
+            if dt is None:  # on the mesh of the last step, as in a running loop
+                dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
+                interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
+            if pending is not None:
+                AragogRunner._replay_structure_update(
+                    config, hf_row, interior_o, dt, hf_all=hf_all
                 )
         else:
             # Track how long Aragog has been integrating on a stale
@@ -1268,21 +1275,15 @@ class AragogRunner:
             surface_pressure=float(hf_row.get('P_surf', 0.0)) * 1e5,
         )
 
-        # Use the external mesh file when available (dummy or Zalmoxis).
-        # The dummy structure writes spider_mesh.dat with uniform
-        # rho_mantle from Noack & Lasbleis 2020. SPIDER reads this file
-        # directly. Without eos_method=2, Aragog builds its own A-W
-        # exponential profile which gives 7.5% more mass (rho varies
-        # 4079-6044 vs uniform 4432). Using the same mesh file ensures
-        # identical cell masses, pressure, gravity, and domain geometry.
+        # Zalmoxis and the dummy structure write their mantle profile to zalmoxis_output.dat;
+        # the SPIDER structure takes a stored spider_mesh.dat, else Adams-Williamson (1).
         spider_mesh = os.path.join(outdir, 'data', 'spider_mesh.dat')
-        if config.interior_struct.module in ('spider', 'dummy') and os.path.isfile(spider_mesh):
+        if config.interior_struct.module in ('zalmoxis', 'dummy'):
+            mesh.eos_method = 2
+            mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+        elif config.interior_struct.module == 'spider' and os.path.isfile(spider_mesh):
             mesh.eos_method = 2
             mesh.eos_file = spider_mesh
-        elif config.interior_struct.module == 'zalmoxis':
-            mesh.eos_method = 2  # User-defined EOS based on Zalmoxis
-            # Zalmoxis output file with mantle parameters, or the given copy of one.
-            mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
 
         # Per-cell step caps: each is a SUNDIALS root function that ends the
         # interior sub-solve when a cell's per-step change reaches the cap. On a
@@ -2405,8 +2406,8 @@ class AragogRunner:
         Called at every coupling timestep to keep the mesh consistent with
         the evolving planet radius, core radius, and surface gravity,
         matching SPIDER's behavior of re-reading R_int / R_core / gravity
-        at each call. The EOS file (zalmoxis_output.dat for Zalmoxis,
-        spider_mesh.dat for SPIDER/dummy) is re-read inside
+        at each call. The profile file (zalmoxis_output.dat of a Zalmoxis or
+        dummy structure, spider_mesh.dat of a SPIDER structure) is re-read inside
         solver.reset(), which is called by setup_or_update_solver
         immediately after this update. Together this propagates any
         mid-run structure update (e.g. a Zalmoxis re-solve inside
@@ -3435,6 +3436,8 @@ class AragogRunner:
             if t_shell is not None and np.all(np.isfinite(t_shell)):
                 ds.createDimension('shell', len(t_shell))
                 _add('core_T_shell_state', t_shell, 'shell', 'K')
+
+            ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
 
 
 def earlier_snapshot_exists(output_dir: str, time: float) -> bool:

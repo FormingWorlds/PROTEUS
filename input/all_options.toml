@@ -50,7 +50,7 @@ config_version = "3.4"
         initial               = 3e1          # initial step size [yr]
         maximum_rel           = 1.0          # time-fraction allowance added to the maximum step; 0 disables
         impact_maximum        = 0.0          # max dt [yr] for the step landing on a scheduled giant impact; 0 = disabled
-        starspec              = 1e8          # recalculate stellar spectrum interval [yr]
+        starspec              = 1e8          # a new stellar spectrum at the first step after this interval [yr]
         starinst              = 1e2          # recalculate instellation interval [yr]
         method                = "adaptive"   # proportional | adaptive | maximum
         propconst             = 52.0         # proportionality constant (proportional method)
@@ -230,9 +230,10 @@ config_version = "3.4"
         star_name             = "none"       # named star for solar/muscles (e.g. "sun", "trappist-1")
         star_path             = "none"       # custom spectrum file; overrides spectrum_source
 
-        # PHOENIX synthetic spectra (only used when spectrum_source = "phoenix")
+        # PHOENIX composition (every spectrum_source; sets the change with age)
         phoenix_FeH           = 0.0          # metallicity [Fe/H]; 0.0 = solar
         phoenix_alpha         = 0.0          # alpha enhancement [alpha/Fe]; 0.0 = solar
+        # Star of the spectrum of today (only used when spectrum_source = "phoenix")
         phoenix_radius        = "none"       # stellar radius [R_sun]; none = from MORS tracks
         phoenix_log_g         = "none"       # surface gravity [log10 cgs]; none = from MORS tracks
         phoenix_Teff          = "none"       # effective temperature [K]; none = from MORS tracks
@@ -383,10 +384,10 @@ config_version = "3.4"
         # Equation of state
         core_eos              = "PALEOS:iron"    # "<source>:<material>"
         mantle_eos            = "PALEOS:MgSiO3"  # "<source>:<material>"
-        ice_layer_eos         = "none"       # "none" = 2-layer model (core + mantle)
+        ice_layer_eos         = "none"       # only "none": a run with an ice layer is refused
         mushy_zone_factor     = 0.8          # solidus/liquidus ratio [0.7-1.0] (PALEOS only)
         lowt_extension        = false        # solid P-S tables below 300 K (PALEOS MgSiO3, P < 12 GPa)
-        mantle_mass_fraction  = 0            # 0 = auto (1 - core_frac) for 2-layer models
+        mantle_mass_fraction  = 0            # keep 0: the mantle is all rock above the core
 
         # Grid
         num_levels            = 150          # radial grid levels (full interior)
@@ -554,7 +555,7 @@ config_version = "3.4"
         rheology.mlt_bottom_slope     = 1.0      # viscous mixing length above the CMB, l = slope (r - r_cmb); in (0, 1]
         lid_mush_base                 = false    # sub-grid lid with its base at the solidus; needs rheology.enabled and the skin surface of AGNI or the dummy (not fixed_flux), not with prevent_warming
         lid_delta_on                  = "none"   # lid onset thickness [m]; none = solid_cond * surface_d / surface_k (0.02 m for the default skin)
-        top_cell_dt_limit             = false    # bound dt by tau_drain (down to dt.minimum * escape.step_dt_floor_frac) and keep T_magma, T_surf, and Phi_global unclipped by tmagma_atol/tmagma_rtol when tau_drain is finite and the step does not exceed tau_drain
+        top_cell_dt_limit             = false    # bound dt by tau_drain (down to dt.minimum * escape.step_dt_floor_frac) and keep T_magma unclipped by tmagma_atol/tmagma_rtol when tau_drain is finite and the step does not exceed tau_drain
         top_cell_dt_rel_dT            = 0.08     # relative surface-temperature change allowance in the mushy regime (phi_s[-1] >= 0.40); in (0, 0.15]
         top_cell_dt_rel_dT_solid      = 0.08     # relative surface-temperature change allowance at a fully solid top cell (phi_s[-1] = 0); in (0, top_cell_dt_rel_dT]
 
@@ -691,6 +692,7 @@ config_version = "3.4"
 
         # Solver
         solubility            = true         # melt-gas partitioning (false = all in atmosphere)
+        solubility_H2         = "none"       # H2 in the melt: none | basalt_chaudhari25 | basalt_gilmore26
         nguess                = 1000         # initial guesses, retried once at 10 times the limit on exhaustion
         nsolve                = 3000         # max function evaluations per fsolve call
         p_guess_max           = 1e5          # upper bound [bar] for each random partial pressure guess
@@ -768,8 +770,9 @@ config_version = "3.4"
 
     # Surface boundary condition
     surf_state                = "skin"       # energy balance: mixed_layer | fixed | skin
-    surface_d                 = 0.01         # conductive skin thickness [m]
-    surface_k                 = 2.0          # conductive skin conductivity [W/m/K]
+    surface_d                 = 0.01         # conductive skin thickness [m], or "convection" | "saturation"
+    surface_k                 = 2.0          # conductive skin conductivity [W/m/K], or "saturation"
+    surface_convection_coefficient = 0.089   # heat flux coefficient [1] (surface_d = "convection")
 
     # Solver limits (agni, janus only)
     tmp_minimum               = 0.5          # temperature floor [K]

@@ -354,7 +354,10 @@ def _impact_handler(
             ),
             interior_struct=SimpleNamespace(core_frac=0.55, module=structure),
             accretion=accretion if accretion is not None else _impact_accretion(),
-            params=SimpleNamespace(resume=False),
+            params=SimpleNamespace(
+                resume=False,
+                stop=SimpleNamespace(escape=SimpleNamespace(enabled=True, p_stop=3.0)),
+            ),
         ),
         hf_row={
             'semimajorax': semimajoraxis * AU,
@@ -3151,6 +3154,58 @@ def test_impact_loss_zero_and_subthreshold_atmosphere_strips_nothing():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(('p_stop', 'strips'), [(1.0e-3, True), (3.0, False)])
+def test_an_impact_strips_a_thin_atmosphere_when_the_stop_pressure_is_low(p_stop, strips):
+    """7e15 kg of atmosphere, below outgas.mass_thresh, is stripped with a stop at 0.001 bar
+    and left alone with the default stop at 3 bar."""
+    from proteus.accretion.wrapper import _target_strip_amounts
+
+    cfg = _impact_handler().config
+    cfg.outgas.mass_thresh = 1.0e16
+    cfg.params.stop.escape.p_stop = p_stop
+    row = {'H_kg_atm': 6.0e15, 'C_kg_atm': 1.0e15, 'H_kg_total': 6.0e16, 'C_kg_total': 1.0e16}
+    row.update(M_atm=7.0e15, R_int=6.284777e6, gravity=10.091238)
+    amounts = _target_strip_amounts(cfg, row, 0.4)
+    assert set(amounts) == ({'H', 'C'} if strips else set())
+    # 40 % of each element of the atmosphere
+    assert amounts == pytest.approx({'H': 2.4e15, 'C': 4.0e14} if strips else {}, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_what_an_impact_leaves_above_the_stop_pressure_is_kept():
+    """An impact takes 99.93 % of 9e18 kg of N2. The 6.3e15 kg left, 0.0013 bar, are above the
+    stop at 0.001 bar: M_atm follows the strip, so the planet is not desiccated, a second
+    impact strips it again, and escape removes rate x dt."""
+    from helpers import PROTEUS_ROOT
+
+    from proteus.accretion.wrapper import _apply_volatile_consequences, _target_strip_amounts
+    from proteus.config import read_config_object
+    from proteus.escape.wrapper import run_escape
+    from proteus.outgas.wrapper import check_desiccation
+    from proteus.utils.constants import element_list, secs_per_year
+
+    config = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    config.params.stop.escape.enabled, config.params.stop.escape.p_stop = True, 1.0e-3
+    config.escape.dummy.rate = 1.0e4
+    row = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total', 'solid')}
+    row.update(N_kg_atm=9.0e18, N_kg_total=9.0e18, M_atm=9.0e18)
+    row.update(R_int=6.284777e6, gravity=10.091238, M_int=5.97e24)
+    strip = _target_strip_amounts(config, row, 0.9993)
+    _apply_volatile_consequences(row, strip, {}, {}, 0.9993)
+    left = 6.3e15
+    assert row['M_atm'] == pytest.approx(left, rel=1e-9)
+    assert row['N_kg_total'] == pytest.approx(left, rel=1e-9)
+    assert check_desiccation(config, row) is False
+    second = _target_strip_amounts(config, row, 0.5)
+    assert second == pytest.approx({'N': left / 2}, rel=1e-9)
+    run_escape(config, row, dt=100.0)
+    asked = 1.0e4 * 100.0 * secs_per_year
+    assert row['N_kg_total'] == pytest.approx(left - asked, rel=1e-9)
+    assert row['esc_kg_floor_deleted'] == 0.0
+
+
+@pytest.mark.unit
 def test_target_mass_mismatch_warning_and_event_mass_dispatch(caplog, monkeypatch):
     """Event target mass is passed to impact_loss and mass mismatch warns once.
 
@@ -3758,13 +3813,13 @@ def _planet_mass_miss(config, row):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('m_int_factor', [1.0, 1.034], ids=['dummy_energetics', 'aragog_M_int'])
+@pytest.mark.parametrize('m_int_factor', [1.0, 1.034], ids=['structure_M_int', 'other_M_int'])
 def test_a_post_init_dummy_impact_grows_the_structure_mass_by_the_rock(
     monkeypatch, tmp_path, m_int_factor
 ):
     """After the init stage the dummy structure grows by the impactor rock alone: neither the
-    oxygen the fO2 buffer moved since the last solve nor an M_int the Aragog energetics wrote
-    (1.034 of the structure mass) enters it."""
+    oxygen the fO2 buffer moved since the last solve nor an M_int of the row off the structure
+    mass (1.034 of it) enters it."""
     handler, before = _post_init_dummy_impact(monkeypatch, tmp_path, m_int_factor)
     row = handler.hf_row
     d_struct = row.get('M_int_struct', 0.0) - before.get('M_int_struct', 0.0)
@@ -3809,29 +3864,51 @@ def test_a_post_init_dummy_impact_without_a_structure_mass_is_refused(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_an_init_stage_impact_keeps_the_dry_target_at_the_rock(monkeypatch):
+@pytest.mark.parametrize(
+    'n_impacts, loss, H_after',
+    # half of the atmosphere is lost, which holds 4/5 of the hydrogen of both bodies
+    [(1, 0.5, (1.0 - 0.5 * 0.8) * (5.0e21 + 6.4e20)), (2, 0.0, 5.0e21 + 2 * 6.4e20)],
+    ids=['1 impact with loss', '2 impacts in 1 step'],
+)
+def test_an_init_stage_impact_keeps_the_dry_target_at_the_rock(
+    monkeypatch, n_impacts, loss, H_after
+):
     """The init stage rebuilds the budgets from config after the impact, so the
-    delivered and stripped volatiles must not enter the anchor there; the next
-    structure solve then still finds the old dry mass plus the rock."""
-    from proteus.accretion.wrapper import apply_impact
+    delivered and stripped volatiles must not enter the anchor there. The structure
+    solves after each re-melt and the next one then still find the old dry mass
+    plus the rock, while the row holds the delivered and stripped mass."""
+    from proteus.accretion.wrapper import apply_due_impacts
+    from proteus.interior_energetics import impact_structure
     from proteus.utils.constants import M_earth
 
     solve = _converging_solve_structure()
     monkeypatch.setattr('proteus.interior_energetics.wrapper.solve_structure', solve)
+    solved = []
+
+    def settle(dirs, config, hf_row, interior_o):
+        solve(None, config, None, hf_row, None)
+        solved.append(hf_row['M_int'])
+        return True
+
+    monkeypatch.setattr(impact_structure, 'settle_structure_after_impact', settle)
     handler = _impact_handler(
-        accretion=_impact_accretion(atmloss_module='constant', atmloss_frac=0.5, H=1000.0)
+        accretion=_impact_accretion(atmloss_module='constant', atmloss_frac=loss, H=1000.0)
     )
     handler.init_stage = True
     _atm_state(handler.hf_row, H=(4.0e21, 5.0e21))
-    event = _impact_event()
-    apply_impact(handler, event)
-    dry_at_impact = handler.hf_row['M_int']
+    handler.hf_row['Time'], handler.interior_o.dt = 1.0, 1.0
+    handler.impact_events = [_impact_event(time=0.5 + 5e-4 * k) for k in range(n_impacts)]
+    rock = n_impacts * (_impact_event().mass_delta - 6.4e20)
+    apply_due_impacts(handler, False)
+    dry_at_impact = M_earth + rock - 5.0e21
+    assert len(solved) == n_impacts
+    assert solved[-1] == pytest.approx(dry_at_impact, rel=1e-12)
+    assert handler.hf_row['H_kg_total'] == pytest.approx(H_after, rel=1e-12)
 
     # The init recompute restores the configured budget, then the structure re-solves.
     _atm_state(handler.hf_row, H=(4.0e21, 5.0e21))
     solve(None, handler.config, None, handler.hf_row, None)
     assert handler.hf_row['M_int'] == pytest.approx(dry_at_impact, rel=1e-12)
-    rock = event.mass_delta - event.M_impactor * 1000.0 / 1.0e6
     assert handler.hf_row.get('M_volatile_change', 0.0) == pytest.approx(0.0, abs=0.0)
     assert handler.config.planet.mass_tot == pytest.approx(1.0 + rock / M_earth, rel=1e-12)
 
