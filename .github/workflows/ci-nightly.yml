@@ -333,14 +333,15 @@ jobs:
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
 
-          # ---- shard: zalmoxis-dummy (real Zalmoxis + dummy
-          # everything else; Linux-only because the test is
-          # skipif(darwin) on macOS) ----
+          # ---- shard: zalmoxis-dummy (real Zalmoxis + dummy interior;
+          # Linux-only: the first test is skipif(darwin) on macOS, and the
+          # second runs Zalmoxis and CALLIOPE, without a platform branch) ----
           - shard: zalmoxis-dummy
             tier: extended
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_zalmoxis_dummy.py
+              tests/integration/test_slow_start_oxygen.py
           # ---- shard: zalmoxis-coupled (real Zalmoxis + real
           # Aragog + real CALLIOPE) ----
           - shard: zalmoxis-coupled

@@ -4,7 +4,7 @@ This tutorial shows the default fO$_2$ start mode: the run starts at a set offse
 You run the same planet twice, once in the start mode and once at a fixed offset.
 Then you read the seed, follow the offset as the magma ocean freezes, and check the O budget of both runs.
 
-In the start mode, the first chemistry solve holds the oxygen fugacity (fO$_2$) at `outgas.fO2_shift_IW`.
+In the start mode, a chemistry solve at the start holds the oxygen fugacity (fO$_2$) at `outgas.fO2_shift_IW`.
 The free O of that solve becomes the O budget `O_kg_seed`.
 Every later solve keeps this budget, less the O that escapes, and finds the fO$_2$ that matches it.
 The first output row can differ from the set offset, because the default seed is made at 2173 K and the planet starts hotter.
@@ -88,12 +88,12 @@ print(f"uncertainty of the derived offset: {s0['fO2_shift_uncertainty']:.1e} dex
 The run printed:
 
 ```text
-seed: 1.1511e+21 kg O, 1.1% of it in the atmosphere
-first row: IW-2.054 (start mode), IW-2.000 (fixed offset)
+seed: 1.1510e+21 kg O, 1.1% of it in the atmosphere
+first row: IW-2.055 (start mode), IW-2.000 (fixed offset)
 uncertainty of the derived offset: 1.7e-03 dex
 ```
 
-The fixed-offset run starts at IW$-$2. The start mode starts 0.054 dex below it: its seed is the O of a solve at IW$-$2 and 2173 K, and the first row holds this O at 3712 K.
+The fixed-offset run starts at IW$-$2. The start mode starts 0.055 dex below it: its seed is the O of a solve at IW$-$2 and 2173 K, and the first row holds this O at 3712 K.
 Almost all of this O is dissolved in the melt, mostly as water.
 `fO2_shift_uncertainty` says how far the derived offset can move while the budgets stay inside the solver tolerance; here it is small, so the O budget fixes the offset well.
 

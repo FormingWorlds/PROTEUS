@@ -1994,6 +1994,10 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
     inventory setup. The converged state provides a self-consistent starting
     point for SPIDER's first time step.
 
+    In the fO2 start mode (``proteus.outgas.fo2_start``) each pass drops the O seed
+    from the first change of the mantle mass onwards. Row 0 then seeds O on the mantle
+    of the interior mesh, even if the last pass left the mantle mass unchanged.
+
     Parameters
     ----------
     dirs : dict
@@ -2012,6 +2016,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         positive; the loop has no fall-back for it, so the run stops.
     """
     from proteus.interior_struct.zalmoxis import generate_spider_tables, zalmoxis_solver
+    from proteus.outgas.fo2_start import seeds_o_budget
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     max_iter = config.interior_struct.zalmoxis.equilibrate_max_iter
@@ -2051,9 +2056,11 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
             if built is not None:
                 adiabat_tfunc = built[0]
 
+    mantle_moved = False
     for i in range(max_iter):
         R_old = float(hf_row.get('R_int', 0.0))
         P_old = float(hf_row.get('P_surf', 0.0))
+        M_mantle_old = hf_row.get('M_mantle')
 
         # 1. Volatile partitioning: recompute elemental targets and
         #    run CALLIOPE to get atmosphere/melt distribution
@@ -2099,6 +2106,11 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         # by zalmoxis_solver, but M_mantle is not). run_outgassing needs
         # an up-to-date M_mantle for dissolved fraction calculations.
         hf_row['M_mantle'] = float(hf_row.get('M_int', 0.0)) - float(hf_row.get('M_core', 0.0))
+
+        # The O seed holds for the mantle it was made on, as the ppmw budgets do.
+        mantle_moved |= hf_row['M_mantle'] != M_mantle_old
+        if mantle_moved and seeds_o_budget(config):
+            hf_row['O_kg_seed'] = hf_row['T_O_seed'] = 0.0
 
         # If this iteration's converged P_cmb now exceeds the pressure span the
         # adiabat grid was tabulated over, rebuild the adiabat so the deepest

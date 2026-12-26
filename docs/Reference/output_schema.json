@@ -3996,6 +3996,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/fo2_start.py",
           "condition": "always"
         },
@@ -4085,6 +4089,10 @@
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        },
         {
           "file": "src/proteus/outgas/fo2_start.py",
           "condition": "always"
