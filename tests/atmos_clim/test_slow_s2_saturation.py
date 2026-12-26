@@ -8,7 +8,8 @@ solution. The curve from the gas data ends at 717.15 K, where S2 has a pressure 
 condensation out from 1263 K on.
 
 The tests compare the curve with published S2 pressures, and solve stored columns whose layers
-pass 717 K, 1313 K and the fade. They start each solve from the solution before it, as a run does.
+pass 717 K, 1313 K and the fade. A series starts each solve from the solution before it, as a run
+does.
 
 Data: tests/data/atmos_clim/s2_columns.json holds the helpfile rows, the start profiles and the
 stored results that the plots draw. `_write_results()` makes the results again; call it with
@@ -56,6 +57,7 @@ T_FADE = 1263.0  # [K] the fade begins; S2 rain evaporates only in colder layers
 T_CRIT = 1313.0  # [K] critical temperature of sulfur, Rau et al. (1973)
 FLUX_TOL = 1.0  # [W m-2] 2 solves accepted at solution_atol = 0.5 W m-2
 TMP_TOL = 0.5  # [K] the same for the temperature of a layer
+ROUND_OFF = 1e-12  # largest relative change of a start temperature
 
 
 class _Attempts(logging.Handler):
@@ -106,9 +108,9 @@ def _row(name, **values):
 
 
 def _column(setup, row, case):
-    """AGNI struct for a row, with the start profile of a stored `case` ('passage', 'end' or
-    'fade') and the star of its planet. The profile goes on the struct as a resume puts it
-    there."""
+    """AGNI struct for a row, with the start profile of a stored `case` ('passage', 'end',
+    'far' or 'fade') and the star of its planet. The profile goes on the struct as a resume puts
+    it there."""
     cfg, dirs = setup
     store = json.loads(STORE.read_text())
     star = store['passage_star' if case == 'passage' else 'end_star']
@@ -181,13 +183,32 @@ def _passage(setup):
 
 def _cooling(setup, case):
     """Solve the planet of 'end_row' from the hottest surface of a stored `case` to the coldest:
-    a layer passes 1313 K ('end'), or condenses in the fade and passes 1263 K ('fade')."""
+    a layer passes 1313 K ('end'), or condenses in the fade and passes 1263 K ('fade'). The
+    series ends at a surface without a solution."""
     surfaces = json.loads(STORE.read_text())[f'{case}_T_surf']
     rows = [_row('end_row', T_surf=T, T_magma=T) for T in surfaces]
     atmos = _column(setup, rows[0], case)
-    solves = [_solve(setup, atmos, row) for row in rows]
+    solves = []
+    for row in rows:
+        solves.append(_solve(setup, atmos, row))
+        if not solves[-1]['ok']:
+            break
     agni_mod.deallocate_atmos(atmos)
     return solves
+
+
+def _first_solve(setup, case, seed=None):
+    """Solve the planet of 'end_row', at its surface of 1498 K, from the start of a stored `case`.
+    A `seed` changes each start temperature by a random share of at most ROUND_OFF."""
+    row = _row('end_row')
+    atmos = _column(setup, row, case)
+    if seed is not None:
+        change = np.random.default_rng(seed).uniform(-ROUND_OFF, ROUND_OFF, len(atmos.tmp))
+        for i, share in enumerate(change):
+            atmos.tmp[i] *= 1 + share
+    solve = _solve(setup, atmos, row)
+    agni_mod.deallocate_atmos(atmos)
+    return solve
 
 
 def _layer(solves, T):
@@ -301,19 +322,51 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
     """A layer with more S2 than the 95 bar over liquid sulfur at 1313 K cools through 1313 K,
     while the surface goes from 1498 to 1486 K in steps of 2 K. Each step has a solution, and the
     net flux changes by less than 1 W m-2 per step. The layer temperature depends on the
-    condensation of S2 above it: without the longer curve it is up to 3.8 K higher."""
+    condensation of S2 above it: without the longer curve it is up to 3.8 K higher.
+
+    The first step gives the same column from 5 starts that differ by round-off. A solve can use
+    all its steps and try again, but no attempt ends for another reason."""
     solves = _cooling(setup, 'end')
-    assert len(solves) == 7
     assert all(solve['ok'] for solve in solves)
+    assert len(solves) == 7
+    starts = solves[:1] + [_first_solve(setup, 'end', seed) for seed in range(1, 5)]
+    assert all(solve['ok'] for solve in starts)
+    for solve in solves + starts:
+        assert set(solve['attempts']) <= {'max_iterations', 'succeeded'}
+        assert np.all(solve['tmp'] > 0)
     i = _layer(solves, T_CRIT)
     assert solves[0]['p'][i] * solves[0]['x_S2'][i] / 1e5 > 95
     flux = np.array([solve['flux'] for solve in solves])
     assert np.all(np.abs(np.diff(flux)) < 1)
+    first_flux, first_tmp = (np.array([solve[k] for solve in starts]) for k in ('flux', 'tmp'))
+    assert np.ptp(first_flux) < FLUX_TOL
+    assert np.max(np.ptp(first_tmp, axis=0)) < TMP_TOL
+
     stored = json.loads(STORE.read_text())['end_result']
+    np.testing.assert_allclose(first_flux, stored['flux'][0], rtol=0, atol=FLUX_TOL)
+    np.testing.assert_allclose(first_tmp[:, i], stored['layer_tmp'][0], rtol=0, atol=TMP_TOL)
     np.testing.assert_allclose(flux, stored['flux'], rtol=0, atol=FLUX_TOL)
     tmp = [solve['tmp'][i] for solve in solves]
     np.testing.assert_allclose(tmp, stored['layer_tmp'], rtol=0, atol=TMP_TOL)
     validation_plot(_end_figure, 'atmos_clim_agni_s2_end')
+
+
+@nightly
+@pytest.mark.physics_invariant
+def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setup, monkeypatch):
+    """The first step of the series again, from a column whose top layers are up to 17 K colder,
+    with the 200 steps per attempt that a run has by default. Round-off decides whether the
+    solver converges from there. If all 3 attempts use up their steps, the test only reports it
+    (xfail). A column that converges must be the one that the start of the series leads to."""
+    monkeypatch.setattr(setup[0].atmos_clim.agni, 'max_steps', 200)
+    right, far = (_first_solve(setup, case) for case in ('end', 'far'))
+    assert right['ok']
+    assert np.all(far['tmp'] > 0)
+    if far['attempts'] == ['max_iterations'] * 3:
+        pytest.xfail('all 3 attempts of 200 steps ended without convergence')
+    assert far['ok'], far['attempts']
+    assert abs(far['flux'] - right['flux']) < FLUX_TOL
+    assert np.max(np.abs(far['tmp'] - right['tmp'])) < TMP_TOL
 
 
 @nightly
