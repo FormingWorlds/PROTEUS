@@ -42,11 +42,14 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
 
 
 def _snapshot(atmos, dirs, time):
-    """Variables of the snapshot file of ``atmos``."""
+    """Variables of the snapshot file of ``atmos``; a new struct would start from the file."""
     write_atmos_ncdf(atmos, dirs, time)
-    with Dataset(f'{dirs["output/data"]}/{time:.0f}p000_atm.nc') as data:
+    path = f'{dirs["output/data"]}/{time:.0f}p000_atm.nc'
+    with Dataset(path) as data:
         data.set_auto_mask(False)
-        return {name: np.array(values[:]) for name, values in data.variables.items()}
+        variables = {name: np.array(values[:]) for name, values in data.variables.items()}
+    os.remove(path)
+    return variables
 
 
 @pytest.mark.skipif(not RUN_NIGHTLY_SMOKE, reason='needs the Julia and AGNI binaries')
