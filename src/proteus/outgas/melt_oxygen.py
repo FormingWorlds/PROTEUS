@@ -67,7 +67,9 @@ def check_oxygen_reach(config: Config, target: dict, melt_kg: float) -> None:
     """
     per_s, per_n = oxygen_per_kg(config)
     reach = per_s * target['S'] + per_n * target['N'] if melt_kg > 0.0 else 0.0
-    if target['O'] >= -reach:
+    # the margin of CALLIOPE, the tolerance of its O balance [kg]
+    margin = max(config.outgas.solver_rtol * reach, 10.0) if reach > 0.0 else 0.0
+    if target['O'] >= -reach - margin:
         return
     cause = 'all S and N in the melt' if melt_kg > 0.0 else 'no melt in exchange with the gas'
     raise RuntimeError(
