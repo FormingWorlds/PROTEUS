@@ -36,10 +36,14 @@ def store_budget(hf_row: dict, result) -> None:
     ``esc_energy_ratio`` [1] is the power that the loss needs over the power of star and interior,
     both as means over the part of the orbit that loses gas. It is inf if the loss needs power and
     there is none. ``esc_limit_interior`` [kg s-1] is the rate that the interior alone pays for.
-    Both columns are 0 without loss and for a rate that has no such limit. If no point that loses
-    gas needs power, they are 0 and -1. On an eccentric orbit ``esc_limit_interior`` is the mean
-    over the whole orbit of the smaller of gas flow and interior limit, 0 where no gas leaves. If
-    this limit acts nowhere, it is the mean rate at which it starts to act.
+    Both columns are 0 without loss and for a rate that has no such limit. The ratio is 0 if no
+    point that loses gas needs power. The interior limit is -1 if the gas needs no power on the
+    whole orbit, or for a Roche-lobe loss on the part that loses gas.
+
+    On an eccentric orbit ``esc_limit_interior`` is the mean over the whole orbit of the smaller
+    of gas flow and interior limit, 0 where no gas leaves. If this limit acts nowhere, it is the
+    mean rate at which it starts to act: for boil-off the limit at apoapsis, for a Roche-lobe loss
+    the mean flow times the 1 factor at which the first point of the orbit reaches its limit.
 
     ``_esc_too_fast`` is true if the rate is above the energy limit at any point of the orbit. It
     is true for each ratio above 1, but also for a ratio below 1 on a part of an eccentric orbit.
@@ -71,8 +75,8 @@ def warn_energy_ratio(hf_row: dict) -> bool:
         return False
     log.warning(
         'At %.4g yr the gas loss needs more power than star and interior give, on all or a part '
-        'of the orbit (esc_energy_ratio = %.10g as a mean). It is too fast, so do not read its '
-        'duration as a result. escape.zephyrus.bolometric_limit = true caps it. This warning comes '
+        'of the orbit (esc_energy_ratio = %.10g, a ratio of means over the orbit). It is too '
+        'fast, so do not read its duration as a result. escape.zephyrus.bolometric_limit = true caps it. This warning comes '
         'once. Later rows with a ratio above 1 are too fast too, but no column shows a loss that '
         'is too fast on only a part of an eccentric orbit',
         hf_row['Time'],

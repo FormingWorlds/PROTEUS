@@ -30724,7 +30724,7 @@
     {
       "name": "esc_limit_interior",
       "unit": "kg s-1",
-      "description": "rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss; on an eccentric orbit the mean over the whole orbit of the smaller of gas flow and this rate, or the mean rate at which it starts to act if it acts nowhere; 0 for other branches and without loss, -1 where no point that loses gas needs power",
+      "description": "rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss; on an eccentric orbit the mean over the whole orbit of the smaller of gas flow and this rate, or the mean rate at which it starts to act if it acts nowhere; 0 for other branches and without loss, -1 where the gas needs no power on the whole orbit (Roche-lobe loss: on the part that loses gas)",
       "group": "Atmospheric escape",
       "origin": "literal",
       "producers": [

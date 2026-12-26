@@ -693,7 +693,7 @@ def test_a_rate_above_its_limit_is_warned(caplog, branch, key, ratio, excess, lo
         assert warn_energy_ratio(row) is logged
     text = (
         'At 22 yr the gas loss needs more power than star and interior give, on all or a part '
-        f'of the orbit (esc_energy_ratio = {ratio!r}, a ratio of means over the orbit)'
+        f'of the orbit (esc_energy_ratio = {ratio:.10g}, a ratio of means over the orbit)'
     )
     assert (text in caplog.text) is logged and len(caplog.records) == int(logged)
     assert ('escape.zephyrus.bolometric_limit = true caps it' in caplog.text) is logged
