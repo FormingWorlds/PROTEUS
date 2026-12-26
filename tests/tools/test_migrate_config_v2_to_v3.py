@@ -1146,8 +1146,11 @@ def test_clean_spider_config_warns_only_about_legacy_observe_synthesis():
     assert report.dropped_unknown == []
 
 
-def test_grid_axis_renames():
+def test_grid_axis_renames(tmp_path, monkeypatch):
     """Grid axis table names map to 3.4 Config paths and config_version is set."""
+    monkeypatch.chdir(tmp_path)
+    Path('input').mkdir()
+    Path('input/base.toml').write_text('version = "2.0"\n')
     grid = {
         'version': '2.0',
         'output': 'g/',
@@ -1173,6 +1176,11 @@ def test_grid_axis_renames():
     assert out['ref_config'] == 'input/base.toml'  # header preserved
     assert out['planet.elements.H_budget']['step'] == pytest.approx(5e3)
     assert any('H_mode' in w for w in report.warnings)
+    assert 'Migrate the base separately' in ' '.join(report.warnings)
+    assert report.renamed == [
+        ('delivery.elements.H_ppmw', 'planet.elements.H_budget'),
+        ('delivery.elements.SH_ratio', 'planet.elements.S_budget'),
+    ]
 
 
 def test_translated_key_outside_the_schema_is_refused_by_name(monkeypatch):
@@ -1424,3 +1432,223 @@ def test_continuum_notice(tmp_path, capsys, module, setting, warn):
             'AGNI now includes the gas continuum by default (atmos_clim.continua), '
             'so AGNI runs with a spectral file give different results.'
         )
+
+
+@pytest.mark.parametrize(
+    'source,mode',
+    [
+        ('H_oceans', 'oceans'),
+        ('H_kg', 'kg'),
+        ('H_ppmw', 'ppmw'),
+        ('C_kg', 'kg'),
+        ('C_ppmw', 'ppmw'),
+        ('CH_ratio', 'C/H'),
+        ('N_kg', 'kg'),
+        ('N_ppmw', 'ppmw'),
+        ('NH_ratio', 'N/H'),
+        ('S_kg', 'kg'),
+        ('S_ppmw', 'ppmw'),
+        ('SH_ratio', 'S/H'),
+    ],
+)
+def test_grid_writes_units_with_budget(tmp_path, capsys, source, mode):
+    """Each budget keeps its axis values and selects exactly one unit per case."""
+    import tomllib
+
+    from proteus.grid.dimensions import dimension_values
+
+    base = tmp_path / 'base.toml'
+    base.write_text(f'version = "2.0"\n[delivery.elements]\n{source} = 4.0\n')
+    axis = {'method': 'direct', 'values': [1.25, 3.75]}
+    src = tmp_path / 'old.toml'
+    mig._dump_toml({'ref_config': str(base), f'delivery.elements.{source}': axis}, src)
+    assert mig.main([str(src), '--grid']) == 0
+    data = tomllib.loads(src.with_suffix('.v3.toml').read_text())
+    prefix = f'planet.elements.{source[0]}'
+    assert data[prefix + '_budget'] == axis
+    assert dimension_values(data[prefix + '_mode']) == [mode]
+    assert f'{prefix}_mode = "{mode}"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize(
+    'other',
+    ['delivery.elements.H_kg', 'planet.elements.H_budget', 'planet.elements.H_mode'],
+)
+def test_grid_collision_keeps_output(tmp_path, capsys, other, reverse):
+    """Neither input order can discard an axis or replace the output."""
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n')
+    keys = ['delivery.elements.H_oceans', other]
+    if reverse:
+        keys.reverse()
+    grid = {key: {'method': 'direct', 'values': [i + 1]} for i, key in enumerate(keys)}
+    src, dest = tmp_path / 'grid.toml', tmp_path / 'output.toml'
+    mig._dump_toml({'ref_config': str(base), **grid}, src)
+    dest.write_bytes(b'keep')
+    assert mig.main([str(src), '--grid', '-o', str(dest)]) == 1
+    error = capsys.readouterr().err
+    assert all(key in error for key in keys)
+    assert dest.read_bytes() == b'keep'
+
+
+@pytest.mark.parametrize(
+    'source,extra',
+    [
+        ('H_oceans', 'H_kg = 2e20'),
+        ('C_kg', 'C_ppmw = 12.0'),
+        ('C_kg', 'CH_ratio = 0.25'),
+        ('C_kg', 'use_metallicity = true'),
+        ('C_kg', None),
+        ('H_kg', 'H_ppmw = 5.0'),
+    ],
+)
+def test_grid_refuses_unchecked_or_mixed_budgets(tmp_path, capsys, source, extra):
+    """A missing base or a second contribution makes a single mode unsafe."""
+    base = tmp_path / 'base.toml'
+    if extra:
+        base.write_text(f'version = "2.0"\n[delivery.elements]\n{extra}\n')
+    src = tmp_path / 'grid.toml'
+    key = f'delivery.elements.{source}'
+    mig._dump_toml({'ref_config': str(base), key: {'method': 'direct', 'values': [2]}}, src)
+    assert mig.main([str(src), '--grid']) == 1
+    assert key in capsys.readouterr().err
+    assert not src.with_suffix('.v3.toml').exists()
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        'delivery.elements.X_kg',
+        'delivery.elements.use_metallicity',
+        'delivery.initial',
+        'planet.volatile_mode',
+        'planet.elements.use_metallicity',
+    ],
+)
+def test_grid_refuses_unmapped_or_conditional_axes(tmp_path, capsys, bad):
+    """The migrated budget must apply in every case of the grid."""
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n')
+    axis = {'method': 'direct', 'values': [1]}
+    src = tmp_path / 'grid.toml'
+    mig._dump_toml({'ref_config': str(base), 'delivery.elements.C_kg': axis, bad: axis}, src)
+    assert mig.main([str(src), '--grid']) == 1
+    assert bad in capsys.readouterr().err
+    assert not src.with_suffix('.v3.toml').exists()
+
+
+@pytest.mark.parametrize(
+    'content,reason',
+    [
+        ('version = "3.4"', '3.4'),
+        ('config_version = "3.4"', '3.4'),
+        ('version = "2.0"\n[delivery]\ninitial = "volatiles"', 'volatiles'),
+    ],
+)
+def test_grid_requires_original_element_config(tmp_path, content, reason):
+    """Neither a converted file nor partial pressures describe the source masses."""
+    base = tmp_path / 'base.toml'
+    base.write_text(content)
+    grid = {'delivery.elements.C_kg': {'method': 'direct', 'values': [1.0]}}
+    with pytest.raises(ValueError, match='ref_config'):
+        mig.translate_grid(grid)
+    with pytest.raises(ValueError, match='C_kg') as exc:
+        mig.translate_grid({'ref_config': str(base), **grid})
+    message = str(exc.value)
+    assert str(base.resolve()) in message
+    assert reason in message and 'ref_config' in message and '2.0' in message
+
+
+def test_grid_base_lookup_and_hydrogen_with_metallicity(tmp_path, monkeypatch):
+    """Only distinct base files are ambiguous. Metallicity leaves H in kg."""
+    root = tmp_path / 'repo'
+    root.mkdir()
+    monkeypatch.setattr(mig, '_DATA', root / 'tools' / 'migrate_data')
+    monkeypatch.chdir(tmp_path)
+    base = root / 'base.toml'
+    base.write_text('version = "2.0"\n[delivery.elements]\nuse_metallicity = true\n')
+    axis = {'method': 'direct', 'values': [2e20]}
+    grid = {'ref_config': base.name, 'delivery.elements.H_kg': axis}
+    out, _ = mig.translate_grid(grid)
+    assert out['planet.elements.H_mode']['values'] == ['kg']
+    assert out['planet.elements.H_budget'] == axis
+    local = tmp_path / base.name
+    local.symlink_to(base)
+    assert mig.translate_grid(grid)[0] == out
+    local.unlink()
+    local.write_text(base.read_text())
+    with pytest.raises(ValueError, match='two possible base files'):
+        mig.translate_grid(grid)
+
+
+def test_grid_without_element_axes_still_needs_base_migration():
+    """A mass axis can be renamed even if the original base is unavailable."""
+    grid = {
+        'ref_config': 'missing.toml',
+        'struct.mass_tot': {'method': 'direct', 'values': [2]},
+    }
+    out, report = mig.translate_grid(grid)
+    assert out['planet.mass_tot'] == grid['struct.mass_tot']
+    assert 'Migrate the base separately' in ' '.join(report.warnings)
+
+
+def test_grid_carbon_conflicts_name_the_limiting_ratio(tmp_path):
+    """The base mass can matter at the lower end of a carbon ratio grid."""
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n[delivery.elements]\nC_kg = 1e20\nCH_ratio = 0.5\n')
+    axis = {'method': 'direct', 'values': [1e-10, 0.5]}
+    with pytest.raises(ValueError, match='CH_ratio') as exc:
+        mig.translate_grid({'ref_config': str(base), 'delivery.elements.CH_ratio': axis})
+    assert 'C_kg' in str(exc.value) and 'above 1e-10' in str(exc.value)
+    with pytest.raises(ValueError, match='C_ppmw') as exc:
+        mig.translate_grid({'ref_config': str(base), 'delivery.elements.C_ppmw': axis})
+    assert 'delivery.elements.CH_ratio, delivery.elements.C_kg' in str(exc.value)
+
+
+def test_non_grid_translation_error_propagates(tmp_path, monkeypatch):
+    """A config error must reach the caller without writing a grid or a config."""
+
+    def fail(_data):
+        """Raise an error outside the grid converter."""
+        raise ValueError('invalid config')
+
+    src = tmp_path / 'config.toml'
+    src.write_text('version = "2.0"\n')
+    monkeypatch.setattr(mig, 'translate', fail)
+    with pytest.raises(ValueError, match='invalid config'):
+        mig.main([str(src)])
+    assert not src.with_suffix('.v3.toml').exists()
+
+
+def test_grid_preserves_mass_axes_without_rescaling(tmp_path):
+    """Migration must leave the order, type and value of each sample to the grid reader."""
+    import struct
+
+    pytest.importorskip('hypothesis')
+    from hypothesis import given
+    from hypothesis import strategies as st
+
+    base = tmp_path / 'base.toml'
+    base.write_text('version = "2.0"\n')
+    sample = st.booleans() | st.integers() | st.floats(allow_nan=True, allow_infinity=True)
+
+    @given(st.sampled_from('HCNS'), st.sampled_from(['kg', 'ppmw']), st.lists(sample))
+    def check(element, unit, values):
+        """Compare float bits so that NaN and signed zero survive the comparison."""
+
+        def signature(items):
+            """Distinguish integers from booleans and preserve every float bit."""
+            return [
+                (type(v), struct.pack('d', v) if isinstance(v, float) else v) for v in items
+            ]
+
+        expected = signature(values)
+        key = f'delivery.elements.{element}_{unit}'
+        axis = {'method': 'direct', 'values': values}
+        out, _ = mig.translate_grid({'ref_config': str(base), key: axis})
+        prefix = f'planet.elements.{element}'
+        assert signature(out[prefix + '_budget']['values']) == expected
+        assert out[prefix + '_mode'] == {'method': 'direct', 'values': [unit]}
+
+    check()
