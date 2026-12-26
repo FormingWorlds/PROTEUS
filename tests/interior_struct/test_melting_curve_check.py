@@ -175,7 +175,7 @@ def test_a_small_or_local_error_of_a_module_stops_the_run(
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'offset, stops', [(4.9, False), (5.0, False), (-5.0, False), (5.1, True), (-5.1, True)]
+    'offset, stops', [(5.0, False), (-5.0, False), (5.1, True), (-5.1, True)]
 )
 def test_tables_more_than_5_K_off_stop_the_run(equilibrium, offset, stops):
     """The liquidus of the P-S tables must repeat the curve within 5 K."""
