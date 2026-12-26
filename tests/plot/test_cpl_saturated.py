@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.colors import to_rgb
 
 import proteus.plot.cpl_saturated as sat_mod
 from proteus.utils.constants import condensate_density
@@ -174,3 +175,12 @@ def test_entry_reads_the_helpfile_and_plots_it(monkeypatch):
 
     assert read.call_args.args[0] == '/run/runtime_helpfile.csv'
     assert plot.call_args.kwargs == {'hf_all': hf, 'output_dir': '/run', 'plot_format': 'pdf'}
+
+
+def test_magma_temperature_has_the_text_colour(draw_real, tmp_path, style):
+    """The magma temperature has the text colour of the style, the melt fraction stays red."""
+    (tmp_path / 'plots').mkdir()
+    (fig,) = draw_real(sat_mod.plot_saturated, _make_hf_all(), str(tmp_path), rc=style.rc)
+    magma, melt = fig.axes[3:5]
+    assert to_rgb(magma.lines[0].get_color()) == pytest.approx(to_rgb(style.text))
+    assert to_rgb(melt.lines[0].get_color()) == pytest.approx(to_rgb('tab:red'))

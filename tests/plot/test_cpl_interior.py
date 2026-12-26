@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from matplotlib.colors import to_rgb
 
 import proteus.plot.cpl_interior as interior_mod
 
@@ -415,3 +416,19 @@ def test_plot_interior_entry_unknown_module_returns_early(monkeypatch, tmp_path)
     assert result is None
     # Neither sample_output nor the inner plot routine should have fired.
     assert flags == {'sample': False, 'plot': False}
+
+
+def test_plot_interior_is_readable_in_the_active_style(draw_real, tmp_path, style):
+    """The last snapshot ends the time colour scale with a readable colour, and the phase
+    legend draws its solid, mush and melt lines in the text colour of the style."""
+    (tmp_path / 'plots').mkdir()
+    times = [1e3, 1e5, 1e7]
+    data = [_make_aragog_entropy_ds() for _ in times]
+    (fig,) = draw_real(
+        interior_mod.plot_interior, str(tmp_path), times, data, 'aragog', rc=style.rc
+    )
+    for ax in fig.axes[1:5]:
+        assert ax.lines[-1].get_color() == pytest.approx(style.last_time, abs=1e-2)
+    line = {ln.get_label(): ln for ln in fig.axes[0].lines}
+    for phase in ('Solid', 'Mush', 'Melt'):
+        assert to_rgb(line[phase].get_color()) == pytest.approx(to_rgb(style.text))

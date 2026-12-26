@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.colors import to_rgb
 
 import proteus.plot.cpl_escape as escape_mod
 from proteus.utils.constants import element_list
@@ -142,3 +143,15 @@ def test_plot_escape_entry_forwards_to_plot_escape(monkeypatch, tmp_path):
 
     assert captured['output_dir'] == str(tmp_path)
     assert captured['plot_format'] == 'png'
+
+
+def test_plot_escape_draws_its_totals_in_the_text_colour(draw_real, tmp_path, style):
+    """The planet total, the atmosphere mass, the total escape rate and the XUV radius have
+    the text colour of the style, so they stay visible on a dark background."""
+    (tmp_path / 'plots').mkdir()
+    (fig,) = draw_real(escape_mod.plot_escape, _make_hf_all(), str(tmp_path), rc=style.rc)
+    masses, rates, radius = fig.axes[:3]
+    line = {ln.get_label(): ln for ln in masses.lines}
+    # The last line of each panel marks the time of the largest surface pressure.
+    for curve in (line['Total'], line['Atm.'], rates.lines[-2], radius.lines[0]):
+        assert to_rgb(curve.get_color()) == pytest.approx(to_rgb(style.text))

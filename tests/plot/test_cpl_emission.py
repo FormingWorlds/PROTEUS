@@ -99,3 +99,20 @@ def test_plot_emission_handles_reversed_bands_and_cumulative(monkeypatch, tmp_pa
     assert mock_ax.step.called
     mock_ax.set_xlim.assert_called_once()
     mock_fig.savefig.assert_called_once()
+
+
+@pytest.mark.unit
+def test_plot_emission_last_spectrum_is_visible(draw_real, monkeypatch, tmp_path, style):
+    """The last spectrum ends the time colour scale with a readable colour."""
+    (tmp_path / 'plots').mkdir()
+    bands = np.array([[2.0, 3.0]])
+    ds = _FakeDataset(
+        ba_U_LW=bands,
+        ba_U_SW=bands,
+        bandmin=np.array([1e-6, 2e-6]),
+        bandmax=np.array([2e-6, 3e-6]),
+    )
+    monkeypatch.setattr(emission_mod.nc, 'Dataset', lambda _path: ds)
+    (fig,) = draw_real(emission_mod.plot_emission, str(tmp_path), [1e3, 1e5, 1e7], rc=style.rc)
+    spectra = [ln for ln in fig.axes[0].lines if len(ln.get_xdata())]
+    assert spectra[-1].get_color() == pytest.approx(style.last_time, abs=1e-2)

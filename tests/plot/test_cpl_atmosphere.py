@@ -200,3 +200,19 @@ def test_plot_atmosphere_entry_forwards_handler_attributes(monkeypatch):
     assert captured['plot_format'] == 'svg'
     assert list(captured['times']) == [1e4, 1e6]
     assert len(captured['profiles']) == 2
+
+
+def test_plot_atmosphere_last_profile_is_visible(draw_real, tmp_path, style):
+    """The last profile ends the time colour scale: black on a light background, the last
+    readable colour on a dark one."""
+    (tmp_path / 'plots').mkdir()
+    times = [1e3, 1e5, 1e7]
+    (fig,) = draw_real(
+        atmos_mod.plot_atmosphere,
+        str(tmp_path),
+        times,
+        [_make_profile() for _ in times],
+        rc=style.rc,
+    )
+    for ax in fig.axes:
+        assert ax.lines[-1].get_color() == pytest.approx(style.last_time, abs=1e-2)

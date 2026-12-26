@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from matplotlib.colors import to_rgb
 
 from proteus.plot.cpl_chem_atmosphere import _aerosol_gas, plot_chem_atmosphere
 from proteus.utils.plot import _preset_colours, latexify
@@ -668,3 +669,18 @@ def test_plot_chem_atmosphere_draws_chemistry_at_its_own_pressures(tmp_path):
     np.testing.assert_allclose(y, [2e-4, 2e-1, 9e1], rtol=1e-12)
     # Discrimination: not the AGNI level pressures, cut or not to the profile length
     assert not np.allclose(y, profile['pl'][: len(y)] * 1e-5)
+
+
+@pytest.mark.unit
+def test_plot_chem_atmosphere_temperature_has_the_text_colour(draw_real, tmp_path, style):
+    """The temperature profile of both panels has the text colour of the style."""
+    outdir = _snapshot_dir(tmp_path)
+    profile = _profile() | {'cloud_mmr': np.array([0.0, 1e-4])}
+    with patch('proteus.plot.cpl_chem_atmosphere.read_ncdf_profile', return_value=profile):
+        (fig,) = draw_real(
+            plot_chem_atmosphere, outdir, 'vulcan', plot_format='png', rc=style.rc
+        )
+    curves = [ln for ax in fig.axes for ln in ax.lines if ln.get_alpha() == 0.6]
+    assert len(curves) == 2
+    for curve in curves:
+        assert to_rgb(curve.get_color()) == pytest.approx(to_rgb(style.text))

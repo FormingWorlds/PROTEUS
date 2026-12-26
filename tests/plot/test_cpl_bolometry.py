@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.colors import to_rgb
 
 import proteus.plot.cpl_bolometry as bolometry_mod
 
@@ -115,3 +116,12 @@ def test_plot_bolometry_entry_forwards_to_plot_bolometry(monkeypatch, tmp_path):
     assert captured['output_dir'] == str(tmp_path)
     assert captured['plot_format'] == 'svg'
     assert captured['rows'] == 7
+
+
+def test_plot_bolometry_draws_the_transit_depth_in_the_text_colour(draw_real, tmp_path, style):
+    """The transit depth has the text colour of the style, the eclipse depth stays red."""
+    (tmp_path / 'plots').mkdir()
+    (fig,) = draw_real(bolometry_mod.plot_bolometry, _make_hf_all(), str(tmp_path), rc=style.rc)
+    _, transit, eclipse = fig.axes
+    assert to_rgb(transit.lines[0].get_color()) == pytest.approx(to_rgb(style.text))
+    assert to_rgb(eclipse.lines[0].get_color()) == pytest.approx(to_rgb('tab:red'))

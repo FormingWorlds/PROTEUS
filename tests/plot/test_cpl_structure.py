@@ -18,6 +18,8 @@ from unittest.mock import MagicMock
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.colors import to_rgb
+from matplotlib.legend import Legend
 
 import proteus.plot.cpl_structure as structure_mod
 
@@ -513,3 +515,25 @@ def test_structure_plot_times_samples_a_short_run_from_its_start(tmp_path):
     assert times[0] == pytest.approx(1.0) and times[-1] == pytest.approx(278.0)
     assert times == sorted(times)
     assert structure_mod.structure_plot_times(str(tmp_path), 'dummy') == []
+
+
+def test_plot_structure_legends_match_the_light_panels(draw_real, tmp_path, style):
+    """The panels are pale in every style, so both legends show black text on white and the
+    black end of the time colour scale stays visible in them."""
+    (tmp_path / 'plots').mkdir()
+    times = [1e3, 1e5, 1e7]
+    (fig,) = draw_real(
+        structure_mod.plot_structure,
+        _make_hf_all(),
+        str(tmp_path),
+        times,
+        [_make_aragog_entropy_ds() for _ in times],
+        _make_atm_data(len(times)),
+        'aragog',
+        rc=style.rc,
+    )
+    legends = fig.axes[0].findobj(Legend)
+    assert len(legends) == 2
+    for legend in legends:
+        assert to_rgb(legend.get_frame().get_facecolor()) == to_rgb('white')
+        assert {to_rgb(text.get_color()) for text in legend.get_texts()} == {to_rgb('black')}

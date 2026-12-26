@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from matplotlib.colors import to_rgb
 
 import proteus.plot.cpl_sflux as sflux_mod
 
@@ -200,3 +201,16 @@ def test_plot_sflux_entry_sets_plt_modern_false_for_dummy_module(monkeypatch):
     # star.module would fail this check; True/False distinction is the
     # whole point of the branch.
     assert captured['plt_modern'] is not True
+
+
+def test_plot_sflux_modern_spectrum_has_the_text_colour(draw_real, tmp_path, style):
+    """The spectrum of today has the text colour of the style."""
+    (tmp_path / 'plots').mkdir()
+    (tmp_path / 'data').mkdir()
+    wl = np.array([100.0, 500.0, 1000.0])
+    _write_sflux(tmp_path / 'data' / '1000.sflux', wl, np.full_like(wl, 1e-3))
+    rows = ''.join(f'{w}\t1.0\n' for w in wl)
+    (tmp_path / 'data' / '-1.sflux').write_text('# header\n# header\n' + rows)
+    (fig,) = draw_real(sflux_mod.plot_sflux, str(tmp_path), plt_modern=True, rc=style.rc)
+    line = {ln.get_label(): ln for ln in fig.axes[0].lines}
+    assert to_rgb(line['Modern (1 AU)'].get_color()) == pytest.approx(to_rgb(style.text))

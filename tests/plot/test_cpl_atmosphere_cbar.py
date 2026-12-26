@@ -133,3 +133,20 @@ def test_plot_atmosphere_cbar_entry_passes_nsamp_to_sample_output(monkeypatch):
     assert captured_kwargs.get('extension') == '_atm.nc'
     assert captured_call['output_dir'] == '/expected/out'
     assert captured_call['plot_format'] == 'png'
+
+
+def test_plot_atmosphere_cbar_last_profile_is_visible(draw_real, tmp_path, style):
+    """The last profile and the end of the colour bar have the last readable colour."""
+    (tmp_path / 'plots').mkdir()
+    times = [1e3, 1e5, 1e7]
+    (fig,) = draw_real(
+        atmos_cbar_mod.plot_atmosphere_cbar,
+        str(tmp_path),
+        times,
+        [_make_profile() for _ in times],
+        rc=style.rc,
+    )
+    ax, cax = fig.axes
+    assert ax.lines[-1].get_color() == pytest.approx(style.last_time, abs=1e-2)
+    bar = cax.collections[-1].cmap
+    assert bar(1.0) == pytest.approx(style.last_time, abs=1e-2)

@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from matplotlib.colors import to_rgb
 
 import proteus.plot.cpl_fluxes_atmosphere as fluxes_mod
 
@@ -246,3 +247,21 @@ def test_plot_fluxes_atmosphere_entry_forwards_handler_attributes(monkeypatch):
 
     assert captured['output_dir'] == '/expected/output/dir'
     assert captured['plot_format'] == 'svg'
+
+
+def test_plot_fluxes_atmosphere_net_flux_has_the_text_colour(
+    draw_real, monkeypatch, tmp_path, style
+):
+    """The net radiative flux, its legend entry and the zero line have the text colour."""
+    (tmp_path / 'plots').mkdir()
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data' / '1000_atm.nc').touch()
+    data = _make_required_vars()
+    monkeypatch.setattr(fluxes_mod.nc, 'Dataset', lambda _path: _NCDatasetStub(data))
+    (fig,) = draw_real(fluxes_mod.plot_fluxes_atmosphere, str(tmp_path), rc=style.rc)
+    lines = fig.axes[0].lines
+    entry = [ln for ln in lines if ln.get_label() == 'UP-DN']
+    net = [ln for ln in lines if np.array_equal(ln.get_xdata(), data['fl_N'])]
+    assert len(entry) == len(net) == 1
+    for line in (lines[0], *entry, *net):
+        assert to_rgb(line.get_color()) == pytest.approx(to_rgb(style.text))

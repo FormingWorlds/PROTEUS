@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.colors import to_rgb
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -205,3 +206,29 @@ def test_plot_population_entry_dispatches_to_both_plot_helpers(monkeypatch, tmp_
     assert len(td_calls) == 1
     assert mr_calls[0]['plot_format'] == 'pdf'
     assert td_calls[0]['fwl_dir'] == 'fwl-dir'
+
+
+@pytest.mark.parametrize(
+    'plot, labels',
+    [
+        ('plot_population_mass_radius', ('Simulation', 'End')),
+        ('plot_population_time_density', ('Simulation', 'Extrapolated', 'End')),
+    ],
+)
+def test_the_simulation_has_the_text_colour(
+    draw_real, monkeypatch, tmp_path, style, plot, labels
+):
+    """The simulated planet has the text colour of the style, among the grey exoplanets."""
+    import proteus.plot.cpl_population as pop
+
+    monkeypatch.setattr(pop, '_get_exo_data', lambda _f: _exo_df())
+    monkeypatch.setattr(pop, '_get_mr_data', lambda _f: _mr_curves())
+    (tmp_path / 'plots').mkdir()
+    (fig,) = draw_real(
+        getattr(pop, plot), _hf_long(), str(tmp_path), 'ignored', 'png', rc=style.rc
+    )
+    ax = fig.axes[0]
+    colour = {ln.get_label(): ln.get_color() for ln in ax.lines}
+    colour |= {c.get_label(): c.get_facecolor()[0] for c in ax.collections}
+    for label in labels:
+        assert to_rgb(colour[label]) == pytest.approx(to_rgb(style.text))
