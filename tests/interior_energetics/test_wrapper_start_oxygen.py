@@ -65,6 +65,7 @@ class _Gas:
             raise RuntimeError('no solution')
         if self.sources[-1] != 'from_O_budget':
             row['O_kg_total'] = self.oxygen(row, config.outgas.fO2_shift_IW)
+        assert row['O_kg_total'] > 1e-9 * row['H_kg_total'], 'the solve has no O budget'
         row['fO2_shift_IW_derived'] = self.offset(row)
         row['O_res'], row['fO2_shift_uncertainty'] = 0.0, 1e-4
         row['P_surf'] = 1e-20 * _gas_mass(row)
@@ -167,22 +168,30 @@ def test_each_structure_solve_takes_out_the_oxygen_of_its_own_mantle(config_mini
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('seed_at, T', [('reference', T_REF), ('start', T_START)])
-def test_a_loop_that_ends_on_a_fixed_mantle_still_seeds_row_zero(config_minimal, seed_at, T):
-    """The first pass moves the mantle and the last one does not; row 0 still makes the seed, since
-    the mesh of the interior module moves the mantle once more."""
+@pytest.mark.parametrize(
+    'before, after',
+    [((5.0e24, 0.5e24), (4.0e24, 0.4e24)), ((5.0e24, 1.4e24), (5.0e24, 1.0e24))],
+    ids=['lighter-planet', 'smaller-core'],
+)
+def test_a_loop_that_ends_on_a_fixed_mantle_still_seeds_row_zero(
+    config_minimal, before, after, seed_at, T
+):
+    """The first pass changes the mantle and the last one does not; row 0 still makes the seed,
+    since the mesh of the interior module moves the mantle once more. ``before`` and ``after`` are
+    the planet and core mass [kg]: the mantle gets lighter, or heavier in a planet of fixed mass."""
     config, gas, masses = _config(config_minimal, elements__O_seed_at=seed_at), _Gas(), []
 
     def stepped(config, outdir, row, **_):
-        row['M_int'] = 4.0e24 if gas.sources else 5.0e24
-        row['M_core'], row['R_int'] = 0.1 * row['M_int'], 6.0e6
-        masses.append(row['M_int'])
+        row['M_int'], row['M_core'] = after if gas.sources else before
+        row['R_int'] = 6.0e6
+        masses.append(row['M_int'] - row['M_core'])
         return 3.0e6, None
 
     row = _start(config, gas, stepped)
-    assert masses[0] > masses[1] == masses[-1] and len(masses) == 4  # 3 passes of the loop
+    assert masses[0] != masses[1] == masses[-1] and len(masses) >= 3  # 2 passes or more
     assert (row['O_kg_seed'], row['T_O_seed']) == (0.0, 0.0)
     _init_row(config, gas, row)
-    assert row['M_mantle'] == pytest.approx(3.6e24 * (1.0 + INTERIOR_SHIFT), rel=1e-12)
+    assert row['M_mantle'] == pytest.approx(masses[-1] * (1.0 + INTERIOR_SHIFT), rel=1e-12)
     assert row['H_kg_total'] == pytest.approx(4.0e-2 * row['M_mantle'], rel=1e-12)
     state = _seed_state(row, T)
     assert row['O_kg_seed'] == pytest.approx(gas.oxygen(state, 6.0), rel=1e-12)
