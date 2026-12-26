@@ -102,6 +102,7 @@ def _make_full_config(
     ie.const_S_ref = 3021.0
     # JAX phase parameters only.
     ie.solid_log10visc = 22.3
+    ie.melt_viscosity = 'constant'
     ie.melt_log10visc = 1.7
     ie.solid_cond = 4.3
     ie.melt_cond = 2.9
@@ -461,6 +462,16 @@ def test_jax_only_fields_carry_configured_values():
     call_kwargs = captured_kwargs[0]
     assert call_kwargs['bottom_up_grav_sep'] == _JAX_BOTTOM_UP_GRAV_SEP
     assert call_kwargs['phase_smoothing_width'] == pytest.approx(_JAX_PHASE_SMOOTHING_WIDTH)
+
+
+@pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
+def test_both_parameter_sets_carry_the_melt_viscosity_option(mode):
+    """The option reaches the NumPy and the JAX parameters of Aragog under the same name."""
+    config = _make_full_config()
+    config.interior_energetics.const_properties = False
+    config.interior_energetics.melt_viscosity = mode
+    assert build_mixed_phase_params(config, 'sol', 'liq').melt_viscosity == mode
+    assert build_jax_phase_params(config).melt_viscosity == mode
 
 
 def test_numpy_only_fields_carry_configured_values():

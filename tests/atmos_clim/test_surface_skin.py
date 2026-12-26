@@ -82,6 +82,7 @@ def _numeric_config(surf_state='skin', d=0.01, k=2.0):
 def _hf_row(R_int=R_MERCURY, **condensates):
     """Helpfile row with no condensate except those given as c=(mass kg, activity)."""
     row = {'R_int': R_int, 'boundary_layer_thickness': 0.0, 'boundary_layer_conductivity': 0.0}
+    row.update(T_magma=2500.0, P_surf=100.0)  # [K], [bar]
     for c in condensate_density:
         mass, activity = condensates.get(c, (0.0, 0.0))
         row[f'{c}_cd_kg'] = mass
@@ -532,12 +533,16 @@ def test_cooling_through_steam_follows_solomatov_and_stevenson_1993(validation_p
     validation_plot(figure, 'atmos_clim_surface_layer_solomatov1993')
 
 
-def _convection_config(*, prevent_warming=False, melt_log10visc=-1.0, **atmos):
+def _convection_config(
+    *, prevent_warming=False, melt_log10visc=-1.0, melt_viscosity='constant', **atmos
+):
     """Config with the thickness of the skin from convection, over a melt of 0.1 Pa s unless
-    ``melt_log10visc`` differs."""
+    ``melt_log10visc`` or ``melt_viscosity`` differs."""
     return SimpleNamespace(
         atmos_clim=AtmosClim(**{'rayleigh': False, 'surface_d': 'convection', **atmos}),
-        interior_energetics=SimpleNamespace(melt_log10visc=melt_log10visc),
+        interior_energetics=SimpleNamespace(
+            melt_viscosity=melt_viscosity, melt_log10visc=melt_log10visc
+        ),
         planet=SimpleNamespace(prevent_warming=prevent_warming),
     )
 
@@ -668,6 +673,29 @@ def test_one_setting_sets_the_melt_viscosity_of_the_layer_and_of_aragog():
         viscosity = 10.0 ** float(build_jax_phase_params(config).log10_visc_liquid)
         assert thickness[log10visc] == pytest.approx(_thickness(viscosity=viscosity), rel=1e-12)
     assert thickness[-1.0] / thickness[2.0] == pytest.approx(0.17783, rel=1e-4)
+
+
+@pytest.mark.physics_invariant
+def test_the_melt_viscosity_law_acts_at_the_magma_temperature_and_surface_pressure(caplog):
+    """With melt_viscosity = 'mgsio3' the layer takes the viscosity of the law at T_magma [K]
+    and P_surf, which the row holds in bar. At 2500 K and 100,000 bar (10 GPa) that is
+    0.0240 Pa s; the surface temperature of the row, or a pressure of 100,000 Pa, changes the
+    thickness by more than 2 percent."""
+    from aragog.rheology_melt import log10_melt_viscosity
+
+    config = _convection_config(melt_viscosity='mgsio3')
+    row = _hf_row()
+    row.update(F_atm=1.0e5, gravity=10.0, T_magma=2500.0, T_surf=2200.0, P_surf=1.0e5)
+    with caplog.at_level(logging.INFO, logger='fwl.proteus.atmos_clim.surface_skin'):
+        update_surface_skin(config, row)
+    d = row['boundary_layer_thickness']
+    eta = 10.0 ** log10_melt_viscosity(2500.0, 1.0e10)
+    assert eta == pytest.approx(0.0240, abs=5e-5)
+    assert d == pytest.approx(_thickness(viscosity=eta), rel=1e-12)
+    assert f'{eta:.3g} Pa s' in caplog.text
+    for state in ((2200.0, 1.0e10), (2500.0, 1.0e5)):
+        wrong = _thickness(viscosity=10.0 ** log10_melt_viscosity(*state))
+        assert abs(wrong / d - 1.0) > 0.02
 
 
 @pytest.mark.physics_invariant

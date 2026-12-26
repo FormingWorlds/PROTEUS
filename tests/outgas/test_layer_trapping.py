@@ -110,6 +110,7 @@ def _config(resume: bool = False, melt_log10visc: float = 2.0, mixing: bool = Fa
     interior = SimpleNamespace(
         rfront_loc=0.5,
         grain_size=1.0e-3,
+        melt_viscosity='constant',
         melt_log10visc=melt_log10visc,
         solid_log10visc=20.0,
         aragog=SimpleNamespace(
@@ -132,6 +133,8 @@ def _interior(x, **overrides):
         rho_solid_b=np.linspace(4200.0, 3800.0, _N + 1),
         rho_melt_b=np.linspace(3800.0, 3400.0, _N + 1),
         g_b=np.linspace(10.5, 9.8, _N + 1),
+        temp=np.full(_N, 2500.0),
+        pres=np.zeros(_N),
         trap_record=None,
     )
     fields.update(overrides)

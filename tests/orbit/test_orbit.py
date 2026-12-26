@@ -1403,6 +1403,7 @@ def test_sp1d_restart_above_090_repeats_the_run(tmp_path, monkeypatch, caplog):
     config.interior_energetics = SimpleNamespace(
         module='aragog',
         grain_size=1e-3,
+        melt_viscosity='constant',
         melt_log10visc=2.0,
         solid_log10visc=22.0,
         boundary=SimpleNamespace(core_shear=8e10, core_bulk=1.4e11),
@@ -1414,6 +1415,7 @@ def test_sp1d_restart_above_090_repeats_the_run(tmp_path, monkeypatch, caplog):
     interior.nlev_s = len(interior.phi)
     for key in ('visc', 'bulk_visc', 'shear', 'bulk', 'bulkd', 'bulk_liq', 'perm', 'mass'):
         setattr(interior, key, np.ones(interior.nlev_s))
+    interior.temp = interior.pres = np.ones(interior.nlev_s)
     calls = []
 
     def run_tides(omega, axial, e, *args):

@@ -1075,3 +1075,59 @@ def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivit
     config, path = _core_config(tmp_path, name='other.toml', law=POWER, **core)
     with pytest.raises(ResumeSeparationLawError, match="written with 'exact'"):
         check_resume_separation_laws(config, path, out)
+
+
+def _melt_case(folder, stored, new, allow=False, record_module='aragog'):
+    """An Aragog resume and its record, with the given melt viscosity laws (None: no field)."""
+    config, path, out = _mixing_case(
+        folder, 'aragog', 'constant', 'constant', allow, record_module, laws=True
+    )
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    doc['interior_energetics'].pop('melt_viscosity', None)
+    if stored is not None:
+        doc['interior_energetics']['melt_viscosity'] = stored
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    if new is not None:
+        text = path.read_text()
+        key = "    mixing_length = 'constant'\n"
+        assert key in text
+        path.write_text(text.replace(key, f"{key}    melt_viscosity = '{new}'\n"))
+    return read_config_object(path), path, out
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('allow', [False, True])
+@pytest.mark.parametrize(
+    ('stored', 'new', 'changes'),
+    [
+        ('constant', 'mgsio3', True),
+        ('mgsio3', 'constant', True),
+        ('mgsio3', None, True),
+        (None, 'mgsio3', True),
+        (None, None, False),
+        ('mgsio3', 'mgsio3', False),
+        ('constant', None, False),
+    ],
+)
+def test_a_resume_keeps_the_melt_viscosity_law(tmp_path, stored, new, changes, allow):
+    """A resume that changes the law of the melt viscosity is refused, or switches with the
+    allow switch. A record without the field ran with the constant."""
+    config, path, out = _melt_case(tmp_path, stored, new, allow=allow)
+    change = ('melt_viscosity', stored or 'constant', new or 'constant')
+    if changes and not allow:
+        with pytest.raises(ResumeSeparationLawError, match='melt_viscosity') as err:
+            check_resume_separation_laws(config, path, out)
+        assert f'written with {change[1]!r}' in str(err.value)
+    else:
+        assert check_resume_separation_laws(config, path, out) == [change] * int(changes)
+
+
+def test_a_missing_record_notes_the_melt_viscosity_law(tmp_path, caplog):
+    """Without a readable record the law of the run is unknown: the resume goes on and logs
+    the law that it takes."""
+    config, path, out = _melt_case(tmp_path, None, 'mgsio3')
+    (out / 'init_coupler.toml').write_text('')
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    notes = [r.getMessage() for r in caplog.records if 'melt_viscosity' in r.getMessage()]
+    assert len(notes) == 1 and "'mgsio3'" in notes[0]

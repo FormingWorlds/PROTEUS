@@ -1,0 +1,93 @@
+"""Unit tests for proteus.interior_energetics.melt_viscosity: the melt viscosity of the run.
+
+The option ``interior_energetics.melt_viscosity`` selects the constant ``melt_log10visc`` or the
+law of Aragog for liquid MgSiO3, at the temperature [K] and the pressure [Pa] of the melt.
+"""
+
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from proteus.interior_energetics.melt_viscosity import mean_melt_viscosity, melt_viscosity
+
+pytest.importorskip('aragog.rheology_melt')
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
+
+
+def _config(mode, log10visc=2.0):
+    """The config fields that the melt viscosity reads."""
+    return SimpleNamespace(
+        interior_energetics=SimpleNamespace(melt_viscosity=mode, melt_log10visc=log10visc)
+    )
+
+
+@pytest.mark.parametrize('log10visc', [-6.0, -1.7, 2, 30.0])
+def test_the_constant_is_the_configured_value_at_any_state(log10visc):
+    """The constant is 10**melt_log10visc to the last bit, 1 number whatever the state."""
+    config = _config('constant', log10visc)
+    for state in ((2000.0, 0.0), (np.full(5, 3000.0), np.full(5, 1e11)), (math.nan, None)):
+        value = melt_viscosity(config, *state)
+        assert isinstance(value, float) and value == 10.0 ** float(log10visc)
+    assert mean_melt_viscosity(config, None, None, None) == 10.0 ** float(log10visc)
+
+
+@pytest.mark.physics_invariant
+def test_the_law_takes_kelvin_and_pascal():
+    """5 states of the law [K, Pa] have the viscosity [Pa s] that a separate evaluation of its
+    formula gives, to 5 digits. A pressure in bar in place of Pa changes the deep ones."""
+    T = np.array([2000.0, 2500.0, 3834.0, 5944.0, 10000.0])
+    P = np.array([0.0, 0.0, 25e9, 135e9, 1000e9])
+    expected = [0.17920, 0.021152, 0.0076010, 0.013666, 0.032451]
+    config = _config('mgsio3')
+    np.testing.assert_allclose(melt_viscosity(config, T, P), expected, rtol=5e-5)
+    assert melt_viscosity(config, 2000.0, 0.0) == pytest.approx(expected[0], rel=5e-5)
+    bar = melt_viscosity(config, T, P * 1e-5)
+    assert np.all(np.abs(bar[2:] / expected[2:] - 1.0) > 0.1)
+
+
+@pytest.mark.parametrize('state', [(math.nan, 0.0), (2000.0, math.nan), ([2e3, math.nan], 0.0)])
+def test_a_state_without_a_viscosity_stops_the_run(state):
+    """A NaN in the temperature or the pressure gives no viscosity, so the call raises with the
+    state in its message; the same call with finite numbers passes."""
+    with pytest.raises(RuntimeError, match='no viscosity'):
+        melt_viscosity(_config('mgsio3'), *map(np.asarray, state))
+    assert melt_viscosity(_config('mgsio3'), np.asarray(2e3), np.asarray(0.0)) > 0.0
+
+
+@pytest.mark.physics_invariant
+def test_the_law_is_positive_and_falls_with_temperature():
+    """Property: at 0 to 5000 GPa and 300 to 50,000 K the viscosity is finite and above 0, and
+    a hotter melt is never more viscous."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.settings(max_examples=300, deadline=None)
+    @hypothesis.given(
+        T=st.floats(300.0, 5e4), hotter=st.floats(0.0, 5e4), P=st.floats(-1e9, 5e12)
+    )
+    @hypothesis.example(1000.0, 0.0, 0.0)
+    def check(T, hotter, P):
+        cold = melt_viscosity(_config('mgsio3'), T, P)
+        assert 0.0 < cold < math.inf
+        assert melt_viscosity(_config('mgsio3'), T + hotter, P) <= cold
+
+    check()
+
+
+@pytest.mark.physics_invariant
+def test_the_mean_over_the_melt_is_geometric_and_weighted_by_its_mass():
+    """1 kg of melt at 0.17920 Pa s and 3 kg at 0.021152 Pa s have the mean
+    exp((ln a + 3 ln b) / 4) = 0.036087 Pa s; a node without melt does not count, and the
+    arithmetic mean, 0.0607 Pa s, is out."""
+    T, P = np.array([2000.0, 2500.0, 1500.0]), np.zeros(3)
+    config = _config('mgsio3', log10visc=1.0)
+    mean = mean_melt_viscosity(config, T, P, np.array([1.0, 3.0, 0.0]))
+    assert mean == pytest.approx((0.17920 * 0.021152**3) ** 0.25, rel=1e-4)
+    assert abs(mean - 0.0607) > 0.02
+    # A mantle without melt has no such mean and keeps the constant
+    assert mean_melt_viscosity(config, T, P, np.zeros(3)) == 10.0

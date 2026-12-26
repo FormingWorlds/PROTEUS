@@ -151,3 +151,51 @@ def test_melt_log10visc_accepts_exactly_the_finite_numbers_from_minus_6_to_30():
                 Interior(melt_log10visc=value)
 
     check()
+
+
+def test_melt_viscosity_accepts_exactly_its_two_names():
+    """Property: 'constant' and 'mgsio3' are accepted and stored; any other text, a number, a
+    bool or None is refused. The default is 'constant'."""
+    from proteus.config._interior import Interior
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    names = ('constant', 'mgsio3')
+    near = st.sampled_from([*names, 'MgSiO3', 'mgsio3 ', '', 'none'])
+
+    @hypothesis.settings(max_examples=200, deadline=None)
+    @hypothesis.given(value=near | st.text() | st.none() | st.booleans() | st.floats())
+    def check(value):
+        if value in names:
+            assert Interior(module='aragog', melt_viscosity=value).melt_viscosity == value
+        else:
+            with pytest.raises((TypeError, ValueError), match='melt_viscosity'):
+                Interior(module='aragog', melt_viscosity=value)
+
+    check()
+    assert Interior().melt_viscosity == 'constant'
+
+
+@pytest.mark.parametrize(
+    ('fields', 'why'),
+    [
+        ({'module': 'spider'}, 'SPIDER'),
+        ({'module': 'boundary'}, 'boundary'),
+        ({'module': 'aragog', 'const_properties': True}, 'const_log10visc'),
+        ({'module': 'aragog'}, None),
+        ({'module': 'dummy'}, None),
+        ({'module': 'dummy', 'const_properties': True}, None),
+    ],
+)
+def test_the_melt_viscosity_law_needs_an_interior_that_reads_it(fields, why):
+    """SPIDER and the boundary interior have a melt viscosity of their own, and
+    const_properties replaces that of Aragog, so the law is refused with each of them. Aragog and
+    the dummy interior take it, and the constant loads with all."""
+    from proteus.config._interior import Interior
+
+    assert Interior(**fields).melt_viscosity == 'constant'
+    if why is None:
+        assert Interior(**fields, melt_viscosity='mgsio3').melt_viscosity == 'mgsio3'
+        return
+    with pytest.raises(ValueError, match=f'melt_viscosity.*{why}'):
+        Interior(**fields, melt_viscosity='mgsio3')
