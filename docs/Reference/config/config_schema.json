@@ -7671,7 +7671,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Take the temperature drop of the ultra-thin boundary layer inside the interior model. Aragog and SPIDER refuse it with atmos_clim.surface_d = 'convection', which takes the same drop.",
+      "description": "Take the drop over the ultra-thin boundary layer inside the interior model: T_interior = T_surf + param_utbl_const * T_surf^3, in Aragog only with surface_bc_mode = 'grey_body'. Incompatible with atmos_clim.surface_d = 'convection' in both.",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 0,
@@ -7692,7 +7692,7 @@
           "value": 0
         }
       ],
-      "description": "Drop over the ultra-thin boundary layer divided by T_surf^3 [K-2].",
+      "description": "Coefficient of T_surf^3 [K] in the drop over the ultra-thin boundary layer [K-2].",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 1,
@@ -7711,7 +7711,7 @@
         "grey_body"
       ],
       "bounds": null,
-      "description": "Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. Incompatible with interior_energetics.aragog.top_cell_dt_limit = true.",
+      "description": "Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d = 'convection'.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 6,
@@ -14385,7 +14385,7 @@
       "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
     },
     {
-      "validator": "convection_skin_needs_the_interior_melt",
+      "validator": "convection_skin_needs_a_matching_interior",
       "module": "_config.py",
       "attached_to": [
         "atmos_clim"
@@ -14394,9 +14394,10 @@
         "atmos_clim.surface_d",
         "interior_energetics.const_properties",
         "interior_energetics.module",
-        "interior_energetics.param_utbl"
+        "interior_energetics.param_utbl",
+        "interior_energetics.surface_bc_mode"
       ],
-      "doc": "With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.param_utbl, which takes the drop over the same layer, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."
+      "doc": "With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.surface_bc_mode = 'grey_body', which ignores the flux through the layer, interior_energetics.param_utbl, a second model of the same temperature drop, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."
     },
     {
       "validator": "convection_skin_warns_about_a_stiff_melt",

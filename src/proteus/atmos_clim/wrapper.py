@@ -607,7 +607,7 @@ def run_atmosphere(
     # (not persisted to helpfile). AGNI sets this from its Newton solver;
     # JANUS / dummy / transparent always succeed and default to True.
     atmos_o.converged = bool(atm_output.pop('agni_converged', True))
-    skin_balance = atm_output.pop('skin_balance', None)
+    skin_balance = atm_output.pop('skin_balance', (np.nan, np.nan))  # NaN fails the check
     fluxes_carried = carry_converged_fluxes(
         atmos_o, atm_output, hf_row, hf_all, config, dirs, atm_output.pop('atm_nonphysical', '')
     )

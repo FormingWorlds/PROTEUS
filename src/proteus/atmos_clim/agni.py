@@ -1621,7 +1621,9 @@ def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
     return atmos
 
 
-def _skin_balance(atmos, config: Config, flux_before: float) -> tuple[float, float]:
+def _skin_balance(
+    flux: np.ndarray, transparent: bool, config: Config, flux_before: float
+) -> tuple[float, float]:
     """Flux that AGNI compares with the skin flux, and the largest difference it accepts.
 
     The nonlinear solver compares the flux at the bottom. Its tolerance bounds the 4-norm of
@@ -1630,20 +1632,22 @@ def _skin_balance(atmos, config: Config, flux_before: float) -> tuple[float, flo
 
     Parameters
     ----------
-    atmos : AGNI.atmosphere.Atmos_t
-        Atmosphere struct after the solve.
+    flux : np.ndarray
+        Total flux at each level after the solve, top to bottom [W m-2].
+    transparent : bool
+        True after the transparent search.
     config : Config
         Configuration options and other variables.
     flux_before : float
-        Largest absolute total flux of the struct before the solve [W m-2].
+        Largest absolute total flux before the solve [W m-2].
 
     Returns
     -------
     tuple[float, float]
         Net upward flux and largest accepted difference [W m-2].
     """
-    flux, agni = np.array(atmos.flux_tot), config.atmos_clim.agni
-    if bool(atmos.transparent):
+    agni = config.atmos_clim.agni
+    if transparent:
         return float(flux[0]), math.sqrt(agni.solution_atol + agni.solution_rtol * flux_before)
     largest = float(np.max(np.abs(flux[-4:])))
     return float(flux[-1]), agni.solution_atol + agni.solution_rtol * largest
@@ -1902,7 +1906,9 @@ def run_agni(
     # exhausted via the "Maximum attempts" path. The main coupling loop uses
     # this to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
-    output['skin_balance'] = _skin_balance(atmos, config, flux_before)  # not in the helpfile
+    output['skin_balance'] = _skin_balance(  # not in the helpfile
+        tot_flux, bool(atmos.transparent), config, flux_before
+    )
     # Transient: why the column cannot set the energy balance, '' when it can.
     output['atm_nonphysical'] = nonphysical
     output['p_xuv'] = p_xuv  # Pressure at Rxuv   [bars]

@@ -712,25 +712,30 @@ def convection_skin_warns_about_a_stiff_melt(instance, attribute, value):
     )
 
 
-def convection_skin_needs_the_interior_melt(instance, attribute, value):
+def convection_skin_needs_a_matching_interior(instance, attribute, value):
     """With surface_d = 'convection' and Aragog or SPIDER, refuse
-    interior_energetics.param_utbl, which takes the drop over the same layer, and
+    interior_energetics.surface_bc_mode = 'grey_body', which ignores the flux through the layer,
+    interior_energetics.param_utbl, a second model of the same temperature drop, and
     interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc."""
     if instance.atmos_clim.surface_d != 'convection':
         return
     if instance.interior_energetics.module not in ('aragog', 'spider'):
         return
-    if instance.interior_energetics.param_utbl:
-        raise ValueError(
-            'interior_energetics.param_utbl = true cannot be used with atmos_clim.surface_d = '
-            "'convection': the interior already takes the temperature drop over this layer"
-        )
-    if instance.interior_energetics.const_properties:
-        raise ValueError(
-            'interior_energetics.const_properties = true cannot be used with '
-            "atmos_clim.surface_d = 'convection': the interior then uses const_log10visc, not "
-            'melt_log10visc'
-        )
+    if instance.interior_energetics.surface_bc_mode == 'grey_body':
+        setting = "surface_bc_mode = 'grey_body'"
+        why = 'the interior then cools as a bare black body and ignores the flux of the layer'
+    elif instance.interior_energetics.param_utbl:
+        setting = 'param_utbl = true'
+        why = 'it is a second model of the temperature drop over this layer'
+    elif instance.interior_energetics.const_properties:
+        setting = 'const_properties = true'
+        why = 'the interior then uses const_log10visc, not melt_log10visc'
+    else:
+        return
+    raise ValueError(
+        f'interior_energetics.{setting} cannot be used with atmos_clim.surface_d = '
+        f"'convection': {why}"
+    )
 
 
 def lowt_extension_requires_aragog(instance, attribute, value):
@@ -1218,7 +1223,7 @@ class Config:
     atmos_clim: AtmosClim = field(
         factory=AtmosClim,
         validator=(
-            convection_skin_needs_the_interior_melt,
+            convection_skin_needs_a_matching_interior,
             lid_requires_the_skin_atmosphere,
             saturation_skin_warns_without_condensates,
             convection_skin_warns_about_a_stiff_melt,

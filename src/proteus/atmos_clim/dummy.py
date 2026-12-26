@@ -115,17 +115,15 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         r = root_scalar(
             _resid, method='secant', x0=T_magma, x1=T_magma - 10.0, xtol=xtol, maxiter=40
         )
-        T_surf_atm = float(r.root)
-        fluxes = _fluxes(config, hf_row, T_surf_atm)
-        # The solved flux, and the difference to the skin flux that the search can leave
-        slope = skin_k / skin_d + 4.0 * fluxes['fl_U_LW'] / T_surf_atm  # W m-2 K-1
-        skin_balance = (fluxes['fl_N'], xtol * slope)
-
-        if r.converged:
-            log.debug('    Found solution after %d iterations' % int(r.iterations))
-        else:
+        if not (r.converged and r.root > 0.0):
             UpdateStatusfile(dirs, 22)
             raise RuntimeError('Could not find solution for T_surf with dummy_atmosphere')
+        log.debug('    Found solution after %d iterations' % int(r.iterations))
+        T_surf_atm = float(r.root)
+        fluxes = _fluxes(config, hf_row, T_surf_atm)
+        # xtol as a flux: the change of _resid per K, where only fl_U_LW ~ T^4 and F_skn vary
+        slope = skin_k / skin_d + 4.0 * fluxes['fl_U_LW'] / T_surf_atm  # W m-2 K-1
+        skin_balance = (fluxes['fl_N'], xtol * slope)
 
     else:
         UpdateStatusfile(dirs, 20)

@@ -258,7 +258,7 @@ controlled parity tests.
 | `num_tolerance` | float or int | `-1.0` | Deprecated alias for rtol; emits a DeprecationWarning when set. |
 | `atol` | float | `1e-10` | Absolute numerical tolerance for the interior ODE solver. SPIDER: -ts_sundials_atol (scaled by atol_sf at runtime). Aragog uses \[interior_energetics.aragog\].atol_temperature_equivalent instead because its state variable is entropy, not temperature, and a direct entropy-scale atol would be unintuitive to tune. Must be > 0. |
 | `flux_guess` | float | `-1` | Initial heat flux guess \[W m-2\]. When < 0 (default), computed automatically as sigma * T_magma^4. Set to a positive value to prescribe a specific initial flux. Set to 0 for zero initial flux. |
-| `surface_bc_mode` | str | `"flux"` | Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. Incompatible with interior_energetics.aragog.top_cell_dt_limit = true. Choices: `"flux"`, `"grey_body"`. |
+| `surface_bc_mode` | str | `"flux"` | Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d = 'convection'. Choices: `"flux"`, `"grey_body"`. |
 
 **Transport physics**
 
@@ -311,8 +311,8 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `param_utbl` | bool | `false` | Take the temperature drop of the ultra-thin boundary layer inside the interior model. Aragog and SPIDER refuse it with atmos_clim.surface_d = 'convection', which takes the same drop. |
-| `param_utbl_const` | float | `1e-07` | Drop over the ultra-thin boundary layer divided by T_surf^3 \[K-2\]. Must be > 0. |
+| `param_utbl` | bool | `false` | Take the drop over the ultra-thin boundary layer inside the interior model: T_interior = T_surf + param_utbl_const * T_surf^3, in Aragog only with surface_bc_mode = 'grey_body'. Incompatible with atmos_clim.surface_d = 'convection' in both. |
+| `param_utbl_const` | float | `1e-07` | Coefficient of T_surf^3 \[K\] in the drop over the ultra-thin boundary layer \[K-2\]. Must be > 0. |
 
 **Hydrostatic EOS (Adams-Williamson)**
 

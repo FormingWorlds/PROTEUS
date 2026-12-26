@@ -104,7 +104,7 @@ def convective_layer_thickness(
     d = [eta k^2 / (C^3 rho^2 cp alpha g F)]^(1/4).
 
     Solomatov (2015), Treatise on Geophysics 9, eqs. 19 and 20,
-    doi:10.1016/B978-0-444-53802-4.00155-X; Solomatov and Stevenson (1993), eq. 41,
+    doi:10.1016/B978-0-444-53802-4.00155-X; Solomatov & Stevenson (1993), eq. 41,
     doi:10.1029/92JE02948.
 
     Parameters
