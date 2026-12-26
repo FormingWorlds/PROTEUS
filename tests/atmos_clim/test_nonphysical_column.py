@@ -435,6 +435,21 @@ def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tm
     assert hf_row['atm_fluxes_carried'] == 1  # the fluxes are still carried
 
 
+def test_a_layer_too_thick_for_the_recorded_flux_keeps_the_input_surface(tmp_path):
+    """A layer from convection can grow until the recorded flux needs a drop above T_magma,
+    although the drop of the converged solve is below it. The row then keeps the input surface."""
+    atmos_o, hf_row = _atmos(), _row(T_magma=2900.0) | {'F_atm': 6.0e5, 'gravity': 10.0}
+    update_surface_skin(_config(surface_d='convection'), hf_row)
+    d_solve = hf_row['boundary_layer_thickness']
+    F_layer = 0.9 * 2900.0 * K_SKIN / d_solve
+    _layer_step(atmos_o, hf_row, _solve(3.0e5, T_magma=2900.0), tmp_path, F_layer)
+    assert hf_row['T_surf'] == pytest.approx(290.0)
+    _layer_step(atmos_o, hf_row, _solve(7.0e5, False, FILLED, T_magma=2900.0), tmp_path)
+    assert 0.9 * hf_row['boundary_layer_thickness'] / d_solve > 1.05
+    assert hf_row['T_surf'] == pytest.approx(290.0)
+    assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (3.0e5, 1)
+
+
 def test_run_atmosphere_stop_counts_flagged_columns_since_a_converged_solve(tmp_path):
     """Rejected columns with usable fluxes between flagged ones do not reset the
     count: the 3rd flagged column since the last converged solve stops the run;
