@@ -14038,8 +14038,7 @@
       ],
       "touches": [
         "module",
-        "vulcan.use_condense",
-        "vulcan.use_settling"
+        "vulcan.use_condense"
       ],
       "doc": "Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."
     },

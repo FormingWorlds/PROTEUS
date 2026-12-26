@@ -58,12 +58,6 @@ def valid_moldiff_on(instance, attribute, value):
     """Refuse VULCAN condensation, with or without settling, when molecular diffusion is off."""
     if value or instance.module != 'vulcan' or not instance.vulcan.use_condense:
         return
-    if instance.vulcan.use_settling:
-        raise ValueError(
-            'atmos_chem.vulcan.use_settling = true needs atmos_chem.moldiff_on = true, because '
-            'VULCAN ignores the settling velocity without molecular diffusion; switch '
-            'molecular diffusion on, which condensation needs too, or settling off'
-        )
     raise ValueError(
         'atmos_chem.vulcan.use_condense = true needs atmos_chem.moldiff_on = true, because '
         'VULCAN condenses no gas without molecular diffusion; switch molecular diffusion on '

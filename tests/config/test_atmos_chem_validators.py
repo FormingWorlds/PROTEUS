@@ -274,22 +274,10 @@ def test_a_config_file_with_condensation_needs_molecular_diffusion(
 ):
     """VULCAN condenses gas, and applies the settling velocity, only with molecular diffusion. Of
     the 8 combinations of condensation, settling and diffusion in a config file, the reader
-    refuses the two that condense without diffusion, each with one line that names both keys and
-    what to change; without VULCAN, or without condensation, the file loads as written."""
+    refuses the two that condense without diffusion, both with the same line that names both keys
+    and what to change; without VULCAN, or without condensation, the file loads as written."""
     monkeypatch.setitem(sys.modules, 'vulcan', object())  # the package can be absent
     raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
-    explained = {
-        True: (
-            'use_settling',
-            'VULCAN ignores the settling velocity without molecular diffusion; switch '
-            'molecular diffusion on, which condensation needs too, or settling off',
-        ),
-        False: (
-            'use_condense',
-            'VULCAN condenses no gas without molecular diffusion; switch molecular diffusion '
-            'on or condensation off',
-        ),
-    }
     refused = []
     for condense, settling, diffusion in itertools.product((True, False), repeat=3):
         raw['atmos_chem'] = {
@@ -304,9 +292,11 @@ def test_a_config_file_with_condensation_needs_molecular_diffusion(
         except ValueError as err:
             refused.append((condense, settling, diffusion))
             _, reason, _ = str(err).splitlines()  # between the file name and the reference
-            key, why = explained[settling]
-            pair = f'atmos_chem.vulcan.{key} = true needs atmos_chem.moldiff_on = true'
-            assert reason == f'  {pair}, because {why}'
+            assert reason == (
+                '  atmos_chem.vulcan.use_condense = true needs atmos_chem.moldiff_on = true, '
+                'because VULCAN condenses no gas without molecular diffusion; switch molecular '
+                'diffusion on or condensation off'
+            )
         else:
             read = (chem.vulcan.use_condense, chem.vulcan.use_settling, chem.moldiff_on)
             assert read == (condense, settling, diffusion)
@@ -314,19 +304,15 @@ def test_a_config_file_with_condensation_needs_molecular_diffusion(
     assert refused == (pairs if module == 'vulcan' else [])
 
 
-@pytest.mark.parametrize(
-    'settling, key',
-    [(True, 'use_settling'), (False, 'use_condense')],
-    ids=['settling', 'no-settling'],
-)
-def test_switching_molecular_diffusion_off_is_refused_while_gas_condenses(settling, key):
+@pytest.mark.parametrize('settling', [True, False], ids=['settling', 'no-settling'])
+def test_switching_molecular_diffusion_off_is_refused_while_gas_condenses(settling):
     """The rule holds when a section is built and when moldiff_on is set on an existing one: the
     assignment is refused and the value stays true; with condensation off it is accepted."""
     vulcan = Vulcan(use_condense=True, use_settling=settling)
-    with pytest.raises(ValueError, match=f'{key} = true needs'):
+    with pytest.raises(ValueError, match='use_condense = true needs'):
         AtmosChem(module='vulcan', vulcan=vulcan, moldiff_on=False)
     chem = AtmosChem(module='vulcan', vulcan=vulcan)
-    with pytest.raises(ValueError, match=f'{key} = true needs'):
+    with pytest.raises(ValueError, match='use_condense = true needs'):
         chem.moldiff_on = False
     assert chem.moldiff_on is True
     chem.vulcan.use_condense = False
