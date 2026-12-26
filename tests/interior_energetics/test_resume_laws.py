@@ -524,6 +524,27 @@ def test_resume_refuses_to_switch_the_lid(tmp_path, stored, new):
     assert f'written with {bool(stored)!r}' in str(err.value)
 
 
+@pytest.mark.parametrize('allow', [False, True], ids=['refused', 'allowed'])
+@pytest.mark.parametrize(('stored', 'new'), [(True, False), (False, True), (None, True)])
+def test_a_resume_keeps_the_melt_fractions_of_the_separation_flux(
+    tmp_path, caplog, stored, new, allow
+):
+    """A resume with another separation_subcell than the run stops, or goes on with 1 warning
+    where the allow switch is on. A record without the field ran with the cell means."""
+    drop = ('separation_subcell',) if stored is None else ()
+    out = _stored_run(tmp_path, drop=drop, separation_subcell=bool(stored))
+    config, path = _user_config(tmp_path, separation_subcell=new, allow_resume_law_change=allow)
+    if not allow:
+        with pytest.raises(ResumeSeparationLawError, match='separation_subcell') as err:
+            check_resume_separation_laws(config, path, out)
+        assert f'written with {bool(stored)!r}' in str(err.value)
+        return
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        switches = check_resume_separation_laws(config, path, out)
+    assert switches == [('separation_subcell', bool(stored), new)]
+    assert sum('separation_subcell' in r.getMessage() for r in caplog.records) == 1
+
+
 def test_the_allow_switch_lets_the_lid_switch_and_reports_it(tmp_path, caplog):
     """With allow_resume_law_change a run written with the lid resumes without it, returns the
     switch and logs one warning naming the key."""
@@ -558,8 +579,8 @@ def test_resume_keeps_an_unchanged_lid(tmp_path, caplog):
 def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
     tmp_path, caplog, content
 ):
-    """With no record of the Aragog table the rheology and lid switches are not compared with
-    a guessed value: the resume with both on goes ahead and logs one note for each."""
+    """With no record of the Aragog table the rheology, lid and sub-cell switches are not compared
+    with a guessed value: the resume with all on goes ahead and logs one note for each."""
     out = tmp_path / 'run'
     out.mkdir()
     if content is not None:
@@ -568,7 +589,7 @@ def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
         "\n[interior_energetics]\n    mixing_length = 'constant'\n"
         '[interior_energetics.aragog]\n'
         "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
-        '    lid_mush_base = true\n'
+        '    lid_mush_base = true\n    separation_subcell = true\n'
         '[interior_energetics.aragog.rheology]\n    enabled = true\n'
     )
     path = tmp_path / 'user.toml'
@@ -577,7 +598,7 @@ def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == []
     noted = [r.getMessage() for r in caplog.records if r.name == LOGGER]
-    for key in ('rheology.enabled', 'lid_mush_base'):
+    for key in ('rheology.enabled', 'lid_mush_base', 'separation_subcell'):
         mine = [m for m in noted if key in m]
         assert len(mine) == 1 and 'not recorded' in mine[0] and 'True' in mine[0]
 

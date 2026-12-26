@@ -11,7 +11,8 @@ The mesh end cells (``cmb_cell_thickness``, ``surface_cell_thickness``) must sta
 snapshot entropy is put back node by node, so other end cells would move every node. The
 allow switch does not cover them. A record without a cell field does not tell the mesh of
 the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the snapshot. ``rheology.mlt_bottom_slope`` is a law like the two above
-when the rheology is on in the run and in the resume.
+when the rheology is on in the run and in the resume. ``separation_subcell`` is one too; a record
+without it ran with the cell means.
 
 ``interior_energetics.aragog.core_module.ra_crit_cmb`` is a law of a run with
 ``core_bc = 'core_module'`` on both sides; a record without it ran under 450. The weight of
@@ -45,6 +46,7 @@ LAW_FIELDS = ('separation_viscosity', 'separation_buoyancy')
 UNRECORDED_VISCOSITY = 'melt'  # aragog's default, which a record without the field ran under
 RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
+SUBCELL_KEY = 'interior_energetics.aragog.separation_subcell'
 SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
@@ -262,19 +264,21 @@ def check_resume_separation_laws(
             continue
         if old != new:
             switch(field, key, old, new, f' ({source})')
-    # A record without the rheology table ran with the rheology off, one without
-    # lid_mush_base without the lid; with no Aragog table at all neither is known.
+    # A record without the rheology table ran with the rheology off, one without lid_mush_base
+    # or separation_subcell with that switch off; with no Aragog table at all none is known.
     if blank_record:
         note_unrecorded(RHEOLOGY_KEY, aragog.rheology.enabled)
         note_unrecorded(LID_KEY, aragog.lid_mush_base)
+        note_unrecorded(SUBCELL_KEY, aragog.separation_subcell)
     else:
         rheology = stored.get('rheology')
         old = rheology.get('enabled', False) if isinstance(rheology, dict) else False
         if old != aragog.rheology.enabled:
             switch('rheology.enabled', RHEOLOGY_KEY, old, aragog.rheology.enabled)
-        old = bool(stored.get('lid_mush_base', False))
-        if old != aragog.lid_mush_base:
-            switch('lid_mush_base', LID_KEY, old, aragog.lid_mush_base)
+        for field, key in (('lid_mush_base', LID_KEY), ('separation_subcell', SUBCELL_KEY)):
+            old, new = bool(stored.get(field, False)), getattr(aragog, field)
+            if old != new:
+                switch(field, key, old, new)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):
