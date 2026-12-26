@@ -1845,9 +1845,11 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
     inventory setup. The converged state provides a self-consistent starting
     point for SPIDER's first time step.
 
-    In the fO2 start mode (``proteus.outgas.fo2_start``) a structure solve that
-    changes the mantle mass drops the O seed, so the next chemistry solve, that of
-    the next pass or of the first output row, seeds O on the mantle it then has.
+    In the fO2 start mode (``proteus.outgas.fo2_start``) each pass drops the O seed
+    once a structure solve has changed the mantle mass. The next chemistry solve,
+    that of the next pass or of the first output row, then seeds O on the mantle it
+    has. The interior module can move the mantle mass between the last pass and
+    that row, so the last pass drops the seed even when it leaves the mass equal.
 
     Parameters
     ----------
@@ -1906,10 +1908,11 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
             if built is not None:
                 adiabat_tfunc = built[0]
 
+    mantle_moved = False
     for i in range(max_iter):
         R_old = float(hf_row.get('R_int', 0.0))
         P_old = float(hf_row.get('P_surf', 0.0))
-        M_mantle_seed = hf_row.get('M_mantle')
+        M_mantle_old = hf_row.get('M_mantle')
 
         # 1. Volatile partitioning: recompute elemental targets and
         #    run CALLIOPE to get atmosphere/melt distribution
@@ -1962,8 +1965,9 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         hf_row['M_mantle'] = float(hf_row.get('M_int', 0.0)) - float(hf_row.get('M_core', 0.0))
 
         # The O seed holds for the mantle it was made on, as the ppmw budgets do.
-        if seeds_o_budget(config) and hf_row['M_mantle'] != M_mantle_seed:
-            hf_row['O_kg_seed'] = 0.0
+        mantle_moved |= hf_row['M_mantle'] != M_mantle_old
+        if mantle_moved and seeds_o_budget(config):
+            hf_row['O_kg_seed'] = hf_row['T_O_seed'] = 0.0
 
         # If this iteration's converged P_cmb now exceeds the pressure span the
         # adiabat grid was tabulated over, rebuild the adiabat so the deepest

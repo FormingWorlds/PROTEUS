@@ -269,8 +269,8 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     hf_row['T_O_seed'] = T_ref
     moved = float(hf_row['fO2_shift_IW_derived']) - offset
     log.info(
-        'O budget seeded at %+.3f at T_ref = %.1f K (%s): O_kg_seed = %.6e kg; row 0 at '
-        'T = %.1f K holds it at %+.3f dex from the start offset',
+        'O budget seeded at %+.3f at T_ref = %.1f K (%s): O_kg_seed = %.6e kg; the start '
+        'state at T = %.1f K holds it at %+.3f dex from the start offset',
         offset, T_ref, spec, O_kg, T0, moved,
     )  # fmt: skip
     return O_kg
