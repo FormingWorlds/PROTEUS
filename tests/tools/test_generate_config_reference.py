@@ -112,6 +112,8 @@ def test_cross_field_validators_all_documented(schema):
     for skipped in _cs.SKIP_VALIDATORS:
         assert skipped not in names
     assert 'spada_zephyrus' in names
+    xuv = next(c for c in schema['constraints'] if c['validator'] == 'spada_zephyrus')
+    assert {'star.module', 'star.mors.tracks'} <= set(xuv['touches'])
     for c in schema['constraints']:
         assert c['doc'].strip(), f'{c["validator"]} has an empty doc summary'
         assert c['attached_to'], f'{c["validator"]} is attached nowhere'
