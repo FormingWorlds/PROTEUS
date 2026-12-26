@@ -96,12 +96,14 @@ law 3.6352 mm, output 3.6352 mm
 
 ## Step 5: compare the cooling times
 
+When does each planet reach the same melt fraction? `Phi_global` is the molten part of the mantle, and it falls as the planet cools. `np.interp` finds the time between 2 rows, but it needs values that rise, so we change the sign. A melt fraction that the run never has gives `nan`.
+
 ```python
 import numpy as np
 
+nan = {'left': np.nan, 'right': np.nan}
 for melt in (0.9, 0.5, 0.1):
-    # nan when a planet does not reach this melt fraction
-    t = [np.interp(-melt, -run['Phi_global'], run['Time'], right=np.nan) for run in (fixed, layer)]
+    t = [np.interp(-melt, -run['Phi_global'], run['Time'], **nan) for run in (fixed, layer)]
     print(f'{100 * melt:.0f} % melt: fixed {t[0] / 1e3:.1f} kyr, convection {t[1] / 1e3:.1f} kyr')
 ```
 
@@ -132,11 +134,11 @@ fig.savefig('output/surface_layer.png', dpi=150)
 
 ## Step 7: try it yourself
 
-Change one setting at a time in Step 1 and run the steps again:
+Change one setting at a time in the `cfg` of Step 1 and run the steps again:
 
-- Set `melt_log10visc` to 2, its default, and run again. PROTEUS now warns that 100 Pa s is far stiffer than a hot melt. The layer is $1000^{1/4}$ = 5.6 times thicker at the same heat loss, and thicker than 1 cm.
+- Set `melt_log10visc` to 2, its default. PROTEUS now warns that 100 Pa s is far stiffer than a hot melt. The layer is $1000^{1/4}$ = 5.6 times thicker at the same heat loss, and thicker than 1 cm.
 - Set `atmos_clim.surface_convection_coefficient` to 0.156, the value measured in cooled water. The layer is 0.66 times as thick at the same heat loss.
-- Set `atmos_clim.dummy.gamma` to 0.7 for a more opaque atmosphere. The heat loss is smaller, so the layer matters less: the planet with the thinner layer reaches 90 % melt 8 % earlier, not 33 % earlier as in Step 5.
+- Set `atmos_clim.dummy.gamma` to 0.7 for a more opaque atmosphere. The heat loss is smaller, so the layer matters less: the planet with the layer from convection reaches 90 % melt 8 % earlier, not 33 % earlier as in Step 5.
 
 ## Add another law
 

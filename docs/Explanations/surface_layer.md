@@ -55,7 +55,13 @@ An old flux gives a slightly wrong thickness, but the error dies out fast. A flu
 
 ### How does PROTEUS check the flux?
 
-After each converged atmosphere step, PROTEUS compares the flux that the layer conducts with the flux that the atmosphere solved at its bottom. The atmosphere module gives the largest difference that its own solver accepts, and a larger one stops the run. For the AGNI solver of an opaque atmosphere with the default settings this is 300 W m$^{-2}$, or 0.3 %, at a flux of 10$^5$ W m$^{-2}$, and 0.5 W m$^{-2}$ at a flux near 0. JANUS gives no such limit, so its steps are not checked.
+After each converged atmosphere step, PROTEUS compares the flux that the layer conducts with the flux that the atmosphere solver balanced against it:
+
+- the flux at the bottom of the atmosphere for AGNI,
+- the flux at the top for the AGNI solver of a transparent atmosphere,
+- the net flux of the dummy atmosphere.
+
+This is the flux of the current step, before `planet.prevent_warming` changes `F_atm`. The atmosphere module also gives the largest difference that its solver accepts, and a larger one stops the run. For an opaque atmosphere in AGNI with the default settings, this is 300 W m$^{-2}$, or 0.3 %, at a flux of 10$^5$ W m$^{-2}$, and 0.5 W m$^{-2}$ at a flux near 0. JANUS gives no such limit, so its steps are not checked.
 
 ## Limits
 
@@ -75,12 +81,14 @@ After each converged atmosphere step, PROTEUS compares the flux that the layer c
 
 With `surface_d = "convection"`, a config with one of these settings does not load:
 
-- `atmos_clim.surf_state` other than `"skin"`, or `atmos_clim.dummy.fixed_flux` above 0: the atmosphere then solves no balance with the layer.
+- `atmos_clim.surf_state` other than `"skin"`: the atmosphere then solves no balance with the layer.
+- `atmos_clim.dummy.fixed_flux` above 0 with the dummy atmosphere: the heat loss is then fixed, whatever the layer does.
 - `interior_energetics.aragog.lid_mush_base = true`: `F_atm` is then the mean over the lid and the open melt, and the law needs the flux of the open melt.
-- `interior_energetics.param_utbl = true` in Aragog or SPIDER: the interior already takes the drop over this layer.
+- `interior_energetics.surface_bc_mode = "grey_body"` in Aragog or SPIDER: the interior then cools as a bare black body and ignores the flux through the layer.
+- `interior_energetics.param_utbl = true` in Aragog or SPIDER: this is a second model of the drop over the same layer.
 - `interior_energetics.const_properties = true` in Aragog or SPIDER: the interior then uses another viscosity, `const_log10visc`.
 
-To compare the 2 choices on one planet, follow the tutorial [Surface layer from convection](../Tutorials/surface_layer.md). The settings are in the [atmosphere reference](../Reference/config/atmosphere.md).
+To compare a layer of 1 cm with one from convection on the same planet, follow the tutorial [Surface layer from convection](../Tutorials/surface_layer.md). The settings are in the [atmosphere reference](../Reference/config/atmosphere.md).
 
 **Where this is checked.** [Surface layer from convection](../Validation/atmos_clim/surface_layer.md) compares the law with its closed form, with 7 published cooling curves and with a published fit for a bare surface.
 
