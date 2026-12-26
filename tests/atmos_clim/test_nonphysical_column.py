@@ -4,7 +4,7 @@ Covers ``nonphysical_column`` (the AGNI column check, including the AGNI fill
 value for a non-finite SOCRATES flux) and ``carry_converged_fluxes`` with its
 wiring through ``run_atmosphere``: such a column takes F_atm, F_olr, F_sct and
 the albedo of the last converged solve, the surface keeps the offset of the
-recorded skin solve, and the run stops at the ``ATMOS_NONPHYSICAL_MAX``-th such
+recorded skin solve (under a layer from convection its heat flux), and the run stops at the ``ATMOS_NONPHYSICAL_MAX``-th such
 column since the last converged solve, or at once when no converged solve exists
 to carry from. A rejected column without such a fault carries for the first
 ``ATMOS_REJECTED_CARRY_MAX`` solves in a row, and up to ``ATMOS_REJECTED_NEAR_MAX`` while
@@ -30,6 +30,8 @@ import pytest
 import proteus.atmos_clim.agni as agni_mod
 import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.common import Atmos_t
+from proteus.atmos_clim.surface_skin import update_surface_skin
+from proteus.utils.helper import ReadStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -150,8 +152,9 @@ def _config(surf_state='skin', surface_d=D_SKIN, interior='aragog'):
             surf_state=surf_state,
             surface_d=surface_d,
             surface_k=K_SKIN,
+            surface_convection_coefficient=0.089,
         ),
-        interior_energetics=SimpleNamespace(module=interior),
+        interior_energetics=SimpleNamespace(module=interior, melt_log10visc=-1.0),
     )
 
 
@@ -318,6 +321,105 @@ def test_run_atmosphere_applies_a_negative_stored_offset(tmp_path):
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=T_magma), tmp_path)
     assert hf_row['T_surf'] == pytest.approx(T_magma + 0.8, abs=1e-9)
     assert hf_row['F_atm'] == pytest.approx(-40.0, rel=1e-12)
+
+
+def _layer_step(atmos_o, hf_row, out, tmp_path, F_layer=None):
+    """One call under a layer from convection; return the heat flux of the layer [W m-2].
+
+    ``out`` is the output of the solve, with a surface that balances ``F_layer`` [W m-2], by
+    default its ``F_atm``, over the layer that the flux of the row before gives.
+    """
+    update_surface_skin(_config(surface_d='convection'), hf_row)
+    d = hf_row['boundary_layer_thickness']
+    F_layer = out['F_atm'] if F_layer is None else F_layer
+    T_surf = hf_row['T_magma'] - F_layer * d / K_SKIN
+    out = out | {'T_surf': T_surf, 'skin_balance': (F_layer, 1.0)}
+    _run(atmos_o, hf_row, out, tmp_path, surface_d='convection')
+    return K_SKIN * (hf_row['T_magma'] - hf_row['T_surf']) / d
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+@pytest.mark.parametrize('nonphysical', ['', FILLED], ids=['rejected', 'unusable'])
+@pytest.mark.parametrize(
+    'F_atm, F_layer', [(3.0e5, 3.0e5), (1e-8, -4.0e4)], ids=['cooling', 'held-from-warming']
+)
+def test_a_carried_row_keeps_the_heat_flux_of_a_layer_from_convection(
+    tmp_path, F_atm, F_layer, nonphysical, resumed
+):
+    """The layer of a carried row has another thickness than that of the converged solve, because
+    the heat loss of the row before and the gravity differ. In 2 carried rows in a series it
+    still conducts the flux of that solve, live and after a resume at each row. This is the flux
+    of the layer and not F_atm, which prevent_warming holds at 1e-8 W m-2 or above."""
+    atmos_o, hf_row = _atmos(), _row(T_magma=2900.0) | {'F_atm': 6.0e5, 'gravity': 10.0}
+    solve = _solve(F_atm, T_magma=2900.0)
+    assert _layer_step(atmos_o, hf_row, solve, tmp_path, F_layer) == pytest.approx(F_layer)
+    d_solve, drop = hf_row['boundary_layer_thickness'], 2900.0 - hf_row['T_surf']
+    for T_magma, gravity in ((2880.0, 10.0), (2861.0, 12.0)):
+        if resumed:
+            rows, hf_row = atmos_o.committed, dict(atmos_o.committed[-1])
+            atmos_o = _atmos()
+            atmos_o.committed = rows
+            atmos_wrapper.restore_atmos_counts(atmos_o, hf_row)
+        hf_row.update(T_magma=T_magma, gravity=gravity)
+        own = _solve(7.0e5, False, nonphysical, T_magma=T_magma)
+        flux = _layer_step(atmos_o, hf_row, own, tmp_path)
+        assert flux == pytest.approx(F_layer, rel=1e-12)
+        assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (F_atm, 1)
+        # the drop of the converged solve would conduct another flux through this layer
+        kept_drop = K_SKIN * drop / hf_row['boundary_layer_thickness']
+        assert abs(kept_drop / F_layer - 1.0) > 0.1
+        assert hf_row['boundary_layer_thickness'] > d_solve
+
+
+@pytest.mark.physics_invariant
+def test_the_flux_check_of_the_layer_leaves_a_carried_row_to_the_record(tmp_path):
+    """A rejected solve balances the layer with its own flux of 7e5 W m-2, and the row carries
+    3e5 W m-2. The run goes on, although the 2 fluxes differ by far more than the limit of
+    1 W m-2. A converged solve that misses its own flux by as much stops the run."""
+    atmos_o, hf_row = _atmos(), _row(T_magma=2900.0) | {'gravity': 10.0}
+    _layer_step(atmos_o, hf_row, _solve(3.0e5, T_magma=2900.0), tmp_path)
+    flux = _layer_step(atmos_o, hf_row, _solve(7.0e5, False, T_magma=2900.0), tmp_path)
+    assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (3.0e5, 1)
+    assert abs(flux - 7.0e5) > 3.0e5
+    assert ReadStatus(tmp_path) != 22
+    missed = _solve(3.0e5, T_magma=2900.0) | {'skin_balance': (7.0e5, 1.0)}
+    with pytest.raises(RuntimeError, match='does not carry'):
+        _run(atmos_o, hf_row, missed, tmp_path, surface_d='convection')
+    assert ReadStatus(tmp_path) == 22
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('surface_d', [D_SKIN, 'saturation'])
+def test_a_carried_row_keeps_the_drop_of_a_skin_that_is_not_from_convection(
+    tmp_path, surface_d
+):
+    """Without convection the surface takes the stored T_magma - T_surf to the last bit, also
+    where an unusable column follows a condensate layer that has grown."""
+    atmos_o, hf_row = _atmos(), _row()
+    _run(atmos_o, hf_row, _solve(243.93), tmp_path, surface_d=surface_d)
+    drop = 4086.7 - hf_row['T_surf']
+    hf_row.update(T_magma=4086.13, boundary_layer_thickness=1.7 * D_SKIN)
+    _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path, surface_d=surface_d)
+    assert hf_row['T_surf'] == 4086.13 - drop
+    assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
+
+
+def test_a_resume_from_a_row_without_a_layer_keeps_the_input_surface(tmp_path):
+    """The run before the resume had a skin from saturation and no condensate, so its row has a
+    layer of 0 m. Such a row gives no drop for a layer from convection: the carried row keeps
+    the surface from which the solve started."""
+    atmos_o, hf_row = _atmos(), _row()
+    hf_row.update(boundary_layer_thickness=0.0, boundary_layer_conductivity=0.0)
+    out = _solve(243.93) | {'T_surf': hf_row['T_magma']}
+    _run(atmos_o, hf_row, out, tmp_path, surface_d='saturation')
+    rows, atmos_o = atmos_o.committed, _atmos()
+    atmos_o.committed = rows
+    hf_row.update(T_magma=4080.0, T_surf=4079.0)
+    _layer_step(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
+    assert hf_row['boundary_layer_thickness'] > 0.0
+    assert hf_row['T_surf'] == pytest.approx(4079.0, rel=1e-12)
+    assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
 def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tmp_path):
@@ -990,13 +1092,18 @@ def _solve_of(kind, F, T_magma):
     return out
 
 
-def _play(atmos_o, hf_row, steps, tmp, hf_all=None):
+def _play(atmos_o, hf_row, steps, tmp, hf_all=None, surface_d=D_SKIN):
     """Run the solves in turn; return the committed rows and whether the run stopped."""
     rows = [] if hf_all is None else hf_all.to_dict('records')
     for kind, F, T_magma in steps:
         hf_row['T_magma'] = T_magma
+        out = _solve_of(kind, F, T_magma)
+        if surface_d == 'convection':
+            update_surface_skin(_config(surface_d=surface_d), hf_row)
+            out['T_surf'] = T_magma - F * hf_row['boundary_layer_thickness'] / K_SKIN
+            out['skin_balance'] = (F, 1.0)
         try:
-            _run(atmos_o, hf_row, _solve_of(kind, F, T_magma), tmp, pd.DataFrame(rows))
+            _run(atmos_o, hf_row, out, tmp, pd.DataFrame(rows), surface_d=surface_d)
         except RuntimeError:
             return rows, True
         rows.append(dict(hf_row))
@@ -1061,11 +1168,13 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
 
 
 @pytest.mark.physics_invariant
-def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory):
+@pytest.mark.parametrize('surface_d', [D_SKIN, 'convection'])
+def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory, surface_d):
     """Resumed after any committed row, with a fresh struct, the counts restored by
     ``restore_atmos_counts`` and the record read from the committed rows, the run
     writes the same fluxes, surface, counts and marks as the live run and stops
-    at the same solve."""
+    at the same solve. Each row that is converged or carried conducts its own F_atm through
+    the skin, with a fixed thickness and with one from convection."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
 
@@ -1082,12 +1191,17 @@ def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory):
         # a converged first solve, so that most sequences reach a resume point
         steps = list(zip(['ok', *kinds], fluxes, 4086.7 - np.cumsum([0.0, *cooling])))
         tmp = tmp_path_factory.mktemp('resume')
-        live, live_stopped = _play(_atmos(), _row(), steps, tmp)
+        live, live_stopped = _play(_atmos(), _row(), steps, tmp, surface_d=surface_d)
+        for row in live:
+            if row['atm_converged'] == 1 or row['atm_fluxes_carried']:
+                drop = row['F_atm'] * row['boundary_layer_thickness'] / K_SKIN
+                assert row['T_magma'] - row['T_surf'] == pytest.approx(drop, abs=1e-9)
         for k in range(1, len(live) + 1):
             atmos_o = _atmos()
             atmos_wrapper.restore_atmos_counts(atmos_o, live[k - 1])
             hf_row = dict(live[k - 1])
-            rows, stopped = _play(atmos_o, hf_row, steps[k:], tmp, pd.DataFrame(live[:k]))
+            before = pd.DataFrame(live[:k])
+            rows, stopped = _play(atmos_o, hf_row, steps[k:], tmp, before, surface_d)
             assert stopped == live_stopped
             assert len(rows) == len(live)
             for resumed_row, live_row in zip(rows[k:], live[k:]):

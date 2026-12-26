@@ -3405,6 +3405,26 @@ def test_the_boundary_solver_gets_the_rise_limit_of_the_step(
     assert hf_row['T_magma_clipped'] == 0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('ic', 'T_magma', 'T_surf', 'phi', 'F_int'),
+    [(1, 3020.0, 2805.0, 0.7, 0.15), (2, 3000.0, 2800.0, 0.4, 0.1)],
+    ids=['initial-state', 'time-loop'],
+)
+def test_prevent_warming_holds_only_the_steps_of_the_time_loop(ic, T_magma, T_surf, phi, F_int):
+    """At ic = 2 prevent_warming holds both temperatures, the melt fraction and the heat flux at
+    the row before. At ic = 1, the initial state, the same step keeps its surface, melt and
+    flux, and only the limit of 20 K on the rise of T_magma acts."""
+    config = _make_run_interior_config(prevent_warming=True)
+    hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
+    out = _solver_output(3050.0, 2805.0, 0.7)
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=ic, output=out)
+
+    state = [hf_row[key] for key in ('T_magma', 'T_surf', 'Phi_global', 'F_int')]
+    assert state == pytest.approx([T_magma, T_surf, phi, F_int], rel=1e-12)
+    assert hf_row['T_magma_clipped'] == int(ic == 1)
+
+
 def test_run_interior_limits_nothing_at_the_start_of_a_run():
     """At Time = 0 (ic = 1) there is no accepted row, so no limit applies to the first state."""
     config = _make_run_interior_config(prevent_warming=True)
