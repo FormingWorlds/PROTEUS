@@ -30,6 +30,7 @@ from proteus.interior_struct.table_options import BRG_ENTROPY as BRG
 from proteus.interior_struct.table_options import LIQUIDUS_CURVE
 from proteus.interior_struct.table_options import MELT_HEAT as MELT
 from proteus.utils import structure_estimate
+from tests import test_proteus as harness
 from tests.interior_energetics import test_liquidus_super_tables as tables
 from tests.interior_struct.test_liquidus_super_ic import (
     TestSolveSuperliquidusAdiabat as _AnchorCase,
@@ -134,6 +135,36 @@ def test_the_key_names_only_the_calculated_melt(process, brg):
     assert opts.key_parts() == f'_brg={brg}'
     process[MELT] = 'twostate'
     assert opts.key_parts() == f'_brg={brg}_melt=twostate'
+
+
+@pytest.mark.parametrize('melts', [MELTS, MELTS[::-1]])
+def test_two_fresh_starts_name_their_own_tables(tmp_path, monkeypatch, melts):
+    """Each start selects its own entropy and melt before it reads the P-S tables."""
+    pytest.importorskip('zalmoxis.eos.paleos_overlay')
+    pytest.importorskip('zalmoxis.eos.melt_overlay')
+    for target in (*harness._START_PATCHES, 'proteus.proteus.CleanDir'):
+        monkeypatch.setattr(target, MagicMock())
+    entry = {}
+    for phase in ('solid_mantle', 'melted_mantle'):
+        path = tmp_path / phase
+        path.touch()
+        entry[phase] = {'eos_file': str(path)}
+
+    for brg, melt in zip(('paleos', 'debye893'), melts, strict=True):
+        run = harness._make_proteus_instance(tmp_path)
+        for folder in ('output/observe', 'output/offchem', 'output/plots'):
+            run.directories[folder] = str(tmp_path / folder)
+        run.config.interior_struct.zalmoxis = Zalmoxis(
+            mantle_eos=TWO_PHASE, brg_entropy=brg, melt_heat=melt
+        )
+        run.config.planet.mass_tot = 1.0
+        run._require_paleos_tables = MagicMock(side_effect=harness._StopAfterMeshRestore)
+        with pytest.raises(harness._StopAfterMeshRestore):
+            run.start(resume=False, offline=True)
+
+        key = zmod._ps_table_inputs(run.config, TWO_PHASE, entry, {})[-1]
+        suffix = '_melt=twostate' if melt == 'twostate' else ''
+        assert key.partition('_gen=')[0].endswith(f'_brg={brg}{suffix}')
 
 
 @pytest.mark.parametrize('shared', [False, True])

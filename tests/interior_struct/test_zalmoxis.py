@@ -4800,17 +4800,6 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
     assert p2.parent.name == 'paleos_mgsio3'
 
 
-@pytest.fixture(autouse=True)
-def _keep_table_options():
-    """Set the table options of the process back: Proteus.start chooses them for its run."""
-    from proteus.interior_struct.table_options import OPTIONS, selected_value, use_value
-
-    before = {option: selected_value(option) for option in OPTIONS}
-    yield
-    for option, value in before.items():
-        use_value(option, value)
-
-
 _UNIFIED = object()
 
 
