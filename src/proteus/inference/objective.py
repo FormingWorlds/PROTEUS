@@ -15,7 +15,6 @@ from proteus.inference.failures import (
     CATEGORY_EXCLUDED,
     CATEGORY_FAILURE,
     CHILD_CONSOLE_SUFFIX,
-    STATUS_MISSING,
     ProteusRunFailure,
     find_run_logfile,
     record_failure,
@@ -441,12 +440,12 @@ def run_proteus(
 def unscored_status(status: int, failure_codes) -> str | None:
     """Why a run that ended on `status` gets no fit quality, or None for a run to score.
 
-    CATEGORY_FAILURE for an error of `status_category` (e.g. 25 when stopped via the keepalive
-    file, 30 for a grid case killed for memory), a run without a final status (0, 1), or no
-    readable status;
-    CATEGORY_EXCLUDED for a normal completion in `failure_codes` or ALWAYS_EXCLUDED_STATUSES.
+    CATEGORY_FAILURE for a status that `status_category` does not call completed: an error (e.g.
+    25 when stopped via the keepalive file, 30 for a grid case killed for memory), a run without
+    a final status (0, 1), no readable status, or an unknown code;
+    CATEGORY_EXCLUDED for a completion in `failure_codes` or ALWAYS_EXCLUDED_STATUSES.
     """
-    if status_category(status) in ('Error', 'Running') or status == STATUS_MISSING:
+    if status_category(status) != 'Completed':
         return CATEGORY_FAILURE
     if status in failure_codes or status in ALWAYS_EXCLUDED_STATUSES:
         return CATEGORY_EXCLUDED
