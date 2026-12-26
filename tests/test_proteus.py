@@ -4332,7 +4332,8 @@ def test_oxygen_of_the_input_is_compared_with_the_gas_that_the_row_keeps(tmp_pat
     all passes and starts, at 100 bar / 1.6, and not the flat 100 bar of the first solve."""
     rows, calls, _ = _shell_planet(tmp_path, start_loop=start_loop)
     ((checked,), *_) = _notes(calls, 'oxygen_checked_at')
-    assert checked == rows['P_surf'][0] == pytest.approx(100.0 / 1.6, rel=5e-3)
+    assert checked == rows['P_surf'][0]
+    assert checked == pytest.approx(100.0 / 1.6, rel=5e-3)
 
 
 def test_each_column_of_a_row_reads_the_level_that_escape_asks_for(tmp_path):
@@ -4352,7 +4353,7 @@ def test_snapshot_holds_the_column_of_the_row_after_a_failed_pass(tmp_path):
         tmp_path, fails_at=12, factor=lambda p: 1.2 if p.loops['total'] == 5 else 1.6
     )
     assert len(columns) == 12
-    assert rows['T_surf'].iloc[-1] == 11.0
+    assert rows['T_surf'].iloc[-1] == 11
     assert rows['atm_mass_unsettled'].to_list() == [0.0] * 5 + [1.0]
     for surface, column in _notes(calls, 'written'):
         assert column == surface
@@ -4408,9 +4409,8 @@ def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
     """Column 3, in the second pass of row 0, fails: the row keeps the pressure and surface
     temperature of column 2, no snapshot is written for column 3, and row 1 finds the shell."""
     rows, calls, columns = _shell_planet(tmp_path, fails_at=3)
-    assert rows['atm_mass_passes'][0] == 1.0
-    assert rows['atm_mass_unsettled'][0] == 1.0
-    assert (rows['T_surf'][0], rows['P_surf'][0]) == (2.0, columns[1])
+    assert rows['atm_mass_passes'][0] == rows['atm_mass_unsettled'][0] == 1
+    assert (rows['T_surf'][0], rows['P_surf'][0]) == (2, columns[1])
     assert columns[1] == pytest.approx(100.0 * 1.6**-0.77)
     names = [c[0] for c in calls]
     assert (
@@ -4672,7 +4672,7 @@ def test_mass_factor_knows_the_init_stage_and_the_log_names_the_rule_once(tmp_pa
         patch.object(mass_factor, 'log_mass_rule') as rule,
     ):
         rows, _, _ = _shell_planet(tmp_path)
-    of_rows = [c.kwargs['initial'] for c in update.call_args_list if c.kwargs['weight'] == 1.0]
+    of_rows = [c.kwargs['initial'] for c in update.call_args_list if c.kwargs['weight'] == 1]
     assert of_rows == [True] * 4 + [False] * 2
     assert len(update.call_args_list) == 6 + rows['atm_mass_passes'].sum()
     rule.assert_called_once()

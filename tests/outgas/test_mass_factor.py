@@ -594,6 +594,8 @@ def test_row_makes_a_pass_above_0p4_percent(miss, passes, sign):
     planet = _Shell(1.9, 0.0, atm_mass_factor_used=1.9 * (1.0 + sign * miss))
     planet.settle()
     assert planet.passes == planet.row['atm_mass_passes'] == passes
+    left = planet.row['atm_mass_factor_used'] / 1.9 - 1.0
+    assert left == pytest.approx(sign * miss * (0.23 if passes else 1.0), rel=0.01)
 
 
 def test_lost_atmosphere_takes_the_factor_1():
@@ -602,5 +604,5 @@ def test_lost_atmosphere_takes_the_factor_1():
     row = _row(atm_mass_factor_used=1.35)
     row |= {'P_surf': 0.0, 'P_vol': 0.0, 'M_atm': 0.0}
     settle_mass_factor(_config(), row, lambda: False)
-    assert row['atm_mass_factor_used'] == 1.0
+    assert row['atm_mass_factor_used'] == 1
     assert row['atm_mass_passes'] == row['atm_mass_unsettled'] == 0.0
