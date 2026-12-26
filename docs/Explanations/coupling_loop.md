@@ -650,7 +650,8 @@ from outgassing, and the solidification test still uses the interior melt fracti
   and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$.
   The skin can change thickness with saturation or [convection](surface_layer.md).
   An unusable column still takes the recorded flux if the skin changes or a lid acts.
-  Its surface temperature can then disagree with that balance.
+  With convection a rejected column does so too, because the thickness follows the flux of
+  the row before. The surface temperature can then disagree with that balance.
 - After a resume, the record comes from the committed rows. A row written before the band
   check existed can hold a column at the fill value with `atm_converged` = +1. Its
   $F_\mathrm{olr}$ (the band count) is positive, so the resume cannot reject it, and the
