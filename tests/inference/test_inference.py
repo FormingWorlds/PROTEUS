@@ -678,13 +678,21 @@ _THREE_SIGMA = {'R_obs': 1.0e5, 'T_obs': 20.0, 'g_obs': 0.5}
             'core_frac',
             {'planet.mass_tot': 1, 'interior_struct.core_frac': 0.325},
         ),
+        ({}, 'observables', {'P_surf': 0.0}, 'P_surf', {'P_surf': 1.0}),
+        ({}, 'observables', {}, 'at least one', {'C/O_atm': 0.5}),
     ],
-    ids=['incomplete_sigma', 'indefinite_correlation', 'incomplete_truth'],
+    ids=[
+        'incomplete_sigma',
+        'indefinite_correlation',
+        'incomplete_truth',
+        'zero_target',
+        'no_observables',
+    ],
 )
 def test_run_inference_rejects_a_bad_table_before_emptying_output(
     monkeypatch, tmp_path, config, key, bad, match, good
 ):
-    """A bad ``[sigma]``, ``[correlation]`` or ``[truth]`` table is refused before
+    """A bad ``[sigma]``, ``[correlation]``, ``[truth]`` or ``[observables]`` table is refused before
     the output folder is emptied, so a typo does not cost the previous study's
     results. A valid table is stored back on the config as floats.
     """
@@ -1113,7 +1121,10 @@ def test_objective_label_names_the_objective_as_the_log_reports_it():
     """Relative without sigma, chi-squared with it and a correlation suffix; a robust loss
     replaces the whole label, correlation included."""
     base = {'loss': None, 'sigma': None, 'correlation': {}}
-    assert inference_mod.objective_label(base) == 'relative'
+    assert (
+        inference_mod.objective_label(base)
+        == 'relative, ln(sim/true) for logarithmic quantities'
+    )
     chi2 = base | {'sigma': {'R_obs': 1.0}, 'correlation': {'a': {'b': 0.5}}}
     assert inference_mod.objective_label(chi2) == 'chi-squared, correlated'
     shared = chi2 | {'correlate_ratios': True}

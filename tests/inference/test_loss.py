@@ -10,9 +10,11 @@ from __future__ import annotations
 import copy
 import math
 import pickle
+import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 torch = pytest.importorskip('torch')
@@ -20,7 +22,7 @@ pytest.importorskip('botorch')
 pytest.importorskip('gpytorch')
 pytest.importorskip('hypothesis')
 
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 import proteus.inference.loss as loss_mod  # noqa: E402
@@ -83,39 +85,26 @@ def test_eval_obj_mixes_log_and_linear_variables():
     sim = {'P_surf': 1e-6, 'R_obs': 2.0, 'C/O_atm': 0.25}
     tru = {'P_surf': 1e-5, 'R_obs': 1.0, 'C/O_atm': 0.5}
 
-    value = loss_mod.eval_obj(sim, tru)
+    chi2 = _chi2(sim, tru, None)
 
     # ln(0.1)^2 + 1^2 + ln(0.5)^2
-    assert _chi2(sim, tru, None) == pytest.approx(5.301898 + 1.0 + 0.480453, rel=1e-6)
+    assert chi2 == pytest.approx(5.301898 + 1.0 + 0.480453, rel=1e-6)
     # Wrong forms: the ratio of two log10 values (0.04 for the pressure), plain ratios (0.81)
-    assert abs(_chi2(sim, tru, None) - (0.04 + 1.0 + 0.25)) > 1.0
-    assert abs(_chi2(sim, tru, None) - (0.81 + 1.0 + 0.25)) > 1.0
-    assert value.shape == (1, 1)
+    assert abs(chi2 - (0.04 + 1.0 + 0.25)) > 1.0
+    assert abs(chi2 - (0.81 + 1.0 + 0.25)) > 1.0
+    assert loss_mod.eval_obj(sim, tru).shape == (1, 1)
     # An exact match gives -log10(1e-10) = 10
     assert loss_mod.eval_obj(sim, sim).item() == pytest.approx(10.0, rel=1e-6)
 
 
-def test_eval_obj_handles_zero_true_value():
-    """Zero-valued observables should use an EPS_CLIP offset denominator
-    to avoid division-by-zero.
-
-    Discrimination: a denominator of exactly 0.0 would produce +inf or NaN;
-    the EPS_CLIP offset must make the result finite.
-    """
-    sim = {'R_obs': 2.0}
-    tru = {'R_obs': 0.0}
-
-    value = loss_mod.eval_obj(sim, tru)
-
-    denom = 0.0 + loss_mod.EPS_CLIP
-    expected_sq = (1.0 - 2.0 / denom) ** 2
-    expected = -torch.log10(
-        torch.tensor([[expected_sq + loss_mod.EPS_CLIP]], dtype=torch.double)
-    )
-    assert value.item() == pytest.approx(expected.item())
-    # Without EPS_CLIP the result would be +inf or NaN; finite output
-    # is the key contract of the zero-denominator guard.
-    assert torch.isfinite(value).all()
+def test_eval_obj_divides_by_the_target_or_eps_clip_at_zero():
+    """A linear target gives (sim - true) / |true| however small it is. A target of 0, which
+    only a direct call can pass, is divided by EPS_CLIP and gives a finite score."""
+    for tru in (1e-12, -1e-12):
+        assert _chi2({'R_obs': 2.0 * tru}, {'R_obs': tru}, None) == pytest.approx(1.0, rel=1e-9)
+    # A denominator of 1e-10 would give 1e-4 for the targets above
+    assert _chi2({'R_obs': 1e-10}, {'R_obs': 0.0}, None) == pytest.approx(1.0, rel=1e-9)
+    assert loss_mod.eval_obj({'R_obs': 0.0}, {'R_obs': 0.0}).item() == pytest.approx(10.0)
 
 
 @pytest.mark.physics_invariant
@@ -616,9 +605,7 @@ def _ratio_of_logs(sim, tru):
 
 def _summed_square(sim, tru):
     """Sum of squared residuals of the score without sigma, one entry per row of `sim`."""
-    names = list(tru)
-    rows = np.atleast_2d(sim)
-    return np.array([_chi2(dict(zip(names, r, strict=True)), tru, None) for r in rows])
+    return np.array([_chi2(dict(zip(tru, row, strict=True)), tru, None) for row in sim])
 
 
 @pytest.mark.physics_invariant
@@ -626,27 +613,30 @@ def _summed_square(sim, tru):
 def test_two_targets_of_one_pressure_give_their_geometric_mean(validation_plot):
     """Least squares of ln(sim/true) gives the geometric mean of the targets (Tofallis 2015,
     J. Oper. Res. Soc. 66, 1352, section 3.1): 10 bar for 1 and 100 bar. The ratio of two
-    log10 values gives 1.0 bar and the plain ratio 1.01 bar."""
+    log10 values gives 1.0 bar, where its denominator is 0 but for the offset of 1e-10, and the
+    plain ratio 1.01 bar."""
     tru = {'P_surf': 1.0, 'P_surf_clim': 100.0}
     P = np.logspace(-0.5, 2.5, 3001)  # 0.001 dex
-    new = _summed_square(np.stack([P, P], axis=1), tru)
-    logs = sum(_ratio_of_logs(P, t) ** 2 for t in tru.values())
+    code = _summed_square(np.stack([P, P], axis=1), tru)
+    of_logs = sum(_ratio_of_logs(P, t) ** 2 for t in tru.values())
     plain = sum((1.0 - P / t) ** 2 for t in tru.values())
-    best = P[np.argmin(new)]
-    assert abs(math.log10(best) - 1.0) < 0.01
+    best = {
+        n: P[np.argmin(sq)] for n, sq in (('code', code), ('logs', of_logs), ('plain', plain))
+    }
+    assert best['code'] == pytest.approx(10.0, rel=0.01)
     # 2 ln(10)^2 is left at the best value: neither target is matched
-    assert new.min() == pytest.approx(2.0 * math.log(10.0) ** 2, rel=1e-6)
-    assert P[np.argmin(logs)] == pytest.approx(1.0, abs=0.01)
-    assert P[np.argmin(plain)] == pytest.approx(1.01, abs=0.01)
+    assert code.min() == pytest.approx(2.0 * math.log(10.0) ** 2, rel=1e-6)
+    assert best['logs'] == pytest.approx(1.0, abs=0.01)
+    assert best['plain'] == pytest.approx(1.01, abs=0.01)
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
-        ax.plot(P[::30], -np.log10(new[::30]), '-', label='ln(sim/true) (code)')
-        ax.plot([10.0], [-math.log10(new.min())], 'o', label='geometric mean')
+        ax.plot(P[::30], -np.log10(code[::30]), '-', label='ln(sim/true) (code)')
+        ax.plot([best['code']], [-math.log10(code.min())], 'o', label='geometric mean')
         ax.plot(P[::30], -np.log10(plain[::30]), ':', label='plain ratio')
-        ax.plot([1.0], [-math.log10(logs.min())], 's', label='best, ratio of logs')
+        ax.plot([best['logs']], [-math.log10(of_logs.min())], 's', label='best, ratio of logs')
         ax.set_xscale('log')
         ax.set_ylim(-3.0, 0.5)
         ax.set_xlabel('Simulated pressure [bar]')
@@ -703,9 +693,9 @@ def test_the_score_without_sigma_does_not_depend_on_the_unit():
         {'P_surf': 1.2, 'atm_kg_per_mol': 0.02},
     )
     unit = {'P_surf': 1e5, 'atm_kg_per_mol': 1e3}
-    pa = _chi2(*({k: v * unit[k] for k, v in d.items()} for d in (sim, tru)), None)
-    assert pa == pytest.approx(_chi2(sim, tru, None), rel=1e-12)
-    assert pa == pytest.approx(math.log(1.2 / 1.013) ** 2 + math.log(20 / 29) ** 2, rel=1e-8)
+    chi2 = _chi2(*({k: v * unit[k] for k, v in d.items()} for d in (sim, tru)), None)
+    assert chi2 == pytest.approx(_chi2(sim, tru, None), rel=1e-12)
+    assert chi2 == pytest.approx(math.log(1.2 / 1.013) ** 2 + math.log(20 / 29) ** 2, rel=1e-8)
     logs = [_ratio_of_logs(1.2 * u, 1.013 * u) ** 2 for u in (1.0, 1e5)]
     assert logs[0] / logs[1] > 1e5
 
@@ -731,17 +721,18 @@ def test_the_score_without_sigma_is_the_chi_squared_with_the_target_as_sigma():
 def test_the_published_runs_scored_again(validation_plot):
     """The 309 runs of Nicholls et al. (2026, arXiv:2607.25845; Zenodo 10.5281/zenodo.24947951)
     under the score without sigma. The stored J follows from their Eq. 1, so the data are read
-    correctly. Two studies keep their best run; the super-Earth study, whose published best run
-    has a C/O 97 % too low, gets another one."""
-    with open(PUBLISHED) as f:
-        lines = [x.strip().split(',') for x in f if not x.startswith('#')]
-    names = lines[0][3:]
+    correctly. The best runs with ln(sim/true) are a regression check: two studies keep their
+    best run and the super-Earth study gets another one."""
+    data = pd.read_csv(PUBLISHED, comment='#', float_precision='round_trip')
+    names = list(data.columns[3:])
     ranks, top = {}, {}
     for study in ('sub-neptune', 'super-earth', 'terrestrial'):
-        rows = [r for r in lines if r[0] == study]
-        tru = dict(zip(names, map(float, rows[0][3:]), strict=True))
-        runs, stored = [r[1] for r in rows[1:]], np.array([float(r[2]) for r in rows[1:]])
-        sim = np.array([[float(x) for x in r[3:]] for r in rows[1:]])
+        rows = data[data['study'] == study]
+        tru, rows = (
+            rows.iloc[0][names].to_dict(),
+            rows.iloc[1:],
+        )  # the first row has the targets
+        runs, stored, sim = (rows[c].to_numpy() for c in ('run', 'J', names))
         assert len(runs) == 103
         sq = sum(
             _ratio_of_logs(np.maximum(s, 1e-20), t) ** 2
@@ -780,7 +771,7 @@ def test_the_published_runs_scored_again(validation_plot):
 
 
 @pytest.mark.physics_invariant
-def test_a_lost_atmosphere_scores_below_any_atmosphere_and_above_a_failed_run():
+def test_a_lost_atmosphere_scores_below_a_thin_one_and_above_a_failed_run():
     """Zero pressure, molecular weight and element ratio (a planet without atmosphere) give a
     finite score, below that of a run 1000 times off in each and above BAD_OBJ_VALUE; the
     observable GPs take the zeros at LOG_FLOOR_DEX below the target. A missing value (NaN)
@@ -804,25 +795,35 @@ def test_a_lost_atmosphere_scores_below_any_atmosphere_and_above_a_failed_run():
 
 @pytest.mark.parametrize('name', ['P_surf', 'H2O_vmr', 'atm_kg_per_mol', 'C/O_atm', 'R_obs'])
 def test_targets_without_sigma_must_allow_a_relative_difference(name):
-    """Without [sigma], a target of 0 is refused, and so is a negative one of an observable
-    compared in log10; a negative linear target is kept. The message names the observable."""
+    """Without [sigma], a target of 0 is refused, and so is one below LOG_CLIP of an observable
+    compared in log10, negative ones included; a negative or tiny linear target is kept. The
+    message names the observable."""
     log_space = name != 'R_obs'
     with pytest.raises(ValueError, match=f"'{name}'.*(positive|\\[sigma\\])"):
         loss_mod.validate_sigma({name: 0.0}, None)
     if log_space:
-        with pytest.raises(ValueError, match=f"'{name}'.*positive"):
-            loss_mod.validate_sigma({name: -2.0}, None)
+        for bad in (-2.0, 1e-25):
+            with pytest.raises(ValueError, match=f"'{name}'.*positive"):
+                loss_mod.validate_sigma({name: bad}, None)
     else:
         assert loss_mod.validate_sigma({name: -2.0}, None) is None
+        assert loss_mod.validate_sigma({name: 1e-25}, None) is None
     assert loss_mod.validate_sigma({name: 0.5}, None) is None
 
 
 @pytest.mark.parametrize('sigma', [None, {'P_surf': 0.1}], ids=['relative', 'chi2'])
-@pytest.mark.parametrize('bad', [True, 'x', None, [1.0], float('nan'), float('inf')], ids=str)
+@pytest.mark.parametrize(
+    'bad',
+    [True, 'x', None, [1.0], float('nan'), float('inf'), 10**400],
+    ids=['true', 'text', 'none', 'list', 'nan', 'inf', 'huge_integer'],
+)
 def test_a_target_must_be_a_finite_number(bad, sigma):
-    """A TOML true, a string, a list, NaN or inf as a target stops the study at start."""
+    """A TOML true, a string, a list, NaN, inf or an integer above the largest float as a target
+    stops the study at start, and so does an empty table."""
     with pytest.raises(ValueError, match="of 'P_surf' must be a finite number"):
         loss_mod.validate_sigma({'P_surf': bad}, sigma)
+    with pytest.raises(ValueError, match='at least one observable'):
+        loss_mod.validate_sigma({}, sigma)
     # An integer from TOML is a number
     assert not loss_mod.validate_sigma({'P_surf': 1}, None)
 
@@ -850,6 +851,9 @@ def test_the_log_ratio_is_symmetric_and_free_of_the_unit(sim, tru, scale):
     target=st.one_of(st.floats(), st.booleans(), st.integers(), st.none(), st.text(max_size=3)),
     sim=st.floats(0.0, 1e12),
 )
+@example(name='P_surf', target=sys.float_info.max, sim=0.0)
+@example(name='P_surf', target=sys.float_info.max, sim=sys.float_info.max)
+@example(name='T_obs', target=10**400, sim=1.0)
 def test_every_target_is_refused_or_gives_a_finite_score(name, target, sim):
     """Over all types and values of a target, the study is refused at start or every simulated
     value from 0 up gives a finite score."""
