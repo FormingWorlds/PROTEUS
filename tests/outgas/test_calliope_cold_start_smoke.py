@@ -208,11 +208,11 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     row = _surface_pressure_hf_row()
     before = row.copy()
     limits = _trace_o_budget_limits(monkeypatch)
-    with pytest.raises(RuntimeError, match='authoritative-O mode') as error:
+    with pytest.raises(RuntimeError, match=r'\bguess limits 3 and 30\b') as error:
         calc_surface_pressures({'output': str(tmp_path)}, cfg, row)
     assert limits == [3, 30]
+    assert 'authoritative-O mode' in str(error.value)
     assert 'Final attempt:' in str(error.value)
-    assert 'guess limits 3 and 30' in str(error.value)
     assert row == before
 
 
