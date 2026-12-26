@@ -33,7 +33,7 @@ def config_of(planet: dict, law: str = 'sulfide_nitride', trap_mode: str = 'none
     outgas.trap_mode, outgas.calliope.melt_oxygen = trap_mode, law
     # CALLIOPE narrows the offset to 1e-8 dex, which closes O to 1e-8 and not to 1e-9
     outgas.solver_rtol, outgas.solver_atol = 1e-8, 1e-10
-    outgas.calliope.solubility = True
+    outgas.calliope.solubility, outgas.calliope.nguess = True, 20
     config.planet.fO2_source = 'from_O_budget'
     elements.O_mode, elements.O_seed_at, elements.O_seed_T = 'ic_chemistry', 'reference', 2173.0
     config.planet.volatile_mode, elements.use_metallicity = 'elements', False
