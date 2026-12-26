@@ -1361,11 +1361,26 @@ def test_spada_zephyrus_requires_mors_spada():
     assert spada_zephyrus(inst, None, None) is None
 
 
+def test_spada_zephyrus_only_warns_under_the_dispatcher(caplog):
+    """Boil-off and Jeans escape can proceed without stellar XUV flux."""
+    from proteus.config._escape import Escape, Zephyrus
+
+    inst = SimpleNamespace(escape=Escape(), star=SimpleNamespace(module='dummy'))
+    with caplog.at_level('WARNING'):
+        assert spada_zephyrus(inst, None, None) is None
+    assert len(caplog.records) == 1
+    assert 'F_xuv is 0' in caplog.messages[0]
+    assert 'no XUV-driven loss' in caplog.messages[0]
+    inst.escape = Escape(zephyrus=Zephyrus(scheme='el'))
+    with pytest.raises(ValueError, match='XUV'):
+        spada_zephyrus(inst, None, None)
+
+
 @pytest.mark.parametrize(
     'star_module, tracks', [('dummy', 'spada'), ('mors', 'baraffe'), (None, 'spada')]
 )
 @pytest.mark.parametrize(
-    'module, scheme', [('zephyrus', 'el'), ('zephyrus', 'dispatcher'), ('boreas', 'el')]
+    'module, scheme', [('zephyrus', 'el'), ('boreas', 'dispatcher'), ('boreas', 'el')]
 )
 def test_escape_requires_a_stellar_xuv_source(star_module, tracks, module, scheme):
     """Reject missing XUV before the optional escape package check."""
@@ -1396,21 +1411,24 @@ def test_spada_supplies_xuv_even_during_zero_bolometric_scaling(module):
     assert spada_zephyrus(cfg, None, None) is None
 
 
-def test_xuv_requirement_is_independent_of_bolometric_scaling():
+def test_xuv_requirement_is_independent_of_bolometric_scaling(caplog):
     """Only the chosen stellar source determines whether XUV data are available."""
+    from proteus.config._escape import Escape, Zephyrus
     from proteus.config._star import Mors, Star, StarDummy
 
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
+    caplog.set_level('WARNING')
 
     @hypothesis.settings(derandomize=True, deadline=None)
     @hypothesis.given(
         st.sampled_from([None, 'dummy', 'zephyrus', 'boreas']),
+        st.sampled_from(['el', 'dispatcher']),
         st.sampled_from([None, 'dummy', 'mors']),
         st.sampled_from(['baraffe', 'spada']),
         st.floats(min_value=0, allow_infinity=False),
     )
-    def check(escape, source, tracks, scale):
+    def check(escape, scheme, source, tracks, scale):
         """Check the selected tracks even when the flux scale changes."""
         star = Star(
             module=source,
@@ -1420,9 +1438,15 @@ def test_xuv_requirement_is_independent_of_bolometric_scaling():
             bol_scale_start=0.1,
             bol_scale_duration=0.1,
         )
-        cfg = SimpleNamespace(escape=SimpleNamespace(module=escape), star=star)
+        settings = Escape(module=escape, zephyrus=Zephyrus(scheme=scheme))
+        caplog.clear()
+        cfg = SimpleNamespace(escape=settings, star=star)
         if escape in (None, 'dummy') or (source, tracks) == ('mors', 'spada'):
             assert spada_zephyrus(cfg, None, None) is None
+            assert not caplog.records
+        elif escape == 'zephyrus' and scheme == 'dispatcher':
+            assert spada_zephyrus(cfg, None, None) is None
+            assert len(caplog.records) == 1
         else:
             with pytest.raises(ValueError, match='XUV'):
                 spada_zephyrus(cfg, None, None)
@@ -4017,6 +4041,34 @@ def test_an_interrupted_write_leaves_the_previous_file_whole(tmp_path):
         cfg.write(str(out))
     assert out.read_bytes() == before
     assert [f.name for f in tmp_path.iterdir()] == ['init_coupler.toml']
+
+
+@pytest.mark.parametrize(
+    'module, source',
+    [
+        ('dummy', 'star.module = "dummy"'),
+        (None, 'star.module = "none"'),
+        ('mors', 'star.mors.tracks = "baraffe"'),
+    ],
+)
+def test_default_config_with_a_dummy_star_loads_and_warns(caplog, module, source):
+    """The default dispatcher warns once for each star without XUV data."""
+    from proteus.config._escape import Escape, Zephyrus
+    from proteus.config._star import Mors, Star, StarDummy
+
+    star = Star(
+        module=module, mors=Mors(tracks='baraffe'), dummy=StarDummy(calculate_radius=True)
+    )
+    with caplog.at_level('WARNING'):
+        cfg = Config(star=star)
+    assert cfg.escape.uses_dispatcher
+    warnings = [r for r in caplog.records if r.levelname == 'WARNING' and 'F_xuv' in r.message]
+    assert len(warnings) == 1
+    assert source in warnings[0].message
+    assert 'F_xuv is 0' in warnings[0].message
+    assert 'no XUV-driven loss' in warnings[0].message
+    with pytest.raises(ValueError, match='XUV'):
+        Config(star=star, escape=Escape(zephyrus=Zephyrus(scheme='el')))
 
 
 @pytest.mark.parametrize('module', ['none', 'dummy'])
