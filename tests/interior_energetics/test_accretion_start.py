@@ -20,8 +20,6 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.interior_energetics import accretion_start
@@ -208,48 +206,53 @@ def test_the_start_holds_the_heat_that_the_planet_keeps(world):
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=60, deadline=None)
-@given(
-    mass=st.floats(0.05, 10.0),
-    T_eqm=st.floats(3.0, 2500.0),
-    f_a=st.floats(0.0, 0.2),
-    f_d=st.floats(0.0, 1.0),
-)
-@example(mass=1.0, T_eqm=280.0, f_a=0.0, f_d=0.0)
-@example(mass=10.0, T_eqm=2500.0, f_a=0.2, f_d=1.0)
-def test_each_start_closes_the_heat_or_names_the_end_of_the_tables(
-    tables, config_file, mass, T_eqm, f_a, f_d
-):
+def test_each_start_closes_the_heat_or_names_the_end_of_the_tables(tables, config_file):
     """Over all masses, orbits and shares: the heat closes and no start is colder than star light,
     or the run stops because the tables end. A start below 100 K counts as 100 K."""
-    config = copy.deepcopy(config_file)
-    config.planet.mass_tot, config.planet.f_accretion, config.planet.f_differentiation = (
-        mass,
-        f_a,
-        f_d,
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=60, deadline=None)
+    @given(
+        mass=st.floats(0.05, 10.0),
+        T_eqm=st.floats(3.0, 2500.0),
+        f_a=st.floats(0.0, 0.2),
+        f_d=st.floats(0.0, 1.0),
     )
-    row = dict(ZeroHelpfileRow(), T_eqm=T_eqm)
-    kept, T_low = _kept(mass * M_earth, f_a, f_d), max(T_eqm, 100.0)
-    room = _enthalpy(300 * np.exp(S_END / 1500)) - _enthalpy(T_low)
-    iron, solid, liquid = tables
-    with (
-        patch.object(zmod, 'load_zalmoxis_material_dictionaries') as registry,
-        patch.object(zmod, 'resolve_2phase_mgsio3_paths', return_value=(solid, liquid)),
-    ):
-        registry.return_value = {'PALEOS:iron': {'eos_file': iron}}
-        if kept > room * (1 + 1e-3):
-            with pytest.raises(
-                InitialConditionError, match='above the end of the tables at 4933 K'
-            ):
+    @example(mass=1.0, T_eqm=280.0, f_a=0.0, f_d=0.0)
+    @example(mass=10.0, T_eqm=2500.0, f_a=0.2, f_d=1.0)
+    def check(mass, T_eqm, f_a, f_d):
+        config = copy.deepcopy(config_file)
+        config.planet.mass_tot, config.planet.f_accretion, config.planet.f_differentiation = (
+            mass,
+            f_a,
+            f_d,
+        )
+        row = dict(ZeroHelpfileRow(), T_eqm=T_eqm)
+        kept, T_low = _kept(mass * M_earth, f_a, f_d), max(T_eqm, 100.0)
+        room = _enthalpy(300 * np.exp(S_END / 1500)) - _enthalpy(T_low)
+        iron, solid, liquid = tables
+        with (
+            patch.object(zmod, 'load_zalmoxis_material_dictionaries') as registry,
+            patch.object(zmod, 'resolve_2phase_mgsio3_paths', return_value=(solid, liquid)),
+        ):
+            registry.return_value = {'PALEOS:iron': {'eos_file': iron}}
+            if kept > room * (1 + 1e-3):
+                with pytest.raises(
+                    InitialConditionError, match='above the end of the tables at 4933 K'
+                ):
+                    accretion_start.set_start_temperature(config, row, ToyEOS())
+                assert row['T_surface_initial'] == 0.0
+            elif kept < room * (1 - 1e-3):
                 accretion_start.set_start_temperature(config, row, ToyEOS())
-            assert row['T_surface_initial'] == 0.0
-        elif kept < room * (1 - 1e-3):
-            accretion_start.set_start_temperature(config, row, ToyEOS())
-            T_surf = row['T_surface_initial']
-            assert _enthalpy(T_surf) - _enthalpy(T_low) == pytest.approx(
-                kept, rel=2e-4, abs=20.0
-            )
-            assert T_surf >= T_low * (1 - 1e-12) and row['DeltaT_accretion'] >= 0.0
+                T_surf = row['T_surface_initial']
+                assert _enthalpy(T_surf) - _enthalpy(T_low) == pytest.approx(
+                    kept, rel=2e-4, abs=20.0
+                )
+                assert T_surf >= T_low * (1 - 1e-12) and row['DeltaT_accretion'] >= 0.0
+
+    check()
 
 
 @pytest.mark.physics_invariant
@@ -353,7 +356,8 @@ def test_a_start_that_does_not_converge_stops_the_run(world):
 def test_a_start_that_breaks_an_invariant_stops_the_run(
     world, monkeypatch, edit, error, message
 ):
-    """Each invariant alone: heat (0.5 J/kg/K is 3.5e-4 of it), mass, pressure and entropy range."""
+    """Each invariant alone: heat (0.5 J/kg/K is 3.5e-4 of it), mass, pressure and entropy range.
+    The check changes no value of the row."""
     row = _start(world)
     S = accretion_start.start_entropy(row, world.eos)
     P = np.array([row['P_cmb'], 1e5])
@@ -361,10 +365,12 @@ def test_a_start_that_breaks_an_invariant_stops_the_run(
     row['M_int'] *= 1.0 + edit.get('M_int', 0.0)
     if 'S_END' in edit:
         monkeypatch.setitem(globals(), 'S_END', edit['S_END'])
+    S += edit.get('entropy', 0.0)
+    P[0] = edit.get('P', P[0])
+    before = dict(row)
     with pytest.raises(error, match=message):
-        S += edit.get('entropy', 0.0)
-        P[0] = edit.get('P', P[0])
         accretion_start.check_start(world.config, row, world.eos, S, P)
+    assert row == before
 
 
 @pytest.mark.physics_invariant
