@@ -4366,7 +4366,7 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = SimpleNamespace(
+        mock_interior_t.side_effect = lambda *_args, **_kwargs: SimpleNamespace(
             dt=100.0,
             ic=1,
             aragog_solver=None,
@@ -4486,7 +4486,7 @@ _SETUP_CALLS = """
     CleanDir CleanDir CleanDir CleanDir CleanDir UpdateStatusfile print_header
     print_system_configuration print_module_configuration validate_module_versions
     print_termination_criteria warn_tidal_rheology warn_continuum_off warn_janus_bands
-    CreateLockFile download_sufficient_data require_paleos_tables update_stellar_mass
+    log_mass_rule CreateLockFile download_sufficient_data require_paleos_tables update_stellar_mass
     solve_structure init_star init_orbit init_accretion restore_accretion_state UpdateStatusfile
 """.split()
 _END_CALLS = """
@@ -4511,17 +4511,20 @@ def _expected_pass(struct, n, last):
         'update_stellar_quantities scale_spectrum_to_toa write_spectrum' if first else '',
         '_run_escape_step',
         'run_escape' if n >= 7 else '',
+        'update_mass_factor',
         'calc_target_elemental_inventories'
         if init
         else '_check_crystallization check_desiccation',
-        'run_outgassing_and_vapourisation check_ic_oxygen_budget',
+        'run_outgassing_and_vapourisation',
         'equilibrate_dummy_structure rescale_mantle_split refresh_mass_dependent_orbit'
         if dummy_init
         else '',
         'update_planet_mass',
         'check_planet_mass' if dummy_init else '',
         'assert_mass_conservation assert_surface_pressure_consistency warn_dry_gravity',
-        'update_surface_skin run_atmosphere _check_atmosphere_deadlock',
+        'update_surface_skin run_atmosphere',
+        'write_atmosphere_snapshot' if snapshot else '',
+        '_check_atmosphere_deadlock check_ic_oxygen_budget',
         '_end_init_stage_if_due assert_gravity_follows_mass',
         'CreateHelpfileFromDict' if first else 'ExtendHelpfile',
         'check_fo2_warnings warn_h2_miscible',
@@ -4555,6 +4558,8 @@ _FRESH_TARGETS = _COMMON_TARGETS + [
     'proteus.interior_energetics.wrapper.update_structure_from_interior',
     'proteus.outgas.fo2_warnings.check_fo2_warnings',
     'proteus.outgas.fo2_warnings.summarise_trace_oxygen',
+    'proteus.outgas.mass_factor.log_mass_rule',
+    'proteus.outgas.mass_factor.update_mass_factor',
     'proteus.outgas.trapping.run_trapping',
     'proteus.outgas.wrapper.desiccated_after_trapping',
     'proteus.proteus.Proteus._advance_to_step_end',
@@ -4591,6 +4596,787 @@ def _recording_patches(targets):
         manager.attach_mock(mock, target.rsplit('.', 1)[1])
         patches.append(patch(target, mock))
     return manager, patches
+
+
+def _shell_planet(
+    tmp_path,
+    *,
+    crystallized=False,
+    fails_at=None,
+    factor=1.6,
+    flux=None,
+    melt=None,
+    seal=False,
+    start_loop=False,
+    write_fails=False,
+    write_mod=1,
+):
+    """Drive the main loop over 6 passes with a column of the mass factor ``factor``.
+
+    The gas is a stand-in that holds a fixed mass under ``gravity / factor``. Returns the
+    committed rows, the recorded calls and the pressure [bar] of each column. ``factor`` can
+    be a function of the planet. ``fails_at`` numbers a column that fails. ``start_loop`` gives
+    the planet a Zalmoxis structure with a start loop, a stand-in that solves the gas of the row.
+    ``seal`` gives it a crust that closes in the first row and stays closed. A column on disk is
+    the file ``data/column.txt`` with its number; with ``write_fails`` the write of a snapshot
+    leaves no new file, as a failed AGNI write does. ``flux`` gives the heat loss [W m-2] of a
+    column from its number; the surface layer then comes from convection. ``melt`` gives the melt
+    fraction [1] of a row from its number; the melt holds 1e21 kg of H2O after each solve.
+    """
+    import copy
+    from types import SimpleNamespace
+
+    from proteus.atmos_clim.surface_skin import update_surface_skin
+    from proteus.interior_struct.held_volatiles import booked_masses
+    from proteus.outgas.mass_factor import gas_gravity
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
+    p.config.outgas.module, p.config.atmos_clim.module = 'calliope', 'agni'
+    p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
+    p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
+    p.config.star.age_ini = 0.1  # Gyr
+    if flux:
+        atmos_clim = p.config.atmos_clim
+        atmos_clim.surface_d, atmos_clim.surface_k = 'convection', 2.0
+        atmos_clim.surface_convection_coefficient = 0.089
+        p.config.interior_energetics.melt_log10visc = -1.0
+    columns, on_disk = [], tmp_path / 'data' / 'column.txt'
+
+    def interior(_dirs, _config, _hf_all, hf_row, _interior_o, **_kwargs):
+        if p.loops['total'] or not columns:  # no step asks again at a second start
+            hf_row['p_xuv'] = 1.0e-3  # bar, the level that the escape step asks for
+        if melt:
+            hf_row['Phi_global'] = melt(p.loops['total'])
+            manager.held_after_step(booked_masses(hf_row)['PALEOS:H2O'][0])
+
+    def freeze():
+        p.crystallized = crystallized and not p.init_stage
+
+    def gas(_dirs, _config, hf_row, _first):
+        hf_row |= {'R_int': 1.0e6, 'gravity': 1.0, 'M_atm': 4.0e19 * np.pi}  # 100 bar if flat
+        hf_row['P_surf'] = 100.0 * gas_gravity(hf_row)
+        if melt:
+            hf_row |= {'M_mantle': 4.0e24, 'H2O_kg_liquid': 1.0e21}
+
+    def escape(_config, hf_row, _dt):
+        hf_row['M_atm'] *= 0.9
+        hf_row['P_surf'] *= 0.9
+
+    def seal_step(dirs, config, hf_row, _interior_o, was_sealed, **_kwargs):
+        gas(dirs, config, hf_row, True)
+        manager.lid_before(was_sealed)
+        return True
+
+    def start(dirs, config, hf_row, _output):
+        gas(dirs, config, hf_row, True)
+        manager.start_loop_at(hf_row['P_surf'], hf_row['Time'])  # the row itself changes later
+        manager.melt_before_start(hf_row.get('_Phi_global_prev'))
+        if melt:
+            hf_row['Phi_global'] = hf_row['Phi_global'] or 1.0  # the planet starts molten
+            manager.held_at_start(booked_masses(hf_row)['PALEOS:H2O'][0])
+
+    def column(atmos_o, *args, write_data):
+        columns.append(p.hf_row['P_surf'])
+        new_spectrum, rows_before = args[-3:-1]
+        manager.solved(new_spectrum, 0 if rows_before is None else len(rows_before))
+        if write_data:
+            on_disk.write_text(str(len(columns)))
+        manager.xuv_level(p.hf_row['p_xuv'])
+        atmos_o.converged = len(columns) != fails_at
+        # AGNI solves its struct in place
+        vars(atmos_o).setdefault('_atm', SimpleNamespace()).column = len(columns)
+        p.hf_row |= {'T_surf': float(len(columns)), 'p_xuv': 1.0}
+        if atmos_o.converged:
+            p.hf_row['atm_mass_factor'] = factor(p) if callable(factor) else factor
+        if flux:
+            manager.layer(p.hf_row['boundary_layer_thickness'])
+            p.hf_row['F_atm'] = flux(len(columns))
+            p.hf_row['atm_converged'] = 1.0 if atmos_o.converged else -1.0
+
+    def write(atmos_o, _config, _dirs, hf_row):
+        manager.written(hf_row['T_surf'], atmos_o._atm.column)
+        if not write_fails:
+            on_disk.write_text(str(atmos_o._atm.column))
+
+    names = [
+        'proteus.atmos_clim.surface_skin.update_surface_skin',
+        'proteus.atmos_clim.wrapper.write_atmosphere_snapshot',
+        'proteus.interior_energetics.wrapper.equilibrate_initial_state',
+        'proteus.interior_energetics.wrapper.run_interior',
+        'proteus.interior_energetics.wrapper.update_planet_mass',
+        'proteus.outgas.lid_seal.seal_enabled',
+        'proteus.outgas.wrapper.calc_target_elemental_inventories',
+        'proteus.outgas.wrapper.check_ic_oxygen_budget',
+        'proteus.outgas.wrapper.run_crystallized',
+        'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
+        'proteus.atmos_clim.run_atmosphere',
+        'proteus.proteus.Proteus._check_atmosphere_deadlock',
+        'proteus.proteus.Proteus._solve_structure_baseline_if_needed',
+        'proteus.utils.coupler.CreateHelpfileFromDict',
+        'proteus.utils.coupler.ExtendHelpfile',
+        'proteus.utils.coupler.assert_mass_conservation',
+    ]
+    manager, patches = _recording_patches(names)
+    manager.seal_enabled.return_value = seal
+    if flux:
+        manager.update_surface_skin.side_effect = update_surface_skin
+    manager.run_interior.side_effect = interior
+    manager.run_outgassing_and_vapourisation.side_effect = gas
+    manager.run_crystallized.side_effect = escape
+    manager.equilibrate_initial_state.side_effect = start
+    manager.run_atmosphere.side_effect = column
+    manager.check_ic_oxygen_budget.side_effect = lambda _config, hf_row: (
+        manager.oxygen_checked_at(hf_row['P_surf'])
+    )
+    manager.write_atmosphere_snapshot.side_effect = write
+    manager.CreateHelpfileFromDict.side_effect = CreateHelpfileFromDict
+    manager.ExtendHelpfile.side_effect = ExtendHelpfile
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.proteus.Proteus._check_crystallization', side_effect=freeze),
+        patch(
+            'proteus.atmos_clim.agni.keep_column',
+            lambda atmos_o: copy.deepcopy(vars(atmos_o)),
+        ),
+        patch(
+            'proteus.atmos_clim.agni.restore_column',
+            lambda atmos_o, kept: vars(atmos_o).update(kept),
+        ),
+        patch('proteus.outgas.fo2_warnings.check_fo2_warnings'),
+        patch('proteus.outgas.lid_seal.run_lid_seal_step', side_effect=seal_step),
+        patch('proteus.outgas.trapping.run_trapping'),
+        patch('proteus.outgas.wrapper.desiccated_after_trapping', return_value=False),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+        *patches,
+        stop_at_loop=6,
+    )
+    return p.hf_all, [c for c in manager.mock_calls if c[0] != 'seal_enabled'], columns
+
+
+def _notes(calls, name):
+    """Arguments of the calls ``name`` of :func:`_shell_planet`, in order."""
+    return [c.args for c in calls if c[0] == name]
+
+
+@pytest.mark.physics_invariant
+def test_second_start_gives_the_clocks_of_a_single_start(tmp_path):
+    """Row 0 of a heavier shell is solved twice. The structure of the second start is solved at
+    0 yr, where the core mass follows the new gas, and the star is as old as after 1 start:
+    0.1 Gyr plus the 100 yr of each of the 6 steps. The passes of both solves are counted."""
+    once, calls, _ = _shell_planet(tmp_path / 'once', factor=1.0, start_loop=True)
+    assert [t for _, t in _notes(calls, 'start_loop_at')] == [0.0]
+    twice, calls, _ = _shell_planet(tmp_path / 'twice', factor=1.6, start_loop=True)
+    assert [t for _, t in _notes(calls, 'start_loop_at')] == [0.0, 0.0]
+    for key in ('Time', 'age_star', 'star_spec_time', 'star_spec_age'):
+        assert twice[key].to_list() == once[key].to_list(), key
+    assert once['age_star'].to_list() == [1.0e8 + 100.0 * n for n in range(1, 7)]
+    assert twice['atm_mass_passes'].to_list() == [4.0] + [0.0] * 5
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('start_loop', [False, True], ids=['one-start', 'two-starts'])
+def test_oxygen_of_the_input_is_compared_with_the_gas_that_the_row_keeps(tmp_path, start_loop):
+    """The check of an oxygen budget counts once per run, so it must see the gas of row 0 after
+    all passes and starts, at 100 bar / 1.6, and not the flat 100 bar of the first solve."""
+    rows, calls, _ = _shell_planet(tmp_path, start_loop=start_loop)
+    ((checked,), *_) = _notes(calls, 'oxygen_checked_at')
+    assert checked == rows['P_surf'][0]
+    assert checked == pytest.approx(100.0 / 1.6, rel=5e-3)
+
+
+@pytest.mark.parametrize('start_loop', [False, True], ids=['one-start', 'two-starts'])
+def test_each_column_of_a_row_reads_the_level_that_escape_asks_for(tmp_path, start_loop):
+    """The column moves the XUV level of its row where that lies above the Hill radius. The next
+    column of the same row starts from the level of the escape step, not from the moved one, and
+    so does the first column of a second start. Only the first column of the run takes the new
+    spectrum of the star, and each column knows the rows before its own."""
+    _, calls, columns = _shell_planet(tmp_path, start_loop=start_loop)
+    assert len(columns) == 6 + 4 + start_loop
+    assert _notes(calls, 'xuv_level') == [(1.0e-3,)] * len(columns)
+    row_0 = [(True, 0)] + [(False, 0)] * (4 + start_loop)
+    assert _notes(calls, 'solved') == row_0 + [(False, rows) for rows in range(1, 6)]
+
+
+@pytest.mark.physics_invariant
+def test_second_start_takes_the_dissolved_masses_of_its_own_melt(tmp_path):
+    """The structure scales the dissolved masses of a row by the melt fraction before and after
+    its interior step. A start loop solves the gas itself and has no step before it: neither
+    start sees a melt fraction of an earlier step."""
+    _, calls, columns = _shell_planet(tmp_path, start_loop=True)
+    assert len(_notes(calls, 'start_loop_at')) == 2
+    assert _notes(calls, 'melt_before_start') == [(None,), (None,)]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('start_loop', [False, True], ids=['one-start', 'two-starts'])
+def test_failed_write_leaves_no_column_that_the_row_dropped(tmp_path, start_loop):
+    """Only row 0 of the 6 rows repeats its column. Each row and the end of the run write 1
+    column, the last one of the row. When the write fails there is no file, and not that of a
+    column at another pressure."""
+    rows, calls, columns = _shell_planet(tmp_path / 'good', start_loop=start_loop)
+    assert len(_notes(calls, 'write_atmosphere_snapshot')) == 6 + 1
+    assert (tmp_path / 'good/data/column.txt').read_text() == str(len(columns))
+    assert rows['atm_mass_passes'][0] == 4
+    _shell_planet(tmp_path / 'full', start_loop=start_loop, write_fails=True)
+    assert not (tmp_path / 'full/data/column.txt').exists()
+
+
+@pytest.mark.physics_invariant
+def test_snapshot_holds_the_column_of_the_row_after_a_failed_pass(tmp_path):
+    """The mass factor changes in the last row and column 12, in the first pass of that row,
+    fails. The row goes back to column 11, and so does the profile that the snapshot at the end
+    of the run and the next solve read."""
+    rows, calls, columns = _shell_planet(
+        tmp_path, fails_at=12, factor=lambda p: 1.2 if p.loops['total'] == 5 else 1.6
+    )
+    assert len(columns) == 12
+    assert rows['T_surf'].iloc[-1] == 11
+    assert rows['atm_mass_unsettled'].to_list() == [0.0] * 5 + [1.0]
+    for surface, column in _notes(calls, 'written'):
+        assert column == surface
+    assert _notes(calls, 'written')[-1] == (11.0, 11)
+
+
+@pytest.mark.physics_invariant
+def test_each_pass_of_a_row_sees_the_lid_before_that_row(tmp_path):
+    """The crust closes in row 0 and the mass factor changes in row 3. The passes of row 0 start
+    from the open crust and those of row 3 from the closed one: the crust closes once."""
+    rows, calls, _ = _shell_planet(
+        tmp_path, seal=True, factor=lambda p: 1.2 if p.loops['total'] >= 3 else 1.6
+    )
+    solves = [1 + int(n) for n in rows['atm_mass_passes']]
+    assert min(solves[0], solves[3]) > 1
+    seen = [closed for (closed,) in _notes(calls, 'lid_before')]
+    assert seen == [False] * solves[0] + [True] * sum(solves[1:])
+
+
+@pytest.mark.physics_invariant
+def test_row_between_two_snapshots_writes_no_column(tmp_path):
+    """Rows 0 and 5 write files. The mass factor changes in row 3, and the passes of this row
+    write no column either: no interior file belongs to it, so no run could resume there."""
+    rows, calls, _ = _shell_planet(
+        tmp_path, write_mod=5, factor=lambda p: 1.2 if p.loops['total'] >= 3 else 1.6
+    )
+    assert (rows['atm_mass_passes'] > 0).to_list() == [True, False, False, True, False, False]
+    written = [surface for surface, _ in _notes(calls, 'written')]
+    assert written == rows['T_surf'].iloc[[0, -1, -1]].to_list()  # and at the end of the run
+
+
+@pytest.mark.physics_invariant
+def test_first_row_repeats_gas_and_column_until_the_mass_fits(tmp_path):
+    """The pressure of row 0 starts at the flat 100 bar and ends within 0.5 % of 100 bar / 1.6.
+
+    A pass runs the targets, the gas, the planet mass, the checks, the skin and the column, in
+    this order. The snapshot is written once, after the last pass, and the oxygen of the input
+    is compared after it. The later rows need no pass."""
+    rows, calls, columns = _shell_planet(tmp_path)
+    assert columns[0] == pytest.approx(100.0)
+    assert rows['P_surf'][0] == pytest.approx(100.0 / 1.6, rel=5e-3)
+    passes = int(rows['atm_mass_passes'][0])
+    assert passes == 4  # ln(1.6) times 0.23**n is 0.6 % after 3 passes and 0.1 % after 4
+    assert rows['P_surf'][1:].to_numpy() == pytest.approx(100.0 / 1.6, rel=1e-12)
+    assert rows['atm_mass_passes'][1:].to_list() == [0.0] * 5
+    assert rows['T_surf'][0] == float(passes + 1)
+    first = """run_interior _solve_structure_baseline_if_needed
+        calc_target_elemental_inventories run_outgassing_and_vapourisation update_planet_mass
+        assert_mass_conservation update_surface_skin run_atmosphere""".split()
+    notes = {'xuv_level', 'solved', 'written', 'oxygen_checked_at'}
+    names = [c[0] for c in calls if c[0] not in notes]
+    end = names.index('_check_atmosphere_deadlock')
+    assert names[:end] == first + first[2:] * passes + ['write_atmosphere_snapshot']
+    assert names[end + 1] == 'check_ic_oxygen_budget'
+    assert names.count('write_atmosphere_snapshot') == 6 + 1  # each row and the end of the run
+    assert not any(c.kwargs['write_data'] for c in calls if c[0] == 'run_atmosphere')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor, starts', [(1.6, 2), (0.8, 2), (1.009, 1)])
+def test_start_structure_sees_the_pressure_of_the_shell(tmp_path, factor, starts):
+    """The start loop runs before any column exists, with the 100 bar of a flat layer. Once
+    row 0 has the factor, the loop runs again at 100 bar / factor, the interior starts anew and
+    row 0 is solved again, once. A change below the 1 % tolerance of the loop is no reason."""
+    rows, calls, _ = _shell_planet(tmp_path, factor=factor, start_loop=True)
+    loops = [pressure for pressure, _ in _notes(calls, 'start_loop_at')]
+    assert loops == pytest.approx([100.0, 100.0 / factor][:starts], rel=5e-3)
+    assert rows['P_surf'].to_numpy() == pytest.approx(100.0 / factor, rel=1.05e-2)
+    assert rows['Time'].to_list() == [0.0] * 3 + [100.0, 200.0, 300.0]
+    interiors = [c.args[4] for c in calls if c[0] == 'run_interior']
+    assert len(interiors) == 5 + starts
+    assert all(i is interiors[-1] and i.ic == 2 for i in interiors[starts - 1 :])
+    assert (interiors[0] is interiors[-1]) == (starts == 1)
+
+
+@pytest.mark.physics_invariant
+def test_every_column_of_a_row_has_the_layer_of_the_last_converged_heat_loss(tmp_path):
+    """Column n loses 1e5 / n W m-2. Row 2 rejects column 7, and rows 3 and 5 repeat their column
+    because the mass factor changes. Each column of a row lies on the layer of the last converged
+    column before that row: in row 3 that of column 6 and not of the rejected one, and never that
+    of the column before it in the same row. The layer goes with the flux to the power -1/4."""
+    from proteus.atmos_clim.surface_skin import convective_layer_thickness
+
+    rows, calls, columns = _shell_planet(
+        tmp_path,
+        fails_at=7,
+        factor=lambda p: [1.6, 1.6, 1.6, 1.2, 1.2, 1.6][p.loops['total']],
+        flux=lambda n: 1.0e5 / n,
+    )
+    assert rows['atm_converged'].to_list() == [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]
+    solves = [1 + int(n) for n in rows['atm_mass_passes']]
+    assert solves[0] == 5 and min(solves[3], solves[5]) >= 3
+    assert solves[1] == solves[2] == solves[4] == 1 and sum(solves) == len(columns)
+    last = np.cumsum(solves)  # number of the last column of each row
+    layer = [
+        convective_layer_thickness(1.0e5 / n, 0.1, 1.0, 2.0, 0.089)
+        for n in (last[0], last[1], last[1], last[3], last[4])  # rows 1 to 5
+    ]
+    seen = np.split(np.array([d for (d,) in _notes(calls, 'layer')]), last[:-1])
+    assert len(set(seen[0])) == 1  # row 0 has the flux of the start for all its columns
+    for of_row, d in zip(seen[1:], layer):
+        assert of_row == pytest.approx(d, rel=1e-12)
+    assert rows['boundary_layer_thickness'][1:].to_numpy() == pytest.approx(layer, rel=1e-12)
+    assert layer[4] / layer[3] - 1.0 > 0.01  # the row before has another layer
+
+
+@pytest.mark.physics_invariant
+def test_each_structure_holds_the_melt_volatiles_of_its_own_step(tmp_path):
+    """The structure of a start loop books the whole 1e21 kg of H2O in the melt, at the second
+    start too, although the interior of the first one froze half of the melt. In a later row melt
+    that froze in the step leaves its share, the ratio of the melt fractions after and before the
+    step. Once the volatile exchange has stopped, the melt keeps the whole mass."""
+    melt = [0.5, 0.4, 0.3, 0.2, 0.1, 0.05]
+    _, calls, _ = _shell_planet(
+        tmp_path, start_loop=True, crystallized=True, melt=lambda row: melt[row]
+    )
+    assert [m for (m,) in _notes(calls, 'held_at_start')] == [1.0e21, 1.0e21]
+    held = [m / 1.0e21 for (m,) in _notes(calls, 'held_after_step')]
+    # Rows 0 (both starts) to 3 exchange volatiles; row 3 ends the init stage and stops it
+    assert held[:5] == pytest.approx([0.5, 1.0, 0.8, 0.75, 2.0 / 3.0], rel=1e-12)
+    assert held[5] == pytest.approx(0.5, rel=1e-12)
+    assert held[6:] == pytest.approx([1.0], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
+    """Column 3, in the second pass of row 0, fails: the row keeps the pressure and surface
+    temperature of column 2, its snapshot is that of column 2, and row 1 finds the shell."""
+    rows, calls, columns = _shell_planet(tmp_path, fails_at=3)
+    assert rows['atm_mass_passes'][0] == rows['atm_mass_unsettled'][0] == 1
+    assert (rows['T_surf'][0], rows['P_surf'][0]) == (2, columns[1])
+    assert columns[1] == pytest.approx(100.0 * 1.6**-0.77)
+    names = [c[0] for c in calls]
+    assert (
+        names[: names.index('_check_atmosphere_deadlock')].count('write_atmosphere_snapshot')
+        == 1
+    )
+    assert rows['P_surf'][1] == pytest.approx(100.0 / 1.6, rel=1e-12)
+    assert rows['atm_mass_unsettled'][1:].to_list() == [0.0] * 5
+
+
+@pytest.mark.parametrize(
+    'state, solve',
+    [
+        ({}, 'gas'),
+        ({'init_stage': True}, 'gas'),
+        ({'desiccated': True, 'crystallized': True, 'lid_sealed': True}, 'no_gas'),
+        ({'crystallized': True}, 'frozen'),
+        ({'lid_sealed': True}, 'sealed'),
+        ({'lid_sealed': False}, 'sealed'),
+    ],
+    ids=['magma-ocean', 'init-stage', 'no-gas', 'frozen', 'sealed-lid', 'open-lid'],
+)
+def test_outgassing_of_a_row_takes_the_path_of_its_mantle(state, solve):
+    """The outgassing takes its share of the new mass factor, runs the solve that belongs to the
+    mantle, and closes the planet mass. Only the init stage sets the targets, and only later
+    rows look for a frozen or a dry planet. The seal step gives the state of the lid."""
+    from types import SimpleNamespace
+
+    from proteus.proteus import Proteus
+
+    calls = MagicMock()
+    calls.seed_due.return_value = due = object()
+    calls.sealed.return_value = lid = object()
+    calls.dry.return_value = False
+    calls.seal_enabled.return_value = 'lid_sealed' in state
+    flags = {'init_stage': False, 'desiccated': False, 'crystallized': False}
+    p = SimpleNamespace(
+        **(flags | {'lid_sealed': False} | state),
+        config=object(),
+        directories={},
+        hf_row={},
+        hf_all=object(),
+        interior_o=SimpleNamespace(dt=10.0),
+        _check_crystallization=calls.check_frozen,
+        _close_outgassing=calls.close,
+    )
+    init, was_sealed = p.init_stage, p.lid_sealed
+    with (
+        patch('proteus.outgas.mass_factor.update_mass_factor', calls.factor),
+        patch('proteus.outgas.fo2_start.seed_due', calls.seed_due),
+        patch('proteus.outgas.lid_seal.seal_enabled', calls.seal_enabled),
+        patch('proteus.outgas.lid_seal.run_lid_seal_step', calls.sealed),
+        patch('proteus.outgas.wrapper.calc_target_elemental_inventories', calls.targets),
+        patch('proteus.outgas.wrapper.check_desiccation', calls.dry),
+        patch('proteus.outgas.wrapper.run_crystallized', calls.frozen),
+        patch('proteus.outgas.wrapper.run_desiccated', calls.no_gas),
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', calls.gas),
+    ):
+        Proteus._run_outgassing(p, weight=0.5)
+    row, config = p.hf_row, p.config
+    expected = [call.factor(config, row, initial=init, weight=0.5), call.seed_due(config, row)]
+    if init:
+        expected += [call.targets({}, config, row)]
+    else:
+        expected += [call.check_frozen()] + [call.dry(config, row)] * (solve != 'no_gas')
+    expected += {
+        'gas': [call.gas({}, config, row, init)],
+        'no_gas': [call.no_gas({}, config, row, init)],
+        'frozen': [call.frozen(config, row, 10.0)],
+        'sealed': [
+            call.sealed(
+                {},
+                config,
+                row,
+                p.interior_o,
+                was_sealed,
+                hf_all=p.hf_all,
+                first_iter=init,
+                init_stage=init,
+                dt=10.0,
+            )
+        ],
+    }[solve] + [call.close(due)]
+    assert [c for c in calls.mock_calls if c[0] != 'seal_enabled'] == expected
+    assert row == {'desiccated': float(p.desiccated), 'outgas_called': 0.0}
+    assert p.lid_sealed is {'sealed': lid, 'no_gas': False}.get(solve, was_sealed)
+
+
+@pytest.mark.parametrize('converged', [True, False])
+def test_pass_starts_from_the_row_before_the_outgassing(converged):
+    """A pass keeps the factor and the surface temperature of the last column and takes all else
+    from the row and the lid before the outgassing. A column that does not converge leaves the
+    row, the lid and the records of the atmosphere as they were, without a new key."""
+    from types import SimpleNamespace
+
+    from proteus.outgas.mass_factor import PASS_WEIGHT
+    from proteus.proteus import Proteus
+
+    given = {'atm_mass_factor': 1.6, 'atm_mass_factor_used': 1.2, 'atm_extended': 0.0}
+    given |= {'T_surf': 1900.0}
+    start = {'P_surf': 400.0, 'p_xuv': 1.0e-3} | dict.fromkeys(given, 1.0)
+    row = {'P_surf': 300.0, 'p_xuv': 1.0, 'seal_t_close': 5.0} | given
+    seen = {}
+
+    def outgassing(weight):
+        seen.update(p.hf_row, sealed=p.lid_sealed, weight=weight)
+        # A dropped pass ends with another lid than the row
+        p.hf_row['P_surf'], p.lid_sealed = 250.0, converged
+
+    def column(update_stellar_spectrum):
+        assert not update_stellar_spectrum
+        p.hf_row['leak'], p.atmos_o.converged = 7.0, converged
+
+    p = SimpleNamespace(
+        hf_row=dict(row),
+        lid_sealed=True,
+        init_stage=True,
+        config=SimpleNamespace(interior_struct=SimpleNamespace(module='spider')),
+        atmos_o=SimpleNamespace(converged=True),
+        _run_outgassing=outgassing,
+        _solve_atmosphere=column,
+    )
+    same_row = p.hf_row
+    with (
+        patch('proteus.atmos_clim.agni.keep_column', lambda atmos_o: dict(vars(atmos_o))),
+        patch(
+            'proteus.atmos_clim.agni.restore_column', lambda atmos_o, k: vars(atmos_o).update(k)
+        ),
+    ):
+        assert Proteus._repeat_gas_and_column(p, start, False) is converged
+    assert seen == start | given | {'sealed': False, 'weight': PASS_WEIGHT}
+    assert p.hf_row is same_row
+    if converged:
+        assert p.hf_row == start | given | {'P_surf': 250.0, 'leak': 7.0}
+    else:
+        assert p.hf_row == row
+        assert p.atmos_o.converged
+    assert p.lid_sealed
+
+
+def _settled_outgassing(config, row, factor, *, given=1.0, **state):
+    """Run the outgassing of ``row`` and the passes for columns of the mass factor ``factor``.
+
+    The outgassing is that of the loop, up to the closing of the planet mass. ``given`` is the
+    factor of the row before, and ``state`` sets the mantle of the planet. Returns the row and
+    the number of its passes.
+    """
+    from types import SimpleNamespace
+
+    from proteus.outgas.mass_factor import settle_mass_factor
+    from proteus.proteus import Proteus
+
+    config.outgas.module, config.outgas.spherical_mass = 'calliope', True
+    config.atmos_clim = SimpleNamespace(module='agni')
+    config.planet = SimpleNamespace(fO2_source='user_constant')
+    columns = {'atm_mass_factor': given, 'atm_mass_factor_used': given, 'atm_extended': 0.0}
+    p = SimpleNamespace(
+        config=config,
+        hf_row=row | columns | {'atm_mass_passes': 0.0, 'T_surf': 1000.0},
+        hf_all=None,
+        directories={},
+        init_stage=False,
+        desiccated=False,
+        crystallized=False,
+        lid_sealed=False,
+        atmos_o=SimpleNamespace(converged=True),
+        _check_crystallization=lambda: None,
+        _close_outgassing=lambda _due: None,
+    )
+    vars(p).update(state)
+    p._run_outgassing = lambda **share: Proteus._run_outgassing(p, **share)
+    p._solve_atmosphere = lambda **_: p.hf_row.update(atm_mass_factor=factor)
+    before = dict(p.hf_row), p.lid_sealed
+    with (
+        patch('proteus.atmos_clim.agni.keep_column'),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+    ):
+        p._run_outgassing()
+        p._solve_atmosphere()
+        passes = settle_mass_factor(
+            config, p.hf_row, lambda: Proteus._repeat_gas_and_column(p, *before)
+        )
+    return p.hf_row, passes
+
+
+@pytest.mark.physics_invariant
+def test_leak_of_a_sealed_crust_enters_a_repeated_row_once():
+    """The gas under a closed crust leaks for 10,000 yr with a time constant of 10,000 yr, and
+    the new column needs 4 passes. The row then holds the masses and pressures of a row that
+    knew its factor from the start: it lost 1 leak, not 5. Every element keeps its mass."""
+
+    from tests.outgas import test_lid_seal as lid
+
+    row = lid._eq_row(lid.ATM, {'H2O': 6.0e21, 'CO2': 7.0e19})
+    row |= {'lid_weight': 1.0, 'lid_delta': 0.5, 'seal_path': 1.0}
+    interior = lid._interior([0.6, 0.2])
+    interior.dt = 1.0e4  # yr
+    state = {'lid_sealed': True, 'interior_o': interior}
+
+    def config():
+        return lid._config(solubility=True, tau_leak=1.0e4, delta_close=0.3)
+
+    held = {s: row[f'{s}_kg_sealed'] for s in ('H2O', 'CO2')}
+    repeated, passes = _settled_outgassing(config(), row, 1.6, **state)
+    used = repeated['atm_mass_factor_used']
+    assert (passes, used) == (4, pytest.approx(1.6, rel=5e-3))
+    single, none = _settled_outgassing(config(), row, used, given=used, **state)
+    assert none == 0
+    for key in (k for k in single if 'atm_mass' not in k):
+        assert repeated[key] == pytest.approx(single[key], rel=1e-12), key
+    for s, kg in held.items():
+        assert repeated[f'{s}_kg_sealed'] + repeated[f'{s}_kg_atm'] == pytest.approx(
+            kg + lid.ATM[s], rel=1e-12
+        )
+    # One time constant leaves more than 1/e of the gas, 5 leave less than 5 %
+    assert held['CO2'] / np.e < repeated['CO2_kg_sealed'] < 0.7 * held['CO2']
+
+
+@pytest.mark.physics_invariant
+def test_escape_from_a_frozen_mantle_enters_a_repeated_row_once():
+    """Water over a solid mantle loses a fifth of its hydrogen in this step, gas by gas, and the
+    new column needs 4 passes. The row loses this mass once: it ends with 4/5 of the water and
+    the oxygen of the rest as O2, and its totals still belong to its gases."""
+    from types import SimpleNamespace
+
+    from proteus.outgas.fractionated_debit import plan_frozen_debit
+    from proteus.utils.constants import element_list
+    from tests.outgas.test_fractionated_debit import _elements, _frozen_row
+
+    water = 1.0e19  # kg
+    row = _frozen_row({'H2O': water}) | {'R_int': 6.371e6, 'gravity': 9.81}
+    row['P_vol'] = row['P_surf'] = water * 9.81 / (4.0 * np.pi * 6.371e6**2) * 1.0e-5
+    target = {e: row[f'{e}_kg_total'] for e in element_list}
+    target['H'] *= 0.8
+    row |= {f'{e}_kg_total': kg for e, kg in plan_frozen_debit(row, target).items()}
+    config = SimpleNamespace(
+        outgas=SimpleNamespace(), escape=SimpleNamespace(effective_reservoir='pxuv')
+    )
+    state = {'crystallized': True, 'interior_o': SimpleNamespace(dt=1.0e6)}
+    repeated, passes = _settled_outgassing(config, row, 1.6, **state)
+    assert passes == 4
+    assert repeated['H2O_kg_atm'] == pytest.approx(0.8 * water, rel=1e-12)
+    assert repeated['O2_kg_atm'] == pytest.approx(
+        0.2 * _elements({'H2O': water})['O'], rel=1e-4
+    )
+    for e in ('H', 'O'):
+        assert repeated[f'{e}_kg_atm'] == pytest.approx(repeated[f'{e}_kg_total'], rel=1e-12)
+    flat = repeated['M_atm'] * 9.81 / (4.0 * np.pi * 6.371e6**2) * 1.0e-5
+    assert repeated['P_surf'] == pytest.approx(flat / 1.6, rel=5e-3)
+    assert '_esc_frozen_atm_kg' not in repeated
+
+
+@pytest.mark.parametrize('energetics, mesh', [('aragog', False), ('spider', True)])
+def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energetics, mesh):
+    """A pass of the init stage solves the dummy structure for its own gas and writes its files.
+    When its column fails, the files hold the radius of the row again, not of the pass."""
+    from types import SimpleNamespace
+
+    from proteus.interior_struct.dummy import solve_dummy_structure
+    from proteus.proteus import Proteus
+    from proteus.utils.constants import M_earth
+    from tests.interior_struct.test_dummy_mass_budget import _config
+
+    config = _config()
+    config.interior_energetics.module = energetics
+    (tmp_path / 'data').mkdir()
+    nodes = 20 if mesh else 0
+    p = SimpleNamespace(
+        hf_row={'atm_mass_factor': 1.6, 'atm_mass_factor_used': 1.2, 'atm_extended': 0.0},
+        lid_sealed=False,
+        init_stage=True,
+        config=config,
+        directories={'output': str(tmp_path)},
+        atmos_o=SimpleNamespace(converged=True),
+        _spider_mesh_nodes=lambda: nodes,
+    )
+    p.hf_row['T_surf'] = 3000.0
+    solve_dummy_structure(config, p.hf_row, str(tmp_path), nodes, mass=0.98 * M_earth)
+    files = {f.name: f.read_bytes() for f in (tmp_path / 'data').iterdir()}
+    assert ('spider_mesh.dat' in files) == mesh
+
+    def outgassing(weight):
+        solve_dummy_structure(config, p.hf_row, str(tmp_path), nodes, mass=0.99 * M_earth)
+
+    def column(**_kwargs):
+        now = {f.name: f.read_bytes() for f in (tmp_path / 'data').iterdir()}
+        assert now['zalmoxis_output.dat'] != files['zalmoxis_output.dat']
+        p.atmos_o.converged = False
+
+    p._run_outgassing, p._solve_atmosphere = outgassing, column
+    row = dict(p.hf_row)
+    with (
+        patch('proteus.atmos_clim.agni.keep_column'),
+        patch('proteus.atmos_clim.agni.restore_column'),
+    ):
+        assert not Proteus._repeat_gas_and_column(p, dict(row), False)
+    assert p.hf_row == row
+    assert {f.name: f.read_bytes() for f in (tmp_path / 'data').iterdir()} == files
+
+
+@pytest.mark.parametrize(
+    'total, struct, start_loop, factor, impacts, starts',
+    [
+        (0, 'zalmoxis', True, 1.6, 0.0, 1),
+        (0, 'zalmoxis', True, 0.8, 0.0, 1),
+        (0, 'zalmoxis', True, 1.009, 0.0, 0),
+        (4, 'zalmoxis', True, 1.6, 0.0, 0),
+        (0, 'zalmoxis', False, 1.6, 0.0, 0),
+        (0, 'dummy', True, 1.6, 0.0, 0),
+        (0, 'zalmoxis', True, 1.6, 1.0, 0),
+    ],
+    ids=[
+        'more-gas',
+        'less-gas',
+        'same-gas',
+        'resumed-run',
+        'no-start-loop',
+        'dummy-structure',
+        'impact-in-row-0',
+    ],
+)
+def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
+    total, struct, start_loop, factor, impacts, starts, caplog
+):
+    """Row 0 starts again on a new interior in its initial state, with the reference state of
+    the structure updates taken from the new start, and a second call does nothing. The clock
+    and the age of the star go back by the 1 yr of the first solve before the start loop, which
+    fits the core mass to the gas only at 0 yr. A giant impact in row 0 changed the planet and
+    cannot be applied again, so the run then keeps its start and says so."""
+    from types import SimpleNamespace
+
+    from proteus.proteus import Proteus
+
+    zalmoxis = SimpleNamespace(equilibrate_init=start_loop, equilibrate_tol=0.01)
+    p = SimpleNamespace(
+        loops={'total': total},
+        config=SimpleNamespace(
+            interior_struct=SimpleNamespace(module=struct, zalmoxis=zalmoxis)
+        ),
+        directories={'output': 'out'},
+        hf_row={
+            'atm_mass_factor_used': factor,
+            'T_magma': 3000.0,
+            'Phi_global': 1.0,
+            'Time': 1.0,
+            'age_star': 1.0e8 + 1.0,
+            'n_impacts_applied': impacts,
+            '_Phi_global_prev': 1.0,
+            'p_xuv': 1.0,  # moved by the first column
+            'R_xuv': 7.0e6,
+        },
+        interior_o=(old := SimpleNamespace(ic=2)),
+        _shell_start_checked=False,
+        _new_interior=lambda: SimpleNamespace(ic=0),
+    )
+    p._has_start_loop = lambda: Proteus._has_start_loop(p)
+    p._equilibrate_start = lambda: Proteus._equilibrate_start(p)
+
+    def new_start(_dirs, _config, hf_row, _output):
+        assert (hf_row['Time'], hf_row['age_star']) == (0.0, 1.0e8)
+        hf_row['T_magma'], hf_row['Phi_global'] = 3100.0, 0.9
+
+    with patch(
+        'proteus.interior_energetics.wrapper.equilibrate_initial_state', side_effect=new_start
+    ) as start:
+        asked = {'p_xuv': 1.0e-3, 'R_xuv': 0.0}
+        assert [Proteus._repeat_start(p, asked) for _ in range(2)] == [bool(starts), False]
+    assert start.call_count == starts
+    assert ('giant impact' in caplog.text) == bool(impacts)
+    refs = {k: v for k, v in p.hf_row.items() if k.startswith('struct_ref')}
+    assert p.hf_row['Time'] == (0.0 if starts else 1.0)
+    level = {key: p.hf_row[key] for key in asked}
+    assert level == (asked if starts else {'p_xuv': 1.0, 'R_xuv': 7.0e6})
+    if starts:
+        assert p.interior_o is not old and p.interior_o.ic == 1
+        assert refs == {'struct_ref_T_magma': 3100.0, 'struct_ref_Phi': 0.9}
+    else:
+        assert (p.interior_o, old.ic, refs) == (old, 2, {})
+
+
+def test_mass_factor_knows_the_init_stage_and_the_log_names_the_rule_once(tmp_path):
+    """Only the 4 rows of the init stage take their mass factor as initial ones, for which a new
+    factor seeds the oxygen again; the later rows keep the oxygen budget. The run logs once
+    which gas mass it uses."""
+    from proteus.outgas import mass_factor
+
+    with (
+        patch.object(
+            mass_factor, 'update_mass_factor', wraps=mass_factor.update_mass_factor
+        ) as update,
+        patch.object(mass_factor, 'log_mass_rule') as rule,
+    ):
+        rows, _, _ = _shell_planet(tmp_path)
+    of_rows = [c.kwargs['initial'] for c in update.call_args_list if c.kwargs['weight'] == 1]
+    assert of_rows == [True] * 4 + [False] * 2
+    assert len(update.call_args_list) == 6 + rows['atm_mass_passes'].sum()
+    rule.assert_called_once()
+
+
+@pytest.mark.physics_invariant
+def test_frozen_mantle_takes_its_step_once_per_row(tmp_path):
+    """With a frozen mantle the outgassing step takes a tenth of the gas away over the time
+    step. The factor falls when the mantle freezes, so that row makes passes: they must not
+    take the tenth again."""
+    rows, calls, _ = _shell_planet(
+        tmp_path, crystallized=True, factor=lambda p: 1.2 if p.crystallized else 1.6
+    )
+    assert rows['atm_mass_passes'][4] >= 2.0
+    left = rows['M_atm'][4:].to_numpy() / rows['M_atm'][3]
+    assert left == pytest.approx([0.9, 0.81], rel=1e-12)
+    assert rows['P_surf'][4:].to_numpy() == pytest.approx(left * 100.0 / 1.2, rel=5e-3)
+    names = [c[0] for c in calls]
+    after = names[names.index('run_crystallized') :]
+    assert 'run_outgassing_and_vapourisation' not in after
 
 
 @pytest.mark.parametrize('struct, last_pass', [('dummy', 7), ('zalmoxis', 8)])
@@ -4673,10 +5459,11 @@ def test_fresh_run_calls_every_stage_in_order(tmp_path, struct, last_pass):
     init = [True] * 4 + [False] * (last_pass - 4)
     snapshots = [n % 2 == 1 for n in range(1, last_pass + 1)]
     assert interior_ic == [1 if stage else 2 for stage in init]
-    for module in (manager.run_interior, manager.run_atmosphere):
-        assert [c.kwargs['write_data'] for c in module.call_args_list] == snapshots
+    assert [c.kwargs['write_data'] for c in manager.run_interior.call_args_list] == snapshots
+    assert not any(c.kwargs['write_data'] for c in manager.run_atmosphere.call_args_list)
     assert [c.args[1] for c in manager.apply_due_impacts.call_args_list] == snapshots
     assert [c.kwargs['init_stage'] for c in manager.run_trapping.call_args_list] == init
+    assert [c.kwargs['initial'] for c in manager.update_mass_factor.call_args_list] == init
     outgassing = manager.run_outgassing_and_vapourisation.call_args_list
     assert [c.args[3] for c in outgassing] == init
     for c in manager.run_atmosphere.call_args_list:
@@ -5436,6 +6223,7 @@ def test_init_timing_line_times_the_zalmoxis_equilibration(tmp_path, monkeypatch
     p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
     p.config.interior_struct.module = 'zalmoxis'
     p.config.interior_struct.zalmoxis.equilibrate_init = True
+    p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
     with (
         caplog.at_level(logging.INFO, logger='fwl.proteus.proteus'),
         patch(
@@ -8360,6 +9148,8 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
     p.config.interior_energetics.module = energetics
     p.config.interior_struct.module = struct
+    p.config.planet.fO2_source = 'from_O_budget'
+    p.config.planet.elements.O_mode = 'ic_chemistry'
     outgas, target, check = MagicMock(), MagicMock(), MagicMock()
     stages, trial, after, seeds = [], [], [], []
 
@@ -8405,6 +9195,46 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     assert stages == [(True, nodes, True)] * rows
     assert check.call_count == rows
     assert target.call_count >= 2 * rows
+
+
+def test_dummy_init_rows_seed_oxygen_anew_in_each_trial_after_a_new_mass_factor(tmp_path):
+    """A new gas mass factor clears the oxygen seed of an init row. The trial structures of
+    that row then each seed it anew, as on the first row, so the seed fits the last one."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    p.config.interior_struct.module = 'dummy'
+    p.config.planet.fO2_source = 'from_O_budget'
+    p.config.planet.elements.O_mode = 'ic_chemistry'
+    made, made_per_row = [], {}  # seeds made in the current row, and their count per row
+
+    def _factor(config, row, initial, weight):
+        made.clear()
+        if p.loops['total'] in (0, 2):
+            row['O_kg_seed'] = 0.0
+
+    def _solve(dirs, config, row, initial):  # makes a new seed when the row holds none
+        if not row.get('O_kg_seed'):
+            made.append(1.0e21 * (len(made) + 1))
+            row['O_kg_seed'] = made[-1]
+
+    def _trials(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
+        solve_inventory()
+        solve_inventory()
+        made_per_row[p.loops['total']] = len(made)
+        assert hf_row['O_kg_seed'] == (made[-1] if made else 3.0e21)  # of the last trial
+        return [0.0]
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.interior_struct.dummy.equilibrate_dummy_structure', side_effect=_trials),
+        patch('proteus.outgas.mass_factor.update_mass_factor', side_effect=_factor),
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', side_effect=_solve),
+        stop_at_loop=5,
+    )
+    assert p.loops['init_loops'] >= 3
+    # The first solve of the row and both trials
+    assert made_per_row == {
+        n: 3 if n in (0, 2) else 0 for n in range(p.loops['init_loops'] + 1)
+    }
 
 
 @pytest.mark.parametrize(

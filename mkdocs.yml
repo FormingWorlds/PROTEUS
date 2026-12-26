@@ -62,6 +62,7 @@ nav:
       - The core temperature of the structure solve: Tutorials/core_table.md
       - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
       - A young star and its planet: Tutorials/young_star.md
+      - Outgas a hydrogen-rich atmosphere: Tutorials/gas_mass.md
 
   - Explanations:
       - Scientific background:
@@ -70,6 +71,7 @@ nav:
           - Orbital dynamics and tides: Explanations/orbit.md
           - The light of the star: Explanations/star_light.md
           - Outgassing, rock vapour and volatile trapping: Explanations/outgas.md
+          - Gas mass of an extended atmosphere: Explanations/gas_mass.md
           - Volatiles held under a closed crust: Explanations/lid_seal.md
           - Mantle redox evolution: Explanations/redox.md
           - Start at a buffer offset and keep the oxygen: Explanations/fo2_start.md
@@ -95,6 +97,7 @@ nav:
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Reflected light of a young star (agni.py): Validation/atmos_clim/star_colour.md
           - Surface layer from convection (surface_skin.py): Validation/atmos_clim/surface_layer.md
+          - Gas mass of an extended atmosphere (gas_shell.py): Validation/atmos_clim/gas_shell.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
@@ -185,6 +188,7 @@ nav:
               - Shared code: Reference/api/escape_common.md
           - Surface layer: Reference/api/atmos_clim_surface_skin.md
           - Slope of the heat flux: Reference/api/atmos_clim_flux_slope.md
+          - Gas mass of the atmosphere shell: Reference/api/atmos_clim_gas_shell.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md
@@ -203,6 +207,7 @@ nav:
               - Layer trapping: Reference/api/outgas_layer_trapping.md
               - Lid seal: Reference/api/outgas_lid_seal.md
               - fO2 start mode: Reference/api/outgas_fo2_start.md
+              - Gas mass factor: Reference/api/outgas_mass_factor.md
           - Stellar spectrum: Reference/api/star_wrapper.md
 
   - Community:

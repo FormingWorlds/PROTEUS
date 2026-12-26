@@ -460,6 +460,7 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
       the object JANUS expects rather than from a resampled column.
     - The struct starts out carrying nothing, so the attribute is genuinely
       written by the call rather than pre-set by the fixture.
+    - The gas mass factor of an earlier AGNI column does not stay in the row.
     """
     from proteus.atmos_clim.common import Atmos_t
 
@@ -498,6 +499,8 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
         'semimajorax': 1.5e11,
         'eccentricity': 0.0,
         'lid_F_open': -1.0,  # stale value; the call writes the open-surface flux
+        'atm_mass_factor': 1.7,  # from a run on AGNI that this one resumes
+        'atm_extended': 1.0,
     }
     atm_output = {'albedo': 0.2, 'F_atm': 100.0}
 
@@ -522,6 +525,8 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
     assert run_janus.call_args.args[0] is seed
     assert atmos_o._atm is seed
     assert atmos_o._atm_janus_last is solved
+    # Only an AGNI column gives a gas mass factor
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (1.0, 0.0)
     # Without a lid the open-surface flux the interior takes is F_atm, with no residual part.
     assert hf_row['lid_F_open'] == pytest.approx(100.0, rel=1e-15)
     assert hf_row.get('lid_F_resid') == 0.0
@@ -1105,6 +1110,8 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
         'separation': 1.5e11,
         'semimajorax': 1.5e11,
         'eccentricity': 0.0,
+        'atm_mass_factor': 0.0,  # row of zeros, before any column gave a mass factor
+        'atm_extended': 1.0,
         **{key: 0.0 for key in _levels(1.0, 1.0)},
     }
 
@@ -1142,6 +1149,9 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
     # A converged row is marked as such, with no stale streak.
     assert hf_row['atm_converged'] == pytest.approx(1.0, rel=1e-12)
     assert hf_row['atm_levels_stale'] == pytest.approx(0.0, abs=1e-12)
+    # A column without a mass factor leaves the gas mass of a flat layer
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (1.0, 0.0)
+    hf_row['atm_mass_factor'], hf_row['atm_extended'] = 1.7, 1.0  # of a later column
 
     _call(_levels(r_obs=2.4e8, r_xuv=2.88e8, h2o_vmr=0.9), converged=False)
 
@@ -1164,6 +1174,8 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
     # carried row is identifiable from the output alone.
     assert hf_row['atm_converged'] == pytest.approx(-1.0, rel=1e-12)
     assert hf_row['atm_levels_stale'] == pytest.approx(1.0, rel=1e-12)
+    # The mass factor and its flag stay those of the last column that gave them.
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (1.7, 1.0)
     # The carried temperature at the XUV level came back with the radius.
     assert hf_row['T_xuv'] == pytest.approx(400.0, rel=1e-12)
 

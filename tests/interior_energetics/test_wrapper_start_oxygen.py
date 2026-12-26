@@ -340,3 +340,78 @@ def test_oxygen_per_hydrogen_of_row_zero_holds_for_every_planet(
     assert row['H_kg_total'] == pytest.approx(1e-6 * H * mass, rel=1e-12)
     assert row['O_kg_seed'] == pytest.approx(gas.oxygen(state, offset), rel=1e-12)
     assert gas.offset(state) == pytest.approx(offset, abs=1e-6)
+
+
+class _ShellGas(_Gas):
+    """The stand-in gas under a shell: its pressure is that of a flat layer over the mass factor."""
+
+    def __call__(self, dirs, config, row, *, initial):
+        super().__call__(dirs, config, row, initial=initial)
+        row['P_surf'] /= row['atm_mass_factor_used'] or 1.0
+
+
+def _pressed_structure(config, outdir, row, **_):
+    """Stand-in structure whose core grows by 1 part in 1e5 per bar of gas."""
+    row['M_int'] = config.planet.mass_tot * M_earth - _gas_mass(row)
+    row['M_core'] = 0.1 * row['M_int'] * (1.0 + 1.0e-5 * row['P_surf'])
+    row['R_int'] = 6.4e6 * (row['M_int'] / M_earth) ** 0.27
+    return 3.0e6, None
+
+
+def _start_again(config, gas, row, structure, dirs):
+    """The second start of row 0, for a column with the mass factor 1.6 of the row."""
+    from types import SimpleNamespace
+
+    from proteus.proteus import Proteus
+
+    p = SimpleNamespace(
+        loops={'total': 0},
+        config=config,
+        directories=dirs,
+        hf_row=row,
+        _shell_start_checked=False,
+        _new_interior=lambda: SimpleNamespace(ic=0),
+    )
+    p._has_start_loop = lambda: Proteus._has_start_loop(p)
+    p._equilibrate_start = lambda: Proteus._equilibrate_start(p)
+    with (
+        patch('proteus.outgas.wrapper._solve_chemistry', gas),
+        patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', structure),
+        patch('proteus.interior_struct.zalmoxis.generate_spider_tables', return_value=None),
+    ):
+        return Proteus._repeat_start(p, {'p_xuv': 0.0, 'R_xuv': 0.0})
+
+
+@pytest.mark.physics_invariant
+def test_second_start_seeds_the_oxygen_on_the_mantle_under_the_shell(config_minimal, tmp_path):
+    """Row 0 starts again at 1 / 1.6 of the flat pressure: the core is lighter, the mantle heavier,
+    and row 0 makes a new O seed on that mantle, at IW+6. A structure solve that fails in the second
+    start stops the run with the status of the interior (21), as one of the first start does."""
+    from proteus.utils.helper import CleanDir, ReadStatus, UpdateStatusfile
+
+    config, gas = _config(config_minimal), _ShellGas()
+    config.interior_struct.module = 'zalmoxis'
+    dirs = {'output': str(tmp_path / 'run')}
+    row = _init_row(config, gas, _start(config, gas, _pressed_structure), shift=0.0)
+    first = {key: row[key] for key in ('O_kg_seed', 'M_mantle', 'M_core', 'P_surf')}
+    assert first['O_kg_seed'] == pytest.approx(gas.oxygen(_seed_state(row), 6.0), rel=1e-12)
+    row |= {'atm_mass_factor_used': 1.6, '_Phi_global_prev': 1.0}
+    failed = dict(row)
+    assert _start_again(config, gas, row, _pressed_structure, dirs)
+    _init_row(config, gas, row, shift=0.0)
+    assert row['P_surf'] == pytest.approx(first['P_surf'] / 1.6, rel=1e-2)
+    assert row['M_core'] < first['M_core'] and row['M_mantle'] > first['M_mantle']
+    assert row['O_kg_seed'] == pytest.approx(gas.oxygen(_seed_state(row), 6.0), rel=1e-12)
+    assert row['O_kg_seed'] / first['O_kg_seed'] - 1.0 > 1.0e-5  # the seed of the first start
+    assert gas.offset(_seed_state(row)) == pytest.approx(
+        6.0, abs=fo2_start.start_shift_limit(0.0)
+    )
+
+    def refused(config, outdir, row, **_):
+        raise RuntimeError('no structure')
+
+    CleanDir(dirs['output'])
+    UpdateStatusfile(dirs, 1)
+    with pytest.raises(RuntimeError, match='no structure'):
+        _start_again(config, gas, failed, refused, dirs)
+    assert ReadStatus(dirs['output']) == 21

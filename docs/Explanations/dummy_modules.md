@@ -195,17 +195,20 @@ with a known, constant input rate.
 For dummy outgassing, set `planet.fO2_source = "user_constant"`. The default requires a chemistry solver to derive oxygen fugacity from the [oxygen budget](fo2_start.md). The dummy module has no such solver and imposes no chemical buffer.
 
 Parameterised volatile partitioning without a thermodynamic solver.
-Elemental budgets are split between atmosphere and melt using the global
-melt fraction as a partition coefficient: the dissolved fraction scales
-with $\Phi_\mathrm{global}$ and the atmospheric fraction with
-$1 - \Phi_\mathrm{global}$. Species mapping uses fixed stoichiometry
+Elemental budgets are split between atmosphere and melt by the global
+melt fraction: the atmosphere holds $1 - 0.9\,\Phi_\mathrm{global}$ of each
+budget and the melt the rest, so a fully molten mantle leaves 10 % in the
+atmosphere. Species mapping uses fixed stoichiometry
 (H $\to$ H$_2$O, C $\to$ CO$_2$, N $\to$ N$_2$, S $\to$ SO$_2$).
-Surface pressure is computed from the thin-atmosphere approximation
-$P = mg / (4\pi R^2)$.
+Surface pressure is computed from $P = mg / (4\pi R^2 c)$, with the gas mass
+$m$, the gravity $g$ and the radius of the ground $R$, where $c$ is the
+[mass factor](gas_mass.md) that the outgassing uses. With $c = 1$ this is the
+thin-atmosphere approximation; [When the flat mass stays](gas_mass.md#when-the-flat-mass-stays)
+lists those cases.
 
 No chemical equilibrium, no solubility laws, no fO$_2$ buffer, no
 real-gas equation of state. The dummy preserves the correct qualitative
-behaviour (outgassing increases with melt fraction) without the cost
+behaviour (the atmosphere gains gas as the mantle freezes) without the cost
 of a Gibbs minimisation or real-gas solver.
 
 ### Orbit: dummy (`orbit.module = 'dummy'`)
