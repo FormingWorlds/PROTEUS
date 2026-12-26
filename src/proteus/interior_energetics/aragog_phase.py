@@ -31,10 +31,11 @@ require the optional JAX stack.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from aragog.parser import _PhaseMixedParameters
+from aragog.parser import _EnergyParameters, _PhaseMixedParameters
 
 if TYPE_CHECKING:
     from aragog.jax.phase import PhaseParams
@@ -274,6 +275,35 @@ def solid_rheology_kwargs(config: Config) -> dict:
     }
 
 
+def separation_subcell_kwargs(config: Config) -> dict:
+    """Return the sub-cell keyword of the aragog energy and JAX phase parameters.
+
+    Parameters
+    ----------
+    config : Config
+        The PROTEUS configuration.
+
+    Returns
+    -------
+    dict
+        Empty when ``interior_energetics.aragog.separation_subcell`` is off, so that an aragog
+        without the setting runs too; otherwise ``{'separation_subcell': True}``.
+
+    Raises
+    ------
+    RuntimeError
+        If the setting is on and the installed aragog does not have it.
+    """
+    if config.interior_energetics.aragog.separation_subcell is not True:
+        return {}
+    if 'separation_subcell' not in inspect.signature(_EnergyParameters).parameters:
+        raise RuntimeError(
+            'interior_energetics.aragog.separation_subcell = true needs an aragog with this '
+            'setting; the installed aragog does not have it'
+        )
+    return {'separation_subcell': True}
+
+
 def build_jax_phase_params(config: Config) -> PhaseParams:
     """Build the JAX phase parameters from a PROTEUS config.
 
@@ -317,6 +347,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         phase_smoothing_width=_JAX_PHASE_SMOOTHING_WIDTH,
         separation_viscosity=inputs.separation_viscosity,
         separation_buoyancy=inputs.separation_buoyancy,
+        **separation_subcell_kwargs(config),
         **solid_rheology_kwargs(config),
     )
 

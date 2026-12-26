@@ -51,6 +51,7 @@ from proteus.interior_energetics.aragog_phase import (
     BuoyancyMismatchError,
     build_jax_phase_params,
     build_mixed_phase_params,
+    separation_subcell_kwargs,
     solid_rheology_kwargs,
     check_solver_buoyancy,
 )
@@ -1326,6 +1327,7 @@ class AragogRunner:
             phase_boundary_entropy_margin=float(ar.phase_boundary_entropy_margin),
             # 'rate' is Aragog's default; passing it unset keeps its fallback notes at INFO.
             phase_boundary_cap='fixed' if ar.phase_boundary_cap == 'fixed' else None,
+            **separation_subcell_kwargs(config),
         )
         # The optional stepping controls need a paired Aragog. An older Aragog drops them and
         # falls back to its defaults (no caps, 200 J/kg/K margin, fixed cap); a warning names
