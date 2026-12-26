@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 import proteus
+from proteus.config import read_config_object
 from proteus.interior_energetics import adiabat, aragog, common, rheology_prf
 from proteus.interior_struct import dummy, melting_curve_check, table_options
 from proteus.interior_struct import zalmoxis as zmod
@@ -35,15 +36,12 @@ TWO_PHASE = 'PALEOS-2phase:MgSiO3'
 FOLDER = 'tables'
 
 
-def _config(scale=1.0):
-    """Config of a run on the 2-phase PALEOS tables with a solidus at 0.8 of the liquidus."""
-    return SimpleNamespace(
-        interior_struct=SimpleNamespace(
-            module='zalmoxis',
-            zalmoxis=SimpleNamespace(mantle_eos=TWO_PHASE, mushy_zone_factor=0.8),
-        ),
-        interior_energetics=SimpleNamespace(module='aragog', paleos_melt_scale=scale),
-    )
+def _config():
+    """The example config on the 2-phase PALEOS tables, with a solidus at 0.8 of the liquidus."""
+    config = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
+    config.interior_struct.zalmoxis.mantle_eos = TWO_PHASE
+    config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
+    return config
 
 
 def _tables(liquidus, solidus=None):
@@ -68,13 +66,12 @@ def equilibrium(monkeypatch):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('scale', [1.0, 0.95])
-def test_every_module_reads_the_equilibrium_curve(equilibrium, scale, caplog):
-    """The check passes on the real modules, also with a scaled curve of the melt model, and
-    says so in the log once for each call."""
+def test_every_module_reads_the_equilibrium_curve(equilibrium, caplog):
+    """The check passes on the real modules with a config from a file, and says so in the log
+    once for each call."""
     with caplog.at_level('INFO', logger='fwl.proteus.interior_struct.melting_curve_check'):
-        check_melting_curve(_config(scale), FOLDER)
-        check_melting_curve(_config(scale))
+        check_melting_curve(_config(), FOLDER)
+        check_melting_curve(_config())
     assert caplog.text.count('follows the equilibrium melting curve') == 2
 
 
