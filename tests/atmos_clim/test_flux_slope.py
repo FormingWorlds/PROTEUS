@@ -1,0 +1,178 @@
+"""Slope of the atmosphere flux with the magma temperature: the layer, the gas, the fallbacks."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from scipy.constants import Stefan_Boltzmann
+from scipy.optimize import brentq
+
+import proteus.atmos_clim.flux_slope as flux_slope
+from proteus.atmos_clim.flux_slope import (
+    black_body_slope,
+    first_heat_loss,
+    solved_flux_slope,
+)
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
+
+K_LAYER = 2.0  # [W/m/K]
+
+
+def config(surface_d=0.01):
+    """Fields that the slope reads."""
+    agni = SimpleNamespace(
+        oceans=True,
+        chemistry='none',
+        rainout=True,
+        latent_heat=False,
+        convection=True,
+        sens_heat=False,
+        conduction=True,
+    )
+    return SimpleNamespace(
+        atmos_clim=SimpleNamespace(surface_k=K_LAYER, surface_d=surface_d, agni=agni)
+    )
+
+
+def column(share, monkeypatch=None, d=0.01, transparent=False):
+    """An AGNI column under a layer of thickness ``d`` [m] whose surface takes the ``share`` of a
+    change of the magma temperature."""
+    if monkeypatch is not None:
+        monkeypatch.setattr(flux_slope, '_surface_share', lambda: lambda atmos, **kw: share)
+    return SimpleNamespace(transparent=transparent, skin_k=K_LAYER, skin_d=d)
+
+
+def solved(F=1.0e4, T_surf=1500.0, converged=True, nonphysical=''):
+    """Output of 1 solve."""
+    return {
+        'F_olr': F,
+        'T_surf': T_surf,
+        'agni_converged': converged,
+        'atm_nonphysical': nonphysical,
+    }
+
+
+def row(slope=0.0, T_ref=0.0, d=0.01):
+    """The helpfile row before the solve."""
+    return {'F_atm_slope': slope, 'F_atm_T_magma': T_ref, 'boundary_layer_thickness': d}
+
+
+@pytest.mark.physics_invariant
+def test_the_layer_counts_once(monkeypatch):
+    """An outer slope of 584 W/m2/K below a layer of 200 W/m2/K gives 149 W/m2/K against T_magma.
+    With the layer counted 2 times it is 0.57 of this, and the outer slope alone is 3.92 of it."""
+    outer, G = 584.0, 200.0
+    atmos = column(G / (outer + G), monkeypatch)
+    slope = solved_flux_slope(atmos, config(), row(), solved())
+    assert slope == pytest.approx(1.0 / (1.0 / outer + 1.0 / G), rel=1e-12)
+    assert slope * G / (slope + G) == pytest.approx(0.573 * slope, rel=2e-3)
+    assert outer == pytest.approx(3.92 * slope, rel=2e-3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('outer', [0.0, 5.0, 150.0, 5000.0])
+def test_a_layer_from_convection_gets_thinner_as_its_flux_rises(monkeypatch, outer):
+    """F = c (T_magma - T_surf)^(4/3) through the layer and a flux linear in T_surf above it: the
+    slope is the derivative of the solved pair. With k/d held it is up to 18 % too small here."""
+    c, T_0, F_0 = 700.0, 1500.0, 3.0e4  # [W/m2/K^(4/3)], [K], [W/m2]
+
+    def flux(T_magma):
+        T = brentq(
+            lambda T: c * (T_magma - T) ** (4 / 3) - F_0 - outer * (T - T_0), 1000.0, T_magma
+        )
+        return c * (T_magma - T) ** (4 / 3), T
+
+    T_magma = T_0 + (F_0 / c) ** 0.75
+    F, T_surf = flux(T_magma)
+    exact = (flux(T_magma + 0.01)[0] - flux(T_magma - 0.01)[0]) / 0.02
+    d = K_LAYER * (T_magma - T_surf) / F
+    G = K_LAYER / d
+    atmos = column(G / (outer + G), monkeypatch, d)
+    slope = solved_flux_slope(atmos, config('convection'), row(d=d), solved(F, T_surf))
+    assert slope == pytest.approx(exact, rel=1e-6, abs=1e-6)
+    held = solved_flux_slope(atmos, config(), row(d=d), solved(F, T_surf))
+    assert held == pytest.approx(0.0 if outer == 0.0 else outer * G / (outer + G), rel=1e-9)
+    if outer == 5000.0:
+        assert held < 0.85 * exact
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('surface_d', [0.01, 'convection'])
+def test_a_surface_without_gas_has_the_slope_of_a_black_body(surface_d):
+    """sigma T_surf^4 above a layer: the slope against T_magma is the derivative of the pair,
+    for a layer of fixed thickness and for one from convection."""
+    T_surf, d = 1500.0, 0.004
+    F = Stefan_Boltzmann * T_surf**4
+    power = 4 / 3 if surface_d == 'convection' else 1.0
+    c = F / (F * d / K_LAYER) ** power  # layer that carries F over the drop F d / k
+
+    def flux(T_magma):
+        T = brentq(
+            lambda T: c * (T_magma - T) ** power - Stefan_Boltzmann * T**4, 500.0, T_magma
+        )
+        return Stefan_Boltzmann * T**4
+
+    T_magma = T_surf + F * d / K_LAYER
+    exact = (flux(T_magma + 0.01) - flux(T_magma - 0.01)) / 0.02
+    out = solved(F, T_surf)
+    atmos = column(None, transparent=True)
+    slope = solved_flux_slope(atmos, config(surface_d), row(9.0, 1700.0, d), out)
+    assert slope == pytest.approx(exact, rel=1e-6)
+    assert black_body_slope({**row(d=d), **out}, config(surface_d)) == slope
+    assert 4.0 * F / T_surf > 1.05 * exact  # the slope without the layer
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=300, deadline=None)
+@given(
+    share=st.floats(-0.5, 1.5),
+    d=st.floats(1e-4, 10.0),
+    surface_d=st.sampled_from([0.01, 'convection']),
+)
+def test_the_slope_lies_between_0_and_the_conductance_of_the_layer(share, d, surface_d):
+    """A share outside 0 to 1, from the error of the matrix, gives no slope below 0 and none above
+    k/d, or 4/3 k/d where convection sets the layer."""
+    with pytest.MonkeyPatch.context() as patch:
+        atmos = column(share, patch, d)
+        slope = solved_flux_slope(atmos, config(surface_d), row(d=d), solved())
+    largest = K_LAYER / d * (4 / 3 if surface_d == 'convection' else 1.0)
+    assert 0.0 <= slope <= largest * (1 + 1e-12)
+
+
+@pytest.mark.parametrize(
+    'share, output',
+    [
+        (float('nan'), solved()),
+        (0.5, solved(converged=False)),
+        (0.5, solved(nonphysical='64 bands hold the fill value')),
+    ],
+    ids=['no_matrix', 'not_converged', 'unusable'],
+)
+@pytest.mark.parametrize('before', [18.4, 0.0])
+def test_a_column_without_a_slope_keeps_that_of_the_row_before(
+    monkeypatch, caplog, share, output, before
+):
+    """Also a slope of 0 is kept. Without a row that holds the law the slope is that of a black
+    body, and a warning says which of the 2 it is."""
+    atmos = column(share, monkeypatch)
+    assert solved_flux_slope(atmos, config(), row(before, 2000.0), output) == before
+    assert 'the row before' in caplog.text
+    first = solved_flux_slope(atmos, config(), row(), output)
+    assert first == black_body_slope({**row(), **output}, config()) > 20.0
+    assert 'a black body' in caplog.text
+
+
+def test_the_first_heat_loss_moves_along_the_slope():
+    """The next step starts at F_atm where T_magma is the reference, and 368 W/m2 above it at
+    20 K more with 18.4 W/m2/K. Without the law it starts at F_atm."""
+    r = {'F_atm': 1.0e4, 'T_magma': 2020.0, 'F_atm_slope': 18.4, 'F_atm_T_magma': 2000.0}
+    assert first_heat_loss(r) == pytest.approx(1.0e4 + 368.0, abs=1e-9)
+    assert first_heat_loss({**r, 'F_atm_T_magma': 2020.0}) == 1.0e4
+    assert first_heat_loss({**r, 'F_atm_slope': 0.0}) == 1.0e4
+    assert first_heat_loss({**r, 'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}) == 1.0e4
+    assert first_heat_loss({'F_atm': np.float64(5.0), 'T_magma': 2020.0}) == 5.0

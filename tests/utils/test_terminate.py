@@ -169,6 +169,22 @@ def test_check_radeqm_hits_energy_balance(patch_statusfile):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_flux_that_follows_the_surface_is_balanced_by_its_step_mean(patch_statusfile):
+    """The mean loss F_int of the step meets the heat sources, while F_atm at the start of the
+    next step is 50 W/m2 above them. With the held flux the same row goes on."""
+    cfg = _cfg()
+    h = _handler(cfg)
+    h.hf_row.update(F_atm=70.0, F_int=20.0, F_tidal=15.0, F_radio=5.0)
+    assert terminate._check_radeqm(h) is False
+    h.hf_row['F_atm_T_magma'] = 2000.0
+    assert terminate._check_radeqm(h) is True
+    h.hf_row['F_int'] = 70.0
+    assert terminate._check_radeqm(h) is False
+    assert [code for _, code in patch_statusfile] == [14]
+
+
+@pytest.mark.unit
 def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
     """Energy balance: prevent_warming=True exits when cooling stops (status 14)."""
     cfg = _cfg()

@@ -2748,6 +2748,7 @@ def _make_run_agni_config(
             surface_k=2.0,  # W m-1 K-1
         ),
         planet=SimpleNamespace(prevent_warming=prevent_warming),
+        interior_energetics=SimpleNamespace(surface_flux_law='held'),
         escape=SimpleNamespace(
             xuv_defined_by_radius=xuv_defined_by_radius,
             effective_hill_clamp=hill_clamp,
@@ -2844,6 +2845,37 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
     assert output['skin_balance'] == pytest.approx(expected, rel=1e-12)
     assert output['F_atm'] == pytest.approx(1e-8, rel=1e-12)
     assert output['agni_converged'] is not transparent
+
+
+@pytest.mark.parametrize('law', ['held', 'follow'])
+def test_run_agni_returns_the_law_of_the_flux(monkeypatch, tmp_path, law):
+    """With 'follow' the output holds the slope of the solved column and the T_magma of the
+    solve; the slope reads the finished output and leaves the column alone before that. The held
+    flux gives 0 for both and asks for no slope."""
+    asked = []
+
+    def slope(atmos, config, hf_row, output):
+        asked.append((hf_row['T_magma'], output['F_olr'], output['agni_converged']))
+        atmos.flux_tot = [np.nan] * 3  # a later reader of the column would see this
+        return 18.4
+
+    fake_jl = _make_run_agni_jl()
+    fake_jl.AGNI.solver = SimpleNamespace(solve_transparent_b=lambda *a, **kw: True)
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'solved_flux_slope', slope)
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config()
+    config.interior_energetics.surface_flux_law = law
+    row = {'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8, 'T_magma': 2000.0}
+    dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
+    atmos = _make_run_agni_atmos(transparent=True)
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
+    follows = law == 'follow'
+    assert (output['F_atm_slope'], output['F_atm_T_magma']) == (
+        (18.4, 2000.0) if follows else (0.0, 0.0)
+    )
+    assert asked == ([(2000.0, output['F_olr'], True)] if follows else [])
+    assert np.isfinite(output['F_atm'])
 
 
 @pytest.mark.physics_invariant

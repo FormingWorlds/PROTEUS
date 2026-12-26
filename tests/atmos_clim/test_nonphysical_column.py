@@ -30,6 +30,7 @@ import pytest
 import proteus.atmos_clim.agni as agni_mod
 import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.common import Atmos_t
+from proteus.atmos_clim.flux_slope import first_heat_loss
 from proteus.atmos_clim.surface_skin import update_surface_skin
 from proteus.utils.helper import ReadStatus
 
@@ -653,6 +654,31 @@ def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
     _run(atmos_o, hf_row, _solve(16.053), tmp_path)
     _run(atmos_o, hf_row, _solve(6.9, False), tmp_path)
     assert hf_row['F_atm'] == pytest.approx(16.053, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+@pytest.mark.parametrize('slope', [18.4, 0.0])
+def test_carried_fluxes_keep_the_temperature_and_the_slope_of_their_solve(
+    tmp_path, slope, resumed
+):
+    """A solve at 2000 K with 18.4 W/m2/K, then 2 rejected ones at 2020 and 2040 K: the mantle
+    starts the next steps 368 and 736 W/m2 above F_atm. A law from the temperature of the row
+    starts at F_atm, and a slope of 0 stays 0. A resume reads both from the row."""
+    law = {'F_atm_slope': slope, 'F_atm_T_magma': 2000.0}
+    atmos_o, hf_row = _atmos(), _row(T_magma=2000.0) | dict.fromkeys(law, 0.0)
+    _run(atmos_o, hf_row, _solve(1.0e4, T_magma=2000.0) | law, tmp_path)
+    assert first_heat_loss(hf_row) == pytest.approx(1.0e4, rel=1e-12)
+    if resumed:
+        rows, atmos_o = atmos_o.committed, _atmos()
+        atmos_o.committed = rows
+    for T_magma in (2020.0, 2040.0):
+        hf_row['T_magma'] = T_magma
+        own = {'F_atm_slope': 99.0, 'F_atm_T_magma': T_magma}
+        _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=T_magma) | own, tmp_path)
+        assert {key: hf_row[key] for key in law} == law
+        first = 1.0e4 + slope * (T_magma - 2000.0)
+        assert first_heat_loss(hf_row) == pytest.approx(first, abs=1e-6)
 
 
 def _reject(atmos_o, hf_row, T_magma, tmp_path, F_own=214.0, hf_all=None):
