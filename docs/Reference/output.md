@@ -1375,6 +1375,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 
 - `src/proteus/atmos_chem/common.py::resolve_chemistry_targets`: `dynamic key key`
 - `src/proteus/atmos_clim/agni.py::_validate_surface_state`: `dynamic key name` (touches T_surf, T_magma, P_surf)
+- `src/proteus/atmos_clim/wrapper.py::rejected_row_carries`: `dynamic key key`
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)

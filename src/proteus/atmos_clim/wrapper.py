@@ -348,8 +348,8 @@ def carry_converged_fluxes(
     skin, its surface keeps the offset ``T_magma - T_surf`` of the recorded skin
     solve at this step's ``T_magma``, so it stays continuous with the converged
     rows; otherwise, or where that would not be positive, it stays the input. A layer from
-    convection has another thickness d in each row and a constant conductivity, so its offset
-    is scaled with d and the layer conducts the flux of the recorded solve.
+    convection has another thickness d than in that solve and a constant conductivity, so its
+    offset is scaled with d and the layer conducts the flux of the recorded solve.
 
     The record lives in memory. When it is empty (a resumed run), it is read
     from the last committed row with a converged solve.

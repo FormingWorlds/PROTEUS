@@ -31745,6 +31745,12 @@
       "function": "_validate_surface_state"
     },
     {
+      "file": "src/proteus/atmos_clim/wrapper.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "rejected_row_carries"
+    },
+    {
       "file": "src/proteus/escape/common.py",
       "kind": "read",
       "reason": "dynamic key e + key",

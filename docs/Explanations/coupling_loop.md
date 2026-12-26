@@ -551,8 +551,8 @@ For an unusable column:
   negative $F_\mathrm{atm}$, the surface stays above $T_\mathrm{magma}$. Otherwise, or
   where no skin solve is recorded or that temperature would not be positive, it stays
   the input;
-- a layer from [convection](surface_layer.md) has another thickness $d$ in each row, so
-  PROTEUS multiplies this difference by $d$ over the thickness in the recorded solve. The
+- a layer from [convection](surface_layer.md) has another thickness $d$ than in the recorded
+  solve, so PROTEUS multiplies this difference by $d$ over the thickness in that solve. The
   conductivity is constant in a run, so the layer conducts the same flux as in that solve;
 - the row has `atm_converged` = -1, so the levels are held too (see
   [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve));
@@ -602,8 +602,9 @@ solve can be far off. From the fourth rejected solve in a row to the 30th
 - the $T_\mathrm{magma}$ and the $T_\mathrm{surf}$ from which AGNI starts the solve are both at
   most 1 K (`ATMOS_REJECTED_NEAR_DT`) from the values in the row of the last converged solve. The
   `boundary` interior advances the surface temperature independently, so it can
-  change while the magma temperature stays constant. With a layer from convection,
-  $T_\mathrm{surf}$ also changes with the thickness of the layer;
+  change while the magma temperature stays constant. Under a layer from convection only
+  $T_\mathrm{magma}$ counts, because $T_\mathrm{surf}$ also moves with the thickness of the
+  layer, and PROTEUS refuses this layer with the `boundary` interior;
 - all rows since that solve took the stored fluxes too. Once a row has kept its own flux, this
   flux has changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
 

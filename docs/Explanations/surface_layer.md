@@ -49,7 +49,7 @@ Aragog and SPIDER take the viscosity of the melt in the mantle from the same set
 
 ## In the coupled run
 
-PROTEUS computes $d$ once per iteration, after the interior and the outgassing and before the atmosphere. The flux in the law is `F_atm` of the iteration before (in the first iteration, the flux guess of the start), and the gravity is that of the current one. The helpfile stores $d$ and $k$ as `boundary_layer_thickness` and `boundary_layer_conductivity`.
+PROTEUS computes $d$ once per iteration, after the interior and the outgassing and before the atmosphere. The flux in the law is `F_atm` of the last converged atmosphere solve, which is nearly always that of the iteration before, and the gravity is that of the current one. The flux of a [rejected solve](coupling_loop.md#what-a-rejected-row-takes) can be far off, so it does not set the layer. Only before the first converged solve does the law take `F_atm` of the iteration before, converged or not, and in the first iteration the flux guess of the start. The helpfile stores $d$ and $k$ as `boundary_layer_thickness` and `boundary_layer_conductivity`.
 
 An old flux gives a slightly wrong thickness, but the error dies out fast. A flux that is wrong by a factor $x$ gives a new flux that is wrong by less than $x^{1/4}$, as long as a hotter surface loses more heat. For a planet without gas at 2000 K and a first guess that is 270 times too small, the layer is 4.1, 1.26 and 1.04 times its final value in the first 3 iterations.
 
@@ -65,7 +65,7 @@ After each converged atmosphere step, PROTEUS compares the flux that the layer c
 
 This is the flux of the current step, before `planet.prevent_warming` changes `F_atm`. The atmosphere module also gives the largest difference that its solver accepts, and a larger one stops the run. For an opaque atmosphere in AGNI with the default settings, this is 300 W m$^{-2}$, or 0.3 %, at a flux of 10$^5$ W m$^{-2}$, and 0.5 W m$^{-2}$ at a flux near 0. JANUS gives no such limit, so its steps are not checked.
 
-A solve that does not converge is not checked. When its row [takes the flux of the last converged solve](coupling_loop.md#what-a-rejected-row-takes), the thickness of the layer is not the same as in that solve. The layer must still conduct the same flux, so PROTEUS sets
+A solve that does not converge is not checked. When its row [takes the flux of the last converged solve](coupling_loop.md#what-a-rejected-row-takes), the layer has another thickness than in that solve, which had the thickness of the converged flux before it. The layer must still conduct the same flux, so PROTEUS sets
 
 $$T_\mathrm{surf} = T_\mathrm{magma} - \Delta T_\mathrm{c}\,\frac{d}{d_\mathrm{c}},$$
 
@@ -76,7 +76,7 @@ with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm
 - **Small heat loss.** The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
 - **Heat gain.** The law describes a surface that cools. For a planet that gains heat, PROTEUS keeps the layer of a loss of 100 W m$^{-2}$. This thickness is an assumption, not a result of the law. It matters for a strong gain: under star light of 2 MW m$^{-2}$, the surface of a magma of 1800 K and 0.1 Pa s without gas is 620 K hotter than the magma.
 - **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid.
-- **Giant impacts.** The first iteration after an impact still has the small flux from before it, so its layer is too thick and its surface too cold. The next iterations remove this.
+- **Giant impacts.** The layer still has the small flux from before the impact until an atmosphere solve converges after it, so it is too thick and the surface too cold. The next iterations remove this.
 
 ### How uncertain is the thickness?
 
