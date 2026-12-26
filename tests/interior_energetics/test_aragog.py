@@ -1807,6 +1807,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     runner.aragog_solver = solver
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.planet.mass_tot = 1.0
     runner._config.interior_energetics.aragog.core_bc = core_bc
     runner._build_helpfile_output = lambda *a, **k: {}
@@ -4246,6 +4247,7 @@ def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = core_bc
     runner._config.interior_energetics.write_flux_diagnostics = False
     out = _snapshot_output()
@@ -4310,6 +4312,7 @@ def test_a_step_ending_short_of_an_impact_writes_its_snapshot_at_the_impact_time
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'bower2018'
     runner._config.interior_energetics.write_flux_diagnostics = False
     t_impact = 1.0e8 / 3.0
@@ -5099,6 +5102,7 @@ def test_run_solver_invokes_core_module_diagnostics_when_active(tmp_path):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'core_module'
     runner._config.interior_energetics.write_flux_diagnostics = False
 
@@ -5149,6 +5153,7 @@ def test_run_solver_writes_the_core_impact_heat_booked_at_the_reset(tmp_path):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'core_module'
     runner._config.interior_energetics.write_flux_diagnostics = False
     out = _snapshot_output()
@@ -5805,6 +5810,7 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     solver = SimpleNamespace(_S0=np.array([7300.0]))
     runner = AragogRunner.__new__(AragogRunner)
     runner._config, runner._use_jax = MagicMock(), False
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
     out = _solver_output(500.0)
     out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
@@ -6431,6 +6437,7 @@ def test_run_solver_builds_the_row_with_the_skin_thickness_in_effect(tmp_path):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'bower2018'
     runner._config.interior_energetics.write_flux_diagnostics = False
     runner._config.atmos_clim.surface_d = 0.01  # m, not what the row holds

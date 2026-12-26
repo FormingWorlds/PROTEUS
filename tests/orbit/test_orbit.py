@@ -1416,6 +1416,7 @@ def test_sp1d_restart_above_090_repeats_the_run(tmp_path, monkeypatch, caplog):
     for key in ('visc', 'bulk_visc', 'shear', 'bulk', 'bulkd', 'bulk_liq', 'perm', 'mass'):
         setattr(interior, key, np.ones(interior.nlev_s))
     interior.temp = interior.pres = np.ones(interior.nlev_s)
+    interior.temp_melt = None
     calls = []
 
     def run_tides(omega, axial, e, *args):
