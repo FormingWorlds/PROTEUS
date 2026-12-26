@@ -381,33 +381,21 @@ def test_solve_dummy_structure_clamps_core_radius_when_it_exceeds_planet_radius(
     assert hf_row['R_int'] > 0.0
 
 
-def test_solve_dummy_structure_warns_when_core_density_is_overridden(tmp_path, caplog):
-    """A numeric core_density is not applied by the NL20 dummy structure (which
-    derives it from the core mass fraction and planet mass); the solver warns
-    and keeps the derived value. Discrimination: with core_density='self' no
-    such warning fires.
-    """
-    import logging
-
+def test_solve_dummy_structure_derives_the_core_density(tmp_path):
+    """The dummy structure takes the core density from M_core and R_core, so a number in the
+    config changes nothing."""
     from proteus.interior_struct.dummy import solve_dummy_structure
 
-    # NL20 derives rho_core ~1.2e4 kg/m^3 for these params; pick a clearly
-    # different configured value so the mismatch (not equality) triggers.
-    config = _solve_config(core_density=5000.0)
-    hf_row: dict = {}
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.dummy'):
-        solve_dummy_structure(config, hf_row, str(tmp_path), num_spider_nodes=0)
-    msgs = [r.getMessage() for r in caplog.records]
-    assert any('core_density=5000' in m and 'not applied' in m for m in msgs), msgs
-    # The structure keeps the NL20-derived value, not the configured one.
-    assert abs(hf_row['core_density'] - 5000.0) > 1.0
-
-    # Discrimination: with 'self' the override warning must NOT fire.
-    caplog.clear()
-    hf_row2: dict = {}
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.dummy'):
-        solve_dummy_structure(_solve_config(core_density='self'), hf_row2, str(tmp_path), 0)
-    assert not any('not applied' in r.getMessage() for r in caplog.records)
+    rows = {}
+    for density in (5000.0, 'self'):
+        rows[density] = {}
+        config = _solve_config(core_density=density)
+        solve_dummy_structure(config, rows[density], str(tmp_path), num_spider_nodes=0)
+    row = rows[5000.0]
+    assert row == rows['self']
+    volume = 4 / 3 * np.pi * row['R_core'] ** 3
+    assert row['core_density'] == pytest.approx(row['M_core'] / volume, rel=1e-12)
+    assert abs(row['core_density'] - 5000.0) > 1000.0
 
 
 @pytest.mark.physics_invariant

@@ -46,9 +46,10 @@ def valid_continua(instance, attribute, value):
 
 
 def valid_aerosols_enabled(instance, attribute, value):
-    """Aerosol scattering needs band-resolved RT.
+    """Aerosol scattering needs AGNI with band-resolved RT.
 
-    Reuses the dummy guard from ``warn_if_dummy`` and rejects the
+    Reuses the dummy guard from ``warn_if_dummy``, rejects JANUS, which has
+    no aerosol scattering, and rejects the
     AGNI grey-gas combination: grey gas has no spectral bands, so a
     Mie-scattering aerosol library is either silently ignored or
     crashes on the Julia side. The check fires only when aerosols
@@ -60,10 +61,25 @@ def valid_aerosols_enabled(instance, attribute, value):
     if instance.module == 'dummy':
         raise ValueError(f'Dummy atmos_clim module is incompatible with {attribute.name}=True')
 
+    if instance.module == 'janus':
+        raise ValueError(
+            "atmos_clim.aerosols_enabled = true needs atmos_clim.module = 'agni': JANUS has no "
+            'aerosol scattering'
+        )
+
     if instance.module == 'agni' and (str(instance.agni.spectral_file).lower() == 'greygas'):
         raise ValueError(
             'AGNI grey gas is incompatible with aerosols (band-resolved Mie '
             'scattering requires a real spectral file)'
+        )
+
+
+def valid_shared_cloud_alpha(instance, attribute, value):
+    """Refuse a shared ``cloud_alpha`` above 0: only ``janus.cloud_alpha`` is read."""
+    if value > 0:
+        raise ValueError(
+            f'No module reads atmos_clim.cloud_alpha = {value}. JANUS reads '
+            'atmos_clim.janus.cloud_alpha; set that one and remove this one.'
         )
 
 
@@ -533,7 +549,7 @@ class AtmosClim:
         the conductivities of the stacked condensate layers in series,
         k = d / sum(d_i / k_i).
     aerosols_enabled: bool
-        Enable aerosol radiative effects.
+        Enable aerosol radiative effects (AGNI with a spectral file only; refused elsewhere).
     cloud_enabled: bool
         Enable water cloud radiative effects (AGNI, JANUS only).
     surf_state: str
@@ -543,7 +559,7 @@ class AtmosClim:
     albedo_pl: float
         Planetary bond albedo (0 to 1).
     cloud_alpha: float
-        Condensate retention fraction (0 = full rainout, 1 = fully retained).
+        Read by no module; only 0 is accepted. JANUS reads `atmos_clim.janus.cloud_alpha`.
     rayleigh: bool
         Include Rayleigh scattering (AGNI, JANUS only).
     continua: bool
@@ -581,7 +597,7 @@ class AtmosClim:
     surface_k = field(default=2.0, validator=valid_surface_skin)
     aerosols_enabled: bool = field(default=False, validator=valid_aerosols_enabled)
     cloud_enabled: bool = field(default=False, validator=warn_if_dummy)
-    cloud_alpha: float = field(default=0.0, validator=(ge(0), le(1)))
+    cloud_alpha: float = field(default=0.0, validator=(ge(0), valid_shared_cloud_alpha))
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
     rayleigh: bool = field(default=True, validator=valid_rayleigh)

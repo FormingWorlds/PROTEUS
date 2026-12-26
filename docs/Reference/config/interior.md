@@ -24,7 +24,7 @@ with an equation of state (EOS).
 | `core_frac` | float | `0.325` | Core fraction of the planet, by mass or by radius (see core_frac_mode). With module = 'zalmoxis' the core mass is this fraction of the planet mass without the volatile inventories that the outgassing takes as inputs (H, C, N, S, noble gases; O when it is an input), or without their atmosphere part with zalmoxis.dry_mantle = false. It is set when the init stage ends and then kept. With module = 'dummy' and core_frac_mode = 'mass' the core mass is this fraction of the interior mass of each structure solve: planet.mass_tot plus M_volatile_change, less the volatile inventory, in the init stage, and M_int_struct plus the impactor rock after it. Must be > 0 and < 1. |
 | `core_frac_mode` | str | `"mass"` | How core_frac is interpreted. 'radius': fraction of planet radius. 'mass': mass fraction, of the interior mass with module = 'dummy' (planet.mass_tot plus M_volatile_change, less the volatile inventory) and of the mass given under core_frac with module = 'zalmoxis'. Only 'radius' is supported when module = 'spider'. The zalmoxis module always interprets core_frac as a mass fraction and ignores this flag (a warning is emitted at runtime if 'radius' is set with module = 'zalmoxis'). Choices: `"radius"`, `"mass"`. |
 | `module` | str or none | `"zalmoxis"` | Module for solving the planet's interior structure. Choices: `none`, `"dummy"`, `"spider"`, `"zalmoxis"`. |
-| `core_density` | float or str | `"self"` | Density of the planet's core \[kg m-3\]. Set to 'self' for a value derived by the structure module (not available with module = 'spider'). With module = 'dummy' the core density follows from M_core and R_core, a numeric value is not applied, and the Aragog solver takes the same value. |
+| `core_density` | float or str | `"self"` | Density of the planet's core \[kg m-3\]. Set to 'self' for a value derived by the structure module (not available with module = 'spider'). With module = 'dummy' or 'zalmoxis' the core density follows from M_core and R_core, and a numeric value is not applied and gives a warning. |
 | `core_heatcap` | float or str | `"self"` | Specific heat capacity of the planet's core \[J kg-1 K-1\]. Set to 'self' for self-consistent calculation by Zalmoxis (requires module = 'zalmoxis'). |
 | `melting_dir` | str or none | `none` | Melting curve name in FWL_DATA. Required for the SPIDER structure module and for any run without a PALEOS table set; not read with module = 'zalmoxis' and a single PALEOS mantle EOS. With module = 'dummy' and a PALEOS mantle EOS, Aragog requires it but the solve uses the PALEOS set. |
 | `eos_dir` | str or none | `none` | EOS folder name in FWL_DATA, for the SPIDER structure module. |
@@ -274,7 +274,7 @@ controlled parity tests.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `heat_tidal` | bool | `false` | Include tidal heating?. |
-| `heat_radiogenic` | bool | `true` | Include radiogenic heat production?. |
+| `heat_radiogenic` | bool | `true` | Include radiogenic heat production? The dummy interior ignores it with a warning; its heating is `interior_energetics.dummy.heat_internal`. |
 | `radio_tref` | float | `4.567` | Stellar age at which the radionuclide inputs below apply \[Gyr\]; 4.567 is the present day, 0 the formation of the Solar System. Must be >= 0. |
 | `radio_Al` | float | `23500.0` | Total aluminium concentration in the mantle at radio_tref \[ppmw\]. Must be >= 0. |
 | `radio_Al26_abund` | float | `0.0` | Mass ratio 26Al/Al at radio_tref \[kg/kg\]. The canonical early Solar System 26Al/27Al = 5.25e-5 (atoms) is 5.0563e-5 kg/kg. Must be >= 0 and <= 1. |
@@ -311,8 +311,8 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `param_utbl` | bool | `false` | Enable the ultra-thin boundary layer parameterisation. |
-| `param_utbl_const` | float | `1e-07` | Ultra-thin boundary layer scaling constant \[K-1\]. Must be > 0. |
+| `param_utbl` | bool | `false` | Enable the ultra-thin boundary layer parameterisation. It needs SPIDER, or Aragog with surface_bc_mode = 'grey_body'. |
+| `param_utbl_const` | float | `1e-07` | Constant c \[K-2\] of the ultra-thin boundary layer: T_interior = T_surf + c T_surf^3. Must be > 0. |
 
 **Hydrostatic EOS (Adams-Williamson)**
 

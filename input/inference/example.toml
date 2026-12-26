@@ -254,7 +254,7 @@ config_version = "3.4"
      core_frac     = 0.4     # SE
     # core_frac     = 0.55     # TR
 
-    core_density              = 12244.0       # core density [kg m-3]; "self" = from zalmoxis/dummy
+    core_density              = "self"       # core density [kg m-3]; "self" = from zalmoxis/dummy
     core_heatcap              = 880.0       # core heat capacity [J K-1 kg-1]; "self" = from zalmoxis/dummy
     melting_dir               = "none"       # melting curve folder in FWL_DATA; none if PALEOS-derived; otherwise see tools/solidus_func.py
     eos_dir                   = "none"       # EOS folder in FWL_DATA; none if PALEOS

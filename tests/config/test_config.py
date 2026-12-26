@@ -1410,12 +1410,12 @@ def test_janus_escape_requires_escape_stop_flag():
 def test_valid_interiordummy_checks_tmagma_and_liquidus():
     """Dummy interior rejects unrealistically low magma temperature and thin liquidus gap."""
     dummy = SimpleNamespace(mantle_tliq=1500.0, mantle_tsol=1600.0)
-    inst = SimpleNamespace(module='dummy', dummy=dummy)
+    inst = SimpleNamespace(module='dummy', dummy=dummy, heat_radiogenic=False)
     with pytest.raises(ValueError):
         valid_interiordummy(inst, None, None)
 
     dummy_ok = SimpleNamespace(mantle_tliq=1700.0, mantle_tsol=1600.0)
-    inst_ok = SimpleNamespace(module='dummy', dummy=dummy_ok)
+    inst_ok = SimpleNamespace(module='dummy', dummy=dummy_ok, heat_radiogenic=False)
     # Discrimination: a tliq strictly greater than tsol is the canonical valid
     # combo and must silent-pass. A regression that always raised when
     # module='dummy' (ignoring the tliq vs tsol comparison) would fail here.

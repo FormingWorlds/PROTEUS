@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from attrs import define, field
@@ -389,8 +390,8 @@ class Struct:
     core_density: float or str
         Density of the planet's core [kg m-3]. Set to 'self' for a value derived
         by the structure module (not available with module = 'spider'). With
-        module = 'dummy' the core density follows from M_core and R_core, a
-        numeric value is not applied, and the Aragog solver takes the same value.
+        module = 'dummy' or 'zalmoxis' the core density follows from M_core and
+        R_core, and a numeric value is not applied and gives a warning.
     core_heatcap: float or str
         Specific heat capacity of the planet's core [J kg-1 K-1]. Set to 'self'
         for self-consistent calculation by Zalmoxis (requires module = 'zalmoxis').
@@ -439,6 +440,13 @@ class Struct:
                 raise ValueError(
                     f'`{param_name}` must be "self" or a positive number, got {val!r}'
                 )
+        if self.core_density != 'self' and self.module in ('dummy', 'zalmoxis'):
+            logging.getLogger('fwl.' + __name__).warning(
+                'interior_struct.core_density = %g kg/m3 is not applied with module = %r, '
+                'which derives the density from M_core and R_core. Set core_density = "self".',
+                self.core_density,
+                self.module,
+            )
 
         # A PALEOS energetics key (a mixture follows its MgSiO3 component) derives the
         # curves from PALEOS; energetics_eos_key rejects two MgSiO3 sources.

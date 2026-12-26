@@ -233,11 +233,11 @@ def test_shared_cloud_alpha_is_refused_above_zero(module):
     def check(alpha):
         if alpha > 0:
             with pytest.raises(ValueError, match='atmos_clim.janus.cloud_alpha'):
-                AtmosClim(module=module, cloud_alpha=alpha)
+                AtmosClim(module=module, rayleigh=False, cloud_alpha=alpha)
         assert Janus(cloud_alpha=alpha).cloud_alpha == alpha
 
     check()
-    assert AtmosClim(module=module, cloud_alpha=0.0).cloud_alpha == 0
+    assert AtmosClim(module=module, rayleigh=False, cloud_alpha=0.0).cloud_alpha == 0
 
 
 @pytest.mark.unit

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 import numbers
 import warnings
@@ -326,6 +327,22 @@ def _check_aragog_lid(interior) -> None:
             f'{key} cannot be used with interior_energetics.const_properties = true: the lid '
             'needs the EOS tables'
         )
+
+
+def _check_param_utbl(interior) -> None:
+    """Reject ``param_utbl`` where no solver reads it.
+
+    SPIDER corrects its surface temperature in both surface modes, Aragog only in its grey body.
+    """
+    if not interior.param_utbl or interior.module == 'spider':
+        return
+    if interior.module == 'aragog' and interior.surface_bc_mode == 'grey_body':
+        return
+    raise ValueError(
+        f'interior_energetics.param_utbl = true has no effect with module = {interior.module!r} '
+        f"and surface_bc_mode = {interior.surface_bc_mode!r}. It needs module = 'spider', or "
+        "module = 'aragog' with surface_bc_mode = 'grey_body'."
+    )
 
 
 def _check_aragog_top_cell_dt_limit_surface_bc(interior) -> None:
@@ -845,9 +862,18 @@ class Aragog:
 
 
 def valid_interiordummy(instance, attribute, value):
-    """Dummy interior requires the liquidus to sit above the solidus."""
+    """Dummy interior requires the liquidus to sit above the solidus.
+
+    Warns that ``heat_radiogenic = true`` does nothing there.
+    """
     if instance.module != 'dummy':
         return
+    if instance.heat_radiogenic:
+        logging.getLogger('fwl.' + __name__).warning(
+            "interior_energetics.heat_radiogenic = true has no effect with module = 'dummy'. "
+            'Its internal heating is interior_energetics.dummy.heat_internal = %g W/kg.',
+            instance.dummy.heat_internal,
+        )
 
     pass  # dummy uses planet.tsurf_init for initial temperature
 
@@ -1138,7 +1164,7 @@ class Interior:
     radio_Th232_abund: float
         Mass ratio 232Th/Th at radio_tref [kg/kg].
     heat_radiogenic: bool
-        Include radiogenic heat production?
+        Include radiogenic heat production? The dummy interior ignores it with a warning; its heating is `interior_energetics.dummy.heat_internal`.
     heat_tidal: bool
         Include tidal heating?
     rfront_loc: float
@@ -1194,9 +1220,9 @@ class Interior:
     tmagma_tides_step: float
         Maximum change in T_magma allowed when tides are active [K].
     param_utbl: bool
-        Enable the ultra-thin boundary layer parameterisation.
+        Enable the ultra-thin boundary layer parameterisation. It needs SPIDER, or Aragog with surface_bc_mode = 'grey_body'.
     param_utbl_const: float
-        Ultra-thin boundary layer scaling constant [K-1].
+        Constant c [K-2] of the ultra-thin boundary layer: T_interior = T_surf + c T_surf^3.
     surface_bc_mode: str
         Surface boundary condition for SPIDER/Aragog: 'flux' (prescribed
         F_atm from the atmosphere module) or 'grey_body' (native grey-body
@@ -1318,7 +1344,7 @@ class Interior:
     # Ultra-thin thermal boundary layer parameterization (Bower et al. 2018, Eq. 18).
     # Corrects the surface temperature for the unresolved boundary layer:
     #   T_interior = T_surf + param_utbl_const * T_surf^3
-    # Applies to both SPIDER and Aragog. Default off.
+    # Applies to SPIDER and to the grey body of Aragog. Default off.
     param_utbl: bool = field(default=False)
     param_utbl_const: float = field(default=1e-7, validator=gt(0))
 
@@ -1483,8 +1509,8 @@ class Interior:
         All aliases will be removed in a future release. The Aragog cross-field
         checks run last: the top_cell_dt_rel_dT pair (again, for an aragog section
         changed after its own construction), top_cell_dt_limit against
-        surface_bc_mode = 'grey_body', the solid rheology against the module, and the
-        sub-grid lid.
+        surface_bc_mode = 'grey_body', the solid rheology against the module, the
+        sub-grid lid, and the ultra-thin boundary layer.
         """
         # Whether each field was supplied is tracked via the sentinel
         # default, not by value-comparison against the resolved default.
@@ -1543,6 +1569,7 @@ class Interior:
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
+        _check_param_utbl(self)
         _check_aragog_mixing_length(self)
 
 

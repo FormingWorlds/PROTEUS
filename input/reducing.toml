@@ -211,7 +211,7 @@ config_version = "3.4"
     module                    = "dummy"   # zalmoxis | dummy | spider
     core_frac_mode            = "radius"       # radius | mass; zalmoxis always uses mass (radius is ignored with a warning)
     core_frac                 = 0.55        # radius or mass fraction (see core_frac_mode)
-    core_density              = 12000       # core density [kg m-3]; "self" = from zalmoxis/dummy
+    core_density              = "self"       # core density [kg m-3]; "self" = from zalmoxis/dummy
     core_heatcap              = 800       # core heat capacity [J K-1 kg-1]; "self" = from zalmoxis/dummy
     melting_dir               = "Monteux-600"       # melting curve folder in FWL_DATA; none if PALEOS-derived; otherwise see tools/solidus_func.py
     eos_dir                   = "1TPa-dK09-elec-free/MgSiO3_Wolf_Bower_2018_1TPa/"       # EOS folder in FWL_DATA; none if PALEOS

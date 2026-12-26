@@ -5256,7 +5256,7 @@
       "default": "\"self\"",
       "choices": null,
       "bounds": null,
-      "description": "Density of the planet's core [kg m-3]. Set to 'self' for a value derived by the structure module (not available with module = 'spider'). With module = 'dummy' the core density follows from M_core and R_core, a numeric value is not applied, and the Aragog solver takes the same value.",
+      "description": "Density of the planet's core [kg m-3]. Set to 'self' for a value derived by the structure module (not available with module = 'spider'). With module = 'dummy' or 'zalmoxis' the core density follows from M_core and R_core, and a numeric value is not applied and gives a warning.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5479,7 +5479,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Include radiogenic heat production?",
+      "description": "Include radiogenic heat production? The dummy interior ignores it with a warning; its heating is `interior_energetics.dummy.heat_internal`.",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 1,
@@ -7671,7 +7671,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable the ultra-thin boundary layer parameterisation.",
+      "description": "Enable the ultra-thin boundary layer parameterisation. It needs SPIDER, or Aragog with surface_bc_mode = 'grey_body'.",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 0,
@@ -7692,7 +7692,7 @@
           "value": 0
         }
       ],
-      "description": "Ultra-thin boundary layer scaling constant [K-1].",
+      "description": "Constant c [K-2] of the ultra-thin boundary layer: T_interior = T_surf + c T_surf^3.",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 1,
@@ -10968,7 +10968,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable aerosol radiative effects.",
+      "description": "Enable aerosol radiative effects (AGNI with a spectral file only; refused elsewhere).",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 4,
@@ -11003,13 +11003,9 @@
         {
           "op": ">=",
           "value": 0
-        },
-        {
-          "op": "<=",
-          "value": 1
         }
       ],
-      "description": "Condensate retention fraction (0 = full rainout, 1 = fully retained).",
+      "description": "Read by no module; only 0 is accepted. JANUS reads `atmos_clim.janus.cloud_alpha`.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 3,
@@ -14113,7 +14109,7 @@
         "agni.spectral_file",
         "module"
       ],
-      "doc": "Aerosol scattering needs band-resolved RT."
+      "doc": "Aerosol scattering needs AGNI with band-resolved RT."
     },
     {
       "validator": "valid_agni",
@@ -14892,8 +14888,10 @@
         "interior_energetics.dummy"
       ],
       "touches": [
+        "dummy.heat_internal",
         "dummy.mantle_tliq",
         "dummy.mantle_tsol",
+        "heat_radiogenic",
         "module"
       ],
       "doc": "Dummy interior requires the liquidus to sit above the solidus."
