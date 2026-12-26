@@ -66,12 +66,13 @@ def test_failed_solve_leaves_no_trace_after_the_restore(request, spectral_file):
     if not spectral_file and not os.path.isfile(get_spfile_path(dirs['fwl'], config)):
         pytest.skip('spectral file not present in FWL_DATA')
     os.makedirs(dirs['output/data'], exist_ok=True)
-    write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+    spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 4.6e9}  # yr
+    write_spectrum(*_stellar_spectrum(), spectrum_row, dirs['output'])
     activate_julia(dirs, 0)
 
     def new_column():
         row = _make_hf_row(1500.0, 100.0) | {'F_ins': 900.0, 'hill_radius': 1.5e9}
-        star_file = f'{dirs["output/data"]}/0.sflux'
+        star_file = f'{dirs["output/data"]}/0p000.sflux'
         atmos_o = SimpleNamespace(converged=True, _atm=None)
         atmos_o._atm = init_agni_atmos(dirs, config, row, star_file, row_times=())
         return atmos_o, row
@@ -121,7 +122,8 @@ def test_failed_solve_in_a_new_struct_leaves_no_trace_after_the_restore(request)
     config.atmos_clim.agni.solve_energy = True
     config.atmos_clim.agni.psurf_thresh = 0.1  # bar
     os.makedirs(dirs['output/data'], exist_ok=True)
-    write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+    spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 4.6e9}  # yr
+    write_spectrum(*_stellar_spectrum(), spectrum_row, dirs['output'])
 
     def solve(atmos_o, p_surf, t_surf):
         """Fluxes [W m-2] and the snapshot of the atmosphere step at ``p_surf`` bar."""
