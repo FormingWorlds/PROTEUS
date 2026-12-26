@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import subprocess
+import sys
 
 import pytest
 
@@ -51,6 +53,9 @@ def _run(tmp_path, program, limit=None):
     _write_stub(
         stubs, 'git', '#!/bin/bash\nif [ "$1" = clone ]; then mkdir -p "${@: -1}"; fi\nexit 0\n'
     )
+    # The pin reader and the binary check need only the standard library.
+    for name in ('python', 'python3'):
+        _write_stub(stubs, name, f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -S "$@"\n')
     if program is not None:
         _write_stub(tmp_path, 'program', program)
         _write_stub(stubs, 'make', f'#!/bin/bash\ncp "{tmp_path}/program" spider\n')

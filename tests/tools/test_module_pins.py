@@ -85,7 +85,7 @@ def tool_copy(tmp_path) -> Path:
 def _run(tool: Path, *args: str, stdin: str = '') -> subprocess.CompletedProcess:
     """Run the tool with ``args`` and ``stdin``; return the finished process."""
     return subprocess.run(
-        [sys.executable, str(tool), *args],
+        [sys.executable, '-I', '-S', str(tool), *args],
         input=stdin,
         capture_output=True,
         text=True,
