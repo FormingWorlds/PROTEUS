@@ -194,4 +194,4 @@ The law is one function, but the settings and the flux check also use the name `
 
 The [API reference](../Reference/api/atmos_clim_surface_skin.md) lists the inputs and units of these functions.
 
-A law for the viscosity of the melt is a function in Aragog. The [Aragog tutorial](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Tutorials/melt_viscosity.md) shows how to add one. Then allow its name for `melt_viscosity` in `src/proteus/config/_interior.py`; the surface layer, the trapping and the tides call the function of that name.
+A law for the viscosity of the melt is a function in Aragog. The [Aragog tutorial](https://proteus-framework.org/aragog/Tutorials/melt_viscosity.html) shows how to add one. Then allow its name for `melt_viscosity` in `src/proteus/config/_interior.py`; the surface layer, the trapping and the tides call the function of that name.

@@ -666,8 +666,9 @@ class Aragog:
     """Allow a change of a recorded law on resume and log each change. False stops the
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
     mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
-    rheology.enabled and lid_mush_base for Aragog. With Zalmoxis it also covers adiabat_mode
-    and the exponent and pressure shift of a power law. A nonempty interior table without
+    rheology.enabled and lid_mush_base for Aragog. It covers rheology.mlt_bottom_slope with the
+    rheology on in both runs, and core_module.ra_crit_cmb with core_bc = 'core_module' in both.
+    With Zalmoxis it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty interior table without
     melt_viscosity means 'constant'. An absent or empty table leaves this law unchecked.
     An unreadable or malformed init_coupler.toml stops the resume. The run records false
     in init_coupler.toml."""

@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-The [viscosity of the melt](../../Explanations/model.md#the-viscosity-of-the-melt) affects the thickness of the surface layer and the rate at which a magma ocean loses heat. The first test compares the layer with a separate calculation. The next 2 tests use an archive of coupled runs. They calculate the layer again with the current code, but they do not run the planet again. Aragog checks the [law for liquid MgSiO$_3$](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Validation/melt_viscosity.md) against data for the melt itself.
+The [viscosity of the melt](../../Explanations/model.md#the-viscosity-of-the-melt) affects the thickness of the surface layer and the rate at which a magma ocean loses heat. The first test compares the layer with a separate calculation. The next 2 tests use an archive of coupled runs. They calculate the layer again with the current code, but they do not run the planet again. Aragog checks the [law for liquid MgSiO$_3$](https://proteus-framework.org/aragog/Validation/melt_viscosity.html) against data for the melt itself.
 
 ## Source under test
 
@@ -36,7 +36,7 @@ The tests call `melt_viscosity` in `src/proteus/utils/melt_viscosity.py` and `up
 
 ??? info "Test details"
     - Inputs: surface pressure 0, conductivity 2 W m$^{-1}$ K$^{-1}$, gravity 10 m s$^{-2}$.
-    - Reference: Solomatov (2015), Eqs. 19 and 20, with the formula of the [melt viscosity](https://github.com/FormingWorlds/aragog/blob/tl/melt-viscosity-law/docs/Explanations/melt_viscosity.md#the-law).
+    - Reference: Solomatov (2015), Eqs. 19 and 20, with the formula of the [melt viscosity](https://proteus-framework.org/aragog/Explanations/melt_viscosity.html#the-law).
     - Tolerance: relative 1e-4 on each thickness, the digits of the table in the test; relative 1e-10 on the power 1/4.
     - Test id: `tests/atmos_clim/test_surface_skin.py::test_the_layer_over_mgsio3_melt_has_the_calculated_thickness`
     - Command: `pytest -m reference_pinned tests/atmos_clim/test_surface_skin.py --validation-plots`
@@ -56,7 +56,7 @@ The tests call `melt_viscosity` in `src/proteus/utils/melt_viscosity.py` and `up
 
 **How to read the plot.** Time is in kyr. From top to bottom the panels show the mantle melt mass fraction, the surface layer thickness and the fraction of hydrogen trapped in the mantle. The points show every 5th row of the reference. They must lie on the line for the constant option. The test also calculates the thickness at each state after the first from the heat flux of the preceding row.
 
-**Known limit.** The 2 runs have trapped hydrogen in 40 of 53 rows. They have no tides. The comparison cannot test the tidal dissipation law.
+**Known limit.** The 2 runs have trapped hydrogen in 40 of 53 rows. They have no tides, so this case does not test the mean viscosity that the tides use.
 
 ??? info "Test details"
     - Reference: the archive entry `main`. The archive identifies both repositories for each run.
@@ -71,7 +71,7 @@ The tests call `melt_viscosity` in `src/proteus/utils/melt_viscosity.py` and `up
 
 **What it tests.** The planet of the case above cools with 3 melts: the law, a constant of 0.02 Pa s and a constant of 100 Pa s. The test compares the time at which the mantle falls to 80 % and to 50 % melt. The law must agree with 0.02 Pa s within 10 %, and 100 Pa s must not. The planet with the law must be ahead of that with 0.02 Pa s at 80 % melt and behind it at 50 %. The interior solver must need at most 1.2 times the steps that it needs with 100 Pa s.
 
-**How we know the right answer.** The reference is a run with 0.02 Pa s. It represents the order of magnitude of the viscosity near the hot surface. The law gives a lower viscosity early in the run and a higher one later. At fixed heat flux the thickness varies as the fourth root of viscosity. The heat flux also varies between runs, so equal viscosities do not imply equal thicknesses. The time and step limits are comparisons for this planet.
+**How we know the right answer.** The reference is a run with 0.02 Pa s. At the surface of this planet the law gives a lower viscosity than that early in the run and a higher one later. At a fixed heat flux the thickness goes with the viscosity to the power 1/4, so the 2 planets should stay close. The heat flux also differs between the runs, so equal viscosities do not give equal thicknesses. The limits on the times and the steps are set for this planet only.
 
 **Why it matters.** The time that the magma ocean needs to freeze decides how much gas escapes. This planet takes 1.8 times as long to reach 50 % melt with 100 Pa s as with the law.
 
@@ -89,7 +89,7 @@ The tests call `melt_viscosity` in `src/proteus/utils/melt_viscosity.py` and `up
 | Solver steps from 95 to 45 % melt | 12,671 | 8,884 | 12,719 |
 | Solver steps in the full run | 15,846 | 11,554 | 15,023 |
 
-The count includes each solve over a positive time interval. The fraction of mantle mass in melt at the start of the interval selects the steps in the first count. The second count also includes the early and final steps. The test requires an outward atmospheric heat flux and a surface colder than the magma in every row. It checks that the total hydrogen does not increase after time zero. This check alone cannot establish conservation of hydrogen.
+The step counts include each solve that covers a time span above 0. The row from 95 to 45 % melt counts the solves that start with a melt mass fraction in that range, and the last row counts all solves. The test requires an outward atmospheric heat flux and a surface colder than the magma in every row. It checks that the total hydrogen does not increase after time zero. This check alone cannot establish conservation of hydrogen.
 
 **Known limit.** The law describes dry MgSiO$_3$. It changes the interior as well as the surface layer, so this comparison cannot isolate the effect of the layer on the cooling time. Trapped hydrogen is present in 57 of 68 rows at 0.02 Pa s and 56 of 66 rows with the law. The step count depends on the planet and on how fast it loses heat.
 

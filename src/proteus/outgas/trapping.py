@@ -684,6 +684,12 @@ def run_trapping(
     dirs : dict or None
         Run directories. The ``layers`` mode keeps its per-node state in the
         interior snapshots under them, for a resumed run to read back.
+
+    Raises
+    ------
+    RuntimeError
+        When a mass is not positive and finite, or a melt fraction lies outside 0 to 1. No
+        reservoir has changed then.
     """
     mode = getattr(config.outgas, 'trap_mode', 'none')
     # A config that never declared a mode traps nothing: the schema restricts the
