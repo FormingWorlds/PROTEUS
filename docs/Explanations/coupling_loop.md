@@ -179,6 +179,9 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 
 - **`maximum`** requests `params.dt.maximum` for steady-state runs.
 
+A long step can make the surface temperature swing around its balance, because the interior keeps `F_atm` during the step.
+[Heat loss of the mantle during a step](surface_heat_loss.md) explains why, and how `interior_energetics.surface_flux_law = "follow"` removes the swing.
+
 Before any of these methods applies, the first 2 model years use a step of
 1 yr (`static`). After that, while the history has at most `params.dt.window` + 3
 rows, the step is `params.dt.initial`, even on a row that carries the flux of an
@@ -186,7 +189,7 @@ earlier solve. A giant impact starts this count again at the impact row.
 
 The controller compares no row from before the impact. The `params.dt.minimum_rel`
 part of the smallest step, like the step of the `proportional` method, counts the
-time from the impact. The reason is the flux: the interior keeps the atmospheric
+time from the impact. The reason is the flux: by default the interior keeps the atmospheric
 flux of a row over the whole next step, and a freshly melted surface radiates about
 $10^5\,\mathrm{W\,m^{-2}}$. For an impact of $0.1\,M_\oplus$ on $1\,M_\oplus$ that
 puts $5.3 \times 10^{30}\,\mathrm{J}$ into the mantle, a step of
@@ -685,6 +688,7 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 Which heat sources enter the energy balance, and how does PROTEUS check it?
 The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes, `F_atm - F_radio - F_tidal` in W m$^{-2}$.
 With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
+With `interior_energetics.surface_flux_law = "follow"` the mean loss of the step, `F_int`, takes the place of `F_atm` in both ([why](surface_heat_loss.md#which-parts-of-the-time-step-change)).
 In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
 If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
 The test skips rows whose atmosphere solve did not converge ([Energy-balance stop on a rejected row](#energy-balance-stop-on-a-rejected-row)).

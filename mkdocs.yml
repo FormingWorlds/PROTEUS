@@ -79,6 +79,7 @@ nav:
           - Coupling loop: Explanations/coupling_loop.md
           - Sub-grid lid and the surface skin: Explanations/lid_coupling.md
           - Surface layer of the magma ocean: Explanations/surface_layer.md
+          - Heat loss of the mantle during a step: Explanations/surface_heat_loss.md
           - Dummy modules: Explanations/dummy_modules.md
           - Test framework: Explanations/test_framework.md
 
@@ -178,10 +179,12 @@ nav:
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
           - Structure after a giant impact: Reference/api/interior_energetics_impact_structure.md
           - Melting-curve guard: Reference/api/interior_energetics_melting_guard.md
+          - Heat loss during a step: Reference/api/interior_energetics_surface_flux_law.md
           - Escape:
               - Wrapper: Reference/api/escape_wrapper.md
               - Shared code: Reference/api/escape_common.md
           - Surface layer: Reference/api/atmos_clim_surface_skin.md
+          - Slope of the heat flux: Reference/api/atmos_clim_flux_slope.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md
