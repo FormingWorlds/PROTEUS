@@ -30,7 +30,7 @@ log = logging.getLogger('fwl.' + __name__)
 SETTLED_DT_MAGMA = 1.0
 
 # The Jacobian comes from the central differences of the AGNI solver, with its default step and
-# relaxation arguments; the last call puts the column back to its solution.
+# relaxation arguments; the last 2 calls put the column back to its solution.
 _JULIA = """
 module ProteusFluxSlope
 import AGNI, LinearAlgebra
@@ -50,6 +50,8 @@ function surface_share(atmos; oceans, chem, rainout, latent, convect, sens, cond
                             tmp_pad, ok, code, fd_rel, fd_abs, compose_jac)
     S._fev!(atmos, copy(x), r, sol_type, oceans, chem, rainout, latent, convect, sens, cond,
             deep, easy_sf, ok, code)
+    # the solver ends with this call too: it also stores the contribution function
+    AGNI.energy.radtrans!(atmos, true, calc_cf=true)
     done && ok[] || return NaN
     e = zeros(n)
     e[end] = atmos.skin_k / atmos.skin_d
