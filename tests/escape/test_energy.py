@@ -516,6 +516,12 @@ def test_an_interior_that_takes_up_heat_pays_for_no_loss():
     assert paid['esc_rate_total'] > 1e12 and paid['esc_energy_ratio'] == 0.0
     assert paid['esc_limit_interior'] == -1.0
     assert not warn_energy_ratio(paid | {'Time': 1.0})
+    # The gas needs power only near apoapsis, where no power is left and so no gas leaves.
+    mixed = dict(cp=1.9e4, T_surf=3167.0, F_int=0.0, F_ins=0.0, F_xuv=0.0, eccentricity=0.2)
+    part = _dispatch('boil_off', **mixed)
+    assert part['esc_energy_ratio'] == 0.0
+    assert part['esc_limit_interior'] == pytest.approx(part['esc_rate_total'], rel=1e-9)
+    assert 1e12 < part['esc_rate_total'] < 0.99 * paid['esc_rate_total']
 
 
 @pytest.mark.physics_invariant
@@ -674,15 +680,15 @@ def test_a_loss_too_fast_on_a_part_of_the_orbit_is_warned(caplog):
 def test_a_rate_above_its_limit_is_warned(caplog, branch, key, ratio, excess, logged):
     """The warning names the ratio, the time and the setting, and comes only above the limit.
 
-    ``excess`` is the rate over its limit. It differs from the power ratio if the loss is too
-    fast on a part of an eccentric orbit only. An excess of 1e-9 is round-off, so a loss at the
-    limit. The interior gives 3 quarters of the power.
+    ``excess`` is the rate over its limit, both as means over the orbit. It differs from the
+    power ratio where light or lift change along an eccentric orbit. An excess of 1e-9 is
+    round-off, so a loss at the limit. The interior gives 3 quarters of the power.
     """
-    limit = 1.0 / excess if excess else np.inf
+    limit = 8.0 / excess if excess else np.inf
     budget = {'power_needed_W': ratio, 'power_available_W': 1.0}
     budget |= {'rate_limit_kg_s': limit, 'rate_interior_kg_s': 0.75 * limit}
     result = SimpleNamespace(
-        rate_branch=branch, mdot=1.0, diagnostics={'energy': {key: budget}}
+        rate_branch=branch, mdot=8.0, diagnostics={'energy': {key: budget}}
     )
     row = {'Time': 22.0}
     store_budget(row, result)
@@ -693,7 +699,7 @@ def test_a_rate_above_its_limit_is_warned(caplog, branch, key, ratio, excess, lo
         assert warn_energy_ratio(row) is logged
     text = (
         'At 22 yr the gas loss needs more power than star and interior give, on all or a part '
-        f'of the orbit (esc_energy_ratio = {ratio:.10g}, a ratio of means over the orbit)'
+        f'of the orbit (esc_energy_ratio = {ratio:.10g}, ratio of the mean powers while gas leaves)'
     )
     assert (text in caplog.text) is logged and len(caplog.records) == int(logged)
     assert ('escape.zephyrus.bolometric_limit = true caps it' in caplog.text) is logged
