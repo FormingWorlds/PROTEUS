@@ -3599,19 +3599,14 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
         assert retry['ls_method'] == 1
 
 
-@pytest.mark.parametrize(
-    ('moist', 'expected'),
-    [(False, {}), (True, {'fd_rel': 1e-7, 'fd_abs': 1e-8})],
-    ids=['dry', 'moist'],
-)
+@pytest.mark.parametrize('moist', [False, True], ids=['dry', 'moist'])
 @pytest.mark.parametrize('loop', [0, 2, 5])
-def test_solve_energy_narrows_the_finite_differences_for_moist_convection(
-    monkeypatch, loop, moist, expected
+def test_solve_energy_leaves_the_width_of_the_finite_differences_to_agni(
+    monkeypatch, loop, moist
 ):
-    """With `convection_moist = true` each of the 3 attempts gets finite differences of 1e-7 of the
-    temperature plus 1e-8 K, in the first loops and later. The convective flux of a condensing
-    column follows from a temperature gradient that exceeds the moist one by 3e-5 to 3e-4, which
-    AGNI's default width of 1e-4 smears out. Dry convection passes no width, so AGNI keeps its own."""
+    """AGNI differentiates moist convection with narrow differences and all other fluxes with its
+    default width. No attempt overrides it: a width of 1e-7 for all fluxes gives only noise for the
+    thin levels near 1e-10 bar, and the first solve of a run then does not converge."""
     attempts = []
     solver = SimpleNamespace(solve_energy_b=lambda _atmos, **kw: attempts.append(kw))
     monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=SimpleNamespace(solver=solver)))
@@ -3621,8 +3616,7 @@ def test_solve_energy_narrows_the_finite_differences_for_moist_convection(
 
     agni_mod._solve_energy(_make_run_agni_atmos(), loop, {'output': '/tmp'}, config)
 
-    widths = [{k: v for k, v in kw.items() if k.startswith('fd_')} for kw in attempts]
-    assert widths == [expected] * 3
+    assert [[k for k in kw if k.startswith('fd_')] for kw in attempts] == [[]] * 3
     # The order of the differences is a separate option, which stays as configured
     assert {kw['fdo'] for kw in attempts} == {config.atmos_clim.agni.fdo}
 
