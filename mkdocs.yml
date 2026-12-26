@@ -60,6 +60,7 @@ nav:
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
       - Surface layer from convection: Tutorials/surface_layer.md
       - The core temperature of the structure solve: Tutorials/core_table.md
+      - Two melting curves of the mantle: Tutorials/melting_curve.md
       - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
       - A young star and its planet: Tutorials/young_star.md
 

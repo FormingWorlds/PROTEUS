@@ -103,7 +103,7 @@ The equilibrium curve has [limits](https://proteus-framework.org/Zalmoxis/Explan
 - At 25 GPa it is uncertain by about 400 K.
 - Between 39 and 73 GPa it can still be too hot: 7 of 8 samples that were liquid in experiments lie below it.
 
-The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html#step-8-a-colder-melting-curve) builds the tables with both curves.
+The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html#step-8-a-colder-melting-curve) builds the tables with both curves, and the tutorial [Two melting curves of the mantle](../Tutorials/melting_curve.md) runs a planet with each.
 
 **Where this is checked.** [One melting curve in the whole run](../Validation/interior_struct/zalmoxis.md#one-melting-curve-in-the-whole-run).
 
