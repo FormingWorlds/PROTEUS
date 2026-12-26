@@ -314,7 +314,8 @@ def test_flux_panel_shows_the_total_flux_of_spider(draw_real, tmp_path):
     fig = _draw_interior(draw_real, tmp_path, _SpiderDS(n_lev=6), 'spider')
 
     drawn = np.concatenate([line.get_xdata() for line in fig.axes[3].lines])
-    assert (drawn.min(), drawn.max()) == (1.0, 100.0)
+    assert drawn.min() == pytest.approx(1.0)
+    assert drawn.max() == pytest.approx(100.0)
 
 
 def test_flux_panel_shows_downward_fluxes(draw_real, tmp_path):

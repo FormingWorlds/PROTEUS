@@ -694,8 +694,10 @@ def test_plot_lovenumber_rings_a_large_imaginary_part_of_each_sign(draw_real, tm
     (fig,) = draw_real(orbit_mod.plot_lovenumber, str(tmp_path), [1000, 2000], data, 'png')
 
     for ax in fig.axes[:2]:
-        (rings,) = [c for c in ax.collections if c.get_linewidth()[0] == 1.2]
-        np.testing.assert_allclose(rings.get_offsets()[:, 0], np.log10([2000]))
+        rings = [c for c in ax.collections if c.get_facecolor().size == 0]
+        assert len(rings) == 1
+        np.testing.assert_allclose(rings[0].get_offsets()[:, 0], np.log10([2000]))
+    assert '|\\text{Im}|' in fig.legends[0].get_texts()[0].get_text()
 
 
 def test_plot_lovenumber_does_not_flag_values_within_bounds(monkeypatch):

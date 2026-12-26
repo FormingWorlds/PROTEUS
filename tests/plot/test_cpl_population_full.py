@@ -172,10 +172,16 @@ def test_simulation_is_drawn_at_the_age_of_the_star(draw_real, monkeypatch, tmp_
     (axis,) = fig.axes
     curves = {line.get_label(): line.get_xdata() for line in axis.lines}
     np.testing.assert_array_equal(curves['Simulation'], hf['age_star'])
-    assert curves['Extrapolated'][0] == hf['age_star'].iloc[-1] == 1.5e8
+    assert curves['Extrapolated'][0] == hf['age_star'].iloc[-1]
     (end,) = [c for c in axis.collections if c.get_label() == 'End']
-    assert end.get_offsets()[0, 0] == 1.5e8
+    assert end.get_offsets()[0, 0] == pytest.approx(1.5e8)
     assert axis.get_xlabel() == 'Stellar age [yr]'
+
+    # The axis starts at 1e5 yr, or at the first age when the whole run is younger
+    assert axis.get_xlim()[0] == pytest.approx(1e5)
+    hf['age_star'] = np.linspace(2e4, 9e4, len(hf))
+    (fig,) = draw_real(pop.plot_population_time_density, hf, str(tmp_path), 'ignored', 'png')
+    assert fig.axes[0].get_xlim()[0] == pytest.approx(2e4)
 
 
 def test_plot_population_time_density_skips_when_hf_too_short(monkeypatch, tmp_path):
