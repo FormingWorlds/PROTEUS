@@ -84,6 +84,7 @@ def test_ppmw_budget_becomes_target_and_closes_mass_through_solver():
     )
     reservoir = out['He_kg_atm'] + out['He_kg_liquid']
     assert reservoir == pytest.approx(expected_he_kg, rel=1e-5)
+    assert out['O_kg_atm'] + out['O_kg_liquid'] == pytest.approx(out['O_kg_total'], rel=1e-12)
     # The He atmospheric and dissolved reservoir keys PROTEUS reads are present
     # and non-negative.
     assert out['He_kg_atm'] >= 0.0

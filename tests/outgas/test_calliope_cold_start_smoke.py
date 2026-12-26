@@ -76,6 +76,26 @@ def _cold_start(caller_seed, config=None):
     return hf_row
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
+def test_oxygen_total_is_the_sum_in_gas_and_melt(source, tmp_path):
+    """At fixed fO2 or fixed oxygen mass, the gas and melt account for all oxygen [kg]."""
+    config = _cold_start_config()
+    config.planet.fO2_source = source
+    row = _surface_pressure_hf_row()
+    budget = row['O_kg_total']
+
+    calc_surface_pressures({'output': str(tmp_path)}, config, row)
+
+    assert row['outgas_converged'] > 0
+    assert row['O_kg_atm'] > 0 and row['O_kg_liquid'] > 0
+    if source == 'from_O_budget':
+        assert row['O_kg_total'] == budget
+    assert row['O_kg_atm'] + row['O_kg_liquid'] == pytest.approx(
+        row['O_kg_total'], rel=config.outgas.solver_rtol
+    )
+
+
 def test_real_cold_start_is_identical_for_any_caller_rng_state(monkeypatch):
     """Two real cold starts under different caller RNG states agree in every
     copied value, from the root search and from random starts; random starts
