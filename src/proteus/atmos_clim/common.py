@@ -122,8 +122,8 @@ def _composition_levels(ds) -> slice:
 
     AGNI stores composition in pressure order, even in files with heights.
     JANUS stores it bottom first without a composition_order attribute and
-    top first with composition_order="pressure". A height grid identifies
-    JANUS only if neither model has a version attribute.
+    top first with composition_order="pressure". Without a model version,
+    the AGNI description takes precedence over the height grid.
 
     Parameters
     ----------
@@ -141,8 +141,13 @@ def _composition_levels(ds) -> slice:
         If a JANUS file specifies an unknown composition order.
     """
     attrs = ds.ncattrs()
-    if 'AGNI_version' in attrs or ('JANUS_version' not in attrs and 'z' not in ds.variables):
+    if 'AGNI_version' in attrs:
         return slice(None)
+    if 'JANUS_version' not in attrs:
+        if 'z' not in ds.variables or (
+            'description' in attrs and ds.getncattr('description') == 'AGNI atmosphere data'
+        ):
+            return slice(None)
     if 'composition_order' not in attrs:
         return slice(None, None, -1)
     order = ds.getncattr('composition_order')
@@ -168,7 +173,7 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
         nc_fpath : str
             Path to NetCDF file.
         extra_keys : list
-            List of extra keys (strings) to read from the file.
+            Extra keys to read from the file.
         combine_edges : bool
             Whether to combine cell-centre and cell-edge values into a single array.
 
@@ -185,7 +190,14 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
         log.error(f"Could not find NetCDF file '{nc_fpath}'")
         return None
     ds = nc.Dataset(nc_fpath)
+    try:
+        return _read_open_profile(ds, nc_fpath, tuple(extra_keys), combine_edges)
+    finally:
+        ds.close()
 
+
+def _read_open_profile(ds, nc_fpath, extra_keys, combine_edges):
+    """Read the atmospheric state and requested fields from an open snapshot."""
     p = np.array(ds.variables['p'][:])
     pl = np.array(ds.variables['pl'][:])
 
@@ -257,13 +269,8 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
                 out[fk] = False
 
     # The gas fields and both partial pressure grids use the same level order.
-    extra_keys = tuple(extra_keys)
     if any(key in extra_keys for key in ('x_gas', 'x_cond', 'p_vol', 'pl_vol')):
-        try:
-            levels = _composition_levels(ds)
-        except Exception:
-            ds.close()
-            raise
+        levels = _composition_levels(ds)
 
     # Read extra keys
     for key in extra_keys:
@@ -317,9 +324,6 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
         else:
             out[key] = np.array(ds.variables[key][:])
 
-    # close file
-    ds.close()
-
     # convert to np arrays
     for key in out.keys():
         try:
@@ -339,8 +343,8 @@ def read_atmosphere_data(output_dir: str, times: list, extra_keys=[]):
             Path to PROTEUS output folder.
         times : list
             List of times (floats) to read in [yr].
-        extra_keys : list (optional)
-            List of extra keys to read from the NetCDF files.
+        extra_keys : iterable of str, optional
+            Fields to read from every snapshot.
 
     Returns
     ----------
@@ -348,6 +352,7 @@ def read_atmosphere_data(output_dir: str, times: list, extra_keys=[]):
             Each dict contains atmos data at each time.
             If any of the requested times cannot be read, None is returned.
     """
+    extra_keys = tuple(extra_keys)
     profiles = [
         read_ncdf_profile(
             snapshot_path_for_time(os.path.join(output_dir, 'data'), t, '_atm.nc'),
