@@ -552,6 +552,7 @@ class _FakeAtmosphere:
 
     def __init__(self):
         self.transparent = False
+        self.spectrum = SimpleNamespace()
         # Pressure-temperature state
         self.tmp = [300.0]
         self.tmpl = [295.0, 305.0]
@@ -945,9 +946,12 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
     # The fake AGNI runs no SOCRATES tool, and tmp_path can be longer than they read
     monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', 10**4)
+    filled = []
+    monkeypatch.setattr(agni_mod, 'fill_dark_bands', lambda *args: filled.append(args))
 
     return SimpleNamespace(
         fake_agni=fake_agni,
+        filled=filled,
         dirs={
             'output': str(output_dir),
             'temp': str(scratch),
@@ -958,6 +962,7 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
         hf_row={
             'F_ins': 1000.0,
             'albedo_pl': 0.2,
+            'T_star': 3300.0,
             'T_surf': 900.0,
             'gravity': 9.8,
             'R_int': 6.4e6,
@@ -1453,6 +1458,50 @@ def test_a_cached_spectral_file_is_not_reused_across_rayleigh_settings(monkeypat
         [f'{without}.sf', f'{without}.sf_k', f'{with_rayleigh}.sf', f'{with_rayleigh}.sf_k']
     )
     assert (cache / f'{without}.sf').read_text() == 'built without rayleigh'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('cached', [False, True])
+def test_bands_without_stellar_flux_are_filled_also_from_a_cached_file(
+    monkeypatch, tmp_path, cached
+):
+    """With Rayleigh scattering on, each new atmosphere gets the coefficients of its dark bands
+    once, from the base file and the temperature of the star at this row. A file from the cache
+    is no exception, so an entry that an earlier version wrote is safe to use."""
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    ctx.config.atmos_clim.rayleigh = True
+    if cached:
+        key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=True, aerosols=None)
+        for suffix in ('', '_k'):
+            (cache / f'{key}.sf{suffix}').write_text('from an earlier run')
+
+    atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+
+    assert (ctx.fake_agni.last_allocate_input_star == '') is cached
+    assert len(ctx.filled) == 1
+    spectrum, spectral_file, t_star = ctx.filled[0]
+    assert spectrum is atmos.spectrum
+    assert spectral_file == str(ctx.base_sf)
+    assert t_star == pytest.approx(3300.0, rel=1e-12)
+
+
+@pytest.mark.parametrize('case', ['no_scattering', 'greygas', 'own_file'])
+def test_runs_without_scattering_or_with_an_own_file_keep_their_coefficients(
+    monkeypatch, tmp_path, case
+):
+    """Nothing is filled without Rayleigh scattering, for a grey gas, or for a spectral file
+    that the user gives, which AGNI uses as it is."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, 'none')
+    ctx.config.atmos_clim.rayleigh = case != 'no_scattering'
+    if case != 'no_scattering':
+        ctx.config.atmos_clim.agni.spectral_file = (
+            'greygas' if case == 'greygas' else str(ctx.base_sf)
+        )
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
+    assert ctx.fake_agni.last_setup_kwargs['flag_rayleigh'] is (case != 'no_scattering')
+    assert ctx.filled == []
 
 
 @pytest.mark.unit
@@ -2234,6 +2283,7 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         transspec_r=6.371e6,
         transspec_tmp=295.0,
         fastchem_work='',
+        spectrum=SimpleNamespace(),
     )
 
 
