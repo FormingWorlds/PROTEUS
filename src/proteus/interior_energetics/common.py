@@ -7,12 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.interior_struct.table_options import (
-    AS_IN_FILE,
-    MELT_HEAT,
-    selected_value,
-    table_value,
-)
+from proteus.interior_struct.table_options import AS_IN_FILE, MELT_HEAT, table_value
 from proteus.utils.data import find_lookup_table_dir
 from proteus.utils.helper import MissingDataError, generates_paleos_tables
 
@@ -310,8 +305,8 @@ def unreachable_superheat(
     return InitialConditionError(
         f'liquidus_super: a superheat of {wanted:.0f} K is not possible at P_cmb='
         f'{P_cmb / 1e9:.0f} GPa, the largest one is {possible:.0f} K: the {end} holds no start '
-        f'above a surface temperature of {T_surf:.0f} K. With melt_heat = {selected_value(MELT_HEAT)!r} '
-        'the start takes no lower superheat; lower planet.delta_T_super.'
+        f'above a surface temperature of {T_surf:.0f} K. A start on a calculated melt '
+        '(interior_struct.zalmoxis.melt_heat) takes no lower superheat; lower planet.delta_T_super.'
     )
 
 
@@ -508,8 +503,9 @@ def solve_superliquidus_entropy_from_tables(
     from the tables' ``liquidus_P-S.dat``; ``interior_struct.melting_dir`` is
     not read here. No Zalmoxis or PALEOS data are read.
 
-    The highest usable entropy is the melt-table maximum, or ``S_ceiling``
-    when that is lower, lowered for ``planet.ini_dsdr < 0`` by the entropy
+    The highest usable entropy is the melt-table maximum, or ``S_ceiling`` or
+    the last valid entropy of a calculated melt (``melt_heat``) at any
+    pressure when that is lower, lowered for ``planet.ini_dsdr < 0`` by the entropy
     that perturbation adds at the core-mantle boundary, so the deepest
     initial entropy stays below it. When the requested superheat is not
     reachable below that ceiling but the ceiling still clears the liquidus,
@@ -570,9 +566,8 @@ def solve_superliquidus_entropy_from_tables(
         ``from_ceiling`` (True when ``S_ceiling`` set the highest entropy),
         ``margin_at_ceiling`` [K] and ``binding_P_at_ceiling`` [Pa] (the
         margin at that entropy before the ``ini_dsdr`` allowance, and where
-        it is smallest). For tables with another ``melt_heat`` than
-        ``'paleos'`` also instead of a clamp, and when the surface or the
-        deepest node is above the last valid melt state of the tables.
+        it is smallest). For tables of a calculated melt, ``melt_heat`` other
+        than ``'paleos'``, also instead of a clamp.
     """
     eos = _load_entropy_eos(eos_dir)
     delta = float(config.planet.delta_T_super)
@@ -690,7 +685,10 @@ def solve_superliquidus_entropy_from_tables(
     if from_ceiling:
         S_hi = float(S_ceiling)
     ceiling_src = 'the P-T anchor entropy' if from_ceiling else 'the EOS table'
-    S_top = S_hi  # the ceiling entropy before the ini_dsdr allowance
+    calculated = table_value(MELT_HEAT, eos_dir) not in (None, AS_IN_FILE)
+    # Above the last valid melt these tables hold filled cells of one temperature.
+    S_end = eos.domain.melt.ends(P)[1] if calculated else np.array([np.inf])
+    S_top = min(S_hi, float(S_end.min()))  # the ceiling before the ini_dsdr allowance
     ini_dsdr = float(config.planet.ini_dsdr)
     dS_deep = 0.0  # entropy the ini_dsdr perturbation adds at the deepest node
     radii_known = True
@@ -699,7 +697,7 @@ def solve_superliquidus_entropy_from_tables(
         R_core = hf_row.get('R_core') if hf_row is not None else None
         if R_int and R_core and np.isfinite(R_int - R_core) and R_int > R_core:
             dS_deep = -ini_dsdr * (float(R_int) - float(R_core))
-            S_hi -= dS_deep
+            S_hi = min(S_hi, float(S_end[-1])) - dS_deep
         else:
             radii_known = False
             log.warning(
@@ -709,6 +707,7 @@ def solve_superliquidus_entropy_from_tables(
                 'melt table maximum.'
             )
 
+    S_hi = min(S_hi, S_top)
     sh_hi, P_hi = _probe(S_hi)
     if not np.isfinite(sh_hi):
         raise InitialConditionError(
@@ -758,12 +757,9 @@ def solve_superliquidus_entropy_from_tables(
                 S_lo = mid
         S = S_hi
 
-    if table_value(MELT_HEAT, eos_dir) not in (None, AS_IN_FILE):
-        # The deepest node has dS_deep more entropy than the surface.
-        S_valid = min(S, *(eos.domain.melt.ends(P[[0, -1]])[1] - [0.0, dS_deep]))
-        if clamped or S_valid < S:
-            T_end = float(eos.temperature(P[:1], np.array([S_valid]))[0])
-            raise unreachable_superheat(delta, _probe(S_valid)[0], P_cmb, T_end, eos_dir)
+    if clamped and calculated:
+        T_end = float(eos.temperature(P[:1], np.array([S]))[0])
+        raise unreachable_superheat(delta, sh_hi, P_cmb, T_end, eos_dir)
 
     achieved, P_bind = _probe(S)
     T_prof = np.asarray(eos.temperature(P, np.full_like(P, S)), dtype=float)

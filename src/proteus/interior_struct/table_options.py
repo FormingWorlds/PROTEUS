@@ -84,7 +84,8 @@ def key_parts() -> str:
     return ''.join(
         f'_{o.key}={selected_value(o)}'
         for o in OPTIONS
-        if zalmoxis_module(o) and {selected_value(o), o.later_default} != {AS_IN_FILE}
+        if zalmoxis_module(o)
+        and (selected_value(o) != AS_IN_FILE or o.later_default != AS_IN_FILE)
     )
 
 
