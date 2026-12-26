@@ -642,18 +642,15 @@ def test_two_targets_of_one_pressure_give_their_geometric_mean(validation_plot):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
-        for y, style, label in (
-            (new, '-', 'ln(sim/true) (code)'),
-            (logs, '--', 'ratio of log10 values'),
-            (plain, ':', 'plain ratio'),
-        ):
-            ax.plot(P[::30], -np.log10(y[::30] + 1e-10), style, label=label)
-        ax.plot([10.0], [-math.log10(new.min())], 'o', label='geometric mean, 10 bar')
+        ax.plot(P[::30], -np.log10(new[::30]), '-', label='ln(sim/true) (code)')
+        ax.plot([10.0], [-math.log10(new.min())], 'o', label='geometric mean')
+        ax.plot(P[::30], -np.log10(plain[::30]), ':', label='plain ratio')
+        ax.plot([1.0], [-math.log10(logs.min())], 's', label='best, ratio of logs')
         ax.set_xscale('log')
-        ax.set_ylim(-3.0, 1.0)
-        ax.set_xlabel('Simulated surface pressure [bar]')
+        ax.set_ylim(-3.0, 0.5)
+        ax.set_xlabel('Simulated pressure [bar]')
         ax.set_ylabel('Score J')
-        ax.legend(loc='center left', bbox_to_anchor=(1.0, 0.5))
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), ncols=2)
         fig.tight_layout()
         return fig
 
@@ -683,12 +680,13 @@ def test_a_miss_of_one_percent_counts_the_same_for_every_target(validation_plot)
 
         fig, ax = plt.subplots(figsize=(6, 4))
         ax.plot(targets, weight['P_surf'], 'o-', label='ln(sim/true) (code)')
-        ax.plot(targets[away], logs[away], 's--', label='ratio of log10 values')
+        gap = np.where(np.abs(np.log(targets)) > 0.1, logs, np.nan)  # diverges at 1 bar
+        ax.plot(targets, gap, 's--', label='ratio of log10 values')
         ax.set_xscale('log')
         ax.set_yscale('log')
         ax.set_xlabel('Target pressure [bar]')
         ax.set_ylabel('Weight of a 1 % miss')
-        ax.legend(loc='upper center', bbox_to_anchor=(0.5, 1.15), ncols=2)
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), ncols=2)
         fig.tight_layout()
         return fig
 
@@ -724,7 +722,7 @@ def test_the_score_without_sigma_is_the_chi_squared_with_the_target_as_sigma():
     chi2 = _chi2(sim, tru, sigma)
     assert _chi2(sim, tru, None) == pytest.approx(chi2, rel=1e-9)
     # ln(30/92)^2 + ln(0.1/0.87)^2 + 0.3^2 + 1.5^2
-    assert chi2 == pytest.approx(1.255760 + 4.679885 + 0.09 + 2.25, rel=1e-6)
+    assert chi2 == pytest.approx(1.255725 + 4.679967 + 0.09 + 2.25, rel=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -763,17 +761,17 @@ def test_the_published_runs_scored_again(validation_plot):
     def figure():
         import matplotlib.pyplot as plt
 
-        fig, axs = plt.subplots(1, 3, figsize=(10, 3.6), sharey=True)
-        for ax, (study, (old, new)) in zip(axs, ranks.items(), strict=True):
-            ax.plot([1, 103], [1, 103], '-', lw=1, label='same rank')
-            ax.plot(old, new, 'o', ms=3, label='run')
-            ax.plot(old[new == 1], [1], 'D', mfc='none', ms=10, label='best run (code)')
-            ax.set_xscale('log')
-            ax.set_yscale('log')
-            ax.set_title(study)
-            ax.set_xlabel('Rank with Eq. 1 of the paper')
-        axs[0].set_ylabel('Rank with ln(sim/true)')
-        axs[1].legend(loc='upper center', bbox_to_anchor=(0.5, 1.35), ncols=3)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.plot([1, 103], [1, 103], '-', lw=1, label='same rank')
+        for mark, (study, (old, new)) in zip('osd', ranks.items(), strict=True):
+            shown = np.minimum(old, new) <= 20
+            (line,) = ax.plot(old[shown], new[shown], mark, ms=4, label=study)
+            ax.plot(old[new == 1], [1], mark, mfc='none', ms=12, color=line.get_color())
+        ax.set_xscale('log')
+        ax.set_yscale('log')
+        ax.set_xlabel('Rank with Eq. 1 of the paper')
+        ax.set_ylabel('Rank with ln(sim/true)')
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncols=2)
         fig.tight_layout()
         return fig
 
@@ -822,7 +820,7 @@ def test_targets_without_sigma_must_allow_a_relative_difference(name):
 @pytest.mark.parametrize('bad', [True, 'x', None, [1.0], float('nan'), float('inf')], ids=str)
 def test_a_target_must_be_a_finite_number(bad, sigma):
     """A TOML true, a string, a list, NaN or inf as a target stops the study at start."""
-    with pytest.raises(ValueError, match="'P_surf' must be a finite number"):
+    with pytest.raises(ValueError, match="of 'P_surf' must be a finite number"):
         loss_mod.validate_sigma({'P_surf': bad}, sigma)
     # An integer from TOML is a number
     assert not loss_mod.validate_sigma({'P_surf': 1}, None)

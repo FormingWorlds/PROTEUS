@@ -9,7 +9,6 @@ import logging
 import math
 
 import torch
-from numpy import log10
 
 from proteus.inference.correlation import is_element_ratio
 from proteus.utils.coupler import variable_is_logarithmic
@@ -60,32 +59,32 @@ def upper_mask(names, sigma) -> torch.Tensor | None:
 
 def compared_in_log(k: str, sigma=None) -> bool:
     """Whether eval_obj compares observable k in log10."""
-    if variable_is_logarithmic(k):
-        return True
-    return sigma is not None and (is_element_ratio(k) or k in getattr(sigma, 'log', ()))
+    return variable_is_logarithmic(k) or is_element_ratio(k) or k in getattr(sigma, 'log', ())
 
 
 def observable_space(sim_dict, tru_dict, sigma=None):
     """Simulated values, targets and sigmas, keyed like sim_dict, in the space eval_obj compares
-    them in: log10 for logarithmic variables and, with sigma, element ratios; linear otherwise."""
+    them in: log10 for logarithmic variables and element ratios; linear otherwise.
+
+    Without sigma, the sigma of each observable is the size of its target. The normalised
+    difference is then exactly ln(sim / true) in log10 space and (sim - true) / |true| in
+    linear space, both dimensionless."""
     sim_vals = []
     tru_vals = []
     sig_vals = []
-    for k in sim_dict.keys():
-        # some variables scale logarithmically
+    for k, sim in sim_dict.items():
+        tru = tru_dict[k]
         if compared_in_log(k, sigma):
-            tru_k = max(tru_dict[k], LOG_CLIP)
-            sim_vals.append(log10(max(sim_dict[k], LOG_CLIP)))
-            tru_vals.append(log10(tru_k))
-            if sigma is not None:
-                # First-order conversion to dex, sigma / (x ln 10), only accurate while sigma << x.
-                sig_vals.append(sigma[k] / (tru_k * math.log(10.0)))
-        # others are just linear
+            tru = max(tru, LOG_CLIP)
+            sig = tru if sigma is None else sigma[k]
+            sim_vals.append(math.log10(max(sim, LOG_CLIP)))
+            tru_vals.append(math.log10(tru))
+            # First-order conversion to dex, only accurate while sigma << tru.
+            sig_vals.append(sig / (tru * math.log(10.0)))
         else:
-            sim_vals.append(sim_dict[k])
-            tru_vals.append(tru_dict[k])
-            if sigma is not None:
-                sig_vals.append(sigma[k])
+            sim_vals.append(sim)
+            tru_vals.append(tru)
+            sig_vals.append(max(abs(tru), EPS_CLIP) if sigma is None else sigma[k])
 
     return sim_vals, tru_vals, sig_vals
 
@@ -128,9 +127,8 @@ def squared_distance(diff, names, whitener=None, loss=None, upper=None):
 def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     """Evaluate objective value from simulated and target observables.
 
-    The metric compares each observable in either linear or log space,
-    accumulates squared normalized differences, and applies `log_warp`.
-    A small offset is applied to the denominator to avoid division by zero.
+    The metric compares each observable in either linear or log space
+    (`observable_space`), accumulates squared normalized differences, and applies `log_warp`.
 
     With `whitener`, the sum of squares becomes the correlated chi-squared
     u^T R^-1 u; R applies unchanged to log-space observables.
@@ -145,7 +143,7 @@ def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     - tru_dict (dict): Target (reference) observable values.
     - sigma (dict, optional): 1-sigma uncertainty of each observable, keyed
       like `sim_dict` and in the same units as the observable. If None, the
-      relative-difference objective is used.
+      relative-difference objective is used: ln(sim/true) or (sim - true)/|true|.
     - whitener (CorrelationWhitener, optional): Observable correlations; needs `sigma`.
     - loss (tuple[str, float], optional): Loss function to use. If None, the
       squared-error loss is used. Supported options are:
@@ -170,7 +168,7 @@ def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     sim_vals, tru_vals, sig_vals = observable_space(sim_dict, tru_dict, sigma)
     sim = torch.tensor(sim_vals, dtype=dtype).reshape(1, -1)
     true_y = torch.tensor(tru_vals, dtype=dtype)
-    sig = torch.tensor(sig_vals, dtype=dtype) if sigma is not None else None
+    sig = torch.tensor(sig_vals, dtype=dtype)
     names = list(sim_dict.keys())
     return objective_from_observables(
         sim, true_y, sig, names, whitener, loss, upper_mask(names, sigma)
@@ -184,8 +182,7 @@ def objective_from_observables(sim, tru, sig, names, whitener=None, loss=None, u
     ----------
     - sim (torch.Tensor): Simulated observables, shape (..., m), log10 or linear per observable.
     - tru (torch.Tensor): Targets in the same space, shape (m,).
-    - sig (torch.Tensor | None): Sigmas in the same space, shape (m,); None for the
-      relative-difference objective.
+    - sig (torch.Tensor): Sigmas in the same space, shape (m,).
     - names (list[str]): Observable names, in column order.
     - whitener (CorrelationWhitener | None): Observable correlations.
     - loss (tuple[str, float] | None): Robust loss; None for chi-squared.
@@ -195,14 +192,7 @@ def objective_from_observables(sim, tru, sig, names, whitener=None, loss=None, u
     ----------
     - torch.Tensor: Objective, shape (..., 1).
     """
-    if sig is None and upper is not None:
-        raise ValueError('upper limits need sigma: sigma sets how sharply the limit cuts off')
-    if sig is None:
-        # reproduces the original objective function
-        denom = torch.where(tru >= 0, tru + EPS_CLIP, tru - EPS_CLIP)
-        diff = 1.0 - sim / denom
-    else:
-        diff = (sim - tru) / sig
+    diff = (sim - tru) / sig
     flat = diff.reshape(-1, diff.shape[-1])
     sq_dist = squared_distance(flat, names, whitener, loss, upper)
     return log_warp(sq_dist).reshape(*diff.shape[:-1], 1)
@@ -235,7 +225,7 @@ def observable_row(sim_dict, tru_dict, sigma=None) -> torch.Tensor:
 
 
 def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> dict | None:
-    """Check the observable uncertainties given in the inference config.
+    """Check the targets and the observable uncertainties given in the inference config.
 
     Parameters
     ----------
@@ -253,11 +243,13 @@ def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> 
       entry becomes dex * true * ln 10, which `eval_obj` converts back exactly.
 
     Raises:
-        ValueError: If an entry is missing, names no observable, is not a positive
-            finite number or '<number> dex', or belongs to a log-compared
-            observable whose value is not positive, or if `upper_limits` is not a list of
-            distinct observable names or is given without sigma.
+        ValueError: If a target is not a finite number or, without sigma, allows no relative
+            difference (0, or negative for a log-compared observable); if an entry is missing,
+            names no observable, is not a positive finite number or '<number> dex', or
+            belongs to a log-compared observable whose value is not positive; or if
+            `upper_limits` is not a list of distinct observable names or is given without sigma.
     """
+    _validate_targets(observables, sigma)
     upper = _validate_upper_limits(observables, upper_limits, sigma)
     if sigma is None:
         return None
@@ -300,6 +292,25 @@ def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> 
                 )
         out[k] = v
     return Sigma(out, dex_log, upper)
+
+
+def _validate_targets(observables: dict, sigma) -> None:
+    """Refuse a target that is not a finite number or, without sigma, has no relative difference."""
+    for k, v in observables.items():
+        # bool is an int subclass, and TOML `true` is never a target
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError(f"Target of '{k}' must be a finite number, got {v!r}")
+        if sigma is not None:
+            continue
+        if compared_in_log(k) and v <= 0:
+            raise ValueError(
+                f"Observable '{k}' is compared as ln(simulated / target), so its target must "
+                f'be positive, got {v!r}'
+            )
+        if v == 0:
+            raise ValueError(
+                f"The target of '{k}' is 0, which has no relative difference; give a [sigma]"
+            )
 
 
 def _validate_upper_limits(observables: dict, upper_limits, sigma) -> list[str]:
