@@ -1780,3 +1780,18 @@ def test_run_atmosphere_fixes_the_surface_until_a_saturation_skin_forms(thicknes
 
     assert seen['T_surf'] == pytest.approx(T_surf_seen, rel=1e-12)
     assert 0.0 < seen['T_surf'] <= hf_row['T_magma']
+
+
+def test_empty_column_clears_the_surface_wtg_parameter():
+    """An empty column has no atmospheric wave speed for the WTG diagnostic."""
+    row = {
+        'P_surf': 0.0,
+        'atm_kg_per_mol': 0.0,
+        'axial_period': 86400.0,
+        'T_surf': 1800.0,
+        'R_int': 6.0e6,
+        'wtg_surf': 1.0,
+    }
+    atmos_wrapper.update_wtg_surf(row)
+    assert row['wtg_surf'] == 0.0
+    assert row['atm_kg_per_mol'] == 0.0
