@@ -47,12 +47,12 @@ When the condensation does start, VULCAN does not conserve a main gas that conde
 
 ## Why is the default step tolerance 0.1?
 
-How large can the error of one step be? `atmos_chem.vulcan.rtol` sets this limit, relative to the density of each gas. A larger value allows longer steps, so a run should need fewer of them. But in the cold column of the section above, a run with 0.9 can get stuck.
+How large can the error of one step be? `atmos_chem.vulcan.rtol` sets this limit, relative to the density of each gas. Very rare gases (below `atol` or `mtol`) do not count. A larger value allows longer steps, so a run should need fewer of them. But in the cold column of the section above, a run with 0.9 can get stuck.
 
 The table compares 2 versions of the 2025 network. They differ in 1 reaction between nitrogen and sulfur gases:
 
 - **S + CN → N + CS.** PROTEUS uses this version. VULCAN computes the opposite direction from it, and in cold gas this is far too fast.
-- **N + CS → S + CN.** Here the opposite direction has its own rate, from the UMIST database.
+- **N + CS → S + CN.** This is the opposite direction, with its own rate from the UMIST database.
 
 The sulfur gases of this column rise and fall again and again, so a run never settles. The test runs therefore stop at 10$^8$ s.
 
@@ -63,10 +63,10 @@ The sulfur gases of this column rise and fall again and again, so a run never se
 | N + CS → S + CN | 0.1 | 5 of 5 | 2894 to 2928 | 8.7 % |
 | | 0.9 | 3 of 5 | 1062 to 1686 | 8.7 % |
 
-- **With the first reaction, 0.9 gets stuck.** The steps shrink to about 0.01 s and stay there. After 17,200 steps the run was at 655 s.
+- **With the first reaction, 0.9 gets stuck.** The steps shrink to about 0.01 s and stay there. The run stops at the limit of 30,000 steps, after 773 s of chemistry.
 - **With the second reaction, 0.9 needs fewer steps, but it can fail.** The 5 runs of a row differ only by a noise of 10$^{-12}$ in the start gas. In 1 run with 0.9, VULCAN took a slow phase for a steady state and stopped at 5 × 10$^7$ s. In another one the steps stayed at about 300 s from 1.7 × 10$^7$ s on.
 
-PROTEUS keeps the tolerance fixed during a run. It switches off a rule of VULCAN (`use_adapt_rtol`) that raises the tolerance by 25 % each 1000 steps while the atoms are conserved. With this rule, 0.1 becomes 0.3 in 5000 steps.
+PROTEUS keeps the tolerance fixed during a run. It switches off a rule of VULCAN (`use_adapt_rtol`) that raises the tolerance by 25 % each 1000 steps while the atoms are conserved. With this rule, 0.1 becomes 0.3 after 5000 steps.
 
 ## Sources and checks
 
