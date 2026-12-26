@@ -1318,3 +1318,49 @@ def test_janus_warns_below_256_bands(caplog, module, bands, warned):
     assert sum('spectral bands' in msg for msg in caplog.messages) == int(warned)
     if warned:
         assert f'with {bands} spectral bands' in message and '"256"' in message
+
+
+@pytest.mark.parametrize('kind', ['agni', 'legacy', 'pressure', 'invalid'])
+def test_composition_follows_pressure_in_atmosphere_snapshots(tmp_path, kind):
+    """Read both JANUS orders and preserve AGNI levels on both pressure grids."""
+    import netCDF4 as nc
+
+    from tests.atmos_clim.test_escape_profile import _write_snapshot
+
+    p = np.array([10.0, 1000.0, 1e5])
+    water = np.array([0.001, 0.02, 0.9])
+    path = _write_snapshot(
+        tmp_path,
+        1.0,
+        p,
+        np.array([1e5, 5e4, 0.0]),
+        np.array([200.0, 250.0, 300.0]),
+        {'H2O': water, 'N2': 1 - water},
+        janus=kind != 'agni',
+    )
+    with nc.Dataset(path, 'r+') as ds:
+        if kind in ('pressure', 'invalid'):
+            ds.composition_order = kind
+            ds['x_gas'][:] = ds['x_gas'][::-1, :]
+        edges = ds['pl'][:]
+        gas = np.column_stack((water, 1 - water))
+        fields = {
+            'x_cond': gas / 10,
+            'p_vol': p[:, None] * gas,
+            'pl_vol': edges[:, None] * np.vstack((gas[0], gas)),
+        }
+        for key, values in fields.items():
+            dim = 'nlev_l' if key == 'pl_vol' else 'nlev_c'
+            var = ds.createVariable(key, 'f8', (dim, 'ngases'))
+            var[:] = values[::-1] if kind == 'legacy' else values
+
+    if kind == 'invalid':
+        with pytest.raises(ValueError, match='composition_order'):
+            read_ncdf_profile(path, extra_keys=['x_gas'])
+        return
+    profile = read_ncdf_profile(path, extra_keys=['x_gas', *fields], combine_edges=False)
+    np.testing.assert_array_equal(profile['p'], p)
+    np.testing.assert_array_equal(profile['H2O_vmr'], water)
+    np.testing.assert_array_equal(profile['N2_vmr'], 1 - water)
+    for key, values in fields.items():
+        np.testing.assert_array_equal(profile[key], values)
