@@ -2132,6 +2132,26 @@ def _partial_remelt_profile(solver, S_end: np.ndarray, S_molten: np.ndarray, f: 
     return remelt_entropy(S_end, S_molten, w)
 
 
+def check_magma_temperature(dirs: dict, T_magma: float) -> None:
+    """Stop the run with status 21 where a solved magma temperature is not physical.
+
+    Parameters
+    ----------
+    dirs : dict
+        Run directories; the stop writes the status file.
+    T_magma : float
+        Solved magma temperature, before a limit on its rise [K].
+
+    Raises
+    ------
+    ValueError
+        Where T_magma is not between 0 and 1e6 K, or is NaN.
+    """
+    if not (0 < T_magma < 1e6):
+        UpdateStatusfile(dirs, 21)
+        raise ValueError('T_magma is out of range: %g K' % float(T_magma))
+
+
 def allowed_rise(config: Config, T_magma_prev: float) -> float:
     """Largest rise of T_magma and of T_surf in one coupling step.
 
@@ -2734,6 +2754,9 @@ def run_interior(
     # temperature-jump clipping on subsequent ordinary steps.
     impact_reset = getattr(interior_o, 'impact_reset', False)
     interior_o.impact_reset = False
+    no_warming = (
+        _prevent_warming_clamp_active(config) and interior_o.ic == 2 and not impact_reset
+    )
 
     # Write tidal heating file
     if config.interior_energetics.heat_tidal:
@@ -2874,7 +2897,7 @@ def run_interior(
 
         # The next step starts from T_magma of the row, so its melt has to fit the limited value.
         T_p_max = np.inf
-        if hf_row['Time'] > 0 and not (impact_reset or _prevent_warming_clamp_active(config)):
+        if hf_row['Time'] > 0 and not (impact_reset or no_warming):
             T_magma_prev = float(hf_all.iloc[-1]['T_magma'])
             T_p_max = T_magma_prev + allowed_rise(config, T_magma_prev)
         BoundaryRunnerInstance = BoundaryRunner(
@@ -2926,9 +2949,7 @@ def run_interior(
         hf_row[k] = max(hf_row[k], 0.0)
 
     # Check that the new temperature is remotely reasonable
-    if not (0 < hf_row['T_magma'] < 1e6):
-        UpdateStatusfile(dirs, 21)
-        raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
+    check_magma_temperature(dirs, hf_row['T_magma'])
 
     # Update dry interior mass and the surface gravity that the other modules read
     hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
@@ -2947,7 +2968,7 @@ def run_interior(
         T_surf_prev = float(hf_all.iloc[-1]['T_surf'])
         Phi_global_prev = float(hf_all.iloc[-1]['Phi_global'])
         F_int_prev = float(hf_all.iloc[-1]['F_int'])
-        if _prevent_warming_clamp_active(config) and (interior_o.ic == 2) and not impact_reset:
+        if no_warming:
             hf_row['Phi_global'] = min(hf_row['Phi_global'], Phi_global_prev)
             hf_row['T_magma'] = min(hf_row['T_magma'], T_magma_prev)
             hf_row['T_surf'] = min(hf_row['T_surf'], T_surf_prev)

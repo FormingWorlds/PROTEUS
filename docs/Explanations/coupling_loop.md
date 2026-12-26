@@ -283,9 +283,9 @@ $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
 ### Steps with a limited rise of temperature
 
-`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. Steps with a giant impact have no such limit.
+`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. There is no such limit at the start of a run, in a step with a giant impact, and in the Aragog steps that the drain time limit above covers. Where a [sub-grid lid](lid_coupling.md) acts in the step, the run stops instead.
 
-- **Aragog and SPIDER** keep their own state, so the interior loses no heat and `Phi_global` is the solved melt fraction. In such a row outgassing uses the limited temperature together with the solved melt fraction.
+- **Aragog and SPIDER** keep their own state, so the interior loses no heat and `Phi_global` is the solved melt fraction. In such a row outgassing uses the limited temperature with the solved melt fraction (`planet.prevent_warming` still limits both).
 - **The boundary interior** starts each step from `T_magma`, so its melt fraction is that of the limited temperature. The heat above the limit is lost.
 - **The dummy interior** also starts from `T_magma`, but it ends the step when the limit is reached, so it loses no heat.
 

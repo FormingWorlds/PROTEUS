@@ -658,7 +658,6 @@ def test_run_dummy_int_heat_tidaling_disabled():
     assert output_on['F_tidal'] > 0.0
 
 
-@pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('heat', [1e-4, -1e-4], ids=['warms', 'cools'])
 def test_run_dummy_int_ends_the_step_at_the_allowed_change_of_temperature(heat):
