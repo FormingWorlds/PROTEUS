@@ -33,14 +33,14 @@ ATM_TOL = 1.5e-3
 def _x_eq(p, p_tot):
     """Dissolved mass fractions [1] at partial pressures p and total p_tot [bar].
 
-    Sossi et al. (2023) for H2O, Dixon et al. (1995) for CO2 and Dasgupta et al.
-    (2022) for N2, with the melt composition of CALLIOPE.
+    Sossi et al. (2023) with the absorption coefficient of Bondar et al. (2026) for
+    H2O, Dixon et al. (1995) for CO2 and Dasgupta et al. (2022) for N2, with the melt composition of CALLIOPE.
     """
     w = 3.8e-7 * p['CO2'] * np.exp(-23.0 * (p['CO2'] - 1.0) / (83.15 * T_SEAL))
     n2, tot = p['N2'] * 1e-4, max(p_tot * 1e-4, 1e-15)
     das = np.exp(4.67 + 7.11 * 0.56 - 13.06 * 0.11 - 120.67 * 0.01)
     return {
-        'H2O': 524e-6 * np.sqrt(p['H2O']),
+        'H2O': 663e-6 * np.sqrt(p['H2O']),
         'CO2': 1e-2 * 4400.0 * w / (36.6 - 44.0 * w),
         'N2': 1e-6 * (n2**0.5 * np.exp(5908.0 * tot**0.5 / T_SEAL - 1.6 * FO2) + n2 * das),
     }

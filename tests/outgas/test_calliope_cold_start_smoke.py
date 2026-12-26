@@ -220,8 +220,9 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
 @pytest.mark.physics_invariant
 def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_solve(tmp_path):
     """Between a CALLIOPE solve and the next structure solve the melt fraction falls 4 times:
-    the water fraction of the structure stays at the peridotite law of Sossi et al. (2023),
-    524 ppm (p / bar)^0.5, https://doi.org/10.1016/j.epsl.2022.117894."""
+    the water fraction of the structure stays at the peridotite law 663 ppm (p / bar)^0.5 of
+    Sossi et al. (2023), https://doi.org/10.1016/j.epsl.2022.117894, with the absorption
+    coefficient of Bondar et al. (2026), https://doi.org/10.1016/j.chemgeo.2026.123668."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
     from proteus.outgas.wrapper import run_outgassing
     from proteus.utils.constants import gas_list
@@ -233,7 +234,7 @@ def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_so
     hf_row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
     hf_row |= _surface_pressure_hf_row() | {'Phi_global': 0.2}
     run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
-    law = 524e-6 * hf_row['H2O_bar'] ** 0.5
+    law = 663e-6 * hf_row['H2O_bar'] ** 0.5
 
     def water_fraction(phi):
         row = hf_row | {'_Phi_global_prev': 0.2, 'Phi_global': phi}
