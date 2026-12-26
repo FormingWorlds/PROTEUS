@@ -64,6 +64,26 @@ def _cold_start(caller_seed, config=None):
     return hf_row
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
+def test_oxygen_total_is_the_sum_in_gas_and_melt(source, tmp_path):
+    """At fixed fO2 or fixed oxygen mass, the gas and melt account for all oxygen [kg]."""
+    config = _cold_start_config()
+    config.planet.fO2_source = source
+    row = _surface_pressure_hf_row()
+    budget = row['O_kg_total']
+
+    calc_surface_pressures({'output': str(tmp_path)}, config, row)
+
+    assert row['outgas_converged'] > 0
+    assert row['O_kg_atm'] > 0 and row['O_kg_liquid'] > 0
+    if source == 'from_O_budget':
+        assert row['O_kg_total'] == budget
+    assert row['O_kg_atm'] + row['O_kg_liquid'] == pytest.approx(
+        row['O_kg_total'], rel=config.outgas.solver_rtol
+    )
+
+
 def test_real_cold_start_is_identical_for_any_caller_rng_state(monkeypatch):
     """Two real cold starts under different caller RNG states agree in every
     copied value, from the root search and from random starts; random starts
@@ -176,6 +196,35 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     assert 'Final attempt:' in str(error.value)
     assert 'guess limits 3 and 30' in str(error.value)
     assert row == before
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_solve(tmp_path):
+    """Between a CALLIOPE solve and the next structure solve the melt fraction falls 4 times:
+    the water fraction of the structure stays at the peridotite law of Sossi et al. (2023),
+    524 ppm (p / bar)^0.5, https://doi.org/10.1016/j.epsl.2022.117894."""
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+    from proteus.outgas.wrapper import run_outgassing
+    from proteus.utils.constants import gas_list
+
+    config = _cold_start_config()
+    config.outgas.module, config.outgas.trap_mode = 'calliope', 'none'
+    config.outgas.h2_binodal = config.outgas.prevent_desaturation = False
+    config.interior_struct.zalmoxis.global_miscibility = False
+    hf_row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
+    hf_row |= _surface_pressure_hf_row() | {'Phi_global': 0.2}
+    run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
+    law = 524e-6 * hf_row['H2O_bar'] ** 0.5
+
+    def water_fraction(phi):
+        row = hf_row | {'_Phi_global_prev': 0.2, 'Phi_global': phi}
+        return build_volatile_profile(row, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
+
+    for phi in (0.2, 0.05, 1e-6):
+        assert water_fraction(phi) == pytest.approx(law, rel=1e-9)
+    # Error contract: more melt than at the solve dilutes the water below the law.
+    assert water_fraction(0.8) == pytest.approx(law / 4, rel=1e-9)
 
 
 def test_oxygen_budget_out_of_range_stops_after_one_solve(monkeypatch, tmp_path):

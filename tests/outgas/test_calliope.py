@@ -620,9 +620,9 @@ def test_from_o_budget_solve_gets_the_same_fixed_seed():
     ],
 )
 @pytest.mark.parametrize('buffer', FO2_MODELS)
-def test_each_solve_path_passes_the_iw_buffer_of_the_config(source, solver, buffer, tmp_path):
-    """Both CALLIOPE solve paths get ``outgas.iw_buffer`` as fO2_model. Two of the names give the
-    same fO2 at 1 bar, so the name itself is compared."""
+def test_each_solve_path_sets_the_iw_buffer_and_melt_oxygen(source, solver, buffer, tmp_path):
+    """Both solves use ``outgas.iw_buffer`` and the full gas and melt oxygen sum. Two of the
+    buffer names give the same fO2 at 1 bar, so the name itself is compared."""
     config = _cold_start_config()
     config.outgas.iw_buffer = buffer
     config.planet.fO2_source = source
@@ -632,6 +632,7 @@ def test_each_solve_path_passes_the_iw_buffer_of_the_config(source, solver, buff
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
     assert solve.call_args.args[1].get('fO2_model') == buffer
+    assert solve.call_args.args[1].get('melt_oxygen') == 'none'
 
 
 @pytest.mark.physics_invariant
@@ -895,6 +896,7 @@ def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
     solve.assert_called_once()
     assert solve.call_args.kwargs['nguess'] == cfg.outgas.calliope.nguess
     assert row['P_surf'].hex() == first.hex()
+    assert row['outgas_converged'] == (-1 if fallback else 1)
     warn.assert_not_called()
 
 
@@ -963,6 +965,7 @@ def test_retry_reports_fallback():
     ):
         calc_surface_pressures({}, _cold_start_config(), row)
     assert row['P_surf'] == pytest.approx(85.25)
+    assert row['outgas_converged'] == -1
     assert solve.call_count == 2
     assert 'fallback' in warn.call_args.args[0]
     assert warn.call_args.args[1] == 1000

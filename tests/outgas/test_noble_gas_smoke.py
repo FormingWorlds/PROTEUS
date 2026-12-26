@@ -48,6 +48,7 @@ def _base_ddict():
         'radius': 6.37e6,
         'fO2_shift_IW': 0.0,
         'fO2_model': 'sastre27',
+        'melt_oxygen': 'none',
         'hydrogen_earth_oceans': 1.0,
         'CH_ratio': 0.1,
         'nitrogen_ppmw': 2.0,
@@ -85,6 +86,7 @@ def test_ppmw_budget_becomes_target_and_closes_mass_through_solver():
     )
     reservoir = out['He_kg_atm'] + out['He_kg_liquid']
     assert reservoir == pytest.approx(expected_he_kg, rel=1e-5)
+    assert out['O_kg_atm'] + out['O_kg_liquid'] == pytest.approx(out['O_kg_total'], rel=1e-12)
     # The He atmospheric and dissolved reservoir keys PROTEUS reads are present
     # and non-negative.
     assert out['He_kg_atm'] >= 0.0

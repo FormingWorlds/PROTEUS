@@ -924,7 +924,8 @@ cli.add_command(infer)
     default=None,
     type=str,
     help='List cases with this status. '
-    "For example: 'completed', 'running', 'error', 'unknown', or 'code=x' for some error code x.",
+    "For example: 'completed', 'running', 'error', 'unknown', 'code=x' for some error code x, "
+    "or 'skipped' for completed cases with skipped interior steps or without a full record.",
 )
 def grid_summarise(output_path: Path, status: str):
     """
