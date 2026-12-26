@@ -561,8 +561,8 @@ def solve_superliquidus_entropy_from_tables(
         highest usable entropy, or if no fully-molten initial condition is
         reachable below that entropy. That last error carries the negative
         margin and its pressure as ``margin`` [K] and ``binding_P`` [Pa],
-        ``from_ini_dsdr`` (True when the adiabat at the deepest-node entropy
-        would be molten, and the message then says so),
+        ``from_ini_dsdr`` (True when the adiabat at the highest entropy without
+        the ``ini_dsdr`` allowance would be molten, and the message then says so),
         ``from_ceiling`` (True when ``S_ceiling`` set the highest entropy),
         ``margin_at_ceiling`` [K] and ``binding_P_at_ceiling`` [Pa] (the
         margin at that entropy before the ``ini_dsdr`` allowance, and where
@@ -724,10 +724,10 @@ def solve_superliquidus_entropy_from_tables(
         if allowance:
             msg = (
                 'liquidus_super: the uniform-entropy molten check fails below '
-                f'{ceiling_src} at the highest usable entropy ({S_hi:.1f} J/kg/K) after '
-                f'the ini_dsdr allowance: {below} The raise comes from the '
-                'ini_dsdr allowance: with ini_dsdr = 0 the adiabat at the deepest-node '
-                f'entropy ({S_top:.1f} J/kg/K) would be {at_top[0]:.0f} K above the liquidus.'
+                f'{ceiling_src} at the highest usable entropy ({S_hi:.1f} J/kg/K) after the ini_dsdr '
+                f'allowance: {below} The raise comes from the ini_dsdr allowance: with ini_dsdr = 0 '
+                f'the adiabat at the {"last valid melt" if calculated else "deepest-node"} entropy '
+                f'({S_top:.1f} J/kg/K) would be {at_top[0]:.0f} K above the liquidus.'
             )
         else:
             msg = (
