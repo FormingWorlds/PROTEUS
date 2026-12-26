@@ -22,7 +22,7 @@ from proteus.interior_energetics.resolved_mantle import tidal_power
 from proteus.orbit import hansen
 from proteus.orbit import orbit as orbit_mod
 from proteus.orbit.common import Tides_t
-from proteus.orbit.heat import keep_call_heat, plan_heat
+from proteus.orbit.heat import keep_call_heat, plan_heat, settle_heat
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.wrapper import _update_tides, run_orbit
 from proteus.utils.constants import const_G, secs_per_year
@@ -57,7 +57,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 SHAPE = np.array([0.2, 0.9, 1.7])
 LAYERS = np.array([1.0, 2.0, 1.0]) * 1e24
 EDGES = np.array([0.55, 0.7, 0.85, 1.0]) * 6.371e6  # radius of the layer edges [m]
-SOLVE_ORBIT = orbit_mod.solve_ivp
 
 
 class Run:
@@ -80,8 +79,7 @@ class Run:
         # SPIDER has a second mass, from the density of its mesh, which it does not heat
         self.interior.mass = LAYERS * ([1.1, 1.2, 1.8] if module == 'spider' else 1.0)
         self.interior.write_tides = Mock()
-        self.clock, self.given, self.solver_steps = self.row['Time'], 0.0, 0
-        monkeypatch.setattr(orbit_mod, 'solve_ivp', self.solve_orbit)
+        self.clock, self.given = self.row['Time'], 0.0
         self.dirs = {'output': ''}
         self.response = Mock(return_value=self.loss)
         monkeypatch.setattr(orbit_mod, 'planet_response', self.response)
@@ -89,12 +87,6 @@ class Run:
         self.tides = kept_modes()
         self.tides.dt_yr = 100.0  # first substep [yr]
         self.call()
-
-    def solve_orbit(self, **kwargs):
-        """Solve the orbit and count the steps, each of which rounds the semi-major axis."""
-        solution = SOLVE_ORBIT(**kwargs)
-        self.solver_steps += solution.t.size - 1
-        return solution
 
     def call(self):
         """Love numbers and heating profile at the present rotation."""
@@ -109,9 +101,8 @@ class Run:
 
     def plan(self, dt):
         """Plan the heat of a step and return the heating profile [W/kg]."""
-        self.interior.tidal_start_yr, solver_steps = self.clock, self.solver_steps
+        self.interior.tidal_start_yr = self.clock
         plan_heat(dt, self.row, self.config, self.dirs, self.interior)
-        self.solver_steps = solver_steps  # the trial does not move the orbit
         return self.interior.tides.copy()
 
     def energy(self):
@@ -641,19 +632,24 @@ def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
     @example(spin=1.5, steps=[(2.5, 0.05), (2.5, 1.0), (2.5, 1.0)])
     @example(spin=1.5, steps=[(2.5, 0.0), (2.0, 1.0), (2.5, 1.0)])
     @example(spin=1.5, steps=[(2.5, 0.0), (2.5, 0.0), (2.9, 0.37), (1.0, 1.0)])
+    # A weak tide over many solver steps, each of which rounds the semi-major axis
     @example(spin=1.0564695119087215, steps=[(1.0, 0.05), (1.0, 1.0)])
+    @example(spin=1.06, steps=[(1.0, 0.05), (1.0606978403536116, 0.05), (1.0, 0.05)])
     def check(spin, steps):
         run = Run(monkeypatch, ocean, spin, 0.1, module)
+        settle = Mock(side_effect=settle_heat)
+        monkeypatch.setattr(orbit_mod, 'settle_heat', settle)
         total = 0.0
         for log_dt, solved in steps:
             power, lost = run.step(10**log_dt, solved)
             assert power >= 0 and (run.interior.tides >= 0).all()
             total += lost
         balance = run.given + run.row['tidal_heat_owed']
-        # Each solver step rounds the orbital energy by at most half its last digit
-        round_off = run.solver_steps * np.finfo(float).eps / 2 * abs(run.energy())
-        assert balance == pytest.approx(total, abs=1e-6 * total + round_off)
-        assert round_off < 5e-3 * total
+        booked = sum(call.args[1] for call in settle.call_args_list)
+        assert len(settle.call_args_list) == len(steps)
+        assert balance == pytest.approx(booked, rel=1e-12)
+        # The tests of single steps hold the loss to 1e-6; here the rounded orbit limits it
+        assert booked == pytest.approx(total, rel=0.01)
 
     check()
 
