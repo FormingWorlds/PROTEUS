@@ -428,7 +428,7 @@ jobs:
             select: test_integration_std_config_multi_timestep
             files: >-
               tests/integration/test_integration_std_config.py
-          # ---- superliquidus (six pure numpy/scipy EOS solves and one Zalmoxis solve of the accretion start) ----
+          # ---- superliquidus (six pure numpy/scipy EOS solves and two Zalmoxis solves of the accretion start) ----
           - shard: superliquidus
             tier: extended
             os: ubuntu-latest

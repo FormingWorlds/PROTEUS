@@ -873,11 +873,14 @@ class Proteus:
             stop_o_trace_spent,
         )
 
-        # Stop before any output is touched when Aragog needs CVODE and it is missing
+        # Stop before any output is touched when Aragog needs CVODE and it is missing, or when the
+        # accretion start does not describe the planet
         if self.config.interior_energetics.module == 'aragog':
             from proteus.interior_energetics.aragog import require_cvode
 
             require_cvode(self.config)
+        if not resume:
+            check_accretion_setup(self.config)
 
         # First things
         start_time = datetime.now()
@@ -1022,7 +1025,6 @@ class Proteus:
         # Is the model resuming from a previous state?
         if not self.config.params.resume:
             # New simulation
-            check_accretion_setup(self.config)
             self._require_paleos_tables()
 
             # SPIDER initial condition

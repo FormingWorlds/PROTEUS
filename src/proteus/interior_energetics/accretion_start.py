@@ -48,8 +48,8 @@ MAX_STRUCTURE_SOLVES = 15
 def check_accretion_setup(config: Config) -> None:
     """Stop an accretion run whose planet or solver the heat balance does not describe.
 
-    ``Proteus.start`` calls this for a new run. The configuration file itself stays valid, so that
-    the output of finished runs can still be read.
+    ``Proteus.start`` calls this for a new run, before it clears the output folder. The
+    configuration file itself stays valid, so that the output of finished runs can still be read.
 
     Raises
     ------
@@ -64,6 +64,9 @@ def check_accretion_setup(config: Config) -> None:
     rock = ['PALEOS:MgSiO3'], ['PALEOS-2phase:MgSiO3']
     needs = {
         "interior_struct.module = 'zalmoxis'": struct.module == 'zalmoxis',
+        "core_eos of iron, such as 'PALEOS:iron'": all(
+            core.endswith(':iron') for core in eos_components(zalmoxis.core_eos)
+        ),
         "mantle_eos = 'PALEOS:MgSiO3' or 'PALEOS-2phase:MgSiO3'": (
             eos_components(zalmoxis.mantle_eos) in rock
         ),
@@ -79,10 +82,8 @@ def check_accretion_setup(config: Config) -> None:
     missing = [need for need, met in needs.items() if not met]
     if missing:
         raise ValueError(
-            "planet.temperature_mode = 'accretion' needs "
-            + ' and '.join(missing)
-            + ': the heat '
-            'balance holds for iron and MgSiO3 on the PALEOS tables'
+            f"planet.temperature_mode = 'accretion' needs {' and '.join(missing)}: "
+            'the heat balance holds for iron and MgSiO3 on the PALEOS tables'
         )
 
 
@@ -132,7 +133,7 @@ def set_start_temperature(config: Config, hf_row: dict, eos: EntropyEOS) -> None
         PROTEUS configuration.
     hf_row : dict
         Row with ``T_eqm`` [K] and the volatile inventories. The masses are the targets of the
-        structure solve of this row. A ``T_eqm`` below the tables counts as their first
+        structure solve of this row. A positive ``T_eqm`` below the tables counts as their first
         temperature, 100 K. The row gets ``T_surface_initial``, ``T_surf_accr``,
         ``DeltaT_accretion``, ``DeltaT_differentiation`` [K], ``U_grav_undiff`` and
         ``U_grav_diff`` [J].
@@ -188,12 +189,12 @@ def start_entropy(hf_row: dict, eos: EntropyEOS) -> float:
     Raises
     ------
     InitialConditionError
-        If the row has no start temperature: the tables would give their coldest rock.
+        If the row has no start temperature: the tables would give the end of their range.
     """
     from proteus.interior_energetics.common import InitialConditionError
 
     T_start = float(hf_row['T_surface_initial'])
-    if not T_start > 0.0:
+    if not 0.0 < T_start < np.inf:
         raise InitialConditionError(
             f'The row has no temperature of the accretion start: T_surface_initial = {T_start} K'
         )
@@ -205,9 +206,10 @@ def solve_accretion_start(
 ) -> str | None:
     """Solve the structure on the isentrope of the accretion start.
 
-    Each solve takes the mantle temperature from the isentrope and the core temperature from the
-    core profile through the deepest mantle node. The solves repeat until the
-    structure that comes out lies on the isentrope at its own pressures.
+    Each solve takes the mantle temperature from the isentrope, and starts the core profile at the
+    isentrope of the core-mantle boundary of the structure before. The solves repeat until the
+    structure that comes out has its mantle and the start of its core on the isentrope at its own
+    pressures.
 
     Parameters
     ----------
@@ -247,12 +249,14 @@ def solve_accretion_start(
         return eos.temperature_scalar(max(float(P), P_HEAT), entropy)
 
     for n in range(1, MAX_STRUCTURE_SOLVES + 1):
+        T_core = isentrope(None, hf_row['P_cmb'])
         mesh_file, solved = _solve_structure_with_adiabat_or_rollback(
             config,
             outdir,
             hf_row,
             num_spider_nodes,
             isentrope,
+            core_t_anchor=T_core,
             newton_tol=MASS_RTOL,
         )
         if not solved:
@@ -260,8 +264,9 @@ def solve_accretion_start(
         P, T = np.loadtxt(
             os.path.join(outdir, 'data', 'zalmoxis_output.dat'), usecols=(1, 4), unpack=True
         )
+        T_cmb = isentrope(None, hf_row['P_cmb'])
         misses = [t - isentrope(None, p) for p, t in zip(P, T)]
-        miss = np.max(np.abs(misses))  # NaN if a node has no temperature
+        miss = np.max(np.abs([T_core - T_cmb, *misses]))  # NaN if a node has no temperature
         log.info('Accretion start: solve %d is %.2g K off the isentrope', n, miss)
         if miss < T_PROFILE_ATOL:
             break
@@ -271,7 +276,6 @@ def solve_accretion_start(
             f'{MAX_STRUCTURE_SOLVES} solves, limit {T_PROFILE_ATOL} K'
         )
     check_start(config, hf_row, eos, entropy, P)
-    T_cmb = isentrope(None, hf_row['P_cmb'])
     hf_row['DeltaT_adiabat'] = T_cmb - hf_row['T_surface_initial']
     log.info(
         'Accretion start: %.1f K at 1 bar, %.0f K at the core-mantle boundary (%.1f GPa)',
