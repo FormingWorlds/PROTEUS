@@ -20,6 +20,8 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus.orbit.wrapper import (
     run_orbit,
@@ -1744,3 +1746,44 @@ def test_set_initial_orbit_gives_the_orbit_of_the_config(method):
     flux = luminosity / (4 * np.pi * hf_row['semimajorax'] ** 2 * np.sqrt(1 - 0.4**2))
     assert flux == pytest.approx(2.5 * L_sun / (4 * np.pi * AU**2), rel=1e-12)
     assert abs(hf_row['semimajorax'] / (0.7 * AU) - 1) > 0.1
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None)
+@given(
+    method=st.sampled_from(['distance', 'inst']),
+    sma=st.floats(1e-3, 1e3),
+    ecc=st.floats(0.0, 0.999),
+    flux=st.floats(1e-4, 1e5),
+    albedo=st.floats(0.0, 1.0),
+    s0_factor=st.floats(1e-3, 1.0),
+)
+def test_the_start_temperature_follows_star_light_over_all_orbits(
+    method, sma, ecc, flux, albedo, s0_factor
+):
+    """T_eqm of the start orbit balances absorbed and emitted flux for every valid setting.
+
+    The flux of the orbit is L / (4 pi a^2 sqrt(1 - e^2)) with the semi-major axis of the config,
+    or ``instellationflux`` with 'inst', which then does not depend on a or e.
+    """
+    from proteus.star.wrapper import update_stellar_quantities
+
+    config = MagicMock()
+    config.star.module, config.star.mass, config.star.bol_scale = 'dummy', 1.0, 1.0
+    config.star.dummy.Teff, config.star.dummy.radius = 5000.0, 0.8
+    config.star.dummy.calculate_radius = False
+    config.orbit.semimajoraxis, config.orbit.eccentricity = sma, ecc
+    config.orbit.instellation_method, config.orbit.instellationflux = method, flux
+    config.orbit.s0_factor, config.orbit.zenith_angle = s0_factor, 0.0
+    hf_row = {'albedo_pl': albedo, 'bol_scale': 1.0, 'age_star': 1e8, 'Time': 0.0}
+    set_initial_orbit(hf_row, config)
+    update_stellar_quantities(hf_row, config)
+
+    luminosity = 4 * np.pi * (0.8 * R_sun) ** 2 * const_sigma * 5000.0**4
+    incident = luminosity / (4 * np.pi * (sma * AU) ** 2 * np.sqrt(1 - ecc**2))
+    if method == 'inst':
+        incident = flux * L_sun / (4 * np.pi * AU**2)
+    emitted = const_sigma * hf_row['T_eqm'] ** 4
+    assert emitted == pytest.approx(incident * s0_factor * (1 - albedo), rel=1e-9)
+    assert hf_row['semimajorax'] > 0.0
+    assert hf_row['eccentricity'] == pytest.approx(ecc, abs=0.0)

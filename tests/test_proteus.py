@@ -4583,12 +4583,22 @@ def test_the_structure_solve_starts_from_the_temperature_of_star_light(
     'mantle_eos, mode, refused',
     [
         ('PALEOS-2phase:MgSiO3', 'accretion', True),
+        ('PALEOS-2phase:MgSiO3-highres', 'accretion', True),
         ('PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1', 'accretion', True),
         ('PALEOS:MgSiO3', 'accretion', False),
         ('Seager2007:MgSiO3', 'accretion', False),
+        ('WolfBower2018:MgSiO3', 'accretion', False),
         ('PALEOS-2phase:MgSiO3', 'isentropic', False),
     ],
-    ids=['two_phase', 'mixture', 'one_table', 'no_paleos', 'other_start'],
+    ids=[
+        'two_phase',
+        'two_phase_highres',
+        'mixture',
+        'one_table',
+        'seager',
+        'wolf_bower',
+        'other_start',
+    ],
 )
 def test_accretion_mode_needs_one_table_for_the_mantle(tmp_path, mantle_eos, mode, refused):
     """The accretion start reads the heat capacity and the adiabat from one table of the mantle.

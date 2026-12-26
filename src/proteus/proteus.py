@@ -1061,11 +1061,14 @@ class Proteus:
             init_star(self)
             _t_init['stellar'] = time.perf_counter() - _t0
 
-            # Radiative equilibrium temperature of the start orbit, the base of the accretion start
+            # Radiative equilibrium temperature of the start orbit, the base of the accretion start.
+            # The row holds no albedo until the atmosphere step sets it.
             set_initial_orbit(self.hf_row, self.config)
+            self.hf_row['albedo_pl'] = self.config.atmos_clim.albedo_pl
             update_stellar_quantities(
                 self.hf_row, self.config, stellar_track=self.stellar_track
             )
+            self.hf_row['albedo_pl'] = 0.0
 
             # Validate cross-config constraints
             if (
