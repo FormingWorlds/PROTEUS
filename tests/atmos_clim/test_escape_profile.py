@@ -422,8 +422,8 @@ def _janus_snapshot(tmp_path, monkeypatch, time):
 def test_a_resumed_janus_column_pairs_each_composition_with_its_level(tmp_path, monkeypatch):
     """A JANUS snapshot written by JANUS restores the column the live solve held.
 
-    A cold trap leaves little water at the top. The deepest level must retain
-    its water fraction whether the writer marks the order or leaves it implicit.
+    The installed JANUS writer stores a dry upper atmosphere and a wet surface.
+    Each level must retain its water fraction after resume.
     """
     from proteus.atmos_clim.escape_profile import restore_escape_profile
 

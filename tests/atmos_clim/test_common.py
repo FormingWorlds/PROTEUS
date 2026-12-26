@@ -1320,7 +1320,8 @@ def test_janus_warns_below_256_bands(caplog, module, bands, warned):
         assert f'with {bands} spectral bands' in message and '"256"' in message
 
 
-@pytest.mark.parametrize('kind', ['agni', 'legacy', 'pressure', 'invalid'])
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('kind', ['agni', 'agni_z', 'legacy', 'janus_r', 'pressure', 'invalid'])
 def test_composition_follows_pressure_in_atmosphere_snapshots(tmp_path, kind):
     """Read both JANUS orders and preserve AGNI levels on both pressure grids."""
     import netCDF4 as nc
@@ -1336,9 +1337,17 @@ def test_composition_follows_pressure_in_atmosphere_snapshots(tmp_path, kind):
         np.array([1e5, 5e4, 0.0]),
         np.array([200.0, 250.0, 300.0]),
         {'H2O': water, 'N2': 1 - water},
-        janus=kind != 'agni',
+        janus=kind not in ('agni', 'agni_z'),
     )
     with nc.Dataset(path, 'r+') as ds:
+        if kind == 'agni_z':
+            ds.AGNI_version = '1'
+            ds.renameVariable('r', 'z')
+            ds.renameVariable('rl', 'zl')
+        if kind == 'janus_r':
+            ds.JANUS_version = '1'
+            ds.renameVariable('z', 'r')
+            ds.renameVariable('zl', 'rl')
         if kind in ('pressure', 'invalid'):
             ds.composition_order = kind
             ds['x_gas'][:] = ds['x_gas'][::-1, :]
@@ -1352,13 +1361,18 @@ def test_composition_follows_pressure_in_atmosphere_snapshots(tmp_path, kind):
         for key, values in fields.items():
             dim = 'nlev_l' if key == 'pl_vol' else 'nlev_c'
             var = ds.createVariable(key, 'f8', (dim, 'ngases'))
-            var[:] = values[::-1] if kind == 'legacy' else values
+            var[:] = values[::-1] if kind in ('legacy', 'janus_r') else values
 
     if kind == 'invalid':
-        with pytest.raises(ValueError, match='composition_order'):
-            read_ncdf_profile(path, extra_keys=['x_gas'])
+        for key in ('x_gas', *fields):
+            with pytest.raises(ValueError, match='composition_order.*invalid') as error:
+                read_ncdf_profile(path, extra_keys=[key])
+            assert str(path) in str(error.value)
         return
-    profile = read_ncdf_profile(path, extra_keys=['x_gas', *fields], combine_edges=False)
+    keys = ['x_gas', *fields]
+    profile = read_ncdf_profile(
+        path, extra_keys=iter(keys) if kind == 'pressure' else keys, combine_edges=False
+    )
     np.testing.assert_array_equal(profile['p'], p)
     np.testing.assert_array_equal(profile['H2O_vmr'], water)
     np.testing.assert_array_equal(profile['N2_vmr'], 1 - water)
