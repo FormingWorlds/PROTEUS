@@ -67,7 +67,7 @@ A solve that does not converge is not checked. When its row [takes the flux of t
 
 $$T_\mathrm{surf} = T_\mathrm{magma} - \Delta T_\mathrm{c}\,\frac{d}{d_\mathrm{c}},$$
 
-with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm{c}$ [m] of the converged solve and the thickness $d$ of this row.
+with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm{c}$ [m] of the converged solve and the thickness $d$ of this row. If this temperature is not above 0 K, the surface keeps the temperature from which the solve started.
 
 ## Limits
 

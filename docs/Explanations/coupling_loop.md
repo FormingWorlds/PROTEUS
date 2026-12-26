@@ -553,7 +553,7 @@ For an unusable column:
   the input;
 - a layer from [convection](surface_layer.md) has another thickness $d$ in each row, so
   PROTEUS multiplies this difference by $d$ over the thickness in the recorded solve. The
-  conductivity is constant, so the layer conducts the same flux as in that solve;
+  conductivity is constant in a run, so the layer conducts the same flux as in that solve;
 - the row has `atm_converged` = -1, so the levels are held too (see
   [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve));
 - the run stops with [status 22](../Reference/output.md#status-codes) at the third
@@ -654,7 +654,9 @@ from outgassing, and the solidification test still uses the interior melt fracti
   and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$.
   With saturation the skin can change both. An unusable column still takes the recorded
   flux if the skin changes or a lid acts. The surface temperature can then disagree with
-  that balance. With convection, only the thickness changes, and the surface follows it.
+  that balance. With convection, only the thickness changes in a run, and the surface
+  follows it. After a resume with another `surface_d` or `surface_k`, the balance can fail
+  until a solve converges, because the recorded difference belongs to the old skin.
 - After a resume, the record comes from the committed rows. A row written before the band
   check existed can hold a column at the fill value with `atm_converged` = +1. Its
   $F_\mathrm{olr}$ (the band count) is positive, so the resume cannot reject it, and the
