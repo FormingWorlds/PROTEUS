@@ -14,12 +14,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from scipy import constants
 from scipy.integrate import quad
 
 from proteus.atmos_clim import rayleigh
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -107,6 +109,20 @@ def prep_spec(monkeypatch):
     return tool
 
 
+class _JuliaArray:
+    """Array of juliacall on the memory of SOCRATES: an assignment to its items changes the
+    memory, while numpy gets a copy."""
+
+    def __init__(self, memory):
+        self.memory = memory
+
+    def __array__(self, dtype=None, copy=None):
+        return np.array(self.memory, dtype=dtype)
+
+    def __setitem__(self, index, value):
+        self.memory[index] = value
+
+
 def _spectrum(n_gas, dark):
     """Spectral data in memory: coefficient -1 in every band, star flux 0 in the dark bands."""
     flux = np.full(N_BAND, 0.1)
@@ -116,8 +132,8 @@ def _spectrum(n_gas, dark):
         Basic=SimpleNamespace(wavelength_short=EDGES[:-1], wavelength_long=EDGES[1:]),
         Rayleigh=SimpleNamespace(
             index_rayleigh=np.arange(1, n_gas + 1),
-            rayleigh_coeff_gas=np.full((n_gas, N_BAND), -1.0),
-            rayleigh_coeff=np.full(N_BAND, -1.0),
+            rayleigh_coeff_gas=_JuliaArray(np.full((n_gas, N_BAND), -1.0)),
+            rayleigh_coeff=_JuliaArray(np.full(N_BAND, -1.0)),
         ),
     )
 
@@ -210,7 +226,8 @@ def test_only_the_bands_without_stellar_flux_change(prep_spec, tmp_path, n_gas, 
     flux = spectrum.Solar.solar_flux_band.copy()
     rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', n_gas), T_STAR)
 
-    table, other = spectrum.Rayleigh.rayleigh_coeff_gas, spectrum.Rayleigh.rayleigh_coeff
+    table = spectrum.Rayleigh.rayleigh_coeff_gas.memory
+    other = spectrum.Rayleigh.rayleigh_coeff.memory
     if n_gas == 1:
         table, other = other[None, :], table
     assert np.all(other == -1.0)
@@ -229,7 +246,7 @@ def test_a_spectrum_that_covers_all_bands_runs_no_tool(prep_spec, tmp_path):
     spectrum.Solar.solar_flux_band[0] = 5e-324  # the smallest number above 0
     rayleigh.fill_dark_bands(spectrum, str(tmp_path / 'not-read.sf'), T_STAR)
     assert prep_spec.calls == []
-    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas == -1.0)
+    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas.memory == -1.0)
 
 
 @pytest.mark.physics_invariant
@@ -246,7 +263,7 @@ def test_an_invalid_coefficient_stops_the_run_and_changes_nothing(prep_spec, tmp
     spectrum = _spectrum(2, [0, 1])
     with pytest.raises(RuntimeError, match='invalid Rayleigh coefficients'):
         rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', 2), T_STAR)
-    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas == -1.0)
+    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas.memory == -1.0)
 
 
 @pytest.mark.parametrize('t_star', [0.0, np.nan])
@@ -255,7 +272,7 @@ def test_a_star_without_a_temperature_stops_the_run(prep_spec, tmp_path, t_star)
     spectrum = _spectrum(2, [0])
     with np.errstate(all='ignore'), pytest.raises(RuntimeError, match='invalid Rayleigh'):
         rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', 2), t_star)
-    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas == -1.0)
+    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas.memory == -1.0)
 
 
 def test_another_gas_list_in_memory_stops_the_run(prep_spec, tmp_path):
@@ -264,7 +281,7 @@ def test_another_gas_list_in_memory_stops_the_run(prep_spec, tmp_path):
     spectrum.Rayleigh.index_rayleigh = np.array([1, 3, 2])
     with pytest.raises(RuntimeError, match='not those that AGNI uses'):
         rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', 3), T_STAR)
-    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas == -1.0)
+    assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas.memory == -1.0)
 
 
 def test_a_write_that_does_not_reach_socrates_stops_the_run(prep_spec, tmp_path):
