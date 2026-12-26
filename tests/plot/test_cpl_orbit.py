@@ -651,7 +651,7 @@ def test_plot_lovenumber_draws_and_saves_with_valid_data(monkeypatch):
 
 
 def test_plot_lovenumber_flags_seismic_resonance_points(monkeypatch):
-    """A Love number with Re(k) > 1.5 or Im(k) > 1 signals a normal-mode
+    """A Love number with Re(k) > 1.5 or |Im(k)| > 1 signals a normal-mode
     (seismic) resonance response rather than a physically plausible value;
     the plot must ring that point on both panels in addition to the
     ordinary colour-coded scatter, and add exactly one legend entry
@@ -684,6 +684,20 @@ def test_plot_lovenumber_flags_seismic_resonance_points(monkeypatch):
     mock_fig.legend.assert_called_once()
 
 
+@pytest.mark.parametrize('imag', [1.2, -1.2])
+def test_plot_lovenumber_rings_a_large_imaginary_part_of_each_sign(draw_real, tmp_path, imag):
+    """The sign of Im(k) is opposite to the sign of the forcing frequency, so a strong
+    dissipation at a positive frequency has a large negative Im(k)."""
+    (tmp_path / 'plots').mkdir()
+    data = [_make_lovenumber_ds(0.5, -0.01), _make_lovenumber_ds(0.5, imag)]
+
+    (fig,) = draw_real(orbit_mod.plot_lovenumber, str(tmp_path), [1000, 2000], data, 'png')
+
+    for ax in fig.axes[:2]:
+        (rings,) = [c for c in ax.collections if c.get_linewidth()[0] == 1.2]
+        np.testing.assert_allclose(rings.get_offsets()[:, 0], np.log10([2000]))
+
+
 def test_plot_lovenumber_does_not_flag_values_within_bounds(monkeypatch):
     """Values that stay strictly inside both seismic-resonance thresholds must not
     trigger the extra ring-marker scatter call, so the indicator does not
@@ -697,7 +711,7 @@ def test_plot_lovenumber_does_not_flag_values_within_bounds(monkeypatch):
 
     # Just under each threshold (1.4 < 1.5, 0.9 < 1) -- a discriminating
     # near-boundary case, not a value trivially far from either cutoff.
-    data = [_make_lovenumber_ds(1.0, 0.5), _make_lovenumber_ds(1.4, 0.9)]
+    data = [_make_lovenumber_ds(1.0, 0.5), _make_lovenumber_ds(1.4, -0.9)]
     orbit_mod.plot_lovenumber('/tmp/out', [1000, 2000], data, plot_format='png')
 
     assert axs[0].scatter.call_count == 1

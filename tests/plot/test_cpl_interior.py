@@ -46,7 +46,8 @@ class _SpiderDS:
             ('data', 'temp_b'): np.linspace(1800.0, 4500.0, n_lev),
             ('data', 'phi_b'): np.linspace(0.0, 1.0, n_lev),
             ('data', 'visc_b'): np.linspace(1.0e15, 1.0e21, n_lev),
-            ('data', 'Jconv_b'): np.linspace(1.0e3, 1.0e5, n_lev),
+            ('data', 'Jconv_b'): np.zeros(n_lev),
+            ('data', 'Jtot_b'): np.linspace(1.0e3, 1.0e5, n_lev),
             ('data', 'Htidal_s'): np.linspace(1e-8, 1e-7, n_lev - 1),
         }
         self._phi = np.linspace(0.0, 1.0, n_lev)
@@ -76,6 +77,7 @@ def _make_aragog_entropy_ds(n_lev: int = 5) -> _AragogEntropyDS:
         {
             'pres_s': np.linspace(130.0, 0.1, n_lev),  # GPa
             'radius_s': np.linspace(3485.0, 6371.0, n_lev),  # km, from the core up
+            'radius_b': np.linspace(3480.0, 6376.0, n_lev + 1),  # km
             'temp_s': np.linspace(1800.0, 4500.0, n_lev),  # K
             'phi_s': np.linspace(0.0, 1.0, n_lev),
             'log10visc_s': np.linspace(15.0, 21.0, n_lev),
@@ -105,7 +107,6 @@ def _install_full_mocks(monkeypatch):
     axs = [MagicMock() for _ in range(5)]
     for ax in axs:
         ax.transAxes = MagicMock()
-        ax.twinx.return_value = MagicMock()
     mock_fig = MagicMock()
 
     mock_plt = MagicMock()
@@ -182,8 +183,7 @@ def test_plot_interior_aragog_entropy_branch_invokes_all_five_panels(tmp_path, m
     )
 
     # Per snapshot, each of the first 5 axes receives 3 plot calls (3 masks).
-    # ax[0] also collects three additional dummy plot calls for the legend, plus a
-    # twinx-side phantom plot.
+    # ax[0] also collects three additional dummy plot calls for the legend.
     for i in range(1, 5):
         # 3 masks * n_snap snapshots
         assert axs[i].plot.call_count >= 3 * n_snap
@@ -275,37 +275,60 @@ def test_plot_interior_aragog_temperature_solver_branch(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_plot_interior_spider_branch_converts_radius_to_km(tmp_path, monkeypatch):
-    """The spider branch reads radius_b in metres and multiplies by 1e-3
-    to get the secondary depth axis in km. The depth range therefore lands
-    in [0, ~3000] km, not [0, ~3e6] m.
-    """
-    _mock_plt, axs, mock_fig = _install_full_mocks(monkeypatch)
-    times = [10.0, 1e3, 1e6]
-    data = [_SpiderDS(n_lev=5) for _ in range(3)]
-
-    interior_mod.plot_interior(
-        output_dir=str(tmp_path),
-        times=times,
-        data=data,
-        module='spider',
-        plot_format='png',
+def _draw_interior(draw_real, tmp_path, ds, module):
+    """The figure of 3 equal snapshots on real axes."""
+    (tmp_path / 'plots').mkdir()
+    (fig,) = draw_real(
+        interior_mod.plot_interior, str(tmp_path), [10, 100, 1000], [ds] * 3, module
     )
+    return fig
 
-    # axs[-1] is the heating panel; its twinx-derived axb sets ylim on depth.
-    # The twin axis is created via axs[-1].twinx() (always returns the same
-    # MagicMock from the fixture). Read the set_ylim call:
-    twin_ax = axs[-1].twinx.return_value
-    # set_ylim was called with (top=amin(depth), bottom=amax(depth)) kwargs.
-    set_ylim_kwargs = twin_ax.set_ylim.call_args.kwargs
-    top = set_ylim_kwargs.get('top')
-    bottom = set_ylim_kwargs.get('bottom')
-    # spider depth = radius[0] - radius; max depth ~ (6.371e6 - 3.485e6) / 1e3 = 2886 km.
-    # Scale guard: km-converted depth is O(1e3); m-scaled would be O(1e6).
-    assert 2000.0 < bottom < 4000.0
-    # Top of axis (smallest depth) should be ~0.
-    assert top == pytest.approx(0.0, abs=1.0)
-    mock_fig.savefig.assert_called_once()
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_depth_axis_follows_the_pressure_of_the_mantle(draw_real, tmp_path, module):
+    """Each depth stands beside the pressure of that depth, also where the pressure is not
+    linear in depth. Depth counts from the top of the mantle [km]."""
+    ds = _SpiderDS(n_lev=9) if module == 'spider' else _make_aragog_entropy_ds(n_lev=9)
+    if module == 'spider':
+        depth = 1e-3 * (6.371e6 - ds._data[('data', 'radius_b')])
+        ds._data[('data', 'pressure_b')] = 1e9 * (depth / 250.0) ** 2
+    else:
+        depth = 6376.0 - ds['radius_s']
+        ds['pres_s'] = (depth / 250.0) ** 2
+
+    fig = _draw_interior(draw_real, tmp_path, ds, module)
+
+    main = fig.axes[4]
+    (axis,) = [ax for ax in [*fig.axes, *main.child_axes] if ax.get_ylabel() == '$d$ [km]']
+    fig.canvas.draw()
+    for d in depth[1:-1]:
+        height = axis.transData.transform((0, d))[1]
+        assert main.transData.inverted().transform((0, height))[1] == pytest.approx(
+            (d / 250.0) ** 2, rel=1e-6
+        )
+    np.testing.assert_allclose(sorted(axis.get_ylim()), sorted(depth[[0, -1]]))
+
+
+def test_flux_panel_shows_the_total_flux_of_spider(draw_real, tmp_path):
+    """The flux panel shows the sum of all fluxes [kW/m2], not only the convective part."""
+    fig = _draw_interior(draw_real, tmp_path, _SpiderDS(n_lev=6), 'spider')
+
+    drawn = np.concatenate([line.get_xdata() for line in fig.axes[3].lines])
+    assert (drawn.min(), drawn.max()) == (1.0, 100.0)
+
+
+def test_flux_panel_shows_downward_fluxes(draw_real, tmp_path):
+    """The axis of the flux panel includes a downward (negative) flux and starts at zero
+    when every flux is upward."""
+    ds = _make_aragog_entropy_ds(n_lev=6)
+    assert _draw_interior(draw_real, tmp_path, ds, 'aragog').axes[3].get_xlim()[0] == 0.0
+
+    ds['Ftotal_b'] = np.linspace(-4.0e4, 1.0e5, 7)
+    (fig,) = draw_real(
+        interior_mod.plot_interior, str(tmp_path), [10, 100, 1000], [ds] * 3, 'aragog'
+    )
+    lowest = min(line.get_xdata().min() for line in fig.axes[3].lines if len(line.get_xdata()))
+    assert fig.axes[3].get_xlim()[0] < lowest < 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -351,9 +374,8 @@ def test_plot_interior_entry_dispatches_to_aragog(monkeypatch, tmp_path, capsys)
     """
     captured = {}
 
-    def _fake_sample(handler, extension, tmin):
+    def _fake_sample(handler, extension):
         captured['extension'] = extension
-        captured['tmin'] = tmin
         return [10.0, 100.0, 1000.0], None
 
     def _fake_read(out_dir, module, plot_times):
@@ -383,7 +405,7 @@ def test_plot_interior_entry_dispatches_to_spider(monkeypatch, tmp_path):
     """The spider branch picks ``.json`` extension."""
     captured = {}
 
-    def _fake_sample(handler, extension, tmin):
+    def _fake_sample(handler, extension):
         captured['extension'] = extension
         return [10.0, 100.0, 1000.0], None
 

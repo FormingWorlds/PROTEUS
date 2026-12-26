@@ -317,6 +317,24 @@ def test_get_colourmap_falls_back_from_proteus_without_proteus_mpl(caplog):
 
 
 @pytest.mark.unit
+@patch('proteus.utils.plot.glob.glob')
+@pytest.mark.parametrize('last, first_drawn', [(900.0, 1.0), (1.0e6, 1.0e3)])
+def test_sample_output_covers_short_and_long_runs(mock_glob, last, first_drawn):
+    """The profiles of a run shorter than 1e3 yr start at its first year, those of a
+    longer run at 1e3 yr."""
+    mock_glob.return_value = [
+        f'/tmp/{t:.0f}_atm.nc' for t in np.unique(np.geomspace(1.0, last, 31).round())
+    ]
+    handler = MagicMock()
+    handler.directories = {'output/data': '/tmp'}
+
+    times, _ = sample_output(handler)
+
+    assert len(times) == 8
+    assert (times[0], times[-1]) == (first_drawn, last)
+
+
+@pytest.mark.unit
 def test_profile_sample_tmin_starts_late_only_once_a_run_passes_1e3_yr():
     """Profile snapshots are sampled from 1 yr in a run up to 1e3 yr, from 1e3 yr in a
     longer run, and from 1 yr when there are no times yet."""

@@ -30,6 +30,7 @@ def _hf_long(n=10, t_min=1e3, t_max=1e8):
     return pd.DataFrame(
         {
             'Time': time,
+            'age_star': time + 5.0e7,  # the star is older than the planet model
             'M_planet': np.full(n, 1.5 * M_earth_kg),
             'R_obs': np.linspace(1.1 * R_earth_m, 1.0 * R_earth_m, n),
         }
@@ -155,6 +156,26 @@ def test_plot_population_time_density_writes_figure(monkeypatch, tmp_path):
     assert fig.savefig.call_count == 1
     ax.set_yscale.assert_called_with('log')
     ax.set_xscale.assert_called_with('log')
+
+
+def test_simulation_is_drawn_at_the_age_of_the_star(draw_real, monkeypatch, tmp_path):
+    """The observed planets stand at the age of their star, so the simulated planet does too.
+    The model time starts at zero when the star already has an age."""
+    import proteus.plot.cpl_population as pop
+
+    monkeypatch.setattr(pop, '_get_exo_data', lambda _f: _exo_df())
+    (tmp_path / 'plots').mkdir()
+    hf = _hf_long()
+
+    (fig,) = draw_real(pop.plot_population_time_density, hf, str(tmp_path), 'ignored', 'png')
+
+    (axis,) = fig.axes
+    curves = {line.get_label(): line.get_xdata() for line in axis.lines}
+    np.testing.assert_array_equal(curves['Simulation'], hf['age_star'])
+    assert curves['Extrapolated'][0] == hf['age_star'].iloc[-1] == 1.5e8
+    (end,) = [c for c in axis.collections if c.get_label() == 'End']
+    assert end.get_offsets()[0, 0] == 1.5e8
+    assert axis.get_xlabel() == 'Stellar age [yr]'
 
 
 def test_plot_population_time_density_skips_when_hf_too_short(monkeypatch, tmp_path):

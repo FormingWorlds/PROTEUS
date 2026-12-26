@@ -15,9 +15,11 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import proteus.plot.cpl_sflux_cross as sflux_mod
+from proteus.utils.constants import AU
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -149,7 +151,7 @@ def test_plot_sflux_cross_full_path_plots_bins_over_time(monkeypatch, tmp_path):
 
 
 def test_plot_sflux_cross_overlays_modern_spectrum_when_age_positive(monkeypatch, tmp_path):
-    """When modern_age > 0, the function loads the -1.sflux file and
+    """When modern_time > 0, the function loads the -1.sflux file and
     overlays scatter points for each wavelength bin. With 8 bins, 8
     scatter calls must happen on top of the 8 line plots.
     """
@@ -171,11 +173,32 @@ def test_plot_sflux_cross_overlays_modern_spectrum_when_age_positive(monkeypatch
 
     mock_plt, mock_fig, mock_ax = _install_mock_plt(monkeypatch)
 
-    sflux_mod.plot_sflux_cross(output_dir=str(tmp_path), modern_age=4.567e9, plot_format='pdf')
+    sflux_mod.plot_sflux_cross(output_dir=str(tmp_path), modern_time=4.467e9, plot_format='pdf')
 
     # Discrimination: 8 line plots + 8 modern-spectrum scatter overlays
     assert mock_ax.plot.call_count == 8
     assert mock_ax.scatter.call_count == 8
+
+
+def test_modern_star_stands_at_the_distance_of_the_planet(draw_real, tmp_path):
+    """The spectrum of the star today is stored at 1 au. The figure shows it at the distance
+    of the planet, as the curves are: at 0.1 au the flux is 100 times higher."""
+    (tmp_path / 'plots').mkdir()
+    (tmp_path / 'data').mkdir()
+    wavelengths = np.array([1.0, 12.0, 50.0, 121.0, 200.0, 400.0, 500.0, 2000.0])
+    for time in (100, 10000):
+        _write_sflux(tmp_path / 'data' / f'{time}.sflux', wavelengths, 0 * wavelengths + 0.5)
+    modern = 1e-3 * wavelengths
+    rows = '\n'.join(f'{w}\t{f}' for w, f in zip(wavelengths, modern))
+    (tmp_path / 'data' / '-1.sflux').write_text('# head 1\n# head 2\n' + rows + '\n')
+
+    (fig,) = draw_real(
+        sflux_mod.plot_sflux_cross, str(tmp_path), modern_time=4.467e9, modern_distance=0.1 * AU
+    )
+
+    points = np.array([c.get_offsets()[0] for c in fig.axes[0].collections])
+    np.testing.assert_allclose(points[:, 0], 4.467e9)
+    np.testing.assert_allclose(points[:, 1], 100.0 * modern, rtol=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -183,55 +206,44 @@ def test_plot_sflux_cross_overlays_modern_spectrum_when_age_positive(monkeypatch
 # ---------------------------------------------------------------------------
 
 
-def test_plot_sflux_cross_entry_passes_age_when_mors_module(monkeypatch):
-    """When the star module is ``mors``, the entry wrapper extracts
-    modern_age = age_now * 1e9 from config. A regression that left
-    modern_age at -1 even for MORS configs would silently drop the
-    modern-spectrum overlay.
-    """
+def test_modern_star_point_is_at_the_model_time_of_the_age_today():
+    """A star of 4.567 Gyr with a run that starts at 0.1 Gyr has its age of today at the model
+    time 4.467e9 yr. The distance is the flux-weighted one of the last row, which is smaller
+    than the semi-major axis on an eccentric orbit. The dummy star has no spectrum of today."""
+    config = MagicMock()
+    config.star.module = 'mors'
+    config.star.mors.age_now = 4.567  # Gyr
+    config.star.age_ini = 0.1  # Gyr
+    hf_all = pd.DataFrame({'semimajorax': [AU, 0.5 * AU], 'eccentricity': [0.0, 0.6]})
+
+    point = sflux_mod.modern_star_point(hf_all, config)
+
+    assert point['modern_time'] == pytest.approx(4.467e9, rel=1e-12)
+    assert point['modern_distance'] == pytest.approx(0.5 * AU * 0.8**0.5, rel=1e-12)
+    config.star.module = 'dummy'
+    assert sflux_mod.modern_star_point(hf_all, config) == {}
+
+
+@pytest.mark.parametrize('module, expected', [('mors', 4.467e9), ('dummy', None)])
+def test_plot_sflux_cross_entry_reads_the_orbit_of_the_run(
+    monkeypatch, tmp_path, module, expected
+):
+    """The entry point reads the last row of the helpfile for the point of the star today,
+    and draws no such point for the dummy star."""
     captured = {}
-
-    def fake_plot(output_dir, wl_targets=None, modern_age=-1, plot_format='pdf'):
-        captured['modern_age'] = modern_age
-        captured['plot_format'] = plot_format
-
-    monkeypatch.setattr(sflux_mod, 'plot_sflux_cross', fake_plot)
+    monkeypatch.setattr(sflux_mod, 'plot_sflux_cross', lambda **kw: captured.update(kw))
+    hf = pd.DataFrame({'semimajorax': [AU, 2 * AU], 'eccentricity': [0.0, 0.0]})
+    hf.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
 
     handler = MagicMock()
-    handler.directories = {'output': '/tmp/out'}
-    handler.config.star.module = 'mors'
-    handler.config.star.mors.age_now = 4.567  # Gyr
+    handler.directories = {'output': str(tmp_path)}
+    handler.config.star.module = module
+    handler.config.star.age_ini = 0.1
+    handler.config.star.mors.age_now = 4.567
     handler.config.params.out.plot_fmt = 'png'
 
     sflux_mod.plot_sflux_cross_entry(handler)
 
-    # Discrimination: modern_age must be ~4.567e9 yr (age_now * 1e9), not -1
-    assert captured['modern_age'] == pytest.approx(4.567e9, rel=1e-12)
+    assert captured.get('modern_time') == (expected and pytest.approx(expected))
+    assert captured.get('modern_distance') == (expected and pytest.approx(2 * AU))
     assert captured['plot_format'] == 'png'
-
-
-def test_plot_sflux_cross_entry_sets_modern_age_negative_for_non_mors(monkeypatch):
-    """For non-MORS star modules (e.g. ``dummy``), modern_age is set
-    to -1 to disable the modern-spectrum overlay. A regression that
-    used some other sentinel would either crash on the file load or
-    plot an unwanted overlay.
-    """
-    captured = {}
-
-    def fake_plot(output_dir, wl_targets=None, modern_age=-1, plot_format='pdf'):
-        captured['modern_age'] = modern_age
-
-    monkeypatch.setattr(sflux_mod, 'plot_sflux_cross', fake_plot)
-
-    handler = MagicMock()
-    handler.directories = {'output': '/tmp/out'}
-    handler.config.star.module = 'dummy'
-    handler.config.params.out.plot_fmt = 'pdf'
-
-    sflux_mod.plot_sflux_cross_entry(handler)
-
-    assert captured['modern_age'] == -1
-    # Discrimination: -1 is the documented "disable overlay" sentinel;
-    # a regression that emitted 0 (a plausible alternative falsy value)
-    # would still pass a generic falsiness check but break the loader.
-    assert captured['modern_age'] < 0

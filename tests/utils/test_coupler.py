@@ -4121,6 +4121,10 @@ def _install_updateplots_fakes(monkeypatch, calls):
     pop_mod.plot_population_mass_radius = rec('plot_population_mass_radius')
     pop_mod.plot_population_time_density = rec('plot_population_time_density')
     monkeypatch.setitem(sys.modules, 'proteus.plot.cpl_population', pop_mod)
+    sys.modules['proteus.plot.cpl_sflux_cross'].modern_star_point = lambda *_a: {
+        'modern_time': 4.4e9,
+        'modern_distance': 1.5e11,
+    }
 
 
 @pytest.mark.unit
@@ -4164,7 +4168,21 @@ def test_update_plots_covers_runtime_and_end_branches(monkeypatch, tmp_path):
 
     from proteus.utils.coupler import UpdatePlots
 
+    # The interior reader gives back the times that it was asked for
+    sys.modules['proteus.interior_energetics.wrapper'].read_interior_data = (
+        lambda _out, _module, times: list(times)
+    )
+    mantle_map = {}
+    sys.modules['proteus.plot.cpl_interior_cmesh'].plot_interior_cmesh = (
+        lambda _out, times, data, _module, **_k: mantle_map.update(times=times, data=data)
+    )
+
     UpdatePlots(hf_all, dirs, cfg, end=True, num_snapshots=2)
+
+    # The map over time takes every interior snapshot, the profile plots the 2 sampled ones
+    assert list(mantle_map['times']) == mantle_map['data'] == [1000, 2000, 3000]
+    star_call = next(c for c in calls if c[0] == 'plot_sflux_cross')
+    assert star_call[2] == ('modern_distance', 'modern_time', 'plot_format')
 
     called_names = [c[0] for c in calls]
     assert 'plot_global' in called_names

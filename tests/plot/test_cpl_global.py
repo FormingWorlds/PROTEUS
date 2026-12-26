@@ -234,6 +234,21 @@ def test_core_line_is_the_radius_fraction_of_each_row(draw_real, tmp_path):
     assert core.get_ydata().min() > 0.47  # 0.4804 at the start, 0.4844 at the end
 
 
+@pytest.mark.parametrize('lowest', [-50.0, -4.0e3])
+def test_flux_axis_includes_the_most_negative_flux(draw_real, tmp_path, lowest):
+    """A planet that takes up heat has a negative net flux; its curve stays on the axis."""
+    config = _make_config()
+    hf = _full_helpfile()
+    hf['F_atm'] = np.linspace(lowest, 100.0, len(hf))
+    (tmp_path / 'plots').mkdir()
+
+    (fig,) = draw_real(global_mod.plot_global, hf, str(tmp_path), config)
+
+    axis = fig.axes[0]
+    assert min(line.get_ydata().min() for line in axis.lines) == lowest
+    assert axis.get_ylim()[0] < lowest
+
+
 def test_absorbed_starlight_leaves_out_the_reflected_light(draw_real, tmp_path):
     """ASF is the light that enters the column less the light it sends back:
     1366 W m-2 * 0.7 * 0.375 * cos(48.2 deg) = 239.0 W m-2, less F_sct of each row."""

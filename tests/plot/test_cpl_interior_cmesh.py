@@ -49,13 +49,13 @@ class _SpiderDS:
     pressure, temperature, melt fraction, viscosity, and flux.
     """
 
-    def __init__(self, pressure_pa, temp_b, phi_b, visc_b, jconv_b):
+    def __init__(self, pressure_pa, temp_b, phi_b, visc_b, jtot_b):
         self._data = {
             ('data', 'pressure_b'): pressure_pa,
             ('data', 'temp_b'): temp_b,
             ('data', 'phi_b'): phi_b,
             ('data', 'visc_b'): visc_b,
-            ('data', 'Jconv_b'): jconv_b,
+            ('data', 'Jtot_b'): jtot_b,
         }
 
     def get_dict_values(self, keys):
@@ -97,7 +97,7 @@ def _make_spider_dataset(n_lev: int = 4):
         temp_b=np.linspace(1800.0, 4500.0, n_lev),
         phi_b=np.linspace(0.0, 1.0, n_lev),
         visc_b=np.linspace(1.0e15, 1.0e21, n_lev),
-        jconv_b=np.linspace(1.0e3, 1.0e5, n_lev),
+        jtot_b=np.linspace(1.0e3, 1.0e5, n_lev),
     )
 
 
@@ -184,9 +184,7 @@ def test_plot_interior_cmesh_aragog_entropy_contour_branch(tmp_path, monkeypatch
 
 
 def test_plot_interior_cmesh_aragog_entropy_pcolormesh_branch(tmp_path, monkeypatch):
-    """With ``use_contour=False`` every panel renders via pcolormesh; the
-    fourth (flux) panel uses ``extend='min'``.
-    """
+    """With ``use_contour=False`` every panel renders via pcolormesh."""
     _mock_plt, axs, mock_fig = _install_full_mocks(monkeypatch)
 
     n_samples = 4
@@ -205,11 +203,60 @@ def test_plot_interior_cmesh_aragog_entropy_pcolormesh_branch(tmp_path, monkeypa
     assert [ax.pcolormesh.call_count for ax in axs] == [1, 1, 1, 1]
     assert [ax.contourf.call_count for ax in axs] == [0, 0, 0, 0]
 
-    # The fourth pcolormesh call must include extend='min' for the log-scaled
-    # convective flux. A regression dropping this leaves the under-flow black.
-    flux_kwargs = axs[3].pcolormesh.call_args.kwargs
-    assert flux_kwargs.get('extend') == 'min'
     mock_fig.savefig.assert_called_once()
+
+
+@pytest.mark.parametrize('use_contour', [True, False])
+@pytest.mark.parametrize('make', [_make_aragog_entropy_dataset, _make_spider_dataset])
+def test_flux_colours_cover_the_fluxes_of_the_run(draw_real, tmp_path, make, use_contour):
+    """Upward fluxes from 0.2 to 40 kW/m2 lie inside the colour scale and get different
+    colours; a downward flux is black. The colour map of the package stays unchanged."""
+    (tmp_path / 'plots').mkdir()
+    flux = np.array([-5.0, 0.2, 2.0, 40.0])  # kW/m2, per level
+    data = [make(n_lev=4) for _ in range(4)]
+    for ds in data:
+        if make is _make_spider_dataset:
+            ds._data[('data', 'Jtot_b')] = 1e3 * flux
+        else:  # the 4 means of these 5 nodes are the fluxes
+            ds['Ftotal_b'] = 1e3 * np.array([-5.0, -5.0, 5.4, -1.4, 81.4])
+
+    (fig,) = draw_real(
+        cmesh_mod.plot_interior_cmesh,
+        str(tmp_path),
+        [1.0, 2.0, 3.0, 4.0],
+        data,
+        'aragog' if make is _make_aragog_entropy_dataset else 'spider',
+        use_contour=use_contour,
+        plot_format='png',
+    )
+
+    drawn = fig.axes[3].collections[0]
+    assert drawn.norm.vmin <= 0.2 and drawn.norm.vmax >= 40.0
+    if not use_contour:
+        cells = drawn.get_array().reshape(4, 4)[:, 0]
+        np.testing.assert_allclose(cells[1:], flux[1:])
+        assert cells[0] < drawn.norm.vmin
+    colours = drawn.to_rgba(flux)
+    assert tuple(colours[0]) == (0.0, 0.0, 0.0, 1.0)
+    assert np.abs(np.diff(colours, axis=0)).max(axis=1).min() > 0.1
+    assert not any('Convective' in ax.get_ylabel() for ax in fig.axes)
+    assert cmesh_mod.cm.acton(-1.0) == cmesh_mod.cm.acton(0.0)
+
+
+def test_flux_colours_without_an_upward_flux(draw_real, tmp_path):
+    """A mantle with zero or downward flux everywhere draws a black panel and no error."""
+    (tmp_path / 'plots').mkdir()
+    data = [_make_aragog_entropy_dataset() for _ in range(3)]
+    for ds in data:
+        ds['Ftotal_b'] = -ds['Ftotal_b']
+
+    (fig,) = draw_real(
+        cmesh_mod.plot_interior_cmesh, str(tmp_path), [1.0, 2.0, 3.0], data, 'aragog'
+    )
+
+    drawn = fig.axes[3].collections[0]
+    assert np.isfinite([drawn.norm.vmin, drawn.norm.vmax]).all()
+    assert tuple(drawn.to_rgba(-1.0)) == (0.0, 0.0, 0.0, 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -332,9 +379,8 @@ def test_plot_interior_cmesh_entry_dispatches_to_aragog(monkeypatch, tmp_path):
     """
     captured = {}
 
-    def _fake_sample_output(handler, extension, tmin, nsamp):
+    def _fake_sample_output(handler, extension, nsamp):
         captured['extension'] = extension
-        captured['tmin'] = tmin
         return [1e3, 1e4, 1e5], None
 
     def _fake_read_interior_data(out_dir, module, plot_times):
@@ -367,7 +413,7 @@ def test_plot_interior_cmesh_entry_dispatches_to_spider(monkeypatch, tmp_path):
     """The spider branch of the entry wrapper picks ``.json`` extension."""
     captured = {}
 
-    def _fake_sample_output(handler, extension, tmin, nsamp):
+    def _fake_sample_output(handler, extension, nsamp):
         captured['extension'] = extension
         return [1e3, 1e4, 1e5], None
 
