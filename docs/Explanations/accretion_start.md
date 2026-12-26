@@ -44,6 +44,7 @@ The heat capacity and the slope of the adiabat come from the tables of the mater
 
 - **Only with Zalmoxis.** The mode needs `interior_struct.module = "zalmoxis"`; the run stops with an error message for another structure module.
 - **The heat capacity at high temperature.** Outside the tables, the code uses a constant heat capacity: 450 J kg$^{-1}$ K$^{-1}$ for iron and 1250 J kg$^{-1}$ K$^{-1}$ for silicate.
+- **A partly molten mantle.** The start does not count the heat of melting. The energetics module starts from the entropy at the surface temperature. For a planet of about 1 Earth mass, where melting is partial, its deep mantle is then more than 1000 K hotter than the profile of the start.
 - **Not included.** The energy of compression, radioactive heat during growth, and heat lost between impacts. $f_a$ and $f_d$ stand for these losses.
 - **Published core temperatures.** The energies equal those of White & Li (2025), Fig. 1. The temperatures of their Fig. 2 are not reproduced. Compare planets of the same mass: at the same radius a hot planet has another mass than a cold one.
 
