@@ -27,10 +27,9 @@ log = logging.getLogger('fwl.' + __name__)
 
 
 def spada_zephyrus(instance, attribute, value):
-    """ZEPHYRUS and BOREAS require stellar XUV flux from the MORS Spada tracks.
-
-    The ZEPHYRUS dispatcher can select an XUV wind even if the initial
-    escape regime needs no XUV flux.
+    """BOREAS and energy-limited ZEPHYRUS (scheme "el") require the MORS Spada tracks.
+    For a star without XUV data, the default ZEPHYRUS dispatcher warns that
+    there is no XUV-driven loss. Boil-off and Jeans escape can still occur.
     """
     escape = instance.escape.module
     if escape not in ('zephyrus', 'boreas'):
@@ -42,6 +41,13 @@ def spada_zephyrus(instance, attribute, value):
         if star.mors.tracks == 'spada':
             return
         source += f' with star.mors.tracks = "{star.mors.tracks}"'
+
+    if instance.escape.uses_dispatcher:
+        log.warning(
+            'With %s, F_xuv is 0 W m-2. The ZEPHYRUS dispatcher gives no XUV-driven loss.',
+            source,
+        )
+        return
 
     raise ValueError(
         f'escape.module = "{escape}" requires XUV flux, which {source} does not supply. '

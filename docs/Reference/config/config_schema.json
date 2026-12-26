@@ -14649,9 +14649,10 @@
       ],
       "touches": [
         "escape.module",
+        "escape.uses_dispatcher",
         "star"
       ],
-      "doc": "ZEPHYRUS and BOREAS require stellar XUV flux from the MORS Spada tracks."
+      "doc": "BOREAS and energy-limited ZEPHYRUS (scheme \"el\") require the MORS Spada tracks. For a star without XUV data, the default ZEPHYRUS dispatcher warns that there is no XUV-driven loss. Boil-off and Jeans escape can still occur."
     },
     {
       "validator": "spectrum_matches_perturber",
