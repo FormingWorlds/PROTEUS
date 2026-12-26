@@ -20,8 +20,6 @@ from pathlib import Path
 
 import pytest
 import toml
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 # The Bayesian-optimisation stack ships as the optional `inference` extra,
 # which installs all three together. Guarding the whole stack keeps a
@@ -29,6 +27,10 @@ from hypothesis import strategies as st
 pytest.importorskip('torch')
 pytest.importorskip('botorch')
 pytest.importorskip('gpytorch')
+pytest.importorskip('hypothesis')
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 import proteus.inference.async_BO as async_BO  # noqa: E402
 import proteus.inference.inference as inference_mod  # noqa: E402
@@ -1269,6 +1271,7 @@ def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_the_grid(st
         root.mkdir(parents=True)
         out, folder = (Path(os.path.normpath(root.joinpath(*x))) for x in (study, grid))
         cases = [folder / 'case_0', folder / 'case_1']
+        helpfiles = [case / 'runtime_helpfile.csv' for case in cases]
         for case in cases:
             _add_case(case)
         config = {'ref_config': BASE_CONFIG, 'init_grid': str(folder)}
@@ -1277,7 +1280,8 @@ def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_the_grid(st
             refused = False
         except ValueError:
             refused = True
+        assert all(h.is_file() for h in helpfiles)  # the check itself removes nothing
         in_case = any(out.is_relative_to(c) for c in cases)
         shutil.rmtree(out, ignore_errors=True)
-        lost = not all((c / 'runtime_helpfile.csv').is_file() for c in cases)
+        lost = not all(h.is_file() for h in helpfiles)
         assert refused == (lost or in_case)
