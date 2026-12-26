@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-How much heat do tides release in a planet, and where does it go? A tidal Love number $k(\sigma)$ describes how a body deforms under a tide of angular frequency $\sigma$ in rad/s, and its imaginary part sets the dissipation. We compare 4 results with a physical reference: the sign at negative frequency, the heat that the mantle receives, its profile with depth, and the power outside the harmonics that PROTEUS requests for a very eccentric star orbit. An error can change the cooling rate of a planet or leave out harmonics that the orbit step needs. Each case explains the comparison and gives the tolerance in the test details. The heat tests integrate saved model outputs, so they do not notice a change of the wrapper, which the unit tests in `tests/orbit/test_obliqua.py` cover with a stand-in for Obliqua.
+How much heat do tides release in a planet, and where does it go? A tidal Love number $k(\sigma)$ describes how a body deforms under a tide of angular frequency $\sigma$ in rad/s, and its imaginary part sets the dissipation. We compare 4 results with a physical reference: the sign at negative frequency, the heat that the mantle receives, the total power of 2 heating profiles, and the power outside the harmonics that PROTEUS requests for a very eccentric star orbit. An error can change the cooling rate of a planet or leave out harmonics that the orbit step needs. Each case explains the comparison and gives the tolerance in the test details. The heat tests integrate saved model outputs, so they do not notice a change of the wrapper, which the unit tests in `tests/orbit/test_obliqua.py` cover with a stand-in for Obliqua.
 
 | Test id | Reference | Scope |
 |---|---|---|
@@ -40,14 +40,14 @@ A tidal Love number $k(\sigma)$ is the transfer function from a real-valued inpu
 
 ## Energy lost to tides in the planet
 
-**Why this check exists.** The orbit solver calculates how much mechanical energy the planet loses. The interior solver heats each shell of the mantle. If a step loses heat between the two, their energy budgets disagree.
+**Why this check exists.** The orbit solver calculates how much mechanical energy the planet loses. The interior solver reads a heating rate for each shell of the mantle. If a step loses heat between the two, their energy budgets disagree.
 
 **What it tests.** We compare saved outputs for 2 tides:
 
-- a star raises the tide in a planet at 0.05 au (`sp1d`);
-- a satellite raises the tide from 10 Earth radii (`ps1d`).
+- a star raises the tide in a planet with a semimajor axis of 0.05 au (`sp1d`);
+- a satellite with a semimajor axis of 10 Earth radii raises the tide (`ps1d`).
 
-Each orbit starts at eccentricity 0.05. The planet rotates once in 4 hours. Only the solid layer dissipates energy. Its model (`solid0d`) spreads the power uniformly over the layer volume. We repeat each case with SPIDER and Aragog and halve the time step from 4 yr to 2 yr.
+These are the initial values. Each orbit starts at eccentricity 0.05, and the planet starts with a rotation period of 4 hours. Only the solid layer dissipates energy. Its model (`solid0d`) spreads the power uniformly over the layer volume. We repeat each case with SPIDER and Aragog and halve the time step from 4 yr to 2 yr.
 
 **How we know the right answer.** The reference is the loss of orbital and spin energy due to tides in the planet. Let $G$ denote the gravitational constant, $M_p$ and $M_c$ the masses of the planet and its companion, and $a$ their semimajor axis. With moment of inertia $C_p$ and spin frequency $\Omega_p$ for the planet, the loss in joules is
 
@@ -55,11 +55,11 @@ $$
 E_{\rm loss}=-\int\left[\frac{G M_p M_c}{2a^2}\dot a_p + C_p\Omega_p\dot\Omega_p\right]dt .
 $$
 
-The calculation uses only the contribution $\dot a_p$ from the tide in the planet. Masses and inertia stay constant within each accepted orbit substep. We compare the loss with the time integral of `F_tidal` times the area at the top of the mantle, and with the heat that reaches the mantle. For `sp1d` this heat comes from a [trial of the orbit step](../../Explanations/orbit.md#heat-of-a-step-of-the-star-orbit) and from the heat still owed from earlier steps. For `ps1d` it comes from the last Obliqua call.
+The calculation uses only the contribution $\dot a_p$ from the tide in the planet. Masses and inertia stay constant within each accepted orbit substep. We compare the loss with the time integral of `F_tidal` times the area at the top of the mantle, and with the heat that reaches the mantle. For `sp1d` this heat is the energy lost in a [trial of the orbit step](../../Explanations/orbit.md#heat-of-a-step-of-the-star-orbit), corrected for heat that earlier steps gave too much or too little. For `ps1d` the heating rate is that of the last Obliqua call.
 
 **Why it matters.** A heat deficit can make the mantle cool too fast even if the orbit evolves as expected.
 
-**Known limit.** Zalmoxis rejected the core pressure range on steps 1 to 7 of each Aragog run, so Aragog kept the last accepted structure. Its radius and shell masses enter the heat budget and its inertia enters the spin work. This comparison cannot measure the error from holding that structure constant. No interior step was skipped here. `sp1d` keeps the heat of a skipped step and gives it to later steps, which the [energy balance of a despinning planet](response.md#energy-balance-of-a-despinning-planet) tests with a failed step. `ps1d` has no such account.
+**Known limit.** Zalmoxis rejected the core pressure range on steps 1 to 7 of each Aragog run, so Aragog kept the last accepted structure. Its radius and shell masses enter the heat budget and its inertia enters the spin work. This comparison cannot measure the error from holding that structure constant. No interior step was skipped here. `sp1d` keeps the heat of a skipped step and gives it to later steps. The [energy balance of a despinning planet](response.md#energy-balance-of-a-despinning-planet) tests this for an interior that takes it all in the next step, and the unit tests in `tests/orbit/test_heat.py` for a SPIDER that needs more steps. `ps1d` has no such account.
 
 ![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy.svg#only-light){ width="100%" }
 ![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy_dark.svg#only-dark){ width="100%" }
