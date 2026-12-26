@@ -5277,6 +5277,7 @@ def test_init_timing_line_times_the_zalmoxis_equilibration(tmp_path, monkeypatch
     p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
     p.config.interior_struct.module = 'zalmoxis'
     p.config.interior_struct.zalmoxis.equilibrate_init = True
+    p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
     with (
         caplog.at_level(logging.INFO, logger='fwl.proteus.proteus'),
         patch(
