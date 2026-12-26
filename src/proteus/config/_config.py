@@ -35,12 +35,13 @@ def spada_zephyrus(instance, attribute, value):
     if escape not in ('zephyrus', 'boreas'):
         return
 
-    star = instance.star
-    source = f'star.module = "{star.module or "none"}"'
-    if star.module == 'mors':
-        if star.mors.tracks == 'spada':
+    module = instance.star.module
+    source = f'star.module = "{module or "none"}"'
+    if module == 'mors':
+        tracks = instance.star.mors.tracks
+        if tracks == 'spada':
             return
-        source += f' with star.mors.tracks = "{star.mors.tracks}"'
+        source += f' with star.mors.tracks = "{tracks}"'
 
     if instance.escape.uses_dispatcher:
         log.warning(
