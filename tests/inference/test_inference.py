@@ -14,10 +14,14 @@ import math
 import multiprocessing as mp
 import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
 import toml
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 # The Bayesian-optimisation stack ships as the optional `inference` extra,
 # which installs all three together. Guarding the whole stack keeps a
@@ -33,6 +37,7 @@ from proteus.inference.failures import ABORT_ON_FAILURE_ENV  # noqa: E402
 from proteus.inference.posterior import DEFAULT_POSTERIOR_SAMPLES  # noqa: E402
 from proteus.inference.objective import _CHILD_TIMEOUT_ENV as CHILD_TIMEOUT_ENV  # noqa: E402
 from proteus.inference.objective import SPECTRAL_CACHE_DIR, SPECTRAL_CACHE_ENV  # noqa: E402
+from proteus.utils.coupler import get_proteus_directories  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1124,3 +1129,151 @@ def test_objective_label_names_the_objective_as_the_log_reports_it():
     assert inference_mod.objective_label(chi2 | {'loss': ('student-t', 4.0)}) == (
         'Student-t (dof = 4)'
     )
+
+
+def _add_case(case):
+    """Write a finished grid case into the folder `case`."""
+    case.mkdir(parents=True)
+    (case / 'runtime_helpfile.csv').write_text('Time\tR_obs\n1.0\t6.0e6\n', encoding='utf-8')
+    (case / 'init_coupler.toml').write_text('[planet]\nmass_tot = 1.0\n', encoding='utf-8')
+
+
+def _files(root):
+    """Every path below `root`, with the text of each file."""
+    return {p: p.read_text(encoding='utf-8') if p.is_file() else None for p in root.rglob('*')}
+
+
+def _grid_study(monkeypatch, tmp_path, **config):
+    """A study over real output folders that hold a grid of 2 cases and a finished study.
+
+    Returns the config and the output root.
+    """
+    config, _ = _validation_study(monkeypatch, tmp_path, observables={'R_obs': 6.0e6}, **config)
+    root = tmp_path / 'output'
+    monkeypatch.setattr(inference_mod, 'get_proteus_directories', get_proteus_directories)
+    monkeypatch.setenv('PROTEUS_OUTPUT_PATH', str(root))
+    for i in range(2):
+        _add_case(root / 'grid' / f'case_{i:06d}')
+    (root / 'study').mkdir()
+    (root / 'study' / 'data.csv').write_text('x_0,y\n0.5,1.0\n', encoding='utf-8')
+    return config, root
+
+
+@pytest.mark.parametrize(
+    ('study', 'grid', 'links'),
+    [
+        ('grid', 'grid', {}),
+        ('./study/../grid/', 'grid', {}),
+        ('.', 'grid', {}),
+        ('grid/case_000001', 'grid', {}),
+        ('grid/case_000001/fit', 'grid', {}),
+        ('grid', 'alias', {'alias': 'grid'}),
+        ('grid', 'subset', {'subset/case_000000': 'grid/case_000001'}),
+        ('study', 'study/link', {'study/link': 'grid'}),
+    ],
+    ids=[
+        'same_name',
+        'same_folder',
+        'grid_inside_study',
+        'study_is_a_case',
+        'study_inside_a_case',
+        'grid_is_a_link_to_the_study',
+        'case_is_a_link_into_the_study',
+        'link_to_the_grid_inside_study',
+    ],
+)
+def test_run_inference_refuses_a_study_that_would_delete_its_grid(
+    monkeypatch, tmp_path, study, grid, links
+):
+    """A study folder that holds a case of its init_grid, or lies in one, is refused, and
+    every file of the grid and of the earlier study is still there afterwards."""
+    config, root = _grid_study(monkeypatch, tmp_path, output=study, init_grid=grid)
+    for name, target in links.items():
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).symlink_to(root / target, target_is_directory=True)
+    before = _files(root)
+    assert root / 'grid' / 'case_000001' / 'runtime_helpfile.csv' in before
+
+    with pytest.raises(Exception) as exc:
+        inference_mod.run_inference(config)
+    assert _files(root) == before
+    assert exc.type is ValueError and re.search('init_grid.*would delete', str(exc.value))
+
+
+@pytest.mark.parametrize('grid', ['gird', 'study', 'empty', '', True, 1.5, float('nan')])
+def test_run_inference_refuses_a_missing_grid_before_emptying_output(
+    monkeypatch, tmp_path, grid
+):
+    """An init_grid with no case that has a helpfile is refused before the output folder of
+    the earlier study is emptied."""
+    config, root = _grid_study(monkeypatch, tmp_path, output='study', init_grid=grid)
+    (root / 'empty' / 'case_000000').mkdir(parents=True)
+    before = _files(root)
+
+    with pytest.raises(Exception) as exc:
+        inference_mod.run_inference(config)
+    assert _files(root) == before
+    assert exc.type is FileNotFoundError and 'runtime_helpfile.csv' in str(exc.value)
+
+
+@pytest.mark.parametrize('study', ['study', 'gri', 'grid2', 'grid/fit'])
+def test_run_inference_accepts_a_study_beside_its_grid(monkeypatch, tmp_path, study):
+    """A study beside its grid, or in a folder of the grid that is no case, starts: its own
+    folder is emptied and both cases stay as they are."""
+    config, root = _grid_study(monkeypatch, tmp_path, output=study, init_grid='grid')
+    old = root / study / 'old.csv'
+    old.parent.mkdir(exist_ok=True)
+    old.write_text('x_0,y\n', encoding='utf-8')
+    cases = [_files(root / 'grid' / f'case_{i:06d}') for i in range(2)]
+    assert all(len(c) == 2 for c in cases)
+
+    with pytest.raises(RuntimeError, match='stop after validation'):
+        inference_mod.run_inference(config)
+    assert [_files(root / 'grid' / f'case_{i:06d}') for i in range(2)] == cases
+    assert not old.exists() and (root / study / 'ref_config.toml').is_file()
+
+
+def test_run_inference_refuses_a_reference_config_in_its_own_output(monkeypatch, tmp_path):
+    """A ref_config inside the study folder is refused and kept; the same file beside the
+    folder starts the study."""
+    config, root = _grid_study(monkeypatch, tmp_path, output='study', init_grid='none')
+    inside = root / 'study' / 'ref_config.toml'
+    shutil.copyfile(BASE_CONFIG, inside)
+    before = _files(root)
+    with pytest.raises(Exception) as exc:
+        inference_mod.run_inference(config | {'ref_config': str(inside)})
+    assert _files(root) == before
+    assert exc.type is ValueError and re.search('ref_config.*would delete', str(exc.value))
+
+    beside = root / 'study.toml'
+    shutil.copyfile(BASE_CONFIG, beside)
+    with pytest.raises(RuntimeError, match='stop after validation'):
+        inference_mod.run_inference(config | {'ref_config': str(beside)})
+    assert beside.read_text(encoding='utf-8') == Path(BASE_CONFIG).read_text(encoding='utf-8')
+
+
+_SEGMENTS = st.lists(st.sampled_from(['a', 'b', 'case_0', 'case_1', '..', '.']), max_size=4)
+
+
+@settings(deadline=None, max_examples=150)
+@given(study=_SEGMENTS, grid=_SEGMENTS)
+def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_the_grid(study, grid):
+    """For any pair of nested folder names, the check refuses a study if and only if emptying
+    its folder removes a case, or the folder lies in a case."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve() / 'p' / 'q' / 'r' / 's' / 'output'
+        root.mkdir(parents=True)
+        out, folder = (Path(os.path.normpath(root.joinpath(*x))) for x in (study, grid))
+        cases = [folder / 'case_0', folder / 'case_1']
+        for case in cases:
+            _add_case(case)
+        config = {'ref_config': BASE_CONFIG, 'init_grid': str(folder)}
+        try:
+            inference_mod.validate_study_inputs(config, str(root.joinpath(*study)))
+            refused = False
+        except ValueError:
+            refused = True
+        in_case = any(out.is_relative_to(c) for c in cases)
+        shutil.rmtree(out, ignore_errors=True)
+        lost = not all((c / 'runtime_helpfile.csv').is_file() for c in cases)
+        assert refused == (lost or in_case)
