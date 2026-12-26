@@ -75,11 +75,11 @@ Row 0 holds this O at $T_0$, so its offset can differ. How much depends on where
 
 | Start offset | Row-0 offset \[dex\] | Reference seed divided by start-state seed \[1\] | $P_\mathrm{surf}$ at row 0 \[bar\] |
 |---|---|---|---|
-| IW$-$4 | -4.02 | 0.993 | 10.6 |
-| IW+0 | -0.57 | 0.992 | 1.8 |
-| IW+2 | -0.30 | 0.636 | 1.9 |
+| IW$-$4 | -4.02 | 0.994 | 8.98 |
+| IW+0 | -0.66 | 0.993 | 1.38 |
+| IW+2 | -0.38 | 0.636 | 1.49 |
 
-The offset moves by $-$0.02, $-$0.57 and $-$2.30 dex. At IW+2, a start-state seed would hold 1.57 times this O, with a surface pressure of 86.2 bar.
+The offset moves by $-$0.02, $-$0.66 and $-$2.38 dex. At IW+2, a start-state seed would hold 1.57 times this O, with a surface pressure of 86.0 bar.
 
 A cooler or part-frozen start also gets the molten O budget at $T_\mathrm{ref}$.
 
@@ -91,19 +91,19 @@ At full melt, most of the free O sits in the dissolved volatiles. As the melt fr
 
 The fixed-offset mode does the opposite. It keeps fO$_2$ at the set offset, and the solver adds or removes O at each solve to do that. The O it adds or removes is not taken from any reservoir.
 
-**Worked example.** Take an Earth-like mantle (4.03 $\times 10^{24}$ kg) at 1800 K, seeded at that state, with budgets of 1.5 $\times 10^{20}$ kg H, 1.5 $\times 10^{19}$ kg C, 8 $\times 10^{18}$ kg N and 8 $\times 10^{20}$ kg S, and a start offset of IW$-$4. The seed is 7.85 $\times 10^{20}$ kg O. The solves at the same temperature give:
+**Worked example.** Take an Earth-like mantle (4.03 $\times 10^{24}$ kg) at 1800 K, seeded at that state, with budgets of 1.5 $\times 10^{20}$ kg H, 1.5 $\times 10^{19}$ kg C, 8 $\times 10^{18}$ kg N and 8 $\times 10^{20}$ kg S, and a start offset of IW$-$4. The seed is 8.95 $\times 10^{20}$ kg O. The solves at the same temperature give:
 
 | Melt fraction $\Phi$ | IW offset | Seed O in the atmosphere | Surface pressure |
 |---|---|---|---|
-| 1 (the seed call) | $-$4 | 3 % | 18 bar |
-| 0.1 | $-$0.97 | 19 % | 51 bar |
-| 0 | $+$1.67 | 100 % | 338 bar, of which 200 bar H$_2$O |
+| 1 (the seed call) | $-$4 | 2.5 % | 15 bar |
+| 0.1 | $-$0.87 | 14.5 % | 43 bar |
+| 0 | $+$2.09 | 100 % | 359 bar, of which 231 bar H$_2$O |
 
 The [Validation case](../Validation/outgas/fo2_start.md#freezing-at-a-fixed-o-budget-puts-all-o-in-the-atmosphere) shows the full curve.
 
 ## Why the 2 modules move differently on cooling
 
-The runs of this section use a start-state seed (`O_seed_at = "start"`) and the PALEOS v1 tables. On an Earth-mass planet that starts at IW+0, the start-mode offset rises to IW+2.24 with CALLIOPE, but only to IW+0.05 with atmodeller. The [tutorial](../Tutorials/fo2_start.md) runs the same planets in Step 7 with the reference seed and the PALEOS v2 tables, which start the planet at 3712 K, so its offsets differ from these. Over 10$^4$ yr the magma cools from 4227 K to 3039 K, and the melt fraction falls to 0.94. At IW$-$4 both offsets move by less than 0.1 dex, in opposite directions (CALLIOPE +0.05, atmodeller $-$0.02); at IW+2 both rise by about 2.4 dex.
+The runs of this section use a start-state seed (`O_seed_at = "start"`) and the PALEOS v1 tables, with a CALLIOPE whose water law gives 524 ppmw at 1 bar, not the 663 ppmw of the current law. On an Earth-mass planet that starts at IW+0, the start-mode offset rises to IW+2.24 with CALLIOPE, but only to IW+0.05 with atmodeller. The [tutorial](../Tutorials/fo2_start.md) runs the same planets in Step 7 with the reference seed and the PALEOS v2 tables, which start the planet at 3712 K, so its offsets differ from these. Over 10$^4$ yr the magma cools from 4227 K to 3039 K, and the melt fraction falls to 0.94. At IW$-$4 both offsets move by less than 0.1 dex, in opposite directions (CALLIOPE +0.05, atmodeller $-$0.02); at IW+2 both rise by about 2.4 dex.
 
 As the planet cools, the fixed-offset mode removes or adds O to hold the set offset; here it removes O. The start mode keeps that O. The kept O is the start-mode O minus the fixed-offset O at 10$^4$ yr. At a fixed temperature, the equilibrium H$_2$O = H$_2$ + ½ O$_2$ ties the offset to the H$_2$/H$_2$O mole ratio of the gas. The offset rises by 2 dex when this ratio falls by a factor of 10.
 
