@@ -1,7 +1,7 @@
 """Start an O-budget run at a buffer offset.
 
 With ``planet.fO2_source = 'from_O_budget'`` and ``planet.elements.O_mode = 'ic_chemistry'``
-the first outgassing call takes the free O (atmosphere and dissolved volatiles, in
+an outgassing call of the start takes the free O (atmosphere and dissolved volatiles, in
 atmodeller also condensates) that the planet holds at the fixed offset ``outgas.fO2_shift_IW``
 as ``O_kg_seed`` [kg]. With ``planet.elements.O_seed_at = 'reference'`` (the default) that
 seed is made on the start row at ``O_seed_T``, fully molten and without condensates; with

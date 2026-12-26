@@ -36,7 +36,7 @@ This example states the two defaults explicitly and sets the offset to IW$-$2.
     fO2_shift_IW = -2     # [dex]; the start offset
 ```
 
-With `O_mode = "ic_chemistry"`, you give no O budget. The first solve makes it. With `O_mode` set to `"kg"`, `"ppmw"` or `"FeO_mantle_wt_pct"`, you give the budget yourself, and `fO2_shift_IW` is only the first guess of the solver ([Outgassing](outgas.md#the-order-of-the-volatile-steps)).
+With `O_mode = "ic_chemistry"`, you give no O budget. A chemistry solve at the start makes it. With `O_mode` set to `"kg"`, `"ppmw"` or `"FeO_mantle_wt_pct"`, you give the budget yourself, and `fO2_shift_IW` is only the first guess of the solver ([Outgassing](outgas.md#the-order-of-the-volatile-steps)).
 
 Two more settings say where the start offset holds ([Where the start offset holds](#where-the-start-offset-holds)). Both are optional:
 
@@ -49,15 +49,15 @@ The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing m
 
 ## What the run does at each solve
 
-1. **First call (the seed call).** What it does depends on `O_seed_at`.
+1. **Seed call.** The first call makes the seed. While the start loop changes the mantle mass, later calls make it again, the last one in row 0 ([The seed follows the mantle mass](#the-seed-follows-the-mantle-mass)). What a seed call does depends on `O_seed_at`.
     - With `"start"`, it is one fixed-offset solve at the start state. Its result is that of the fixed-offset mode, value for value.
     - With `"reference"` (default), it makes 3 solves:
         1. The seed solve runs on a copy of the start state with $T = T_\mathrm{ref}$, melt fraction 1 and no condensates. It holds fO$_2$ at `outgas.fO2_shift_IW`, as with `fO2_source = "user_constant"`. Its free O is the seed.
         2. The check solve takes the seed as the O budget on the same copy. It must give the start offset back, to $10^{-3}$ dex or $10\,u$ (below), whichever is larger.
-        3. The row-0 solve takes the seed as the O budget at the start state. It fills row 0 and writes `fO2_shift_IW_derived`.
+        3. The last solve takes the seed as the O budget at the start state and writes `fO2_shift_IW_derived`.
     - If one of the 3 solves fails, or the check solve misses the start offset, the code makes the seed at the start state instead and logs a WARNING.
     - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or after this fallback $T_0$, not below `outgas.T_floor`.
-2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. While the start loop changes the mantle mass, the code makes the seed again ([The seed follows the mantle mass](#the-seed-follows-the-mantle-mass)). A new [mass factor](gas_mass.md#how-the-outgassing-uses-the-mass-factor) of the atmosphere changes the surface pressure, and the code makes the seed again too. After the last of these changes it puts `O_kg_seed` back into `O_kg_total`, and the seed stays.
+2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. A new [mass factor](gas_mass.md#how-the-outgassing-uses-the-mass-factor) of the atmosphere changes the surface pressure, and the code makes the seed again too. After the last seed call it puts `O_kg_seed` back into `O_kg_total`, and the seed stays.
 3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The escape floor also removes O when its reachable mass falls below `outgas.mass_thresh`; with atmodeller, only when H, C, N and S are all at or below it too ([Mass that the escape floor removes](outgas.md#mass-that-the-escape-floor-removes)). A desiccated planet loses the O of its atmosphere, and of its melt unless trapping is on. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. With CALLIOPE the result must lie between IW$-$12 and the offset at which O$_2$ reaches $10^7$ bar ([Limits](#limits)).
 
 A resumed run keeps the `O_kg_seed` of the last row of the output file and continues with the `O_kg_total` of that row. A resume outside this mode sets `O_kg_seed` and `T_O_seed` to 0, because the O of that run follows another rule; a later resume in this mode then stops ([Warnings and errors](#warnings-and-errors)). The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the first guess of the solver and the rule for the dummy structure.
@@ -70,7 +70,7 @@ Why does the O budget change while PROTEUS builds the start structure? Because t
 
 Once a structure solve has changed the mantle mass, the code drops the seed after each pass. The next chemistry solve makes it again: the next pass of the loop, or row 0 after the last pass. A mantle that keeps its mass through the whole loop keeps its seed. The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the rule for the dummy structure.
 
-**Size of the effect.** The more gas a planet has, the more O the seed of the first mantle holds in excess. Take a planet of 0.7 M$_\oplus$ with 4 % H by mass of the mantle and a start offset of IW+6. The seed of its first mantle holds 35 % too much O. Near IW+6 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so the excess goes into O$_2$, and fO$_2$ rises steeply: from IW+6 to IW+10.7 at $T_\mathrm{ref}$. A planet with 10 ppmw each of H, C, N and S has an excess of about 0.01 %.
+**Size of the effect.** The more gas a planet has, the more O the seed of the first mantle holds in excess. Take a planet of 0.7 M$_\oplus$ with 4 % H by mass of the mantle and a start offset of IW+6. The seed of its first mantle holds 35 % more O than its final mantle needs. Near IW+6 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so this excess would go into O$_2$. A run that kept the first seed would start at IW+10.7 at $T_\mathrm{ref}$, and not at IW+6. A planet with 10 ppmw each of H, C, N and S has an excess of about 0.01 %.
 
 **Where this is checked.** [Validation: a started planet holds the oxygen of its start offset](../Validation/outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset).
 

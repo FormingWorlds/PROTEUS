@@ -211,11 +211,11 @@ Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each
 
 **Why this check exists.** The first chemistry solve finds a mantle with the mass of the whole planet, less its core. The start loop then takes the volatile mass out of the structure, and the mantle becomes lighter ([The seed follows the mantle mass](../../Explanations/fo2_start.md#the-seed-follows-the-mantle-mass)). If the run kept the seed of the first mantle, its O budget would be too large, and the run would start more oxidised than the start offset.
 
-**What it tests.** The test starts 5 planets, from the first structure solve through the start loop to row 0, the first output row. Zalmoxis solves the structure and CALLIOPE the chemistry. The interior, the atmosphere and the escape are dummy modules. For each planet it asserts 4 things:
+**What it tests.** The test starts 5 planets, from the first structure solve through the start loop to row 0, the first output row. Zalmoxis solves the structure and CALLIOPE the chemistry. The interior, the atmosphere and the escape are dummy modules. The mass of each planet in row 0 must be the configured mass to 0.3 %, so the start loop has converged. For each planet the test then asserts 4 things:
 
 1. The O per H of row 0 equals that of a fixed-offset solve at 2173 K and $\Phi = 1$ on the mantle of row 0, to a relative $10^{-4}$.
 2. The O of row 0, solved at 2173 K, gives the start offset back within $\max(10^{-3}, u)$ dex. Here $u$ is the offset range that the O tolerance of the solver leaves open. It is 0.3 to 0.6 dex at IW+6, where O$_2$ holds only about $10^{-6}$ to $10^{-5}$ of the O.
-3. The seed of the first mantle holds more than 1 % too much O, and its offset misses the start offset by more than 5 times that limit. So the test can tell the 2 seeds apart.
+3. The seed of the first mantle holds more than 1 % too much O, and its offset misses the start offset by more than 5 times that limit. So the test can tell the 2 seeds apart. The test makes this seed again from the planet mass less its core, with the radius and gravity of row 0, which moves its O by less than a relative $10^{-4}$.
 4. This miss agrees with an estimate by hand to 0.1 dex.
 
 **How we know the right answer.** The start offset defines it: the O of one fixed-offset solve at $T_\mathrm{ref}$ on the planet that the run has. The test makes this solve itself, apart from the run.
@@ -240,13 +240,13 @@ The run itself misses the O per H of the independent solve by less than a relati
 <figcaption>Errors of the seed of the run and of the seed of the first mantle, for 5 started planets.</figcaption>
 </figure>
 
-**How to read the plot.** The x axis gives the planets of the table. Panel (a) shows the offset at 2173 K minus the start offset, in dex. The dots are the seed of the run, the squares the seed of the first mantle, and the crosses the estimate by hand. A pass shows the dots on the line at 0, and each cross inside its square, away from that line. Panel (b) shows the relative error of O per H on a log scale, with the limit of $10^{-4}$ as a dashed line. An error below $10^{-6}$ is drawn at $10^{-6}$. A pass shows all dots below the dashed line and all squares above it.
+**How to read the plot.** The x axis gives the planets of the table. Panel (a) shows the offset at 2173 K minus the start offset, in dex. The dots are the seed of the run, the squares the seed of the first mantle, and the crosses the estimate by hand. A pass shows the dots on the line at 0, and each cross inside its square, away from that line. Panel (b) shows the relative error of O per H in row 0 on a log scale. The dots are the error of the run. The squares are the error that row 0 would have with the seed of the first mantle and its own H. The dashed line is the limit of $10^{-4}$ for the dots, and an error below $10^{-6}$ is drawn at $10^{-6}$. A pass shows all dots below the dashed line and all squares above $10^{-2}$.
 
 **Known limit.** Both sides of the comparison use CALLIOPE and the same mantle mass, so an error in the chemistry or in the structure shows in neither. The structure uses the analytic equation of state of Zalmoxis, because the mantle mass follows from the mass budget and a start with the tables takes much longer. The test does not start a planet with atmodeller, Aragog or SPIDER.
 
 ??? info "Test details"
     - Reference: an independent fixed-offset solve of row 0 at $T_\mathrm{ref}$, $\Phi = 1$; uniqueness of fO$_2$ at a fixed O budget and state; the share of the O that O$_2$ takes up.
-    - Tolerance: O per H to a relative $10^{-4}$; offset at $T_\mathrm{ref}$ to $\max(10^{-3}, u)$ dex; O of the seed of the first mantle more than 1 % above, its offset more than 5 times that limit away, and equal to the estimate by hand to 0.1 dex.
+    - Tolerance: planet mass to a relative $3 \times 10^{-3}$; O per H to a relative $10^{-4}$; offset at $T_\mathrm{ref}$ to $\max(10^{-3}, u)$ dex; O of the seed of the first mantle more than 1 % above, its offset more than 5 times that limit away, and equal to the estimate by hand to 0.1 dex.
     - Test id: `tests/integration/test_slow_start_oxygen.py::test_a_started_planet_holds_the_oxygen_of_its_start_offset`
     - Command: `pytest tests/integration/test_slow_start_oxygen.py -m reference_pinned`
     - To make the figure again, run all 5 planets in one process with `--validation-plots`. A run with fewer planets does not draw it.

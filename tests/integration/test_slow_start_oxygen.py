@@ -21,6 +21,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 T_REF = 2173.0  # reference temperature of the seed [K]
 O_PER_H_TOL = 1e-4  # relative tolerance on O per H
+MASS_TOL = 3e-3  # relative tolerance on the planet mass
 # Planet mass [M_earth], core mass fraction [1], H, C, N and S [ppmw of the mantle], start offset
 PLANETS = {
     'A': (0.7, 0.1, 4.0e4, 10.0, 1.0e4, 1.0e4, 6.0),
@@ -91,7 +92,8 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     the mantle of row 0 to a relative 1e-4, and the O of row 0 gives the start offset back at
     2173 K within the uncertainty of the solve (at least 1e-3 dex). The O of a seed on the mantle
     of the first pass, before the loop takes the gas mass out, lies far outside both limits, by the
-    amount that O2 gives when it takes up the whole excess (0.1 dex)."""
+    amount that O2 gives when it takes up the whole excess (0.1 dex). The planet of row 0 has the
+    configured mass to 0.3 %."""
     from proteus.utils.constants import M_earth
 
     mass, core, H, C, N, S, offset = PLANETS[name]
@@ -119,6 +121,7 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     config, row = runner.config, runner.hf_all.iloc[0].to_dict()
     assert row['T_O_seed'] == T_REF  # no fallback to the start state
     assert row['O_kg_seed'] == row['O_kg_total']
+    assert row['M_planet'] == pytest.approx(mass * M_earth, rel=MASS_TOL)
     assert row['H_kg_total'] == pytest.approx(1e-6 * H * row['M_mantle'], rel=1e-9)
     exact = _solve(config, row, fO2_source='user_constant')
     ratio = abs(
@@ -130,7 +133,7 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     assert abs(back - offset) <= limit, (name, back, limit)
 
     # The mantle before the loop: the planet less its core, with no gas taken out. The gravity
-    # and radius stay those of row 0, which moves the O by less than 1e-5.
+    # and radius stay those of row 0, which moves the O by less than 1e-4.
     whole = mass * M_earth
     full = row | {'M_int': whole, 'M_core': core * whole, 'M_mantle': (1.0 - core) * whole}
     first = _solve(config, full, fO2_source='user_constant')['O_kg_total']

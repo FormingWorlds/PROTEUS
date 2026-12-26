@@ -4,7 +4,7 @@ This tutorial shows the default fO$_2$ start mode: the run starts at a set offse
 You run the same planet twice, once in the start mode and once at a fixed offset.
 Then you read the seed, follow the offset as the magma ocean freezes, and check the O budget of both runs.
 
-In the start mode, the first chemistry solve holds the oxygen fugacity (fO$_2$) at `outgas.fO2_shift_IW`.
+In the start mode, a chemistry solve at the start holds the oxygen fugacity (fO$_2$) at `outgas.fO2_shift_IW`.
 The free O of that solve becomes the O budget `O_kg_seed`.
 Every later solve keeps this budget, less the O that escapes, and finds the fO$_2$ that matches it.
 The first output row can differ from the set offset, because the default seed is made at 2173 K and the planet starts hotter.

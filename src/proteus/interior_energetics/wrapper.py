@@ -1846,10 +1846,9 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
     point for SPIDER's first time step.
 
     In the fO2 start mode (``proteus.outgas.fo2_start``) each pass drops the O seed
-    once a structure solve has changed the mantle mass. The next chemistry solve,
-    that of the next pass or of the first output row, then seeds O on the mantle it
-    has. The interior module can move the mantle mass between the last pass and
-    that row, so the last pass drops the seed even when it leaves the mass equal.
+    once a structure solve has changed the mantle mass, so the next pass and the
+    first output row seed O on their own mantle. The last pass drops it even when it
+    leaves the mass equal, as the interior mesh can move the mantle once more.
 
     Parameters
     ----------

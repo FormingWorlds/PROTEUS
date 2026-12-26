@@ -49,6 +49,7 @@ class _Gas:
     def oxygen(row, offset):
         """O mass [kg] that the budgets of ``row`` hold at ``offset`` [dex]."""
         x = offset + (row['T_magma'] - T_REF) / (T_START - T_REF)
+        # O per H of H2O is M(O) / (2 M(H)), O per C of CO2 is 2 M(O) / M(C)
         base = 7.94 * row['H_kg_total'] + 2.66 * row['C_kg_total']
         return base * (1.0 / (1.0 + 10.0 ** (-x / 2.0)) + FREE_O2 * 10.0**x)
 
@@ -131,7 +132,8 @@ def test_row_zero_holds_the_oxygen_of_a_fixed_offset_solve_on_its_own_mantle(con
     at IW+6, 2173 K on the final mantle to 1e-12, and the offset there is IW+6 to 1e-3 dex."""
     config, gas = _config(config_minimal), _Gas()
     row = _init_row(config, gas, _start(config, gas))
-    assert row['M_mantle'] < 0.9 * _start(config)['M_mantle']  # the first seed misses by 10 %
+    assert row['M_mantle'] < 0.9 * _start(config)['M_mantle']
+    assert row['H_kg_total'] == pytest.approx(4.0e-2 * row['M_mantle'], rel=1e-12)
     state = _seed_state(row)
     exact, H = gas.oxygen(state, 6.0), row['H_kg_total']
     assert row['O_kg_total'] / H == pytest.approx(exact / H, rel=1e-12)
@@ -154,9 +156,10 @@ def test_each_structure_solve_takes_out_the_oxygen_of_its_own_mantle(config_mini
         return _structure(config, outdir, row)
 
     _start(config, gas, recorded)
-    mantles = [row['M_mantle'] for row in seen[1:]]  # the first solve comes before the loop
-    assert len(set(mantles)) == len(mantles) >= 4
-    for row in seen[1:]:
+    passes = seen[1:]  # the first solve comes before the loop
+    assert len({row['M_mantle'] for row in passes}) == len(passes) >= 4
+    for row in passes:
+        assert row['M_mantle'] == pytest.approx(row['M_int'] - row['M_core'], rel=1e-12)
         assert row['H_kg_total'] == pytest.approx(4.0e-2 * row['M_mantle'], rel=1e-12)
         exact = gas.oxygen(_seed_state(row), 6.0)
         assert row['O_kg_total'] == pytest.approx(exact, rel=1e-12)
@@ -167,15 +170,20 @@ def test_each_structure_solve_takes_out_the_oxygen_of_its_own_mantle(config_mini
 def test_a_loop_that_ends_on_a_fixed_mantle_still_seeds_row_zero(config_minimal, seed_at, T):
     """The first pass moves the mantle and the last one does not; row 0 still makes the seed, since
     the mesh of the interior module moves the mantle once more."""
-    config, gas = _config(config_minimal, elements__O_seed_at=seed_at), _Gas()
+    config, gas, masses = _config(config_minimal, elements__O_seed_at=seed_at), _Gas(), []
 
     def stepped(config, outdir, row, **_):
         row['M_int'] = 4.0e24 if gas.sources else 5.0e24
         row['M_core'], row['R_int'] = 0.1 * row['M_int'], 6.0e6
+        masses.append(row['M_int'])
         return 3.0e6, None
 
-    row = _init_row(config, gas, _start(config, gas, stepped))
+    row = _start(config, gas, stepped)
+    assert masses[0] > masses[1] == masses[-1] and len(masses) == 4  # 3 passes of the loop
+    assert (row['O_kg_seed'], row['T_O_seed']) == (0.0, 0.0)
+    _init_row(config, gas, row)
     assert row['M_mantle'] == pytest.approx(3.6e24 * (1.0 + INTERIOR_SHIFT), rel=1e-12)
+    assert row['H_kg_total'] == pytest.approx(4.0e-2 * row['M_mantle'], rel=1e-12)
     state = _seed_state(row, T)
     assert row['O_kg_seed'] == pytest.approx(gas.oxygen(state, 6.0), rel=1e-12)
     assert row['T_O_seed'] == T
@@ -207,11 +215,13 @@ def test_a_loop_that_leaves_the_mantle_alone_seeds_once(config_minimal):
     row = _start(config, gas, rigid)
     seed = row['O_kg_seed']
     assert seed == gas.oxygen(_seed_state(row), 6.0) > 1e23
+    assert row['T_O_seed'] == T_REF  # the loop keeps it with the seed
     _init_row(config, gas, row, shift=0.0)
     assert gas.sources.count('user_constant') == 1
     assert row['O_kg_seed'] == row['O_kg_total'] == seed
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'changes',
     [
@@ -224,17 +234,16 @@ def test_a_loop_that_leaves_the_mantle_alone_seeds_once(config_minimal):
     ids=['kg', 'ppmw', 'FeO', 'fixed-offset', 'mantle-redox'],
 )
 def test_a_user_budget_or_a_buffered_run_is_never_seeded(config_minimal, changes):
-    """Outside the start mode the loop leaves the seed column as it is and seeds nothing."""
+    """Outside the start mode the loop leaves the seed columns as they are and seeds nothing."""
     config, gas = _config(config_minimal, **changes), _Gas()
 
     def marked(config, outdir, row, **_):
-        if not gas.sources:  # before the loop; no later step reads or writes this column
-            row['O_kg_seed'] = 7.0
+        if not gas.sources:  # before the loop; no later step reads or writes these columns
+            row['O_kg_seed'], row['T_O_seed'] = 7.0, 8.0
         return _structure(config, outdir, row)
 
     row = _init_row(config, gas, _start(config, gas, marked))
-    assert row['O_kg_seed'] == pytest.approx(7.0, abs=0.0)
-    assert row['T_O_seed'] == pytest.approx(0.0, abs=0.0)
+    assert (row['O_kg_seed'], row['T_O_seed']) == (7.0, 8.0)
     source = config.planet.fO2_source
     assert len(gas.sources) >= 3 and set(gas.sources) == {source}
 
@@ -299,5 +308,7 @@ def test_oxygen_per_hydrogen_of_row_zero_holds_for_every_planet(
     T = T_REF if seed_at == 'reference' else T_START
     assert row['T_O_seed'] == T
     state = _seed_state(row, T)
+    mass = row['M_mantle'] if reservoir == 'mantle' else row['M_int']
+    assert row['H_kg_total'] == pytest.approx(1e-6 * H * mass, rel=1e-12)
     assert row['O_kg_seed'] == pytest.approx(gas.oxygen(state, offset), rel=1e-12)
     assert gas.offset(state) == pytest.approx(offset, abs=1e-6)
