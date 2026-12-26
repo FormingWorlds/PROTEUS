@@ -5,11 +5,8 @@ Plot the EOS-consistent energy-conservation diagnostic for a PROTEUS run.
 Reads ``runtime_helpfile.csv`` from a single output directory and writes
 a 3-panel PDF (plus a per-source-power PDF) summarising:
 
-(a) ``E_state_cons``(t) (frozen-mass integrated mantle enthalpy) and
-    ``E_state_cons``(0) + cumulative integral of the RHS power balance.
-    A perfectly-conserving run has the two curves overlap.
-(b) The fractional residual ``E_residual_cons_frac`` vs time. The 1 J
-    floor on the divisor keeps this bounded at quiescent steady state.
+(a) Cumulative heat from the entropy equation and the integrated power balance.
+(b) The residual divided by the larger of the absolute cumulative heat and 1 J.
 (c) Source-power decomposition: -F_int*A_int (top boundary loss),
     +F_cmb*A_cmb (CMB inflow), Q_radio_W, Q_tidal_W in watts.
 
@@ -44,6 +41,7 @@ import pandas as pd  # noqa: E402
 _REQUIRED = (
     'Time',
     'E_state_cons_J',
+    'E_state_heat_cons_J',
     'F_int',
     'F_cmb',
     'Q_radio_W',
@@ -97,31 +95,24 @@ def _powers(df: pd.DataFrame) -> dict[str, np.ndarray]:
 def _plot_balance(df: pd.DataFrame, out_path: str, label: str) -> None:
     """Three-panel balance figure."""
     t = df['Time'].to_numpy()
-    E_state = df['E_state_cons_J'].to_numpy()
-    E_anchor = E_state[0]
-    E_predicted = E_anchor + df['dE_predicted_cons_J'].to_numpy()
+    heat = df['E_state_heat_cons_J'].to_numpy()
+    predicted = df['dE_predicted_cons_J'].to_numpy()
 
     fig, axes = plt.subplots(3, 1, figsize=(7.0, 9.0), sharex=True)
 
     ax = axes[0]
-    ax.plot(t, E_state, label=r'$E_{\rm state\_cons}$ (EOS-integrated, frozen mass)', lw=1.5)
-    ax.plot(
-        t,
-        E_predicted,
-        label=r'$E_{\rm anchor} + \int P_{\rm RHS}\, dt$',
-        lw=1.0,
-        ls='--',
-    )
-    ax.set_ylabel('Mantle energy [J]')
-    ax.set_title(f'(a) energy state vs predicted: {label}')
+    ax.plot(t, heat, label='Heat from entropy change', lw=1.5)
+    ax.plot(t, predicted, label='Integrated power', lw=1.0, ls='--')
+    ax.set_ylabel('Cumulative heat [J]')
+    ax.set_title(f'(a) Heat balance for {label}')
     ax.legend(loc='best', fontsize=9)
     ax.grid(alpha=0.3)
 
     ax = axes[1]
     frac = df['E_residual_cons_frac'].to_numpy()
     ax.plot(t, frac, lw=1.0, color='C3')
-    ax.axhline(0.0, color='k', lw=0.5, alpha=0.5)
-    ax.set_ylabel(r'$E_{\rm residual} / \max(|\Delta E_{\rm state}|, 1\,{\rm J})$')
+    ax.axhline(0.0, color=mpl.rcParams['text.color'], lw=0.5, alpha=0.5)
+    ax.set_ylabel(r'$E_{\rm residual} / \max(|Q_{\rm heat}|, 1\,{\rm J})$')
     ax.set_title('(b) fractional residual')
     ax.grid(alpha=0.3)
     if np.all(np.isfinite(frac)) and np.any(np.abs(frac) > 0):

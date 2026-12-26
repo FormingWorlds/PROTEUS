@@ -1,13 +1,19 @@
 """Check the heat balance against the coupler output."""
+
 from __future__ import annotations
+
+import sys
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
-from tools import plot_energy_balance as energy
 
 from proteus.utils.coupler import _populate_energy_residual
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
+import plot_energy_balance as energy  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -42,5 +48,6 @@ def test_missing_heat_column(tmp_path):
     data = pd.DataFrame([dict.fromkeys(energy._REQUIRED, 1.0)])
     data = data.drop(columns='E_state_heat_cons_J', errors='ignore')
     data.to_csv(tmp_path / 'runtime_helpfile.csv', sep=' ', index=False)
-    with pytest.raises(KeyError, match='E_state_heat_cons_J'):
+    with pytest.raises(KeyError, match='E_state_heat_cons_J') as exc:
         energy._load(tmp_path)
+    assert 'E_state_cons_J' not in str(exc.value)

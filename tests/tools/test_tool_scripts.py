@@ -1,4 +1,5 @@
 """Run installer and coverage scripts with isolated commands and files."""
+
 from __future__ import annotations
 
 import shutil

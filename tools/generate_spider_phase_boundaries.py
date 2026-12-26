@@ -24,7 +24,7 @@ Requirements
 ------------
     - FWL_DATA environment variable set
     - SPIDER P-S lookup tables in FWL_DATA/interior_lookup_tables/EOS/dynamic/<eos_dir>/P-S/
-      (falls back to <PROTEUS>/SPIDER/lookup_data/<eos_dir>/)
+      (the default EOS also searches the fetched and bundled P-S tables)
     - T(P) melting curves: solidus_P-T.dat and liquidus_P-T.dat in the local
       melting_dir folder, or a fetched curve (Monteux+600, Monteux-600,
       Wolf_Bower+2018; run `proteus get interiordata` first)
@@ -214,7 +214,7 @@ def write_phase_boundary(
     S_scale : float
         Entropy scaling factor [J/kg/K].
     """
-    valid = ~np.isnan(S_SI)
+    valid = np.isfinite(S_SI)
     P_out = P_GPa[valid]
     S_out = S_SI[valid]
 
@@ -262,13 +262,22 @@ def main():
             print(f'ERROR: T(P) file not found: {f}', file=sys.stderr)
             sys.exit(1)
 
-    # Find SPIDER P-S lookup tables: FWL_DATA first, then SPIDER local
+    from proteus.utils.data import find_lookup_table_dir
+
+    def complete(folder):
+        """Check for both temperature tables in the same folder."""
+        return all(
+            (folder / f'temperature_{phase}.dat').is_file() for phase in ('solid', 'melt')
+        )
+
     spider_lookup = EOS_DYNAMIC_BASE / args.eos_dir / 'P-S'
-    if not spider_lookup.is_dir():
-        spider_lookup = SPIDER_ROOT / 'lookup_data' / '1TPa-dK09-elec-free'
-    if not spider_lookup.is_dir():
-        print(f'ERROR: SPIDER lookup directory not found: {spider_lookup}', file=sys.stderr)
-        sys.exit(1)
+    if not complete(spider_lookup) and args.eos_dir == 'WolfBower2018_MgSiO3':
+        spider_lookup = (
+            find_lookup_table_dir(FWL_DATA)
+            or SPIDER_ROOT / 'lookup_data' / '1TPa-dK09-elec-free'
+        )
+    if not complete(spider_lookup):
+        sys.exit(f'Missing SPIDER temperature tables in {spider_lookup}')
 
     # Load SPIDER T(P,S) tables
     print(f'Loading SPIDER temperature lookup tables from {spider_lookup}/')
@@ -308,14 +317,26 @@ def main():
     # Invert solidus: T_solid(P, S) = T_solidus(P) -> S_solidus(P)
     print('\nInverting solid T(P,S) table for solidus...')
     S_solidus = invert_T_to_S(T_solid, P_grid_GPa, f_sol)
-    n_valid_sol = np.sum(~np.isnan(S_solidus))
+    valid_sol = np.isfinite(S_solidus)
+    n_valid_sol = np.sum(valid_sol)
     print(f'  Valid: {n_valid_sol}/{len(P_grid_GPa)} points')
 
     # Invert liquidus: T_melt(P, S) = T_liquidus(P) -> S_liquidus(P)
     print('Inverting melt T(P,S) table for liquidus...')
     S_liquidus = invert_T_to_S(T_melt, P_grid_GPa, f_liq)
-    n_valid_liq = np.sum(~np.isnan(S_liquidus))
+    valid_liq = np.isfinite(S_liquidus)
+    n_valid_liq = np.sum(valid_liq)
     print(f'  Valid: {n_valid_liq}/{len(P_grid_GPa)} points')
+
+    common = np.flatnonzero(valid_sol & valid_liq)
+    if common.size < 2 or np.any(np.diff(common) != 1):
+        print(
+            'Need a continuous interval with at least two common pressures. '
+            f'Check input units in Pa. Solidus {P_sol_Pa.min():g} to {P_sol_Pa.max():g}, '
+            f'liquidus {P_liq_Pa.min():g} to {P_liq_Pa.max():g}.',
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     # Write S(P) files
     print(f'\nWriting S(P) phase boundary files to {mc_folder}/')
@@ -342,9 +363,6 @@ def main():
         bounds_error=False,
         fill_value=np.nan,
     )
-
-    valid_sol = ~np.isnan(S_solidus)
-    valid_liq = ~np.isnan(S_liquidus)
 
     T_rt_sol = np.array(
         [

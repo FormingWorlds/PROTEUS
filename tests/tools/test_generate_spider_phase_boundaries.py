@@ -1,13 +1,17 @@
 """Check both phase files before publication."""
+
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
-from tools import generate_spider_phase_boundaries as phase
 
 from proteus.utils import data
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
+import generate_spider_phase_boundaries as phase  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -91,4 +95,32 @@ def test_no_default_for_custom_eos(curves, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         phase.main()
     assert exc.value.code and not reads
+    assert [p.read_bytes() for p in outputs] == [b'solidus', b'liquidus']
+
+
+@pytest.mark.parametrize('named', [True, False])
+def test_local_table_selection(curves, tmp_path, monkeypatch, named):
+    """Prefer a complete named pair and use the bundled pair as a last resort."""
+    _, outputs, reads = curves
+    path = tmp_path / 'eos/WolfBower2018_MgSiO3/P-S'
+    path.mkdir(parents=True)
+    (path / 'temperature_melt.dat').touch()
+    if named:
+        (path / 'temperature_solid.dat').touch()
+    else:
+        monkeypatch.setattr(data, 'find_lookup_table_dir', lambda root: None)
+    phase.main()
+    expected = path if named else tmp_path / 'lookup_data/1TPa-dK09-elec-free'
+    assert reads == [expected] * 2
+    assert all(f.read_text().startswith('# 5 5') for f in outputs)
+
+
+def test_disjoint_pressure_ranges(curves):
+    """Two finite intervals with only one common point cannot define a pair."""
+    inputs, outputs, _ = curves
+    inputs[0].write_text('0 1100\n2e9 1100\n')
+    inputs[1].write_text('2e9 1200\n4e9 1300\n')
+    with pytest.raises(SystemExit) as exc:
+        phase.main()
+    assert exc.value.code
     assert [p.read_bytes() for p in outputs] == [b'solidus', b'liquidus']

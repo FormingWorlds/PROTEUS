@@ -172,7 +172,8 @@ def _write_stubs(stubs, failing_move=False, failing_clone=False):
         stubs,
         'python',
         '#!/bin/bash\nif [ "$1" = -m ] && [ "$2" = pip ]; then echo "pip $*" >> "$STUB_LOG"; '
-        'exit 0; fi\nif [ "$1" = - ]; then cat >> "$STUB_LOG.py"; exit 1; fi\n'
+        'exit 0; fi\nif [ "$1" = - ]; then body=$(cat); echo "$body" >> "$STUB_LOG.py"; '
+        '[[ "$body" == *"__file_conversion.py"* ]]; exit $?; fi\n'
         f'exec "{sys.executable}" "$@"\n',
     )
     for name in ('curl', 'pip'):

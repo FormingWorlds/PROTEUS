@@ -18,6 +18,8 @@ uri="https://github.com/FormingWorlds/petitRADTRANS.git"
 get_force=false
 make_room "$workpath" get_prt.sh "$uri"
 
+set -e
+
 # Installing meson first
 python -m pip install numpy meson meson-python ninja
 
@@ -57,10 +59,11 @@ prt_input_data_path="$(pwd)/input_data"
 if [ -n "${FWL_DATA:-}" ]; then
     prt_input_data_path="${FWL_DATA%/}/prt/input_data"
 fi
-config_file="$HOME/.petitradtrans/petitradtrans_config_file.ini"
-if [ -f "$config_file" ]; then
-    mv "$config_file" "${config_file}.bak"
-fi
+config_dir="$HOME/.petitradtrans"
+mkdir -p "$config_dir"
+setup_home=$(mktemp -d "$config_dir/setup.XXXXXXXX")
+trap 'rm -rf -- "$setup_home"' EXIT
+export HOME="$setup_home"
 
 python - <<'PY'
 from petitRADTRANS.radtrans import Radtrans
@@ -72,11 +75,9 @@ export PRT_INPUT_DATA_PATH="$prt_input_data_path"
 python - <<'PY'
 from pathlib import Path
 import os
-import shutil
 
 config_path = Path.home() / '.petitradtrans' / 'petitradtrans_config_file.ini'
 text = config_path.read_text(encoding='utf-8')
-shutil.copy2(config_path, Path(str(config_path) + '.bak'))
 
 # Update prt_input_data_path line.
 new_lines = []
@@ -87,7 +88,7 @@ for line in text.splitlines(keepends=True):
         new_lines.append(line)
 text = ''.join(new_lines)
 
-# Insert opacity aliases before [Paths] section, matching previous sed behavior.
+# Insert opacity aliases before the Paths section.
 aliases = [
     'opacities/lines/correlated_k/H2O/1H2-16O = 1H2-16O__HITEMP.R1000_0.1-250mu.ktable.petitRADTRANS.h5\n',
     'opacities/lines/correlated_k/TiO/48Ti-16O = 48Ti-16O__McKemmish.R1000_0.1-250mu.ktable.petitRADTRANS.h5\n',
@@ -130,6 +131,19 @@ radtrans = Radtrans(
 )
 PY
 
-cd $olddir
+python - "$config_dir" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+source = Path.home() / '.petitradtrans' / 'petitradtrans_config_file.ini'
+target = Path(sys.argv[1]) / source.name
+try:
+    os.link(source, target)
+except FileExistsError:
+    print(f'Existing config unchanged at {target}. Check the input data path before use.')
+PY
+
+cd "$olddir"
 
 echo "Done!!"
