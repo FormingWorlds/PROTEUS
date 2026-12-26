@@ -1593,6 +1593,23 @@ def test_a_coupled_run_limits_the_step_of_the_chemistry(tmp_path, coupled, runti
 
 
 @pytest.mark.unit
+def test_each_step_of_the_chemistry_has_its_own_light_and_keeps_its_atoms(tmp_path):
+    """Light and layer heights are renewed in each step, and a step loses at most 1e-6 of the atoms.
+
+    Near the steady state a step lasts 1e6 s and more, so an interval of 100 steps would hold the
+    light of an older composition.
+    """
+    result, vcfg, _ = _run(tmp_path, _make_mock_config(), _make_mock_hf_row(year=700.0))
+    assert result is True
+    assert (vcfg.ini_update_photo_frq, vcfg.final_update_photo_frq, vcfg.update_frq) == (
+        1,
+        1,
+        1,
+    )
+    assert vcfg.loss_eps == pytest.approx(1e-6, rel=1e-12)
+
+
+@pytest.mark.unit
 def test_run_vulcan_frees_the_climate_when_vulcan_fails_and_runs_uncoupled_by_default(tmp_path):
     """A VULCAN failure still frees the AGNI atmosphere and writes no coupled climate; an
     uncoupled run passes no hook and keeps VULCAN's own AGNI hook off (agni_call_frq = 0)."""
@@ -1650,35 +1667,20 @@ def test_run_vulcan_warns_when_vulcan_did_not_settle(tmp_path, caplog, end_case,
 @pytest.mark.parametrize(
     'atom_loss, options, named',
     [
-        ({'H': 0.0, 'O': -1.0, 'C': 0.0}, {}, []),
-        ({'H': -0.984375, 'O': -0.9921875}, {}, ['H/O by 100.0 %']),
-        ({'H': 0.0, 'O': -1.0}, {'fix_surf': True}, []),
-        ({'H': -0.5, 'O': -0.1, 'C': -0.1}, {}, ['H/O by -44.4 %']),
-        ({'H': 0.0, 'O': 0.0, 'C': 0.02}, {}, ['C/O by 2.0 %']),
-        ({'H': 0.009, 'O': 0.0, 'C': -0.009}, {}, []),
-        ({'H': -0.5, 'O': -0.5, 'C': -0.5}, {}, []),
-        ({'H': -0.5, 'O': 0.0}, {'fix_surf': True}, []),
-        ({'H': -0.5, 'O': 0.0}, {'use_condense': True}, []),
+        (
+            {'H': -0.5, 'O': 0.01, 'C': 0.0101, 'N': -0.01, 'S': np.nan},
+            {},
+            ['H atoms by -50.0 %', 'C atoms by 1.0 %', 'S atoms by nan %'],
+        ),
+        ({'H': 0, 'O': -0.02}, {'fix_surf': True, 'use_condense': True}, ['O atoms by -2.0 %']),
         (None, {}, []),
     ],
-    ids=[
-        'no-oxygen',
-        'some-oxygen-left',
-        'no-oxygen-fixed-surface',
-        'loss',
-        'gain',
-        'small',
-        'same-ratio',
-        'fixed-surface',
-        'condensing',
-        'not-recorded',
-    ],
+    ids=['closed-column', 'open-column', 'not-recorded'],
 )
-def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
+def test_run_vulcan_warns_when_the_error_of_the_steps_changes_the_atoms(
     tmp_path, monkeypatch, caplog, atom_loss, options, named
 ):
-    """A closed column keeps its H/O and C/O; a change of more than 1 % is a warning. A fixed
-    surface and condensation exchange atoms with the column, so they give none."""
+    """More than 1 % of an element is a warning in any column: fluxes and clouds are no loss."""
     config = _make_mock_config()
     config.atmos_chem.vulcan.make_funs = False
     _write_network(tmp_path, monkeypatch, 'CHO_photo_network.txt', _NETWORK_WITH_CONDENSATION)
@@ -1692,14 +1694,7 @@ def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
             solver=_netcdf_solver(atom_loss=atom_loss),
         )
     assert result is True
-    assert re.findall(r'[A-Z][a-z]?/O by -?[\d.]+ %', caplog.text) == named
-    assert ('VULCAN changed' in caplog.text) is bool(named)
-    expected = []
-    if not options and atom_loss is not None and atom_loss['O'] == -1.0:
-        expected = [('WARNING', 'VULCAN closed column has no oxygen at t=7.000e+02 yr')]
-    assert [
-        (r.levelname, r.message) for r in caplog.records if 'no oxygen' in r.message
-    ] == expected
+    assert re.findall(r'[A-Z][a-z]? atoms by \S+ %', caplog.text) == named
     csv = tmp_path / 'offchem' / 'vulcan_700p000.csv'
     assert csv.is_file()
     assert not pd.read_csv(csv, sep=r'\s+').empty

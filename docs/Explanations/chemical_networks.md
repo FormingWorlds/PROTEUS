@@ -15,19 +15,19 @@ In reduced gas, the 2025 network gives 4 to 6 times less CS$_2$ at 1 bar. The ch
 
 | Atmosphere | Pressure | CS$_2$ | CH$_2$ | C$_2$H$_4$ |
 |---|---|---|---|---|
-| Hot: surface at 1424 K and 281 bar, IW$-$5 | 1 bar | 4.3 × 10$^{-6}$ → 1.0 × 10$^{-6}$ | below 10$^{-20}$ | 4.3 × 10$^{-8}$ in both |
-| | 1 microbar | 4.4 × 10$^{-6}$ → 1.3 × 10$^{-6}$ | 5.9 × 10$^{-13}$ → 4.0 × 10$^{-13}$ | 1.2 × 10$^{-7}$ → 7.6 × 10$^{-8}$ |
-| Tutorial: surface at 1987 K and 105 bar, IW$-$4 | 1 bar | 2.1 × 10$^{-11}$ → 3.8 × 10$^{-12}$ | below 10$^{-20}$ | 2.1 × 10$^{-10}$ in both |
+| Hot: surface at 1424 K and 281 bar, IW$-$5 | 1 bar | 4.3 × 10$^{-6}$ → 9.9 × 10$^{-7}$ | below 10$^{-20}$ | 4.3 × 10$^{-8}$ in both |
+| | 1 microbar | 4.4 × 10$^{-6}$ → 1.2 × 10$^{-6}$ | 5.9 × 10$^{-13}$ → 4.1 × 10$^{-13}$ | 1.2 × 10$^{-7}$ → 7.6 × 10$^{-8}$ |
+| Tutorial: surface at 1987 K and 105 bar, IW$-$4 | 1 bar | 2.2 × 10$^{-11}$ → 3.8 × 10$^{-12}$ | below 10$^{-20}$ | 2.1 × 10$^{-10}$ in both |
 | | 1 microbar | 2.1 × 10$^{-11}$ → 8.3 × 10$^{-11}$ | 2.5 × 10$^{-15}$ → 1.0 × 10$^{-9}$ | 6.3 × 10$^{-9}$ → 5.0 × 10$^{-9}$ |
 
 Both have about 1 carbon atom for each oxygen atom. The tutorial [Compare two chemical networks](../Tutorials/chemical_networks.md) makes the second one.
 
 In oxidised gas the choice hardly matters for the stable gases. The test case is IW+1.9, with a surface at 1835 K and 92 bar and 0.58 carbon atoms for each oxygen atom:
 
-- With the default star, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. Its PHOENIX spectrum starts at 300 nm, so only 12 of about 60 photolysis reactions act. [Switch the stellar spectrum](../How-to/switch_spectrum.md) shows how to choose one with ultraviolet light.
-- With the solar spectrum of the tutorial, all of them act. The same gases agree within 4 % up to 1 microbar. The radicals CH$_2$ and CH$_3$ differ more: at 0.1 mbar, CH$_3$ falls 500 times, from a mixing ratio of 10$^{-15}$.
+- With the default star, the main gases differ by at most 0.01 %, CS$_2$ by 0.1 % and C$_2$H$_4$ by 0.6 %. Its PHOENIX spectrum starts at 300 nm, so only 12 of about 60 photolysis reactions act. [Switch the stellar spectrum](../How-to/switch_spectrum.md) shows how to choose one with ultraviolet light.
+- With the solar spectrum of the tutorial, all of them act. Up to 1 microbar, the main gases differ by at most 0.02 %, CS$_2$ by 0.2 % and C$_2$H$_4$ by 3 %. The radicals CH$_2$ and CH$_3$ differ more: at 0.1 mbar, CH$_3$ falls 500 times, from a mixing ratio of 10$^{-15}$.
 
-This comparison uses the default step tolerance, `atmos_chem.vulcan.rtol = 0.1`. No gas enters or leaves this column, so each change of its element ratios is an error of the solver. With 0.1 this drift is 3 % or less. With 0.9, VULCAN takes longer steps, and the drift was between 2 and 14 % in 5 runs that differed only by round-off. That is more than the effect of the network. The hot atmosphere of the table above and the water column of the next section used 0.9.
+This comparison uses `atmos_chem.vulcan.rtol = 0.1`. The step tolerance hardly matters here: with 0.9 no gas with a mixing ratio above 10$^{-15}$ changes by more than 0.5 %. The numerical error of the steps changes the atoms of this column by less than 10$^{-10}$.
 
 ## What happens to water in a cold layer?
 
