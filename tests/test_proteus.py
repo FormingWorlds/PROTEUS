@@ -4202,7 +4202,9 @@ def _recording_patches(targets):
     return manager, patches
 
 
-def _shell_planet(tmp_path, *, crystallized=False, fails_at=None, factor=1.6, start_loop=False):
+def _shell_planet(
+    tmp_path, *, crystallized=False, fails_at=None, factor=1.6, start_loop=False, write_mod=1
+):
     """Drive the main loop over 6 passes with a column of the mass factor ``factor``.
 
     The gas is a stand-in that holds a fixed mass under ``gravity / factor``. Returns the
@@ -4216,7 +4218,7 @@ def _shell_planet(tmp_path, *, crystallized=False, fails_at=None, factor=1.6, st
     from proteus.outgas.mass_factor import gas_gravity
     from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
 
-    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
     p.config.outgas.module, p.config.atmos_clim.module = 'calliope', 'agni'
     p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
     p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
@@ -4358,6 +4360,18 @@ def test_snapshot_holds_the_column_of_the_row_after_a_failed_pass(tmp_path):
     for surface, column in _notes(calls, 'written'):
         assert column == surface
     assert _notes(calls, 'written')[-1] == (11.0, 11)
+
+
+@pytest.mark.physics_invariant
+def test_row_between_two_snapshots_writes_no_column(tmp_path):
+    """Rows 0 and 5 write files. The mass factor changes in row 3, and the passes of this row
+    write no column either: no interior file belongs to it, so no run could resume there."""
+    rows, calls, _ = _shell_planet(
+        tmp_path, write_mod=5, factor=lambda p: 1.2 if p.loops['total'] >= 3 else 1.6
+    )
+    assert (rows['atm_mass_passes'] > 0).to_list() == [True, False, False, True, False, False]
+    written = [surface for surface, _ in _notes(calls, 'written')]
+    assert written == rows['T_surf'].iloc[[0, -1]].to_list()  # and at the end of the run
 
 
 @pytest.mark.physics_invariant
@@ -4517,7 +4531,8 @@ def test_pass_starts_from_the_row_before_the_outgassing(converged):
 
     def outgassing(weight):
         seen.update(p.hf_row, sealed=p.lid_sealed, weight=weight)
-        p.hf_row['P_surf'], p.lid_sealed = 250.0, True
+        # A dropped pass ends with another lid than the row
+        p.hf_row['P_surf'], p.lid_sealed = 250.0, converged
 
     def column(update_stellar_spectrum, write_data):
         assert not (update_stellar_spectrum or write_data)
@@ -4546,7 +4561,8 @@ def test_pass_starts_from_the_row_before_the_outgassing(converged):
         assert p.hf_row == start | given | {'P_surf': 250.0, 'leak': 7.0}
     else:
         assert p.hf_row == row
-        assert p.lid_sealed and p.atmos_o.converged
+        assert p.atmos_o.converged
+    assert p.lid_sealed
 
 
 @pytest.mark.parametrize('energetics, mesh', [('aragog', False), ('spider', True)])
@@ -4574,7 +4590,7 @@ def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energ
         _spider_mesh_nodes=lambda: nodes,
     )
     p.hf_row['T_surf'] = 3000.0
-    solve_dummy_structure(config, p.hf_row, str(tmp_path), nodes, mass=1.00 * M_earth)
+    solve_dummy_structure(config, p.hf_row, str(tmp_path), nodes, mass=0.98 * M_earth)
     files = {f.name: f.read_bytes() for f in (tmp_path / 'data').iterdir()}
     assert ('spider_mesh.dat' in files) == mesh
 
