@@ -306,11 +306,10 @@ def _refuse_unified_melt(config: Config, melt: str) -> None:
         )
 
 
-def _refuse_curve_without_its_phases(
-    config: Config, values: dict[TableOption, str], reads: bool
-) -> None:
+def _refuse_curve_without_its_phases(config: Config, values: dict[TableOption, str]) -> None:
     """Raise RuntimeError when the run takes the equilibrium melting curve without the solid, the
-    melt and the liquidus that it belongs to, or reads no PALEOS table (``reads``)."""
+    melt and the liquidus that it belongs to, or without the Zalmoxis structure. The interior reads
+    the files of ``melting_dir`` with each other structure."""
     if values.get(MANTLE_MELTING_CURVE, AS_IN_FILE) == AS_IN_FILE:
         return
     struct = config.interior_struct
@@ -319,10 +318,14 @@ def _refuse_curve_without_its_phases(
     key = energetics_eos_key(struct.zalmoxis.mantle_eos) or ''
     if key.removesuffix('-highres') != 'PALEOS-2phase:MgSiO3':
         wrong['mantle_eos'] = struct.zalmoxis.mantle_eos
-    if not reads:
+    if struct.module != 'zalmoxis':
         wrong['interior_struct.module'] = struct.module
     if wrong:
-        needs = {'mantle_eos': 'PALEOS-2phase:MgSiO3', **EQUILIBRIUM_NEEDS}
+        needs = {
+            'interior_struct.module': 'zalmoxis',
+            'mantle_eos': 'PALEOS-2phase:MgSiO3',
+            **EQUILIBRIUM_NEEDS,
+        }
         needed, held = (
             ', '.join(f'{name} = {value!r}' for name, value in fields.items())
             for fields in (needs, wrong)
@@ -366,7 +369,7 @@ def _select_values(
                 f'interior_struct.zalmoxis.{option.name} = {value!r} needs a Zalmoxis with '
                 f'zalmoxis.eos.{option.module}; update fwl-zalmoxis{other}'
             )
-    _refuse_curve_without_its_phases(config, values, reads)
+    _refuse_curve_without_its_phases(config, values)
     if MELT_HEAT in values:
         _refuse_unified_melt(config, values[MELT_HEAT])
 

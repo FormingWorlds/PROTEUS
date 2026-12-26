@@ -70,6 +70,9 @@ SPIDER and Aragog read the liquidus as the entropy of the melt at the liquidus t
 The liquidus temperature itself has 2 choices. The default, `interior_struct.zalmoxis.mantle_melting_curve = "paleos"`, is a published curve: Belonoshko et al. (2005)[^cite-belonoshko2005] below 2.55 GPa and Fei et al. (2021)[^cite-fei2021] above. With `"equilibrium"` the liquidus from 21.6 to 150 GPa is [the temperature at which the melt and the solid of the tables have equal Gibbs energies](https://proteus-framework.org/Zalmoxis/Explanations/mantle_melting_curve.html), and below 21.6 GPa a fit to measured melting points. This curve is up to 942 K colder, and it equals the default above 150 GPa. The solidus is `mushy_zone_factor` times the liquidus with both curves, so it moves too. The curve belongs to the calculated melt, and PROTEUS stops a run that selects it without these settings:
 
 ```toml
+[interior_struct]
+module = "zalmoxis"
+
 [interior_struct.zalmoxis]
 mantle_eos           = "PALEOS-2phase:MgSiO3"
 brg_entropy          = "debye893"
