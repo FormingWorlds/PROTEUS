@@ -107,7 +107,7 @@ class ToyPlanet:
         self.calls.append(dict(kwargs, T_start=hf_row.get('T_surface_initial')))
         if len(self.calls) >= self.fail_from:
             raise RuntimeError('toy solve failed')
-        if kwargs.get('newton_tol', 1.0) < self.mass_jump:
+        if (kwargs.get('newton_tol') or 1.0) < self.mass_jump:
             raise RuntimeError('no radius gives the mass within the tolerance')
         target = zmod.load_zalmoxis_configuration(config, hf_row)
         T_surf, arrays = target['surface_temperature'], kwargs.get('temperature_arrays')
@@ -368,6 +368,18 @@ def test_the_core_of_the_start_begins_on_the_isentrope_at_its_own_boundary(world
     assert abs(world.anchors[0] - boundary) > 10.0
     assert abs(world.anchors[-1] - boundary) < accretion_start.T_PROFILE_ATOL
     assert row['T_surface_initial'] + row['DeltaT_adiabat'] == pytest.approx(boundary)
+
+
+@pytest.mark.physics_invariant
+def test_the_core_starts_on_the_isentrope_when_the_structure_before_gives_no_profile(
+    world, monkeypatch
+):
+    """The solve then has no mantle profile to take the core temperature from, and still gets it."""
+    monkeypatch.setattr(wmod, '_sample_adiabat_temperature_arrays', lambda *a: None)
+    world.planet.at_pressure = True
+    row = _start(world)
+    assert len(world.anchors) == len(world.planet.calls) - 1 > 0
+    assert world.anchors[-1] == pytest.approx(row['T_surface_initial'] + row['DeltaT_adiabat'])
 
 
 @pytest.mark.physics_invariant

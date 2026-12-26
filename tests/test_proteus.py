@@ -4561,6 +4561,14 @@ def test_accretion_mode_refuses_a_planet_that_its_heat_balance_does_not_describe
     assert finished.exists() is (named is not None)
     if named is not None:
         assert named in str(stop.value) and "temperature_mode = 'accretion'" in str(stop.value)
+        with (
+            patch('proteus.outgas.fo2_start.check_resume_oxygen'),
+            patch('proteus.proteus.UpdateStatusfile', side_effect=_StopHere),
+            pytest.raises((ValueError, _StopHere)) as stop,
+        ):
+            p.start(resume=True, offline=True)
+        assert stop.type is _StopHere  # a resumed run has its start already
+        assert finished.exists()
 
 
 def _row_at_the_structure_solve(path, sma, ecc, albedo):
