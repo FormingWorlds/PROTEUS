@@ -23,7 +23,7 @@ from proteus.escape.common import mass_threshold
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys, solve_threshold
 from proteus.outgas.fo2_start import call_fO2_source
-from proteus.outgas.melt_oxygen import oxygen_budget, oxygen_per_kg
+from proteus.outgas.melt_oxygen import check_oxygen_reach, oxygen_budget, oxygen_per_kg
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -518,6 +518,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
                 'be present in runtime_helpfile.csv on a resume.'
             )
         target['O'] = oxygen_budget(hf_row)
+        check_oxygen_reach(config, target, opts['M_mantle'] * opts['Phi_global'])
 
     # construct guess for CALLIOPE
     absent = absent_elements(hf_row, target, mass_threshold(config, hf_row))

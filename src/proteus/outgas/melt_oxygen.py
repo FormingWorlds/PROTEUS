@@ -52,6 +52,33 @@ def oxygen_per_kg(config: Config) -> tuple[float, float]:
     return calliope_oxygen_per_kg(law)
 
 
+def check_oxygen_reach(config: Config, target: dict, melt_kg: float) -> None:
+    """Stop with the cause where no gas and melt can hold the O budget of ``target`` [kg].
+
+    The lowest budget has no O in the volatiles and all S and N in the melt; without melt it is
+    0. A planet falls below it where its last melt is gone and the gas has too little O to give
+    back, which happens with ``outgas.trap_mode = 'layers'``: there the melt that exchanges with
+    the gas ends before the mantle is solid.
+
+    Raises
+    ------
+    RuntimeError
+        If the budget is below the lowest one.
+    """
+    per_s, per_n = oxygen_per_kg(config)
+    reach = per_s * target['S'] + per_n * target['N'] if melt_kg > 0.0 else 0.0
+    if target['O'] >= -reach:
+        return
+    cause = 'all S and N in the melt' if melt_kg > 0.0 else 'no melt in exchange with the gas'
+    raise RuntimeError(
+        f'With {cause} the planet lacks {-reach - target["O"]:.3e} kg of O: the S and N that '
+        'leave the melt take back the O that they set free from the silicate, and the '
+        'volatiles do not hold it. A real melt would keep a separate sulfide or nitride, which '
+        'CALLIOPE does not have. Use outgas.trap_mode = "none" or "front" where the setting is '
+        '"layers", or outgas.calliope.melt_oxygen = "none".'
+    )
+
+
 def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
     """Runtime invariant: the O from the silicate is that of the S and nitride N in the mantle.
 
