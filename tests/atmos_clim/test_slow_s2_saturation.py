@@ -351,6 +351,38 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
     validation_plot(_end_figure, 'atmos_clim_agni_s2_end')
 
 
+def _converged(solve):
+    """Return False if all 3 attempts reach the iteration limit."""
+    assert np.all(solve['tmp'] > 0)
+    if solve['attempts'] == ['max_iterations'] * 3:
+        return False
+    assert solve['ok'], solve['attempts']
+    return True
+
+
+@pytest.mark.parametrize(
+    'invalid',
+    [
+        {'ok': True, 'attempts': ['unparsed', 'succeeded']},
+        {'ok': True, 'attempts': []},
+        {'ok': True},
+        {'tmp': np.array([np.inf])},
+        {'flux': np.nan},
+    ],
+)
+def test_a_sulfur_column_must_distinguish_a_stall_from_an_error(invalid):
+    """Only 3 iteration limits with a finite state count as a stall."""
+    stall = {
+        'ok': False,
+        'attempts': ['max_iterations'] * 3,
+        'tmp': np.array([T_CRIT]),
+        'flux': 22.6,
+    }
+    assert not _converged(stall)
+    with pytest.raises(AssertionError):
+        _converged(stall | invalid)
+
+
 @nightly
 @pytest.mark.physics_invariant
 def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setup, monkeypatch):
@@ -361,10 +393,8 @@ def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setu
     monkeypatch.setattr(setup[0].atmos_clim.agni, 'max_steps', 200)
     right, far = (_first_solve(setup, case) for case in ('end', 'far'))
     assert right['ok']
-    assert np.all(far['tmp'] > 0)
-    if far['attempts'] == ['max_iterations'] * 3:
+    if not _converged(far):
         pytest.xfail('all 3 attempts of 200 steps ended without convergence')
-    assert far['ok'], far['attempts']
     assert abs(far['flux'] - right['flux']) < FLUX_TOL
     assert np.max(np.abs(far['tmp'] - right['tmp'])) < TMP_TOL
 
