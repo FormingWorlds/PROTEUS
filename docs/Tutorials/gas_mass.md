@@ -139,7 +139,24 @@ flat layer
 
 In row 0 the outgassing starts with a flat layer, $c = 1$, and the column of AGNI then gives $c = 1.355$. The shell run solves the outgassing and the column 4 more times in this row (`atm_mass_passes`), until the gas mass fits the column. The flat run repeats nothing. The pressure is then 577 bar, 15 % below the 679 bar of the flat layer.
 
-The factor of 1.37 alone would give 495 bar. The pressure falls less, because the magma ocean holds less dissolved gas at a lower pressure: the atmosphere gains 17 % of mass from it. The oxygen budget is also 5 % lower, because the start makes it again with each new factor ([The oxygen budget at the start](../Explanations/gas_mass.md#partial-pressures-and-oxygen-at-the-start)).
+The factor of 1.37 alone would give 495 bar. This block shows why the pressure falls less:
+
+```python
+ratio = shell.iloc[0] / flat.iloc[0]
+for key, meaning in (('P_surf', 'surface pressure'), ('M_atm', 'gas mass'), ('O_kg_total', 'oxygen of the planet')):
+    print(f'{key:10s} shell / flat layer = {ratio[key]:.3f}   ({meaning})')
+```
+
+The block prints:
+
+```text
+P_surf     shell / flat layer = 0.850   (surface pressure)
+M_atm      shell / flat layer = 1.164   (gas mass)
+O_kg_total shell / flat layer = 0.951   (oxygen of the planet)
+```
+
+The magma ocean holds less dissolved gas at a lower pressure, and the atmosphere gains 16 % of mass from it. The oxygen budget is also 5 % lower, because the start makes it again with each new factor ([The oxygen budget at the start](../Explanations/gas_mass.md#partial-pressures-and-oxygen-at-the-start)).
+
 As the planet cools, the atmosphere shrinks. Then $c$ falls, and the pressure slowly rises. In the last 4 rows $c$ falls by more than 0.4 % per step, and each of these rows makes 1 repeat.
 
 ## Step 5: check the gas mass
@@ -153,18 +170,19 @@ for name, run in (('shell', shell), ('flat layer', flat)):
     row = run.iloc[-1]
     layer = 4 * np.pi * row['R_int'] ** 2 * row['P_surf'] * 1e5 / row['gravity']  # flat gas mass [kg]
     print(f"{name}: M_atm = {row['M_atm'] / layer:.4f} flat gas masses, "
+          f"factor used {row['atm_mass_factor_used']:.4f}, "
           f"the AGNI column holds {row['atm_mass_factor']:.4f}")
 ```
 
 The block prints:
 
 ```text
-shell: M_atm = 1.3243 flat gas masses, the AGNI column holds 1.3227
-flat layer: M_atm = 1.0000 flat gas masses, the AGNI column holds 1.3069
+shell: M_atm = 1.3243 flat gas masses, factor used 1.3243, the AGNI column holds 1.3227
+flat layer: M_atm = 1.0000 flat gas masses, factor used 1.0000, the AGNI column holds 1.3069
 ```
 
 In the shell run, the gas mass of the chemistry is 1.324 flat masses, and the column above it holds 1.323. The 2 differ by 0.1 %, because PROTEUS repeats the outgassing of a row until the difference is below 0.4 % ([The gas mass fits the column of its own row](../Explanations/gas_mass.md#the-gas-mass-fits-the-column-of-its-own-row)).
-In the flat run, the chemistry has exactly 1 flat mass of gas, but the column above it holds 1.31 of them. The run has no source for the other 31 %: its atmosphere is too heavy for its element budget.
+In the flat run, the chemistry has exactly 1 flat mass of gas, but the column above it holds 1.31 of them. So the AGNI column holds 31 % more gas than the element budget of the planet provides.
 
 ## Step 6: try it yourself
 
