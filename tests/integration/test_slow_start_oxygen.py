@@ -87,7 +87,8 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     """Validation: the O per H of row 0 is that of a fixed-offset solve at 2173 K and full melt on
     the mantle of row 0 to a relative 1e-4, and the O of row 0 gives the start offset back at
     2173 K within the uncertainty of the solve (at least 1e-3 dex). The O of a seed on the mantle
-    of the first pass, before the loop takes the gas mass out, lies far outside both limits."""
+    of the first pass, before the loop takes the gas mass out, lies far outside both limits, by the
+    amount that O2 gives when it takes up the whole excess (0.1 dex)."""
     from proteus.utils.constants import M_earth
 
     mass, core, H, C, N, S, offset = PLANETS[name]
@@ -104,6 +105,7 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
         planet__elements__S_budget=S,
         interior_struct__core_frac=core,
         interior_struct__core_frac_mode='mass',
+        interior_struct__zalmoxis__dry_mantle=False,
         outgas__fO2_shift_IW=offset,
         params__stop__iters__minimum=0,
         params__stop__iters__maximum=1,
@@ -123,9 +125,13 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     whole = mass * M_earth
     full = row | {'M_int': whole, 'M_core': core * whole, 'M_mantle': (1.0 - core) * whole}
     first = _solve(config, full, fO2_source='user_constant')['O_kg_total']
-    assert first / exact['O_kg_total'] - 1.0 > 100.0 * O_PER_H_TOL, name
+    excess = first / exact['O_kg_total'] - 1.0
+    assert excess > 100.0 * O_PER_H_TOL, name
     shifted = _at_budget(config, row, first)[0]
     assert shifted - offset > 5.0 * limit, (name, shifted, limit)
+    # By hand: O2 takes the whole excess, from its share of the O at the start offset
+    by_hand = np.log10(1.0 + excess * exact['O_kg_total'] / exact['O2_kg_total'])
+    assert shifted - offset == pytest.approx(by_hand, abs=0.1), name
 
     points[name] = (back - offset, shifted - offset, ratio)
     if len(points) == len(PLANETS):
