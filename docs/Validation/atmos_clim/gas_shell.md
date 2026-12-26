@@ -50,7 +50,7 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 
 **How to read the plot.** The x axis is the hydrogen budget in kg, on a log scale. The top panel shows the surface pressure in bar, also on a log scale. The bottom panel shows the gas mass of the chemistry over the mass of the shell above that pressure. The solid line with circles uses the mass of the shell, and the dashed line with squares uses a flat layer. The test asserts the circles of the bottom panel at 1 and the squares below 0.7. In the top panel it asserts that the circles lie below the squares.
 
-**Known limit.** The two integrals share the temperature profile and the gas constant, so an error in those does not show here. Neither case on this page reads a solved AGNI column or tests the rule for the repeats of a run.
+**Known limit.** The two integrals share the temperature profile and the gas constant, so an error in those does not show here. Neither case on this page reads a solved AGNI column. Another test of the same file, `test_row_settles_on_the_shell_of_its_own_column`, runs the rule for the repeats of a run with the same chemistry and profile.
 
 ??? info "Test details"
     - Reference: hydrostatic balance and mass, integrated over radius from the ground to 1 Pa.

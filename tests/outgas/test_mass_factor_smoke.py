@@ -14,7 +14,7 @@ from scipy.integrate import solve_ivp
 
 from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, shell_mass_factor
 from proteus.outgas.calliope import calc_surface_pressures
-from proteus.outgas.mass_factor import update_mass_factor
+from proteus.outgas.mass_factor import PASS_WEIGHT, settle_mass_factor, update_mass_factor
 from proteus.outgas.wrapper import run_outgassing
 from proteus.utils.constants import const_G, const_R, vol_gas_list
 from proteus.utils.coupler import ZeroHelpfileRow
@@ -81,16 +81,27 @@ def _column(row):
     assert growth < EXTENDED_SLOPE
 
 
-def _solve(h_budget, spherical):
-    """Row after 8 steps of chemistry and column, each with the factor of the step before."""
+def _planet(h_budget, spherical):
+    """Row of an Earth, and a function that solves the chemistry and then the column."""
     config = _config(spherical)
     config.planet.fO2_source = 'user_constant'
     row = _earth_hf_row() | {'H_kg_total': h_budget, 'T_magma': T_GROUND}
-    for _ in range(8):
-        update_mass_factor(config, row, initial=False)
+
+    def solve(weight=1.0):
+        update_mass_factor(config, row, initial=False, weight=weight)
         np.random.seed(1)
         calc_surface_pressures({'output': '/tmp/test'}, config, row)
         _column(row)
+        return True
+
+    return config, row, solve
+
+
+def _solve(h_budget, spherical):
+    """Row after 8 steps of chemistry and column, each with the factor of the step before."""
+    _, row, solve = _planet(h_budget, spherical)
+    for _ in range(8):
+        solve()
     return row
 
 
@@ -134,6 +145,23 @@ def test_chemistry_holds_the_gas_mass_of_the_shell(validation_plot):
         return fig
 
     validation_plot(figure, 'outgas_mass_factor_calliope')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('h_budget', H_BUDGET[[0, -1]])
+def test_row_settles_on_the_shell_of_its_own_column(h_budget):
+    """One row starts from a flat layer and repeats the chemistry and the column by the rule of
+    a run. After 5 passes at most, its gas mass is within 0.5 % of the shell above its pressure,
+    integrated over radius. Before the passes the gas is about a third too light."""
+    config, row, solve = _planet(h_budget, True)
+    solve()
+    assert _gas_mass(row) / _shell_mass(row['P_surf'] * 1e5, row) < 0.7
+    row |= {'atm_extended': 0.0, 'atm_mass_passes': 0.0}
+    passes = settle_mass_factor(config, row, lambda: solve(PASS_WEIGHT))
+    assert 1 <= passes <= 5 and row['atm_mass_passes'] == passes
+    assert row['atm_mass_unsettled'] == 0.0
+    shell = _shell_mass(row['P_surf'] * 1e5, row)
+    assert _gas_mass(row) == pytest.approx(shell, rel=5e-3)
 
 
 @pytest.mark.physics_invariant
