@@ -1385,11 +1385,6 @@ def _solve_energy(
     if sol_type is None:
         sol_type = config.atmos_clim.surf_state_int
 
-    # Width of the finite differences in temperature [relative, K]. The gradient of a condensing
-    # column exceeds the moist one by 3e-5 to 3e-4, which AGNI's default of 1e-4 does not resolve.
-    moist = config.atmos_clim.agni.convection_moist
-    fd_width = {'fd_rel': 1e-7, 'fd_abs': 1e-8} if moist else {}
-
     # tracking
     agni_success = False  # success?
     attempts = 0  # number of attempts so far
@@ -1472,7 +1467,6 @@ def _solve_energy(
                 conv_atol=float(config.atmos_clim.agni.solution_atol),
                 conv_rtol=float(config.atmos_clim.agni.solution_rtol),
                 fdo=int(config.atmos_clim.agni.fdo),
-                **fd_width,
                 ls_method=int(linesearch),
                 dx_max=float(dx_max),
                 easy_start=easy_start,
