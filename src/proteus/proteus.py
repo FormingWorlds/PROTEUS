@@ -468,6 +468,7 @@ class Proteus:
         self._equilibrate_start()
         self.interior_o = self._new_interior()
         self.interior_o.ic = 1
+        self.hf_row['Time'] = 0.0  # as at the end of each row of the init stage
         logging.getLogger('fwl.' + __name__).info(
             'Row 0 starts again on the structure under the shell (mass factor %.3f)', factor
         )
