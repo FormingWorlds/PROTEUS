@@ -779,7 +779,11 @@ def test_run_solver_runs_the_corrector_on_the_first_solve():
         _solve_with_retry=solve_and_book,
         _correct_lid_cap=correct,
         _build_helpfile_output=build,
-        _config=SimpleNamespace(interior_energetics=SimpleNamespace(surface_bc_mode='flux')),
+        _config=SimpleNamespace(
+            interior_energetics=SimpleNamespace(
+                surface_bc_mode='flux', melt_viscosity='constant'
+            )
+        ),
     )
     io = SimpleNamespace(aragog_solver=solver, aragog_step_progress=list(start_window))
     with pytest.raises(_AfterSolve):
