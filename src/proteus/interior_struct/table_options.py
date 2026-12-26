@@ -97,15 +97,8 @@ def selected_value(option: TableOption) -> str:
 
 
 def use_value(option: TableOption, value: str) -> bool:
-    """Set the option for this process; False when the installed Zalmoxis does not have it.
-
-    ValueError for a value outside :func:`allowed_values`.
-    """
+    """Set the option for this process; False when the installed Zalmoxis does not have it."""
     if option in _generator_values:
-        if value not in allowed_values(option):
-            raise ValueError(
-                f'{option.name} = {value!r} is not one of {allowed_values(option)}'
-            )
         _generator_values[option] = value
         return True
     module = zalmoxis_module(option)
@@ -204,11 +197,20 @@ def check_tables(eos_dir: str) -> None:
 
 def _recorded_table_value(option: TableOption, output_dir: str) -> str | None:
     """Value of the option in the key of the P-S tables that the run in ``output_dir`` recorded,
-    from the first set with a key; a set that lacks a table comes last. None without a key."""
+    from the first set with a key; a set that lacks a table comes last. None without a key.
+
+    RuntimeError for a value that the config field does not take.
+    """
     from proteus.interior_struct.zalmoxis import _recorded_ps_folders, holds_ps_tables
 
     folders = sorted(_recorded_ps_folders(output_dir), key=holds_ps_tables, reverse=True)
-    return next(filter(None, (table_value(option, folder) for folder in folders)), None)
+    held = next(filter(None, (table_value(option, folder) for folder in folders)), None)
+    if held not in (None, *allowed_values(option)):
+        raise RuntimeError(
+            f'interior_struct.zalmoxis.{option.name} = {held!r} is unknown: the key of the P-S '
+            f'tables of {output_dir} names it'
+        )
+    return held
 
 
 def recorded_value(option: TableOption, output_dir: str) -> str:

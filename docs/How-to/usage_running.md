@@ -60,12 +60,13 @@ A resumed run keeps the pressure-entropy tables it was started with, also when t
 
 A warning says so when the configuration names the other value. To change the entropy or the melt, start a new run. A run that reads no PALEOS MgSiO$_3$ table takes the value of the configuration.
 
-**Which liquidus does the run use?** The run keeps its value of `interior_struct.zalmoxis.liquidus_curve`, also in the tables that it builds after a giant impact. PROTEUS looks at the keys of the tables in the order above. A key with `_liq=exact` means `"exact"`, and every other key means `"flat"`. Without a key, a run that reads PALEOS MgSiO$_3$ tables takes the value in `init_coupler.toml`, or `"flat"` when the file or the field is missing. Any other run takes the value of the configuration. A warning says so when the run keeps another value than the configuration names.
+**Which liquidus does the run use?** The run keeps its value of `interior_struct.zalmoxis.liquidus_curve`, also in the tables that it builds after a giant impact. PROTEUS looks at the keys of the tables in the order above. A key with `_liq=exact` means `"exact"`, and a key without `_liq` means `"flat"`. Without a key, a run that reads PALEOS MgSiO$_3$ tables takes the value in `init_coupler.toml`, or `"flat"` when the file or the field is missing. Any other run takes the value of the configuration. A warning says so when the run keeps another value than the configuration names.
 
 **What stops a resume?**
 
 - The run recorded a table folder, no folder holds all files, and PROTEUS cannot build these tables: the mantle EOS is not a PALEOS one, or the SPIDER structure is in use. The error names the missing files.
 - The run needs `init_coupler.toml` for the entropy, the melt or the liquidus, and the file does not parse or holds an unknown value of `brg_entropy`, `melt_heat` or `liquidus_curve`. The error names the file.
+- The key of the tables holds a value of one of these options that this PROTEUS does not know. The error names the value and the run folder.
 - The tables that the resumed run would keep have another entropy, melt or liquidus than the run. The error names their folder and both settings.
 - The run needs `"debye893"` or `"twostate"`, or new tables with the `"exact"` liquidus, and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
 

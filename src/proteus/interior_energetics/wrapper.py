@@ -26,7 +26,6 @@ from proteus.interior_energetics.common import (
     solve_superliquidus_entropy_from_tables,
 )
 from proteus.interior_struct.common import solvus_radius
-from proteus.interior_struct.table_options import AS_IN_FILE, MELT_HEAT, selected_value
 from proteus.outgas.wrapper import calc_target_elemental_inventories
 from proteus.utils.constants import (
     TDEP_EOS_PREFIXES,
@@ -1772,7 +1771,7 @@ def determine_interior_radius_with_zalmoxis(
     # Request SPIDER mesh file if interior module is SPIDER.
     # Pass the override as a parameter instead of mutating config.planet.
     num_spider_nodes = nlev_b if config.interior_energetics.module == 'spider' else 0
-    with _melt_reaches_superheat(config, hf_row, outdir):
+    with _melt_reaches_superheat(config, None, outdir):
         _cmb_radius, spider_mesh_file = zalmoxis_solver(
             config,
             outdir,
@@ -2644,41 +2643,30 @@ def _core_module_status(config: Config, dirs: dict):
 
 
 @contextmanager
-def _melt_reaches_superheat(config: Config, hf_row: dict, outdir: str):
-    """Say when a ``liquidus_super`` start asks more superheat than its calculated melt has.
+def _melt_reaches_superheat(config: Config, hf_row: dict | None, outdir: str):
+    """Raise InitialConditionError in place of StructureInvariantError when a ``liquidus_super``
+    start asks more superheat than its calculated melt (``melt_heat``) has.
 
     The first structure takes an estimated P_cmb, so its adiabat can leave the melt table before
-    the entropy of the start is solved, and Zalmoxis refuses it with StructureInvariantError.
-
-    Parameters
-    ----------
-    config : Config
-        PROTEUS configuration.
-    hf_row : dict
-        Helpfile row of the start.
-    outdir : str
-        Output directory; the P-S tables of the run are built here when they are absent.
-
-    Raises
-    ------
-    InitialConditionError
-        When Zalmoxis refuses the structure and the P-S tables have no start with
-        ``planet.delta_T_super``.
-    zalmoxis.invariants.StructureInvariantError
-        For any other refused structure.
+    the entropy of the start is solved. ``hf_row`` is None for this solve: after an impact the row
+    still holds the P_cmb of the smaller planet. Every other refused structure raises unchanged.
     """
     from zalmoxis.invariants import StructureInvariantError
 
-    from proteus.interior_struct.zalmoxis import generate_spider_tables
-
     try:
         yield
-    except StructureInvariantError:
+    except StructureInvariantError as exc:
+        from proteus.interior_struct.zalmoxis import (
+            _anchor_failure_deferred,
+            generate_spider_tables,
+        )
+
         if (
             config.planet.temperature_mode == 'liquidus_super'
-            and selected_value(MELT_HEAT) != AS_IN_FILE
-            and (tables := generate_spider_tables(config, outdir))
+            and 'outside the melt table' in str(exc)
+            and _anchor_failure_deferred(config)
         ):
+            tables = generate_spider_tables(config, outdir)
             solve_superliquidus_entropy_from_tables(config, hf_row, tables['eos_dir'])
         raise
 
