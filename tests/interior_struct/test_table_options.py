@@ -352,6 +352,53 @@ def test_an_unknown_value_in_the_key_of_the_tables_stops_the_resume(tmp_path, ca
     assert 'keeps its' not in caplog.text
 
 
+@pytest.mark.parametrize('option', opts.OPTIONS, ids=lambda option: option.name)
+@pytest.mark.parametrize('fault', ['empty', 'unknown', 'suffix', 'repeated', 'conflicting'])
+def test_a_malformed_field_in_a_shared_key_names_its_folder(tmp_path, option, fault):
+    """Only an absent field has a default. An ambiguous key must identify the table folder."""
+    folder = tmp_path / 'cache' / 'set'
+    other = next(v for v in opts.allowed_values(option) if v != option.first)
+    field = f'_{option.key}='
+    value = {
+        'empty': '',
+        'unknown': 'bogus',
+        'suffix': option.first + '_v2',
+        'repeated': option.first + field + option.first,
+        'conflicting': option.first + field + other,
+    }[fault]
+    _seed_tables(folder, MAIN_KEY + field + value + MAIN_GEN)
+    zmod._write_ps_cache_pointer(str(tmp_path), str(folder))
+    with pytest.raises(RuntimeError, match=option.name) as found:
+        opts.recorded_value(option, str(tmp_path))
+    assert str(folder) in str(found.value)
+    with pytest.raises(RuntimeError, match=option.name) as direct:
+        opts.table_value(option, str(folder))
+    assert str(folder) in str(direct.value)
+
+
+@pytest.mark.parametrize('option', opts.OPTIONS, ids=lambda option: option.name)
+def test_use_value_rejects_an_invalid_option_before_the_setter(monkeypatch, option):
+    """Direct choices have the same domain as the config, even without the Zalmoxis module."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    monkeypatch.setitem(opts._generator_values, opts.LIQUIDUS_CURVE, 'flat')
+    monkeypatch.setattr(opts, 'zalmoxis_module', lambda o: None)
+    before = opts.selected_value(option)
+    unknown = st.text().filter(lambda value: value not in opts.allowed_values(option))
+
+    @hypothesis.settings(max_examples=60, deadline=None)
+    @hypothesis.given(
+        unknown | st.none() | st.booleans() | st.integers() | st.floats() | st.lists(st.text())
+    )
+    def check(value):
+        """A wrong type or value cannot change the active option."""
+        with pytest.raises(ValueError, match=option.name):
+            opts.use_value(option, value)
+        assert opts.selected_value(option) == before
+
+    check()
+
+
 @pytest.mark.parametrize('held, other', [('paleos', 'debye893'), ('debye893', 'paleos')])
 def test_resume_of_tables_without_masks_builds_them_with_the_entropy_of_the_run(
     tmp_path, monkeypatch, overlay, caplog, held, other

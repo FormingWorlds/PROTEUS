@@ -208,6 +208,46 @@ def test_a_resume_says_which_melt_it_keeps(tmp_path, process, caplog, held, othe
     assert process == {MELT: held, BRG: 'debye893'}
 
 
+@pytest.mark.parametrize('fault', ['key', 'record', 'module', 'unified'])
+def test_a_refused_melt_leaves_all_table_options_unchanged(
+    tmp_path, monkeypatch, process, caplog, fault
+):
+    """A failed resume must neither select nor report an earlier option of the same run."""
+    config = _melt_config('paleos', resume=True)
+    if fault == 'record':
+        _write_record(tmp_path, liquidus_curve='exact', brg_entropy='paleos', melt_heat='bad')
+    else:
+        melt = 'bad' if fault == 'key' else 'twostate'
+        _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos', melt, 'exact'))
+    if fault == 'unified':
+        config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    if fault == 'module':
+        both = opts.zalmoxis_module
+        monkeypatch.setattr(opts, 'zalmoxis_module', lambda o: None if o is MELT else both(o))
+    with (
+        caplog.at_level(logging.INFO, logger=LOGGER),
+        pytest.raises(RuntimeError, match='melt_heat'),
+    ):
+        opts.select_table_options(config, str(tmp_path))
+    assert opts.selected_value(LIQUIDUS_CURVE) == 'flat'
+    assert process == {MELT: 'paleos', BRG: 'debye893'}
+    assert 'keeps its' not in caplog.text and 'PALEOS tables with' not in caplog.text
+
+
+def test_a_resume_reads_all_three_options_from_one_key(tmp_path, process, monkeypatch):
+    """A marker that disappears after the first read must not mix two sets of tables."""
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos', 'twostate', 'exact'))
+    stored = zmod._stored_ps_key
+    read = MagicMock(
+        side_effect=lambda folder: stored(folder) if read.call_count == 1 else None
+    )
+    monkeypatch.setattr(zmod, '_stored_ps_key', read)
+    opts.select_table_options(_melt_config('paleos', resume=True), str(tmp_path))
+    assert opts.key_parts() == '_liq=exact_brg=paleos_melt=twostate'
+    assert process == {MELT: 'twostate', BRG: 'paleos'}
+    read.assert_called_once()
+
+
 @pytest.mark.parametrize('later', [False, True], ids=['26.12.10', 'later'])
 def test_tables_without_the_name_of_a_melt_hold_the_melt_of_the_files(tmp_path, later):
     """No release calculates the melt unless a run asks for it, and such a run names it."""
@@ -523,6 +563,40 @@ def test_a_structure_outside_the_melt_names_an_unreachable_superheat(
         for part in ('5000 K', possible, 'P_cmb=1 GPa', str(tmp_path), 'delta_T_super'):
             assert part in str(found.value)
     else:
+        assert found.value is refused
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'energetics, mantle, error',
+    [
+        ('spider', TWO_PHASE, InitialConditionError),
+        ('aragog', 'WolfBower2018:MgSiO3', StructureInvariantError),
+    ],
+)
+def test_a_refused_first_structure_needs_generated_tables_for_the_superheat_check(
+    tmp_path, monkeypatch, start_on, energetics, mantle, error
+):
+    """SPIDER uses the generated P-S tables. A mantle outside PALEOS has no such tables."""
+    start_on(1.0, _below(2400.0))
+    refused = StructureInvariantError(OUTSIDE)
+    monkeypatch.setattr(zmod, 'zalmoxis_solver', MagicMock(side_effect=refused))
+    generate = MagicMock(return_value={'eos_dir': str(tmp_path)})
+    monkeypatch.setattr(zmod, 'generate_spider_tables', generate)
+    monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 80)
+    monkeypatch.setattr(structure_estimate, 'resolve_P_cmb', lambda row, config: (1.0e9, True))
+    config = tables._config(5000.0, module='zalmoxis')
+    config.interior_energetics.module = energetics
+    config.interior_struct.zalmoxis.mantle_eos = mantle
+    config.interior_struct.eos_dir = None
+    with pytest.raises(error) as found:
+        wrapper.determine_interior_radius_with_zalmoxis({}, config, None, {}, str(tmp_path))
+    if energetics == 'spider':
+        generate.assert_called_once_with(config, str(tmp_path))
+        assert found.value.__context__ is refused
+        assert '5000 K' in str(found.value)
+    else:
+        generate.assert_not_called()
         assert found.value is refused
 
 
