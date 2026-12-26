@@ -1524,8 +1524,8 @@ def GetHelpfileKeys():
     keys.append('esc_base_clamp_dex')   # decades between the wind base and the level used [1]
     keys.append('esc_profile_source')   # column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set [1]
     keys.append('esc_flags')            # dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set [1]
-    keys.append('esc_energy_ratio')     # power that a boil-off or Roche-lobe loss needs over the power of star and interior, both as means over the part of the orbit that loses gas: 1 at the energy limit, above 1 the loss is too fast; below 1 it can still be too fast on a part of an eccentric orbit, which no column shows with the limit off, so the run logs 1 warning if the rate is above the energy limit at any point of the orbit; 0 for other branches, without loss, and where the gas needs no power [1]
-    keys.append('esc_limit_interior')   # rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss: 0 for other branches and without loss, -1 where the gas needs no power [kg s-1]
+    keys.append('esc_energy_ratio')     # power that a boil-off or Roche-lobe loss needs over the power of star and interior, both as means over the part of the orbit that loses gas: above 1 the loss is too fast; 1 at the energy limit on a circular orbit; on an eccentric orbit a ratio below 1 can hide a loss that is held at the limit (flag energy_limited) or too fast (limit off, only a warning in the log) on a part of the orbit; 0 for other branches, without loss, and where no point that loses gas needs power; inf if the loss needs power and there is none [1]
+    keys.append('esc_limit_interior')   # rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss; on an eccentric orbit the mean over the whole orbit of the smaller of gas flow and this rate, or the mean rate at which it starts to act if it acts nowhere; 0 for other branches and without loss, -1 where no point that loses gas needs power [kg s-1]
     keys.append('esc_graphite_kg')      # carbon escape left as graphite over a frozen mantle [kg]
 
     # Climate quantities

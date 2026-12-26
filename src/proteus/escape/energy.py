@@ -34,12 +34,12 @@ def store_budget(hf_row: dict, result) -> None:
     """Write the energy budget of a dispatched loss to the helpfile row.
 
     ``esc_energy_ratio`` [1] is the power that the loss needs over the power of star and interior,
-    inf without any power. Both are means over the part of the orbit that loses gas.
-    ``esc_limit_interior`` [kg s-1] is the rate that the interior alone pays for. Both columns are 0
-    without loss and for a rate that has no such limit. If the heat of the gas pays for its lift
-    and its speed on this whole part, they are 0 and -1. On an eccentric orbit
-    ``esc_limit_interior`` is the mean of the smaller of gas flow and limit, or the rate at which
-    the limit starts to act if it acts nowhere.
+    both as means over the part of the orbit that loses gas. It is inf if the loss needs power and
+    there is none. ``esc_limit_interior`` [kg s-1] is the rate that the interior alone pays for.
+    Both columns are 0 without loss and for a rate that has no such limit. If no point that loses
+    gas needs power, they are 0 and -1. On an eccentric orbit ``esc_limit_interior`` is the mean
+    over the whole orbit of the smaller of gas flow and interior limit, 0 where no gas leaves. If
+    this limit acts nowhere, it is the mean rate at which it starts to act.
 
     ``_esc_too_fast`` is true if the rate is above the energy limit at any point of the orbit. It
     is true for each ratio above 1, but also for a ratio below 1 on a part of an eccentric orbit.
@@ -70,10 +70,11 @@ def warn_energy_ratio(hf_row: dict) -> bool:
     if not hf_row.get('_esc_too_fast'):  # absent until escape has run
         return False
     log.warning(
-        'At %.4g yr the gas loss needs more power than star and interior give '
-        '(esc_energy_ratio = %.10g). It is too fast, so do not read its duration as a result. '
-        'escape.zephyrus.bolometric_limit = true caps it. See this column for the later steps. '
-        'With a ratio up to 1, a loss can still be too fast on a part of an eccentric orbit',
+        'At %.4g yr the gas loss needs more power than star and interior give, on all or a part '
+        'of the orbit (esc_energy_ratio = %.10g as a mean). It is too fast, so do not read its '
+        'duration as a result. escape.zephyrus.bolometric_limit = true caps it. This warning comes '
+        'once. Later rows with a ratio above 1 are too fast too, but no column shows a loss that '
+        'is too fast on only a part of an eccentric orbit',
         hf_row['Time'],
         hf_row['esc_energy_ratio'],
     )
