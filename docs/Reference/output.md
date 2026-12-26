@@ -1367,6 +1367,11 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 |--------|-------|-------------|
 | `T_surf_accr` | K | Surface temperature from star light and the heat of growth ([how it works](../Explanations/accretion_start.md)) |
 | `DeltaT_accretion` | K | Warming by the retained heat of accretion; the heat of core formation is not in it |
+| `DeltaT_differentiation` | K | Warming by the retained heat of core formation |
+| `T_surface_initial` | K | Same value as `T_surf_accr`; the structure and the energetics start from it |
+| `DeltaT_adiabat` | K | Temperature of the start at the core-mantle boundary minus `T_surf_accr` |
+| `U_grav_undiff` | J | Binding energy of the planet with iron and silicate mixed, without compression |
+| `U_grav_diff` | J | Binding energy of the planet with the iron in a core, without compression |
 
 ### Heat sources in Aragog and SPIDER
 

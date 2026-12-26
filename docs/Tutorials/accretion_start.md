@@ -29,7 +29,7 @@ f_accretion = 0.04               # share of the accretion heat that the planet k
 f_differentiation = 0.5          # share of the core formation heat that the planet keeps
 ```
 
-The run does not read `planet.tsurf_init` for the start.
+`planet.tsurf_init` does not set the start temperature. It still sets the first guess of the heat flux.
 
 ## Step 2: run the planet
 
@@ -44,7 +44,7 @@ Accretion start: 1.44 MJ/kg of accretion and 1.03 MJ/kg of core formation warm 0
 Accretion start: 1911.2 K at 1 bar, 4843 K at the core-mantle boundary (136.7 GPa)
 ```
 
-PROTEUS solves the start 3 times: once for the dry planet, and then again each time the volatiles change the mass of the rock.
+PROTEUS computes the start 3 times: once for the dry planet, and then again each time the volatiles change the mass of the rock. Each time takes several solves of the structure.
 
 ## Step 3: read the start
 
@@ -72,6 +72,7 @@ core-mantle boundary       4843 K
 ```
 
 The heat of melting is in these numbers, and the 2 warmings share the total warming in the ratio of the 2 heats.
+Star light gives this planet 300 K, and not the 278 K of the page that explains the start. This configuration has an albedo of 0.1, an eccentricity of 0.1 and the default `orbit.s0_factor` of 0.375.
 
 ## Step 4: check that the heat adds up
 
@@ -118,7 +119,10 @@ for t in (0, 50, 100, 200, 300, 450):
        450         1699       4853          0.175
 ```
 
-The surface cools by 216 K in 450 years, and the core-mantle boundary by 1 K: the mantle loses its heat from the top. The first row is hotter than the start of step 3 for 2 reasons. The surface now lies under an atmosphere of 1130 bar, and the temperature rises with pressure along the isentrope. At the core-mantle boundary, `planet.ini_dsdr` makes the start of Aragog 11 K hotter ([what the balance leaves out](../Explanations/accretion_start.md#what-the-balance-leaves-out)).
+The surface cools by 216 K in 450 years, and the core-mantle boundary by 1 K: the mantle loses its heat from the top. The first row is slightly hotter than the start of step 3 at both ends of the mantle:
+
+- At the surface, 1915 K against 1911 K. The planet now lies under an atmosphere of 1130 bar, and the temperature rises with pressure along the isentrope.
+- At the core-mantle boundary, 4854 K against 4843 K. `planet.ini_dsdr` makes the start of Aragog 11 K hotter ([what the balance leaves out](../Explanations/accretion_start.md#what-the-balance-leaves-out)).
 
 The block plots the mantle at the start and at the end of the run:
 
@@ -163,7 +167,7 @@ proteus start --offline -c output/tutorial_accretion_large.toml
 The run stops after about 1 minute, before the first structure solve. The last line of its output is:
 
 ```text
-InitialConditionError: planet.temperature_mode = 'accretion' has no start for 6.000 Earth masses of rock and iron: 8.19 MJ/kg heat the planet to 5002 K, above the end of the tables at 4868 K
+proteus.interior_energetics.common.InitialConditionError: planet.temperature_mode = 'accretion' has no start for 6.000 Earth masses of rock and iron: 8.19 MJ/kg heat the planet to 5039 K, above the end of the tables at 4868 K
 ```
 
 ## Step 7: try it yourself
@@ -174,5 +178,5 @@ InitialConditionError: planet.temperature_mode = 'accretion' has no start for 6.
 ## Where to go next
 
 - [Start at the temperature after accretion](../Explanations/accretion_start.md): the method, the comparison with published temperatures and the limits.
-- [Validation of the start](../Validation/interior_struct/accretion_start.md): the checks against other tables and against the paper.
+- [Validation of the start](../Validation/interior_energetics/accretion_start.md): the checks against other tables and against the paper.
 - [Initial thermal conditions](../How-to/usage_initial_conditions.md): the other ways to start a run.

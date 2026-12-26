@@ -124,6 +124,10 @@ post-processes atmosphere snapshots after the simulation ends, with
 
 ## Initialisation stage
 
+Before the first iteration, PROTEUS sets up the star and the start orbit, and then solves the interior
+structure. The [accretion start](accretion_start.md) takes the temperature that star light gives the
+planet at this point.
+
 The first four iterations (iterations 0 to 3) are the **initialisation
 stage**. During this stage:
 

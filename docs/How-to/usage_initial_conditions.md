@@ -57,8 +57,9 @@ throughout the mantle with a controlled superheat margin (see below). The
 integrates it upward to the surface; the surface modes anchor at the surface
 and integrate downward; the remaining modes set the profile from accretion
 energetics, White & Li (2025)[^cite-white2025], or from the specific entropy itself.
-The `accretion` mode starts from the temperature that star light gives the planet and counts
-the heat of melting. It needs the Zalmoxis structure and a PALEOS mantle
+The `accretion` mode adds the heat of accretion and core formation to the temperature that star
+light gives the planet, and counts the heat of melting. It needs the Zalmoxis structure and a
+PALEOS mantle of pure MgSiO$_3$
 ([how it works](../Explanations/accretion_start.md), [tutorial](../Tutorials/accretion_start.md)).
 
 The default needs nothing beyond the mode name, because `delta_T_super` already
@@ -75,7 +76,7 @@ defaults to 500 K:
 In every mode, `planet.tsurf_init` is the initial magma temperature of the dummy
 and boundary energetics, the floor of their full re-melt after a giant impact (a partial re-melt with melt fraction $f$ moves the temperature the share $f$ of the way to it), and
 the temperature of the initial flux guess when `interior_energetics.flux_guess`
-is negative. In the `accretion` mode, the surface temperature of the start takes the first 2 of these 3 roles. The other uses of `tsurf_init` depend on the mode:
+is negative. In the `accretion` mode, the computed surface temperature of the start replaces `tsurf_init` in the first 2 of these uses, and the first flux guess still takes `tsurf_init`. The other uses of `tsurf_init` depend on the mode:
 
 | Mode | Structure solve | Spider and Aragog energetics |
 |------|-----------------|------------------------------|
