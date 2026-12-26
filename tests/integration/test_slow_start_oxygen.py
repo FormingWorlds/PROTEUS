@@ -2,8 +2,9 @@
 
 Modules under test: ``proteus.interior_energetics.wrapper.equilibrate_initial_state`` and
 ``proteus.outgas.fo2_start``. Each planet starts as in a run: the structure solve, the start
-loop that takes the gas mass out of the planet, and the first output row. The O of row 0 must be
-that of a solve at the start offset, 2173 K and full melt on the mantle of row 0. The structure
+loop that takes the gas mass out of the planet, and the first output row. The O budget of row 0
+(the O of the volatiles less the part from the silicate) must be that of a solve at the start
+offset, 2173 K and full melt on the mantle of row 0. The structure
 uses the analytic equation of state of Zalmoxis, which needs no tables.
 See ``docs/Validation/outgas/fo2_start.md``.
 """
@@ -24,11 +25,11 @@ O_PER_H_TOL = 1e-4  # relative tolerance on O per H
 MASS_TOL = 3e-3  # relative tolerance on the planet mass
 # Planet mass [M_earth], core mass fraction [1], H, C, N and S [ppmw of the mantle], start offset
 PLANETS = {
-    'A': (0.7, 0.1, 4.0e4, 10.0, 1.0e4, 1.0e4, 6.0),
-    'B': (0.726514, 0.6037199, 39141.11, 1243.908, 370.0168, 2045.775, 3.758135),
-    'C': (4.78876, 0.5572789, 22786.45, 42.80405, 3876.307, 307.104, 3.797466),
-    'D': (10.0, 0.1, 4.0e4, 1.0e4, 10.0, 10.0, 6.0),
-    'E': (10.0, 0.7, 4.0e4, 1.0e4, 1.0e4, 1.0e4, 6.0),
+    'A': (0.8, 0.15, 3.5e4, 20.0, 8.0e3, 8.0e3, 5.5),
+    'B': (0.8, 0.6, 3.5e4, 1200.0, 400.0, 2000.0, 3.8),
+    'C': (4.5, 0.55, 2.5e4, 50.0, 3500.0, 300.0, 4.0),
+    'D': (9.0, 0.15, 3.5e4, 8.0e3, 20.0, 20.0, 5.5),
+    'E': (9.0, 0.65, 3.5e4, 8.0e3, 8.0e3, 8.0e3, 5.5),
 }
 
 
@@ -92,8 +93,9 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     the mantle of row 0 to a relative 1e-4, and the O of row 0 gives the start offset back at
     2173 K within the uncertainty of the solve (at least 1e-3 dex). The O of a seed on the mantle
     of the first pass, before the loop takes the gas mass out, lies far outside both limits, by the
-    amount that O2 gives when it takes up the whole excess (0.1 dex). The start loop converges, and
+    amount that O2 gives when it takes up the excess that the silicate leaves (0.1 dex). The start loop converges, and
     the planet of row 0 has the configured mass to 0.3 %."""
+    from proteus.outgas.melt_oxygen import oxygen_budget
     from proteus.utils.constants import M_earth
 
     mass, core, H, C, N, S, offset = PLANETS[name]
@@ -119,17 +121,17 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
         params__stop__iters__maximum=1,
     )
     config, row = runner.config, runner.hf_all.iloc[0].to_dict()
+    O_kg = oxygen_budget(row)
     assert 'Equilibration converged after' in caplog.text
     assert row['T_O_seed'] == T_REF  # no fallback to the start state
-    assert row['O_kg_seed'] == row['O_kg_total']
+    assert O_kg == pytest.approx(row['O_kg_seed'] - row['O_kg_seed_from_silicate'], rel=1e-14)
     assert row['M_planet'] == pytest.approx(mass * M_earth, rel=MASS_TOL)
     assert row['H_kg_total'] == pytest.approx(1e-6 * H * row['M_mantle'], rel=1e-9)
     exact = _solve(config, row, fO2_source='user_constant')
-    ratio = abs(
-        row['O_kg_total'] / row['H_kg_total'] * exact['H_kg_total'] / exact['O_kg_total'] - 1
-    )
+    O_exact = oxygen_budget(exact)
+    ratio = abs(O_kg / row['H_kg_total'] * exact['H_kg_total'] / O_exact - 1)
     assert ratio <= O_PER_H_TOL, name
-    back, u = _at_budget(config, row, row['O_kg_total'])
+    back, u = _at_budget(config, row, O_kg)
     limit = max(1e-3, u)  # u [dex]: what the O tolerance of the solver allows
     assert abs(back - offset) <= limit, (name, back, limit)
 
@@ -137,13 +139,15 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     # and radius stay those of row 0, which moves the O by less than 1e-4.
     whole = mass * M_earth
     full = row | {'M_int': whole, 'M_core': core * whole, 'M_mantle': (1.0 - core) * whole}
-    first = _solve(config, full, fO2_source='user_constant')['O_kg_total']
-    excess = first / exact['O_kg_total'] - 1.0
+    first = oxygen_budget(_solve(config, full, fO2_source='user_constant'))
+    excess = first / O_exact - 1.0
     assert excess > 100.0 * O_PER_H_TOL, name
     shifted = _at_budget(config, row, first)[0]
     assert shifted - offset > 5.0 * limit, (name, shifted, limit)
-    # By hand: O2 takes the whole excess, from its share of the O at the start offset
-    by_hand = np.log10(1.0 + excess * exact['O_kg_total'] / exact['O2_kg_total'])
+    # By hand: sulfide and nitride leave the oxidised melt and the silicate takes its O back.
+    # O2 takes the rest of the excess, from its share of the O at the start offset.
+    rest = excess * O_exact - exact['O_kg_from_silicate']
+    by_hand = np.log10(1.0 + rest / exact['O2_kg_total'])
     assert shifted - offset == pytest.approx(by_hand, abs=0.1), name
 
     points[name] = (back - offset, shifted - offset, by_hand, ratio, excess)
