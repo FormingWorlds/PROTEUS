@@ -191,7 +191,7 @@ def run_dummy_int(
         dt = min(dt, abs(dtmp_max / dTdt) / secs_per_year)  # years
 
         # update T_magma
-        change = float(np.clip(dTdt * dt * secs_per_year, -dtmp_max, dtmp_max))  # rounding
+        change = min(dTdt * dt * secs_per_year, dtmp_max)  # the product can round up
         output['T_magma'] = hf_row['T_magma'] + change
 
     # Store scalars

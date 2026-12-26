@@ -2551,6 +2551,7 @@ def remelt_mantle(
     # Tell the time-stepper's limiter the coming temperature jump is a
     # deliberate impact re-melt, not a solver anomaly to be clipped away.
     interior_o.impact_reset = True
+    hf_row['T_magma_clipped'] = 0  # the re-melt set T_magma
     hf_row['f_remelt'] = max(float(hf_row.get('f_remelt') or 0.0), f)
 
     # Compare booked heat injection against impact kinetic energy. The ratio
