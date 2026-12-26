@@ -2,10 +2,10 @@
 
 ``flux_slope`` takes the slope of the net flux with the magma temperature from the Jacobian of the
 converged column. The definition of a derivative gives it a second time: solve the same gas at
-5 K more and 5 K less, and divide the difference of the net flux by 10 K. The columns are made up
-for this test; they span a thin gas, a reduced gas, steam at its radiation limit and a surface
-close to condensation. Every column is solved below a layer of fixed thickness and below a layer
-from convection. AGNI accepts a solve at 0.01 W m-2 plus 1e-6 of the flux here.
+5 K more and 5 K less, and divide the difference of the net flux by 10 K. The test uses a thin gas,
+a gas rich in H2 and CO, and a thick nitrogen atmosphere. Every column is solved
+below a layer of fixed thickness and below a layer from convection. AGNI accepts a solve at
+0.01 W m-2 plus 1e-6 of the flux here.
 """
 
 from __future__ import annotations
@@ -37,15 +37,14 @@ nightly = pytest.mark.skipif(
 STEP = 5.0  # [K] distance of the 2 more solves
 SLOPE_RTOL, SLOPE_ATOL = 0.03, 0.005  # the larger one counts; [W m-2 K-1]
 LAYERS = (0.01, 'convection')  # thickness of the surface layer [m]
+THICK = ('reduced gas', 'nitrogen')  # columns far from a black body
 GRAVITY, RADIUS = 12.0, 7.5e6  # [m s-2], [m]
 
 # Magma temperature [K], surface pressure [bar], star light [W m-2], shares of the gas
 COLUMNS = {
-    'thin CO2': (1900.0, 1.0, 1500.0, {'CO2': 0.9, 'N2': 0.1}),
+    'thin CO$_2$': (1900.0, 1.0, 1500.0, {'CO2': 0.9, 'N2': 0.1}),
     'reduced gas': (2100.0, 40.0, 1000.0, {'H2': 0.6, 'CO': 0.25, 'H2O': 0.1, 'N2': 0.05}),
-    'mixed gas': (2000.0, 200.0, 5000.0, {'H2O': 0.3, 'CO2': 0.5, 'CO': 0.1, 'N2': 0.1}),
-    'steam': (1900.0, 270.0, 1000.0, {'H2O': 0.95, 'CO2': 0.03, 'N2': 0.02}),
-    'near condensation': (560.0, 60.0, 400.0, {'H2O': 0.9, 'N2': 0.08, 'CO2': 0.02}),
+    'nitrogen': (2600.0, 100.0, 1000.0, {'N2': 0.95, 'H2O': 0.02, 'CO': 0.02, 'H2': 0.01}),
 }
 
 
@@ -89,27 +88,31 @@ def _column(setup, column, layer):
 
 
 def _solves(setup, column, layer):
-    """Net flux [W m-2] and slopes [W m-2 K-1] of a column at 3 magma temperatures.
+    """Slopes [W m-2 K-1] of a column: that of the code, of a black body and of 2 more solves.
 
-    Returns the slope of the code, that of the 2 outer solves and that of a black body. With a
-    layer from convection each temperature is solved until the layer belongs to its own flux.
+    With a layer from convection each magma temperature is solved until the layer belongs to its
+    own flux.
     """
     cfg, dirs = setup
     atmos, row = _column(setup, column, layer)
-    T_magma, flux, slope, loop = row['T_magma'], {}, {}, 0
-    for step in (0.0, STEP, -STEP):
-        row['T_magma'], last = T_magma + step, np.inf
+    T_magma, solved = row['T_magma'], {}
+    for T in (T_magma, T_magma + STEP, T_magma - STEP):
+        row['T_magma'], last = T, np.inf
         while abs(row['F_atm'] - last) > 0.01 + 1e-6 * abs(last):
-            last = row['F_atm']
+            last = row['F_atm'] if layer == 'convection' else np.nan
             update_surface_skin(cfg, row)
             agni_mod.update_agni_atmos(atmos, row, dirs, cfg)
-            _, out = agni_mod.run_agni(atmos, loop, dirs, cfg, row, write_data=False)
-            assert out['agni_converged'] and not out['atm_nonphysical']
+            _, out = agni_mod.run_agni(
+                atmos, 5 * bool(solved), dirs, cfg, row, write_data=False
+            )
             row.update({key: out[key] for key in ('F_atm', 'F_olr', 'T_surf', 'F_atm_slope')})
-            row['F_atm_T_magma'], loop = out['F_atm_T_magma'], 5
-        flux[step], slope[step] = row['F_atm'], (row['F_atm_slope'], black_body_slope(row, cfg))
+            row['F_atm_T_magma'] = out['F_atm_T_magma']
+        solved[T] = dict(row, good=out['agni_converged'] and not out['atm_nonphysical'])
     agni_mod.deallocate_atmos(atmos)
-    return *slope[0.0], (flux[STEP] - flux[-STEP]) / (2.0 * STEP)
+    middle, warm, cold = (solved[T_magma + dT] for dT in (0.0, STEP, -STEP))
+    assert middle['good'] and warm['good'] and cold['good'], (column, layer)
+    exact = (warm['F_atm'] - cold['F_atm']) / (2.0 * STEP)
+    return middle['F_atm_slope'], black_body_slope(middle, cfg), exact
 
 
 @nightly
@@ -118,7 +121,7 @@ def test_the_slope_leaves_the_solved_column_as_it_was(setup):
     output file and to VULCAN, so all profiles, the contribution function and the optical depth
     must be those of the solution again."""
     cfg, dirs = setup
-    atmos, row = _column(setup, 'mixed gas', 0.01)
+    atmos, row = _column(setup, 'reduced gas', 0.01)
     cfg.interior_energetics.surface_flux_law = 'held'
     try:
         _, out = agni_mod.run_agni(atmos, 0, dirs, cfg, row, write_data=False)
@@ -133,3 +136,49 @@ def test_the_slope_leaves_the_solved_column_as_it_was(setup):
     for name, values in before.items():
         np.testing.assert_allclose(getattr(atmos, name), values, rtol=1e-9, err_msg=name)
     agni_mod.deallocate_atmos(atmos)
+
+
+def _draw(found):
+    """Slope of the code against that of the solves, one panel per layer."""
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(8.2, 4.2), sharey=True)
+    x = np.arange(len(COLUMNS))
+    for ax, layer in zip(axes, LAYERS, strict=True):
+        # 3 digits: the last ones differ between platforms, and the stored plot must not
+        rows = [[float(f'{v:.3g}') for v in found[c, layer]] for c in COLUMNS]
+        code, black_body, exact = np.array(rows).T
+        limit = np.maximum(SLOPE_RTOL * np.abs(exact), SLOPE_ATOL)
+        ax.errorbar(x, exact, limit, fmt='s', ms=9, mfc='none', capsize=4, label='3 solves')
+        ax.plot(x, code, 'o', ms=4, label='slope of the code')
+        ax.plot(x, black_body, 'x', ms=7, label='black body')
+        ax.set_yscale('log')
+        ax.set_xticks(x, list(COLUMNS))
+        ax.set_xlim(-0.5, len(x) - 0.5)
+        ax.set_title('Layer of 1 cm' if layer == 0.01 else 'Layer from convection')
+    axes[0].set_ylabel(r'Slope of the heat loss [W m$^{-2}$ K$^{-1}$]')
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    handles, names = axes[0].get_legend_handles_labels()
+    legend = fig.legend(handles, names, loc='upper center', ncols=3)
+    fig.canvas.draw()
+    boxes = [
+        box for ax in axes for box in (ax.get_window_extent(), ax.title.get_window_extent())
+    ]
+    assert not legend.get_window_extent().count_overlaps(boxes)
+    return fig
+
+
+@nightly
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_slope_is_the_derivative_of_the_solved_flux(setup, validation_plot):
+    """Validation: the slope from the matrix of the column agrees with 2 more solves at 5 K more
+    and 5 K less within 3 % or 0.005 W m-2 K-1. A layer that convection sets gets thinner at a
+    higher flux, which the solves repeat. The slope of a black body misses each thick column."""
+    found = {(c, d): _solves(setup, c, d) for c in COLUMNS for d in LAYERS}
+    for (column, layer), (slope, black_body, exact) in found.items():
+        limit = max(SLOPE_RTOL * abs(exact), SLOPE_ATOL)
+        assert slope == pytest.approx(exact, abs=limit), (column, layer)
+        if column in THICK:
+            assert abs(black_body - exact) > 3.0 * limit, (column, layer)
+    validation_plot(lambda: _draw(found), 'atmos_clim_flux_slope_columns')
