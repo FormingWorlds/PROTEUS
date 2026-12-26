@@ -112,9 +112,13 @@ def test_the_key_names_only_the_equilibrium_curve(process, tmp_path):
         assert opts.table_value(opts.MANTLE_MELTING_CURVE, str(tmp_path)) == 'equilibrium'
 
 
-@pytest.mark.parametrize('eos', [TWO_PHASE, 'PALEOS-2phase:MgSiO3-highres'])
+@pytest.mark.parametrize(
+    'eos',
+    [TWO_PHASE, 'PALEOS-2phase:MgSiO3-highres', f'{TWO_PHASE}:0.9 + PALEOS:H2O:0.1'],
+)
 def test_a_run_with_all_that_the_curve_needs_takes_it(process, tmp_path, eos):
-    """A new run sets the curve with the melt, the entropy and the liquidus that belong to it."""
+    """A new run sets the curve with the melt, the entropy and the liquidus that belong to it. A
+    mantle with water has the MgSiO3 of the 2 PALEOS files too."""
     chosen = opts.select_table_options(_curve_config(eos=eos), str(tmp_path))
     assert chosen['interior_struct.zalmoxis.mantle_melting_curve'] == 'equilibrium'
     assert opts.key_parts() == '_liq=exact_brg=debye893_melt=twostate_curve=equilibrium'
@@ -145,13 +149,16 @@ def test_the_curve_is_refused_without_its_melt_entropy_and_liquidus(process, tmp
         ('PALEOS-API:MgSiO3', 'zalmoxis'),
         ('PALEOS-API-2phase:MgSiO3', 'zalmoxis'),
         ('WolfBower2018:MgSiO3', 'zalmoxis'),
+        ('PALEOS:H2O', 'zalmoxis'),
+        ('PALEOS:iron:0.5 + PALEOS:H2O:0.5', 'zalmoxis'),
         (TWO_PHASE, 'spider'),
         (TWO_PHASE, 'dummy'),
     ],
 )
 def test_the_curve_is_refused_without_the_2_phase_paleos_tables(process, tmp_path, eos, module):
     """The curve is that of the 2 PALEOS files. A mantle of one table, of a table that is
-    calculated for the run or of another EOS has another curve. Without the Zalmoxis structure
+    calculated for the run or of another EOS has another curve, and a mantle of water or iron has
+    none, although PROTEUS reads the 2 files for it. Without the Zalmoxis structure
     the interior takes its melting curves from the files of ``melting_dir``."""
     before = dict(process)
     with pytest.raises(RuntimeError, match='mantle_melting_curve') as found:
@@ -161,6 +168,18 @@ def test_the_curve_is_refused_without_the_2_phase_paleos_tables(process, tmp_pat
         f'mantle_eos = {eos!r}' if eos != TWO_PHASE else f'interior_struct.module = {module!r}'
     )
     assert named in has and process == before
+
+
+def test_one_option_alone_meets_the_needs_of_the_curve_too(process, tmp_path):
+    """A choice of the curve alone needs the melt, the entropy and the liquidus that the process
+    has, and with the curve in the process its melt cannot change alone."""
+    with pytest.raises(RuntimeError, match="the run has melt_heat = 'paleos', liquidus_curve"):
+        opts.select_value(opts.MANTLE_MELTING_CURVE, _curve_config(), str(tmp_path))
+    assert process[opts.MANTLE_MELTING_CURVE] == 'paleos'
+    opts.select_table_options(_curve_config(), str(tmp_path))
+    with pytest.raises(RuntimeError, match="the run has melt_heat = 'paleos'"):
+        opts.select_value(MELT, _curve_config(melt_heat='paleos'), str(tmp_path))
+    assert process[MELT] == 'twostate'
 
 
 @pytest.mark.parametrize('held, other', [CURVES, CURVES[::-1]])

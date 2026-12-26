@@ -9,6 +9,7 @@ published liquidus must stop.
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -37,16 +38,20 @@ FOLDER = 'tables'
 
 
 def _config():
-    """The example config on the 2-phase PALEOS tables, with a solidus at 0.8 of the liquidus."""
+    """The example config on the 2-phase PALEOS tables with the curve of this process and a
+    solidus at 0.8 of it."""
     config = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
     config.interior_struct.zalmoxis.mantle_eos = TWO_PHASE
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
+    config.interior_struct.zalmoxis.mantle_melting_curve = table_options.selected_value(CURVE)
     return config
 
 
-def _tables(liquidus, solidus=None):
-    """P-S tables in which the entropy is the temperature, with these 2 boundaries [K]."""
+def _tables(liquidus, solidus=None, P=np.linspace(1e5, 3.5e11, 1350)):
+    """P-S tables at the pressures ``P`` [Pa] in which the entropy is the temperature, with these
+    2 boundaries [K]."""
     return SimpleNamespace(
+        domain=SimpleNamespace(melt=SimpleNamespace(P=P)),
         liquidus_entropy=liquidus,
         solidus_entropy=solidus or (lambda P: 0.8 * liquidus(P)),
         temperature=lambda P, S: S,
@@ -84,33 +89,26 @@ def test_the_check_tells_the_curves_apart():
     assert apart.min() > 2 * melting_curve_check.TABLE_TOLERANCE
 
 
-def _published_structure(config):
-    """The published liquidus with a solidus at 0.8 of it."""
-    return (lambda P: 0.8 * curves.paleos_liquidus(P)), curves.paleos_liquidus
-
-
-def _equilibrium_liquidus_with_published_solidus(config):
-    """The equilibrium liquidus above a solidus from the published one."""
-    return (lambda P: 0.8 * curves.paleos_liquidus(P)), curves.equilibrium_liquidus
-
-
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'fault', [_published_structure, _equilibrium_liquidus_with_published_solidus]
+    'liquidus',
+    [curves.paleos_liquidus, curves.equilibrium_liquidus],
+    ids=['both published', 'published solidus'],
 )
 @pytest.mark.parametrize(
     'module, reader, named',
     [
         (zmod, 'load_zalmoxis_solidus_liquidus_functions', 'structure'),
-        (adiabat, 'load_paleos_melting_curves', 'melt model'),
+        (adiabat, 'load_melting_curves', 'melt model'),
     ],
 )
 def test_a_module_with_the_published_liquidus_stops_the_run(
-    equilibrium, monkeypatch, module, reader, named, fault
+    equilibrium, monkeypatch, module, reader, named, liquidus
 ):
     """One reader with the published liquidus, or with a solidus from it, ends the run with its
     name, a pressure and the 2 temperatures."""
-    monkeypatch.setattr(module, reader, lambda *args: fault(args[-1]))
+    pair = (lambda P: 0.8 * curves.paleos_liquidus(P)), liquidus
+    monkeypatch.setattr(module, reader, lambda *args: pair)
     with pytest.raises(RuntimeError, match=f'{named}.* GPa') as found:
         check_melting_curve(_config(), FOLDER)
     assert "mantle_melting_curve = 'equilibrium'" in str(found.value)
@@ -150,14 +148,17 @@ def test_a_reader_without_a_curve_stops_the_run(equilibrium, monkeypatch, answer
 def test_a_small_or_local_error_of_a_module_stops_the_run(
     equilibrium, monkeypatch, error, stops
 ):
-    """0.02 K everywhere, 1 K at a joint of the curve or 1 pressure without a value is enough."""
+    """0.02 K everywhere, 1 K at a joint of the curve or 1 pressure without a value is enough, and
+    the message has the digits that show the difference."""
     liquidus = lambda P: curves.equilibrium_liquidus(P) + error(P)  # noqa: E731
     pair = (lambda P: 0.8 * curves.equilibrium_liquidus(P)), liquidus
-    monkeypatch.setattr(adiabat, 'load_paleos_melting_curves', lambda config: pair)
+    monkeypatch.setattr(adiabat, 'load_melting_curves', lambda config: pair)
     if not stops:
         return check_melting_curve(_config(), FOLDER)
-    with pytest.raises(RuntimeError, match='melt model'):
+    with pytest.raises(RuntimeError, match='melt model') as message:
         check_melting_curve(_config(), FOLDER)
+    found, wanted = re.search(r': (\S+) K, not (\S+) K', str(message.value)).groups()
+    assert found != wanted
 
 
 @pytest.mark.physics_invariant
@@ -173,6 +174,25 @@ def test_tables_more_than_5_K_off_stop_the_run(equilibrium, side, offset, stops)
     if not stops:
         return check_melting_curve(_config(), FOLDER)
     with pytest.raises(RuntimeError, match=f'{side}.*{FOLDER}'):
+        check_melting_curve(_config(), FOLDER)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('n_P, P_max', [(100, 3.5e11), (1350, 7.7e12)])
+def test_coarse_tables_on_the_curve_pass(equilibrium, n_P, P_max):
+    """100 pressures at 1 Earth mass and 1350 at 50 Earth masses: between its pressures a table is
+    more than 5 K off by the interpolation alone, but at its pressures it has the curve. Tables
+    that are 5.1 K off at their pressures stop the run."""
+    P = np.linspace(1e5, P_max, n_P)
+    linear = lambda at: np.interp(at, P, curves.equilibrium_liquidus(P))  # noqa: E731
+    assert (
+        abs(linear(5e9) - curves.equilibrium_liquidus(5e9))
+        > melting_curve_check.TABLE_TOLERANCE
+    )
+    equilibrium['tables'] = _tables(linear, P=P)
+    check_melting_curve(_config(), FOLDER)
+    equilibrium['tables'] = _tables(lambda at: linear(at) + 5.1, lambda at: 0.8 * linear(at), P)
+    with pytest.raises(RuntimeError, match='liquidus of the tables'):
         check_melting_curve(_config(), FOLDER)
 
 
@@ -194,17 +214,45 @@ def test_a_run_with_the_default_curve_is_not_checked(monkeypatch):
     untouched.assert_not_called()
 
 
+@pytest.mark.parametrize('asked, held', [('equilibrium', 'paleos'), ('paleos', 'equilibrium')])
+def test_a_process_with_another_curve_than_the_config_stops(asked, held):
+    """The error names the curve of the config and the one that the process reads."""
+    table_options.use_value(CURVE, held)
+    config = _config()
+    config.interior_struct.zalmoxis.mantle_melting_curve = asked
+    with pytest.raises(RuntimeError, match=f"mantle_melting_curve = '{asked}'.*'{held}'"):
+        check_melting_curve(config)
+
+
+@pytest.mark.parametrize('shared', [False, True])
+def test_a_refused_build_changes_no_stored_table(tmp_path, monkeypatch, shared):
+    """A new set is checked before it replaces the tables of the run or enters the shared folder."""
+    root = tmp_path / ('store' if shared else 'run')
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    if shared:
+        monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(root))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
+    checked = MagicMock(side_effect=RuntimeError('another curve'))
+    monkeypatch.setattr(zmod, 'check_melting_curve', checked)
+    with pytest.raises(RuntimeError, match='another curve'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, mass_tot=2.0)
+    assert len(before) > 10 and checked.call_count == 1
+    assert before == {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
+
+
 @pytest.mark.parametrize('resume', [False, True])
 def test_the_tables_of_a_run_are_checked_when_it_takes_them(tmp_path, monkeypatch, resume):
-    """New, stored and kept tables all pass through the check with their folder, so an impact
-    and a changed composition are covered too."""
+    """New, stored and kept tables all pass through the check, new ones in the folder of the build,
+    so an impact and a changed composition are covered too."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     checked = MagicMock()
     monkeypatch.setattr(zmod, 'check_melting_curve', checked)
     folder = tmp_path / 'run' / 'data' / 'spider_eos'
     for _ in range(2):  # built at the first call, stored at the second
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
-    assert [call.args[1] for call in checked.call_args_list] == [str(folder)] * 2
+    build, stored = (Path(call.args[1]) for call in checked.call_args_list)
+    assert stored == folder and build.parent.parent == folder.parent != build.parent
     checked.side_effect = RuntimeError('another curve')
     with pytest.raises(RuntimeError, match='another curve'):
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
@@ -231,13 +279,16 @@ def test_a_new_run_is_checked_before_its_first_step(tmp_path):
     structure.assert_not_called()
 
 
-@pytest.mark.parametrize('tables', [True, False])
+@pytest.mark.parametrize('tables', ['complete', 'without a mask', None])
 def test_a_resume_is_checked_before_its_first_step(tmp_path, monkeypatch, tables):
     """A resumed run checks its modules and its restored tables, also when it has no tables, and
-    a refusal stops it before the interior step."""
+    a refusal stops it before the interior step. PROTEUS builds an incomplete set again and checks
+    the new one, so the check at the restore leaves such a set out."""
     folder = tmp_path / 'data' / 'spider_eos'
     if tables:
         _seed_tables(folder, 'P_max=3.500000e+11_brg=debye893_gen=27-1-2-aaaaaaaaaaaa')
+    if tables == 'without a mask':
+        (folder / 'valid_mask_melt.dat').unlink()
     p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
     p.config.interior_struct.module = 'zalmoxis'
     p.config.interior_struct.zalmoxis.mantle_eos = TWO_PHASE
@@ -251,7 +302,7 @@ def test_a_resume_is_checked_before_its_first_step(tmp_path, monkeypatch, tables
             patch.object(type(p), '_resync_zalmoxis_mesh'),
         )
     assert isinstance(raised, RuntimeError) and 'another curve' in str(raised) and steps == []
-    assert check.call_args.args == (p.config, str(folder) if tables else None)
+    assert check.call_args.args == (p.config, str(folder) if tables == 'complete' else None)
 
 
 @pytest.mark.physics_invariant
