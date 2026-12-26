@@ -64,7 +64,7 @@ def _freeze(law, planet, tmp_path, buried=0.0):
             apply_to_reservoirs(row, {'H2': buried * row['H2_kg_liquid']})
         run_outgassing(dirs, config, row, initial=step == 0)
         rows.append(row)
-    return budget | {'O': rows[0]['O_kg_seed']}, rows
+    return budget | {'O': rows[0]['O_kg_seed'] - rows[0]['O_kg_seed_from_silicate']}, rows
 
 
 def _figure(curves, planet):
@@ -108,9 +108,10 @@ def _check_budgets(law, budget, rows):
         ppmw = lambda p_h2, p, T: 0.0515 * p_h2  # noqa: E731
     for (T, phi), row in zip(PATH, rows):
         for e, mass in budget.items():
+            given = row['O_kg_from_silicate'] if e == 'O' else 0.0
             held = sum(row[f'{e}_kg_{part}'] for part in PARTS)
-            assert held == pytest.approx(mass, rel=CLOSURE), (law, T, e)
-            assert row[f'{e}_kg_total'] == pytest.approx(mass, rel=KEPT), (law, T, e)
+            assert held - given == pytest.approx(mass, rel=CLOSURE), (law, T, e)
+            assert row[f'{e}_kg_total'] - given == pytest.approx(mass, rel=KEPT), (law, T, e)
         for part in PARTS:
             species = {s: row[f'{s}_kg_{part}'] for s in vol_list}
             H_kg = element_masses_from_species(species).get('H', 0.0)

@@ -3,7 +3,8 @@ and atmodeller (``proteus.outgas.calliope``, ``proteus.outgas.atmodeller``).
 
 Invariants checked: the seed call is the fixed-offset solve with both modules; the first
 conserving solve at the same state gives back the start offset; at a melt fraction of 0 the
-atmosphere holds the whole O budget, because nothing is dissolved.
+atmosphere holds the whole O budget, because nothing is dissolved. The budget is the O of the
+volatiles less the part that S and N of the melt freed from the silicate.
 """
 
 from __future__ import annotations
@@ -14,9 +15,10 @@ import attrs
 import numpy as np
 import pytest
 
-from proteus.config._outgas import Outgas
+from proteus.config._outgas import Calliope, Outgas
 from proteus.outgas import fo2_start
 from proteus.outgas.calliope import calc_surface_pressures
+from proteus.outgas.melt_oxygen import oxygen_budget
 
 from ._from_o_budget_helpers import _earth_hf_row, _make_from_o_budget_config
 
@@ -31,6 +33,7 @@ def _config(dIW, source='from_O_budget'):
     config.planet.elements.O_mode = 'ic_chemistry'
     for name in ('solver_rtol', 'solver_atol', 'mass_thresh'):  # the tolerances of a run
         setattr(config.outgas, name, attrs.fields_dict(Outgas)[name].default)
+    config.outgas.calliope.melt_oxygen = attrs.fields_dict(Calliope)['melt_oxygen'].default
     return config
 
 
@@ -81,14 +84,15 @@ def test_the_conserving_solve_gives_back_the_start_offset(validation_plot, caplo
         row = _solve(_config(dIW), _earth_hf_row(O_kg_total=0.0))
         assert {k: row[k] for k in fixed if k in row} == fixed
         fo2_start.store_seed(row)
-        seed = row['O_kg_seed']
+        budget = oxygen_budget(row)
+        assert 0.1 < row['O_kg_from_silicate'] / row['O_kg_seed'] < 0.6  # not a small part
         _solve(_config(dIW + 0.5), row)  # the configured offset is only the first guess
         u = row['fO2_shift_uncertainty']
         assert np.isfinite(u) and u > 0.0
-        assert row['O_kg_total'] == pytest.approx(seed, rel=1e-15)  # the budget is input
+        assert oxygen_budget(row) == pytest.approx(budget, rel=1e-14)  # the budget is input
         with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
             fo2_start.check_conserving_call(
-                _config(dIW), row, initial=True, prev_uncertainty=u, O_budget=seed
+                _config(dIW), row, initial=True, prev_uncertainty=u, O_budget=budget
             )
         assert caplog.text == '', dIW
         errors.append(abs(row['fO2_shift_IW_derived'] - dIW))
@@ -119,28 +123,32 @@ def test_the_conserving_solve_gives_back_the_start_offset(validation_plot, caplo
 def test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere(dIW, validation_plot):
     """Seed at full melt and 1800 K, then solve the same O budget at melt fractions
     down to 0. Each solve closes O; at a melt fraction of 0 the atmospheric O equals
-    the budget, since nothing is dissolved. The fixed-offset mode at the same states
-    adds or removes O instead, so its atmospheric O at 0 differs from the budget.
+    the budget, since nothing is dissolved and the silicate has its O back. The fixed-offset
+    mode at the same states adds or removes O instead, so its atmospheric O at 0 differs.
     """
     phis = np.array([1.0, 0.8, 0.6, 0.4, 0.2, 0.1, 0.0])
     seed_row = _solve(_config(dIW), _earth_hf_row(O_kg_total=0.0))
     fo2_start.store_seed(seed_row)
-    seed = seed_row['O_kg_seed']
+    seed, budget = seed_row['O_kg_seed'], oxygen_budget(seed_row)
+    kept = {key: seed_row[key] for key in fo2_start.SEED_COLUMNS if key in seed_row}
     derived, atm_start, atm_fixed = [], [], []
     for phi in phis:
-        row = _earth_hf_row(O_kg_total=seed)
-        row.update(Phi_global=phi, O_kg_seed=seed)
+        row = _earth_hf_row(O_kg_total=seed) | kept | {'Phi_global': phi}
+        row['O_kg_from_silicate'] = seed_row['O_kg_from_silicate']
         _solve(_config(dIW), row)
-        assert row['O_kg_total'] == pytest.approx(seed, rel=1e-15)
-        assert abs(row['O_res']) <= fo2_start.closure_bound(_config(dIW), seed), phi
+        assert oxygen_budget(row) == pytest.approx(budget, rel=1e-14)
+        assert abs(row['O_res']) <= fo2_start.closure_bound(_config(dIW), row['O_kg_total']), (
+            phi
+        )
         derived.append(row['fO2_shift_IW_derived'])
-        atm_start.append(row['O_kg_atm'] / seed)
+        atm_start.append(row['O_kg_atm'] / budget)
         fixed = _earth_hf_row(O_kg_total=0.0)
         fixed['Phi_global'] = phi
-        atm_fixed.append(_solve(_config(dIW, 'user_constant'), fixed)['O_kg_atm'] / seed)
+        atm_fixed.append(_solve(_config(dIW, 'user_constant'), fixed)['O_kg_atm'] / budget)
     assert derived[0] == pytest.approx(dIW, abs=1e-3)
     # nothing dissolved: the atmosphere holds the budget up to the residual of the solve
-    assert abs(atm_start[-1] - 1.0) <= abs(row['O_res']) / seed + 1e-12
+    assert abs(atm_start[-1] - 1.0) <= abs(row['O_res']) / budget + 1e-12
+    assert row['O_kg_from_silicate'] == 0.0 < 0.3 * budget < seed - budget
     assert np.all(np.diff(atm_start) >= -1e-12)  # O leaves the melt as it freezes
     assert abs(atm_fixed[-1] - 1.0) > 1e-3  # the fixed offset does not keep the budget
 
