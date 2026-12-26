@@ -631,7 +631,7 @@ class TestCheckPythonPackage:
             patch('proteus.doctor._imported_package_dir', return_value=None),
         ):
             r = check_python_package('fwl-zalmoxis', spec)
-        pins = PROTEUS_ROOT / 'tools' / '_module_pins.py'
+        pins = shlex.quote(str(PROTEUS_ROOT.resolve() / 'tools' / '_module_pins.py'))
         assert r.status == FAIL
         assert r.auto_fixable is False
         assert r.fix_cmd == (

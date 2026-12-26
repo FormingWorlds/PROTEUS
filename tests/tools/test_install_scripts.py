@@ -5183,7 +5183,7 @@ def _obliqua_site(tmp_path: Path) -> dict:
         site['stubs'],
         'julia',
         '#!/bin/bash\n'
-        'echo "$@" >> "$STUB_JULIA_LOG"\n'
+        'printf "%s\\n" "$*" >> "$STUB_JULIA_LOG"\n'
         'if [ ! -f "Project.toml" ]; then\n'
         '    echo "ERROR: no Project.toml in $PWD" >&2\n'
         '    exit 1\n'
