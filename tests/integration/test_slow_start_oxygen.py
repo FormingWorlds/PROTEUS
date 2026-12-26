@@ -93,7 +93,7 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     the mantle of row 0 to a relative 1e-4, and the O of row 0 gives the start offset back at
     2173 K within the uncertainty of the solve (at least 1e-3 dex). The O of a seed on the mantle
     of the first pass, before the loop takes the gas mass out, lies far outside both limits, by the
-    amount that O2 gives when it takes up the whole excess (0.1 dex). The start loop converges, and
+    amount that O2 gives when it takes up the excess that the silicate leaves (0.1 dex). The start loop converges, and
     the planet of row 0 has the configured mass to 0.3 %."""
     from proteus.outgas.melt_oxygen import oxygen_budget
     from proteus.utils.constants import M_earth
@@ -144,8 +144,10 @@ def test_a_started_planet_holds_the_oxygen_of_its_start_offset(
     assert excess > 100.0 * O_PER_H_TOL, name
     shifted = _at_budget(config, row, first)[0]
     assert shifted - offset > 5.0 * limit, (name, shifted, limit)
-    # By hand: O2 takes the whole excess, from its share of the O at the start offset
-    by_hand = np.log10(1.0 + excess * O_exact / exact['O2_kg_total'])
+    # By hand: sulfide and nitride leave the oxidised melt and the silicate takes its O back.
+    # O2 takes the rest of the excess, from its share of the O at the start offset.
+    rest = excess * O_exact - exact['O_kg_from_silicate']
+    by_hand = np.log10(1.0 + rest / exact['O2_kg_total'])
     assert shifted - offset == pytest.approx(by_hand, abs=0.1), name
 
     points[name] = (back - offset, shifted - offset, by_hand, ratio, excess)
