@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.integrate import simpson
 
 from proteus.atmos_clim.flux_slope import flux_law
 
@@ -22,10 +21,9 @@ if TYPE_CHECKING:
 # its tangent at 2000 K by 0.5 % of the heat within a fall of 100 K, and by 5 % within 300 K.
 SURFACE_CHANGE_MAX = 100.0
 
-# Largest difference between the booked mean flux and the Simpson sum over the steps of the
-# solver, relative to the change of the flux in the step, with a floor in W m-2.
-STEP_HEAT_RTOL = 1.0e-3
-STEP_HEAT_ATOL = 1.0e-6
+# Largest difference between the booked mean flux and the sum over the steps of the solver,
+# relative to the largest flux in the step. Both take the trapezoid rule over the same nodes.
+STEP_HEAT_RTOL = 1.0e-6
 
 
 class StepHeatError(RuntimeError):
@@ -66,7 +64,7 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
 def check_step_heat(solver, F_int: float) -> None:
     """Compare the booked mean flux with the law, summed over the steps of the solver.
 
-    The sum takes the surface temperature of each accepted state and the Simpson rule. It does
+    The sum takes the law of the row at the surface temperature of each accepted state. It does
     not read the heat integral of the solver, from which ``F_int`` comes.
 
     Parameters
@@ -79,8 +77,7 @@ def check_step_heat(solver, F_int: float) -> None:
     Raises
     ------
     StepHeatError
-        If the 2 means differ by more than ``STEP_HEAT_RTOL`` of the change of the flux in the
-        step and by more than ``STEP_HEAT_ATOL``.
+        If the 2 means differ by more than ``STEP_HEAT_RTOL`` of the largest flux in the step.
     """
     from aragog.solver.energy_stream import surface_node_temperature
 
@@ -91,8 +88,8 @@ def check_step_heat(solver, F_int: float) -> None:
     flux = bc.outer_boundary_value + bc.surface_flux_slope * (
         T - bc.surface_flux_reference_temperature
     )
-    mean = simpson(flux, x=t) / (t[-1] - t[0])
-    limit = max(STEP_HEAT_RTOL * np.ptp(flux), STEP_HEAT_ATOL)
+    mean = np.trapezoid(flux, t) / (t[-1] - t[0])
+    limit = STEP_HEAT_RTOL * np.abs(flux).max()
     if not abs(F_int - mean) <= limit:
         raise StepHeatError(
             f'The booked heat loss of the step, {F_int:.8g} W m-2, is not the mean of the law '

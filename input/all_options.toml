@@ -455,6 +455,7 @@ config_version = "3.4"
     atol                      = 1.0e-10      # absolute ODE solver tolerance
     flux_guess                = -1           # initial F_atm guess [W/m2]; <0 = sigma*T_magma^4
     surface_bc_mode           = "flux"       # flux (F_atm from the atmosphere) | grey_body (native BC)
+    surface_flux_law          = "held"       # held (F_atm over the whole step) | follow (F_atm moves with T_magma inside the step; Aragog and AGNI only)
 
     # Constant-properties mode: bypass EOS tables, use analytical T(S) = T_ref * exp((S - S_ref) / Cp)
     const_properties          = false

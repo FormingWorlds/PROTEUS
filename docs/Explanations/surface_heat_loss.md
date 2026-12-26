@@ -77,7 +77,7 @@ The first step after a row with the held loss also takes the black body. A slope
 - **`F_atm_slope` and `F_atm_T_magma`** define $F(t)$ for the next step. Both are 0 with the held loss. A resumed run reads them from the helpfile.
 - **A row that [takes the fluxes of the last converged solve](coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance)** also takes its slope and reference temperature. The 3 numbers always belong together.
 
-PROTEUS checks the heat of each step that follows the surface. It sums $F(t)$ over the internal steps of the solver, with the temperatures that the solver reports. It compares this mean with `F_int`. The run stops with status 21 if they differ by more than 0.1 % of the change of the flux in the step, and by more than 10$^{-6}$ W m$^{-2}$.
+PROTEUS checks the heat of each step that follows the surface. It sums $F(t)$ over the internal steps of the solver, with the temperatures that the solver reports. It compares this mean with `F_int`. The run stops with status 21 if they differ by more than 10$^{-6}$ of the largest flux in the step.
 
 ## Which parts of the time step change?
 
