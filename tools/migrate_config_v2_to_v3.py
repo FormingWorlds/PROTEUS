@@ -302,11 +302,8 @@ _ORBIT_FIELDS = {
     'orbit.semimajoraxis_sat',
 }
 
-# Earth mass [kg]. 2.0 orbit.mass_sat and orbit.semimajoraxis_sat are in kg
-# and m; 3.0's orbit.satellite.mass_sat and .semimajoraxis_sat are in Earth
-# masses and Earth radii. Hard-coded to keep the value
-# transform independent of an importable proteus at call time; verified
-# against proteus.utils.constants.M_earth.
+# Earth mass [kg], equal to proteus.utils.constants.M_earth. The satellite mass and
+# orbit are in kg and m in 2.0, and in Earth masses and Earth radii in 3.4.
 _M_EARTH_KG = 5.972e24
 
 # Format version of the output.
