@@ -2648,7 +2648,7 @@ def _resumed_ps_tables(
     current_key : callable or None
         No-argument callable returning the key the current code would build
         (from :func:`_ps_cache_key`); it raises when that key cannot be built.
-        None skips the report.
+        None skips the check of the table options and the report.
     p_max : float, optional
         ``P_max`` of the current planet mass [Pa]; None keeps tables of any mass.
     faults : dict, optional
@@ -2660,6 +2660,11 @@ def _resumed_ps_tables(
     dict or None
         The same keys as :func:`generate_spider_tables`, or None when neither
         location holds a complete set for this planet mass.
+
+    Raises
+    ------
+    RuntimeError
+        When ``current_key`` is given and the set found holds another table option than the run.
     """
 
     faults = {} if faults is None else faults
@@ -2680,9 +2685,11 @@ def _resumed_ps_tables(
             )
             faults[eos_dir] = ''
             continue
-        if current_key is not None and eos_dir not in _PS_RESUME_REPORTED:
-            _PS_RESUME_REPORTED.add(eos_dir)
-            _report_kept_ps_tables(eos_dir, stored, current_key)
+        if current_key is not None:
+            check_tables(eos_dir)
+            if eos_dir not in _PS_RESUME_REPORTED:
+                _PS_RESUME_REPORTED.add(eos_dir)
+                _report_kept_ps_tables(eos_dir, stored, current_key)
         return {
             'eos_dir': eos_dir,
             'solidus_path': os.path.join(eos_dir, 'solidus_P-S.dat'),
@@ -3115,7 +3122,6 @@ def generate_spider_tables(config: Config, outdir: str):
             faults,
         )
         if resumed is not None:
-            check_tables(resumed['eos_dir'])
             return resumed
 
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:

@@ -105,14 +105,14 @@ def generator_keywords() -> dict[str, str]:
     """Arguments of the Zalmoxis table generators for the liquidus of this process; none for
     ``'flat'``, which every Zalmoxis writes.
 
-    RuntimeError when the installed Zalmoxis has no other liquidus.
+    RuntimeError when the installed Zalmoxis does not write the liquidus.
     """
     from zalmoxis import eos_export
 
     curve = selected_value(LIQUIDUS_CURVE)
     if curve == LIQUIDUS_CURVE.first:
         return {}
-    if not hasattr(eos_export, 'LIQUIDUS_CURVES'):
+    if curve not in getattr(eos_export, 'LIQUIDUS_CURVES', ()):
         raise RuntimeError(
             f'interior_struct.zalmoxis.liquidus_curve = {curve!r} needs a Zalmoxis with '
             'zalmoxis.eos_export.LIQUIDUS_CURVES; update fwl-zalmoxis'
