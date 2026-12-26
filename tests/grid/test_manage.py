@@ -2899,8 +2899,8 @@ def test_write_config_files_checks_condensation_after_all_keys_are_set(
     fake_proteus_dir, tmp_path, monkeypatch, first, condense
 ):
     """A case without molecular diffusion passes with condensation off and is refused with it on,
-    for either order of its two keys. Each base differs from its case in both keys, so the
-    order in which they are set decides whether a refused combination exists part-way."""
+    for either order of its two keys. In the valid case, setting moldiff_on first gives a
+    refused combination part-way; in the refused case, the error names both keys."""
     monkeypatch.setitem(sys.modules, 'vulcan', object())  # the package can be absent
     cfg = tmp_path / 'base_chem.toml'
     cfg.write_text(

@@ -3,8 +3,9 @@
 Covers `proteus.config._atmos_chem`: each VULCAN solver option, the
 scheduling keys `mode` and `times` (including its table of helpfile keys), and the
 initial composition `ini_mix` and the upper boundary `escape_bc`
-accept a valid value and refuse an invalid one at construction. Condensation, with or
-without settling, needs molecular diffusion in the complete config.
+accept a valid value and refuse an invalid one at construction. Also covers the rule of
+`proteus.config._config` that condensation, with or without settling, needs molecular
+diffusion.
 """
 
 from __future__ import annotations
@@ -304,7 +305,7 @@ def test_a_config_file_with_condensation_needs_molecular_diffusion(
 
 
 def test_only_booleans_without_a_refused_combination_build_a_vulcan_config(monkeypatch):
-    """Over TOML values of any type for the 3 settings, the config builds exactly when all are
+    """Over booleans, numbers and text for the 3 settings, the config builds exactly when all are
     booleans and condensation has molecular diffusion; it then holds them as written."""
     hypothesis = pytest.importorskip('hypothesis')
     monkeypatch.setitem(sys.modules, 'vulcan', object())  # the package can be absent
