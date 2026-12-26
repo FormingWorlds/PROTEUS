@@ -126,7 +126,7 @@ The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a 
 
 ### Translate a configuration file
 
-Use this command for versions 3.0 through 3.3.
+Use this command for versions 3.0 through 3.3, and for a 3.4 file with a key that PROTEUS no longer reads.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
@@ -138,7 +138,7 @@ For example, a 3.1 file can receive both spectral settings, `planet.fO2_source =
 A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.
 
-The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
+The tool updates `config_version` and removes the keys that PROTEUS no longer reads: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
 
 !!! warning "Transparent pressure limit in version 3.4"

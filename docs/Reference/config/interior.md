@@ -216,11 +216,15 @@ under its output `data/` directory. Set the `PROTEUS_PS_CACHE_DIR`
 environment variable to an absolute path to instead share one derived copy
 across runs: tables are stored in a subdirectory keyed by pressure ceiling,
 resolution, mushy zone factor, table layout, the resolved mantle-EOS identity,
-and the Zalmoxis table generator, so a run reuses the cache only when every one
-of those matches and different equations of state never collide. The generator
-identity is the Zalmoxis version plus a digest of two source files,
-`zalmoxis/eos_export.py` and `zalmoxis/melting_curves.py`; a new version or an
-edit to either file starts a new subdirectory. The digest does not cover other
+the bridgmanite entropy (`brg_entropy`), the melt (`melt_heat`, named only when it is not
+`"paleos"`), the exact liquidus where it is chosen (`liquidus_curve`) and the Zalmoxis
+table generator, so a
+run reuses the cache only when every one of those matches, and tables of
+different equations of state, entropies, melts or liquidus forms never share a folder. The generator
+identity is the Zalmoxis version plus a digest of four source files,
+`zalmoxis/eos_export.py`, `zalmoxis/melting_curves.py`,
+`zalmoxis/eos/paleos_overlay.py` and `zalmoxis/eos/melt_overlay.py`; a new version or an
+edit to one of these files starts a new subdirectory. The digest does not cover other
 Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
 the EOS data files, which enter the key only through their resolved paths. A
 resumed run (`proteus start -r`) keeps the energetics P-S tables it already
@@ -232,9 +236,12 @@ The first time a process reads them, it logs one warning that names the
 difference, or the reason the current key is not checked (for example a
 PALEOS-API mantle EOS, which is not resolved on resume, or a mantle EOS that is
 no longer PALEOS). The structure solve uses the current melting curves. A
-resumed run with no kept tables (no completion marker with both phase-boundary
-files) logs a warning and continues on the tables of the current key, which it
-builds if they are absent. Sharing tables is the mitigation for the
+resumed run keeps only a complete set: a readable `.cache_info.txt`, both phase
+boundaries, the 10 property tables and both validity masks. Without one it logs
+a warning with the reason and continues on the tables of the current key, which
+it builds if they are absent (see [Entropy tables on resume](../../How-to/usage_running.md#entropy-tables-on-resume)).
+On a file system without file locks, let 1 job build the shared tables before
+other jobs with the same key start. Sharing tables is the mitigation for the
 per-run disk duplication that a grid or batch of same-EOS runs would
 otherwise incur, since all such runs then read one shared copy. The cache
 directory is not size-limited or auto-pruned; it grows with the number of

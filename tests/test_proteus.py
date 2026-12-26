@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import warnings
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
@@ -8065,15 +8066,18 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
 
 
 def _resumed_run_with_melting_curves(tmp_path, stored, energetics):
-    """A resumed run whose folder holds static entropy tables, without a key. Their curves have
-    the range of the set ``stored``, valid to 397 GPa, or no range for None."""
+    """A resumed run whose folder holds static entropy tables, without a key or validity masks.
+    Their curves have the range of the set ``stored``, valid to 397 GPa, or no range for None."""
+    from proteus.interior_energetics.common import EOS_MASK_FILES
+
     p = _make_resume_main_loop_proteus(tmp_path, interior_module=energetics)
     p.config.interior_struct.melting_dir = 'my_set'
     p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
     p.config.interior_energetics.const_properties = False
     eos_dir = tmp_path / 'data' / 'spider_eos'
     _write_ps_tables(eos_dir)
-    (eos_dir / '.cache_info.txt').unlink()
+    for name in ('.cache_info.txt', *EOS_MASK_FILES):
+        (eos_dir / name).unlink()
     if stored:
         limits = '{"set": "%s", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
         (eos_dir / 'melting_curve_limits.json').write_text(limits % stored)
@@ -8100,8 +8104,9 @@ def test_resume_names_melting_curves_without_matching_limits(
     reads, or those of another set; a PALEOS mantle reads no melting_dir and gives no warning."""
     p = _resumed_run_with_melting_curves(tmp_path, stored, 'spider')
     p.config.interior_struct.zalmoxis.mantle_eos = mantle
-    if mantle.startswith('PALEOS'):  # tables that PROTEUS built have a key
-        (tmp_path / 'data' / 'spider_eos' / '.cache_info.txt').write_text('key')
+    if mantle.startswith('PALEOS'):  # tables that PROTEUS built have a key and masks
+        shutil.rmtree(tmp_path / 'data' / 'spider_eos')
+        _write_ps_tables(tmp_path / 'data' / 'spider_eos')
     with caplog.at_level('WARNING'):
         _run_resumed_loop_until_stop(
             p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall
