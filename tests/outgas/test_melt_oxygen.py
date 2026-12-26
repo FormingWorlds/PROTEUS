@@ -483,3 +483,33 @@ def test_the_o_closure_takes_the_scale_that_the_solver_balances():
     ):
         with pytest.raises(RuntimeError, match='closure failed for O'):
             check(miss, **extra)
+
+
+@pytest.mark.parametrize(
+    'melt, O_kg, stops',
+    [
+        (0.0, 0.5 * GIVEN, True),
+        (0.0, 2.0 * GIVEN, False),
+        (0.7, 1.0e20, True),
+        (0.7, 0.5 * GIVEN, False),
+    ],
+    ids=['no-melt-no-o', 'no-melt-with-o', 'melt-below-its-limit', 'melt'],
+)
+def test_a_budget_that_no_state_holds_stops_with_its_cause(solver, tmp_path, melt, O_kg, stops):
+    """S and N without melt need their O back; a budget below the reach of the melt has no state.
+
+    The lowest budget is 0 kg without melt, and the O of all S and N of the planet with melt.
+    """
+    # the third case has less S and N than the O that its melt gave up
+    few = {'S_kg_total': 1.0e19, 'N_kg_total': 1.0e19} if O_kg == 1.0e20 else {}
+    row = _row(O_kg, O_kg_from_silicate=GIVEN, Phi_global=melt, **few)
+    config = _config()
+    if not stops:
+        wrapper_calliope.calc_surface_pressures({'output': str(tmp_path)}, config, row)
+        assert solver.targets[0]['O'] == pytest.approx(O_kg - GIVEN, rel=1e-14)
+        assert row['O_kg_total'] == pytest.approx(O_kg, rel=1e-14)
+        return
+    cause = 'no melt' if melt == 0.0 else 'all S and N'
+    with pytest.raises(RuntimeError, match=f'{cause}.*melt_oxygen'):
+        wrapper_calliope.calc_surface_pressures({'output': str(tmp_path)}, config, row)
+    assert not solver.targets  # the solver was not asked
