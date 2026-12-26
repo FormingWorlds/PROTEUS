@@ -237,7 +237,11 @@ def test_sample_from_grid_warns_of_cases_outside_the_ranges(monkeypatch, tmp_pat
     monkeypatch.setattr(
         init_mod, 'get_proteus_directories', lambda _output: {'output': str(tmp_path)}
     )
-    for bounds, message in (([1.0, 5.0], '2 of 5 grid cases lie outside'), ([0.5, 9.0], None)):
+    for bounds, message in (
+        ([1.0, 5.0], '2 of 5 grid cases lie outside'),
+        ([1.0, 9.0], '1 of 5 grid cases lie outside'),
+        ([0.5, 9.0], None),
+    ):
         caplog.clear()
         with caplog.at_level('WARNING'):
             n = init_mod.sample_from_grid(
