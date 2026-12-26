@@ -166,7 +166,7 @@ The dispatcher places its XUV wind base near a nanobar for hydrogen, so the defa
 
 Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagrange point (Roche-lobe overflow) follow from the gas alone, so without a limit they can ask for more power than there is. `escape.zephyrus.bolometric_limit` (on by default) holds both rates at the power that the star and the interior give. The core-powered wind that `residual_mode = "luminosity_capped"` admits after boil-off is held too. No other escape rate changes.
 
-**At the limit, a loss that took 1 to 2 years takes decades.** For example, the first loss step of a planet of 0.77 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 5.4 × 10$^{12}$ kg s$^{-1}$ with it. At these rates the 1.2 × 10$^{22}$ kg of gas that this planet loses is gone after 1.5 and 70 years.
+**At the limit, a loss that took 1 to 2 years takes decades.** For example, a loss step of a planet of 0.77 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 5.4 × 10$^{12}$ kg s$^{-1}$ with it. At these rates 1.2 × 10$^{22}$ kg of gas are gone after 1.5 and 70 years.
 
 #### How does the energy limit work?
 

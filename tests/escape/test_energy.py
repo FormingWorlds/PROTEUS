@@ -64,7 +64,7 @@ def _stored_column(name):
 
 
 def _dispatch(name, cp='stored', settings=None, current=True, stand_in=False, **row):
-    """Run the dispatcher on a stored first loss step and return its helpfile row.
+    """Run the dispatcher on a stored loss step and return its helpfile row.
 
     The row starts without the stored rate and branch, so both come from this call.
     ``cp`` [J kg-1 K-1] replaces the heat capacity of each level, None leaves it out,
@@ -165,7 +165,7 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
     """The boil-off rate is the Parker wind, or the rate that the first law allows.
 
     Physical scenario: 6 isothermal columns of H2 or He whose 20 mbar level is at
-    0.3, 0.5 and 0.8 Bondi radii, and the first loss step of a 0.77 Earth-mass planet
+    0.3, 0.5 and 0.8 Bondi radii, and a loss step of a 0.77 Earth-mass planet
     with its 20 mbar level above the Bondi radius. References: without the limit
     4 pi G M Mach / (kappa c_s) of Owen & Wu (2016) to 1e-8, with the Mach number
     from a root of the Parker equation; with the limit the smaller of that rate and
@@ -318,7 +318,7 @@ def test_constant_heat_capacity_gives_the_closed_form(T_surf, limit):
     ],
 )
 def test_stored_loss_steps_are_held_at_the_power_at_hand(name, branch, held, ratio, interior):
-    """The first loss step of 2 coupled runs, one for each branch under the energy limit.
+    """A loss step of 2 planets with rounded values, one for each branch under the energy limit.
 
     ``boil_off`` is a 0.77 Earth-mass planet that boils off, ``roche_lobe_loss`` a 10 Earth-mass
     planet that loses its gas through the inner Lagrange point. Without the limit the
