@@ -151,45 +151,48 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     assert seen[2:] == checked
 
 
-def cooled(patch, x=3.0, drop=80.0, slope=25.0):
-    """A solved step of a layer that goes over ``x`` response times from 2000 K to its balance
-    ``drop`` [K] below, under a law of ``slope`` [W/m2/K], and the exact mean flux of the step."""
-    t = np.linspace(0.0, x, 201)
-    T = 2000.0 - drop * (1.0 - np.exp(-t))
-    solver = solver_stand_in(slope * drop)
-    bc = solver.parameters.boundary_conditions
-    bc.surface_flux_slope, bc.surface_flux_reference_temperature = slope, 2000.0
+def solved_step(patch, t, T, slope):
+    """A solver after a step whose surface had the temperatures ``T`` [K] at the times ``t`` [yr],
+    under a flux of 2000 W/m2 at 2000 K with ``slope`` [W/m2/K]. Returns it with that flux."""
+    solver = solver_stand_in(2000.0)
+    start_flux_law(solver, row(F_atm_slope=slope, F_atm_T_magma=2000.0), config())
     solver._n_stag = 2
-    # the state holds 2 cells, the upper one at the surface, and an energy
     solver.solution = SimpleNamespace(energy_trace=(t, np.array([T + 9.0, T, 0.0 * T])))
     solver.state = SimpleNamespace(basic_entropy=lambda cells: cells)
     patch.setattr('aragog.solver.energy_stream.surface_node_temperature', lambda s, S: S)
-    return solver, slope * drop * (1.0 - np.exp(-x)) / x
+    return solver, 2000.0 + slope * (T - 2000.0)
 
 
 @pytest.mark.physics_invariant
 def test_the_booked_heat_is_the_mean_of_the_law(monkeypatch):
-    """The mean 633 W/m2 of the step passes. The flux at its start (2000), at its end (100), a
-    value 1 % off and a value that is no number do not."""
-    solver, mean = cooled(monkeypatch)
-    assert mean == pytest.approx(633.4, abs=0.1)
-    assert check_step_heat(solver, mean) is None
-    for wrong in (2000.0, 2000.0 * np.exp(-3.0), 1.01 * mean, 0.99 * mean, float('nan')):
+    """A surface that falls by 80 K at a constant rate loses 2000 W/m2 at the start, 400 at the
+    end and 1200 in the mean. The flux at the start, at the end, a mean that is 0.001 % off and a
+    value that is no number stop the run."""
+    t = np.array([0.0, 1e-3, 0.5, 7.0, 40.0])
+    solver, flux = solved_step(monkeypatch, t, 2000.0 - 2.0 * t, 20.0)
+    assert flux[0] == 2000.0 and flux[-1] == pytest.approx(400.0, rel=1e-12)
+    assert check_step_heat(solver, 1200.0) is None
+    for wrong in (2000.0, 400.0, 1200.0 * 1.00001, 1200.0 * 0.99999, float('nan')):
         with pytest.raises(StepHeatError, match='not the mean of the law'):
             check_step_heat(solver, wrong)
 
 
 @pytest.mark.physics_invariant
 @settings(max_examples=100, deadline=None)
-@given(x=st.floats(1e-3, 5.0), drop=st.floats(-90.0, 90.0), slope=st.floats(0.0, 700.0))
-def test_every_step_of_a_layer_passes_with_its_own_mean(x, drop, slope):
-    """Cooling, heating, a surface at rest and a slope of 0 all pass with the exact mean. A mean
-    that is off by 1 % of the change of the flux in the step does not."""
+@given(
+    steps=st.lists(st.floats(1e-6, 1e4), min_size=1, max_size=20),
+    falls=st.lists(st.floats(-90.0, 90.0), min_size=21, max_size=21),
+    slope=st.floats(0.0, 700.0),
+)
+def test_a_step_with_few_uneven_nodes_passes_with_its_own_mean(steps, falls, slope):
+    """Aragog books the trapezoid sum over the nodes of its solver, however uneven they are. This
+    sum passes also where the surface cools and warms again, and with a slope of 0. A mean that is
+    off by 1e-5 of the largest flux does not."""
+    t = np.r_[0.0, np.cumsum(steps)]
     with pytest.MonkeyPatch.context() as patch:
-        solver, mean = cooled(patch, x, drop, slope)
+        solver, flux = solved_step(patch, t, 2000.0 - np.array(falls[: t.size]), slope)
+        mean = sum(0.5 * (flux[1:] + flux[:-1]) * np.diff(t)) / t[-1]
         check_step_heat(solver, mean)
-        error = 0.01 * abs(slope * drop) * -np.expm1(-x) + 1e-5
-        with pytest.raises(StepHeatError, match='not the mean of the law'):
-            check_step_heat(solver, mean - error)
-        with pytest.raises(StepHeatError, match='not the mean of the law'):
-            check_step_heat(solver, mean + error)
+        for error in (-1e-5, 1e-5):
+            with pytest.raises(StepHeatError, match='not the mean of the law'):
+                check_step_heat(solver, mean + error * np.abs(flux).max())

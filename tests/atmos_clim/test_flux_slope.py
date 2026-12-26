@@ -235,9 +235,10 @@ def test_a_column_without_a_slope_keeps_that_of_the_row_before(
     atmos = column(share, monkeypatch, transparent=transparent)
     assert solved_flux_slope(atmos, config(), row(before, 2000.0), output) == before
     assert 'the row before' in caplog.text
+    caplog.clear()
     first = solved_flux_slope(atmos, config(), row(), output)
     assert first == black_body_slope({**row(), **output}, config()) > 20.0
-    assert 'a black body' in caplog.text
+    assert 'a black body' in caplog.text and 'the row before' not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -253,6 +254,7 @@ def test_a_share_far_outside_its_range_is_named(monkeypatch, caplog, share, said
     assert (f'{share:.4g}' in caplog.text) is said
 
 
+@pytest.mark.physics_invariant
 def test_the_first_heat_loss_moves_along_the_slope():
     """The next step starts at F_atm where T_magma is the reference, and 368 W/m2 above it at
     20 K more with 18.4 W/m2/K. Without the law it starts at F_atm."""
