@@ -695,7 +695,8 @@ def run_vulcan(
     vcfg.rtol = config.atmos_chem.vulcan.rtol  # relative tolerance for adjusting the stepsize
     vcfg.post_conden_rtol = config.atmos_chem.vulcan.post_conden_rtol
     vcfg.rtol_min, vcfg.rtol_max = VULCAN_RTOL_RANGE
-    vcfg.use_adapt_rtol = True
+    # VULCAN's own rule raises rtol by 25 % each 1000 steps: 0.1 becomes 0.3 in 5000 steps
+    vcfg.use_adapt_rtol = False
     vcfg.pos_cut = 0
     vcfg.nega_cut = -1.0
     vcfg.loss_eps = 1e-6  # largest change of the atoms of an element per step

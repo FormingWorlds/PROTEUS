@@ -63,8 +63,8 @@ def test_vulcan_step_tolerance_defaults_to_one_tenth(example):
 
 @pytest.mark.unit
 def test_vulcan_step_tolerance_stays_in_the_range_of_vulcan():
-    """A config that sets the step tolerance keeps it from 0.02 to 2.5, the range in which
-    VULCAN adapts it. Every other value, NaN and infinity included, is refused."""
+    """A config that sets the step tolerance keeps it from 0.02 to 2.5, the limits
+    that VULCAN has for it. Every other value, NaN and infinity included, is refused."""
     hypothesis = pytest.importorskip('hypothesis')
     floats = hypothesis.strategies.floats
     raw = read_config(INPUT / 'dummy.toml')

@@ -512,7 +512,7 @@ def test_migration_names_the_step_tolerance_of_vulcan(
     lines = [line for line in printed.splitlines() if 'atmos_chem.vulcan.rtol' in line]
     assert len(lines) == int(told or refused is not None)
     if told:
-        assert 'atmos_chem.vulcan.rtol = 0.1 instead of 0.9' in lines[0]
+        assert 'atmos_chem.vulcan.rtol = 0.1 instead of 0.9 and keeps it' in lines[0]
     new = src.with_suffix('.v3_4.toml')
     assert new.read_text().count('rtol') == body.count('rtol')
     with pytest.raises(ValueError) if refused else nullcontext():
