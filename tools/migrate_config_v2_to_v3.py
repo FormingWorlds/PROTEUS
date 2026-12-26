@@ -969,11 +969,18 @@ def _check_grid_base(grid, axes):
             base = _flatten(tomllib.load(stream))
     except (OSError, ValueError) as exc:
         raise ValueError(f'Cannot check {axes[0]} against {ref}: {exc}') from exc
-    if (
-        str(base.get('version')) != '2.0'
-        or base.get('delivery.initial', 'elements') != 'elements'
-    ):
-        raise ValueError(f'{axes[0]} requires a 2.0 base with element delivery')
+    if str(base.get('version')) != '2.0':
+        version = base.get('version', base.get('config_version', 'unknown'))
+        raise ValueError(
+            f'{axes[0]} reads {path.resolve()} (version {version}). '
+            'Point ref_config at the original 2.0 file.'
+        )
+    initial = base.get('delivery.initial', 'elements')
+    if initial != 'elements':
+        raise ValueError(
+            f'{axes[0]} requires a 2.0 base with element delivery. '
+            f'ref_config points to {path.resolve()} with delivery.initial = {initial!r}.'
+        )
     for switch in (
         'delivery.initial',
         'planet.volatile_mode',
@@ -985,9 +992,19 @@ def _check_grid_base(grid, axes):
         element = key.rsplit('.', 1)[1][0]
         if element != 'H' and base.get('delivery.elements.use_metallicity'):
             raise ValueError(f'{key} conflicts with use_metallicity in {ref}')
-        for other in _ELEMENT_FIELDS - {key}:
-            if other.startswith(f'delivery.elements.{element}') and base.get(other):
-                raise ValueError(f'{key} conflicts with {other} in {ref}')
+        conflicts = sorted(
+            other
+            for other in _ELEMENT_FIELDS - {key}
+            if other.startswith(f'delivery.elements.{element}') and base.get(other)
+        )
+        if conflicts:
+            message = f'{key} conflicts with {", ".join(conflicts)} in {path.resolve()}.'
+            if key == 'delivery.elements.CH_ratio' and 'delivery.elements.C_kg' in conflicts:
+                message += (
+                    ' In 2.0, C_kg has no effect if every CH_ratio is above 1e-10. '
+                    'Only in that case can you omit C_kg from a copy of the base.'
+                )
+            raise ValueError(message)
 
 
 def translate_grid(grid_toml: dict):
@@ -997,7 +1014,7 @@ def translate_grid(grid_toml: dict):
     owners = {}
     axes = []
 
-    def add(target, value):
+    def add(key, target, value):
         """Keep exactly one source for each output field."""
         if target in owners:
             raise ValueError(f'{owners[target]} and {key} both set {target}')
@@ -1014,15 +1031,17 @@ def translate_grid(grid_toml: dict):
             axes.append(key)
             name = key.rsplit('.', 1)[1]
             prefix = f'planet.elements.{name[0]}'
-            mode = f'{name[0]}/H' if name.endswith('_ratio') else name.split('_')[1]
+            unit = name.split('_')[1]
+            mode = f'{name[0]}/H' if unit == 'ratio' else unit
             new_key = f'{prefix}_budget'
-            add(f'{prefix}_mode', {'method': 'direct', 'values': [mode]})
+            add(key, f'{prefix}_mode', {'method': 'direct', 'values': [mode]})
             report.warnings.append(f'{new_key} uses {prefix}_mode = "{mode}".')
-        add(new_key, val)
+        add(key, new_key, val)
         if new_key != key:
             report.renamed.append((key, new_key))
     if axes:
         _check_grid_base(grid_toml, axes)
+    if grid_toml.get('ref_config'):
         report.warnings.append('Migrate the base separately and point ref_config to that file.')
     return out, report
 
