@@ -36,6 +36,7 @@ import pandas as pd
 import pytest
 
 from proteus.proteus import _STRUCT_REF_KEYS
+from proteus.utils.coupler import get_proteus_directories
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -4423,6 +4424,45 @@ def test_start_cleans_only_a_fresh_output(tmp_path, resume, offline):
     assert (p.config.params.resume, p.config.params.offline) == (resume, offline)
     assert [file.parent.is_dir() for file in old] == [True] * 5
     assert [file.exists() for file in old] == [resume] * 5
+
+
+@pytest.mark.parametrize(
+    ('path', 'refused'),
+    [
+        ('.', True),
+        ('no_such_folder/..', True),
+        ('..', True),
+        ('link', True),
+        ('new_run', False),
+        ('old_run/../new_run', False),
+        ('../elsewhere', False),
+    ],
+)
+def test_start_refuses_an_output_path_that_holds_every_run(
+    tmp_path, monkeypatch, path, refused
+):
+    """A path that is the output folder, above it, or a link to it is refused before anything
+    is removed; a folder inside or outside it starts. Another run stays in each case."""
+    root = tmp_path / 'runs' / 'output'
+    keep = root / 'old_run' / 'runtime_helpfile.csv'
+    keep.parent.mkdir(parents=True)
+    keep.write_text('kept')
+    (root / 'link').symlink_to(root, target_is_directory=True)
+    monkeypatch.setenv('PROTEUS_OUTPUT_PATH', str(root))
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    _set_explicit_oxygen_request(p, tmp_path)
+    dirs = get_proteus_directories(path)
+    p.directories.update(
+        {k: os.path.abspath(v) + '/' for k, v in dirs.items() if k.startswith('output')}
+    )
+    with (
+        patch('proteus.utils.coupler.print_system_configuration', side_effect=_StopHere),
+        pytest.raises(Exception) as exc,
+    ):
+        p.start(resume=False, offline=True)
+    assert keep.is_file() and keep.read_text() == 'kept'
+    assert exc.type is (ValueError if refused else _StopHere), repr(exc.value)
+    assert not refused or 'holds the output of every run' in str(exc.value)
 
 
 @pytest.mark.parametrize(

@@ -17,6 +17,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import toml
@@ -44,6 +45,13 @@ from proteus.utils.coupler import get_proteus_directories  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 BASE_CONFIG = str(Path(__file__).parent / 'base.toml')
+
+
+@pytest.fixture(autouse=True)
+def _output_root_in_tmp_path(monkeypatch, tmp_path):
+    """Make tmp_path the PROTEUS output folder, so a study in it is inside the output folder."""
+    monkeypatch.setenv('PROTEUS_OUTPUT_PATH', str(tmp_path))
+
 
 # Pytest can hang on process completion when using multiprocessing by default.
 mp.set_start_method('spawn', force=True)
@@ -1146,7 +1154,7 @@ def _files(root):
 
 
 def _grid_study(monkeypatch, tmp_path, **config):
-    """A study over real output folders that hold a grid of 2 cases and a finished study.
+    """A study over real output folders: a grid of 2 cases, and a finished study with another.
 
     Returns the config and the output root.
     """
@@ -1156,7 +1164,7 @@ def _grid_study(monkeypatch, tmp_path, **config):
     monkeypatch.setenv('PROTEUS_OUTPUT_PATH', str(root))
     for i in range(2):
         _add_case(root / 'grid' / f'case_{i:06d}')
-    (root / 'study').mkdir()
+        _add_case(root / 'study' / 'grid' / f'case_{i:06d}')
     (root / 'study' / 'data.csv').write_text('x_0,y\n0.5,1.0\n', encoding='utf-8')
     return config, root
 
@@ -1166,7 +1174,7 @@ def _grid_study(monkeypatch, tmp_path, **config):
     [
         ('grid', 'grid', {}),
         ('./study/../grid/', 'grid', {}),
-        ('.', 'grid', {}),
+        ('study', 'study/grid', {}),
         ('no_such_folder/../grid', 'grid', {}),
         ('grid/case_000001', 'grid', {}),
         ('grid/case_000001/fit', 'grid', {}),
@@ -1204,6 +1212,25 @@ def test_run_inference_refuses_a_study_that_would_delete_its_grid(
     assert exc.type is ValueError and re.search(
         'init_grid.*overlaps the grid case', str(exc.value)
     )
+
+
+@pytest.mark.parametrize(
+    'study', ['', '.', './', 'no_such_folder/..', '..', '../elsewhere', 'link/fit']
+)
+def test_run_inference_refuses_an_output_folder_outside_the_output_root(
+    monkeypatch, tmp_path, study
+):
+    """A study in the PROTEUS output folder itself, above it, or outside it (also through a
+    link) is refused, and every other run is still there afterwards."""
+    config, root = _grid_study(monkeypatch, tmp_path, output=study, init_grid='none')
+    (tmp_path / 'elsewhere' / 'fit').mkdir(parents=True)
+    (tmp_path / 'elsewhere' / 'fit' / 'keep').write_text('kept', encoding='utf-8')
+    (root / 'link').symlink_to(tmp_path / 'elsewhere', target_is_directory=True)
+    before = _files(tmp_path)
+    with pytest.raises(Exception) as exc:
+        inference_mod.run_inference(config)
+    assert _files(tmp_path) == before
+    assert exc.type is ValueError and 'must name a folder inside' in str(exc.value)
 
 
 @pytest.mark.parametrize('grid', ['gird', 'study', 'empty', '', True, 1.5, float('nan')])
@@ -1261,11 +1288,11 @@ def test_run_inference_refuses_a_reference_config_in_its_own_output(monkeypatch,
 _SEGMENTS = st.lists(st.sampled_from(['a', 'b', 'case_0', 'case_1', '..', '.']), max_size=4)
 
 
-@settings(deadline=None, max_examples=150)
+@settings(deadline=None, max_examples=200)
 @given(study=_SEGMENTS, grid=_SEGMENTS)
-def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_the_grid(study, grid):
+def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_other_data(study, grid):
     """For any pair of nested folder names, the check refuses a study if and only if emptying
-    its folder removes a case, or the folder lies in a case."""
+    its folder removes a case, or the folder lies in a case or not inside the output folder."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve() / 'p' / 'q' / 'r' / 's' / 'output'
         root.mkdir(parents=True)
@@ -1275,13 +1302,15 @@ def test_validate_study_inputs_refuses_exactly_the_studies_that_harm_the_grid(st
         for case in cases:
             _add_case(case)
         config = {'ref_config': BASE_CONFIG, 'init_grid': str(folder)}
-        try:
-            inference_mod.validate_study_inputs(config, str(root.joinpath(*study)))
-            refused = False
-        except ValueError:
-            refused = True
+        with patch.dict(os.environ, {'PROTEUS_OUTPUT_PATH': str(root)}):
+            try:
+                inference_mod.validate_study_inputs(config, str(root.joinpath(*study)))
+                refused = False
+            except ValueError:
+                refused = True
         assert all(h.is_file() for h in helpfiles)  # the check itself removes nothing
         in_case = any(out.is_relative_to(c) for c in cases)
+        inside = root in out.parents
         shutil.rmtree(out, ignore_errors=True)
         lost = not all(h.is_file() for h in helpfiles)
-        assert refused == (lost or in_case)
+        assert refused == (lost or in_case or not inside)
