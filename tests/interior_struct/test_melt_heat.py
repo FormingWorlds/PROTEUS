@@ -391,8 +391,8 @@ def start_on(tmp_path, monkeypatch):
         if melt is None:
             (tmp_path / '.cache_info.txt').unlink()
         config = tables._config(wanted)
-        config.planet.ini_dsdr = -deep / 3.0e6
         row = {'P_cmb': 1.0e9, 'R_int': 6.0e6, 'R_core': 3.0e6}
+        config.planet.ini_dsdr = -deep / (row['R_int'] - row['R_core'])
         return solve_superliquidus_entropy_from_tables(config, row, str(tmp_path))
 
     return _start
@@ -405,32 +405,40 @@ def _superheat(S):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'last, tables_of, end',
+    'last, extra, end',
     [
         (_below(2400.0), {}, 2400.0),
         (_below(2400.0), {'S_max': 1700.0}, 1700.0),
         (_below(2400.0), {'deep': 300.0}, 2110.0),
+        (_below(2400.0), {'deep': 5.0}, 2400.0),
         (_below(2400.0, notch=2000.0), {}, 2000.0),
+        (_below(2400.0, notch=2000.0), {'deep': 300.0}, 2000.0),
     ],
-    ids=['surface', 'table', 'deepest_node', 'notch'],
+    ids=['surface', 'table', 'deepest_node', 'surface_with_ini_dsdr', 'notch', 'both'],
 )
 def test_a_superheat_above_the_entropy_table_stops_the_start(
-    tmp_path, start_on, last, tables_of, end
+    tmp_path, start_on, last, extra, end
 ):
     """The start must be a state of the melt at each depth: above the last valid entropy the
     tables hold filled cells of one temperature. The error names the superheat of the last valid
     start. Tables of the PALEOS melt, and static tables, which have no key, take the largest
     entropy of the table as before."""
     possible = _superheat(end)
-    found = start_on(possible - 1.0, last, **tables_of)
+    found = start_on(possible - 1.0, last, **extra)
     assert found['S_target'] == pytest.approx(end - 1.0 / tables.A, abs=1e-3)
     with pytest.raises(InitialConditionError) as error:
-        start_on(possible + 200.0, last, **tables_of)
-    for part in (f'{possible + 200:.0f} K', f'{possible:.0f} K', str(tmp_path), 'melt_heat'):
+        start_on(possible + 200.0, last, **extra)
+    T_surf = tables.A * end + tables.T0 + tables.B * 1e-4
+    for part in (
+        f'superheat of {possible + 200:.0f} K is not possible at P_cmb=1 GPa',
+        f'the largest one is {possible:.0f} K',
+        f'{tmp_path} holds no start above a surface temperature of {T_surf:.0f} K',
+        'melt_heat',
+    ):
         assert part in str(error.value)
-    above = 0.0 if 'S_max' in tables_of else 200.0
+    above = 0.0 if 'S_max' in extra else 200.0
     for melt in ('paleos', None):
-        found = start_on(possible + 200.0, last, melt=melt, **tables_of)
+        found = start_on(possible + 200.0, last, melt=melt, **extra)
         assert found['achieved_superheat'] == pytest.approx(possible + above, abs=1e-2)
 
 
@@ -443,6 +451,8 @@ def test_a_melt_that_ends_below_the_liquidus_gives_no_molten_start(start_on, dee
     with pytest.raises(InitialConditionError, match='no fully-molten|molten check fails') as e:
         start_on(100.0, _below(2400.0 if by_ini_dsdr else end), deep=deep)
     assert f'{-_superheat(end):.0f} K below the liquidus' in str(e.value)
+    assert ('at the last valid melt entropy (2400.0 J/kg/K)' in str(e.value)) is by_ini_dsdr
+    assert 'deepest-node' not in str(e.value)
     assert 'lower planet.delta_T_super' not in str(e.value)
     assert e.value.from_ini_dsdr is by_ini_dsdr
     assert e.value.margin == pytest.approx(_superheat(end), abs=1e-6)
