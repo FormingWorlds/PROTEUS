@@ -843,6 +843,10 @@ def test_cvode_factory_builds_the_lid_parameters_at_each_call(tmp_path, lid):
         factory = solver.set_jax_cvode_factory.call_args[0][0]
         factory(MagicMock(), 'energy_balance')
         factory(MagicMock(), 'energy_balance')
+    for call in build.call_args_list[-2:]:
+        boundary = call.args[3]
+        assert boundary.surface_flux_slope is None
+        assert boundary.surface_flux_reference_temperature is None
     got = [c.kwargs['lid_params'] for c in build.call_args_list[-2:]]
     assert got == (['lid call 1', 'lid call 2'] if lid else [None, None])
     assert solver.jax_lid_params.call_count == (2 if lid else 0)
