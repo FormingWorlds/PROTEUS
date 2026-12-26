@@ -53,6 +53,8 @@ PROTEUS computes $d$ once per iteration, after the interior and the outgassing a
 
 An old flux gives a slightly wrong thickness, but the error dies out fast. A flux that is wrong by a factor $x$ gives a new flux that is wrong by less than $x^{1/4}$, as long as a hotter surface loses more heat. For a planet without gas at 2000 K and a first guess that is 270 times too small, the layer is 4.1, 1.26 and 1.04 times its final value in the first 3 iterations.
 
+When VULCAN solves the climate of a snapshot again with AGNI (`atmos_chem.vulcan.couple_agni = true`), the layer keeps the thickness of that snapshot.
+
 ### How does PROTEUS check the flux?
 
 After each converged atmosphere step, PROTEUS compares the flux that the layer conducts with the flux that the atmosphere solver balanced against it:
@@ -72,7 +74,7 @@ with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm
 ## Limits
 
 - **Small heat loss.** The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
-- **Heat gain.** The law describes a surface that cools. For a planet that gains heat, PROTEUS keeps the layer of a loss of 100 W m$^{-2}$. This thickness is an assumption, not a result of the law. It matters for a strong gain: under star light of 2 MW m$^{-2}$, the surface of a magma of 1800 K without gas is 620 K hotter than the magma.
+- **Heat gain.** The law describes a surface that cools. For a planet that gains heat, PROTEUS keeps the layer of a loss of 100 W m$^{-2}$. This thickness is an assumption, not a result of the law. It matters for a strong gain: under star light of 2 MW m$^{-2}$, the surface of a magma of 1800 K and 0.1 Pa s without gas is 620 K hotter than the magma.
 - **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid.
 - **Giant impacts.** The first iteration after an impact still has the small flux from before it, so its layer is too thick and its surface too cold. The next iterations remove this.
 
@@ -80,7 +82,7 @@ with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm
 
 - **Conductivity.** This is the least certain constant. With $k$ = 4 in place of 2 W m$^{-1}$ K$^{-1}$, the layer is 1.41 times thicker and the temperature drop is 0.71 times as large.
 - **Coefficient.** Katsaros et al. (1977)[^cite-katsaros1977] measured 0.156 in water that cools by evaporation. The layer is then 0.66 times as thick.
-- **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants. A corrected entropy of the melt gives a layer that is 6 to 13 % thicker.
+- **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants.
 - **Composition.** The constants are those of MgSiO$_3$, not of mantle rock.
 
 ### Which settings does PROTEUS refuse?

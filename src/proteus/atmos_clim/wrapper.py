@@ -697,8 +697,8 @@ def run_atmosphere(
         atm_output = RunDummyAtm(dirs, config, hf_row)
 
     # Capture the atmosphere convergence flag onto the transient struct
-    # (not persisted to helpfile). AGNI sets this from its Newton solver;
-    # JANUS / dummy / transparent always succeed and default to True.
+    # (not persisted to helpfile). AGNI sets this; JANUS and dummy always
+    # succeed and default to True.
     atmos_o.converged = bool(atm_output.pop('agni_converged', True))
     skin_balance = atm_output.pop('skin_balance', (np.nan, np.nan))  # NaN fails the check
     fluxes_carried = carry_converged_fluxes(

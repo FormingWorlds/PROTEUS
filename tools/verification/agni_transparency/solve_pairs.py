@@ -53,7 +53,8 @@ def solve(run, star, pressure, limit, fixed=False):
     atmos = agni.init_agni_atmos(run.directories, cfg, row, star)
     atmos = agni.update_agni_atmos(atmos, row, run.directories, cfg)
     if fixed:  # the flux of a transparent column at the reference temperature
-        return float(agni._solve_transparent(atmos, cfg, sol_type=1).flux_tot[0])
+        atmos, _ = agni._solve_transparent(atmos, cfg, sol_type=1)
+        return float(atmos.flux_tot[0])
     agni.run_agni(atmos, 10, run.directories, cfg, row, write_data=False)
     assert atmos.is_converged
     flux, skin = np.array(atmos.flux_tot), agni.jl.AGNI.energy.skin_flux(atmos)
