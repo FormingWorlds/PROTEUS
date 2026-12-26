@@ -156,7 +156,7 @@ def _check_separation(handler: Proteus) -> bool:
     separation = handler.hf_row['separation']
     roche_limit = handler.hf_row['roche_limit']
     offset = handler.config.params.stop.disint.offset_roche
-    log.debug('    sep, roc = %.3e, %.3e  m' % (separation, roche_limit - offset))
+    log.debug('    sep, roc = %.3e, %.3e  m' % (separation, roche_limit + offset))
 
     if separation <= roche_limit + offset:
         UpdateStatusfile(handler.directories, 16)
@@ -203,7 +203,7 @@ def _check_satellite_separation(handler: Proteus) -> bool:
     separation_sat = handler.hf_row['separation_sat']
     roche_limit_sat = handler.hf_row['roche_limit_sat']
     offset = handler.config.params.stop.disint_sat.offset_roche
-    log.debug('    sep, roc = %.3e, %.3e  m' % (separation_sat, roche_limit_sat - offset))
+    log.debug('    sep, roc = %.3e, %.3e  m' % (separation_sat, roche_limit_sat + offset))
 
     if separation_sat <= roche_limit_sat + offset:
         UpdateStatusfile(handler.directories, 18)
@@ -369,8 +369,9 @@ def check_termination(handler: Proteus) -> bool:
         if handler.config.params.stop.disint.spin_enabled:
             finished = finished or _check_spinrate(handler)
 
-    # Two criteria for satellite disintegration
-    if handler.config.params.stop.disint_sat.enabled:
+    # Two criteria for satellite disintegration; the satellite columns are 0 without one
+    has_satellite = handler.config.orbit.satellite.include_satellite
+    if has_satellite and handler.config.params.stop.disint_sat.enabled:
         # Orbiting within Roche limit (tidal disruption when close to planet)
         if handler.config.params.stop.disint_sat.roche_enabled:
             finished = finished or _check_satellite_separation(handler)
@@ -380,7 +381,7 @@ def check_termination(handler: Proteus) -> bool:
             finished = finished or _check_satellite_spinrate(handler)
 
     # Satellite escaped
-    if handler.config.params.stop.satellite.enabled:
+    if has_satellite and handler.config.params.stop.satellite.enabled:
         finished = finished or _check_satellite(handler)
 
     # ------------------------
@@ -432,6 +433,7 @@ def check_termination(handler: Proteus) -> bool:
             # convergence no longer satisfied - reset flags
             else:
                 handler.finished_prev = False
+                UpdateStatusfile(handler.directories, 1)
                 log.warning('Termination criteria no longer satisfied')
 
         # previous iteration DID NOT satisfy criteria...

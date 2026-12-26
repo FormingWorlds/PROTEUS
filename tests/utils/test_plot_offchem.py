@@ -147,7 +147,7 @@ def test_offchem_read_grid_raises_when_folder_is_empty(tmp_path):
 def test_offchem_read_grid_aggregates_year_data_across_cases(tmp_path):
     """Two cases with two snapshots each give 2x2 float years, sorted per case,
     including a sub-year time, paired with the options of the config file of the case.
-    The options have dotted keys, and a filter on such a key keeps the right case."""
+    A filter on a dotted key of the config keeps the right case."""
     from proteus.utils.plot_offchem import offchem_read_grid, offchem_slice_grid
 
     # Unsorted on disk; 0p500 is a sub-year time that an int parse would lose
@@ -161,9 +161,9 @@ def test_offchem_read_grid_aggregates_year_data_across_cases(tmp_path):
     np.testing.assert_array_equal(np.sort(years, axis=1), years)
     expected = {'alpha': [0.5, 100.0], 'beta': [25.0, 200.25]}
     for i, row in enumerate(opts):
-        assert list(row) == ['params.case.name']
-        np.testing.assert_allclose(years[i], expected[row['params.case.name']])
-        assert data[i][0]['year'] == pytest.approx(expected[row['params.case.name']][0])
+        name = row['params']['case']['name']
+        np.testing.assert_allclose(years[i], expected[name])
+        assert data[i][0]['year'] == pytest.approx(expected[name][0])
     kept, _, _ = offchem_slice_grid(years, opts, data, {'params.case.name': 'beta'})
     np.testing.assert_allclose(kept, [expected['beta']])
 

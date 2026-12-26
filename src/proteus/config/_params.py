@@ -385,11 +385,11 @@ class StopDisint:
     enabled: bool
         Enable all planet disintegration criteria if True
     roche_enabled: bool
-        Disable Roche limit criterion
+        Enable the Roche limit criterion if True
     offset_roche: float
         Absolute correction (+/-) to (increase/decrease) calculated Roche limit [m].
     spin_enabled: bool
-        Disable Breakup period criterion
+        Enable the breakup period criterion if True
     offset_spin: float
         Absolute correction (+/-) to (increase/decrease) calculated Breakup period [s].
     """
@@ -410,13 +410,14 @@ class StopDisintSat:
     Attributes
     ----------
     enabled: bool
-        Enable all planet disintegration criteria if True
+        Enable all satellite disintegration criteria if True; they act only in a run with a
+        satellite
     roche_enabled: bool
-        Disable Roche limit criterion
+        Enable the Roche limit criterion if True
     offset_roche: float
         Absolute correction (+/-) to (increase/decrease) calculated Roche limit [m].
     spin_enabled: bool
-        Disable Breakup period criterion
+        Enable the breakup period criterion if True
     offset_spin: float
         Absolute correction (+/-) to (increase/decrease) calculated Breakup period [s].
     """
@@ -437,7 +438,7 @@ class StopSatellite:
     Attributes
     ----------
     enabled: bool
-        Enable criteria if True
+        Enable the criterion if True; it acts only in a run with a satellite
     sma_max: float
         Maximum semi-major axis for the satellite [R_Earth].
     """
