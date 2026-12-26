@@ -110,7 +110,7 @@ def test_each_mush_node_drains_with_the_law_at_its_own_state(hot_pressure):
             porosity, 1e-3, rho_s - rho_l, gravity, _viscosity(t, p), buoyancy='mixture'
         )
         assert row['trap_tau_D'] == pytest.approx(thickness / speed / secs_per_year, rel=1e-10)
-    if hot_pressure == 135e9:
+    if hot_pressure == pres[7]:  # both nodes at 1 pressure
         assert cold_top['trap_tau_D'] == pytest.approx(stiff['trap_tau_D'], rel=0.05)
         assert hot_top['trap_tau_D'] == pytest.approx(thin['trap_tau_D'], rel=0.05)
     assert stiff['trap_tau_D'] > 20.0 * thin['trap_tau_D']
@@ -220,7 +220,8 @@ def test_an_interior_without_a_solve_takes_the_fallback_with_each_viscosity():
 
 @pytest.mark.parametrize('law', ['constant', 'mgsio3'])
 def test_a_melt_fraction_1_rounding_error_above_1_is_molten(law):
-    """A mass-weighted mean of ones can exceed 1 by a rounding error, which is no fault."""
+    """A mass-weighted mean of ones can exceed 1 by a rounding error, which is no fault. An
+    excess of 1e-8 is one."""
     config = _config()
     config.interior_energetics.melt_viscosity = law
     rows = []
@@ -229,4 +230,8 @@ def test_a_melt_fraction_1_rounding_error_above_1_is_molten(law):
         previous.loc[0, 'Phi_global'] = phi
         rows.append(_hf_row(_X_FREEZE))
         run_trapping(config, rows[-1], previous, _interior(_X_FREEZE))
+    assert rows[0]['H2O_kg_solid'] > 0.0
     assert rows[1]['H2O_kg_solid'] == pytest.approx(rows[0]['H2O_kg_solid'], rel=1e-12)
+    previous.loc[0, 'Phi_global'] = 1.0 + 1e-8
+    with pytest.raises(RuntimeError, match='global melt fraction'):
+        run_trapping(config, _hf_row(_X_FREEZE), previous, _interior(_X_FREEZE))
