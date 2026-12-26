@@ -1436,6 +1436,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/interior_energetics/boundary.py",
+          "condition": "interior_energetics.module = \"boundary\""
+        },
+        {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
         }

@@ -223,13 +223,12 @@ capped at the top-cell sensible-heat drain timescale $\tau_\mathrm{drain}$
 (floored at `params.dt.minimum * escape.step_dt_floor_frac`, which can sit
 below `params.dt.minimum`), and the post-step `tmagma_atol`/`tmagma_rtol` clip
 (maximum increase $\mathrm{atol} + \mathrm{rtol} \times T_\mathrm{magma,prev}$)
-on `T_magma` and `T_surf` is skipped on steps where
+on `T_magma` is skipped on steps where
 $\tau_\mathrm{drain}$ is finite and the step does not exceed
 $\tau_\mathrm{drain}$ (staying active when the escape step floor or an
 impact-landing snap-forward places the step above $\tau_\mathrm{drain}$, while
-`planet.prevent_warming` continues to clamp `T_magma`, `T_surf`, `Phi_global`,
-and `F_int` when active). The clip does not change
-`Phi_global`. A 1-point EOS temperature lookahead probes
+`planet.prevent_warming` continues to clamp `T_magma`, `Phi_global`,
+and `F_int` when active). A 1-point EOS temperature lookahead probes
 $S_\mathrm{trial} = \max(S_\mathrm{top} - c_{p,\mathrm{eff}}\,\Delta
 T_\mathrm{allow} / T_\mathrm{top},\, S_{\min} + 300)$ and replaces
 $c_{p,\mathrm{eff}}$ with the chord heat capacity
@@ -319,6 +318,14 @@ $1.05$ in steps of $0.05$ raises the linearized maximum to $1.005$ at $0.08$
 and $1.077$ at $0.15$ (the 2 plateau states above) and the exact-enthalpy
 maximum to $1.110$ at $0.08$ and $1.211$ at $0.15$, both at
 $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
+
+### Steps with a limited rise of temperature
+
+`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. There is no such limit at the start of a run and in the Aragog steps that the drain time limit above covers. A [giant impact](#execution-order-per-iteration) sets `T_magma` again after the interior step, so its row has `T_magma_clipped` = 0, and the next step has no limit. Where a [sub-grid lid](lid_coupling.md) acts in the step, the run stops instead.
+
+- **Aragog and SPIDER** keep their own state, so the interior loses no heat and `Phi_global` is the solved melt fraction. In such a row outgassing uses the limited temperature with the solved melt fraction (`planet.prevent_warming` still limits both).
+- **The boundary interior** starts each step from `T_magma`, so its melt fraction is that of the limited temperature. The heat above the limit is lost.
+- **The dummy interior** also starts from `T_magma`, but it shortens each step to stay within the limit, also after an impact. It loses no heat.
 
 ## Convergence and termination
 

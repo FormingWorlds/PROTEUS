@@ -2177,7 +2177,7 @@ def _adiabat_runner(
     return runner, interior_o
 
 
-def _run_to(runner, interior_o, tmp_path, T_p_final, T_surf_final=1600.0):
+def _run_to(runner, interior_o, tmp_path, T_p_final, T_surf_final=1600.0, T_p_max=np.inf):
     """Run one solver step whose integration ends at the given temperatures."""
     sol = SimpleNamespace(
         t=np.array([runner.curr_time, runner.curr_time + runner.dt]),
@@ -2186,7 +2186,8 @@ def _run_to(runner, interior_o, tmp_path, T_p_final, T_surf_final=1600.0):
         message='',
     )
     with patch('proteus.interior_energetics.boundary.solve_ivp', return_value=sol):
-        return runner.run_solver(_adiabat_hf_row(), interior_o, {'output': str(tmp_path)})
+        dirs = {'output': str(tmp_path)}
+        return runner.run_solver(_adiabat_hf_row(), interior_o, dirs, T_p_max)
 
 
 @pytest.mark.physics_invariant
@@ -2984,3 +2985,129 @@ def test_a_cooling_surface_over_a_solid_mantle_is_not_a_stuck_coupling(
     assert run.agni_deadlock_count == (AGNI_DEADLOCK_MAX if stops else 0)
     drops = -np.diff(surface)
     assert np.all(drops == 0.0) if stops else np.all(drops > 1.0e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('melt_model', ['linear', 'adiabat'])
+def test_the_melt_of_a_limited_rise_fits_the_temperature_that_starts_the_next_step(
+    mock_config, tmp_path, monkeypatch, melt_model
+):
+    """Tides of 3e-4 W/kg heat the mantle by 85 K in 100 yr, and the row takes 20 K of it.
+
+    The next step starts from the row, so the melt is that of the limited temperature and a
+    mantle that warms further does not crystallise. The melt of the solved temperature,
+    0.461, is far outside the tolerance.
+    """
+    import pandas as pd
+
+    from proteus.interior_energetics.wrapper import run_interior
+
+    write_mantle_mesh(tmp_path, _ADB_R_CORE, _ADB_R_INT, _ADB_M_MANTLE)
+    patch_adiabat_inputs(monkeypatch, dtdp=0.0, curve_dtdp=0.0, tsol=1400.0, tliq=1800.0)
+    energetics = mock_config.interior_energetics
+    energetics.module = 'boundary'
+    energetics.boundary.melt_model = melt_model
+    energetics.boundary.T_solidus, energetics.boundary.T_liquidus = 1400.0, 1800.0
+    energetics.boundary.sensible_heat = 'whole'  # the same heat capacity in both models
+    energetics.const_log10visc, energetics.latent_heat_of_fusion = 12.0, 4.0e6
+    energetics.tmagma_atol, energetics.tmagma_rtol = 20.0, 0.0
+    energetics.heat_tidal = True
+    mock_config.interior_struct.module = 'zalmoxis'
+    mock_config.planet.prevent_warming = False
+    mock_config.planet.fO2_source = 'user_constant'
+
+    # No heat loss and a heavy atmosphere, so the change of T_surf does not end the step.
+    row = _adiabat_hf_row(1500.0)
+    row.update(T_surf=1500.0, Phi_global=0.25, F_int=0.0, F_atm=0.0, M_atm=1e22)
+    row |= dict.fromkeys(
+        ('M_mantle', 'M_mantle_liquid', 'M_mantle_solid', 'Phi_global_vol', 'T_pot'), 0.0
+    )
+    row['T_magma_clipped'] = 0
+    interior_o = _adiabat_interior(1 if melt_model == 'linear' else 8, ic=2)
+    interior_o.update_rheology = interior_o.write_tides = lambda *_, **__: None
+    dirs = {'output': str(tmp_path)}
+
+    rows = [row]
+    for heating in (3.0e-4, 1.0e-5):
+        interior_o.tides = np.full(interior_o.nlev_s, heating)
+        row = dict(rows[-1])
+        with (
+            patch('proteus.interior_energetics.boundary.next_step', return_value=100.0),
+            patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        ):
+            history = pd.DataFrame(rows)
+            run_interior(dirs, mock_config, history, row, interior_o, None, False, False)
+        melt = (row['T_magma'] - 1400.0) / 400.0
+        assert row['Phi_global'] == pytest.approx(melt, rel=1e-9)
+        assert row['Phi_global_vol'] == pytest.approx(melt, rel=1e-9)
+        assert row['M_mantle_liquid'] == pytest.approx(melt * _ADB_M_MANTLE, rel=1e-9)
+        assert row['T_pot'] == row['T_magma']
+        assert np.asarray(interior_o.phi) == pytest.approx(melt, rel=1e-9)
+        rows.append(row | {'Time': row['Time'] + interior_o.dt})
+
+    limited, warmer = rows[1:]
+    assert limited['T_magma'] == pytest.approx(1520.0, rel=1e-12)
+    assert (limited['T_magma_clipped'], warmer['T_magma_clipped']) == (1, 0)
+    assert 1.0 < warmer['T_magma'] - limited['T_magma'] < 20.0
+    assert warmer['Phi_global'] > limited['Phi_global']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('viscosity_model', [1, 2, 3])
+@pytest.mark.parametrize(
+    ('melt_model', 'viscosity_phi'),
+    [('linear', 'global'), ('adiabat', 'global'), ('adiabat', 'top')],
+)
+def test_a_limited_step_reports_the_state_of_a_step_that_ends_at_the_limit(
+    mock_config, tmp_path, monkeypatch, melt_model, viscosity_phi, viscosity_model
+):
+    """A solution at 2080 K with a limit of 1960 K gives every output, profile and debug row of
+    a solution that ends at 1960 K. Only the mark differs.
+
+    The liquidus at the top is 2020 K, between the 2 temperatures, so the depth of the
+    rheological front differs too.
+    """
+    boundary = mock_config.interior_energetics.boundary
+    boundary.viscosity_model, boundary.viscosity_phi = viscosity_model, viscosity_phi
+    boundary.include_core_heat_capacity = True
+    boundary.logging = True
+    mock_config.interior_struct.core_heatcap = 800.0
+
+    def solve(T_p, T_p_max):
+        """Return the mark, the other outputs and all profiles of one step."""
+        if melt_model == 'linear':
+            interior_o = _adiabat_interior(1)
+            runner = _make_runner(mock_config, tmp_path, interior_o, 'linear')
+        else:
+            runner, interior_o = _adiabat_runner(
+                mock_config, tmp_path, monkeypatch, dtdp=ADIABAT_DTDP, curve_dtdp=CURVE_DTDP
+            )
+        _, out = _run_to(runner, interior_o, tmp_path, T_p, T_p_max=T_p_max)
+        out['debug_row'] = (tmp_path / 'boundary_solver_debug.csv').read_text().split()[-1]
+        names = ('phi', 'mass', 'visc', 'density', 'temp', 'pres', 'radius')
+        arrays = [getattr(interior_o, k) for k in names]
+        arrays.extend(interior_o.temp_profile or ())
+        return out.pop('T_magma_clipped'), out, np.concatenate(arrays)
+
+    limited_mark, limited, limited_profiles = solve(2080.0, 1960.0)
+    end_mark, at_limit, end_profiles = solve(1960.0, 1960.0)
+    free_mark, free, _ = solve(2080.0, np.inf)
+    assert (limited_mark, end_mark, free_mark) == (1, 0, 0)
+    assert limited == at_limit
+    np.testing.assert_array_equal(limited_profiles, end_profiles)
+    for key in ('Phi_global', 'RF_depth', 'boundary_layer_thickness', 'debug_row'):
+        assert limited[key] != free[key]
+    assert limited['Phi_global'] < 0.95 * free['Phi_global']
+    if melt_model == 'adiabat':
+        assert limited['Phi_global'] < 0.99 * limited['Phi_global_vol']
+
+
+@pytest.mark.parametrize('T_p', [1.0e6, 1.0e9, np.inf, np.nan, 0.0, -5.0])
+def test_a_limit_does_not_hide_a_solution_out_of_range(
+    boundary_runner, mock_interior, tmp_path, T_p
+):
+    """The run stops with status 21 on the solved temperature: 0 K or below, or 1e6 K or above."""
+    with pytest.raises(ValueError, match='T_magma is out of range'):
+        _run_to(boundary_runner, mock_interior, tmp_path, T_p, T_p_max=1520.0)
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '21'
+    assert mock_interior.phi is None
