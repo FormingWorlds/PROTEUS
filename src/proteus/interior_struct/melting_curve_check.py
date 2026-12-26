@@ -22,7 +22,7 @@ from proteus.interior_struct.table_options import (
 log = logging.getLogger('fwl.' + __name__)
 
 # Pressures of the mantle of 1 Earth mass, away from the joints at 21.64 and 150 GPa [Pa]
-TABLE_PRESSURES = np.array([5.0e9, 25.0e9, 60.0e9, 135.0e9])
+PRESSURES = np.array([5.0e9, 25.0e9, 60.0e9, 135.0e9])
 JOINTS = np.array([21.6e9, 21.7e9, 149.0e9, 151.0e9])  # both sides of the 2 joints [Pa]
 CURVE_TOLERANCE = 0.01  # difference of a function from the curve [K]
 TABLE_TOLERANCE = 5.0  # difference of the P-S tables from the curve [K]
@@ -51,11 +51,10 @@ def check_melting_curve(config: Config, eos_dir: str | None = None) -> None:
     config : Config
         Model configuration.
     eos_dir : str, optional
-        Folder with a complete set of pressure-entropy tables. At the first pressure of the
-        tables above each of ``TABLE_PRESSURES``, the melt table at the liquidus entropy must
-        have the temperature of the curve within ``TABLE_TOLERANCE``. The solidus is not compared,
-        because a resumed run keeps the ``mushy_zone_factor`` of its tables. None for a run
-        without these tables.
+        Folder with a complete set of pressure-entropy tables. At each pressure of the tables,
+        the melt table at the liquidus entropy must have the temperature of the curve within
+        ``TABLE_TOLERANCE``. The solidus is not compared, because a resumed run keeps the
+        ``mushy_zone_factor`` of its tables. None for a run without these tables.
     """
     asked = config.interior_struct.zalmoxis.mantle_melting_curve
     if (held := selected_value(MANTLE_MELTING_CURVE)) != asked:
@@ -69,7 +68,7 @@ def check_melting_curve(config: Config, eos_dir: str | None = None) -> None:
     from proteus.interior_energetics import adiabat, common, rheology_prf
     from proteus.interior_struct import zalmoxis
 
-    P = np.concatenate([TABLE_PRESSURES, JOINTS])
+    P = np.concatenate([PRESSURES, JOINTS])
     liquidus, ratio = equilibrium_liquidus(P), config.interior_struct.zalmoxis.mushy_zone_factor
     mantle_eos = config.interior_struct.zalmoxis.mantle_eos
     curves = zalmoxis.load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
@@ -85,8 +84,7 @@ def check_melting_curve(config: Config, eos_dir: str | None = None) -> None:
 
     if eos_dir is not None:
         eos = common._load_entropy_eos(eos_dir)
-        nodes = eos.domain.melt.P  # between them the interpolation adds its own error
-        P = nodes[np.searchsorted(nodes, TABLE_PRESSURES)]
+        P = eos.domain.melt.P  # between them the interpolation adds its own error
         found = eos.temperature(P, eos.liquidus_entropy(P))
         place = f'The liquidus of the tables in {eos_dir}'
         _compare(place, P, found, equilibrium_liquidus(P), TABLE_TOLERANCE)

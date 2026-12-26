@@ -3165,7 +3165,8 @@ def generate_spider_tables(config: Config, outdir: str):
     }
 
     def grid_in_use():
-        """Record a shared grid for a resume, and return the grid."""
+        """Check a grid, record a shared one for a resume, and return it."""
+        check_melting_curve(config, spider_eos_dir)
         if _ps_cache_root:
             _write_ps_cache_pointer(outdir, spider_eos_dir)
         return grid
@@ -3178,7 +3179,6 @@ def generate_spider_tables(config: Config, outdir: str):
             nP,
             nS,
         )
-        check_melting_curve(config, spider_eos_dir)
         return grid_in_use()
     if os.path.isdir(spider_eos_dir) and spider_eos_dir not in faults:
         log.info(

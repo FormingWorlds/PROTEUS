@@ -61,6 +61,8 @@ Each module is maintained in its own repository and can be used as a standalone 
 
 Zalmoxis supports several EOS backends, including the PALEOS MgSiO$_3$ tables and the Wolf & Bower (2018)[^cite-wolf2018] parameterisation. The PALEOS mantle EOS comes in two forms: `PALEOS:MgSiO3` solves the structure on the unified table and derives the solidus from the liquidus with a fixed mushy-zone factor (by default the solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014], applied to the PALEOS liquidus), while `PALEOS-2phase:MgSiO3` uses separate solid and liquid tables for the latent-heat entropy gap across the melting curve and derives the solidus from the liquidus with the same mushy-zone factor. Both are detailed in the [interior configuration reference](../Reference/config/interior.md).
 
+The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
+
 ### Which entropy do the solids have?
 
 In every PALEOS MgSiO$_3$ table Zalmoxis [raises the entropy](https://proteus-framework.org/Zalmoxis/Explanations/bridgmanite_entropy.html) of bridgmanite and post-perovskite, the solids above 12 GPa, to agree with laboratory data (`interior_struct.zalmoxis.brg_entropy = "debye893"`, the default); `"paleos"` keeps the entropy of the files. The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_tables.html#step-5-the-entropy-of-bridgmanite) builds the tables with both values. The [entropy of the tables](../Validation/interior_struct/brg_entropy.md) page shows what the correction changes in the heat flow that Aragog computes.
@@ -105,9 +107,9 @@ The [Zalmoxis tutorial](https://proteus-framework.org/Zalmoxis/Tutorials/spider_
 
 **Where this is checked.** [One melting curve in the whole run](../Validation/interior_struct/zalmoxis.md#one-melting-curve-in-the-whole-run).
 
-The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
+### How cold can a solid mantle become?
 
-How cold can a solid mantle become? The solid table of PALEOS v2 starts at 100 K. The pressure-entropy tables that Zalmoxis builds from it for Aragog and SPIDER start at about 104 K at 1 bar, for a planet of 1 Earth mass and the default resolution. The start changes with the pressure, the planet mass and `lookup_nS`. With a PALEOS-API mantle the solid table starts at 300 K. Aragog repeats a step that ends outside the tables with a shorter step, and the run stops when the last attempt fails too.
+The solid table of PALEOS v2 starts at 100 K. The pressure-entropy tables that Zalmoxis builds from it for Aragog and SPIDER start at about 104 K at 1 bar, for a planet of 1 Earth mass and the default resolution. The start changes with the pressure, the planet mass and `lookup_nS`. With a PALEOS-API mantle the solid table starts at 300 K. Aragog repeats a step that ends outside the tables with a shorter step, and the run stops when the last attempt fails too.
 
 Attia et al. (2026)[^cite-attia2026] describe the states from 300 K up. The colder states have larger errors ([solid states below 300 K](https://proteus-framework.org/Zalmoxis/Explanations/ps_tables.html#solid-states-below-300-k) in the Zalmoxis documentation). The page [solid mantle below 300 K](../Validation/interior_energetics/cold_mantle.md) checks the cooling of such a mantle in Aragog.
 

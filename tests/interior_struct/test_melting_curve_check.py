@@ -87,7 +87,7 @@ def test_every_module_reads_the_equilibrium_curve(equilibrium, caplog):
 @pytest.mark.physics_invariant
 def test_the_check_tells_the_curves_apart(equilibrium):
     """At 4 of its pressures the 2 curves differ by more than 2 times the tolerance for tables."""
-    P = melting_curve_check.TABLE_PRESSURES
+    P = melting_curve_check.PRESSURES
     apart = np.abs(curves.equilibrium_liquidus(P) - curves.paleos_liquidus(P))
     assert P.min() < 21.6e9 and P.max() > 100e9 and P.size == 4
     assert apart.min() > 2 * melting_curve_check.TABLE_TOLERANCE
