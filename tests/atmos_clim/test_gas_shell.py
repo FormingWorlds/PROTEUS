@@ -308,14 +308,19 @@ def test_factor_holds_a_thin_warm_layer_at_any_level(centre, width):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('lam, p_ground', [(12.0, 1e10), (4.6, 5e9)], ids=['light', 'loose'])
-def test_pull_of_the_gas_lowers_each_level_and_moves_the_end(lam, p_ground):
+@pytest.mark.parametrize(
+    'lam, p_ground, gravity',
+    [(12.0, 1e10, G_EARTH), (4.6, 5e9, G_EARTH), (12.0, 5e10, 2.5 * G_EARTH)],
+    ids=['light', 'loose', 'strong-gravity'],
+)
+def test_pull_of_the_gas_lowers_each_level_and_moves_the_end(lam, p_ground, gravity):
     """100,000 bar of gas is 9 % of the mass of an Earth. Its pull holds each level lower and
-    binds levels further out, both by more than the tolerance."""
+    binds levels further out, both by more than the tolerance. The share of the gas in the mass
+    follows p / g^2, so 500,000 bar under 2.5 times the gravity is 7 %."""
     p = np.geomspace(p_ground, 1.0, 101)
-    p_over_rho = np.full(101, G_EARTH * R_EARTH / lam)
-    factor, _ = shell(p, p_over_rho, gravity=G_EARTH)
-    assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, G_EARTH), rel=2e-4)
+    p_over_rho = np.full(101, gravity * R_EARTH / lam)
+    factor, _ = shell(p, p_over_rho, gravity=gravity)
+    assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, gravity), rel=2e-4)
     assert abs(factor / exact_factor(lam, p_ground) - 1.0) > 0.05  # without the pull
 
 
