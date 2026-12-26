@@ -521,13 +521,19 @@ class Proteus:
         self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
         self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
 
-    def _repeat_start(self) -> bool:
+    def _repeat_start(self, before: dict) -> bool:
         """Start again under the gas mass of the shell; return whether row 0 is solved again.
 
         The start loop runs before any atmosphere column exists, with the gas mass of a flat
         layer. When the mass factor of row 0 moves the pressure by more than the tolerance of
         that loop, the loop runs once more with this factor. The interior then gets its initial
-        state on the new structure.
+        state on the new structure. A giant impact in row 0 changed the planet and is not
+        applied twice: that run keeps its first start.
+
+        Parameters
+        ----------
+        before : dict
+            Row 0 before its outgassing, with the XUV level that its columns are asked for.
         """
         first_check = self.loops['total'] == 0 and not self._shell_start_checked
         if not (first_check and self._has_start_loop()):
@@ -536,19 +542,32 @@ class Proteus:
         factor = self.hf_row['atm_mass_factor_used']
         if abs(factor - 1.0) <= self.config.interior_struct.zalmoxis.equilibrate_tol:
             return False
+        log = logging.getLogger('fwl.' + __name__)
+        if self.hf_row['n_impacts_applied'] > 0:
+            log.warning(
+                'A giant impact hit in row 0: the run keeps the start structure under a flat '
+                'layer of gas (mass factor of the shell %.3f)',
+                factor,
+            )
+            return False
         # Row 0 took its time step already: the start loop and row 0 begin at 0 yr again
         self.hf_row['age_star'] -= self.hf_row['Time']
         self.hf_row['Time'] = 0.0
+        self.hf_row |= {'p_xuv': before['p_xuv'], 'R_xuv': before['R_xuv']}
+        del self.hf_row['_Phi_global_prev']  # the new start has no interior step before it
         self._equilibrate_start()
         self.interior_o = self._new_interior()
         self.interior_o.ic = 1
-        logging.getLogger('fwl.' + __name__).info(
+        log.info(
             'Row 0 starts again on the structure under the shell (mass factor %.3f)', factor
         )
         return True
 
-    def _solve_atmosphere(self, update_stellar_spectrum: bool, write_data: bool) -> None:
-        """Solve the atmosphere column of the row, above the solvus where there is one."""
+    def _solve_atmosphere(self, update_stellar_spectrum: bool) -> None:
+        """Solve the atmosphere column of the row, above the solvus where there is one.
+
+        It writes no file: the row can still drop this column (:meth:`_repeat_gas_and_column`).
+        """
         from proteus.atmos_clim import run_atmosphere
 
         # With global_miscibility the column starts at the solvus (binodal surface), not at the
@@ -581,7 +600,7 @@ class Proteus:
                 update_stellar_spectrum,
                 self.hf_all,
                 self.hf_row,
-                write_data=write_data,
+                write_data=False,
             )
         finally:
             # Also when the atmosphere step raises, no caught exception leaves the
@@ -619,7 +638,7 @@ class Proteus:
             self.hf_row[key] = row[key]
         self.lid_sealed = was_sealed
         self._run_outgassing(weight=PASS_WEIGHT)
-        self._solve_atmosphere(update_stellar_spectrum=False, write_data=False)
+        self._solve_atmosphere(update_stellar_spectrum=False)
         if self.atmos_o.converged:
             return True
         self.hf_row.clear()
@@ -1869,11 +1888,13 @@ class Proteus:
             PrintHalfSeparator()
             _t0_atmos = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
 
-            self._solve_atmosphere(update_stellar_spectrum, write_data=is_snapshot)
-            passes = settle_mass_factor(
+            self._solve_atmosphere(update_stellar_spectrum)
+            settle_mass_factor(
                 self.config, self.hf_row, lambda: self._repeat_gas_and_column(*before)
             )
-            if passes and is_snapshot:
+            if self._repeat_start(before[0]):
+                continue
+            if is_snapshot:  # the column that the row keeps
                 write_atmosphere_snapshot(
                     self.atmos_o, self.config, self.directories, self.hf_row
                 )
@@ -1902,8 +1923,6 @@ class Proteus:
             # not abort.
             self._check_atmosphere_deadlock()
 
-            if self._repeat_start():
-                continue
             # Issue #677: once, compare an O budget of the input with the O_kg_total that the
             # chemistry of row 0 derives, and stop above 50 % divergence.
             check_ic_oxygen_budget(self.config, self.hf_row)

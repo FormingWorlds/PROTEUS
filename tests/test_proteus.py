@@ -4128,7 +4128,9 @@ def _expected_pass(struct, n, last):
         'update_planet_mass',
         'check_planet_mass' if dummy_init else '',
         'assert_mass_conservation assert_surface_pressure_consistency warn_dry_gravity',
-        'update_surface_skin run_atmosphere _check_atmosphere_deadlock check_ic_oxygen_budget',
+        'update_surface_skin run_atmosphere',
+        'write_atmosphere_snapshot' if snapshot else '',
+        '_check_atmosphere_deadlock check_ic_oxygen_budget',
         '_end_init_stage_if_due assert_gravity_follows_mass',
         'CreateHelpfileFromDict' if first else 'ExtendHelpfile',
         'check_fo2_warnings',
@@ -4432,7 +4434,7 @@ def test_row_between_two_snapshots_writes_no_column(tmp_path):
     )
     assert (rows['atm_mass_passes'] > 0).to_list() == [True, False, False, True, False, False]
     written = [surface for surface, _ in _notes(calls, 'written')]
-    assert written == rows['T_surf'].iloc[[0, -1]].to_list()  # and at the end of the run
+    assert written == rows['T_surf'].iloc[[0, -1, -1]].to_list()  # and at the end of the run
 
 
 @pytest.mark.physics_invariant
@@ -4440,8 +4442,8 @@ def test_first_row_repeats_gas_and_column_until_the_mass_fits(tmp_path):
     """The pressure of row 0 starts at the flat 100 bar and ends within 0.5 % of 100 bar / 1.6.
 
     A pass runs the targets, the gas, the planet mass, the checks, the skin and the column, in
-    this order. The snapshot is written again once, after the last pass, and the oxygen of the
-    input is compared after it. The later rows need no pass."""
+    this order. The snapshot is written once, after the last pass, and the oxygen of the input
+    is compared after it. The later rows need no pass."""
     rows, calls, columns = _shell_planet(tmp_path)
     assert columns[0] == pytest.approx(100.0)
     assert rows['P_surf'][0] == pytest.approx(100.0 / 1.6, rel=5e-3)
@@ -4458,8 +4460,8 @@ def test_first_row_repeats_gas_and_column_until_the_mass_fits(tmp_path):
     end = names.index('_check_atmosphere_deadlock')
     assert names[:end] == first + first[2:] * passes + ['write_atmosphere_snapshot']
     assert names[end + 1] == 'check_ic_oxygen_budget'
-    written = [c.kwargs['write_data'] for c in calls if c[0] == 'run_atmosphere']
-    assert written == [True] + [False] * passes + [True] * 5
+    assert names.count('write_atmosphere_snapshot') == 6 + 1  # each row and the end of the run
+    assert not any(c.kwargs['write_data'] for c in calls if c[0] == 'run_atmosphere')
 
 
 @pytest.mark.physics_invariant
@@ -4482,7 +4484,7 @@ def test_start_structure_sees_the_pressure_of_the_shell(tmp_path, factor, starts
 @pytest.mark.physics_invariant
 def test_failed_column_of_a_pass_does_not_reach_the_row(tmp_path):
     """Column 3, in the second pass of row 0, fails: the row keeps the pressure and surface
-    temperature of column 2, no snapshot is written for column 3, and row 1 finds the shell."""
+    temperature of column 2, its snapshot is that of column 2, and row 1 finds the shell."""
     rows, calls, columns = _shell_planet(tmp_path, fails_at=3)
     assert rows['atm_mass_passes'][0] == rows['atm_mass_unsettled'][0] == 1
     assert (rows['T_surf'][0], rows['P_surf'][0]) == (2, columns[1])
@@ -4595,8 +4597,8 @@ def test_pass_starts_from_the_row_before_the_outgassing(converged):
         # A dropped pass ends with another lid than the row
         p.hf_row['P_surf'], p.lid_sealed = 250.0, converged
 
-    def column(update_stellar_spectrum, write_data):
-        assert not (update_stellar_spectrum or write_data)
+    def column(update_stellar_spectrum):
+        assert not update_stellar_spectrum
         p.hf_row['leak'], p.atmos_o.converged = 7.0, converged
 
     p = SimpleNamespace(
@@ -4721,6 +4723,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
             'Time': 1.0,
             'age_star': 1.0e8 + 1.0,
             'n_impacts_applied': impacts,
+            '_Phi_global_prev': 1.0,
         },
         interior_o=(old := SimpleNamespace(ic=2)),
         _shell_start_checked=False,
@@ -4736,7 +4739,8 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
     with patch(
         'proteus.interior_energetics.wrapper.equilibrate_initial_state', side_effect=new_start
     ) as start:
-        assert [Proteus._repeat_start(p) for _ in range(2)] == [bool(starts), False]
+        level = {'p_xuv': 1.0e-3, 'R_xuv': 0.0}
+        assert [Proteus._repeat_start(p, level) for _ in range(2)] == [bool(starts), False]
     assert start.call_count == starts
     assert ('giant impact' in caplog.text) == bool(impacts)
     refs = {k: v for k, v in p.hf_row.items() if k.startswith('struct_ref')}
@@ -4862,8 +4866,8 @@ def test_fresh_run_calls_every_stage_in_order(tmp_path, struct, last_pass):
     init = [True] * 4 + [False] * (last_pass - 4)
     snapshots = [n % 2 == 1 for n in range(1, last_pass + 1)]
     assert interior_ic == [1 if stage else 2 for stage in init]
-    for module in (manager.run_interior, manager.run_atmosphere):
-        assert [c.kwargs['write_data'] for c in module.call_args_list] == snapshots
+    assert [c.kwargs['write_data'] for c in manager.run_interior.call_args_list] == snapshots
+    assert not any(c.kwargs['write_data'] for c in manager.run_atmosphere.call_args_list)
     assert [c.args[1] for c in manager.apply_due_impacts.call_args_list] == snapshots
     assert [c.kwargs['init_stage'] for c in manager.run_trapping.call_args_list] == init
     assert [c.kwargs['initial'] for c in manager.update_mass_factor.call_args_list] == init
