@@ -66,7 +66,7 @@ With `outgas.trap_mode = "layers"`, 2 columns describe the melt. `Phi_global` is
 
 - Read `fO2_shift_IW_derived` on those rows as the last value from equilibrium.
 - Escape still changes the atmosphere.
-- The mark goes back to 0 when an ocean forms again, or when a giant impact strips or delivers volatiles.
+- The mark goes back to 0 when an ocean forms again, or when a giant impact melts rock or changes the volatiles.
 
 [When the last melt is gone](../Explanations/melt_oxygen.md#last-melt) gives the reason.
 
@@ -84,4 +84,4 @@ With `outgas.trap_mode = "layers"`, 2 columns describe the melt. `Phi_global` is
 
 **"… the oxygen of the rows fits none of its values".** The settings file of the run is damaged and the rows do not hold together either. Start a new run.
 
-**"The O from the silicate is not that of the dissolved and trapped S and N".** This check on every row found a step that moved sulfur or nitrogen without its oxygen. It is a fault in the code, not in your configuration. Please [report it](https://github.com/FormingWorlds/PROTEUS/issues) with the configuration file and the log.
+**"The O from the silicate is not that of the dissolved and trapped S and N".** This check on every row found a step that moved sulfur or nitrogen without its oxygen. After a giant impact on a mantle that stays solid, the gas can hold [too little oxygen for the silicate of the impactor](../Explanations/melt_oxygen.md). `accretion.remelt = "full"` or `accretion.impactor_volatiles = "dry"` avoids this. In every other case it is a fault in the code, not in your configuration. Please [report it](https://github.com/FormingWorlds/PROTEUS/issues) with the configuration file and the log.

@@ -585,6 +585,8 @@ def run_layer_trapping(
         for sp in RECORD_TRACERS
         if species_carried(hf_row, sp)
     }
+    if NITRIDE in liquid:  # the row check allows 1 kg beyond the N2
+        liquid[NITRIDE] = min(liquid[NITRIDE], liquid['N2'])
     concentration = {
         sp: melt_concentration(kg, melt_mass) for sp, kg in liquid.items() if kg > 0.0
     }

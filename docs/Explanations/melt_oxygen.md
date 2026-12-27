@@ -53,7 +53,7 @@ The output file has the 2 masses and their parts:
 
 - **The start** sets it. A chemistry solve of the molten mantle at the start offset gives $M_\mathrm{O}$ (`O_kg_seed`) and $M_\mathrm{O}^\mathrm{sil}$ (`O_kg_seed_from_silicate`). Their difference is the budget of the run ([Start at a buffer offset](fo2_start.md)).
 - **Escape** takes oxygen out of the gas and lowers $B$ by the same mass. The silicate then gives up more or less oxygen, because the next solve moves sulfur and nitrogen between gas and melt.
-- **A giant impact** strips oxygen with the gas and delivers oxygen. An impactor with the composition of the planet (`accretion.impactor_volatiles = "match_planet"`) adds its own budget. If this budget is below 0, the gas of the planet gives the missing oxygen to the silicate of the impactor. Where the gas holds too little and the mantle stays solid, the run stops.
+- **A giant impact** strips oxygen with the gas and delivers oxygen. An impactor with the composition of the planet (`accretion.impactor_volatiles = "match_planet"`) adds its own budget, less the oxygen that the collision takes. If this is below 0, the gas of the planet gives the missing oxygen to the silicate of the impactor. Where the gas holds too little and the mantle stays solid, the run stops.
 - **Cooling, freezing and melting** change $M_\mathrm{O}$ and $M_\mathrm{O}^\mathrm{sil}$ by the same mass, so $B$ stays.
 
 You can also give the budget yourself with `planet.elements.O_mode`. The mass you give is then $B$, and not the oxygen of the volatiles. It cannot be below 0.
@@ -92,7 +92,7 @@ The [tutorial](../Tutorials/melt_oxygen.md) makes these runs, in less than 1 min
 
 ## Which planets change most { #size-of-the-effect }
 
-The effect is large where the silicate gave much oxygen against the oxygen of the volatiles: on a planet with much sulfur or nitrogen, little hydrogen and carbon and a start far below the buffer.
+The effect is large where the silicate gave much oxygen against the oxygen of the volatiles. Such a planet has much sulfur or nitrogen, little hydrogen and carbon, and a start far below the buffer.
 
 <figure markdown>
 ![Shift in oxygen fugacity of 40 planets at 50, 10, 5 and 1 percent melt against the share of the oxygen from the silicate](../assets/validation/outgas_melt_oxygen_map.avif#only-light){ width="100%" }
@@ -111,7 +111,7 @@ The counts describe this random draw, not the planets in nature:
 | 5 % | 17 | 8 | 4 | $-$0.06 |
 | 1 % | 20 | 10 | 7 | $-$0.08 |
 
-**No planet of the draw ends more oxidised.** At 80 % melt 7 of the 40 are more oxidised with the terms, by 0.012 dex at most, because their melt is hotter than at the start and holds more sulfide. From 30 % melt on, all 40 are more reduced.
+**No planet of the draw ends more oxidised.** At 80 % melt 7 of the 40 are more oxidised with the terms, by 0.012 dex at most. Their melt is hotter than at the start and holds more sulfide. From 30 % melt on, all 40 are more reduced.
 
 **Where this is checked.** [40 planets against a separate search](../Validation/outgas/melt_oxygen.md#40-planets-against-a-separate-search).
 

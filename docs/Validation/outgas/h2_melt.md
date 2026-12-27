@@ -17,7 +17,7 @@ How much hydrogen leaves the atmosphere when the magma ocean dissolves H$_2$, an
 
 **What it tests.** The mantle of an Earth-mass planet, 4.03 $\times$ 10$^{24}$ kg at a gravity of 9.81 m s$^{-2}$, cools from 4000 K to 1700 K in 8 states. It is fully molten down to 2173 K and then freezes to a melt fraction of 0.1. The test solves the path with each of the 3 settings of the law, for 1 Earth ocean of H and for 5000 ppmw (parts per million by weight of the mantle) of H. The first solve makes the oxygen budget. The later solves keep it and start from the state before, as in a run. One more path with `"basalt_gilmore26"` puts half of the dissolved H$_2$ into the solid when the freezing starts, and the solid must keep it. In each of the 56 states:
 
-- gas, melt and solid together must hold the budget of H, C, N, S and O from the start of the path. For O this is the oxygen of the volatiles less the part that sulfur and nitrogen set free from the silicate ([why](../../Explanations/melt_oxygen.md));
+- gas, melt and solid together must hold the budget of H, C, N, S and O from the start of the path. For O this is the oxygen of the volatiles less the oxygen that sulfur and nitrogen set free from the silicate ([why](../../Explanations/melt_oxygen.md));
 - the H of each of them must be the H of the species that are there;
 - the total H$_2$ must be the sum of its masses in gas, melt and solid;
 - the dissolved H$_2$ must be the content of the law, at the H$_2$ pressure, the total pressure and the temperature of that state, times the melt mass.

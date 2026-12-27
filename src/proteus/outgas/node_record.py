@@ -566,8 +566,7 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
     for sp in species:
         source, share = sp, 1.0
         if sp == NITRIDE:
-            source = 'N2'
-            share = min(pool(NITRIDE) / pool('N2'), 1.0) if pool('N2') > 0.0 else 0.0
+            source, share = 'N2', pool(NITRIDE) / pool('N2') if pool('N2') > 0.0 else 0.0
         c = share * conc.get(source, 0.0)
         d = part.get(source, 0.0)
         bury = np.where(moves.burying, c * held_melt, 0.0)

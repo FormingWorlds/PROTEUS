@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
 from proteus.escape.common import mass_threshold
 from proteus.outgas.melt_oxygen import oxygen_per_kg
+from proteus.outgas.trapping import escapable_inventory
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import UpdateStatusfile
@@ -868,14 +869,15 @@ def _apply_volatile_consequences(
         )
     for e, added in delivered.items():
         hf_row[f'{e}_kg_total'] = float(hf_row.get(f'{e}_kg_total', 0.0)) + added
-    if delivered or strip:
+    if delivered or strip or o_owed > 0.0:
         hf_row['gas_melt_exchange_ended'] = 0.0  # the changed volatiles need a solve
     if o_owed > 0.0:
-        paid = min(o_owed, hf_row['O_kg_total'], hf_row['O_kg_atm'])
-        hf_row['O_kg_total'] -= paid
-        hf_row['O_kg_atm'] -= paid
-        owed = o_owed - paid
-        hf_row['O_kg_from_silicate'] = float(hf_row.get('O_kg_from_silicate', 0.0)) + owed
+        # Within the solver error the gas can hold more O than the planet has outside the solid
+        paid = min(o_owed, escapable_inventory(hf_row, 'O'), hf_row['O_kg_atm'])
+        for column in ('O_kg_total', 'O_kg_atm', 'M_atm'):
+            hf_row[column] = max(0.0, float(hf_row.get(column, 0.0)) - paid)
+        unpaid = o_owed - paid
+        hf_row['O_kg_from_silicate'] = float(hf_row.get('O_kg_from_silicate', 0.0)) + unpaid
     # Credit the escape-balance baseline, or the desiccation gate reads the
     # delivered mass as loss it may accept without escape.
     if (hf_row.get('M_vol_initial') or 0.0) != 0.0:
