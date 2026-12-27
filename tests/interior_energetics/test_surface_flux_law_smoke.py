@@ -41,7 +41,8 @@ def test_a_real_step_books_the_mean_of_its_law():
     solver = EntropySolver(parameters, entropy_eos=EntropyEOS(_EOS_DIR))
     solver.initialize()
     solver.set_initial_entropy(np.full(solver._n_stag, 3000.0))
-    row = {'F_olr': 1.0e5, 'T_surf': 1800.0, 'F_atm_slope': 60.0, 'F_atm_T_magma': 1850.0}
+    row = {'F_olr': 1.0e5, 'T_surf': 1800.0, 'T_magma': 1850.0}
+    row |= {'F_atm_slope': 60.0, 'F_atm_T_magma': 1850.0}
     follow = SimpleNamespace(interior_energetics=SimpleNamespace(surface_flux_law='follow'))
     assert start_flux_law(solver, row, follow) is True
     solver.solve()
