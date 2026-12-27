@@ -90,7 +90,7 @@ Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, 
 2 module choices move `M_planet` off its target:
 
 - Aragog or SPIDER energetics set their own mantle mass, and `M_int` becomes that mantle plus the core. For this reason `M_int` no longer equals the mass of the dummy structure, and `M_int_struct` keeps that mass ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)). For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER.
-- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.524 % below `planet.mass_tot`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
@@ -117,37 +117,50 @@ decreasing atmospheric partial pressures.
 
 ### Atmosphere climate: dummy (`atmos_clim.module = 'dummy'`)
 
-A grey-body model for the atmospheric radiative properties. The upward
-longwave flux is:
+A grey-body model for the atmospheric radiative properties. It turns the surface
+temperature and the starlight into the heat flux that leaves the planet. All fluxes
+are in W m$^{-2}$.
+
+The upward longwave (heat) flux is
 
 $$F_\mathrm{OLR} = \sigma \bigl\lbrack T_\mathrm{surf} (1 - \gamma)\bigr\rbrack^4$$
 
-where $\gamma$ reduces the effective radiating temperature
-(0 = transparent atmosphere, 1 = perfectly opaque). The shortwave
-reaching the surface is
-$F_\downarrow = F_\mathrm{ins} (1 - \alpha_\mathrm{pl})\, s_0 \cos\theta$,
-with the planetary albedo `atmos_clim.albedo_pl`, `orbit.s0_factor` and the
-zenith angle `orbit.zenith_angle`. The surface reflects
-$\alpha_s F_\downarrow$ (`atmos_clim.surf_greyalbedo`), so the net upward
-flux at the surface is
+Here $\sigma$ is the Stefan-Boltzmann constant and $T_\mathrm{surf}$ (K) is the
+surface temperature. The factor $\gamma$ (`atmos_clim.dummy.gamma`) reduces the
+effective radiating temperature (0 = transparent atmosphere, 1 = perfectly opaque).
 
-$$F_\mathrm{atm} = F_\mathrm{OLR} - (1 - \alpha_s)\, F_\downarrow,$$
+The shortwave flux (starlight) that reaches the surface is
 
-with emissivity 1: the surface albedo does not reduce $F_\mathrm{OLR}$.
-With `planet.prevent_warming` the net flux is held at
-$10^{-8}\,\mathrm{W\,m^{-2}}$ or above. The reported albedo
-is the surface albedo $\alpha_s$, without $\alpha_\mathrm{pl}$, and 0 when no
-shortwave reaches the surface. The transit radius
-is estimated from a single scale height above the surface.
+$$F_\downarrow = F_\mathrm{ins} (1 - \alpha_\mathrm{pl})\, s_0 \cos\theta$$
 
-**Where this is checked.** [Starlight that the surface keeps](../Validation/atmos_clim/dummy.md) compares the absorbed share with AGNI.
+Here $F_\mathrm{ins}$ is the stellar flux at the planet and $\alpha_\mathrm{pl}$ is
+the planetary albedo `atmos_clim.albedo_pl`. The factor $s_0$ is `orbit.s0_factor`,
+and $\theta$ is the zenith angle `orbit.zenith_angle`.
 
-An alternative **fixed-flux mode** (`dummy.fixed_flux > 0`) bypasses
-the grey-body computation entirely and returns a constant atmospheric
-flux. The surface temperature is then the magma temperature, the reported
-albedo is 0, and the transit radius and gravity follow from the same scale
-height as in the grey-body mode. This is useful for testing the interior
-module's response to a prescribed boundary condition.
+The surface has the albedo $\alpha_s$ (`atmos_clim.surf_greyalbedo`) and reflects
+$\alpha_s F_\downarrow$. The net upward flux at the surface is
+
+$$F_\mathrm{atm} = F_\mathrm{OLR} - (1 - \alpha_s)\, F_\downarrow$$
+
+The emissivity is 1, so the surface albedo does not reduce $F_\mathrm{OLR}$.
+2 further rules apply:
+
+- With `planet.prevent_warming`, the net flux is held at
+  $10^{-8}\,\mathrm{W\,m^{-2}}$ or above.
+- The reported albedo is $\alpha_s$, without $\alpha_\mathrm{pl}$. It is 0 when no
+  shortwave reaches the surface.
+
+The transit radius lies `atmos_clim.dummy.height_factor` scale heights (default 3)
+above the surface.
+
+**Fixed-flux mode** (`atmos_clim.dummy.fixed_flux > 0`) skips the grey-body
+calculation and returns a constant atmospheric flux. The surface temperature is then
+the magma temperature, and the reported albedo is 0. The transit radius, and the
+gravity at that radius, follow as in the grey-body mode. This mode is useful for
+testing the interior module's response to a prescribed boundary condition.
+
+**Where this is checked.** [Starlight that the surface keeps](../Validation/atmos_clim/dummy.md)
+compares the share of the starlight that the surface absorbs with AGNI.
 
 ### Atmosphere chemistry: dummy (`atmos_chem.module = 'dummy'`)
 
