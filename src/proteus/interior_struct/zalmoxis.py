@@ -3544,21 +3544,9 @@ def zalmoxis_solver(
     melt_funcs = load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
     input_data_dir = os.path.join(outdir, 'data')
 
-    # Temperature-source dispatch for this call. temperature_arrays can be
-    # consumed only by the Zalmoxis JAX inner path, which requires a
-    # JAX-capable EOS layout (a unified or 2-phase PALEOS mantle plus a
-    # unified PALEOS core) and, on wet solves, a VolatileProfile inside
-    # the Zalmoxis JAX wet envelope (exactly one paleos_unified volatile
-    # blended into the mantle; see _volatile_profile_jax_viable). Only in
-    # that case is the external callable withheld: the JAX RHS integrates
-    # against the arrays while the numpy Picard helper converges quickly
-    # on Zalmoxis' internal linear-T profile (passing the callable there
-    # lands Picard near PALEOS phase-boundary clamps and costs roughly
-    # two orders of magnitude more wall time at the same JAX arrays). For
-    # every other EOS configuration, and for wet solves whose profile
-    # falls outside the envelope, the JAX dispatch declines and the numpy
-    # ODE runs. It takes the arrays with use_jax, else the callable, which
-    # must pass through for the solve to follow the evolved T(r).
+    # The JAX path takes the arrays, and the callable is withheld: with it the numpy Picard
+    # helper is about 100 times slower. Else the callable passes through, and the numpy path
+    # takes the arrays with use_jax and the callable without.
     _use_jax_active = bool(config_params.get('use_jax'))
     _jax_viable = _zalmoxis_jax_structure_viable(
         mat_dicts, config.interior_struct.zalmoxis.core_eos, mantle_eos
