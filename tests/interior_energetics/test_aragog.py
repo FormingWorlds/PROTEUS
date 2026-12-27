@@ -5987,19 +5987,49 @@ def test_the_runner_sets_the_melt_levels_of_each_call(n_level_rows, expected):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('level', 'booked'), [(0.5, []), (np.nan, [(8.0, 100.0)])], ids=['level', 'elsewhere']
+    ('level', 'booked'),
+    [(0.5, [(10.0, 108.0)]), (np.nan, [(2.0, 100.0), (8.0, 100.0)])],
+    ids=['level', 'elsewhere'],
 )
 def test_a_call_that_ended_at_a_melt_level_is_no_stall(level, booked):
-    """A call of 8 of 100 yr goes into the window of the stall guard, unless a level ended it: the
-    levels cut 1 step into many calls, which would fill the window of 20 steps."""
+    """A call of 8 of 100 yr enters the window of the stall guard as a step that fell short. When
+    a level ended it, it is a part of a cut step, and its 8 yr join the entry before."""
     state = SimpleNamespace(status=0, T_core=4000.0, dt_actual=8.0, cmb_melt_level=level)
     runner, interior_o, attempts = _retry_ladder_runner(
         status=0, dt_actual=8.0, first_state=state
     )
+    interior_o.aragog_step_progress = [(2.0, 100.0)]
     out = runner._solve_with_retry({'Time': 2.15e5, 'T_cmb': 4000.0}, interior_o)
     assert len(attempts) == 1
     assert out.dt_actual == pytest.approx(8.0)
     assert interior_o.aragog_step_progress == booked
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'parts'),
+    [([(0.1, 1000.0)] * 19, [999.0]), ([(1.0, 1.0e4)], [1.0] * 40)],
+    ids=['long-part', 'many-short-parts'],
+)
+def test_the_stall_guard_sees_a_cut_step_as_1_step(before, parts):
+    """19 steps that advance 0.1 of 1000 yr and 1 step of 1000 yr cover 5 % of the time asked for,
+    above the limit of 1 %, also when a level cuts the last step after 999 yr. 40 short parts of a
+    step do not fill the window of 20 steps, and the time of all parts counts."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    runner = AragogRunner.__new__(AragogRunner)
+    interior_o = SimpleNamespace(aragog_step_progress=[])
+    runner._track_step_progress(interior_o, 5.0, 1000.0, {'Time': 1.0}, at_level=True)
+    assert interior_o.aragog_step_progress == []  # no step before the first part of a run
+    interior_o.aragog_step_progress = list(before)
+    for part in parts:
+        runner._track_step_progress(interior_o, part, 1000.0, {'Time': 1.0}, at_level=True)
+    runner._track_step_progress(interior_o, 1.0, 1.0, {'Time': 1.0})
+    window = interior_o.aragog_step_progress
+    assert len(window) == len(before) + 1
+    advanced = sum(step for step, _ in before) + sum(parts) + 1.0
+    assert sum(step for step, _ in window) == pytest.approx(advanced, rel=1e-12)
 
 
 @pytest.mark.unit
