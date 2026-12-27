@@ -709,7 +709,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
 
         # Restore the conserved volatile budgets over the mass-scaled values the
         # structure solve wrote, so the growth adds rock, not volatiles.
-        _restore_volatile_budgets(hf_row, volatile_budgets)
+        _restore_volatile_budgets(hf_row, *volatile_budgets)
 
         # Apply the sized consequences to the whole-planet budgets and refresh the tracked-element
         # total. The Zalmoxis and dummy targets follow the change, so the solves keep the rock mass.
@@ -1252,7 +1252,7 @@ def _impact_loss_fraction(config, hf_row: dict, event: ImpactEvent) -> float:
     return f_loss
 
 
-def _snapshot_volatile_budgets(hf_row: dict) -> dict:
+def _snapshot_volatile_budgets(hf_row: dict) -> tuple[dict, float]:
     """Capture the whole-planet volatile element budgets and the O from the silicate [kg].
 
     Parameters
@@ -1263,26 +1263,35 @@ def _snapshot_volatile_budgets(hf_row: dict) -> dict:
     Returns
     -------
     budgets : dict
-        Mapping of the column to its value [kg], for the masses conserved
-        across an impact's mass growth. Only the columns that the row already
-        has are captured, so the restore conserves what existed rather than
-        fabricating zero-valued keys for volatiles the run does not track.
+        Mapping of volatile element symbol to its ``<e>_kg_total`` value [kg],
+        for the elements conserved across an impact's mass growth. Only the
+        elements that already carry a budget in the row are captured, so the
+        restore conserves what existed rather than fabricating zero-valued keys
+        for volatiles the run does not track.
+    o_silicate : float
+        ``O_kg_from_silicate`` [kg].
     """
-    keys = [f'{e}_kg_total' for e in _VOLATILE_ELEMENTS] + ['O_kg_from_silicate']
-    return {key: float(hf_row[key]) for key in keys if key in hf_row}
+    budgets = {
+        e: float(hf_row[f'{e}_kg_total'])
+        for e in _VOLATILE_ELEMENTS
+        if f'{e}_kg_total' in hf_row
+    }
+    return budgets, float(hf_row.get('O_kg_from_silicate', 0.0))
 
 
-def _restore_volatile_budgets(hf_row: dict, budgets: dict) -> None:
+def _restore_volatile_budgets(hf_row: dict, budgets: dict, o_silicate: float) -> None:
     """Write the conserved budgets back into the helpfile row.
 
     Parameters
     ----------
     hf_row : dict
         Current helpfile row, mutated in place.
-    budgets : dict
+    budgets, o_silicate : dict, float
         Snapshot returned by :func:`_snapshot_volatile_budgets`.
     """
-    hf_row.update(budgets)
+    for element, kg in budgets.items():
+        hf_row[f'{element}_kg_total'] = kg
+    hf_row['O_kg_from_silicate'] = o_silicate
 
 
 def _drop_events_before_start(
