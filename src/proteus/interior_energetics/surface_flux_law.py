@@ -90,8 +90,9 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
         reach = line_change(
             first_heat_loss(hf_row), slope, STEP_LINE_SHARE_MAX, LINE_CHANGE_MIN
         )
-        reach = min(reach, melt_viscosity_reach(config, float(hf_row['T_magma'])) + 1.0)
-        limit = min(SURFACE_CHANGE_MAX, max(LINE_CHANGE_MIN, reach))
+        # from the temperature of the line, because a carried line can start past the held value
+        held = melt_viscosity_reach(config, T_ref) + 1.0 - (T_ref - float(hf_row['T_magma']))
+        limit = min(SURFACE_CHANGE_MAX, max(LINE_CHANGE_MIN, min(reach, held)))
     bc = solver.parameters.boundary_conditions
     bc.surface_flux_slope, bc.surface_flux_reference_temperature = slope, T_ref
     solver.parameters.energy.surface_temperature_step_cap = limit
