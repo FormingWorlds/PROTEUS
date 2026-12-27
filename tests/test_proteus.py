@@ -4512,6 +4512,7 @@ def _shell_planet(
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
     p.config.outgas.module, p.config.atmos_clim.module = 'calliope', 'agni'
+    p.config.outgas.calliope.melt_oxygen = 'none'
     p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
     p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
     p.config.star.age_ini = 0.1  # Gyr
