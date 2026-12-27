@@ -374,16 +374,19 @@ def test_a_capped_burial_takes_the_nitride_of_the_nitrogen_it_buries():
 
 
 @pytest.mark.physics_invariant
-def test_the_nodes_bury_no_more_nitride_than_nitrogen():
-    """The row check allows 1 kg of nitride beyond the N2 of the melt; the nodes take up none."""
-    config, interior = _config('layers'), _interior(_X_FREEZE)
-    row = _row(0.95)
-    row.update(N2_kg_liquid=1.0, N_kg_nitride=1.5)
-    row, _ = _step(config, [row], _X_FREEZE, interior)
-    record = interior.trap_record
-    assert record.trapped('N2') > 0.0
-    assert record.trapped('N_nitride') == pytest.approx(record.trapped('N2'), rel=1e-12)
-    assert row['N_kg_nitride_trapped'] == pytest.approx(row['N2_kg_trapped'], rel=1e-12)
+@pytest.mark.parametrize('mixing', [False, True], ids=['still', 'mixed'])
+def test_the_nodes_take_up_no_more_nitride_than_nitrogen(mixing):
+    """The row check allows 1 kg of nitride beyond the N2 of the melt. The nodes take up none of
+    it, neither as buried melt nor where the mush mixes with the ocean in the second step."""
+    config, interior = _config('layers', mixing=mixing), _interior(_X_FREEZE)
+    rows = [_row(0.95)]
+    rows[0].update(N2_kg_liquid=1.0, N_kg_nitride=1.5)
+    for _ in range(2):
+        row, _ = _step(config, rows, _X_FREEZE, interior)
+        record = interior.trap_record
+        assert record.trapped('N2') > 0.0
+        assert record.trapped('N_nitride') == pytest.approx(record.trapped('N2'), rel=1e-12)
+        assert row['N_kg_nitride_trapped'] == pytest.approx(row['N2_kg_trapped'], rel=1e-12)
 
 
 @pytest.mark.physics_invariant

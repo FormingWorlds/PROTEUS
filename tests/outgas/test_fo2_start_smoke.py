@@ -4,7 +4,7 @@ and atmodeller (``proteus.outgas.calliope``, ``proteus.outgas.atmodeller``).
 Invariants checked: the seed call is the fixed-offset solve with both modules; the first
 conserving solve at the same state gives back the start offset; at a melt fraction of 0 the
 atmosphere holds the whole O budget, because nothing is dissolved. The budget is the O of the
-volatiles less the part that S and N of the melt freed from the silicate.
+volatiles less the O that S and N of the melt freed from the silicate.
 """
 
 from __future__ import annotations

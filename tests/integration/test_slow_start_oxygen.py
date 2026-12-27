@@ -3,7 +3,7 @@
 Modules under test: ``proteus.interior_energetics.wrapper.equilibrate_initial_state`` and
 ``proteus.outgas.fo2_start``. Each planet starts as in a run: the structure solve, the start
 loop that takes the gas mass out of the planet, and the first output row. The O budget of row 0
-(the O of the volatiles less the part from the silicate) must be that of a solve at the start
+(the O of the volatiles less the O from the silicate) must be that of a solve at the start
 offset, 2173 K and full melt on the mantle of row 0. The structure
 uses the analytic equation of state of Zalmoxis, which needs no tables.
 See ``docs/Validation/outgas/fo2_start.md``.

@@ -135,6 +135,40 @@ def test_an_impactor_with_too_little_oxygen_loses_none(monkeypatch, frac):
     assert row.get('esc_kg_cumulative', 0.0) == pytest.approx(frac * (1.0e21 + S_MELT + 1.0e19))
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('trapped, paid', [(0.0, 5.0e19), (9.6e20, 4.0e19)])
+def test_the_gas_pays_no_more_oxygen_than_it_holds(monkeypatch, trapped, paid):
+    """The silicate of the impactor lacks 8e19 kg of O and the gas holds 5e19 kg. The solver
+    error can leave less O than that outside the solid, and trapped O pays nothing."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(1.2e21)
+    row = handler.hf_row
+    row.update(O_kg_total=1.0e21, O_kg_trapped=trapped, O_kg_atm=5.0e19, M_atm=7.0e19)
+    row['S_kg_atm'] = 0.0
+    apply_impact(handler, _impact())
+    assert row['O_kg_total'] == pytest.approx(1.0e21 - paid, rel=1e-12)
+    assert row['O_kg_atm'] == pytest.approx(5.0e19 - paid, abs=1e8)
+    assert row['M_atm'] == pytest.approx(7.0e19 - paid, rel=1e-9)
+    assert row['O_kg_from_silicate'] == pytest.approx(GIVEN + 8.0e19 - paid, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_oxygen_that_the_gas_pays_starts_the_exchange(monkeypatch):
+    """The collision takes all volatiles of the impactor, and the gas of the planet is below the
+    mass threshold of the strip. The silicate of the impactor still takes O from this gas."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(1.2e21, frac=1.0)
+    handler.config.outgas.mass_thresh = 1.0e22
+    row = handler.hf_row
+    row.update(O_kg_total=1.0e20, O_kg_atm=1.0e20, O_kg_from_silicate=0.0)
+    row.update(S_kg_atm=row['S_kg_total'], gas_melt_exchange_ended=1.0)
+    _computed_melt(handler)
+    apply_impact(handler, _impact(f_melt=0.0))
+    assert row['O_kg_total'] == pytest.approx(2.0e19, rel=1e-12)
+    assert row.get('esc_kg_cumulative', 0.0) == 0.0
+    assert row['gas_melt_exchange_ended'] == 0.0
+
+
 @pytest.mark.parametrize('dry, f_melt', [(True, 0.0), (True, 0.3), (False, 0.0)])
 def test_an_impactor_without_volatiles_or_melt_starts_no_exchange(monkeypatch, dry, f_melt):
     """Volatiles that arrive end the desiccation, and these or new melt start the exchange."""
@@ -161,8 +195,9 @@ def test_a_planet_with_a_rest_of_nitride_sets_a_share_of_at_most_1(monkeypatch, 
     handler.hf_row.update(N_kg_total=n_kg, N_kg_nitride=0.5)
     before = oxygen_budget(handler.hf_row)
     apply_impact(handler, _impact())
-    # O of the impactor at the impact, with none or all of its N as nitride; its gas has 25 %.
-    most = 0.1 * 3.0e21 + (1.713 * 1.0e20 if n_kg > 0.0 else 0.0)
+    # O of the impactor at the impact; its gas has 25 %. All its N is nitride, 1.5 O per N.
+    o_nitride = 1.5 * 15.999 / 14.007 * 1.0e20 if n_kg > 0.0 else 0.0
+    most = 0.1 * 3.0e21 + o_nitride
     kept = before - 0.5 * 0.25 * 3.0e21 + 0.1 * (3.0e21 - GIVEN) - 0.5 * 0.25 * most
     assert oxygen_budget(handler.hf_row) == pytest.approx(kept, rel=1e-3)
     assert 5.9e24 < handler.hf_row['M_planet'] < 6.1e24

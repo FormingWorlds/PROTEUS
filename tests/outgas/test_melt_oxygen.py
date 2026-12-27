@@ -176,7 +176,7 @@ def test_a_solve_at_a_held_offset_adds_the_o_of_the_silicate(solver):
 
 @pytest.mark.physics_invariant
 def test_the_seed_stores_both_masses_and_a_reset_restores_them(solver):
-    """The seed keeps the O of the volatiles and the part from the silicate. A reset of the
+    """The seed keeps the O of the volatiles and the O from the silicate. A reset of the
     element totals puts both back, so the next solve takes the budget of the seed; without a seed
     or with a budget of the user the second mass starts at 0."""
     config, row = _config(O_mode='ic_chemistry'), _row()
