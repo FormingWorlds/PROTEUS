@@ -641,6 +641,35 @@ def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
     assert two.count('Retired configuration') == two.count('migrate_config_v3.py') == 1
 
 
+def test_the_printed_command_and_the_key_split_hold_for_any_path_and_keys():
+    """The printed command gives the tool the exact path as 1 argument, for any file name (spaces,
+    quotes, an end in a space). Each refused key stands once in the block of its kind."""
+    pytest.importorskip('hypothesis')
+    import shlex
+
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    names = st.text(
+        st.characters(exclude_characters='\0/', exclude_categories=['Cs']), min_size=1
+    )
+    retired = st.lists(st.sampled_from(sorted(_RETIRED)), min_size=1, unique=True)
+
+    @settings(max_examples=100, deadline=None, derandomize=True)
+    @example(name='a b.toml ', keys=sorted(_RETIRED), unknown=True)
+    @example(name="it's `x`.toml", keys=sorted(_RETIRED)[:1], unknown=False)
+    @given(name=names, keys=retired, unknown=st.booleans())
+    def check(name, keys, unknown):
+        path = f'/runs/{name}'
+        msg = format_orphan_message(['planet.mass_total'] * unknown + keys, path)
+        command = msg.split('Remove retired keys with `')[1].split('`, which writes a new')[0]
+        assert shlex.split(command) == ['python', 'tools/migrate_config_v3.py', path]
+        assert [msg.count(f'  "{k}": {_RETIRED[k]}.\n') for k in keys] == [1] * len(keys)
+        assert msg.count('"planet.mass_total"') == unknown
+
+    check()
+
+
 def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
     """The tool cannot repair a misspelled key, so the message does not name it. A key that
     contains the name of a retired one, or a part of it, is unknown."""

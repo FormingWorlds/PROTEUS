@@ -278,6 +278,37 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert mig.drop_retired(doc) == []  # nothing left to remove
 
 
+def test_a_retired_key_is_refused_and_removed_whatever_its_value():
+    """Each retired key counts as unknown and is removed for every TOML value: a wrong type, NaN,
+    an infinity, an empty array or table. The other key of its section keeps its value."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    scalar = (
+        st.booleans() | st.integers(-(2**63), 2**63 - 1) | st.floats() | st.text(max_size=9)
+    )
+    value = scalar | st.lists(st.integers(-9, 9), max_size=3) | st.just({})
+
+    @settings(max_examples=100, deadline=None, derandomize=True)
+    @given(key=st.sampled_from(sorted(mig.RETIRED)), value=value)
+    def check(key, value):
+        *sections, leaf = key.split('.')
+        inner = {'kept': 0.5, leaf: value}
+        for name in reversed(sections):
+            inner = {name: inner}
+        text = tomlkit.dumps({'config_version': '3.4', **inner})
+        assert key in find_key_problems(tomllib.loads(text), Config)[0]
+        doc = tomlkit.parse(text)
+        assert mig.drop_retired(doc) == [key]
+        assert mig._flat(tomllib.loads(tomlkit.dumps(doc))) == {
+            'config_version': '3.4',
+            '.'.join([*sections, 'kept']): 0.5,
+        }
+
+    check()
+
+
 @pytest.mark.parametrize('names', [('bulk_l',), ('bulk_l', 'dbulk_power')])
 def test_the_tool_lists_each_removed_key_and_keeps_similar_names(tmp_path, capsys, names):
     """The output names the file to use and each key that the tool removed, 1 or 2. A key whose
