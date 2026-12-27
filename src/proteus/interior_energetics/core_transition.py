@@ -29,6 +29,10 @@ REST_MIN = 1.0  # shortest rest of a cut step [yr]
 ROUND_OFF = 1e-12  # relative round-off of the sum of the step start and its length [1]
 
 
+class MantleBaseError(RuntimeError):
+    """A solve that succeeded gave an impossible level time or state of the mantle base."""
+
+
 def is_level_row(row) -> bool:
     """Whether a helpfile row (mapping or Series) ended at a melt level of the lowest cell."""
     return float(row.get(CUT_STEP_END) or 0.0) > 0.0
