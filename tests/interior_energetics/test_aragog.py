@@ -5934,10 +5934,11 @@ def test_a_call_at_a_melt_level_writes_its_snapshot(tmp_path, level, write_data,
     runner = AragogRunner.__new__(AragogRunner)
     runner._config, runner._use_jax = MagicMock(), False
     runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     out = _solver_output(20.0)
     out.cmb_melt_level = level
     runner._solve_with_retry = lambda hf_row, interior_o, S0: out
-    runner._store_profiles = lambda interior_o, out: None
+    runner._store_profiles = MagicMock()
     runner._write_output_ncdf = MagicMock()
     interior_o = SimpleNamespace(aragog_solver=solver, dt=100.0, tides=np.zeros(3))
     hf_row = {'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}
@@ -6139,6 +6140,7 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False):
     config.params.resume = True
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     config.interior_energetics.aragog.top_cell_dt_limit = dt_limit
+    config.interior_energetics.aragog.cmb_transition_levels = 0
     hf_row = {'Time': 322.0, 'R_int': 6.819e6, 'R_core': 3.387e6, 'gravity': 8.56}
     hf_row.update(M_core=1.95e24, core_density=12003.0, P_center=3.61e11, F_atm=1.0e5)
     given = dict(hf_row)
