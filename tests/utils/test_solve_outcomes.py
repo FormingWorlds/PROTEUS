@@ -410,7 +410,8 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
         assert not table.exists()
         assert not caplog.records
         return
-    assert (tmp_path / 'status').read_text().splitlines()[0] == '32'
+    code, text = (tmp_path / 'status').read_text().splitlines()[:2]
+    assert (code, text) == ('32', 'Error (rejected atmosphere solve reverses the heat loss)')
     assert coupler.ReadHelpfileFromCSV(str(tmp_path))['Time'].tolist() == [
         10.0 * i for i in range(stop)
     ]
@@ -422,6 +423,17 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
         f'row {good} at {10.0 * good:.6e} yr',
     ):
         assert text in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_the_flux_before_a_giant_impact_is_no_reference(tmp_path):
+    """A planet that gains heat from its star is melted by an impact. A rejected solve then gives a
+    heat loss, which is no reversal. After a converged solve the rule applies again."""
+    dirs = {'output': str(tmp_path)}
+    rows = _atmosphere_rows([(-5.0, 1, 0), (5e4, -1, 0), (4e4, 1, 0), (-1e3, -1, 0)])
+    rows['n_impacts_applied'] = [0.0, 1.0, 1.0, 1.0]
+    assert _reversed_row(rows, dirs) == 3
+    assert ReadStatus(tmp_path) == 32
 
 
 @pytest.mark.physics_invariant
@@ -445,7 +457,7 @@ def test_the_stop_on_a_reversed_flux_survives_a_restart(tmp_path_factory, solves
     rows, good, expected = [], 0.0, None
     for i, (flux, (converged, carried)) in enumerate(solves):
         rows.append((good if carried else flux, converged, carried))
-        if converged == 1.0:
+        if converged > 0:
             good = flux
         elif expected is None and not carried and (flux > 0 > good or flux < 0 < good):
             expected = i
