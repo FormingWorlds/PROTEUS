@@ -278,6 +278,31 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert mig.drop_retired(doc) == []  # nothing left to remove
 
 
+@pytest.mark.parametrize('names', [('bulk_l',), ('bulk_l', 'dbulk_power')])
+def test_the_tool_lists_each_removed_key_and_keeps_similar_names(tmp_path, capsys, names):
+    """The output names the file to use and each key that the tool removed, 1 or 2. A key whose
+    name starts with a retired one stays in the file for the loader to judge."""
+    body = ''.join(f'{name} = 1.0\n' for name in (*names, 'bulk_limiter'))
+    src = _write(tmp_path, f'config_version = "3.4"\n[orbit.obliqua.solid]\n{body}')
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith(f'Wrote {out} ')
+    assert [line.split()[1] for line in lines if line.startswith('  removed ')] == [
+        f'orbit.obliqua.solid.{name}' for name in names
+    ]
+    assert tomllib.loads(out.read_text())['orbit']['obliqua']['solid'] == {'bulk_limiter': 1.0}
+
+
+def test_the_read_back_finds_a_retired_key_that_is_left():
+    """The comparison of the 2 texts reports a retired key that still stands in the output, and
+    accepts the output without it."""
+    key = 'orbit.obliqua.solid.bulk_l'
+    before = f'config_version = "{mig.NEW_VERSION}"\n[orbit.obliqua.solid]\nbulk_l = 1e9\n'
+    assert mig.check(before, before) == [f'{key} was added']
+    assert mig.check(before, before.replace('bulk_l = 1e9\n', '')) == []
+
+
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
 @pytest.mark.parametrize(
     'source', [None, 'user_constant', 'from_O_budget', 'from_mantle_redox']
@@ -400,6 +425,7 @@ def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, ver
         ('orbit = 1', 'orbit '),
         ('[orbit]\nobliqua = 1', 'orbit.obliqua '),
         ('[orbit.obliqua]\nsolid = false', 'orbit.obliqua.solid '),
+        ('[interior_struct]\nzalmoxis = 1', 'interior_struct.zalmoxis '),
         ('[atmos_clim]\np_top = true', 'atmos_clim.p_top '),
         ('[atmos_clim]\nmodule = "janus"\np_top = false', 'atmos_clim.p_top '),
     ],

@@ -4835,14 +4835,16 @@ def _generate_tables_stubbed(
     melt_calls=None,
     on_build=None,
     mass_tot=1.0,
+    pair=(None, None),
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
     current code builds (the result is None when ``run`` is False).
 
     ``entry`` replaces the registry entry at run time (None removes it),
-    ``melt_calls`` records melting-curve setup calls, and ``on_build`` is
-    called when the phase-boundary build starts."""
+    ``melt_calls`` records melting-curve setup calls, ``on_build`` is
+    called when the phase-boundary build starts, and ``pair`` holds the solid
+    and the liquid table that stand beside the unified one."""
     from pathlib import Path
 
     import zalmoxis.eos_export
@@ -4859,7 +4861,7 @@ def _generate_tables_stubbed(
         'load_zalmoxis_material_dictionaries',
         lambda: {} if current is None else {'PALEOS:MgSiO3': current},
     )
-    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: (None, None))
+    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: pair)
     calls = [] if melt_calls is None else melt_calls
 
     def _curves(**kw):
@@ -4899,8 +4901,8 @@ def _generate_tables_stubbed(
         layout='unified',
         mantle_eos='PALEOS:MgSiO3',
         eos_file=str(eos),
-        solid_eos=None,
-        liquid_eos=None,
+        solid_eos=pair[0],
+        liquid_eos=pair[1],
     )
     out = zmod.generate_spider_tables(config, str(tmp_path / 'run')) if run else None
     return out, bounds, tables, key
@@ -4911,6 +4913,36 @@ def _seed_tables(eos_dir, marker):
     (eos_dir / '.cache_info.txt').write_text(marker)
     for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
         (eos_dir / name).write_text('OLD')
+
+
+def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplog):
+    """With a unified mantle, both writers take the unified table as ``eos_file`` and its solid
+    and liquid companions in their own arguments. The marker of the tables names all 3 files, so
+    another liquid table builds them again, and the log names the unified layout."""
+    from pathlib import Path
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    solid, *liquids = (str(tmp_path / f'{name}.dat') for name in ('solid', 'liquid', 'other'))
+    for name in (solid, *liquids):
+        Path(name).write_text(name)
+    (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
+    markers = set()
+    for liquid in liquids:
+        with caplog.at_level('INFO', logger='fwl.proteus.interior_struct.zalmoxis'):
+            out, *writers, key = _generate_tables_stubbed(
+                tmp_path, monkeypatch, resume=False, pair=(solid, liquid)
+            )
+        for writer in writers:
+            writer.assert_called_once()
+            given = writer.call_args.kwargs
+            assert given['eos_file'] == str(tmp_path / 'eos.dat')
+            assert given['solid_eos_file'] == solid
+            assert given['liquid_eos_file'] == liquid
+        markers.add((Path(out['eos_dir']) / '.cache_info.txt').read_text())
+        assert key in markers
+    assert len(markers) == 2
+    assert 'PALEOS unified phase boundaries' in caplog.text
+    assert 'PALEOS-2phase phase boundaries' not in caplog.text
 
 
 def test_resume_keeps_run_tables_with_an_old_format_marker(tmp_path, monkeypatch, caplog):

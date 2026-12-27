@@ -600,31 +600,45 @@ def test_orphans_detected_at_top_level_in_toml_file(tmp_path):
 
 
 _RETIRED = {
-    'interior_struct.zalmoxis.lowt_extension': '100 K',
-    'orbit.obliqua.solid.bulk_l': 'interior rheology',
-    'orbit.obliqua.solid.dbulk_power': 'interior rheology',
+    'interior_struct.zalmoxis.lowt_extension': 'the lowest temperature of the PALEOS solid table',
+    'orbit.obliqua.solid.bulk_l': 'the melt bulk modulus',
+    'orbit.obliqua.solid.dbulk_power': 'the drained frame modulus',
 }
 
 
 @pytest.mark.parametrize('key', sorted(_RETIRED))
 def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
     """A key that PROTEUS read earlier is reported with its reason and the tool that removes
-    it, not as a possible typo; an unknown key in the same file keeps the typo text."""
+    it, not as a possible typo. The same block stands beside an unknown key, which keeps the
+    typo text, beside a mistyped section, and once for 2 retired keys."""
     msg = format_orphan_message([key], '/runs/case.toml')
     assert f'"{key}"' in msg and _RETIRED[key] in msg
-    assert 'python tools/migrate_config_v3.py /runs/case.toml' in msg
+    assert msg.startswith('Retired configuration key in /runs/case.toml:\n')
+    assert '`python tools/migrate_config_v3.py /runs/case.toml`' in msg
+    assert 'cfgs/' in msg  # a grid tool reads the file by its name
     assert 'typo' not in msg and 'Unrecognised' not in msg
 
     both = format_orphan_message(['planet.mass_total', key], '/runs/case.toml')
-    unknown, retired = both.split('Retired configuration key')
+    unknown, _, retired = both.partition('Retired configuration key')
     assert '"planet.mass_total"' in unknown and 'typos' in unknown and key not in unknown
     assert f'"{key}"' in retired and 'planet.mass_total' not in retired
+    block = msg[: msg.index('cfgs/')]
+    assert block in format_orphan_message([key], '/runs/case.toml', ['star'])
+
+    other = next(k for k in _RETIRED if k != key)
+    two = format_orphan_message([key, other], '/runs/case.toml')
+    assert two.startswith('Retired configuration keys in /runs/case.toml:\n')
+    assert _RETIRED[key] in two and _RETIRED[other] in two
 
 
 def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
     """The tool cannot repair a misspelled key, so the message does not name it. A key that
-    only contains the name of a retired one is unknown."""
-    for key in ('planet.mass_total', 'interior_struct.zalmoxis.lowt_extension2'):
+    contains the name of a retired one, or a part of it, is unknown."""
+    for key in (
+        'planet.mass_total',
+        'interior_struct.zalmoxis.lowt_extension2',
+        'interior_struct.zalmoxis.lowt_extensio',
+    ):
         msg = format_orphan_message([key], 'case.toml')
         assert 'migrate_config' not in msg
         assert 'typos' in msg
