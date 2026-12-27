@@ -657,12 +657,13 @@ def test_the_printed_command_and_the_key_split_hold_for_any_path_and_keys():
 
     @settings(max_examples=100, deadline=None, derandomize=True)
     @example(name='a b.toml ', keys=sorted(_RETIRED), unknown=True)
+    @example(name='a`, which writes a new z.toml', keys=sorted(_RETIRED)[1:], unknown=False)
     @example(name="it's `x`.toml", keys=sorted(_RETIRED)[:1], unknown=False)
     @given(name=names, keys=retired, unknown=st.booleans())
     def check(name, keys, unknown):
         path = f'/runs/{name}'
         msg = format_orphan_message(['planet.mass_total'] * unknown + keys, path)
-        command = msg.split('Remove retired keys with `')[1].split('`, which writes a new')[0]
+        command = msg.split('Remove retired keys with `')[1].rpartition('`, which writes')[0]
         assert shlex.split(command) == ['python', 'tools/migrate_config_v3.py', path]
         assert [msg.count(f'  "{k}": {_RETIRED[k]}.\n') for k in keys] == [1] * len(keys)
         assert msg.count('"planet.mass_total"') == unknown
