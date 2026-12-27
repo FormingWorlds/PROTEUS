@@ -12,8 +12,8 @@ last call ended at a level, and resumed.
 
 Invariants asserted:
 
-- The melt fraction of the lowest cell changes by less than 1.5 level intervals between 2
-  stored snapshots, over the whole fall from the liquidus.
+- The melt fraction of the lowest cell changes by at most 1 level interval between 2 stored
+  snapshots, over the whole fall from the liquidus, and every level on the way has a row.
 - The levels add rows and move no row of the time-step control.
 - The time of each level and the heat flux out of the core between 2 levels are those of the run
   with short steps.
@@ -122,14 +122,15 @@ def levels_dir(tmp_path_factory):
 @pytest.mark.slow
 @pytest.mark.physics_invariant
 def test_the_snapshots_resolve_the_freezing_of_the_lowest_cell(levels_dir):
-    """Between 2 stored snapshots the lowest cell loses less than 1.5 of 32 level intervals of melt."""
+    """Between 2 stored snapshots the lowest cell loses at most 1 of 32 level intervals of melt, to
+    1 % for the level that a call starts on."""
     time, melt = _stored_melt(levels_dir)
     assert melt.max() == pytest.approx(1.0, abs=1e-9)
     assert melt.min() < 0.65, 'the case does not freeze the lowest cell; choose another case'
     assert np.all((melt >= 0.0) & (melt <= 1.0))
     lowest = np.argmin(melt)
     largest = np.abs(np.diff(melt[: lowest + 1])).max()
-    assert largest < 1.5 / LEVELS, (
+    assert largest < 1.01 / LEVELS, (
         f'the melt fraction jumps by {largest:.3f} between 2 snapshots'
     )
     in_the_fall = (melt < 1.0) & (time <= time[lowest])
@@ -156,7 +157,8 @@ def _rows(run_dir):
 @pytest.mark.slow
 @pytest.mark.physics_invariant
 def test_the_levels_add_rows_and_move_no_ordinary_step(levels_dir, without_levels):
-    """The ordinary rows of the 2 runs have the same times, and each level row ends at k/32.
+    """The ordinary rows of the 2 runs have the same times, and the level rows are at 32/32, 31/32
+    and so on, down to the lowest melt fraction of the run, with no level left out.
 
     With a fixed heat flux the states differ only by the accuracy of the solver, which starts
     again at each level.
@@ -165,8 +167,8 @@ def test_the_levels_add_rows_and_move_no_ordinary_step(levels_dir, without_level
     level = rows['cmb_transition_t_end'] > 0.0
     assert level.sum() >= 10
     melt = rows.loc[level, 'phi_cmb'] * LEVELS
-    np.testing.assert_allclose(melt, np.round(melt), rtol=0, atol=1e-3)
-    assert np.all(np.diff(np.round(melt)) <= -1)
+    lowest = np.ceil(rows['phi_cmb'].min() * LEVELS - 1e-3)
+    np.testing.assert_allclose(melt, np.arange(LEVELS, lowest - 1, -1), rtol=0, atol=1e-3)
     assert np.all(rows['cmb_transition_t_end'][level] > rows['Time'][level])
     assert not (without_levels['cmb_transition_t_end'] > 0.0).any()
 
@@ -207,9 +209,9 @@ def test_the_levels_against_a_run_with_short_steps(
 
     np.testing.assert_allclose(time[1:], times(short_steps), rtol=1e-2)
     assert np.abs(times(without_levels) / time[1:] - 1.0).max() > 3e-2
-    # the liquidus is the end of the fully molten rows
+    # the short steps meet the liquidus in the step of 12 yr after the last fully molten row
     molten = short_steps.loc[short_steps['phi_cmb'] >= 1.0, 'Time'].max()
-    assert molten - 1e-6 * molten <= time[0] <= molten + 2.0 * STEP / 50.0
+    assert 0.999 * molten <= time[0] <= 1.001 * (molten + STEP / 50.0)
     flux = _mean_core_flux(rows, time)
     np.testing.assert_allclose(flux, _mean_core_flux(short_steps, time), rtol=2e-2)
     assert flux[0] < 0.4 * rows.loc[level.index[0], 'F_cmb'], 'no fall at the first freezing'
