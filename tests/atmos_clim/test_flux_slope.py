@@ -17,6 +17,7 @@ import proteus.atmos_clim.flux_slope as flux_slope
 from proteus.atmos_clim.flux_slope import (
     black_body_slope,
     first_heat_loss,
+    near_reference,
     solved_flux_slope,
 )
 from proteus.atmos_clim.surface_skin import convective_layer_thickness
@@ -377,3 +378,20 @@ def test_the_first_heat_loss_moves_along_the_slope():
     assert first_heat_loss({**r, 'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}) == r['F_atm']
     without = {'F_atm': np.float64(5.0), 'T_magma': 2020.0}
     assert first_heat_loss(without) == without['F_atm']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('side', [1.0, -1.0])
+@pytest.mark.parametrize('sign', [1.0, -1.0])
+@pytest.mark.parametrize(
+    'slope, inside, outside',
+    [(0.0, 199.5, 200.0), (400.0, 10.0, 10.25), (1.0e4, 5.5, 5.75), (3000.0, 5.5, 5.75)],
+    ids=['temperature', 'line', 'shortest-step', 'shortest-step-of-a-less-steep-line'],
+)
+def test_a_line_holds_up_to_each_of_its_limits(slope, inside, outside, sign, side):
+    """A line through 1e4 W/m2 at 2000 K holds below 10 % of the temperature, up to 0.4 of the
+    way to its zero (25 K for 400 W/m2/K), and always up to 5.5 K. The way to zero is 1 K and
+    3.3 K in the last 2 cases. Heat gain, and a warmer magma, have the same limits."""
+    flux = sign * 1.0e4
+    assert near_reference(2000.0 + side * inside, 2000.0, flux, slope) is True
+    assert near_reference(2000.0 + side * outside, 2000.0, flux, slope) is False

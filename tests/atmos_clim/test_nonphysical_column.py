@@ -174,6 +174,8 @@ def _row(T_magma=4086.7):
         'M_planet': 5.0e25,
         'F_int': 240.0,
         'F_atm': 240.0,
+        'F_atm_slope': 0.0,
+        'F_atm_T_magma': 0.0,
         'F_olr': 260.0,
         'F_sct': 3.0,
         'axial_period': 86400.0,
@@ -443,6 +445,8 @@ def test_a_carried_row_keeps_the_heat_flux_of_a_layer_from_convection(
     first = _layer_step(atmos_o, hf_row, solve, tmp_path, F_layer, law=law)
     assert first == pytest.approx(F_layer)
     d_solve, drop = hf_row['boundary_layer_thickness'], 2900.0 - hf_row['T_surf']
+    line = (hf_row['F_atm_slope'], hf_row['F_atm_T_magma'])
+    assert (min(line) > 0.0) == (law == 'follow')
     for T_magma, gravity in ((2880.0, 10.0), (2861.0, 12.0)):
         if resumed:
             rows, hf_row = atmos_o.committed, dict(atmos_o.committed[-1])
@@ -454,6 +458,7 @@ def test_a_carried_row_keeps_the_heat_flux_of_a_layer_from_convection(
         flux = _layer_step(atmos_o, hf_row, own, tmp_path, law=law)
         assert flux == pytest.approx(F_layer, rel=1e-12)
         assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (F_atm, 1)
+        assert (hf_row['F_atm_slope'], hf_row['F_atm_T_magma']) == line
         # the drop of the converged solve would conduct another flux through this layer
         kept_drop = K_SKIN * drop / hf_row['boundary_layer_thickness']
         assert abs(kept_drop / F_layer - 1.0) > 0.1
@@ -1182,7 +1187,7 @@ def test_a_rejected_solve_near_balance_does_not_end_the_run(tmp_path, prevent_wa
     atmos_o = _atmos()
     hf_row = {**_row(), 'F_tidal': 50.0 if prevent_warming else 0.0, 'F_radio': 0.0}
     for converged in (False, True):
-        _run(atmos_o, hf_row, _solve(flux, converged=converged), tmp_path)
+        _run(atmos_o, hf_row, _solve(flux, converged=converged), tmp_path, law='held')
         assert hf_row['F_atm'] == pytest.approx(flux, rel=1e-12)
         assert hf_row['atm_fluxes_carried'] == 0
         handler.hf_row = hf_row
@@ -1424,8 +1429,8 @@ def _play(atmos_o, hf_row, steps, tmp, hf_all=None, surface_d=D_SKIN):
 def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     """For every row: F_atm, F_olr, F_sct and T_surf are finite; a converged,
     physical row equals its solve; a flagged row, and a rejected one of the first 3 solves
-    in a row with T_magma within 10 % of the converged one, carries the last converged F_atm and
-    is marked, and so does a rejected one up to the limit (6 here) when all rows since the
+    in a row whose T_magma is in the range of the line of the converged one (within 10 %, and
+    within 0.4 of the way to zero or 5.5 K), carries the last converged F_atm and is marked, and so does a rejected one up to the limit (6 here) when all rows since the
     converged solve are marked and T_magma and the input T_surf are within 1 K of that solve; the
     run stops exactly when a flagged row has nothing to carry or at the limit, counted since the
     last converged physical solve."""
@@ -1442,11 +1447,14 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
             max_size=12,
         ),
     )
+    @hypothesis.example(kinds=['ok', 'rejected'], fluxes=[1.0] * 12, temps=[4e3, 3970.0] * 6)
+    @hypothesis.example(kinds=['ok', 'rejected'], fluxes=[1.0] * 12, temps=[4e3, 3985.0] * 6)
     @patch.object(atmos_wrapper, 'ATMOS_REJECTED_NEAR_MAX', 6)
     def check(kinds, fluxes, temps):
         tmp = tmp_path_factory.mktemp('seq')
         atmos_o, hf_row = _atmos(), _row()
         last_ok, T_ok, Ts_ok, streak, since, unbroken = None, math.nan, math.nan, 0, 0, True
+        slope_ok = math.nan
         for kind, F, T_magma in zip(kinds, fluxes, temps):
             hf_row['T_magma'] = T_magma
             bad = kind.startswith('bad')
@@ -1454,6 +1462,7 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
             near = since <= 6 and unbroken and abs(T_magma - T_ok) <= 1.0
             near = near and abs(hf_row['T_surf'] - Ts_ok) <= 1.0
             on_line = last_ok is not None and abs(T_magma - T_ok) < 0.1 * T_ok
+            on_line = on_line and abs(T_magma - T_ok) <= max(0.4 * last_ok / slope_ok, 5.5)
             carried = kind == 'rejected' and on_line and (since <= 3 or near)
             carried = bad or carried
             unbroken = kind == 'ok' or (unbroken and carried)
@@ -1471,6 +1480,7 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
             assert hf_row['atm_fluxes_carried'] == int(carried)
             if kind == 'ok':
                 last_ok, T_ok, Ts_ok = F, T_magma, hf_row['T_surf']
+                slope_ok = 4.0 * (F + 20.0) / T_magma  # that of `_run`
                 assert (hf_row['F_atm'], hf_row['atm_converged']) == (F, 1)
             else:
                 assert hf_row['F_atm'] == (last_ok if carried else F)
