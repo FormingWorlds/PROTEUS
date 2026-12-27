@@ -1,6 +1,8 @@
 # Long time steps without a swing
 
-This tutorial shows how to take long time steps without a swing, in which the temperature jumps up and down from row to row. The heat loss inside a step decides this.
+This tutorial shows how to take long time steps without a swing.
+In a swing, the temperature jumps up and down from one output row to the next.
+The heat loss inside a step decides whether a run swings.
 You run the same planet twice: once with a heat loss that follows the magma temperature, and once with a heat loss that PROTEUS holds over each step.
 Then you count the swings, read the law from the output, and compare the 2 runs.
 [Heat loss of the mantle during a step](../Explanations/surface_heat_loss.md) explains the law and its terms.

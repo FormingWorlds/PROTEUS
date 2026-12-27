@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-PROTEUS solves the atmosphere once per time step. With `interior_energetics.surface_flux_law = "follow"` (`follow` below) the heat loss of the mantle falls as the magma cools inside the step. The default, `held`, keeps one value over the whole step. We check that a planet with long steps and `follow` cools like the same planet with short steps, a reference that does not use the law. If this fails, the length of the time steps decides how fast a magma ocean freezes. The case below gives the reason, the setup, the reference and a plot.
+PROTEUS solves the atmosphere once per time step. With `interior_energetics.surface_flux_law = "follow"` (`follow` below) the heat loss of the mantle falls as the magma cools inside the step. The default, `held`, keeps one value over the whole step. We check that a planet with long steps and `follow` cools like a reference run with short steps that does not use the law. If this fails, the length of the time steps decides how fast a magma ocean freezes. The case below gives the reason, the setup, the reference and a plot.
 
 [Heat loss of the mantle during a step](../../Explanations/surface_heat_loss.md) explains the law. The slope that it uses has [its own page](../atmos_clim/flux_slope.md), and Aragog checks the law alone against exact solutions.
 
@@ -22,7 +22,7 @@ PROTEUS solves the atmosphere once per time step. With `interior_energetics.surf
 
 **What it tests.** The planet of the [tutorial](../../Tutorials/surface_heat_loss_steps.md) has 1 Earth mass and a grey AGNI atmosphere. It starts partly molten and cools for 20 kyr. The heat loss falls from 49 000 to about 3500 W m$^{-2}$, and the surface freezes after about 6 kyr. With `follow` the run takes 50 rows with steps of up to 1800 yr. Its magma temperature and heat loss must agree with those of the same planet with short steps.
 
-**How we know the right answer.** When a step is short, the flux hardly changes inside it, and it does not matter how it changes. We therefore run the planet with the held heat loss and steps of at most 25 yr. This run does not use the law or its slope, so it is an independent reference. With steps of 100 yr its magma temperature differs by less than 2 K after 10 kyr, so the reference has converged there. To make this run, follow the first point of Step 8 of the [tutorial](../../Tutorials/surface_heat_loss_steps.md) with 25 yr in place of 100 yr. Set `params.dt.initial` to 25 yr too, and `params.stop.iters.maximum` to 810, because 20 kyr need about 800 rows.
+**How we know the right answer.** When a step is short, the flux hardly changes inside it, and it does not matter how it changes. We therefore run the planet with the held heat loss and steps of at most 25 yr. This run does not use the law or its slope, so it is an independent reference. With steps of 100 yr its magma temperature differs by less than 2 K after 10 kyr, so the reference has converged there.
 
 Each cell of the table gives the magma temperature and the heat lost since the start in 10$^{15}$ J m$^{-2}$. Between 2 rows of a run both are interpolated linearly in time.
 
@@ -45,10 +45,11 @@ With long steps and the same rule for the step length, the `held` run is up to 7
 
 **Known limit.** The limit of 5 K applies only after 10 kyr. Before that, between 5 and 7 kyr, the surface freezes and the heat loss falls by a factor of 2.5. The law is a straight line through the flux of 1 atmosphere solve, so it is less exact there. For a short time `follow` is up to 13 K off, and held steps of 100 yr are up to 41 K off.
 
-In the first 200 yr the magma cools by about 1 K per year. The reference holds its heat loss over 25 yr, so it loses up to 3 % too much heat there. The test compares no temperature in this time, but the heat lost at later times includes it.
+In the first 200 yr the magma cools by about 1 K per year. The reference holds its heat loss over 25 yr, so it loses up to 3 % too much heat there. The heat lost at later times includes this error.
 
 ??? info "Test details"
     - Reference: the rows in `tests/validation/data/surface_flux_law/grey_planet_20kyr.csv`, from `input/tutorials/tutorial_heat_loss.toml` with `surface_flux_law = "held"`, `params.dt.initial`, `minimum` and `maximum` = 25 and `params.dt.maximum_rel = 0`. The file also holds the `held` run with long steps. The test makes the `follow` run and draws it.
+    - Reference run by hand: follow the first point of Step 8 of the [tutorial](../../Tutorials/surface_heat_loss_steps.md) with 25 yr in place of 100 yr. Set `params.dt.initial` to 25 yr too, and `params.stop.iters.maximum` to 810, because 20 kyr need about 800 rows.
     - Tolerance: 5 K in the magma temperature of each row after 10 kyr (measured 0.4 K) and 1 % in the heat lost at 10, 15 and 20 kyr (measured 0.04 %). The magma temperature must not rise by more than 1 K in any step. The stored `held` run must be off by more than 45 K, so the limit tells the 2 laws apart.
     - Test id: `tests/interior_energetics/test_slow_surface_flux_law.py::test_long_steps_with_the_law_follow_the_planet_with_short_steps`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/interior_energetics/test_slow_surface_flux_law.py --validation-plots`

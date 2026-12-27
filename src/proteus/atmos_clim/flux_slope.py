@@ -172,7 +172,7 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
 
 
 def follows_surface(row: dict) -> bool:
-    """True where the row holds the law of a flux that follows the surface temperature."""
+    """True where the row holds the law of a flux that follows the magma temperature."""
     return row.get('F_atm_T_magma', 0.0) > 0.0
 
 

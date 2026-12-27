@@ -171,8 +171,8 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
   longer step, unless the row [reuses atmospheric fluxes](#fluxes-from-a-column-that-cannot-set-the-energy-balance),
   which holds the step size. If either change reaches or exceeds its
   tolerance, the controller multiplies the step by `scale_decr`.
-  With `interior_energetics.surface_flux_law = "follow"`, a change of `F_atm` below `F_atm_slope` times 1 K
-  [also counts as small](surface_heat_loss.md#which-parts-of-the-time-step-change).
+  With `interior_energetics.surface_flux_law = "follow"`, the tolerance for the change of `F_atm`
+  is [at least `F_atm_slope` times 1 K](surface_heat_loss.md#which-parts-of-the-time-step-change).
 
   After a slowdown, `params.dt.hysteresis_iters` sets how many requests for
   a longer step use the smaller of `scale_incr` and `hysteresis_sfinc`.
@@ -193,7 +193,7 @@ earlier solve. A giant impact starts this count again at the impact row.
 
 The controller compares no row from before the impact. The `params.dt.minimum_rel`
 part of the smallest step, like the step of the `proportional` method, counts the
-time from the impact. The reason is the flux: by default the interior keeps the atmospheric
+time from the impact. The reason is the flux: by default (`surface_flux_law = "held"`) the interior keeps the atmospheric
 flux of a row over the whole next step, and a freshly melted surface radiates about
 $10^5\,\mathrm{W\,m^{-2}}$. For an impact of $0.1\,M_\oplus$ on $1\,M_\oplus$ that
 puts $5.3 \times 10^{30}\,\mathrm{J}$ into the mantle, a step of
@@ -207,7 +207,7 @@ $100\,\mathrm{yr}$ removes 80 % of the heat of the re-melt. Set
 [validation of the time step after an impact](../Validation/interior_energetics/timestep.md)
 gives the error of this rule.
 
-By default the interior keeps `F_atm` during the step (`surface_flux_law = "held"`), so a long step can make the surface temperature swing around its balance.
+In long steps this held flux can also make the surface temperature swing around its balance.
 [Heat loss of the mantle during a step](surface_heat_loss.md) explains why, and how `interior_energetics.surface_flux_law = "follow"` removes the swing.
 
 After the static and initial steps, all methods apply `params.dt.minimum`
@@ -349,7 +349,7 @@ stop the run immediately, even during initialisation or before the minimum time.
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$ also stops the run. Rows with `atm_converged = -1` are excluded. [Other conditions](#energy-conservation-diagnostics) apply with `surface_flux_law = "follow"`. |
+| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$ also stops the run. Rows with `atm_converged = -1` are excluded. With `surface_flux_law = "follow"`, the test [uses `F_int` and has more conditions](#energy-conservation-diagnostics). |
 | Atmosphere loss | `params.stop.escape` | Surface pressure at or below `p_stop`. Escape can reach a low `p_stop` because the [mass threshold](outgas.md#the-mass-threshold-of-a-thin-atmosphere) falls with the atmosphere. |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |

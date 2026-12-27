@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -304,11 +305,12 @@ def test_the_column_is_put_back_after_each_fault_of_the_matrix():
     and an error of the call itself comes out. The column is at its solution after all of them."""
     if shutil.which('julia') is None:
         pytest.skip('needs julia')
-    faults = ['none', 'infinite', 'domain', 'singular', 'failed', 'call']
+    outcomes = dict.fromkeys(['infinite', 'domain', 'singular', 'failed'], 'NaN')
+    outcomes |= {'none': '0.5', 'call': 'MethodError'}
     source = flux_slope._JULIA.replace('import AGNI,', 'import ..AGNI,')
     run = f"""
     share = include_string(Main, read(stdin, String))
-    for fault in {str(faults).replace("'", '"')}
+    for fault in {json.dumps(list(outcomes))}
         empty!(AGNI.CALLS)
         column = Column(fault, 2, [300.0, 400.0], 500.0, 2.0, 0.01)
         found = try
@@ -325,17 +327,16 @@ def test_the_column_is_put_back_after_each_fault_of_the_matrix():
         text=True,
     )
     assert done.returncode == 0, done.stderr
-    expected = ['0.5', 'NaN', 'NaN', 'NaN', 'NaN', 'MethodError']
-    assert done.stdout.splitlines() == [f'{x} true fev+radtrans' for x in expected]
+    assert done.stdout.splitlines() == [f'{x} true fev+radtrans' for x in outcomes.values()]
 
 
 @pytest.mark.parametrize(
     'F_olr, T_surf',
     [(0.0, 1500.0), (1.0e4, 0.0), (float('nan'), 1500.0), (float('inf'), 1500.0)],
 )
-def test_a_surface_that_radiates_nothing_has_no_slope(F_olr, T_surf):
-    """A row from before the first atmosphere solve has no outgoing flux or no temperature. With
-    both, the same row has a slope."""
+def test_a_row_without_a_usable_flux_or_temperature_has_no_slope(F_olr, T_surf):
+    """A row from before the first atmosphere solve has no outgoing flux or no temperature, and an
+    infinite flux on a layer of 0 thickness would divide by 0. A finite row has a slope."""
     before = {**row(d=0.0), 'F_atm': 1.0e4, 'F_olr': F_olr, 'T_surf': T_surf}
     assert black_body_slope(before, config()) == 0.0
     assert black_body_slope({**before, 'F_olr': 1.0e4, 'T_surf': 1500.0}, config()) > 20.0

@@ -633,8 +633,7 @@ def next_step(
             dF_max = dt_rtol * abs(F_atm_2) + dt_atol
             if config.interior_energetics.surface_flux_law == 'follow':
                 dF_max = max(dF_max, hf_all['F_atm_slope'].iloc[i2] * SETTLED_DT_MAGMA)
-            speed_up = F_atm_12 < dF_max
-            speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
+            speed_up = F_atm_12 < dF_max and phi_12 < dt_rtol * abs(phi_2) + dt_atol
 
             sfinc_effective = dt_sfinc
             if hyst_remaining > 0:

@@ -99,6 +99,7 @@ def test_a_row_without_a_flux_takes_the_old_law_from_the_solver():
     assert given_to(solver) == (None, None, None, False)
 
 
+@pytest.mark.physics_invariant
 def test_a_row_without_the_law_starts_with_a_black_body():
     """A resume from a run with the held flux: 4 F_olr / T_surf = 24.6 W/m2/K in series with the
     layer of 200 W/m2/K, from the T_magma of the row."""

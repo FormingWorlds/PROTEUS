@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-When `interior_energetics.surface_flux_law = "follow"`, the mantle can lose less heat as it cools during a step. PROTEUS needs to know how much the heat flux changes for each kelvin of change in the magma temperature. This ratio is the slope of the heat loss. If it is too small, a long step can cool the mantle too far.
+When `interior_energetics.surface_flux_law = "follow"`, the mantle can lose less heat as it cools during a step. PROTEUS needs to know how much the heat flux changes for each kelvin of change in the magma temperature. This ratio is the slope of the heat loss. A wrong slope changes how far the mantle cools in a long step.
 
 This page compares the slope from the equations of an AGNI column with the change in flux between two separate solutions. The case below gives the reason, the setup, the reference and a plot. [Heat loss of the mantle during a step](../../Explanations/surface_heat_loss.md) gives the equations.
 
@@ -33,7 +33,7 @@ A black body gives a simple estimate of the radiative response, $4F_\mathrm{olr}
 
 **How to read the plot.** Panel (a) uses the 1 cm layer, and in panel (b) convection sets the thickness. The horizontal axis names the gas: thin CO$_2$, reduced gas or nitrogen. The vertical axis shows the slope in W m$^{-2}$ K$^{-1}$ on a logarithmic scale. Open squares (`3 solves`) are the reference values, and their bars show the tolerance. Each circle (`slope of the code`), the slope from the matrix, must lie between the ends of its bar. The crosses (`black body`) show the black body estimates.
 
-**Known limit.** This test holds the gas composition fixed. In a separate calculation the melt fraction increased by 0.001 per kelvin and CALLIOPE, the outgassing model, recalculated the gas at each temperature. Across 3 gas mixtures and both layers, the slope from fluxes 10 K apart was 1.37 to 1.53 times the slope at fixed composition. This range applies only to those mixtures and that choice of melt fraction. No test in the repository covers it.
+**Known limit.** This test holds the gas composition fixed. In a separate calculation the melt fraction increased by 0.001 per kelvin and CALLIOPE, the outgassing model, recalculated the gas at each temperature. Across 3 gas mixtures and both layers, the slope with recalculated gas, from fluxes 10 K apart, was 1.37 to 1.53 times the slope at fixed composition. This range applies only to those mixtures and that choice of melt fraction. No test in the repository covers it.
 
 ??? info "Test details"
     - Reference: central difference of two AGNI solutions 10 K apart. AGNI accepts a flux residual of 0.01 W m$^{-2}$ plus $10^{-6}$ of the absolute flux.
