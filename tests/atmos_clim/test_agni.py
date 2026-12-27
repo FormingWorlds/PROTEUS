@@ -1487,20 +1487,22 @@ def test_bands_without_stellar_flux_are_filled_also_from_a_cached_file(
     assert t_star == pytest.approx(3300.0, rel=1e-12)
 
 
-@pytest.mark.parametrize('case', ['no_scattering', 'greygas', 'own_file'])
+@pytest.mark.parametrize(
+    'scatters, spectral_file',
+    [(False, None), (True, 'greygas'), (True, 'own')],
+    ids=['no_scattering', 'greygas', 'own_file'],
+)
 def test_runs_without_scattering_or_with_an_own_file_keep_their_coefficients(
-    monkeypatch, tmp_path, case
+    monkeypatch, tmp_path, scatters, spectral_file
 ):
     """Nothing is filled without Rayleigh scattering, for a grey gas, or for a spectral file
     that the user gives, which AGNI uses as it is."""
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
-    ctx.config.atmos_clim.rayleigh = case != 'no_scattering'
-    if case != 'no_scattering':
-        ctx.config.atmos_clim.agni.spectral_file = (
-            'greygas' if case == 'greygas' else str(ctx.base_sf)
-        )
+    ctx.config.atmos_clim.rayleigh = scatters
+    own = str(ctx.base_sf) if spectral_file == 'own' else spectral_file
+    ctx.config.atmos_clim.agni.spectral_file = own
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
-    assert ctx.fake_agni.last_setup_kwargs['flag_rayleigh'] is (case != 'no_scattering')
+    assert ctx.fake_agni.last_setup_kwargs['flag_rayleigh'] is scatters
     assert ctx.filled == []
 
 
