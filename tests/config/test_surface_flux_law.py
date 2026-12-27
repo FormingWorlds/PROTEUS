@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 from helpers import PROTEUS_ROOT
 
@@ -38,11 +40,8 @@ WITH = {
 def load(law, chosen=None):
     """Load a configuration with ``law`` on top of ALLOWED and the ``chosen`` settings."""
     raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
-    for section, fields in ALLOWED.items():
-        raw[section] = {
-            **raw.get(section, {}),
-            **{k: dict(v) if isinstance(v, dict) else v for k, v in fields.items()},
-        }
+    for section, fields in deepcopy(ALLOWED).items():
+        raw[section] = {**raw.get(section, {}), **fields}
     raw['interior_energetics']['surface_flux_law'] = law
     for field, value in (chosen or {}).items():
         *path, name = field.split('.')

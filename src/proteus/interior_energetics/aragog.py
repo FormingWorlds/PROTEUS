@@ -724,9 +724,9 @@ def _surface_flux_of_step(
     -------
     float
         With a flux that follows the surface, and with a live lid at the start or the end of the
-        step, the flux of the step integral ``-step_dE_F_int_J / (A dt)``: the lid sets its own
-        surface flux from the temperature of the atmosphere, so in both cases the flux differs
-        from ``F_atm`` inside the step. The test of the lid reads the weight alone, not
+        step, the flux of the step integral ``-step_dE_F_int_J / (A dt)``. In both cases the flux
+        differs from ``F_atm`` inside the step: it moves with the surface, or the lid sets it
+        from the temperature of the atmosphere. The test of the lid reads the weight alone, not
         :func:`lid_acts`: the step integral is the loss of the step in any case, so a weight
         without a conductance books it too.
     """
@@ -2614,8 +2614,8 @@ class AragogRunner:
                 follows=follows,
             )
             if follows and out.dt_actual > 0.0:
-                booked = sim_time - hf_row['Time']  # [yr], up to the impact that the step meets
-                check_step_heat(solver, output['F_int'] * booked / out.dt_actual)
+                dt_booked = sim_time - hf_row['Time']  # [yr], up to an impact in the step
+                check_step_heat(solver, output['F_int'] * dt_booked / out.dt_actual)
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
@@ -2893,10 +2893,8 @@ class AragogRunner:
                             _report_eos_limit(self._config, hf_row, exc)
                         raise
                     other_seen += 1
-                    dt_new = min(
-                        dt_requested * (0.5**other_seen),
-                        float(solver.parameters.solver.end_time) - t_start,
-                    )
+                    # half of the failed step, which stiff attempts can have shortened before
+                    dt_new = 0.5 * (float(solver.parameters.solver.end_time) - t_start)
                     log.warning(
                         'Aragog attempt %d/%d %s at an accepted state (%s). '
                         'Retrying with dt=%.3e yr.',
