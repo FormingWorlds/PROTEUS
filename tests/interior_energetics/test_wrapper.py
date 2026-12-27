@@ -5771,7 +5771,7 @@ def test_run_interior_hands_the_aragog_runner_the_flux_provider_of_its_row():
 
 @pytest.mark.unit
 def test_run_interior_aragog_fallback_aborts_after_max_consecutive():
-    """After _ARAGOG_MAX_CONSECUTIVE_FAILS (default 3), the next failure re-raises."""
+    """The third failure in a row stops the run with the status of an interior error."""
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics import wrapper as _w
@@ -5789,14 +5789,19 @@ def test_run_interior_aragog_fallback_aborts_after_max_consecutive():
     runner_mock = MagicMock()
     runner_mock.run_solver.side_effect = RuntimeError('terminal aragog failure')
 
-    with _patch(
-        'proteus.interior_energetics.aragog.AragogRunner',
-        return_value=runner_mock,
+    status = []
+    with (
+        _patch(
+            'proteus.interior_energetics.aragog.AragogRunner',
+            return_value=runner_mock,
+        ),
+        _patch.object(_w, 'UpdateStatusfile', lambda dirs, code, **kw: status.append(code)),
+        pytest.raises(RuntimeError, match='terminal aragog failure'),
     ):
-        with pytest.raises(RuntimeError, match='terminal aragog failure'):
-            run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
+        run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
 
     assert interior_o.aragog_fail_count == _w._ARAGOG_MAX_CONSECUTIVE_FAILS
+    assert status == [21]
 
     interior_o.aragog_fail_count = 0
 

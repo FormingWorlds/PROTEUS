@@ -1555,6 +1555,26 @@ def test_a_surface_that_moves_with_its_layer_is_near_the_record(surface_d, carri
     assert not atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('slope, carries', [(37.0, True), (162.0, True), (400.0, False)])
+def test_a_steep_flux_is_not_carried_far(slope, carries):
+    """35 K below the temperature of its flux of 14250 W/m2, a line of 162 W/m2/K keeps 0.60 of it
+    and one of 400 W/m2/K 0.02. The interior would refuse the last one, so the rejected solve
+    keeps its own flux. With the held flux there is no line."""
+    hf_all = pd.DataFrame({'atm_fluxes_carried': [0.0]})
+    record = atmos_wrapper._flux_regime({}, _config()) | {
+        'F_atm': 14250.0,
+        'F_atm_slope': slope,
+        'F_atm_T_magma': 1401.0,
+        'T_magma': 1401.0,
+        'T_surf': 700.0,
+    }
+    row = {'T_magma': 1366.0, 'T_surf': 700.0}
+    for law, takes in (('held', True), ('follow', carries)):
+        args = (record, row, hf_all, 1, _config(law=law))
+        assert atmos_wrapper.rejected_row_carries(*args) is takes
+
+
 # ---------------------------------------------------------------------------
 # Stored rows of runs: the flux that a rejected solve writes
 # ---------------------------------------------------------------------------
