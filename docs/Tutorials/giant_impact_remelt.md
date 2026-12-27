@@ -31,7 +31,7 @@ Four names on this page belong to the same quantity:
 Run the Python blocks from the PROTEUS folder in one Python session, in the order of the steps.
 Steps 4 and 6 use `out`, `runs` and `write_config` from Steps 1 and 2, and Steps 5 and 6 use `tables` from Step 4, so keep the session open during Step 3.
 Run the commands of Step 3 in a second terminal, with the same environment and from the PROTEUS folder.
-The 4 runs took about 2.5 minutes in total on a workstation.
+The 4 runs took about 2 minutes in total on a workstation.
 
 ## Step 1: write an impact timeline with a melt fraction
 
@@ -175,7 +175,7 @@ Download the interior data once; the command reads `f03.toml` from Step 2:
 proteus get interiordata --config-path output/tutorial_remelt/f03.toml
 ```
 
-Then run the 4 configurations one after the other in the second terminal; together they take about 2.5 minutes.
+Then run the 4 configurations one after the other in the second terminal; together they take about 2 minutes.
 Each run writes its output table `runtime_helpfile.csv` (the helpfile) into its output folder, and the last command shows how each run ended.
 
 ```console
@@ -186,14 +186,14 @@ proteus start --offline -c output/tutorial_remelt/dummy_f03.toml
 cat output/tutorial_remelt/*/status
 ```
 
-On one workstation the full re-melt took 45 s, the run with $f = 0.3$ took 49 s, the run with $f = 0$ took 48 s and the dummy run took 10 s.
+On one workstation the full re-melt took 39 s, the run with $f = 0.3$ took 44 s, the run with $f = 0$ took 40 s and the dummy run took 7 s.
 Each Aragog run warns that an isothermal initial condition is not guaranteed to be fully molten.
 Only `planet.temperature_mode = "liquidus_super"` starts above the liquidus, the temperature above which the mantle is fully molten, for any mantle.
 Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.965 at 988 yr).
 On our run all 4 ended with the status `Completed (target time)`, as the last command shows.
 
 **Solver cost.** CVODE is the time integrator inside Aragog.
-After the impact, the largest counts of CVODE steps per solve on the uniform mesh were 1032 for $f = 0.3$ and 632 for $f = 0$.
+After the impact, the largest counts of CVODE steps per solve on the uniform mesh were 1029 for $f = 0.3$ and 635 for $f = 0$.
 Both runs also finished on the default mesh, with a 3000 m cell at the core-mantle boundary. The largest counts there were 392 and 556 steps, respectively.
 
 ## Step 4: read the impact row
@@ -234,29 +234,29 @@ On our run this printed:
 --- full
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0        0         0           1     4000 7088.38                 0
-24 988.036         0    0.965047   3169.1 5855.12                 0
-25    1000         1           1  4000.01 7012.53       7.88876e+30
+24 988.036         0    0.965081  3169.28 5855.17                 0
+25    1000         1           1  4000.01 7012.53       7.88758e+30
 26 1010.01         0           1  4001.73 7051.56                 0
-39    1500         0           1  3568.27 6300.94                 0
+39    1500         0           1  3568.33 6301.05                 0
 --- f03
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0        0         0           1     4000 7088.38                 0
-24 988.036         0    0.965047   3169.1 5855.12                 0
-25    1000       0.3    0.962796  4000.01 5850.83       1.81253e+30
-26 1010.01         0    0.960791  3938.74 5914.75                 0
-54    1500         0    0.918955   2977.3 5896.47                 0
+24 988.036         0    0.965081  3169.28 5855.17                 0
+25    1000       0.3    0.962832  4000.01 5850.89       1.81215e+30
+26 1010.01         0    0.960827  3938.75 5914.81                 0
+54    1500         0    0.919002  2977.48 5896.54                 0
 --- f00
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0        0         0           1     4000 7088.38                 0
-24 988.036         0    0.965047   3169.1 5855.12                 0
-25    1000         0    0.963299  3159.97 5850.83                 0
-26 1019.14         0      0.9587  3143.31 5910.66                 0
-36    1500         0    0.888134  2862.05 5853.66                 0
+24 988.036         0    0.965081  3169.28 5855.17                 0
+25    1000         0    0.963334  3160.15 5850.89                 0
+26 1019.14         0    0.958736  3143.49 5910.72                 0
+36    1500         0    0.888194  2862.26 5853.75                 0
 ```
 
 The full re-melt returns the entire mantle to `Phi_global` = 1. It raises `T_cmb` to 7013 K and adds $7.9 \times 10^{30}$ J.
 The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $1.8 \times 10^{30}$ J. The run with $f = 0$ adds no heat.
-`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5850.83 K), because the deeper mantle keeps its entropy.
+`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5850.89 K), because the deeper mantle keeps its entropy.
 In the log of the $f = 0$ run, `T_cmb` is 5852 K just before the impact and 5851 K just after it.
 The partial re-melt heats 30 % of the mantle mass but adds only 23 % of the heat of the full re-melt.
 The cell-by-cell check below explains why.
@@ -307,7 +307,7 @@ print(f'Phi_global at the impact: f = 0.3 {phi["f03"]:.6f}, f = 0 {phi["f00"]:.6
 On our run this printed:
 
 ```text
-Phi_global at the impact: f = 0.3 0.962796, f = 0 0.963299
+Phi_global at the impact: f = 0.3 0.962832, f = 0 0.963334
 ```
 
 At the impact, the run with $f = 0.3$ has the lower `Phi_global`, by 0.0005.
@@ -349,9 +349,9 @@ On our run this printed:
 
 ```text
       Time  f_remelt  T_magma  Phi_global
-18 949.659         0  3475.31           1
-19    1000       0.3  3618.25           1
-20 1080.55         0  3581.01           1
+18 949.659         0  3475.38           1
+19    1000       0.3   3618.3           1
+20 1080.55         0  3581.07           1
 ```
 
 PROTEUS refuses an accretion run on the boundary interior.

@@ -33,7 +33,7 @@ structure is solved once at the start. Every other parameter is left at its
 default.
 [`minimal_quick.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/minimal_quick.toml)
 runs the same modules with a grey atmosphere in place of AGNI. It takes about
-8 min on 1 thread and reaches its stop at about 1.25 Myr, after 121 output
+7 min on 1 thread and reaches its stop at about 1.28 Myr, after 122 output
 rows. Both runs are faster on a machine with several free cores.
 Both examples use a [reference solve](../Explanations/fo2_start.md) at IW+2 to set the initial
 oxygen budget, then conserve oxygen apart from losses to space.
