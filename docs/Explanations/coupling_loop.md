@@ -207,7 +207,7 @@ The cap estimates how much the top cell cools when no heat arrives from below. I
 
 #### How large are the steps in a coupled run?
 
-We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0. Both allowances have the default 0.08. The table gives the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step.
+We ran a planet of 1 Earth mass with a PALEOS mantle, the default `mixing_length = "constant"`, the dummy star and the dummy atmosphere for 25 kyr, at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0. Both allowances have the default 0.08. The table gives the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step.
 
 | Orbit | Cap | Rows | `T_surf` cools | `T_surf` warms | Top cell cools | Top cell warms |
 |---|---|---|---|---|---|---|
