@@ -341,8 +341,8 @@ $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
 After initialisation, PROTEUS checks the enabled stop criteria at each iteration.
 With `params.stop.strict = true`, a criterion must be met on each of 2 consecutive
-iterations. Otherwise, 1 iteration suffices. The atmosphere errors (status 22)
-stop the run immediately, even during initialisation or before the minimum time.
+iterations. Otherwise, 1 iteration suffices. The errors in the last 3 rows
+of the table stop the run immediately, even during initialisation or before the minimum time.
 
 | Criterion | Config section | Condition |
 |-----------|---------------|-----------|
@@ -356,13 +356,13 @@ stop the run immediately, even during initialisation or before the minimum time.
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
 | Repeated limited rise of `T_magma` | none, always active with `surface_flux_law = "follow"` | `T_magma_clipped` = 1 in the present row and in at least 3 of the last 5 rows (status 31) |
 
-A limited row has a `T_magma` that does not match the state of the interior. One such row can
-follow from a long step. Several close together are a sign that the heat loss and the temperature
-no longer agree, so do not use the rows after them. With `surface_flux_law = "follow"` the run
-stops there. A restart keeps the count: the rows up to the snapshot from which the run resumes
-count too. A resumed run stops only on a new limited row, so it can go on after you repair the
-cause. With any other law the run does not stop. At the end of a run with limited rows, the text in
-the `status` file gives their number, for example
+With Aragog, a limited row has a `T_magma` that does not match the state of the interior. One such
+row can follow from a long step. Several close together are a sign that the heat loss and the
+temperature no longer agree, so do not use the rows after them. With `surface_flux_law = "follow"`
+the run stops there. A restart keeps the count: the rows up to the snapshot from which the run
+resumes count too. A resumed run stops only on a new limited row, so it can go on after you repair
+the cause. With any other law the run does not stop. When a run with limited rows ends with a
+`Completed` status, the text in the `status` file gives their number, for example
 `Completed (target time); rise of T_magma limited in 4 of 812 rows`.
 
 ## Steps with a failed solve

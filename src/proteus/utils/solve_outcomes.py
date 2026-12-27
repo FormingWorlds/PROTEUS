@@ -116,15 +116,13 @@ def summarise_outcomes(hf_all: pd.DataFrame) -> str:
 def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> None:
     """End a run with the follow law when the rise of ``T_magma`` is limited again and again.
 
-    The run ends on a limited row that makes ``CLIP_LIMIT`` of them in the last ``CLIP_WINDOW``
-    rows. The rows of ``hf_all`` from before a restart count, but a resumed run only ends on a
-    new limited row, so a repaired run can go on. A config without a surface flux law holds the
-    flux over the step, which never ends the run here.
+    A run without the field ``surface_flux_law`` holds the flux and goes on. The rows from before
+    a restart count, but only a new limited row ends a resumed run, so a repaired run can go on.
 
     Parameters
     ----------
     dirs : dict
-        Directories of the run; the table and status 31 go to ``dirs['output']``.
+        Directories of the run; status 31 and the table go to ``dirs['output']``.
     config : Config
         Configuration of the run.
     hf_all : pandas.DataFrame
@@ -133,22 +131,22 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
     Raises
     ------
     RuntimeError
-        When the run ends here.
+        When the present row makes ``CLIP_LIMIT`` limited rows in the last ``CLIP_WINDOW``.
     """
     if getattr(config.interior_energetics, 'surface_flux_law', 'held') != 'follow':
         return
-    window = hf_all['T_magma_clipped'].iloc[-CLIP_WINDOW:]
-    if not window.iloc[-1] or window.sum() < CLIP_LIMIT:
+    limited = hf_all['T_magma_clipped'].iloc[-CLIP_WINDOW:] == 1
+    if not limited.iloc[-1] or limited.sum() < CLIP_LIMIT:
         return
     from proteus.utils.coupler import WriteHelpfileToCSV
 
-    WriteHelpfileToCSV(dirs['output'], hf_all)
     message = (
-        f'The rise of T_magma was limited in {int(window.sum())} of the last {len(window)} rows, '
+        f'The rise of T_magma was limited in {limited.sum()} of the last {len(limited)} rows, '
         f'at {hf_all["Time"].iloc[-1]:.3e} yr'
     )
     log.error(message)
-    UpdateStatusfile(dirs, 31)
+    UpdateStatusfile(dirs, 31)  # before the table, whose write can fail
+    WriteHelpfileToCSV(dirs['output'], hf_all)
     raise RuntimeError(message)
 
 
@@ -157,7 +155,7 @@ def record_clipped_rises(dirs: dict, hf_all: pd.DataFrame) -> None:
 
     The status file of a run without such a row stays as it is.
     """
-    count = int(hf_all['T_magma_clipped'].sum())
+    count = (hf_all['T_magma_clipped'] == 1).sum()
     if count:
         code, text = (Path(dirs['output']) / 'status').read_text().splitlines()[:2]
         text += f'; rise of T_magma limited in {count} of {len(hf_all)} rows'
