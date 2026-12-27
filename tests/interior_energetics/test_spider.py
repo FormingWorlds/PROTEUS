@@ -1034,6 +1034,62 @@ def _setup_spider_env(tmp_path, *, with_mesh=False):
     return dirs, config, hf_row, str(eos_base), str(mc_base), mesh_path
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('updated', [False, True], ids=['first-step', 'new-mesh'])
+def test_spider_refuses_a_melt_curve_crossing_at_the_last_basic_node(tmp_path, updated):
+    """Stop before a positive step even when all cell centres have positive heat capacity."""
+    from proteus.interior_energetics import spider
+    from proteus.interior_energetics.common import InitialConditionError
+
+    dirs, config, row, _, _, mesh = _setup_spider_env(tmp_path, with_mesh=True)
+    _make_spider_json(Path(dirs['output/data']) / '0.json', num_stag=49, num_basic=50)
+    dirs['spider_eos_dir'] = str(tmp_path)
+    # Reduced Wolf_Bower+2018 example at 0, 474 and 475 GPa. The entropy gap
+    # stays positive as the temperature difference changes sign.
+    pressures = np.arange(476)
+    for phase, boundary, entropy, temperature in (
+        ('melt', 'liquidus', [1959, 3236, 3236], [1980, 9641.67, 9646.43]),
+        ('solid', 'solidus', [1192, 2083, 2084], [1381, 9641.00, 9656.96]),
+    ):
+        curve = tmp_path / f'{boundary}_P-S.dat'
+        dirs[f'spider_{boundary}_ps'] = str(curve)
+        nodes = [0, 474, 475]
+        np.savetxt(curve, np.c_[nodes, entropy], header='5 3\nP S\nSI\nscales\n1e9 1')
+        # Linear dependence on entropy with slope 1 K per J/(kg K).
+        offset = np.interp(pressures, nodes, np.subtract(temperature, entropy))
+        grid = np.vstack([np.c_[pressures, np.full(476, s), offset + s] for s in (1000, 3300)])
+        np.savetxt(
+            tmp_path / f'temperature_{phase}.dat',
+            grid,
+            header='5 476 2\nP S T\nSI\nscales\n1e9 1 1',
+        )
+
+    radii = np.linspace(row['R_int'], 0.55 * row['R_int'], 50)
+    centres = (radii[1:] + radii[:-1]) / 2
+
+    def step(base_gpa):
+        """Replace the mesh at the same path and request a positive step."""
+        p = np.linspace(0, base_gpa * 1e9, len(radii))
+        _make_mesh_file(mesh, radii, centres, P_b=p, P_s=(p[1:] + p[:-1]) / 2)
+        return spider._try_spider(dirs, config, 2, None, row, 1, 1, mesh_file=mesh)
+
+    with (
+        patch.object(spider, 'next_step', return_value=1),
+        patch.object(spider.sp, 'run') as run,
+    ):
+        run.return_value.returncode = 0
+        if updated:
+            assert step(474)
+            run.assert_called_once()
+            run.reset_mock()
+        run.side_effect = pytest.fail.Exception('SPIDER started with a 475 GPa mantle base')
+        with pytest.raises(InitialConditionError, match=r'475(?:\.0+)? GPa') as error:
+            step(475)
+        run.assert_not_called()
+        assert 'Wolf_Bower+2018' in str(error.value)
+        assert 'PALEOS' in str(error.value)
+
+
 @pytest.mark.unit
 def test_try_spider_init_with_mesh(tmp_path):
     """_try_spider with IC_INTERIOR=1 and external mesh file.
