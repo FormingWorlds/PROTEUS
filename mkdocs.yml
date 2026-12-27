@@ -59,6 +59,7 @@ nav:
       - Dissolve hydrogen in the magma ocean: Tutorials/h2_melt.md
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
       - Surface layer from convection: Tutorials/surface_layer.md
+      - Long time steps without a swing: Tutorials/surface_heat_loss_steps.md
       - The core temperature of the structure solve: Tutorials/core_table.md
       - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
       - A young star and its planet: Tutorials/young_star.md
@@ -96,6 +97,7 @@ nav:
           - Condensation of sulfur (agni.py): Validation/atmos_clim/sulfur_condensation.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Reflected light of a young star (agni.py): Validation/atmos_clim/star_colour.md
+          - Slope of the heat loss (flux_slope.py): Validation/atmos_clim/flux_slope.md
           - Surface layer from convection (surface_skin.py): Validation/atmos_clim/surface_layer.md
           - Gas mass of an extended atmosphere (gas_shell.py): Validation/atmos_clim/gas_shell.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md

@@ -1,0 +1,67 @@
+# Tutorial: long time steps without a swing (docs/Tutorials/surface_heat_loss_steps.md).
+# An Earth-mass planet with a partly molten mantle cools under a grey AGNI atmosphere for 60 rows.
+# Every option that is not set here takes its default (see all_options.toml).
+
+config_version = "3.4"
+
+[params]
+    [params.out]
+        path     = "tutorial_heat_loss"
+        plot_mod = 0
+    [params.dt]
+        initial = 100.0              # [yr]
+        minimum = 100.0              # [yr]
+        maximum = 3000.0             # [yr]
+    [params.stop.iters]
+        enabled = true
+        maximum = 60                 # rows
+    [params.stop.solid]
+        phi_crit = 0.05              # melt fraction at which the mantle counts as solid
+    [params.stop.radeqm]
+        enabled = false
+
+[star]
+    module = "dummy"
+    [star.dummy]
+        radius = 1.0                 # [R_sun]
+
+[orbit]
+    module        = "dummy"
+    semimajoraxis = 0.3              # [AU]
+
+[planet]
+    mass_tot         = 1.0           # [M_earth]
+    temperature_mode = "adiabatic"
+    tsurf_init       = 2200.0        # [K]; the mantle starts partly molten
+    volatile_mode    = "elements"
+    [planet.elements]
+        O_mode   = "ic_chemistry"
+        O_budget = 0.0               # ignored for ic_chemistry
+        H_mode   = "oceans"
+        H_budget = 0.5               # [Earth oceans]
+        C_mode   = "kg"
+        C_budget = 2.73e20           # [kg of carbon]
+
+[interior_struct.zalmoxis]
+    update_interval = 0.0            # [yr]; 0 keeps the structure of the initial state
+
+[interior_energetics]
+    module           = "aragog"
+    surface_flux_law = "follow"      # the tutorial also runs "held"
+
+[outgas]
+    module       = "calliope"
+    fO2_shift_IW = 2                 # [dex] from the iron-wuestite buffer at the start
+
+[atmos_clim]
+    module   = "agni"
+    rayleigh = false                 # a grey column has no Rayleigh scattering
+    [atmos_clim.agni]
+        spectral_file   = "greygas"
+        grey_opacity_lw = 1.0e-3     # [m2/kg] thermal light
+        grey_opacity_sw = 1.0e-6     # [m2/kg] star light
+
+[escape]
+    module = "dummy"
+    [escape.dummy]
+        rate = 0.0                   # [kg/s]
