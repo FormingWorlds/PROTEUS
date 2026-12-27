@@ -144,19 +144,47 @@ def test_a_heat_loss_far_from_its_temperature_is_refused(T_ref, ratio):
     assert start_flux_law(solver, far, config('held')) is False
 
 
-@pytest.mark.parametrize('carried', [1.0, 0.0])
-def test_a_carried_heat_loss_without_its_temperature_is_refused(carried):
-    """A resume with the law from a run with the held flux: a row that carries an earlier solve
-    does not say at which temperature. A row with its own solve starts with a black body."""
+@pytest.mark.parametrize('converged', [-1.0, 1.0])
+def test_a_failed_solve_without_its_temperature_is_refused(converged):
+    """A resume with the law from a run with the held flux: a row whose atmosphere solve failed
+    can hold the flux of an earlier solve and does not say at which temperature. An older helpfile
+    has no column for the carried flux, so the outcome of the solve decides. A row with its own
+    solve starts with a black body."""
     solver = solver_stand_in()
-    before = row(F_atm_slope=0.0, F_atm_T_magma=0.0, atm_fluxes_carried=carried)
-    if carried:
-        with pytest.raises(FluxReferenceError, match='an earlier atmosphere solve'):
+    before = row(
+        F_atm_slope=0.0, F_atm_T_magma=0.0, atm_converged=converged, atm_fluxes_carried=0.0
+    )
+    if converged < 0.0:
+        with pytest.raises(FluxReferenceError, match='atmosphere solve of the row failed'):
             start_flux_law(solver, before, config())
         assert given_to(solver) == (None, None, None, False)
     else:
         assert start_flux_law(solver, before, config()) is True
         assert given_to(solver)[1] == before['T_magma']
+
+
+def test_a_failed_solve_with_its_temperature_keeps_the_law():
+    """A rejected column of a run with the law keeps its slope and temperature in the row."""
+    solver = solver_stand_in()
+    assert start_flux_law(solver, row(atm_converged=-1.0), config()) is True
+    assert given_to(solver)[:2] == (18.4, 1990.0)
+
+
+@pytest.mark.parametrize(
+    'temperatures',
+    [
+        {'F_atm_T_magma': np.inf},
+        {'T_magma': np.nan},
+        {'T_magma': 0.0, 'F_atm_T_magma': 0.0},
+        {'T_magma': -100.0},
+    ],
+)
+def test_temperatures_without_a_distance_are_refused(temperatures):
+    """Infinite, missing, zero and negative temperatures start no step with the law."""
+    solver = solver_stand_in()
+    with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
+        start_flux_law(solver, row(**temperatures), config())
+    assert given_to(solver) == (None, None, None, False)
 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
