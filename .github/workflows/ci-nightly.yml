@@ -390,6 +390,7 @@ jobs:
             files: >-
               tests/atmos_clim/test_slow_flux_slope.py
               tests/interior_energetics/test_slow_surface_flux_law.py
+              tests/integration/test_slow_core_transition_agni.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
           # no real submodule needed; Linux-only, ~25-40 min) ----
           - shard: orbit-evection
