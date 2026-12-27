@@ -193,7 +193,7 @@ def test_a_flux_that_follows_the_surface_is_balanced_by_its_step_mean(patch_stat
 def test_a_still_layer_above_a_cooling_mantle_shows_no_balance(patch_statusfile):
     """A row of a coupled run at 22 % melt. More star light has warmed the top of the melt, which
     then stops the convection below it: the surface loses the 0.125 W/m2 of the heat sources, and
-    F_atm is within 1 K of them. The core still gives 40 W/m2, and 3,700 yr later the mantle loses
+    F_atm is within 1 K of them. The core still gives 40 W/m2, and 5,800 yr later the mantle loses
     87 W/m2. Without heat from the core, or with the held flux, the same row is in balance."""
     h = _handler(_cfg())
     h.hf_row.update(F_int=0.1144, F_atm=0.9319, F_radio=0.12495, F_atm_slope=66.82)

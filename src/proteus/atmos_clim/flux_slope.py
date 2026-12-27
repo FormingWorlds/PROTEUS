@@ -29,6 +29,10 @@ log = logging.getLogger('fwl.' + __name__)
 # Change of T_magma [K] in which a flux that follows the surface counts as settled
 SETTLED_DT_MAGMA = 1.0
 
+# Largest distance of T_magma from the temperature of a solved flux, as a share of that
+# temperature. The line of a black body is then within 9 % of its flux.
+REFERENCE_DISTANCE_MAX = 0.1
+
 # The Jacobian comes from the central differences of the AGNI solver, with its default step and
 # relaxation arguments, at the composition of the solution.
 _JULIA = """
@@ -144,8 +148,7 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
     config : Config
         Configuration, read for the settings of AGNI and the kind of the layer.
     hf_row : dict
-        Current helpfile row, which still holds ``F_atm_slope`` and ``F_atm_T_magma`` of the row
-        before.
+        Current helpfile row, read for the thickness of the layer under a black body.
     output : dict
         Output of the solve: ``F_atm`` and ``F_olr`` [W m-2], ``T_surf`` [K], ``agni_converged``
         and ``atm_nonphysical``.
@@ -154,8 +157,8 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
     -------
     float
         Slope [W m-2 K-1], 0 or above. Without gas the slope of a black body, which is exact
-        there. Where the column gives no slope (it did not converge, or its matrix is not usable),
-        the slope of the row before, else that of a black body.
+        there. Also where the column gives no slope, because it did not converge or its matrix is
+        not usable: the slope of an older row belongs to another temperature.
     """
     if output['agni_converged'] and not output['atm_nonphysical']:
         if bool(atmos.transparent):
@@ -163,12 +166,14 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
         slope = _column_slope(atmos, config, output)
         if math.isfinite(slope):
             return slope
-    if follows_surface(hf_row):
-        slope, source = float(hf_row['F_atm_slope']), 'the row before'
-    else:
-        slope, source = black_body_slope({**hf_row, **output}, config), 'a black body'
-    log.warning('No slope from this atmosphere column; %.4g W m-2 K-1 from %s', slope, source)
+    slope = black_body_slope({**hf_row, **output}, config)
+    log.warning('No slope from this atmosphere column; %.4g W m-2 K-1 from a black body', slope)
     return slope
+
+
+def near_reference(T_magma: float, T_ref: float) -> bool:
+    """True where the line through the flux at ``T_ref`` [K] holds at ``T_magma`` [K]."""
+    return abs(T_magma - T_ref) < REFERENCE_DISTANCE_MAX * T_ref
 
 
 def follows_surface(row: dict) -> bool:

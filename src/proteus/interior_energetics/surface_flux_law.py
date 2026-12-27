@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.atmos_clim.flux_slope import flux_law, follows_surface
+from proteus.atmos_clim.flux_slope import (
+    REFERENCE_DISTANCE_MAX,
+    flux_law,
+    follows_surface,
+    near_reference,
+)
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -20,10 +25,6 @@ if TYPE_CHECKING:
 # Largest change of the surface temperature in 1 Aragog step [K]. The flux of a black body leaves
 # its tangent at 2000 K by 0.5 % of the heat within a fall of 100 K, and by 5 % within 300 K.
 SURFACE_CHANGE_MAX = 100.0
-
-# Largest distance of T_magma from the temperature of the heat loss at the start of a step, as a
-# share of that temperature. The line of a black body is then within 9 % of its flux.
-REFERENCE_DISTANCE_MAX = 0.1
 
 # Largest difference between the booked mean flux and the sum over the steps of the solver,
 # relative to the largest flux in the step. Both take the trapezoid rule over the same nodes.
@@ -88,7 +89,7 @@ def _check_reference(hf_row: dict, T_ref: float) -> None:
             'temperature of its heat loss'
         )
     T_magma = float(hf_row['T_magma'])
-    if not abs(T_magma - T_ref) < REFERENCE_DISTANCE_MAX * T_ref:
+    if not near_reference(T_magma, T_ref):
         raise FluxReferenceError(
             f'The heat loss of the row belongs to a magma temperature of {T_ref:.6g} K, more than '
             f'{REFERENCE_DISTANCE_MAX:.0%} from the {T_magma:.6g} K of the step'

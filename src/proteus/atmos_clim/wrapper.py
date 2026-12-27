@@ -25,7 +25,7 @@ from proteus.atmos_clim.common import (
     require_spfile_path,
 )
 from proteus.atmos_clim.escape_profile import store_escape_profile
-from proteus.atmos_clim.flux_slope import flux_law
+from proteus.atmos_clim.flux_slope import flux_law, near_reference
 from proteus.atmos_clim.surface_skin import assert_skin_carries_flux, effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
@@ -272,12 +272,18 @@ def rejected_row_carries(
     Returns
     -------
     bool
-        False without a record of the same `_flux_regime` and under a live lid. Otherwise
+        False without a record of the same `_flux_regime` and under a live lid. With a flux that
+        follows the surface also where ``T_magma`` left the range of its line, in which case the
+        interior would refuse the recorded flux. Otherwise
         True for the first ``ATMOS_REJECTED_CARRY_MAX`` solves in a row, and up to
         ``ATMOS_REJECTED_NEAR_MAX`` when all rows since the converged one carried and the
         temperatures that count are within ``ATMOS_REJECTED_NEAR_DT`` of the record.
     """
     if lid_acts(hf_row) or not _flux_regime(hf_row, config).items() <= record.items():
+        return False
+    if config.interior_energetics.surface_flux_law == 'follow' and not near_reference(
+        hf_row['T_magma'], record['T_magma']
+    ):
         return False
     if rejected <= ATMOS_REJECTED_CARRY_MAX:
         return True
