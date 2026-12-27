@@ -194,7 +194,7 @@ On our run all 4 ended with the status `Completed (target time)`, as the last co
 
 **Which mesh.** The numbers on this page belong to the uniform mesh.
 The run with $f = 0.3$ also works on the default mesh, with its 3000 m cell at the core-mantle boundary: at 1500 yr it gives `Phi_global` 0.927 (0.926 on the uniform mesh) and a `T_cmb` that is 10 K higher.
-To try it, remove the line with `cmb_cell_thickness` from Step 2, run the block again to write the configurations, and repeat the run of `f03.toml`. Its output then replaces the output on the uniform mesh.
+To try it, do this after Step 6, because Steps 4 to 6 read the output of the uniform mesh: remove the line with `cmb_cell_thickness` from Step 2, run the block again to write the configurations, and repeat the run of `f03.toml`.
 
 ## Step 4: read the impact row
 
@@ -259,12 +259,12 @@ The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $1.8 \tim
 `T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5855.47 K), because the deeper mantle keeps its entropy.
 In both, `T_cmb` rises by about 60 K in the step after the impact, also without a re-melt. This tutorial does not establish the cause.
 The partial re-melt adds 0.23 of the heat of the full re-melt, not 0.30.
-There are 2 reasons: the re-melted cells hold only 0.26 of the mantle mass that follows from the EOS density, and they take less heat per kilogram than the deeper mantle.
+There are 2 reasons: the re-melted part holds only 0.26 of the mantle mass that follows from the EOS density, and this part takes less heat per kilogram than the deeper mantle.
 The cell-by-cell check below gives the numbers.
 
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
-    PROTEUS selects the re-melted cells with the cell masses of the structure module, and 0.30 is their share of that mass. The heat uses the density of the EOS table, and with it the same cells hold 0.263 of the mantle mass. The [re-melt validation page](../Validation/interior_energetics/remelt.md) compares the 2 masses.
+    PROTEUS selects the re-melted part (16 full cells and 6 % of the cell at the melt front) with the cell masses of the structure module, and 0.30 is its share of that mass. The heat uses the density of the EOS table, and with it the same part holds 0.263 of the mantle mass. The [re-melt validation page](../Validation/interior_energetics/remelt.md) compares the 2 masses.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5 % of the heat it takes in the full re-melt.
     In the full re-melt the re-melted top cells take 23 % of the heat: per kilogram they take 2.18 MJ against 2.62 MJ for the deeper mantle, because their entropy rises more (553 against 496 J/kg/K) but at a lower temperature (about 4050 K against 5370 K along the path).
 

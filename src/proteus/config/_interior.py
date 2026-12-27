@@ -798,8 +798,8 @@ class Aragog:
     and S_top > S_trial). dT_allow is a target for the cooling of the top cell without heat from
     below, for the step energy q = cp_chord * dT_allow: in a scan of the PALEOS v2 tables the
     cooling is at most 1.002 dT_allow with dS = q / T_top, and at most 1.05 dT_allow
-    (top_cell_dt_rel_dT = 0.08) or 1.09 dT_allow (0.15) with the exact entropy step (integral of
-    T dS = q at constant P_top). The temperature of the outer mantle face, which is T_surf with
+    (top_cell_dt_rel_dT = 0.08) or 1.10 dT_allow (0.15) with the exact entropy step (integral of
+    T dS = q at constant P_top). The temperature of the outer mantle face, which sets T_surf with
     atmos_clim.surf_state = 'fixed', is extrapolated and can cool by more, and a top cell that
     heat from below re-melts can warm by more. Using
     T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the

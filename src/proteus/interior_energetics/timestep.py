@@ -94,12 +94,13 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
     $\\Delta S = q / T_{\\text{top}}$ with $q = c_{p,\\text{chord}}\\,\\Delta T_{\\text{allow}}$,
     this keeps the linearized unresupplied top-cell temperature drop
     $T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{top}} - q / T_{\\text{top}})$ near
-    $\\Delta T_{\\text{allow}}$ or below it across a liquidus crossing and in the mushy regime
-    where the tabulated mush ``heat_capacity`` (a lever-rule blend of the end-member heat
-    capacities) exceeds $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS. In a scan of the PALEOS v2
+    $\\Delta T_{\\text{allow}}$ or below it where $c_{p,\\text{eff}}$ exceeds
+    $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS, for example across a liquidus crossing. In the mush of
+    the PALEOS v2 tables the tabulated ``heat_capacity`` (a lever-rule blend of the end-member
+    values) is 0.45 to 0.71 of $T\\,\\mathrm{d}S/\\mathrm{d}T$ near 0.5 GPa. In a scan of the PALEOS v2
     tables the drop is at most $1.002\\,\\Delta T_{\\text{allow}}$, and with the exact entropy step
     ($\\int T\\,\\mathrm{d}S = q$ at constant $P_{\\text{top}}$) at most $1.05\\,\\Delta T_{\\text{allow}}$ at
-    top_cell_dt_rel_dT = 0.08 and $1.09\\,\\Delta T_{\\text{allow}}$ at 0.15. The temperature of the
+    top_cell_dt_rel_dT = 0.08 and $1.10\\,\\Delta T_{\\text{allow}}$ at 0.15. The temperature of the
     outer mantle face is extrapolated and can cool by more, and a top cell that heat from below
     re-melts can warm by more. The condition
     $\\Delta T_{\\text{trial}} > \\Delta T_{\\text{allow}}$ forces the chord value below
