@@ -21,6 +21,7 @@ import pytest
 pytest.importorskip('calliope')
 
 from proteus.escape.common import mass_threshold
+from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.outgas.common import RETURN_FACTOR
 from proteus.utils.constants import element_list, noble_gases, vol_list
@@ -157,13 +158,14 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
 
 
 @pytest.mark.physics_invariant
-def test_seeded_low_h_cold_start_returns_the_physical_root(monkeypatch, tmp_path):
+@pytest.mark.parametrize('buffer, p_surf', [(IW_BUFFER, 24.0992), ('fischer', 22.7382)])
+def test_seeded_low_h_cold_start_returns_the_physical_root(
+    buffer, p_surf, monkeypatch, tmp_path
+):
     """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root without
-    a random start and whatever the default buffer of CALLIOPE is: positive H2O and H2,
-    and each element closes within the solver's mass gate."""
-    import calliope.solve as solve
-
-    monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', 'fischer')
+    a random start: positive H2O and H2, and each element closes within the solver's
+    mass gate. The pinned surface pressures [bar] tell the 2 IW buffers apart."""
+    monkeypatch.setattr('proteus.outgas.calliope.IW_BUFFER', buffer)
     config = _cold_start_config()
     config.outgas.fO2_shift_IW = 2.0
     hf_row = _surface_pressure_hf_row()
@@ -174,8 +176,7 @@ def test_seeded_low_h_cold_start_returns_the_physical_root(monkeypatch, tmp_path
     assert draws == []
     assert hf_row['H2O_bar'] > 0.0
     assert hf_row['H2_bar'] > 0.0
-    # P_surf [bar]; sastre27 is the Hirschmann (2021) fit at 1 bar.
-    assert hf_row['P_surf'] == pytest.approx(24.0996, rel=1e-4)
+    assert hf_row['P_surf'] == pytest.approx(p_surf, rel=1e-4)
     gate = max(budgets.values()) * config.outgas.solver_rtol + config.outgas.mass_thresh
     for e, m in budgets.items():
         held = sum(hf_row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
@@ -193,13 +194,11 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     row = _surface_pressure_hf_row()
     before = row.copy()
     limits = _trace_o_budget_limits(monkeypatch)
-    with pytest.raises(RuntimeError, match='authoritative-O mode') as error:
+    with pytest.raises(RuntimeError, match=r'\bguess limits 3 and 30\b') as error:
         calc_surface_pressures({'output': str(tmp_path)}, cfg, row)
     assert limits == [3, 30]
+    assert 'authoritative-O mode' in str(error.value)
     assert 'Final attempt:' in str(error.value)
-    # An error class of CALLIOPE keeps its type and takes the limits as a note
-    text = [str(error.value), *getattr(error.value, '__notes__', ())]
-    assert sum('guess limits 3 and 30' in part for part in text) == 1
     assert row == before
 
 
@@ -207,8 +206,9 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
 @pytest.mark.physics_invariant
 def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_solve(tmp_path):
     """Between a CALLIOPE solve and the next structure solve the melt fraction falls 4 times:
-    the water fraction of the structure stays at the peridotite law of Sossi et al. (2023),
-    524 ppm (p / bar)^0.5, https://doi.org/10.1016/j.epsl.2022.117894."""
+    the water fraction of the structure stays at the peridotite law 663 ppm (p / bar)^0.5 of
+    Sossi et al. (2023), https://doi.org/10.1016/j.epsl.2022.117894, with the absorption
+    coefficient of Bondar et al. (2026), https://doi.org/10.1016/j.chemgeo.2026.123668."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
     from proteus.outgas.wrapper import run_outgassing
     from proteus.utils.constants import gas_list
@@ -220,7 +220,7 @@ def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_so
     hf_row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
     hf_row |= _surface_pressure_hf_row() | {'Phi_global': 0.2}
     run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
-    law = 524e-6 * hf_row['H2O_bar'] ** 0.5
+    law = 663e-6 * hf_row['H2O_bar'] ** 0.5
 
     def water_fraction(phi):
         row = hf_row | {'_Phi_global_prev': 0.2, 'Phi_global': phi}

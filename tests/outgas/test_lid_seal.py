@@ -1134,14 +1134,15 @@ def _eq_row(atm, sealed, phi=0.3):
 def _floor(row, s):
     """Dissolved equilibrium of H2O or CO2 on the melt reservoir M_melt [kg].
 
-    Sossi et al. (2023) 524 p^0.5 ppmw for H2O and Dixon et al. (1995) for CO2,
+    Sossi et al. (2023) with the absorption coefficient of Bondar et al. (2026),
+    663 p^0.5 ppmw, for H2O and Dixon et al. (1995) for CO2,
     at the partial pressure [bar] of the row's atmospheric masses and moles.
     """
     n = sum(row[f'{g}_mol_atm'] for g in gas_list)
     m = sum(row[f'{g}_kg_atm'] for g in gas_list)
     p = row[f'{s}_mol_atm'] / n * m * GRAVITY / (4.0 * np.pi * R_INT**2) / 1e5
     if s == 'H2O':
-        x = 524e-6 * np.sqrt(p)
+        x = 663e-6 * np.sqrt(p)
     else:
         w = 3.8e-7 * p * np.exp(-23.0 * (p - 1.0) / (83.15 * T_SEAL))
         x = 1e-2 * 4400.0 * w / (36.6 - 44.0 * w)
