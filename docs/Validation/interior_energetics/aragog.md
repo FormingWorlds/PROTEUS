@@ -273,10 +273,11 @@ With steps of 600 yr and no levels, a run shows only the mean over the time befo
 ![Melt fraction of the lowest mantle cell and heat flux out of the core against time, for short steps, long steps and long steps with levels](../../assets/validation/interior_energetics_core_transition_dark.svg#only-dark)
 
 **How to read the plot.** The upper panel shows the melt fraction of the lowest cell against time in years, and the lower panel the heat flux out of the core.
-The circles are the rows of the run with levels, and each flux is the mean since the row before.
-The solid line is the run with short steps; in the lower panel it shows the mean flux of this run over the same times, so it has 1 stair for each circle.
+The circles are the rows of the run with levels, and the squares are the run with the same long steps and no levels.
+Each circle and each square in the lower panel is the mean flux since the row before.
+The solid line is the run with short steps; in the lower panel it shows the mean flux of this run between each circle and the circle before, as stairs.
+Neighbouring stairs with the same value look like 1 stair.
 A pass has the circles on the line in the upper panel, and at the right end of their stairs in the lower panel.
-The squares are the run with the same long steps and no levels.
 The first square after the fall can lie above the line, because its mean also holds the time before the fall.
 
 **Known limit.** With a surface flux that follows the surface temperature, the levels do not remove the error of a long step.
