@@ -258,6 +258,23 @@ def test_the_record_of_a_run_holds_its_heat(tmp_path, heat):
         check_resume_separation_laws(config, path, tmp_path)
 
 
+def test_a_run_from_a_file_without_the_heat_records_that_of_aragog(tmp_path):
+    """A file that leaves ``separation_heat`` out runs under the default of Aragog itself, and the
+    record says so: the same file resumes, and one with ``'interval'`` is refused."""
+    from aragog.separation import SEPARATION_HEAT_DEFAULT
+
+    config, path = _user_config(tmp_path)
+    assert 'separation_heat' not in path.read_text()
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record, overrides=RECORD_OVERRIDES)
+    stored = tomlkit.parse(record.read_text())['interior_energetics']['aragog']
+    assert stored.get('separation_heat') == SEPARATION_HEAT_DEFAULT == 'phase'
+    assert check_resume_separation_laws(config, path, tmp_path) == []
+    config, path = _user_config(tmp_path, separation_heat='interval')
+    with pytest.raises(ResumeSeparationLawError, match="separation_heat is 'interval'"):
+        check_resume_separation_laws(config, path, tmp_path)
+
+
 @pytest.mark.parametrize('law', ['mixture', 'solid'])
 def test_a_run_without_a_stored_buoyancy_needs_the_field_in_the_config_file(
     tmp_path, caplog, law
