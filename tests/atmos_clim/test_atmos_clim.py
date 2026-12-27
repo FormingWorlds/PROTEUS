@@ -865,13 +865,17 @@ def test_rundummyatm_fixed_flux_bypasses_grey_body_computation():
 @pytest.mark.physics_invariant
 def test_rundummyatm_fixed_flux_returns_the_same_quantities_as_the_grey_body():
     """The fixed flux returns every key of the grey-body path, and its transit gravity g_obs
-    follows the inverse-square law at R_obs; without the key a run keeps the old g_obs."""
+    follows the inverse-square law at R_obs; without the key a run keeps the old g_obs. The
+    XUV level is limited to a Hill radius between R_int and R_obs, and g_xuv belongs to it."""
     from proteus.atmos_clim.dummy import RunDummyAtm
 
     config, hf_row, _ = _albedo_case(0.1, 'fixed')
     grey = RunDummyAtm({}, config, dict(hf_row))
     config.atmos_clim.dummy.fixed_flux = 250.0  # W m-2
     config.atmos_clim.dummy.height_factor = 8.0
+    config.escape.effective_hill_clamp = True
+    config.escape.hill_clamp_frac = 1.0
+    hf_row['hill_radius'] = 6.6e6  # m
     fixed = RunDummyAtm({}, config, dict(hf_row))
 
     assert set(fixed) == set(grey)
@@ -879,6 +883,9 @@ def test_rundummyatm_fixed_flux_returns_the_same_quantities_as_the_grey_body():
     r_obs = 6.371e6 + 8.0 * 8.314462618 * 2000.0 / (0.029 * 9.8)
     assert fixed['g_obs'] == pytest.approx(9.8 * (6.371e6 / r_obs) ** 2, rel=1e-8)
     assert fixed['g_obs'] < 0.9 * 9.8  # far from the surface gravity
+    assert fixed['R_xuv'] == pytest.approx(6.6e6, rel=1e-12)
+    assert fixed['g_xuv'] == pytest.approx(9.8 * (6.371e6 / 6.6e6) ** 2, rel=1e-12)
+    assert fixed['p_obs'] == fixed['p_xuv'] == pytest.approx(1e5, rel=1e-12)
 
 
 @pytest.mark.unit
