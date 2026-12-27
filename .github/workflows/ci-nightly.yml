@@ -74,10 +74,10 @@ jobs:
           - os: macos-latest
             unit_xdist: -n 2 --dist worksteal
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # Linux jobs take 18-23 min, 26-29 min on a slow runner; one cancelled at 30 min needed about 32 min.
+    # On Linux the setup takes about 11 min, the unit tests 30 min and the smoke tests 13 min.
     # A cancel fails the nightly status. A rerun of failed jobs then repeats every later tier.
-    # The limit is about 1.5x those 32 min.
-    timeout-minutes: 50
+    # The limit is about 1.4x those 54 min.
+    timeout-minutes: 75
     env:
       COVERAGE_FILE: .coverage.unit.${{ matrix.os }}
       EOS_SHA256: e3842bc494969571428d7f978d8f70972d40a3bc5d6ac2c09f6a96808f4079fb
