@@ -61,9 +61,11 @@ nav:
       - Surface layer from convection: Tutorials/surface_layer.md
       - Long time steps without a swing: Tutorials/surface_heat_loss_steps.md
       - The core temperature of the structure solve: Tutorials/core_table.md
+      - Two melting curves of the mantle: Tutorials/melting_curve.md
       - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
       - A young star and its planet: Tutorials/young_star.md
       - Outgas a hydrogen-rich atmosphere: Tutorials/gas_mass.md
+      - Ultraviolet light from a hot ground: Tutorials/scattering.md
 
   - Explanations:
       - Scientific background:
@@ -95,6 +97,7 @@ nav:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
           - Condensation of sulfur (agni.py): Validation/atmos_clim/sulfur_condensation.md
+          - Rayleigh scattering (rayleigh.py): Validation/atmos_clim/rayleigh.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Reflected light of a young star (agni.py): Validation/atmos_clim/star_colour.md
           - Slope of the heat loss (flux_slope.py): Validation/atmos_clim/flux_slope.md
@@ -179,9 +182,11 @@ nav:
       - Reference data: Reference/data.md
       - Bibliography: Reference/bibliography.md
       - API:
+          - Rayleigh scattering: Reference/api/atmos_clim_rayleigh.md
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
           - Dissolved volatiles in the structure: Reference/api/interior_struct_held_volatiles.md
           - Interior structure (table options): Reference/api/interior_struct_table_options.md
+          - Interior structure (melting curve check): Reference/api/interior_struct_melting_curve_check.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
           - Structure after a giant impact: Reference/api/interior_energetics_impact_structure.md

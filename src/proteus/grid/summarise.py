@@ -17,7 +17,7 @@ log = logging.getLogger('fwl.' + __name__)
 STATUS_CATEGORIES = {
     'Running': tuple(range(0, 10)),
     'Completed': (*range(10, 20), 29),
-    'Error': (*range(20, 29), 30),
+    'Error': (*range(20, 29), 30, 31),
 }
 
 
@@ -32,7 +32,7 @@ def status_category(code: int) -> str:
     Returns
     -------
     str
-        'Running' (0-9), 'Completed' (10-19 and 29), 'Error' (20-28 and 30), or
+        'Running' (0-9), 'Completed' (10-19 and 29), 'Error' (20-28, 30 and 31), or
         'Unknown' for any other code.
     """
     for name, codes in STATUS_CATEGORIES.items():

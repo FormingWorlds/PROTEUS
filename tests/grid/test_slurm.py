@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 @pytest.mark.parametrize(
     ('n_cases', 'cores', 'max_array', 'expected'),
     [
-        (10000, 16, 1000, (625, 1)),  # Interra ensemble on 1/8 rome nodes
+        (10000, 16, 1000, (625, 1)),  # large ensemble on 1/8 rome nodes
         (10000, 128, 30001, (79, 1)),  # whole rome nodes; 79 * 128 = 10112 slots
         (2500, 1, 1001, (1001, 3)),  # FormingWorlds/PROTEUS#517: Habrok limit, one core
         (20000, 16, 1000, (1000, 2)),
@@ -517,11 +517,11 @@ def test_sigterm_to_the_batch_shell_stops_new_cases_and_reaches_running_ones(tmp
 
 @pytest.mark.parametrize(
     ('status', 'fails'),
-    [(20, True), (28, True), (29, False)],
-    ids=['first-error', 'last-error', 'planet-evaporated'],
+    [(20, True), (28, True), (29, False), (31, True)],
+    ids=['first-error', 'last-module-error', 'planet-evaporated', 'limited-rises'],
 )
 def test_error_status_fails_the_job_also_after_exit_code_0(tmp_path, status, fails):
-    """A case that writes an error status (20 to 28) and exits with code 0 keeps its
+    """A case that writes an error status (20 to 28, 31) and exits with code 0 keeps its
     status and fails its job, so sacct doesn't show the job as completed. Status 29,
     "Completed (planet evaporated)", is no error: that case and its job succeed."""
     env = _fake_tools(

@@ -57,8 +57,10 @@ from proteus.utils.logs import (
 )
 from proteus.utils.solve_outcomes import (
     check_outcomes,
+    record_clipped_rises,
     reset_outcomes,
     restore_fail_counts,
+    stop_on_clipped_rises,
     summarise_outcomes,
 )
 
@@ -936,11 +938,13 @@ class Proteus:
 
         The row keeps the times of the last updates and the star age and distance of the
         last spectrum, so a resumed run computes that spectrum again and updates at the same
-        rows as a run that goes through in one go. Returns whether the spectrum changed.
+        rows as a run that goes through in one go. It also keeps the star temperature of that
+        spectrum, for the scattering coefficients. Returns whether the spectrum changed.
         """
         from proteus.star.wrapper import (
             flux_weighted_distance,
             update_stellar_quantities,
+            update_stellar_temperature,
         )
 
         log = logging.getLogger('fwl.' + __name__)
@@ -950,6 +954,10 @@ class Proteus:
             log.info(
                 'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
             )
+            if not self.hf_row['star_spec_temp'] > 0:  # the row of an older run
+                then = {**self.hf_row, 'age_star': self.hf_row['star_spec_age']}
+                update_stellar_temperature(then, self.config, stellar_track=self.stellar_track)
+                self.hf_row['star_spec_temp'] = then['T_star']
             self._set_stellar_spectrum()
         held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
         new_distance = impact_applied and (
@@ -985,6 +993,7 @@ class Proteus:
         self.hf_row['star_spec_time'] = self.hf_row['Time']
         self.hf_row['star_spec_age'] = self.hf_row['age_star']
         self.hf_row['star_spec_dist'] = flux_weighted_distance(self.hf_row)
+        self.hf_row['star_spec_temp'] = self.hf_row['T_star']
         self._set_stellar_spectrum()
         return True
 
@@ -1209,6 +1218,7 @@ class Proteus:
             solve_structure,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
+        from proteus.interior_struct.melting_curve_check import check_melting_curve
         from proteus.interior_struct.table_options import check_tables, select_table_options
 
         #    synthetic observations
@@ -1422,6 +1432,7 @@ class Proteus:
             # New simulation
             select_table_options(self.config, self.directories['output'])
             self._require_paleos_tables()
+            check_melting_curve(self.config)
 
             # SPIDER initial condition
             self.interior_o.ic = 1
@@ -1726,7 +1737,7 @@ class Proteus:
             # `FileNotFoundError: interior_struct.eos_dir must be set when
             # no Zalmoxis-generated EOS tables are available`. Same issue
             # bites Aragog when it needs the P-S tables at re-init.
-            from proteus.interior_struct.zalmoxis import restored_ps_tables
+            from proteus.interior_struct.zalmoxis import checked_ps_key, restored_ps_tables
 
             # Runs launched with PROTEUS_PS_CACHE_DIR keep the tables in the shared cache.
             eos_dir_restored = restored_ps_tables(self.directories['output'])
@@ -1738,6 +1749,9 @@ class Proteus:
                         eos_dir_restored, f'{curve}_P-S.dat'
                     )
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
+            # An incomplete set is built again below, and the new one is checked there.
+            complete = eos_dir_restored and checked_ps_key(eos_dir_restored)[0]
+            check_melting_curve(self.config, eos_dir_restored if complete else None)
 
             if (
                 self.config.interior_struct.module == 'zalmoxis'
@@ -2074,6 +2088,8 @@ class Proteus:
             # Print info to terminal and log file
             PrintCurrentState(self.hf_row)
 
+            stop_on_clipped_rises(self.directories, self.config, self.hf_all)
+
             # Check for convergence
             if not self.init_stage:
                 log.info('Checking convergence criteria')
@@ -2129,6 +2145,7 @@ class Proteus:
 
         summarise_trace_oxygen(self.config, self.hf_all)
         summarise_outcomes(self.hf_all)
+        record_clipped_rises(self.directories, self.hf_all)
         warn_continuum_off(self.config)
 
         # Ensure the final interior state is on disk so resume can find it.

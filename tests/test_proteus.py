@@ -97,6 +97,7 @@ def _make_proteus_instance(
     config.interior_struct.module = struct_module
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
     config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_energetics.module = interior_module
@@ -136,6 +137,7 @@ def _make_proteus_instance(
 
 # All the lazy imports inside start() that must be mocked to reach the resume path.
 _START_PATCHES = [
+    'proteus.proteus.record_clipped_rises',
     'proteus.proteus.restore_fail_counts',
     'proteus.proteus.summarise_outcomes',
     'proteus.atmos_chem.wrapper.run_chemistry',
@@ -4235,6 +4237,7 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
     config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.eos_dir = None
@@ -4393,7 +4396,8 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
-        # The fake helpfile has no columns to count failed solves in.
+        # The fake helpfile has no columns to count failed solves or limited rises in.
+        stack.enter_context(patch('proteus.proteus.record_clipped_rises'))
         stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(
             patch('proteus.utils.coupler.UpdatePlots', side_effect=_record_plot)
@@ -4409,6 +4413,46 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         p.start(resume=False, offline=True)
 
     return plot_calls
+
+
+@pytest.mark.parametrize('law', ['follow', 'held'])
+def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(tmp_path, law):
+    """With the interior step limited in loops 5, 7 and 9, the follow law ends the run in loop 9
+    with status 31, also when the run completes in that loop. The held law completes it, and the
+    status text gives the number of limited rows."""
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
+    from proteus.utils.helper import UpdateStatusfile
+    from proteus.utils.solve_outcomes import record_clipped_rises
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
+    p.config.interior_energetics.surface_flux_law = law
+
+    def _step(_dirs, _config, _hf_all, hf_row, *_args, **_kwargs):
+        hf_row['T_magma_clipped'] = int(p.loops['total'] + 1 in (5, 7, 9))
+
+    def _end(handler):
+        if handler.loops['total'] == 9:
+            UpdateStatusfile(handler.directories, 13)
+            handler.finished_both = True
+        return handler.finished_both
+
+    extra = (
+        patch('proteus.interior_energetics.wrapper.run_interior', side_effect=_step),
+        patch('proteus.utils.terminate.check_termination', side_effect=_end),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
+        patch('proteus.proteus.record_clipped_rises', record_clipped_rises),
+    )
+    stop = pytest.raises(RuntimeError, match='T_magma') if law == 'follow' else nullcontext()
+    with stop:
+        _run_main_loop_capturing_plots(p, *extra, stop_at_loop=9)
+    assert p.loops['total'] == 9
+    code, text = (tmp_path / 'status').read_text().splitlines()
+    if law == 'follow':
+        assert (code, text) == ('31', 'Error (rise of T_magma limited again and again)')
+    else:
+        assert code == '13'
+        assert text == 'Completed (target time); rise of T_magma limited in 3 of 9 rows'
 
 
 def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
@@ -6519,7 +6563,8 @@ def _run_main_loop_recording_mass(
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
-        # The fake helpfile has no columns to count failed solves in.
+        # The fake helpfile has no columns to count failed solves or limited rises in.
+        stack.enter_context(patch('proteus.proteus.record_clipped_rises'))
         stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(patch('proteus.utils.coupler.UpdatePlots'))
         stack.enter_context(
@@ -6951,6 +6996,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
     config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.zalmoxis.global_miscibility = miscibility
@@ -8545,6 +8591,11 @@ def _toy_spectrum(age, config, **kwargs):
     ]
 
 
+def _toy_quantities(hf_row, config, **kwargs):
+    """Star temperature [K] that grows by 1 K per 100 yr step."""
+    hf_row['T_star'] = 3300.0 + (hf_row['age_star'] - _AGE_INI_YR) / _STEP_YR
+
+
 def _stellar_proteus(tmp_path, starspec, starinst):
     """Proteus object with real update intervals for the stellar step [yr]."""
     tmp_path.mkdir(exist_ok=True)
@@ -8612,7 +8663,9 @@ def _stellar_steps(p, rows, steps):
     log, restored = [], p.star_wl is None and rows[-1]['star_spec_dist'] > 0
     with (
         patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum) as spectrum,
-        patch('proteus.star.wrapper.update_stellar_quantities') as quantities,
+        patch(
+            'proteus.star.wrapper.update_stellar_quantities', side_effect=_toy_quantities
+        ) as quantities,
         patch('proteus.star.wrapper.write_spectrum') as write,
     ):
         for _ in range(steps):
@@ -8645,7 +8698,7 @@ def _run_in_one_go(p, steps):
     p.hf_row.update(Time=1.0, age_star=_AGE_INI_YR + 1.0, semimajorax=1.0e11, eccentricity=0.0)
     with (
         patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum),
-        patch('proteus.star.wrapper.update_stellar_quantities'),
+        patch('proteus.star.wrapper.update_stellar_quantities', side_effect=_toy_quantities),
         patch('proteus.star.wrapper.write_spectrum'),
     ):
         assert p._run_stellar_step() is True
@@ -8688,6 +8741,54 @@ def test_a_resumed_run_updates_the_star_as_the_run_in_one_go(tmp_path, starspec,
     _, fl = _toy_spectrum(resume_row['age_star'], None)
     at_resume_row = _at_toa(fl, resume_row['semimajorax'])
     assert np.allclose(at_resume_row, log_b[0][1], rtol=1e-12) == log_b[0][0]
+
+
+@pytest.mark.unit
+def test_a_row_keeps_the_star_temperature_of_its_last_spectrum(tmp_path):
+    """The star warms by 1 K per step and is updated at each step, its spectrum every third
+    step. Each row holds the temperature at the time of its spectrum, which a resume reads
+    from the stored row: the scattering coefficients of an atmosphere depend on it."""
+    rows, log = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 250.0, 50.0), 9)
+    expected = [3300.0 + (row['star_spec_age'] - _AGE_INI_YR) / _STEP_YR for row in rows]
+    assert [row['star_spec_temp'] for row in rows] == pytest.approx(expected, rel=1e-14)
+    assert len({row['star_spec_temp'] for row in rows}) == 1 + sum(entry[0] for entry in log)
+    assert len({row['T_star'] for row in rows}) == len(rows)
+
+    resumed = _stellar_proteus(tmp_path / 'b', 250.0, 50.0)
+    resumed.loops['total'] = 5
+    later = [dict(row) for row in rows[:5]]
+    _stellar_steps(resumed, later, 5)
+    assert [r['star_spec_temp'] for r in later] == [r['star_spec_temp'] for r in rows]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('stored', [4900.0, 0.0], ids=['in_the_row', 'row_of_an_older_run'])
+def test_a_resume_keeps_the_star_temperature_of_the_spectrum_until_a_new_one(
+    tmp_path, monkeypatch, stored
+):
+    """A star of 5000 K has a spectrum from a time when it had 4900 K. A resume keeps the 4900 K of
+    the row until the next spectrum, because the scattering coefficients go with the spectrum. For
+    a row without this value it asks the evolution track, here 4800 K."""
+
+    rows, _ = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 250.0, 1.0e9), 3)
+    rows[-1].update(T_star=5000.0, star_spec_temp=stored)
+    spectrum_age = rows[-1]['star_spec_age']
+
+    resumed = _stellar_proteus(tmp_path / 'b', 250.0, 1.0e9)
+    resumed.stellar_track = object()
+
+    def star(hf_row, config, stellar_track):
+        assert stellar_track is resumed.stellar_track
+        hf_row['T_star'] = 4800.0 if hf_row['age_star'] == spectrum_age else 5000.0
+
+    monkeypatch.setitem(globals(), '_toy_quantities', star)
+    monkeypatch.setattr('proteus.star.wrapper.update_stellar_temperature', star)
+    resumed.loops['total'] = 4
+    log = _stellar_steps(resumed, rows, 5)
+
+    assert [entry[0] for entry in log] == [False, False, True, False, False]
+    assert [row['T_star'] for row in rows[-5:]] == [5000.0] * 5
+    assert [row['star_spec_temp'] for row in rows[-5:]] == [stored or 4800.0] * 2 + [5000.0] * 3
 
 
 @pytest.mark.unit

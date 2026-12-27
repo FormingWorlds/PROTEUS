@@ -139,6 +139,7 @@ The codes are:
 | 28 | Error: escape module |
 | 29 | Completed: planet evaporated |
 | 30 | Error: killed for memory (written by the Slurm job script) |
+| 31 | Error: the rise of `T_magma` was [limited again and again](../Explanations/coupling_loop.md#convergence-and-termination) (with `surface_flux_law = "follow"`) |
 
 ## Helpfile columns
 
@@ -251,7 +252,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `lid_F_diff` | `W m-2` | F_int of the step minus the F_atm it started from; 0 in grey_body mode and with surface_flux_law = 'follow' | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `lid_weight_max` | `1` | largest weight of the Aragog sub-grid lid over the accepted states of the step | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
 | `lid_slope_guard` | `1` | slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
-| `T_magma_clipped` | `1` | 1 where the step clipped a rise of T_magma, else 0 | `interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py` | always; interior_energetics.module = "boundary" |   |
+| `T_magma_clipped` | `1` | 1 where the step clipped a rise of T_magma, else 0 | `interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py` | always; interior_energetics.module = "boundary" | utils |
 | `T_cmb` | `K` | core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
 | `T_cmb_node` | `K` | mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
 | `T_eqm` | `K` | grey radiative equilibrium temperature | `proteus.py`<br>`star/wrapper.py` | always | escape, interior_energetics, interior_struct, star |
@@ -358,11 +359,12 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_star` | `kg` | mass of star | `star/wrapper.py` | always | orbit |
 | `R_star` | `m` | photospheric radius | `star/wrapper.py` | always | atmos_chem, atmos_clim, observe, orbit, plot, star |
 | `age_star` | `yr` | age relative to deuterium fusion 'stellar birthline' | `proteus.py` | always | escape, main loop, star |
-| `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | observe, star |
+| `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | atmos_clim, main loop, observe, star |
 | `star_inst_time` | `yr` | time of the last update of the stellar radius, temperature and fluxes | `proteus.py` | always | main loop |
 | `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, star, utils |
 | `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop, star |
 | `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | atmos_chem, main loop, observe, utils |
+| `star_spec_temp` | `K` | photospheric temperature of the star at that spectrum; 0 before the first | `atmos_clim/rayleigh.py`<br>`proteus.py` | always | atmos_clim, main loop |
 
 ### Planet observational properties
 

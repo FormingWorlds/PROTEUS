@@ -23,6 +23,7 @@ from proteus.atmos_clim.common import (
 )
 from proteus.atmos_clim.flux_slope import solved_flux_slope
 from proteus.atmos_clim.gas_shell import agni_mass_factor
+from proteus.atmos_clim.rayleigh import fill_dark_bands, spectrum_temperature
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
@@ -98,6 +99,8 @@ _REQUIRED_ATMOS_FIELDS = (
     'flux_tot',
     # Per-band optical depth [nlev_l x nbands], longwave all-sky
     'tau_band',
+    # Spectral data of SOCRATES, with the Rayleigh coefficients
+    'spectrum',
     # Diagnostics computed by AGNI's prescribed-T solver path and
     # available on the struct after the radiative calc. Energy-solver
     # path leaves the arrays at their zero-initialised state.
@@ -969,6 +972,10 @@ def init_agni_atmos(
     # Stored spectral file is now valid, so store it in the cache if requested.
     if cache_store_key:
         store_in_cache(config.atmos_clim.spectral_cache, cache_store_key, io_dir)
+
+    # The spectral file, cached or new, holds the coefficient 0 where the star has no flux
+    if config.atmos_clim.rayleigh and spectral_file is None:
+        fill_dark_bands(atmos.spectrum, base_sf, spectrum_temperature(hf_row))
 
     # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
     nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)

@@ -39,6 +39,7 @@ RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 DATA = Path(__file__).parents[1] / 'data' / 'agni_band_count'
 STORE = json.loads((DATA / 'states.json').read_text())
 
+T_STAR = 5722.0  # [K] star of star_0.npz: 1 solar mass at 100 Myr (Spada tracks in MORS)
 DEV_PIN = 1e-2  # [1] regression pin of dev, about 5 times the round-off floor of 0.18 points
 SKIN_TOL = 5e-3  # [1] |F_atm / F_skin - 1| of a converged solve at rtol 1e-3
 THRESHOLD = 0.10  # [1] band-count error accepted for the default file (plotted, not asserted)
@@ -72,7 +73,7 @@ def _resolve(rec):
             lines = ''.join('%.8e\t%.8e\n' % wf for wf in zip(spec['wl'], flux))
         Path(star).write_text(meta['star_header'] + '\n' + lines)
 
-        hf_row = dict(rec['hf_row'])
+        hf_row = dict(rec['hf_row'], T_star=T_STAR)
         agni_mod.activate_julia(dirs, 0)
         atmos = agni_mod.init_agni_atmos(dirs, cfg, hf_row, use_cache=False, star_file=star)
         # The stored solution goes on the struct as a resume puts a stored file there.

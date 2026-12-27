@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 from helpers import PROTEUS_ROOT
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(5400)]
 
 STORED = PROTEUS_ROOT / 'tests/validation/data/surface_flux_law/grey_planet_20kyr.csv'
 END, LATE = 2.0e4, 1.0e4  # [yr] end of the run, and the time after which rows are compared

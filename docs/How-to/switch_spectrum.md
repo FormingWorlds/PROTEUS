@@ -124,6 +124,10 @@ proteus get muscles --all
 
 Use this when no observed spectrum exists for your target star. PHOENIX
 provides a grid of synthetic spectra over a wide range of stellar parameters.
+The spectra start at 300 nm and hold no light below. With
+`atmos_clim.rayleigh = true`, AGNI still scatters the ultraviolet light of the
+planet itself; see
+[Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light).
 
 ```toml
 [star.mors]

@@ -183,6 +183,16 @@ class Zalmoxis:
         when the mantle starts to freeze. A resumed run keeps the form it was started with, and
         logs a warning when this field differs. New ``'exact'`` tables need a Zalmoxis that has
         this option, and a run stops without it.
+    mantle_melting_curve: str
+        Liquidus temperature of the MgSiO3 mantle; the solidus is ``mushy_zone_factor`` times it.
+        ``'paleos'`` is the published liquidus of Belonoshko et al. (2005) below 2.55 GPa and
+        Fei et al. (2021) above. ``'equilibrium'`` has equal Gibbs energies of the solid and the
+        melt of the tables from 21.6 GPa up to the published liquidus at 150 GPa, is a fit to
+        measured melting points below, lies up to 942 K lower and equals ``'paleos'`` above 150
+        GPa. It needs ``interior_struct.module = 'zalmoxis'``, ``melt_heat = 'twostate'``,
+        ``mantle_eos = 'PALEOS-2phase:MgSiO3'``, ``brg_entropy = 'debye893'`` and
+        ``liquidus_curve = 'exact'``; the start stops without them. A resume stops when this
+        field differs from the curve of the run.
     mantle_mass_fraction: float
         Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where
         a value above 0 loads but changes nothing: the mantle is always the
@@ -280,6 +290,9 @@ class Zalmoxis:
     brg_entropy: str = field(default='debye893', validator=in_(('debye893', 'paleos')))
     melt_heat: str = field(default='paleos', validator=in_(('paleos', 'twostate')))
     liquidus_curve: str = field(default='flat', validator=in_(('flat', 'exact')))
+    mantle_melting_curve: str = field(
+        default='paleos', validator=in_(('paleos', 'equilibrium'))
+    )
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -497,6 +510,7 @@ DOC_GROUPS = {
                 'brg_entropy',
                 'melt_heat',
                 'liquidus_curve',
+                'mantle_melting_curve',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),

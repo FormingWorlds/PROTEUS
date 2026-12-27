@@ -1436,7 +1436,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "utils"
+      ],
       "consumers_possible": []
     },
     {
@@ -3370,6 +3372,8 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
+        "main loop",
         "observe",
         "star"
       ],
@@ -3448,6 +3452,28 @@
         "main loop",
         "observe",
         "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "star_spec_temp",
+      "unit": "K",
+      "description": "photospheric temperature of the star at that spectrum; 0 before the first",
+      "group": "Host star properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/rayleigh.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "main loop"
       ],
       "consumers_possible": []
     },

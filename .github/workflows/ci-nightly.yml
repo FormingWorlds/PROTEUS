@@ -364,9 +364,7 @@ jobs:
               tests/interior_struct/test_slow_held_volatiles.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
-          # The Linux tests cover AGNI with Aragog, the skin flux balance, coupled runs, a resume,
-          # the effect of band count at 9 atmospheric states, the condensation of S2 and the light
-          # of a star at any age.
+          # Tests with the real AGNI, on Linux only; the docstring of each file says what it covers.
           - shard: agni
             tier: extended
             os: ubuntu-latest
@@ -374,10 +372,12 @@ jobs:
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
               tests/integration/test_slow_agni_band_count.py
+              tests/integration/test_slow_agni_rayleigh.py
               tests/integration/test_slow_agni_resume.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
               tests/atmos_clim/test_slow_s2_saturation.py
+              tests/atmos_clim/test_slow_rain_dilution.py
               tests/atmos_clim/test_slow_star_colour_reflection.py
               tests/star/test_slow_star_light.py
           # ---- shard: heat-loss (real AGNI and Aragog; the slope of the heat loss against more
@@ -450,7 +450,7 @@ jobs:
             select: test_integration_std_config_multi_timestep
             files: >-
               tests/integration/test_integration_std_config.py
-          # ---- superliquidus (six pure numpy/scipy EOS solves, Aragog on the P-S tables of 2 entropies, 2 melts and 2 liquidus forms, solid column) ----
+          # ---- superliquidus (six pure numpy/scipy EOS solves, Aragog on the P-S tables of 2 entropies, 2 melts, 2 liquidus forms and 2 melting curves, solid column) ----
           - shard: superliquidus
             tier: extended
             os: ubuntu-latest
@@ -460,6 +460,7 @@ jobs:
               tests/interior_struct/test_brg_entropy_tables.py
               tests/interior_struct/test_melt_heat_tables.py
               tests/interior_struct/test_liquidus_curve_tables.py
+              tests/interior_struct/test_mantle_melting_curve_tables.py
               tests/interior_energetics/test_cold_solid_mantle.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
