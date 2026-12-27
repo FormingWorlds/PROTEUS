@@ -726,3 +726,94 @@ def test_an_invalid_oxygen_budget_cannot_end_exchange(tmp_path, bad):
     assert not isinstance(error.value, melt_oxygen.ExchangeEnded)
     status.assert_called_once_with(p.directories, 27)
     assert p.hf_row['gas_melt_exchange_ended'] == 0
+
+
+def _methane_step(tmp_path, reservoir, marked):
+    """Methane above a layer with all S and N still in the mantle."""
+    from .test_fractionated_debit import _frozen_row
+
+    p = _layer_step(tmp_path, 0.0)
+    p.hf_row.update(_frozen_row({'CH4': 1.0e18}))
+    p.hf_row.update(
+        S_kg_total=S_MELT,
+        S_kg_liquid=S_MELT,
+        N_kg_total=N_MELT,
+        N_kg_liquid=N_MELT,
+        gas_melt_exchange_ended=float(marked),
+        esc_kg_cumulative=2.0e17,
+        M_vol_initial=1.0e21,
+        escape_dt_limit=37.0,
+        T_surf=1500.0,
+        atm_extended=0.0,
+        atm_mass_factor=1.2,
+        atm_mass_factor_used=1.1,
+    )
+    p.config.escape.module = 'zephyrus'
+    p.config.escape.effective_reservoir = reservoir
+    p.config.escape.step_max_frac = 0.25
+    # The ordinary escape floor would delete the remaining hydrogen.
+    p.config.outgas.mass_thresh = 2.4e17
+    p.config.params.stop.escape.enabled = False
+    p.interior_o.escape_dt_limit = 37.0
+    p.atmos_o = SimpleNamespace(converged=True)
+    p.loops = {'total': 5, 'init_loops': 2}
+    p.escape_energy_warned = p.dry_gravity_warned = True
+    p.config.outgas.spherical_mass = True
+    p.config.atmos_clim.module = 'agni'
+    return p
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('reservoir', ['pxuv', 'bulk', 'outgas'])
+def test_first_loss_without_exchange_matches_a_frozen_atmosphere(tmp_path, reservoir):
+    """The first loss without exchange draws on gas alone, once for all mass passes."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import element_mmw, secs_per_year
+
+    loss = 1.0e17  # kg, below a quarter of the gas mass
+    for marked in (True, False):
+        p = _methane_step(tmp_path, reservoir, marked)
+        row = p.hf_row
+        row['esc_rate_total'] = row['esc_rate_H'] = loss / (p.interior_o.dt * secs_per_year)
+        with (
+            patch('proteus.escape.wrapper.run_escape_module'),
+            patch('proteus.escape.wrapper.run_escape', wraps=run_escape) as escape,
+            patch('proteus.atmos_clim.agni.keep_column'),
+            patch.object(p, '_solve_atmosphere'),
+        ):
+            assert p._run_escape_step()
+            row['escape_dt_limit'] = p.interior_o.escape_dt_limit
+            start = dict(row)
+            if reservoir != 'bulk' and not marked:
+                assert row['H_kg_total'] == 0
+                assert row['esc_kg_floor_deleted'] > 0
+            p._run_outgassing()
+            assert row['H_kg_total'] > 0
+            assert row.get('esc_kg_floor_deleted', 0) == 0
+            if marked:
+                reference = dict(row)
+            else:
+                assert row == reference
+            assert row['gas_melt_exchange_ended'] == 1
+            assert row['escape_dt_limit'] == p.interior_o.escape_dt_limit
+            assert row['esc_kg_cumulative'] == pytest.approx(2.0e17 + loss, rel=1e-11)
+            if reservoir == 'pxuv':
+                graphite = loss * element_mmw['C'] / (4 * element_mmw['H'])
+                assert row['C_kg_condensed'] == pytest.approx(graphite, rel=1e-11)
+                assert row['C_kg_atm'] + row['C_kg_condensed'] == pytest.approx(
+                    row['C_kg_total']
+                )
+            for factor in (1.4, 1.5):
+                row['atm_mass_factor'] = factor
+                assert p._repeat_gas_and_column(start, False)
+                for key in (
+                    'esc_step_kg',
+                    'esc_kg_cumulative',
+                    'M_atm',
+                    'H_kg_total',
+                    'S_kg_total',
+                ):
+                    assert row[key] == reference[key]
+            assert [c.kwargs['atmosphere_only'] for c in escape.call_args_list] == (
+                [True] if marked else [False, True]
+            )
