@@ -70,7 +70,11 @@ def _build_config(method='adaptive', dt_initial=10.0, dt_max=1.0e7, propconst=50
         afe_max_rel_change=0.0,
     )
     star = SimpleNamespace(bol_scale=1.0, bol_scale_start=None, bol_scale_duration=0.0)
-    return SimpleNamespace(params=SimpleNamespace(dt=dt, stop=_stop_namespace()), star=star)
+    return SimpleNamespace(
+        params=SimpleNamespace(dt=dt, stop=_stop_namespace()),
+        star=star,
+        interior_energetics=SimpleNamespace(surface_flux_law='held'),
+    )
 
 
 def _two_row_hf():
@@ -125,6 +129,10 @@ def test_the_step_of_a_flux_that_follows_the_surface_takes_changes_in_kelvin(
     config, rows = _build_config(), _long_hf(f_atm=100.0)
     rows.loc[rows.index[-1], 'F_atm'] = F_last
     rows['F_atm_slope'] = slope
+    config.interior_energetics.surface_flux_law = 'held'  # a resume of the run with it
+    dt = next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0)
+    assert dt == pytest.approx(0.8e3, rel=1e-12)
+    config.interior_energetics.surface_flux_law = 'follow'
     dt = next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0)
     assert dt == pytest.approx(1.0e3 * (1.6 if grows else 0.8), rel=1e-12)
     rows.loc[rows.index[-1], 'F_atm'] = 100.0

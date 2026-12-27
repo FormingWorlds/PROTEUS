@@ -200,7 +200,11 @@ def _next_step_config(dt_maximum, bol_scale, bol_scale_start, bol_scale_duration
         bol_scale_start=bol_scale_start,
         bol_scale_duration=bol_scale_duration,
     )
-    return SimpleNamespace(params=SimpleNamespace(dt=dt, stop=stop), star=star)
+    return SimpleNamespace(
+        params=SimpleNamespace(dt=dt, stop=stop),
+        star=star,
+        interior_energetics=SimpleNamespace(surface_flux_law='held'),
+    )
 
 
 def _next_step_hf_all(age_star, n_rows=12):
