@@ -114,11 +114,11 @@ The run printed:
 
 ```text
  melt fraction   time [yr]   start mode   fixed offset   P_surf start / fixed [bar]
-          0.90        3938        -1.92          -2.00          4.2 / 4.5
-          0.50       16515        -1.05          -2.00          6.6 / 10.9
-          0.20       33313        +0.43          -2.00         16.5 / 22.4
-          0.05      140455        +2.37          -2.00         72.0 / 27.7
-end: t = 266602 yr, melt fraction 0.010; IW+3.20 against IW-2.00
+          0.90        3939        -1.92          -2.00          4.2 / 4.5
+          0.50       16521        -1.05          -2.00          6.6 / 10.9
+          0.20       33373        +0.43          -2.00         16.6 / 22.4
+          0.05      140729        +2.36          -2.00         72.2 / 27.7
+end: t = 266510 yr, melt fraction 0.010; IW+3.19 against IW-2.00
 ```
 
 Each line is the first output row whose melt fraction is at or below the value in the first column. The time column is the time of the start-mode run.
@@ -139,13 +139,13 @@ The run printed:
 
 ```text
 start mode: O budget / seed from 1.000000 to 0.999632
-start mode: largest |O_res| / O_kg_seed = 4.3e-10
-fixed offset: O_kg_total from 1.1579e+21 kg to 5.4924e+19 kg
+start mode: largest |O_res| / O_kg_seed = 3.8e-10
+fixed offset: O_kg_total from 1.1579e+21 kg to 5.5449e+19 kg
 ```
 
 In the start mode the O budget falls by 0.04 %, the O that escapes.
 `O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $10^{-3}$ of the O budget, more than 1 million times the largest residual.
-At the fixed offset the O total falls to 4.7 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
+At the fixed offset the O total falls to 4.8 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
 
 The block plots the offset and the O total of both runs against the melt fraction:
 
@@ -172,7 +172,7 @@ The same pair of runs at other start offsets, with both outgassing modules, gave
 
 | Module | Start offset | Offset in row 0 | Offset after $10^4$ yr | O total change, fixed offset |
 |---|---|---|---|---|
-| CALLIOPE | IW$-$4 | IW$-$4.05 | IW$-$3.36 | $-$26.08 % |
+| CALLIOPE | IW$-$4 | IW$-$4.05 | IW$-$3.36 | $-$26.07 % |
 | CALLIOPE | IW+0 | IW$-$0.22 | IW+0.57 | $-$0.48 % |
 | CALLIOPE | IW+2 | IW+0.39 | IW+2.19 | $-$6.49 % |
 | atmodeller | IW$-$4 | IW$-$4.05 | IW$-$3.74 | $-$12.84 % |
