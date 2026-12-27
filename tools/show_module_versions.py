@@ -9,6 +9,7 @@ Usage: ``python tools/show_module_versions.py``
 
 from __future__ import annotations
 
+import os
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -49,7 +50,7 @@ def main() -> None:
     for distribution in DISTRIBUTIONS:
         print(describe(distribution))
     folders = {name: ROOT / name for name in ('AGNI', 'Obliqua')}
-    folders['SOCRATES'] = Path(doctor._rad_dir() or ROOT / 'socrates')
+    folders['SOCRATES'] = Path(os.environ.get('RAD_DIR') or ROOT / 'socrates')
     for name, folder in folders.items():
         print(f'{name}: {clone_commit(str(folder)) or "no commit"}, {folder}')
 
