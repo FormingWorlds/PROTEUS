@@ -4452,6 +4452,35 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
         assert text == 'Completed (target time); rise of T_magma limited in 3 of 9 rows'
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('flux', [-9.5e4, 9.5e4], ids=['heats', 'cools'])
+def test_the_loop_stops_before_a_rejected_solve_heats_a_cooling_planet(tmp_path, flux):
+    """The solve converges with 200 W m-2 up to loop 6, and loop 7 keeps the flux of a rejected one.
+    A negative flux ends the run with status 32, and its row does not reach the table; a positive
+    one goes on to the end."""
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
+
+    def _solve(_atmos, _config, _dirs, _loops, _wl, _fl, _update, _all, hf_row, **_kwargs):
+        rejected = p.loops['total'] + 1 == 7
+        hf_row |= {'F_atm': flux if rejected else 200.0, 'atm_fluxes_carried': 0.0}
+        hf_row['atm_converged'] = -1.0 if rejected else 1.0
+
+    extra = (
+        patch('proteus.atmos_clim.run_atmosphere', side_effect=_solve),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
+    )
+    stop = pytest.raises(RuntimeError, match='rejected') if flux < 0 else nullcontext()
+    with stop:
+        _run_main_loop_capturing_plots(p, *extra, stop_at_loop=9)
+    assert p.loops['total'] == (6 if flux < 0 else 9)
+    assert (p.hf_all['F_atm'] > 0).all() and len(p.hf_all) == p.loops['total']
+    if flux < 0:
+        assert (tmp_path / 'status').read_text().splitlines()[0] == '32'
+
+
 def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
     """Plots must be generated on every `plot_mod`-multiple iteration,
     even on iterations that are NOT a write/archive snapshot.

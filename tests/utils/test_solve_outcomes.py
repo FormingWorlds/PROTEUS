@@ -8,6 +8,8 @@ Invariants checked:
 - The summary counts rows, and it is a warning only when a solve failed.
 - With the follow law a run stops on the row that makes 3 limited rises of T_magma in 5 rows, also
   across a restart. With the held law it never stops, and its status text gives the count.
+- No row of a run holds the heat loss of a rejected atmosphere solve with the other sign than the
+  last converged row: the run stops before that row, also after a restart.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import pandas as pd
 import pytest
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.utils import coupler
+from proteus.utils import coupler, solve_outcomes
 from proteus.utils.helper import ReadStatus, UpdateStatusfile
 from proteus.utils.solve_outcomes import (
     OUTCOME_COLUMNS,
@@ -346,3 +348,122 @@ def test_the_status_of_a_run_without_a_limited_rise_stays(tmp_path):
         record_clipped_rises(dirs, _clipped([0] * 6))
     write.assert_not_called()
     assert (tmp_path / 'status').read_text() == '10\nCompleted (solidified)\n'
+
+
+def _atmosphere_rows(rows):
+    """Helpfile with all columns, one row per 10 yr, from (F_atm, atm_converged, carried)."""
+    zero = coupler.ZeroHelpfileRow() | {'P_surf': 11.0, 'Phi_global': 0.013, 'T_magma': 1873.0}
+    keys = ('F_atm', 'atm_converged', 'atm_fluxes_carried')
+    return pd.DataFrame(
+        [zero | {'Time': 10.0 * i} | dict(zip(keys, row)) for i, row in enumerate(rows)]
+    )
+
+
+def _reversed_row(rows, dirs, first=0):
+    """Index of the row before which the run stops, None when it never stops."""
+    for i in range(first, len(rows)):
+        before = rows.iloc[:i] if i else None
+        try:
+            solve_outcomes.stop_on_reversed_flux(dirs, rows.iloc[i].to_dict(), before)
+        except RuntimeError:
+            return i
+    return None
+
+
+GOOD, HELD = (200.0, 1.0, 0.0), (200.0, -1.0, 1.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('rows', 'stop'),
+    [
+        ([GOOD, HELD, (-9.5e4, -1.0, 0.0)], 2),
+        ([GOOD, HELD, (9.5e4, -1.0, 0.0), (-1e-3, -1.0, 0.0)], 3),
+        ([(-50.0, 1.0, 0.0), (50.0, -1.0, 0.0)], 1),
+        ([GOOD, (-9.5e4, 1.0, 0.0), (-9.0e4, -1.0, 0.0)], None),
+        ([GOOD, HELD, (0.0, -1.0, 0.0)], None),
+        ([(0.0, 1.0, 0.0), (-50.0, -1.0, 0.0)], None),
+        ([(-50.0, -1.0, 0.0), (50.0, -1.0, 0.0)], None),
+        ([(-50.0, 1.0, 0.0), (-50.0, -1.0, 1.0), GOOD], None),
+    ],
+    ids=[
+        'cooling_then_heating',
+        'same_sign_first',
+        'heating_then_cooling',
+        'converged_heating',
+        'zero',
+        'zero_reference',
+        'no_converged_row',
+        'converged_change',
+    ],
+)
+def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, stop, caplog):
+    """A converged solve can change the sign; a rejected one with its own flux ends the run. The
+    table keeps the rows before it, and the message names the state and the last converged row."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    with caplog.at_level(logging.ERROR, logger='fwl'):
+        assert _reversed_row(_atmosphere_rows(rows), dirs) == stop
+    table = tmp_path / 'runtime_helpfile.csv'
+    if stop is None:
+        assert ReadStatus(tmp_path) == 1
+        assert not table.exists()
+        assert not caplog.records
+        return
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '32'
+    assert coupler.ReadHelpfileFromCSV(str(tmp_path))['Time'].tolist() == [
+        10.0 * i for i in range(stop)
+    ]
+    good = max(i for i in range(stop) if rows[i][1] == 1)
+    for text in (
+        f'from {rows[good][0]:.4g} to {rows[stop][0]:.4g} W m-2 at {10.0 * stop:.6e} yr',
+        'melt fraction 0.013',
+        'P_surf 11 bar',
+        f'row {good} at {10.0 * good:.6e} yr',
+    ):
+        assert text in caplog.text
+
+
+@pytest.mark.physics_invariant
+@settings(deadline=None)  # each example writes and reads a table
+@given(
+    st.lists(
+        st.tuples(
+            st.floats(-1e6, 1e6), st.sampled_from([(1.0, 0.0), (-1.0, 0.0), (-1.0, 1.0)])
+        ),
+        min_size=1,
+        max_size=10,
+    ),
+    st.data(),
+)
+def test_the_stop_on_a_reversed_flux_survives_a_restart(tmp_path_factory, solves, data):
+    """For any sequence of converged, carried and rejected rows, the run stops before the first
+    rejected row whose own flux has the other sign than the last converged one, also when it is
+    restarted from its table at any row."""
+    folder = tmp_path_factory.mktemp('run')
+    dirs = {'output': str(folder)}
+    rows, good, expected = [], 0.0, None
+    for i, (flux, (converged, carried)) in enumerate(solves):
+        rows.append((good if carried else flux, converged, carried))
+        if converged == 1.0:
+            good = flux
+        elif expected is None and not carried and (flux > 0 > good or flux < 0 < good):
+            expected = i
+    table = _atmosphere_rows(rows)
+    assert _reversed_row(table, dirs) == expected
+    kept = data.draw(st.integers(0, len(rows) if expected is None else expected))
+    if kept:
+        coupler.WriteHelpfileToCSV(str(folder), table.iloc[:kept])
+        read = coupler.ReadHelpfileFromCSV(str(folder))
+        table = pd.concat([read, table.iloc[kept:]], ignore_index=True)
+    assert _reversed_row(table, dirs, first=kept) == expected
+
+
+def test_a_failed_write_keeps_the_status_of_the_reversed_flux(tmp_path):
+    """The disk is full when the run stops: the status still names the cause."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    full = patch.object(coupler, 'WriteHelpfileToCSV', side_effect=OSError(28, 'disk full'))
+    with full, pytest.raises(OSError, match='disk full'):
+        _reversed_row(_atmosphere_rows([GOOD, (-9.5e4, -1.0, 0.0)]), dirs)
+    assert ReadStatus(tmp_path) == 32

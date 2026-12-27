@@ -1493,6 +1493,33 @@ def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory, surface
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(('dT', 'last'), [(1.5, 3), (0.9, 30)], ids=['far', 'near'])
+def test_the_carry_counts_the_short_rows_of_a_freezing_core_boundary(tmp_path, dT, last):
+    """An interior step that ends where the lowest cell passes a melt level writes a row, so the
+    model time between 2 rejected solves changes from 100 yr to 1 yr. The limits count
+    rows: 3 at 1.5 K from the last converged solve and 30 at 0.9 K, not 4 and not 31. The next
+    rejected row, with the other sign, ends the run."""
+    from proteus.utils.solve_outcomes import stop_on_reversed_flux
+
+    atmos_o, hf_row = _atmos(), _row()
+    _run(atmos_o, hf_row, _solve(200.0), tmp_path)
+    hf_row['T_magma'] -= dT
+    for n in range(1, last + 2):
+        hf_row['Time'] += 1.0 if n % 3 else 100.0
+        _run(atmos_o, hf_row, _solve(-9.5e4, converged=False), tmp_path)
+        rows = pd.DataFrame(atmos_o.committed[:-1])
+        assert hf_row['atm_fluxes_carried'] == int(n <= last)
+        if n <= last:
+            stop_on_reversed_flux({'output': str(tmp_path)}, hf_row, rows)
+            assert hf_row['F_atm'] == pytest.approx(200.0, rel=1e-12)
+    with (
+        patch('proteus.utils.coupler.WriteHelpfileToCSV'),
+        pytest.raises(RuntimeError, match='from 200 to -9.5e'),
+    ):
+        stop_on_reversed_flux({'output': str(tmp_path)}, hf_row, rows)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
 @pytest.mark.parametrize('key', ['T_magma', 'T_surf'])
 def test_a_temperature_that_is_not_finite_is_not_near_the_record(key, bad):
