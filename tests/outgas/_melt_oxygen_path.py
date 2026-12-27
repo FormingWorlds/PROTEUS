@@ -28,6 +28,9 @@ CASES = {
 }
 M_EARTH, R_EARTH, G = 5.9722e24, 6.371e6, 6.6743e-11
 N_NODES = 20
+# Mass per mass of H in the planets of the table, about that of the Sun: fixed inputs, so that
+# the stored offsets do not follow the ratios of planet.elements.<gas>_mode = 'solar'
+NOBLE_PER_H = {'He': 0.379, 'Ne': 2.25e-3, 'Ar': 1.25e-4, 'Kr': 1.48e-7, 'Xe': 2.32e-8}
 
 
 def config_of(planet: dict, law: str = 'sulfide_nitride', trap_mode: str = 'none'):
@@ -48,10 +51,10 @@ def config_of(planet: dict, law: str = 'sulfide_nitride', trap_mode: str = 'none
     for e in 'HCNS':
         setattr(elements, f'{e}_mode', 'ppmw')
         setattr(elements, f'{e}_budget', planet[f'{e}_ppmw'])
-    for gas in ('He', 'Ne', 'Ar', 'Kr', 'Xe'):  # at the ratio to H of the Sun
+    for gas, per_h in NOBLE_PER_H.items():
         setattr(outgas.calliope, f'include_{gas}', True)
-        setattr(elements, f'{gas}_mode', 'solar')
-        setattr(elements, f'{gas}_budget', 1.0)
+        setattr(elements, f'{gas}_mode', 'ppmw')
+        setattr(elements, f'{gas}_budget', per_h * planet['H_ppmw'])
     return config
 
 
