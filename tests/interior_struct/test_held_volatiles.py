@@ -19,6 +19,7 @@ from proteus.interior_struct.held_volatiles import (  # noqa: E402
     MAX_VOLATILE_FRACTION,
     booked_masses,
     expected_melt_share,
+    fine_levels,
     held_error,
     melt_share,
     row_phases,
@@ -168,36 +169,114 @@ def test_masses_that_do_not_fit_are_refused(booked, share):
     assert kept == pytest.approx([0.3, 0.1], rel=1e-15)
 
 
+def _levels(mass=(1.0, 2.0, 5.0), pressure=(3.0e10, 2.0e10, 1.0e10)):
+    """Radius [m], mass [kg], pressure [Pa] and density [kg/m^3] of levels in uniform rock."""
+    mass = np.array(mass)
+    return np.cbrt(mass), mass, np.array(pressure), np.full(len(mass), 3.0 / (4.0 * np.pi))
+
+
 @pytest.mark.physics_invariant
-def test_melt_share_weights_the_shells_by_mass():
-    """Levels at enclosed masses 1, 2 and 5 with melt fractions 0, 1 and 1: the shells have the
-    means 0.5 and 1 and the masses 1 and 3, so the share is 0.875; the mean over the levels,
-    0.667, and equal shell weights, 0.75, fall outside."""
-    T = np.array([1000.0, 3500.0, 3500.0])
-    P = np.array([3.0e10, 2.0e10, 1.0e10])
-    assert melt_share([1.0, 2.0, 5.0], P, T, CURVES) == pytest.approx(0.875, rel=1e-12)
-    rising = (lambda p: 1.0e-7 * p, lambda p: 2.0e-7 * p)  # melt fractions 0, 0.75 and 1
-    assert melt_share([1.0, 2.0, 5.0], P, T, rising) == pytest.approx(0.75, rel=1e-12)
+def test_melt_share_weights_the_melt_by_mass():
+    """Levels at enclosed masses 1, 2 and 5. A melt fraction that rises from 0 to 1 in the inner
+    cell and stays at 1 gives (0.5 + 3) / 4 = 0.875; equal weights of the cells give 0.75."""
+    levels = _levels()
+    share = melt_share(levels, CURVES, lambda r, P: 1000.0 + 1000.0 * r**3)
+    assert share == pytest.approx(0.875, rel=1e-9)
+
+    # Melt fraction 2.5 - P / 1e10 between 0 and 1, and P linear in the mass of a cell: the mean
+    # is 0.125 in the inner and 0.875 in the outer cell. The levels alone give 0.625.
+    curves = (lambda P: 1.0e-7 * P, lambda P: 1.0e-7 * P + 1000.0)
+    share = melt_share(levels, curves, lambda r, P: np.full_like(r, 2500.0))
+    assert share == pytest.approx(0.6875, rel=5e-3)
+
+
+@pytest.mark.physics_invariant
+def test_melt_share_takes_the_density_of_melt_and_solid_inside_a_cell():
+    """Melt in the outer half of 1 cell with half the density of the solid: its mass share is
+    4.625 / (4.625 + 2 * 2.375). A density that is linear between the levels gives 5 % more,
+    also when the density function has no value."""
+
+    def temperature(r, P):
+        return np.where(r > 1.5, 4000.0, 1000.0)
+
+    levels = ([1.0, 2.0], [1.0, 2.0], [2.0e10, 1.0e10], [2.0, 1.0])
+    case = (levels, CURVES, temperature)
+    edge = (1.5, 1.5 + 1e-9)
+    share = melt_share(*case, lambda P, T: np.where(T > 2500.0, 1.0, 2.0), edge)
+    assert share == pytest.approx(4.625 / 9.375, rel=1e-6)
+    linear = melt_share(*case, None, edge)
+    assert linear > 1.04 * share
+    unknown = melt_share(*case, lambda P, T: np.full_like(P, np.nan), edge)
+    assert unknown == pytest.approx(linear, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None)
+@given(
+    data=st.data(),
+    n=st.integers(2, 12),
+    contrast=st.floats(0.0, 0.5),
+    hotter=st.floats(0.0, 2000.0),
+)
+def test_the_fine_grid_keeps_the_levels_and_the_share_stays_a_share(data, n, contrast, hotter):
+    """At any levels the fine grid has the mass and the pressure of each level, the mass rises and
+    the pressure falls with the radius, and the melt share is in 0 to 1 and grows with the
+    temperature. A mantle with 1 melt fraction has exactly this share."""
+
+    def column(low, high):
+        return np.array(data.draw(st.lists(st.floats(low, high), min_size=n, max_size=n)))
+
+    r = 3.0e6 + np.cumsum(column(1.0e3, 2.0e5))
+    mass = 2.0e24 + np.cumsum(column(0.0, 1.0e23)) + np.arange(n) * 1.0e18
+    pressure = np.cumsum(column(1.0e5, 5.0e9))[::-1]
+    levels = (r, mass, pressure, column(2.0e3, 6.0e3))
+    T_levels = column(1000.0, 4000.0)
+
+    def temperature(x, P):
+        return np.interp(x, r, T_levels)
+
+    def density(P, T):
+        return 4.0e3 * (1.0 - contrast * (T > 2500.0))
+
+    x, m, P = fine_levels(levels, temperature, density, radii=column(2.9e6, 5.0e6))
+    at = np.searchsorted(x, r)
+    np.testing.assert_allclose(m[at], mass, rtol=1e-12)
+    np.testing.assert_allclose(P[at], pressure, rtol=1e-9)
+    assert np.all(np.diff(m) >= 0.0) and np.all(np.diff(P) <= 0.0)
+    share = melt_share(levels, CURVES, temperature)
+    assert 0.0 <= share <= 1.0
+    assert melt_share(levels, CURVES, lambda x, P: temperature(x, P) + hotter) >= share
+    for T_uniform, exact in ((1500.0, 0.0), (2500.0, 0.5), (3500.0, 1.0)):
+        uniform = melt_share(levels, CURVES, lambda x, P: np.full_like(x, T_uniform), density)
+        assert uniform == exact
 
 
 @pytest.mark.parametrize('curves', [None, (None, None)], ids=['no_curves', 'empty_curves'])
 def test_melt_share_without_melting_curves_is_one_half(curves):
     """Without melting curves Zalmoxis takes a melt fraction of 0.5 in every shell."""
-    share = melt_share([1.0, 2.0, 4.0], [2e10, 1e10, 1e9], [5e3, 4e3, 1e3], curves)
-    assert share == pytest.approx(0.5, rel=1e-15)
-    assert melt_share([1.0, 2.0, 4.0], [2e10, 1e10, 1e9], [5e3, 4e3, 1e3], CURVES) > 0.6
+
+    def temperature(r, P):
+        return np.full_like(r, 4000.0)
+
+    assert melt_share(_levels(), curves, temperature) == pytest.approx(0.5, rel=1e-15)
+    assert melt_share(_levels(), CURVES, temperature) > 0.6
 
 
-@pytest.mark.parametrize('column', [0, 1, 2], ids=['mass', 'pressure', 'temperature'])
+@pytest.mark.parametrize('column', range(5), ids=['r', 'mass', 'P', 'rho', 'temperature'])
 @pytest.mark.parametrize('bad', [float('nan'), float('inf')])
 def test_a_level_that_is_not_finite_gives_no_melt_share(column, bad):
-    """A level without a finite mass, pressure or temperature raises; the lever rule alone would
-    give it a melt fraction of 0, 0.5 or 1."""
-    levels = [[1.0, 2.0, 5.0], [3e10, 2e10, 1e10], [2500.0, 2400.0, 2300.0]]
-    assert 0.3 < melt_share(*levels, CURVES) < 0.5
-    levels[column][1] = bad
+    """A mantle without a finite value everywhere raises; the lever rule alone would give the
+    level a melt fraction of 0, 0.5 or 1."""
+    levels, T = [a.copy() for a in _levels()], np.array([2500.0, 2400.0, 2300.0])
+    r = levels[0].copy()
+
+    def temperature(x, P):
+        return np.interp(x, r, T)
+
+    assert 0.3 < melt_share(levels, CURVES, temperature) < 0.5
+    [*levels, T][column][1] = bad
     with pytest.raises(RuntimeError, match='not finite'):
-        melt_share(*levels, CURVES)
+        melt_share(levels, CURVES, temperature)
 
 
 @pytest.mark.parametrize(
@@ -250,25 +329,26 @@ def _write_structure(outdir):
 
 
 def test_expected_share_takes_the_temperature_that_is_handed_over(tmp_path):
-    """The levels of the last structure have the melt fractions 0, 0.206 and 1 at their pressure
-    and the temperature of the arrays, and the outer shell has 1.5 times the mass of the inner
-    one; a function of the pressure gives 0.5 at each level. The row, 0.9, serves without a
-    temperature source."""
+    """The melt share is the mass integral of the melt fraction over the last structure, with the
+    pressure linear in the mass of a cell and the temperature of the arrays; a function of the
+    pressure gives 0.5 everywhere. The levels alone give 0.40. The row, 0.9, serves without a source."""
     r = _write_structure(tmp_path)
     curves = (lambda P: 1.0e-7 * P, lambda P: 2.0e-7 * P)
     grid = np.array([r[0], r[2]])  # the temperature between its 2 points is interpolated
     arrays = (grid, np.array([3000.0, 2000.0]))
-    middle = np.interp(r[1], *arrays)
-    x = (middle - 2000.0) / 2000.0
-    expected = (0.5 * x + 1.5 * 0.5 * (1.0 + x)) / 2.5
+    x = np.linspace(r[0], r[2], 200001)
+    shells = np.diff(x**3) * np.interp(0.5 * (x[1:] + x[:-1]), r, [2e3, 4e3, 5e3])
+    mass = np.concatenate(([0.0], np.cumsum(shells)))
+    P = np.interp(mass, np.interp(r, x, mass), [3e10, 2e10, 1e10])
+    phi = np.clip(np.interp(x, *arrays) / (1.0e-7 * P) - 1.0, 0.0, 1.0)
+    expected = np.average(0.5 * (phi[1:] + phi[:-1]), weights=shells)
     outdir, row = str(tmp_path), _row(0.9)
     share = expected_melt_share(outdir, row, curves, None, arrays)
-    assert share == pytest.approx(expected, rel=1e-9)
-    assert share - 0.25 * (1.0 + 2.0 * x) > 0.02  # the share of equal shells
+    assert share == pytest.approx(expected, rel=0.015)
     share = expected_melt_share(outdir, row, curves, lambda ri, Pi: 1.5e-7 * Pi)
     assert share == pytest.approx(0.5, rel=1e-9)
     share = expected_melt_share(outdir, row, curves, lambda ri, Pi: 1.5e-7 * Pi, arrays)
-    assert share == pytest.approx(expected, rel=1e-9)  # the arrays go first
+    assert share == pytest.approx(expected, rel=0.015)  # the arrays go first
     assert expected_melt_share(outdir, row, curves) == pytest.approx(0.9, rel=1e-15)
 
 
@@ -323,14 +403,20 @@ def test_the_melt_share_moves_with_the_radius_and_does_not_jump(tmp_path, shift)
 def test_a_structure_without_a_mantle_has_no_melt_share():
     """Levels that enclose no mass between them have no mean melt fraction. The structure update
     catches a RuntimeError and keeps the last structure, a ZeroDivisionError ends the run."""
-    P, T = [3e10, 2e10], [2500.0, 2500.0]
+    r, P, rho = [1.0, 2.0], [3e10, 2e10], [3e3, 3e3]
+
+    def temperature(x, P):
+        return np.full_like(x, 2500.0)
+
     with pytest.raises(RuntimeError, match='no mantle'):
-        melt_share([2.0, 2.0], P, T, CURVES)
-    assert melt_share([2.0, 2.1], P, T, CURVES) == pytest.approx(0.5, rel=1e-9)
+        melt_share((r, [2.0, 2.0], P, rho), CURVES, temperature)
+    share = melt_share((r, [2.0, 2.1], P, rho), CURVES, temperature)
+    assert share == pytest.approx(0.5, rel=1e-9)
 
 
 def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(tmp_path):
-    """Melting curves of 0 K at zero pressure would make the cold outer level molten."""
+    """Melting curves of 0 K at zero pressure would melt the cold outer level: with P linear in
+    the mass, 0.304 of the outer shell, which has 0.6 of the mass."""
     r = _write_structure(tmp_path)
     path = tmp_path / 'data' / 'zalmoxis_output.dat'
     table = np.loadtxt(path)
@@ -341,7 +427,7 @@ def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(t
     assert expected_melt_share(*source, surface_pressure=1.0e10) == pytest.approx(
         0.0, abs=1e-15
     )
-    assert expected_melt_share(*source) == pytest.approx(0.3, rel=1e-9)
+    assert expected_melt_share(*source) == pytest.approx(0.6 * 0.304, rel=0.03)
 
 
 @pytest.mark.parametrize(

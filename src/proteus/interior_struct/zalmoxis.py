@@ -50,6 +50,7 @@ from proteus.interior_struct.held_volatiles import (
     melt_share,
     row_phases,
     spread,
+    temperature_source,
 )
 from proteus.interior_struct.melting_curve_check import check_melting_curve
 from proteus.interior_struct.table_options import (
@@ -1897,6 +1898,32 @@ def load_zalmoxis_material_dictionaries():
 _UNIFIED_PALEOS_MATERIALS = _PALEOS_UNIFIED_NAMES
 
 
+def _wet_mantle_density(config_params, mat_dicts, melting_curves, volatile_profile):
+    """Density [kg/m^3] of the mantle mixture from arrays of pressure [Pa] and temperature [K].
+
+    It is the density of the structure solve, with the mass fractions that ``volatile_profile``
+    has at the time of the call.
+    """
+    from zalmoxis.mixing import calculate_mixed_density_batch, parse_layer_components
+
+    mixture = parse_layer_components(config_params['layer_eos_config']['mantle'])
+    curves, cache = melting_curves or (None, None), {}
+
+    def density(pressure, temperature):
+        return calculate_mixed_density_batch(
+            pressure,
+            temperature,
+            mixture,
+            mat_dicts,
+            *curves,
+            cache,
+            mushy_zone_factors=config_params.get('mushy_zone_factors'),
+            volatile_profile=volatile_profile,
+        )
+
+    return density
+
+
 def _build_mushy_zone_factors(layer_eos_config: dict, mzf: float) -> dict:
     """Build the per-material mushy zone factor dict for the unified PALEOS tables.
 
@@ -3575,11 +3602,16 @@ def zalmoxis_solver(
     booked = None
     if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
         booked = booked_masses(hf_row, h2_in_density)
+        source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
+        wet_density = _wet_mantle_density(
+            config_params, mat_dicts, melt_funcs, volatile_profile
+        )
         if found_phases is None:
-            source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
             mantle = config_params['planet_mass'] - config_params['core_mass_target']
             P_surf = config_params['target_surface_pressure']
-            share = expected_melt_share(outdir, hf_row, melt_funcs, *source, P_surf)
+            share = expected_melt_share(
+                outdir, hf_row, melt_funcs, *source, P_surf, density=wet_density
+            )
             found_phases = (mantle, share)
         spread(volatile_profile, booked, *found_phases)
 
@@ -3962,14 +3994,20 @@ def zalmoxis_solver(
 
     if booked is not None:
         # A padded node past the surface stop has P = 0
+        P_surf = config_params['target_surface_pressure']
         levels = (
+            _from_cmb(radii, cmb_radius),
             _from_cmb(mass_enclosed, cmb_mass),
-            np.maximum(
-                _from_cmb(pressure, cmb_pressure), config_params['target_surface_pressure']
-            ),
-            _from_cmb(temperature),
+            np.maximum(_from_cmb(pressure, cmb_pressure), P_surf),
+            _from_cmb(density),
         )
-        phases = (mass_enclosed[-1] - cmb_mass, melt_share(*levels, melt_funcs))
+        # Without a handed-over profile the temperature is that of the solved levels
+        T_of = temperature_source(*source) or temperature_source(
+            None, (levels[0], _from_cmb(temperature))
+        )
+        T_radii = () if temperature_arrays is None else temperature_arrays[0]
+        share = melt_share(levels, melt_funcs, T_of, wet_density, T_radii)
+        phases = (mass_enclosed[-1] - cmb_mass, share)
         miss = held_error(volatile_profile, booked, *phases)
         log.info(
             'Dissolved volatiles in the structure: %.2g off the booked mass at a melt share of '

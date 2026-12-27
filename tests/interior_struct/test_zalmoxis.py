@@ -2390,6 +2390,9 @@ def _run_gate_solver(
         # _fake_density at the same (P, T).
         return _fake_density(P, mats, None, T, sol, liq) + _MIXED_DENSITY_OFFSET
 
+    def _fake_mixed_density_batch(P, T, *args, **kwargs):
+        return np.array([_fake_mixed_density(p, t, *args) for p, t in zip(P, T)])
+
     with (
         patch.object(
             zalmoxis_wrapper,
@@ -2407,6 +2410,7 @@ def _run_gate_solver(
             'zalmoxis.mixing.calculate_mixed_density',
             side_effect=mixed_side_effect or _fake_mixed_density,
         ) as mixed_mock,
+        patch('zalmoxis.mixing.calculate_mixed_density_batch', _fake_mixed_density_batch),
     ):
         cmb_radius, mesh_file = zalmoxis_wrapper.zalmoxis_solver(
             config,
@@ -3665,7 +3669,7 @@ def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
         return np.trapezoid(phases, x=model['mass_enclosed'][base:], axis=1)
 
     assert main_mock.call_count == 2
-    assert held(1) == pytest.approx([8.0e22, 1.0e22], rel=1e-9)
+    assert held(1) == pytest.approx([8.0e22, 1.0e22], rel=1e-3)
     assert np.max(np.abs(held(0) - [8.0e22, 1.0e22])) > 0.01 * 9.0e22
 
 
@@ -3681,15 +3685,16 @@ def test_the_next_update_starts_with_the_melt_share_of_the_whole_mantle(tmp_path
     r, P, rho = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat', usecols=(0, 1, 2)).T
     main_mock, row = _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
     solidus, liquidus = main_mock.call_args_list[0].kwargs['melting_curves_functions']
-    T = np.interp(r, *_cooled_mantle_arrays(model))
-    phi = [compute_melt_fraction(p, t, solidus, liquidus) for p, t in zip(P, T)]
-    shells = np.diff(r**3) * (rho[1:] + rho[:-1])
+    x = np.linspace(r[0], r[-1], 5001)
+    T = np.interp(x, *_cooled_mantle_arrays(model))
+    phi = [compute_melt_fraction(*pt, solidus, liquidus) for pt in zip(np.interp(x, r, P), T)]
+    shells = np.diff(x**3) * np.interp(0.5 * (x[1:] + x[:-1]), r, rho)
     share = np.average(np.add(phi[1:], phi[:-1]) / 2.0, weights=shells)
     assert 0.1 < share < 0.9 and phi[-1] > 0.0
     w_melt, w_solid = _water_fractions(main_mock, call=0)
     mantle = row['M_int_target'] - row['M_core_target']
-    assert w_melt * share * mantle == pytest.approx(8.0e22, rel=1e-6)
-    assert w_solid * (1.0 - share) * mantle == pytest.approx(1.0e22, rel=1e-6)
+    assert w_melt * share * mantle == pytest.approx(8.0e22, rel=2e-3)
+    assert w_solid * (1.0 - share) * mantle == pytest.approx(1.0e22, rel=2e-3)
 
 
 def test_a_new_solve_for_the_booked_water_takes_the_arguments_of_the_first(
