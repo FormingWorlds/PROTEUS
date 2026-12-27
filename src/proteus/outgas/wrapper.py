@@ -226,7 +226,7 @@ def check_ic_oxygen_budget(
         return
 
     chem_O = oxygen_budget(hf_row)
-    if chem_O == 0.0:
+    if not np.isfinite(chem_O) or chem_O == 0.0:
         # Degenerate state; nothing to compare against. Skip.
         return
 
@@ -342,7 +342,7 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
         m_init = float(m_init_raw) if m_init_raw is not None else 0.0
     except (TypeError, ValueError):
         m_init = 0.0
-    if not np.isfinite(m_init) or m_init <= 0.0:
+    if not np.isfinite(m_init) or m_init == 0.0:
         # No baseline -> fall back to old threshold-only behaviour.
         return True
 
@@ -810,13 +810,12 @@ def _keep_silicate_oxygen(config: Config, hf_row: dict, before: dict) -> None:
 
     The nitride share of the melt N stays as in the row ``before`` the masses changed.
     """
-    given = float(before.get('O_kg_from_silicate', 0.0))
-    if not given > 0.0:
-        return
-    per_s, per_n = oxygen_per_kg(config)
     n_before, n_now = (float(row.get('N2_kg_liquid', 0.0)) for row in (before, hf_row))
     share = n_now / n_before if n_before > 0.0 else 0.0
     hf_row['N_kg_nitride'] = share * float(before.get('N_kg_nitride', 0.0))
+    if not float(before.get('O_kg_from_silicate', 0.0)) > 0.0:
+        return
+    per_s, per_n = oxygen_per_kg(config)
     hf_row['O_kg_from_silicate'] = (
         float(hf_row.get('O_kg_from_silicate_trapped', 0.0))
         + per_s * float(hf_row.get('S2_kg_liquid', 0.0))
@@ -837,9 +836,10 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
 
     The kept share is the sum of the kept columns limited to [0, total before the
     call], each column scaled alike; a non-finite column keeps nothing and is
-    logged. The kept columns, kg and mol, are set to their share. No total rises,
-    so the mass removed is not negative and a row that passed
-    ``check_desiccation`` passes it again. A non-finite total stays as it is, with
+    logged. The kept columns, kg and mol, are set to their share. No total rises, so
+    a row that passed ``check_desiccation`` passes it again. The silicate takes its O
+    back from the melt that is emptied, so the mass removed can be below 0 where that
+    melt holds nitride. A non-finite total stays as it is, with
     its mol total set to NaN. A non-finite ``M_desiccated`` reads as 0, as in the
     check.
 

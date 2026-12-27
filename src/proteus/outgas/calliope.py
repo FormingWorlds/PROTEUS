@@ -505,8 +505,7 @@ def _check_exchange(error: Exception, config: Config, row: dict) -> None:
     no_offset = getattr(calliope.solve, 'NoOffsetHoldsO', ())
     if (
         isinstance(error, (OxygenShortfall, no_offset))
-        and no_ocean_melt(row)
-        and config.outgas.trap_mode == 'layers'
+        and no_ocean_melt(config, row)
         and config.outgas.calliope.melt_oxygen != 'none'
         and call_fO2_source(config, row) == 'from_O_budget'
         and np.isfinite(oxygen_budget(row))
@@ -605,6 +604,14 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     finally:
         np.random.set_state(state)
 
+    given = float(solvevol_result.get('O_kg_from_silicate', 0.0))
+    if fO2_source == 'from_O_budget' and target['O'] + given < 0.0 < given:
+        raise OxygenShortfall(
+            f'With the melt of this solve the planet lacks {-given - target["O"]:.3e} kg of O. '
+            f'The solve accepts an error of outgas.solver_rtol times the {given:.3e} kg of O '
+            'from the silicate, more than the O of its volatiles. Set a lower solver_rtol.'
+        )
+
     # Get result
     for k in expected_keys():
         if k in solvevol_result:
@@ -615,7 +622,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     # CALLIOPE gives the budget, the row holds the O of the volatiles. A budget that is an
     # input keeps its exact value, or the solver residual would build up over the steps.
     budget = target['O'] if fO2_source == 'from_O_budget' else hf_row['O_kg_total']
-    hf_row['O_kg_total'] = float(budget) + float(solvevol_result.get('O_kg_from_silicate', 0.0))
+    hf_row['O_kg_total'] = float(budget) + given
 
     # Derived offset and O residual: solved for 'from_O_budget'; otherwise the offset
     # used as the constraint is echoed, and O is an output, so its residual is 0.

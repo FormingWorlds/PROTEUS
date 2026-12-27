@@ -71,10 +71,10 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
         return
     if not (struct.zalmoxis.update_interval > 0 or config.accretion.module):
         return
-    o, mantle = (
-        _column(hf_all.get('O_kg_total'), len(hf_all)),
-        _column(hf_all.get('M_mantle'), len(hf_all)),
-    )
+    n = len(hf_all)
+    o, mantle = _column(hf_all.get('O_kg_total'), n), _column(hf_all.get('M_mantle'), n)
+    # The rock mass still holds the O that the silicate gave up
+    o -= np.nan_to_num(_column(hf_all.get('O_kg_from_silicate'), n))
     base = np.isfinite(o).argmax()
     with np.errstate(all='ignore'):
         rise = (o - o[base]) / (mantle[base] if mantle[base] > 0 else np.nan)

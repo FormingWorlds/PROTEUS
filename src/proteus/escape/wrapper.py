@@ -413,7 +413,7 @@ def run_escape(
         m_init_prev_f = float(m_init_prev) if m_init_prev is not None else 0.0
     except (TypeError, ValueError):
         m_init_prev_f = 0.0
-    if not np.isfinite(m_init_prev_f) or m_init_prev_f <= 0.0:
+    if not np.isfinite(m_init_prev_f) or m_init_prev_f == 0.0:  # the net mass can be below 0
         # Issue #677 fix: include O in the baseline. The desiccation gate
         # compares (M_vol_initial - cur_m_ele) against 1.5 * esc_kg_cumulative;
         # for the comparison to be consistent, the baseline and cur_m_ele

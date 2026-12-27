@@ -739,7 +739,7 @@ def assert_mass_conservation(
         ``config.outgas.solver_rtol``. ``atol_frac`` itself, and with it the
         atmosphere-mass and species-sum invariants, is unchanged. For oxygen the
         tolerance is relative to the total plus the O that the silicate melt gave
-        up (``outgas.melt_oxygen``), the scale on which the solver balances O.
+        up (``outgas.calliope.melt_oxygen``), the scale on which the solver balances O.
     closure_atol_kg : float
         Absolute tolerance of the per-element closure and the condensed-mass bound
         [kg]: a mismatch is
@@ -1364,7 +1364,7 @@ def GetHelpfileKeys():
         'bond_albedo',      # OUTPUT calculated bond albedo from radtrans: SW_UP/SW_DN, zero if no scattering [1]
 
         # Atmospheric composition from outgassing
-        'M_ele',            # total mass of volatile and noble elements; rock vapour excluded [kg]
+        'M_ele',            # mass of the volatile and noble elements less the O from the silicate, so it can be below 0; rock vapour excluded [kg]
         'M_atm',            # total mass of atmosphere [kg]
         'P_surf',           # total surface pressure [bar]
         'P_vap',            # rock vapour surface pressure [bar]
@@ -1385,21 +1385,21 @@ def GetHelpfileKeys():
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [dex]
         'O_kg_seed',             # O of the volatiles at the start offset, fO2 start mode [kg]
-        'O_kg_seed_from_silicate',  # part of O_kg_seed that the silicate gave up [kg]
+        'O_kg_seed_from_silicate',  # O that dissolved S and nitride N set free from the silicate at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
 
         # O that dissolved sulfide and nitride replace in the silicate melt, and the S and N of the
         # melt against their limits (outgas.calliope.melt_oxygen); 0 with another outgassing module.
         # A closed planet conserves O_kg_total - O_kg_from_silicate.
-        'O_kg_from_silicate',    # O of the volatiles that comes from the silicate, trapped part included [kg]
-        'O_kg_from_silicate_trapped',  # its part that belongs to the trapped S and N [kg]
+        'O_kg_from_silicate',    # O that the S and nitride N of the melt and the trapped melt set free from the silicate; above O_kg_total where the budget is below 0 [kg]
+        'O_kg_from_silicate_trapped',  # part of O_kg_from_silicate that belongs to the trapped S and nitride N [kg]
         'N_kg_nitride',          # N of the melt that is nitride [kg]
         'N_kg_nitride_trapped',  # N of the trapped N2 that is nitride [kg]
         'S_ppmw_melt',           # S of the melt at the last CALLIOPE solve [ppmw]
         'S_ppmw_limit',          # S at which that melt would form a separate sulfide [ppmw]
         'N_ppmw_melt',           # N of the melt at the last CALLIOPE solve [ppmw]
         'N_ppmw_limit',          # highest measured N of a melt at nitride saturation [ppmw]
-        'gas_melt_exchange_ended',  # 1 while the gas exchanges no mass with the mantle because the last ocean melt froze without a gas solution [1]
+        'gas_melt_exchange_ended',  # 1 after the last ocean melt froze without a gas solution, until a layer step writes an ocean or an impact changes the volatiles; the gas then exchanges no mass with the mantle [1]
         'melt_overfull',         # 1 if the S or the N of the melt is above its limit, else 0 [1]
 
         'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]

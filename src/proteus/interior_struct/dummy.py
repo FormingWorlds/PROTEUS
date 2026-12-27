@@ -780,7 +780,7 @@ def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     ):
         if not np.isfinite(value):
             raise RuntimeError(f'Cannot resume: {name} of the last init row is not finite.')
-    if m_vol <= 1e-6 * m_tot:
+    if abs(m_vol) <= 1e-6 * m_tot:
         return
     m_int = m_tot + volatile_mass_change(hf_row) - m_vol
     if not m_int > 0.0:

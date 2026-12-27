@@ -8,7 +8,8 @@ seed is made on the start row at ``O_seed_T``, fully molten and without condensa
 ``'start'`` on the start row as it is. A new mantle mass in the start equilibration
 (``interior_energetics.wrapper.equilibrate_initial_state``) and a new gas mass factor in the
 init stage (``outgas.mass_factor``) clear the seed, and the next call makes it again. Every
-later call takes the O budget as input: the seed less the escaped O. The derived offset
+later call takes the O budget as input: the seed less its part from the silicate
+(``O_kg_seed_from_silicate``) and less the escaped O. The derived offset
 ``fO2_shift_IW_derived`` then moves as the planet cools, the melt freezes and the gas escapes.
 """
 
@@ -163,8 +164,9 @@ def check_resume_melt_oxygen(config: Config, output_dir: Path | str) -> None:
     """Refuse a resume with another ``outgas.calliope.melt_oxygen`` than the stored run.
 
     The O columns of a helpfile rest on 1 setting. The settings record names it. Where the record
-    is damaged or has no such key, as for a run without the O from the silicate, the rows of the
-    helpfile show it (:func:`~proteus.outgas.melt_oxygen.settings_of_rows`).
+    is damaged or has no such key, the rows of the helpfile show it
+    (:func:`~proteus.outgas.melt_oxygen.settings_of_rows`). A helpfile without the column
+    ``O_kg_from_silicate`` is a run without the terms.
 
     Parameters
     ----------
@@ -176,7 +178,9 @@ def check_resume_melt_oxygen(config: Config, output_dir: Path | str) -> None:
     Raises
     ------
     ValueError
-        If the run has another setting, or its helpfile cannot be read or fits no setting.
+        If the run has another setting, or its helpfile fits no setting.
+    OSError
+        If the record does not name the setting and the helpfile cannot be read.
     """
     from proteus.config import read_config
     from proteus.outgas.melt_oxygen import settings_of_rows
@@ -191,7 +195,9 @@ def check_resume_melt_oxygen(config: Config, output_dir: Path | str) -> None:
         stored = []
     if stored not in (['none'], ['sulfide'], ['sulfide_nitride']):
         rows = read_helpfile_table(helpfile_path(str(output_dir)))
-        stored = settings_of_rows(rows.to_dict('records'))
+        stored = ['none']
+        if 'O_kg_from_silicate' in rows:
+            stored = settings_of_rows(rows.to_dict('records'))
     requested = config.outgas.calliope.melt_oxygen
     if not stored:
         raise ValueError(
@@ -199,10 +205,11 @@ def check_resume_melt_oxygen(config: Config, output_dir: Path | str) -> None:
             'the oxygen of the rows fits none of its values. Start a new run.'
         )
     if requested not in stored:
+        names = ' or '.join(f'"{law}"' for law in stored)
         raise ValueError(
-            f'The run in {output_dir} was made with outgas.calliope.melt_oxygen = '
-            f'"{stored[-1]}", and the resume requests "{requested}". To continue it, set '
-            f'melt_oxygen = "{stored[-1]}"; for the other setting, start a new run.'
+            f'The run in {output_dir} was made with outgas.calliope.melt_oxygen = {names}, '
+            f'and the resume requests "{requested}". To continue it, set melt_oxygen = {names}; '
+            'for the other setting, start a new run.'
         )
 
 

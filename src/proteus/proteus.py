@@ -412,11 +412,7 @@ class Proteus:
         )
 
         row = self.hf_row
-        no_ocean = (
-            not self.init_stage
-            and no_ocean_melt(row)
-            and self.config.outgas.trap_mode == 'layers'
-        )
+        no_ocean = not self.init_stage and no_ocean_melt(self.config, row)
         controls = {}
         if no_ocean and self._escape_start is not None:
             controls = {key: row[key] for key in _COLUMN_KEYS if key in row}
@@ -714,7 +710,8 @@ class Proteus:
         from proteus.outgas.mass_factor import PASS_WEIGHT
         from proteus.outgas.melt_oxygen import no_ocean_melt
 
-        row, sealed, column = dict(self.hf_row), self.lid_sealed, keep_column(self.atmos_o)
+        row, column = dict(self.hf_row), keep_column(self.atmos_o)
+        sealed, desiccated = self.lid_sealed, self.desiccated
         if row.get('gas_melt_exchange_ended') and self._frozen_escape is not None:
             start = self._frozen_escape
         # The last column gives the factor and the guess of the surface temperature
@@ -723,7 +720,7 @@ class Proteus:
         for key in _COLUMN_KEYS:
             self.hf_row[key] = row[key]
         self.lid_sealed = was_sealed
-        warned = self.escape_energy_warned if no_ocean_melt(row) else False
+        warned = self.escape_energy_warned if no_ocean_melt(self.config, row) else False
         self._run_outgassing(weight=PASS_WEIGHT)
         self._solve_atmosphere(update_stellar_spectrum=False)
         if self.atmos_o.converged:
@@ -736,7 +733,7 @@ class Proteus:
             self._frozen_escape = None
         self.hf_row.clear()
         self.hf_row.update(row)
-        self.lid_sealed = sealed
+        self.lid_sealed, self.desiccated = sealed, desiccated
         restore_column(self.atmos_o, column)
         if self.init_stage and self.config.interior_struct.module == 'dummy':
             from proteus.interior_struct.dummy import solve_dummy_structure
@@ -1081,7 +1078,6 @@ class Proteus:
         so last step's request does not carry forward. Returns whether escape ran.
         """
         from proteus.escape.wrapper import clear_escape_rates
-        from proteus.outgas.layer_trapping import ocean_melt_written
         from proteus.outgas.melt_oxygen import no_ocean_melt
 
         self._escape_start = self._frozen_escape = None
@@ -1092,11 +1088,11 @@ class Proteus:
             return False
         PrintHalfSeparator()
         stop = self.config.params.stop.solid
-        ocean = ocean_melt_written(self.hf_row)
+        no_ocean = no_ocean_melt(self.config, self.hf_row)
         frozen = (
             self.crystallized
             or self.lid_sealed
-            or (self.hf_row.get('gas_melt_exchange_ended') == 1 and not ocean)
+            or (self.hf_row.get('gas_melt_exchange_ended') == 1 and no_ocean)
             or (
                 stop.freeze_volatiles
                 and float(self.hf_row.get('Phi_global', 1.0)) <= float(stop.phi_crit)
@@ -1104,8 +1100,7 @@ class Proteus:
         )
         if (
             not frozen
-            and no_ocean_melt(self.hf_row)
-            and self.config.outgas.trap_mode == 'layers'
+            and no_ocean
             and self.config.outgas.module == 'calliope'
             and self.config.outgas.calliope.melt_oxygen != 'none'
             and self.config.escape.module

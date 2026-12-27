@@ -363,7 +363,7 @@ def move_nitride(hf_row: dict, mass: float) -> None:
     melt, solid = float(hf_row.get('N_kg_nitride', 0.0)), trapped_kg(hf_row, NITRIDE)
     kept = min(max(solid + min(float(mass), melt), 0.0), trapped_kg(hf_row, 'N2'))
     if kept != solid:
-        hf_row['N_kg_nitride'] = melt + (solid - kept)
+        hf_row['N_kg_nitride'] = max(melt + (solid - kept), 0.0)
         hf_row['N_kg_nitride_trapped'] = kept
 
 

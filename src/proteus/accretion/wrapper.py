@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
 from proteus.escape.common import mass_threshold
+from proteus.outgas.melt_oxygen import oxygen_per_kg
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import UpdateStatusfile
@@ -629,11 +630,11 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     f_loss = _impact_loss_fraction(config, hf_row, event)
     strip = _target_strip_amounts(config, hf_row, f_loss)
     content = _impactor_volatile_content(config, handler.hf_all, event, hf_row=hf_row)
+    given = _impactor_silicate_oxygen(config, handler.hf_all, event, hf_row, content)
     delivered, impactor_lost = _partition_impactor_content(config, hf_row, content, f_loss)
     if outgassing_derives_o_kg_total(config):
         o_rock, o_owed = delivered.pop('O', 0.0), 0.0
     else:
-        given = _impactor_silicate_oxygen(config, handler.hf_all, event, hf_row=hf_row)
         o_rock, o_owed = _return_silicate_oxygen(delivered, given)
     # Refuse a corrupt ledger or a negative or non-finite mass before anything
     # moves; with valid inputs the loss split closes by construction.
@@ -864,11 +865,13 @@ def _apply_volatile_consequences(
         )
     for e, added in delivered.items():
         hf_row[f'{e}_kg_total'] = float(hf_row.get(f'{e}_kg_total', 0.0)) + added
+    if delivered or strip:
+        hf_row['gas_melt_exchange_ended'] = 0.0  # the changed volatiles need a solve
     if o_owed > 0.0:
         hf_row['O_kg_from_silicate'] = float(hf_row.get('O_kg_from_silicate', 0.0)) + o_owed
     # Credit the escape-balance baseline, or the desiccation gate reads the
     # delivered mass as loss it may accept without escape.
-    if (hf_row.get('M_vol_initial') or 0.0) > 0.0:
+    if (hf_row.get('M_vol_initial') or 0.0) != 0.0:
         hf_row['M_vol_initial'] += sum(delivered.values()) - o_owed
     if delivered:
         log.info(
@@ -983,11 +986,15 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
     return content
 
 
-def _impactor_silicate_oxygen(config, hf_all, event: ImpactEvent, hf_row=None) -> float:
-    """O [kg] that the silicate of the impactor gave to its volatiles.
+def _impactor_silicate_oxygen(
+    config, hf_all, event: ImpactEvent, hf_row: dict, content: dict
+) -> float:
+    """O [kg] that the silicate of the impactor gives its volatiles; sets ``content['O']`` [kg].
 
-    An impactor with the composition of the planet holds ``O_kg_from_silicate`` in proportion.
-    The ``ppmw`` budgets give the O of the impactor itself, so there it is 0.
+    An impactor with the composition of the planet has the oxygen budget of the formation row in
+    proportion. It splits S and N between gas and mantle as the planet does at the impact, so its
+    volatiles hold that budget plus the O for the S and nitride of its mantle, or no O where this
+    is below 0. The ``ppmw`` budgets give the O of the impactor itself, so there it is 0.
     """
     if config.accretion.impactor_volatiles != 'match_planet':
         return 0.0
@@ -995,7 +1002,14 @@ def _impactor_silicate_oxygen(config, hf_all, event: ImpactEvent, hf_row=None) -
     given = float(t0.get('O_kg_from_silicate', 0.0)) / float(t0['M_planet']) * event.M_impactor
     if not _valid_mass(given):
         raise RuntimeError(f'O from the silicate of the impactor is {given!r} kg')
-    return given
+    budget = content.get('O', 0.0) - given
+    per_s, per_n = oxygen_per_kg(config)
+    nitride = hf_row.get('N_kg_nitride', 0.0) + hf_row.get('N_kg_nitride_trapped', 0.0)
+    held = per_s * content.get('S', 0.0) * (1.0 - _atmosphere_fraction(hf_row, 'S'))
+    if nitride > 0.0:
+        held += per_n * content.get('N', 0.0) * nitride / hf_row['N_kg_total']
+    content['O'] = max(budget + held, 0.0)
+    return content['O'] - budget
 
 
 def _return_silicate_oxygen(delivered: dict, given: float) -> tuple[float, float]:
@@ -1058,6 +1072,18 @@ def _check_impact_split(content: dict, o_rock: float, delivered: dict, lost: dic
         )
 
 
+def _atmosphere_fraction(hf_row: dict, element: str) -> float:
+    """Share of ``element`` in the atmosphere of the planet, in [0, 1].
+
+    For an element the planet no longer holds, it is the share of all volatile elements.
+    """
+    held = float(hf_row.get(f'{element}_kg_total', 0.0)) > 0.0
+    elements = [element] if held else _VOLATILE_ELEMENTS
+    total = sum(float(hf_row.get(f'{e}_kg_total', 0.0)) for e in elements)
+    atm = sum(float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in elements)
+    return min(max(atm / total, 0.0), 1.0) if total > 0.0 else 0.0
+
+
 def _partition_impactor_content(
     config, hf_row: dict, content: dict, f_loss: float
 ) -> tuple[dict, dict]:
@@ -1095,24 +1121,12 @@ def _partition_impactor_content(
     if config.accretion.atmloss_module is None or f_loss <= 0.0:
         return dict(content), {}
 
-    # Bulk atmospheric fraction as the fallback mirror for elements the
-    # planet no longer tracks a budget for.
-    tot_all = sum(float(hf_row.get(f'{e}_kg_total', 0.0)) for e in _VOLATILE_ELEMENTS)
-    atm_all = sum(float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in _VOLATILE_ELEMENTS)
-    f_atm_bulk = atm_all / tot_all if tot_all > 0.0 else 0.0
-
     delivered: dict[str, float] = {}
     lost: dict[str, float] = {}
     mirror: dict[str, float] = {}
     for e, mass in content.items():
-        total_e = float(hf_row.get(f'{e}_kg_total', 0.0))
-        if total_e > 0.0:
-            f_atm = float(hf_row.get(f'{e}_kg_atm', 0.0)) / total_e
-        else:
-            f_atm = f_atm_bulk
-        f_atm = min(max(f_atm, 0.0), 1.0)
-        mirror[e] = f_atm
-        lost_e = mass * f_atm * f_loss
+        mirror[e] = _atmosphere_fraction(hf_row, e)
+        lost_e = mass * mirror[e] * f_loss
         if lost_e > 0.0:
             lost[e] = lost_e
         if mass - lost_e > 0.0:
