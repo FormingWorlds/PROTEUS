@@ -96,6 +96,7 @@ def _make_proteus_instance(
     config.interior_struct.module = struct_module
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
     config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_energetics.module = interior_module
@@ -4235,6 +4236,7 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
     config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.eos_dir = None
@@ -6993,6 +6995,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.brg_entropy = 'debye893'
     config.interior_struct.zalmoxis.melt_heat = 'paleos'
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.interior_struct.zalmoxis.liquidus_curve = 'flat'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.zalmoxis.global_miscibility = miscibility

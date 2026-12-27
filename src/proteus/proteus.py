@@ -1212,6 +1212,7 @@ class Proteus:
             solve_structure,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
+        from proteus.interior_struct.melting_curve_check import check_melting_curve
         from proteus.interior_struct.table_options import check_tables, select_table_options
 
         #    synthetic observations
@@ -1425,6 +1426,7 @@ class Proteus:
             # New simulation
             select_table_options(self.config, self.directories['output'])
             self._require_paleos_tables()
+            check_melting_curve(self.config)
 
             # SPIDER initial condition
             self.interior_o.ic = 1
@@ -1729,7 +1731,7 @@ class Proteus:
             # `FileNotFoundError: interior_struct.eos_dir must be set when
             # no Zalmoxis-generated EOS tables are available`. Same issue
             # bites Aragog when it needs the P-S tables at re-init.
-            from proteus.interior_struct.zalmoxis import restored_ps_tables
+            from proteus.interior_struct.zalmoxis import checked_ps_key, restored_ps_tables
 
             # Runs launched with PROTEUS_PS_CACHE_DIR keep the tables in the shared cache.
             eos_dir_restored = restored_ps_tables(self.directories['output'])
@@ -1741,6 +1743,9 @@ class Proteus:
                         eos_dir_restored, f'{curve}_P-S.dat'
                     )
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
+            # An incomplete set is built again below, and the new one is checked there.
+            complete = eos_dir_restored and checked_ps_key(eos_dir_restored)[0]
+            check_melting_curve(self.config, eos_dir_restored if complete else None)
 
             if (
                 self.config.interior_struct.module == 'zalmoxis'

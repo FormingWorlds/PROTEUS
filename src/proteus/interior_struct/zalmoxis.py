@@ -51,6 +51,7 @@ from proteus.interior_struct.held_volatiles import (
     row_phases,
     spread,
 )
+from proteus.interior_struct.melting_curve_check import check_melting_curve
 from proteus.interior_struct.table_options import (
     AS_IN_FILE,
     MELT_HEAT,
@@ -910,12 +911,12 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
 
     try:
         from zalmoxis.eos_export import compute_entropy_adiabat
-        from zalmoxis.melting_curves import paleos_liquidus
+        from zalmoxis.melting_curves import get_melting_curve_function
     except (ImportError, ModuleNotFoundError) as e:
         raise InitialConditionError(
             'liquidus_super mode requires Zalmoxis '
             '(zalmoxis.eos_export.compute_entropy_adiabat and '
-            'zalmoxis.melting_curves.paleos_liquidus); import failed: '
+            'zalmoxis.melting_curves.get_melting_curve_function); import failed: '
             f'{e}'
         )
 
@@ -952,10 +953,10 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
     if melt_funcs is not None:
         sol_func, liq_func = melt_funcs
     else:
-        liq_func = paleos_liquidus
+        liq_func = get_melting_curve_function('PALEOS-liquidus')
 
         def sol_func(P):
-            return _SUPERLIQ_DEFAULT_MUSHY * np.asarray(paleos_liquidus(P))
+            return _SUPERLIQ_DEFAULT_MUSHY * np.asarray(liq_func(P))
 
     def _probe(T_surf: float) -> dict:
         """Adiabat from this surface T: minimum superheat over depth + validity.
@@ -2258,8 +2259,8 @@ def load_zalmoxis_solidus_liquidus_functions(mantle_eos: str, config: Config):
     The curves follow the energetics key of the mantle EOS
     (:func:`proteus.utils.helper.energetics_eos_key`), the same key as the
     energetics. For WolfBower2018/RTPress100TPa, loads SPIDER-format P-T files from FWL_DATA.
-    For PALEOS unified and PALEOS-2phase, the liquidus comes from the analytic
-    Belonoshko+2005 / Fei+2021 curve (Zalmoxis ``'PALEOS-liquidus'``) which is
+    For PALEOS unified and PALEOS-2phase, the liquidus is the analytic curve that
+    ``mantle_melting_curve`` selects (Zalmoxis ``'PALEOS-liquidus'``) which is
     the basis Zalmoxis uses for MgSiO3 phase separation, and the solidus is
     derived as T_sol = T_liq * mushy_zone_factor. This keeps the curves used
     for phi-blending and 2-phase nabla_ad consistent with the unified PALEOS
@@ -2282,8 +2283,8 @@ def load_zalmoxis_solidus_liquidus_functions(mantle_eos: str, config: Config):
     if key.startswith(TDEP_EOS_PREFIXES):
         return get_zalmoxis_melting_curves(config)
 
-    # PALEOS unified and 2-phase share the analytic PALEOS-liquidus (Belonoshko+2005 /
-    # Fei+2021), with solidus = mushy_zone_factor x liquidus. The 2-phase nabla_ad needs
+    # PALEOS unified and 2-phase share the analytic PALEOS-liquidus (the curve of
+    # mantle_melting_curve), with solidus = mushy_zone_factor x liquidus. The 2-phase nabla_ad needs
     # both curves, and without them the unified path falls back to phi = 0.5.
     if key.startswith(PALEOS_EOS_PREFIXES):
         try:
@@ -2735,11 +2736,11 @@ def _publish_shared_ps_tables(new: str, eos_dir: str, cache_key: str) -> None:
 
 
 @contextmanager
-def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
+def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool, check):
     """Yield an empty folder for a table build beside ``eos_dir``, then publish the set there.
 
-    Without all files and both phase masks, RuntimeError, or without ``cache_key`` in
-    ``.cache_info.txt``, the set in ``eos_dir`` stays. In a ``shared`` folder the files are
+    Without all files and both phase masks, RuntimeError, after an error of ``check(folder)``, or
+    without ``cache_key`` in ``.cache_info.txt``, the set in ``eos_dir`` stays. In a ``shared`` folder the files are
     replaced one by one under a lock, the key last, so no reader finds the folder absent. The
     folder of 1 run is replaced as a whole: the earlier set waits in ``<eos_dir>.old``, where a
     resume finds it when a signal ends the job in between.
@@ -2758,6 +2759,7 @@ def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
                 'writes no phase boundary when the PALEOS tables give the entropy of a phase at '
                 'too few pressures, and a release before the phase masks writes no mask'
             )
+        check(new)
         with open(os.path.join(new, '.cache_info.txt'), 'w') as f:
             f.write(cache_key)
         if shared:
@@ -3021,7 +3023,7 @@ def generate_spider_tables(config: Config, outdir: str):
        discontinuity. The solidus is derived from ``mushy_zone_factor *
        liquidus`` (default 0.8, the constant Stixrude 2014 solidus/liquidus
        ratio applied to the PALEOS liquidus); the liquidus is the analytic
-       PALEOS Belonoshko+2005 / Fei+2021 curve.
+       curve that ``mantle_melting_curve`` selects.
     2. ``PALEOS-2phase:<solid>`` (e.g. ``PALEOS-2phase:MgSiO3``): separate
        solid + liquid PALEOS tables. The solidus is derived exactly as in the
        unified layout, ``mushy_zone_factor * liquidus`` (default 0.8); the
@@ -3054,7 +3056,8 @@ def generate_spider_tables(config: Config, outdir: str):
     ZalmoxisMissingEOSFilesError
         When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
     RuntimeError
-        When the kept tables of a resumed run hold another table option than the run, when
+        When the kept tables of a resumed run hold another table option than the run, when a
+        module or the tables do not follow the equilibrium melting curve of the run, when
         the installed Zalmoxis does not have the liquidus of the run, or when it does not
         write each file of the table set.
     """
@@ -3080,6 +3083,7 @@ def generate_spider_tables(config: Config, outdir: str):
             faults,
         )
         if resumed is not None:
+            check_melting_curve(config, resumed['eos_dir'])
             return resumed
 
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:
@@ -3122,11 +3126,8 @@ def generate_spider_tables(config: Config, outdir: str):
             )
 
     mzf = config.interior_struct.zalmoxis.mushy_zone_factor
-    # Phase boundaries: PALEOS-liquidus is the analytic Belonoshko+2005 /
-    # Fei+2021 Simon-Glatzel curve. The derived solidus is
-    # T_solidus = T_liquidus * mushy_zone_factor for both layouts. A two-phase
-    # table adds the latent-heat gap between liquid_table.s(P, T_liq) and
-    # solid_table.s(P, T_sol) with T_sol = mushy_zone_factor * T_liq.
+    # PALEOS-liquidus is the curve that mantle_melting_curve selects, and the solidus is
+    # mushy_zone_factor times it. 2-phase tables add the entropy gap of the latent heat.
     _, liquidus_func = get_solidus_liquidus_functions(
         solidus_id='Stixrude14-solidus',  # unused, but API requires it
         liquidus_id='PALEOS-liquidus',
@@ -3164,7 +3165,8 @@ def generate_spider_tables(config: Config, outdir: str):
     }
 
     def grid_in_use():
-        """Record a shared grid for a resume, now that its tables stand, and return it."""
+        """Check a grid, record a shared one for a resume, and return it."""
+        check_melting_curve(config, spider_eos_dir)
         if _ps_cache_root:
             _write_ps_cache_pointer(outdir, spider_eos_dir)
         return grid
@@ -3186,7 +3188,8 @@ def generate_spider_tables(config: Config, outdir: str):
         )
 
     liquidus = generator_keywords()
-    with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root)) as gen_dir:
+    check = functools.partial(check_melting_curve, config)
+    with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root), check) as gen_dir:
         # Generate phase boundaries
         log.info(
             'Generating PALEOS-derived P-S phase boundaries (%d P points)...',
