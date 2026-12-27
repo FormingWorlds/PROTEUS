@@ -60,6 +60,20 @@ class ExchangeEnded(RuntimeError):
     """No gas state holds the oxygen budget after the last ocean melt freezes."""
 
 
+def no_ocean_melt(row: dict) -> bool:
+    """Whether a layer step rules out an ocean that can exchange gas with the mantle.
+
+    With no mush nodes, a zero ocean fraction alone can be an unset column.
+    A fully solid mantle has no ocean regardless of the node count.
+    """
+    from proteus.outgas.layer_trapping import ocean_melt_written
+
+    return row.get('trap_Phi_ocean') == 0 and (
+        ocean_melt_written(row) == 0
+        or (row.get('trap_n_mush') == 0 and row.get('Phi_global') == 0)
+    )
+
+
 def check_oxygen_reach(config: Config, target: dict, melt_kg: float) -> None:
     """Stop with the cause where no gas and melt can hold the O budget of ``target`` [kg].
 

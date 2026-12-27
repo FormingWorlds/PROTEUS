@@ -28,6 +28,7 @@ from proteus.outgas.melt_oxygen import (
     ExchangeEnded,
     OxygenShortfall,
     check_oxygen_reach,
+    no_ocean_melt,
     oxygen_budget,
     oxygen_per_kg,
 )
@@ -501,13 +502,10 @@ def _check_exchange(error: Exception, config: Config, row: dict) -> None:
     CALLIOPE distinguishes a search with no possible offset from a failed solve.
     The lower bound on the oxygen budget [kg] gives the other proof.
     """
-    from proteus.outgas.layer_trapping import ocean_melt_written
-
     no_offset = getattr(calliope.solve, 'NoOffsetHoldsO', ())
     if (
         isinstance(error, (OxygenShortfall, no_offset))
-        and ocean_melt_written(row) == 0.0
-        and row['trap_Phi_ocean'] == 0.0
+        and no_ocean_melt(row)
         and config.outgas.trap_mode == 'layers'
         and config.outgas.calliope.melt_oxygen != 'none'
         and call_fO2_source(config, row) == 'from_O_budget'

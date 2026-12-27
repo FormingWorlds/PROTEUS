@@ -400,9 +400,9 @@ class Proteus:
             If the oxygen budget of the solve is spent.
         """
         from proteus.outgas.fo2_start import seed_due
-        from proteus.outgas.layer_trapping import ocean_melt_written
         from proteus.outgas.lid_seal import run_lid_seal_step, seal_enabled
         from proteus.outgas.mass_factor import update_mass_factor
+        from proteus.outgas.melt_oxygen import no_ocean_melt
         from proteus.outgas.wrapper import (
             calc_target_elemental_inventories,
             check_desiccation,
@@ -412,7 +412,11 @@ class Proteus:
         )
 
         row = self.hf_row
-        no_ocean = not self.init_stage and ocean_melt_written(row) == 0
+        no_ocean = (
+            not self.init_stage
+            and no_ocean_melt(row)
+            and self.config.outgas.trap_mode == 'layers'
+        )
         controls = {}
         if no_ocean and self._escape_start is not None:
             controls = {key: row[key] for key in _COLUMN_KEYS if key in row}
@@ -708,6 +712,7 @@ class Proteus:
         """
         from proteus.atmos_clim.agni import keep_column, restore_column
         from proteus.outgas.mass_factor import PASS_WEIGHT
+        from proteus.outgas.melt_oxygen import no_ocean_melt
 
         row, sealed, column = dict(self.hf_row), self.lid_sealed, keep_column(self.atmos_o)
         if row.get('gas_melt_exchange_ended') and self._frozen_escape is not None:
@@ -718,7 +723,7 @@ class Proteus:
         for key in _COLUMN_KEYS:
             self.hf_row[key] = row[key]
         self.lid_sealed = was_sealed
-        warned = self.escape_energy_warned if row.get('trap_n_mush') else False
+        warned = self.escape_energy_warned if no_ocean_melt(row) else False
         self._run_outgassing(weight=PASS_WEIGHT)
         self._solve_atmosphere(update_stellar_spectrum=False)
         if self.atmos_o.converged:
@@ -1077,6 +1082,7 @@ class Proteus:
         """
         from proteus.escape.wrapper import clear_escape_rates
         from proteus.outgas.layer_trapping import ocean_melt_written
+        from proteus.outgas.melt_oxygen import no_ocean_melt
 
         self._escape_start = self._frozen_escape = None
         if self.loops['total'] <= self.loops['init_loops'] + 2 or self.desiccated:
@@ -1098,7 +1104,7 @@ class Proteus:
         )
         if (
             not frozen
-            and ocean == 0
+            and no_ocean_melt(self.hf_row)
             and self.config.outgas.trap_mode == 'layers'
             and self.config.outgas.module == 'calliope'
             and self.config.outgas.calliope.melt_oxygen != 'none'

@@ -588,7 +588,7 @@ def _layer_step(tmp_path, oxygen):
     p.config.escape.effective_reservoir = 'bulk'
     p.init_stage = p.desiccated = p.crystallized = p.lid_sealed = False
     p.directories = {'output': str(tmp_path)}
-    p.interior_o = SimpleNamespace(dt=10.0)
+    p.interior_o = SimpleNamespace(dt=10.0, escape_dt_limit=float('inf'))
     p.hf_row = _row(
         oxygen,
         O_kg_from_silicate=GIVEN,
@@ -705,6 +705,7 @@ def test_escape_reads_the_exchange_mark_on_resume(tmp_path, saved):
         assert p._run_escape_step()
     escape.assert_called_once()
     assert escape.call_args.kwargs['atmosphere_only'] is bool(saved)
+    assert (p._escape_start is None) is bool(saved)
 
 
 @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
