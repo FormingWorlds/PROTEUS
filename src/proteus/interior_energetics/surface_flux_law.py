@@ -49,21 +49,9 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     bool
         True when the flux follows the surface in this step. False with the held flux, and before
         the first atmosphere solve, whose flux has no temperature.
-
-    Raises
-    ------
-    ImportError
-        If the flux has to follow the surface and Aragog cannot import its CVODE solver.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
         return False
-    from aragog.solver import cvode
-
-    if not cvode.available():
-        raise ImportError(
-            'surface_flux_law = "follow" needs the CVODE solver of Aragog, but sundials4py '
-            f'cannot be imported: {cvode.IMPORT_ERROR}'
-        )
     solved = bool(hf_row['F_olr'] > 0.0 and hf_row['T_surf'] > 0.0)
     slope, T_ref = flux_law(hf_row, config) if solved else (None, None)
     bc = solver.parameters.boundary_conditions

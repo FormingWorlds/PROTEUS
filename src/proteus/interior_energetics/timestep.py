@@ -196,7 +196,7 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
         dr_eff = vol_top / area_s if area_s > 0.0 else float('nan')
         t_surf = float(hf_row.get('T_surf', hf_row.get('T_magma', float('nan'))))
         follows = config.interior_energetics.surface_flux_law == 'follow'
-        f_raw = first_heat_loss(hf_row) if follows else float(hf_row['F_atm'])
+        f_raw = first_heat_loss(hf_row) if follows else float(hf_row.get('F_atm', float('nan')))
         s_min = float(getattr(eos, 'S_min', float('nan')))
 
         if (

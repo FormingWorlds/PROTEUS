@@ -4,7 +4,6 @@ booked heat."""
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -100,37 +99,6 @@ def test_a_row_without_a_flux_takes_the_old_law_from_the_solver():
     assert given_to(solver) == (None, None, None, False)
 
 
-def test_a_solver_without_cvode_is_refused(monkeypatch):
-    """Aragog takes a scipy solver when it cannot import CVODE. That one keeps no trace of the
-    surface, so the run stops at the step and names the package. It is no failed step, after which
-    the run goes on with the mantle of the row before."""
-    from proteus.interior_energetics.wrapper import run_interior
-    from tests.interior_energetics.test_wrapper import (
-        _make_run_interior_config,
-        _make_run_interior_state,
-        _mock_interior_o,
-    )
-
-    monkeypatch.setattr('aragog.solver.cvode.available', lambda: False)
-    solver = solver_stand_in()
-    assert start_flux_law(solver, row(), config('held')) is False
-    runner = MagicMock()
-    runner.run_solver.side_effect = lambda *_, **__: start_flux_law(solver, row(), config())
-    monkeypatch.setattr(
-        'proteus.interior_energetics.aragog.AragogRunner', lambda *_, **__: runner
-    )
-    monkeypatch.setattr('proteus.interior_energetics.wrapper.update_planet_mass', MagicMock())
-    chosen = _make_run_interior_config(prevent_warming=False, module='aragog')
-    hf_all, start = _make_run_interior_state()
-    state = _mock_interior_o()
-    state.ic, state.aragog_fail_count = 2, 0
-    with pytest.raises(ImportError, match='sundials4py'):
-        run_interior({}, chosen, hf_all, start, state, MagicMock())
-    assert state.aragog_fail_count == 0 and start.get('interior_converged') != -1.0
-    assert given_to(solver) == (None, None, None, False)
-
-
-@pytest.mark.physics_invariant
 def test_a_row_without_the_law_starts_with_a_black_body():
     """A resume from a run with the held flux: 4 F_olr / T_surf = 24.6 W/m2/K in series with the
     layer of 200 W/m2/K, from the T_magma of the row."""

@@ -154,7 +154,7 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
     -------
     float
         Slope [W m-2 K-1], 0 or above. Without gas the slope of a black body, which is exact
-        there. Where the column gives no slope (it did not converge, or its matrix is singular),
+        there. Where the column gives no slope (it did not converge, or its matrix is not usable),
         the slope of the row before, else that of a black body.
     """
     if output['agni_converged'] and not output['atm_nonphysical']:

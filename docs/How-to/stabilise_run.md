@@ -131,7 +131,7 @@ With `"follow"`, the config loads only if all of these hold:
 - `atmos_clim.surface_d`: a number or `"convection"`
 - `planet.prevent_warming = false`
 
-The run stops at its first step if Aragog cannot import CVODE (the package `sundials4py`). The [tutorial](../Tutorials/surface_heat_loss_steps.md) runs a planet with `"follow"` and with `"held"`.
+The [tutorial](../Tutorials/surface_heat_loss_steps.md) runs a planet with `"follow"` and with `"held"`.
 
 **Or shorten the steps.** With the held loss, set `params.dt.maximum`, and set `params.dt.maximum_rel` to 0. Its default of 1 adds the model time to `maximum`, so the steps of an old planet stay long. How short the step must be depends on the layer that responds:
 

@@ -48,9 +48,10 @@ def test_a_real_step_books_the_mean_of_its_law():
 
     out = solver.get_state()
     F_int = _surface_flux_of_step(out, {'Time': 0.0}, 'flux', out.dt_actual, follows=True)
-    S_top = solver.solution.y[solver._n_stag - 1, [0, -1]]
+    states = solver.solution.y[: solver._n_stag, [0, -1]].T
+    S_top = np.array([solver.state.basic_entropy(cells)[-1] for cells in states])
     first, last = 1.0e5 + 60.0 * (surface_node_temperature(solver, S_top) - 1850.0)
-    assert last < F_int < first and first - last > 500.0
+    assert last < F_int < first and 600.0 < first - last < 700.0
     assert check_step_heat(solver, F_int) is None
     with pytest.raises(StepHeatError, match='not the mean of the law'):
         check_step_heat(solver, F_int * 1.0001)
