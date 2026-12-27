@@ -907,9 +907,10 @@ def test_escape_reads_the_molecules_of_sulfur_vapour():
     """The column of the dispatcher holds S2 to S8 apart, live and in the isothermal stand-in.
 
     A gas of S2 and N2 at 1100 K and 100 bar holds most of its sulfur in S6 to S8. The stand-in
-    has this gas of the magma surface at each level, and follows the hydrostatic law of its particle mass at T_eqm:
-    ln(p) falls as 1/r with the slope G M m / (k T). The mass of the stored gas alone would give a
-    slope lower by 1 / n. A solved column splits its sulfur at the state of each level.
+    has this gas of the magma surface at each level, and follows the hydrostatic law of its
+    particle mass at T_eqm: ln(p) falls as 1/r with the slope G M m / (k T). The mass of the
+    stored gas alone would give a slope lower by 1 / n. A solved column splits its sulfur at the
+    state of each level.
     """
     from zephyrus.composition import atomize
     from zephyrus.constants import G, kb
@@ -951,14 +952,23 @@ def test_escape_reads_the_molecules_of_sulfur_vapour():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('s2', [0.0, 0.2])
 def test_a_step_with_sulfur_vapour_takes_the_atoms_of_the_molecules(s2):
-    """The rates of the elements add up to the total, with and without sulfur in the gas."""
+    """Sulfur escapes from a gas that holds it, and the column has the molecules of its split.
+
+    A strong XUV flux drags sulfur along with hydrogen. The rates of the elements add up to the
+    total. Swapped rates of S and H would give sulfur loss from a gas without sulfur.
+    """
     pytest.importorskip('calliope.sulfur')
-    row = _row() | {'S2_vmr': s2, 'H2_vmr': 0.9 - s2, 'He_vmr': 0.1, 'T_magma': 900.0}
-    row |= {'S_kg_atm': 1e20 * s2, 'H_kg_atm': 1e19}
+    from proteus.outgas.sulfur_vapour import split
+
+    row = _row(F_xuv=1000.0) | {'S2_vmr': s2, 'H2_vmr': 0.9 - s2, 'He_vmr': 0.1}
+    row |= {'S_kg_atm': 1e20 * s2, 'H_kg_atm': 1e19, 'T_magma': 900.0}
     profile, _ = escape_profile(_config(sulfur_vapour=True), row, None)
-    assert ('S8' in profile.vmr) == (s2 > 0.0)
+    p_sulfur = split(s2, row['P_surf'], 900.0)[1] if s2 else np.zeros(7)
+    for k, p in enumerate(p_sulfur, start=2):
+        np.testing.assert_allclose(profile.vmr.get(f'S{k}', 0.0), p / row['P_surf'], rtol=1e-9)
     mdot = run_dispatcher(_config(sulfur_vapour=True), row, None, dt=1e3)
-    assert mdot > 0.0
+    assert row['esc_rate_H'] > row['esc_rate_He'] > 0.0
+    assert (row['esc_rate_S'] > 0.01 * mdot) if s2 else (row['esc_rate_S'] == 0.0)
     rates = sum(row[f'esc_rate_{e}'] for e in element_list)
     assert rates == pytest.approx(mdot, rel=1e-9, abs=0.0)
 

@@ -288,6 +288,7 @@ def test_sulfur_vapour_needs_a_calliope_with_s3_to_s8():
             check_module_dependencies(instance, None, None)
     # the install script takes the pinned release, which can be the one without the module
     assert 'calliope.sulfur' in str(info.value) and 'tools/' not in str(info.value)
+    assert 'a release after 26.12.23' in str(info.value)
 
 
 @pytest.mark.unit

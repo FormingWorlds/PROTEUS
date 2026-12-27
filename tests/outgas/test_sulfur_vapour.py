@@ -200,23 +200,31 @@ def test_a_frozen_mantle_reacts_the_sulfur_of_the_gas_that_is_left(reservoir, re
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('reservoir, retained', [('outgas', 0.75), ('pxuv', 1.0)])
-def test_a_frozen_mantle_resumed_without_the_setting_holds_s2_alone(reservoir, retained):
+@pytest.mark.parametrize('reservoir', ['outgas', 'pxuv'])
+def test_a_frozen_mantle_resumed_without_the_setting_holds_s2_alone(reservoir):
     """A row of a run with the setting turns into the gas in which all sulfur is S2.
 
-    The mixing ratios keep the count of the atoms, so the pressures follow from them. Without the
-    change, S3 to S8 would keep a pressure of which the surface pressure has lost a quarter.
+    A quarter of the gas escapes, or half of its sulfur. The mixing ratios count the atoms, so the
+    pressures follow from them. Without the change, S3 to S8 would keep their old pressure.
     """
     result, row = _solved()
     sv.store_solve(row, result, 1200.0)
-    vmr = {g: row[f'{g}_vmr'] for g in gas_list}
-    loss = (1 - retained) * (row['S_kg_atm'] + row['H_kg_atm'])
-    row |= {'T_magma': 1000.0, 'esc_rate_total': 1.0, 'esc_step_kg': loss}
-    p_surf = row['P_surf'] * retained
+    row |= {'T_magma': 1000.0, 'Time': 5.0, 'P_vol': row['P_surf'], 'P_vap': 0.0}
+    row |= {'M_vol_atm': row['M_atm'], 'esc_rate_total': 1.0}
+    before = dict(row)
+    if reservoir == 'pxuv':
+        target = {e: row.get(f'{e}_kg_total', 0.0) for e in element_list}
+        plan_frozen_debit(row, target | {'S': target['S'] - 0.5 * before['S2_kg_atm']})
+    else:
+        row['esc_step_kg'] = 0.25 * (row['S_kg_atm'] + row['H_kg_atm'])
     run_crystallized(_config(on=False, reservoir=reservoir), row, 1.0)
-    assert not row['S3_S8_bar']
+    assert before['S3_S8_bar'] > 0.5 and not row['S3_S8_bar']
+    vmr = {g: row[f'{g}_vmr'] for g in gas_list}
+    assert vmr['S2'] == before['S2_vmr'] or vmr['S2'] < 0.8 * before['S2_vmr']
+    assert (vmr['S2'] < before['S2_vmr']) == (reservoir == 'pxuv')
+    assert row['P_surf'] < 0.9 * before['P_surf']
     for g in ('H2O', 'N2', 'S2'):
-        assert row[f'{g}_bar'] == pytest.approx(vmr[g] * p_surf, rel=1e-12), g
+        assert row[f'{g}_bar'] == pytest.approx(vmr[g] * row['P_surf'], rel=1e-12), g
     model = sum(x * eval_gas_mmw(g) for g, x in vmr.items())
     assert row['atm_kg_per_mol'] == pytest.approx(model, rel=1e-12)
 
@@ -344,6 +352,29 @@ def test_one_share_or_one_temperature_serves_all_levels_of_a_column():
     for name, x in cold.items():
         np.testing.assert_allclose(x, floor[name], rtol=1e-12, err_msg=name)
     assert np.all(cold['S8'] > 0.13)
+    one = sv.true_gas({'S2': 0.4, 'N2': 0.6}, 100.0, 900.0)  # 1 level from 3 numbers
+    for name, x in one.items():
+        np.testing.assert_allclose(x, gas[name][2:], rtol=1e-12, err_msg=name)
+
+
+@pytest.mark.parametrize('temp', [0.0, -1.0, -np.inf, np.inf, np.nan])
+def test_a_column_with_an_impossible_temperature_stops_the_run(temp):
+    """The limit of 200 K holds for cold gas and does not turn 0 K or -1 K into 200 K."""
+    gas = {'S2': np.full(2, 0.4), 'N2': np.full(2, 0.6)}
+    assert set(sv.true_gas(gas, [1.0, 1.0], [900.0, 1.0])) == {'N2', *sv.SULFUR_GASES}
+    with pytest.raises(ValueError, match='No sulfur vapour at'):
+        sv.true_gas(gas, [1.0, 1.0], [900.0, temp])
+
+
+def test_a_column_of_32_bit_numbers_has_the_split_of_64_bit():
+    """No sulfur, a trace below the smallest normal 32-bit number, and much sulfur."""
+    x = np.array([0.0, 1e-40, 0.4], dtype=np.float32)
+    column = np.full(3, 10.0, np.float32), np.full(3, 900.0, np.float32)
+    gas = sv.true_gas({'S2': x, 'N2': 1.0 - x}, *column)
+    wide = sv.true_gas({'S2': x.astype(float), 'N2': 1.0 - x.astype(float)}, 10.0, 900.0)
+    assert gas['S2'][0] == 0.0 and gas['S2'][1] > 0.0
+    for name in sv.SULFUR_GASES:
+        np.testing.assert_allclose(gas[name], wide[name], rtol=1e-6, err_msg=name)
 
 
 @pytest.mark.parametrize(

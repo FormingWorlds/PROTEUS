@@ -2365,6 +2365,35 @@ def test_run_crystallized_without_escape_preserves_atmosphere():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_run_crystallized_counts_the_sulfur_of_a_resumed_row_as_s2():
+    """A row with a pressure of S3 to S8 becomes the gas of S2 alone without the setting.
+
+    0.4 of the gas is S2 in atoms and the total is 50 bar, so S2 has 20 bar and not its old 5 bar.
+    A row that never held S3 to S8 keeps its pressures.
+    """
+    from proteus.outgas.wrapper import run_crystallized
+    from proteus.utils.helper import eval_gas_mmw
+
+    cfg = _cryst_cfg()
+    cfg.outgas.sulfur_vapour = False
+    share = {'S2': 0.4, 'H2O': 0.5, 'N2': 0.1}
+    row = {f'{g}_{u}': 0.0 for g in gas_list for u in ('bar', 'vmr', 'kg_atm')}
+    row |= {f'{g}_vmr': x for g, x in share.items()}
+    row |= {'S2_bar': 5.0, 'P_surf': 50.0, 'M_atm': 1.0, 'esc_rate_total': 0.0}
+    plain = row | {'S3_S8_bar': 0.0}
+    run_crystallized(cfg, plain, dt=1.0)
+    assert plain['S2_bar'] == 5.0
+    row['S3_S8_bar'] = 7.0
+    run_crystallized(cfg, row, dt=1.0)
+    assert row['S3_S8_bar'] == 0.0
+    for g, x in share.items():
+        assert row[f'{g}_bar'] == pytest.approx(50.0 * x, rel=1e-12), g
+    mean = sum(x * eval_gas_mmw(g) for g, x in share.items())
+    assert row['atm_kg_per_mol'] == pytest.approx(mean, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_run_crystallized_escape_exceeding_atmosphere_clamps_to_zero():
     """If a step's escape would exceed the atmospheric mass, the retained
     fraction clamps to zero rather than driving reservoirs negative; the
