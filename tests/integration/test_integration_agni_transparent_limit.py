@@ -696,8 +696,14 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
         ax.set_xlabel('Zenith angle [deg]')
         ax.set_ylabel('Absorbed stellar flux [W m$^{-2}$]')
         ax.set_ylim(0.0, 400.0)
-        ax.legend(fontsize=8, loc='lower left')
+        legend = ax.legend(fontsize=8, loc='lower left')
         fig.tight_layout()
+        fig.canvas.draw()
+        assert ax.yaxis.label.get_window_extent().height <= ax.bbox.height
+        for line in ax.lines:
+            points = ax.transData.transform(line.get_xydata())
+            for text in (legend, ax.xaxis.label, ax.yaxis.label):
+                assert not text.get_window_extent().count_contains(points)
         return fig
 
     validation_plot(figure, 'atmos_clim_agni_absorbed_starlight')
