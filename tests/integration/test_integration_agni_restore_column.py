@@ -5,7 +5,8 @@ column, copy it, spoil the struct with the solve of a hotter and heavier atmosph
 the copy, and compare with a struct that never saw the spoiled solve. A thin column becomes
 opaque in such a solve, for which PROTEUS builds a new struct.
 
-Invariants: every variable of the snapshot file and the next solve are equal bit for bit.
+Invariants: every variable of the snapshot file, the opacity switches and the next solve are
+equal bit for bit.
 """
 
 from __future__ import annotations
@@ -42,14 +43,16 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
 
 
 def _snapshot(atmos, dirs, time):
-    """Variables of the snapshot file of ``atmos``; a new struct would start from the file."""
+    """Variables of the snapshot file of ``atmos``, with its opacity switches, which the file
+    does not all hold; a new struct would start from the file."""
     write_atmos_ncdf(atmos, dirs, time)
     path = f'{dirs["output/data"]}/{time:.0f}p000_atm.nc'
     with Dataset(path) as data:
         data.set_auto_mask(False)
         variables = {name: np.array(values[:]) for name, values in data.variables.items()}
     os.remove(path)
-    return variables
+    names = ('l_gas', 'l_continuum', 'l_cont_gen', 'l_rayleigh', 'l_cloud')
+    return variables | {name: np.array(getattr(atmos.control, name)) for name in names}
 
 
 @pytest.mark.skipif(not RUN_NIGHTLY_SMOKE, reason='needs the Julia and AGNI binaries')

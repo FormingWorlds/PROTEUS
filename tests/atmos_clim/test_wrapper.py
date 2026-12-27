@@ -1111,7 +1111,7 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
         'semimajorax': 1.5e11,
         'eccentricity': 0.0,
         'atm_mass_factor': 0.0,  # row of zeros, before any column gave a mass factor
-        'atm_extended': 1.0,
+        'atm_extended': 0.0,
         **{key: 0.0 for key in _levels(1.0, 1.0)},
     }
 
@@ -1145,7 +1145,6 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
             )
 
     # A column that fails gives no mass factor, not even that of a flat layer
-    hf_row['atm_extended'] = 0.0
     _call(_levels(r_obs=2.0e7, r_xuv=2.4e7, h2o_vmr=0.4), converged=False)
     assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (0.0, 0.0)
     hf_row['atm_extended'] = 1.0
