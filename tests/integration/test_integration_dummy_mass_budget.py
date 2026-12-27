@@ -11,7 +11,7 @@ Contract clauses checked:
   - each ppmw budget is that fraction of the final mantle on every init row
   - the secant solve of the first init loop converges below 1e-10
   - with CALLIOPE and the fO2 of input/dummy.toml, M_planet moves after the init stage by the
-    change of O_kg_total
+    change of O_kg_total less O_kg_from_silicate, the O that the melt takes from the silicate
   - with Aragog energetics, M_planet closes and falls by the escaped mass, also with CALLIOPE
     and the default oxygen law, planet.fO2_source = 'from_O_budget'
 """
@@ -284,8 +284,9 @@ def test_every_row_splits_the_solved_mantle_and_takes_the_orbit_from_it(runs):
 
 @pytest.mark.physics_invariant
 def test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes(tmp_path):
-    """With CALLIOPE, M_planet closes on the target on the init rows; after them it moves
-    by the change of O_kg_total, the O that the fO2 buffer takes, within 1e-9."""
+    """With CALLIOPE, M_planet closes on the target on the init rows; after them it moves by the
+    O that the fO2 buffer takes, within 1e-9: the change of O_kg_total less that of
+    O_kg_from_silicate, which only moves between the silicate and the volatiles."""
     runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
     runner.config.outgas.module = 'calliope'
     runner.config.params.out.path = str(tmp_path / 'output')
@@ -304,10 +305,13 @@ def test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes(tmp_
     assert np.all(np.abs(init_err) <= TOL)
     after = slice(last_init, None)
     d_planet = (hf['M_planet'] - hf['M_planet'].iloc[last_init]).iloc[after]
-    d_oxygen = (hf['O_kg_total'] - hf['O_kg_total'].iloc[last_init]).iloc[after]
-    assert np.all(np.abs(d_planet - d_oxygen) <= TOL * target.iloc[after])
-    # The buffer moves O by more than the tolerance, so the case can tell the 2 apart.
-    assert np.abs(d_oxygen).max() > 10 * TOL * target.iloc[-1]
+    d_total, d_silicate = (
+        (hf[key] - hf[key].iloc[last_init]).iloc[after]
+        for key in ('O_kg_total', 'O_kg_from_silicate')
+    )
+    assert np.all(np.abs(d_planet - (d_total - d_silicate)) <= TOL * target.iloc[after])
+    # Both parts move by more than the tolerance, so a mass that leaves out one of them fails.
+    assert min(np.abs(d_total).max(), np.abs(d_silicate).max()) > 10 * TOL * target.iloc[-1]
 
 
 def _wet_impact_run(out, impact_time, t_max, num_impacts=1):
