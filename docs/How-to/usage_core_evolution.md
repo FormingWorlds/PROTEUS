@@ -6,7 +6,8 @@ condition replaces that reservoir with an energy budget of the core: secular
 cooling along the core adiabat, the latent heat of a growing inner core, the
 gravitational energy of the light elements it rejects, and radiogenic heat.
 This page explains how to switch it on, what it needs, and which output
-columns to read.
+columns to read. The last section shows how to follow the freezing of the mantle
+on the core, which does not need `core_module`.
 
 The parameters are listed with their types and defaults in the
 [interior reference](../Reference/config/interior.md#core-evolution-interior_energeticsaragogcore_module),

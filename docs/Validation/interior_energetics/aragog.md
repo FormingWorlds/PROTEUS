@@ -260,7 +260,9 @@ A level at the wrong time would give a wrong history of the freezing, and a rest
 The run has steps of 600 yr and the default of 32 melt levels.
 The lowest cell must reach each level at the same time as in a run with steps of 12 yr, to 1 %.
 The mean heat flux out of the core between 2 levels must agree to 2 %.
-A second test compares the ordinary rows with those of a run with the same steps and no levels: the times must be equal.
+Every level down to the lowest melt fraction of the run must have a row.
+A second test compares the ordinary rows with those of a run with the same steps and no levels.
+Their times, the melt fraction of the lowest cell and the temperature of the core-mantle boundary must agree.
 
 **How we know the right answer.** The run with short steps resolves the freezing without any level.
 A fixed surface flux makes the comparison exact: the mantle loses the same heat in both runs, however long the steps are.
@@ -283,8 +285,8 @@ In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-m
 
 ??? info "Test details"
     - Reference: the same run with 0 levels and steps of 12 yr, a comparison of the code with itself.
-    - Tolerance: 1 % in the time of each level and 2 % in the mean heat flux between 2 levels. For the ordinary rows a relative difference of $10^{-9}$ in the time, $2 \times 10^{-5}$ in the melt fraction and a relative difference of $2 \times 10^{-6}$ in the temperature of the core-mantle boundary.
-    - Test id: `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps`, and `::test_the_levels_add_rows_and_move_no_ordinary_step` for the ordinary rows
+    - Tolerance: 1 % in the time of each level and 2 % in the mean heat flux between 2 levels. Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
+    - Test id: `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps`, and `tests/integration/test_slow_core_transition.py::test_the_levels_add_rows_and_move_no_ordinary_step` for the ordinary rows
     - Command: `pytest tests/integration/test_slow_core_transition.py -m slow --validation-plots`
 
 ## The radiogenic power is that of the silicate Earth

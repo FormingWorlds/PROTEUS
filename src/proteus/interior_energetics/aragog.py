@@ -3021,10 +3021,13 @@ class AragogRunner:
                             )
                         # Score progress against dt_requested, not the halved retry interval,
                         # to see a stall. The end of a call at a melt level is no stall.
-                        if np.isnan(_melt_level(out)):
-                            self._track_step_progress(
-                                interior_o, float(out.dt_actual), dt_requested, hf_row
-                            )
+                        self._track_step_progress(
+                            interior_o,
+                            float(out.dt_actual),
+                            dt_requested,
+                            hf_row,
+                            at_level=np.isfinite(_melt_level(out)),
+                        )
                         if attempt > 1:
                             log.info(
                                 'Aragog retry succeeded on attempt %d '
@@ -3179,7 +3182,9 @@ class AragogRunner:
 
         return out
 
-    def _track_step_progress(self, interior_o, dt_actual, dt_attempted, hf_row) -> None:
+    def _track_step_progress(
+        self, interior_o, dt_actual, dt_attempted, hf_row, at_level=False
+    ) -> None:
         """Refuse to keep taking steps that leave the run where it started.
 
         A step the terminal event cuts short is a valid solve, and one of them
@@ -3216,6 +3221,9 @@ class AragogRunner:
             shortening the retry ladder applied.
         hf_row : dict
             Current helpfile row, read for the time to report.
+        at_level : bool
+            Whether a melt level of the lowest cell ended the call. The interval is then a part
+            of a cut step, and joins the entry before it as covered time.
 
         Raises
         ------
@@ -3227,6 +3235,11 @@ class AragogRunner:
         if window is None:
             window = []
             interior_o.aragog_step_progress = window
+        if at_level:
+            if window:
+                advanced, requested = window[-1]
+                window[-1] = (advanced + dt_actual, requested + dt_actual)
+            return
         window.append((float(dt_actual), float(dt_attempted)))
         del window[:-_STEP_PROGRESS_WINDOW]
 
