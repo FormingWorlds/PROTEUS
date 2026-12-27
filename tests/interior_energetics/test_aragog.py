@@ -5919,8 +5919,13 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('level', 'write_data', 'flag', 'written'),
-    [(0.75, False, 1100.0, 1), (np.nan, False, 0.0, 0), (np.nan, True, 0.0, 1)],
-    ids=['at-a-level', 'early-end-elsewhere', 'regular-write'],
+    [
+        (0.75, False, 1100.0, 1),
+        (np.nan, False, 0.0, 0),
+        (np.nan, True, 0.0, 1),
+        (None, False, 0.0, 0),
+    ],
+    ids=['at-a-level', 'early-end-elsewhere', 'regular-write', 'aragog-without-the-field'],
 )
 def test_a_call_at_a_melt_level_writes_its_snapshot(tmp_path, level, write_data, flag, written):
     """A call over 100 yr that ends after 20 yr at a level keeps the end at 1100 yr and writes.
@@ -5938,6 +5943,8 @@ def test_a_call_at_a_melt_level_writes_its_snapshot(tmp_path, level, write_data,
     runner._config.interior_energetics.melt_viscosity = 'constant'
     out = _solver_output(20.0)
     out.cmb_melt_level = level
+    if level is None:
+        del out.cmb_melt_level
     runner._solve_with_retry = lambda hf_row, interior_o, S0: out
     runner._store_profiles = MagicMock()
     runner._write_output_ncdf = MagicMock()
