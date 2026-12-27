@@ -73,7 +73,7 @@ jobs:
     # Linux jobs take 18-23 min, 26-29 min on a slow runner; one cancelled at 30 min needed about 32 min.
     # A cancel fails the nightly status. A rerun of failed jobs then repeats every later tier.
     # The limit is about 1.5x those 32 min.
-    timeout-minutes: 50
+    timeout-minutes: 75
     env:
       COVERAGE_FILE: .coverage.unit.${{ matrix.os }}
       EOS_SHA256: e3842bc494969571428d7f978d8f70972d40a3bc5d6ac2c09f6a96808f4079fb

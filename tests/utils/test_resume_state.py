@@ -41,7 +41,7 @@ SETTLED = {
         _frozen_core_rho_cen _jax_bc _jax_eos _jax_params _last_T_core _last_T_core_status
         _last_T_shell _last_dSdr_cmb _last_dSdr_cmb_status _last_entropy
         _spider_cumulative_time _spider_eos_dir _stale_struct_steps _tau_drain_cap_valid
-        _tau_drain_invalid_warned dt dt_hysteresis_next
+        _tau_drain_invalid_warned cmb_levels_off dt dt_hysteresis_next
         dt_hysteresis_remaining escape_dt_limit ic lid_cap_resolve_wall lid_cap_resolves
         lookup_cp_melt lookup_cp_solid lookup_rho_melt nlev_b nlev_s
         remelt_pending_reset structure_core_table t_next_impact temp_profile

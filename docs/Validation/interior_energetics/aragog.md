@@ -273,10 +273,11 @@ With steps of 600 yr and no levels, a run shows only the mean over the time befo
 ![Melt fraction of the lowest mantle cell and heat flux out of the core against time, for short steps, long steps and long steps with levels](../../assets/validation/interior_energetics_core_transition_dark.svg#only-dark)
 
 **How to read the plot.** The upper panel shows the melt fraction of the lowest cell against time in years, and the lower panel the heat flux out of the core.
-The solid line is the run with short steps.
-The circles are the rows of the run with levels, and a pass has them on the line.
+The circles are the rows of the run with levels, and each flux is the mean since the row before.
+The solid line is the run with short steps; in the lower panel it shows the mean flux of this run over the same times, so it has 1 stair for each circle.
+A pass has the circles on the line in the upper panel, and at the right end of their stairs in the lower panel.
 The squares are the run with the same long steps and no levels.
-Each flux is the mean since the row before, so a circle or a square after the fall can lie above the line.
+The first square after the fall can lie above the line, because its mean also holds the time before the fall.
 
 **Known limit.** With a surface flux that follows the surface temperature, the levels do not remove the error of a long step.
 The step before the first level keeps the surface flux of its start.
@@ -284,7 +285,7 @@ In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-m
 
 ??? info "Test details"
     - Reference: the same run with 0 levels and steps of 12 yr, a comparison of the code with itself.
-    - Tolerance: 1 % in the time of each level (observed: $2 \times 10^{-5}$) and 2 % in the mean heat flux between 2 levels (observed: 1.8 % between the first 2 levels, where the flux falls within 3 steps of the reference, and 0.02 % after them). Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
+    - Tolerance: 1 % in the time of each level (observed: $2.4 \times 10^{-5}$) and 2 % in the mean heat flux between 2 levels (observed: 0.6 % between the first 2 levels, where the flux falls within 3 steps of the reference, and 0.04 % after them). Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
     - Test id: `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps`, and `tests/integration/test_slow_core_transition.py::test_the_levels_add_rows_and_move_no_ordinary_step` for the ordinary rows
     - Command: `pytest tests/integration/test_slow_core_transition.py -m slow --validation-plots`
 

@@ -120,7 +120,8 @@ def test_every_place_of_a_run_has_the_equilibrium_curve(folders, tmp_path, valid
     def figure():
         import matplotlib.pyplot as plt
 
-        size = 200  # pressures of a bin; the plot shows the largest error of each
+        # Pressures of a bin; the plot shows the largest error of each, and round-off as 0.001 K.
+        size = 200
         fig, ax = plt.subplots(figsize=(6.5, 4.6), layout='constrained')
         for label, error in (
             ('liquidus of the tables', melt),
@@ -129,7 +130,7 @@ def test_every_place_of_a_run_has_the_equilibrium_curve(folders, tmp_path, valid
         ):
             ax.plot(
                 P[size // 2 :: size] / 1e9,
-                np.abs(error).reshape(-1, size).max(axis=1),
+                np.abs(error).reshape(-1, size).max(axis=1).clip(1e-3),
                 label=label,
             )
         ax.axhline(

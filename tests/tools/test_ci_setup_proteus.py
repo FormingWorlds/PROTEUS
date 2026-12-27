@@ -265,7 +265,11 @@ def test_paired_branch_step_installs_modules_whose_script_follows_the_branch():
     assert [name for name, _, _ in specs] == ['aragog', 'Zalmoxis', 'MORS', 'ZEPHYRUS']
     for name, url, command in specs:
         assert url == f'https://github.com/FormingWorlds/{name}.git'
-        script = (ROOT / command.split()[0]).read_text()
+        path, *arguments = command.split()
+        script = (ROOT / path).read_text()
+        known = re.findall(r'^modules="(.*)"$', script, re.M)
+        assert arguments == ([name] if known else []), name
+        assert not known or name in known[0].split(), name
         assert 'get_pairs_branch=true' in script and 'checkout_paired_or_floor' in script, name
     assert 'bash $script --force' in run
 

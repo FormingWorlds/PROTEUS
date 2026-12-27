@@ -138,6 +138,9 @@ def test_the_step_after_a_level_row_ends_the_cut_step(method):
     row = hf_all.iloc[-1].to_dict()
     assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(37.0, rel=1e-9)
     assert ordinary >= config.params.dt.minimum > 37.0
+    # A rest of 0.2 yr gives the shortest rest, 1 yr.
+    short = hf_all.assign(cmb_cut_step_end=[0.0] * (len(hf_all) - 1) + [time + 0.2])
+    assert next_step(config, {}, row, short, 1.0) == pytest.approx(1.0, rel=1e-12)
     # The limits that follow the control still hold for the rest.
     config.params.dt.maximum, config.params.dt.maximum_rel = 20.0, 0.0
     assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(20.0, rel=1e-12)

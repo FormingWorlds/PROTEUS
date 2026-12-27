@@ -176,10 +176,10 @@ fig.savefig(os.path.join(out, 'core_transition.png'))
 
 The block draws the plot into `output/tutorial_core_transition/core_transition.png`; the page does not show it.
 The left panel shows the melt fraction of the lowest cell against time, and the right panel the heat flux out of the core while this melt fraction falls.
-With levels the heat flux falls from $2.9 \times 10^5$ to $3.9 \times 10^4\ \mathrm{W\,m^{-2}}$ while the lowest cell goes from its liquidus to a melt fraction of 0.97.
+With levels the heat flux falls from $3.1 \times 10^5$ to $4.5 \times 10^4\ \mathrm{W\,m^{-2}}$ while the lowest cell goes from its liquidus to a melt fraction of 0.97.
 The run with short steps has the same fall at the same place.
 In this run the core cools together with the lowest cell (`core_bc = "energy_balance"`), and the latent heat of the freezing rock slows this cooling as soon as the cell starts to freeze.
-The run without levels shows this fall only near a melt fraction of 0.7.
+The run without levels shows this fall only between the melt fractions 0.70 and 0.60.
 
 ## Step 5: find the time of a melt fraction
 
@@ -213,7 +213,7 @@ melt fraction 0.7: levels 2363 yr, none 1233 yr, short 2477 yr
 
 With levels the times are 5 to 7 % earlier than with short steps, and without levels 48 to 51 % earlier.
 The atmosphere is solved again at each level, so the heat loss at the surface follows the cooling more closely than in the run without levels.
-The part of the error that stays comes mainly from the step before the first level: it keeps the surface flux of 202 yr until the lowest cell reaches its liquidus at 565 yr.
+The part of the error that stays comes mainly from the step before the first level: it keeps the surface flux of 202 yr until the lowest cell reaches its liquidus at 564.5 yr.
 
 **Known limit.** The levels add rows, but they do not replace time steps that are short enough for the cooling of the surface.
 The default step control (`params.dt.method = "adaptive"`) shortens the step when the surface flux changes fast.

@@ -226,19 +226,24 @@ def test_the_levels_against_a_run_with_short_steps(
         """Melt fraction of the lowest cell and heat flux out of the core of the 3 runs."""
         import matplotlib.pyplot as plt
 
+        short, coarse, levels = (
+            run[run['Time'] >= T_FIRST] for run in (short_steps, without_levels, rows)
+        )
+        # the flux of the short steps, as its mean over the time before each row with levels
+        ends = np.append(short['Time'].iloc[0], levels['Time'])
+        mean = _mean_core_flux(short, ends)
+        reference = pd.DataFrame({'Time': ends, 'F_cmb': np.append(mean[0], mean)})
         runs = (
-            (short_steps[::3], '-', f'{STEP / 50:.0f} yr steps'),  # 1 row of 3: file size
-            (without_levels, 's--', f'{STEP:.0f} yr steps, no levels'),
-            (rows, 'o', f'{STEP:.0f} yr steps, {LEVELS} levels'),
+            (short[::3], reference, '-', f'{STEP / 50:.0f} yr steps'),  # 1 row of 3: file size
+            (coarse, coarse, 's--', f'{STEP:.0f} yr steps, no levels'),
+            (levels, levels, 'o', f'{STEP:.0f} yr steps, {LEVELS} levels'),
         )
         fig, axes = plt.subplots(2, 1, figsize=(6.4, 6.4), sharex=True)
-        for run, style, label in runs:
-            late = run[run['Time'] >= T_FIRST]
-            time = np.round(late['Time'], 1)
-            # every level lies on this grid, so that round-off of the solver moves no point
-            melt = np.round(late['phi_cmb'] * 10 * LEVELS) / (10 * LEVELS)
-            axes[0].plot(time, melt, style, ms=4, label=label)
-            axes[1].plot(time, np.round(late['F_cmb'] / 1e4, 2), style, ms=4)
+        for melt, flux, style, label in runs:
+            axes[0].plot(melt['Time'], melt['phi_cmb'], style, ms=4, label=label)
+            # steps of 500 W/m2: single values differ by up to 0.2 % between 2 machines
+            axes[1].plot(flux['Time'], np.round(flux['F_cmb'] / 500) / 20, style, ms=4)
+        axes[1].lines[0].set_drawstyle('steps-pre')
         axes[0].set_ylabel('Melt fraction,\nlowest cell')
         axes[1].set(xlabel='Time (yr)', ylabel='Core heat flux\n($10^4$ W m$^{-2}$)')
         legend = axes[0].legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=1)

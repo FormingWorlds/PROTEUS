@@ -9,9 +9,11 @@ separation flux compared.
 Invariants asserted:
 
 - The profile has basic nodes in the Blake-Kozeny-Carman, Rumpf-Gupte and Stokes regimes.
-- jgrav_b('solid') / jgrav_b('mixture') equals aragog's mobility ratio
-  F_solid / F_mixture at every node with a flux: 1 / (1 - phi) on the matrix regimes
-  (McKenzie 1984, Eq. 3.7, against Abe 1995, Eq. 40), towards 1 on the Stokes regime.
+- The separation velocity of the 2 built solvers, 'solid' over 'mixture', equals aragog's
+  mobility ratio F_solid / F_mixture at every node with a flux: 1 / (1 - phi) on the matrix
+  regimes (McKenzie 1984, Eq. 3.7, against Abe 1995, Eq. 40), towards 1 on the Stokes regime.
+- The heat flux jgrav_b follows this ratio within 10 %. It takes the melt fraction of a
+  neighbouring cell or of the largest flux between them, which the node does not hold.
 - Without aragog's ratio: 1 / (1 - phi) on the Blake-Kozeny-Carman nodes and on the
   Rumpf-Gupte nodes with 0.3 < phi < 0.5, and 1 within 1e-2 on the Stokes nodes above 0.91.
 - The JAX separation velocity from the parameters PROTEUS builds for the factory gives
@@ -41,6 +43,7 @@ def _short_run(tmp_path):
     cfg = runner.config
     cfg.params.out.path = str(tmp_path / 'run')
     cfg.interior_energetics.module = 'aragog'
+    cfg.interior_energetics.aragog.cmb_transition_levels = 0  # more rows move P_surf
     cfg.interior_struct.melting_dir = 'Monteux-600'
     cfg.params.dt.initial, cfg.params.dt.minimum, cfg.params.dt.maximum = 450.0, 45.0, 4500.0
     cfg.params.stop.time.minimum, cfg.params.stop.time.maximum = 1.0e2, 1.0e3
@@ -81,10 +84,10 @@ def _mush_state(runner, mode):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_plot):
-    """The aragog solver built by PROTEUS in 'solid' and in 'mixture' carries a gravitational
-    separation flux whose ratio is aragog's mobility ratio at each node (McKenzie 1984, Eq. 3.7;
-    Abe 1995, Eq. 40): 1 / (1 - phi) on the matrix regimes. A field the runner drops or swaps
-    gives the ratio 1 or its inverse, which fails by up to the factor 2.8 of this profile."""
+    """The aragog solver built by PROTEUS in 'solid' and in 'mixture' separates melt with a
+    velocity whose ratio is aragog's mobility ratio at each node (McKenzie 1984, Eq. 3.7;
+    Abe 1995, Eq. 40): 1 / (1 - phi) on the matrix regimes; the flux follows it. A field the
+    runner drops or swaps gives the ratio 1 or its inverse, wrong by up to the factor 2.8."""
     from aragog.eos.entropy_phase import mobility_function
 
     runner = _short_run(tmp_path)
@@ -103,20 +106,22 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
 
     a = cfg.interior_energetics.grain_size
     want = mobility_function(por, a, 'solid') / mobility_function(por, a, 'mixture')
-    ratio = sol.jgrav_b[flux] / mix.jgrav_b[flux]
-    np.testing.assert_allclose(ratio, want[flux], rtol=1e-9)
+    ratio = np.ones_like(por)
+    ratio[flux] = (
+        solver_sol.state.phase_basic.relative_velocity()[flux]
+        / solver.state.phase_basic.relative_velocity()[flux]
+    )
+    np.testing.assert_allclose(ratio[flux], want[flux], rtol=1e-9)
     rg = flux & (por > 0.3) & (por < 0.5)  # the Stokes term moves the ratio by < 1.4e-4 here
-    np.testing.assert_allclose(
-        sol.jgrav_b[rg] / mix.jgrav_b[rg], 1.0 / (1.0 - por[rg]), rtol=1e-3
-    )
+    np.testing.assert_allclose(ratio[rg], 1.0 / (1.0 - por[rg]), rtol=1e-3)
     bkc = flux & (por > 0.0) & (por < _ZETA_1)  # aragog's law gives 1 / (1 - phi) to 1e-7
-    np.testing.assert_allclose(
-        sol.jgrav_b[bkc] / mix.jgrav_b[bkc], 1.0 / (1.0 - por[bkc]), rtol=1e-6
-    )
+    np.testing.assert_allclose(ratio[bkc], 1.0 / (1.0 - por[bkc]), rtol=1e-6)
     stokes = flux & (por > 0.91)  # aragog's law gives 1 to 1e-2 above phi 0.9015
     assert np.count_nonzero(stokes) >= 2, 'no Stokes node above phi 0.91'
-    np.testing.assert_allclose(sol.jgrav_b[stokes] / mix.jgrav_b[stokes], 1.0, rtol=1e-2)
-    assert ratio.max() > 1.5  # an ignored field gives 1 on every node
+    np.testing.assert_allclose(ratio[stokes], 1.0, rtol=1e-2)
+    of_flux = sol.jgrav_b[flux] / mix.jgrav_b[flux]
+    np.testing.assert_allclose(of_flux, want[flux], rtol=0.1)
+    assert min(ratio.max(), of_flux.max()) > 1.5  # an ignored field gives 1 on every node
 
     # The front drainage moves melt with the built solver's own mobility law: its real
     # evaluator on the run's tables, at the evaluator's own porosity, in each mode, compared
@@ -182,4 +187,4 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
 
     inner = flux & (por > 0.01) & (por < 0.99)
     ratio_jax = velocity('solid')[inner] / velocity('mixture')[inner]
-    np.testing.assert_allclose(ratio_jax, sol.jgrav_b[inner] / mix.jgrav_b[inner], rtol=1e-9)
+    np.testing.assert_allclose(ratio_jax, ratio[inner], rtol=1e-9)
