@@ -5879,10 +5879,11 @@ def test_the_runner_sets_the_melt_levels_of_each_call(n_level_rows, expected):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('level', 'booked'), [(0.5, (8.0, 8.0)), (np.nan, (8.0, 100.0))], ids=['level', 'elsewhere']
+    ('level', 'booked'), [(0.5, []), (np.nan, [(8.0, 100.0)])], ids=['level', 'elsewhere']
 )
 def test_a_call_that_ended_at_a_melt_level_is_no_stall(level, booked):
-    """The stall guard books a call of 8 of 100 yr as complete only when a level ended it."""
+    """A call of 8 of 100 yr goes into the window of the stall guard, unless a level ended it: the
+    levels cut 1 step into many calls, which would fill the window of 20 steps."""
     state = SimpleNamespace(status=0, T_core=4000.0, dt_actual=8.0, cmb_melt_level=level)
     runner, interior_o, attempts = _retry_ladder_runner(
         status=0, dt_actual=8.0, first_state=state
@@ -5890,7 +5891,7 @@ def test_a_call_that_ended_at_a_melt_level_is_no_stall(level, booked):
     out = runner._solve_with_retry({'Time': 2.15e5, 'T_cmb': 4000.0}, interior_o)
     assert len(attempts) == 1
     assert out.dt_actual == pytest.approx(8.0)
-    assert interior_o.aragog_step_progress == [booked]
+    assert interior_o.aragog_step_progress == booked
 
 
 @pytest.mark.unit
