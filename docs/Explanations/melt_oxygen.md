@@ -53,7 +53,7 @@ The output file has the 2 masses and their parts:
 
 - **The start** sets it. A chemistry solve of the molten mantle at the start offset gives $M_\mathrm{O}$ (`O_kg_seed`) and $M_\mathrm{O}^\mathrm{sil}$ (`O_kg_seed_from_silicate`). Their difference is the budget of the run ([Start at a buffer offset](fo2_start.md)).
 - **Escape** takes oxygen out of the gas and lowers $B$ by the same mass. The silicate then gives up more or less oxygen, because the next solve moves sulfur and nitrogen between gas and melt.
-- **A giant impact** strips oxygen with the gas and delivers oxygen. An impactor with the composition of the planet (`accretion.impactor_volatiles = "match_planet"`) adds its own budget: its oxygen less the part that came from its own silicate.
+- **A giant impact** strips oxygen with the gas and delivers oxygen. An impactor with the composition of the planet (`accretion.impactor_volatiles = "match_planet"`) adds its own budget: its oxygen less the part that came from its own silicate. Where that budget is below 0, the impact must leave melt that takes up the sulfur and the nitrogen. A mantle that stays solid cannot, so the run stops.
 - **Cooling, freezing and melting** change $M_\mathrm{O}$ and $M_\mathrm{O}^\mathrm{sil}$ by the same mass, so $B$ stays.
 
 You can also give the budget yourself with `planet.elements.O_mode`. It is then $B$, and not the oxygen of the volatiles.

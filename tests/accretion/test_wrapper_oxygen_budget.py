@@ -68,6 +68,32 @@ def test_a_planet_like_impactor_brings_its_own_oxygen_budget(monkeypatch, O_kg, 
     assert handler.hf_row['O_kg_total'] >= handler.hf_row['O_kg_atm'] >= 0.0
 
 
+@pytest.mark.parametrize(
+    'O_kg, stops', [(3.0e21, False), (1.2e21, True)], ids=['above', 'below']
+)
+def test_an_impactor_with_a_budget_below_0_needs_melt(monkeypatch, O_kg, stops):
+    """A mantle that stays solid takes up none of the S that arrives. The row check then stops
+    the run where the silicate of the impactor gave more O than its volatiles hold."""
+    from proteus.outgas.melt_oxygen import assert_silicate_oxygen, oxygen_per_kg
+
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(O_kg, O_kg_from_silicate_trapped=GIVEN)
+    handler.config.outgas.calliope = SimpleNamespace(melt_oxygen='sulfide')
+    per_s, _ = oxygen_per_kg(handler.config)
+    handler.hf_row['S2_kg_trapped'] = GIVEN / per_s
+    assert_silicate_oxygen(handler.config, handler.hf_row)
+    apply_impact(
+        handler, _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=1.1 * M_PLANET)
+    )
+    owed = handler.hf_row['O_kg_from_silicate'] - GIVEN
+    assert owed == pytest.approx(0.1 * max(GIVEN - O_kg, 0.0), rel=1e-6)
+    if stops:
+        with pytest.raises(RuntimeError, match='moved S or N without its O'):
+            assert_silicate_oxygen(handler.config, handler.hf_row)
+    else:
+        assert_silicate_oxygen(handler.config, handler.hf_row)
+
+
 @pytest.mark.parametrize('source', ['from_O_budget', 'user_constant'])
 @pytest.mark.parametrize('O_kg', [3.0e21, 1.2e21])
 def test_the_impact_mass_closes_with_the_oxygen_of_the_silicate(monkeypatch, O_kg, source):
