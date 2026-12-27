@@ -2957,9 +2957,8 @@ class AragogRunner:
                                 float(out.dt_actual),
                                 attempted_dt,
                             )
-                        # Score progress against dt_requested rather than the halved
-                        # retry interval to prevent false progress during stalls. A call
-                        # that ended at a melt level did all it was asked to do.
+                        # Score progress against dt_requested, not the halved retry interval,
+                        # to see a stall. A call that ended at a melt level is complete.
                         dt_actual = float(out.dt_actual)
                         asked = dt_actual if np.isfinite(_melt_level(out)) else dt_requested
                         self._track_step_progress(interior_o, dt_actual, asked, hf_row)
