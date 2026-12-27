@@ -8,15 +8,15 @@ Validation means that a test runs the code on a case where another source gives 
 
 The sources here are a balance that can be solved by hand, a separate count of the atoms and a separate search for the oxygen fugacity. The count takes the masses of the species, the pressures, the temperature and the IW offset of an output row. It has its own atomic weights, and it reads none of the oxygen columns of the code.
 
-The 2 numbers that the model rests on, 1 O per S and 1.5 O per N, are checked against laboratory data in CALLIOPE ([1 oxygen per sulfur](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#1-oxygen-per-sulfur), [1.5 oxygen per nitrogen](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#15-oxygen-per-nitrogen)).
+CALLIOPE checks [1 O per sulfide S](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#1-oxygen-per-sulfur) and [1.5 O per nitride N](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#15-oxygen-per-nitrogen) against laboratory measurements. The nitrogen test allows 3 standard deviations for KH/C4 and 2 for each other melt and for the weighted mean of all 5.
 
 **Terms used on this page.**
 
 - **Sulfide** is sulfur in the melt as the ion S$^{2-}$, **nitride** is nitrogen as N$^{3-}$.
-- **Oxygen from the silicate**: the oxygen that sulfide and nitride have set free, `O_kg_from_silicate` \[kg\].
-- **Oxygen budget**: the oxygen of the volatiles less the oxygen from the silicate. A closed planet conserves it.
-- **IW offset**: the oxygen fugacity (fO$_2$) in log$_{10}$ units (dex) from the iron-wüstite buffer. IW$-$3 is 3 units below it.
-- **ppmw**: parts per million by weight, here of the mantle.
+- **Oxygen from the silicate** is the oxygen that sulfide and nitride have set free, `O_kg_from_silicate` \[kg\].
+- The **oxygen budget** is the oxygen of the volatiles less the oxygen from the silicate. A closed planet conserves it.
+- The **IW offset** is the oxygen fugacity (fO$_2$) in log$_{10}$ units (dex) from the iron-wüstite buffer. IW$-$3 is 3 units below it.
+- **ppmw** means parts per million by weight, here of the mantle.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|

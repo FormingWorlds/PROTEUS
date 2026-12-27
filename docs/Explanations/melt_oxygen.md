@@ -22,7 +22,7 @@ The first is Eq. 1 of O'Neill & Mavrogenes (2002)[^cite-oneillmavrogenes2002]. T
 
 The melt stays neutral, so the charge gives the numbers: **1 O per S and 1.5 O per N**. By mass, 1 kg of dissolved sulfur sets 0.499 kg of oxygen free, and 1 kg of nitride nitrogen sets 1.713 kg free.
 
-Laboratory runs confirm both numbers. The fO$_2$ dependence of the dissolved amount gives 0.96 $\pm$ 0.03 O per S for the glasses of O'Neill & Mavrogenes (2002). It gives 1.42 $\pm$ 0.06 O per N for those of Libourel et al. (2003) and Boulliung et al. (2020)[^cite-boulliung2020]. The CALLIOPE page [Oxygen from dissolved sulfur and nitrogen](https://proteus-framework.org/CALLIOPE/Explanations/melt_oxygen.html) shows these data and the fits.
+How closely do laboratory measurements agree with these counts? For sulfur, the glasses of O'Neill & Mavrogenes (2002) give 0.96 $\pm$ 0.03 O per S. Libourel et al. (2003) and Boulliung et al. (2020)[^cite-boulliung2020] measured nitrogen solubility in 5 melts. The silica-rich melt KH/C4 gives the lowest estimate of the number of O atoms per nitride N. [CALLIOPE compares both counts with the measurements](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html).
 
 Nitrogen also dissolves as whole N$_2$ molecules, which set no oxygen free. The solubility law of Dasgupta et al. (2022)[^cite-dasgupta2022] in CALLIOPE has 1 term for each form, and only the nitride term counts here.
 
