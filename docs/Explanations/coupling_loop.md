@@ -353,6 +353,7 @@ So an ordinary step can start with a molten and end with a solid lowest cell.
 
 **How it works.** The melt fraction of the lowest cell falls from 1 at its liquidus to 0 at its solidus.
 `cmb_transition_levels` is the number $n$ of equal parts of this range. The $n + 1$ ends of these parts are the levels.
+The first level is the liquidus itself, so a row gives the time at which the cell starts to freeze.
 The interior step ends when the lowest cell reaches the next level below its start ([how Aragog finds this time](https://proteus-framework.org/aragog/Explanations/phi_step_cap_rationale.html#melt-levels-of-the-lowest-cell)).
 The run then solves the other modules, writes the row and writes the snapshot files of the interior and the atmosphere, also when `params.out.write_mod` skips other rows.
 The next step goes on to the time at which the cut step was to end.
