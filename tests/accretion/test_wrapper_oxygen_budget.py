@@ -186,6 +186,25 @@ def test_the_configured_oxygen_of_an_impactor_is_its_budget(monkeypatch):
 
 
 @pytest.mark.physics_invariant
+def test_a_late_impactor_brings_the_oxygen_budget_of_the_formation_row(monkeypatch):
+    """An impactor with 1/10 of the mass at formation brings 1/10 of the budget at formation,
+    also where the planet has since grown and its silicate has 3/4 of its O back."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(3.0e21)
+    first = dict(handler.hf_row)
+    late = first | {'Time': 20.0, 'M_planet': 8.0e24, 'O_kg_total': 1.5e21, 'O_kg_atm': 4.0e20}
+    late |= {'O_kg_from_silicate': 0.25 * GIVEN, 'S_kg_atm': 1.0e19 + 0.75 * S_MELT}
+    handler.hf_all = _history([first, late])
+    handler.hf_row.update(late)
+    event = _impact_event(M_target_before=8.0e24, M_impactor=6.0e23, M_merged_after=8.6e24)
+    apply_impact(handler, event)
+    # 1.5e20 kg with the mass, 2.5e20 kg with the silicate O of the planet at the impact
+    brought = oxygen_budget(handler.hf_row) - oxygen_budget(late)
+    assert brought == pytest.approx(0.1 * (3.0e21 - GIVEN), rel=1e-9)
+    assert handler.hf_row['S_kg_total'] == pytest.approx(1.1 * first['S_kg_total'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
 def test_an_impactor_with_nitride_loses_the_oxygen_of_its_own_gas(monkeypatch):
     """With all N in the mantle, 2/3 of it as nitride in the melt and in the solid, the impactor
     has the same shares, so the gas that both bodies lose has the same O per kg of planet."""

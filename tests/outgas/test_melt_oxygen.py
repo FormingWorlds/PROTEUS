@@ -396,13 +396,13 @@ RECORD = 'config_version = "3.4"\n[outgas]\nmodule = "calliope"\n[outgas.calliop
 
 
 def _stored_run(folder, law, record, dry=False):
-    """Folder of a run with the setting ``law``: its record and its rows, the first without S and N."""
+    """Folder of a run with the setting ``law``: its record and its rows, first and last without S and N."""
     import pandas as pd
 
     per_s = 0.0 if law == 'none' else O_PER_S
     per_n = O_PER_N if law == 'sulfide_nitride' else 0.0
     rows = []
-    for time, held in enumerate((0.0,) if dry else (0.0, 1.0, 0.4)):
+    for time, held in enumerate((0.0,) if dry else (0.0, 1.0, 0.4, 0.0)):
         row = {'S2_kg_liquid': S_MELT * held, 'N2_kg_liquid': 1.2 * N_MELT * held}
         row |= {'N_kg_nitride': N_MELT * held, 'Time': float(time)}
         rows.append(row | {'O_kg_from_silicate': held * (per_s * S_MELT + per_n * N_MELT)})
@@ -461,10 +461,11 @@ def test_a_damaged_record_leaves_the_choice_to_the_rows(tmp_path, record, law):
 
 
 def test_a_resume_names_each_setting_that_fits_the_rows(tmp_path):
-    """Rows with S and no nitride in the melt fit both settings with the O of the sulfide."""
+    """Rows with S and no nitride in the melt fit both settings with the O of the sulfide, here
+    to half of the tolerance."""
     import pandas as pd
 
-    row = {'S2_kg_liquid': S_MELT, 'O_kg_from_silicate': O_PER_S * S_MELT}
+    row = {'S2_kg_liquid': S_MELT, 'O_kg_from_silicate': O_PER_S * S_MELT * (1 + 5e-10)}
     path = tmp_path / 'runtime_helpfile.csv'
     pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
     for requested in ('sulfide', 'sulfide_nitride'):
@@ -489,14 +490,15 @@ def test_rows_without_the_oxygen_column_continue_with_none(tmp_path, record):
 
 
 def test_a_damaged_record_and_rows_of_no_setting_stop_the_resume(tmp_path):
-    """Rows without S and N in the mantle fit each setting. Rows that fit none have no advice."""
+    """Rows without S and N in the mantle fit each setting. Rows that fit none have no advice,
+    also where the O is off by 1.5 times the tolerance."""
     import pandas as pd
 
     _stored_run(tmp_path, 'none', None, dry=True)
     for requested in ('none', 'sulfide', 'sulfide_nitride'):
         fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
     path = tmp_path / 'runtime_helpfile.csv'
-    for bad in (1.0e21, float('nan')):
+    for bad in (1.0e21, float('nan'), O_PER_S * S_MELT * (1 + 1.5e-9)):
         row = {'S2_kg_liquid': S_MELT, 'O_kg_from_silicate': bad}
         pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
         for requested in ('none', 'sulfide_nitride'):
