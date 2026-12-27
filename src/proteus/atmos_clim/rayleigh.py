@@ -40,7 +40,14 @@ def planck_weights(wl, t_star: float):
     -------
     numpy.ndarray
         Weights [1], from `MIN_WEIGHT` to 1
+
+    Raises
+    ------
+    ValueError
+        The temperature is not above 0 or not finite.
     """
+    if not 0 < t_star < np.inf:
+        raise ValueError(f'The star needs a finite temperature above 0 K, not {t_star}')
     wl = np.asarray(wl, dtype=float)
     x = const_h * const_c / (wl * const_k * t_star)
     log_b = -5 * np.log(wl) - x - np.log(-np.expm1(-x))
@@ -57,14 +64,16 @@ def rayleigh_coefficients(spectral_file: str, wl_min: float, wl_max: float, t_st
     spectral_file : str
         Spectral file with the gases (block 0) and the band limits (block 1)
     wl_min, wl_max : float
-        Range that the weights cover [m]; a band outside it gets 0
+        Range that the weights cover [m]. The coefficients of bands that reach outside it are
+        not valid: `prep_spec` takes no light below the range and the light of the Sun above it.
     t_star : float
         Temperature of the Planck function [K]
 
     Returns
     -------
     coeff : numpy.ndarray
-        Mass scattering coefficients [m2 kg-1], shape (bands, gases)
+        Mass scattering coefficients [m2 kg-1], shape (bands, gases); 0 for a gas without
+        scattering data in SOCRATES
     gases : numpy.ndarray
         Position of each gas in the gas list of the file, from 1
 
@@ -72,6 +81,8 @@ def rayleigh_coefficients(spectral_file: str, wl_min: float, wl_max: float, t_st
     ------
     RuntimeError
         `prep_spec` wrote no coefficients.
+    ValueError
+        The temperature is not above 0 or not finite.
     """
     # Gases, bands, and gases and continua per band. Without blocks 4 and 18 prep_spec counts
     # with memory it never set; without the opacities it needs no `_k` file.
@@ -80,6 +91,7 @@ def rayleigh_coefficients(spectral_file: str, wl_min: float, wl_max: float, t_st
     )
     wl = np.geomspace(wl_min, wl_max, N_WEIGHTS)
     rows = ''.join(f'{w:.9e} {f:.9e}\n' for w, f in zip(wl, planck_weights(wl, t_star)))
+    # Menu: file, append to it, block 3, weights, custom gas mixture, all gases, write and exit
     answers = ['band.sf', 'a', '3', 'star.dat', 'c', 'a', '-1']
     if re.search(r'gaseous absorbers = +1\n', blocks[0]):
         answers.insert(-1, 'n')  # keep the table per gas also for a file with 1 gas
@@ -129,7 +141,7 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
     dark = np.flatnonzero(np.asarray(spectrum.Solar.solar_flux_band) == 0)
     if not dark.size:
         return
-    # The weights reach past the band limits, where prep_spec interpolates them.
+    # The weights must reach past the band limits, where prep_spec interpolates them.
     wl_min = 0.99 * np.asarray(spectrum.Basic.wavelength_short)[dark].min()
     wl_max = 1.01 * np.asarray(spectrum.Basic.wavelength_long)[dark].max()
     coeff, gases = rayleigh_coefficients(spectral_file, wl_min, wl_max, t_star)
