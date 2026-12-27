@@ -76,18 +76,6 @@ Once a structure solve has changed the mantle mass, the code drops the seed afte
 
 **Where this is checked.** [Validation: a started planet holds the oxygen of its start offset](../Validation/outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset).
 
-## The seed follows the mantle mass
-
-Why does the O budget change while PROTEUS builds the start structure? Because the mantle becomes lighter, and a lighter mantle needs less O.
-
-`planet.mass_tot` is the mass of the whole planet, with its atmosphere. The first chemistry solve finds a mantle with no atmosphere above it yet, so this mantle is too heavy. With the Zalmoxis structure, a start loop then repeats 2 steps: a chemistry solve, and a structure solve of the planet without the gas. With `interior_struct.zalmoxis.dry_mantle = true` (the default), the structure solve leaves out the dissolved volatiles too. The mantle becomes lighter, and with it each budget in ppmw (parts per million by weight) of the mantle.
-
-Once a structure solve has changed the mantle mass, the code drops the seed after each pass. The next chemistry solve makes it again: the next pass of the loop, or row 0 after the last pass. A mantle that keeps its mass through the whole loop keeps its seed. The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the rule for the dummy structure.
-
-**Size of the effect.** The more gas a planet has, the more O the seed of the first mantle holds in excess. Take a planet of 0.7 M$_\oplus$ with 4 % H by mass of the mantle and a start offset of IW+6. The seed of its first mantle holds 35 % more O than its final mantle needs. Near IW+6 almost all O is in H$_2$O, CO$_2$ and SO$_2$, so this excess goes into O$_2$: on the final mantle at $T_\mathrm{ref}$, the first seed gives IW+10.7, and not IW+6. A planet with 10 ppmw each of H, C, N and S has an excess of about 0.01 %.
-
-**Where this is checked.** [Validation: a started planet holds the oxygen of its start offset](../Validation/outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset).
-
 ## Where the start offset holds
 
 Which state does "start at IW+x" describe? By default the start state at $T_\mathrm{ref}$ = 2173 K, fully molten and without condensates. Sossi et al. (2020)[^cite-sossi2020], Fig. 3, fix fO$_2$ at IW+0.5 at 2173 K, the temperature of their 1 bar experiments on silicate liquid, and cool the resulting atmosphere as a closed system.
