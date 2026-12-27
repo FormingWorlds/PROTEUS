@@ -119,7 +119,7 @@ PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short). The solid table also gets [more entropy points](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis) below 300 K.
 The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set, and the dummy structure generates none.
 Aragog then reads the melting curves from the PALEOS EOS table and not from this folder, and the run prints a warning that you can ignore.
-Aragog runs on a uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`). The default mesh also finishes this case (Step 3), but the numbers on this page are from the uniform mesh.
+Aragog runs on a uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`). The 2 `computed` runs also finish on the default mesh (Step 3), but the numbers on this page are from the uniform mesh.
 The block writes 4 configuration files: `full`, `f03` (`computed` with $f = 0.3$), `f00` (`computed` with $f = 0$) and `dummy_f03` (the dummy interior with $f = 0.3$).
 The `full` run reads the $f = 0.3$ timeline but ignores its `f_melt` value.
 

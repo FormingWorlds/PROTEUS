@@ -101,7 +101,7 @@ belong to the experimental binodal-aware mode.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `lookup_nP` | int | `1350` | Number of pressure points in SPIDER P-S tables generated from PALEOS. Must be >= 100. |
-| `lookup_nS` | int | `280` | Number of entropy points in SPIDER P-S tables generated from PALEOS. In the solid table these points cover temperatures from 300 K up. The solid table has more points below them, at the same entropy step, down to the lowest temperature of the PALEOS solid table (100 K). Must be >= 50. |
+| `lookup_nS` | int | `280` | Number of entropy points in SPIDER P-S tables generated from PALEOS. In the solid table these points cover temperatures from 300 K up. The solid table has more points below them, at the same entropy step, down to the lowest temperature of the PALEOS solid table: 100 K in the PALEOS file, 300 K with a PALEOS-API mantle. Must be >= 50. |
 
 **Miscibility** (experimental, not production-ready)
 

@@ -139,7 +139,7 @@ H2O in the melt without the seal: 6.902e+18 kg
 mantle melt fraction without the seal: 0.041
 ```
 
-At 140 kyr the atmosphere with the seal holds 2.55 % more water than the atmosphere without it. To get this number, compute `end_on['H2O_kg_atm'] / end_off['H2O_kg_atm'] - 1`.
+At 140 kyr the atmosphere with the seal holds 2.55 % more water than the atmosphere without it. To get this number, compute `100 * (end_on['H2O_kg_atm'] / end_off['H2O_kg_atm'] - 1)`.
 The 2 runs also differ in their other gases; see [Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak).
 
 ### Plot the tutorial runs
