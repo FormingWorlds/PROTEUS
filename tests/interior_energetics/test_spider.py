@@ -1240,24 +1240,6 @@ def test_melting_interval_finds_an_interior_reversal(tmp_path, scale):
     assert not got[5:].any()
 
 
-@pytest.mark.physics_invariant
-def test_temperature_lookup_uses_the_first_pressure_interval_as_spider_does(tmp_path):
-    """SPIDER divides by the first interval, so a second one of 1.001 GPa scales T by 1.001."""
-    flat = dict(pressures=(0, 1, 2), S_solidus=(2000,) * 3, S_liquidus=(2500,) * 3)
-    flat.update(T_solidus=(3002,) * 3, T_liquidus=(3000,) * 3)
-    assert not _valid(tmp_path, [0.5, 1.5], **flat).any()
-    table = tmp_path / 'temperature_melt.dat'
-    head, rows = table.read_text().splitlines()[:5], np.loadtxt(table)
-    rows[rows[:, 0] == 2, 0] = 2.001
-    np.savetxt(table, rows, fmt='%.17g', header='\n'.join(head).replace('# ', ''))
-    from proteus.interior_energetics.spider import _melting_interval_is_valid
-
-    curves = [str(tmp_path / f'{name}_P-S.dat') for name in ('liquidus', 'solidus')]
-    got = _melting_interval_is_valid(np.array([0.5e9, 1.5e9]), *curves, str(tmp_path))
-    # 3000 K stays below 3002 K in the first interval and reads 3003 K in the second.
-    assert got.tolist() == [False, True]
-
-
 @pytest.mark.unit
 def test_try_spider_init_with_mesh(tmp_path):
     """_try_spider with IC_INTERIOR=1 and external mesh file.

@@ -231,12 +231,8 @@ def _melting_interval_is_valid(P, liquidus_ps, solidus_ps, eos_dir):
             *files, tuple(os.stat(f).st_mtime_ns for f in files)
         )
         S = np.interp(P, P_curve, S_curve)
-        # As in SPIDER, a lookup stops at the table edge, and the first pressure
-        # interval sets the width of all of them.
-        inside = tuple(np.clip(x, a[0], a[-1]) for x, a in zip((P, S), T.grid))
-        dP = np.diff(T.grid[0])
-        i = np.minimum(np.searchsorted(T.grid[0], inside[0], 'right'), dP.size) - 1
-        edges += [S, T(inside) * dP[i] / dP[0]]
+        # As in SPIDER, a lookup stops at the edge of the table.
+        edges += [S, T(tuple(np.clip(x, a[0], a[-1]) for x, a in zip((P, S), T.grid)))]
     Sl, Tl, Ss, Ts = edges
     with np.errstate(divide='ignore', invalid='ignore'):
         cp = (Sl - Ss) * (Ts + Tl) / 2 / (Tl - Ts)
