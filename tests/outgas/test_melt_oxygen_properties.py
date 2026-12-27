@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +21,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 from ._melt_oxygen_path import CASES, PLANETS, Planet  # noqa: E402
 from ._silicate_atoms import WEIGHT, nitride_kg, oxygen_of, silicate_oxygen  # noqa: E402
+from .test_melt_oxygen import RECORD, _config, _stored_run  # noqa: E402
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
@@ -132,3 +134,21 @@ def test_the_setting_takes_its_3_names_and_nothing_else(value):
         return
     with pytest.raises((ValueError, TypeError), match='melt_oxygen'):
         Calliope(melt_oxygen=value)
+
+
+@settings(max_examples=60, deadline=None)
+@given(cut=st.integers(0, 200), law=st.sampled_from(LAWS), requested=st.sampled_from(LAWS))
+@example(cut=0, law='sulfide_nitride', requested='none')
+@example(cut=len(RECORD), law='sulfide_nitride', requested='none')
+def test_a_record_cut_at_any_byte_never_changes_the_setting_of_a_run(cut, law, requested):
+    """A resume goes on with the setting of its rows alone, whatever is left of the record."""
+    from proteus.outgas.fo2_start import check_resume_melt_oxygen
+
+    record = f'{RECORD}melt_oxygen = "{law}"\nnguess = 7\n'[:cut]
+    with tempfile.TemporaryDirectory() as folder:
+        _stored_run(Path(folder), law, record)
+        if requested == law:
+            assert check_resume_melt_oxygen(_config(requested), folder) is None
+            return
+        with pytest.raises(ValueError, match=f'set melt_oxygen = "{law}"'):
+            check_resume_melt_oxygen(_config(requested), folder)

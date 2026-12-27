@@ -347,6 +347,25 @@ def test_a_desiccated_row_books_the_net_mass(trap_mode):
     assert row['O_kg_total'] == 0.0
 
 
+RECORD = 'config_version = "3.4"\n[outgas]\nmodule = "calliope"\n[outgas.calliope]\n'
+
+
+def _stored_run(folder, law, record, dry=False):
+    """Folder of a run with the setting ``law``: its settings record and 2 rows, molten and frozen."""
+    import pandas as pd
+
+    per_s = 0.0 if law == 'none' else O_PER_S
+    per_n = O_PER_N if law == 'sulfide_nitride' else 0.0
+    rows = []
+    for held in (0.0,) if dry else (1.0, 0.4):
+        row = {'S2_kg_liquid': S_MELT * held, 'N2_kg_liquid': 1.2 * N_MELT * held}
+        row |= {'N_kg_nitride': N_MELT * held, 'Time': 1.0 - held}
+        rows.append(row | {'O_kg_from_silicate': held * (per_s * S_MELT + per_n * N_MELT)})
+    pd.DataFrame(rows).to_csv(folder / 'runtime_helpfile.csv', sep='\t', index=False)
+    if record is not None:
+        (folder / 'init_coupler.toml').write_text(record)
+
+
 @pytest.mark.parametrize(
     ('stored', 'requested', 'refused'),
     [
@@ -363,18 +382,53 @@ def test_a_resume_keeps_the_setting_of_the_run(tmp_path, stored, requested, refu
     """The O columns of a run rest on 1 setting. A record without the key is a run without the
     terms. The error names the setting that continues the run."""
     line = '' if stored is None else f'melt_oxygen = {stored!r}\n'
-    text = f'config_version = "3.4"\n[outgas]\nmodule = "calliope"\n[outgas.calliope]\n{line}'
-    (tmp_path / 'init_coupler.toml').write_text(text)
+    law = stored if isinstance(stored, str) else 'none'
+    _stored_run(tmp_path, law, RECORD + line)
     config = _config(requested)
     if refused is None:
         fo2_start.check_resume_melt_oxygen(config, tmp_path)
-        assert (tmp_path / 'init_coupler.toml').read_text() == text
+        assert (tmp_path / 'init_coupler.toml').read_text() == RECORD + line
         return
     with pytest.raises(ValueError, match=f'melt_oxygen = "{refused}"'):
         fo2_start.check_resume_melt_oxygen(config, tmp_path)
     config.outgas.module = 'atmodeller'  # no terms there
     if refused == 'none':
         fo2_start.check_resume_melt_oxygen(config, tmp_path)
+
+
+@pytest.mark.parametrize('law', ['none', 'sulfide', 'sulfide_nitride'])
+@pytest.mark.parametrize(
+    'record',
+    [None, 'outgas = [', RECORD, RECORD + 'melt_oxygen = "sulf"\n', 'config_version = "3.4"\n'],
+    ids=['absent', 'unreadable', 'cut-before-the-key', 'cut-value', 'cut-before-the-table'],
+)
+def test_a_damaged_record_leaves_the_choice_to_the_rows(tmp_path, record, law):
+    """The rows of a run show its setting: the O from the silicate is that of their S and nitride.
+    The setting that fits them continues the run, and each other one is refused with its name."""
+    _stored_run(tmp_path, law, record)
+    for requested in ('none', 'sulfide', 'sulfide_nitride'):
+        if requested == law:
+            fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
+            continue
+        with pytest.raises(ValueError, match=f'melt_oxygen = "{law}"') as error:
+            fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
+        assert f'set melt_oxygen = "{requested}"' not in str(error.value)
+
+
+def test_a_damaged_record_and_rows_of_no_setting_stop_the_resume(tmp_path):
+    """Rows without S and N in the mantle fit each setting. Rows that fit none have no advice."""
+    import pandas as pd
+
+    _stored_run(tmp_path, 'none', None, dry=True)
+    for requested in ('none', 'sulfide', 'sulfide_nitride'):
+        fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
+    path = tmp_path / 'runtime_helpfile.csv'
+    for bad in (1.0e21, float('nan')):
+        row = {'S2_kg_liquid': S_MELT, 'O_kg_from_silicate': bad}
+        pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
+        for requested in ('none', 'sulfide_nitride'):
+            with pytest.raises(ValueError, match='Start a new run'):
+                fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
 
 
 def test_a_resume_outside_the_start_mode_drops_both_seed_masses():
