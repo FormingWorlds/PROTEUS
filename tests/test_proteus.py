@@ -2782,6 +2782,21 @@ def test_check_atmosphere_deadlock_resets_when_interior_state_moved(tmp_path):
     assert p.agni_deadlock_count != 1  # guard: reset happened
 
 
+@pytest.mark.parametrize(('t_end', 'count'), [(0.0, 2), (500.0, 0)], ids=['full', 'level'])
+def test_check_atmosphere_deadlock_sees_the_lowest_cell_freeze(tmp_path, t_end, count):
+    """A row at a melt level is a moving interior, also when a limit on warming holds T_magma and
+    Phi_global at the values of the row before; the same row without a level counts up."""
+    held = {'F_atm': 100.0, 'T_magma': 3000.0, 'Phi_global': 0.5}
+    p = _make_deadlock_proteus(
+        tmp_path,
+        hf_all=pd.DataFrame([held]),
+        hf_row={**held, 'cmb_transition_t_end': t_end},
+    )
+    p.agni_deadlock_count = 1
+    p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == count
+
+
 def test_check_atmosphere_deadlock_resets_on_a_carried_flux_with_a_moving_interior(tmp_path):
     """A column that cannot set the energy balance takes the F_atm of the last
     converged solve, so 2 rows hold the same F_atm. With the interior still
