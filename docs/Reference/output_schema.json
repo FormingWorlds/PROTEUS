@@ -1372,7 +1372,7 @@
     {
       "name": "lid_F_diff",
       "unit": "W m-2",
-      "description": "F_int of the step minus the F_atm it started from; 0 in grey_body mode",
+      "description": "F_int of the step minus the F_atm it started from; 0 in grey_body mode and with surface_flux_law = 'follow'",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [
@@ -1646,7 +1646,7 @@
     {
       "name": "F_int",
       "unit": "W m-2",
-      "description": "flux from top of interior",
+      "description": "flux from top of interior, the mean over the step with surface_flux_law = 'follow'",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -1723,6 +1723,41 @@
       "consumers_possible": []
     },
     {
+      "name": "F_atm_slope",
+      "unit": "W m-2 K-1",
+      "description": "change of F_atm per kelvin of T_magma, for surface_flux_law = 'follow'; 0 with the held flux",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "F_atm_T_magma",
+      "unit": "K",
+      "description": "T_magma of the atmosphere solve that gave F_atm and F_atm_slope; 0 with the held flux",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "F_net",
       "unit": "W m-2",
       "description": "flux difference F_int-F_atm",
@@ -1759,6 +1794,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "interior_energetics",
         "plot"
       ],
       "consumers_possible": []

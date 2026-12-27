@@ -107,6 +107,30 @@ def _long_hf(n_rows=12, dt_prev=1.0e3, phi=1.0, p_surf=1.0e5, f_atm=1.0e4):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    'F_last, slope, grows',
+    [
+        (145.0, 0.0, False),
+        (145.0, 200.0, True),
+        (145.0, 40.0, False),
+        (1390.0, 149.0, False),
+    ],
+)
+def test_the_step_of_a_flux_that_follows_the_surface_takes_changes_in_kelvin(
+    F_last, slope, grows
+):
+    """Near balance F_atm goes from 100 to 145 W/m2, 45 % more. Under 200 W/m2/K this is 0.2 K of
+    the surface, so the step grows; without the law, and under 40 W/m2/K, it shrinks. A jump of
+    1290 W/m2 is 8.7 K and shrinks it: a new structure after a long step starts short steps."""
+    config, rows = _build_config(), _long_hf(f_atm=100.0)
+    rows.loc[rows.index[-1], 'F_atm'] = F_last
+    rows['F_atm_slope'] = slope
+    dt = next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0)
+    assert dt == pytest.approx(1.0e3 * (1.6 if grows else 0.8), rel=1e-12)
+    rows.loc[rows.index[-1], 'F_atm'] = 100.0
+    assert next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0) > 1.5e3
+
+
 def test_next_step_uses_static_one_year_when_time_below_two_years():
     """Time < 2 yr triggers the static branch returning dt=1.0 yr (then
     multiplied by step_sf=1.0). Discrimination: dt=1.0 is decoupled from
@@ -316,6 +340,21 @@ def test_radiogenic_flux_changes_the_time_to_equilibrium():
     assert _estimate_radeq(rows, 0, 1) == pytest.approx(5.0)
     rows['F_radio'] = 0.2
     assert np.isinf(_estimate_radeq(rows, 0, 1))
+
+
+@pytest.mark.physics_invariant
+def test_a_flux_that_follows_the_surface_reaches_balance_with_its_step_means():
+    """Step means of 80 and 60 W/m2 over a source of 20 W/m2 belong to 50 and 200 yr, so the
+    balance comes at 500 yr, 200 yr after the last row. Means that fall faster put it before the
+    last row, and the estimate is then half the last step of 200 yr. F_atm stays at 300 W/m2 and
+    never gives a balance."""
+    rows = _long_hf(n_rows=3, f_atm=300.0)
+    rows['Time'], rows['F_int'], rows['F_tidal'] = [0.0, 100.0, 300.0], [0.0, 80.0, 60.0], 20.0
+    assert _estimate_radeq(rows, -2, -1) == np.inf
+    rows['F_atm_T_magma'] = 2000.0
+    assert _estimate_radeq(rows, -2, -1) == pytest.approx(200.0, rel=1e-12)
+    rows['F_int'] = [0.0, 400.0, 60.0]
+    assert _estimate_radeq(rows, -2, -1) == pytest.approx(100.0, rel=1e-12)
 
 
 def test_estimate_radeq_extrapolates_to_flux_zero():

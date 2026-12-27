@@ -2349,6 +2349,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch, tida
       solves read it twice.
     - The second read sees the replaced mesh object, not the one present when
       the factory was installed.
+    - Each call gets the law of the surface flux that the solver holds at that moment.
     """
     pytest.importorskip('jax')
     pytest.importorskip('aragog.jax.phase')
@@ -2377,7 +2378,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch, tida
     with (
         patch('aragog.jax.phase.MeshArrays') as mesh_arrays,
         patch('aragog.jax.phase.PhaseParams'),
-        patch('aragog.jax.solver.BoundaryParams'),
+        patch('aragog.jax.solver.BoundaryParams') as boundary,
         patch(
             'aragog.solver.cvode_jax.build_jax_rhs_and_jacobian',
             return_value=('rhs', 'jac', {}),
@@ -2394,15 +2395,22 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch, tida
         # geometry, and a copy taken at install time is the defect itself.
         assert mesh_arrays.from_numpy_mesh.call_count == 0
 
+        settings = solver.parameters.boundary_conditions
+        settings.surface_flux_slope = settings.surface_flux_reference_temperature = None
         factory(MagicMock(), 'energy_balance')
         assert mesh_arrays.from_numpy_mesh.call_count == 1
 
         # A structure change replaces the mesh between solves.
         solver.evaluator.mesh = after_mesh
         solver.parameters.energy.tidal_array = np.array([2e-9])
+        settings.surface_flux_slope = 18.4
+        settings.surface_flux_reference_temperature = 1990.0
         factory(MagicMock(), 'energy_balance')
         assert mesh_arrays.from_numpy_mesh.call_count == 2
 
+    law = ('surface_flux_slope', 'surface_flux_reference_temperature')
+    given = [tuple(call.kwargs[key] for key in law) for call in boundary.call_args_list]
+    assert given == [(None, None), (18.4, 1990.0)]
     meshes = [c.args[0] for c in mesh_arrays.from_numpy_mesh.call_args_list]
     assert meshes == [before_mesh, after_mesh]
     for call, expected in zip(build.call_args_list, (rates, np.full(79, 2e-9)), strict=True):

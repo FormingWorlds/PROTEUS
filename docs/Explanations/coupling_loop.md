@@ -169,7 +169,8 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
   over an earlier window (`params.dt.window`). If both changes fall below
   the tolerances set by `params.dt.atol` and `params.dt.rtol`, it requests a
   longer step, unless the row [reuses atmospheric fluxes](#fluxes-from-a-column-that-cannot-set-the-energy-balance),
-  which holds the step size. If either change reaches or exceeds its
+  which holds the step size. On a row that [follows the surface](surface_heat_loss.md#which-parts-of-the-time-step-change),
+  the flux also passes when its change is below `F_atm_slope` times 1 K. If either change reaches or exceeds its
   tolerance, the controller multiplies the step by `scale_decr`.
 
   After a slowdown, `params.dt.hysteresis_iters` sets how many requests for
@@ -191,7 +192,7 @@ earlier solve. A giant impact starts this count again at the impact row.
 
 The controller compares no row from before the impact. The `params.dt.minimum_rel`
 part of the smallest step, like the step of the `proportional` method, counts the
-time from the impact. The reason is the flux: the interior keeps the atmospheric
+time from the impact. The reason is the flux: by default the interior keeps the atmospheric
 flux of a row over the whole next step, and a freshly melted surface radiates about
 $10^5\,\mathrm{W\,m^{-2}}$. For an impact of $0.1\,M_\oplus$ on $1\,M_\oplus$ that
 puts $5.3 \times 10^{30}\,\mathrm{J}$ into the mantle, a step of
@@ -204,6 +205,9 @@ $100\,\mathrm{yr}$ removes 80 % of the heat of the re-melt. Set
 `params.dt.initial` to about $10\,\mathrm{yr}$ in such a run. The
 [validation of the time step after an impact](../Validation/interior_energetics/timestep.md)
 gives the error of this rule.
+
+By default the interior keeps `F_atm` during the step, so a long step can make the surface temperature swing around its balance.
+[Heat loss of the mantle during a step](surface_heat_loss.md) explains why, and how `interior_energetics.surface_flux_law = "follow"` removes the swing.
 
 After the static and initial steps, all methods apply `params.dt.minimum`
 (which holds except where atmospheric
@@ -344,7 +348,7 @@ stop the run immediately, even during initialisation or before the minimum time.
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, also $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$. Rows with `atm_converged = -1` are excluded. |
+| Radiative equilibrium | `params.stop.radeqm` | $\lvert L-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert L\rvert$ + `atol`. $L$ is `F_atm`. On a row that [follows the surface](surface_heat_loss.md#which-parts-of-the-time-step-change) $L$ is `F_int`, and `F_atm` also has to lie within `F_atm_slope` times 1 K of the sources. With `planet.prevent_warming = true`, also $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$. Rows with `atm_converged = -1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure at or below `p_stop`. Escape can reach a low `p_stop` because the [mass threshold](outgas.md#the-mass-threshold-of-a-thin-atmosphere) falls with the atmosphere. |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
@@ -691,6 +695,7 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 Which heat sources enter the energy balance, and how does PROTEUS check it?
 The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes, `F_atm - F_radio - F_tidal` in W m$^{-2}$.
 With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
+With `interior_energetics.surface_flux_law = "follow"` the mean loss of the step, `F_int`, takes the place of `F_atm` in both ([why](surface_heat_loss.md#which-parts-of-the-time-step-change)).
 In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
 If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
 The test skips rows whose atmosphere solve did not converge ([Energy-balance stop on a rejected row](#energy-balance-stop-on-a-rejected-row)).

@@ -332,6 +332,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.spider.tolerance_rel',
         'interior_energetics.spider.tolerance_struct',
         'interior_energetics.surface_bc_mode',
+        # Default 'held' takes the flux of the last solve over the whole step, as 2.0 does.
+        'interior_energetics.surface_flux_law',
         'interior_energetics.write_flux_diagnostics',
         # Entropy of bridgmanite and melt of the PALEOS tables: 2.0 reads no PALEOS table, so
         # a migrated config has no earlier value to keep.

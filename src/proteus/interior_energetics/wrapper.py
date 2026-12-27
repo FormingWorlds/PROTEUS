@@ -3081,6 +3081,7 @@ def run_interior(
         from aragog.solver import entropy_solver
 
         from proteus.interior_energetics.aragog import AragogRunner, InteriorStalledError
+        from proteus.interior_energetics.surface_flux_law import StepHeatError
 
         with _core_module_status(config, dirs):
             runner = AragogRunner(config, dirs, hf_row, hf_all, interior_o)
@@ -3101,9 +3102,9 @@ def run_interior(
             if save_history_on_error and hf_all is not None and not hf_all.empty:
                 WriteHelpfileToCSV(dirs['output'], hf_all)
             raise
-        except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
-            # Zero progress across successful steps, or an accepted state outside the EOS tables
-            # on the last attempt of the ladder: stop the run, not under the retry counter.
+        except (InteriorStalledError, StepHeatError, entropy_solver.AcceptedStateRangeError):
+            # Zero progress across successful steps, an accepted state outside the EOS tables on
+            # the last attempt, or a wrong heat of the step: stop, not under the retry counter.
             UpdateStatusfile(dirs, 21)
             raise
         except RuntimeError as e:

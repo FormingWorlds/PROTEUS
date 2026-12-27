@@ -1210,6 +1210,9 @@ class Interior:
         boundary condition computed inside the interior solver).
         'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true
         and with atmos_clim.surface_d = 'convection'.
+    surface_flux_law: str
+        Heat loss of the mantle inside an Aragog step in the 'flux' mode: 'held' keeps F_atm,
+        'follow' moves it with the surface temperature along the slope of the AGNI column.
     const_properties: bool
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
@@ -1343,6 +1346,18 @@ class Interior:
     R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with
     interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d =
     'convection'."""
+
+    surface_flux_law: str = field(default='held', validator=in_(('held', 'follow')))
+    """Heat loss at the top of the mantle inside an Aragog step.
+    'held' keeps F_atm over the whole step. 'follow' takes F_atm + F_atm_slope *
+    (T - F_atm_T_magma) [W m-2], with T the surface temperature of the mantle at each moment of
+    the step, F_atm_slope [W m-2 K-1] the slope of the converged AGNI column and F_atm_T_magma
+    [K] the T_magma it was solved for. A step ends after a change of 100 K. 'follow' needs
+    module = 'aragog' with surface_bc_mode = 'flux', const_properties = false,
+    aragog.solver_method = 'cvode', aragog.core_bc = 'quasi_steady', 'energy_balance' or
+    'core_module' and aragog.lid_mush_base = false; atmos_clim.module = 'agni' with
+    surf_state = 'skin' and surface_d other than 'saturation'; planet.prevent_warming = false.
+    See docs/Explanations/surface_heat_loss.md."""
 
     # -----------------------------------------------------------------
     # EOS and rheology parameters exposed to config. Defaults match
@@ -1573,6 +1588,7 @@ DOC_GROUPS = {
                 'atol',
                 'flux_guess',
                 'surface_bc_mode',
+                'surface_flux_law',
             ),
         ),
         (

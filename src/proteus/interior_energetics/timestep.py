@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from proteus.atmos_clim.flux_slope import SETTLED_DT_MAGMA, first_heat_loss, follows_surface
 from proteus.utils.constants import secs_per_year
 from proteus.utils.helper import SUBYEAR_TIME_RESOLUTION, UpdateStatusfile
 
@@ -194,7 +195,7 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
         area_s = 4.0 * math.pi * r_outer * r_outer
         dr_eff = vol_top / area_s if area_s > 0.0 else float('nan')
         t_surf = float(hf_row.get('T_surf', hf_row.get('T_magma', float('nan'))))
-        f_raw = float(hf_row.get('F_atm', float('nan')))
+        f_raw = first_heat_loss(hf_row) if 'F_atm' in hf_row else float('nan')
         s_min = float(getattr(eos, 'S_min', float('nan')))
 
         if (
@@ -369,14 +370,22 @@ def _estimate_solid(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
 def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
     """
     Estimate the time remaining until the energy balance is achieved.
+
+    With a flux that follows the surface (``F_atm_T_magma`` above 0) the heat loss is ``F_int``,
+    the mean of a step, which belongs to the middle of its step. ``F_atm`` is the loss at the
+    start of the next step; a small change of the gas in each step keeps it away from the heat
+    sources, while the mean settles. The line through the 2 means can cross the balance before the
+    last row, so the estimate is at least half the last step. The rows i1 - 1, i1 and i2 follow each other.
     """
 
     # HF at times
     h1, h2 = _hf_from_iters(hf_all, i1, i2)
 
     # Flux residuals
-    f2 = h2['F_atm'] - h2['F_tidal'] - h2['F_radio']
-    f1 = h1['F_atm'] - h1['F_tidal'] - h1['F_radio']
+    follows = follows_surface(h2)
+    loss = 'F_int' if follows else 'F_atm'
+    f2 = h2[loss] - h2['F_tidal'] - h2['F_radio']
+    f1 = h1[loss] - h1['F_tidal'] - h1['F_radio']
 
     # Check if planet is already at radeq
     if abs(f2) < SMALL:
@@ -384,7 +393,9 @@ def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
 
     else:
         # Change in time and global melt frac
-        dt = h2['Time'] - h1['Time']
+        last_step = h2['Time'] - h1['Time']
+        # with the step means, the time between the middles of the 2 steps
+        dt = 0.5 * (h2['Time'] - hf_all['Time'].iloc[i1 - 1]) if follows else last_step
         df = f2 - f1
 
         # Estimate how long until f=0
@@ -392,6 +403,8 @@ def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
             dt_radeq = np.inf
         else:
             dt_radeq = abs(-1.0 * f2 / (df / dt))
+            if follows:
+                dt_radeq = max(dt_radeq - 0.5 * last_step, 0.5 * last_step)
 
     log.debug('Energy balance expected in %.3e yrs' % dt_radeq)
 
@@ -615,7 +628,9 @@ def next_step(
             dt_rtol = config.params.dt.rtol
             dt_atol = config.params.dt.atol
             speed_up = True
-            speed_up = speed_up and (F_atm_12 < dt_rtol * abs(F_atm_2) + dt_atol)
+            # a flux that follows the surface may also change as much as in SETTLED_DT_MAGMA
+            dF_settled = hf_all.iloc[i2].get('F_atm_slope', 0.0) * SETTLED_DT_MAGMA
+            speed_up = speed_up and F_atm_12 < max(dt_rtol * abs(F_atm_2) + dt_atol, dF_settled)
             speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
 
             sfinc_effective = dt_sfinc

@@ -1,0 +1,123 @@
+# Heat loss of the mantle during a step
+
+PROTEUS advances a planet in time steps. In each step the atmosphere model AGNI computes the heat loss of the planet once. The interior model Aragog then cools the mantle. But the mantle cools during the step, so its heat loss should change too. Which heat loss does the mantle get inside a step? In long steps a wrong answer makes the temperatures swing from one step to the next.
+
+**Short answer.** By default the mantle keeps the heat loss of the last atmosphere solve over the whole step. In a long step the mantle can then cool past its balance, warm past it in the next step, and swing. With `interior_energetics.surface_flux_law = "follow"` the heat loss follows the magma temperature inside the step, along a slope from the AGNI column. The swing is then gone, and the atmosphere is still solved only once per step.
+
+This page uses 5 terms:
+
+- **Magma temperature** $T_\mathrm{magma}$ [K]: the temperature at the top of the mantle.
+- **Surface temperature** $T_\mathrm{surf}$ [K]: the temperature on top of the thin conducting [surface layer](surface_layer.md), which lies on the magma.
+- **Slope** $s$ [W m$^{-2}$ K$^{-1}$]: how much the heat loss rises when the magma is 1 K hotter.
+- **Balance**: the state in which the mantle loses as much heat as it gets from tides and radioactive decay.
+- **Row**: one line of the output table (the helpfile), written once per step.
+
+## Why does a held heat loss swing?
+
+Think of the part of the mantle that cools with the surface as one store of heat. It has the heat capacity $C$ per surface area [J m$^{-2}$ K$^{-1}$]. After a disturbance it returns to its balance in about the response time
+
+$$\tau = \frac{C}{s}.$$
+
+For example, take $C$ = 10$^{11}$ J m$^{-2}$ K$^{-1}$, which is about 25 km of silicate melt. Under an atmosphere with $s$ = 10 W m$^{-2}$ K$^{-1}$ it needs about 300 yr. A step of 4000 yr is 13 times longer.
+
+With a held loss, a step of length $\Delta t$ multiplies the distance from the balance by $1 - \Delta t/\tau$:
+
+- A step shorter than $\tau$ brings the mantle closer to its balance.
+- A step between $\tau$ and $2\tau$ ends on the other side of the balance.
+- A step longer than $2\tau$ ends on the other side and farther away than before. The swing grows until something else stops it.
+
+In a run, `F_atm` and `T_surf` jump up and down from row to row. In some rows the mantle takes up heat (`F_int` below 0).
+
+A held loss has a second error, also without a swing. A mantle that cools far from its balance loses less and less heat. The held loss keeps its first value, so the mantle cools too fast.
+
+## The heat loss that follows the surface
+
+With `"follow"`, Aragog uses at each time $t$ inside the step
+
+$$F(t) = F_\mathrm{atm} + s\,\bigl(T(t) - T_\mathrm{ref}\bigr).$$
+
+- $F_\mathrm{atm}$ is the net flux of the atmosphere solve [W m$^{-2}$], the column `F_atm`.
+- $s$ is the slope, the column `F_atm_slope`.
+- $T_\mathrm{ref}$ is the magma temperature of that solve [K], the column `F_atm_T_magma`.
+- $T(t)$ is the magma temperature at the time $t$.
+
+With the right slope, a step multiplies the distance from the balance by $e^{-\Delta t/\tau}$. This is the exact law of the heat store. The mantle comes close to its balance in 1 long step and does not pass it. The [Aragog documentation](https://proteus-framework.org/aragog/Explanations/surface_flux_slope.html) shows what a slope that is too small or too large does.
+
+Weather models use the same idea, because their radiation code is too slow to run at every step. Hogan & Bozzo (2015)[^cite-hoganbozzo2015] keep how the thermal flux changes with the flux at the surface, and correct the flux at the steps in between.
+
+## Where does the slope come from?
+
+How much does the net flux change when the magma is 1 K hotter and the gas stays the same?
+
+AGNI finds the temperatures of the atmosphere column, including $T_\mathrm{surf}$, with Newton's method. It has one equation for each temperature: a difference of fluxes that must be zero. The method uses the matrix $J$ of the derivatives of these differences with respect to the temperatures. PROTEUS computes $J$ again at the solution.
+
+The magma temperature appears only in the last equation. It says that the net flux $F$ equals the flux through the surface layer:
+
+$$F - G\,(T_\mathrm{magma} - T_\mathrm{surf}) = 0, \qquad G = \frac{k}{d}.$$
+
+Here $k$ is the conductivity [W m$^{-1}$ K$^{-1}$] and $d$ the thickness [m] of the layer. $T_\mathrm{surf}$ rises by $G\,(J^{-1})_{nn}$ when the magma is 1 K hotter. $(J^{-1})_{nn}$ is the last diagonal entry of the inverse matrix. The slope is then
+
+$$s = G\,\bigl(1 - G\,(J^{-1})_{nn}\bigr).$$
+
+At a fixed layer thickness the slope lies between 0 and $G$. With a layer from convection it lies between 0 and $\frac{4}{3}G$.
+
+| Case | Slope |
+|---|---|
+| Atmosphere column with a solution | From the matrix, as above |
+| Layer thickness from convection (`surface_d = "convection"`) | A larger loss makes this layer thinner, $F \propto (T_\mathrm{magma} - T_\mathrm{surf})^{4/3}$, so its conductance counts as $\frac{4}{3} G$. Below a net flux of 100 W m$^{-2}$ the thickness [stays the same](surface_layer.md), and $G$ counts once |
+| Transparent column (surface pressure below `atmos_clim.agni.psurf_thresh`, or no gas) | $4 F_\mathrm{olr}/T_\mathrm{surf}$ in series with the layer, where $F_\mathrm{olr}$ is the outgoing longwave flux: the black body, which is exact here |
+| Column without a solution | The slope of the row before; the black body if that row has none |
+
+The first step after a row with the held loss also takes the black body. A slope from a black body is wrong under a thick atmosphere. A steam atmosphere at its radiation limit loses the same heat at each surface temperature, so its slope is near 0. A black body would hold back a part of the heat in each long step.
+
+## What changes in the rows of a run?
+
+- **`F_atm`** is still the flux of an atmosphere solve, at the magma temperature `F_atm_T_magma`. That is the `T_magma` of the row, unless the row carries an earlier solve.
+- **`F_int`** is the mean heat loss over the step. The heat that left the mantle is `F_int` times the area and the length of the step. Near the balance `F_atm` and `F_int` differ, because the loss changes during the step.
+- **`F_atm_slope` and `F_atm_T_magma`** define $F(t)$ for the next step. Both are 0 with the held loss. A resumed run reads them from the helpfile.
+- **A row that [takes the fluxes of the last converged solve](coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance)** also takes its slope and reference temperature. The 3 numbers always belong together.
+
+PROTEUS checks the heat of each step that follows the surface. It sums $F(t)$ over the internal steps of the solver, with the temperatures that the solver reports. It compares this mean with `F_int`. The run stops with status 21 if they differ by more than 10$^{-6}$ of the largest flux in the step.
+
+## Why can the heat loss stay near zero for a long time?
+
+Suppose a planet suddenly absorbs more light than it radiates. Heat now flows into the mantle, and the top cell of the mantle becomes hotter than the magma below it. Hot magma on top does not sink, so the magma stops to mix. Conduction alone carries almost nothing. `F_int` goes to nearly 0.
+
+The heat from deeper in the mantle still arrives at the bottom of the molten layer. It melts more rock there and warms the layer. When the layer is as hot as the top cell, it mixes again. The heat loss then rises until it equals the heat from below.
+
+In a coupled run, 200 W m$^{-2}$ of extra light stopped the mixing in a molten layer of 80 km. The pause lasted 3600 yr. With `"follow"` the magma temperature moved by 0.3 K during the pause. With the held loss and steps of 10 yr it jumped by 60 K from row to row, and the mantle lost about 460 W m$^{-2}$ on average over 1500 yr instead of nearly nothing. So a swing is more than noise: it cools the planet too fast.
+
+## Which parts of the time step change?
+
+- **The end of a step.** The flux of a real atmosphere is a curve in temperature, so the straight line $F(t)$ holds only for a limited change. Aragog ends the step when the magma temperature has changed by 100 K. For a black body at 2000 K the line then misses 0.5 % of the heat.
+- **The next step.** The [adaptive method](coupling_loop.md#time-stepping) lengthens the step only when `F_atm` and the melt fraction change little. Near the balance `F_atm` is close to 0, and a harmless change of 0.1 K then looks large. With `"follow"`, a change of `F_atm` below $s$ times 1 K also counts as small.
+- **The stop at energy balance** compares `F_int`, and not `F_atm`, with the heat sources. It also asks for an `F_atm` within $s$ times 1 K of the sources: `F_int` belongs to the step before the row, and after a giant impact the mantle is a different one.
+- **The estimate of the time to the balance** reads `F_int` too.
+
+## Which settings does `"follow"` need?
+
+```toml
+[interior_energetics]
+    surface_flux_law = "follow"
+```
+
+A config without all of these does not load:
+
+- `interior_energetics.module = "aragog"`
+- `interior_energetics.surface_bc_mode = "flux"`
+- `interior_energetics.const_properties = false`
+- `interior_energetics.aragog.solver_method = "cvode"`
+- `interior_energetics.aragog.core_bc = "quasi_steady"`, `"energy_balance"` or `"core_module"`
+- `interior_energetics.aragog.lid_mush_base = false`
+- `atmos_clim.module = "agni"`, with `surf_state = "skin"`
+- `atmos_clim.surface_d`: a number or `"convection"`
+- `planet.prevent_warming = false`
+
+## Limits
+
+- **The gas stays the same inside a step.** A colder mantle holds other amounts of gas. The slope does not contain this. The atmosphere solve of the next row takes it into account.
+- **A new structure of the planet** changes `F_atm` between 2 steps, and $F(t)$ does not contain this. The step after the new structure is short again. A step of 4000 yr that ends with a new structure still misses the short peak of the heat loss behind it. In a coupled run at 33 % melt, the mantle then reached the same melt fraction 900 yr later than with short steps, 0.4 % of the time since the start.
+- **Escape heat** is not part of the slope.
+- **With the held loss**, steps must be shorter than the response time of the top of the mantle. See [Stabilising simulations](../How-to/stabilise_run.md#the-surface-temperature-swings-from-row-to-row).
+
+[^cite-hoganbozzo2015]: R. J. Hogan, A. Bozzo, *[Mitigating errors in surface temperature forecasts using approximate radiation updates](https://doi.org/10.1002/2015MS000455)*, Journal of Advances in Modeling Earth Systems, 7, 836-853, 2015. [SciX](https://scixplorer.org/abs/2015JAMES...7..836H/abstract).

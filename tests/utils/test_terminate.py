@@ -169,6 +169,40 @@ def test_check_radeqm_hits_energy_balance(patch_statusfile):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_flux_that_follows_the_surface_is_balanced_by_its_step_mean(patch_statusfile):
+    """The mean loss F_int of the step meets the heat sources, while F_atm at the start of the
+    next step is 50 W/m2 above them, which is 0.8 K of T_magma at 60 W/m2/K. With the held flux
+    the same row goes on."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_atm=70.0, F_int=20.0, F_tidal=15.0, F_radio=5.0, F_atm_slope=60.0)
+    assert terminate._check_radeqm(h) is False
+    h.hf_row['F_atm_T_magma'] = 2000.0
+    assert terminate._check_radeqm(h) is True
+    h.hf_row['F_int'] = 70.0
+    assert terminate._check_radeqm(h) is False
+    assert [code for _, code in patch_statusfile] == [14]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'F_atm, slope', [(1.0e5, 60.0), (70.0, 40.0), (-30.0, 40.0), (25.0, 0.0)]
+)
+def test_a_step_mean_of_an_older_mantle_shows_no_balance(patch_statusfile, F_atm, slope):
+    """F_int balances the sources, but the mantle after the step is more than 1 K away from its
+    balance: a giant impact melted it, or the slope of the step was wrong. A flux that does not
+    change with the surface has to balance the sources itself."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_int=20.0, F_tidal=15.0, F_radio=5.0, F_atm_T_magma=2000.0)
+    h.hf_row.update(F_atm=F_atm, F_atm_slope=slope)
+    assert terminate._check_radeqm(h) is False
+    h.hf_row['F_atm'] = 20.0
+    assert terminate._check_radeqm(h) is True
+    assert [code for _, code in patch_statusfile] == [14]
+
+
+@pytest.mark.unit
 def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
     """Energy balance: prevent_warming=True exits when cooling stops (status 14)."""
     cfg = _cfg()

@@ -827,6 +827,41 @@ def lid_requires_the_skin_atmosphere(instance, attribute, value):
         )
 
 
+def surface_flux_law_needs_aragog_and_agni(instance, attribute, value):
+    """``surface_flux_law = 'follow'`` needs Aragog with CVODE, EOS tables and no mush-base lid,
+    an AGNI atmosphere over a skin that is not from saturation, and ``prevent_warming`` off."""
+    ie, atm = instance.interior_energetics, instance.atmos_clim
+    if ie.surface_flux_law == 'held':
+        return
+    ara, pre = ie.aragog, 'interior_energetics.'
+    needs = (
+        (f'{pre}module', ie.module, ('aragog',)),
+        (f'{pre}surface_bc_mode', ie.surface_bc_mode, ('flux',)),
+        (f'{pre}const_properties', ie.const_properties, (False,)),
+        (f'{pre}aragog.solver_method', ara.solver_method, ('cvode',)),
+        (
+            f'{pre}aragog.core_bc',
+            ara.core_bc,
+            ('quasi_steady', 'energy_balance', 'core_module'),
+        ),
+        (f'{pre}aragog.lid_mush_base', ara.lid_mush_base, (False,)),
+        ('atmos_clim.module', atm.module, ('agni',)),
+        ('atmos_clim.surf_state', atm.surf_state, ('skin',)),
+        ('planet.prevent_warming', instance.planet.prevent_warming, (False,)),
+    )
+    for name, got, allowed in needs:
+        if got not in allowed:
+            raise ValueError(
+                f"{pre}surface_flux_law = 'follow' needs {name} = "
+                f'{" or ".join(map(repr, allowed))}, got {got!r}'
+            )
+    if atm.surface_d == 'saturation':
+        raise ValueError(
+            f"{pre}surface_flux_law = 'follow' cannot be used with atmos_clim.surface_d = "
+            "'saturation': that skin has no thickness while no condensate layer has formed"
+        )
+
+
 def janus_escape_atmosphere(instance, attribute, value):
     """ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled."""
     if (
@@ -1218,6 +1253,7 @@ class Config:
         validator=(
             convection_skin_needs_a_matching_interior,
             lid_requires_the_skin_atmosphere,
+            surface_flux_law_needs_aragog_and_agni,
             saturation_skin_warns_without_condensates,
             convection_skin_warns_about_a_stiff_melt,
         ),

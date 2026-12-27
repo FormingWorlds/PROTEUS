@@ -1998,6 +1998,22 @@ def _make_tau_drain_fixture(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_the_drain_time_takes_the_first_heat_loss_of_the_step():
+    """After a rejected atmosphere solve 20 K above the reference temperature, 1000 W/m2 and
+    50 W/m2/K start the step with 2000 W/m2, so the top cell drains in half of the time."""
+    from proteus.interior_energetics.timestep import _estimate_tau_drain
+
+    config, interior_o, _ = _make_tau_drain_fixture(phi_top=0.0)
+    row = {'F_atm': 1000.0, 'T_surf': 1500.0, 'T_magma': 2020.0}
+    held = _estimate_tau_drain(config, row, interior_o)
+    law = {**row, 'F_atm_slope': 50.0, 'F_atm_T_magma': 2000.0}
+    assert _estimate_tau_drain(config, law, interior_o) == pytest.approx(0.5 * held, rel=1e-12)
+    law['F_atm_T_magma'] = 2020.0
+    assert _estimate_tau_drain(config, law, interior_o) == pytest.approx(held, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_estimate_tau_drain_f_atm_near_zero_uses_f_min():
     """Near-zero, zero, or negative F_atm uses max(abs(F_atm), _TAU_DRAIN_F_MIN = 1.0)."""
     from proteus.interior_energetics.timestep import (
