@@ -316,9 +316,9 @@ The run writes 3 rows: at 2150 yr and 2420 yr with `cmb_transition_t_end` = 2600
 
 **Limits.**
 
-- A lowest cell that melts passes the levels without extra rows. When it freezes again, it gives new rows.
+- A lowest cell that melts passes the levels without extra rows. It gives new rows when it freezes again after it melted by more than half the distance between 2 levels.
 - After $2(n + 1)$ rows at a level, 66 by default, the levels stay off until the next giant impact, and the log has a warning. One passage from the liquidus to the solidus has at most $n + 1$ of them.
-- The rest of a cut step is at least 1 yr long.
+- The rest of a cut step is at least 1 yr long. When several levels come less than 1 yr apart at the end of a step, each of them can move the end of this step by up to 1 yr. No time is left out.
 - With `core_bc = "gradient"`, and with the other interior modules, there are no such rows.
 
 **When is the core closed off?** The run gives the state of the lowest cell and sets no time at which the mantle closes off the core.
