@@ -58,6 +58,12 @@ integrates it upward to the surface; the surface modes anchor at the surface
 and integrate downward; the remaining modes set the profile from accretion
 energetics, White & Li (2025)[^cite-white2025], or from the specific entropy itself.
 
+The adiabat of the `accretion` mode takes its gradient from the PALEOS table file,
+without the entropy correction of bridgmanite that the pressure-entropy tables have.
+With the default `f_accretion` and `f_differentiation` the mantle starts fully molten,
+so this changes nothing at 1 and 10 Earth masses. With both at 0, the core-mantle
+boundary of 1 Earth mass starts about 2 K too hot.
+
 The default needs nothing beyond the mode name, because `delta_T_super` already
 defaults to 500 K:
 
