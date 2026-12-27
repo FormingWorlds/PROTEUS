@@ -228,6 +228,7 @@ def test_only_the_bands_without_stellar_flux_change(prep_spec, tmp_path, n_gas, 
     flux = spectrum.Solar.solar_flux_band.copy()
     rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', n_gas), T_STAR)
 
+    assert len(prep_spec.calls) == 1
     rows = prep_spec.calls[0].star.partition('*BEGIN_DATA\n')[2].splitlines()[:-1]
     assert float(rows[0].split()[0]) < 0.999 * EDGES[dark[0]]
     assert float(rows[-1].split()[0]) > 1.001 * EDGES[dark[-1] + 1]
