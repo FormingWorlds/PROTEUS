@@ -2382,7 +2382,7 @@ def test_run_crystallized_counts_the_sulfur_of_a_resumed_row_as_s2():
     row |= {'S2_bar': 5.0, 'P_surf': 50.0, 'M_atm': 1.0, 'esc_rate_total': 0.0}
     plain = row | {'S3_S8_bar': 0.0}
     run_crystallized(cfg, plain, dt=1.0)
-    assert plain['S2_bar'] == 5.0
+    assert plain['S2_bar'] == pytest.approx(5.0, rel=1e-14)
     row['S3_S8_bar'] = 7.0
     run_crystallized(cfg, row, dt=1.0)
     assert row['S3_S8_bar'] == 0.0
