@@ -8,8 +8,7 @@ fallback of its solver. ``atm_converged`` has the same signs. A row can hold 2 s
 solves, the baseline and the update, so ``struct_converged`` is -2 when both fail.
 
 ``T_magma_clipped`` is 1 in a row whose rise of ``T_magma`` the interior step limited. With
-``surface_flux_law = 'follow'`` such rises, and those that failed atmosphere solves drive to the
-limit, end the run when they come again and again.
+``surface_flux_law = 'follow'`` such rises, again and again, end the run.
 """
 
 from __future__ import annotations
