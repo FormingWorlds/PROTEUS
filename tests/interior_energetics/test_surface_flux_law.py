@@ -61,6 +61,8 @@ def row(**kw):
         'F_atm_slope': 18.4,
         'F_atm_T_magma': 1990.0,
         'boundary_layer_thickness': 0.01,
+        'atm_converged': 1.0,
+        'atm_fluxes_carried': 0.0,
         **kw,
     }
 
@@ -363,7 +365,8 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     """``run_solver`` gives the solver the law before the solve, books the mean of the step and
     compares it with the law. The held flux, and a call without time, get no check. A step that
     ends 4e-5 yr before a giant impact at 50 million yr is booked up to the impact; the check then
-    takes the heat over the time that the solver ran."""
+    takes the heat over the time that the solver ran. A rejected atmosphere solve heats this step by
+    57 of the 60 K that a row keeps, so the law marks it."""
     from proteus.interior_energetics import aragog
 
     seen = []
@@ -378,7 +381,7 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
 
     def build(out, hf_row, follows=None, **kw):
         seen.append(follows)
-        return {'F_int': 77.0}
+        return {'F_int': -77.0, 'T_magma': 2057.0}
 
     monkeypatch.setattr(aragog, '_call_start', lambda *a: {'progress': None})
     monkeypatch.setattr(aragog, 'check_step_heat', lambda s, F: seen.append((s is solver, F)))
@@ -394,15 +397,16 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     runner._config.interior_energetics.aragog = SimpleNamespace(core_bc='quasi_steady')
     interior_o = SimpleNamespace(aragog_solver=solver, t_next_impact=5.0e7 + 30.0)
     time, output = aragog.AragogRunner.run_solver(
-        runner, row(Time=5.0e7), interior_o, {}, write_data=False
+        runner, row(Time=5.0e7, atm_converged=-1.0), interior_o, {}, write_data=False
     )
     booked = 30.0 if dt_actual else 0.0  # [yr]
-    assert (time, output) == (5.0e7 + booked, {'F_int': 77.0})
+    mark = {'T_magma_clipped': 1} if follows and dt_actual else {}
+    assert (time, output) == (5.0e7 + booked, {'F_int': -77.0, 'T_magma': 2057.0} | mark)
     given_law = (
         (18.4, 1990.0, SURFACE_CHANGE_MAX, True) if follows else (None, None, None, False)
     )
     assert seen[:2] == [given_law, follows]
-    checked = [(True, 77.0 * booked / dt_actual)] if follows and dt_actual else []
+    checked = [(True, -77.0 * booked / dt_actual)] if follows and dt_actual else []
     assert seen[2:] == checked
 
 
