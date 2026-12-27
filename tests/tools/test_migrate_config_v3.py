@@ -188,8 +188,32 @@ def test_the_steps_of_the_tool_match_the_loader():
         pins = mig.pins_from(old)
         assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
         assert pins['interior_energetics.aragog.separation_heat'] == 'interval'
-        assert not [path for path in pins if path not in str(excinfo.value)]
+        for path, value in pins.items():
+            stated = str(excinfo.value).split(f'{path} = ')[1].split()[0]
+            assert tomlkit.parse(f'x = {stated}')['x'] == value, path
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
+
+
+@pytest.mark.parametrize(
+    'energetics',
+    [
+        'interior_energetics = { module = "aragog" }\n',
+        'interior_energetics.module = "aragog"\ninterior_energetics.grain_size = 0.1\n',
+        'interior_energetics.aragog.backend = "jax"\n',
+        'interior_energetics.aragog = { backend = "jax" }\n',
+    ],
+    ids=['inline', 'dotted', 'dotted aragog', 'inline aragog'],
+)
+def test_a_pin_keeps_the_keys_of_an_inline_or_dotted_table(tmp_path, energetics):
+    """A pin in a table written inline or with dotted keys leaves every other key in place, also
+    a dotted key of another table that follows, and the new file loads with the old heat."""
+    text = f'config_version = "3.3"\n{energetics}planet.mass_tot = 2.0\n'
+    src, out = _write(tmp_path, text), tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    config = read_config_object(out)
+    assert config.interior_energetics.aragog.separation_heat == 'interval'
+    assert config.planet.mass_tot == pytest.approx(2.0, rel=1e-12)
+    assert mig.check(text, out.read_text()) == []
 
 
 def test_stated_values_are_never_replaced():

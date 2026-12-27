@@ -12,8 +12,8 @@ Invariants asserted:
 - The separation velocity of the 2 built solvers, 'solid' over 'mixture', equals aragog's
   mobility ratio F_solid / F_mixture at every node with a flux: 1 / (1 - phi) on the matrix
   regimes (McKenzie 1984, Eq. 3.7, against Abe 1995, Eq. 40), towards 1 on the Stokes regime.
-- The heat flux jgrav_b follows this ratio within 10 %. It takes the melt fraction of a
-  neighbouring cell or of the largest flux between them, which the node does not hold.
+- The heat flux jgrav_b has the ratio at the melt fraction of the cell below, which sets the
+  flux where it grows with the melt fraction (porosity above the node below 0.6), to 1e-4.
 - Without aragog's ratio: 1 / (1 - phi) on the Blake-Kozeny-Carman nodes and on the
   Rumpf-Gupte nodes with 0.3 < phi < 0.5, and 1 within 1e-2 on the Stokes nodes above 0.91.
 - The JAX separation velocity from the parameters PROTEUS builds for the factory gives
@@ -112,14 +112,25 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     )
     np.testing.assert_allclose(ratio[flux], want[flux], rtol=1e-9)
     rg = flux & (por > 0.3) & (por < 0.5)  # the Stokes term moves the ratio by < 1.4e-4 here
+    assert np.count_nonzero(rg) >= 5, 'no RG node with 0.3 < phi < 0.5'
     np.testing.assert_allclose(ratio[rg], 1.0 / (1.0 - por[rg]), rtol=1e-3)
     bkc = flux & (por > 0.0) & (por < _ZETA_1)  # aragog's law gives 1 / (1 - phi) to 1e-7
     np.testing.assert_allclose(ratio[bkc], 1.0 / (1.0 - por[bkc]), rtol=1e-6)
     stokes = flux & (por > 0.91)  # aragog's law gives 1 to 1e-2 above phi 0.9015
     assert np.count_nonzero(stokes) >= 2, 'no Stokes node above phi 0.91'
     np.testing.assert_allclose(ratio[stokes], 1.0, rtol=1e-2)
-    of_flux = sol.jgrav_b[flux] / mix.jgrav_b[flux]
-    np.testing.assert_allclose(of_flux, want[flux], rtol=0.1)
+
+    # The flux grows with the melt fraction up to a porosity of 0.6, so the cell below sets it.
+    rho_s, rho_l = solver.state.phase_basic.phase_boundary_densities()
+    below, above = (
+        x / rho_l[1:-1] / (x / rho_l[1:-1] + (1.0 - x) / rho_s[1:-1])
+        for x in (mix.phi_stag[:-1], mix.phi_stag[1:])
+    )
+    lower = flux[1:-1] & (above < 0.6)
+    assert np.count_nonzero(lower & (below < _ZETA_1)) >= 2, 'no BKC cell below a flux'
+    of_flux = sol.jgrav_b[1:-1][lower] / mix.jgrav_b[1:-1][lower]
+    of_cell = mobility_function(below, a, 'solid') / mobility_function(below, a, 'mixture')
+    np.testing.assert_allclose(of_flux, of_cell[lower], rtol=1e-4)
     assert min(ratio.max(), of_flux.max()) > 1.5  # an ignored field gives 1 on every node
 
     # The front drainage moves melt with the built solver's own mobility law: its real
