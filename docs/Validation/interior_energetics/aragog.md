@@ -2,11 +2,12 @@
 
 ## What this page checks
 
-This page checks 2 results of the Aragog interior solver: the heat flux out of the core and the radiogenic power of the mantle.
+This page checks 3 results of the Aragog interior solver: the heat flux out of the core, the rows that a run writes while the base of the mantle freezes, and the radiogenic power of the mantle.
 If the core loses too little heat, or the radiogenic power is wrong, the planet cools at the wrong rate.
 
 The first 4 cases check whether heat leaves a hot core under a convecting mantle, on meshes of different resolutions.
 The mixing length (`interior_energetics.mixing_length`) sets this flux: it is how far mantle rock moves before it mixes with its surroundings.
+The next case checks the [extra rows](#extra-rows-while-the-lowest-mantle-cell-freezes) at the melt levels of the lowest cell.
 The [last case](#the-radiogenic-power-is-that-of-the-silicate-earth) compares the power from radioactive decay with a published budget of the Earth and with a hand calculation.
 Each case compares the code with a physical requirement, a reference run or published values.
 The test details give the tolerance and the command to repeat the check.
@@ -249,6 +250,41 @@ The run without the key and the reference run resolve to the same configuration,
     - Tolerance: 1 K at 300 kyr on the uniform mesh; on both meshes 0 rows with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row after 10 kyr.
     - Test id: `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_mixing_length_validation.py --validation-plots`
+
+## Extra rows while the lowest mantle cell freezes
+
+**Why this check exists.** A run adds a row each time the lowest mantle cell reaches the next [melt level](../../Explanations/coupling_loop.md#rows-while-the-base-of-the-mantle-freezes), and then takes the rest of the cut step.
+A level at the wrong time, or a rest of the wrong length, would give a wrong history of the freezing.
+
+**What it tests.** A planet of 0.7 Earth masses with the Aragog interior starts fully molten and loses a fixed heat flux of $3 \times 10^5\ \mathrm{W\,m^{-2}}$ to space.
+The run has steps of 600 yr and the default of 32 melt levels.
+The lowest cell must reach each level at the same time as in a run with steps of 12 yr, to 1 %.
+The mean heat flux out of the core between 2 levels must agree to 2 %.
+
+**How we know the right answer.** The run with short steps resolves the freezing without any level.
+A fixed surface flux makes the comparison exact: the mantle loses the same heat in both runs, however long the steps are.
+
+**Why it matters.** The heat flux out of the core falls when the lowest cell starts to freeze.
+With steps of 600 yr and no levels, a run shows only the mean over the time before and after this fall.
+
+![Melt fraction of the lowest mantle cell and heat flux out of the core against time, for short steps, long steps and long steps with levels](../../assets/validation/interior_energetics_core_transition.svg#only-light)
+![Melt fraction of the lowest mantle cell and heat flux out of the core against time, for short steps, long steps and long steps with levels](../../assets/validation/interior_energetics_core_transition_dark.svg#only-dark)
+
+**How to read the plot.** The upper panel shows the melt fraction of the lowest cell against time in years, and the lower panel the heat flux out of the core.
+The solid line is the run with short steps.
+The circles are the rows of the run with levels, and a pass has them on the line.
+The squares are the run with the same long steps and no levels.
+Each flux is the mean since the row before, so a circle or a square after the fall can lie above the line.
+
+**Known limit.** With a surface flux that follows the surface temperature, the levels do not remove the error of a long step.
+The step before the first level keeps the surface flux of its start.
+In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-melt-fraction), with steps of 1000 yr, the levels come 5 to 8 % too early, and without levels the same melt fractions come 37 to 48 % too early.
+
+??? info "Test details"
+    - Reference: the same run with 0 levels and steps of 12 yr, a comparison of the code with itself.
+    - Tolerance: 1 % in the time of each level and 2 % in the mean heat flux between 2 levels.
+    - Test id: `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps`
+    - Command: `pytest tests/integration/test_slow_core_transition.py -m slow --validation-plots`
 
 ## The radiogenic power is that of the silicate Earth
 
