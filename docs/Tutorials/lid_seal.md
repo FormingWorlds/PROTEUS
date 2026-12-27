@@ -21,9 +21,9 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 - `tomlkit` and `matplotlib`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
+The commands use PALEOS v2. Use the same tables and settings for both runs so that only the seal changes.
 
-The examples in steps 4 to 6 use the PALEOS v2 tables and Zalmoxis 26.12.28. The [validation cases](../Validation/outgas/lid_seal.md) use stored runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
+The examples in steps 4 to 6 use the PALEOS v2 tables and Zalmoxis 26.12.28. The [validation cases](../Validation/outgas/lid_seal.md) use stored runs with PALEOS v1, a separate table of the solid below 300 K and CALLIOPE 26.11.8.
 Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration
