@@ -233,8 +233,8 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
 def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
     """Each step of a coupled run closes its energy budget, and the loss takes decades.
 
-    Physical scenario: the 0.77 Earth-mass planet of a coupled run loses 1.2e22 kg of gas,
-    94% of its atmosphere, beside its M dwarf. Each stored step has the state and the
+    Physical scenario: the 0.77 Earth-mass planet of a coupled run loses 1.2e22 kg of gas
+    beside its M dwarf, 94% of its first atmosphere. Each stored step has the state and the
     column that escape read. References: the first law of this module for each step to 1e-6,
     the mass of a step from its rate and length, and 30 to 130 yr, half to twice the gas
     mass over the first rate at the limit. Discrimination: the same run without the limit
@@ -246,7 +246,8 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         column = {key: np.array(raw[key]) for key in ('p', 'r', 'T', 'cp')}
         column['vmr'] = {g: np.full(column['p'].size, x) for g, x in raw['vmr'].items()}
         row = {f'{g}_vmr': 0.0 for g in gas_list} | stored
-        row |= {'esc_rate_total': np.nan, 'esc_rate_O': np.nan, 'esc_rate_branch': branch}
+        out = ('esc_rate_total', 'esc_rate_O', 'esc_energy_ratio', 'esc_limit_interior')
+        row |= dict.fromkeys(out, np.nan) | {'esc_rate_branch': branch}
         _run(row, column, star, dt=stored['Time'] - stored['Time_before'])
         branch = stored['esc_rate_branch']
         assert row['esc_rate_branch'] == branch
@@ -258,8 +259,9 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         assert booked <= paid * (1.0 + 1e-6)
         assert booked == pytest.approx(min(_parker(stored, m, T_wind, x), paid), rel=1e-6)
         assert row['esc_rate_total'] == pytest.approx(booked, rel=1e-6)
-        assert stored['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
-        assert stored['esc_energy_ratio'] == pytest.approx(booked / paid, rel=1e-6)
+        for budget in (stored, row):
+            assert budget['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
+            assert budget['esc_energy_ratio'] == pytest.approx(booked / paid, rel=1e-6)
         power_ratio.append(booked / paid)
 
     rows = [step['row'] for step in LOSS['steps']]
@@ -271,6 +273,7 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
     np.testing.assert_allclose(np.diff(lost), step, rtol=1e-6)
     np.testing.assert_allclose(step, rate * np.diff(t) * secs_per_year, rtol=1e-6)
     t_off, lost_off, ratio_off = (np.array(x) for x in LOSS['off'].values())
+    assert (t_off[0], lost_off[0], ratio_off[0]) == (start, 0.0, 0.0)
     assert np.diff(t_off).min() > 0.0 and np.diff(lost_off).min() > 0.0
     assert min(lost[-1], lost_off[-1]) >= GAS
     assert 30.0 < np.interp(GAS, lost, t) - start < 130.0
