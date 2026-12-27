@@ -158,7 +158,10 @@ def _config(
             surface_convection_coefficient=0.089,
         ),
         interior_energetics=SimpleNamespace(
-            module=interior, melt_log10visc=log10visc, surface_flux_law=law
+            module=interior,
+            melt_viscosity='constant',
+            melt_log10visc=log10visc,
+            surface_flux_law=law,
         ),
     )
 
@@ -172,6 +175,7 @@ def _row(T_magma=4086.7):
         'boundary_layer_thickness': D_SKIN,
         'boundary_layer_conductivity': K_SKIN,
         'M_planet': 5.0e25,
+        'P_surf': 100.0,
         'F_int': 240.0,
         'F_atm': 240.0,
         'F_olr': 260.0,

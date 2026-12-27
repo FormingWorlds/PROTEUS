@@ -82,7 +82,7 @@ LOST = {
         'no orbit snapshot: zeros, or 8 digits, mostly of another step': 'tides',
         'the first interior solve after the resume fails (phi: also in the case of tides)': """
             bulk bulk_liq bulk_visc bulkd density eddy_diff_b g_b mass perm phi phi_b
-            porosity pres radius rho_b rho_melt_b rho_solid_b shear temp visc
+            porosity pres radius rho_b rho_melt_b rho_solid_b shear temp temp_melt visc
         """,
         'dummy interior: the last row is the row of an impact': 'impact_reset',
         'the snapshot lacks the record (a warning says so)': 'redox_state trap_record',

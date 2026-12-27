@@ -4645,6 +4645,7 @@ def _shell_planet(
         atmos_clim = p.config.atmos_clim
         atmos_clim.surface_d, atmos_clim.surface_k = 'convection', 2.0
         atmos_clim.surface_convection_coefficient = 0.089
+        p.config.interior_energetics.melt_viscosity = 'constant'
         p.config.interior_energetics.melt_log10visc = -1.0
     columns, on_disk = [], tmp_path / 'data' / 'column.txt'
 
