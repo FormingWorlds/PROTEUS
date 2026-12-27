@@ -5,7 +5,9 @@ with as loaded, with ``RECORD_OVERRIDES`` applied. ``Proteus.start()`` writes it
 start (a resume after its first interior step, once every resume check has passed), so a
 resume compares the new config with it first. A changed ``separation_viscosity``, ``separation_buoyancy``
 or ``separation_heat`` would switch the drainage of the melt, or the heat it carries, at the resume
-row; the resume stops unless ``interior_energetics.aragog.allow_resume_law_change`` is set.
+row; the resume stops unless ``interior_energetics.aragog.allow_resume_law_change`` is set. The heat
+acts only in the gravitational separation, so it is not compared when ``trans_grav_sep`` is off in
+the run and in the resume.
 
 The mesh end cells (``cmb_cell_thickness``, ``surface_cell_thickness``) must stay: the
 snapshot entropy is put back node by node, so other end cells would move every node. The
@@ -246,7 +248,12 @@ def check_resume_separation_laws(
     if config.interior_energetics.module != 'aragog':
         return _finish(switches, refusals, notes)
 
+    separates = config.interior_energetics.trans_grav_sep or recorded.get(
+        'trans_grav_sep', True
+    )
     for field in LAW_FIELDS:
+        if field == 'separation_heat' and not separates:
+            continue
         key = f'interior_energetics.aragog.{field}'
         new = getattr(aragog, field)
         if field in stored:
