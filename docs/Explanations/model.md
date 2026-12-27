@@ -458,16 +458,16 @@ $\Phi$ is not known before the solve, and it is not the `Phi_global` of the outp
 
 How does PROTEUS find the melt share, also when the melt is a thin layer?
 
-It takes the mean of $\phi$ on a fine grid, in step 2 and in step 4 of every wet solve. The structure is stored at levels that lie tens of kilometres apart, and a cell is the space between 2 levels. Late in the crystallization the melt can be a layer as thin as 1 cell or thinner. At its base the melt fraction can fall from 1 to 0 within a few kilometres. The melt fractions at the levels do not show where the layer ends.
+It takes the mean of $\phi$ on a fine grid, before every wet solve (step 2 above) and after it (step 4 above). The structure is stored at levels that lie tens of kilometres apart, and a cell is the space between 2 levels. Late in the crystallization the melt can be a layer as thin as 1 cell or thinner. At its base the melt fraction can fall from 1 to 0 within a few kilometres. The melt fractions at the levels do not show where the layer ends.
 
 The first grid has 16 equal steps in each cell, and also the radii at which the temperature profile has its values. On this grid PROTEUS computes, in this order:
 
-1. **Temperature.** It comes from the profile that Zalmoxis uses in the solve. In step 4, without such a profile, the levels of the solved structure give it.
-2. **Melt fraction and density.** The melting curves give $\phi$. The equation of state of the solve gives the density $\rho$ (kg m$^{-3}$) with the dissolved volatiles. In step 2 the melt and the solid have the mass fractions of the output row.
+1. **Temperature.** It comes from the profile that Zalmoxis uses in the solve. After a solve without such a profile, the levels of the solved structure give it.
+2. **Melt fraction and density.** The melting curves give $\phi$. The equation of state of the solve gives the density $\rho$ (kg m$^{-3}$) with the dissolved volatiles. Before the solve, the melt and the solid have the mass fractions of the output row.
 3. **Mass and pressure.** The sums of $\mathrm{d}m/\mathrm{d}r = 4\pi r^2\rho$ and $\mathrm{d}P/\mathrm{d}m = -Gm/(4\pi r^4)$ give the enclosed mass $m$ (kg) and the pressure $P$ (Pa) at each radius $r$ (m). $G$ is the gravitational constant. In each cell both are scaled, so that the levels keep the mass and the pressure of the solved structure. A cell with light melt above dense solid is then counted correctly.
 4. **Melt share and its error.** The melt share is the mean of $\phi$ over the mass. It is wrong where $\phi$ or $\rho$ bends inside a step. PROTEUS estimates this error in each step from the change of the slope between neighbouring steps.
 
-PROTEUS then halves the steps with too large an error and computes the 4 points again, with the pressure of the last grid. It stops when the estimated error is at most 0.1 % of the melt share, and the melt share changed by at most 0.1 % between the last 2 grids. The small steps thus lie where the melt begins and ends. For a melting front of 2 km, the melt share is within 0.2 % of a separate integration ([validation](../Validation/interior_struct/held_volatiles.md#the-melt-share-of-a-thin-melting-front-is-that-of-a-separate-integration)).
+PROTEUS then halves the steps with too large an error and computes this list again, with the pressure of the last grid. It stops when the estimated error is at most 0.1 % of the melt share, and the melt share changed by at most 0.1 % between the last 2 grids. The small steps thus lie where the melt begins and ends. For a melting front of 2 km, the melt share is within 0.2 % of a separate integration ([validation](../Validation/interior_struct/held_volatiles.md#the-melt-share-of-a-thin-melting-front-is-that-of-a-separate-integration)).
 
 ### Limits of the dissolved mass in the structure
 
