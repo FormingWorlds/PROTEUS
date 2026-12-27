@@ -235,7 +235,7 @@ def test_the_levels_against_a_run_with_short_steps(
         for run, style, label in runs:
             late = run[run['Time'] >= T_FIRST]
             time = np.round(late['Time'], 1)
-            # every level lies on this grid, so that round-off of the solver moves no point
+            # every level lies on this grid, so that round-off of the solver moves no level
             melt = np.round(late['phi_cmb'] * 10 * LEVELS) / (10 * LEVELS)
             axes[0].plot(time, melt, style, ms=4, label=label)
             axes[1].plot(time, np.round(late['F_cmb'] / 1e4, 2), style, ms=4)
