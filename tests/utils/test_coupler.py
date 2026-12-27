@@ -1133,6 +1133,28 @@ def test_helpfile_without_the_o_seed_columns_resumes_with_no_seed():
 
 
 @pytest.mark.unit
+def test_helpfile_without_the_sulfur_vapour_column_resumes_with_s2_alone():
+    """A run without ``S3_S8_bar`` held all sulfur vapour as S2, so a resume reads the column as 0.
+
+    A file that also misses the pressure of S2 is refused, and the message names S2 only.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, ['S3_S8_bar'], n_rows=2)
+        try:
+            hf = ReadHelpfileFromCSV(tmpdir)
+        except HelpfileSchemaDriftError as err:
+            pytest.fail(f'a helpfile without the sulfur vapour column was refused: {err}')
+    assert (hf['S3_S8_bar'] == 0.0).all()
+    assert hf['T_cmb'].iloc[-1] > 0.0
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, ['S3_S8_bar', 'S2_bar'])
+        with pytest.raises(HelpfileSchemaDriftError, match='before 1 column') as excinfo:
+            ReadHelpfileFromCSV(tmpdir)
+    assert 'S2_bar' in str(excinfo.value) and 'S3_S8_bar' not in str(excinfo.value)
+
+
+@pytest.mark.unit
 def test_helpfile_written_before_trapping_resumes_with_nothing_trapped(caplog):
     """A run written before the solid-phase trapping columns existed resumes.
 
