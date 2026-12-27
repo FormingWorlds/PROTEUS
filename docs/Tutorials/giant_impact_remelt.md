@@ -124,8 +124,8 @@ Each run writes its state at every time step as one row of the output table `run
 Its first row in our run has `T_magma`, the temperature at the top of the mantle, at 4000 K, and `T_cmb`, the temperature at the core-mantle boundary, at 7088 K.
 Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the mantle starts fully molten.
 
-**The length of the run.** The run stops at 1500 yr, 500 yr after the impact.
-The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) set the scale of the time step. A step can be longer than 100 yr, because PROTEUS adds the model time multiplied by `params.dt.maximum_rel` to the maximum.
+**The length of the run.** Each run stops at 1500 yr, 500 yr after the impact; the stop at solidification is off, so none ends earlier.
+`params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) set the scale of the time step. A step can be longer than 100 yr, because PROTEUS adds the model time multiplied by `params.dt.maximum_rel` to the maximum.
 
 **The structure and the tables.** The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
@@ -276,7 +276,7 @@ The cell-by-cell check below gives the numbers.
 
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
-    The re-melted part is 16 full cells and 6 % of the cell at the melt front. The [re-melt validation page](../Validation/interior_energetics/remelt.md) compares the 2 masses of reason 1.
+    The re-melted part is 16 full cells and 6 % of the cell at the melt front. The [re-melt validation page](../Validation/interior_energetics/remelt.md) compares the structure mass with the mass from the EOS density.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5 % of the heat it takes in the full re-melt.
     In the full re-melt the re-melted top cells take 23 % of the heat: per kilogram they take 2.18 MJ against 2.62 MJ for the deeper mantle, because their entropy rises more (553 against 495 J/kg/K) but at a lower temperature (about 4050 K against 5370 K along the path).
 

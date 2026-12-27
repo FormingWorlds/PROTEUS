@@ -98,9 +98,8 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
     $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS, for example across a liquidus crossing.
     $\\Delta T_{\\text{allow}}$ is a target and not a strict limit;
     ``docs/Explanations/coupling_loop.md`` gives the measured runs and a scan of the EOS
-    tables. The condition
-    $\\Delta T_{\\text{trial}} > \\Delta T_{\\text{allow}}$ forces the chord value below
-    $c_{p,\\text{eff}}$, and $\\min()$ guards floating-point round-off; using
+    tables. The condition $\\Delta T_{\\text{trial}} > \\Delta T_{\\text{allow}}$ forces the
+    chord value below $c_{p,\\text{eff}}$, and $\\min()$ guards floating-point round-off; using
     $T_{\\text{mean}} = 0.5\\,(T_{\\text{top}} + T_{\\text{trial}})$ in the chord numerator
     would give a chord $c_p$ smaller by the fraction
     $(T_{\\text{top}} - T_{\\text{trial}}) / (2\\,T_{\\text{top}})$.

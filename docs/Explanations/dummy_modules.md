@@ -153,7 +153,8 @@ $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 #### How the surface temperature is set
 
 `atmos_clim.surf_state` sets how the code finds the surface temperature
-$T_\mathrm{surf}$ (K). The dummy atmosphere accepts 2 values:
+$T_\mathrm{surf}$ (K). The dummy atmosphere accepts 2 values. Without a fixed flux, the
+third value, `"mixed_layer"`, stops the run with an error.
 
 - `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
   finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,
@@ -165,17 +166,12 @@ $T_\mathrm{surf}$ (K). The dummy atmosphere accepts 2 values:
   `interior_energetics.module = "boundary"` it is the surface temperature of that
   module.
 
-The third value of the setting, `"mixed_layer"`, stops a run of the dummy atmosphere
-with an error.
-
 **Skin from condensates.** With `surface_d = "saturation"` and
 `surface_k = "saturation"`, $k$ and $d$ come from the layers of condensate, for example
 graphite, that float on the melt. While no such layer exists, or its resistance $d/k$ is
 below $10^{-5}$ m$^2$ K W$^{-1}$, the surface counts as `"fixed"`.
 
-#### What else the module returns
-
-2 further rules apply:
+#### Other rules
 
 - With `planet.prevent_warming`, the net flux is held at
   $10^{-8}\,\mathrm{W\,m^{-2}}$ or above.
