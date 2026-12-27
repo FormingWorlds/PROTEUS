@@ -30,7 +30,7 @@ from proteus.escape.dispatcher import (
 )
 from proteus.escape.energy import store_budget, warn_energy_ratio
 from proteus.escape.wrapper import limit_escape_step
-from proteus.utils.constants import M_earth, M_sun, element_list, gas_list
+from proteus.utils.constants import M_earth, M_sun, element_list, gas_list, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -40,20 +40,23 @@ STEPS = json.loads(
 LOSS = json.loads(
     (PROTEUS_ROOT / 'tests' / 'data' / 'escape' / 'boil_off_coupled_loss.json').read_text()
 )
-GAS = 1.21e22  # gas that the planet of LOSS loses in the estimate of its loss time [kg]
+GAS = 1.2e22  # gas of the loss time of LOSS, 94% of the first atmosphere [kg]
 P_PHOTO = 2.0e3  # photosphere of the default settings, 20 mbar [Pa]
 KAPPA = Zephyrus().kappa_photo  # default opacity of the photosphere [m2 kg-1]
 
 
-def _run(row, column, star_mass, current=True, **settings):
-    """Run the dispatcher through PROTEUS on a helpfile row and a column, base to top."""
+def _run(row, column, star_mass, current=True, dt=1.0, **settings):
+    """Run the dispatcher through PROTEUS on a helpfile row and a column, base to top.
+
+    ``dt`` is the length of the step [yr].
+    """
     config = SimpleNamespace(
         escape=Escape(module='zephyrus', zephyrus=Zephyrus(**settings)),
         star=SimpleNamespace(mass=star_mass),
         atmos_clim=SimpleNamespace(module='agni', p_top=1e-10),
     )
     atmos_o = SimpleNamespace(escape_profile=column, escape_profile_current=current)
-    run_dispatcher(config, row, atmos_o=atmos_o, dt=1.0)
+    run_dispatcher(config, row, atmos_o=atmos_o, dt=dt)
     return row
 
 
@@ -241,22 +244,26 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
-    """Each step of a coupled run closes its energy budget, and the gas lasts for decades.
+    """Each step of a coupled run closes its energy budget, and the loss takes decades.
 
-    Physical scenario: the 0.76 Earth-mass planet of a coupled run loses 1.21e22 kg of gas
-    beside its M dwarf. Each stored step has the state and the column that escape read.
-    References: the first law of this module for each step to 1e-6, and 30 to 130 yr, half
-    to twice the gas mass over the first rate at the limit. Discrimination: the same run
-    without the limit loses the gas too early and needs more than 40 times the power.
+    Physical scenario: the 0.77 Earth-mass planet of a coupled run loses 1.2e22 kg of gas
+    beside its M dwarf, 94% of its first atmosphere. Each stored step has the state and the
+    column that escape read. References: the first law of this module for each step to 1e-6,
+    the mass of a step from its rate and length, and 30 to 130 yr, half to twice the gas
+    mass over the first rate at the limit. Discrimination: the same run without the limit
+    loses the gas too early and needs more than 40 times the power.
     """
-    star, power_ratio = LOSS['star_mass'], []
+    star, power_ratio, branch = LOSS['star_mass'], [], 0.0
     for step in LOSS['steps']:
         stored, raw = step['row'], step['column']
         column = {key: np.array(raw[key]) for key in ('p', 'r', 'T', 'cp')}
         column['vmr'] = {g: np.full(column['p'].size, x) for g, x in raw['vmr'].items()}
         row = {f'{g}_vmr': 0.0 for g in gas_list} | stored
-        row |= dict.fromkeys(('esc_rate_total', 'esc_rate_O', 'esc_rate_branch'), np.nan)
-        _run(row, column, star)
+        out = ('esc_rate_total', 'esc_rate_O', 'esc_energy_ratio', 'esc_limit_interior')
+        row |= dict.fromkeys(out, np.nan) | {'esc_rate_branch': branch}
+        _run(row, column, star, dt=stored['Time'] - stored['Time_before'])
+        branch = stored['esc_rate_branch']
+        assert row['esc_rate_branch'] == branch
         T_wind = stored['T_eqm'] / 2**0.25
         m, heat, r_photo = _column_reference(stored['T_surf'], T_wind, column)
         x = r_photo * 2.0 * k * T_wind / (G * stored['M_planet'] * m)
@@ -265,17 +272,26 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         assert booked <= paid * (1.0 + 1e-6)
         assert booked == pytest.approx(min(_parker(stored, m, T_wind, x), paid), rel=1e-6)
         assert row['esc_rate_total'] == pytest.approx(booked, rel=1e-6)
-        assert stored['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
+        for budget in (stored, row):
+            assert budget['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
+            assert budget['esc_energy_ratio'] == pytest.approx(booked / paid, rel=1e-6)
         power_ratio.append(booked / paid)
 
     rows = [step['row'] for step in LOSS['steps']]
     start = rows[0]['Time_before']
     t = np.array([start, *(r['Time'] for r in rows)])
     lost = np.array([0.0, *(r['esc_kg_cumulative'] for r in rows)])
+    step, rate = (np.array([r[x] for r in rows]) for x in ('esc_step_kg', 'esc_rate_total'))
+    assert [r['Time_before'] for r in rows] == t[:-1].tolist()
+    np.testing.assert_allclose(np.diff(lost), step, rtol=1e-6)
+    np.testing.assert_allclose(step, rate * np.diff(t) * secs_per_year, rtol=1e-6)
     t_off, lost_off, ratio_off = (np.array(x) for x in LOSS['off'].values())
+    assert (t_off[0], lost_off[0], ratio_off[0]) == (start, 0.0, 0.0)
+    assert np.diff(t_off).min() > 0.0 and np.diff(lost_off).min() > 0.0
+    assert min(lost[-1], lost_off[-1]) >= GAS
     assert 30.0 < np.interp(GAS, lost, t) - start < 130.0
     assert np.interp(GAS, lost_off, t_off) - t_off[0] < 30.0
-    assert ratio_off.max() > 40.0
+    assert ratio_off[1:].min() > 40.0
 
     def figure():
         import matplotlib.pyplot as plt
@@ -285,7 +301,7 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         for ax, y, y_off in lines:
             ax.plot((t - start)[-len(y) :], y, 'o-', ms=4, label='Limit on')
             ax.plot((t_off - t_off[0])[-len(y_off) :], y_off, 's--', ms=4, label='Limit off')
-        top.axhline(GAS / 1e22, ls=':', color='0.5', label=r'$1.21 \times 10^{22}$ kg')
+        top.axhline(GAS / 1e22, ls=':', color='0.5', label=r'$1.2 \times 10^{22}$ kg')
         low.axhline(1.0, ls=':', color='0.5')
         low.set_yscale('log')
         low.set_xlabel('Time since the loss began [yr]')
