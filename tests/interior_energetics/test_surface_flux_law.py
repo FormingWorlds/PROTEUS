@@ -144,12 +144,12 @@ def test_a_heat_loss_far_from_its_temperature_is_refused(T_ref, ratio):
     assert start_flux_law(solver, far, config('held')) is False
 
 
-@pytest.mark.parametrize('converged', [-1.0, 1.0])
+@pytest.mark.parametrize('converged', [-1.0, 0.0, 1.0])
 def test_a_failed_solve_without_its_temperature_is_refused(converged):
     """A resume with the law from a run with the held flux: a row whose atmosphere solve failed
     can hold the flux of an earlier solve and does not say at which temperature. An older helpfile
     has no column for the carried flux, so the outcome of the solve decides. A row with its own
-    solve starts with a black body."""
+    solve, or without an outcome (0), starts with a black body."""
     solver = solver_stand_in()
     before = row(
         F_atm_slope=0.0, F_atm_T_magma=0.0, atm_converged=converged, atm_fluxes_carried=0.0
