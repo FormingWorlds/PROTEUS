@@ -3341,49 +3341,6 @@ def test_the_rise_limit_acts_on_temperatures_only():
     check()
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    ('before', 'rise', 'marked'),
-    [
-        ({}, 50.0 / 1.05, 1),
-        ({}, 45.5, 1),
-        ({}, 44.5, 0),
-        ({}, -47.0, 0),
-        ({'atm_converged': 1.0}, 47.0, 0),
-        ({'atm_converged': 0.0}, 47.0, 0),
-        ({'atm_fluxes_carried': 1.0}, 47.0, 0),
-        ({'F_atm': 5000.0}, 47.0, 0),
-        ({'F_atm_T_magma': 0.0}, 47.0, 0),
-    ],
-    ids=[
-        'end_of_the_step',
-        'above_the_share',
-        'below_the_share',
-        'cooling',
-        'solved',
-        'no_outcome',
-        'carried_flux',
-        'internal_heat',
-        'held_flux',
-    ],
-)
-def test_a_rise_that_a_rejected_solve_drives_to_the_limit_is_marked(before, rise, marked):
-    """With the follow law Aragog ends a step that starts with a gain of heat at 1/1.05 of the 50 K
-    that a row keeps here, so the row cuts nothing. It is marked from 0.9 of the limit, if the heat
-    came from the flux of a rejected atmosphere solve; any other rise below the limit is real."""
-    config = _make_run_interior_config(prevent_warming=False)
-    config.interior_energetics.tmagma_rtol = 0.01  # limit 20 K + 0.01 * 3000 K = 50 K
-    hf_all, hf_row = _make_run_interior_state()
-    own_flux = {'F_atm': -9.0e4, 'atm_converged': -1.0, 'atm_fluxes_carried': 0.0}
-    for key, value in (own_flux | {'F_atm_T_magma': 3000.0} | before).items():
-        hf_all.loc[0, key] = value
-    out = _solver_output(3000.0 + rise, 2805.0, 0.5)
-    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
-
-    assert hf_row['T_magma'] == 3000.0 + rise
-    assert hf_row['T_magma_clipped'] == marked
-
-
 @pytest.mark.parametrize(
     ('prevent_warming', 'T_magma', 'phi', 'clipped'),
     [(False, 3020.0, 0.7, 1), (True, 3000.0, 0.4, 0)],

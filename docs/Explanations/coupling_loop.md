@@ -331,7 +331,7 @@ $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
 ### Steps with a limited rise of temperature
 
-`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. There is no such limit at the start of a run and in the Aragog steps that the drain time limit above covers. With `surface_flux_law = "follow"`, a step that starts with a gain of heat [ends before this rise](surface_heat_loss.md#which-parts-of-the-time-step-change) if the rise is 5.25 K or more, so it adds no difference between Aragog and the row. The row still has `T_magma_clipped` = 1 when the flux of a rejected atmosphere solve heated the mantle by more than 0.9 of the limit. A [giant impact](#execution-order-per-iteration) sets `T_magma` again after the interior step, so its row has `T_magma_clipped` = 0, and the next step has no limit. Where a [sub-grid lid](lid_coupling.md) acts in the step, the run stops instead.
+`T_magma` can rise by at most `tmagma_atol` + `tmagma_rtol` $\times\ T_\mathrm{magma,prev}$ in one step: 80 K at 3000 K with the default values 20 K and 0.02. A row that would rise more takes the largest allowed temperature and has `T_magma_clipped` = 1. There is no such limit at the start of a run and in the Aragog steps that the drain time limit above covers. With `surface_flux_law = "follow"`, a step that starts with a gain of heat [ends before this rise](surface_heat_loss.md#which-parts-of-the-time-step-change) if the rise is 5.25 K or more, so it adds no difference between Aragog and the row. Such a row has `T_magma_clipped` = 1 only when the heat came from a rejected atmosphere solve and the rise is above 0.9 of the limit. This is a mark, not a cut. A [giant impact](#execution-order-per-iteration) sets `T_magma` again after the interior step, so its row has `T_magma_clipped` = 0, and the next step has no limit. Where a [sub-grid lid](lid_coupling.md) acts in the step, the run stops instead.
 
 - **Aragog and SPIDER** keep their own state, so the interior loses no heat and `Phi_global` is the solved melt fraction. In such a row outgassing uses the limited temperature with the solved melt fraction (`planet.prevent_warming` still limits both).
 - **The boundary interior** starts each step from `T_magma`, so its melt fraction is that of the limited temperature. The heat above the limit is lost.
@@ -365,7 +365,7 @@ the cause. With any other law the run does not stop. When a run with limited row
 `Completed` status, the text in the `status` file gives their number, for example
 `Completed (target time); rise of T_magma limited in 4 of 812 rows`.
 
-Heating that comes from a converged atmosphere solve is real and does not count: such a step [ends before the limit](surface_heat_loss.md#which-parts-of-the-time-step-change), if the limit is 5.25 K or more. Heating by the flux of a rejected solve [does count](#steps-with-a-limited-rise-of-temperature).
+With this law a step in which the atmosphere heats the mantle [ends before the limit](surface_heat_loss.md#which-parts-of-the-time-step-change), so it is not cut. If the heat comes from a rejected atmosphere solve, the row [is marked](#steps-with-a-limited-rise-of-temperature) and counts. If it comes from a converged solve, the heating is real and the row does not count.
 
 ## Steps with a failed solve
 

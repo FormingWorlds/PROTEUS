@@ -38,10 +38,6 @@ from proteus.interior_energetics.melting_guard import (
     read_pt_curve,
     write_limits,
 )
-from proteus.interior_energetics.surface_flux_law import (
-    LIMITED_RISE_SHARE,
-    rejected_flux_heats,
-)
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
 from proteus.utils.constants import (
@@ -3240,8 +3236,6 @@ def run_interior(
                     hf_row['T_magma'],
                 )
                 hf_row['T_magma'] = T_magma_prev + dT_max
-            elif hf_row['T_magma'] > T_magma_prev + LIMITED_RISE_SHARE * dT_max:
-                hf_row['T_magma_clipped'] = int(rejected_flux_heats(hf_all.iloc[-1]))
 
             if hf_row['T_surf'] > T_surf_prev + dT_max:
                 log.warning('Prevented large increase to T_surf!')

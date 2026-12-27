@@ -11,6 +11,7 @@ from proteus.interior_energetics.aragog import _surface_flux_of_step
 from proteus.interior_energetics.surface_flux_law import (
     StepHeatError,
     check_step_heat,
+    rejected_solve_heats_to_limit,
     start_flux_law,
 )
 from tests.interior_energetics.test_aragog_core_balance_smoke import (
@@ -90,8 +91,9 @@ def test_a_real_step_books_the_mean_of_its_law(slope, T_ref, fall):
 @pytest.mark.physics_invariant
 def test_a_real_step_that_warms_ends_within_the_rise_of_the_row():
     """The column gains 4e5 W/m2. A row keeps a rise of 5 K + 0.005 * 1828.73 K = 14.1 K, and the
-    step ends within it, between the limit and the 5 % that the solver may pass it by. With a
-    tolerance of 1000 K the same step of 50 yr goes on to a larger rise."""
+    step ends within it, between the limit and the 5 % that the solver may pass it by, so the row
+    of a rejected solve is marked. With a tolerance of 1000 K the same step of 50 yr goes on to a
+    larger rise and has no mark."""
     rises = {}
     for name, given in (('row', config(5.0, 0.005)), ('free', config(1000.0))):
         solver = molten_column(-4.0e5)
@@ -102,6 +104,9 @@ def test_a_real_step_that_warms_ends_within_the_rise_of_the_row():
         solver.solve()
         T_first, T_last = first_and_last_surface(solver)
         rises[name] = T_last - T_first
+        rejected = {'T_magma': T_first, 'atm_converged': -1.0, 'atm_fluxes_carried': 0.0}
+        step = {'T_magma': T_last, 'F_int': -4.0e5}
+        assert rejected_solve_heats_to_limit(rejected, step, given) is (name == 'row')
     allowed = 5.0 + 0.005 * 1828.73
     assert allowed / 1.05 * 0.99 < rises['row'] <= allowed
     assert rises['free'] > 2.0 * allowed

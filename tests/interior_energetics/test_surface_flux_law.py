@@ -17,6 +17,7 @@ from proteus.interior_energetics.surface_flux_law import (
     FluxReferenceError,
     StepHeatError,
     check_step_heat,
+    rejected_solve_heats_to_limit,
     start_flux_law,
 )
 from proteus.utils.constants import const_sigma
@@ -66,6 +67,8 @@ def row(**kw):
         'F_atm_slope': 18.4,
         'F_atm_T_magma': 1990.0,
         'boundary_layer_thickness': 0.01,
+        'atm_converged': 1.0,
+        'atm_fluxes_carried': 0.0,
         **kw,
     }
 
@@ -419,13 +422,37 @@ def test_a_line_without_a_number_is_refused(flux, slope):
         assert given_to(solver) == (None, None, None, False)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'F_int', 'rise', 'marked'),
+    [
+        pytest.param({}, -9.0e4, 60.0 / 1.05, True, id='end_of_the_step'),
+        pytest.param({}, -9.0e4, 54.5, True, id='above_the_share'),
+        pytest.param({}, -9.0e4, 54.0, False, id='at_the_share'),
+        pytest.param({}, 9.0e4, -57.0, False, id='cooling'),
+        pytest.param({}, 27.0, 57.0, False, id='internal_heat'),
+        pytest.param({'atm_converged': 1.0}, -9.0e4, 57.0, False, id='solved'),
+        pytest.param({'atm_converged': 0.0}, -9.0e4, 57.0, False, id='no_outcome'),
+        pytest.param({'atm_fluxes_carried': 1.0}, -9.0e4, 57.0, False, id='carried_flux'),
+    ],
+)
+def test_only_a_rejected_solve_that_heats_to_the_limit_is_marked(before, F_int, rise, marked):
+    """From 2000 K a row keeps a rise of 60 K, and Aragog ends the step at 1/1.05 of it. The mark
+    starts above 0.9 of the limit, 54 K. A rise by internal heat, by a converged solve or by the
+    flux that a row carries from one is real."""
+    start = row(atm_converged=-1.0) | before
+    output = {'F_int': F_int, 'T_magma': 2000.0 + rise}
+    assert rejected_solve_heats_to_limit(start, output, config()) is marked
+
+
 @pytest.mark.parametrize('law', ['follow', 'held'])
 @pytest.mark.parametrize('dt_actual', [30.0, 0.0, 30.0 - 4e-5])
 def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual):
     """``run_solver`` gives the solver the law before the solve, books the mean of the step and
     compares it with the law. The held flux, and a call without time, get no check. A step that
     ends 4e-5 yr before a giant impact at 50 million yr is booked up to the impact; the check then
-    takes the heat over the time that the solver ran."""
+    takes the heat over the time that the solver ran. A rejected atmosphere solve heats this step by
+    57 of the 60 K that a row keeps, so the law marks it."""
     from proteus.interior_energetics import aragog
 
     seen = []
@@ -440,7 +467,7 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
 
     def build(out, hf_row, follows=None, **kw):
         seen.append(follows)
-        return {'F_int': 77.0}
+        return {'F_int': -77.0, 'T_magma': 2057.0}
 
     monkeypatch.setattr(aragog, '_call_start', lambda *a: {'progress': None})
     monkeypatch.setattr(aragog, 'check_step_heat', lambda s, F: seen.append((s is solver, F)))
@@ -456,15 +483,16 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     runner._config.interior_energetics.aragog = SimpleNamespace(core_bc='quasi_steady')
     interior_o = SimpleNamespace(aragog_solver=solver, t_next_impact=5.0e7 + 30.0)
     time, output = aragog.AragogRunner.run_solver(
-        runner, row(Time=5.0e7), interior_o, {}, write_data=False
+        runner, row(Time=5.0e7, atm_converged=-1.0), interior_o, {}, write_data=False
     )
     booked = 30.0 if dt_actual else 0.0  # [yr]
-    assert (time, output) == (5.0e7 + booked, {'F_int': 77.0})
+    mark = {'T_magma_clipped': 1} if follows and dt_actual else {}
+    assert (time, output) == (5.0e7 + booked, {'F_int': -77.0, 'T_magma': 2057.0} | mark)
     given_law = (
         (18.4, 1990.0, SURFACE_CHANGE_MAX, True) if follows else (None, None, None, False)
     )
     assert seen[:2] == [given_law, follows]
-    checked = [(True, 77.0 * booked / dt_actual)] if follows and dt_actual else []
+    checked = [(True, -77.0 * booked / dt_actual)] if follows and dt_actual else []
     assert seen[2:] == checked
 
 

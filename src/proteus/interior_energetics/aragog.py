@@ -57,7 +57,11 @@ from proteus.interior_energetics.aragog_phase import (
 )
 from proteus.interior_energetics.common import Interior_t, finish_snapshot
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
-from proteus.interior_energetics.surface_flux_law import check_step_heat, start_flux_law
+from proteus.interior_energetics.surface_flux_law import (
+    check_step_heat,
+    rejected_solve_heats_to_limit,
+    start_flux_law,
+)
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
@@ -2631,6 +2635,9 @@ class AragogRunner:
             if follows and out.dt_actual > 0.0:
                 dt_booked = sim_time - hf_row['Time']  # [yr], up to an impact in the step
                 check_step_heat(solver, output['F_int'] * dt_booked / out.dt_actual)
+                output['T_magma_clipped'] = int(
+                    rejected_solve_heats_to_limit(hf_row, output, self._config)
+                )
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
