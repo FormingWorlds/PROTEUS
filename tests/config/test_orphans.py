@@ -621,7 +621,7 @@ def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
     assert f'  "{key}": {_RETIRED[key]}.\n' in msg
     assert msg.startswith('Retired configuration key in /runs/case.toml:\n')
     assert '`python tools/migrate_config_v3.py /runs/case.toml`' in msg
-    assert 'writes a new file' in msg
+    assert 'writes a new file, and use that file, also to resume or plot a run.' in msg
     assert 'with cfgs/, put the new file in its place' in msg  # a grid tool reads it by name
     assert 'typo' not in msg and 'Unrecognised' not in msg
 

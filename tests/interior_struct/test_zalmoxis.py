@@ -4255,7 +4255,11 @@ def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatc
         assert zmod._ps_generator_identity() == version
         monkeypatch.setattr(zalmoxis.melting_curves, '__file__', str(tmp_path))  # no file
         zmod._ps_generator_identity.cache_clear()
-        assert zmod._ps_generator_identity() == version
+        try:
+            ident = zmod._ps_generator_identity()
+        except OSError as error:
+            ident = error
+        assert ident == version
     finally:
         monkeypatch.undo()
         zmod._ps_generator_identity.cache_clear()
@@ -4927,7 +4931,8 @@ def _seed_tables(eos_dir, marker):
 def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplog):
     """With a unified mantle, both writers take the unified table as ``eos_file`` and its solid
     and liquid companions in their own arguments. Another file for any of the 3 builds the tables
-    again, the same 3 files do not, and the log names the unified layout."""
+    again, the same 3 files do not, and the log names the unified layout. Both writers take the
+    pressure range of 1 Earth mass in Pa."""
     from pathlib import Path
 
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
@@ -4955,6 +4960,7 @@ def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplo
                 assert given['eos_file'] == eos
                 assert given['solid_eos_file'] == solid
                 assert given['liquid_eos_file'] == liquid
+                assert given['P_range'] == (1e5, pytest.approx(3.5e11, rel=1e-12))  # Pa
         markers.append(marker)
     assert len(set(markers)) == 4
     assert markers[-1] == markers[-2]
