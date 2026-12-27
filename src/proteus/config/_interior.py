@@ -865,6 +865,8 @@ def _warn_ignored_key(path: str, reason: str) -> None:
 @define
 class InteriorBoundary:
     """Parameters for Boundary interior module. Default values taken from Schaefer et al. 2016 (https://iopscience.iop.org/article/10.3847/0004-637X/829/2/63/pdf).
+    The heat of melting is not one of them: it is `interior_energetics.latent_heat_of_fusion`,
+    a mean over the mantle and not the surface value of the paper.
 
     The mantle and core masses and radii come from the interior structure
     module, so the mantle and core densities are not set here.
@@ -1418,12 +1420,16 @@ class Interior:
 
     # Phase transition thermodynamics.
     latent_heat_of_fusion: float = field(default=4e6, validator=gt(0))
-    """Latent heat of fusion of silicate [J/kg]. Aragog uses this as a
-    scalar in _PhaseMixedParameters. SPIDER derives it per-(P,S) from
-    dS * T_fus via the EOS tables; the SPIDER derivation is more
-    physically correct but this scalar is good to ~10% at Earth-mantle
-    conditions. TODO: switch Aragog to SPIDER's derivation once the
-    EntropyEOS exposes a dS_fus(P) method."""
+    """Heat of melting of the mantle [J/kg] in the boundary module, the only module that
+    uses it. One number stands for the whole mantle, so it is a mean over the mantle mass.
+    In the PALEOS tables the heat of melting (the temperature midway between the solidus and
+    the liquidus, times the entropy of melting at that temperature) is 0.5e6 J/kg at the
+    surface, 3.7e6 at 25 GPa and 6.3e6 at 135 GPa, and its mean over the mantle of an
+    Earth-mass planet is 4.3e6. The 4e5 J/kg of Schaefer et al. (2016)[^cite-schaefer2016]
+    is a surface value. A smaller planet has a smaller mean: about 1.8e6 with 20 GPa at the
+    base of the mantle. Aragog and SPIDER take the heat of melting from their entropy tables;
+    PROTEUS passes this value to Aragog's _PhaseMixedParameters, which stores it but does not
+    use it."""
 
     phase_transition_width: float = field(
         default=0.1,

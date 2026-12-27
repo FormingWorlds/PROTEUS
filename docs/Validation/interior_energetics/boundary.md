@@ -31,6 +31,18 @@ $c_p M_\mathrm{mantle}$, with `"whole"`. With a uniform density the molten
 mass above the front is $\phi M_\mathrm{mantle}$, so the latent term is
 $L M_\mathrm{mantle}\,\mathrm{d}\phi/\mathrm{d}T_p$.
 
+One heat of melting $L$ (`interior_energetics.latent_heat_of_fusion`, default
+$4 \times 10^6$ J/kg) stands for the whole mantle, so it is a mean over the
+mantle mass. The heat of melting is the temperature of melting times the
+entropy of melting, and both rise with pressure. In the PALEOS tables that
+Aragog and SPIDER use, at the temperature midway between the solidus and the
+liquidus, it is $0.5 \times 10^6$ J/kg at the surface, $3.7 \times 10^6$ at
+25 GPa and $6.3 \times 10^6$ at 135 GPa. The mean over the mantle of a planet
+of 1 Earth mass is $4.3 \times 10^6$ J/kg, which the default matches within
+10 %. Schaefer et al. (2016) use $4 \times 10^5$ J/kg, which is a surface value.
+`test_default_heat_of_melting_is_the_mean_over_the_mantle` checks the default
+and the heat that the module releases with it.
+
 The adiabat melt model (`boundary.melt_model = "adiabat"`) ties the
 temperature of every level to $T_p$ along the adiabat, so a change of $T_p$
 moves the whole mantle, solid or molten, and moves the deep levels more than
