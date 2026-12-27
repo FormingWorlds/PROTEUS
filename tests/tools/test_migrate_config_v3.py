@@ -87,25 +87,24 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     assert read_config_object(out).escape.zephyrus.scheme == 'el'
 
 
-def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path):
-    """Dotted keys and inline tables are refused, since a pin there would change other keys.
+def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, monkeypatch, capsys):
+    """The tool reads its own output back and refuses when anything but the version and the
+    pins changed: a pin written as a section after dotted keys would take them into it."""
 
-    tomlkit adds a new table after dotted keys, which moves them into it, and
-    cannot add a sub-table to an inline table. The tool reads its own output
-    back and refuses when anything but the version and the pins changed.
-    """
-    for name, text in (
-        (
-            'dotted',
-            'config_version = "3.0"\nescape.module = "zephyrus"\natmos_clim.module = "janus"\n',
-        ),
-        ('inline', 'config_version = "3.0"\nescape = { module = "zephyrus" }\n'),
-    ):
-        src = _write(tmp_path, text, name=f'{name}.toml')
-        out = tmp_path / f'{name}.out.toml'
-        assert mig.main([str(src), '-o', str(out)]) == 1, name
-        assert not out.exists(), name
+    def as_sections(doc, keys):
+        for key in keys:
+            doc = doc.setdefault(key, tomlkit.table())
+        return doc
+
+    text = 'config_version = "3.0"\nescape.module = "zephyrus"\nplanet.mass_tot = 2.0\n'
+    src, out = _write(tmp_path, text), tmp_path / 'new.toml'
+    with monkeypatch.context() as patch:
+        patch.setattr(mig, '_table', as_sections)
+        assert mig.main([str(src), '-o', str(out)]) == 1
+    assert not out.exists()
+    assert 'planet.mass_tot is missing or changed' in capsys.readouterr().err
     assert mig.check('a = 1\n', 'a = 2\n') != []
+    assert mig.main([str(src), '-o', str(out)]) == 0  # the real writer keeps the dotted keys
 
 
 def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):

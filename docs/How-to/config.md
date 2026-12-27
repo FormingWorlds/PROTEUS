@@ -139,7 +139,7 @@ python tools/migrate_config_v3.py old.toml -o new.toml
 The tool preserves explicit settings that PROTEUS reads.
 For omitted settings it writes the defaults of the input version, except for the gas continuum.
 For example, a 3.1 file can receive both spectral settings, `planet.fO2_source = "user_constant"`, `atmos_clim.agni.psurf_thresh = 0.1` and `interior_energetics.aragog.separation_heat = "interval"`.
-A 3.3 file receives only the last 2 of these, each if absent.
+A 3.3 file can receive only `atmos_clim.agni.psurf_thresh = 0.1` and `interior_energetics.aragog.separation_heat = "interval"`.
 To use the new default, delete the corresponding line from the translated file.
 
 The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
