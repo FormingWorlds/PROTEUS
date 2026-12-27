@@ -5280,6 +5280,7 @@ def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, mon
     PROTEUS passes is one of its parameters, and its required parameters are all passed."""
     real = pytest.importorskip('zalmoxis.eos_export').generate_spider_eos_tables
     params = inspect.signature(real).parameters
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
     _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
     passed = set(tables.call_args.kwargs)
