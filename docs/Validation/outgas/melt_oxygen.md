@@ -104,7 +104,7 @@ All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps
 <figcaption>How much more reduced 40 planets become through the oxygen from the silicate, at 4 melt fractions.</figcaption>
 </figure>
 
-**How to read the plot.** Each point is 1 planet. The horizontal axis is the oxygen from the silicate over the oxygen of the volatiles at the start. The vertical axis is by how many dex the planet is more reduced with `"sulfide_nitride"` than with `"none"`. A hollow point has an [overfull melt](../../Explanations/melt_oxygen.md#overfull). The planets on the right change by up to 8 dex. The test asserts the offsets behind the points, not the cloud.
+**How to read the plot.** Each point is 1 planet. The horizontal axis is the oxygen from the silicate over the oxygen of the volatiles at the start; the 5 planets below $10^{-4}$ are drawn at $10^{-4}$. The vertical axis is by how many dex the planet is more reduced with `"sulfide_nitride"` than with `"none"`, linear within $\pm$0.01 dex and logarithmic outside. A hollow point has an [overfull melt](../../Explanations/melt_oxygen.md#overfull). The planets on the right change by up to 8 dex. The test asserts the offsets behind the points, not the cloud.
 
 **Known limit.** Code and search use the same solubility laws, so an error in a law shows in neither. The gas of the heaviest atmosphere reaches 785 000 bar, far above the pressures of the nitrogen data.
 
@@ -162,7 +162,7 @@ A second test leaves out the escape and melts the planets fully at the temperatu
 <figcaption>The oxygen of a planet by place as it freezes, loses gas and melts again, and the error of the sum.</figcaption>
 </figure>
 
-**How to read the plot.** Each step on the horizontal axis is 1 melt fraction. The vertical axis is an amount of oxygen in 10$^{23}$ mol. Above 0 are the oxygen of the gas, the melt and the trapped melt, and the oxygen lost to space. The part lost to space is too thin to see: it reaches 0.2 % of the oxygen from the silicate. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts, and it must be flat. The lower panel is the error of the sum, with the limit of the test as the dashed line. An error below $10^{-14}$ is drawn at $10^{-14}$.
+**How to read the plot.** This is the planet rich in both sulfur and nitrogen, with escape; each step on the horizontal axis is 1 melt fraction. The upper vertical axis is an amount of oxygen in 10$^{23}$ mol. Above 0 is the oxygen of the gas, the melt and the trapped melt; the oxygen lost to space is too thin to see, at most 0.2 % of the oxygen from the silicate. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts, and it must be flat. The lower panel is the relative error of the sum (no unit, drawn at $10^{-14}$ where it is smaller), which must stay below the dashed line, the limit of the test.
 
 ??? info "Test details"
     - Reference: the atom count and the ledger of `tests/outgas/_silicate_atoms.py`; the start state.

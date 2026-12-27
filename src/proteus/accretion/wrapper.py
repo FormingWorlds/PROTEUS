@@ -630,7 +630,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     f_loss = _impact_loss_fraction(config, hf_row, event)
     strip = _target_strip_amounts(config, hf_row, f_loss)
     content = _impactor_volatile_content(config, handler.hf_all, event, hf_row=hf_row)
-    given = _impactor_silicate_oxygen(config, handler.hf_all, event, hf_row, content)
+    content, given = _impactor_silicate_oxygen(config, handler.hf_all, event, hf_row, content)
     delivered, impactor_lost = _partition_impactor_content(config, hf_row, content, f_loss)
     if outgassing_derives_o_kg_total(config):
         o_rock, o_owed = delivered.pop('O', 0.0), 0.0
@@ -725,6 +725,8 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt
         )
         # An impact step cannot stop the volatile exchange, and new melt starts it again
+        if f_remelt > 0.0:
+            hf_row['gas_melt_exchange_ended'] = 0.0
         stopped = (
             getattr(handler, 'crystallized', False)
             and f_remelt < 1.0
@@ -841,7 +843,8 @@ def _apply_volatile_consequences(
         Collision loss fraction in [0, 1], reported in the strip log line.
     o_owed : float
         O [kg] that S and N of the impactor still owe to its silicate
-        (:func:`_return_silicate_oxygen`), booked in ``O_kg_from_silicate``.
+        (:func:`_return_silicate_oxygen`). The gas of the planet pays it. Where it holds too
+        little, the rest goes to ``O_kg_from_silicate`` and needs S or N in a melt.
     """
     # Debit the atmosphere too: escape on this step sizes its loss from it.
     for e in element_list:
@@ -868,7 +871,11 @@ def _apply_volatile_consequences(
     if delivered or strip:
         hf_row['gas_melt_exchange_ended'] = 0.0  # the changed volatiles need a solve
     if o_owed > 0.0:
-        hf_row['O_kg_from_silicate'] = float(hf_row.get('O_kg_from_silicate', 0.0)) + o_owed
+        paid = min(o_owed, hf_row['O_kg_total'], hf_row['O_kg_atm'])
+        hf_row['O_kg_total'] -= paid
+        hf_row['O_kg_atm'] -= paid
+        owed = o_owed - paid
+        hf_row['O_kg_from_silicate'] = float(hf_row.get('O_kg_from_silicate', 0.0)) + owed
     # Credit the escape-balance baseline, or the desiccation gate reads the
     # delivered mass as loss it may accept without escape.
     if (hf_row.get('M_vol_initial') or 0.0) != 0.0:
@@ -988,28 +995,29 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
 
 def _impactor_silicate_oxygen(
     config, hf_all, event: ImpactEvent, hf_row: dict, content: dict
-) -> float:
-    """O [kg] that the silicate of the impactor gives its volatiles; sets ``content['O']`` [kg].
+) -> tuple[dict, float]:
+    """Volatiles of the impactor with their O at the impact, and the O its silicate gives, in kg.
 
     An impactor with the composition of the planet has the oxygen budget of the formation row in
     proportion. It splits S and N between gas and mantle as the planet does at the impact, so its
     volatiles hold that budget plus the O for the S and nitride of its mantle, or no O where this
     is below 0. The ``ppmw`` budgets give the O of the impactor itself, so there it is 0.
     """
-    if config.accretion.impactor_volatiles != 'match_planet':
-        return 0.0
+    if config.accretion.impactor_volatiles != 'match_planet' or not content:
+        return content, 0.0
     t0 = _formation_row(hf_all, hf_row)
-    given = float(t0.get('O_kg_from_silicate', 0.0)) / float(t0['M_planet']) * event.M_impactor
-    if not _valid_mass(given):
-        raise RuntimeError(f'O from the silicate of the impactor is {given!r} kg')
-    budget = content.get('O', 0.0) - given
+    formed = float(t0.get('O_kg_from_silicate', 0.0)) / float(t0['M_planet']) * event.M_impactor
+    if not _valid_mass(formed):
+        raise RuntimeError(f'O from the silicate of the impactor is {formed!r} kg')
+    budget = content.get('O', 0.0) - formed
     per_s, per_n = oxygen_per_kg(config)
     nitride = hf_row.get('N_kg_nitride', 0.0) + hf_row.get('N_kg_nitride_trapped', 0.0)
-    held = per_s * content.get('S', 0.0) * (1.0 - _atmosphere_fraction(hf_row, 'S'))
-    if nitride > 0.0:
-        held += per_n * content.get('N', 0.0) * nitride / hf_row['N_kg_total']
-    content['O'] = max(budget + held, 0.0)
-    return content['O'] - budget
+    n_total = float(hf_row.get('N_kg_total', 0.0))
+    o_mantle = per_s * content.get('S', 0.0) * (1.0 - _atmosphere_fraction(hf_row, 'S'))
+    if n_total > 0.0:
+        o_mantle += per_n * content.get('N', 0.0) * min(nitride / n_total, 1.0)
+    o_volatile = max(budget + o_mantle, 0.0)
+    return content | {'O': o_volatile}, o_volatile - budget
 
 
 def _return_silicate_oxygen(delivered: dict, given: float) -> tuple[float, float]:

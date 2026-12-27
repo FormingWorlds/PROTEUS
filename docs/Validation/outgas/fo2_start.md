@@ -11,7 +11,7 @@ Each case explains why the check exists, what it tests, how we know the right an
 - $\Delta\mathrm{IW}_\mathrm{start}$: the start offset, `outgas.fO2_shift_IW` \[dex\];
 - $\Delta\mathrm{IW}$: the offset that a solve derives from the O budget, `fO2_shift_IW_derived` \[dex\];
 - $O_\mathrm{seed}$: the oxygen of the volatiles in the solve that makes the seed, `O_kg_seed` \[kg\];
-- $B$: the O budget of the run, $O_\mathrm{seed}$ less the part that sulfur and nitrogen in the melt set free from the silicate, `O_kg_seed_from_silicate` \[kg\] ([why](../../Explanations/melt_oxygen.md));
+- $B$: the O budget of the run, $O_\mathrm{seed}$ less the oxygen that sulfur and nitrogen in the melt set free from the silicate, `O_kg_seed_from_silicate` \[kg\] ([why](../../Explanations/melt_oxygen.md));
 - $u$: `fO2_shift_uncertainty`, how far the derived offset can move while the budgets stay inside the solver tolerance \[dex\];
 - $\Phi$: the global melt fraction of the mantle \[1\];
 - $T_\mathrm{ref}$: the reference temperature of the seed, `planet.elements.O_seed_T` \[K\], 2173 K by default;
@@ -87,7 +87,7 @@ The first 2 cases run CALLIOPE only, on one state, so they check the seed solve 
 
 **What it tests.** The test takes 12 stored start states: the first output row of 12 runs at a fixed offset, for 1 and 5 Earth masses (M$_\oplus$), IW$-$4, IW+0 and IW+2, with CALLIOPE and with atmodeller. For each state, the start mode with `O_seed_at = "start"` makes the seed at the start temperature $T_0$ (4227 K for 1 M$_\oplus$, 3936 or 3937 K for 5 M$_\oplus$). Then the same O budget is solved from 1500 to 4500 K in steps of 250 K, with all else fixed. Two regimes give bounds ([Where the start offset holds](../../Explanations/fo2_start.md#where-the-start-offset-holds)): in regime A, O$_2$ is a negligible part of the O; in regime B, O$_2$ gas holds O that the reduced gases cannot take up. The test asserts 6 things:
 
-1. Each solve holds the budget of the seed: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{tot}$, the O budget stays equal to $B$ within $10^{-13}$, and the O of the gas, the melt and the condensates, less the part from the silicate, adds up to $B$ within $10^{-5}$.
+1. Each solve holds the budget of the seed: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{tot}$, the O budget stays equal to $B$ within $10^{-13}$, and the O of the gas, the melt and the condensates, less the oxygen from the silicate, adds up to $B$ within $10^{-5}$.
 2. Between neighbouring temperatures, the slope $\mathrm{d}\log_{10} f\mathrm{O_2} / \mathrm{d}(1/T)$ lies between 0 and the steep limit $2\,\mathrm{d}\log_{10} K / \mathrm{d}(1/T)$, a negative number, with a margin of 10 %. The steep limit comes from the steeper of the 2 gas equilibria H$_2$O = H$_2$ + ½ O$_2$ and CO$_2$ = CO + ½ O$_2$, in which the oxidised gas splits. Here $K$ is the equilibrium constant of the module.
 3. In regime B, $\log_{10} f\mathrm{O_2}$ below $T_0$ drops by at most a bound that comes from the seed state alone.
 4. In regime A, at IW$-$4 and from 2500 K, the offset lies within one gap of the H$_2$O line, plus $10^{-3}$ dex. The gap is the distance between the H$_2$O line and the CO$_2$ line (below).
@@ -152,7 +152,7 @@ Over all 12 sweeps the slope lies between 3.8e-09 and 0.997 times the steep limi
 ??? info "Test details"
     - Setup: the CALLIOPE solves run with `solver_rtol` and `solver_atol` at $10^{-10}$, so here $r = 10^{-10}$ for CALLIOPE.
     - Reference: slope limits of a fixed gas ratio and a fixed O$_2$ amount; regime A from the equilibrium constants of the module (CALLIOPE: JANAF fits; atmodeller: its Gibbs energies) and the IW buffer; regime B from the O$_2$ that the reduced species of the seed can take up.
-    - Tolerance: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{tot}$; O budget of each solve equal to $B$ within $10^{-13}$; O of gas, melt and condensates less the part from the silicate equal to $B$ within $10^{-5}$; slope between $1.1$ and $-0.1$ times $2\,\Delta\log_{10} K / \Delta(1/T)$ of the steeper pair; regime B drop at most the bound; regime A distance from the H$_2$O line at most the H$_2$O to CO$_2$ gap plus $10^{-3}$ dex; O$_2$ pressure to $10^{-6}$ dex.
+    - Tolerance: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{tot}$; O budget of each solve equal to $B$ within $10^{-13}$; O of gas, melt and condensates less the oxygen from the silicate equal to $B$ within $10^{-5}$; slope between $1.1$ and $-0.1$ times $2\,\Delta\log_{10} K / \Delta(1/T)$ of the steeper pair; regime B drop at most the bound; regime A distance from the H$_2$O line at most the H$_2$O to CO$_2$ gap plus $10^{-3}$ dex; O$_2$ pressure to $10^{-6}$ dex.
     - Test id: `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed`
     - Command: `pytest tests/outgas/test_fo2_start_validation.py -m reference_pinned`
 
@@ -165,7 +165,7 @@ Over all 12 sweeps the slope lies between 3.8e-09 and 0.997 times the steep limi
 1. The seed equals a fixed-offset solve of the start state with $T$ set to 2173 K, $\Phi$ to 1 and the condensates off.
 2. Its O budget $B$, solved at 2173 K, gives the start offset back: to $10^{-5}$ dex with CALLIOPE and $10^{-9}$ dex with atmodeller.
 3. Row 0 equals an O-budget solve of $B$ at the start state: the derived offset and the surface pressure each to $10^{-5}$ (CALLIOPE) or $10^{-9}$ (atmodeller) as a relative or an absolute tolerance, whichever is larger (dex for the offset, bar for the pressure). Row 0 holds this budget ($|O_\mathrm{res}| \le 10\,r\,O_\mathrm{tot}$).
-4. In the part-frozen state, a seed at its own melt fraction differs from $O_\mathrm{seed}$ by more than 0.1 %. So the setting $\Phi = 1$ changes the result.
+4. In the part-frozen state, a seed at its own melt fraction differs from $O_\mathrm{seed}$ by more than 0.1 %, and its budget from $B$ by more than $10^{-4}$. So the setting $\Phi = 1$ changes the result.
 
 **How we know the right answer.** No outside reference exists for this case. The seed rule defines the answer: one fixed-offset solve on a fully molten copy at $T_\mathrm{ref}$ without condensates. The test makes that copy itself and calls the same solver once, apart from the run, then compares the run with this call. At one state, one O budget has one fO$_2$ (first case on this page), so the solve at 2173 K must give the start offset back.
 

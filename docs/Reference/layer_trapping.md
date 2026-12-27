@@ -64,6 +64,14 @@ A node that becomes liquid again returns everything trapped at it to the melt, a
 
 A layer step writes `trap_Phi_ocean` together with its count of mush nodes, `trap_n_mush`. Each iteration of the layer scheme sets both to 0 before it steps, so an iteration that takes no layer step, as in the initialisation stage, leaves 0 in both. A row with 0 in both leaves `Phi_global` to the solve, as on a fresh row. A value of 0 with mush nodes means that all the melt is in the mush, and the solve then dissolves nothing. If no gas holds the oxygen budget of such a row, the exchange ends and `gas_melt_exchange_ended` is 1 ([When the last melt is gone](../Explanations/melt_oxygen.md#last-melt)).
 
+## The end of the exchange
+
+Escape runs before the chemistry, so on the step that ends the exchange it has already taken gas from the melt too. PROTEUS repeats the escape of this step on the atmosphere alone. The dissolved mass of the last ocean stays in the columns of the melt (`H2O_kg_liquid` and so on).
+
+This mass is the part of the last ocean that the step does not bury in the mush, so it depends on the mesh and on the step. In 4 test planets with 40 mantle nodes it was at most 1.1 % of any of H, C, N and S. With 20 nodes and a step that froze an ocean of 2.8 % of the mantle at once, it was up to 7 % of the nitrogen and sulfur.
+
+A giant impact that leaves the mantle solid can strip gas from such a planet. It lowers the element masses of the gas (`H_kg_atm` and so on). The pressures and the masses of the species keep their values until the next chemistry solve.
+
 ## Resume, mesh changes and missing profiles
 
 The per-node record lives on the interior object between steps. It is saved in each interior snapshot as `trap_*_s` variables, and a resumed run reads it back. A snapshot written before `trap_psi_carried_s` existed reads that field as the pore melt, and one written before `trap_psi_remelt_s` existed reads no remelt.

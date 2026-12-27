@@ -8,7 +8,7 @@ seed is made on the start row at ``O_seed_T``, fully molten and without condensa
 ``'start'`` on the start row as it is. A new mantle mass in the start equilibration
 (``interior_energetics.wrapper.equilibrate_initial_state``) and a new gas mass factor in the
 init stage (``outgas.mass_factor``) clear the seed, and the next call makes it again. Every
-later call takes the O budget as input: the seed less its part from the silicate
+later call takes the O budget as input: the seed less the O that the silicate gave
 (``O_kg_seed_from_silicate``) and less the escaped O. The derived offset
 ``fO2_shift_IW_derived`` then moves as the planet cools, the melt freezes and the gas escapes.
 """
@@ -37,7 +37,7 @@ CLOSURE_WARN_FACTOR = 10.0
 START_SHIFT_FLOOR_DEX = 1.0e-3
 FO2_UNCERTAINTY_WARN_DEX = 0.1
 
-# O of the volatiles [kg], its part from the silicate [kg] and the temperature [K] of the seed
+# O of the volatiles [kg], O that the silicate gave [kg] and the temperature [K] of the seed
 SEED_COLUMNS = ('O_kg_seed', 'O_kg_seed_from_silicate', 'T_O_seed')
 
 
@@ -224,7 +224,7 @@ def _seed_mass(hf_row: dict) -> float:
 
 
 def store_seed(hf_row: dict) -> None:
-    """Store the solved O mass [kg] as O_kg_seed, and its part from the silicate.
+    """Store the solved O mass as O_kg_seed and the O that the silicate gave, both in kg.
 
     Raise RuntimeError before storing a non-finite or non-positive mass.
     """

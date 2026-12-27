@@ -812,7 +812,8 @@ def _keep_silicate_oxygen(config: Config, hf_row: dict, before: dict) -> None:
     """
     n_before, n_now = (float(row.get('N2_kg_liquid', 0.0)) for row in (before, hf_row))
     share = n_now / n_before if n_before > 0.0 else 0.0
-    hf_row['N_kg_nitride'] = share * float(before.get('N_kg_nitride', 0.0))
+    nitride = _kept_column(float(before.get('N_kg_nitride', 0.0)), 'N_nitride', 'melt')
+    hf_row['N_kg_nitride'] = share * nitride
     if not float(before.get('O_kg_from_silicate', 0.0)) > 0.0:
         return
     per_s, per_n = oxygen_per_kg(config)

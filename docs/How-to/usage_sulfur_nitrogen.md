@@ -23,10 +23,10 @@ Divide `O_kg_seed_from_silicate` by `O_kg_seed`, from any row of the output file
 
 | Ratio | Planets | Median change \[dex\] | Range \[dex\] |
 |---|---|---|---|
-| below 0.01 | 15 | 0.00 | &minus;0.20 to 0.00 |
-| 0.01 to 0.1 | 12 | &minus;0.09 | &minus;0.68 to &minus;0.01 |
+| below 0.01 | 15 | &minus;0.01 | &minus;0.21 to 0.00 |
+| 0.01 to 0.1 | 12 | &minus;0.08 | &minus;0.69 to &minus;0.01 |
 | 0.1 to 1 | 4 | &minus;0.7 | &minus;3.9 to &minus;0.4 |
-| above 1 | 9 | &minus;4.0 | &minus;7.9 to &minus;1.4 |
+| above 1 | 9 | &minus;3.9 | &minus;8.1 to &minus;1.3 |
 
 A negative change means a more reduced gas at the end than without the terms.
 
@@ -36,7 +36,7 @@ A ratio above 1 is possible: the oxygen budget is then below 0 ([why](../Explana
 
 These columns follow the oxygen and the state of the melt ([full list](../Reference/output.md)):
 
-- `O_kg_total` \[kg\]: the oxygen of the volatiles, with the part from the silicate.
+- `O_kg_total` \[kg\]: the oxygen of the volatiles, whether it came from the silicate or not.
 - `O_kg_from_silicate` \[kg\]: the oxygen that the silicate gave up. `O_kg_total` less this mass is the oxygen budget, which changes by escape and impacts alone.
 - `O_kg_from_silicate_trapped` \[kg\]: the part of `O_kg_from_silicate` that belongs to trapped melt.
 - `N_kg_nitride` and `N_kg_nitride_trapped` \[kg\]: the nitrogen that is nitride, in the melt and in the trapped melt.

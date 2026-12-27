@@ -230,7 +230,7 @@ def test_a_failed_reference_seed_leaves_no_oxygen_of_its_molten_copy(
             if 'fO2_hint' in kwargs and opts['T_magma'] == failing:
                 raise RuntimeError('no solution')
             out = super().__call__(target, opts, **kwargs)
-            if opts['T_magma'] == 2173.0:
+            if opts['T_magma'] > 2000.0:  # the molten copy
                 for key in ('S2_kg_liquid', 'N2_kg_liquid', 'N_kg_nitride'):
                     out[key] *= 1.5
                 out['O_kg_from_silicate'] *= 1.5

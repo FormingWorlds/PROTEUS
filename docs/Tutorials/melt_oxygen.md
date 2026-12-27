@@ -65,7 +65,7 @@ proteus start --offline -c output/tutorial_melt_oxygen_none.toml
 
 ## Step 4: check the oxygen budget
 
-The oxygen of the volatiles is `O_kg_total`. The part that came from the silicate is `O_kg_from_silicate`.
+The oxygen of the volatiles is `O_kg_total`. The oxygen that the silicate gave up is `O_kg_from_silicate`.
 The budget is the first less the second. Only escape changes it here, so budget and escaped oxygen together must stay constant.
 
 ```python
@@ -175,7 +175,7 @@ fig.legend(loc='outside upper center', ncols=5)
 fig.savefig('output/tutorial_melt_oxygen/melt_oxygen.png', dpi=150)
 ```
 
-Left: the 2 planets start together and part as the mantle freezes. Right: the oxygen of the volatiles and its part from the silicate fall by the same mass, so the budget is a flat line.
+Left: the 2 planets start together and part as the mantle freezes. Right: the oxygen of the volatiles and the oxygen from the silicate fall by the same mass, so the budget is a flat line.
 
 ## Step 8: try it yourself
 
@@ -191,7 +191,7 @@ Start each experiment from the original configuration and repeat Steps 2 to 7. A
 1. Add the ion to CALLIOPE: its oxygen per kg and the name of the setting in `MELT_OXYGEN` in `calliope/melt_oxygen.py`, and its solubility law in `calliope/solubility.py`. Test the oxygen per ion against the fO$_2$ dependence of measured solubilities.
 2. Raise the lowest CALLIOPE version in `pyproject.toml` to the release with the ion.
 3. Add the name to the choices of `melt_oxygen` in `src/proteus/config/_outgas.py`, and run `python tools/generate_config_reference.py`.
-4. In `src/proteus/outgas/melt_oxygen.py`, add the oxygen of the ion to `oxygen_per_kg`, to the check of each row (`assert_silicate_oxygen`), to the lowest budget (`check_oxygen_reach`) and to `settings_of_rows`, which a resume uses.
-5. Add it to the oxygen of the trapped melt, `set_trapped_oxygen` in `src/proteus/outgas/trap_bookkeeping.py`, and to the oxygen that a desiccated planet keeps, `_keep_silicate_oxygen` in `src/proteus/outgas/wrapper.py`. If only a part of the element is the ion, as with nitride, give this part an output column and follow it in the trapped melt, as `NITRIDE` does in `node_record.py` and `layer_trapping.py`.
+4. In `src/proteus/outgas/melt_oxygen.py`, add the oxygen of the ion to the check of each row (`_silicate_oxygen_fault`, which a resume uses too) and to the lowest budget (`check_oxygen_reach`). `oxygen_per_kg` returns 1 number per ion; change each place that reads it: `grep -rn oxygen_per_kg src` lists them.
+5. Add it to the oxygen of the trapped melt, `set_trapped_oxygen` in `src/proteus/outgas/trap_bookkeeping.py`, and to the oxygen that a desiccated planet keeps, `_keep_silicate_oxygen` in `src/proteus/outgas/wrapper.py`. If only a part of the element is the ion, as with nitride, give this part an output column in `src/proteus/utils/coupler.py`, run `python tools/generate_output_reference.py`, and follow it in the trapped melt, as `NITRIDE` does in `trap_bookkeeping.py`, `trapping.py`, `node_record.py` and `layer_trapping.py`.
 6. Add the setting to the list in `check_resume_melt_oxygen` in `src/proteus/outgas/fo2_start.py`, and the oxygen that an impactor brings to `_impactor_silicate_oxygen` in `src/proteus/accretion/wrapper.py`.
 7. Count the oxygen of the ion in `tests/outgas/_silicate_atoms.py`, which does not use the code of PROTEUS. The tests of [Validation: oxygen from sulfur and nitrogen in the melt](../Validation/outgas/melt_oxygen.md) then check the budget with it.
