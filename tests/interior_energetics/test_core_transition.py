@@ -24,6 +24,7 @@ import pytest
 
 from proteus.interior_energetics.core_transition import (
     REST_MIN,
+    MantleBaseError,
     is_level_row,
     levels_of_call,
     split_level_rows,
@@ -237,9 +238,9 @@ def test_a_call_that_ended_elsewhere_has_no_rest():
 
 
 @pytest.mark.parametrize('end', [100.0, 99.0, 200.1, math.nan])
-def test_a_level_outside_the_step_stops_the_run(end):
+def test_a_level_outside_the_step_raises(end):
     """The end of a call at a level lies after the start of the step and not after its end."""
-    with pytest.raises(RuntimeError, match='melt level 0.7500'):
+    with pytest.raises(MantleBaseError, match='melt level 0.7500'):
         step_end_of_level(0.75, 100.0, 200.0, end)
     # Round-off of the sum of start and length is inside the step, and the flag is not before it.
     just_after = 200.0 * (1 + 4e-16)
@@ -288,14 +289,33 @@ def test_the_columns_of_the_mantle_base(phi, bed):
 
 @pytest.mark.parametrize(
     ('phi', 'solidus'),
-    [(1.2, 3100.0), (-0.1, 3100.0), (math.nan, 3100.0), (0.5, 4200.0), (0.5, math.nan)],
-    ids=['above-1', 'below-0', 'nan-melt', 'no-melting-interval', 'nan-solidus'],
+    [
+        ([1.2, 1.0, 1.0, 1.0], 3100.0),
+        ([-0.1, 1.0, 1.0, 1.0], 3100.0),
+        ([math.nan, 1.0, 1.0, 1.0], 3100.0),
+        ([0.2, math.nan, 1.0, 1.0], 3100.0),
+        ([0.2, 0.3, 1.0, 1.2], 3100.0),
+        ([0.5, 1.0, 1.0, 1.0], 4200.0),
+        ([0.5, 1.0, 1.0, 1.0], math.nan),
+        ([0.5, 1.0, 1.0, 1.0], -1001.0),
+    ],
+    ids=[
+        'above-1',
+        'below-0',
+        'nan-melt',
+        'nan-above-the-base',
+        'above-1-at-the-top',
+        'no-melting-interval',
+        'nan-solidus',
+        'solidus-below-0-K',
+    ],
 )
-def test_an_impossible_state_of_the_mantle_base_stops_the_run(phi, solidus):
-    """A melt fraction outside 0 to 1 or a solidus that is not below the liquidus raises."""
-    out = SimpleNamespace(phi_stag=np.array([phi, 1.0, 1.0, 1.0]), r_basic=R_BASIC)
+def test_an_impossible_state_of_the_mantle_base_raises(phi, solidus):
+    """A melt fraction outside 0 to 1 in any cell and a solidus not between 0 K and the liquidus
+    raise the error that stops a run, and the row keeps its values."""
+    out = SimpleNamespace(phi_stag=np.array(phi), r_basic=R_BASIC)
     row = {}
-    with pytest.raises(RuntimeError, match='state of the mantle base out of range'):
+    with pytest.raises(MantleBaseError, match='state of the mantle base out of range'):
         write_transition_columns(row, _solver(solidus), out, 0.4)
     assert row == {}
 
