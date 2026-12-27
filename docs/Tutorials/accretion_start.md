@@ -41,16 +41,20 @@ f_differentiation = 0.5          # share of the core formation heat that the pla
 proteus start --offline -c input/tutorials/tutorial_accretion_start.toml
 ```
 
-The run took 18 minutes on a workstation. Most of this time is the solve of the start.
+The model reported a runtime of 18 minutes on 1 CPU core.
 
-The output goes to `output/tutorial_accretion_start/`. The log names the start:
+The output goes to `output/tutorial_accretion_start/`. These 2 messages from the final start calculation give the temperatures after the exchange of volatiles with the atmosphere.
 
 ```text
-Accretion start: 1.44 MJ/kg of accretion and 1.03 MJ/kg of core formation warm 0.997 Earth masses from 300 K to 1911.2 K at 1 bar
-Accretion start: 1911.2 K at 1 bar, 4843 K at the core-mantle boundary (136.7 GPa)
+Accretion start: 1.44 MJ/kg of accretion and 1.03 MJ/kg of core formation warm 0.997 Earth masses from 271 K to 1901.1 K at 1 bar
+Accretion start: 1901.1 K at 1 bar, 4834 K at the core-mantle boundary (136.8 GPa)
 ```
 
-PROTEUS computes the start 3 times: once for the dry planet, and then again each time the volatiles change the mass of the rock. Each time takes several solves of the structure.
+PROTEUS computes the start 3 times in this run. It first solves for a dry planet, then repeats the calculation twice as the mass of the rock changes. The 3 calculations take 4, 4 and 1 structure solves on the isentrope, respectively.
+
+Zalmoxis can warn about the mass error in an intermediate solve. Check the last `Newton converged` line before each reported start. Here the relative mass error is below $10^{-6}$ in all 3 cases.
+
+Aragog also compares the initial mantle profile with an adiabat from the pressure-temperature tables. The largest relative difference in the final comparison is 2.21 %, above the 1 % warning threshold. This comparison uses a different set of tables from the [check on the isentrope](../Explanations/accretion_start.md).
 
 ## Step 3: read the start
 
@@ -70,15 +74,17 @@ print(f"core-mantle boundary     {s['T_surf_accr'] + s['DeltaT_adiabat']:6.0f} K
 ```
 
 ```text
-star light                  300 K
-warming, accretion          938 K
-warming, core formation     673 K
-surface                    1911 K
-core-mantle boundary       4843 K
+star light                  271 K
+warming, accretion          949 K
+warming, core formation     681 K
+surface                    1901 K
+core-mantle boundary       4834 K
 ```
 
-The heat of melting is in these numbers, and the 2 warmings share the total warming in the ratio of the 2 heats.
-Star light gives this planet 300 K, and not the 278 K of the page that explains the start. This configuration has an albedo of 0.1, an eccentricity of 0.1 and the default `orbit.s0_factor` of 0.375.
+Some of the retained heat melts rock and iron. PROTEUS divides the temperature rise between accretion and core formation in proportion to the heat retained from each process.
+The absorbed starlight gives an equilibrium temperature of 271 K. The calculation uses the planetary albedo of 0.1. The dummy atmosphere treats reflection at the surface separately. The orbital eccentricity is 0.1, the zenith angle is 48.19 degrees and `orbit.s0_factor` is 0.375.
+
+Use the difference in the block above to recover the temperature that enters the heat balance. The column `T_eqm` records the stellar update during the run, which can differ from the value at the start.
 
 ## Step 4: check that the heat adds up
 
@@ -100,11 +106,11 @@ print(f'taken  {taken / 1e6:.4f} MJ/kg')
 ```
 
 ```text
-kept   2.4767 MJ/kg
+kept   2.4768 MJ/kg
 taken  2.4747 MJ/kg
 ```
 
-The 2 values agree to 0.1 %. They are not equal here because `M_int` and `M_core` in the file come from the mesh of Aragog, which holds 0.07 % less rock than the structure solve. PROTEUS makes the same check at the start of each run with the masses of the structure solve. It stops the run when the 2 heats differ by more than $10^{-4}$ of the kept heat.
+The 2 values agree to 0.1 %. The file gives `M_int` and `M_core` on the Aragog mesh. Its interior mass is about 0.07 % below the target of the structure solve. PROTEUS makes the same check at the start of each run with the masses of the structure solve. It stops the run if the difference exceeds $10^{-4}$ of the retained heat plus 1 J/kg for round-off.
 
 ## Step 5: follow the first cooling
 
@@ -117,18 +123,18 @@ for t in (0, 50, 100, 200, 300, 450):
 
 ```text
  time [yr]  T_magma [K]  T_cmb [K]  melt fraction
-         0         1915       4854          0.204
-        52         1780       4853          0.198
-       102         1762       4853          0.194
-       200         1731       4853          0.187
-       306         1715       4853          0.181
-       450         1699       4853          0.175
+         0         1905       4844          0.194
+        52         1774       4843          0.188
+       102         1756       4843          0.185
+       200         1725       4844          0.178
+       306         1710       4844          0.172
+       450         1691       4844          0.165
 ```
 
-The surface cools by 216 K in 450 years, and the core-mantle boundary by 1 K: the mantle loses its heat from the top. The first row is slightly hotter than the start of step 3 at both ends of the mantle:
+In 450 years the surface cools by 214 K. The core-mantle boundary cools by 0.45 K between the first and last rows. Both temperatures at the boundary round to 4844 K. The first row is slightly hotter than the start of step 3 at both ends of the mantle:
 
-- At the surface, 1915 K against 1911 K. The planet now lies under an atmosphere of about 1150 bar, and the temperature rises with pressure along the isentrope.
-- At the core-mantle boundary, 4854 K against 4843 K. `planet.ini_dsdr` makes the start of Aragog 11 K hotter ([what the balance leaves out](../Explanations/accretion_start.md#what-the-balance-leaves-out)).
+- At the surface, 1905 K against 1901 K. The planet now lies under an atmosphere of about 1210 bar, and the temperature rises with pressure along the isentrope.
+- At the core-mantle boundary, 4844 K against 4834 K. The initial entropy gradient `planet.ini_dsdr` gives Aragog a temperature about 10 K higher ([what the balance leaves out](../Explanations/accretion_start.md#what-the-balance-leaves-out)).
 
 The block plots the temperature against the pressure in the mantle, for the first and the last snapshot, and saves the figure as `output/tutorial_accretion_start/mantle.png`:
 
@@ -170,16 +176,16 @@ open('output/tutorial_accretion_large.toml', 'w').write(tomlkit.dumps(cfg))
 proteus start --offline -c output/tutorial_accretion_large.toml
 ```
 
-The run stops after about 1 minute, before the first structure solve. The last line of its output is:
+The heat balance fails before the first structure solve. The last line gives the required temperature and the upper limit of the tables.
 
 ```text
-proteus.interior_energetics.common.InitialConditionError: planet.temperature_mode = 'accretion' has no start for 6.000 Earth masses of rock and iron: 8.19 MJ/kg heat the planet to 5039 K, above the end of the tables at 4868 K
+proteus.interior_energetics.common.InitialConditionError: planet.temperature_mode = 'accretion' has no start for 6.000 Earth masses of rock and iron: 8.19 MJ/kg heat the planet to 5029 K, above the end of the tables at 4868 K
 ```
 
 ## Step 7: try it yourself
 
-- Set `f_accretion = 0.08`: the planet keeps twice the heat of accretion, and the surface starts at about 2680 K.
-- Set `orbit.semimajoraxis = 0.1`: star light then warms the planet to 948 K instead of 300 K, but the surface starts only 320 K hotter. Molten rock takes up more heat per kelvin than cold rock.
+- Set `f_accretion = 0.08`: the planet retains twice the fraction of accretion heat. The temperature at 1 bar rises to 2665 K.
+- Set `orbit.semimajoraxis = 0.1`: the equilibrium temperature rises from 271 K to 858 K. The temperature at 1 bar rises by only 280 K, to 2181 K. Molten rock takes up more heat per kelvin than cold rock.
 
 ## Where to go next
 
