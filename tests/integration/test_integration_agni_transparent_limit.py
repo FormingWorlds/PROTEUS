@@ -1,6 +1,6 @@
 # AGNI transparent-atmosphere solve against the Stefan-Boltzmann limit.
 #
-# Module under test: src/proteus/atmos_clim/agni.py
+# Modules under test: src/proteus/atmos_clim/agni.py, src/proteus/atmos_clim/dummy.py
 #
 # Contract clauses exercised:
 # - `update_agni_atmos` selects the transparent branch when P_surf falls
@@ -12,10 +12,12 @@
 #   instellation a black surface emits the analytical limit
 #   `F_olr = sigma * T_surf**4` and a surface of albedo a emits
 #   `sigma * T_surf**4 * (1 - a)`, unattenuated between surface and TOA.
+# - With starlight, a surface of albedo a absorbs 1 - a of the light that
+#   reaches it and reflects a, in AGNI and in the dummy atmosphere.
 #
 # Invariants asserted: analytical limit (Stefan-Boltzmann), positivity,
-# monotonicity in T_surf, and radiative energy balance at zero
-# instellation.
+# monotonicity in T_surf, radiative energy balance at zero instellation,
+# and the split of the starlight at the surface.
 #
 # Integration tier: the Julia runtime boot, the AGNI package load, and the
 # SOCRATES spectral-file build dominate the wall time; each transparent
@@ -24,7 +26,7 @@
 # Documentation: For testing standards, see:
 # - docs/How-to/testing.md
 # - docs/Explanations/test_framework.md
-# Validation record: docs/Validation/atmos_clim/agni.md
+# Validation records: docs/Validation/atmos_clim/agni.md and dummy.md
 #
 from __future__ import annotations
 
@@ -89,9 +91,9 @@ def _stellar_spectrum(n_points: int = 2000, t_star: float = 5772.0):
     """Build a black-body stellar spectrum in the units of a `.sflux` file.
 
     The spectrum exists only so AGNI can insert the solar and Planck blocks
-    into its copy of the spectral file. Every quantity pinned by this module
-    is longwave and is measured at zero instellation, so the shape of the
-    stellar spectrum does not enter the result.
+    into its copy of the spectral file. The tests pin longwave fluxes at zero
+    instellation and shares of the starlight that a grey surface keeps, so the
+    shape of the stellar spectrum does not enter the result.
 
     Parameters
     ----------
@@ -565,14 +567,18 @@ def test_dummy_atmosphere_keeps_the_light_of_a_transparent_column(validation_plo
             activate_julia(dirs, 0)
             star_file = os.path.join(dirs['output'], 'data', '0.sflux')
             atmos = init_agni_atmos(dirs, cfg, dict(row), star_file)
-            atmos = update_agni_atmos(atmos, dict(row), dirs, cfg)
-            assert bool(atmos.transparent)
-            _, agni = run_agni(atmos, 1, dirs, cfg, dict(row), write_data=False)
-            deallocate_atmos(atmos)
+            try:
+                atmos = update_agni_atmos(atmos, dict(row), dirs, cfg)
+                assert bool(atmos.transparent)
+                _, agni = run_agni(atmos, 1, dirs, cfg, dict(row), write_data=False)
+            finally:
+                deallocate_atmos(atmos)
+            cfg.atmos_clim.dummy.gamma = 0.0  # transparent, like the AGNI column
             dummy = RunDummyAtm(dirs, cfg, dict(row))
 
+        # Starlight that reaches the surface [W m-2]
         zenith = np.cos(np.radians(cfg.orbit.zenith_angle))
-        light = 5444.0 * (1.0 - 0.2) * cfg.orbit.s0_factor * zenith  # [W m-2]
+        light = row['F_ins'] * (1.0 - row['albedo_pl']) * cfg.orbit.s0_factor * zenith
         for name, out in (('agni', agni), ('dummy', dummy)):
             kept[name].append((out['F_olr'] - out['F_atm']) / light)
             assert out['F_sct'] / light == pytest.approx(albedo, abs=ATOL_LIGHT)

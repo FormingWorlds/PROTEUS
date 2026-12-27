@@ -880,8 +880,8 @@ def test_rundummyatm_fixed_flux_returns_the_same_quantities_as_the_grey_body():
 
     assert set(fixed) == set(grey)
     # R_obs = R_int + 8 R T / (mu g), with T = 2000 K, mu = 0.029 kg mol-1, g = 9.8 m s-2
-    r_obs = 6.371e6 + 8.0 * 8.314462618 * 2000.0 / (0.029 * 9.8)
-    assert fixed['g_obs'] == pytest.approx(9.8 * (6.371e6 / r_obs) ** 2, rel=1e-8)
+    r_obs = 6.371e6 + 8.0 * const_R * 2000.0 / (0.029 * 9.8)
+    assert fixed['g_obs'] == pytest.approx(9.8 * (6.371e6 / r_obs) ** 2, rel=1e-12)
     assert fixed['g_obs'] < 0.9 * 9.8  # far from the surface gravity
     assert fixed['R_xuv'] == pytest.approx(6.6e6, rel=1e-12)
     assert fixed['g_xuv'] == pytest.approx(9.8 * (6.371e6 / 6.6e6) ** 2, rel=1e-12)
@@ -972,7 +972,7 @@ def test_rundummyatm_boundary_module_keeps_existing_t_surf():
 
 
 def _albedo_case(albedo_s, surf_state):
-    """Dummy-atmosphere config and helpfile row with a known incident shortwave D0."""
+    """Dummy-atmosphere config and helpfile row with a known incident shortwave D0 [W m-2]."""
     config = MagicMock()
     config.atmos_clim.dummy.gamma = 0.3
     config.atmos_clim.dummy.height_factor = 1.0
@@ -1020,6 +1020,8 @@ def test_rundummyatm_skin_balance_counts_the_surface_albedo_once(albedo_s):
     net = const_sigma * ((1.0 - 0.3) * T) ** 4 - (1.0 - albedo_s) * D0
     assert net == pytest.approx(2.0 / 0.01 * (2000.0 - T), rel=1e-7)
     assert out['F_atm'] == pytest.approx(net, rel=1e-12)
+    assert out['F_sct'] == pytest.approx(albedo_s * D0, rel=1e-13, abs=1e-12)
+    assert out['albedo'] == pytest.approx(albedo_s, rel=1e-13, abs=1e-15)
     assert 0.0 < T < 2000.0
 
 
