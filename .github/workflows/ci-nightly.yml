@@ -374,6 +374,7 @@ jobs:
           - shard: agni-sulfur
             tier: extended
             os: ubuntu-latest
+            job_minutes: 270
             files: >-
               tests/integration/test_slow_agni_sulfur_columns.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,

@@ -30,7 +30,7 @@ from tests.helpers._sulfur_reference import closed_gradient, closed_split
 
 pytestmark = [
     pytest.mark.slow,
-    pytest.mark.timeout(7200),
+    pytest.mark.timeout(12000),  # all 8 solves count in the first test
     pytest.mark.skipif(
         os.environ.get('PROTEUS_CI_NIGHTLY', '0') != '1',
         reason='runs the compiled AGNI, in the nightly tier',
