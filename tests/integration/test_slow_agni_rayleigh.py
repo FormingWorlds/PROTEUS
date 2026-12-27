@@ -164,8 +164,9 @@ def _band_limits(atmos):
 def test_the_dark_bands_of_each_spectral_file_hold_the_water_law(group, bands):
     """In a file with another band grid and in a file with H2O as its only gas, each band below
     the stellar spectrum also holds the Planck average of the H2O law (index of Ciddor 1996)
-    within 1e-3. Snowline has no continuum data, so the continuum is off."""
-    options = {'spectral_group': group, 'spectral_bands': bands, 'continua': False}
+    within 1e-3. AGNI asks for a gas with opacity that does not condense; with H2O alone there
+    is none, so the test turns that check off."""
+    options = {'spectral_group': group, 'spectral_bands': bands, 'check_safe_gas': False}
     with _atmosphere({'H2O': 1.0}, 1.0, 1000.0, **options) as atmos:
         short, long = _band_limits(atmos)
         dark = np.flatnonzero(np.asarray(atmos.spectrum.Solar.solar_flux_band) == 0)
