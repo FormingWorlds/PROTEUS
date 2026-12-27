@@ -101,7 +101,7 @@ def rayleigh_coefficients(spectral_file: str, wl_min: float, wl_max: float, t_st
         out.write_text(''.join(blocks))
         Path(tmp, 'star.dat').write_text(f'Planck\nW m-3\nm\n*BEGIN_DATA\n{rows}*END\n')
         subprocess.run(
-            [os.path.join(os.environ['RAD_DIR'], 'bin', 'prep_spec')],
+            [os.path.abspath(os.path.join(os.environ['RAD_DIR'], 'bin', 'prep_spec'))],
             input='\n'.join(answers) + '\n',
             text=True,
             cwd=tmp,
@@ -117,6 +117,29 @@ def rayleigh_coefficients(spectral_file: str, wl_min: float, wl_max: float, t_st
     return np.array([band.split() for band in bands], dtype=float), gases
 
 
+def spectrum_temperature(hf_row: dict) -> float:
+    """Temperature of the star at the time of its last spectrum [K].
+
+    `T_star` changes in almost every row, the spectrum seldom. An atmosphere that is built
+    again, also by a resumed run, needs the temperature that belongs to its spectrum.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with `T_star` [K]. Without a `star_spec_temp` above 0, as in a run that
+        predates this column, the row takes `T_star` as this temperature and keeps it.
+
+    Returns
+    -------
+    float
+        `star_spec_temp` of the row [K]
+    """
+    if not hf_row.get('star_spec_temp', 0.0) > 0:
+        log.info('The row has no star_spec_temp and takes T_star = %.3f K', hf_row['T_star'])
+        hf_row['star_spec_temp'] = hf_row['T_star']
+    return hf_row['star_spec_temp']
+
+
 def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
     """Set the Rayleigh coefficients of the bands in which the stellar spectrum holds no flux.
 
@@ -130,7 +153,7 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
     spectral_file : str
         Spectral file from which AGNI built the spectral data
     t_star : float
-        Effective temperature of the star [K]
+        Effective temperature of the star at the time of its spectrum [K]
 
     Raises
     ------

@@ -1090,6 +1090,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'star_inst_time',
         'star_spec_age',
         'star_spec_dist',
+        'star_spec_temp',
         'star_spec_time',
         'step_dE_impact_J',
         # structure-solve flags: zero is no core temperature table, as in a run that predates it
@@ -1320,6 +1321,7 @@ def GetHelpfileKeys():
         'star_spec_time',   # time of the last update of the stellar spectrum [yr]
         'star_spec_age',    # star age of that spectrum [yr]
         'star_spec_dist',   # flux-weighted star-planet distance that spectrum is scaled to; 0 before the first [m]
+        'star_spec_temp',   # photospheric temperature of the star at that spectrum; 0 before the first [K]
 
         # Planet observational properties
         'p_obs',            # transit pressure level [bar]

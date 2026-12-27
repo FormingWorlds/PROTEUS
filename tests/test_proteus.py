@@ -7242,12 +7242,8 @@ def test_a_row_keeps_the_star_temperature_of_its_last_spectrum(tmp_path):
     step. Each row holds the temperature at the time of its spectrum, which a resume reads
     from the stored row: the scattering coefficients of an atmosphere depend on it."""
     rows, log = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 250.0, 50.0), 9)
-    at_update = {row['star_spec_time']: 3300.0 + row['Time'] / _STEP_YR for row in rows[:0:-1]}
-    # the first spectrum is 1 yr old, at 3300.01 K; the last row of the dict is its first use
-    at_update[1.0] = 3300.01
-    assert [row['star_spec_temp'] for row in rows] == pytest.approx(
-        [at_update[row['star_spec_time']] for row in rows], rel=1e-14
-    )
+    expected = [3300.0 + (row['star_spec_age'] - _AGE_INI_YR) / _STEP_YR for row in rows]
+    assert [row['star_spec_temp'] for row in rows] == pytest.approx(expected, rel=1e-14)
     assert len({row['star_spec_temp'] for row in rows}) == 1 + sum(entry[0] for entry in log)
     assert len({row['T_star'] for row in rows}) == len(rows)
 
