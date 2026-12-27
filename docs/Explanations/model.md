@@ -162,6 +162,48 @@ Both schemes can apply the tidal reduction of the escape barrier for close-in pl
 
 The dispatcher places its XUV wind base near a nanobar for hydrogen, so the default top of the climate column is $10^{-10}$ bar (`atmos_clim.p_top`). With 50 levels, the radius of the photosphere that the escape rates use agrees within 0.3% with 30 and 80 levels on an H$_2$O and CO$_2$ atmosphere. Conductive heat transport in AGNI (`atmos_clim.agni.conduction`, on by default) improves the stability of the temperature of the optically thin upper atmosphere, above about $10^{-4}$ bar. That temperature still depends on the number of levels, so the hydrostatic branch starts its thermosphere from the mean temperature of the top three pressure decades (`escape.zephyrus.T_anchor_decades`). A hot hydrogen envelope can be too weakly bound for a hydrostatic column to exist at all. Its photospheric radius then grows with the number of levels, and so does the boil-off rate, while the boil-off verdict holds.
 
+### Does a fast loss have enough energy?
+
+Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagrange point (Roche-lobe overflow) follow from the gas alone, so without a limit they can ask for more power than there is. `escape.zephyrus.power_limit` (on by default) holds both rates at the power that the star and the interior give. The core-powered wind that `residual_mode = "luminosity_capped"` admits after boil-off is held too. No other escape rate changes.
+
+**At the limit, a loss that took 1 to 2 years takes decades.** For example, the first loss step of a planet of 0.76 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 6.1 × 10$^{12}$ kg s$^{-1}$ with it. At these rates the 1.21 × 10$^{22}$ kg of gas that this planet loses is gone after 1.5 and 63 years.
+
+#### How does the power limit work?
+
+The rate is at most the power at hand over the energy that 1 kg of gas needs:
+
+$$
+\dot M \le \frac{\pi R_\mathrm{disc}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}}{\Delta\Phi + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T}
+$$
+
+$\dot M$ is the escape rate (kg s$^{-1}$). The upper line is the power at hand (W): the starlight $F_\mathrm{ins}$ on a disc of radius $R_\mathrm{disc}$, and the interior heat flux $F_\mathrm{int}$ (W m$^{-2}$) through the surface at $R_\mathrm{int}$. The lower line is the energy that 1 kg of gas needs (J kg$^{-1}$): the lift $\Delta\Phi$ from the surface to the Hill radius, which the pull of the star makes smaller (Erkaev et al. 2007)[^cite-erkaev2007], plus the energy of motion at the sound speed $c_s$, minus the heat that the gas gives off while it cools from $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$ with its heat capacity $c_p$. The [ZEPHYRUS section on the power limit](https://proteus-framework.org/ZEPHYRUS/Explanations/regimes/boiloff.html#the-power-limit) derives each term and the disc.
+
+PROTEUS gives ZEPHYRUS these inputs at each escape step:
+
+- **The surface temperature** `T_surf`. A step without a positive, finite value has no escape.
+- **The heat capacity of each level**, from AGNI. Without it (JANUS, the isothermal stand-in column, a snapshot without a usable $c_p$) the gas has the constant value of a diatomic gas, $\tfrac{7}{2} k / m$, with the Boltzmann constant $k$ and the mean particle mass $m$. PROTEUS logs a warning when an AGNI column has no usable $c_p$.
+- **The 2 fluxes** `F_ins`, the mean over the orbit, and `F_int`. An interior that takes up heat counts as 0. PROTEUS updates `F_ins` with the star, every `params.dt.starinst` years. If the orbit changes between 2 updates, for example in a giant impact, the limit uses the starlight of the old orbit until the next one.
+
+3 helpfile columns show what the limit does in each row:
+
+| Column | Meaning |
+|---|---|
+| `esc_flags` | The flag `power_limited` marks a row whose rate is held at the limit. |
+| `esc_power_ratio` | The escape rate over the rate that both powers can pay. It is 1 at the limit and below 1 where the gas alone sets the rate. Above 1, which needs the setting off, the loss is too fast, so its duration is not a result. The run then logs 1 warning, at the first such step. |
+| `esc_limit_interior` | The rate that the interior heat alone can pay (kg s$^{-1}$), with the setting on or off. |
+
+The last 2 columns are 0 without escape and for every other escape rate. Where the heat of the gas pays for the lift and the speed, no limit exists: `esc_power_ratio` is 0 and `esc_limit_interior` is -1. The ratio is infinite if the gas leaves although star and interior give no power, which needs the setting off. All 3 take the rate before the limit on the loss of 1 step. On an eccentric orbit both losses are held at each point of the orbit, and both columns use the mean over the orbit in time. They are 0 and -1 only if no part of the orbit needs power. A marked row of boil-off still has the ratio 1 if boil-off leaves on the whole orbit. For the loss through the inner Lagrange point, or if both losses share the orbit, the ratio is below 1 if the limit acts on only a part of the orbit. With the setting off, such a ratio below 1 can hide phases that ask for more power than there is.
+
+#### What does the power limit leave out?
+
+**The limit is an estimate and no strict bound.** It simplifies 3 things:
+
+- **Slow losers lose their gas too fast.** The limit adds the power of the star and of the interior. But starlight does not reach the deepest layers, and only the interior can lift the gas there. Tang et al. (2024)[^cite-tang2024] take the smaller of 2 separate limits. The limit here can be more than 10$^4$ times the rate that the interior alone can pay for. Compare `esc_rate_total` with `esc_limit_interior` to find such a planet: a rate far above the column rests on the starlight.
+- **The heat for the lift stays in the interior.** The interior cools by the flux that it radiates, and the limit counts the same heat for the lift again. The planet therefore stays hot for too long.
+- **Heat that the limit does not know is left out.** Condensation gives heat to the gas. Without a heat capacity from AGNI, the gas counts as diatomic, but hot molecules also vibrate and hold more heat. In both cases the limit is too low.
+
+**Where this is checked.** [Boil-off stops at the power at hand](../Validation/escape/energy.md#boil-off-stops-at-the-power-at-hand) and [a coupled run loses its gas over decades](../Validation/escape/energy.md#a-coupled-run-loses-its-gas-over-decades).
+
 Config section: `[escape]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
 ## Volatile outgassing: CALLIOPE, atmodeller
@@ -304,17 +346,29 @@ In state 1 the O$_2$ mixing ratio is 0.991 against an O$_2$ mole fraction of 0.9
 
 ### When only oxygen is left
 
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
+When no H, C, N or S inventory is above the [mass threshold](outgas.md#terms-used-on-this-page) and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
 
 - `"user_constant"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the configured offset;
 - `"from_mantle_redox"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the offset of the melt redox state;
 - `"from_O_budget"` (the [default](fo2_start.md)): the result depends on the oxygen in the [mass that the solve sees](outgas.md#what-escape-does-to-the-element-totals):
-    - above `outgas.mass_thresh`: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
-    - at or below `outgas.mass_thresh`: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
+    - above the mass threshold: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
+    - at or below the mass threshold: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
 
 Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)).
 
-The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above `outgas.mass_thresh` ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
+The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above the mass threshold ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
+
+### When only noble gases are left
+
+What is the atmosphere when escape has taken H, C, N, S and O but noble gases remain? With atmodeller under `planet.fO2_source = "from_O_budget"`, no solve runs when H, C, N, S and O are all at or below the mass threshold. If at least 1 noble gas is above 1000 mol, all the noble gases together are then the atmosphere; if none is, the surface pressure is 0. The surface pressure is their weight over the surface:
+
+$$P_\mathrm{surf} = \frac{g \sum_i m_i}{4\pi R_\mathrm{int}^2},$$
+
+with the total mass $m_i$ \[kg\] of each noble gas, the surface gravity $g$ \[m s$^{-2}$\] and the interior radius $R_\mathrm{int}$ \[m\]. A rest of H, C, N, S or O, for example from trapping, stays in the melt. The mixing ratios are the mole fractions. The IW offset and the O residual have no value in this state: the helpfile holds 0 in `fO2_shift_IW_derived`, `O_res` and `outgas_called`.
+
+This neglects the noble gas that the melt dissolves, so the pressure is too high over a molten mantle. With the solubility of Jambon et al. (1986)[^cite-jambon1986], a fully molten planet of 1 Earth mass keeps 7 % of its He in the melt. A frozen mantle has no such error. In the initialisation stage the same state is an error, because the oxygen law has no oxygen to start from.
+
+**Where this is checked.** `tests/outgas/test_atmodeller_empty_constraints.py::test_noble_gases_left_alone_are_the_atmosphere` holds the pressure, the mixing ratios and the mean molar mass.
 
 ### The iron-wüstite buffer of both modules
 
@@ -688,5 +742,7 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
-
+[^cite-erkaev2007]: N. V. Erkaev, Yu. N. Kulikov, H. Lammer, F. Selsis, D. Langmayr, G. F. Jaritz, H. K. Biernat, *[Roche lobe effects on the atmospheric loss from “Hot Jupiters”](https://doi.org/10.1051/0004-6361:20066929)*, Astronomy & Astrophysics, 472, 329-334, 2007. [SciX](https://scixplorer.org/abs/2007A%26A...472..329E/abstract).
+[^cite-tang2024]: Y. Tang, J. J. Fortney, R. Murray-Clay, *[Assessing Core-powered Mass Loss in the Context of Early Boil-off: Minimal Long-lived Mass Loss for the Sub-Neptune Population](https://doi.org/10.3847/1538-4357/ad8567)*, The Astrophysical Journal, 976, 221, 2024. [SciX](https://scixplorer.org/abs/2024ApJ...976..221T/abstract).
+[^cite-jambon1986]: A. Jambon, H. Weber, O. Braun, *[Solubility of He, Ne, Ar, Kr and Xe in a basalt melt in the range 1250-1600 °C. Geochemical implications](https://doi.org/10.1016/0016-7037(86)90193-6)*, Geochimica et Cosmochimica Acta, 50, 401-408, 1986. [SciX](https://scixplorer.org/abs/1986GeCoA..50..401J/abstract).
 [^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.

@@ -40,10 +40,6 @@ PROFILE_SOLVE = 1  # the most recent converged climate solve
 PROFILE_KEPT = 2  # an earlier converged solve, the most recent one being rejected
 PROFILE_ISOTHERMAL = 3  # an isothermal column built from the helpfile row
 
-# Smallest interior and bolometric flux passed on [W m-2]. They only cap the
-# bolometric rate past the boil-off threshold and feed the overflow diagnostic.
-F_FLOOR = 1.0e-10
-
 # Value written for a diagnostic the dispatcher did not evaluate.
 NOT_EVALUATED = -1.0
 
@@ -86,6 +82,7 @@ FLAG_NAMES = (
     'substituted_bij',
     'closure_trace_resolve_failed',
     'stale_input',
+    'power_limited',
 )
 FLAG_BITS = {name: 1 << i for i, name in enumerate(FLAG_NAMES)}
 FLAG_UNKNOWN_BIT = 1 << 52
@@ -159,6 +156,7 @@ def dispatch_settings(zcfg: Zephyrus):
         tidal=zcfg.effective_tidal,
         photon_limit=bool(zcfg.photon_limit),
         recombination_limit=bool(zcfg.recombination_limit),
+        power_limit=zcfg.power_limit,
         nozzle_temperature=zcfg.nozzle_temperature,
         residual_mode=zcfg.residual_mode,
         lambda_crit=float(zcfg.lambda_crit),
@@ -275,7 +273,14 @@ def escape_profile(config: Config, hf_row: dict, atmos_o: Atmos_t | None):
     else:
         source = PROFILE_KEPT
     mmw = _mean_particle_mass(column['vmr'], len(column['p']))
-    profile = Profile(p=column['p'], r=column['r'], T=column['T'], vmr=column['vmr'], mmw=mmw)
+    profile = Profile(
+        p=column['p'],
+        r=column['r'],
+        T=column['T'],
+        vmr=column['vmr'],
+        mmw=mmw,
+        cp=column.get('cp'),
+    )
     profile.validate()
     return profile, source
 
@@ -321,8 +326,8 @@ def escape_inputs(config: Config, hf_row: dict, profile, dt: float):
         e=float(hf_row['eccentricity']),
         T_eq=float(hf_row['T_eqm']),
         F_xuv=max(0.0, float(hf_row['F_xuv'])),
-        F_bol=max(F_FLOOR, float(hf_row['F_ins'])),
-        F_int=max(F_FLOOR, float(hf_row['F_int'])),
+        F_bol=max(0.0, float(hf_row['F_ins'])),
+        F_int=max(0.0, float(hf_row['F_int'])),
         kappa_photo=float(config.escape.zephyrus.kappa_photo),
         profile=profile,
         settings=dispatch_settings(config.escape.zephyrus),
@@ -331,6 +336,7 @@ def escape_inputs(config: Config, hf_row: dict, profile, dt: float):
         age=float(hf_row['age_star']) * secs_per_year,
         reservoirs={e: m for e, m in reservoirs.items() if m > 0.0},
         dt=float(dt) * secs_per_year,
+        T_surf=float(hf_row['T_surf']),
     )
 
 
@@ -405,6 +411,8 @@ def _no_escape(hf_row: dict) -> float:
         'esc_profile_source',
         'esc_base_clamp_dex',
         'esc_flags',
+        'esc_power_ratio',
+        'esc_limit_interior',
     ):
         hf_row[key] = 0.0
     for key in (
@@ -449,10 +457,15 @@ def run_dispatcher(
     """
     from zephyrus import dispatch
 
-    fluxes = {k: float(hf_row.get(k, np.nan)) for k in ('F_xuv', 'F_ins', 'F_int')}
-    bad = sorted(k for k, v in fluxes.items() if not np.isfinite(v))
+    from proteus.escape.energy import store_budget
+
+    keys = ('F_xuv', 'F_ins', 'F_int', 'T_surf')
+    bad = [k for k in keys if not np.isfinite(_finite_or(hf_row.get(k), np.nan))]
+    # The helpfile holds a missing temperature as 0 K.
+    if 'T_surf' not in bad and float(hf_row['T_surf']) <= 0.0:
+        bad.append('T_surf')
     if bad:
-        log.warning('Escape skipped this step: non-finite %s', ', '.join(bad))
+        log.warning('Escape skipped this step: no valid %s', ', '.join(bad))
         return _no_escape(hf_row)
     profile, source = escape_profile(config, hf_row, atmos_o)
     if profile is None:
@@ -463,6 +476,7 @@ def run_dispatcher(
         inputs.atm_converged = source == PROFILE_SOLVE
     result = dispatch(inputs)
     store_result(hf_row, result, source)
+    store_budget(hf_row, result)
 
     raised = [
         k if result.flags[k] is True else f'{k}={result.flags[k]}'

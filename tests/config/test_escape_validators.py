@@ -149,6 +149,31 @@ def test_dispatcher_settings_are_checked_by_zephyrus_at_load():
     assert ok.zephyrus.hydrostatic_levels_max == 800
 
 
+def test_the_power_limit_takes_only_a_bool():
+    """The text 'false' and the number 0 are refused, since a cast would misread the text.
+
+    ``test_bool_fields.py`` tests the same for a value from a TOML file.
+    """
+    from proteus.config._escape import Zephyrus
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=200)
+    @hypothesis.given(st.booleans() | st.integers() | st.floats() | st.text() | st.none())
+    @hypothesis.example('false')
+    @hypothesis.example(0)
+    def check(value):
+        chosen = Zephyrus(power_limit=value)
+        if isinstance(value, bool):
+            assert Escape(module='zephyrus', zephyrus=chosen).zephyrus.power_limit is value
+            return
+        with pytest.raises(ValueError, match='power_limit must be True or False'):
+            Escape(module='zephyrus', zephyrus=chosen)
+
+    check()
+
+
 def test_hill_clamp_frac_rejects_values_outside_unit_interval():
     """The fraction must sit in (0, 1]: zero would clip every level to the
     solid body, and above one would place the limit outside the bound region,

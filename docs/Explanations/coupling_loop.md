@@ -178,6 +178,13 @@ and the final-time cap, shorten the step; escape and the drain cap stop at
 `params.dt.maximum` bounds. During the mushy zone (melt fraction between
 `phi_crit` and `mushy_upper`), the timestep is additionally capped at
 `params.dt.mushy_maximum` to resolve the rapid solidification transition.
+After a step with escape, the next step is at most the time in which the same rate
+removes the share `escape.step_max_frac` of the mass that is left, down to
+`minimum * step_dt_floor_frac`. A step can still ask for more than this share: the
+first step with escape, a step on which the rate jumps or the reservoir shrinks, and
+each step that the floor holds above the limit. The cap holds the excess back, so the
+loss is late by the part of the step that the cap did not allow. These delays add up
+while the floor holds, and the mass left then depends on the cap.
 When `interior_energetics.module = 'aragog'` and
 `interior_energetics.aragog.top_cell_dt_limit = true` (incompatible with
 `interior_energetics.surface_bc_mode = 'grey_body'`), the timestep is further
@@ -294,7 +301,7 @@ stop the run immediately, even during initialisation or before the minimum time.
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
 | Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, also $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$. Rows with `atm_converged = -1` are excluded. |
-| Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
+| Atmosphere loss | `params.stop.escape` | Surface pressure at or below `p_stop`. Escape can reach a low `p_stop` because the [mass threshold](outgas.md#the-mass-threshold-of-a-thin-atmosphere) falls with the atmosphere. |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
@@ -385,21 +392,20 @@ With `params.stop.escape.enabled = true`, a run can end once the surface pressur
 - **Limit above the stop.** The run goes on between the two pressures without gas opacity. PROTEUS does not warn about this order.
 - **Stop held back.** `params.stop.time.minimum` (1000 yr by default) and `params.stop.iters.minimum` delay the end of the run, and `params.stop.strict = true` needs 2 rows in sequence. The pressure can then fall below the limit before the run ends.
 
-Check also that escape can reach `p_stop`. Unless `escape.reservoir = "bulk"`, escape removes nothing while the atmosphere holds less element mass than `outgas.mass_thresh`, 10$^{16}$ kg by default. A mass $M$ of gas gives a surface pressure of $M g / (4 \pi R^2)$ for a planet of radius $R$ and surface gravity $g$. For the planet of 1 Earth mass below ($R$ = 6285 km, $g$ = 10.09 m s$^{-2}$), 10$^{16}$ kg gives 0.0020 bar. For a lower `p_stop`, lower `outgas.mass_thresh` too.
+Escape can reach a low `p_stop`, because the [mass threshold](outgas.md#the-mass-threshold-of-a-thin-atmosphere) falls with the atmosphere.
 
-Three short runs show these cases for a steam atmosphere. A step with escape removes 1/4 of the atmosphere, the largest share that PROTEUS allows. The melt releases most of that gas again, so the pressure falls by 2.5% in such a step. The runs use `input/dummy.toml` with AGNI, a conducting skin, no rainout or oceans, dummy escape at 10$^6$ kg/s and no minimum time. Each run starts just above the pressure that it tests. They were run once, not by a test.
+Two short runs show the first two cases for a steam atmosphere on a planet of 1 Earth mass. A step with escape removes 1/4 of the atmosphere, the largest share that PROTEUS allows. The melt releases most of that gas again, so the pressure falls by 2.5% in such a step. The runs use `input/dummy.toml` with AGNI, a conducting skin, no rainout or oceans, dummy escape at 10$^6$ kg/s and no minimum time. Each run starts just above the pressure that it tests. They were run once, not by a test.
 
 | `p_stop` \[bar\] | `psurf_thresh` \[bar\] | `mass_thresh` \[kg\] | Start \[bar\] | Result |
 |---|---|---|---|---|
 | 0.001 | 0.0001 | 10$^{12}$ | 0.00104 | The run ends at 0.00099 bar with [status 15](../Reference/output.md#status-codes). Every row has a full column. |
-| 0.001 | 0.0001 | 10$^{16}$ | 0.00207 | The pressure stays at 0.00202 bar, because escape removes nothing more (`esc_step_kg` is 0). The run does not reach `p_stop`. |
 | 0.0001 | 0.001 | 10$^{12}$ | 0.00101 | Below 0.001 bar the column is transparent. From the last full row to the first transparent row, `T_surf` falls from 1926 to 1718 K and `F_atm` rises by 8.5%. |
 
 **Where this is checked.** `test_escape_stop_and_transparent_limit` in `tests/atmos_clim/test_agni.py` gives a falling pressure to the AGNI update and to the stop check. It checks which rows are transparent and which row ends the run.
 
 ## Levels from a rejected atmosphere solve
 
-A solver that rejects its solution still returns an atmospheric structure, and the photospheric and XUV levels read off that structure can sit far outside the planet. Escape reads $R_\mathrm{xuv}$ from the previous iteration, and the energy-limited rate goes as $R_\mathrm{xuv}^3$, so an unusable structure would otherwise become a large mass-loss rate that looks like a physical result. The ZEPHYRUS dispatcher reads the whole column, so a rejected solve also keeps the column of the last converged one for escape, and the helpfile column `esc_profile_source` records which column each escape step read (1 the latest solve, 2 an earlier converged one, 3 an isothermal column at the equilibrium temperature, used with the dummy atmosphere, under AGNI's transparent mode, and before the first converged solve). An envelope so weakly bound that the isothermal column holds fewer than three bound levels (a surface Jeans parameter near 2.5 or below) gets a short isothermal column out to twice the surface radius, on which the dispatcher reads boil-off. A step on which escape does not run writes -1 to `esc_kn_sonic`, `esc_lambda`, `esc_T_exo`, `esc_T_esc_neutral`, `esc_T_esc_plasma`, `esc_f_ion_exo`, `esc_efficiency`, and `esc_T_wind`, and 0 to the regime, branch, column-source, base-clamp, and flag columns. These diagnostics start a run at -1, so they also read -1 under the `el` scheme and every other escape model, and a resumed run whose helpfile predates these columns reads them in the same way.
+A solver that rejects its solution still returns an atmospheric structure, and the photospheric and XUV levels read off that structure can sit far outside the planet. Escape reads $R_\mathrm{xuv}$ from the previous iteration, and the energy-limited rate goes as $R_\mathrm{xuv}^3$, so an unusable structure would otherwise become a large mass-loss rate that looks like a physical result. The ZEPHYRUS dispatcher reads the whole column, so a rejected solve also keeps the column of the last converged one for escape, and the helpfile column `esc_profile_source` records which column each escape step read (1 the latest solve, 2 an earlier converged one, 3 an isothermal column at the equilibrium temperature, used with the dummy atmosphere, under AGNI's transparent mode, and before the first converged solve). An envelope so weakly bound that the isothermal column holds fewer than three bound levels (a surface Jeans parameter near 2.5 or below) gets a short isothermal column out to twice the surface radius, on which the dispatcher reads boil-off. A step that the dispatcher skips, because no atmosphere lies above `atmos_clim.p_top` or a flux or the surface temperature is not finite, writes -1 to `esc_kn_sonic`, `esc_lambda`, `esc_T_exo`, `esc_T_esc_neutral`, `esc_T_esc_plasma`, `esc_f_ion_exo`, `esc_efficiency`, and `esc_T_wind`, and 0 to the regime, branch, column-source, base-clamp, flag, energy-ratio, and interior-limit columns. On a desiccated planet escape is not called: `esc_power_ratio` and `esc_limit_interior` are then 0, and the other columns of both groups keep the values of the last escape step. Both groups start a run at these values, so they keep them under the `el` scheme and every other escape model, and a resumed run whose helpfile predates these columns reads the same values.
 
 When the atmosphere solve does not converge, PROTEUS therefore substitutes the
 radius, pressure, temperature and gravity of both levels ($R_\mathrm{obs}$,

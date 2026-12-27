@@ -1033,12 +1033,14 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
         'esc_efficiency',
+        'esc_power_ratio',
         'esc_f_ion_exo',
         'esc_flags',
         'esc_graphite_kg',
         'esc_kg_cumulative',
         'esc_kn_sonic',
         'esc_lambda',
+        'esc_limit_interior',
         'esc_profile_source',
         'esc_rate_branch',
         'esc_regime',
@@ -1142,7 +1144,7 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
-        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
+        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero after a step without a loss [yr]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]
@@ -1370,7 +1372,7 @@ def GetHelpfileKeys():
         'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
         'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees [kg]
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
@@ -1522,6 +1524,8 @@ def GetHelpfileKeys():
     keys.append('esc_base_clamp_dex')   # decades between the wind base and the level used [1]
     keys.append('esc_profile_source')   # column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set [1]
     keys.append('esc_flags')            # dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set [1]
+    keys.append('esc_power_ratio')     # rate of a boil-off or Roche-lobe loss over the rate that star and interior can pay for: 1 at the power limit, above 1 the loss is too fast; 0 for other branches, without loss, and where the gas needs no power [1]
+    keys.append('esc_limit_interior')   # rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss: 0 for other branches and without loss, -1 where the gas needs no power [kg s-1]
     keys.append('esc_graphite_kg')      # carbon escape left as graphite over a frozen mantle [kg]
 
     # Climate quantities

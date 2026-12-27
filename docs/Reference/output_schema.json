@@ -17,6 +17,7 @@
         "accretion",
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "main loop",
@@ -49,7 +50,7 @@
     {
       "name": "escape_dt_limit",
       "unit": "yr",
-      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "description": "upper limit on the next step from escape before the timestep floor, zero after a step without a loss",
       "group": "Model tracking",
       "origin": "literal",
       "producers": [
@@ -1138,6 +1139,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "main loop",
@@ -2137,6 +2139,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "outgas",
@@ -3633,6 +3636,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/accretion/wrapper.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/calliope.py",
           "condition": "outgas.module = \"calliope\""
         },
@@ -3658,6 +3665,8 @@
         }
       ],
       "consumers": [
+        "accretion",
+        "escape",
         "interior_energetics",
         "outgas",
         "plot",
@@ -4261,7 +4270,7 @@
     {
       "name": "O_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees",
+      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4354,10 +4363,6 @@
         {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -4382,6 +4387,7 @@
         }
       ],
       "consumers": [
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -30682,6 +30688,53 @@
         {
           "file": "src/proteus/escape/dispatcher.py",
           "condition": "escape.module = \"zephyrus\""
+        },
+        {
+          "file": "src/proteus/escape/energy.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_power_ratio",
+      "unit": "1",
+      "description": "rate of a boil-off or Roche-lobe loss over the rate that star and interior can pay for: 1 at the power limit, above 1 the loss is too fast; 0 for other branches, without loss, and where the gas needs no power",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
+          "file": "src/proteus/escape/energy.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape",
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_limit_interior",
+      "unit": "kg s-1",
+      "description": "rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss: 0 for other branches and without loss, -1 where the gas needs no power",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
+          "file": "src/proteus/escape/energy.py",
+          "condition": "always"
         }
       ],
       "consumers": [],
@@ -31559,6 +31612,12 @@
       "kind": "read",
       "reason": "dynamic key e + key",
       "function": "calc_unfract_fluxes"
+    },
+    {
+      "file": "src/proteus/escape/dispatcher.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "run_dispatcher"
     },
     {
       "file": "src/proteus/escape/wrapper.py",

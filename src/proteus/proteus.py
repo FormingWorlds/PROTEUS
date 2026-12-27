@@ -310,6 +310,7 @@ class Proteus:
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
         self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
+        self.escape_energy_warned = False  # warn_power_ratio has logged its warning
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -624,12 +625,13 @@ class Proteus:
         loop. On a loop without escape the per-step limit and records are reset,
         so last step's request does not carry forward. Returns whether escape ran.
         """
-        from proteus.escape.wrapper import readable_total, run_escape
+        from proteus.escape.energy import warn_power_ratio
+        from proteus.escape.wrapper import clear_escape_rates, readable_total, run_escape
         from proteus.interior_struct.common import debit_escaped_mass
 
         if self.loops['total'] <= self.loops['init_loops'] + 2 or self.desiccated:
             self.interior_o.escape_dt_limit = np.inf
-            self.hf_row['esc_clamp_frac'] = 0.0
+            clear_escape_rates(self.hf_row)
             self.hf_row['esc_step_kg'] = 0.0
             return False
         PrintHalfSeparator()
@@ -652,6 +654,8 @@ class Proteus:
             interior_o=self.interior_o,
             atmos_o=self.atmos_o,
         )
+        if not self.escape_energy_warned:
+            self.escape_energy_warned = warn_power_ratio(self.hf_row)
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
         return True
 
@@ -926,6 +930,7 @@ class Proteus:
         self.init_stage = True
         self._baseline_structure_done = False
         self.dry_gravity_warned = False
+        self.escape_energy_warned = False
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.
@@ -1184,6 +1189,12 @@ class Proteus:
                 interior_module=self.config.interior_energetics.module,
                 min_rows=self.loops['init_loops'] + 2,
                 replay_impacts=self.config.accretion.module is not None,
+            )
+
+            from proteus.escape.energy import RATIO_WARN
+
+            self.escape_energy_warned = bool(
+                (self.hf_all['esc_power_ratio'] > RATIO_WARN).any()
             )
 
             # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
