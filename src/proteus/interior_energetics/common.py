@@ -44,6 +44,25 @@ def melt_fraction_linear(tmp: float, tmp_sol: float, tmp_liq: float) -> float:
     return float(np.clip((tmp - tmp_sol) / (tmp_liq - tmp_sol), 0.0, 1.0))
 
 
+def allowed_rise(config: Config, T_magma_prev: float) -> float:
+    """Largest rise of T_magma and of T_surf in one coupling step.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration, read for ``tmagma_atol`` [K] and ``tmagma_rtol``.
+    T_magma_prev : float
+        T_magma of the row before [K].
+
+    Returns
+    -------
+    float
+        ``tmagma_atol + tmagma_rtol * T_magma_prev`` [K].
+    """
+    limits = config.interior_energetics
+    return limits.tmagma_atol + limits.tmagma_rtol * T_magma_prev
+
+
 def solidification_radius(
     tmp: float, tmp_sol: float, tmp_liq: float, r_int: float, r_core: float
 ) -> float:

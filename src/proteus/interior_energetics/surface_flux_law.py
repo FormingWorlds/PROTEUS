@@ -20,6 +20,7 @@ from proteus.atmos_clim.flux_slope import (
     line_change,
     near_reference,
 )
+from proteus.interior_energetics.common import allowed_rise
 from proteus.utils.melt_viscosity import melt_viscosity_reach
 
 if TYPE_CHECKING:
@@ -32,6 +33,9 @@ SURFACE_CHANGE_MAX = 100.0
 # Largest part of the heat loss that the line takes away in 1 step. The flux through a layer from
 # convection leaves its tangent within this part by 1.5 % of the heat or less.
 STEP_LINE_SHARE_MAX = 0.3
+
+# Aragog refuses a call that its limit of the surface change ended past this multiple of the limit.
+STEP_CAP_OVERSHOOT = 1.05
 
 # Largest difference between the booked mean flux and the sum over the steps of the solver,
 # relative to the largest flux in the step. Both take the trapezoid rule over the same nodes.
@@ -58,7 +62,7 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
         A solved row that was written with the held flux has no slope; the step then takes that
         of a black body at the ``T_magma`` of the row.
     config : Config
-        Configuration, read for ``surface_flux_law``.
+        Configuration, read for ``surface_flux_law``, ``tmagma_atol`` [K] and ``tmagma_rtol``.
 
     Returns
     -------
@@ -79,6 +83,8 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     which the line takes ``STEP_LINE_SHARE_MAX`` of the heat loss at its start, if that is less.
     It also ends 1 K below the temperature where the law of the melt viscosity starts to hold its
     value, because the slope is several times smaller there.
+    Where the surface gains heat at the start of the step, the step also ends before it warms by
+    more than `allowed_rise`: the row cuts a larger rise, and the solver would not know of it.
     A change of ``LINE_CHANGE_MIN`` is always free.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
@@ -88,12 +94,14 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     if solved:
         slope, T_ref = flux_law(hf_row, config)
         _check_reference(hf_row, slope, T_ref)
-        reach = line_change(
-            first_heat_loss(hf_row), slope, STEP_LINE_SHARE_MAX, LINE_CHANGE_MIN
-        )
+        loss = first_heat_loss(hf_row)
+        reach = line_change(loss, slope, STEP_LINE_SHARE_MAX, LINE_CHANGE_MIN)
         # from the temperature of the line, because a carried line can start past the held value
         held = melt_viscosity_reach(config, T_ref) + 1.0 - (T_ref - float(hf_row['T_magma']))
         limit = min(SURFACE_CHANGE_MAX, max(LINE_CHANGE_MIN, min(reach, held)))
+        if loss < 0.0:
+            rise = allowed_rise(config, float(hf_row['T_magma'])) / STEP_CAP_OVERSHOOT
+            limit = min(limit, max(rise, LINE_CHANGE_MIN))
     bc = solver.parameters.boundary_conditions
     bc.surface_flux_slope, bc.surface_flux_reference_temperature = slope, T_ref
     solver.parameters.energy.surface_temperature_step_cap = limit
