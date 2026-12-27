@@ -163,7 +163,7 @@ Set the 2 options as a pair:
 | The column stands for | `zenith_angle` | `s0_factor` | Share $f \cos\theta$ |
 |---|---|---|---|
 | the whole planet (default) | 48.19° | 0.375 | 0.25 |
-| the whole planet, at a steeper path of the light | 54.74° | 0.433 | 0.25 |
+| the whole planet, at a more slanted path of the light | 54.74° | 0.433 | 0.25 |
 | the day side | 48.19° | 0.75 | 0.5 |
 | the point below the star | 0° | 1 | 1 |
 

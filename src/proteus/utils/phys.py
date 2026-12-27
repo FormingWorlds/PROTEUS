@@ -28,7 +28,7 @@ def surface_gravity(mass: float, radius: float) -> float:
 
 
 def absorbed_stellar_flux(F_ins, albedo_pl, orbit):
-    """Stellar flux [W m-2] that the atmosphere column absorbs, per unit area of the planet.
+    """Stellar flux [W m-2] that enters the atmosphere column, per unit area of the planet.
 
     ``F_ins * (1 - albedo_pl) * s0_factor * cos(zenith_angle)``. The product of the last
     2 factors is the share of the geometry: 1/4 is the mean over the whole planet (disk over

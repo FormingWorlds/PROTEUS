@@ -670,7 +670,7 @@ def update_equilibrium_temperature(hf_row: dict, config: Config):
     """
     Calculate planetary equilibrium temperature ``T_eqm`` [K].
 
-    It balances the stellar flux that the atmosphere absorbs, ``sigma * T_eqm**4``.
+    It balances the stellar flux that enters the atmosphere, ``sigma * T_eqm**4``.
     The albedo comes from the config, as the first stellar step runs before the
     atmosphere step has written ``albedo_pl`` to the row.
     """

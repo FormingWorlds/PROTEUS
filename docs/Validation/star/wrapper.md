@@ -28,7 +28,7 @@ This page checks 2 steps of the star wrapper, `src/proteus/star/wrapper.py`: the
 
 The Earth sheet of 15 November 2024 lists an albedo of 0.294 with the same 254.0 K. These 2 values do not agree, as 0.294 gives 255.1 K, so the test takes the version of 2021. The test also runs the example of the model description, an albedo of 0.3, which gives 254.6 K.
 
-[Absorbed starlight at the top of the column](../atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column) compares the same flux with the one that AGNI absorbs. A unit test, `test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs`, does this for the dummy atmosphere at 3 geometries.
+[Absorbed starlight at the top of the column](../atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column) compares the same flux with the one that AGNI absorbs. A unit test, `test_equilibrium_temperature_uses_the_flux_that_enters_the_dummy_atmosphere`, does this for the dummy atmosphere at 3 geometries.
 
 **Why it matters.** `T_eqm` decides whether the atmosphere leaves the planet as a boil-off, and it sets the space temperature of the grey-body surface of the interior modules. The [boil-off wind](https://proteus-framework.org/ZEPHYRUS/) starts when the atmosphere is hot enough for its weight, so a planet that is 10.7 % too hot can lose gas that it holds in fact.
 

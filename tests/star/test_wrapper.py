@@ -484,10 +484,13 @@ def test_equilibrium_temperature_of_the_rocky_planets(validation_plot):
         (54.74, 0.25, 137.4955),
     ],
 )
-def test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs(
+def test_equilibrium_temperature_uses_the_flux_that_enters_the_dummy_atmosphere(
     zenith_angle, s0_factor, expected
 ):
-    """sigma T_eqm^4 is the stellar flux that the dummy atmosphere absorbs, for 3 geometries."""
+    """sigma T_eqm^4 is the stellar flux that enters the dummy atmosphere, for 3 geometries.
+
+    The surface reflects a share of 0.1 of this flux, and T_eqm does not count this.
+    """
     from types import SimpleNamespace
 
     from proteus.atmos_clim.dummy import _fluxes
@@ -498,11 +501,12 @@ def test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs(
     T = _equilibrium_temperature(1361.0, 0.3, **geometry)
     config = SimpleNamespace(
         orbit=Orbit(**geometry),
-        atmos_clim=SimpleNamespace(surf_greyalbedo=0.0, dummy=SimpleNamespace(gamma=0.0)),
+        atmos_clim=SimpleNamespace(surf_greyalbedo=0.1, dummy=SimpleNamespace(gamma=0.0)),
     )
-    absorbed = _fluxes(config, {'F_ins': 1361.0, 'albedo_pl': 0.3}, 300.0)['fl_D_SW']
-    assert absorbed == pytest.approx(expected, rel=1e-6)
-    assert const_sigma * T**4 == pytest.approx(absorbed, rel=1e-12)
+    fluxes = _fluxes(config, {'F_ins': 1361.0, 'albedo_pl': 0.3}, 300.0)
+    assert fluxes['fl_D_SW'] == pytest.approx(expected, rel=1e-6)
+    assert const_sigma * T**4 == pytest.approx(fluxes['fl_D_SW'], rel=1e-12)
+    assert fluxes['fl_D_SW'] - fluxes['fl_U_SW'] == pytest.approx(0.9 * expected, rel=1e-6)
 
 
 @pytest.mark.physics_invariant

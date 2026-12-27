@@ -634,15 +634,20 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
 
     The star step writes `T_eqm` and AGNI scales the stellar beam on its own, both from
     `orbit.zenith_angle` and `orbit.s0_factor`. A black surface under a transparent column
-    absorbs the whole beam, 1361 W m-2 at an albedo of 0.3.
+    absorbs the whole SOCRATES beam, 1361 W m-2 at an albedo of 0.3.
     """
     angles = (0.0, 48.19, 54.74, 75.0)  # [deg]
     absorbed, emitted = {}, {}
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        runner = _make_runner(tmpdir, spectral_file='greygas', surf_greyalbedo=0.0)
+        runner = _make_runner(tmpdir, spectral_file=None, surf_greyalbedo=0.0)
         cfg, dirs = runner.config, runner.directories
         cfg.atmos_clim.albedo_pl = 0.3
+        if not os.path.isfile(get_spfile_path(dirs['fwl'], cfg)):
+            pytest.skip('spectral file not present in FWL_DATA')
+        os.makedirs(dirs['output/data'], exist_ok=True)
+        write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+        star_file = os.path.join(dirs['output'], 'data', '0.sflux')
         activate_julia(dirs, 0)
 
         def solve(angle, s0_factor):
@@ -651,7 +656,7 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
             hf_row = _make_hf_row(300.0) | {'F_ins': 1361.0, 'albedo_pl': 0.3}
             star_row = dict(hf_row)  # AGNI does not see this T_eqm
             update_equilibrium_temperature(star_row, cfg)
-            atmos = init_agni_atmos(dirs, cfg, hf_row, '')
+            atmos = init_agni_atmos(dirs, cfg, hf_row, star_file)
             try:
                 atmos = update_agni_atmos(atmos, hf_row, dirs, cfg)
                 assert atmos.transparent
