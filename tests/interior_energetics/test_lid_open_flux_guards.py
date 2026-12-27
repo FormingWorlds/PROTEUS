@@ -346,6 +346,48 @@ def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(monke
             run_interior({}, config, hf_all, row, state, MagicMock())
 
 
+def test_a_heat_loss_far_from_its_temperature_skips_the_interior_step(monkeypatch):
+    """The step is not solved: the row keeps its mantle with interior_converged = -1 and no heat,
+    the solver keeps the state that it had, and the clock goes on, so that the atmosphere is solved
+    again at the same magma temperature. The third such row ends the run."""
+    from proteus.interior_energetics import aragog
+    from proteus.interior_energetics.surface_flux_law import FluxReferenceError
+    from proteus.interior_energetics.wrapper import run_interior
+    from tests.interior_energetics.test_aragog import _retry_runner
+    from tests.interior_energetics.test_wrapper import (
+        _make_run_interior_config,
+        _make_run_interior_state,
+        _mock_interior_o,
+    )
+
+    solver = MagicMock()
+    solver._S0 = np.array([3000.0, 2900.0])
+    runner, _, _ = _retry_runner(solver, monkeypatch)
+    runner._use_jax = False
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    config.interior_energetics.surface_flux_law = 'follow'
+    runner._config = config
+    monkeypatch.setattr(aragog, 'state_solution', lambda S0, time: (list(S0), time))
+    hf_all, start = _make_run_interior_state()
+    law = {'F_atm': 1.8e5, 'F_olr': 1.8e5, 'F_atm_slope': 281.0, 'F_atm_T_magma': 2559.0}
+    row = {**start, **law, 'T_magma': 914.0, 'atm_fluxes_carried': 1.0, 'step_dE_F_int_J': 5e27}
+    state = _mock_interior_o()
+    state.aragog_solver, state.ic, state.aragog_fail_count = solver, 2, 0
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=10.0),
+    ):
+        for failed in (1, 2):
+            run_interior({}, config, hf_all, row, state, MagicMock())
+            assert (row['interior_converged'], row['step_dE_F_int_J'], state.dt) == (-1, 0, 10)
+            assert (row['T_magma'], state.aragog_fail_count) == (914.0, failed)
+            assert solver._solution == ([3000.0, 2900.0], row['Time'])
+        with pytest.raises(FluxReferenceError, match='914 K'):
+            run_interior({}, config, hf_all, row, state, MagicMock())
+    solver.solve.assert_not_called()
+
+
 def test_a_state_out_of_the_tables_after_a_stiff_failure_stops_on_the_widened_ladder(
     monkeypatch,
 ):

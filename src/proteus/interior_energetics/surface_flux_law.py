@@ -1,4 +1,4 @@
-"""Heat loss of the mantle that follows its surface temperature inside an Aragog step.
+"""Heat loss of the mantle that follows the magma temperature inside an Aragog step.
 
 ``interior_energetics.surface_flux_law = 'follow'`` gives Aragog the flux of the atmosphere row,
 its slope and the temperature it belongs to. Aragog then loses
@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.atmos_clim.flux_slope import flux_law
+from proteus.atmos_clim.flux_slope import flux_law, follows_surface
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -21,9 +21,17 @@ if TYPE_CHECKING:
 # its tangent at 2000 K by 0.5 % of the heat within a fall of 100 K, and by 5 % within 300 K.
 SURFACE_CHANGE_MAX = 100.0
 
+# Largest distance of T_magma from the temperature of the heat loss at the start of a step, as a
+# share of that temperature. The line of a black body is then within 9 % of its flux.
+REFERENCE_DISTANCE_MAX = 0.1
+
 # Largest difference between the booked mean flux and the sum over the steps of the solver,
 # relative to the largest flux in the step. Both take the trapezoid rule over the same nodes.
 STEP_HEAT_RTOL = 1.0e-6
+
+
+class FluxReferenceError(RuntimeError):
+    """The heat loss of the row belongs to another magma temperature, so the step has no law."""
 
 
 class StepHeatError(RuntimeError):
@@ -47,13 +55,22 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     Returns
     -------
     bool
-        True when the flux follows the magma temperature in this step. False with the held flux, and before
-        the first atmosphere solve, whose flux has no temperature.
+        True when the flux follows the magma temperature in this step. False with the held flux,
+        and before the first atmosphere solve, whose flux has no temperature.
+
+    Raises
+    ------
+    FluxReferenceError
+        If the heat loss of the row belongs to a temperature that is ``REFERENCE_DISTANCE_MAX``
+        or more from ``T_magma``, or to an unknown one: a row of a run with the held flux whose
+        atmosphere solve failed. The solver is then unchanged.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
         return False
     solved = bool(hf_row['F_olr'] > 0.0 and hf_row['T_surf'] > 0.0)
     slope, T_ref = flux_law(hf_row, config) if solved else (None, None)
+    if solved:
+        _check_reference(hf_row, T_ref)
     bc = solver.parameters.boundary_conditions
     bc.surface_flux_slope, bc.surface_flux_reference_temperature = slope, T_ref
     solver.parameters.energy.surface_temperature_step_cap = (
@@ -61,6 +78,21 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     )
     solver.keep_energy_trace = solved
     return solved
+
+
+def _check_reference(hf_row: dict, T_ref: float) -> None:
+    """Raise a `FluxReferenceError` where ``T_ref`` [K] is not close to the ``T_magma`` of the row."""
+    if hf_row.get('atm_converged', 1.0) == -1.0 and not follows_surface(hf_row):
+        raise FluxReferenceError(
+            'The atmosphere solve of the row failed, and the row does not give the magma '
+            'temperature of its heat loss'
+        )
+    T_magma = float(hf_row['T_magma'])
+    if not abs(T_magma - T_ref) < REFERENCE_DISTANCE_MAX * T_ref:
+        raise FluxReferenceError(
+            f'The heat loss of the row belongs to a magma temperature of {T_ref:.6g} K, more than '
+            f'{REFERENCE_DISTANCE_MAX:.0%} from the {T_magma:.6g} K of the step'
+        )
 
 
 def check_step_heat(solver, F_int: float) -> None:

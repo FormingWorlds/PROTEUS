@@ -274,28 +274,36 @@ module AGNI
 const CALLS = Symbol[]
 module energy
 import ..CALLS
-radtrans!(atmos, lw; calc_cf) = push!(CALLS, :radtrans)
+radtrans!(atmos, lw; calc_cf) = push!(CALLS, lw && calc_cf ? :radtrans : :other)
 end
 module solver
 module solve_energy
 import ...CALLS
 @enum STATUSCODE GOOD BAD
+check(args...) = args == (2, false, true, false, true, true) || error("order")
+function set!(atmos, x)
+    atmos.tmp .= x[1:end-1]
+    atmos.tmp_surf = x[end]
+end
 function _calc_jac_res!(atmos, x, J, r, central, order, which, sol_type, oceans, chem, rainout,
-                        latent, convect, sens, cond, deep, args...)
-    (latent, convect, sens, cond, deep) == (false, true, false, true, true) || error("order")
-    atmos.tmp[1] += 5.0  # the matrix call moves the column
+                        latent, convect, sens, cond, deep, easy_sf, tmp_pad, ok, code, fd_rel,
+                        fd_abs, compose)
+    check(sol_type, latent, convect, sens, cond, deep)
+    central && order == 2 && all(which) && !compose || error("order")
+    set!(atmos, x .+= 5.0)  # the matrix call moves the column
     atmos.fault == "domain" && sqrt(-1.0)
+    atmos.fault == "inexact" && Int(1.5)
     atmos.fault == "call" && sin("text")
-    for i in eachindex(r); J[i, i] = 500.0; end
-    J[1, 3] = 100.0  # the row of the surface alone sets the share
+    J .= [500.0 0.0 100.0; 0.0 500.0 -300.0; 0.0 -250.0 400.0]
     atmos.fault == "infinite" && (J[2, 1] = Inf)
-    atmos.fault == "singular" && (J[3, 3] = 0.0)
+    atmos.fault == "singular" && (J[3, 3] = 150.0)
+    ok[] = atmos.fault != "flux"
     return atmos.fault != "failed"
 end
 function _fev!(atmos, x, r, sol_type, oceans, chem, rainout, latent, convect, sens, cond, deep,
-               args...)
-    (latent, convect, sens, cond, deep) == (false, true, false, true, true) || error("order")
-    atmos.tmp .= x[1:end-1]
+               easy_sf, ok, code)
+    check(sol_type, latent, convect, sens, cond, deep)
+    set!(atmos, x)
     push!(CALLS, :fev)
 end
 end
@@ -305,15 +313,18 @@ mutable struct Column; fault; nlev_c; tmp; tmp_surf; skin_k; skin_d; end
 """
 
 
+@pytest.mark.physics_invariant
 def test_the_column_is_put_back_after_each_fault_of_the_matrix():
-    """The Julia part runs against a stand-in for AGNI with a matrix of 500 W/m2/K on its diagonal
-    under a layer of 200 W/m2/K, so the surface takes 0.4. Each numerical fault gives no number,
-    and an error of the call itself comes out. The column is at its solution after all of them."""
+    """The Julia part runs against a stand-in for AGNI. Its matrix couples the surface with the
+    level above, so 1 K of magma temperature under a layer of 200 W/m2/K moves the surface by
+    200 * 500 / (500 * 400 - 300 * 250) = 0.8 K; the last entry of the matrix alone gives 0.5 K.
+    Each numerical fault gives no number, and an error of the call itself comes out. The column is
+    at its solution after all of them."""
     julia = os.environ.get('PYTHON_JULIAPKG_EXE') or shutil.which('julia')
     if julia is None:
         pytest.skip('needs julia')
-    outcomes = dict.fromkeys(['infinite', 'domain', 'singular', 'failed'], 'NaN')
-    outcomes |= {'none': '0.4', 'call': 'MethodError'}
+    faults = ['infinite', 'domain', 'inexact', 'singular', 'flux', 'failed']
+    outcomes = dict.fromkeys(faults, 'NaN') | {'none': '0.8', 'call': 'MethodError'}
     source = flux_slope._JULIA.replace('import AGNI,', 'import ..AGNI,')
     run = f"""
     share = include_string(Main, read(stdin, String))
@@ -321,11 +332,12 @@ def test_the_column_is_put_back_after_each_fault_of_the_matrix():
         empty!(AGNI.CALLS)
         column = Column(fault, 2, [300.0, 400.0], 500.0, 2.0, 0.01)
         found = try
-            share(column; latent=false, convect=true, sens=false, cond=true)
+            round(share(column; latent=false, convect=true, sens=false, cond=true); digits=9)
         catch err
             typeof(err)
         end
-        println(found, " ", column.tmp == [300.0, 400.0], " ", join(AGNI.CALLS, "+"))
+        back = column.tmp == [300.0, 400.0] && column.tmp_surf == 500.0
+        println(found, " ", back, " ", join(AGNI.CALLS, "+"))
     end"""
     done = subprocess.run(
         [julia, '--startup-file=no', '-e', AGNI_STAND_IN + run],

@@ -1,8 +1,8 @@
 # Heat loss of the mantle during a step
 
-PROTEUS advances a planet in time steps. In each step the atmosphere model AGNI computes the heat loss of the planet once. The interior model Aragog then cools the mantle. But the mantle cools during the step, so its heat loss should change too. Which heat loss does the mantle get inside a step? In long steps a wrong answer makes the temperatures swing from one step to the next.
+PROTEUS advances a planet in time steps. In each step the atmosphere model AGNI gives one heat loss for the planet. The interior model Aragog then cools the mantle. But the mantle cools during the step, so its heat loss should change too. Which heat loss does the mantle get inside a step? In long steps a wrong answer makes the temperatures swing from one step to the next.
 
-**Short answer.** By default the mantle keeps the heat loss of the last atmosphere solve over the whole step, so it can swing in long steps. With `interior_energetics.surface_flux_law = "follow"` the heat loss follows the magma temperature inside the step, along a slope from the AGNI column. This removes the swing, and the atmosphere is still solved only once per step.
+**Short answer.** By default the mantle keeps the heat loss of the last atmosphere solve over the whole step, so it can swing in long steps. With `interior_energetics.surface_flux_law = "follow"` the heat loss follows the magma temperature inside the step, along a slope from the AGNI column. This removes the swing, and it needs no atmosphere solves inside the step.
 
 The [tutorial](../Tutorials/surface_heat_loss_steps.md) shows both on the same planet.
 
@@ -85,7 +85,7 @@ The first step after a row with the held loss also takes the black body. A slope
 - **`F_atm`** is still the flux of an atmosphere solve, at the magma temperature `F_atm_T_magma`. That is the `T_magma` of the row, unless the row carries an earlier solve.
 - **`F_int`** is the mean heat loss over the step. The heat that left the mantle is `F_int` times the area and the length of the step. A row with `interior_converged` = -1 is the exception: it keeps the `F_int` of the row before, and no heat left the mantle. Near the balance `F_atm` and `F_int` differ, because the loss changes during the step.
 - **`F_atm_slope` and `F_atm_T_magma`** define $F(t)$ for the next step. Both are 0 with the held loss. A resumed run reads them from the helpfile.
-- **A row that [takes the fluxes of the last converged solve](coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance)** also takes its slope and reference temperature. The 3 numbers always belong together.
+- **A row that [takes the fluxes of the last converged solve](coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance)** also takes its slope and reference temperature. The 3 numbers always belong together. The line $F(t)$ is good only near its reference temperature, so PROTEUS checks the distance before the step (see [below](#when-is-the-line-too-far-from-its-temperature)).
 
 PROTEUS checks the heat of each step that follows the magma temperature. It sums $F(t)$ over the internal steps of the solver, with the temperatures that the solver reports. It compares this mean with `F_int`. The run stops with status 21 if they differ by more than 10$^{-6}$ of the largest flux in the step.
 
@@ -104,6 +104,14 @@ In a coupled run, 200 W m$^{-2}$ of extra light stopped the mixing in a molten l
 - **The next step.** The [adaptive method](coupling_loop.md#time-stepping) lengthens the step only when `F_atm` and the melt fraction change little. Near the balance `F_atm` is close to 0, and a harmless change of 0.1 K then looks large. With `"follow"`, a change of `F_atm` below $s$ times 1 K also counts as small.
 - **The stop at energy balance** has 2 conditions, both built on the tolerance `atol + rtol * abs(F_int)` from `params.stop.radeqm`. First, `F_int`, and not `F_atm`, must match the heat sources within this tolerance. Second, `F_atm` must match them too. `F_int` belongs to the step that ends at the row, and after a giant impact the mantle is a different one. For `F_atm` the limit is the larger of the tolerance and $s$ times 1 K. A run can therefore stop with `F_atm` further from the sources than the tolerance. The magma is then still within 1 K of its balance.
 - **The estimate of the time to the balance** reads `F_int` too.
+
+## When is the line too far from its temperature?
+
+A row can carry the heat loss of an earlier atmosphere solve while the magma cools on. In a run with the held loss, for example, the magma cooled from 2559 K to 914 K in one step, and the atmosphere solve at 914 K did not converge. The row then held the heat loss at 2559 K. The line of a black body through this point says at 914 K that the mantle takes up heat.
+
+So PROTEUS uses the line only if $T_\mathrm{magma}$ is within 10 % of $T_\mathrm{ref}$ at the start of the step. Up to there, the line of a black body misses less than 9 % of its heat loss, at any temperature. Farther away the interior step is [skipped](coupling_loop.md#steps-with-a-failed-solve), and the atmosphere is solved again at the same magma temperature. The third failed step in a row ends the run.
+
+With `"follow"` a step changes the magma temperature by at most 100 K, so this needs several steps with a carried heat loss. A resume is the other case. If the atmosphere solve of a row failed in a run with the held loss, the row can hold an earlier heat loss, and it does not say at which temperature this was found. A run that is resumed from this row with `"follow"` skips its first interior step.
 
 ## Limits
 

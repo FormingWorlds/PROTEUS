@@ -2591,8 +2591,8 @@ class AragogRunner:
         solver = interior_o.aragog_solver
         S0_entry, written = solver._S0.copy(), None
         snap = _call_start(solver, interior_o)
-        follows = start_flux_law(solver, hf_row, self._config)
         try:
+            follows = start_flux_law(solver, hf_row, self._config)
             out = self._solve_with_retry(hf_row, interior_o, S0_entry)
             out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
 
