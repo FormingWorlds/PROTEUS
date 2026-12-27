@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-PROTEUS solves the atmosphere once per time step. With `interior_energetics.surface_flux_law = "follow"` (`follow` below) the heat loss of the mantle falls as the magma cools inside the step. The default, `held`, keeps one value over the whole step. We check that a planet with long steps and `follow` cools like a reference run with short steps that does not use the law. If this fails, the length of the time steps decides how fast a magma ocean freezes. The case below gives the reason, the setup, the reference and a plot.
+PROTEUS takes the heat loss of a time step from one solution of the atmosphere. With `interior_energetics.surface_flux_law = "follow"` (`follow` below) the heat loss of the mantle falls as the magma cools inside the step. The default, `held`, keeps one value over the whole step. We check that a planet with long steps and `follow` cools like a reference run with short steps that does not use the law. If this fails, the length of the time steps decides how fast a magma ocean freezes. The case below gives the reason, the setup, the reference and a plot.
 
 [Heat loss of the mantle during a step](../../Explanations/surface_heat_loss.md) explains the law. The slope that it uses has [its own page](../atmos_clim/flux_slope.md), and Aragog checks the law alone against exact solutions.
 
