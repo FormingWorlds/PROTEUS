@@ -211,12 +211,11 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
 
 def line_change(flux: float, slope: float, share: float, least: float) -> float:
     """Change of T_magma [K] in which a line of ``slope`` [W m-2 K-1] takes the ``share`` of its
-    ``flux`` [W m-2]: ``least`` [K] or more, infinite for a flux without a slope, and NaN where
-    the flux or the slope is NaN."""
-    if slope == 0.0:
-        return math.inf
-    change = share * abs(flux) / slope
-    return change if math.isnan(change) else max(change, least)
+    ``flux`` [W m-2]: ``least`` [K] or more, infinite for a slope of 0, and NaN where the flux or
+    the slope is not finite."""
+    if not (math.isfinite(flux) and math.isfinite(slope)):
+        return math.nan
+    return max(share * abs(flux) / slope, least) if slope else math.inf
 
 
 def near_reference(T_magma: float, T_ref: float, flux: float, slope: float) -> bool:
