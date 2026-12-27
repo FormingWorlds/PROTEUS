@@ -7167,10 +7167,11 @@ def _run_resumed_loop_until_stop(
         ([1.6] * 5, [1.0] * 5, 0.0, False),
         ([1.6] * 5, [1.0] * 5, 1.0, True),
         ([1.6] * 5, [1.6] * 5, 0.0, True),
+        ([0.0, 0.0, 1.6, 1.6, 1.6], [1.0, 1.0, 1.6, 1.6, 1.6], 0.0, True),
         ([1.008] * 5, [1.0] * 5, 0.0, True),
         ([1.6, 1.6, 1.0, 1.0, 1.6], [1.6, 1.6, 1.0, 1.0, 1.0], 0.0, True),
     ],
-    ids=['no-column', 'last-pass', 'all-passes', 'extended', 'shell', 'flat', 'gas-back'],
+    ids='no-column last-pass all-passes extended shell late-shell flat gas-back'.split(),
 )
 def test_resume_knows_from_its_rows_whether_the_start_saw_the_shell(
     tmp_path, factors, used, extended, checked
