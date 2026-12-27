@@ -48,8 +48,7 @@ With long steps and the same rule for the step length, the `held` run is up to 7
 In the first 200 yr the magma cools by about 1 K per year. The reference holds its heat loss over 25 yr, so it loses up to 3 % too much heat there. The heat lost at later times includes this error.
 
 ??? info "Test details"
-    - Reference: the rows in `tests/validation/data/surface_flux_law/grey_planet_20kyr.csv`, from `input/tutorials/tutorial_heat_loss.toml` with `surface_flux_law = "held"`, `params.dt.initial`, `minimum` and `maximum` = 25 and `params.dt.maximum_rel = 0`. The file also holds the `held` run with long steps. The test makes the `follow` run and draws it.
-    - Reference run by hand: follow the first point of Step 8 of the [tutorial](../../Tutorials/surface_heat_loss_steps.md) with 25 yr in place of 100 yr. Set `params.dt.initial` to 25 yr too, and `params.stop.iters.maximum` to 810, because 20 kyr need about 800 rows.
+    - Reference: the rows in `tests/validation/data/surface_flux_law/grey_planet_20kyr.csv`, from `input/tutorials/tutorial_heat_loss.toml` with `surface_flux_law = "held"`, `params.dt.initial`, `minimum` and `maximum` = 25, `params.dt.maximum_rel = 0` and `params.stop.iters.maximum = 810`. The file also holds the `held` run with long steps. The test makes the `follow` run and draws it.
     - Tolerance: 5 K in the magma temperature of each row after 10 kyr (measured 0.4 K) and 1 % in the heat lost at 10, 15 and 20 kyr (measured 0.04 %). The magma temperature must not rise by more than 1 K in any step. The stored `held` run must be off by more than 45 K, so the limit tells the 2 laws apart.
     - Test id: `tests/interior_energetics/test_slow_surface_flux_law.py::test_long_steps_with_the_law_follow_the_planet_with_short_steps`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/interior_energetics/test_slow_surface_flux_law.py --validation-plots`

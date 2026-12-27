@@ -1,5 +1,5 @@
 # 2 runs of 20 kyr with a copy of input/tutorials/tutorial_heat_loss.toml and surface_flux_law held
-# short: params.dt.initial, minimum and maximum 25 yr, params.dt.maximum_rel 0
+# short: params.dt.initial, minimum and maximum 25 yr, params.dt.maximum_rel 0, params.stop.iters.maximum 810
 # held: the time steps of the file
 # F_int is the mean heat loss of the mantle over the step that ends at Time
 # PROTEUS 26.12.17.post1.dev1327+gd18684122, Aragog 26.12.22.post1.dev300+g050242fe5, AGNI 1.15.2, SOCRATES 2603.10, CALLIOPE 26.12.23

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -279,7 +280,9 @@ module solver
 module solve_energy
 import ...CALLS
 @enum STATUSCODE GOOD BAD
-function _calc_jac_res!(atmos, x, J, r, central, order, which, sol_type, args...)
+function _calc_jac_res!(atmos, x, J, r, central, order, which, sol_type, oceans, chem, rainout,
+                        latent, convect, sens, cond, deep, args...)
+    (latent, convect, sens, cond, deep) == (false, true, false, true, true) || error("order")
     atmos.tmp[1] += 5.0  # the matrix call moves the column
     atmos.fault == "domain" && sqrt(-1.0)
     atmos.fault == "call" && sin("text")
@@ -288,7 +291,9 @@ function _calc_jac_res!(atmos, x, J, r, central, order, which, sol_type, args...
     atmos.fault == "singular" && (J[3, 3] = 0.0)
     return atmos.fault != "failed"
 end
-function _fev!(atmos, x, r, args...)
+function _fev!(atmos, x, r, sol_type, oceans, chem, rainout, latent, convect, sens, cond, deep,
+               args...)
+    (latent, convect, sens, cond, deep) == (false, true, false, true, true) || error("order")
     atmos.tmp .= x[1:end-1]
     push!(CALLS, :fev)
 end
@@ -303,7 +308,8 @@ def test_the_column_is_put_back_after_each_fault_of_the_matrix():
     """The Julia part runs against a stand-in for AGNI with a matrix of 400 W/m2/K on its diagonal
     under a layer of 200 W/m2/K, so the surface takes 0.5. Each numerical fault gives no number,
     and an error of the call itself comes out. The column is at its solution after all of them."""
-    if shutil.which('julia') is None:
+    julia = os.environ.get('PYTHON_JULIAPKG_EXE') or shutil.which('julia')
+    if julia is None:
         pytest.skip('needs julia')
     outcomes = dict.fromkeys(['infinite', 'domain', 'singular', 'failed'], 'NaN')
     outcomes |= {'none': '0.5', 'call': 'MethodError'}
@@ -321,7 +327,7 @@ def test_the_column_is_put_back_after_each_fault_of_the_matrix():
         println(found, " ", column.tmp == [300.0, 400.0], " ", join(AGNI.CALLS, "+"))
     end"""
     done = subprocess.run(
-        ['julia', '--startup-file=no', '-e', AGNI_STAND_IN + run],
+        [julia, '--startup-file=no', '-e', AGNI_STAND_IN + run],
         input=source,
         capture_output=True,
         text=True,

@@ -3,7 +3,7 @@
 ``interior_energetics.surface_flux_law = 'follow'`` gives Aragog the flux of the atmosphere row,
 its slope and the temperature it belongs to. Aragog then loses
 ``F(t) = F_atm + F_atm_slope * (T(t) - F_atm_T_magma)`` [W m-2] with T(t) the temperature of its
-surface node, and the row books the mean of F(t) over the step as ``F_int``.
+surface node (``T_magma``), and the row books the mean of F(t) over the step as ``F_int``.
 """
 
 from __future__ import annotations
