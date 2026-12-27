@@ -615,7 +615,8 @@ def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
     assert f'"{key}"' in msg and _RETIRED[key] in msg
     assert msg.startswith('Retired configuration key in /runs/case.toml:\n')
     assert '`python tools/migrate_config_v3.py /runs/case.toml`' in msg
-    assert 'cfgs/' in msg  # a grid tool reads the file by its name
+    assert 'writes a new file' in msg
+    assert 'with cfgs/, put the new file in its place' in msg  # a grid tool reads it by name
     assert 'typo' not in msg and 'Unrecognised' not in msg
 
     both = format_orphan_message(['planet.mass_total', key], '/runs/case.toml')
@@ -1188,11 +1189,19 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
 
 @pytest.mark.parametrize(
     ('before', 'after'),
-    [('10\nCompleted (solidified)', '10'), ('29\nx', '29'), ('25\nx', '20'), ('1\nx', '20')],
+    [
+        ('10\nCompleted (solidified)', '10'),
+        ('19\nx', '19'),
+        ('29\nx', '29'),
+        ('25\nx', '20'),
+        ('1\nx', '20'),
+    ],
 )
-def test_a_refused_config_keeps_the_status_of_a_completed_run(tmp_path, before, after):
+@pytest.mark.parametrize('name', ['init_coupler.toml', 'case.toml'])
+def test_a_refused_config_keeps_the_status_of_a_completed_run(tmp_path, before, after, name):
     """Post-processing reads the config of a completed run again. When the loader refuses it, the
-    run stays completed (codes 10 to 19 and 29); any other state becomes an error, 20."""
+    status file of the completed run (codes 10 to 19 and 29) does not change, whatever the name
+    of the config; any other state becomes an error, 20."""
     import tomllib
 
     import tomlkit
@@ -1206,10 +1215,12 @@ def test_a_refused_config_keeps_the_status_of_a_completed_run(tmp_path, before, 
     raw['orbit']['obliqua'] = {'solid': {'bulk_l': 1e9}}
     run.mkdir()
     (run / 'status').write_text(before + '\n')
-    (run / 'init_coupler.toml').write_text(tomlkit.dumps(raw))
+    (run / name).write_text(tomlkit.dumps(raw))
     with pytest.raises(ValueError, match='bulk_l'):
-        Proteus(config_path=run / 'init_coupler.toml')
-    assert (run / 'status').read_text().split()[0] == after
+        Proteus(config_path=run / name)
+    status = (run / 'status').read_text()
+    assert status.split()[0] == after
+    assert (status == before + '\n') is (after != '20')
 
 
 def test_the_tool_and_the_loader_hold_the_same_retired_keys(monkeypatch):

@@ -4225,7 +4225,8 @@ def test_ps_cache_key_separates_table_generators():
 def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch, module):
     """The generator identity changes when the source of the table generator or of a correction
     of its tables changes, even at a fixed version string (an editable install keeps the version
-    from install time), and falls back to the version when a source file is missing.
+    from install time), also behind the first 100 kB of a file, and falls back to the version
+    when a source file is missing or cannot be read.
     """
     import importlib
 
@@ -4234,12 +4235,13 @@ def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatc
     from proteus.interior_struct import zalmoxis as zmod
 
     src = tmp_path / 'source.py'
-    src.write_text('# generator A\n')
+    start = '# line\n' * 15000
+    src.write_text(start + '# generator A\n')
     monkeypatch.setattr(importlib.import_module(f'zalmoxis.{module}'), '__file__', str(src))
     zmod._ps_generator_identity.cache_clear()
     try:
         ident_a = zmod._ps_generator_identity()
-        src.write_text('# generator B\n')
+        src.write_text(start + '# generator B\n')
         zmod._ps_generator_identity.cache_clear()
         ident_b = zmod._ps_generator_identity()
         version = str(zalmoxis.__version__)
@@ -4247,6 +4249,9 @@ def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatc
         assert ident_a.startswith(version + '-') and ident_b.startswith(version + '-')
         # Edge case: an unreadable source leaves the version alone.
         monkeypatch.setattr(zalmoxis.melting_curves, '__file__', str(tmp_path / 'missing.py'))
+        zmod._ps_generator_identity.cache_clear()
+        assert zmod._ps_generator_identity() == version
+        monkeypatch.setattr(zalmoxis.melting_curves, '__file__', str(tmp_path))  # no file
         zmod._ps_generator_identity.cache_clear()
         assert zmod._ps_generator_identity() == version
     finally:
