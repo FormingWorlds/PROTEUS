@@ -3480,6 +3480,8 @@ def test_every_shipped_run_config_loads(rel, monkeypatch, tmp_path):
         'FC_DIR'
     ):
         monkeypatch.setenv('FC_DIR', str(tmp_path))
+    if rel == 'input/tutorials/tutorial_sulfur_vapour.toml':
+        pytest.importorskip('calliope.sulfur')
     obj = read_config_object(PROTEUS_ROOT / rel)
     assert obj.config_version == CURRENT_CONFIG_VERSION
     # The file states the version itself, so it is not read as an older format.

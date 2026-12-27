@@ -785,6 +785,7 @@ _PLAIN_HELPFILE_READERS = {
     'tools/plot_chili_comparison.py',
     'tools/plot_energy_balance.py',
     'tools/plot_grid_tutorial.py',
+    'tools/plot_sulfur_tutorial.py',
     'tools/plot_tutorial.py',
 }
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import importlib.util
 import pkgutil
 import typing
 from functools import reduce
@@ -101,7 +102,7 @@ def test_every_bool_field_keeps_true_and_false():
                 refused.add((path, value))
             else:
                 assert reduce(getattr, path.split('.'), config) is value, path
-    assert refused == {
+    expected = {
         ('atmos_chem.vulcan.escape_bc', True),
         ('atmos_chem.vulcan.use_vm_mol', True),
         ('atmos_clim.agni.solve_energy', False),
@@ -112,6 +113,9 @@ def test_every_bool_field_keeps_true_and_false():
         # the seal needs unfractionated escape, and the default dispatcher fractionates
         ('outgas.lid_seal.enabled', True),
     }
+    if importlib.util.find_spec('calliope.sulfur') is None:
+        expected.add(('outgas.sulfur_vapour', True))
+    assert refused == expected
 
 
 def test_any_value_that_is_not_a_bool_is_refused():

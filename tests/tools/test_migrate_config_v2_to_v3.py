@@ -102,6 +102,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'outgas.lid_seal.phi_open',
         'outgas.lid_seal.phi_solid',
         'outgas.lid_seal.tau_leak',
+        # Off by default: all sulfur vapour is S2.
+        'outgas.sulfur_vapour',
         # Accretion defaults to inactive with zero impactor budgets, zero
         # loss fractions, and unread dummy/morrigan sub-blocks.
         'accretion.atmloss_frac',
