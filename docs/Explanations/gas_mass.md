@@ -72,9 +72,24 @@ PROTEUS measures this dependence: the relative change of $c$ for a relative chan
 - So 2 runs with the same atmosphere can have a different flag: the run that had it before keeps it longer.
 - In a run that never uses the mass of the shell (`spherical_mass = false`, atmodeller), the flag is on above 0.01 and off below.
 
-The change of the factor is a step. For a gas of one temperature, $c$ is about 1.36 at $\lambda = 17$. When such an atmosphere cools and the flag goes off, the surface pressure falls by about a quarter at the same gas mass.
+The change of the factor is a step. For a gas of one temperature, $c$ is about 1.36 at $\lambda = 17$. When such an atmosphere cools and the flag goes off, the surface pressure falls by about a quarter at the same gas mass. In coupled runs of 3 planets it fell by 22 to 55 % in this step, the escaped gas included.
 
 The [reference page](../Reference/api/atmos_clim_gas_shell.md#how-the-flag-is-set) gives the special cases: an ocean on the ground, a column without a bound level, and a gas heavier than the planet.
+
+### What a flagged row can tell you
+
+**Question.** How wrong is the flat mass in a row with the flag, and what else does the flag touch?
+
+**Short answer.** In the strongest case the surface pressure is 3 to 4 times too high, but that atmosphere flows away within years to centuries. Its transit radius is then a limit of AGNI and not a property of the gas.
+
+The strongest case is a hot ground under a light gas on a planet that holds it weakly: the radius of the ground is then fewer than 4 scale heights, no level is bound, and no static shell exists.
+
+- **Surface pressure:** for the size of the error, take a shell that ends at 2 scale heights per radius, the sonic point of a wind with the temperature of that level. On 2 such planets this shell gives a start pressure 3.2 and 4.3 times lower than the flat layer.
+- **Time:** on 3 such planets, the escape at the start removes the gas by a factor $e$ in 1.5 to 56 yr, while the melt needs more than $10^5$ yr under this gas to fall to 80 %. In 4 coupled runs of 2 of them, with and without Rayleigh scattering, the flag went off after 70 to 610 yr. Less than 1 % of the hydrogen was left.
+- **Transit radius:** do not use `R_obs` and `rho_obs` of a flagged row. In the strongest case hydrostatic balance puts the level at the observed pressure at an infinite radius. AGNI prevents this with a limit: a level rises by at most 1 Earth radius above the one below it, and by far less outside the Hill radius. Both columns then follow from the limit.
+- **Escape rate:** the flow starts at such a level too. Without the limit it would be 1.0 to 2.2 times faster at the start on these 3 planets.
+
+The limit does not change the mass factor, which has its own radii.
 
 ## How the outgassing uses the mass factor
 
@@ -113,7 +128,7 @@ A lower pressure also dissolves less gas in the melt. The pressure therefore fal
 
 ### The start of a run
 
-No column exists at the start, so the start loop, which brings the structure and the gas of the planet into balance, uses $c = 1$. Row 0 then finds the factor of its column. When this factor changes the pressure by more than the tolerance of the start loop (`interior_struct.zalmoxis.equilibrate_tol`), the loop runs once more with it. The interior gets its start temperature on the new structure, and PROTEUS solves row 0 again from the start time of the run. So the structure and the melt start under the pressure of the gas that the planet has. When a giant impact falls in row 0, the run keeps its first start, and the log has a warning. A run without the start loop (`interior_struct.zalmoxis.equilibrate_init = false`, or another structure module) does not do this.
+No column exists at the start, so the start loop, which brings the structure and the gas of the planet into balance, uses $c = 1$. Row 0 then finds the factor of its column. When this factor changes the pressure by more than the tolerance of the start loop (`interior_struct.zalmoxis.equilibrate_tol`), the loop runs once more with it. The interior gets its start temperature on the new structure, and PROTEUS solves row 0 again from the start time of the run. So the structure and the melt start under the pressure of the gas that the planet has. When a giant impact falls in row 0, the run keeps its first start, and the log has a warning. The same holds when the first column of row 0, or the first repeat after it, does not converge: the gas then takes the factor in a later row, and that row goes on from the structure of the row before it. A run without the start loop (`interior_struct.zalmoxis.equilibrate_init = false`, or another structure module) does not do this.
 
 ### Partial pressures and oxygen at the start
 

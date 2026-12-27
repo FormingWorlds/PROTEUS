@@ -541,6 +541,7 @@ config_version = "3.4"
         phase_smoothing               = "tanh"   # phase-boundary smoothing: tanh | cubic_hermite
         separation_viscosity          = "mixture" # gravitational-separation drag viscosity: melt (SPIDER parity) | mixture (keeps the CMB temperature from collapsing in coupled caps-off runs)
         separation_buoyancy           = "mixture" # buoyancy of the separation velocity: mixture (McKenzie 1984) | solid (Abe 1995, SPIDER parity)
+        separation_subcell            = false    # melt fractions of the separation flux at a cell face: false = means of the 2 cells | true = profile inside the cells, with the height of a freezing front
         allow_resume_law_change       = false     # let a resume change a law that the run's init_coupler.toml records, such as the 2 separation laws above
         core_bc                       = "energy_balance"  # CMB condition: energy_balance | quasi_steady | gradient | bower2018 | core_module
         tolerance_struct              = 100      # absolute mass tolerance [kg] for the radius secant solver

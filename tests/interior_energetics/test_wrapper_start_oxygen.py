@@ -395,7 +395,8 @@ def test_second_start_seeds_the_oxygen_on_the_mantle_under_the_shell(config_mini
     row = _init_row(config, gas, _start(config, gas, _pressed_structure), shift=0.0)
     first = {key: row[key] for key in ('O_kg_seed', 'M_mantle', 'M_core', 'P_surf')}
     assert first['O_kg_seed'] == pytest.approx(gas.oxygen(_seed_state(row), 6.0), rel=1e-12)
-    row |= {'atm_mass_factor_used': 1.6, '_Phi_global_prev': 1.0}
+    row |= dict.fromkeys(('atm_mass_factor', 'atm_mass_factor_used'), 1.6)
+    row |= {'atm_mass_unsettled': 0.0, '_Phi_global_prev': 1.0}
     failed = dict(row)
     assert _start_again(config, gas, row, _pressed_structure, dirs)
     _init_row(config, gas, row, shift=0.0)
