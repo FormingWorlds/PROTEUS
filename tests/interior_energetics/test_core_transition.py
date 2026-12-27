@@ -21,8 +21,6 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.interior_energetics.core_transition import (
     REST_MIN,
@@ -34,6 +32,9 @@ from proteus.interior_energetics.core_transition import (
 )
 from proteus.interior_energetics.timestep import next_step
 from tests.interior_energetics.test_timestep_branches import _build_config, _long_hf
+
+hypothesis = pytest.importorskip('hypothesis')
+st = pytest.importorskip('hypothesis.strategies')
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -93,8 +94,8 @@ def test_a_history_without_level_rows_passes_unchanged():
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=60, deadline=None)
-@given(
+@hypothesis.settings(max_examples=60, deadline=None)
+@hypothesis.given(
     places=st.sets(st.integers(min_value=0, max_value=11), max_size=11),
     method=st.sampled_from(['adaptive', 'maximum', 'proportional']),
 )
@@ -196,8 +197,8 @@ def test_levels_without_a_history_or_the_column_are_those_of_the_config():
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=200, deadline=None)
-@given(
+@hypothesis.settings(max_examples=200, deadline=None)
+@hypothesis.given(
     start=st.floats(min_value=0.0, max_value=1.0e10),
     step=st.floats(min_value=1.0, max_value=1.0e7),
     part=st.floats(min_value=1.0e-3, max_value=1.0),
@@ -269,6 +270,7 @@ def test_the_columns_of_the_mantle_base(phi, bed):
         'T_cmb_solidus': pytest.approx(4100.0, rel=1e-12),
         'cmb_bed_thickness': pytest.approx(bed, rel=1e-12, abs=1e-6),
     }
+    assert 0.0 <= columns['cmb_bed_thickness'] <= R_BASIC[-1] - R_BASIC[0]
 
 
 @pytest.mark.parametrize(
@@ -286,8 +288,11 @@ def test_an_impossible_state_of_the_mantle_base_stops_the_run(phi, solidus):
 
 
 def test_constant_properties_write_no_columns():
-    """Without entropy tables there is no melting interval to report."""
+    """Without entropy tables there is no melting interval, and the row stays as it was; the same
+    call with tables writes the 4 columns."""
     out = SimpleNamespace(phi_stag=np.ones(4), r_basic=R_BASIC)
-    row = {'phi_cmb': 0.0}
+    row, with_tables = {'phi_cmb': 0.0}, {'phi_cmb': 0.0}
     write_transition_columns(row, SimpleNamespace(entropy_eos=None), out, 0.4)
+    write_transition_columns(with_tables, _solver(), out, 0.4)
     assert row == {'phi_cmb': 0.0}
+    assert len(with_tables) == 4 and with_tables['phi_cmb'] == pytest.approx(1.0)
