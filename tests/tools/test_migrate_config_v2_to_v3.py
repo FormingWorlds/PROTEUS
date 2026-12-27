@@ -262,6 +262,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.separation_buoyancy',
         # Off by default, so a migrated config keeps the flux from the cell means.
         'interior_energetics.aragog.separation_subcell',
+        # 2.0 used latent_heat_of_fusion (4 MJ/kg) at every melt fraction. The default 'phase'
+        # comes nearer to it (4.2 to 5.3 MJ/kg with PALEOS) than 'interval' (6.2 to 6.8 MJ/kg).
         'interior_energetics.aragog.separation_heat',
         'interior_energetics.aragog.rheology.enabled',
         # Read only with the rheology on, which a migrated config keeps off.

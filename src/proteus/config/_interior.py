@@ -657,7 +657,7 @@ class Aragog:
     on the Blake-Kozeny-Carman and Rumpf-Gupte regimes, while the Stokes
     regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes
     (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so
-    'solid' with separation_viscosity 'melt' is the SPIDER setting. The melt
+    'solid' with separation_viscosity 'melt' and separation_heat 'interval' is the SPIDER setting. The melt
     drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers')
     takes the same buoyancy.
     Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5;
@@ -671,19 +671,21 @@ class Aragog:
         default='phase',
         validator=in_(('phase', 'interval')),
     )
-    """Heat [J/kg] that 1 kg of melt carries as it moves against crystals. 'phase' takes the heat
-    of the phase change at the melt fraction x of the face,
-    T(x) (S_l - S_s) - (T_l - T_s) [x c_l + (1 - x) c_s] with T(x) between the solidus and the
-    liquidus temperature. 'interval' takes the heat that melts the whole interval,
-    (S_l - S_s) (T_s + T_l) / 2, which also counts the warming of crystals and melt from the
-    solidus to the liquidus. SPIDER does this, so 'interval' is for a comparison with SPIDER or
-    to repeat a run made with it. The heat of eddy mixing (trans_mixing) takes the whole
-    interval whatever this setting."""
+    """Heat [J/kg] that 1 kg of melt carries as it moves against crystals in the gravitational
+    separation (trans_grav_sep). 'phase' takes the heat of the phase change alone,
+    T(x) (S_l - S_s) - (T_l - T_s) [x c_l + (1 - x) c_s]. Here x is the melt mass fraction that sets
+    the flux between 2 cells, T [K], S [J/kg/K] and c [J/kg/K] are the temperature, the specific
+    entropy and the specific heat capacity at the solidus (s) and at the liquidus (l) at the pressure
+    between the cells, and T(x) = T_s + x (T_l - T_s). 'interval' takes the heat that brings the rock
+    from the solidus to the liquidus, (S_l - S_s) (T_s + T_l) / 2, so it also counts the warming of
+    crystals and melt. SPIDER does this: take 'interval' to compare with SPIDER or to repeat a run
+    made with it. Eddy mixing (trans_mixing) takes the heat of the whole interval with either value."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Allow a change of a recorded law on resume and log each change. False stops the
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
     mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
-    separation_heat, separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
+    separation_heat (with trans_grav_sep on in the run or in the resume), separation_subcell,
+    rheology.enabled and lid_mush_base for Aragog. It covers
     rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb
     with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
     exponent and pressure shift of a power law. A nonempty interior table without

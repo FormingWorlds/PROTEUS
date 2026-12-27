@@ -113,8 +113,16 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, capsy
 @pytest.mark.parametrize(
     'version, tables',
     [
-        ('3.0', 'atmos_clim, atmos_clim.agni, escape, escape.zephyrus, outgas, planet'),
-        ('3.3', 'atmos_clim, atmos_clim.agni, outgas'),
+        (
+            '3.0',
+            'atmos_clim, atmos_clim.agni, escape, escape.zephyrus, '
+            'interior_energetics, interior_energetics.aragog, outgas, planet',
+        ),
+        (
+            '3.3',
+            'atmos_clim, atmos_clim.agni, interior_energetics, '
+            'interior_energetics.aragog, outgas',
+        ),
     ],
 )
 def test_a_refused_file_loads_after_the_named_tables_are_sections(
