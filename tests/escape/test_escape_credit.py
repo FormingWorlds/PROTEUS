@@ -404,3 +404,50 @@ def test_the_balance_check_takes_both_ledgers_off_the_loss(m_init, ok):
     )
     assert check_desiccation(cfg, hf) is ok
     assert check_desiccation(cfg, dict(hf, M_desiccated=0.0)) is False
+
+
+def _nitride_row(**row):
+    """Nitride took 1.713 kg of O per kg from the silicate, more than all volatiles weigh [kg]."""
+    from proteus.utils.constants import element_list
+
+    hf = {f'{e}_kg_total': 0.0 for e in element_list}
+    hf.update(
+        H_kg_total=2.0e20, N_kg_total=2.0e21, O_kg_total=1.0e21, O_kg_from_silicate=3.4e21
+    )
+    return hf | row
+
+
+def test_escape_adds_up_where_the_net_volatile_mass_is_below_0():
+    """The volatiles less the O of the silicate can weigh less than 0. The first step sets the
+    baseline, and later steps add to the escaped mass."""
+    from unittest.mock import MagicMock
+
+    import proteus.escape.wrapper as W
+
+    config = MagicMock()
+    config.escape.module = 'dummy'
+    config.escape.dummy.rate = 1e9
+    config.escape.effective_reservoir = 'bulk'
+    config.outgas.mass_thresh = 1e10
+    hf = _nitride_row()
+    start = W.readable_total(hf)
+    assert start == pytest.approx(-2.0e20)
+    for n in (1, 2, 3):
+        W.run_escape(config, hf, dt=1000.0, stellar_track=None)
+        assert hf['M_vol_initial'] == pytest.approx(start, rel=1e-12)
+        assert hf['esc_kg_cumulative'] == pytest.approx(n * hf['esc_step_kg'], rel=1e-9)
+        assert start - W.readable_total(hf) == pytest.approx(hf['esc_kg_cumulative'], rel=1e-9)
+
+
+@pytest.mark.parametrize(('escaped', 'ok'), [(1.0e20, True), (0.0, False)])
+def test_the_balance_check_reads_a_baseline_below_0(escaped, ok):
+    """A lost atmosphere needs escape to explain it, whatever the sign of the baseline."""
+    from types import SimpleNamespace
+
+    from proteus.outgas.wrapper import check_desiccation
+
+    cfg = SimpleNamespace(outgas=SimpleNamespace(mass_thresh=1e16))
+    hf = _nitride_row(H_kg_total=0.0, N_kg_total=0.0, O_kg_total=0.0, O_kg_from_silicate=1.0e20)
+    hf.update(M_vol_initial=-1.0e18, esc_kg_cumulative=escaped)
+    assert check_desiccation(cfg, hf) is ok
+    assert check_desiccation(cfg, hf | {'M_vol_initial': 0.0}) is True  # 0: no baseline yet

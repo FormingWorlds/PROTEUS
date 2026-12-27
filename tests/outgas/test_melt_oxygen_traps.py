@@ -322,7 +322,47 @@ def test_any_path_of_freezing_and_remelting_conserves_the_oxygen(mode, mixing, p
             assert 0.0 <= nitride <= n2 * (1.0 + 1e-9) + 1e-12 * N_MELT
             assert 0.0 <= row['N_kg_nitride'] <= row['N2_kg_liquid'] + 1e-9 * N_MELT
             assert 0.0 <= row.get('O_kg_from_silicate_trapped', 0.0)
+            melt_oxygen.assert_silicate_oxygen(config, row)
             _chemistry(row, share)
+
+
+@pytest.mark.physics_invariant
+def test_a_capped_burial_takes_the_nitride_of_the_nitrogen_it_buries():
+    """Node 7 melts again and returns N2 with 90 % nitride, while nodes 0 to 5 want more N2 than
+    the ocean holds, of which 5 % is nitride. All N2 of the ocean goes into the mush, so all its
+    nitride goes too, at 1 share for each node."""
+    config, interior = _config('layers'), _interior(_X_FREEZE)
+    rows = [_row(0.95, share=0.9)]
+    first, _ = _step(config, rows, _X_FREEZE, interior)
+    _chemistry(first, 0.05)
+    returned = interior.trap_record.species_profile('N2')[7]
+    n2, nitride = first['N2_kg_liquid'] + returned, first['N_kg_nitride'] + 0.9 * returned
+    # Half of the melt freezes in; with this ocean its N2 is 1.1 times all that is there.
+    first['trap_Phi_ocean'] *= 0.5 / 1.1 * first['N2_kg_liquid'] / n2
+    x = np.where(np.arange(N_NODES) < 6, 0.45, [0, 0, 0, 0, 0, 0, 0.2, 1.0])
+    row, step = _step(config, rows, x, interior)
+    assert 'N2' in step.supply_capped
+    assert row['N2_kg_liquid'] <= 1e-9 * n2
+    assert row['N_kg_nitride'] <= 1e-9 * n2
+    melt_oxygen.assert_silicate_oxygen(config, row)
+    record = interior.trap_record
+    share = record.species_profile('N_nitride')[:6] / record.species_profile('N2')[:6]
+    np.testing.assert_allclose(share, nitride / n2, rtol=1e-9)
+    # Discrimination: the share of the ocean before node 7 melted
+    assert nitride / n2 > 1.2 * 0.05
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('melt, solid', [(1.0e19, 3.0e20), (2.293686110740076e19, 2.558e20)])
+@given(extra=st.floats(1.0, 2.0), scale=st.floats(0.1, 10.0))
+def test_a_full_burial_leaves_no_nitride_below_0(melt, solid, extra, scale):
+    """The sum of 2 masses rounds, so the melt less the sum can come out thousands of kg below
+    0. All nitride of the melt goes into the solid and none is left."""
+    melt *= scale
+    row = {'N_kg_nitride': melt, 'N_kg_nitride_trapped': solid, 'N2_kg_trapped': 1.0e22}
+    move_nitride(row, extra * melt)
+    assert 0.0 <= row['N_kg_nitride'] <= 1e-14 * solid
+    assert row['N_kg_nitride_trapped'] == pytest.approx(solid + melt, rel=1e-14)
 
 
 @pytest.mark.physics_invariant

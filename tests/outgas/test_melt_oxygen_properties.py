@@ -42,24 +42,30 @@ _STEPS = st.lists(st.tuples(_PHI, st.floats(0.0, 0.2)), min_size=1, max_size=4)
 # Frozen, this planet has less O than its C takes as CO, so no offset holds the budget
 DRY = {'planet_mass': 1.0, 'core_frac': 0.5, 'dIW': -1.5}
 DRY |= {'H_ppmw': 1.0, 'C_ppmw': 10.0, 'N_ppmw': 3200.0, 'S_ppmw': 1.0}
+# The O of these volatiles is less than the error that the solver accepts for the O of the melt
+NO_OXYGEN = {'planet_mass': 1.0, 'core_frac': 0.325, 'dIW': -10.0}
+NO_OXYGEN |= {'H_ppmw': 1.0, 'C_ppmw': 1.0, 'N_ppmw': 1.0, 'S_ppmw': 10000.0}
 
 
 def _check(planet):
     """Assert the O count, the budget and the signs in the newest row of ``planet``."""
+    from proteus.outgas.layer_trapping import ocean_melt_written
     from proteus.outgas.melt_oxygen import assert_silicate_oxygen, oxygen_budget
 
     row, first = planet.rows[-1], planet.rows[0]
     assert_silicate_oxygen(planet.config, row)
     sulfide = row['S2_kg_liquid'] if planet.law != 'none' else 0.0
-    nitride = nitride_kg(row) if planet.law == 'sulfide_nitride' else 0.0
-    if planet.config.outgas.trap_mode != 'layers':  # there the melt of the solve is the ocean
-        given = row['O_kg_from_silicate'] - row['O_kg_from_silicate_trapped']
-        count = WEIGHT['O'] * silicate_oxygen(sulfide, nitride)
-        size = row['O_kg_from_silicate'] + row['O_kg_total']
-        assert given == pytest.approx(count, rel=1e-8, abs=1e-9 * size + 1.0)
+    ocean = ocean_melt_written(row) if planet.config.outgas.trap_mode == 'layers' else None
+    seen = row if ocean is None else row | {'Phi_global': ocean}  # the melt of the solve
+    nitride = nitride_kg(seen) if planet.law == 'sulfide_nitride' else 0.0
+    given = row['O_kg_from_silicate'] - row['O_kg_from_silicate_trapped']
+    count = WEIGHT['O'] * silicate_oxygen(sulfide, nitride)
+    size = row['O_kg_from_silicate'] + row['O_kg_total']
+    assert given == pytest.approx(count, rel=1e-8, abs=1e-9 * size + 1.0)
     moved = oxygen_budget(row) - oxygen_budget(first) + sum(planet.escaped)
     size = first['O_kg_total'] + first['O_kg_from_silicate']
     assert abs(moved) <= 1e-9 * size
+    assert row['O_kg_total'] >= 0.0
     held = WEIGHT['O'] * sum(oxygen_of(row, part) for part in ('atm', 'liquid', 'trapped'))
     assert row['O_kg_total'] == pytest.approx(held, rel=SPECIES_REL, abs=1e-6 * size)
     assert 0.0 <= row['O_kg_from_silicate_trapped'] <= row['O_kg_from_silicate'] * (1.0 + 1e-12)
@@ -77,6 +83,7 @@ def _check(planet):
 )
 @example(PLANETS[CASES['sulfur_rich']], 'sulfide', [(0.3, 0.2), (0.0, 0.2), (1.0, 0.0)])
 @example(DRY, 'sulfide_nitride', [(0.0, 0.0)])
+@example(NO_OXYGEN, 'sulfide', [(1.0, 0.2), (0.3, 0.2), (0.02, 0.0)])
 def test_a_random_planet_keeps_its_oxygen_or_stops_with_the_cause(
     trap_mode, inputs, law, steps
 ):

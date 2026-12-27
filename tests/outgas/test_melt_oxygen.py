@@ -347,6 +347,19 @@ def test_a_desiccated_row_books_the_net_mass(trap_mode):
     assert row['O_kg_total'] == 0.0
 
 
+@pytest.mark.parametrize('left', [1.0, 0.25])
+def test_a_desiccated_row_keeps_the_nitride_of_its_melt_with_each_setting(left):
+    """The nitride column describes the melt also where no O is counted for it."""
+    config = _config('none')
+    config.outgas.trap_mode = 'front'
+    row = _row(0.0, N_kg_nitride=N_MELT, N_kg_liquid=1.5 * N_MELT, N2_kg_liquid=1.5 * N_MELT)
+    row |= {'N_kg_total': 1.5 * left * N_MELT, 'N2_kg_total': 1.5 * left * N_MELT}
+    run_desiccated({}, config, row, False)
+    assert row['N2_kg_liquid'] == pytest.approx(1.5 * left * N_MELT, rel=1e-12)
+    assert row['N_kg_nitride'] == pytest.approx(left * N_MELT, rel=1e-12)
+    assert row['O_kg_from_silicate'] == 0.0
+
+
 RECORD = 'config_version = "3.4"\n[outgas]\nmodule = "calliope"\n[outgas.calliope]\n'
 
 
@@ -413,6 +426,34 @@ def test_a_damaged_record_leaves_the_choice_to_the_rows(tmp_path, record, law):
         with pytest.raises(ValueError, match=f'melt_oxygen = "{law}"') as error:
             fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
         assert f'set melt_oxygen = "{requested}"' not in str(error.value)
+
+
+def test_a_resume_names_each_setting_that_fits_the_rows(tmp_path):
+    """Rows with S and no nitride in the melt fit both settings with the O of the sulfide."""
+    import pandas as pd
+
+    row = {'S2_kg_liquid': S_MELT, 'O_kg_from_silicate': O_PER_S * S_MELT}
+    path = tmp_path / 'runtime_helpfile.csv'
+    pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
+    for requested in ('sulfide', 'sulfide_nitride'):
+        fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
+    with pytest.raises(ValueError, match='"sulfide" or "sulfide_nitride"'):
+        fo2_start.check_resume_melt_oxygen(_config('none'), tmp_path)
+
+
+@pytest.mark.parametrize('record', [RECORD, None], ids=['no-key', 'absent'])
+def test_rows_without_the_oxygen_column_continue_with_none(tmp_path, record):
+    """A helpfile without ``O_kg_from_silicate`` is a run without the terms, also where the melt
+    holds N alone, whose nitride the rows cannot show."""
+    import pandas as pd
+
+    _stored_run(tmp_path, 'none', record)
+    row = {'S2_kg_liquid': 0.0, 'N2_kg_liquid': N_MELT, 'Time': 1.0}
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    fo2_start.check_resume_melt_oxygen(_config('none'), tmp_path)
+    for requested in ('sulfide', 'sulfide_nitride'):
+        with pytest.raises(ValueError, match='set melt_oxygen = "none"'):
+            fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
 
 
 def test_a_damaged_record_and_rows_of_no_setting_stop_the_resume(tmp_path):
@@ -579,6 +620,7 @@ def test_the_o_closure_takes_the_scale_that_the_solver_balances():
         assert f'atm={8.0e19 - miss:.3e}' in str(error.value)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'melt, O_kg, dilute, stops',
     [
@@ -611,23 +653,30 @@ def test_a_budget_that_no_state_holds_stops_with_its_cause(
     assert not solver.targets  # the solver was not asked
 
 
-def test_the_lowest_budget_has_the_margin_of_calliope(solver, tmp_path):
-    """CALLIOPE takes a budget below its lowest one by the tolerance of its O balance, and at
-    least by 10 kg; the check before it refuses no budget that it takes."""
+@pytest.mark.physics_invariant
+def test_no_row_holds_less_than_0_kg_of_oxygen(solver, tmp_path):
+    """CALLIOPE accepts an error of its O balance that can exceed the O of a gas poor in it.
+    Volatiles with less than 0 kg of O stop the run, before the solve where all S and N in the
+    melt cannot hold the budget, and after it where the melt that was found cannot."""
     config, row = _config(), _row(0.0, Phi_global=0.7)
     config.outgas.solver_rtol = 1e-4
     lowest = O_PER_S * row['S_kg_total'] + O_PER_N * row['N_kg_total']
-    for below, stops in ((0.5e-4, False), (2e-4, True)):
+    for budget, cause, calls in (
+        (-lowest * (1.0 + 0.5e-4), 'all S and N', 0),
+        (-GIVEN * (1.0 + 0.5e-4), 'solver_rtol', 1),
+        (-GIVEN * (1.0 - 0.5e-4), None, 1),
+    ):
         solver.targets.clear()
-        trial = row | {'O_kg_from_silicate': lowest * (1.0 + below)}
-        if stops:
-            with pytest.raises(RuntimeError, match='all S and N'):
+        trial = row | {'O_kg_from_silicate': -budget}
+        if cause:
+            with pytest.raises(melt_oxygen.OxygenShortfall, match=f'kg of O.*{cause}|{cause}'):
                 wrapper_calliope.calc_surface_pressures(
                     {'output': str(tmp_path)}, config, trial
                 )
         else:
             wrapper_calliope.calc_surface_pressures({'output': str(tmp_path)}, config, trial)
-            assert solver.targets[0]['O'] < -lowest
+            assert trial['O_kg_total'] == pytest.approx(0.5e-4 * GIVEN, rel=1e-9)
+        assert len(solver.targets) == calls
 
 
 def _layer_step(tmp_path, oxygen):
@@ -763,16 +812,32 @@ def test_escape_reads_the_exchange_mark_on_resume(tmp_path, saved):
     assert (p._escape_start is None) is bool(saved)
 
 
-def test_new_ocean_melt_opens_the_mantle_to_escape_again(tmp_path):
-    """A marked row with ocean melt again draws escape from the gas and the melt."""
-    p = _layer_step(tmp_path, 2.0 * GIVEN)
-    p.hf_row.update(gas_melt_exchange_ended=1.0, trap_Phi_ocean=0.02, trap_n_mush=3.0)
+@pytest.mark.parametrize(
+    'ocean, mush, phi, ended',
+    [(0.02, 3.0, 0.03, False), (0.0, 3.0, 0.03, True), (0.0, 0.0, 0.008, True)],
+    ids=['ocean', 'mush', 'pore-melt-of-solid-nodes'],
+)
+def test_escape_and_chemistry_agree_on_the_end_of_exchange(tmp_path, ocean, mush, phi, ended):
+    """A marked row stays closed until a layer step writes ocean melt, also once the last mush
+    node is solid with a little melt in its pores. Escape then takes the gas alone, and the
+    chemistry of the same step asks for no solve."""
+    p = _layer_step(tmp_path, 0.5 * GIVEN)
+    p.hf_row.update(gas_melt_exchange_ended=1.0, Phi_global=phi)
+    p.hf_row.update(trap_Phi_ocean=ocean, trap_n_mush=mush)
     p.loops = {'total': 5, 'init_loops': 2}
     p.escape_energy_warned = True
     p.atmos_o = None
-    with patch('proteus.escape.wrapper.run_escape') as escape:
+    target = 'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O'
+    with (
+        patch('proteus.escape.wrapper.run_escape') as escape,
+        patch.object(p, '_close_outgassing'),
+        patch(target, side_effect=_Solver()) as solve,
+    ):
         assert p._run_escape_step()
-    assert escape.call_args.kwargs['atmosphere_only'] is False
+        p._run_outgassing()
+    assert escape.call_args.kwargs['atmosphere_only'] is ended
+    assert solve.call_count == int(not ended)
+    assert p.hf_row['gas_melt_exchange_ended'] == int(ended)
 
 
 @pytest.mark.parametrize(
@@ -783,9 +848,14 @@ def test_no_ocean_needs_a_mush_node_or_a_solid_mantle(ocean, mush, phi, expected
     """An ocean of 0 without a mush node is an unset column while the mantle has melt."""
     from proteus.outgas.melt_oxygen import no_ocean_melt
 
+    config = _config()
     row = {'trap_Phi_ocean': ocean, 'trap_n_mush': mush, 'Phi_global': phi}
-    assert no_ocean_melt(row) is expected
-    assert no_ocean_melt({'Phi_global': phi}) is False  # a row without the layer columns
+    for mode in ('layers', 'front'):
+        config.outgas.trap_mode = mode
+        assert no_ocean_melt(config, row) is (expected and mode == 'layers')
+        assert no_ocean_melt(config, {'Phi_global': phi}) is False  # no layer columns
+        marked = row | {'gas_melt_exchange_ended': 1.0}
+        assert no_ocean_melt(config, marked) is (ocean == 0.0 and mode == 'layers')
 
 
 @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
@@ -926,6 +996,7 @@ def test_a_late_end_of_exchange_uses_the_escape_profile_before_the_first_pass(
         row.update(atm_mass_factor=1.6, T_surf=1800.0)
         accepted = dict(row)
         assert p._repeat_gas_and_column(start, False) is converged
+        assert p.desiccated is False
         assert rates.call_count == 2
         assert rates.call_args.args[-1].escape_profile['T'] == pytest.approx([900.0])
         assert row['escape_dt_limit'] == p.interior_o.escape_dt_limit
@@ -939,6 +1010,26 @@ def test_a_late_end_of_exchange_uses_the_escape_profile_before_the_first_pass(
             assert row['esc_graphite_kg'] > 0
         else:
             assert row == accepted
+
+
+def test_a_rejected_pass_keeps_the_desiccation_of_the_accepted_row(tmp_path):
+    """A pass can find the volatiles gone. Where its column fails, the row before the pass stays,
+    and the state of the planet with it."""
+    p = _methane_step(tmp_path, 'pxuv', True)
+    p.atmos_o.converged = False
+    start, accepted = dict(p.hf_row), dict(p.hf_row)
+    with (
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=True) as check,
+        patch('proteus.outgas.wrapper.run_desiccated'),
+        patch('proteus.atmos_clim.agni.keep_column'),
+        patch('proteus.atmos_clim.agni.restore_column'),
+        patch.object(p, '_close_outgassing'),
+        patch.object(p, '_solve_atmosphere'),
+    ):
+        assert p._repeat_gas_and_column(start, False) is False
+    check.assert_called_once()
+    assert p.desiccated is False
+    assert p.hf_row == accepted
 
 
 @pytest.mark.physics_invariant

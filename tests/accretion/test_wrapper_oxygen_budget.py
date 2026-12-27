@@ -19,20 +19,24 @@ from types import SimpleNamespace
 
 import pytest
 
-from proteus.accretion.wrapper import apply_impact
-from proteus.outgas.melt_oxygen import oxygen_budget
-from tests.accretion.test_wrapper import (
+pytest.importorskip('calliope')
+
+from proteus.accretion.wrapper import apply_impact  # noqa: E402
+from proteus.outgas.melt_oxygen import oxygen_budget  # noqa: E402
+from proteus.utils.constants import M_earth  # noqa: E402
+from tests.accretion.test_wrapper import (  # noqa: E402
     _history,
     _impact_accretion,
     _impact_event,
     _impact_handler,
 )
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(30), pytest.mark.physics_invariant]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 SOLVE = 'proteus.interior_energetics.wrapper.solve_structure'
 M_PLANET = 6.0e24
 GIVEN = 2.0e21
+S_MELT = GIVEN * 32.06 / 15.999  # S [kg] of the melt that set GIVEN free, 1 O per S
 
 
 def _planet(O_kg, source='from_O_budget', frac=0.0, **row):
@@ -42,14 +46,17 @@ def _planet(O_kg, source='from_O_budget', frac=0.0, **row):
     )
     handler = _impact_handler(accretion=accretion)
     handler.config.planet.fO2_source = source
-    handler.config.outgas = SimpleNamespace(module='calliope', mass_thresh=1.0)
-    state = {'Time': 0.0, 'M_planet': M_PLANET, 'S_kg_total': 4.0e21, 'S_kg_atm': 1.0e19}
+    law = SimpleNamespace(melt_oxygen='sulfide')
+    handler.config.outgas = SimpleNamespace(module='calliope', mass_thresh=1.0, calliope=law)
+    state = {'Time': 0.0, 'M_planet': M_PLANET, 'S_kg_total': S_MELT + 1.0e19}
+    state |= {'S_kg_atm': 1.0e19}
     state |= {'O_kg_total': O_kg, 'O_kg_atm': 0.25 * O_kg, 'O_kg_from_silicate': GIVEN} | row
     handler.hf_all = _history([state])
     handler.hf_row.update(state)
     return handler
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('frac', [0.0, 0.6])
 @pytest.mark.parametrize('O_kg', [3.0e21, 1.2e21, 2.0e20], ids=['above', 'below', 'far-below'])
 def test_a_planet_like_impactor_brings_its_own_oxygen_budget(monkeypatch, O_kg, frac):
@@ -68,6 +75,7 @@ def test_a_planet_like_impactor_brings_its_own_oxygen_budget(monkeypatch, O_kg, 
     assert handler.hf_row['O_kg_total'] >= handler.hf_row['O_kg_atm'] >= 0.0
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'O_kg, stops', [(3.0e21, False), (1.2e21, True)], ids=['above', 'below']
 )
@@ -78,7 +86,6 @@ def test_an_impactor_with_a_budget_below_0_needs_melt(monkeypatch, O_kg, stops):
 
     monkeypatch.setattr(SOLVE, lambda *a, **k: None)
     handler = _planet(O_kg, O_kg_from_silicate_trapped=GIVEN)
-    handler.config.outgas.calliope = SimpleNamespace(melt_oxygen='sulfide')
     per_s, _ = oxygen_per_kg(handler.config)
     handler.hf_row['S2_kg_trapped'] = GIVEN / per_s
     assert_silicate_oxygen(handler.config, handler.hf_row)
@@ -94,6 +101,32 @@ def test_an_impactor_with_a_budget_below_0_needs_melt(monkeypatch, O_kg, stops):
         assert_silicate_oxygen(handler.config, handler.hf_row)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('frac', [0.5, 1.0])
+def test_an_impact_on_a_frozen_planet_loses_no_oxygen_of_the_silicate(monkeypatch, frac):
+    """The impactor splits its S between gas and mantle as the planet does at the impact.
+
+    In a frozen planet all S is gas and the silicate has its O back, so an impactor of the same
+    kind loses only O of its budget. A loss of the whole gas leaves dry rock."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(3.0e21, frac=frac)
+    budget = oxygen_budget(handler.hf_row)
+    sulfur = handler.hf_row['S_kg_total']
+    handler.hf_row.update(O_kg_total=budget, O_kg_atm=budget, O_kg_from_silicate=0.0)
+    handler.hf_row.update(S_kg_atm=sulfur, gas_melt_exchange_ended=1.0)
+    event = _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=1.1 * M_PLANET)
+    apply_impact(handler, event)
+    row = handler.hf_row
+    kept = 1.1 * (1.0 - frac)
+    assert oxygen_budget(row) == pytest.approx(kept * budget, rel=1e-12, abs=1.0e6)
+    # With the O of the molten start in the gas, the loss takes frac * 2e20 kg too much.
+    assert row['S_kg_total'] == pytest.approx(kept * sulfur, rel=1e-12, abs=1.0e6)
+    assert row['O_kg_from_silicate'] == pytest.approx(0.0, abs=1.0e6)
+    # The gas that the impact adds needs a new solve before the row can close.
+    assert row['gas_melt_exchange_ended'] == 0
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('source', ['from_O_budget', 'user_constant'])
 @pytest.mark.parametrize('O_kg', [3.0e21, 1.2e21])
 def test_the_impact_mass_closes_with_the_oxygen_of_the_silicate(monkeypatch, O_kg, source):
@@ -101,8 +134,6 @@ def test_the_impact_mass_closes_with_the_oxygen_of_the_silicate(monkeypatch, O_k
 
     The rock of the impactor still counts the O that its silicate gave up. With a held fO2 the
     next solve sets the O of the planet, so all O that arrives joins the rock."""
-    from proteus.utils.constants import M_earth
-
     monkeypatch.setattr(SOLVE, lambda *a, **k: None)
     handler = _planet(O_kg, source=source, frac=0.6, M_vol_initial=5.0e21)
     event = _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=6.0e24 + 0.1 * M_PLANET)
@@ -133,14 +164,52 @@ def test_the_structure_solve_of_an_impact_keeps_both_oxygen_masses(monkeypatch):
     monkeypatch.setattr(SOLVE, solve)
     handler = _planet(3.0e21)
     handler.config.accretion.impactor_volatiles = 'dry'
+    sulfur = handler.hf_row['S_kg_total']
     apply_impact(handler, _impact_event())
     assert handler.hf_row['O_kg_total'] == pytest.approx(3.0e21, rel=1e-15)
     assert handler.hf_row['O_kg_from_silicate'] == pytest.approx(GIVEN, rel=1e-15)
     assert oxygen_budget(handler.hf_row) == pytest.approx(1.0e21, rel=1e-12)
-    assert handler.hf_row['S_kg_total'] == pytest.approx(4.0e21, rel=1e-15)
+    assert handler.hf_row['S_kg_total'] == pytest.approx(sulfur, rel=1e-15)
 
 
-@pytest.mark.timeout(120)
+@pytest.mark.physics_invariant
+def test_the_configured_oxygen_of_an_impactor_is_its_budget(monkeypatch):
+    """The ppmw masses are what the impactor adds, whatever its own silicate gave up."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(3.0e21)
+    accretion = handler.config.accretion
+    accretion.impactor_volatiles, accretion.impactor_O_ppmw = 'ppmw', 100.0
+    before = oxygen_budget(handler.hf_row)
+    apply_impact(handler, _impact_event(M_impactor=6.0e23, M_merged_after=6.6e24))
+    assert oxygen_budget(handler.hf_row) - before == pytest.approx(6.0e19, rel=1e-9)
+    assert handler.hf_row['O_kg_from_silicate'] == pytest.approx(GIVEN, rel=1e-15)
+
+
+@pytest.mark.parametrize('bad', [float('nan'), -1.0e20])
+def test_an_impact_refuses_a_formation_row_with_a_bad_oxygen_mass(monkeypatch, bad):
+    """The impactor scales with the formation row, so a bad mass there must not spread."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(3.0e21)
+    handler.hf_all.loc[0, 'O_kg_from_silicate'] = bad
+    with pytest.raises(RuntimeError, match='O from the silicate of the impactor'):
+        apply_impact(handler, _impact_event(M_impactor=6.0e23, M_merged_after=6.6e24))
+    assert handler.hf_row['O_kg_from_silicate'] == pytest.approx(GIVEN, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_an_impact_moves_a_baseline_below_0(monkeypatch):
+    """The desiccation check starts from the net volatile mass, which can be below 0."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(3.0e21, M_vol_initial=-5.0e20)
+    apply_impact(
+        handler, _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=1.1 * M_PLANET)
+    )
+    brought = 0.1 * (S_MELT + 1.0e19 + 1.0e21)  # S and the O budget [kg]
+    assert handler.hf_row['M_vol_initial'] == pytest.approx(-5.0e20 + brought, rel=1e-9)
+    assert handler.hf_row['M_volatile_change'] == pytest.approx(brought, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('name', ['oxygen_poor', 'rich_in_both'])
 def test_the_gas_of_a_grown_planet_holds_the_budget_of_both_bodies(monkeypatch, tmp_path, name):
     """CALLIOPE solves the planet, the impact adds 10 % of its composition, CALLIOPE solves again.
@@ -155,7 +224,7 @@ def test_the_gas_of_a_grown_planet_holds_the_budget_of_both_bodies(monkeypatch, 
     first = planet.rows[0]
     handler = _planet(1.0)
     handler.hf_all, handler.hf_row = _history([first]), dict(first, semimajorax=7.5e10)
-    handler.config.planet.mass_tot = first['M_planet'] / 5.9722e24
+    handler.config.planet.mass_tot = first['M_planet'] / M_earth
     monkeypatch.setattr(SOLVE, lambda *a, **k: None)
     m = first['M_planet']
     event = _impact_event(M_target_before=m, M_impactor=0.1 * m, M_merged_after=1.1 * m)

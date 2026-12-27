@@ -1532,6 +1532,29 @@ def test_resolve_oxygen_budget_mantle_plus_core_reservoir():
     assert mantle_plus_core / mantle_only == pytest.approx(5.97e24 / 4.04e24, rel=1e-10)
 
 
+def test_check_ic_oxygen_budget_stays_armed_on_a_mass_that_is_not_finite():
+    """A row without a readable O mass proves no agreement, so the next call checks again."""
+    config = MagicMock()
+    config.planet.fO2_source = 'user_constant'
+    hf_row = {'O_kg_user_ic': 1.0e21, 'O_kg_total': float('nan')}
+    check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
+    assert hf_row['O_kg_user_ic'] == 1.0e21
+
+
+@pytest.mark.parametrize(('given', 'ok'), [(2.0e21, True), (0.0, False)])
+def test_check_ic_oxygen_budget_takes_the_oxygen_of_the_silicate_off(given, ok):
+    """The configured O is the budget: the O of the volatiles less what the silicate gave up."""
+    config = MagicMock()
+    config.planet.fO2_source = 'user_constant'
+    hf_row = {'O_kg_user_ic': 1.0e21, 'O_kg_total': 3.0e21, 'O_kg_from_silicate': given}
+    if ok:
+        check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
+        assert hf_row['O_kg_user_ic'] == -1.0
+        return
+    with pytest.raises(ValueError, match='gives 3.000e'):
+        check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
 def test_check_ic_oxygen_budget_passes_within_tolerance(source):
