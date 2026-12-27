@@ -38,9 +38,9 @@ Here $x$ is the core mass fraction and $h$ the enthalpy of each material at 1 ba
 
 PROTEUS computes $T_\mathrm{eqm}$ from the balance of absorbed and emitted light at the start of the run:
 
-$$T_\mathrm{eqm} = \left(\frac{f_0\, (1 - A)\, F_\mathrm{ins}}{\sigma}\right)^{1/4}$$
+$$T_\mathrm{eqm} = \left(\frac{f_0\,\cos\theta\, (1 - A)\, F_\mathrm{ins}}{\sigma}\right)^{1/4}$$
 
-with the light of the star at the planet $F_\mathrm{ins}$ \[W m$^{-2}$\], averaged over the orbit, the redistribution factor $f_0$ (`orbit.s0_factor`), the albedo $A$ (`atmos_clim.albedo_pl`) and the Stefan-Boltzmann constant $\sigma$.
+with the light of the star at the planet $F_\mathrm{ins}$ \[W m$^{-2}$\], averaged over the orbit, the redistribution factor $f_0$ (`orbit.s0_factor`), the zenith angle $\theta$ (`orbit.zenith_angle` in degrees), the albedo $A$ (`atmos_clim.albedo_pl`) and the Stefan-Boltzmann constant $\sigma$.
 
 ### Step 3: the temperature at depth
 
