@@ -2,10 +2,12 @@
 
 Source: ``proteus.interior_struct.held_volatiles`` through ``zalmoxis_solver``. The row books the
 water of a planet of 1 Earth mass; the structure is solved for a heavier planet, as at a giant
-impact, with a melt fraction that rises from the base to the top of the mantle.
+impact, with a melt fraction that rises from the base to the top of the mantle. A second set has
+the melt in a layer below the surface that is thinner than a cell of the structure.
 
 Contract clauses checked:
-  - the water mass, integrated over the shells of the structure, is the booked mass within 1 %
+  - the water mass of the solved structure, from an integration of its own with steps of at most
+    2 km, is the booked mass within 1 %
   - the mass fractions of the row would miss the booked mass by more than the growth
 """
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
 
 pytest.importorskip('zalmoxis')
 from helpers import PROTEUS_ROOT  # noqa: E402
@@ -20,7 +23,7 @@ from helpers import PROTEUS_ROOT  # noqa: E402
 from proteus.config import read_config_object  # noqa: E402
 from proteus.interior_struct import zalmoxis as zal  # noqa: E402
 from proteus.interior_struct.held_volatiles import HELD_RTOL  # noqa: E402
-from proteus.utils.constants import M_earth  # noqa: E402
+from proteus.utils.constants import M_earth, const_G  # noqa: E402
 from tests.helpers._mass_grid_structure import mass_grid_structure  # noqa: E402
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
@@ -31,6 +34,8 @@ M_MANTLE_ROW = (1.0 - CORE_FRACTION) * M_earth  # mantle mass of the row, before
 W_MELT = 0.02  # water mass fraction of the melt of the row [1]
 P_SURF = 100.0  # surface pressure [bar]
 CASES = [(0.05, 1.0), (0.5, 0.5), (1.0, 0.05), (1.0, 0.7)]  # growth and melt fraction [1]
+LAYERS = [0.004, 0.008, 0.012, 0.016]  # mass share of a molten layer below the surface [1]
+W_LAYER = 0.1  # water mass fraction of the melt of the thin layer [1]
 
 
 def _config(growth):
@@ -54,17 +59,44 @@ def _mantle_temperature(phi, solidus, liquidus):
     return temperature
 
 
-def _held_water(mesh, w_melt, w_solid, solidus, liquidus):
-    """Water [kg] in the mantle ``mesh``: the integral of ``4 pi r^2 rho w`` over radius."""
-    r, P, rho, _, T = mesh
-    T_sol, T_liq = np.vectorize(solidus)(P), np.vectorize(liquidus)(P)
-    x = np.clip((T - T_sol) / (T_liq - T_sol), 0.0, 1.0)
-    return np.trapezoid(4.0 * np.pi * r**2 * rho * (x * w_melt + (1.0 - x) * w_solid), r)
+def _molten_layer(share_melt, liquidus):
+    """Temperature [K] of a solid mantle below a molten layer with the mass ``share_melt`` [1]."""
+
+    def temperature(share, P):
+        T_liq = np.vectorize(liquidus)(P)
+        return np.where(share > 1.0 - share_melt, 1.1, 0.7) * T_liq
+
+    return temperature
 
 
-def _solve_case(folder, monkeypatch, growth, phi):
+def _phase_masses(mesh, temperature, density, solidus, liquidus):
+    """Melt and solid mass [kg] of a structure from an integration of dm/dr and dP/dr.
+
+    It starts at the base of the mantle ``mesh`` and takes steps of at most 2 km, so it sees a
+    melt layer that lies between 2 levels. ``temperature`` [K] is a function of the radius [m],
+    ``density`` [kg/m^3] one of arrays of pressure [Pa] and temperature [K].
+    """
+    r, P, _, g, _ = mesh
+
+    def slopes(x, y):
+        P_x, T = max(y[1], P[-1]), temperature(x)
+        T_sol, T_liq = solidus(P_x), liquidus(P_x)
+        melt = np.clip((T - T_sol) / (T_liq - T_sol), 0.0, 1.0)
+        dm = 4.0 * np.pi * x**2 * density(np.array([P_x]), np.array([T]))[0]
+        return [dm, -const_G * y[0] * dm / (4.0 * np.pi * x**4), melt * dm, (1.0 - melt) * dm]
+
+    start = [g[0] * r[0] ** 2 / const_G, P[0], 0.0, 0.0]
+    scale = [1e15, 1e3, 1e13, 1e13]
+    path = solve_ivp(slopes, (r[0], r[-1]), start, max_step=2.0e3, rtol=1e-8, atol=scale)
+    assert path.success
+    assert path.y[1, -1] == pytest.approx(P[-1], abs=2e-3 * P[0])  # the same structure
+    return path.y[2, -1], path.y[3, -1]
+
+
+def _solve_case(folder, monkeypatch, growth, phi, w_melt=W_MELT, layer=False):
     """Wet structure of the grown planet; returns the booked water and the held water [kg], and
-    the water that the mass fractions of the row would give on the same shells."""
+    the water that the mass fractions of the row would give in the same melt. ``layer`` puts the
+    melt in a layer below the surface."""
     from zalmoxis.mixing import calculate_mixed_density_batch, parse_layer_components
 
     config = _config(growth)
@@ -72,11 +104,11 @@ def _solve_case(folder, monkeypatch, growth, phi):
     curves = zal.load_zalmoxis_solidus_liquidus_functions(struct.mantle_eos, config)
     materials, cache = zal.load_zalmoxis_material_dictionaries(), {}
 
-    def density(eos):
+    def density(eos, **wet):
         mix = parse_layer_components(eos)
         factors = dict.fromkeys(mix.components, struct.mushy_zone_factor)
         return lambda P, T: calculate_mixed_density_batch(
-            P, T, mix, materials, *curves, cache, mushy_zone_factors=factors
+            P, T, mix, materials, *curves, cache, mushy_zone_factors=factors, **wet
         )
 
     # The temperature that is handed over belongs to the dry planet of the grown mass
@@ -88,19 +120,25 @@ def _solve_case(folder, monkeypatch, growth, phi):
         core_density=density(struct.core_eos),
         mantle_density=density(struct.mantle_eos),
         core_temperature=lambda P: np.full_like(P, 6000.0),
-        mantle_temperature=_mantle_temperature(phi, *curves),
+        mantle_temperature=(
+            _molten_layer(phi, curves[1]) if layer else _mantle_temperature(phi, *curves)
+        ),
     )
-    profiles = []
+
+    def temperature(r):
+        return float(np.interp(r, dry['r'], dry['T']))
+
+    solves = []
     solve = zal.main
 
     def recorded(*args, **kwargs):
-        profiles.append(kwargs['volatile_profile'])
+        solves.append((args[0]['layer_eos_config']['mantle'], kwargs['volatile_profile']))
         return solve(*args, **kwargs)
 
     monkeypatch.setattr(zal, 'main', recorded)
     monkeypatch.setattr(zal, '_density_cache', dict.fromkeys(zal._density_cache))
     (folder / 'data').mkdir(parents=True)
-    booked = W_MELT * phi * M_MANTLE_ROW
+    booked = w_melt * phi * M_MANTLE_ROW
     row = {
         'P_surf': P_SURF,
         'M_mantle': M_MANTLE_ROW,
@@ -113,18 +151,17 @@ def _solve_case(folder, monkeypatch, growth, phi):
         str(folder),
         row,
         num_spider_nodes=0,
-        temperature_function=lambda r, P: float(np.interp(r, dry['r'], dry['T'])),
+        temperature_function=lambda r, P: temperature(r),
         temperature_arrays=(dry['r'], dry['T']),
     )
     monkeypatch.setattr(zal, 'main', solve)
     mesh = np.loadtxt(folder / 'data' / 'zalmoxis_output.dat', unpack=True)
-    w_melt, w_solid = profiles[-1].w_liquid[WATER], profiles[-1].w_solid[WATER]
-    held = _held_water(mesh, w_melt, w_solid, *curves)
-    row_fractions = _held_water(mesh, W_MELT, 0.0, *curves)
-    print(
-        f'CASE {growth} {phi} solves {len(profiles)} {held / booked} {row_fractions / booked}'
-    )
-    return booked, held, row_fractions
+    eos, profile = solves[-1]
+    wet = density(eos, volatile_profile=profile)
+    melt, solid = _phase_masses(mesh, temperature, wet, *curves)
+    held = profile.w_liquid[WATER] * melt + profile.w_solid[WATER] * solid
+    print(f'CASE {growth} {phi} solves {len(solves)} {held / booked} {w_melt * melt / booked}')
+    return booked, held, w_melt * melt
 
 
 @pytest.mark.reference_pinned
@@ -157,3 +194,38 @@ def test_a_grown_wet_structure_holds_the_booked_water(tmp_path, monkeypatch, val
         return fig
 
     validation_plot(figure, 'interior_struct_held_water')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_melt_layer_thinner_than_a_cell_holds_the_booked_water(
+    tmp_path, monkeypatch, validation_plot
+):
+    """A solid mantle below a molten layer with 0.4 to 1.6 % of its mass and 10 % water in the
+    melt. The outer cell of the structure has more mass than the layer, and the solved structure
+    holds the booked water within 1 % at each thickness."""
+    cases = [
+        _solve_case(tmp_path / f'layer_{i}', monkeypatch, 0.0, share, W_LAYER, layer=True)
+        for i, share in enumerate(LAYERS)
+    ]
+    r, _, rho, _, _ = np.loadtxt(tmp_path / 'layer_0/data/zalmoxis_output.dat', unpack=True)
+    cell = 4.0 / 3.0 * np.pi * (r[-1] ** 3 - r[-2] ** 3) * rho[-1] / M_MANTLE_ROW
+    assert cell > LAYERS[1]
+    for booked, held, _ in cases:
+        assert held == pytest.approx(booked, rel=HELD_RTOL)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4), layout='constrained')
+        # Rounded, as the solved masses differ by up to 1e-4 between Linux and macOS
+        ratio = [round(held / booked, 3) for booked, held, _ in cases]
+        ax.axhspan(1.0 - HELD_RTOL, 1.0 + HELD_RTOL, alpha=0.3, label='Tolerance')
+        ax.plot([100.0 * share for share in LAYERS], ratio, 'o', label='Structure')
+        ax.set_ylim(0.95, 1.05)
+        ax.set_xlabel('Mass share of the molten layer [%]')
+        ax.set_ylabel('Held water / booked water')
+        ax.legend()
+        return fig
+
+    validation_plot(figure, 'interior_struct_held_water_layer')

@@ -2289,6 +2289,7 @@ def _run_gate_solver(
     config_edit=None,
     density_cache=None,
     core_table=None,
+    batch_density=None,
     **solver_args,
 ):
     """Invoke zalmoxis_solver with the heavy solve mocked out.
@@ -2339,6 +2340,9 @@ def _run_gate_solver(
         Initial ``_density_cache`` (the density seed); the default is an empty cache.
     core_table : tuple or None, optional
         ``core_temperature_arrays`` of the solve.
+    batch_density : callable or None, optional
+        Mantle density [kg/m^3] from arrays of pressure [Pa] and temperature [K] in the melt
+        share of a wet mantle; the default is the offset fake.
     **solver_args
         Further arguments of ``zalmoxis_solver``.
     """
@@ -2391,6 +2395,8 @@ def _run_gate_solver(
         return _fake_density(P, mats, None, T, sol, liq) + _MIXED_DENSITY_OFFSET
 
     def _fake_mixed_density_batch(P, T, *args, **kwargs):
+        if batch_density is not None:
+            return batch_density(P, T)
         return np.array([_fake_mixed_density(p, t, *args) for p, t in zip(P, T)])
 
     with (
@@ -3671,6 +3677,58 @@ def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
     assert main_mock.call_count == 2
     assert held(1) == pytest.approx([8.0e22, 1.0e22], rel=1e-3)
     assert np.max(np.abs(held(0) - [8.0e22, 1.0e22])) > 0.01 * 9.0e22
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('use_jax', [True, False], ids=['arrays', 'function'])
+def test_a_thin_melt_layer_holds_the_water_in_its_own_mass(tmp_path, monkeypatch, use_jax):
+    """The outer 40 % of the outer cell is molten and has half the density of the solid below it.
+    The melt holds its 1e20 kg of water in the mass of this layer; the 2 levels of the cell alone
+    give the melt half of the cell, more than 1.7 times as much."""
+    model = _plausible_model_results()
+    r, mass = model['radii'], model['mass_enclosed']
+    top = r[-1] - 0.4 * (r[-1] - r[-2])
+    arrays = (np.array([r[20], top - 1.0, top, r[-1]]), np.array([3000.0, 3000.0, 8e3, 8e3]))
+    row = {'H2O_kg_liquid': 1.0e20, 'H2O_kg_solid': 0.0}
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        arrays,
+        lambda x, P: float(np.interp(x, *arrays)),
+        main_results=[model] * 4,
+        dry_mantle=False,
+        hf_extra={'M_mantle_liquid': 1.0e23, 'M_mantle_solid': 4.0e24} | row,
+        use_jax=use_jax,
+        batch_density=lambda P, T: np.where(T > 4500.0, 2000.0, 4000.0),
+    )
+    melt, solid = 2000.0 * (r[-1] ** 3 - top**3), 4000.0 * (top**3 - r[-2] ** 3)
+    layer = (mass[-1] - mass[-2]) * melt / (melt + solid)
+    assert _water_fractions(main_mock)[0] * layer == pytest.approx(1.0e20, rel=2e-3)
+    assert 0.5 * (mass[-1] - mass[-2]) / layer > 1.7
+
+
+def test_a_wet_start_without_a_profile_takes_the_temperature_of_the_solve(
+    tmp_path, monkeypatch
+):
+    """Without a handed-over temperature the first structure sets it. This one is molten above
+    4500 K at each level, so after the check the melt holds all the water."""
+    model = _plausible_model_results()
+    model['temperature'] = np.full_like(model['radii'], 8000.0)
+    row = {'M_mantle_liquid': 1.0e24, 'M_mantle_solid': 4.0e24, 'H2O_kg_liquid': 1.0e22}
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        None,
+        None,
+        main_results=[model] * 4,
+        dry_mantle=False,
+        hf_extra=row,
+    )
+    assert main_mock.call_count == 2  # the row alone has a melt share of 0.2
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert _water_fractions(main_mock)[0] * mantle == pytest.approx(1.0e22, rel=1e-9)
 
 
 @pytest.mark.physics_invariant

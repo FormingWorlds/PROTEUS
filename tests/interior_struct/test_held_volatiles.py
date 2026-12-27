@@ -353,11 +353,12 @@ def test_expected_share_takes_the_temperature_that_is_handed_over(tmp_path):
 
 
 def _thin_layer_share(outdir, shift=0.0):
-    """Melt share [1] of the stored structure with a melt layer thinner than its outer cell.
+    """Melt share [1] of the stored structure with a melt layer as thick as its outer cell.
 
     ``shift`` [m] moves the surface, and the levels in proportion to their radius, against the
-    temperature profile. Returns the share and the state.
+    temperature profile. Returns the share, the state and the melting curves.
     """
+    pytest.importorskip('zalmoxis')
     from zalmoxis.melting_curves import (
         derive_solidus_from_liquidus,
         get_solidus_liquidus_functions,
@@ -374,30 +375,54 @@ def _thin_layer_share(outdir, shift=0.0):
     share = expected_melt_share(
         str(outdir), _row(0.9), curves, None, arrays, state['surface_pressure']
     )
-    return share, state
+    return share, state, curves
 
 
 @pytest.mark.physics_invariant
-def test_a_melt_layer_thinner_than_a_cell_has_the_melt_of_the_interior(tmp_path):
-    """The outer cell is 54 km thick and the melt layer 53 km. The interior solver, with a mesh of
-    its own, has a melt share of 0.01254; the trapezoid over the levels gives 0.0141."""
-    pytest.importorskip('zalmoxis')
-    share, state = _thin_layer_share(tmp_path)
+@pytest.mark.reference_pinned
+def test_a_melt_layer_as_thick_as_a_cell_has_the_melt_of_the_interior(
+    tmp_path, validation_plot
+):
+    """The outer cell is 54 km thick and the melt layer 55 km. The interior solver, with a mesh of
+    its own, has a melt share of 0.01254. The structure has the same within 2 %, and a radius that
+    moves by 1 km, 1.8 % of the layer, as between 2 solves with another water content, moves the
+    share by less than 2 %. The mean over the levels is 13 % off and moves by 11 %."""
+    from zalmoxis.mixing import compute_melt_fraction
+
+    share, state, curves = _thin_layer_share(tmp_path)
     assert np.diff(state['r'])[-1] == pytest.approx(5.4e4, rel=0.01)
     assert share == pytest.approx(state['melt_share'], rel=0.02)
+    shifts = np.arange(-6.0, 6.5, 0.5)  # km
+    shares = np.array([_thin_layer_share(tmp_path, 1000.0 * km)[0] for km in shifts])
+    per_km = np.abs(shares[2:] / shares[:-2] - 1.0)
+    assert np.all(np.diff(shares) > 0.0)
+    assert 0.005 < per_km.min() and per_km.max() < 0.02
 
+    def over_the_levels(km):
+        """Trapezoid of the melt fraction over the shells between the levels."""
+        r = np.array(state['r']) * (1.0 + 1000.0 * km / state['r'][-1])
+        T = np.interp(r, state['r_T'], state['T'])
+        phi = np.array([compute_melt_fraction(*pt, *curves) for pt in zip(state['P'], T)])
+        shells = np.diff(r**3) * (np.array(state['rho'][1:]) + state['rho'][:-1])
+        return np.average(0.5 * (phi[1:] + phi[:-1]), weights=shells)
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('shift', [-1000.0, 1000.0])
-def test_the_melt_share_moves_with_the_radius_and_does_not_jump(tmp_path, shift):
-    """1 km is 1.9 % of the melt layer. A radius that moves by it, as between 2 solves with
-    another water content, moves the melt share by less than 2 %; at the levels alone it moves
-    by 11 %, as 1 level changes between melt and solid."""
-    pytest.importorskip('zalmoxis')
-    moved, _ = _thin_layer_share(tmp_path, shift)
-    share, _ = _thin_layer_share(tmp_path)
-    assert moved == pytest.approx(share, rel=0.02)
-    assert abs(moved / share - 1.0) > 0.005  # the share does follow the radius
+    levels = np.array([over_the_levels(km) for km in shifts])
+    assert np.abs(levels[2:] / levels[:-2] - 1.0).max() > 0.1
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4.6), layout='constrained')
+        ax.plot(shifts, 100.0 * shares, '-', label='Structure, fine grid')
+        ax.plot(shifts, 100.0 * levels, '--', label='Mean over the levels')
+        interior = 100.0 * state['melt_share']
+        ax.errorbar([0.0], [interior], [0.02 * interior], fmt='o', label='Interior solver')
+        ax.set_xlabel('Shift of the surface radius [km]')
+        ax.set_ylabel('Melt share [%]')
+        fig.legend(loc='outside upper center', ncols=2)
+        return fig
+
+    validation_plot(figure, 'interior_struct_thin_melt_layer')
 
 
 def test_a_structure_without_a_mantle_has_no_melt_share():
