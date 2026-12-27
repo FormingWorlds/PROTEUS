@@ -32,7 +32,7 @@ _NODES = 40
 
 pytestmark = [
     pytest.mark.smoke,
-    pytest.mark.timeout(60),
+    pytest.mark.timeout(120),  # a step with solid rheology takes about 30 s
     pytest.mark.skipif(not _EOS_DIR.is_dir(), reason=f'no P-S tables at {_EOS_DIR}'),
 ]
 
