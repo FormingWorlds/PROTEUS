@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from proteus.utils.constants import const_R, const_sigma
@@ -550,12 +551,12 @@ def test_rundummyatm_invalid_surf_state(mock_update):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_rundummyatm_albedo_calculation():
     """Test albedo calculation (scattered SW / downwelling SW).
 
     Physical scenario: Planet with known surface and planetary albedo.
-    Validates that output albedo = F_sct / F_D_SW is computed.
-    Note: This simple model can produce albedo > 1 due to simplified radiative transfer.
+    Validates that output albedo = F_sct / F_D_SW is the surface albedo.
     """
     from proteus.atmos_clim.dummy import RunDummyAtm
 
@@ -565,7 +566,7 @@ def test_rundummyatm_albedo_calculation():
     config.atmos_clim.dummy.height_factor = 1.0
     config.orbit.zenith_angle = 0.0
     config.orbit.s0_factor = 1.0
-    config.atmos_clim.surf_greyalbedo = 0.5  # Moderate surface reflectivity
+    config.atmos_clim.surf_greyalbedo = 0.3  # differs from 1 - a and from albedo_pl
     config.atmos_clim.surf_state = 'fixed'
     config.planet.prevent_warming = False
 
@@ -586,9 +587,11 @@ def test_rundummyatm_albedo_calculation():
     # Call RunDummyAtm
     output = RunDummyAtm(dirs, config, hf_row)
 
-    # Verify albedo is computed (may exceed 1.0 due to simplified model)
-    assert 'albedo' in output
-    assert output['albedo'] > 0.0  # Should be positive
+    D0 = 1361.0 * (1.0 - 0.2) * 1.0 * 1.0
+    olr = const_sigma * ((1.0 - 0.3) * 1400.0) ** 4
+    assert output['albedo'] == pytest.approx(0.3, rel=1e-12)
+    assert output['F_sct'] == pytest.approx(0.3 * D0, rel=1e-12)
+    assert output['F_atm'] == pytest.approx(olr - 0.7 * D0, rel=1e-12)
 
 
 @pytest.mark.unit
@@ -633,11 +636,9 @@ def test_rundummyatm_albedo_zero_when_no_downwelling_flux():
 @pytest.mark.physics_invariant
 def test_rundummyatm_albedo_formula_flux_positive():
     """The zero-flux guard must only fire on the degenerate F_ins=0 case;
-    with positive instellation, albedo is still the closed-form
-    ``surf_greyalbedo / (1 - surf_greyalbedo)`` (the F_ins-dependent
+    with positive instellation, the albedo is the reflected over the incident
+    shortwave at the surface, ``surf_greyalbedo`` (the F_ins-dependent
     prefactor cancels between numerator and denominator).
-
-    surf_greyalbedo=0.25 -> expected = 0.25 / 0.75 = 1/3.
     """
     from proteus.atmos_clim.dummy import RunDummyAtm
 
@@ -664,7 +665,7 @@ def test_rundummyatm_albedo_formula_flux_positive():
 
     # albedo derived correctly from F_ins and surf_greyalbedo
     output = RunDummyAtm({}, config, hf_row)
-    assert output['albedo'] == pytest.approx(1.0 / 3.0, rel=1e-12)
+    assert output['albedo'] == pytest.approx(config.atmos_clim.surf_greyalbedo, rel=1e-12)
 
     # Discrimination: the zero-flux guard's hardcoded 0.0 must NOT have
     # leaked into this positive-flux case
@@ -862,6 +863,33 @@ def test_rundummyatm_fixed_flux_bypasses_grey_body_computation():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_rundummyatm_fixed_flux_returns_the_same_quantities_as_the_grey_body():
+    """The fixed flux returns every key of the grey-body path, and its transit gravity g_obs
+    follows the inverse-square law at R_obs; without the key a run keeps the old g_obs. The
+    XUV level is limited to a Hill radius between R_int and R_obs, and g_xuv belongs to it."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config, hf_row, _ = _albedo_case(0.1, 'fixed')
+    grey = RunDummyAtm({}, config, dict(hf_row))
+    config.atmos_clim.dummy.fixed_flux = 250.0  # W m-2
+    config.atmos_clim.dummy.height_factor = 8.0
+    config.escape.effective_hill_clamp = True
+    config.escape.hill_clamp_frac = 1.0
+    hf_row['hill_radius'] = 6.6e6  # m
+    fixed = RunDummyAtm({}, config, dict(hf_row))
+
+    assert set(fixed) == set(grey)
+    # R_obs = R_int + 8 R T / (mu g), with T = 2000 K, mu = 0.029 kg mol-1, g = 9.8 m s-2
+    r_obs = 6.371e6 + 8.0 * const_R * 2000.0 / (0.029 * 9.8)
+    assert fixed['g_obs'] == pytest.approx(9.8 * (6.371e6 / r_obs) ** 2, rel=1e-12)
+    assert fixed['g_obs'] < 0.9 * 9.8  # far from the surface gravity
+    assert fixed['R_xuv'] == pytest.approx(6.6e6, rel=1e-12)
+    assert fixed['g_xuv'] == pytest.approx(9.8 * (6.371e6 / 6.6e6) ** 2, rel=1e-12)
+    assert fixed['p_obs'] == fixed['p_xuv'] == pytest.approx(1e5, rel=1e-12)
+
+
+@pytest.mark.unit
 def test_rundummyatm_fixed_flux_ignored_when_value_non_positive():
     """``fixed_flux <= 0`` (the default sentinel) must fall through to
     the grey-body computation. Pinning fixed_flux = -1.0 confirms the
@@ -942,6 +970,94 @@ def test_rundummyatm_boundary_module_keeps_existing_t_surf():
     # Discrimination guard: a regression that always reads T_magma
     # would land at 2000 K, 550 K above the boundary-advanced value.
     assert output['T_surf'] < 1800.0
+
+
+def _albedo_case(albedo_s, surf_state):
+    """Dummy-atmosphere config and helpfile row with a known incident shortwave D0 [W m-2]."""
+    config = MagicMock()
+    config.atmos_clim.dummy.gamma = 0.3
+    config.atmos_clim.dummy.height_factor = 1.0
+    config.atmos_clim.dummy.fixed_flux = -1.0
+    config.orbit.zenith_angle = 48.19
+    config.orbit.s0_factor = 0.375
+    config.atmos_clim.surf_greyalbedo = albedo_s
+    config.atmos_clim.surf_state = surf_state
+    config.planet.prevent_warming = False
+    config.interior_energetics.module = 'dummy'
+    hf_row = {'T_magma': 2000.0, 'albedo_pl': 0.1, 'F_ins': 1361.0, 'atm_kg_per_mol': 0.029,
+              'gravity': 9.8, 'R_int': 6.371e6, 'P_surf': 1e5,
+              'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}  # fmt: skip
+    D0 = 1361.0 * (1.0 - 0.1) * 0.375 * np.cos(48.19 * np.pi / 180.0)
+    return config, hf_row, D0
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('albedo_s', [0.0, 0.1, 0.3, 1.0])
+def test_rundummyatm_counts_the_surface_albedo_once(albedo_s):
+    """The net surface flux is sigma((1 - gamma) T)^4 - (1 - albedo_s) D0, the reflected
+    flux albedo_s D0 and the albedo albedo_s, for D0 the shortwave reaching the surface."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config, hf_row, D0 = _albedo_case(albedo_s, 'fixed')
+    out = RunDummyAtm({}, config, hf_row)
+    olr = const_sigma * ((1.0 - 0.3) * 2000.0) ** 4
+    assert out['F_atm'] == pytest.approx(olr - (1.0 - albedo_s) * D0, rel=1e-13, abs=1e-9)
+    assert out['F_sct'] == pytest.approx(albedo_s * D0, rel=1e-13, abs=1e-12)
+    assert out['albedo'] == pytest.approx(albedo_s, rel=1e-13, abs=1e-15)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('albedo_s', [0.0, 0.1, 0.3, 1.0])
+def test_rundummyatm_skin_balance_counts_the_surface_albedo_once(albedo_s):
+    """In skin mode the conducted flux through the lid equals the net flux with the
+    absorbed shortwave (1 - albedo_s) D0 at the returned surface temperature."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config, hf_row, D0 = _albedo_case(albedo_s, 'skin')
+    out = RunDummyAtm({}, config, hf_row)
+    T = out['T_surf']
+    net = const_sigma * ((1.0 - 0.3) * T) ** 4 - (1.0 - albedo_s) * D0
+    assert net == pytest.approx(2.0 / 0.01 * (2000.0 - T), rel=1e-7)
+    assert out['F_atm'] == pytest.approx(net, rel=1e-12)
+    assert out['F_sct'] == pytest.approx(albedo_s * D0, rel=1e-13, abs=1e-12)
+    assert out['albedo'] == pytest.approx(albedo_s, rel=1e-13, abs=1e-15)
+    assert 0.0 < T < 2000.0
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_rundummyatm_without_shortwave_reports_the_olr_and_albedo_zero():
+    """With no instellation and a nonzero surface albedo the net flux is the OLR, nothing
+    is reflected and the albedo is 0."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config, hf_row, _ = _albedo_case(0.3, 'fixed')
+    hf_row['F_ins'] = 0.0
+    out = RunDummyAtm({}, config, hf_row)
+    assert out['F_atm'] == pytest.approx(const_sigma * ((1.0 - 0.3) * 2000.0) ** 4, rel=1e-13)
+    assert out['F_sct'] == 0.0
+    assert out['albedo'] == 0.0
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('prevent_warming', [True, False])
+def test_rundummyatm_prevent_warming_floors_a_warming_net_flux(prevent_warming):
+    """When the absorbed shortwave exceeds the OLR the net flux is negative; prevent_warming
+    holds it at 1e-8 W/m2, and without it the net flux keeps its value."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config, hf_row, _ = _albedo_case(0.9, 'fixed')
+    config.atmos_clim.dummy.gamma = 0.999
+    config.orbit.zenith_angle = 0.0
+    config.planet.prevent_warming = prevent_warming
+    hf_row.update(T_magma=100.0, albedo_pl=0.0)
+    out = RunDummyAtm({}, config, hf_row)
+    net = const_sigma * ((1.0 - 0.999) * 100.0) ** 4 - (1.0 - 0.9) * 1361.0 * 0.375
+    assert net < 0.0
+    assert out['F_atm'] == pytest.approx(1.0e-8 if prevent_warming else net, rel=1e-12)
 
 
 # =======================================================================================
@@ -1086,5 +1202,5 @@ def test_dummy_net_flux_is_the_flux_of_the_run(surf_state):
     out = RunDummyAtm({}, config, hf_row)
     assert net_flux(config, hf_row, out['T_surf']) == pytest.approx(out['F_atm'], rel=1e-12)
     T = 1500.0
-    want = const_sigma * (0.5 * T) ** 4 + 1361.0 * 0.7 * 0.1 - 1361.0 * 0.7 * 0.9
+    want = const_sigma * (0.5 * T) ** 4 - (1.0 - 0.1) * 0.7 * 1361.0
     assert net_flux(config, hf_row, T) == pytest.approx(want, rel=1e-12)
