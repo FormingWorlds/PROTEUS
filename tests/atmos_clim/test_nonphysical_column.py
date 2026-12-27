@@ -274,7 +274,7 @@ def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
 
 @pytest.mark.physics_invariant
 def test_rows_keep_the_mass_factor_of_the_last_converged_column(tmp_path):
-    """The gas mass factor is 1 until a column has converged. A row with a rejected column
+    """The gas mass factor is 0, no record, until a column has converged. A row with a rejected column
     keeps the factor and the flag of the last converged one, also over several steps."""
     atmos_o, hf_row = _atmos(), _row() | {'atm_mass_factor': 0.0, 'atm_extended': 0.0}
     seen = []
@@ -285,7 +285,7 @@ def test_rows_keep_the_mass_factor_of_the_last_converged_column(tmp_path):
         _run(atmos_o, hf_row, out, tmp_path)
         seen.append((hf_row['atm_mass_factor'], hf_row['atm_extended']))
         assert hf_row['atm_converged'] == (1.0 if factor is not None else -1.0)
-    assert seen == [(1.0, 0.0), (1.42, 1.0), (1.42, 1.0), (1.42, 1.0), (0.97, 0.0)]
+    assert seen == [(0.0, 0.0), (1.42, 1.0), (1.42, 1.0), (1.42, 1.0), (0.97, 0.0)]
 
 
 @pytest.mark.physics_invariant

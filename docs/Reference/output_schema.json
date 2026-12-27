@@ -3933,7 +3933,7 @@
     {
       "name": "atm_mass_factor",
       "unit": "1",
-      "description": "gas mass of the last usable AGNI column over the flat mass 4 pi R_int^2 P_surf/gravity, P_surf in Pa",
+      "description": "gas mass of the last usable AGNI column over the flat mass 4 pi R_int^2 P_surf/gravity, P_surf in Pa; 0 while no AGNI column has converged",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4013,8 +4013,8 @@
         }
       ],
       "consumers": [
-        "main loop",
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },

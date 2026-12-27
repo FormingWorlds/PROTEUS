@@ -124,7 +124,7 @@ A lower pressure also dissolves less gas in the melt. The pressure therefore fal
 
 **When 5 repeats are enough.** This depends on how fast $c$ changes with the pressure, $k = \mathrm{d}\ln c / \mathrm{d}\ln p_s$. At a fixed gas mass, a repeat leaves the share $0.23 - 0.77k$ of the difference. For $k = 0$ that is 23 %, and 5 repeats leave less than 0.1 %. When the first column of the row is a factor of 1.4 off, 5 repeats settle the row for $k$ from about -0.25 to 0.85. A smaller difference settles in a wider range.
 
-**What the mark means.** In a row with `atm_mass_unsettled = 1`, the surface pressure and the column belong to 2 different gas masses. The outgassing still conserves every element, with the factor `atm_mass_factor_used`. The ratio of this factor to `atm_mass_factor` gives the size of the difference; for a flagged column, compare it with 1. The next row starts from the factor of the last column, so one marked row does little harm. When many rows in succession have the mark, do not use their surface pressure and temperature.
+**What the mark means.** In a row with `atm_mass_unsettled = 1`, the surface pressure and the column belong to 2 different gas masses. The outgassing still conserves every element, with the factor `atm_mass_factor_used`. The ratio of this factor to `atm_mass_factor` gives the size of the difference; for a flagged column, compare it with 1. The next row starts from the factor of the last column, so one marked row does little harm. The run does not stop at energy balance in a marked row, because its heat loss belongs to another pressure. When many rows in succession have the mark, do not use their surface pressure and temperature.
 
 ### The start of a run
 
