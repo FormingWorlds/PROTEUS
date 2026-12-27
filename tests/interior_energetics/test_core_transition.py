@@ -165,6 +165,8 @@ def test_the_rest_of_a_cut_step_ends_where_the_scaling_of_the_star_starts():
     hf_all['age_star'] = 1.0e9 - np.array([820.0, 420.0, 20.0])
     row = hf_all.iloc[-1].to_dict()
     assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(20.0, rel=1e-9)
+    config.star.bol_scale = 1.0  # no scaling: the step takes the whole rest
+    assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(600.0, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
