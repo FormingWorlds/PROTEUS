@@ -30,6 +30,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 M_MANTLE = 4.0e24  # mantle mass of the row [kg]
 WATER = 'PALEOS:H2O'
+STATE = Path(__file__).parents[1] / 'data' / 'structure_melt' / 'thin_melt_layer.json'
 CURVES = (lambda P: 2000.0, lambda P: 3000.0)  # solidus and liquidus, constant in P [K]
 
 
@@ -282,7 +283,7 @@ def _thin_layer_share(outdir, shift=0.0):
         get_solidus_liquidus_functions,
     )
 
-    state = json.loads((Path(__file__).parent / 'data' / 'thin_melt_layer.json').read_text())
+    state = json.loads(STATE.read_text())
     r = np.array(state['r']) * (1.0 + shift / state['r'][-1])
     liquidus = get_solidus_liquidus_functions('Stixrude14-solidus', 'PALEOS-liquidus')[1]
     curves = (derive_solidus_from_liquidus(liquidus, 0.8), liquidus)
