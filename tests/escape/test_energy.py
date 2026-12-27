@@ -39,7 +39,7 @@ STEPS = json.loads(
 LOSS = json.loads(
     (PROTEUS_ROOT / 'tests' / 'data' / 'escape' / 'boil_off_coupled_loss.json').read_text()
 )
-GAS = 1.21e22  # gas that the planet of LOSS loses in the estimate of its loss time [kg]
+GAS = 1.2e22  # gas of the loss time of LOSS, 94% of the first atmosphere [kg]
 P_PHOTO = 2.0e3  # photosphere of the default settings, 20 mbar [Pa]
 KAPPA = Zephyrus().kappa_photo  # default opacity of the photosphere [m2 kg-1]
 
@@ -230,7 +230,7 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
 def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
     """Each step of a coupled run closes its energy budget, and the gas lasts for decades.
 
-    Physical scenario: the 0.76 Earth-mass planet of a coupled run loses 1.21e22 kg of gas
+    Physical scenario: the 0.77 Earth-mass planet of a coupled run loses 1.2e22 kg of gas
     beside its M dwarf. Each stored step has the state and the column that escape read.
     References: the first law of this module for each step to 1e-6, and 30 to 130 yr, half
     to twice the gas mass over the first rate at the limit. Discrimination: the same run
@@ -272,7 +272,7 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         for ax, y, y_off in lines:
             ax.plot((t - start)[-len(y) :], y, 'o-', ms=4, label='Limit on')
             ax.plot((t_off - t_off[0])[-len(y_off) :], y_off, 's--', ms=4, label='Limit off')
-        top.axhline(GAS / 1e22, ls=':', color='0.5', label=r'$1.21 \times 10^{22}$ kg')
+        top.axhline(GAS / 1e22, ls=':', color='0.5', label=r'$1.2 \times 10^{22}$ kg')
         low.axhline(1.0, ls=':', color='0.5')
         low.set_yscale('log')
         low.set_xlabel('Time since the loss began [yr]')
