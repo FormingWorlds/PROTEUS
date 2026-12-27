@@ -2693,6 +2693,7 @@ def test_run_without_tides_does_not_read_the_edges(tmp_path):
     fields = {'phi_s': [0.0, 0.5, 0.0], 'S_s': [2400.0, 2800.0, 2400.0]}
     visc = _read_layers(tmp_path, fields, tides=None, drop=('S_b', 'phi_b', 'visc_b')).visc
     np.testing.assert_allclose(visc, [1e22, _MUSH_VISCOSITY, 1e22], rtol=1e-6)
+    np.testing.assert_array_equal(visc, _read_layers(tmp_path, fields, 'obliqua').visc)
 
 
 @pytest.mark.physics_invariant
