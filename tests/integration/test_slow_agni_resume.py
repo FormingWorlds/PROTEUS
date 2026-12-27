@@ -84,7 +84,8 @@ def _run(output_dir, iters_max, *, resume=False, scatter=False):
 @pytest.mark.physics_invariant
 def test_agni_resume_reproduces_uninterrupted_run():
     """A stop after 7 rows and a resume give the same 10 rows as 1 uninterrupted run."""
-    _assert_resume_equals_one_run()
+    resumed, n_first = _assert_resume_equals_one_run()
+    assert (len(resumed), n_first) == (10, 7)
 
 
 @pytest.mark.physics_invariant
