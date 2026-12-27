@@ -1771,6 +1771,30 @@ def test_init_agni_atmos_passes_unscaled_surface_pressure(monkeypatch, tmp_path)
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('on', [True, False])
+def test_init_agni_atmos_passes_the_sulfur_vapour_setting(monkeypatch, tmp_path, on):
+    """AGNI forms S3 to S8 if and only if ``outgas.sulfur_vapour`` is set."""
+    fake_agni = _FakeAGNI()
+    fake_jl = SimpleNamespace(
+        AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
+    )
+    (tmp_path / 'data').mkdir()
+    dirs = {'output': str(tmp_path), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
+    config = _build_greygas_config()
+    config.outgas.sulfur_vapour = on
+    row = dict.fromkeys(('F_ins', 'albedo_pl', 'longitude', 'latitude'), 0.0)
+    row |= {'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}
+    row |= {'T_surf': 900.0, 'gravity': 9.8, 'R_int': 6.4e6, 'P_surf': 200.0}
+    row |= {'axial_period': 86400.0, 'hill_radius': 6.4e8}
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
+    monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'S2': 1.0})
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+    assert init_agni_atmos(dirs, config, row, _NO_STAR) is not None
+    assert fake_agni.last_setup_kwargs['sulfur_vapour'] is on
+
+
+@pytest.mark.unit
 def test_init_agni_atmos_missing_surface_albedo_file_stops_with_its_fetch_command(
     monkeypatch, tmp_path
 ):
@@ -4301,6 +4325,27 @@ def test_update_agni_atmos_sets_hill_radius_from_hf_row(monkeypatch):
     # Discrimination guard: the stale pre-call value must actually have been
     # overwritten, not just coincidentally already correct.
     assert atmos.hill_radius != pytest.approx(1.0e3)
+
+
+@pytest.mark.unit
+def test_update_agni_atmos_compares_the_split_of_sulfur_vapour(monkeypatch):
+    """Each update with the setting on compares the split of AGNI with that of CALLIOPE."""
+    fake_agni, checked = _ProfileAGNI(), []
+    _install_profile_fakes(monkeypatch, fake_agni)
+    monkeypatch.setattr(
+        agni_mod, '_check_sulfur_split', lambda config, row: checked.append(row)
+    )
+    row = dict.fromkeys(('longitude', 'latitude', 'albedo_pl'), 0.0)
+    row |= {'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}
+    row |= {'F_ins': 1361.0, 'T_surf': 1900.0, 'T_magma': 2000.0, 'P_surf': 200.0}
+    row |= {'gravity': 9.8, 'R_int': 6.4e6, 'M_int': 6.0e24, 'axial_period': 86400.0}
+    row['hill_radius'] = 6.4e8
+    for on in (False, True):
+        atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
+        config = _build_profile_config(sulfur_vapour=on)
+        agni_mod.update_agni_atmos(atmos, row, {'output': '/tmp/run'}, config)
+        assert len(checked) == on
+    assert checked[0] is row
 
 
 @pytest.mark.unit

@@ -336,7 +336,7 @@ def test_lid_seal_cross_field_rules(tmp_path):
     assert not load(lambda c: None).params.stop.solid.freeze_volatiles
 
 
-def test_sulfur_vapour_needs_calliope_and_agni_and_no_other_source_of_s2(tmp_path):
+def test_sulfur_vapour_needs_calliope_and_agni_and_no_other_source_of_s2(tmp_path, monkeypatch):
     """S3 to S8 load with CALLIOPE and AGNI; each option that sets S2 without them is refused,
     and the error names it. The setting is off by default, and off allows each of the options."""
     import copy
@@ -348,6 +348,8 @@ def test_sulfur_vapour_needs_calliope_and_agni_and_no_other_source_of_s2(tmp_pat
     from proteus.config import read_config_object
     from proteus.config._outgas import Outgas
 
+    pytest.importorskip('calliope.sulfur')
+    monkeypatch.setenv('FC_DIR', str(tmp_path))  # equilibrium chemistry asks for it
     with open(PROTEUS_ROOT / 'input' / 'all_options.toml', 'rb') as f:
         base = tomllib.load(f)
     path = tmp_path / 'c.toml'

@@ -64,6 +64,7 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
     fake_constants = types.ModuleType('proteus.utils.constants')
     fake_constants.prt_cia_species = ()
     fake_constants.prt_gases = ('H2', 'He')
+    fake_constants.gas_list = ['H2', 'N2', 'S2']
     fake_constants.prt_ignored_gases = ()
     fake_constants.prt_rayleigh_species = ()
 
@@ -1884,36 +1885,40 @@ def test_eclipse_depth_divides_by_the_stellar_surface_flux(monkeypatch, tmp_path
 
 
 @pytest.mark.physics_invariant
-def test_sulfur_vapour_splits_the_mass_of_s2_level_by_level(monkeypatch):
-    """Only the S2 molecules keep their mass fraction; the mean molar mass is that of the true gas.
+@pytest.mark.parametrize('source', ['outgas', 'profile', 'offchem'])
+def test_the_spectrum_reads_the_molecules_of_sulfur_vapour(monkeypatch, source):
+    """With the setting, S2 to S8 are gases of the mix, split at each level; without it, none is.
 
-    Three levels hold 40 % of S2 (as atoms) in H2. The hot and thin level is nearly all S2; in the
-    cold and dense one most of the sulfur is in larger molecules. The mass that has no opacity is
-    the part that the sum of the mass fractions misses.
+    Half of the gas is S2 (as atoms), the rest H2 and N2. The hot and thin level is nearly all S2;
+    in the cold and dense one the larger molecules hold most of the sulfur. The mass fraction of H2
+    then stays that of the stored gas, and the mean molar mass rises as the molecules get fewer.
     """
     pytest.importorskip('calliope.sulfur')
     from proteus.outgas.sulfur_vapour import split
 
     mod = _import_backend(monkeypatch)
-    monkeypatch.setattr(mod, 'eval_gas_mmw', {'H2': 2e-3, 'S2': 64e-3}.get)
-    config = _make_config()
-    gases, vmrs = ['H2', 'S2'], [np.array([0.6, 0.3, 0.6]), np.array([0.4, 0.2, 0.4])]
+    share = {'S2': 0.5, 'H2': 0.3, 'N2': 0.2}
     prs, tmp = np.array([1e2, 1e5, 1e7]), np.array([1500.0, 900.0, 800.0])
-    assert mod._sulfur_split(config, 'profile', gases, vmrs, prs, tmp) == (1.0, 1.0)
-    config.outgas.sulfur_vapour = True
-    assert mod._sulfur_split(config, 'offchem', gases, vmrs, prs, tmp) == (1.0, 1.0)
-    assert mod._sulfur_split(config, 'profile', gases[:1], vmrs[:1], prs, tmp) == (1.0, 1.0)
+    row = {f'{g}_vmr': x for g, x in share.items()}
+    if source == 'offchem':
+        atm = {g: np.full(3, x) for g, x in share.items()}
+    else:
+        atm = {f'{g}_vmr': np.full(2, x) for g, x in share.items()}
+    atm |= {'pl': prs, 'tmpl': tmp}
+    assert mod._get_mix(row, atm, source, 1e-30)[0] == ['H2']
 
-    n, share = mod._sulfur_split(config, 'profile', gases, vmrs, prs, tmp)
-    expected = np.array([split(0.4, p / 1e5, t) for p, t in zip(prs, tmp)])
-    np.testing.assert_allclose(n, expected[:, 0], rtol=1e-12)
-    np.testing.assert_allclose(share, expected[:, 1] * n / (0.4 * prs / 1e5), rtol=1e-12)
-    assert share[0] > 0.99 and share[2] < 0.1 and np.all(np.diff(n) < 0.0)
+    gases, vmrs = mod._get_mix(row, atm, source, 1e-30, sulfur_vapour=True)
+    mix = dict(zip(gases, vmrs))
+    assert gases == ['H2', *(f'S{k}' for k in range(2, 9))]
+    states = [split(0.5, p / 1e5, t) for p, t in zip(prs, tmp)]
+    n = np.array([state[0] for state in states])
+    assert n[0] > 0.99 and n[2] < 0.7
+    np.testing.assert_allclose(mix['H2'], 0.3 / n, rtol=1e-12)
+    np.testing.assert_allclose(mix['S8'], [q[6] / p * 1e5 for (_, q), p in zip(states, prs)])
 
-    fractions, mean = mod._vmrs_to_mass_fractions(gases, vmrs, n, share)
-    whole, model = mod._vmrs_to_mass_fractions(gases, vmrs)
-    np.testing.assert_allclose(mean, model / n, rtol=1e-12)
-    np.testing.assert_allclose(fractions['H2'], whole['H2'], rtol=1e-12)
-    np.testing.assert_allclose(
-        1.0 - fractions['H2'] - fractions['S2'], whole['S2'] * (1 - share), atol=1e-12
-    )
+    masses = {'H2': 2e-3} | {f'S{k}': k * 32e-3 for k in range(2, 9)}
+    monkeypatch.setattr(mod, 'eval_gas_mmw', masses.get)
+    fractions, mean = mod._vmrs_to_mass_fractions(gases, vmrs)
+    np.testing.assert_allclose(fractions['H2'], 0.6 / (0.6 + 32.0), rtol=1e-9)
+    # N2 has no opacity in petitRADTRANS and is not in the mean
+    np.testing.assert_allclose(mean, (0.6 + 32.0) / (n - 0.2), rtol=1e-9)

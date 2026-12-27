@@ -31,12 +31,12 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 AREA = 4.0 * 3.141592653589793 * 6.37e6**2  # surface of the planet of the helpers [m2]
 
 
-def _solve(on, T_magma, tmp_path, sulfur=2.0e22, phi=0.0):
+def _solve(on, T_magma, tmp_path, sulfur=2.0e22, phi=0.0, p_large=0.0):
     """Row of a planet of 0.75 Earth masses without melt, whose atmosphere is mostly sulfur."""
     config = _cold_start_config()
     config.outgas.sulfur_vapour = on
     row = dict.fromkeys(expected_keys(), 0.0) | _surface_pressure_hf_row()
-    row |= {'T_magma': T_magma, 'Phi_global': phi}
+    row |= {'T_magma': T_magma, 'Phi_global': phi, 'S3_S8_bar': p_large}
     row['S_kg_total'] = sulfur
     calc_surface_pressures({'output': str(tmp_path)}, config, row)
     assert row['outgas_converged'] > 0
@@ -68,8 +68,10 @@ def test_the_solve_forms_s3_to_s8_in_equilibrium(T_magma, tmp_path):
     assert row['atm_kg_per_mol'] == pytest.approx(model / n, rel=1e-6)
     before = dict(row)
     sv.set_surface_gas(row, T_magma)
-    for key in ('S2_bar', 'S3_S8_bar', 'H2S_bar', 'atm_kg_per_mol'):
+    for key in ('S2_bar', 'S3_S8_bar', 'H2S_bar'):
         assert row[key] == pytest.approx(before[key], rel=1e-6), key
+    # CALLIOPE rounds the molar mass of S2 to 64.10 g/mol, PROTEUS has 64.12
+    assert row['atm_kg_per_mol'] == pytest.approx(before['atm_kg_per_mol'], rel=5e-4)
 
 
 @pytest.mark.physics_invariant
@@ -89,7 +91,10 @@ def test_s3_to_s8_take_s2_from_a_cool_dense_gas(tmp_path):
 
 
 def test_without_the_setting_no_key_of_the_solve_changes(tmp_path, monkeypatch):
-    """Off, the solve gets no option and the row no pressure of S3 to S8 from it."""
+    """Off, the solve gets no option and the row no pressure of S3 to S8.
+
+    The row starts with 100 bar of them, as in a run that is resumed with the setting off.
+    """
     import proteus.outgas.calliope as wrapper
 
     seen = []
@@ -99,7 +104,7 @@ def test_without_the_setting_no_key_of_the_solve_changes(tmp_path, monkeypatch):
         'equilibrium_atmosphere',
         lambda t, d, **k: seen.append(dict(d)) or real(t, d, **k),
     )
-    _, off = _solve(False, 1400.0, tmp_path)
+    _, off = _solve(False, 1400.0, tmp_path, p_large=100.0)
     assert 'sulfur_vapour' not in seen[0]
     assert off['S3_S8_bar'] == 0.0 and off['S2_bar'] > 1000.0
     _solve(True, 1400.0, tmp_path)

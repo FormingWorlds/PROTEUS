@@ -303,31 +303,31 @@ def test_dummy_chem_keeps_other_snapshots_in_offchem(tmp_path):
 def test_the_cold_trap_limits_the_true_pressure_of_water_in_sulfur_vapour():
     """With S3 to S8, less water fits into the gas: its true pressure counts all molecules.
 
-    The gas has 0.4 mol of S2 atoms per mole, in S8 at this temperature, so 0.7 true moles. The
-    mixing ratio of water to nitrogen in the cold trap falls by this factor.
+    The gas has 0.4 model moles of S2 per mole. In the cold trap at 350 K all sulfur is S8, and
+    0.7 true moles are left; at the magma temperature of 1500 K, 0.98. The mixing ratio of water
+    to S2 falls by the factor of its own level, not by that of the outgassing.
     """
     pytest.importorskip('calliope.sulfur')
     from proteus.outgas.sulfur_vapour import split
 
     row = _make_hf_row(
-        T_magma=400.0,
-        P_surf=10.0,
+        T_magma=1500.0,
+        P_surf=100.0,
         H2O_vmr=0.5,
         CO2_vmr=0.0,
         N2_vmr=0.1,
         H2_vmr=0.0,
         CH4_vmr=0.0,
-    ) | {'S2_vmr': 0.4}
+    ) | {'S2_vmr': 0.4, 'T_surf': 700.0}
     config = _make_config()
-    config.outgas.T_floor = 400.0
     config.outgas.sulfur_vapour = False
     off = _build_profiles(row, config)
     config.outgas.sulfur_vapour = True
     on = _build_profiles(row, config)
-    n = split(0.4, 10.0, 400.0)[0]
-    assert n == pytest.approx(0.7, abs=0.01)
-    level = int(np.argmin(off['H2O'] / off['S2']))
-    assert 0 < level < 49
-    ratio = (on['H2O'] / on['S2'])[level] / (off['H2O'] / off['S2'])[level]
-    assert ratio == pytest.approx(n, rel=1e-9)
+    n = np.array([split(0.4, p / 1e5, T)[0] for p, T in zip(off['p'], off['tmp'])])
+    trap = np.flatnonzero((off['tmp'] == 350.0) & (off['H2O'] < 0.4) & (off['p'] > 1e4))
+    assert len(trap) > 2 and split(0.4, 100.0, 1500.0)[0] > 0.95
+    ratio = (on['H2O'] / on['S2'])[trap] / (off['H2O'] / off['S2'])[trap]
+    np.testing.assert_allclose(ratio, n[trap], rtol=1e-3)  # photolysis takes from both alike
+    assert np.max(ratio) < 0.75
     np.testing.assert_allclose(sum(on[s] for s in _ALL_SPECIES), 1.0, rtol=1e-12)

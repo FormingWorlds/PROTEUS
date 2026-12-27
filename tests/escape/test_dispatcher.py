@@ -44,7 +44,7 @@ def _config(sulfur_vapour=False, **zephyrus):
     return SimpleNamespace(
         escape=Escape(module='zephyrus', zephyrus=Zephyrus(**zephyrus)),
         star=SimpleNamespace(mass=1.0),
-        outgas=SimpleNamespace(sulfur_vapour=sulfur_vapour),
+        outgas=SimpleNamespace(sulfur_vapour=sulfur_vapour, T_floor=700.0),
         atmos_clim=SimpleNamespace(module='agni', p_top=1e-10),
     )
 
@@ -903,13 +903,15 @@ def test_every_gas_proteus_tracks_has_a_mass_in_zephyrus():
 
 
 @pytest.mark.physics_invariant
-def test_sulfur_vapour_makes_the_particles_heavier():
-    """The mean particle mass is that of the true gas, live and in the isothermal stand-in.
+def test_escape_reads_the_molecules_of_sulfur_vapour():
+    """The column of the dispatcher holds S2 to S8 apart, live and in the isothermal stand-in.
 
     A gas of S2 and N2 at 800 K and 100 bar holds most of its sulfur in S6 to S8. The stand-in
-    follows the hydrostatic law of its true particle mass at T_eqm: ln(p) falls as 1/r with the
-    slope G M m / (k T). The mass of the stored gas alone would give a slope lower by 1 / n.
+    has this gas at each level, and follows the hydrostatic law of its particle mass at T_eqm:
+    ln(p) falls as 1/r with the slope G M m / (k T). The mass of the stored gas alone would give a
+    slope lower by 1 / n. A solved column splits its sulfur at the state of each level.
     """
+    from zephyrus.composition import atomize
     from zephyrus.constants import G, kb
 
     pytest.importorskip('calliope.sulfur')
@@ -917,25 +919,33 @@ def test_sulfur_vapour_makes_the_particles_heavier():
 
     row = dict(_row(), H2_vmr=0.0, He_vmr=0.0, S2_vmr=0.4, N2_vmr=0.6, T_magma=800.0)
     on, off = _config(sulfur_vapour=True), _config()
-    for c in (on, off):
-        c.outgas.T_floor = 700.0
-    n = split(0.4, 100.0, 800.0)[0]
+    n, p_sulfur = split(0.4, 100.0, 800.0)
     assert n < 0.75
     true, source = escape_profile(on, row, None)
     model, _ = escape_profile(off, row, None)
     assert source == PROFILE_ISOTHERMAL
     np.testing.assert_allclose(true.mmw, model.mmw[0] / n, rtol=1e-9)
+    np.testing.assert_allclose(true.vmr['N2'], 0.6 / n, rtol=1e-9)
+    np.testing.assert_allclose(true.vmr['S8'], p_sulfur[6] / 100.0, rtol=1e-9)
     np.testing.assert_allclose(true.T, row['T_eqm'], rtol=1e-12)
     slope = np.diff(np.log(true.p)) / np.diff(1.0 / true.r)
     # the molar masses of ZEPHYRUS and PROTEUS differ by 1.3e-4
     expected = G * row['M_planet'] * true.mmw[0] / (kb * row['T_eqm'])
     np.testing.assert_allclose(slope, expected, rtol=3e-4)
 
-    column = {'p': true.p, 'r': true.r, 'T': true.T, 'vmr': true.vmr}
-    levels = np.linspace(0.6, 1.0, len(true.p))
-    solved = SimpleNamespace(escape_profile=column | {'n': levels}, escape_profile_current=True)
+    column = {'p': model.p, 'r': model.r, 'T': np.linspace(900.0, 400.0, len(model.p))}
+    column['vmr'] = {'S2': np.full(len(model.p), 0.4), 'H2': np.full(len(model.p), 0.6)}
+    solved = SimpleNamespace(escape_profile=column, escape_profile_current=True)
     profile, _ = escape_profile(on, row, solved)
-    np.testing.assert_allclose(profile.mmw, model.mmw[0] / levels, rtol=1e-9)
+    levels = np.array([split(0.4, p / 1e5, T)[0] for p, T in zip(column['p'], column['T'])])
+    assert np.ptp(levels) > 0.1  # the split of one level would miss the others
+    np.testing.assert_allclose(profile.vmr['H2'], 0.6 / levels, rtol=1e-9)
+    stored, _ = escape_profile(off, row, solved)
+    np.testing.assert_allclose(profile.mmw, stored.mmw / levels, rtol=1e-9)
+    # the atoms are those of the stored gas, for an outflow of atoms
+    for i in (0, -1):
+        atoms = [atomize({g: x[i] for g, x in q.vmr.items()}) for q in (profile, stored)]
+        assert atoms[0]['H'] == pytest.approx(atoms[1]['H'], rel=1e-9)
 
 
 @pytest.mark.physics_invariant
@@ -948,9 +958,7 @@ def test_an_unbound_sulfur_gas_reaches_twice_the_surface_radius():
     pytest.importorskip('calliope.sulfur')
     row = dict(_mars_row(H2=0.0, He=0.0), S2_vmr=0.4, N2_vmr=0.6)
     row |= {'T_eqm': 4.0e4, 'P_surf': 1.0, 'T_magma': 800.0}
-    config = _config(sulfur_vapour=True)
-    config.outgas.T_floor = 700.0
-    profile, _ = escape_profile(config, row, None)
+    profile, _ = escape_profile(_config(sulfur_vapour=True), row, None)
     np.testing.assert_allclose(
         1.0 / profile.r, _isothermal_inverse_radius(row, profile.mmw[0], profile.p), rtol=1e-9
     )

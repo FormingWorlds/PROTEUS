@@ -39,6 +39,7 @@ pytestmark = [
 
 STORE = PROTEUS_ROOT / 'tests' / 'data' / 'agni_band_count'
 FLUX_SCALE = 8.0  # stellar flux at the planet, times the flux at Earth of the stored star
+F_EARTH = 1030.0  # all wavelengths at 1 AU [W m-2]; 953 of it at the stored 300 to 2500 nm
 
 # surface pressure [bar], surface temperature [K], mole fractions with all sulfur of S2 to S8 as S2
 STATES = {
@@ -56,6 +57,7 @@ STATES = {
     '500 bar': (500.0, 1800.0, {'S2': 0.22, 'N2': 0.28, 'CO2': 0.15, 'H2S': 0.15, 'SO2': 0.10}),
 }
 STARTS = {'colder': 0.11, 'hotter': 0.07}  # d ln T / d ln P of the start column
+R_CP_S2 = 0.232  # R / cp of the 900 bar gas at about 900 K, without S3 to S8
 
 
 def _config(out):
@@ -84,7 +86,7 @@ def _row(p_surf, temp, gas):
     row |= {f'{name}_vmr': x for name, x in {**gas, 'H2O': rest, 'He': rest}.items()}
     row |= {'P_surf': p_surf, 'T_surf': temp, 'T_magma': temp, 'albedo_pl': 0.0}
     row |= {'gravity': 9.81, 'R_int': 6.371e6, 'M_int': 5.972e24, 'hill_radius': 1.5e9}
-    row['F_ins'] = 1030.0 * FLUX_SCALE
+    row['F_ins'] = F_EARTH * FLUX_SCALE
     return row, states['meta']['star_header']
 
 
@@ -213,14 +215,20 @@ def test_solved_column_follows_the_adiabat_of_the_reacting_gas(solved, validatio
     The adiabat of S2 alone is several 100 K colder at 0.1 bar. The number of molecules, its
     change with temperature and the heat capacity agree with the separate code to 1e-4.
     """
+    for (name, start), (_, column) in solved.items():
+        levels, temp, p = column['levels'], column['T'], column['p']
+        case = f'{name}, {start}'
+        np.testing.assert_allclose(temp[levels], column['isentrope'], rtol=0.01, err_msg=case)
+        np.testing.assert_allclose(column['n'], column['split'][:, 0], rtol=1e-6, err_msg=case)
+        states = zip(np.maximum(temp, 200.0), p, column['x'])
+        separate = [closed_split(*state) for state in states]
+        np.testing.assert_allclose(
+            column['split'][:, [0, 2, 3]], separate, rtol=1e-4, err_msg=case
+        )
+
     column = solved['900 bar', 'colder'][1]
     levels, temp, p = column['levels'], column['T'], column['p']
-    np.testing.assert_allclose(temp[levels], column['isentrope'], rtol=0.01)
-    np.testing.assert_allclose(column['n'], column['split'][:, 0], rtol=1e-6)
-    separate = [closed_split(*state) for state in zip(np.maximum(temp, 200.0), p, column['x'])]
-    np.testing.assert_allclose(column['split'][:, [0, 2, 3]], separate, rtol=1e-4)
-
-    s2_only = 1700.0 * (p / p[-1]) ** 0.232
+    s2_only = 1700.0 * (p / p[-1]) ** R_CP_S2
     top = levels.start
     assert temp[top] > s2_only[top] + 300.0
 

@@ -230,7 +230,7 @@ def _make_config_instance(**overrides):
     """
     base = SimpleNamespace(
         accretion=SimpleNamespace(module=None),
-        outgas=SimpleNamespace(module='calliope', fO2_shift_IW=2.0),
+        outgas=SimpleNamespace(module='calliope', fO2_shift_IW=2.0, sulfur_vapour=False),
         escape=SimpleNamespace(module='zephyrus'),
         atmos_chem=SimpleNamespace(module=None),
         atmos_clim=SimpleNamespace(module='agni', surf_state='fixed'),
@@ -276,6 +276,16 @@ def test_check_module_dependencies_passes_with_default_backends():
     # raised before this assertion.
     assert instance.outgas.module == 'calliope'
     assert instance.escape.module == 'zephyrus'
+
+
+@pytest.mark.unit
+def test_sulfur_vapour_needs_a_calliope_with_s3_to_s8():
+    """A CALLIOPE without ``calliope.sulfur`` stops the load, and only with the setting on."""
+    with patch.dict('sys.modules', {'calliope.sulfur': None}):
+        check_module_dependencies(_make_config_instance(), None, None)
+        instance = _make_config_instance(**{'outgas.sulfur_vapour': True})
+        with pytest.raises(ImportError, match='outgas.sulfur_vapour = true needs a CALLIOPE'):
+            check_module_dependencies(instance, None, None)
 
 
 @pytest.mark.unit

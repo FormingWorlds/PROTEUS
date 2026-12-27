@@ -25,8 +25,8 @@ def clear_layout(fig):
         boxes.append(('legend', legend))
         for line in ax.lines:
             path = line.get_transform().transform_path(line.get_path())
-            filled = line.get_linestyle() != 'None'
-            hit = path.intersects_bbox(legend, filled=False) if filled else False
+            drawn = line.get_linestyle() != 'None'
+            hit = drawn and path.intersects_bbox(legend, filled=False)
             hit = hit or any(legend.contains(*point) for point in path.vertices)
             assert not hit, f'the legend covers {line.get_label()}'
     for i, (name, box) in enumerate(boxes):

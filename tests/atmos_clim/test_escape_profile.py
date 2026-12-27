@@ -18,7 +18,7 @@ from proteus.atmos_clim.escape_profile import column_from_arrays, store_escape_p
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
-def _agni_atm(p_top_down, r_top_down, t_top_down, vmr_top_down, transparent=False, n=None):
+def _agni_atm(p_top_down, r_top_down, t_top_down, vmr_top_down, transparent=False):
     """Stand-in for an AGNI atmosphere: cell-centre arrays ordered top to bottom."""
     return SimpleNamespace(
         p=p_top_down,
@@ -27,16 +27,14 @@ def _agni_atm(p_top_down, r_top_down, t_top_down, vmr_top_down, transparent=Fals
         gas_names=list(vmr_top_down),
         gas_vmr=vmr_top_down,
         transparent=transparent,
-        layer_n=n,
     )
 
 
-def _config(module, dispatcher=True, sulfur_vapour=False):
+def _config(module, dispatcher=True):
     """Config stub selecting the climate backend and whether escape uses the dispatcher."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(module=module),
         escape=SimpleNamespace(uses_dispatcher=dispatcher),
-        outgas=SimpleNamespace(sulfur_vapour=sulfur_vapour),
     )
 
 
@@ -206,9 +204,7 @@ def test_no_column_is_kept_without_the_dispatcher_or_for_a_transparent_agni():
     np.testing.assert_allclose(atmos_o.escape_profile['p'], p[::-1], rtol=1e-15)
 
 
-def _write_snapshot(
-    data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=False, n_true=None
-):
+def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=False):
     """Write an atmosphere snapshot with the variables PROTEUS reads, cell centres top first."""
     import netCDF4 as nc
 
@@ -230,8 +226,6 @@ def _write_snapshot(
             ('tmpl', 'nlev_l', np.interp(np.arange(n + 1) - 0.5, np.arange(n), T)),
         ):
             ds.createVariable(name, 'f8', (dim,))[:] = val
-        if n_true is not None:
-            ds.createVariable('sulfur_n', 'f8', ('nlev_c',))[:] = n_true
         height = 'z' if janus else 'r'
         ds.createVariable(height, 'f8', ('nlev_c',))[:] = r_or_z
         ds.createVariable(height + 'l', 'f8', ('nlev_l',))[:] = np.interp(
@@ -511,37 +505,3 @@ def test_a_resume_without_a_usable_snapshot_leaves_the_stand_in(tmp_path, caplog
     for config in (_config('agni', dispatcher=False), _config('dummy')):
         restore_escape_profile(resumed, config, hf_all, str(tmp_path))
         assert resumed.escape_profile is None
-
-
-@pytest.mark.physics_invariant
-def test_the_moles_of_sulfur_vapour_stay_with_their_level(tmp_path):
-    """The true moles per model mole follow the levels, live and from a snapshot.
-
-    Four levels are given from the top, one of them without a temperature. The stored column
-    drops that level from ``n`` as from the pressure. With the setting off there is no ``n``.
-    """
-    from proteus.atmos_clim.escape_profile import restore_escape_profile
-
-    p = np.array([1e-2, 1e0, 1e2, 1e4])
-    r = np.array([6.7e6, 6.6e6, 6.5e6, 6.4e6])
-    n = np.array([0.99, 0.9, 0.8, 0.7])
-    vmr = {'S2': np.full(4, 0.4), 'N2': np.full(4, 0.6)}
-    for T, expected in (
-        (np.array([500.0, 600.0, 700.0, 800.0]), n[::-1]),
-        (np.array([500.0, 0.0, 700.0, 800.0]), [0.7, 0.8, 0.99]),
-    ):
-        live = SimpleNamespace(
-            _atm=_agni_atm(p, r, T, vmr, n=n), converged=True, **vars(_fresh_atmos())
-        )
-        store_escape_profile(live, _config('agni', sulfur_vapour=True), {})
-        np.testing.assert_allclose(live.escape_profile['n'], expected, rtol=1e-15)
-        assert len(live.escape_profile['n']) == len(live.escape_profile['p'])
-    store_escape_profile(live, _config('agni'), {})
-    assert 'n' not in live.escape_profile
-
-    T = np.array([500.0, 600.0, 700.0, 800.0])
-    hf_all = _resume_case(tmp_path, stale=0)
-    _write_snapshot(tmp_path / 'data', 30.0, p, r, T, vmr, n_true=n)
-    resumed = _fresh_atmos()
-    restore_escape_profile(resumed, _config('agni', sulfur_vapour=True), hf_all, str(tmp_path))
-    np.testing.assert_allclose(resumed.escape_profile['n'], n[::-1], rtol=1e-15)

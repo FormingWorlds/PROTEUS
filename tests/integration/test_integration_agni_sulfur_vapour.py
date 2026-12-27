@@ -84,10 +84,7 @@ def _column(runner, vmr, temp, p_surf, *, sulfur=True, rain=False):
     cfg.outgas.sulfur_vapour = sulfur
     cfg.atmos_clim.agni.rainout = rain
     cfg.atmos_clim.agni.oceans = rain
-    try:
-        atmos = init_agni_atmos(runner.directories, cfg, row, '')
-    finally:
-        cfg.outgas.sulfur_vapour = True
+    atmos = init_agni_atmos(runner.directories, cfg, row, '')
     atmos.tmp[:] = temp
     atmos.tmpl[:] = temp
     return atmos
@@ -116,11 +113,18 @@ def test_agni_and_calliope_hold_the_same_constants(agni):
         assert np.min(np.abs(ln_k - (cal.HALF_ATOMS - 1) * np.log(ATM / 1e5))) > 1e-3
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_boiling_point_of_sulfur(runner, agni, validation_plot):
-    """The vapour pressure is 1 atm at 717.824 K, within 1 K; the curve of S2 alone gives 883 K."""
+    """The vapour pressure is 1 atm at 717.824 K, within 1 K; the curve of S2 alone gives 883 K.
+
+    The rain of AGNI has ideal molecules, so its limit is this pressure times the fugacity
+    coefficient of the vapour, 0.98 here. The limit reaches 1 atm 1.2 K above the boiling point.
+    """
     boiling = 717.824
     found = brentq(lambda t: _saturation_pressure(agni, t) / ATM - 1.0, 600.0, 900.0)
+    limit = brentq(lambda t: agni.sulfur.sulfur_saturation(t)[1] / ATM - 1.0, 600.0, 900.0)
+    assert 1.0 < limit - boiling < 1.5
     s2 = _column(runner, {'S2': 0.3, 'N2': 0.7}, 900.0, 1.0).gas_dat['S2']
     s2_only = brentq(lambda t: agni.species.get_Psat(s2, t) / ATM - 1.0, 600.0, 1100.0)
     assert found == pytest.approx(boiling, abs=1.0)
@@ -144,6 +148,7 @@ def test_boiling_point_of_sulfur(runner, agni, validation_plot):
     validation_plot(figure, 'atmos_clim_sulfur_boiling_point')
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_molecules_over_liquid_sulfur(agni, validation_plot):
     """The pressures of S6, S7 and S8 over the liquid agree with Detry et al. (1967) to 10 %."""
@@ -198,22 +203,23 @@ def _agni_gradient(agni, temp, p, x, cp_other=CP_OTHER):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_adiabat_of_reacting_sulfur_vapour(agni, validation_plot):
-    """The adiabat keeps the entropy to 1e-4, and its equations give NASA CEA to 0.5 %.
+    """The adiabat of AGNI keeps the entropy to 1e-4, and its formula gives NASA CEA to 0.5 %.
 
+    The formula with the data of CEA comes from the separate code: AGNI holds other constants.
     Without the reaction, or without the change of the number of molecules, the gradient at
     900 K and 2 bar is 0.23 or 0.02 in place of 0.068.
     """
     states = np.loadtxt(DATA / 'nasa_cea_states.csv', delimiter=',', comments='#', skiprows=4)
     assert len(states) == 8
-    entropy, equations = [], []
+    entropy, formula = [], []
     for temp, p_bar, x, *_ in states:
         p = 1e5 * p_bar
         entropy.append(
             _agni_gradient(agni, temp, p, x) / entropy_gradient(temp, p, x, CP_OTHER)
         )
-        equations.append(closed_gradient(temp, p, x, 2.5 * R_GAS, cea_table))
+        formula.append(closed_gradient(temp, p, x, 2.5 * R_GAS, cea_table))
     np.testing.assert_allclose(entropy, 1.0, rtol=1e-4)
-    np.testing.assert_allclose(equations, states[:, 5], rtol=5e-3)
+    np.testing.assert_allclose(formula, states[:, 5], rtol=5e-3)
 
     x, p = 0.58, 2e5
     n, _, delta, heat = agni.sulfur.sulfur_split(900.0, p, x)
@@ -239,8 +245,8 @@ def test_adiabat_of_reacting_sulfur_vapour(agni, validation_plot):
         ax.axhline(s2_only, ls='--', color='gray', label='S2 alone')
         ax.set(xlabel='Temperature [K]', ylabel='d ln T / d ln P', ylim=(0, 0.3))
         cea.plot((0.05, 0.4), (0.05, 0.4), color='gray', label='Equal')
-        cea.plot(states[:, 5], equations, 's', label='8 states')
-        cea.set(xlabel='NASA CEA', ylabel='Equations of AGNI')
+        cea.plot(states[:, 5], formula, 's', label='8 states')
+        cea.set(xlabel='NASA CEA', ylabel='R n δ / C with the data of CEA')
         for a in (ax, cea):
             a.legend()
         return clear_layout(fig)

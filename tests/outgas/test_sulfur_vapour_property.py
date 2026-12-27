@@ -39,7 +39,8 @@ _TEMP = st.floats(150.0, 1e4)
 def test_the_split_fills_the_pressure_with_the_atoms_of_the_gas(x, log_p, temp):
     """The molecules add up to the pressure and hold the share x of the atoms, at any state."""
     p = 10.0**log_p
-    n, p_s2 = split(x, p, temp)
+    n, p_sulfur = split(x, p, temp)
+    p_s2 = p_sulfur[0]
     assert 0.25 * (1.0 - 1e-9) <= n <= 1.0
     assert 0.0 <= p_s2 <= p * (1.0 + 1e-9)
     if x < 1e-250:  # the pressure of S2 leaves the range of a float
