@@ -410,6 +410,7 @@ jobs:
               tests/integration/test_integration_dummy.py
               tests/interior_energetics/test_rheology_paleos_tables.py
               tests/interior_energetics/test_rheological_transition_sk06.py
+              tests/interior_energetics/test_spider_melting_curves.py
           - shard: misc
             tier: critical
             os: macos-latest
@@ -418,6 +419,7 @@ jobs:
               tests/integration/test_integration_dummy.py
               tests/interior_energetics/test_rheology_paleos_tables.py
               tests/interior_energetics/test_rheological_transition_sk06.py
+              tests/interior_energetics/test_spider_melting_curves.py
           # std-config runs one test via matrix.select (-k); Linux-only because it boots AGNI,
           # whose macOS arm64 path is not yet validated.
           # ---- std-config-multi (3 coupled timesteps; ~180 min measured) ----
