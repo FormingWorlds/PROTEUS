@@ -1,4 +1,4 @@
-"""Heat loss of the mantle that follows its surface temperature inside an Aragog step.
+"""Heat loss of the mantle that follows the magma temperature inside an Aragog step.
 
 ``interior_energetics.surface_flux_law = 'follow'`` gives Aragog the flux of the atmosphere row,
 its slope and the temperature it belongs to. Aragog then loses

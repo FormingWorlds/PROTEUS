@@ -7805,7 +7805,7 @@
         "follow"
       ],
       "bounds": null,
-      "description": "Heat loss at the top of the mantle inside an Aragog step. 'held' keeps F_atm over the whole step. 'follow' takes F_atm + F_atm_slope * (T - F_atm_T_magma) [W m-2], with T the surface temperature of the mantle at each moment of the step, F_atm_slope [W m-2 K-1] the slope of the converged AGNI column and F_atm_T_magma [K] the T_magma it was solved for. A step ends after a change of 100 K. 'follow' needs module = 'aragog' with surface_bc_mode = 'flux', const_properties = false, aragog.solver_method = 'cvode', aragog.core_bc = 'quasi_steady', 'energy_balance' or 'core_module' and aragog.lid_mush_base = false; atmos_clim.module = 'agni' with surf_state = 'skin' and surface_d other than 'saturation'; planet.prevent_warming = false. See docs/Explanations/surface_heat_loss.md.",
+      "description": "Heat loss at the top of the mantle inside an Aragog step. 'held' keeps F_atm over the whole step. 'follow' takes F_atm + F_atm_slope * (T - F_atm_T_magma) [W m-2], with T the magma temperature at each moment of the step, F_atm_slope [W m-2 K-1] the slope of the converged AGNI column and F_atm_T_magma [K] the T_magma it was solved for. A step ends after a change of 100 K. 'follow' needs module = 'aragog' with surface_bc_mode = 'flux', const_properties = false, aragog.solver_method = 'cvode', aragog.core_bc = 'quasi_steady', 'energy_balance' or 'core_module' and aragog.lid_mush_base = false; atmos_clim.module = 'agni' with surf_state = 'skin' and surface_d other than 'saturation'; planet.prevent_warming = false. See docs/Explanations/surface_heat_loss.md.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 7,
