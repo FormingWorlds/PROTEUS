@@ -854,3 +854,32 @@ def test_a_late_end_of_exchange_uses_the_escape_profile_before_the_first_pass(
             assert row['esc_graphite_kg'] > 0
         else:
             assert row == accepted
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('marked', [False, True])
+def test_the_last_mush_node_freezes_without_an_ocean(tmp_path, marked):
+    """At zero global melt no ocean remains, even once the mush count falls to zero."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import secs_per_year
+
+    p = _methane_step(tmp_path, 'pxuv', marked)
+    row = p.hf_row
+    row.update(Phi_global=0.0, trap_n_mush=0.0)
+    row['esc_rate_total'] = row['esc_rate_H'] = 1.0e17 / (p.interior_o.dt * secs_per_year)
+    with (
+        patch('proteus.escape.wrapper.run_escape_module'),
+        patch('proteus.escape.wrapper.run_escape', wraps=run_escape) as escape,
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+    ):
+        assert p._run_escape_step()
+        p._run_outgassing()
+        status.assert_not_called()
+        assert [c.kwargs['atmosphere_only'] for c in escape.call_args_list] == (
+            [True] if marked else [False, True]
+        )
+        assert row['gas_melt_exchange_ended'] == 1
+        assert row['outgas_called'] == 0
+        assert row['S_kg_liquid'] == S_MELT
+        assert row['C_kg_condensed'] > 0
+        assert row['esc_kg_cumulative'] == pytest.approx(3.0e17, rel=1e-11)
