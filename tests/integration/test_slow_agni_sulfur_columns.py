@@ -72,7 +72,6 @@ def _config(out):
     clim.agni.real_gas = True
     clim.agni.psurf_thresh = 1e-4
     clim.agni.dx_max = 15.0
-    clim.agni.max_steps = 60
     clim.agni.solution_atol, clim.agni.solution_rtol = 0.05, 3e-4
     return cfg
 
