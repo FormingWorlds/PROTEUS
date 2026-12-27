@@ -663,7 +663,8 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     """Step the atmosphere over a crystallized mantle; see :func:`_debit_frozen_atmosphere`.
 
     With ``outgas.sulfur_vapour`` the pressures of the gases then follow from the masses that
-    are left and the temperature of the surface, since S2 and S8 react in the gas as it cools.
+    are left and the temperature of the magma, at least ``outgas.T_floor``, since S2 and S8
+    react in the gas as it cools.
 
     Parameters
     ----------

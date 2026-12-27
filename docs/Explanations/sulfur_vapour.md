@@ -54,7 +54,7 @@ $$
 PROTEUS writes both descriptions to the output. Every part that counts molecules gets the true gas:
 
 - **Escape with ZEPHYRUS** gets S$_2$ to S$_8$ as 7 gases, split at the pressure and temperature of each level. The mean mass of a molecule then sets the height of the gas. The atoms per element stay those of the model gas. Without a solved column, ZEPHYRUS takes an isothermal column that holds the gas of the surface at all levels.
-- **Escape with BOREAS** takes mass fractions. They are the same in the model gas and in the true gas.
+- **Escape with BOREAS** takes mass fractions. They are the same in the model gas and in the true gas. PROTEUS gives BOREAS all sulfur vapour as S$_2$, so the gas in BOREAS has too many molecules where S$_3$ to S$_8$ form.
 - **Transit and eclipse spectra** get the same 7 gases, or the molecules that VULCAN names in its result. In petitRADTRANS these 7 gases have no absorption lines. They only count in the mean molar mass.
 - **The dummy chemistry** (`atmos_chem.module = "dummy"`) compares the true pressure of water in each layer with its saturation pressure. It takes $n$ of the gas before water rains out.
 - **A frozen mantle** has no CALLIOPE solve, but escape still thins the gas, and thinner gas turns S$_8$ back into S$_2$. PROTEUS therefore calculates the new pressures from the composition of the gas that is left.
