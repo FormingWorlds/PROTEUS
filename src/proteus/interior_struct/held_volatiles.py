@@ -29,12 +29,14 @@ HELD_MAX_SOLVES = 3
 # First grid of the melt share: equal steps per cell between 2 structure levels.
 FIRST_STEPS = 16
 
-# Relative error of the smaller of melt and solid at which their grid is fine enough, and the most
-# grids. Below a share of ``TRACE_SHARE`` a phase holds no mass that matters, and the error is
-# relative to this value.
+# Relative error of the smaller of melt and solid at which their grid is fine enough. Below a
+# share of ``TRACE_SHARE`` a phase holds no mass that matters: the error is relative to this value.
 MELT_RTOL = 1.0e-3
-MAX_GRIDS = 60
 TRACE_SHARE = 1.0e-9
+
+# Most grids of the melt share, and most radii of a grid.
+MAX_GRIDS = 60
+MAX_RADII = 100_000
 
 # Largest volatile mass fraction of a phase; the rest is silicate.
 MAX_VOLATILE_FRACTION = 0.95
@@ -174,8 +176,12 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
             return float(share)
         halves = 0.5 * (r_fine[1:] + r_fine[:-1])[errors > limit / len(errors)]
         finer = np.sort(np.concatenate([r_fine, halves]))
+        if len(finer) > MAX_RADII:
+            break
         r_fine, P = finer, np.interp(finer, r_fine, P)
-    raise RuntimeError(f'no melt share within {MELT_RTOL} after {MAX_GRIDS} grids')
+    raise RuntimeError(
+        f'no melt share within {MELT_RTOL} in {MAX_GRIDS} grids of at most {MAX_RADII} radii'
+    )
 
 
 def row_phases(hf_row: dict) -> tuple[float, float]:
