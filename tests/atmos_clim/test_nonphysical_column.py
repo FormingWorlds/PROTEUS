@@ -1430,9 +1430,9 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     """For every row: F_atm, F_olr, F_sct and T_surf are finite; a converged,
     physical row equals its solve; a flagged row, and a rejected one of the first 3 solves
     in a row whose T_magma is in the range of the line of the converged one (within 10 %, and
-    within 0.4 of the way to zero or 5.5 K), carries the last converged F_atm and is marked, and so does a rejected one up to the limit (6 here) when all rows since the
-    converged solve are marked and T_magma and the input T_surf are within 1 K of that solve; the
-    run stops exactly when a flagged row has nothing to carry or at the limit, counted since the
+    within 0.4 of the way to zero or 5.5 K), carries the last converged F_atm and is marked, and
+    so does a rejected one up to the limit (6 here) when all rows since the converged solve are
+    marked and T_magma and the input T_surf are within 1 K of that solve; the run stops exactly when a flagged row has nothing to carry or at the limit, counted since the
     last converged physical solve."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
