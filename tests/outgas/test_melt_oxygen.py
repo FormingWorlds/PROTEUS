@@ -427,8 +427,9 @@ def test_a_damaged_record_and_rows_of_no_setting_stop_the_resume(tmp_path):
         row = {'S2_kg_liquid': S_MELT, 'O_kg_from_silicate': bad}
         pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
         for requested in ('none', 'sulfide_nitride'):
-            with pytest.raises(ValueError, match='Start a new run'):
+            with pytest.raises(ValueError, match='Start a new run') as error:
                 fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
+            assert 'set melt_oxygen' not in str(error.value)
 
 
 def test_a_resume_outside_the_start_mode_drops_both_seed_masses():
@@ -784,6 +785,7 @@ def test_no_ocean_needs_a_mush_node_or_a_solid_mantle(ocean, mush, phi, expected
 
     row = {'trap_Phi_ocean': ocean, 'trap_n_mush': mush, 'Phi_global': phi}
     assert no_ocean_melt(row) is expected
+    assert no_ocean_melt({'Phi_global': phi}) is False  # a row without the layer columns
 
 
 @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
