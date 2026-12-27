@@ -157,7 +157,7 @@ def _rows(run_dir):
 def _level_rows(rows):
     """Rows at a melt level, which must be at 32/32, 31/32 and so on, down to the lowest melt
     fraction of the run, with no level left out."""
-    level = rows[rows['cmb_transition_t_end'] > 0.0]
+    level = rows[rows['cmb_cut_step_end'] > 0.0]
     lowest = np.ceil(rows['phi_cmb'].min() * LEVELS - 1e-4)
     expected = np.arange(LEVELS, lowest - 1, -1) / LEVELS
     np.testing.assert_allclose(level['phi_cmb'], expected, rtol=0, atol=1e-3 / LEVELS)
@@ -175,8 +175,8 @@ def test_the_levels_add_rows_and_move_no_ordinary_step(levels_dir, without_level
     rows = _rows(levels_dir)
     level = _level_rows(rows)
     assert len(level) >= 10
-    assert np.all(level['cmb_transition_t_end'] >= level['Time'])
-    assert not (without_levels['cmb_transition_t_end'] > 0.0).any()
+    assert np.all(level['cmb_cut_step_end'] >= level['Time'])
+    assert not (without_levels['cmb_cut_step_end'] > 0.0).any()
 
     ordinary = rows.drop(level.index)
     np.testing.assert_allclose(ordinary['Time'], without_levels['Time'], rtol=1e-9)
@@ -252,7 +252,7 @@ def test_the_levels_against_a_run_with_short_steps(
 def test_a_resume_from_a_level_row_ends_the_cut_step(levels_dir, tmp_path):
     """A run that stopped at a level goes on to the end of the cut step and repeats the run."""
     full = _rows(levels_dir)
-    level = np.flatnonzero(full['cmb_transition_t_end'] > 0.0)
+    level = np.flatnonzero(full['cmb_cut_step_end'] > 0.0)
     seam = int(level[len(level) // 2])
     run_dir = tmp_path / 'resumed'
     _cut_back(levels_dir, run_dir, seam + 1)
@@ -260,5 +260,5 @@ def test_a_resume_from_a_level_row_ends_the_cut_step(levels_dir, tmp_path):
     runner.start(resume=True, offline=True)
     resumed = _rows(run_dir)
     assert len(resumed) == len(full) > seam + 3
-    for name in ('Time', 'phi_cmb', 'T_cmb', 'T_magma', 'cmb_transition_t_end'):
+    for name in ('Time', 'phi_cmb', 'T_cmb', 'T_magma', 'cmb_cut_step_end'):
         np.testing.assert_allclose(resumed[name], full[name], rtol=1e-5, atol=1e-6)

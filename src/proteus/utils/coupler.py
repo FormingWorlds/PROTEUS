@@ -1039,7 +1039,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
         # zero is a row that no melt level of the lowest cell cut
-        'cmb_transition_t_end',
+        'cmb_cut_step_end',
         'dt_hysteresis_remaining',
         'escape_dt_limit',
         # zero is a held flux; the law 'follow' then starts with the slope of a black body
@@ -1163,7 +1163,7 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
-        'cmb_transition_t_end',  # end time of the step that a melt level of the lowest mantle cell cut at this row, the time the next step aims at; 0 on a row at the end of a full step [yr]
+        'cmb_cut_step_end',  # end time of the step that a melt level of the lowest mantle cell cut at this row, the time the next step aims at; 0 on a row at the end of a full step [yr]
         'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero after a step without a loss [yr]
 
         # Orbital and spin parameters of planet

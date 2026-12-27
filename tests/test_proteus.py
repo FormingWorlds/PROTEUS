@@ -2790,12 +2790,12 @@ def test_check_atmosphere_deadlock_sees_the_lowest_cell_freeze(tmp_path):
     p = _make_deadlock_proteus(
         tmp_path,
         hf_all=pd.DataFrame([held]),
-        hf_row={**held, 'cmb_transition_t_end': 500.0},
+        hf_row={**held, 'cmb_cut_step_end': 500.0},
     )
     p.agni_deadlock_count = 1
     p._check_atmosphere_deadlock()
     assert p.agni_deadlock_count == 0
-    p.hf_row['cmb_transition_t_end'] = 0.0
+    p.hf_row['cmb_cut_step_end'] = 0.0
     p._check_atmosphere_deadlock()
     assert p.agni_deadlock_count == 1
 
@@ -5746,7 +5746,7 @@ def test_a_level_row_is_written_between_two_regular_writes(tmp_path, impact):
     def run_interior(_dirs, _config, _hf_all, hf_row, _interior_o, **_kwargs):
         passes.append(p.last_write_time)
         if len(passes) == level_pass:
-            hf_row['cmb_transition_t_end'] = 1.0e4
+            hf_row['cmb_cut_step_end'] = 1.0e4
 
     manager, patches = _recording_patches(_MAIN_LOOP_NOOP_PATCHES + _FRESH_TARGETS)
     manager.run_interior.side_effect = run_interior
@@ -5781,7 +5781,7 @@ def test_a_level_row_is_written_between_two_regular_writes(tmp_path, impact):
     assert stored == [1, 5, 6, last_pass]  # the last one is the end of the run
     assert written[:3] == [1, 5, 6]
     assert passes[5] == passes[6] == p.hf_all['Time'].iloc[4]
-    flags = p.hf_all['cmb_transition_t_end'].to_numpy()
+    flags = p.hf_all['cmb_cut_step_end'].to_numpy()
     expected = np.zeros(last_pass)
     expected[level_pass - 1] = 0.0 if impact else 1.0e4
     np.testing.assert_array_equal(flags, expected)
