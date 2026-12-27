@@ -269,8 +269,8 @@ directory = "htmlcov"
 
 [tool.proteus.modules.agni]
 # Radiative-convective atmosphere module (Julia, with juliacall bridge).
-# Commit on branch tl/sulfur-vapour: the branch tl/proteus-pin (AGNI main with the
-# faster rainout loop of nichollsh/AGNI#266) with the setting sulfur_vapour.
+# AGNI main with nichollsh/AGNI#266, S2 that condenses up to 1313 K, new saturation curves of 6
+# gases, a new surface exchange coefficient and sulfur_vapour. Pin main once all merge.
 url = "https://github.com/nichollsh/AGNI.git"
 ref = "2d4637d4ef9e3275d9137748be651e2da98d035c"
 
