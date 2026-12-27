@@ -391,6 +391,9 @@ def test_scattering_holds_back_the_ultraviolet_light_of_a_hot_ground(
     monkeypatch.setattr(agni_mod, 'fill_dark_bands', lambda *args: None)
     net_clear, top_clear, _, _ = balance(stored['coefficient_0'])
     assert net == pytest.approx(stored['heat_loss'], rel=1e-2)
+    # The thermal light alone, without the absorbed starlight, changes far less than the net flux.
+    assert top.sum() == pytest.approx(991.0, rel=5e-3)
+    assert top_clear.sum() == pytest.approx(4645.0, rel=5e-3)
     wl = np.linspace(limits[0][0], limits[1][N_DARK - 1], 2000)
     light = 2 * np.pi * constants.h * constants.c**2 * np.trapezoid(_planck(wl, 3528.0), wl)
     assert net_clear - net == pytest.approx(light, rel=1e-2)
