@@ -694,7 +694,7 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
             ax.plot(angles, absorbed[s0], marker, mfc='none', ms=10, label='AGNI', **style)
             ax.plot(angles, emitted[s0], '.', label='$\\sigma T_\\mathrm{eqm}^4$', **style)
         ax.set_xlabel('Zenith angle [deg]')
-        ax.set_ylabel('Absorbed stellar flux [W m$^{-2}$]')
+        ax.set_ylabel('Absorbed flux [W m$^{-2}$]')
         ax.set_ylim(0.0, 400.0)
         legend = ax.legend(fontsize=8, loc='lower left')
         fig.tight_layout()
