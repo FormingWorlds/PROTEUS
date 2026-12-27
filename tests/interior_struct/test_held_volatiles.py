@@ -294,6 +294,35 @@ def test_a_melt_sheet_between_2_steps_counts_with_the_radii_of_its_profile():
     )
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('above', [2.3e-13, 1.0e-9, 1.0e-3, 0.1, 30.0])
+def test_a_trace_of_melt_has_a_melt_share(above):
+    """The top of a solid mantle of uniform rock is above the solidus, by 1 rounding step to 30 K.
+    The melt fraction rises linearly to the top, which gives the share as an integral. The melt
+    share is within 0.2 % of it, or within 1e-12 where it is smaller than 1e-9."""
+    r = np.array([6.35e6, 6.4e6])
+    mass = 2.0e24 + 4.0 / 3.0 * np.pi * 4.0e3 * r**3
+    levels = (r, mass, np.array([3.0e9, 1.0e9]), np.full(2, 4.0e3))
+    slope = (1000.0 + above) / (r[1] - r[0])
+    width = above / slope  # of the melt layer [m]
+    base = r[1] - width
+    # Integral of slope (x - base) / 1000 K times x^2 from the base of the melt to the top
+    melt = slope / 1000.0 * (base**2 / 2 + 2 * base * width / 3 + width**2 / 4) * width**2
+    expected = melt / ((r[1] ** 3 - r[0] ** 3) / 3.0)
+
+    share = melt_share(levels, CURVES, lambda x, P: np.interp(x, r, (1000.0, 2000.0 + above)))
+    assert share == pytest.approx(expected, rel=2e-3, abs=1e-12)
+    assert (share > 1.0e-9) == (above > 0.05)
+
+
+def test_a_melt_layer_without_thickness_has_no_melt_share():
+    """Only the radius of the surface is molten, so the melt layer gets thinner with each step."""
+    r = np.array([6.35e6, 6.4e6])
+    levels = (r, np.array([4.0e24, 4.1e24]), np.array([3.0e9, 1.0e9]), np.full(2, 4.0e3))
+    share = melt_share(levels, CURVES, lambda x, P: np.where(x < r[1], 1000.0, 4000.0))
+    assert share == pytest.approx(0.0, abs=1e-12)
+
+
 def test_a_melt_share_that_does_not_settle_is_refused():
     """A melt whose density changes from grid to grid by a factor of 2 has no melt share within
     0.1 %. The structure update catches the RuntimeError and keeps the last structure."""
@@ -393,14 +422,21 @@ def test_a_cell_keeps_its_levels_and_the_share_stays_a_share(data, n, contrast, 
     mass rises and the pressure falls with the radius, and the melt share is in 0 to 1 and grows
     with the temperature. A mantle with 1 melt fraction has exactly this share."""
 
-    def column(low, high):
-        return np.array(data.draw(st.lists(st.floats(low, high), min_size=n, max_size=n)))
+    def column(low, high, *others):
+        values = st.one_of(st.floats(low, high), *others)
+        return np.array(data.draw(st.lists(values, min_size=n, max_size=n)))
 
     r = 3.0e6 + np.cumsum(column(1.0e3, 2.0e5))
     mass = 2.0e24 + np.cumsum(column(0.0, 1.0e23)) + np.arange(n) * 1.0e18
     pressure = np.cumsum(column(1.0e5, 5.0e9))[::-1]
     levels = (r, mass, pressure, column(2.0e3, 6.0e3))
-    T_levels = column(1000.0, 4000.0)
+    # Also on the solidus or the liquidus, or some rounding steps from it
+    near = st.builds(
+        lambda T, steps: T + steps * np.spacing(T),
+        st.sampled_from([2000.0, 3000.0]),
+        st.integers(-3, 3),
+    )
+    T_levels = column(1000.0, 4000.0, near)
 
     def temperature(x, P):
         return np.interp(x, r, T_levels)
