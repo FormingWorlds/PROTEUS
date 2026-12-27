@@ -246,15 +246,17 @@ def test_the_percolation_speed_takes_one_viscosity_per_node():
     for porosity in (0.3, np.full(3, 0.3)):
         w = darcy_velocity(porosity, 1.0e-3, 400.0, 9.8, eta, buoyancy='mixture')
         one = darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, 1.0, buoyancy='mixture')
+        assert w.shape == eta.shape
         np.testing.assert_allclose(w * eta, one, rtol=1e-12)
 
 
 @pytest.mark.parametrize('bad', [0.0, -1.0, math.inf, math.nan])
 def test_the_percolation_speed_refuses_a_viscosity_that_is_not_finite_and_above_zero(bad):
     """An infinite viscosity would give a speed of 0 in silence, alone or at 1 node of an array."""
-    for viscosity in (bad, np.array([0.02, bad, 0.1])):
-        with pytest.raises(ValueError, match='melt viscosity'):
-            darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, viscosity, buoyancy='mixture')
+    with pytest.raises(ValueError, match='melt viscosity'):
+        darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, bad, buoyancy='mixture')
+    with pytest.raises(ValueError, match='melt viscosity'):
+        darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, np.array([0.02, bad, 0.1]), buoyancy='mixture')
 
 
 @pytest.mark.parametrize('bad', [np.ones((3, 1)), np.ones(2), np.array([])])
