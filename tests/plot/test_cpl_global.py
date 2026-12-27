@@ -418,3 +418,33 @@ def test_a_failed_row_without_a_time_is_counted_and_draws_no_line():
     assert fig.texts[0].get_text() == 'Red lines: rows with a failed solve (interior 1)'
     assert not any(len(segment) for segment in ax.collections[0].get_segments())
     plt.close(fig)
+
+
+@pytest.mark.parametrize('p_large, drawn', [(20.0, True), (0.0, False), (None, False)])
+def test_plot_global_draws_s3_to_s8_where_they_formed(monkeypatch, tmp_path, p_large, drawn):
+    """S3 to S8 get a line of pressure [bar] and one of its share [%] only when they formed.
+
+    A helpfile without the column, from a run without the setting, draws no such line.
+    """
+    mock_plt, fig = _install_mock_plt(monkeypatch)
+    axes = np.empty((3, 2), dtype=object)
+    for i, j in np.ndindex(3, 2):
+        axes[i, j] = MagicMock()
+    mock_plt.subplots.return_value = (fig, axes)
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    hf = _full_helpfile()
+    if p_large is not None:
+        hf['S3_S8_bar'] = p_large
+    global_mod.plot_global(hf, str(tmp_path), config, logt=True)
+    lines = [
+        c
+        for ax in axes.flat
+        for c in ax.plot.call_args_list
+        if c.kwargs.get('label') == r'S$_3$ to S$_8$'
+    ]
+    assert len(lines) == (2 if drawn else 0)
+    assert fig.savefig.call_count == 1
+    if drawn:
+        np.testing.assert_allclose(lines[0].args[1], p_large, rtol=1e-15)
+        np.testing.assert_allclose(lines[1].args[1], 100.0 * p_large / hf['P_surf'], rtol=1e-15)

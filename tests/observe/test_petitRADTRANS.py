@@ -129,6 +129,7 @@ def _make_config(
             ),
         ),
         atmos_chem=types.SimpleNamespace(module='vulcan'),
+        outgas=types.SimpleNamespace(sulfur_vapour=False),
     )
 
 
@@ -1880,3 +1881,39 @@ def test_eclipse_depth_divides_by_the_stellar_surface_flux(monkeypatch, tmp_path
     hf_row_at_surface = {**hf_row, 'semimajorax': R_star / (1.0 - ecc**2) ** 0.25}
     result_at_surface = mod.eclipse_depth(hf_row_at_surface, config, 'outgas', dirs)
     np.testing.assert_allclose(result_at_surface[:, 1], expected * dilution, rtol=1e-6)
+
+
+@pytest.mark.physics_invariant
+def test_sulfur_vapour_splits_the_mass_of_s2_level_by_level(monkeypatch):
+    """Only the S2 molecules keep their mass fraction; the mean molar mass is that of the true gas.
+
+    Three levels hold 40 % of S2 (as atoms) in H2. The hot and thin level is nearly all S2; in the
+    cold and dense one most of the sulfur is in larger molecules. The mass that has no opacity is
+    the part that the sum of the mass fractions misses.
+    """
+    pytest.importorskip('calliope.sulfur')
+    from proteus.outgas.sulfur_vapour import split
+
+    mod = _import_backend(monkeypatch)
+    monkeypatch.setattr(mod, 'eval_gas_mmw', {'H2': 2e-3, 'S2': 64e-3}.get)
+    config = _make_config()
+    gases, vmrs = ['H2', 'S2'], [np.array([0.6, 0.3, 0.6]), np.array([0.4, 0.2, 0.4])]
+    prs, tmp = np.array([1e2, 1e5, 1e7]), np.array([1500.0, 900.0, 800.0])
+    assert mod._sulfur_split(config, 'profile', gases, vmrs, prs, tmp) == (1.0, 1.0)
+    config.outgas.sulfur_vapour = True
+    assert mod._sulfur_split(config, 'offchem', gases, vmrs, prs, tmp) == (1.0, 1.0)
+    assert mod._sulfur_split(config, 'profile', gases[:1], vmrs[:1], prs, tmp) == (1.0, 1.0)
+
+    n, share = mod._sulfur_split(config, 'profile', gases, vmrs, prs, tmp)
+    expected = np.array([split(0.4, p / 1e5, t) for p, t in zip(prs, tmp)])
+    np.testing.assert_allclose(n, expected[:, 0], rtol=1e-12)
+    np.testing.assert_allclose(share, expected[:, 1] * n / (0.4 * prs / 1e5), rtol=1e-12)
+    assert share[0] > 0.99 and share[2] < 0.1 and np.all(np.diff(n) < 0.0)
+
+    fractions, mean = mod._vmrs_to_mass_fractions(gases, vmrs, n, share)
+    whole, model = mod._vmrs_to_mass_fractions(gases, vmrs)
+    np.testing.assert_allclose(mean, model / n, rtol=1e-12)
+    np.testing.assert_allclose(fractions['H2'], whole['H2'], rtol=1e-12)
+    np.testing.assert_allclose(
+        1.0 - fractions['H2'] - fractions['S2'], whole['S2'] * (1 - share), atol=1e-12
+    )

@@ -336,6 +336,69 @@ def test_lid_seal_cross_field_rules(tmp_path):
     assert not load(lambda c: None).params.stop.solid.freeze_volatiles
 
 
+def test_sulfur_vapour_needs_calliope_and_agni_and_no_other_source_of_s2(tmp_path):
+    """S3 to S8 load with CALLIOPE and AGNI; each option that sets S2 without them is refused,
+    and the error names it. The setting is off by default, and off allows each of the options."""
+    import copy
+    import tomllib
+
+    import tomlkit
+    from helpers import PROTEUS_ROOT
+
+    from proteus.config import read_config_object
+    from proteus.config._outgas import Outgas
+
+    with open(PROTEUS_ROOT / 'input' / 'all_options.toml', 'rb') as f:
+        base = tomllib.load(f)
+    path = tmp_path / 'c.toml'
+
+    def load(on, **edits):
+        cfg = copy.deepcopy(base)
+        cfg['outgas']['sulfur_vapour'] = on
+        for key, value in edits.items():
+            *tables, name = key.split('__')
+            table = cfg
+            for t in tables:
+                table = table.setdefault(t, {})
+            table[name] = value
+        path.write_text(tomlkit.dumps(cfg))
+        return read_config_object(path)
+
+    assert Outgas().sulfur_vapour is False
+    assert load(True).outgas.sulfur_vapour is True
+    refused = {
+        'outgas.module': {'outgas__module': 'atmodeller'},
+        'atmos_clim.module': {'atmos_clim__module': 'janus', 'atmos_clim__p_obs': 0.02},
+        'chemistry = "eq"': {'atmos_clim__agni__chemistry': 'eq'},
+        'latent_heat = true': {
+            'atmos_clim__agni__latent_heat': True,
+            'atmos_clim__agni__rainout': True,
+        },
+        'mlt_criterion = "l"': {'atmos_clim__agni__mlt_criterion': 'l'},
+        'vapourise = true': {'outgas__vapourise': True},
+        'lid_seal.enabled = true': {
+            'outgas__lid_seal__enabled': True,
+            'escape__zephyrus__scheme': 'el',
+        },
+        'volatile_mode = "gas_prs"': {
+            'planet__volatile_mode': 'gas_prs',
+            'planet__fO2_source': 'user_constant',
+        },
+        'fix_surf = true': {
+            'atmos_chem__module': 'vulcan',
+            'atmos_chem__vulcan__fix_surf': True,
+        },
+        'couple_agni = true': {
+            'atmos_chem__module': 'vulcan',
+            'atmos_chem__vulcan__couple_agni': True,
+        },
+    }
+    for name, edits in refused.items():
+        with pytest.raises(ValueError, match='outgas.sulfur_vapour = true.*' + name):
+            load(True, **edits)
+        assert load(False, **edits).outgas.sulfur_vapour is False, name
+
+
 _ATM_GASES = ('H2O', 'CO2', 'H2', 'CH4', 'CO', 'N2', 'NH3', 'S2', 'SO2', 'H2S', 'O2')
 
 

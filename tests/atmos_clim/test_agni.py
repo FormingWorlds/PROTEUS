@@ -707,6 +707,7 @@ def _build_greygas_config():
             ),
         ),
         orbit=SimpleNamespace(s0_factor=1.0, zenith_angle=48.0),
+        outgas=SimpleNamespace(sulfur_vapour=False, T_floor=700.0),
         params=SimpleNamespace(out=SimpleNamespace(logging='INFO')),
     )
 
@@ -3914,7 +3915,7 @@ class _ProfileAGNI:
         atmos.tmpl = [max(float(value), t) for t in atmos.tmpl]
 
 
-def _build_profile_config(ini_profile='isothermal'):
+def _build_profile_config(ini_profile='isothermal', sulfur_vapour=False):
     """Config carrying the fields read while the profile is updated."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -3922,6 +3923,7 @@ def _build_profile_config(ini_profile='isothermal'):
             surface_d=0.01,  # m
             surface_k=2.0,  # W m-1 K-1
         ),
+        outgas=SimpleNamespace(sulfur_vapour=sulfur_vapour, T_floor=700.0),
     )
 
 
@@ -5159,3 +5161,38 @@ def test_displaced_pressure_boundary(monkeypatch, edge, stored):
     solver.atmosphere.generate_pgrid_b = displace
     with pytest.raises(RuntimeError, match='pressure grid'):
         agni_mod._apply_surface_pressure(column, 1e-4)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_agni_and_calliope_must_split_sulfur_vapour_alike(monkeypatch):
+    """The run stops when AGNI gives other moles for the surface gas than CALLIOPE.
+
+    AGNI gets the temperature in K, the pressure in Pa and the share of S2. A split that is off by
+    2e-6 stops the run and names both values; one within 1e-6 passes, as does a bare planet.
+    """
+    pytest.importorskip('calliope.sulfur')
+    from proteus.outgas.sulfur_vapour import split
+
+    calls = []
+    n = split(0.4, 20.0, 900.0)[0]
+    offset = [0.0]
+
+    def sulfur_split(temp, p, x):
+        calls.append((temp, p, x))
+        return (n * (1.0 + offset[0]), 0.5, 1.0, 1.0)
+
+    fake = SimpleNamespace(
+        AGNI=SimpleNamespace(sulfur=SimpleNamespace(sulfur_split=sulfur_split))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake)
+    config = _build_profile_config(sulfur_vapour=True)
+    row = {'P_surf': 20.0, 'S2_vmr': 0.4, 'T_magma': 900.0}
+    for offset[0] in (0.0, 5e-7, -5e-7):
+        agni_mod._check_sulfur_split(config, row)
+    assert calls[0] == pytest.approx((900.0, 2.0e6, 0.4), rel=1e-15)
+    for offset[0] in (2e-6, -2e-6, float('nan')):
+        with pytest.raises(RuntimeError, match=f'n = .* and {n:.8g}'):
+            agni_mod._check_sulfur_split(config, row)
+    agni_mod._check_sulfur_split(config, row | {'P_surf': 0.0})
+    assert len(calls) == 6

@@ -297,3 +297,37 @@ def test_dummy_chem_keeps_other_snapshots_in_offchem(tmp_path):
 
     names = sorted(f.name for f in (tmp_path / 'offchem').iterdir())
     assert names == ['dummy_0p500.csv', 'dummy_2000p000.csv']
+
+
+@pytest.mark.physics_invariant
+def test_the_cold_trap_limits_the_true_pressure_of_water_in_sulfur_vapour():
+    """With S3 to S8, less water fits into the gas: its true pressure counts all molecules.
+
+    The gas has 0.4 mol of S2 atoms per mole, in S8 at this temperature, so 0.7 true moles. The
+    mixing ratio of water to nitrogen in the cold trap falls by this factor.
+    """
+    pytest.importorskip('calliope.sulfur')
+    from proteus.outgas.sulfur_vapour import split
+
+    row = _make_hf_row(
+        T_magma=400.0,
+        P_surf=10.0,
+        H2O_vmr=0.5,
+        CO2_vmr=0.0,
+        N2_vmr=0.1,
+        H2_vmr=0.0,
+        CH4_vmr=0.0,
+    ) | {'S2_vmr': 0.4}
+    config = _make_config()
+    config.outgas.T_floor = 400.0
+    config.outgas.sulfur_vapour = False
+    off = _build_profiles(row, config)
+    config.outgas.sulfur_vapour = True
+    on = _build_profiles(row, config)
+    n = split(0.4, 10.0, 400.0)[0]
+    assert n == pytest.approx(0.7, abs=0.01)
+    level = int(np.argmin(off['H2O'] / off['S2']))
+    assert 0 < level < 49
+    ratio = (on['H2O'] / on['S2'])[level] / (off['H2O'] / off['S2'])[level]
+    assert ratio == pytest.approx(n, rel=1e-9)
+    np.testing.assert_allclose(sum(on[s] for s in _ALL_SPECIES), 1.0, rtol=1e-12)

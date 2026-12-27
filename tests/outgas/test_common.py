@@ -41,9 +41,9 @@ def test_expected_keys_contains_gas_bar_and_vmr():
     for gas in gas_list:
         assert f'{gas}_bar' in keys, f'Missing {gas}_bar key'
         assert f'{gas}_vmr' in keys, f'Missing {gas}_vmr key'
-    # Discrimination: every gas_list species contributes exactly one _bar and
-    # one _vmr key, so the counts match the species list one for one.
-    bar_keys = [k for k in keys if k.endswith('_bar')]
+    # Each species has one _bar and one _vmr key; S3 to S8 have 1 pressure together.
+    bar_keys = [k for k in keys if k.endswith('_bar') and k != 'S3_S8_bar']
+    assert keys.count('S3_S8_bar') == 1
     vmr_keys = [k for k in keys if k.endswith('_vmr')]
     assert len(bar_keys) == len(gas_list)
     assert len(vmr_keys) == len(gas_list)

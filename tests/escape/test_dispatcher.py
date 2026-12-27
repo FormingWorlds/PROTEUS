@@ -39,11 +39,12 @@ R_EARTH = 6.371e6  # m
 AU = 1.495978707e11  # m
 
 
-def _config(**zephyrus):
+def _config(sulfur_vapour=False, **zephyrus):
     """Config stub carrying the escape block, the star mass and the profile top."""
     return SimpleNamespace(
         escape=Escape(module='zephyrus', zephyrus=Zephyrus(**zephyrus)),
         star=SimpleNamespace(mass=1.0),
+        outgas=SimpleNamespace(sulfur_vapour=sulfur_vapour),
         atmos_clim=SimpleNamespace(module='agni', p_top=1e-10),
     )
 
@@ -899,3 +900,59 @@ def test_every_gas_proteus_tracks_has_a_mass_in_zephyrus():
     for g in gas_list:
         expected = isotopic.get(g, eval_gas_mmw(g) * 1e3)
         assert species_mass_amu(g) == pytest.approx(expected, rel=2e-3), g
+
+
+@pytest.mark.physics_invariant
+def test_sulfur_vapour_makes_the_particles_heavier():
+    """The mean particle mass is that of the true gas, live and in the isothermal stand-in.
+
+    A gas of S2 and N2 at 800 K and 100 bar holds most of its sulfur in S6 to S8. The stand-in
+    follows the hydrostatic law of its true particle mass at T_eqm: ln(p) falls as 1/r with the
+    slope G M m / (k T). The mass of the stored gas alone would give a slope lower by 1 / n.
+    """
+    from zephyrus.constants import G, kb
+
+    pytest.importorskip('calliope.sulfur')
+    from proteus.outgas.sulfur_vapour import split
+
+    row = dict(_row(), H2_vmr=0.0, He_vmr=0.0, S2_vmr=0.4, N2_vmr=0.6, T_magma=800.0)
+    on, off = _config(sulfur_vapour=True), _config()
+    for c in (on, off):
+        c.outgas.T_floor = 700.0
+    n = split(0.4, 100.0, 800.0)[0]
+    assert n < 0.75
+    true, source = escape_profile(on, row, None)
+    model, _ = escape_profile(off, row, None)
+    assert source == PROFILE_ISOTHERMAL
+    np.testing.assert_allclose(true.mmw, model.mmw[0] / n, rtol=1e-9)
+    np.testing.assert_allclose(true.T, row['T_eqm'], rtol=1e-12)
+    slope = np.diff(np.log(true.p)) / np.diff(1.0 / true.r)
+    # the molar masses of ZEPHYRUS and PROTEUS differ by 1.3e-4
+    expected = G * row['M_planet'] * true.mmw[0] / (kb * row['T_eqm'])
+    np.testing.assert_allclose(slope, expected, rtol=3e-4)
+
+    column = {'p': true.p, 'r': true.r, 'T': true.T, 'vmr': true.vmr}
+    levels = np.linspace(0.6, 1.0, len(true.p))
+    solved = SimpleNamespace(escape_profile=column | {'n': levels}, escape_profile_current=True)
+    profile, _ = escape_profile(on, row, solved)
+    np.testing.assert_allclose(profile.mmw, model.mmw[0] / levels, rtol=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_an_unbound_sulfur_gas_reaches_twice_the_surface_radius():
+    """The short stand-in column of an unbound gas uses the true particle mass too.
+
+    A Mars-mass planet at 40000 K has no bound level in S2 and N2. The column still ends at
+    2 surface radii at T_eqm, and 1/r follows the closed form at the true mass.
+    """
+    pytest.importorskip('calliope.sulfur')
+    row = dict(_mars_row(H2=0.0, He=0.0), S2_vmr=0.4, N2_vmr=0.6)
+    row |= {'T_eqm': 4.0e4, 'P_surf': 1.0, 'T_magma': 800.0}
+    config = _config(sulfur_vapour=True)
+    config.outgas.T_floor = 700.0
+    profile, _ = escape_profile(config, row, None)
+    np.testing.assert_allclose(
+        1.0 / profile.r, _isothermal_inverse_radius(row, profile.mmw[0], profile.p), rtol=1e-9
+    )
+    assert profile.r[-1] == pytest.approx(2.0 * row['R_int'], rel=1e-9)
+    np.testing.assert_allclose(profile.T, 4.0e4, rtol=1e-12)

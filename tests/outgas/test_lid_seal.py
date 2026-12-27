@@ -68,7 +68,9 @@ def _config(solubility=False, **seal):
 
     ``solubility = False`` gives every species a dissolved equilibrium of 0.
     """
-    outgas = SimpleNamespace(lid_seal=LidSeal(enabled=True, **seal), T_floor=700.0)
+    outgas = SimpleNamespace(
+        lid_seal=LidSeal(enabled=True, **seal), T_floor=700.0, sulfur_vapour=False
+    )
     outgas.calliope = Calliope(solubility=solubility)
     for s in SEALED_SPECIES:
         setattr(outgas, f'D_const_{s}', 0.0)
