@@ -317,6 +317,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         phase_smoothing_width=_JAX_PHASE_SMOOTHING_WIDTH,
         separation_viscosity=inputs.separation_viscosity,
         separation_buoyancy=inputs.separation_buoyancy,
+        separation_heat=config.interior_energetics.aragog.separation_heat,
         **solid_rheology_kwargs(config),
     )
 

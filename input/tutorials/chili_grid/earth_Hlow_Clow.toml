@@ -107,6 +107,7 @@ config_version = "3.4"
         solver_method    = "cvode"
         backend          = "jax"
         separation_buoyancy = "solid"
+        separation_heat = "interval"
 
 [outgas]
     module       = "calliope"

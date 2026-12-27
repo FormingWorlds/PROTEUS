@@ -647,18 +647,30 @@ class Aragog:
     takes the same buoyancy.
     Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5;
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
+    separation_heat: str = field(
+        default='phase',
+        validator=in_(('phase', 'interval')),
+    )
+    """Heat [J/kg] that 1 kg of melt carries as it moves against crystals. 'phase' takes the heat
+    of the phase change at the melt fraction x of the face,
+    T(x) (S_l - S_s) - (T_l - T_s) [x c_l + (1 - x) c_s] with T(x) between the solidus and the
+    liquidus temperature. 'interval' takes the heat that melts the whole interval,
+    (S_l - S_s) (T_s + T_l) / 2, which also counts the warming of crystals and melt from the
+    solidus to the liquidus. SPIDER does this, so 'interval' is for a comparison with SPIDER or
+    to repeat a run made with it. The heat of eddy mixing (trans_mixing) takes the whole
+    interval whatever this setting."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
-    """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
-    lid_mush_base, interior_energetics.mixing_length or the core temperature law
-    (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
+    """Let a resume change separation_viscosity, separation_buoyancy, separation_heat,
+    rheology.enabled, lid_mush_base, interior_energetics.mixing_length or the core temperature
+    law (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
     values in the run's init_coupler.toml, with one warning per switched law in the log. False
     stops such a resume, because the changed law would act from the resume row on. A
     resume compares the core temperature law with interior_struct.module = 'zalmoxis', for
     every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
     laws for Aragog. A separation law or a mixing length the record does not hold must be set
     in the config file either way; a record that names the Aragog module and lacks
-    separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base
-    counts as off. A record that names any interior module or holds an Aragog table, and lacks
+    separation_viscosity counts as 'melt', one that lacks separation_heat as 'interval', and one
+    that lacks the rheology or lid_mush_base counts as off. A record that names any interior module or holds an Aragog table, and lacks
     the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length
     and the core temperature law, a record that names no module the mixing length and the laws
     of its Aragog table; from a record of another interior module a resume reads only the core
