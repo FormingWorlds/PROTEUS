@@ -626,3 +626,19 @@ def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
         assert out[f'F_{name}'] * area == pytest.approx(power, rel=1e-12)
         assert out[f'Q_{name}_W'] == pytest.approx(power, rel=1e-12)
     np.testing.assert_allclose(runner._last_heating, [3e-12, 2e-12, 2e-12, 4e-12], atol=0)
+
+
+def test_the_diffrax_solver_refuses_a_flux_that_follows_the_surface():
+    """This solver builds its own boundary and holds F_atm over the step, so the law stops it
+    before it builds anything; the held flux passes to the mesh."""
+    config = _make_config()
+    config.interior_energetics.surface_flux_law = 'follow'
+    interior_o = SimpleNamespace(
+        aragog_solver=MagicMock(), _jax_eos=1, _jax_params=2, _jax_bc=3
+    )
+    with patch.object(AragogJAXRunner, '_build_mesh_arrays', return_value='mesh') as mesh:
+        with pytest.raises(ValueError, match="surface_flux_law = 'follow'"):
+            AragogJAXRunner(config, {}, {}, None, interior_o)
+        mesh.assert_not_called()
+        config.interior_energetics.surface_flux_law = 'held'
+        assert AragogJAXRunner(config, {}, {}, None, interior_o)._mesh_jax == 'mesh'

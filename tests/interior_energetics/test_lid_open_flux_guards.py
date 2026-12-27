@@ -205,9 +205,9 @@ def test_a_wrong_accepted_state_ends_the_run(kind):
     assert 21 in [c.args[1] for c in status.call_args_list]
 
 
-def _range_solver(fail_attempts, n_total):
-    """A scripted solver whose solve() raises AcceptedStateRangeError on the given attempts."""
-    from aragog.solver.entropy_solver import AcceptedStateRangeError
+def _range_solver(fail_attempts, n_total, error='AcceptedStateRangeError'):
+    """A scripted solver whose solve() raises the Aragog ``error`` on the given attempts."""
+    from aragog.solver import entropy_solver
 
     from tests.interior_energetics.test_aragog import _retry_out, _retry_solver
 
@@ -217,18 +217,19 @@ def _range_solver(fail_attempts, n_total):
     def solve():
         record()
         if len(calls) in fail_attempts:
-            raise AcceptedStateRangeError(f'cell 48 out of the tables at attempt {len(calls)}')
+            raise getattr(entropy_solver, error)(f'cell 48 at attempt {len(calls)}')
 
     solver.solve.side_effect = solve
     return solver, calls
 
 
-def test_a_state_out_of_the_tables_retries_with_half_the_step(monkeypatch):
-    """An attempt whose accepted state leaves the EOS tables is a failed attempt: the ladder
-    halves the step, and a later attempt inside the tables is the result."""
+@pytest.mark.parametrize('error', ['AcceptedStateRangeError', 'SurfaceChangeError'])
+def test_a_refused_accepted_state_retries_with_half_the_step(monkeypatch, error):
+    """An attempt whose accepted state leaves the EOS tables, or whose surface passed its limit of
+    change, is a failed attempt: the ladder halves the step, and a later attempt is the result."""
     from tests.interior_energetics.test_aragog import _retry_runner
 
-    solver, calls = _range_solver({1, 2}, 4)
+    solver, calls = _range_solver({1, 2}, 4, error)
     solver._S0, solver._last_compression_J = np.array([1.0, 2.0]), 3.5
     starts = []
     fail = solver.solve.side_effect
@@ -303,6 +304,46 @@ def test_a_state_out_of_the_tables_on_every_attempt_stops_the_run(monkeypatch):
         runner._solve_with_retry(hf_row, interior_o)
     assert [round(c['dt'], 6) for c in calls] == [100.0, 50.0, 25.0, 12.5, 6.25, 3.125]
     solver.get_state.assert_not_called()
+
+
+def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(monkeypatch):
+    """After 6 attempts the row keeps the mantle of the row before with interior_converged = -1
+    and no heat, and the clock goes on by the next step. The third such row ends the run."""
+    from aragog.solver.entropy_solver import SurfaceChangeError
+
+    from proteus.interior_energetics.wrapper import run_interior
+    from tests.interior_energetics.test_aragog import _retry_runner
+    from tests.interior_energetics.test_wrapper import (
+        _make_run_interior_config,
+        _make_run_interior_state,
+        _mock_interior_o,
+    )
+
+    solver, calls = _range_solver(set(range(1, 40)), 40, 'SurfaceChangeError')
+    runner, interior_o, hf_row = _retry_runner(solver, monkeypatch)
+    ladder = MagicMock()
+    ladder.run_solver.side_effect = lambda *_, **__: runner._solve_with_retry(
+        hf_row, interior_o
+    )
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    hf_all, start = _make_run_interior_state()
+    state = _mock_interior_o()
+    state.ic, state.aragog_fail_count = 2, 0
+    row = {**start, 'step_dE_F_int_J': 5.0e27}
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=ladder),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=10.0),
+    ):
+        for failed in (1, 2):
+            run_interior({}, config, hf_all, row, state, MagicMock())
+            assert len(calls) == 6 * failed
+            assert (row['interior_converged'], row['step_dE_F_int_J'], state.dt) == (-1, 0, 10)
+            assert {k: row[k] for k in ('T_magma', 'Phi_global')} == {
+                k: start[k] for k in ('T_magma', 'Phi_global')
+            }
+        with pytest.raises(SurfaceChangeError, match='attempt 18'):
+            run_interior({}, config, hf_all, row, state, MagicMock())
 
 
 def test_a_state_out_of_the_tables_after_a_stiff_failure_stops_on_the_widened_ladder(

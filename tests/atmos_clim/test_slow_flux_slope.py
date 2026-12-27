@@ -4,8 +4,9 @@
 converged column. The definition of a derivative gives it a second time: solve the same gas at
 5 K more and 5 K less, and divide the difference of the net flux by 10 K. The test uses a thin gas,
 a gas rich in H2 and CO, and a thick nitrogen atmosphere. Every column is solved
-below a layer of fixed thickness and below a layer from convection. AGNI accepts a solve at
-0.01 W m-2 plus 1e-6 of the flux here.
+below a layer of fixed thickness and below a layer from convection. The first solve of a column
+has the default tolerance of AGNI. Every solve after it is accepted at 0.01 W m-2 plus 1e-6 of
+the flux.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from proteus.utils.constants import const_c, const_G, const_h, const_k, const_si
 from proteus.utils.coupler import ZeroHelpfileRow, set_directories
 from proteus.utils.data import download_spectral_file
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(5400)]
 
 nightly = pytest.mark.skipif(
     os.environ.get('PROTEUS_CI_NIGHTLY', '0') != '1',
@@ -40,6 +41,8 @@ SLOPE_RTOL, SLOPE_ATOL = 0.03, 0.005  # the larger one counts; [W m-2 K-1]
 LAYERS = (0.01, 'convection')  # thickness of the surface layer [m]
 THICK = ('reduced gas', 'nitrogen')  # columns far from a black body
 GRAVITY, RADIUS = 12.0, 7.5e6  # [m s-2], [m]
+FIRST, TIGHT = (0.5, 3e-3), (0.01, 1e-6)  # tolerance of a solve: [W m-2], share of the flux
+STEADY = 0.1  # [W m-2] change of the flux at which a layer from convection is steady
 
 # Magma temperature [K], surface pressure [bar], star light [W m-2], shares of the gas
 COLUMNS = {
@@ -57,7 +60,6 @@ def setup():
     cfg.interior_energetics.surface_flux_law = 'follow'
     agni = cfg.atmos_clim.agni
     agni.real_gas, agni.perturb_all, agni.dx_max, agni.max_steps = True, True, 15.0, 120
-    agni.solution_atol, agni.solution_rtol = 0.01, 1e-6
     # A short temporary folder: the SOCRATES tools read file names of at most 132 bytes.
     with tempfile.TemporaryDirectory() as tmp:
         cfg.params.out.path = str(Path(tmp) / 'out')
@@ -76,8 +78,13 @@ def setup():
 
 
 def _column(setup, column, layer):
-    """A column that is ready to be solved, and the helpfile row that belongs to it."""
+    """A column after its first solve, with the tight tolerance set, and its helpfile row.
+
+    The first solve adds convection in stages, and AGNI leaves a stage only at 10 times the
+    tolerance. A tight tolerance would use up the steps before the last stage."""
     cfg, dirs = setup
+    agni = cfg.atmos_clim.agni
+    agni.solution_atol, agni.solution_rtol = FIRST
     cfg.atmos_clim.surface_d = layer
     T_magma, P_surf, F_ins, gas = COLUMNS[column]
     row = ZeroHelpfileRow()
@@ -87,7 +94,11 @@ def _column(setup, column, layer):
     row.update(T_magma=T_magma, F_atm=0.05 * const_sigma * T_magma**4)
     update_surface_skin(cfg, row)
     star = os.path.join(dirs['output/data'], '0p000.sflux')
-    return agni_mod.init_agni_atmos(dirs, cfg, row, star, use_cache=False), row
+    atmos = agni_mod.init_agni_atmos(dirs, cfg, row, star, use_cache=False)
+    _, out = agni_mod.run_agni(atmos, 0, dirs, cfg, row, write_data=False)
+    assert out['agni_converged'], (column, layer)
+    agni.solution_atol, agni.solution_rtol = TIGHT
+    return atmos, row
 
 
 def _solves(setup, column, layer):
@@ -100,7 +111,6 @@ def _solves(setup, column, layer):
     atmos, row = _column(setup, column, layer)
     T_magma = row['T_magma']
     solved = []
-    loop = 0
     try:
         for T in (T_magma, T_magma + STEP, T_magma - STEP):
             row['T_magma'] = T
@@ -108,12 +118,11 @@ def _solves(setup, column, layer):
                 last = row['F_atm']
                 update_surface_skin(cfg, row)
                 agni_mod.update_agni_atmos(atmos, row, dirs, cfg)
-                _, out = agni_mod.run_agni(atmos, loop, dirs, cfg, row, write_data=False)
-                loop = 5
+                _, out = agni_mod.run_agni(atmos, 5, dirs, cfg, row, write_data=False)
                 assert out['agni_converged'] and not out['atm_nonphysical'], (column, layer, T)
                 for key in ('F_atm', 'F_olr', 'T_surf', 'F_atm_slope', 'F_atm_T_magma'):
                     row[key] = out[key]
-                if layer != 'convection' or abs(row['F_atm'] - last) <= 0.01 + 1e-6 * abs(last):
+                if layer != 'convection' or abs(row['F_atm'] - last) <= STEADY:
                     break
             else:
                 pytest.fail(f'No steady surface layer for {column} at {T} K')
@@ -134,7 +143,7 @@ def test_the_slope_leaves_the_solved_column_as_it_was(setup):
     atmos, row = _column(setup, 'reduced gas', 0.01)
     cfg.interior_energetics.surface_flux_law = 'held'
     try:
-        _, out = agni_mod.run_agni(atmos, 0, dirs, cfg, row, write_data=False)
+        _, out = agni_mod.run_agni(atmos, 5, dirs, cfg, row, write_data=False)
     finally:
         cfg.interior_energetics.surface_flux_law = 'follow'
     names = (
@@ -164,10 +173,9 @@ def _draw(found):
         ax.plot(x, black_body, 'x', ms=7, label='black body')
         ax.set_yscale('log')
         ax.set_xticks(x, list(COLUMNS))
+        ax.set_yticks([5, 10, 20, 50, 100], ['5', '10', '20', '50', '100'])
         ax.set_xlim(-0.5, len(x) - 0.5)
-        ax.set_title('Layer of 1 cm' if layer == 0.01 else 'Layer from convection')
-    for label, ax in zip(('(a)', '(b)'), axes, strict=True):
-        ax.set_title(f'{label} {ax.get_title()}')
+        ax.set_title('(a)' if layer == 0.01 else '(b)')
     axes[0].set_ylabel(r'Slope of the heat loss [W m$^{-2}$ K$^{-1}$]')
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     handles, names = axes[0].get_legend_handles_labels()

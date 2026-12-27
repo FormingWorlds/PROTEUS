@@ -2,7 +2,7 @@
 
 PROTEUS advances a planet in time steps. In each step the atmosphere model AGNI computes the heat loss of the planet once. The interior model Aragog then cools the mantle. But the mantle cools during the step, so its heat loss should change too. Which heat loss does the mantle get inside a step? In long steps a wrong answer makes the temperatures swing from one step to the next.
 
-**Short answer.** By default the mantle keeps the heat loss of the last atmosphere solve over the whole step. In a long step the mantle can then cool past its balance, warm past it in the next step, and swing. With `interior_energetics.surface_flux_law = "follow"` the heat loss follows the magma temperature inside the step, along a slope from the AGNI column. The swing is then gone, and the atmosphere is still solved only once per step.
+**Short answer.** By default the mantle keeps the heat loss of the last atmosphere solve over the whole step. In a long step the mantle can then cool past its balance, warm past it in the next step, and swing. With `interior_energetics.surface_flux_law = "follow"` the heat loss follows the magma temperature inside the step, along a slope from the AGNI column. The swing is then gone, and the atmosphere is still solved only once per step. The [tutorial](../Tutorials/surface_heat_loss_steps.md) shows both on the same planet.
 
 This page uses 5 terms:
 
@@ -89,7 +89,7 @@ In a coupled run, 200 W m$^{-2}$ of extra light stopped the mixing in a molten l
 
 ## Which parts of the time step change?
 
-- **The end of a step.** The flux of a real atmosphere is a curve in temperature, so the straight line $F(t)$ holds only for a limited change. Aragog ends the step when the magma temperature has changed by 100 K. For a black body at 2000 K the line then misses 0.5 % of the heat.
+- **The end of a step.** The flux of a real atmosphere is a curve in temperature, so the straight line $F(t)$ holds only for a limited change. Aragog ends the step when the magma temperature has changed by 100 K. For a black body at 2000 K the line then misses 0.5 % of the heat. If the solver passes this limit without a stop, PROTEUS solves the step again with half its length, up to 6 times in all. After that the row keeps the mantle of the row before, `interior_converged` is -1, and the time goes on. The third such row in a line ends the run.
 - **The next step.** The [adaptive method](coupling_loop.md#time-stepping) lengthens the step only when `F_atm` and the melt fraction change little. Near the balance `F_atm` is close to 0, and a harmless change of 0.1 K then looks large. With `"follow"`, a change of `F_atm` below $s$ times 1 K also counts as small.
 - **The stop at energy balance** compares `F_int`, and not `F_atm`, with the heat sources. It also asks for an `F_atm` within $s$ times 1 K of the sources: `F_int` belongs to the step before the row, and after a giant impact the mantle is a different one.
 - **The estimate of the time to the balance** reads `F_int` too.
