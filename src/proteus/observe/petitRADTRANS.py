@@ -12,7 +12,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 from proteus.observe.common import latest_sflux_path, stellar_spectrum
-from proteus.outgas.sulfur_vapour import split, vapour_on
+from proteus.outgas.sulfur_vapour import split, sulfur_vapour_on
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
     prt_cia_species,
@@ -107,7 +107,7 @@ def _sulfur_split(
     Both are 1 without ``outgas.sulfur_vapour``, for a gas without S2, and for the chemistry
     output, whose mixing ratios are those of the molecules. ``prs`` is in Pa, ``tmp`` in K.
     """
-    if not vapour_on(config) or source == 'offchem' or 'S2' not in gases:
+    if not sulfur_vapour_on(config) or source == 'offchem' or 'S2' not in gases:
         return 1.0, 1.0
     x = np.asarray(vmrs[gases.index('S2')], dtype=float) / np.sum(vmrs, axis=0)
     p_bar = np.asarray(prs, dtype=float) / 1e5

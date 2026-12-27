@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.outgas.sulfur_vapour import vapour_on
+from proteus.outgas.sulfur_vapour import sulfur_vapour_on
 
 if TYPE_CHECKING:
     from proteus.atmos_clim.common import Atmos_t
@@ -145,7 +145,7 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
         return
     try:
         if module == 'agni':
-            column = _agni_column(atmos_o._atm, vapour_on(config))
+            column = _agni_column(atmos_o._atm, sulfur_vapour_on(config))
         else:
             column = _janus_column(atmos_o._atm_janus_last, hf_row['R_int'])
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
@@ -225,7 +225,9 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
         )
         return
     try:
-        column = _snapshot_column(nc_path, module, float(row['R_int']), vapour_on(config))
+        column = _snapshot_column(
+            nc_path, module, float(row['R_int']), sulfur_vapour_on(config)
+        )
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         log.warning('Resume: escape column not restored from %s: %s', nc_path, exc)
         return

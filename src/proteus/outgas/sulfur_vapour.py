@@ -26,7 +26,7 @@ from proteus.utils.constants import gas_list
 RTOL = 1e-6  # largest relative miss of the checks of one row
 
 
-def vapour_on(config) -> bool:
+def sulfur_vapour_on(config) -> bool:
     """Whether the run forms S3 to S8 (``outgas.sulfur_vapour``)."""
     return config.outgas.sulfur_vapour is True
 
@@ -87,7 +87,7 @@ def split(x: float, p: float, temp: float) -> tuple[float, float]:
 
 def true_per_model(config, hf_row: dict) -> float:
     """``n`` of the gas at the magma surface, 1 without ``outgas.sulfur_vapour``."""
-    if not vapour_on(config):
+    if not sulfur_vapour_on(config):
         return 1.0
     temp = outgas_temperature(config, hf_row)
     return split(float(hf_row['S2_vmr']), float(hf_row['P_surf']), temp)[0]

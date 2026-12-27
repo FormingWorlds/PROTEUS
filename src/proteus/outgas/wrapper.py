@@ -20,7 +20,7 @@ from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
 from proteus.outgas.lid_seal import clear_seal, seal_enabled, sealed_mass
-from proteus.outgas.sulfur_vapour import outgas_temperature, set_surface_gas, vapour_on
+from proteus.outgas.sulfur_vapour import outgas_temperature, set_surface_gas, sulfur_vapour_on
 from proteus.outgas.trapping import (
     escapable_inventory,
     locked_condensed_mass,
@@ -651,7 +651,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             # don't spam log with species of negligible abundance
             log.debug(_s)
 
-    if vapour_on(config):
+    if sulfur_vapour_on(config):
         log.info('    S3 to S8   = %-9.2f bar' % hf_row['S3_S8_bar'])
 
     # print total pressure and mmw
@@ -675,7 +675,7 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
         Length of the current step [yr].
     """
     _debit_frozen_atmosphere(config, hf_row, dt)
-    if vapour_on(config):
+    if sulfur_vapour_on(config):
         set_surface_gas(hf_row, outgas_temperature(config, hf_row))
 
 
@@ -770,7 +770,7 @@ def _debit_frozen_atmosphere(config: Config, hf_row: dict, dt: float):
     # Uniform scaling keeps the composition, so `*_vmr` and `atm_kg_per_mol` stay. The noble gases
     # shrink with the others, or a later debit leaves their atmosphere larger than their total.
     # The seal refuses freeze_volatiles, so it needs a held step; sulfur vapour needs the moles.
-    held = seal_enabled(config) or vapour_on(config)
+    held = seal_enabled(config) or sulfur_vapour_on(config)
     for s in gas_list:
         kg, mol = hf_row.get(f'{s}_kg_atm', 0.0), hf_row.get(f'{s}_mol_atm', 0.0)
         hf_row[f'{s}_kg_atm'] = kg * retained

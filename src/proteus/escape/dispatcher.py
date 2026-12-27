@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.outgas.sulfur_vapour import true_per_model, vapour_on
+from proteus.outgas.sulfur_vapour import sulfur_vapour_on, true_per_model
 from proteus.utils.constants import M_sun, element_list, element_mmw, gas_list, secs_per_year
 
 if TYPE_CHECKING:
@@ -248,7 +248,7 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
         column = _unbound_column(*args)
     else:
         column = {'p': prof.p, 'r': prof.r, 'T': prof.T, 'vmr': prof.vmr}
-    if vapour_on(config):
+    if sulfur_vapour_on(config):
         size = len(column['p'])
         column |= {'T': np.full(size, T_eqm), 'n': np.full(size, n)}
     return column

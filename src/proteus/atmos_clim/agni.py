@@ -33,8 +33,8 @@ from proteus.data import (
 from proteus.outgas.sulfur_vapour import (
     RTOL,
     outgas_temperature,
+    sulfur_vapour_on,
     true_per_model,
-    vapour_on,
 )
 from proteus.utils.constants import gas_list, noble_gases
 from proteus.utils.helper import (
@@ -854,7 +854,7 @@ def init_agni_atmos(
         fastchem_xtol_elem=config.atmos_clim.agni.fastchem_xtol_elem,
         # thermodynamics
         real_gas=config.atmos_clim.agni.real_gas,
-        sulfur_vapour=vapour_on(config),
+        sulfur_vapour=sulfur_vapour_on(config),
         thermo_functions=config.atmos_clim.agni.thermo_functions,
         check_integrity=False,  # don't check thermo files every time
         # convection
@@ -1298,7 +1298,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     for g in vol_dict.keys():
         atmos.gas_vmr[g][:] = vol_dict[g]
         atmos.gas_ovmr[g][:] = vol_dict[g]
-    if vapour_on(config):
+    if sulfur_vapour_on(config):
         _check_sulfur_split(config, hf_row)
 
     # ---------------------

@@ -20,7 +20,7 @@ from calliope.solve import (
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
 from proteus.outgas.fo2_start import call_fO2_source
-from proteus.outgas.sulfur_vapour import store_solve, vapour_on
+from proteus.outgas.sulfur_vapour import store_solve, sulfur_vapour_on
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -102,7 +102,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
             UpdateStatusfile(dirs, 20)
             raise ValueError(f'Missing required volatile {s}')
 
-    if vapour_on(config):
+    if sulfur_vapour_on(config):
         solvevol_inp['sulfur_vapour'] = True
 
     # Noble gases default to excluded with no pressure and no budget. The
@@ -526,7 +526,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
-    if vapour_on(config):
+    if sulfur_vapour_on(config):
         store_solve(hf_row, solvevol_result, opts['T_magma'])
 
     # Invariant for the 'from_O_budget' source: the user-supplied O budget

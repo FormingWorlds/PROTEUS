@@ -248,4 +248,4 @@ def test_the_moles_of_the_surface_gas_follow_the_setting_and_the_temperature_flo
     n = sv.true_per_model(_config(T_floor=floor), row)
     assert n == sv.split(row['S2_vmr'], row['P_surf'], floor)[0]
     assert n < sv.true_per_model(_config(T_floor=1200.0), row) < 1.0
-    assert not sv.vapour_on(_config(on=False)) and sv.vapour_on(_config())
+    assert not sv.sulfur_vapour_on(_config(on=False)) and sv.sulfur_vapour_on(_config())
