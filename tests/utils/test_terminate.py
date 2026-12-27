@@ -185,6 +185,34 @@ def test_a_flux_that_follows_the_surface_is_balanced_by_its_step_mean(patch_stat
 
 
 @pytest.mark.unit
+def test_a_row_without_an_interior_step_shows_no_balance(patch_statusfile):
+    """A row whose interior step failed keeps the F_int of the row before. It shows no balance
+    when the flux follows the surface; with the held flux F_atm decides, as in each row."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_int=20.0, F_atm=20.0, F_tidal=15.0, F_radio=5.0, F_atm_slope=60.0)
+    h.hf_row.update(F_atm_T_magma=2000.0, interior_converged=-1.0)
+    assert terminate._check_radeqm(h) is False and patch_statusfile == []
+    h.hf_row['interior_converged'] = 1.0
+    assert terminate._check_radeqm(h) is True
+    h.hf_row.update(interior_converged=-1.0, F_atm_T_magma=0.0)
+    assert terminate._check_radeqm(h) is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('F_int, F_atm, stops', [(200.0, 70.0, True), (70.0, 200.0, False)])
+def test_the_relative_tolerance_belongs_to_the_step_mean(patch_statusfile, F_int, F_atm, stops):
+    """With rtol 0.5 a loss of 200 W/m2 balances sources of 110 W/m2, and one of 70 W/m2 does
+    not. The step mean sets this limit, not F_atm."""
+    cfg = _cfg()
+    cfg.params.stop.radeqm.rtol = 0.5
+    h = _handler(cfg)
+    h.hf_row.update(F_int=F_int, F_atm=F_atm, F_tidal=110.0, F_radio=0.0)
+    h.hf_row.update(F_atm_T_magma=2000.0, F_atm_slope=60.0)
+    assert terminate._check_radeqm(h) is stops
+    assert [code for _, code in patch_statusfile] == ([14] if stops else [])
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'F_atm, slope', [(1.0e5, 60.0), (70.0, 40.0), (-30.0, 40.0), (25.0, 0.0)]

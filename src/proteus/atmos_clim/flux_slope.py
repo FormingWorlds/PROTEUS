@@ -30,36 +30,39 @@ log = logging.getLogger('fwl.' + __name__)
 SETTLED_DT_MAGMA = 1.0
 
 # The Jacobian comes from the central differences of the AGNI solver, with its default step and
-# relaxation arguments; the last 2 calls put the column back to its solution.
+# relaxation arguments, at the composition of the solution.
 _JULIA = """
 module ProteusFluxSlope
 import AGNI, LinearAlgebra
 const S = AGNI.solver.solve_energy
 
 "Change of the surface temperature per kelvin of magma temperature, NaN without a usable matrix."
-function surface_share(atmos; oceans, chem, rainout, latent, convect, sens, cond)
+function surface_share(atmos; latent, convect, sens, cond)
     # AGNI takes these by position; with sol_type 2 the unknowns end with T_surf
     central, order, sol_type, deep = true, 2, 2, true
+    oceans, chem, rainout = false, false, false  # AGNI reads them only with compose_jac
     easy_sf, tmp_pad, fd_rel, fd_abs, compose_jac = 1.0, 5.0, 1e-4, 1e-5, false
     n = atmos.nlev_c + 1
     x = Float64[atmos.tmp[1:n-1]; atmos.tmp_surf]
     J, r = zeros(n, n), zeros(n)
     ok, code = Ref(true), Ref(first(instances(S.STATUSCODE)))
-    done = S._calc_jac_res!(atmos, copy(x), J, r, central, order, fill(true, n), sol_type,
-                            oceans, chem, rainout, latent, convect, sens, cond, deep, easy_sf,
-                            tmp_pad, ok, code, fd_rel, fd_abs, compose_jac)
-    S._fev!(atmos, copy(x), r, sol_type, oceans, chem, rainout, latent, convect, sens, cond,
-            deep, easy_sf, ok, code)
-    # the solver ends with this call too: it also stores the contribution function
-    AGNI.energy.radtrans!(atmos, true, calc_cf=true)
-    done && ok[] || return NaN
-    e = zeros(n)
-    e[end] = atmos.skin_k / atmos.skin_d
     try
+        done = S._calc_jac_res!(atmos, copy(x), J, r, central, order, fill(true, n), sol_type,
+                                oceans, chem, rainout, latent, convect, sens, cond, deep,
+                                easy_sf, tmp_pad, ok, code, fd_rel, fd_abs, compose_jac)
+        done && ok[] && all(isfinite, J) || return NaN
+        e = zeros(n)
+        e[end] = atmos.skin_k / atmos.skin_d
         return (J \\ e)[end]
     catch err
-        err isa LinearAlgebra.SingularException || rethrow()
+        # numbers without a solution; an error of the call itself has to stop the run
+        err isa Union{DomainError, InexactError, LinearAlgebra.SingularException} || rethrow()
         return NaN
+    finally
+        # back to the solution; the solver ends with radtrans! too, for the contribution function
+        S._fev!(atmos, copy(x), r, sol_type, oceans, chem, rainout, latent, convect, sens, cond,
+                deep, easy_sf, ok, code)
+        AGNI.energy.radtrans!(atmos, true, calc_cf=true)
     end
 end
 end
@@ -94,19 +97,17 @@ def _column_slope(atmos, config: Config, output: dict) -> float:
     share = float(
         _surface_share()(
             atmos,
-            oceans=agni.oceans,
-            chem=agni.chemistry == 'eq',
-            rainout=agni.rainout,
             latent=agni.latent_heat,
             convect=agni.convection,
             sens=agni.sens_heat,
             cond=agni.conduction,
         )
     )
-    if not math.isfinite(share):
-        return math.nan
     if not -0.01 <= share <= 1.01:
         log.warning('The surface takes %.4g of a change of T_magma, outside 0 to 1', share)
+    # above 1 a hotter planet radiates less; below 0 or without a number the matrix is wrong
+    if not -0.01 <= share < math.inf:
+        return math.nan
     conductance = float(atmos.skin_k / atmos.skin_d)
     slope = conductance * (1.0 - min(max(share, 0.0), 1.0))
     if _layer_thins(output, config):
@@ -129,9 +130,8 @@ def black_body_slope(row: dict, config: Config) -> float:
         return 0.0
     resistance = float(row['boundary_layer_thickness']) / float(config.atmos_clim.surface_k)
     if _layer_thins(row, config):
-        resistance *= 0.75
-    slope = 4.0 * float(row['F_olr']) / float(row['T_surf'])
-    return slope / (1.0 + slope * resistance)
+        resistance *= 0.75  # conductance 4/3 k/d, see _column_slope
+    return 1.0 / (float(row['T_surf']) / (4.0 * float(row['F_olr'])) + resistance)
 
 
 def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> float:
@@ -157,13 +157,12 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
         there. Where the column gives no slope (it did not converge, or its matrix is singular),
         the slope of the row before, else that of a black body.
     """
-    slope = math.nan
     if output['agni_converged'] and not output['atm_nonphysical']:
         if bool(atmos.transparent):
             return black_body_slope({**hf_row, **output}, config)
         slope = _column_slope(atmos, config, output)
-    if math.isfinite(slope):
-        return slope
+        if math.isfinite(slope):
+            return slope
     if follows_surface(hf_row):
         slope, source = float(hf_row['F_atm_slope']), 'the row before'
     else:

@@ -1254,7 +1254,7 @@ def GetHelpfileKeys():
         'F_atm',            # flux from top of atmosphere [W m-2]
         'F_atm_slope',      # change of F_atm per kelvin of T_magma, for surface_flux_law = 'follow'; 0 with the held flux [W m-2 K-1]
         'F_atm_T_magma',    # T_magma of the atmosphere solve that gave F_atm and F_atm_slope; 0 with the held flux [K]
-        'F_net',            # flux difference F_int-F_atm [W m-2]
+        'F_net',            # flux difference F_int-F_atm; with surface_flux_law = 'follow' also the change of the flux inside the step [W m-2]
         'F_olr',            # outgoing longwave radiation [W m-2]
         'F_sct',            # outgoing shortwave radiation [W m-2]
         'F_ins',            # incoming instellation flux [W m-2]

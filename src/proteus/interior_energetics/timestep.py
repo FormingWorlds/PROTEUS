@@ -195,7 +195,8 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
         area_s = 4.0 * math.pi * r_outer * r_outer
         dr_eff = vol_top / area_s if area_s > 0.0 else float('nan')
         t_surf = float(hf_row.get('T_surf', hf_row.get('T_magma', float('nan'))))
-        f_raw = first_heat_loss(hf_row) if 'F_atm' in hf_row else float('nan')
+        follows = config.interior_energetics.surface_flux_law == 'follow'
+        f_raw = first_heat_loss(hf_row) if follows else float(hf_row['F_atm'])
         s_min = float(getattr(eos, 'S_min', float('nan')))
 
         if (
@@ -630,8 +631,10 @@ def next_step(
             dt_atol = config.params.dt.atol
             speed_up = True
             # a flux that follows the surface may also change as much as in SETTLED_DT_MAGMA
-            dF_settled = hf_all.iloc[i2].get('F_atm_slope', 0.0) * SETTLED_DT_MAGMA
-            speed_up = speed_up and F_atm_12 < max(dt_rtol * abs(F_atm_2) + dt_atol, dF_settled)
+            dF_max = dt_rtol * abs(F_atm_2) + dt_atol
+            if config.interior_energetics.surface_flux_law == 'follow':
+                dF_max = max(dF_max, hf_all['F_atm_slope'].iloc[i2] * SETTLED_DT_MAGMA)
+            speed_up = speed_up and F_atm_12 < dF_max
             speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
 
             sfinc_effective = dt_sfinc

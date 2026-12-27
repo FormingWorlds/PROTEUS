@@ -78,6 +78,10 @@ def _check_radeqm(handler: Proteus) -> bool:
     if handler.hf_row.get('atm_mass_unsettled', 0.0):
         log.debug('    skipped: the gas mass of this row does not fit its column')
         return False
+    # Without an interior step F_int is the loss of the row before.
+    if follows_surface(handler.hf_row) and handler.hf_row.get('interior_converged') == -1.0:
+        log.debug('    skipped: the interior step of this row failed')
+        return False
 
     # Balance: the heat loss equals the tidal and radiogenic heat. A loss that follows the surface
     # settles inside the step, so its step mean F_int is the loss. F_atm, of the mantle after the
@@ -93,8 +97,10 @@ def _check_radeqm(handler: Proteus) -> bool:
 
     balanced = abs(F_eps) <= F_ref
     if follows_surface(row):
-        F_next = row['F_atm'] - row['F_tidal'] - row['F_radio']
-        balanced &= abs(F_next) <= max(F_ref, row['F_atm_slope'] * SETTLED_DT_MAGMA)
+        F_eps_next = row['F_atm'] - row['F_tidal'] - row['F_radio']
+        F_ref_next = max(F_ref, row['F_atm_slope'] * SETTLED_DT_MAGMA)
+        log.debug('    next step: val, req = %.3e, %.3e  W m-2' % (F_eps_next, F_ref_next))
+        balanced &= abs(F_eps_next) <= F_ref_next
     if balanced:
         UpdateStatusfile(handler.directories, 14)
         _msg_termination('Planet has reached global energy balance')

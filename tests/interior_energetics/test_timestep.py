@@ -93,7 +93,10 @@ def _make_config(
     )
     escape = SimpleNamespace(step_dt_floor_frac=escape_dt_floor_frac)
     planet = SimpleNamespace(interior_chem=SimpleNamespace(metal_saturation=metal_saturation))
-    return SimpleNamespace(params=params, star=star, escape=escape, planet=planet)
+    interior = SimpleNamespace(surface_flux_law='held')
+    return SimpleNamespace(
+        params=params, star=star, escape=escape, planet=planet, interior_energetics=interior
+    )
 
 
 def _make_hf_all(
@@ -684,7 +687,12 @@ def _make_overshoot_config(*, dt_maximum, stop_time_enabled, stop_time_maximum):
     )
     star = SimpleNamespace(bol_scale=1.0, bol_scale_start=None, bol_scale_duration=0.0)
     escape = SimpleNamespace(step_dt_floor_frac=1.0e-3)
-    return SimpleNamespace(params=SimpleNamespace(dt=dt, stop=stop), star=star, escape=escape)
+    return SimpleNamespace(
+        params=SimpleNamespace(dt=dt, stop=stop),
+        star=star,
+        escape=escape,
+        interior_energetics=SimpleNamespace(surface_flux_law='held'),
+    )
 
 
 def _make_overshoot_hf_all():
@@ -1985,6 +1993,7 @@ def _make_tau_drain_fixture(
     config = _make_config()
     config.interior_energetics = SimpleNamespace(
         module='aragog',
+        surface_flux_law='held',
         aragog=SimpleNamespace(
             top_cell_dt_limit=top_cell_dt_limit,
             top_cell_dt_rel_dT=rel_dT,
@@ -2004,10 +2013,14 @@ def test_the_drain_time_takes_the_first_heat_loss_of_the_step():
     from proteus.interior_energetics.timestep import _estimate_tau_drain
 
     config, interior_o, _ = _make_tau_drain_fixture(phi_top=0.0)
+    config.interior_energetics.surface_flux_law = 'follow'
     row = {'F_atm': 1000.0, 'T_surf': 1500.0, 'T_magma': 2020.0}
     held = _estimate_tau_drain(config, row, interior_o)
     law = {**row, 'F_atm_slope': 50.0, 'F_atm_T_magma': 2000.0}
     assert _estimate_tau_drain(config, law, interior_o) == pytest.approx(0.5 * held, rel=1e-12)
+    config.interior_energetics.surface_flux_law = 'held'  # a resume of the run with it
+    assert _estimate_tau_drain(config, law, interior_o) == held
+    config.interior_energetics.surface_flux_law = 'follow'
     law['F_atm_T_magma'] = 2020.0
     assert _estimate_tau_drain(config, law, interior_o) == pytest.approx(held, rel=1e-12)
 

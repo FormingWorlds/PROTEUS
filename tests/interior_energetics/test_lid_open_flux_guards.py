@@ -364,6 +364,21 @@ def test_a_state_out_of_the_tables_after_a_stiff_failure_stops_on_the_widened_la
     assert len(calls) == 8
 
 
+@pytest.mark.parametrize('error', ['AcceptedStateRangeError', 'SurfaceChangeError'])
+def test_a_refused_state_halves_the_step_that_a_stiff_failure_had_shortened(monkeypatch, error):
+    """5 stiff attempts end at 1/2 of the step. Each refused state after them halves the last
+    step again, so no attempt repeats the one before it."""
+    from tests.interior_energetics.test_aragog import _retry_out, _retry_runner
+
+    solver, calls = _range_solver({6, 7}, 8, error)
+    stiff = _retry_out(-1, cvode_flag=-1, cvode_flag_name='TOO_MUCH_WORK')
+    solver.get_state.side_effect = [stiff] * 5 + [_retry_out(0)]
+    runner, interior_o, hf_row = _retry_runner(solver, monkeypatch)
+    assert runner._solve_with_retry(hf_row, interior_o).status == 0
+    steps = [round(c['dt'], 6) for c in calls]
+    assert steps == [100.0, 100.0, 100.0, 100.0, 50.0, 25.0, 12.5, 6.25]
+
+
 @pytest.mark.parametrize(
     ('prev_w', 'w_end', 'T_magma', 'stops', 'clipped'),
     [

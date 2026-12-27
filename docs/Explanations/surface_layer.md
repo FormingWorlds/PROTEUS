@@ -53,7 +53,7 @@ PROTEUS computes $d$ once per iteration, after the interior and the outgassing a
 
 An old flux gives a slightly wrong thickness, but the error dies out fast. A flux that is wrong by a factor $x$ gives a new flux that is wrong by less than $x^{1/4}$, as long as a hotter surface loses more heat. For a planet without gas at 2000 K and a first guess that is 270 times too small, the layer is 4.1, 1.26 and 1.04 times its final value in the first 3 iterations.
 
-With `interior_energetics.surface_flux_law = "follow"` the [heat loss changes during the step](surface_heat_loss.md#where-does-the-slope-come-from). With `surface_d = "convection"`, its slope takes into account that a larger loss makes the layer thinner.
+With `interior_energetics.surface_flux_law = "follow"` the [heat loss changes during the step](surface_heat_loss.md#the-heat-loss-that-follows-the-surface). With `surface_d = "convection"`, [its slope](surface_heat_loss.md#where-does-the-slope-come-from) takes into account that a larger loss makes the layer thinner.
 
 When VULCAN solves the climate of a snapshot again with AGNI (`atmos_chem.vulcan.couple_agni = true`), the layer keeps the thickness of that snapshot.
 
