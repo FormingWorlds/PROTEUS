@@ -79,14 +79,18 @@ Config section: `[interior_energetics]`. Reference: [Interior configuration](../
 
 ### How much heat does moving melt carry?
 
-In partly molten rock, called a mush, melt and crystals move past each other because their densities differ. This is the [gravitational separation](https://proteus-framework.org/aragog/Explanations/separation_flux.html). Melt that is lighter than the crystals rises, and denser melt sinks. The moving melt transports heat: where it arrives in cooler rock and freezes, it gives off the heat that melted it.
+In partly molten rock, or mush, lighter melt rises past crystals and denser melt sinks. This [gravitational separation](https://proteus-framework.org/aragog/Explanations/separation_flux.html) transports heat.
 
-The heat flux of this separation between 2 cells of the Aragog grid is the mass of melt that crosses, in kg per m$^2$ and s, times the heat that each kilogram carries, in J/kg. The setting `interior_energetics.aragog.separation_heat` selects this heat:
+At each melt fraction, the melt mass flux (kg m$^{-2}$ s$^{-1}$) times the heat per kilogram (J/kg) gives the heat flux (W m$^{-2}$). Aragog finds the minimum or maximum of this product between the melt fractions of the two cells. The mass flux can peak at a different melt fraction.
 
-- `"phase"`, the default, counts the heat of the phase change: what turns crystals into melt at the melt fraction that sets the flux.
-- `"interval"` counts the heat that brings the rock from the solidus, where melting starts, to the liquidus, where it ends. This also includes the heat that warms the crystals and the melt over this range of temperature. SPIDER uses this heat, so take `"interval"` to compare the 2 modules or to repeat a run made with it.
+The setting `interior_energetics.aragog.separation_heat` selects the heat per kilogram.
 
-For the PALEOS tables between 5 and 130 GPa the heat of the interval is about 1.3 to 1.8 times that of the phase change. The setting changes the heat that the melt transports at a given mass flux inside the mantle. No melt crosses the surface or the boundary to the core, so the heat flux there changes only through the temperature of the mantle. The exception is `core_bc = "quasi_steady"`, which takes the core heat flux from the flux inside the mantle just above the core. To find the effect on the cooling of the planet, make a run with each value. The Aragog documentation gives [the formula and its limits](https://proteus-framework.org/aragog/Explanations/separation_flux.html#the-heat-that-moves-with-the-melt).
+- `"phase"`, the default, counts the heat that turns crystals into melt.
+- `"interval"` also counts the heat that warms the rock from the solidus to the liquidus. Use it for comparison with SPIDER or to repeat a run with this setting.
+
+At 1 GPa intervals from 5 to 130 GPa in the PALEOS test tables, the ratio of interval heat to phase heat ranges from 1.27 to 1.74. No melt crosses the surface or enters the core. The boundary fluxes respond through the mantle temperature, except that `core_bc = "quasi_steady"` takes the flux just above the core. To measure the effect on cooling time, run both cases. See [the formula and its limits](https://proteus-framework.org/aragog/Explanations/separation_flux.html#the-heat-that-moves-with-the-melt).
+
+The interior output `Jgrav_b` records separation heat flux. The front and layer models of volatile trapping use local mobility and melt viscosity to calculate drainage independently of the face mass flux.
 
 **Where this is checked.** [Moving melt carries the heat of the phase change](https://proteus-framework.org/aragog/Validation/separation_flux.html#moving-melt-carries-the-heat-of-the-phase-change) in the Aragog documentation.
 
