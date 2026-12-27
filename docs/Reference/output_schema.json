@@ -3791,6 +3791,36 @@
       "consumers_possible": []
     },
     {
+      "name": "S3_S8_bar",
+      "unit": "bar",
+      "description": "surface pressure of S3 to S8 together, 0 without outgas.sulfur_vapour",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas",
+        "plot"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "atm_kg_per_mol",
       "unit": "kg mol-1",
       "description": "outgassed atmosphere MMW",
@@ -3823,6 +3853,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -5640,6 +5674,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -5681,6 +5719,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -6064,6 +6106,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -6105,6 +6151,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -6488,6 +6538,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -6529,6 +6583,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -6945,6 +7003,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -6990,6 +7052,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -7373,6 +7439,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -7414,6 +7484,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -7797,6 +7871,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -7838,6 +7916,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -8221,6 +8303,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -8262,6 +8348,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -8645,6 +8735,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -8686,6 +8780,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -8762,6 +8860,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -8790,6 +8892,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trap_bookkeeping.py",
@@ -8833,6 +8939,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
@@ -8868,6 +8978,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8916,6 +9030,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -8944,6 +9062,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trap_bookkeeping.py",
@@ -8983,6 +9105,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
@@ -9018,6 +9144,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -9069,6 +9199,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -9110,6 +9244,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -9493,6 +9631,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -9534,6 +9676,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -9917,6 +10063,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -9958,6 +10108,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -10361,6 +10515,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -10401,6 +10559,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -10804,6 +10966,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -10844,6 +11010,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -11247,6 +11417,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -11287,6 +11461,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -11690,6 +11868,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -11730,6 +11912,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -12133,6 +12319,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -12173,6 +12363,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -12511,6 +12705,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -12551,6 +12749,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -12889,6 +13091,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -12929,6 +13135,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -13291,6 +13501,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -13331,6 +13545,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -13693,6 +13911,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -13733,6 +13955,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -14095,6 +14321,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -14135,6 +14365,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -14497,6 +14731,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -14537,6 +14775,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -14875,6 +15117,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -14915,6 +15161,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -15253,6 +15503,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -15293,6 +15547,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -15655,6 +15913,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -15695,6 +15957,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -16033,6 +16299,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -16073,6 +16343,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -16435,6 +16709,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -16475,6 +16753,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -16813,6 +17095,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -16853,6 +17139,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -17191,6 +17481,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -17231,6 +17525,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -17569,6 +17867,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -17609,6 +17911,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -17971,6 +18277,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -18011,6 +18321,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -18349,6 +18663,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -18389,6 +18707,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -18727,6 +19049,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -18767,6 +19093,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -19105,6 +19435,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -19145,6 +19479,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -19483,6 +19821,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -19523,6 +19865,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -19885,6 +20231,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -19925,6 +20275,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -20263,6 +20617,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -20303,6 +20661,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -20665,6 +21027,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -20705,6 +21071,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -21043,6 +21413,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -21083,6 +21457,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -21421,6 +21799,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -21461,6 +21843,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -21799,6 +22185,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -21839,6 +22229,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -22177,6 +22571,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -22217,6 +22615,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {
@@ -22555,6 +22957,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -22595,6 +23001,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/sulfur_vapour.py",
           "condition": "always"
         },
         {

@@ -147,6 +147,7 @@ def expected_keys():
         'P_surf',
         'P_vol',
         'P_vap',
+        'S3_S8_bar',
         'M_atm',
         'M_vol_atm',
         'M_vaps',

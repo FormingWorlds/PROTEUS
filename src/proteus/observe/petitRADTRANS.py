@@ -12,6 +12,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 from proteus.observe.common import latest_sflux_path, stellar_spectrum
+from proteus.outgas.sulfur_vapour import split, vapour_on
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
     prt_cia_species,
@@ -93,10 +94,39 @@ def _get_supported_cia_species(gases: list[str], include_cia: bool) -> list[str]
     return available
 
 
+def _sulfur_split(
+    config: Config,
+    source: str,
+    gases: list[str],
+    vmrs: list[np.ndarray],
+    prs: np.ndarray,
+    tmp: np.ndarray,
+) -> tuple[np.ndarray | float, np.ndarray | float]:
+    """True moles per mole of the mixing ratios, and the share of S2 in the sulfur vapour.
+
+    Both are 1 without ``outgas.sulfur_vapour``, for a gas without S2, and for the chemistry
+    output, whose mixing ratios are those of the molecules. ``prs`` is in Pa, ``tmp`` in K.
+    """
+    if not vapour_on(config) or source == 'offchem' or 'S2' not in gases:
+        return 1.0, 1.0
+    x = np.asarray(vmrs[gases.index('S2')], dtype=float) / np.sum(vmrs, axis=0)
+    p_bar = np.asarray(prs, dtype=float) / 1e5
+    n, p_s2 = np.array([split(*level) for level in zip(x, p_bar, tmp)]).T
+    share = np.divide(p_s2 * n, p_bar * x, out=np.ones_like(x), where=x > 0.0)
+    return n, share
+
+
 def _vmrs_to_mass_fractions(
-    gases: list[str], vmrs: list[np.ndarray]
+    gases: list[str],
+    vmrs: list[np.ndarray],
+    n: np.ndarray | float = 1.0,
+    s2_share: np.ndarray | float = 1.0,
 ) -> tuple[dict[str, np.ndarray], np.ndarray]:
-    """Convert number fractions to pRT mass fractions and mean molar masses."""
+    """Convert number fractions to pRT mass fractions and mean molar masses.
+
+    ``n`` and ``s2_share`` are those of :func:`_sulfur_split`. The mass of S3 to S8 counts in the
+    mean molar mass and has no opacity, so the mass fractions then add up to less than 1.
+    """
 
     if len(vmrs) == 0:
         return {}, np.array([])
@@ -123,7 +153,9 @@ def _vmrs_to_mass_fractions(
         for i, gas in enumerate(gases)
         if gas not in prt_ignored_gases
     }
-    mean_molar_masses = total_mass / 1.0e-3  # pRT expects amu (g mol-1)
+    if 'S2' in mass_fractions:
+        mass_fractions['S2'] = mass_fractions['S2'] * s2_share
+    mean_molar_masses = total_mass / n / 1.0e-3  # pRT expects amu (g mol-1)
     return mass_fractions, mean_molar_masses
 
 
@@ -505,7 +537,7 @@ def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
 
     prs, tmp, _, vmrs = _get_ptr(atm, vmrs)
     prs, tmp, vmrs = _interpolate_prt_profiles(prs, tmp, vmrs, n_points=100)
-    mass_fractions, mean_molar_masses = _vmrs_to_mass_fractions(gases, vmrs)
+    n, s2_share = _sulfur_split(config, source, gases, vmrs, prs, tmp)
 
     def _compute_transit_column(
         gases_local: list[str],
@@ -515,7 +547,7 @@ def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         cia_local: list[str],
     ) -> tuple[np.ndarray, np.ndarray]:
         mass_fractions_local, mean_molar_masses_local = _vmrs_to_mass_fractions(
-            gases_local, vmrs_local
+            gases_local, vmrs_local, n, s2_share
         )
         radtrans = _init_radtrans(
             Radtrans,
@@ -665,6 +697,7 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
 
     prs, tmp, _, vmrs = _get_ptr(atm, vmrs)
     prs, tmp, vmrs = _interpolate_prt_profiles(prs, tmp, vmrs, n_points=100)
+    n, s2_share = _sulfur_split(config, source, gases, vmrs, prs, tmp)
 
     star_cache: dict = {}
     lum_ratio = _instellation_ratio(outdir, hf_row)
@@ -679,7 +712,7 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         cia_local: list[str],
     ) -> tuple[np.ndarray, np.ndarray]:
         mass_fractions_local, mean_molar_masses_local = _vmrs_to_mass_fractions(
-            gases_local, vmrs_local
+            gases_local, vmrs_local, n, s2_share
         )
         radtrans = _init_radtrans(
             Radtrans,

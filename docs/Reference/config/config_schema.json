@@ -8227,6 +8227,22 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.sulfur_vapour",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Form S3 to S8 in equilibrium with S2, in the outgassing of CALLIOPE and in every layer of AGNI. Below about 1500 K and above about 10 bar the larger molecules hold a large part of the sulfur: the gas is heavier, less S2 is left to react, and the air rises on another adiabat. S3 to S8 do not absorb light in AGNI. Needs `outgas.module = \"calliope\"` and `atmos_clim.module = \"agni\"`; see [Sulfur vapour](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#sulfur-vapour).",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.solver_rtol",
       "toml_section": "outgas",
       "class": "Outgas",
@@ -14689,6 +14705,22 @@
         "orbit.star_planet_model"
       ],
       "doc": "sp0d and parameterized evolve no spin, so the planet stays synchronous and orbit.axial_period must be unset; see \"Star-planet models\" in docs/Explanations/orbit.md."
+    },
+    {
+      "validator": "sulfur_vapour_requirements",
+      "module": "_config.py",
+      "attached_to": [
+        "outgas"
+      ],
+      "touches": [
+        "atmos_chem.module",
+        "atmos_chem.vulcan",
+        "atmos_clim.agni",
+        "atmos_clim.module",
+        "outgas.sulfur_vapour",
+        "planet.volatile_mode"
+      ],
+      "doc": "S3 to S8 need CALLIOPE and AGNI, and no option that sets S2 without them."
     },
     {
       "validator": "tides_enabled_orbit",

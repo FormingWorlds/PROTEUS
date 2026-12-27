@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.atmos_chem.common import chem_csv_name
+from proteus.outgas.sulfur_vapour import true_per_model
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -129,7 +130,7 @@ def _build_profiles(hf_row, config, num_levels=50):
 
         # H2O: apply cold trap (Clausius-Clapeyron)
         if sp == 'H2O' and surface_vmr['H2O'] > 0:
-            vmr_sat = _saturation_vmr(T, p_Pa)
+            vmr_sat = _saturation_vmr(T, p_Pa) * true_per_model(config, hf_row)
             vmr = np.minimum(vmr, vmr_sat)
 
         profiles[sp] = vmr

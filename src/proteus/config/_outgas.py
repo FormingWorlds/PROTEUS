@@ -480,6 +480,13 @@ class Outgas:
         forms condensates: with another backend, or with atmodeller and its
         condensates off, the flag holds nothing, and a warning at config load says
         so.
+    sulfur_vapour: bool
+        Form S3 to S8 in equilibrium with S2, in the outgassing of CALLIOPE and in every layer
+        of AGNI. Below about 1500 K and above about 10 bar the larger molecules hold a
+        large part of the sulfur: the gas is heavier, less S2 is left to react, and the air
+        rises on another adiabat. S3 to S8 do not absorb light in AGNI. Needs `outgas.module =
+        "calliope"` and `atmos_clim.module = "agni"`; see
+        [Sulfur vapour](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#sulfur-vapour).
     solver_rtol: float
         Relative tolerance [1] of the CALLIOPE and atmodeller equilibrium
         solvers. It is also the relative tolerance of the per-element mass
@@ -583,6 +590,7 @@ class Outgas:
 
     # Shared solver parameters (calliope + atmodeller)
     T_floor: float = field(default=700.0, validator=validators.gt(0.0))
+    sulfur_vapour: bool = field(default=False)
     solver_rtol: float = field(default=1e-4, validator=validators.gt(0.0))
     solver_atol: float = field(default=1e-6, validator=validators.gt(0.0))
 

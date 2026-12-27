@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from proteus.outgas.sulfur_vapour import true_per_model, vapour_on
 from proteus.utils.constants import M_sun, element_list, element_mmw, gas_list, secs_per_year
 
 if TYPE_CHECKING:
@@ -214,6 +215,10 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
     whole column, not its top. An envelope too weakly bound for three bound
     levels gets the short column of :func:`_unbound_column`. None when the surface pressure
     does not exceed ``p_top`` or the atmosphere holds no gas.
+
+    With ``outgas.sulfur_vapour`` the particles are heavier than the mixing ratios say, by 1/n
+    of the gas at the surface. The height depends on the temperature over the particle mass,
+    so ZEPHYRUS integrates it with ``n T_eqm``.
     """
     from zephyrus.profiles import isothermal_profile
 
@@ -225,10 +230,11 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
     p_surf, p_top = float(hf_row.get('P_surf', 0.0)), float(config.atmos_clim.p_top)
     if not composition or not np.isfinite(p_surf) or p_surf <= p_top:
         return None
+    n, T_eqm = true_per_model(config, hf_row), float(hf_row['T_eqm'])
     args = (
         float(hf_row['M_planet']),
         float(hf_row['R_int']),
-        float(hf_row['T_eqm']),
+        n * T_eqm,
         composition,
         p_surf * 1e5,
         p_top * 1e5,
@@ -239,8 +245,13 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
         if 'unbound' not in str(exc):
             raise
         log.warning('Isothermal stand-in unbound at the surface: short column to 2 R_int')
-        return _unbound_column(*args)
-    return {'p': prof.p, 'r': prof.r, 'T': prof.T, 'vmr': prof.vmr}
+        column = _unbound_column(*args)
+    else:
+        column = {'p': prof.p, 'r': prof.r, 'T': prof.T, 'vmr': prof.vmr}
+    if vapour_on(config):
+        size = len(column['p'])
+        column |= {'T': np.full(size, T_eqm), 'n': np.full(size, n)}
+    return column
 
 
 def escape_profile(config: Config, hf_row: dict, atmos_o: Atmos_t | None):
@@ -274,7 +285,7 @@ def escape_profile(config: Config, hf_row: dict, atmos_o: Atmos_t | None):
         source = PROFILE_SOLVE
     else:
         source = PROFILE_KEPT
-    mmw = _mean_particle_mass(column['vmr'], len(column['p']))
+    mmw = _mean_particle_mass(column['vmr'], len(column['p'])) / column.get('n', 1.0)
     profile = Profile(p=column['p'], r=column['r'], T=column['T'], vmr=column['vmr'], mmw=mmw)
     profile.validate()
     return profile, source

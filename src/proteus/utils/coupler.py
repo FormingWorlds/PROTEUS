@@ -1086,6 +1086,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
+        # sulfur vapour: zero is a gas without S3 to S8
+        'S3_S8_bar',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
         'star_spec_age',
@@ -1338,6 +1340,7 @@ def GetHelpfileKeys():
         'P_surf',           # total surface pressure [bar]
         'P_vap',            # rock vapour surface pressure [bar]
         'P_vol',            # volatiles surface pressure [bar]
+        'S3_S8_bar',        # surface pressure of S3 to S8 together, 0 without outgas.sulfur_vapour [bar]
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 

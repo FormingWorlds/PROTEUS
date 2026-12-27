@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from proteus.outgas.sulfur_vapour import vapour_on
+
 if TYPE_CHECKING:
     from proteus.atmos_clim.common import Atmos_t
     from proteus.config import Config
@@ -23,7 +25,7 @@ log = logging.getLogger('fwl.' + __name__)
 VMR_DROP = 1.0e-30
 
 
-def column_from_arrays(p, r, T, vmr: dict) -> dict:
+def column_from_arrays(p, r, T, vmr: dict, n=None) -> dict:
     """Order a column base to top and keep the levels that rise strictly.
 
     Parameters
@@ -33,12 +35,16 @@ def column_from_arrays(p, r, T, vmr: dict) -> dict:
         per level, in either order.
     vmr : dict
         Gas name to its volume mixing ratio per level.
+    n : array_like, optional
+        True moles per mole of ``vmr`` per level, below 1 where S3 to S8 are
+        counted as S2 (``outgas.sulfur_vapour``).
 
     Returns
     -------
     column : dict
-        Keys ``p``, ``r``, ``T`` and ``vmr``, ordered from the deepest level
-        up, with pressure strictly decreasing and radius strictly increasing.
+        Keys ``p``, ``r``, ``T``, ``vmr`` and, if given, ``n``, ordered from the
+        deepest level up, with pressure strictly decreasing and radius strictly
+        increasing.
 
     Raises
     ------
@@ -50,8 +56,9 @@ def column_from_arrays(p, r, T, vmr: dict) -> dict:
     r = np.asarray(r, dtype=float)
     T = np.asarray(T, dtype=float)
     gases = {g: np.asarray(x, dtype=float) for g, x in vmr.items()}
-    n = len(p)
-    if len(r) != n or len(T) != n or any(len(x) != n for x in gases.values()):
+    size = len(p)
+    others = [r, T, *gases.values()] + ([] if n is None else [n])
+    if any(len(x) != size for x in others):
         raise ValueError('atmosphere column arrays differ in length')
 
     order = np.argsort(-p, kind='stable')
@@ -59,9 +66,9 @@ def column_from_arrays(p, r, T, vmr: dict) -> dict:
     gases = {g: x[order] for g, x in gases.items()}
 
     # Keep each level that lies strictly above the last one kept.
-    keep = np.zeros(n, dtype=bool)
+    keep = np.zeros(size, dtype=bool)
     last_p, last_r = np.inf, -np.inf
-    for i in range(n):
+    for i in range(size):
         ok = np.isfinite(p[i]) and np.isfinite(r[i]) and np.isfinite(T[i])
         if ok and 0.0 < p[i] < last_p and r[i] > last_r and T[i] > 0.0:
             keep[i] = True
@@ -76,10 +83,13 @@ def column_from_arrays(p, r, T, vmr: dict) -> dict:
             out_vmr[g] = x
     if not out_vmr:
         raise ValueError('atmosphere column holds no gas')
-    return {'p': p[keep], 'r': r[keep], 'T': T[keep], 'vmr': out_vmr}
+    column = {'p': p[keep], 'r': r[keep], 'T': T[keep], 'vmr': out_vmr}
+    if n is not None:
+        column['n'] = np.asarray(n, dtype=float)[order][keep]
+    return column
 
 
-def _agni_column(atm) -> dict:
+def _agni_column(atm, sulfur_vapour: bool = False) -> dict:
     """Column of an AGNI atmosphere, from its cell-centre arrays."""
     vmr = {str(g): np.array(atm.gas_vmr[g], dtype=float) for g in list(atm.gas_names)}
     return column_from_arrays(
@@ -87,6 +97,7 @@ def _agni_column(atm) -> dict:
         np.array(atm.r, dtype=float),
         np.array(atm.tmp, dtype=float),
         vmr,
+        n=np.array(atm.layer_n, dtype=float) if sulfur_vapour else None,
     )
 
 
@@ -134,7 +145,7 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
         return
     try:
         if module == 'agni':
-            column = _agni_column(atmos_o._atm)
+            column = _agni_column(atmos_o._atm, vapour_on(config))
         else:
             column = _janus_column(atmos_o._atm_janus_last, hf_row['R_int'])
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
@@ -145,11 +156,14 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
     atmos_o.escape_profile_current = True
 
 
-def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
+def _snapshot_column(
+    nc_path: str, module: str, r_int: float, sulfur_vapour: bool = False
+) -> dict | None:
     """Column of an atmosphere snapshot, or None for a transparent AGNI column."""
     from proteus.atmos_clim.common import read_ncdf_profile
 
-    data = read_ncdf_profile(nc_path, extra_keys=['x_gas'], combine_edges=False)
+    keys = ['x_gas', 'sulfur_n'] if sulfur_vapour else ['x_gas']
+    data = read_ncdf_profile(nc_path, extra_keys=keys, combine_edges=False)
     if data is None:
         raise ValueError(f'no snapshot at {nc_path}')
     if module == 'agni' and data['transparent']:
@@ -157,7 +171,8 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     vmr = {k[: -len('_vmr')]: v for k, v in data.items() if k.endswith('_vmr')}
     # JANUS heights start at the surface, as in _janus_column. AGNI stores radii.
     r = np.asarray(data['z'], dtype=float) + r_int if module == 'janus' else data['r']
-    return column_from_arrays(data['p'], r, data['t'], vmr)
+    n = data['sulfur_n'] if sulfur_vapour else None
+    return column_from_arrays(data['p'], r, data['t'], vmr, n=n)
 
 
 def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir: str) -> None:
@@ -210,7 +225,7 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
         )
         return
     try:
-        column = _snapshot_column(nc_path, module, float(row['R_int']))
+        column = _snapshot_column(nc_path, module, float(row['R_int']), vapour_on(config))
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         log.warning('Resume: escape column not restored from %s: %s', nc_path, exc)
         return

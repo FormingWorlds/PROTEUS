@@ -643,6 +643,7 @@ config_version = "3.4"
 
     # Shared solver parameters (calliope + atmodeller)
     T_floor                   = 700.0        # outgassing temperature floor [K]; clamped from below
+    sulfur_vapour             = false        # S3 to S8 in equilibrium with S2, in the outgassing and in each AGNI layer (needs calliope and agni)
     solver_rtol               = 1e-4         # relative mass/equilibrium tolerance
     solver_atol               = 1e-6         # absolute mass/equilibrium tolerance
     prevent_desaturation      = false        # true: condensates never re-vapourise, so a condensed layer only grows (its activity can still fall below 1); holds nothing unless atmodeller forms condensates (include_condensates)

@@ -20,6 +20,7 @@ from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
 from proteus.outgas.lid_seal import clear_seal, seal_enabled, sealed_mass
+from proteus.outgas.sulfur_vapour import outgas_temperature, set_surface_gas, vapour_on
 from proteus.outgas.trapping import (
     escapable_inventory,
     locked_condensed_mass,
@@ -650,12 +651,35 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             # don't spam log with species of negligible abundance
             log.debug(_s)
 
+    if vapour_on(config):
+        log.info('    S3 to S8   = %-9.2f bar' % hf_row['S3_S8_bar'])
+
     # print total pressure and mmw
     log.info('    total      = %-9.2f bar' % hf_row['P_surf'])
     log.info('    mmw        = %-9.5f g mol-1' % (hf_row['atm_kg_per_mol'] * 1e3))
 
 
 def run_crystallized(config: Config, hf_row: dict, dt: float):
+    """Step the atmosphere over a crystallized mantle; see :func:`_debit_frozen_atmosphere`.
+
+    With ``outgas.sulfur_vapour`` the pressures of the gases then follow from the masses that
+    are left and the temperature of the surface, since S2 and S8 react in the gas as it cools.
+
+    Parameters
+    ----------
+    config : Config
+        Configuration object.
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only.
+    dt : float
+        Length of the current step [yr].
+    """
+    _debit_frozen_atmosphere(config, hf_row, dt)
+    if vapour_on(config):
+        set_surface_gas(hf_row, outgas_temperature(config, hf_row))
+
+
+def _debit_frozen_atmosphere(config: Config, hf_row: dict, dt: float):
     """Handle a crystallized mantle: volatile exchange frozen, but escape
     still erodes the atmosphere.
 
@@ -751,7 +775,8 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     # atmospheric mass shrinks with the reactive volatiles; otherwise a later
     # escape step that debits the noble total would leave the noble
     # atmospheric mass stale and larger than the total.
-    held = seal_enabled(config)  # the seal refuses freeze_volatiles: only a held step
+    # the seal refuses freeze_volatiles: only a held step. Sulfur vapour needs the moles too.
+    held = seal_enabled(config) or vapour_on(config)
     for s in gas_list:
         kg, mol = hf_row.get(f'{s}_kg_atm', 0.0), hf_row.get(f'{s}_mol_atm', 0.0)
         hf_row[f'{s}_kg_atm'] = kg * retained

@@ -151,6 +151,7 @@ PRESET_QUANTITIES = {
     'S2_kg_total': QuantityInfo(r'$M_{\rm S_2}$ [kg]', 1.0, True),
     'S2_vmr': QuantityInfo(r'$VMR_{\rm S_2}$', 1.0, True),
     'S2_bar': QuantityInfo(r'$p_{\rm S_2}$ [bar]', 1.0, True),
+    'S3_S8_bar': QuantityInfo(r'$p_{\rm S_3-S_8}$ [bar]', 1.0, True),
     'SO2_kg_total': QuantityInfo(r'$M_{\rm SO_2}$ [kg]', 1.0, True),
     'SO2_vmr': QuantityInfo(r'$VMR_{\rm SO_2}$', 1.0, True),
     'SO2_bar': QuantityInfo(r'$p_{\rm SO_2}$ [bar]', 1.0, True),

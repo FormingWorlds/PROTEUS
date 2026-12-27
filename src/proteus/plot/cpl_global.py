@@ -302,6 +302,11 @@ def plot_global(
             label=latexify(vol),
         )
         bar_min = min(bar_min, np.amin(vol_bars[vol]))
+    # S3 to S8, formed from S2 with outgas.sulfur_vapour
+    s3_s8 = np.array(hf['S3_S8_bar']) if 'S3_S8_bar' in hf else np.zeros(len(hf['Time']))
+    s3_s8_style = dict(color=get_colour('S2'), ls=':', lw=lw, alpha=al, label=r'S$_3$ to S$_8$')
+    if np.amax(s3_s8) >= pressure_floor:
+        ax_tr.plot(hf['Time'], s3_s8, **s3_s8_style)
     ax_tr.set_yscale('symlog', linthresh=max(pressure_floor, min(bar_min, 1.0e-1)))
     ax_tr.set_ylim(0, bar_max * 2.0)
     # ax_tr.yaxis.set_major_locator(ticker.LogLocator(base=10.0, numticks=5))
@@ -319,6 +324,8 @@ def plot_global(
             alpha=al,
             label=latexify(vol),
         )
+    if np.amax(s3_s8) >= pressure_floor:
+        ax_cr.plot(hf['Time'], s3_s8 / np.array(hf['P_surf']) * 100.0, **s3_s8_style)
     ax_cr.set_ylim(0, 101)
 
     # PLOT ax_br

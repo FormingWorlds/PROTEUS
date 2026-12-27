@@ -611,6 +611,42 @@ def nur_rheology_requires_aragog_paleos(instance, attribute, value):
         )
 
 
+def sulfur_vapour_requirements(instance, attribute, value):
+    """S3 to S8 need CALLIOPE and AGNI, and no option that sets S2 without them."""
+    if not instance.outgas.sulfur_vapour:
+        return
+    outgas, agni, vulcan = instance.outgas, instance.atmos_clim.agni, instance.atmos_chem.vulcan
+    if outgas.module != 'calliope' or instance.atmos_clim.module != 'agni':
+        raise ValueError(
+            'outgas.sulfur_vapour = true requires outgas.module = "calliope" and '
+            f'atmos_clim.module = "agni", not "{outgas.module}" and '
+            f'"{instance.atmos_clim.module}": the other modules have no S3 to S8.'
+        )
+    vulcan_on = instance.atmos_chem.module == 'vulcan'
+    refused = {
+        'atmos_clim.agni.chemistry = "eq": FastChem forms its own S3 to S8': agni.chemistry
+        == 'eq',
+        'atmos_clim.agni.latent_heat = true: the saturation curve of sulfur holds the heat of '
+        'S2 to S8, which would count twice': agni.latent_heat,
+        'atmos_clim.agni.mlt_criterion = "l": the gradient of the molar mass is part of the '
+        'adiabat of S2 to S8': agni.mlt_criterion == 'l',
+        'outgas.vapourise = true: the rock vapour adds S2 without S3 to S8': outgas.vapourise,
+        'outgas.lid_seal.enabled = true: a held step scales the pressures of all gases '
+        'alike': outgas.lid_seal.enabled,
+        'planet.volatile_mode = "gas_prs": the start pressures have no S3 to S8': (
+            instance.planet.volatile_mode == 'gas_prs'
+        ),
+        'atmos_chem.vulcan.fix_surf = true: it fixes S2 at the sum of S2 to S8': (
+            vulcan_on and vulcan.fix_surf
+        ),
+        'atmos_chem.vulcan.couple_agni = true: it gives AGNI the molecules of S2 to S8': (
+            vulcan_on and vulcan.couple_agni
+        ),
+    }
+    for reason in (name for name, on in refused.items() if on):
+        raise ValueError(f'outgas.sulfur_vapour = true cannot be combined with {reason}.')
+
+
 def lid_seal_requirements(instance, attribute, value):
     """The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds,
     and applies unfractionated escape; it handles front trapping but not the layer scheme."""
@@ -1168,6 +1204,7 @@ class Config:
         validator=(
             trapping_requires_aragog,
             lid_seal_requirements,
+            sulfur_vapour_requirements,
             prevent_desaturation_warns_without_condensates,
         ),
     )

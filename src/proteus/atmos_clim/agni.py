@@ -30,6 +30,12 @@ from proteus.data import (
     dataset_dir,
     missing_files,
 )
+from proteus.outgas.sulfur_vapour import (
+    RTOL,
+    outgas_temperature,
+    true_per_model,
+    vapour_on,
+)
 from proteus.utils.constants import gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
@@ -848,6 +854,7 @@ def init_agni_atmos(
         fastchem_xtol_elem=config.atmos_clim.agni.fastchem_xtol_elem,
         # thermodynamics
         real_gas=config.atmos_clim.agni.real_gas,
+        sulfur_vapour=vapour_on(config),
         thermo_functions=config.atmos_clim.agni.thermo_functions,
         check_integrity=False,  # don't check thermo files every time
         # convection
@@ -1235,6 +1242,28 @@ def _apply_surface_pressure(atmos, p_surf: float):
         )
 
 
+def _check_sulfur_split(config: Config, hf_row: dict) -> None:
+    """Stop the run if AGNI splits the sulfur of the surface gas otherwise than CALLIOPE.
+
+    Raises
+    ------
+    RuntimeError
+        If the true moles per model mole of the two codes, at the pressure and temperature of
+        the outgassing, differ by more than ``RTOL`` relative.
+    """
+    p_surf, x_s2 = float(hf_row['P_surf']), float(hf_row['S2_vmr'])
+    if p_surf <= 0.0:
+        return
+    temp = outgas_temperature(config, hf_row)
+    n_agni = float(jl.AGNI.sulfur.sulfur_split(temp, p_surf * 1e5, x_s2)[0])
+    n = true_per_model(config, hf_row)
+    if not abs(n_agni / n - 1.0) <= RTOL:
+        raise RuntimeError(
+            f'AGNI and CALLIOPE split sulfur vapour differently at {temp:.1f} K and '
+            f'{p_surf:.4g} bar: n = {n_agni:.8g} and {n:.8g}'
+        )
+
+
 def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     """Update atmosphere struct.
 
@@ -1269,6 +1298,8 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     for g in vol_dict.keys():
         atmos.gas_vmr[g][:] = vol_dict[g]
         atmos.gas_ovmr[g][:] = vol_dict[g]
+    if vapour_on(config):
+        _check_sulfur_split(config, hf_row)
 
     # ---------------------
     # Update interior geometry, spin rate, and hill radius
