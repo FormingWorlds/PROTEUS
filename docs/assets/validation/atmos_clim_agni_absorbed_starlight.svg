@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_integration_agni_transparent_limit.py::test_absorbed_starlight_equals_the_equilibrium_emission; command: pytest tests/integration/test_integration_agni_transparent_limit.py::test_absorbed_starlight_equals_the_equilibrium_emission --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[86, 0.0, 85.0, 42.5, 14.5, 31.13747854338522, 357.26250000000005, 239.3653795331105, -57.71153567470023], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 92.46633910093931, 357.2625, 223.53640670683546, -68.85989732880489], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 92.46409628532831, 357.2538344259108, 223.53098472357684, -68.85822709881408], [86, 0.0, 85.0, 42.5, 14.5, 20.758319028923477, 238.175, 159.57691968874033, -38.47435711646682], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 61.64422606729287, 238.17499999999998, 149.0242711378903, -45.906598219203254], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 61.64273085688555, 238.1692229506072, 149.02065648238457, -45.90548473254274]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_integration_agni_transparent_limit.py::test_absorbed_starlight_equals_the_equilibrium_emission; command: pytest tests/integration/test_integration_agni_transparent_limit.py::test_absorbed_starlight_equals_the_equilibrium_emission --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[86, 0.0, 85.0, 42.5, 14.5, 31.13747854338522, 357.26250000000005, 239.3653795331105, -57.71153567470023], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 92.4663391003659, 357.26249999778446, 223.53640670544925, -68.85989732837785], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 92.46409628532831, 357.2538344259108, 223.53098472357684, -68.85822709881408], [86, 0.0, 85.0, 42.5, 14.5, 20.758319028923477, 238.175, 159.57691968874033, -38.47435711646682], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 61.64422606691058, 238.174999998523, 149.02427113696615, -45.906598218918575], [4, 0.0, 75.0, 44.482499999999995, 19.295833333333334, 61.64273085688555, 238.1692229506072, 149.02065648238457, -45.90548473254274]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -753,8 +753,8 @@ L 404.735824 12.42
      </g>
     </g>
     <g id="text_12">
-     <!-- Absorbed stellar flux [W m$^{-2}$] -->
-     <g style="fill: #10151b" transform="translate(21.87 240.699091) rotate(-90) scale(0.18 -0.18)">
+     <!-- Absorbed flux [W m$^{-2}$] -->
+     <g style="fill: #10151b" transform="translate(21.87 213.699091) rotate(-90) scale(0.18 -0.18)">
       <defs>
        <path id="InstrumentSans-Regular-41" d="M 230 0 
 L 2010 4608 
@@ -1049,26 +1049,18 @@ z
       <use xlink:href="#InstrumentSans-Regular-65" transform="translate(337.199936 0.765625)"/>
       <use xlink:href="#InstrumentSans-Regular-64" transform="translate(393.59993 0.765625)"/>
       <use xlink:href="#InstrumentSans-Regular-20" transform="translate(454.199921 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-73" transform="translate(474.199905 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-74" transform="translate(521.499893 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-65" transform="translate(559.19989 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-6c" transform="translate(615.599884 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-6c" transform="translate(639.599869 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-61" transform="translate(663.599854 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-72" transform="translate(716.899841 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-20" transform="translate(754.399826 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-66" transform="translate(774.399811 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-6c" transform="translate(809.799805 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-75" transform="translate(833.799789 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-78" transform="translate(892.699783 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-20" transform="translate(947.799774 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-5b" transform="translate(967.799759 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-57" transform="translate(1008.39975 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-20" transform="translate(1117.299744 0.765625)"/>
-      <use xlink:href="#InstrumentSans-Regular-6d" transform="translate(1137.299728 0.765625)"/>
-      <use xlink:href="#DejaVuSans-2212" transform="translate(1230.456741 39.046875) scale(0.7)"/>
-      <use xlink:href="#DejaVuSans-32" transform="translate(1289.109085 39.046875) scale(0.7)"/>
-      <use xlink:href="#InstrumentSans-Regular-5d" transform="translate(1336.379593 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-66" transform="translate(474.199905 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-6c" transform="translate(509.599899 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-75" transform="translate(533.599884 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-78" transform="translate(592.499878 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-20" transform="translate(647.599869 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-5b" transform="translate(667.599854 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-57" transform="translate(708.199844 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-20" transform="translate(817.099838 0.765625)"/>
+      <use xlink:href="#InstrumentSans-Regular-6d" transform="translate(837.099823 0.765625)"/>
+      <use xlink:href="#DejaVuSans-2212" transform="translate(930.256836 39.046875) scale(0.7)"/>
+      <use xlink:href="#DejaVuSans-32" transform="translate(988.90918 39.046875) scale(0.7)"/>
+      <use xlink:href="#InstrumentSans-Regular-5d" transform="translate(1036.179688 0.765625)"/>
      </g>
     </g>
    </g>

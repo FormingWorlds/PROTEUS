@@ -236,7 +236,7 @@ FWL_DATA and skips when that file is absent.
 
 ## Last verified
 
-- Absorbed starlight, 2026-12-25.
+- Absorbed starlight, 2026-12-27.
 - Transparent emission, pressure grid and paired columns, 2026-12-20.
 - Hot, thick column, 2026-12-04.
 
