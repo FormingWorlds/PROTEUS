@@ -829,6 +829,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.37, 0.11, 0.023
     ie.spider.matprop_smooth_width = 0.017
     ie.aragog.separation_viscosity, ie.aragog.separation_buoyancy = 'melt', 'solid'
+    ie.aragog.separation_heat = 'interval'
     ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
     ie.solid_cond, ie.melt_cond = 4.3, 2.9
     ie.trans_conduction, ie.trans_convection = False, False
@@ -892,6 +893,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'solid',
         0.0,
     )
+    assert energy.separation_heat == jax_params.separation_heat == 'interval'
     assert (energy.phase_smoothing, float(jax_params.phase_smoothing_tanh)) == (
         'cubic_hermite',
         0.0,
@@ -912,6 +914,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'kappah_floor',
     }
     compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
+    compared |= {'separation_heat'}
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
     handled = compared | {'phase_smoothing_width', 'convective_threshold'}

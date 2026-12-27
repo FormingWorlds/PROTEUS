@@ -51,6 +51,7 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     the text of that record."""
     aragog = config.interior_energetics.aragog
     aragog.separation_viscosity = aragog.separation_buoyancy = 'mixture'
+    aragog.separation_heat = 'interval'  # a record without the field ran under it
     aragog.allow_resume_law_change = False
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
     aragog.lid_mush_base = False  # and without the lid
