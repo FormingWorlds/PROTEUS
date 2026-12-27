@@ -10,12 +10,6 @@ from proteus.utils.constants import PALEOS_EOS_PREFIXES, TDEP_EOS_PREFIXES
 from ._converters import none_if_none
 
 
-def is_bool(instance, attribute, value):
-    """Refuse a value that is not a bool; a TOML 1 or "true" is not cast."""
-    if not isinstance(value, bool):
-        raise TypeError(f'{attribute.name} must be true or false, got {value!r}')
-
-
 def valid_zalmoxis(instance, attribute, value):
     """Validate Zalmoxis EOS format strings and reject unsupported miscibility options."""
     # `global_miscibility` needs the H2-silicate binodal handoff (Zalmoxis tracker #64),
@@ -168,9 +162,10 @@ class Zalmoxis:
     lookup_nP: int
         Number of pressure points in SPIDER P-S tables generated from PALEOS.
     lookup_nS: int
-        Number of entropy points in SPIDER P-S tables generated from PALEOS. The solid table
-        has them from 300 K up, and further points of the same step below them, down to the
-        lowest temperature of the PALEOS solid table (100 K).
+        Number of entropy points in SPIDER P-S tables generated from PALEOS. In the solid table
+        these points cover temperatures from 300 K up. The solid table has more points below
+        them, at the same entropy step, down to the lowest temperature of the PALEOS solid
+        table (100 K).
     outer_solver: str
         Outer mass-radius solver: 'newton' (recommended) or 'picard'.
     use_jax: bool

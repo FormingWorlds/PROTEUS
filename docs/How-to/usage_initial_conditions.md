@@ -67,6 +67,14 @@ defaults to 500 K:
     delta_T_super    = 500.0              # [K] above the liquidus at the core-mantle boundary
 ```
 
+!!! note "Accretion mode: the entropy of bridgmanite"
+    The P-S tables hold a [corrected entropy](../Explanations/model.md#interior-structure-zalmoxis)
+    of solid bridgmanite, the main mineral of the lower mantle. The adiabat of the
+    `accretion` mode takes its gradient from the PALEOS table file, which does not have
+    this correction. With the default `f_accretion` and `f_differentiation` the mantle
+    starts fully molten, so the difference changes nothing at 1 and 10 Earth masses. With
+    both at 0, the core-mantle boundary of a planet of 1 Earth mass starts about 2 K too hot.
+
 ### Where `tsurf_init` enters
 
 In every mode, `planet.tsurf_init` is the initial magma temperature of the dummy
@@ -268,7 +276,7 @@ centre temperatures directly.
     Check the solidus and liquidus entropies for the chosen tables. At fixed
     `ini_entropy`, a change in either curve can change the initial melt fraction.
     With SPIDER, keep `ini_entropy` below the top of the melt table, 3236 J/kg/K
-    for the Wolf and Bower (2018) tables. Above it, SPIDER holds the temperature
+    for the Wolf & Bower (2018) tables. Above it, SPIDER holds the temperature
     at the edge of the table until the entropy falls below the top, so the magma
     ocean loses heat but does not cool.
 

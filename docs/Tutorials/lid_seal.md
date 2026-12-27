@@ -10,10 +10,6 @@ While the seal holds, the held volatiles reach the atmosphere only by a leak wit
 The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the pressure of the atmosphere.
 [Volatiles held under a closed crust](../Explanations/lid_seal.md) explains the rule.
 
-!!! note "Oxygen in the example results"
-    For comparison with the numerical results below, set `planet.fO2_source = "user_constant"` to hold IW+2 fixed.
-    The tutorial configuration uses the oxygen budget, so the offset can change.
-
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).
@@ -21,10 +17,10 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 - `tomlkit` and `matplotlib`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-The commands use PALEOS v2. Use the same tables and settings for both runs so that only the seal changes.
+Use the same tables and settings for both runs, so that only the seal changes.
 
-The examples in steps 4 to 6 use the PALEOS v2 tables and Zalmoxis 26.12.28. The [validation cases](../Validation/outgas/lid_seal.md) use stored runs with PALEOS v1, a separate table of the solid below 300 K and CALLIOPE 26.11.8.
-Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
+The numbers in Steps 4 to 6 come from runs with the PALEOS v2 tables and Zalmoxis 26.12.28. Your times and masses can differ, so use your own closing row and the first decrease in each sealed mass.
+The [validation cases](../Validation/outgas/lid_seal.md) use other, stored runs (PALEOS v1 and CALLIOPE 26.11.8).
 
 ## Step 1: the configuration
 
@@ -40,7 +36,7 @@ Its seal section is:
 
 The seal closes when the crust is at least `delta_close` thick (default 10 km) and the top mesh cell holds less than `phi_close` of melt (default 0.3).
 Here no sub-grid lid runs, so the crust is the top run of solid mesh cells.
-The run stops at 140 kyr. The other stop, at a melt fraction of 0.03 (`params.stop.solid.phi_crit`), comes later.
+The run stops at 140 kyr. The configuration also stops a run at a melt fraction of 0.03 (`params.stop.solid.phi_crit`), which these runs do not reach before 140 kyr.
 
 ## Step 2: run the planet with the seal
 
@@ -143,7 +139,8 @@ H2O in the melt without the seal: 6.902e+18 kg
 mantle melt fraction without the seal: 0.041
 ```
 
-At 140 kyr the atmosphere with the seal holds 2.55 % more water than the atmosphere without it. Use the full precision of the output rows to calculate the difference.
+At 140 kyr the atmosphere with the seal holds 2.55 % more water than the atmosphere without it. To get this number, compute `end_on['H2O_kg_atm'] / end_off['H2O_kg_atm'] - 1`.
+The 2 runs also differ in their other gases; see [Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak).
 
 ### Plot the tutorial runs
 

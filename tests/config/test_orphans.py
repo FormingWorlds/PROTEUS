@@ -626,7 +626,8 @@ def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
     only contains the name of a retired one is unknown."""
     for key in ('planet.mass_total', 'interior_struct.zalmoxis.lowt_extension2'):
         msg = format_orphan_message([key], 'case.toml')
-        assert 'migrate_config' not in msg and 'typos' in msg
+        assert 'migrate_config' not in msg
+        assert 'typos' in msg
 
 
 # ---------------------------------------------------------------------------
@@ -1139,10 +1140,11 @@ def test_orphans_field_path_kind_follows_the_schema_not_the_dots(path, kind):
 
 
 @pytest.mark.parametrize('value', [True, False])
-def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(tmp_path, value):
+def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
+    tmp_path, monkeypatch, value
+):
     """The config that an old run stored holds ``lowt_extension``, on or off. The runner, which
     a resume starts from the same file, refuses it, names the tool, and loads its output."""
-    import sys
     import tomllib
 
     import tomlkit
@@ -1161,29 +1163,23 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(tmp_path, v
         Proteus(config_path=stored)
     assert f'python tools/migrate_config_v3.py {stored}' in str(err.value)
 
-    sys.path.insert(0, str(PROTEUS_ROOT / 'tools'))
-    try:
-        import migrate_config_v3 as mig
-    finally:
-        sys.path.pop(0)
+    monkeypatch.syspath_prepend(str(PROTEUS_ROOT / 'tools'))
+    import migrate_config_v3 as mig
+
     assert mig.main([str(stored)]) == 0
     runner = Proteus(config_path=tmp_path / 'init_coupler.v3_4.toml')
     assert runner.config.params.out.path == str(tmp_path / 'run')
     assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
 
 
-def test_the_tool_and_the_loader_hold_the_same_retired_keys():
+def test_the_tool_and_the_loader_hold_the_same_retired_keys(monkeypatch):
     """Every key the loader calls retired is one that the tool removes, and the reverse; none
     of them is a key of the schema."""
-    import sys
-
     from helpers import PROTEUS_ROOT
 
-    sys.path.insert(0, str(PROTEUS_ROOT / 'tools'))
-    try:
-        import migrate_config_v3 as mig
-    finally:
-        sys.path.pop(0)
+    monkeypatch.syspath_prepend(str(PROTEUS_ROOT / 'tools'))
+    import migrate_config_v3 as mig
+
     assert set(mig.RETIRED) == set(_RETIRED)
     assert all(field_path_kind(key) == 'unknown' for key in _RETIRED)
-    assert set(getattr(orphans_module, 'RETIRED_KEYS', ())) == set(_RETIRED)
+    assert set(orphans_module.RETIRED_KEYS) == set(_RETIRED)
