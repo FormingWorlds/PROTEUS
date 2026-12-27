@@ -109,11 +109,20 @@ def test_failed_solve_leaves_no_trace_after_the_restore(request, spectral_file):
 
 
 @pytest.mark.skipif(not RUN_NIGHTLY_SMOKE, reason='needs the Julia and AGNI binaries')
-def test_failed_solve_in_a_new_struct_leaves_no_trace_after_the_restore(request):
-    """A column of 0.05 bar is transparent. A repeat of its row at 0.4 bar is opaque, so the
-    atmosphere step frees the struct and builds another. When that solve fails, the restored
-    column writes the snapshot of the thin one, and the next thin column and the next opaque
-    one, again in a new struct, are those of a run without the failed solve."""
+@pytest.mark.parametrize(
+    'states, failed',
+    [
+        (((0.05, 1500.0), (0.06, 1400.0), (0.3, 1450.0)), (0.4, 2400.0)),
+        (((0.4, 1500.0), (0.3, 1450.0), (0.05, 1400.0)), (0.05, 2400.0)),
+    ],
+    ids=['thin-row', 'opaque-row'],
+)
+def test_failed_solve_on_the_other_side_of_the_limit_leaves_no_trace(request, states, failed):
+    """A column below 0.1 bar is transparent: AGNI switches its opacity off, and the atmosphere
+    step builds a new struct for the next opaque one. When a repeat of a row fails on the other
+    side of this limit, the restored column writes the snapshot of the row, and the next column
+    and the one after it, which crosses the limit, are those of a run without the failed solve.
+    The states are pairs of surface pressure [bar] and temperature [K]."""
     folder = tempfile.TemporaryDirectory()  # SOCRATES reads no path as long as tmp_path
     request.addfinalizer(folder.cleanup)
     runner = _make_runner(folder.name, spectral_file='greygas', surf_greyalbedo=0.1)
@@ -136,20 +145,19 @@ def test_failed_solve_in_a_new_struct_leaves_no_trace_after_the_restore(request)
 
     solve.count = 0
     plain, column = Atmos_t(), Atmos_t()
-    expected = [
-        solve(plain, *state) for state in ((0.05, 1500.0), (0.06, 1400.0), (0.3, 1450.0))
-    ]
+    expected = [solve(plain, *state) for state in states]
 
-    assert solve(column, 0.05, 1500.0)[0] == expected[0][0]
-    assert bool(column._atm.transparent)
+    assert solve(column, *states[0])[0] == expected[0][0]
+    thin = bool(column._atm.transparent)
+    assert thin == (states[0][0] < 0.1)
     kept, struct = keep_column(column), column._atm
-    _, spoiled = solve(column, 0.4, 2400.0)
-    assert column._atm is not struct and not bool(column._atm.transparent)
+    _, spoiled = solve(column, *failed)
+    assert (column._atm is not struct) == thin and bool(column._atm.transparent) != thin
     column.converged = False
     restore_column(column, kept)
-    assert column.converged and bool(column._atm.transparent)
+    assert column.converged and bool(column._atm.transparent) == thin
     restored = [(expected[0][0], _snapshot(column._atm, dirs, 11))]
-    restored += [solve(column, 0.06, 1400.0), solve(column, 0.3, 1450.0)]
+    restored += [solve(column, *state) for state in states[1:]]
 
     for (flux, variables), (flux_now, variables_now) in zip(expected, restored):
         assert flux_now == flux

@@ -1123,12 +1123,18 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
                 hf_row,
             )
 
+    # A column that fails gives no mass factor, not even that of a flat layer
+    hf_row['atm_extended'] = 0.0
+    _call(_levels(r_obs=2.0e7, r_xuv=2.4e7, h2o_vmr=0.4), converged=False)
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (0.0, 0.0)
+    hf_row['atm_extended'] = 1.0
+
     _call(_levels(r_obs=2.0e7, r_xuv=2.4e7, h2o_vmr=0.4), converged=True)
     assert hf_row['R_xuv'] == pytest.approx(2.4e7, rel=1e-12)
     # A converged row is marked as such, with no stale streak.
     assert hf_row['atm_converged'] == pytest.approx(1.0, rel=1e-12)
     assert hf_row['atm_levels_stale'] == pytest.approx(0.0, abs=1e-12)
-    # A column without a mass factor leaves the gas mass of a flat layer
+    # A converged column without a mass factor leaves the gas mass of a flat layer
     assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (1.0, 0.0)
     hf_row['atm_mass_factor'], hf_row['atm_extended'] = 1.7, 1.0  # of a later column
 
