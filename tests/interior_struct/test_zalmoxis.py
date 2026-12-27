@@ -3688,55 +3688,83 @@ def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
 def test_a_thin_melt_layer_holds_the_water_in_its_own_mass(
     tmp_path, monkeypatch, use_jax, viable
 ):
-    """The outer 40 % of the outer cell is molten and has half the density of the solid below it.
-    The melt holds its 1e20 kg of water in the mass of this layer; the 2 levels of the cell alone
-    give the melt half of the cell, more than 1.7 times as much. The temperature is that of the
-    source that Zalmoxis takes, the arrays with use_jax also where it falls back to numpy; the
-    other source is solid everywhere."""
+    """A melt sheet inside the outer cell, 4 % of its thickness, between 2 levels and between 2
+    steps of the first grid. Its water, 5e20 kg, makes it lighter than the solid, so its mass
+    depends on the fractions of the solve. Each accepted structure, and the first solve of the
+    next update with the structure file, holds the water in the mass of this sheet. The
+    temperature is that of the source that Zalmoxis takes, the arrays with use_jax also where it
+    falls back to numpy; the other source is solid everywhere."""
     from zalmoxis.mixing import parse_layer_components
 
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+    from proteus.utils.constants import const_G
 
     monkeypatch.setattr(zalmoxis_wrapper, '_volatile_profile_jax_viable', lambda *a: viable)
 
     model = _plausible_model_results()
     r, mass = model['radii'], model['mass_enclosed']
-    top = r[-1] - 0.4 * (r[-1] - r[-2])
-    grid = np.array([r[20], top - 1.0, top, r[-1]])
-    T, solid_T = np.array([3000.0, 3000.0, 8e3, 8e3]), np.full(4, 3000.0)
-    row = {'H2O_kg_liquid': 1.0e20, 'H2O_kg_solid': 0.0}
+    # The structure file gives the enclosed masses by the gravity
+    core = model['core']
+    model['gravity'] = const_G * mass / np.maximum(r, 1.0) ** 2
+    core['g'] = const_G * core['m'] / np.maximum(core['r'], 1.0) ** 2
+    base, top = r[-1] - np.array([0.49, 0.45]) * (r[-1] - r[-2])
+    grid = np.array([r[20], base - 1.0, base, top, top + 1.0, r[-1]])
+    T, solid_T = np.array([3e3, 3e3, 8e3, 8e3, 3e3, 3e3]), np.full(6, 3000.0)
+    row = {'M_mantle_liquid': 1.0e23, 'M_mantle_solid': 4.0e24}
+    row |= {'H2O_kg_liquid': 5.0e20, 'H2O_kg_solid': 0.0}
     calls = []
 
-    def density(P, T, *args, **kwargs):
-        calls.append((args, kwargs))
-        return np.where(T > 4500.0, 2000.0, 4000.0)
+    def melt_density(w_melt):
+        return 4000.0 * (1.0 - 2.5 * w_melt)
 
-    main_mock, *_ = _run_gate_solver(
-        tmp_path,
-        monkeypatch,
-        'PALEOS-2phase:MgSiO3',
-        (grid, T if use_jax else solid_T),
-        lambda x, P: float(np.interp(x, grid, solid_T if use_jax else T)),
-        main_results=[model] * 4,
-        dry_mantle=False,
-        hf_extra={'M_mantle_liquid': 1.0e23, 'M_mantle_solid': 4.0e24} | row,
-        use_jax=use_jax,
-        batch_density=density,
-    )
-    melt, solid = 2000.0 * (r[-1] ** 3 - top**3), 4000.0 * (top**3 - r[-2] ** 3)
-    layer = (mass[-1] - mass[-2]) * melt / (melt + solid)
-    assert _water_fractions(main_mock)[0] * layer == pytest.approx(1.0e20, rel=2e-3)
-    assert 0.5 * (mass[-1] - mass[-2]) / layer > 1.7
+    def density(P, T, *args, **kwargs):
+        solves = zalmoxis_wrapper.main.call_args_list
+        w_melt = kwargs['volatile_profile'].w_liquid['PALEOS:H2O']
+        calls.append((args, kwargs, len(solves), w_melt))
+        return np.where(T > 4500.0, melt_density(w_melt), 4000.0)
+
+    def solve():
+        calls.clear()
+        return _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'PALEOS-2phase:MgSiO3',
+            (grid, T if use_jax else solid_T),
+            lambda x, P: float(np.interp(x, grid, solid_T if use_jax else T)),
+            main_results=[model] * 4,
+            dry_mantle=False,
+            hf_extra=row,
+            use_jax=use_jax,
+            batch_density=density,
+        )
+
+    def sheet_mass(w_melt):
+        melt = melt_density(w_melt) * (top**3 - base**3)
+        solid = 4000.0 * (r[-1] ** 3 - r[-2] ** 3 - top**3 + base**3)
+        return (mass[-1] - mass[-2]) * melt / (melt + solid)
+
+    main_mock, _, _, hf_row, *_ = solve()
+    w_melt = _water_fractions(main_mock)[0]
+    assert 0.02 < w_melt < 0.3 and main_mock.call_count > 1
+    assert w_melt * sheet_mass(w_melt) == pytest.approx(5.0e20, rel=0.011)
 
     # The density is that of the solve: its mixture, its curves and its mass fractions
-    (config_params,), solve = main_mock.call_args
+    (config_params,), options = main_mock.call_args
     profiles = [call.kwargs['volatile_profile'] for call in main_mock.call_args_list]
-    for (mixture, tables, *curves, _), options in calls:
+    for (mixture, tables, *curves, _), kwargs, n_solves, _ in calls:
         assert mixture == parse_layer_components(config_params['layer_eos_config']['mantle'])
-        assert 'PALEOS:H2O' in mixture.components and tables is solve['material_dictionaries']
-        assert tuple(curves) == solve['melting_curves_functions']
-        assert any(options['volatile_profile'] is profile for profile in profiles)
-        assert options['mushy_zone_factors'] == config_params['mushy_zone_factors']
+        assert 'PALEOS:H2O' in mixture.components and tables is options['material_dictionaries']
+        assert tuple(curves) == options['melting_curves_functions']
+        assert kwargs['volatile_profile'] is profiles[max(n_solves, 1) - 1]
+        assert kwargs['mushy_zone_factors'] == config_params['mushy_zone_factors']
+
+    # The next update: the first solve takes the sheet of the file, with the fractions of the row
+    main_mock, *_ = solve()
+    w_row = calls[0][-1]
+    assert calls[0][2] == 0 and w_row == pytest.approx(5.0e20 / 1.0e23, rel=1e-9)
+    target = hf_row['M_int_target'] - hf_row['M_core_target']
+    share = sheet_mass(w_row) / (mass[-1] - model['cmb_mass'])
+    assert _water_fractions(main_mock, 0)[0] * share * target == pytest.approx(5e20, rel=2e-3)
 
 
 def test_a_wet_start_without_a_profile_takes_the_temperature_of_the_solve(
@@ -3784,13 +3812,15 @@ def test_the_next_update_starts_with_the_melt_share_of_the_whole_mantle(tmp_path
 
     model = _plausible_model_results()
     _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
-    r, P, rho = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat', usecols=(0, 1, 2)).T
+    r, P, rho, g, _ = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat').T
     main_mock, row = _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
     solidus, liquidus = main_mock.call_args_list[0].kwargs['melting_curves_functions']
     x = np.linspace(r[0], r[-1], 5001)
     T = np.interp(x, *_cooled_mantle_arrays(model))
     phi = [compute_melt_fraction(*pt, solidus, liquidus) for pt in zip(np.interp(x, r, P), T)]
-    shells = np.diff(x**3) * np.interp(0.5 * (x[1:] + x[:-1]), r, rho)
+    volume = np.diff(x**3) * np.interp(0.5 * (x[1:] + x[:-1]), r, rho)
+    inside = np.concatenate(([0.0], np.cumsum(volume)))
+    shells = np.diff(np.interp(inside, np.interp(r, x, inside), g * r**2))  # as the levels
     share = np.average(np.add(phi[1:], phi[:-1]) / 2.0, weights=shells)
     assert 0.1 < share < 0.9 and phi[-1] > 0.0
     w_melt, w_solid = _water_fractions(main_mock, call=0)
