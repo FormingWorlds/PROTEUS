@@ -20,7 +20,7 @@ from proteus.interior_energetics.surface_flux_law import (
 from proteus.utils.melt_viscosity import melt_viscosity
 
 pytest.importorskip('hypothesis')
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -231,12 +231,17 @@ def test_a_steep_line_ends_the_step_before_it_reaches_zero(sign):
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
 @given(flux=st.floats(-1e7, 1e7), slope=st.floats(0.0, 1e6), behind=st.floats(-150.0, 150.0))
+@example(flux=33541.0, slope=245.0, behind=145.0)
+@example(flux=33541.0, slope=245.0, behind=50.0)
+@example(flux=1000.0, slope=162.0, behind=5.25)
 def test_a_line_is_used_only_near_its_temperature(flux, slope, behind):
     """The limit of the step is 5 K to 100 K, whatever the flux and the slope. A flux that the
-    solver takes keeps 0.6 of its size at the start of the step, except within 5 K."""
+    solver takes keeps 0.6 of its size at the start of the step, except within 5.5 K. In the first
+    example the line is at -1980 W/m2 less than 10 % below 1500 K, where the melt still loses heat.
+    The last one is the end of a step of 5 K, which the solver may pass by 5 %."""
     solver = solver_stand_in()
     start = row(F_atm=flux, F_atm_slope=slope, F_atm_T_magma=3000.0, T_magma=3000.0 - behind)
-    near = abs(start['T_magma'] - 3000.0) <= 5.0
+    near = abs(start['T_magma'] - 3000.0) <= 5.5
     if near or slope * abs(start['T_magma'] - 3000.0) <= 0.4 * abs(flux):
         assert start_flux_law(solver, start, config()) is True
         limit, left = given_to(solver)[2], abs(flux - slope * behind)
@@ -246,18 +251,6 @@ def test_a_line_is_used_only_near_its_temperature(flux, slope, behind):
         with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
             start_flux_law(solver, start, config())
         assert given_to(solver) == (None, None, None, False)
-
-
-@pytest.mark.physics_invariant
-def test_a_steep_heat_loss_is_refused_closer_to_its_temperature():
-    """33541 W/m2 at 1500 K with 245 W/m2/K gives -1980 W/m2 at 1355 K, which is less than 10 %
-    away, and the melt there still loses heat. At 1450 K the line keeps 0.63 of the loss."""
-    steep = {'F_atm': 33541.0, 'F_atm_slope': 245.0, 'F_atm_T_magma': 1500.0}
-    solver = solver_stand_in()
-    with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
-        start_flux_law(solver, row(**steep, T_magma=1355.0), config())
-    assert given_to(solver) == (None, None, None, False)
-    assert start_flux_law(solver, row(**steep, T_magma=1450.0), config()) is True
 
 
 @pytest.mark.parametrize('converged', [-1.0, 0.0, 1.0])
@@ -293,10 +286,13 @@ def test_a_failed_solve_with_its_temperature_keeps_the_law():
         {'T_magma': np.nan},
         {'T_magma': 0.0, 'F_atm_T_magma': 0.0},
         {'T_magma': -100.0},
+        {'F_atm': np.nan},
+        {'F_atm_slope': np.nan},
     ],
 )
-def test_temperatures_without_a_distance_are_refused(temperatures):
-    """Infinite, missing, zero and negative temperatures start no step with the law."""
+def test_a_line_without_a_distance_is_refused(temperatures):
+    """Infinite, missing, zero and negative temperatures start no step with the law, and neither
+    does a flux or a slope without a number."""
     solver = solver_stand_in()
     with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
         start_flux_law(solver, row(**temperatures), config())

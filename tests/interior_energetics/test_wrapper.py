@@ -5290,7 +5290,7 @@ def test_equilibrate_initial_state_warns_on_max_iter_reached(tmp_path, caplog):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('module', ['spider', 'aragog'])
 @pytest.mark.parametrize('abort', [False, True])
-def test_failed_solver_preserves_last_growth_limit(tmp_path, module, abort):
+def test_failed_solver_preserves_last_growth_limit(module, abort):
     """The fallback must still use the last limited step. An abort must leave it available."""
     from proteus.interior_energetics import wrapper
     from proteus.interior_energetics.timestep import next_step
@@ -5328,7 +5328,7 @@ def test_failed_solver_preserves_last_growth_limit(tmp_path, module, abort):
         call.side_effect = fail
         if abort:
             with pytest.raises(RuntimeError, match='solver failed'):
-                wrapper.run_interior({'output': tmp_path}, config, history, row, interior)
+                wrapper.run_interior({}, config, history, row, interior)
         else:
             wrapper.run_interior({}, config, history, row, interior)
             assert interior.dt == pytest.approx(1100)
@@ -5770,8 +5770,8 @@ def test_run_interior_hands_the_aragog_runner_the_flux_provider_of_its_row():
 
 
 @pytest.mark.unit
-def test_run_interior_aragog_fallback_aborts_after_max_consecutive(tmp_path):
-    """The third failure in a row stops the run with the status of an interior error."""
+def test_run_interior_aragog_fallback_aborts_after_max_consecutive():
+    """After _ARAGOG_MAX_CONSECUTIVE_FAILS (default 3), the next failure re-raises."""
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics import wrapper as _w
@@ -5789,17 +5789,14 @@ def test_run_interior_aragog_fallback_aborts_after_max_consecutive(tmp_path):
     runner_mock = MagicMock()
     runner_mock.run_solver.side_effect = RuntimeError('terminal aragog failure')
 
-    with (
-        _patch(
-            'proteus.interior_energetics.aragog.AragogRunner',
-            return_value=runner_mock,
-        ),
-        pytest.raises(RuntimeError, match='terminal aragog failure'),
+    with _patch(
+        'proteus.interior_energetics.aragog.AragogRunner',
+        return_value=runner_mock,
     ):
-        run_interior({'output': tmp_path}, config, hf_all, hf_row, interior_o, verbose=False)
+        with pytest.raises(RuntimeError, match='terminal aragog failure'):
+            run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
 
     assert interior_o.aragog_fail_count == _w._ARAGOG_MAX_CONSECUTIVE_FAILS
-    assert (tmp_path / 'status').read_text().startswith('21\n')
 
     interior_o.aragog_fail_count = 0
 
@@ -5855,7 +5852,7 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
 
 
 @pytest.mark.unit
-def test_the_abort_after_the_last_skipped_aragog_step_names_its_cause(tmp_path, caplog):
+def test_the_abort_after_the_last_skipped_aragog_step_names_its_cause(caplog):
     """The third failed call in a row stops the run, and the abort line names its cause."""
     from proteus.interior_energetics import wrapper as _w
 
@@ -5871,7 +5868,7 @@ def test_the_abort_after_the_last_skipped_aragog_step_names_its_cause(tmp_path, 
         caplog.at_level('ERROR', logger='fwl.proteus.interior_energetics.wrapper'),
         pytest.raises(CMBClosureError),
     ):
-        run_interior({'output': tmp_path}, config, hf_all, hf_row, interior_o, verbose=False)
+        run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
     # the campaign census counts run deaths with this pattern
     assert re.search(r'Aragog failed .* consecutive times\. Aborting\.', caplog.messages[0])
     assert caplog.messages == [

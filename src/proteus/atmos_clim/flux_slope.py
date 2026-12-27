@@ -36,9 +36,13 @@ SETTLED_DT_MAGMA = 1.0
 REFERENCE_DISTANCE_MAX = 0.1
 REFERENCE_LINE_SHARE_MAX = 0.4
 
-# Change of T_magma [K] for which a line is always used. The flux goes to zero at the balance with
-# the star, and without this limit so would the length of a step.
+# Change of T_magma [K] that a step may always make. The flux goes to zero at the balance with the
+# star, and without this limit so would the length of a step.
 LINE_CHANGE_MIN = 5.0
+
+# Distance [K] at which a line is always used. A row that keeps its heat loss over the shortest
+# step is up to 5 % more than LINE_CHANGE_MIN away: the solver may pass the end of a step so far.
+REFERENCE_CHANGE_MIN = 5.5
 
 # The Jacobian comes from the central differences of the AGNI solver, with its default step and
 # relaxation arguments, at the composition of the solution.
@@ -205,10 +209,14 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
     return slope
 
 
-def line_change(flux: float, slope: float, share: float) -> float:
+def line_change(flux: float, slope: float, share: float, least: float) -> float:
     """Change of T_magma [K] in which a line of ``slope`` [W m-2 K-1] takes the ``share`` of its
-    ``flux`` [W m-2]: ``LINE_CHANGE_MIN`` or more, infinite for a flux without a slope."""
-    return max(LINE_CHANGE_MIN, share * abs(flux) / slope) if slope > 0.0 else math.inf
+    ``flux`` [W m-2]: ``least`` [K] or more, infinite for a flux without a slope, and NaN where
+    the flux or the slope is NaN."""
+    if slope == 0.0:
+        return math.inf
+    change = share * abs(flux) / slope
+    return change if math.isnan(change) else max(change, least)
 
 
 def near_reference(T_magma: float, T_ref: float, flux: float, slope: float) -> bool:
@@ -216,7 +224,7 @@ def near_reference(T_magma: float, T_ref: float, flux: float, slope: float) -> b
     holds at ``T_magma`` [K]."""
     distance = abs(T_magma - T_ref)
     return distance < REFERENCE_DISTANCE_MAX * T_ref and distance <= line_change(
-        flux, slope, REFERENCE_LINE_SHARE_MAX
+        flux, slope, REFERENCE_LINE_SHARE_MAX, REFERENCE_CHANGE_MIN
     )
 
 

@@ -87,7 +87,9 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     if solved:
         slope, T_ref = flux_law(hf_row, config)
         _check_reference(hf_row, slope, T_ref)
-        reach = line_change(first_heat_loss(hf_row), slope, STEP_LINE_SHARE_MAX)
+        reach = line_change(
+            first_heat_loss(hf_row), slope, STEP_LINE_SHARE_MAX, LINE_CHANGE_MIN
+        )
         reach = min(reach, melt_viscosity_reach(config, float(hf_row['T_magma'])) + 1.0)
         limit = min(SURFACE_CHANGE_MAX, max(LINE_CHANGE_MIN, reach))
     bc = solver.parameters.boundary_conditions
