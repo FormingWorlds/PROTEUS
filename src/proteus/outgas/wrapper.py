@@ -677,6 +677,8 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     _debit_frozen_atmosphere(config, hf_row, dt)
     if sulfur_vapour_on(config):
         set_surface_gas(hf_row, outgas_temperature(config, hf_row))
+    elif hf_row.get('S3_S8_bar', 0.0) > 0.0:  # a resumed run that had the setting on before
+        set_surface_gas(hf_row, None)
 
 
 def _debit_frozen_atmosphere(config: Config, hf_row: dict, dt: float):

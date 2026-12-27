@@ -131,9 +131,8 @@ def _build_profiles(hf_row, config, num_levels=50):
         # H2O: apply cold trap (Clausius-Clapeyron)
         if sp == 'H2O' and surface_vmr['H2O'] > 0:
             vmr_sat = _saturation_vmr(T, p_Pa)
-            if sulfur_vapour_on(config):  # the true pressure of water is x p / n
-                x_s2 = surface_vmr['S2']
-                vmr_sat *= [split(x_s2, *level)[0] for level in zip(p_bar, T)]
+            if sulfur_vapour_on(config):  # the pressure of water is x p / n, n before the rain
+                vmr_sat *= [split(surface_vmr['S2'], p, t)[0] for p, t in zip(p_bar, T)]
             vmr = np.minimum(vmr, vmr_sat)
 
         profiles[sp] = vmr

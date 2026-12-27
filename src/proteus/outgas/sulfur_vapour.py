@@ -27,6 +27,7 @@ from proteus.utils.helper import eval_gas_mmw
 
 SULFUR_GASES = tuple(f'S{k}' for k in range(2, 9))
 RTOL = 1e-6  # largest relative miss of the checks of one row
+T_MIN = 200.0  # lowest temperature of the constants in a column [K], TMP_MIN of AGNI
 
 
 def sulfur_vapour_on(config) -> bool:
@@ -72,7 +73,7 @@ def split(x: float, p: float, temp: float) -> tuple[float, np.ndarray]:
     if not (0.0 <= x <= 1.0 + 1e-9 and 0.0 <= p < math.inf and 0.0 < temp < math.inf):
         raise ValueError(f'No sulfur vapour at x = {x}, p = {p} bar, T = {temp} K')
     if x < 1e-300 or p == 0.0:  # 1 / x must be a finite float
-        return 1.0, np.zeros(7)
+        return 1.0, np.append(p * x, np.zeros(6))
     x = min(x, 1.0)
     half = np.append(1.0, HALF_ATOMS)  # k/2 of S2 to S8
     ln_k = np.append(0.0, ln_constants(temp))
@@ -91,12 +92,15 @@ def split(x: float, p: float, temp: float) -> tuple[float, np.ndarray]:
 def true_gas(vmr: dict, p, temp) -> dict:
     """Mixing ratios of the molecules of a column, with S2 to S8 apart.
 
+    Below ``T_MIN`` the sulfur has the equilibrium of ``T_MIN``, as in AGNI. The three
+    parameters are broadcast, so that one value can serve all levels.
+
     Parameters
     ----------
     vmr : dict
         Gas name to its share of the model moles per level; the shares need not add up to 1.
     p : array_like
-        Total pressure per level [bar].
+        Total pressure per level [bar], above 0.
     temp : array_like
         Temperature per level [K].
 
@@ -108,7 +112,8 @@ def true_gas(vmr: dict, p, temp) -> dict:
     if 'S2' not in vmr:
         return vmr
     total = sum(vmr.values())
-    levels = [split(*level) for level in zip(np.atleast_1d(vmr['S2'] / total), p, temp)]
+    x_s2, p, temp = np.broadcast_arrays(vmr['S2'] / total, p, np.maximum(temp, T_MIN))
+    levels = [split(*level) for level in zip(x_s2, p, temp)]
     n = np.array([level[0] for level in levels])
     p_sulfur = np.array([level[1] for level in levels]).T
     others = {gas: x / total / n for gas, x in vmr.items() if gas != 'S2'}
@@ -153,7 +158,7 @@ def store_solve(hf_row: dict, result: dict, temp: float) -> None:
     check_row(hf_row, temp)
 
 
-def set_surface_gas(hf_row: dict, temp: float) -> None:
+def set_surface_gas(hf_row: dict, temp: float | None) -> None:
     """Set the true pressures and the mean molar mass from the composition of the row.
 
     For a gas whose masses, mixing ratios and ``P_surf`` are set without a CALLIOPE solve. A
@@ -164,20 +169,25 @@ def set_surface_gas(hf_row: dict, temp: float) -> None:
     ----------
     hf_row : dict
         Helpfile row; ``{gas}_vmr`` and ``P_surf`` are read.
-    temp : float
-        Temperature at the surface [K].
+    temp : float or None
+        Temperature at the surface [K], or None for a gas in which all sulfur is S2, as
+        without ``outgas.sulfur_vapour``.
     """
     p = float(hf_row['P_surf'])
     if p <= 0.0:
         hf_row['S3_S8_bar'] = 0.0
         return
-    n, p_sulfur = split(float(hf_row['S2_vmr']), p, temp)
+    x_s2 = float(hf_row['S2_vmr'])
+    n, p_sulfur = (
+        (1.0, np.append(x_s2 * p, np.zeros(6))) if temp is None else split(x_s2, p, temp)
+    )
     for gas in gas_list:
         hf_row[f'{gas}_bar'] = float(hf_row[f'{gas}_vmr']) * p / n
     hf_row['S2_bar'], hf_row['S3_S8_bar'] = float(p_sulfur[0]), float(np.sum(p_sulfur[1:]))
     model_mmw = sum(float(hf_row[f'{gas}_vmr']) * eval_gas_mmw(gas) for gas in gas_list)
     hf_row['atm_kg_per_mol'] = model_mmw / n
-    check_row(hf_row, temp)
+    if temp is not None:
+        check_row(hf_row, temp)
 
 
 def check_row(hf_row: dict, temp: float) -> None:

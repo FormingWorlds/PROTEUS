@@ -229,9 +229,9 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
     p_surf, p_top = float(hf_row.get('P_surf', 0.0)), float(config.atmos_clim.p_top)
     if not composition or not np.isfinite(p_surf) or p_surf <= p_top:
         return None
-    if sulfur_vapour_on(config):
-        surface = [p_surf], [outgas_temperature(config, hf_row)]
-        composition = {g: float(x[0]) for g, x in true_gas(composition, *surface).items()}
+    if sulfur_vapour_on(config) and 'S2' in composition:
+        molecules = true_gas(composition, [p_surf], outgas_temperature(config, hf_row))
+        composition = {g: float(x[0]) for g, x in molecules.items()}
     args = (
         float(hf_row['M_planet']),
         float(hf_row['R_int']),
@@ -282,7 +282,7 @@ def escape_profile(config: Config, hf_row: dict, atmos_o: Atmos_t | None):
     else:
         source = PROFILE_KEPT
     vmr = column['vmr']
-    if sulfur_vapour_on(config) and source != PROFILE_ISOTHERMAL:  # which has its molecules
+    if sulfur_vapour_on(config) and source != PROFILE_ISOTHERMAL:  # the stand-in has them
         vmr = true_gas(vmr, column['p'] / 1e5, column['T'])
     mmw = _mean_particle_mass(vmr, len(column['p']))
     profile = Profile(p=column['p'], r=column['r'], T=column['T'], vmr=vmr, mmw=mmw)

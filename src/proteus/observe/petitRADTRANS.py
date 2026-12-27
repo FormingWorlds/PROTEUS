@@ -137,9 +137,9 @@ def _build_prt_composition(
     include_rayleigh: bool,
     include_cia: bool,
     input_data_path: str,
-    sulfur_vapour: bool = False,
+    sulfur: str | None = None,
 ) -> tuple:
-    gases, vmrs = _get_mix(hf_row, atm, source, clip_vmr, sulfur_vapour)
+    gases, vmrs = _get_mix(hf_row, atm, source, clip_vmr, sulfur)
     line_species = _get_supported_line_species(gases, input_data_path)
     rayleigh_species = _get_supported_rayleigh_species(gases, include_rayleigh)
     gas_continuum_contributors = _get_supported_cia_species(gases, include_cia)
@@ -303,14 +303,20 @@ def _get_atm_offchem(outdir: str, hf_row: dict, chem_module: str) -> dict:
     return df
 
 
-def _molecules_wanted(config: Config, source: str) -> bool:
-    """Whether the mixing ratios of ``source`` count S2 to S8 as S2. VULCAN names each molecule."""
+def _sulfur_columns(config: Config, source: str) -> str | None:
+    """What the column ``S2`` of ``source`` counts, or None without ``outgas.sulfur_vapour``.
+
+    VULCAN has a column for each of its ``'molecules'``. The other sources count the ``'atoms'``
+    of S2 to S8 as S2.
+    """
+    if not sulfur_vapour_on(config):
+        return None
     vulcan = source == 'offchem' and config.atmos_chem.module == 'vulcan'
-    return sulfur_vapour_on(config) and not vulcan
+    return 'molecules' if vulcan else 'atoms'
 
 
 def _get_mix(
-    hf_row: dict, atm: dict, source: str, clip_vmr: float, sulfur_vapour: bool = False
+    hf_row: dict, atm: dict, source: str, clip_vmr: float, sulfur: str | None = None
 ) -> tuple:
     """
     Get the gas abundance profiles and names of included gases.
@@ -325,20 +331,16 @@ def _get_mix(
         Method for setting the mixing ratios: "outgas", "profile", or "offchem".
     clip_vmr : float
         Minimum VMR for a species to be included in the radiative transfer.
-    sulfur_vapour : bool
-        Split S2 into the molecules S2 to S8 at each level and include them. They have no opacity
-        in petitRADTRANS and count in the mean molar mass.
+    sulfur : str or None
+        Result of :func:`_sulfur_columns`. Unless None, the mix includes the molecules S2 to S8,
+        which have no opacity here and count in the mean molar mass. ``'atoms'`` splits S2 into
+        them at each level.
     """
-
-    # Output arrays
-    vmr_incl = []  # list of gas VMR arrays
-    gas_incl = []  # list of gas names
-
     nlev_l = len(atm['pl'])
     mix = {}
 
     # For all potentially supported gases; the split of S2 needs the whole gas
-    for gas in dict.fromkeys([*prt_gases, *(gas_list if sulfur_vapour else ())]):
+    for gas in dict.fromkeys([*prt_gases, *((*gas_list, *SULFUR_GASES) if sulfur else ())]):
         key = gas + '_vmr'
         vmr = np.zeros(nlev_l)  # default to zero abundance
 
@@ -361,17 +363,13 @@ def _get_mix(
 
         mix[gas] = vmr
 
-    if sulfur_vapour:
+    if sulfur == 'atoms':
         mix = true_gas(mix, np.array(atm['pl']) / 1e5, np.array(atm['tmpl']))
-        mix = {g: x for g, x in mix.items() if g in prt_gases or g in SULFUR_GASES}
 
     # neglect trace gases
-    for gas, vmr in mix.items():
-        if np.amax(vmr) >= clip_vmr:
-            vmr_incl.append(vmr)
-            gas_incl.append(gas)
-
-    return gas_incl, vmr_incl
+    wanted = {*prt_gases, *SULFUR_GASES} if sulfur else set(prt_gases)
+    gas_incl = [g for g, vmr in mix.items() if g in wanted and np.amax(vmr) >= clip_vmr]
+    return gas_incl, [mix[g] for g in gas_incl]
 
 
 def _get_ptr(
@@ -521,7 +519,7 @@ def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         include_rayleigh,
         include_cia,
         input_data_path,
-        _molecules_wanted(config, source),
+        _sulfur_columns(config, source),
     )
     line_species = _prioritize_broadest_coverage_species(line_species, input_data_path)
     log.debug('Using line species: %s', ', '.join(line_species) if line_species else 'None')
@@ -685,7 +683,7 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         include_rayleigh,
         include_cia,
         input_data_path,
-        _molecules_wanted(config, source),
+        _sulfur_columns(config, source),
     )
     line_species = _prioritize_broadest_coverage_species(line_species, input_data_path)
 

@@ -327,7 +327,7 @@ def plot_global(
         )
     if s3_s8_formed:
         p_surf = np.array(hf['P_surf'])
-        share = np.divide(s3_s8, p_surf, out=np.zeros_like(p_surf), where=p_surf > 1e-30)
+        share = np.divide(s3_s8, p_surf, out=np.zeros(len(p_surf)), where=p_surf > 1e-30)
         ax_cr.plot(hf['Time'], share * 100.0, **s3_s8_style)
     ax_cr.set_ylim(0, 101)
 
