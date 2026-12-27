@@ -119,27 +119,30 @@ for name in ('levels', 'none'):
 On our run this printed:
 
 ```text
---- levels: 33 rows
+--- levels: 40 rows
   Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_cut_step_end
-   202        1 3.3283e+05                  0                     0
-606.97        1 2.9403e+05                  0                  1202
-775.39  0.96875      38883                  0                  1202
-939.53   0.9375      40034                  0                  1202
-1112.8  0.90625      37862                  0                  1202
-  1202  0.89174      34135                  0                     0
-1309.7    0.875      32610                  0                  2202
-1520.1  0.84375      31182                  0                  2202
-1755.3   0.8125      27877                  0                  2202
-2019.3  0.78125      24848                  0                  2202
-  2202  0.76206      22045                  0                     0
+   202        1 3.5269e+05                  0                 0
+ 564.5        1 3.0865e+05                  0              1202
+707.23  0.96875      44840                  0              1202
+ 845.8   0.9375      46343                  0              1202
+989.61  0.90625      44571                  0              1202
+1143.8    0.875      41576                  0              1202
+  1202  0.86439      37392                  0                 0
+1317.6  0.84375      36621                  0              2202
+1503.4   0.8125      34494                  0              2202
+1709.3  0.78125      31123                  0              2202
+1937.8     0.75      28055                  0              2202
+2192.1  0.71875      25204                  0              2202
+  2202  0.71768      22336                  0                 0
+2477.4   0.6875      22477                  0              3202
 --- none: 17 rows
  Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_cut_step_end
-  202        1 3.3283e+05                  0                     0
- 1202  0.77326 1.6666e+05                  0                     0
- 2202  0.66886      21913                  0                     0
+  202        1 3.5269e+05                  0                 0
+ 1202  0.70331 1.7274e+05                  0                 0
+ 2202  0.59703      21800                  0                 0
 ```
 
-In the run `none` one step takes the lowest cell from fully molten to a melt fraction of 0.77.
+In the run `none` one step takes the lowest cell from fully molten to a melt fraction of 0.70.
 The flux on its row at 1202 yr is a mean over the molten and the freezing part of this step, so it describes neither.
 The run `levels` has rows at the melt fractions 1, 31/32, 30/32 and so on; the last column marks them.
 The rows at 1202 yr and 2202 yr, with 0 in the last column, are the ends of the ordinary steps.
@@ -203,14 +206,14 @@ for phi in (0.9, 0.8, 0.7):
 On our run this printed:
 
 ```text
-melt fraction 0.9: levels 1151 yr, none 643 yr, short 1244 yr
-melt fraction 0.8: levels 1861 yr, none 1084 yr, short 1975 yr
-melt fraction 0.7: levels 2867 yr, none 1904 yr, short 3036 yr
+melt fraction 0.9: levels 1020 yr, none 539 yr, short 1094 yr
+melt fraction 0.8: levels 1586 yr, none 876 yr, short 1669 yr
+melt fraction 0.7: levels 2363 yr, none 1233 yr, short 2477 yr
 ```
 
-With levels the times are 5 to 8 % earlier than with short steps, and without levels 37 to 48 % earlier.
+With levels the times are 5 to 7 % earlier than with short steps, and without levels 48 to 51 % earlier.
 The atmosphere is solved again at each level, so the heat loss at the surface follows the cooling more closely than in the run without levels.
-The part of the error that stays comes mainly from the step before the first level: it keeps the surface flux of 202 yr until the lowest cell reaches its liquidus at 607 yr.
+The part of the error that stays comes mainly from the step before the first level: it keeps the surface flux of 202 yr until the lowest cell reaches its liquidus at 565 yr.
 
 **Known limit.** The levels add rows, but they do not replace time steps that are short enough for the cooling of the surface.
 The default step control (`params.dt.method = "adaptive"`) shortens the step when the surface flux changes fast.
