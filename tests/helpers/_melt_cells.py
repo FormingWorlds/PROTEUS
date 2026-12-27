@@ -62,6 +62,7 @@ def melt_cells(P_surf, depths, T, density, curves):
         path = solve_ivp(
             slopes, (a, b), at[a], max_step=50.0, rtol=1e-9, atol=[1e14, 1.0, 1e11]
         )
+        assert path.success, path.message
         at[b] = path.y[:, -1]
     mass, P, melt = np.array([at[x] for x in r[::-1]]).T
     r = r[::-1]

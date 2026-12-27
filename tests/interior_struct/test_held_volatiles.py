@@ -281,6 +281,21 @@ def test_the_melt_share_of_a_cell_is_that_of_a_50_m_integration(P_surf, front, d
         assert share == pytest.approx(expected, rel=2e-3)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('thickness', [10.0, 1000.0])
+@pytest.mark.parametrize(
+    'density', [_soft_melt, _vapour_like_melt], ids=['soft', 'vapour_like']
+)
+def test_a_thin_solid_layer_on_a_molten_mantle_has_its_mass(density, thickness):
+    """The mass fraction of the solid divides by the solid share, so the share of a layer that is
+    colder over its outer 10 m or 1 km is as accurate as that of thin melt: within 0.2 %."""
+    case = (1.0e7, (0.0, 1.0e-3 * thickness), (1400.0, 3000.0), density)
+    levels, temperature, knots, curves, melt = _cell(*case)
+    assert 1.0e-7 < 1.0 - melt < 0.01
+    share = melt_share(levels, curves, temperature, knots, density)
+    assert 1.0 - share == pytest.approx(1.0 - melt, rel=2e-3)
+
+
 def test_a_melt_sheet_between_2_steps_counts_with_the_radii_of_its_profile():
     """Melt between 28 and 29.5 km depth lies between 2 points of the first grid, at 27.0 and
     30.4 km. Only the radii of the temperature profile show it."""
@@ -695,13 +710,15 @@ def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(t
         '3.0e6 3e10 4e3 9.0 2e3\n',
         '3.0e6 3e10 4e3 9.0 2e3\n3.5e6 2e10\n',
         '3.0e6 3e10 4e3 9.0 2e3\n3.5e6 nan 4e3 9.0 2e3\n',
+        '3.0e6 3e10 4e3 9.0 2e3\n3.5e6 2e10 4e3 9.0 2e3\n',
     ],
-    ids=['no_file', 'empty', 'header_only', 'one_level', 'cut_line', 'nan'],
+    ids=['no_file', 'empty', 'header_only', 'one_level', 'cut_line', 'nan', 'one_gravity'],
 )
 @pytest.mark.filterwarnings('ignore:loadtxt')
 def test_without_a_usable_structure_file_the_row_gives_the_share(tmp_path, text):
-    """No file, or one without 2 complete levels, is no earlier structure: the melt share of the
-    row, 0.7, is the estimate, from arrays and from a function."""
+    """No file, one without 2 complete levels, or one with the uniform gravity of
+    ``scalar_gravity_override``, which hides the enclosed mass, is no earlier structure: the melt
+    share of the row, 0.7, is the estimate, from arrays and from a function."""
     (tmp_path / 'data').mkdir()
     if text is not None:
         (tmp_path / 'data' / 'zalmoxis_output.dat').write_text(text)
