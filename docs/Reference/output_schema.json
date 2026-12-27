@@ -3793,7 +3793,7 @@
     {
       "name": "S3_S8_bar",
       "unit": "bar",
-      "description": "surface pressure of S3 to S8 together, 0 without outgas.sulfur_vapour. S2_bar is S2 alone; S2_vmr, S2_kg and S2_mol count S2 to S8",
+      "description": "surface pressure of S3 to S8 together, 0 without outgas.sulfur_vapour. S2_bar is S2 alone; S2_vmr, S2_kg_* and S2_mol_* count the atoms of S2 to S8 as S2",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

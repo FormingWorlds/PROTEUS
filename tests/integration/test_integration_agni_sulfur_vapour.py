@@ -232,7 +232,7 @@ def test_adiabat_of_reacting_sulfur_vapour(agni, validation_plot):
     def figure():
         import matplotlib.pyplot as plt
 
-        t = np.linspace(600.0, 1700.0, 45)
+        t = np.linspace(600.0, 1700.0, 37)
         marks = np.linspace(600.0, 1700.0, 12)
         fig, (ax, cea) = plt.subplots(1, 2, figsize=(11, 5), layout='constrained')
         ax.plot(t, [_agni_gradient(agni, v, p, x) for v in t], label='AGNI')
@@ -246,7 +246,7 @@ def test_adiabat_of_reacting_sulfur_vapour(agni, validation_plot):
         ax.set(xlabel='Temperature [K]', ylabel='d ln T / d ln P', ylim=(0, 0.3))
         cea.plot((0.05, 0.4), (0.05, 0.4), color='gray', label='Equal')
         cea.plot(states[:, 5], formula, 's', label='8 states')
-        cea.set(xlabel='NASA CEA', ylabel='R n δ / C with the data of CEA')
+        cea.set(xlabel='NASA CEA', ylabel='Formula with CEA data')
         for a in (ax, cea):
             a.legend()
         return clear_layout(fig)

@@ -100,6 +100,7 @@ def true_gas(vmr: dict, p, temp) -> dict:
     ----------
     vmr : dict
         Gas name to its share of the model moles per level; the shares need not add up to 1.
+        ``S2`` counts all atoms of S2 to S8; the shares of S3 to S8 must be 0 or absent.
     p : array_like
         Total pressure per level [bar], above 0.
     temp : array_like

@@ -618,7 +618,9 @@ def nur_rheology_requires_aragog_paleos(instance, attribute, value):
 
 
 def sulfur_vapour_requirements(instance, attribute, value):
-    """S3 to S8 need CALLIOPE and AGNI, and no option that sets S2 without them."""
+    """S3 to S8 need CALLIOPE and AGNI. They cannot be combined with `agni.chemistry = "eq"`,
+    `agni.latent_heat = true`, `agni.mlt_criterion = "l"`, `outgas.vapourise = true`, the lid
+    seal, `planet.volatile_mode = "gas_prs"`, or VULCAN with `fix_surf` or `couple_agni`."""
     if not instance.outgas.sulfur_vapour:
         return
     outgas, agni, vulcan = instance.outgas, instance.atmos_clim.agni, instance.atmos_chem.vulcan
