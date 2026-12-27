@@ -121,22 +121,22 @@ On our run this printed:
 ```text
 --- levels: 33 rows
   Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_transition_t_end
-   202        1 3.3283e+05                  0                     0
-606.97        1 2.9403e+05                  0                  1202
-775.39  0.96875      38883                  0                  1202
-939.53   0.9375      40034                  0                  1202
-1112.8  0.90625      37862                  0                  1202
-  1202  0.89174      34135                  0                     0
-1309.7    0.875      32610                  0                  2202
-1520.1  0.84375      31182                  0                  2202
-1755.3   0.8125      27877                  0                  2202
-2019.3  0.78125      24848                  0                  2202
-  2202  0.76206      22045                  0                     0
+   202        1 3.3278e+05                  0                     0
+607.06        1 2.9399e+05                  0                  1202
+775.52  0.96875      38873                  0                  1202
+939.71   0.9375      40022                  0                  1202
+  1113  0.90625      37848                  0                  1202
+  1202  0.89178      34119                  0                     0
+  1310    0.875      32601                  0                  2202
+1520.5  0.84375      31167                  0                  2202
+1755.9   0.8125      27862                  0                  2202
+  2020  0.78125      24832                  0                  2202
+  2202  0.76215      22028                  0                     0
 --- none: 17 rows
  Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_transition_t_end
-  202        1 3.3283e+05                  0                     0
- 1202  0.77326 1.6666e+05                  0                     0
- 2202  0.66886      21913                  0                     0
+  202        1 3.3278e+05                  0                     0
+ 1202  0.77334 1.6666e+05                  0                     0
+ 2202  0.66899      21902                  0                     0
 ```
 
 In the run `none` one step takes the lowest cell from fully molten to a melt fraction of 0.77.
@@ -204,8 +204,8 @@ On our run this printed:
 
 ```text
 melt fraction 0.9: levels 1151 yr, none 643 yr, short 1244 yr
-melt fraction 0.8: levels 1861 yr, none 1084 yr, short 1975 yr
-melt fraction 0.7: levels 2867 yr, none 1904 yr, short 3036 yr
+melt fraction 0.8: levels 1862 yr, none 1084 yr, short 1975 yr
+melt fraction 0.7: levels 2869 yr, none 1905 yr, short 3038 yr
 ```
 
 With levels the times are 5 to 8 % earlier than with short steps, and without levels 37 to 48 % earlier.
