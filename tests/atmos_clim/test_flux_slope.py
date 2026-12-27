@@ -225,7 +225,7 @@ def test_the_slope_lies_between_0_and_the_conductance_of_the_layer(share, d, sur
         (float('nan'), solved(), False),
         (float('inf'), solved(), False),
         (float('-inf'), solved(), False),
-        (-0.2, solved(), False),
+        (-0.05, solved(), False),
         (0.5, solved(converged=False), False),
         (0.5, solved(converged=False), True),
         (0.5, solved(nonphysical='64 bands hold the fill value'), False),
@@ -249,7 +249,9 @@ def test_a_column_without_a_slope_keeps_that_of_the_row_before(
     it is."""
     atmos = column(share, monkeypatch, transparent=transparent)
     assert solved_flux_slope(atmos, config(), row(before, 2000.0), output) == before
-    assert 'the row before' in caplog.text and 'takes nan' not in caplog.text
+    assert 'the row before' in caplog.text
+    outside = share in (-0.05, float('inf'), float('-inf'))
+    assert ('outside 0 to 1' in caplog.text) is outside
     caplog.clear()
     first = solved_flux_slope(atmos, config(), row(), output)
     assert first == black_body_slope({**row(), **output}, config()) > 20.0
@@ -257,11 +259,12 @@ def test_a_column_without_a_slope_keeps_that_of_the_row_before(
 
 
 @pytest.mark.parametrize(
-    'share, said', [(1.2, True), (-0.005, False), (1.0005, False), (0.5, False)]
+    'share, said', [(1.05, True), (1.01, False), (0.5, False), (-0.005, False), (-0.01, False)]
 )
 def test_a_share_above_1_gives_no_slope_below_0(monkeypatch, caplog, share, said):
     """The surface takes more than 1 K per kelvin where a hotter planet radiates less. The slope
-    stays at 0 there, and a warning gives the share when it is above 1.01."""
+    stays at 0 there, and a warning gives the share when it is above 1.01. A share down to -0.01
+    is an error of the matrix and gives the slope of the layer alone."""
     atmos = column(share, monkeypatch)
     assert solved_flux_slope(atmos, config(), row(), solved()) == pytest.approx(
         K_LAYER / 0.01 * (1.0 - min(max(share, 0.0), 1.0)), abs=1e-12
