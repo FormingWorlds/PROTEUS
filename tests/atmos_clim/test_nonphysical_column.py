@@ -1574,7 +1574,6 @@ def test_a_steep_flux_is_not_carried_far(slope, carries):
     record = atmos_wrapper._flux_regime({}, _config()) | {
         'F_atm': 14250.0,
         'F_atm_slope': slope,
-        'F_atm_T_magma': 1401.0,
         'T_magma': 1401.0,
         'T_surf': 700.0,
     }
