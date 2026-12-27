@@ -2842,7 +2842,7 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
     config.atmos_clim.agni.solution_rtol = 5e-3
     atmos = _make_run_agni_atmos(transparent=transparent)
     atmos.flux_tot = [3.0e4, -5.0e4, 2.0e4, 1.0e4, 1.0e4, 1.0e4]  # before the solve
-    row = dict(P_surf=100.0, R_int=6.371e6, p_xuv=1e-3, gravity=9.8, hill_radius=1.5e9)
+    row = _clip_test_hf_row()
     dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, row, write_data=False)
     searched, solved = (0.2 + 5e-3 * 5.0e4) ** 0.5, 0.2 + 5e-3 * 400.0  # W m-2
