@@ -23,7 +23,7 @@ Each case explains why the check exists, what it tests, how we know the right an
 | `tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere` | Mass balance: no melt holds no dissolved O | The atmospheric O at melt fractions from 1 to 0, at IW$-$4 and IW$+$2. | 2026-12-27 |
 | `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed` | Slope limits of the gas equilibria; O$_2$ uptake of the reduced species | One O budget from 1500 to 4500 K for 12 stored start states, both modules. | 2026-12-27 |
 | `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref` | An independent fixed-offset solve at $T_\mathrm{ref}$ | The seed, its check at $T_\mathrm{ref}$ and row 0 for 13 start states, both modules. | 2026-12-27 |
-| `tests/integration/test_slow_start_oxygen.py::test_a_started_planet_holds_the_oxygen_of_its_start_offset` | An independent fixed-offset solve on the mantle of row 0 | The O of row 0 after a real start of 5 planets, with Zalmoxis and CALLIOPE. | 2026-12-26 |
+| `tests/integration/test_slow_start_oxygen.py::test_a_started_planet_holds_the_oxygen_of_its_start_offset` | An independent fixed-offset solve on the mantle of row 0 | The O of row 0 after a real start of 5 planets, with Zalmoxis and CALLIOPE. | 2026-12-27 |
 
 The first 2 cases run CALLIOPE only, on one state, so they check the seed solve at that state whatever `O_seed_at` is. The next 2 cases run both CALLIOPE and atmodeller on stored states. The last case starts the planets itself, with CALLIOPE.
 
@@ -215,23 +215,23 @@ Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each
 **What it tests.** The test starts 5 planets, from the first structure solve through the start loop to row 0, the first output row. Zalmoxis solves the structure and CALLIOPE the chemistry. The interior, the atmosphere and the escape are dummy modules. The start loop must converge, and the mass of each planet in row 0 must be the configured mass to 0.3 %. For each planet the test then asserts 4 things. O here is the O budget: the oxygen of the volatiles less the part from the silicate.
 
 1. The O per H of row 0 equals that of a fixed-offset solve at 2173 K and $\Phi = 1$ on the mantle of row 0, to a relative $10^{-4}$.
-2. The O of row 0, solved at 2173 K, gives the start offset back within $\max(10^{-3}, u)$ dex. Here $u$ is the offset range that the O tolerance of the solver leaves open. It is 0.15 dex for planet A and 0.35 dex for planet D, where O$_2$ holds only $3 \times 10^{-6}$ and $3 \times 10^{-7}$ of the O. For planet E it is 0.009 dex, because the nitride in its melt takes up or gives back O when the offset moves.
+2. The O of row 0, solved at 2173 K, gives the start offset back within $\max(10^{-3}, u)$ dex. Here $u$ is the offset range that the O tolerance of the solver leaves open. It is 0.18 dex for planet A and 0.37 dex for planet D, where O$_2$ holds only $3 \times 10^{-6}$ and $3 \times 10^{-7}$ of the O. For planet E it is 0.02 dex, because the nitride in its melt takes up or gives back O when the offset moves.
 3. The seed of the first mantle holds more than 1 % too much O, and its offset misses the start offset by more than 5 times that limit. So the test can tell the 2 seeds apart. The test makes this seed again from the planet mass less its core, with the radius and gravity of row 0, which moves its O by less than a relative $10^{-4}$.
 4. This miss agrees with an estimate by hand to 0.1 dex.
 
 **How we know the right answer.** The start offset defines it: the O of one fixed-offset solve at $T_\mathrm{ref}$ on the planet that the run has. The test makes this solve itself, apart from the run.
 
-The miss of the first seed also follows by hand. At a fixed temperature and melt mass, the extra O first oxidises the sulfide and nitride of the melt, and the silicate takes back the O that they had set free. Nearly all of the rest goes into O$_2$. With the relative excess $\epsilon$ of the O, the O from the silicate $g$ and the O$_2$ $x$ at the start offset, both divided by the O budget, the O$_2$ mass grows by the factor $1 + (\epsilon - g) / x$. The offset rises by $\log_{10}$ of this factor. Planet A has $\epsilon = 0.29$, $x = 2.7 \times 10^{-6}$ and $g = 1.4 \times 10^{-5}$, which gives 5.0 dex. On planet E, 8,000 ppmw of N under 378,000 bar make so much nitride that $g$ is a sixth of $\epsilon$. The nitrogen law has data only up to 82,000 bar ([limits](../../Explanations/melt_oxygen.md#limits)), so this share is an extrapolation.
+The miss of the first seed also follows by hand. At a fixed temperature and melt mass, the extra O first oxidises the sulfide and nitride of the melt, and the silicate takes back the O that they had set free. Nearly all of the rest goes into O$_2$. With the relative excess $\epsilon$ of the O, the O from the silicate $g$ and the O$_2$ $x$ at the start offset, both divided by the O budget, the O$_2$ mass grows by the factor $1 + (\epsilon - g) / x$. The offset rises by $\log_{10}$ of this factor. Planet A has $\epsilon = 0.29$, $x = 2.6 \times 10^{-6}$ and $g = 1.0 \times 10^{-5}$, which gives 5.0 dex. On planet E, 8,000 ppmw of N under 319,000 bar make so much nitride that $g$ is 5 % of $\epsilon$. The nitrogen law has data only up to 82,000 bar ([limits](../../Explanations/melt_oxygen.md#limits)), so this share is an extrapolation.
 
 **Why it matters.** The O budget of the start sets the fO$_2$ of the whole evolution. O$_2$ also absorbs infrared light and adds to the surface pressure, so an excess of O changes how fast a planet cools. The dummy atmosphere of this test does not show that part.
 
 | Planet | Mass \[M$_\oplus$\] | Core mass fraction | H, C, N, S \[ppmw\] | Start offset | First seed: excess of O | First seed: offset at $T_\mathrm{ref}$ | Offset by hand |
 |---|---|---|---|---|---|---|---|
-| A | 0.8 | 0.15 | 35,000, 20, 8,000, 8,000 | IW+5.50 | 28.7 % | IW+10.59 | IW+10.53 |
-| B | 0.8 | 0.60 | 35,000, 1,200, 400, 2,000 | IW+3.80 | 12.8 % | IW+10.02 | IW+10.02 |
-| C | 4.5 | 0.55 | 25,000, 50, 3,500, 300 | IW+4.00 | 10.2 % | IW+10.48 | IW+10.43 |
-| D | 9 | 0.15 | 35,000, 8,000, 20, 20 | IW+5.50 | 29.1 % | IW+11.60 | IW+11.53 |
-| E | 9 | 0.65 | 35,000, 8,000, 8,000, 8,000 | IW+5.50 | 11.7 % | IW+10.99 | IW+10.97 |
+| A | 0.8 | 0.15 | 35,000, 20, 8,000, 8,000 | IW+5.50 | 28.7 % | IW+10.61 | IW+10.54 |
+| B | 0.8 | 0.60 | 35,000, 1,200, 400, 2,000 | IW+3.80 | 12.8 % | IW+10.03 | IW+10.02 |
+| C | 4.5 | 0.55 | 25,000, 50, 3,500, 300 | IW+4.00 | 10.2 % | IW+10.51 | IW+10.44 |
+| D | 9 | 0.15 | 35,000, 8,000, 20, 20 | IW+5.50 | 29.1 % | IW+11.61 | IW+11.56 |
+| E | 9 | 0.65 | 35,000, 8,000, 8,000, 8,000 | IW+5.50 | 12.3 % | IW+11.10 | IW+11.09 |
 
 The run itself misses the O per H of the independent solve by less than a relative $10^{-6}$ for each planet.
 

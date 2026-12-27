@@ -9,7 +9,7 @@ How much hydrogen leaves the atmosphere when the magma ocean dissolves H$_2$, an
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
 | `tests/outgas/test_h2_law_validation.py::test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes` | Mass balance; the law of the config | 2 planets with 3 settings, from 4000 K to 1700 K | 2026-12-26 |
-| `tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses` | Mass balance | Structure solve of 1 hydrogen-rich state, without and with a law | 2026-12-26 |
+| `tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses` | Mass balance | Structure solve of 1 hydrogen-rich state, without and with a law | 2026-12-27 |
 
 ## The melt holds the H$_2$ of the law and every budget closes { #budgets-close }
 
@@ -61,7 +61,7 @@ The test also checks the sign of 2 effects of `"basalt_gilmore26"`. The oxygen b
 - the core keeps its stored mass;
 - the density profile that PROTEUS hands to the interior model adds up to the mantle mass.
 
-Only 75 % of the mass that moves is H$_2$. The rest is mainly water, because the melt dissolves more of it when the gas changes.
+Only 73 % of the mass that moves is H$_2$. The rest is mainly water, because the melt dissolves more of it when the gas changes.
 
 **How we know the right answer.** The planet mass is fixed, and so is the core mass, so the mass that leaves the gas must arrive in the mantle.
 
