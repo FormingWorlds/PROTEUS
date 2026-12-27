@@ -364,7 +364,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, star, utils |
 | `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop, star |
 | `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | atmos_chem, main loop, observe, utils |
-| `star_spec_temp` | `K` | photospheric temperature of the star at that spectrum; 0 before the first | `atmos_clim/rayleigh.py`<br>`proteus.py` | always | atmos_clim |
+| `star_spec_temp` | `K` | photospheric temperature of the star at that spectrum; 0 before the first | `atmos_clim/rayleigh.py`<br>`proteus.py` | always | atmos_clim, main loop |
 
 ### Planet observational properties
 

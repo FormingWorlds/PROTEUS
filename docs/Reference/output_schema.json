@@ -3472,7 +3472,8 @@
         }
       ],
       "consumers": [
-        "atmos_clim"
+        "atmos_clim",
+        "main loop"
       ],
       "consumers_possible": []
     },
