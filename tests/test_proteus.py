@@ -4423,8 +4423,6 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
     p.config.interior_energetics.surface_flux_law = law
-    p.config.interior_energetics.tmagma_atol = 20.0
-    p.config.interior_energetics.tmagma_rtol = 0.02
 
     def _step(_dirs, _config, _hf_all, hf_row, *_args, **_kwargs):
         hf_row['T_magma_clipped'] = int(p.loops['total'] + 1 in (5, 7, 9))
