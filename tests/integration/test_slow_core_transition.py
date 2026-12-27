@@ -6,15 +6,17 @@ each melt level of this cell adds rows with a snapshot in between. The planet lo
 flux: a flux that follows the surface would change with each added row, since the atmosphere is
 solved again there, and the runs with and without levels would differ by this coupling error.
 
-Design. One run has the default of 32 melt levels and one has 0. A copy of the first run is
-cut back to a row in the middle of the freezing, where the last call ended at a level, and
-resumed.
+Design. One run has the default of 32 melt levels, one has 0, and one has 0 and steps 50 times
+shorter. A copy of the first run is cut back to a row in the middle of the freezing, where the
+last call ended at a level, and resumed.
 
 Invariants asserted:
 
 - The melt fraction of the lowest cell changes by less than 1.5 level intervals between 2
   stored snapshots, over the whole fall from the liquidus.
 - The levels add rows and move no row of the time-step control.
+- The time of each level and the heat flux out of the core between 2 levels are those of the run
+  with short steps.
 - A resume from a row at a level first ends the step that the level cut, and then follows the
   uninterrupted run.
 
@@ -44,10 +46,12 @@ LEVELS = 32  # default of interior_energetics.aragog.cmb_transition_levels
 STEP = 6.0e2  # ordinary step [yr]
 FLUX = 3.0e5  # heat flux to space [W m-2]
 T_END = 5.0e3  # end of the runs [yr]
+T_FIRST = 2.5e2  # end of the short steps at the start of a run [yr]
 
 
-def _make_runner(output_dir, levels=None):
-    """Runner of the dummy planet with real Aragog; ``levels`` None keeps the default."""
+def _make_runner(output_dir, levels=None, step=STEP):
+    """Runner of the dummy planet with real Aragog and ordinary steps of ``step`` years;
+    ``levels`` None keeps the default."""
     from proteus import Proteus
 
     runner = Proteus(config_path=_config_with_output_path(output_dir))
@@ -70,13 +74,13 @@ def _make_runner(output_dir, levels=None):
     params.dt.method = 'maximum'
     params.dt.initial = 1.0e2
     params.dt.minimum = 1.0e1
-    params.dt.maximum = STEP
+    params.dt.maximum = step
     params.dt.maximum_rel = 0.0
     params.stop.solid.enabled = False
     params.stop.time.minimum = 0.0
     params.stop.time.maximum = T_END
     params.stop.iters.minimum = 1
-    params.stop.iters.maximum = 200
+    params.stop.iters.maximum = 1000
     params.out.write_mod = 1
     params.out.dt_write_rel = 0.0
     params.out.archive_mod = 'none'
@@ -85,13 +89,13 @@ def _make_runner(output_dir, levels=None):
     return runner
 
 
-def _run(output_dir, levels=None):
+def _run(output_dir, levels=None, step=STEP):
     """Run the planet into ``output_dir`` and return its helpfile."""
     from aragog.parser import _EnergyParameters
 
     if 'cmb_transition_levels' not in _EnergyParameters.__dataclass_fields__:
         pytest.skip('the installed Aragog has no cmb_transition_levels')
-    runner = _make_runner(output_dir, levels)
+    runner = _make_runner(output_dir, levels, step)
     _ensure_aragog_data(runner)
     runner.start(resume=False, offline=True)
     return runner.hf_all.reset_index(drop=True)
@@ -138,6 +142,12 @@ def without_levels(tmp_path_factory):
     return _run(tmp_path_factory.mktemp('core_transition_off') / 'off', levels=0)
 
 
+@pytest.fixture(scope='module')
+def short_steps(tmp_path_factory):
+    """Helpfile of the run with 0 melt levels and steps 50 times shorter."""
+    return _run(tmp_path_factory.mktemp('core_transition_short') / 'short', 0, STEP / 50.0)
+
+
 def _rows(run_dir):
     """Helpfile of a run as written to disk."""
     return pd.read_csv(run_dir / 'runtime_helpfile.csv', sep=r'\s+')
@@ -164,6 +174,68 @@ def test_the_levels_add_rows_and_move_no_ordinary_step(levels_dir, without_level
     np.testing.assert_allclose(ordinary['Time'], without_levels['Time'], rtol=1e-9)
     np.testing.assert_allclose(ordinary['phi_cmb'], without_levels['phi_cmb'], atol=2e-5)
     np.testing.assert_allclose(ordinary['T_cmb'], without_levels['T_cmb'], rtol=2e-6)
+
+
+def _mean_core_flux(rows, times):
+    """Mean heat flux out of the core [W m-2] between the ``times`` [yr], from the rows of a run."""
+    rows = rows[rows['Time'] >= T_FIRST]
+    heat = np.cumsum(rows['F_cmb'] * rows['Time'].diff().fillna(0.0))
+    return np.diff(np.interp(times, rows['Time'], heat)) / np.diff(times)
+
+
+@pytest.mark.slow
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_levels_against_a_run_with_short_steps(
+    levels_dir, without_levels, short_steps, validation_plot
+):
+    """The lowest cell reaches each level at the time of the run with steps of 12 yr, to 1 %, and
+    the heat flux out of the core between 2 levels is the same to 2 %.
+
+    Straight lines between the rows of the run without levels miss these times by more than 5 %.
+    """
+    rows = _rows(levels_dir)
+    level = rows[rows['cmb_transition_t_end'] > 0.0]
+    melt, time = level['phi_cmb'].to_numpy(), level['Time'].to_numpy()
+    assert len(level) >= 10 and melt[0] == pytest.approx(1.0, abs=1e-6)
+
+    def times(run):
+        """Times [yr] at which the lowest cell of a run falls to the melt fractions ``melt``."""
+        run = run[run['Time'] >= T_FIRST]
+        return np.interp(-melt[1:], -run['phi_cmb'], run['Time'])
+
+    np.testing.assert_allclose(time[1:], times(short_steps), rtol=1e-2)
+    assert np.abs(times(without_levels) / time[1:] - 1.0).max() > 5e-2
+    # the liquidus is the end of the fully molten rows
+    molten = short_steps.loc[short_steps['phi_cmb'] >= 1.0, 'Time'].max()
+    assert molten - 1e-6 * molten <= time[0] <= molten + 2.0 * STEP / 50.0
+    flux = _mean_core_flux(rows, time)
+    np.testing.assert_allclose(flux, _mean_core_flux(short_steps, time), rtol=2e-2)
+    assert flux[0] < 0.4 * rows.loc[level.index[0], 'F_cmb'], 'no fall at the first freezing'
+
+    def figure():
+        """Melt fraction of the lowest cell and heat flux out of the core of the 3 runs."""
+        import matplotlib.pyplot as plt
+
+        runs = (
+            (short_steps, '-', f'steps of {STEP / 50:.0f} yr'),
+            (without_levels, 's--', f'steps of {STEP:.0f} yr, no levels'),
+            (rows, 'o', f'steps of {STEP:.0f} yr, {LEVELS} levels'),
+        )
+        fig, axes = plt.subplots(2, 1, figsize=(6.4, 6.4), sharex=True)
+        for run, style, label in runs:
+            late = run[run['Time'] >= T_FIRST]
+            axes[0].plot(late['Time'], np.round(late['phi_cmb'], 4), style, ms=4, label=label)
+            axes[1].plot(late['Time'], np.round(late['F_cmb'] / 1e4, 2), style, ms=4)
+        axes[0].set_ylabel('Melt fraction of the lowest cell')
+        axes[1].set(xlabel='Time (yr)', ylabel='Heat flux out of the core\n($10^4$ W m$^{-2}$)')
+        legend = axes[0].legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=1)
+        fig.tight_layout()
+        fig.canvas.draw()
+        assert legend.get_window_extent().y0 > axes[0].get_window_extent().y1
+        return fig
+
+    validation_plot(figure, 'interior_energetics_core_transition')
 
 
 @pytest.mark.slow
