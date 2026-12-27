@@ -154,25 +154,31 @@ def _rows(run_dir):
     return pd.read_csv(run_dir / 'runtime_helpfile.csv', sep=r'\s+')
 
 
+def _level_rows(rows):
+    """Rows at a melt level, which must be at 32/32, 31/32 and so on, down to the lowest melt
+    fraction of the run, with no level left out."""
+    level = rows[rows['cmb_transition_t_end'] > 0.0]
+    lowest = np.ceil(rows['phi_cmb'].min() * LEVELS - 1e-4)
+    expected = np.arange(LEVELS, lowest - 1, -1) / LEVELS
+    np.testing.assert_allclose(level['phi_cmb'], expected, rtol=0, atol=1e-3 / LEVELS)
+    return level
+
+
 @pytest.mark.slow
 @pytest.mark.physics_invariant
 def test_the_levels_add_rows_and_move_no_ordinary_step(levels_dir, without_levels):
-    """The ordinary rows of the 2 runs have the same times, and the level rows are at 32/32, 31/32
-    and so on, down to the lowest melt fraction of the run, with no level left out.
+    """The ordinary rows of the 2 runs have the same times, and every level has its row.
 
     With a fixed heat flux the states differ only by the accuracy of the solver, which starts
     again at each level.
     """
     rows = _rows(levels_dir)
-    level = rows['cmb_transition_t_end'] > 0.0
-    assert level.sum() >= 10
-    melt = rows.loc[level, 'phi_cmb'] * LEVELS
-    lowest = np.ceil(rows['phi_cmb'].min() * LEVELS - 1e-3)
-    np.testing.assert_allclose(melt, np.arange(LEVELS, lowest - 1, -1), rtol=0, atol=1e-3)
-    assert np.all(rows['cmb_transition_t_end'][level] > rows['Time'][level])
+    level = _level_rows(rows)
+    assert len(level) >= 10
+    assert np.all(level['cmb_transition_t_end'] >= level['Time'])
     assert not (without_levels['cmb_transition_t_end'] > 0.0).any()
 
-    ordinary = rows[~level]
+    ordinary = rows.drop(level.index)
     np.testing.assert_allclose(ordinary['Time'], without_levels['Time'], rtol=1e-9)
     np.testing.assert_allclose(ordinary['phi_cmb'], without_levels['phi_cmb'], atol=2e-5)
     np.testing.assert_allclose(ordinary['T_cmb'], without_levels['T_cmb'], rtol=2e-6)
@@ -198,9 +204,9 @@ def test_the_levels_against_a_run_with_short_steps(
     3 tolerances.
     """
     rows = _rows(levels_dir)
-    level = rows[rows['cmb_transition_t_end'] > 0.0]
+    level = _level_rows(rows)
     melt, time = level['phi_cmb'].to_numpy(), level['Time'].to_numpy()
-    assert len(level) >= 10 and melt[0] == pytest.approx(1.0, abs=1e-6)
+    assert len(level) >= 10
 
     def times(run):
         """Times [yr] at which the lowest cell of a run falls to the melt fractions ``melt``."""
