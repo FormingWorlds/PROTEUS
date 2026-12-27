@@ -229,6 +229,28 @@ def test_a_steep_line_ends_the_step_before_it_reaches_zero(sign):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'T_ref, T_magma, limit',
+    [
+        (1401.0, 1401.0, 5.0),
+        (1420.0, 1420.0, 21.0),
+        (1420.0, 1410.0, 11.0),
+        (1401.0, 1399.0, 5.0),
+        (1401.0, 1396.0, 5.0),
+        (1399.0, 1399.0, 100.0),
+    ],
+)
+def test_a_line_from_above_1400_K_is_not_used_far_below(T_ref, T_magma, limit):
+    """Below 1400 K the viscosity of the melt is held, so the slope there is several times smaller. A
+    step ends 1 K below, and a carried line from above that is already past it gets the shortest
+    step. A line that was found below 1400 K has the usual limit."""
+    solver = solver_stand_in()
+    start = row(F_atm=1.425e4, F_atm_slope=20.0, F_atm_T_magma=T_ref, T_magma=T_magma)
+    assert start_flux_law(solver, start, config(melt='mgsio3')) is True
+    assert given_to(solver)[2] == pytest.approx(limit, abs=1e-9)
+
+
+@pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
 @given(flux=st.floats(-1e7, 1e7), slope=st.floats(0.0, 1e6), behind=st.floats(-150.0, 150.0))
 @example(flux=33541.0, slope=245.0, behind=145.0)
