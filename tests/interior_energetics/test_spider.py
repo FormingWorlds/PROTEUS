@@ -18,6 +18,7 @@ Functions tested:
 - blend_mesh_files(): Clamp mesh shift by linear blending
 - remap_entropy_for_new_mesh(): Core remapping logic
 - _try_spider(): SPIDER call-sequence building (EOS paths, mesh mode)
+- _layer_viscosity(): Viscosity of each layer (between melt and solid, falls with melting)
 """
 
 from __future__ import annotations
@@ -2598,6 +2599,67 @@ def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, time):
     np.testing.assert_allclose(np.log10(interior_o.visc), np.log10(state['visc_s']), atol=2e-3)
     # The lower edge of the bottom layer is liquid at the core temperature.
     assert np.log10(state['visc_s'][-1] / state['visc_b'][-1]) > 19.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('tides', ['obliqua', 'lovepy', None])
+def test_another_viscosity_law_in_spider_stops_a_run_with_tides(tmp_path, tides):
+    """An edge viscosity that the law does not give, or a missing value, stops a run whose
+    tides read the layers. A run without tides does not read them and goes on."""
+    for edge in (10.0 * _MUSH_VISCOSITY, np.nan):
+        fields = {'phi_s': [0.5] * 3, 'visc_b': [_MUSH_VISCOSITY] * 3 + [edge]}
+        if tides:
+            with pytest.raises(ValueError, match='viscosity of SPIDER differs'):
+                _read_layers(tmp_path, fields, tides)
+            assert (tmp_path / 'status').read_text().startswith('21')
+        else:
+            interior_o = _read_layers(tmp_path, fields, tides)
+            np.testing.assert_allclose(interior_o.visc, _MUSH_VISCOSITY, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_layer_viscosity_falls_with_entropy_between_solid_and_melt():
+    """For any entropy, melting range and transition the viscosity stays between melt and
+    solid, falls as the layer melts, and is the pure value away from the melting range."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.interior_energetics.spider import _layer_viscosity
+
+    @settings(derandomize=True, max_examples=200, deadline=None)
+    @given(
+        entropy=st.lists(st.floats(0.0, 6000.0), min_size=2, max_size=20),
+        solidus=st.floats(1000.0, 3000.0),
+        gap=st.floats(100.0, 2000.0),
+        centre=st.floats(0.2, 0.8),
+        width=st.floats(0.02, 0.4),
+    )
+    def check(entropy, solidus, gap, centre, width):
+        """Read the layers from a stand-in snapshot with one melting range."""
+        S = np.sort(entropy)
+        n = len(S)
+        x = (S - solidus) / gap
+        data = {
+            'solidus_b': np.full(n + 1, solidus),
+            'liquidus_b': np.full(n + 1, solidus + gap),
+            'pressure_b': np.linspace(0.0, 135e9, n + 1),
+            'pressure_s': np.linspace(1e9, 134e9, n),
+            'S_s': S,
+            'phi_s': np.clip(x, 0.0, 1.0),
+        }
+        json_file = MagicMock()
+        json_file.get_dict_values = lambda keys: data[keys[1]]
+        config = _spider_config()
+        ie = config.interior_energetics
+        ie.rfront_loc, ie.rfront_wid = centre, width
+        log_visc = np.log10(_layer_viscosity({}, config, json_file))
+        assert np.all((log_visc > 2.0 - 1e-9) & (log_visc < 22.0 + 1e-9))
+        assert np.all(np.diff(log_visc) < 1e-9)
+        np.testing.assert_allclose(log_visc[x < -0.1], 22.0, atol=1e-6)
+        np.testing.assert_allclose(log_visc[x > 1.1], 2.0, atol=1e-6)
+
+    check()
 
 
 def _spider_states():
