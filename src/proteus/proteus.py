@@ -353,8 +353,9 @@ class Proteus:
           ``agni_deadlock_count`` to 0.
         - If the solve did not converge AND the interior state has not
           moved (bit-exact ``T_magma`` and ``Phi_global``; relative
-          ``F_atm`` change below 1e-6) since the previous committed
-          row, increment the counter.
+          ``F_atm`` change below 1e-6; no melt level of the lowest
+          cell reached) since the previous committed row, increment
+          the counter.
         - If the solve did not converge but the interior IS moving,
           reset the counter (transient non-convergence, not a
           deadlock).
@@ -397,7 +398,8 @@ class Proteus:
             prev_F = float(prev.get('F_atm', 0.0))
             F_rel_change = abs(cur_F - prev_F) / max(abs(prev_F), 1.0)
             interior_frozen = (
-                float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
+                not is_level_row(self.hf_row)
+                and float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
                 and float(prev.get('Phi_global', 0.0))
                 == float(self.hf_row.get('Phi_global', 0.0))
                 and F_rel_change < 1.0e-6

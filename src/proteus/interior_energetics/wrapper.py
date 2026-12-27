@@ -24,7 +24,11 @@ from proteus.interior_energetics.common import (
     _mantle_note,
     finish_snapshot,
 )
-from proteus.interior_energetics.core_transition import is_level_row, write_transition_columns
+from proteus.interior_energetics.core_transition import (
+    MantleBaseError,
+    is_level_row,
+    write_transition_columns,
+)
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
 from proteus.utils.constants import (
@@ -2811,9 +2815,13 @@ def run_interior(
             if save_history_on_error and hf_all is not None and not hf_all.empty:
                 WriteHelpfileToCSV(dirs['output'], hf_all)
             raise
-        except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
-            # Zero progress across successful steps, or an accepted state outside the EOS tables
-            # on the last attempt of the ladder: stop the run, not under the retry counter.
+        except (
+            InteriorStalledError,
+            MantleBaseError,
+            entropy_solver.AcceptedStateRangeError,
+        ):
+            # Zero progress across successful steps, an impossible mantle base, or an accepted
+            # state outside the EOS tables on the last attempt: stop, not under the retry counter.
             UpdateStatusfile(dirs, 21)
             raise
         except RuntimeError as e:

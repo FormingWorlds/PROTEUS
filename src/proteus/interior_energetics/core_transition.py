@@ -30,7 +30,10 @@ ROUND_OFF = 1e-12  # relative round-off of the sum of the step start and its len
 
 
 class MantleBaseError(RuntimeError):
-    """A solve that succeeded gave an impossible level time or state of the mantle base."""
+    """A solve that succeeded gave an impossible level time or state of the mantle base.
+
+    ``run_interior`` stops the run on it with status 21, and does not count it as a failed solve.
+    """
 
 
 def is_level_row(row) -> bool:
@@ -122,13 +125,13 @@ def step_end_of_level(level: float, t_start: float, t_target: float, t_end: floa
 
     Raises
     ------
-    RuntimeError
+    MantleBaseError
         When a call at a level did not end inside its step.
     """
     if not np.isfinite(level):
         return 0.0
     if not t_start < t_end <= t_target + ROUND_OFF * abs(t_target):
-        raise RuntimeError(
+        raise MantleBaseError(
             f'a call at the melt level {level:.4f} of the lowest mantle cell ended at '
             f'{t_end:.6e} yr, outside its step from {t_start:.6e} to {t_target:.6e} yr'
         )
@@ -157,9 +160,9 @@ def write_transition_columns(output: dict, solver, out, rfront_loc: float) -> No
 
     Raises
     ------
-    RuntimeError
-        When the solidus is not below the liquidus, the melt fraction is outside 0 to 1 or the
-        layer is thicker than the mantle.
+    MantleBaseError
+        When the solidus is not between 0 K and the liquidus, the melt fraction of a cell is
+        outside 0 to 1 or the layer is thicker than the mantle.
     """
     eos = solver.entropy_eos
     if eos is None:
@@ -171,10 +174,12 @@ def write_transition_columns(output: dict, solver, out, rfront_loc: float) -> No
     below = phi < rfront_loc
     n_bed = below.size if below.all() else int(np.argmin(below))
     bed = float(r[n_bed] - r[0])
-    if not (t_sol < t_liq and 0.0 <= phi[0] <= 1.0 and 0.0 <= bed <= r[-1] - r[0]):
-        raise RuntimeError(
+    melt_in_range = bool(np.all((phi >= 0.0) & (phi <= 1.0)))
+    if not (0.0 < t_sol < t_liq and melt_in_range and 0.0 <= bed <= r[-1] - r[0]):
+        raise MantleBaseError(
             f'state of the mantle base out of range: solidus {t_sol:.1f} K, liquidus '
-            f'{t_liq:.1f} K, melt fraction {phi[0]:.4g}, bed {bed:.4g} m'
+            f'{t_liq:.1f} K, melt fractions {phi.min():.4g} to {phi.max():.4g}, {phi[0]:.4g} in '
+            f'the lowest cell, bed {bed:.4g} m'
         )
     output['phi_cmb'] = float(phi[0])
     output['T_cmb_liquidus'], output['T_cmb_solidus'] = t_liq, t_sol
