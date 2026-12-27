@@ -267,10 +267,11 @@ class Proteus:
                 ) from None
             raise
 
-        # Reject unrecognised keys now that the failure can be recorded. A completed run
+        # Reject unrecognised keys now that the failure can be recorded. A finished run
         # keeps its status: the plot and archive commands read its stored config again.
         if orphan_error:
-            if status_category(ReadStatus(self.directories['output'])) != 'Completed':
+            status = status_category(ReadStatus(self.directories['output']))
+            if status not in ('Completed', 'Error'):
                 UpdateStatusfile(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
         if raw is not None:
