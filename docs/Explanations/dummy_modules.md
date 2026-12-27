@@ -140,6 +140,8 @@ is the surface albedo $\alpha_s$, without $\alpha_\mathrm{pl}$, and 0 when no
 shortwave reaches the surface. The transit radius
 is estimated from a single scale height above the surface.
 
+**Where this is checked.** [Starlight that the surface keeps](../Validation/atmos_clim/dummy.md) compares the absorbed share with AGNI.
+
 An alternative **fixed-flux mode** (`dummy.fixed_flux > 0`) bypasses
 the grey-body computation entirely and returns a constant atmospheric
 flux. The surface temperature is then the magma temperature, the reported
