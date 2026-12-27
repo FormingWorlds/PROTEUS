@@ -110,10 +110,10 @@ def test_agni_and_calliope_hold_the_same_constants(agni):
     assert julia.shape == (5, 7)
     np.testing.assert_allclose(julia, cal._RAU.T, rtol=1e-14)
     for temp in (400.0, 717.8, 900.0, 1500.0, 3000.0):
-        ln_k = np.array(sulfur._thermo(temp)[2])[1:] + (cal.HALF_ATOMS[1:] - 1) * np.log(1e5)
+        ln_k = np.array(sulfur._thermo(temp)[2])[1:] + (cal.HALF_ATOMS - 1) * np.log(1e5)
         np.testing.assert_allclose(ln_k, cal.ln_constants(temp), rtol=1e-10, atol=1e-10)
         # atm in place of bar moves ln K by at least 0.007
-        assert np.min(np.abs(ln_k - (cal.HALF_ATOMS[1:] - 1) * np.log(ATM / 1e5))) > 1e-3
+        assert np.min(np.abs(ln_k - (cal.HALF_ATOMS - 1) * np.log(ATM / 1e5))) > 1e-3
 
 
 @pytest.mark.reference_pinned

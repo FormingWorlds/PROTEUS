@@ -71,16 +71,17 @@ def split(x: float, p: float, temp: float) -> tuple[float, float]:
     if x < 1e-300 or p == 0.0:  # 1 / x must be a finite float
         return 1.0, 0.0
     x = min(x, 1.0)
-    ln_k = np.append(0.0, ln_constants(float(temp)))
-    ln_w = np.log1p((1.0 - x) / x * HALF_ATOMS) + ln_k
+    half = np.append(1.0, HALF_ATOMS)  # k/2 of S2 to S8
+    ln_k = np.append(0.0, ln_constants(temp))
+    ln_w = np.log1p((1.0 - x) / x * half) + ln_k
 
     def excess(ln_p2):
-        return np.logaddexp.reduce(ln_w + HALF_ATOMS * ln_p2) - math.log(p)
+        return np.logaddexp.reduce(ln_w + half * ln_p2) - math.log(p)
 
     # at the root each of the 7 terms is at most p; at high - ln 7 none is above p / 7
-    high = np.min((math.log(p) - ln_w) / HALF_ATOMS)
+    high = np.min((math.log(p) - ln_w) / half)
     ln_p2 = brentq(excess, high - 2.0, high + 1e-6, xtol=1e-14, rtol=1e-14)
-    atoms = np.sum(HALF_ATOMS * np.exp(ln_k + HALF_ATOMS * ln_p2))
+    atoms = np.sum(half * np.exp(ln_k + half * ln_p2))
     return min(1.0, float(p * x / atoms)), math.exp(ln_p2)
 
 
