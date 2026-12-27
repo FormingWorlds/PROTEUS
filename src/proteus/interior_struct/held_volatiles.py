@@ -166,7 +166,7 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
         m, P = cell_profiles(levels, r_fine, rho_fine)
         shells = np.diff(m)
         before, share = share, np.average(0.5 * (phi[1:] + phi[:-1]), weights=shells)
-        # The error of the share to first order: that of the integral of rho (phi - share)
+        # Estimated error of the melt mass: that of the integral of rho (phi - share)
         errors = trapezoid_errors(r_fine, 4.0 * np.pi * r_fine**2 * rho_fine * (phi - share))
         tolerance = MELT_RTOL * max(min(share, 1.0 - share), TRACE_SHARE)
         limit = tolerance * np.sum(shells)
