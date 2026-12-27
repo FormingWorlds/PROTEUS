@@ -566,3 +566,109 @@ def test_the_lowest_budget_has_the_margin_of_calliope(solver, tmp_path):
         else:
             wrapper_calliope.calc_surface_pressures({'output': str(tmp_path)}, config, trial)
             assert solver.targets[0]['O'] < -lowest
+
+
+def _layer_step(tmp_path, oxygen):
+    """Make a layer with trapped melt and no ocean above it."""
+    from proteus.proteus import Proteus
+
+    p = object.__new__(Proteus)
+    p.config = _config()
+    p.config.outgas.trap_mode = 'layers'
+    p.config.outgas.lid_seal.enabled = False
+    p.config.outgas.spherical_mass = False
+    p.config.params.stop.solid.freeze_volatiles = False
+    p.config.escape.effective_reservoir = 'bulk'
+    p.init_stage = p.desiccated = p.crystallized = p.lid_sealed = False
+    p.directories = {'output': str(tmp_path)}
+    p.interior_o = SimpleNamespace(dt=10.0)
+    p.hf_row = _row(
+        oxygen,
+        O_kg_from_silicate=GIVEN,
+        S2_kg_liquid=S_MELT,
+        N_kg_nitride=N_MELT,
+        N2_kg_liquid=N_MELT,
+        trap_Phi_ocean=0.0,
+        trap_n_mush=3.0,
+        Phi_global=0.03,
+        fO2_shift_IW_derived=-4.5,
+        gas_melt_exchange_ended=0.0,
+        O2_kg_atm=oxygen,
+        M_atm=oxygen,
+        P_surf=10.0,
+        P_vol=10.0,
+        O_res=2.5e9,
+        outgas_converged=1.0,
+    )
+    return p
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('negative', [True, False], ids=['negative-budget', 'no-offset'])
+def test_exchange_ends_only_after_the_ocean_loses_its_oxygen_solution(tmp_path, negative):
+    """Keep the gas and dissolved inventory [kg] until new ocean melt permits exchange."""
+    from calliope.solve import NoOffsetHoldsO
+
+    oxygen = GIVEN * (0.75 if negative else 2.0)
+    p = _layer_step(tmp_path, oxygen)
+    row = p.hf_row
+    target = 'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O'
+    with (
+        patch.object(p, '_close_outgassing') as close,
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        patch(target, side_effect=NoOffsetHoldsO('no offset')) as solve,
+    ):
+        p._run_outgassing()
+        assert solve.call_count == int(not negative)
+        status.assert_not_called()
+        close.assert_called_once_with(False)
+        assert row['gas_melt_exchange_ended'] == 1
+        assert row['outgas_called'] == row['outgas_converged'] == 0
+        assert row['O_res'] == pytest.approx(2.5e9)
+        assert row['fO2_shift_IW_derived'] == pytest.approx(-4.5)
+        assert row['M_atm'] == row['O2_kg_atm'] == oxygen
+        assert row['S2_kg_liquid'] == S_MELT
+        assert row['Phi_global'] == pytest.approx(0.03)
+
+        row['trap_Phi_ocean'] = 0.02
+        solve.side_effect = _Solver()
+        p._run_outgassing()
+        assert row['gas_melt_exchange_ended'] == 0
+        assert row['outgas_called'] == 1
+        assert row['fO2_shift_IW_derived'] == pytest.approx(-1)
+        assert solve.call_args.args[1]['Phi_global'] == pytest.approx(0.02)
+        assert melt_oxygen.oxygen_budget(row) == pytest.approx(oxygen - GIVEN, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'mode, ocean, mush, other_error',
+    [
+        ('layers', 0.0, 3, True),
+        ('front', 0.0, 3, False),
+        ('layers', 0.0, 0, False),
+        ('layers', 1e-12, 3, False),
+    ],
+)
+def test_a_failed_solve_or_an_ocean_with_melt_stops_the_run(
+    tmp_path, mode, ocean, mush, other_error
+):
+    """Only a successful search of the whole offset range can rule out a gas state."""
+    from calliope.solve import NoOffsetHoldsO
+
+    p = _layer_step(tmp_path, 2.0 * GIVEN)
+    p.config.outgas.trap_mode = mode
+    p.hf_row.update(trap_Phi_ocean=ocean, trap_n_mush=mush)
+    error = RuntimeError if other_error else NoOffsetHoldsO
+    with (
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        patch(
+            'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O',
+            side_effect=error('no offset'),
+        ),
+        pytest.raises(error, match='no offset'),
+    ):
+        p._run_outgassing()
+    status.assert_called_once_with(p.directories, 27)
+    assert p.hf_row['gas_melt_exchange_ended'] == 0
+    assert p.hf_row['Phi_global'] == pytest.approx(0.03)
