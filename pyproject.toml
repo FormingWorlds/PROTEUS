@@ -286,7 +286,7 @@ ref = "c32965865c2c6bb1ba27b94e958a36982d74b0bf"
 # built by tools/get_spider.sh. Tests on this branch run without
 # SPIDER; the pin still matters for local installs and future CI.
 url = "https://github.com/FormingWorlds/SPIDER.git"
-ref = "c9a3fd4301c7008291d4f4921506d36b6288f8ca"
+ref = "7c120115d044ad545b1c0e1820e8c899991d3b12"
 
 [tool.proteus.modules.atmodeller]
 # Volatile outgassing module selected by outgas.module = "atmodeller".
