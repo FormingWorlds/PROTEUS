@@ -783,7 +783,7 @@ class Aragog:
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
     """Limit the coupling time step by the top-cell radiative drain time tau_drain
-    (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum)
+    (down to params.dt.minimum * escape.step_dt_floor_frac)
     and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog
     solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where
     tau_drain is finite and the step does not exceed tau_drain (staying active when the
@@ -795,13 +795,13 @@ class Aragog:
     and replaces the step-start heat capacity cp_eff with the chord heat capacity
     cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form
     whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow
-    and S_top > S_trial), bounding the linearized unresupplied top-cell drop under the step's
-    linearization dS = q / T_top with q = cp_chord * dT_allow. The bound is on the
-    cooling of the top cell: T_surf is extrapolated to the outer face and can cool by more, and
-    a top cell that heat from below re-melts can warm by more. On an energy basis (integral of
-    T dS = q at constant P_top) the drop of the cell also exceeds dT_allow in the liquid, by
-    about 5 per cent at the default top_cell_dt_rel_dT and more at a larger value, because the
-    exact entropy step is larger than q / T_top. Using
+    and S_top > S_trial). dT_allow is a target for the cooling of the top cell without heat from
+    below, for the step energy q = cp_chord * dT_allow: in a scan of the PALEOS v2 tables the
+    cooling is at most 1.002 dT_allow with dS = q / T_top, and at most 1.05 dT_allow
+    (top_cell_dt_rel_dT = 0.08) or 1.09 dT_allow (0.15) with the exact entropy step (integral of
+    T dS = q at constant P_top). The temperature of the outer mantle face, which is T_surf with
+    atmos_clim.surf_state = 'fixed', is extrapolated and can cool by more, and a top cell that
+    heat from below re-melts can warm by more. Using
     T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the
     fraction (T_top - T_trial) / (2 * T_top).
     See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
@@ -816,10 +816,8 @@ class Aragog:
     A value below 0.08 also needs top_cell_dt_rel_dT_solid set at or below it; the pair is
     checked when the config is loaded.
     Sets the allowed temperature scale dT_allow = eta_eff * T_surf for the step energy
-    q = cp_chord * dT_allow, bounding the linearized unresupplied top-cell temperature drop
-    T_top - T(P_top, S_top - q / T_top) <= dT_allow under the step's linearization
-    dS = q / T_top with the chord heat capacity cp_chord in the T_top form. T_surf itself
-    can change by more than dT_allow in a step (see top_cell_dt_limit). See
+    q = cp_chord * dT_allow. dT_allow is a target and not a strict limit, and T_surf can
+    change by more in a step (see top_cell_dt_limit). See
     docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
 
     top_cell_dt_rel_dT_solid: float = field(

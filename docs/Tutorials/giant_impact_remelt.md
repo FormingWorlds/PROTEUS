@@ -113,7 +113,7 @@ Each run writes its state at every time step as one row of the output table `run
 Its first row in our run has `T_magma`, the temperature at the top of the mantle, at 4000 K, and `T_cmb`, the temperature at the core-mantle boundary, at 7088 K.
 Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the mantle starts fully molten.
 The run stops at 1500 yr, 500 yr after the impact.
-The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) bound the time step.
+The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) set the scale of the time step. A step can be longer than 100 yr, because PROTEUS adds the model time multiplied by `params.dt.maximum_rel` to the maximum.
 The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
@@ -194,7 +194,7 @@ On our run all 4 ended with the status `Completed (target time)`, as the last co
 
 **Which mesh.** The numbers on this page belong to the uniform mesh.
 The run with $f = 0.3$ also works on the default mesh, with its 3000 m cell at the core-mantle boundary: at 1500 yr it gives `Phi_global` 0.927 (0.926 on the uniform mesh) and a `T_cmb` that is 10 K higher.
-To try it, remove the line with `cmb_cell_thickness` from Step 2.
+To try it, remove the line with `cmb_cell_thickness` from Step 2, run the block again to write the configurations, and repeat the run of `f03.toml`. Its output then replaces the output on the uniform mesh.
 
 ## Step 4: read the impact row
 
@@ -259,12 +259,14 @@ The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $1.8 \tim
 `T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5855.47 K), because the deeper mantle keeps its entropy.
 In both, `T_cmb` rises by about 60 K in the step after the impact, also without a re-melt. This tutorial does not establish the cause.
 The partial re-melt adds 0.23 of the heat of the full re-melt, not 0.30.
-The cell-by-cell check below explains why.
+There are 2 reasons: the re-melted cells hold only 0.26 of the mantle mass that follows from the EOS density, and they take less heat per kilogram than the deeper mantle.
+The cell-by-cell check below gives the numbers.
 
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
+    PROTEUS selects the re-melted cells with the cell masses of the structure module, and 0.30 is their share of that mass. The heat uses the density of the EOS table, and with it the same cells hold 0.263 of the mantle mass. The [re-melt validation page](../Validation/interior_energetics/remelt.md) compares the 2 masses.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5 % of the heat it takes in the full re-melt.
-    In the full re-melt the re-melted top cells take 23 % of the heat: per kilogram they take 2.18 MJ against 2.62 MJ for the deeper mantle, because their entropy rises more (553 against 496 J/kg/K) but at a lower temperature (about 3950 K against 5280 K along the path).
+    In the full re-melt the re-melted top cells take 23 % of the heat: per kilogram they take 2.18 MJ against 2.62 MJ for the deeper mantle, because their entropy rises more (553 against 496 J/kg/K) but at a lower temperature (about 4050 K against 5370 K along the path).
 
 ```python
 import matplotlib
@@ -318,11 +320,11 @@ The re-melt heats a cell, so its density falls and it counts for less.
 In this planet the re-melted outer 30 % of the mantle mass is already fully molten before the impact, so the re-melt adds heat there but no melt.
 These hotter molten cells count for less in the average.
 Some deeper cells are not fully molten ($\phi < 1$); they now count for more, and the mean drops.
-No melt is lost: the [cell-by-cell check](#step-4-read-the-impact-row) of Step 4 found the 17 re-melted cells fully molten ($\phi = 1$) in both runs, with a mass $\rho V$ 0.3 to 5.7 % lower at $f = 0.3$.
+The liquid fraction of the re-melted cells does not fall: the [cell-by-cell check](#step-4-read-the-impact-row) of Step 4 found the 17 re-melted cells fully molten ($\phi = 1$) in both runs, with a mass $\rho V$ 0.3 to 5.7 % lower at $f = 0.3$.
 We expect a rise of `Phi_global` when the outer mantle is partly solid at the impact, because the re-melt then adds melt.
 This tutorial does not run that case.
 This mantle is 97 % molten before the impact (`Phi_global` 0.968 at 988 yr), so the effect of a partial re-melt shows in the heat and in `T_magma`, not in `Phi_global`.
-After the impact the re-melted planet stays hotter and more molten: at 1500 yr `Phi_global` is 0.926 against 0.898 (Step 4).
+By 1500 yr the re-melted planet is hotter and more molten: `Phi_global` is 0.926 against 0.898 (Step 4).
 
 ## Step 6: other interiors
 

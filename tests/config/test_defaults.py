@@ -844,23 +844,26 @@ def test_aragog_top_cell_dt_limit_defaults_and_validators():
         in interior_md
     )
     assert (
-        "bounding the linearized unresupplied top-cell drop under the step's linearization "
-        'dS = q / T_top with q = cp_chord * dT_allow. The bound is on the cooling of the top '
-        'cell: T_surf is extrapolated to the outer face and can cool by more, and a top cell '
-        'that heat from below re-melts can warm by more.' in interior_md
+        'dT_allow is a target for the cooling of the top cell without heat from below, for the '
+        'step energy q = cp_chord * dT_allow: in a scan of the PALEOS v2 tables the cooling is '
+        'at most 1.002 dT_allow with dS = q / T_top, and at most 1.05 dT_allow '
+        '(top_cell_dt_rel_dT = 0.08) or 1.09 dT_allow (0.15)' in interior_md
+    )
+    assert (
+        "The temperature of the outer mantle face, which is T_surf with atmos_clim.surf_state = 'fixed', "
+        'is extrapolated and can cool by more, and a top cell that heat from below re-melts '
+        'can warm by more.' in interior_md
     )
     assert (
         'Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord '
         'by the fraction (T_top - T_trial) / (2 * T_top)' in interior_md
     )
     assert (
-        'bounding the linearized unresupplied top-cell temperature drop '
-        'T_top - T(P_top, S_top - q / T_top) <= dT_allow' in interior_md
+        'dT_allow is a target and not a strict limit, and T_surf can change by more in a step '
+        '(see top_cell_dt_limit).' in interior_md
     )
-    assert (
-        'in the T_top form. T_surf itself can change by more than dT_allow in a step (see '
-        'top_cell_dt_limit).' in interior_md
-    )
+    assert '<= dT_allow' not in interior_md
+    assert 'exceeded dT_allow' not in interior_md
     assert 'low-entropy clamp at P_top can give' not in interior_md
     assert 'except when' not in interior_md
     assert 'must lie in (0, 0.15\\]' in interior_md

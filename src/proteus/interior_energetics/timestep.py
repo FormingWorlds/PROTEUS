@@ -92,16 +92,16 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
     below $T_{\\text{top}}$ ($\\Delta T_{\\text{trial}} = T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{trial}}) > \\Delta T_{\\text{allow}}$
     and $S_{\\text{top}} > S_{\\text{trial}}$). Under the step's linearization
     $\\Delta S = q / T_{\\text{top}}$ with $q = c_{p,\\text{chord}}\\,\\Delta T_{\\text{allow}}$,
-    this bounds the linearized unresupplied top-cell temperature drop
-    $T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{top}} - q / T_{\\text{top}})$ by
-    $\\Delta T_{\\text{allow}}$ across a liquidus crossing and in the mushy regime
+    this keeps the linearized unresupplied top-cell temperature drop
+    $T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{top}} - q / T_{\\text{top}})$ near
+    $\\Delta T_{\\text{allow}}$ or below it across a liquidus crossing and in the mushy regime
     where the tabulated mush ``heat_capacity`` (a lever-rule blend of the end-member heat
-    capacities) exceeds $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS. The bound is on the
-    cooling of the top cell. ``T_surf`` is extrapolated to the outer face and can cool by more than
-    $\\Delta T_{\\text{allow}}$, and a top cell that heat from below re-melts can warm by more. On an
-    energy basis ($\\int T\\,\\mathrm{d}S = q$ at constant $P_{\\text{top}}$) the drop of the cell also
-    exceeds $\\Delta T_{\\text{allow}}$ in the liquid, by about 5 per cent at the default
-    ``top_cell_dt_rel_dT`` and more at a larger value. The condition
+    capacities) exceeds $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS. In a scan of the PALEOS v2
+    tables the drop is at most $1.002\\,\\Delta T_{\\text{allow}}$, and with the exact entropy step
+    ($\\int T\\,\\mathrm{d}S = q$ at constant $P_{\\text{top}}$) at most $1.05\\,\\Delta T_{\\text{allow}}$ at
+    top_cell_dt_rel_dT = 0.08 and $1.09\\,\\Delta T_{\\text{allow}}$ at 0.15. The temperature of the
+    outer mantle face is extrapolated and can cool by more, and a top cell that heat from below
+    re-melts can warm by more. The condition
     $\\Delta T_{\\text{trial}} > \\Delta T_{\\text{allow}}$ forces the chord value below
     $c_{p,\\text{eff}}$, and $\\min()$ guards floating-point round-off; using
     $T_{\\text{mean}} = 0.5\\,(T_{\\text{top}} + T_{\\text{trial}})$ in the chord numerator
