@@ -284,8 +284,10 @@ def test_sulfur_vapour_needs_a_calliope_with_s3_to_s8():
     with patch.dict('sys.modules', {'calliope.sulfur': None}):
         check_module_dependencies(_make_config_instance(), None, None)
         instance = _make_config_instance(**{'outgas.sulfur_vapour': True})
-        with pytest.raises(ImportError, match='outgas.sulfur_vapour = true needs a CALLIOPE'):
+        with pytest.raises(ImportError, match='sulfur_vapour = true needs a CALLIOPE') as info:
             check_module_dependencies(instance, None, None)
+    # the install script takes the pinned release, which can be the one without the module
+    assert 'calliope.sulfur' in str(info.value) and 'tools/' not in str(info.value)
 
 
 @pytest.mark.unit

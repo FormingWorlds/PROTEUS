@@ -340,7 +340,9 @@ def test_sulfur_vapour_needs_calliope_and_agni_and_no_other_source_of_s2(tmp_pat
     """S3 to S8 load with CALLIOPE and AGNI; each option that sets S2 without them is refused,
     and the error names it. The setting is off by default, and off allows each of the options."""
     import copy
+    import sys
     import tomllib
+    import types
 
     import tomlkit
     from helpers import PROTEUS_ROOT
@@ -348,7 +350,7 @@ def test_sulfur_vapour_needs_calliope_and_agni_and_no_other_source_of_s2(tmp_pat
     from proteus.config import read_config_object
     from proteus.config._outgas import Outgas
 
-    pytest.importorskip('calliope.sulfur')
+    monkeypatch.setitem(sys.modules, 'calliope.sulfur', types.ModuleType('calliope.sulfur'))
     monkeypatch.setenv('FC_DIR', str(tmp_path))  # equilibrium chemistry asks for it
     with open(PROTEUS_ROOT / 'input' / 'all_options.toml', 'rb') as f:
         base = tomllib.load(f)

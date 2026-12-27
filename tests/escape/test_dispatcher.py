@@ -906,8 +906,8 @@ def test_every_gas_proteus_tracks_has_a_mass_in_zephyrus():
 def test_escape_reads_the_molecules_of_sulfur_vapour():
     """The column of the dispatcher holds S2 to S8 apart, live and in the isothermal stand-in.
 
-    A gas of S2 and N2 at 800 K and 100 bar holds most of its sulfur in S6 to S8. The stand-in
-    has this gas at each level, and follows the hydrostatic law of its particle mass at T_eqm:
+    A gas of S2 and N2 at 1100 K and 100 bar holds most of its sulfur in S6 to S8. The stand-in
+    has this gas of the magma surface at each level, and follows the hydrostatic law of its particle mass at T_eqm:
     ln(p) falls as 1/r with the slope G M m / (k T). The mass of the stored gas alone would give a
     slope lower by 1 / n. A solved column splits its sulfur at the state of each level.
     """
@@ -917,10 +917,10 @@ def test_escape_reads_the_molecules_of_sulfur_vapour():
     pytest.importorskip('calliope.sulfur')
     from proteus.outgas.sulfur_vapour import split
 
-    row = dict(_row(), H2_vmr=0.0, He_vmr=0.0, S2_vmr=0.4, N2_vmr=0.6, T_magma=800.0)
+    row = dict(_row(), H2_vmr=0.0, He_vmr=0.0, S2_vmr=0.4, N2_vmr=0.6, T_magma=1100.0)
     on, off = _config(sulfur_vapour=True), _config()
-    n, p_sulfur = split(0.4, 100.0, 800.0)
-    assert n < 0.75
+    n, p_sulfur = split(0.4, 100.0, 1100.0)
+    assert n < 0.85 and split(0.4, 100.0, row['T_eqm'])[0] < 0.95 * n
     true, source = escape_profile(on, row, None)
     model, _ = escape_profile(off, row, None)
     assert source == PROFILE_ISOTHERMAL
@@ -946,6 +946,21 @@ def test_escape_reads_the_molecules_of_sulfur_vapour():
     for i in (0, -1):
         atoms = [atomize({g: x[i] for g, x in q.vmr.items()}) for q in (profile, stored)]
         assert atoms[0]['H'] == pytest.approx(atoms[1]['H'], rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('s2', [0.0, 0.2])
+def test_a_step_with_sulfur_vapour_takes_the_atoms_of_the_molecules(s2):
+    """The rates of the elements add up to the total, with and without sulfur in the gas."""
+    pytest.importorskip('calliope.sulfur')
+    row = _row() | {'S2_vmr': s2, 'H2_vmr': 0.9 - s2, 'He_vmr': 0.1, 'T_magma': 900.0}
+    row |= {'S_kg_atm': 1e20 * s2, 'H_kg_atm': 1e19}
+    profile, _ = escape_profile(_config(sulfur_vapour=True), row, None)
+    assert ('S8' in profile.vmr) == (s2 > 0.0)
+    mdot = run_dispatcher(_config(sulfur_vapour=True), row, None, dt=1e3)
+    assert mdot > 0.0
+    rates = sum(row[f'esc_rate_{e}'] for e in element_list)
+    assert rates == pytest.approx(mdot, rel=1e-9, abs=0.0)
 
 
 @pytest.mark.physics_invariant

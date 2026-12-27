@@ -432,6 +432,7 @@ def test_plot_global_draws_s3_to_s8_where_they_formed(draw_real, tmp_path, p_lar
     config.interior_struct.core_frac = 0.325
     config.params.out.plot_fmt = 'png'
     hf = _full_helpfile()
+    hf['P_surf'] = hf['P_surf'].round().astype(int)  # as pandas reads whole numbers
     if p_large is not None:
         hf['S3_S8_bar'] = p_large
     hf.loc[

@@ -325,7 +325,7 @@ def test_the_cold_trap_limits_the_true_pressure_of_water_in_sulfur_vapour():
     config.outgas.sulfur_vapour = True
     on = _build_profiles(row, config)
     n = np.array([split(0.4, p / 1e5, T)[0] for p, T in zip(off['p'], off['tmp'])])
-    trap = np.flatnonzero((off['tmp'] == 350.0) & (off['H2O'] < 0.4) & (off['p'] > 1e4))
+    trap = np.flatnonzero(np.isclose(off['tmp'], 350.0) & (off['H2O'] < 0.4) & (off['p'] > 1e4))
     assert len(trap) > 2 and split(0.4, 100.0, 1500.0)[0] > 0.95
     ratio = (on['H2O'] / on['S2'])[trap] / (off['H2O'] / off['S2'])[trap]
     np.testing.assert_allclose(ratio, n[trap], rtol=1e-3)  # photolysis takes from both alike

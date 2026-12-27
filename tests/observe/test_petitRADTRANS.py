@@ -1907,9 +1907,9 @@ def test_the_spectrum_reads_the_molecules_of_sulfur_vapour(monkeypatch, source):
     atm |= {'pl': prs, 'tmpl': tmp}
     assert mod._get_mix(row, atm, source, 1e-30)[0] == ['H2']
 
-    gases, vmrs = mod._get_mix(row, atm, source, 1e-30, sulfur_vapour=True)
+    gases, vmrs = mod._get_mix(row, atm, source, 1e-30, 'atoms')
     mix = dict(zip(gases, vmrs))
-    assert gases == ['H2', *(f'S{k}' for k in range(2, 9))]
+    assert sorted(gases) == ['H2', *(f'S{k}' for k in range(2, 9))]
     states = [split(0.5, p / 1e5, t) for p, t in zip(prs, tmp)]
     n = np.array([state[0] for state in states])
     assert n[0] > 0.99 and n[2] < 0.7
@@ -1922,3 +1922,81 @@ def test_the_spectrum_reads_the_molecules_of_sulfur_vapour(monkeypatch, source):
     np.testing.assert_allclose(fractions['H2'], 0.6 / (0.6 + 32.0), rtol=1e-9)
     # N2 has no opacity in petitRADTRANS and is not in the mean
     np.testing.assert_allclose(mean, (0.6 + 32.0) / (n - 0.2), rtol=1e-9)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('spectrum', ['transit', 'eclipse'])
+@pytest.mark.parametrize(
+    'source, module',
+    [('outgas', 'vulcan'), ('offchem', 'dummy'), ('offchem', 'vulcan')],
+    ids=['outgassed', 'dummy_chemistry', 'vulcan'],
+)
+def test_the_setting_reaches_the_spectrum(monkeypatch, tmp_path, spectrum, source, module):
+    """The gas of the radiative transfer holds S2 to S8 with the setting, and no sulfur without.
+
+    Half of the gas is H2O, half is sulfur. The mass fraction of H2O is that of the atoms: 18 to 64.
+    The result of VULCAN names its molecules, here S2 and S8, and they are read as they are. No
+    column of the output removes a sulfur gas, since none has an opacity.
+    """
+    pytest.importorskip('calliope.sulfur')
+    mod = _import_backend(monkeypatch)
+    masses = {'H2O': 18e-3} | {f'S{k}': k * 32e-3 for k in range(2, 9)}
+    monkeypatch.setattr(mod, 'prt_gases', ('H2O',))
+    monkeypatch.setattr(mod, 'eval_gas_mmw', lambda gas: masses.get(gas, 0.0))
+    monkeypatch.setattr(mod, '_get_input_data_path', lambda _dirs: str(tmp_path))
+    seen = []
+
+    class FakeRadtrans:
+        def __init__(self, **kwargs):
+            self.frequencies = np.array([3e14, 1.5e14])
+
+        def calculate_transit_radii(self, **kwargs):
+            seen.append(kwargs)
+            return np.array([1e-4, 2e-4]), np.array([7.2e8, 7.3e8]), None
+
+        def calculate_flux(self, **kwargs):
+            seen.append(kwargs)
+            return np.array([1e-4, 2e-4]), np.array([1e8, 1e8]), None
+
+    monkeypatch.setattr(sys.modules['petitRADTRANS.radtrans'], 'Radtrans', FakeRadtrans)
+    monkeypatch.setattr(mod, '_load_stellar_toa_flux', lambda *_a, **_k: np.full(2, 1e12))
+    monkeypatch.setattr(mod, '_instellation_ratio', lambda *_a: 1.0)
+    levels = {'pl': np.array([1e3, 1e7]), 'tmpl': np.array([900.0, 900.0])}
+    levels |= {'rl': np.array([7.1e6, 7e6]), 'p': levels['pl'], 'r': np.array([7.1e6, 7e6])}
+    levels['g'] = np.array([10.0, 11.0])
+    monkeypatch.setattr(mod, '_get_atm_profile', lambda *_a: levels)
+    named = {'S2': 0.4, 'S8': 0.1} if module == 'vulcan' else {'S2': 0.5}
+    chemistry = levels | {g: np.full(2, x) for g, x in ({'H2O': 0.5} | named).items()}
+    monkeypatch.setattr(mod, '_get_atm_offchem', lambda *_a: chemistry)
+    (tmp_path / 'observe').mkdir()
+    row = {
+        'Time': 1,
+        'R_star': 7e8,
+        'T_star': 5e3,
+        'R_int': 7e6,
+        'semimajorax': 7e9,
+        'eccentricity': 0.0,
+    }
+    row |= {'H2O_vmr': 0.5, 'S2_vmr': 0.5}
+    config = _make_config()
+    config.atmos_chem.module = module
+    dirs = {'fwl': str(tmp_path), 'output': str(tmp_path)}
+    call = mod.transit_depth if spectrum == 'transit' else mod.eclipse_depth
+
+    call(row, config, source, dirs)
+    assert set(seen[0]['mass_fractions']) == {'H2O'}
+    seen.clear()
+    config.outgas.sulfur_vapour = True
+    call(row, config, source, dirs)
+    gas = seen[0]['mass_fractions']
+    if source == 'offchem' and module == 'vulcan':
+        assert set(gas) == {'H2O', 'S2', 'S8'}
+        expected = 9.0 / (9.0 + 0.4 * 64.0 + 0.1 * 256.0)
+        np.testing.assert_allclose(seen[0]['mean_molar_masses'], 60.2, rtol=1e-9)
+    else:
+        assert set(gas) == set(masses)
+        expected = 18.0 / (18.0 + 64.0)
+        assert np.ptp(seen[0]['mean_molar_masses']) > 5.0  # S2 aloft, S8 at the ground
+    np.testing.assert_allclose(gas['H2O'][[0, -1]], expected, rtol=1e-9)
+    header = (tmp_path / 'observe' / f'{spectrum}_{source}_synthesis.csv').read_text()
+    assert '_removed' not in header.replace('H2O_removed', '')

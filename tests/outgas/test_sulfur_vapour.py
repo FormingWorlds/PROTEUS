@@ -105,7 +105,8 @@ def test_split_without_sulfur_or_pressure_is_the_model_gas():
     """
     for x, p in ((0.0, 100.0), (0.3, 0.0)):
         n, p_sulfur = sv.split(x, p, 900.0)
-        assert n == 1.0 and p_sulfur.shape == (7,) and not np.any(p_sulfur)
+        assert n == pytest.approx(1.0, abs=1e-15)
+        assert p_sulfur.shape == (7,) and not np.any(p_sulfur)
     n, p_sulfur = sv.split(1e-9, 1.0, 1500.0)
     assert n == pytest.approx(1.0, abs=1e-12)
     assert p_sulfur[0] == pytest.approx(1e-9, rel=1e-4)
@@ -180,7 +181,8 @@ def test_a_frozen_mantle_reacts_the_sulfur_of_the_gas_that_is_left(reservoir, re
     sv.store_solve(row, result, 1200.0)
     before = dict(row)
     elements = row['S_kg_atm'] + row['H_kg_atm']
-    row |= {'T_magma': 1000.0, 'esc_rate_total': 1.0, 'esc_step_kg': (1 - retained) * elements}
+    step = {'T_magma': 1000.0, 'esc_rate_total': 1.0, 'esc_step_kg': (1 - retained) * elements}
+    row |= step
     run_crystallized(_config(reservoir=reservoir), row, 1.0)
     assert row['P_surf'] == pytest.approx(retained * before['P_surf'], rel=1e-12)
     moles = sum(before[f'{g}_mol_atm'] for g in gas_list) * retained
@@ -191,15 +193,32 @@ def test_a_frozen_mantle_reacts_the_sulfur_of_the_gas_that_is_left(reservoir, re
     assert row['H2O_bar'] == pytest.approx(row['H2O_vmr'] * row['P_surf'] / n, rel=1e-12)
     assert row['atm_kg_per_mol'] == pytest.approx(row['M_atm'] / (n * moles), rel=1e-9)
     # the setting changes no other count: moles and totals of the planet are those without it
-    plain = dict(before)
-    plain |= {
-        'T_magma': 1000.0,
-        'esc_rate_total': 1.0,
-        'esc_step_kg': (1 - retained) * elements,
-    }
+    plain = before | step
     run_crystallized(_config(on=False, reservoir=reservoir), plain, 1.0)
-    for key in (k for k in plain if '_mol_' in k or '_kg_' in k and k != 'atm_kg_per_mol'):
+    for key in (k for k in plain if ('_mol_' in k or '_kg_' in k) and k != 'atm_kg_per_mol'):
         assert row[key] == plain[key], key
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('reservoir, retained', [('outgas', 0.75), ('pxuv', 1.0)])
+def test_a_frozen_mantle_resumed_without_the_setting_holds_s2_alone(reservoir, retained):
+    """A row of a run with the setting turns into the gas in which all sulfur is S2.
+
+    The mixing ratios keep the count of the atoms, so the pressures follow from them. Without the
+    change, S3 to S8 would keep a pressure of which the surface pressure has lost a quarter.
+    """
+    result, row = _solved()
+    sv.store_solve(row, result, 1200.0)
+    vmr = {g: row[f'{g}_vmr'] for g in gas_list}
+    loss = (1 - retained) * (row['S_kg_atm'] + row['H_kg_atm'])
+    row |= {'T_magma': 1000.0, 'esc_rate_total': 1.0, 'esc_step_kg': loss}
+    p_surf = row['P_surf'] * retained
+    run_crystallized(_config(on=False, reservoir=reservoir), row, 1.0)
+    assert not row['S3_S8_bar']
+    for g in ('H2O', 'N2', 'S2'):
+        assert row[f'{g}_bar'] == pytest.approx(vmr[g] * p_surf, rel=1e-12), g
+    model = sum(x * eval_gas_mmw(g) for g, x in vmr.items())
+    assert row['atm_kg_per_mol'] == pytest.approx(model, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -259,12 +278,13 @@ def test_an_empty_atmosphere_has_no_s3_to_s8():
     sv.store_solve(row, result, 1200.0)
     row |= {'P_surf': 0.0} | {f'{g}_vmr': 0.0 for g in gas_list}
     before = dict(row)
+    assert before['S3_S8_bar'] > 0.5
     sv.set_surface_gas(row, 900.0)
     assert row == before | {'S3_S8_bar': 0.0}
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('x', [1e-3, 1e-7, 1e-10, 1e-14])
+@pytest.mark.parametrize('x', [1e-3, 1e-7, 1e-10, 1e-14, 1e-301])
 def test_a_trace_of_sulfur_keeps_its_split(x):
     """The pressures of a trace have the relative accuracy of those of a sulfur-rich gas.
 
@@ -276,7 +296,11 @@ def test_a_trace_of_sulfur_keeps_its_split(x):
     row |= {'S2_vmr': x, 'N2_vmr': 1.0 - x, 'P_surf': 1e4}
     sv.set_surface_gas(row, 1500.0)
     large = sum(allotrope_pressures(row['S2_bar'], 1500.0).values())
-    assert row['S3_S8_bar'] == pytest.approx(large, rel=1e-9)
+    assert row['S2_bar'] == pytest.approx(sv.split(x, 1e4, 1500.0)[1][0], rel=1e-9, abs=0.0)
+    if x < 1e-300:  # S3 would have a pressure below the smallest float
+        assert row['S2_bar'] == pytest.approx(x * 1e4, rel=1e-9, abs=0.0)
+        return
+    assert row['S3_S8_bar'] == pytest.approx(large, rel=1e-9, abs=0.0)
     assert 0.0 < row['S3_S8_bar'] < row['S2_bar'] * 100.0
     moved = row | {'S2_bar': 0.0, 'S3_S8_bar': row['S3_S8_bar'] + row['S2_bar']}
     with pytest.raises(RuntimeError, match='pressure of S2'):
@@ -301,6 +325,25 @@ def test_the_molecules_of_a_column_keep_its_atoms_and_add_up_to_1():
     np.testing.assert_allclose(gas['N2'], 0.6 / n, rtol=1e-12)
     plain = {'N2': np.ones(3)}
     assert sv.true_gas(plain, p, temp) is plain  # no sulfur, no change
+
+
+@pytest.mark.physics_invariant
+def test_one_share_or_one_temperature_serves_all_levels_of_a_column():
+    """A share or a temperature given once counts at each level, with the split of that level.
+
+    Below 200 K, the levels have the constants of 200 K, as in AGNI. The free energies of the
+    molecules at 1 K would put no sulfur in S8, or give no number at all.
+    """
+    p = np.array([1e-3, 1.0, 100.0])
+    gas = sv.true_gas({'S2': 0.4, 'N2': 0.6}, p, 900.0)
+    n = np.array([sv.split(0.4, level, 900.0)[0] for level in p])
+    np.testing.assert_allclose(gas['N2'], 0.6 / n, rtol=1e-12)
+    np.testing.assert_allclose(sum(gas.values()), 1.0, rtol=1e-12)
+    cold = sv.true_gas({'S2': 0.4, 'N2': 0.6}, p, [1.0, 150.0, 200.0])
+    floor = sv.true_gas({'S2': 0.4, 'N2': 0.6}, p, 200.0)
+    for name, x in cold.items():
+        np.testing.assert_allclose(x, floor[name], rtol=1e-12, err_msg=name)
+    assert np.all(cold['S8'] > 0.13)
 
 
 @pytest.mark.parametrize(
