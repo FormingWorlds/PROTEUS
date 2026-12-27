@@ -1,4 +1,4 @@
-"""Slow validation: a coupled planet with long steps and a heat loss that follows its surface.
+"""Slow validation: a coupled planet with long steps and a heat loss that follows the magma.
 
 The planet of ``input/tutorials/tutorial_heat_loss.toml`` cools for 20 kyr with the real Aragog
 and AGNI. Its steps grow up to 1.8 kyr. The reference is the same planet with the held heat loss

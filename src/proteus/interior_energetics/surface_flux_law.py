@@ -47,8 +47,8 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     Returns
     -------
     bool
-        True when the flux follows the magma temperature in this step. False with the held flux, and before
-        the first atmosphere solve, whose flux has no temperature.
+        True when the flux follows the magma temperature in this step. False with the held flux,
+        and before the first atmosphere solve, whose flux has no temperature.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
         return False
