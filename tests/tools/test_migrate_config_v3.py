@@ -1,8 +1,8 @@
 """Tests for the 3.x config migration tool.
 
 Check that the tool preserves explicit values and pins omitted escape,
-pressure, spectral, oxygen and AGNI pressure limit settings. AGNI keeps the
-continuum default.
+pressure, spectral, oxygen, AGNI pressure limit and separation heat settings. AGNI
+keeps the continuum default.
 """
 
 from __future__ import annotations
@@ -187,6 +187,7 @@ def test_the_steps_of_the_tool_match_the_loader():
             valid_config_version(None, None, old)
         pins = mig.pins_from(old)
         assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
+        assert pins['interior_energetics.aragog.separation_heat'] == 'interval'
         assert not [path for path in pins if path not in str(excinfo.value)]
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
 
@@ -199,8 +200,10 @@ def test_stated_values_are_never_replaced():
         '[escape.zephyrus]\nscheme = "dispatcher"\n'
         '[atmos_clim]\np_top = 2e-4\nspectral_group = "Dayspring"\nspectral_bands = "16"\n'
         '[atmos_clim.agni]\npsurf_thresh = 0.01\nconduction = true\n'
+        '[interior_energetics.aragog]\nseparation_heat = "phase"\n'
     )
     assert mig.migrate(doc) == []
+    assert doc['interior_energetics']['aragog']['separation_heat'] == 'phase'
     assert doc['planet']['fO2_source'] == 'from_O_budget'
     assert doc['escape']['zephyrus']['scheme'] == 'dispatcher'
     assert doc['atmos_clim']['p_top'] == pytest.approx(2.0e-4, rel=1e-12)
@@ -288,6 +291,31 @@ def test_oxygen_migration(tmp_path, version, source):
     assert doc['config_version'] == '3.4'
     assert mig.migrate(doc) == []
     assert tomlkit.dumps(doc) == text
+
+
+@pytest.mark.parametrize(
+    'version, stated, expected',
+    [
+        *[(version, None, 'interval') for version in ('3.0', '3.1', '3.2', '3.3')],
+        ('3.3', 'phase', 'phase'),
+        ('3.3', 'interval', 'interval'),
+        ('3.4', None, 'phase'),
+    ],
+)
+def test_an_older_file_keeps_the_heat_of_the_whole_interval(
+    tmp_path, version, stated, expected
+):
+    """A file from before 3.4 ran with the heat of the whole melting interval: the tool writes
+    this heat where the file states none. A stated heat stays, and a 3.4 file without the
+    setting takes the default."""
+    body = f'config_version = "{version}"\n[interior_energetics.aragog]\nbackend = "jax"\n'
+    if stated is not None:
+        body += f'separation_heat = "{stated}"\n'
+    target = tmp_path / 'current.toml'
+    assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
+    aragog = read_config_object(target).interior_energetics.aragog
+    assert (aragog.separation_heat, aragog.backend) == (expected, 'jax')
+    assert ('separation_heat' in target.read_text()) is (version != '3.4')
 
 
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
