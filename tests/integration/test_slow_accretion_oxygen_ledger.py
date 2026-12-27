@@ -58,7 +58,6 @@ C_budget = 2.73e+20
 [interior_struct.zalmoxis]
 update_interval = 0.0
 # The mantle stays liquid and above 2000 K, so the low-T solid table is never read.
-lowt_extension = false
 [outgas]
 module = "calliope"
 fO2_shift_IW = 2
