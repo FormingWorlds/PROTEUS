@@ -589,7 +589,7 @@ solve too, with the surface by the rule above, for the first 3 solves in a row w
 convergence (`ATMOS_REJECTED_CARRY_MAX`; a solve with an unusable column counts too). After
 that, the state can have moved too far from the last converged one. The limit is 30 solves
 [while the planet hardly moves](#a-long-gap-on-a-planet-that-hardly-moves). A rejected column
-keeps its own fluxes and surface after this limit, and in 5 more cases:
+keeps its own fluxes and surface after this limit, and in 6 more cases:
 
 - **before the first converged solve** of a run;
 - **after a giant impact**, until a solve converges again, because the stored fluxes belong to
@@ -602,11 +602,13 @@ keeps its own fluxes and surface after this limit, and in 5 more cases:
   The same heat flux then requires a different temperature difference between the
   magma and the surface. This restriction applies only to `surface_d = "saturation"`;
 - **when the scaling of the star has changed** (`star.bol_scale`), because the stored fluxes
-  belong to another starlight.
+  belong to another starlight;
+- **when the heat loss follows the surface and the magma is too far from the temperature of the
+  stored solve**: by 10 % of this temperature, or by less where the loss falls fast as the magma
+  cools. The interior would refuse the stored heat loss there (see
+  [When is the line too far from its temperature?](surface_heat_loss.md#when-is-the-line-too-far-from-its-temperature)).
 
 A rejected row does not count towards the stop with status 22 at the third unusable column.
-
-With `interior_energetics.surface_flux_law = "follow"`, a carried heat loss also has a reference temperature. The next interior step is skipped when the magma is [too far from it](surface_heat_loss.md#when-is-the-line-too-far-from-its-temperature).
 
 Four helpfile columns record the outcome, so a carried row is identifiable from the
 output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
@@ -708,7 +710,7 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 Which heat sources enter the energy balance, and how does PROTEUS check it?
 The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes, `F_atm - F_radio - F_tidal` in W m$^{-2}$.
 With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
-With `interior_energetics.surface_flux_law = "follow"`, the mean loss of the step, `F_int`, takes the place of `F_atm` in both. Equilibrium then also requires `F_atm` to match the sources within the larger of this tolerance and `F_atm_slope` times 1 K ([why](surface_heat_loss.md#which-parts-of-the-time-step-change)), and a row with `interior_converged = -1` does not count.
+With `interior_energetics.surface_flux_law = "follow"`, the mean loss of the step, `F_int`, takes the place of `F_atm` in both. Equilibrium then also requires `F_atm` to match the sources within the larger of this tolerance and `F_atm_slope` times 1 K, and the heat from the core to be within the tolerance ([why](surface_heat_loss.md#which-parts-of-the-time-step-change)), and a row with `interior_converged = -1` does not count.
 In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
 If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
 The test skips rows whose atmosphere solve did not converge ([Energy-balance stop on a rejected row](#energy-balance-stop-on-a-rejected-row)).
