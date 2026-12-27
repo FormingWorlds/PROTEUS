@@ -8761,6 +8761,29 @@ def test_a_row_keeps_the_star_temperature_of_its_last_spectrum(tmp_path):
 
 
 @pytest.mark.unit
+def test_a_resume_keeps_the_star_temperature_of_the_spectrum_until_a_new_one(
+    tmp_path, monkeypatch
+):
+    """The star has 5000 K, and the spectrum of the stored row is from a time when it had 4900 K. The
+    resumed run restores that spectrum and keeps its 4900 K, because the scattering coefficients
+    go with the spectrum. The next new spectrum brings the temperature of the star."""
+
+    def star_at_5000_K(hf_row, config, **kwargs):
+        hf_row['T_star'] = 5000.0
+
+    rows, _ = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 250.0, 1.0e9), 3)
+    rows[-1].update(T_star=5000.0, star_spec_temp=4900.0)
+    monkeypatch.setitem(globals(), '_toy_quantities', star_at_5000_K)
+    resumed = _stellar_proteus(tmp_path / 'b', 250.0, 1.0e9)
+    resumed.loops['total'] = 4
+    log = _stellar_steps(resumed, rows, 5)
+
+    assert [entry[0] for entry in log] == [False, False, True, False, False]
+    assert [row['T_star'] for row in rows[-5:]] == [5000.0] * 5
+    assert [row['star_spec_temp'] for row in rows[-5:]] == [4900.0] * 2 + [5000.0] * 3
+
+
+@pytest.mark.unit
 def test_a_resume_restores_the_first_spectrum_when_none_followed(tmp_path):
     """With no spectrum update after the first loop, a resume at t = 400 yr takes the
     spectrum of that loop, at its age (1 yr) and distance."""
