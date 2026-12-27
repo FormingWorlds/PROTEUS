@@ -179,6 +179,23 @@ The data on collision-induced absorption stop at 800 K or below, except those of
 
 **Where this is checked.** [Gas continuum in AGNI](../Validation/atmos_clim/continuum.md) compares the steam case with 3 published models and gives the change in a coupled run. [Continuum data](../Reference/data.md#continuum-data-of-the-default-file) lists the data range of each pair.
 
+### Scattering of ultraviolet light
+
+How much ultraviolet light of a magma ocean leaves a planet with a thick atmosphere? Very little. Even where no gas absorbs this light, the molecules scatter most of it back to the surface. Where the star spectrum holds no light, PROTEUS sets the scattering coefficients itself.
+
+This Rayleigh scattering is strongest at short wavelengths, because its cross-section varies approximately as $\lambda^{-4}$, where $\lambda$ is the wavelength in metres. A black surface at 3500 K emits only 0.04 % of its radiation below 290 nm, about 3200 W m$^{-2}$. Where the gas absorbs most of the radiation at longer wavelengths, these few ultraviolet bands would dominate the heat loss if nothing scattered their light.
+
+With `atmos_clim.rayleigh = true` (the default), SOCRATES averages the scattering coefficient of a gas over each band, with the stellar spectrum as the weight. A band without starlight gets the coefficient 0. This happens below 290 nm with the PHOENIX spectra, which start at 300 nm. In these bands, PROTEUS weights the average with a black body at the effective temperature that the star had at its last spectrum update. It changes the coefficients in memory only. The log lists the bands, but `runtime.sf`, the spectral file of the run, still holds zero.
+
+- Only AGNI runs get these weights; JANUS runs do not. With `atmos_clim.agni.spectral_file` set, AGNI uses the coefficients of that file as written.
+- The weights add no starlight. Below 300 nm lies 0.03 % of the light of a black body at 3300 K, 3.3 % at 5800 K and 1.1 % of the [solar reference spectrum](../Reference/data.md#solar-spectra).
+- In the default spectral file, H$_2$O, H$_2$, CO$_2$, N$_2$, O$_2$ and CH$_4$ scatter. SOCRATES has no scattering data for the other gases of the file, such as CO and SO$_2$. A gas that is not in the file, such as He, does not scatter either.
+- In nature O$_2$, O$_3$, SO$_2$, NH$_3$, H$_2$S and OCS absorb light below 290 nm. The opacity table of the default spectral file has zero for them there, so a thin atmosphere lets too much of this light pass. The cross-sections in the [data folder of VULCAN](https://github.com/FormingWorlds/VULCAN/tree/main/thermo/photo_cross) cover the whole range from 200 to 290 nm for O$_3$ and SO$_2$. They end at 279 nm for OCS, 240 nm for O$_2$, 238 nm for H$_2$S and 226 nm for NH$_3$.
+- Band 5 of Proudspire 64 (290 to 318 nm) holds some starlight and keeps the SOCRATES average. The [coefficient test](../Validation/atmos_clim/rayleigh.md#coefficients-against-the-published-laws) gives the size of the error.
+- The [reference page](../Reference/api/atmos_clim_rayleigh.md#limits-of-the-coefficients) covers the infrared bands and the limits of the refractive indices.
+
+**Where this is checked.** [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md) compares the flux through a gas with the two-stream solution. The [tutorial](../Tutorials/scattering.md) shows the effect in a run.
+
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 
 ## Atmospheric chemistry: VULCAN

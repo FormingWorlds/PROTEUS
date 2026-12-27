@@ -294,7 +294,7 @@ $6$ and $10$; these counts differ between the 2 runs, and in one $T_\mathrm{surf
 from $1373\,\mathrm{K}$ to the $302\,\mathrm{K}$ table floor in one
 $160\,\mathrm{yr}$ step.
 In an AGNI configuration with `surf_state = 'skin'` (and different albedos,
-Rayleigh scattering, observation pressure, and solver settings),
+[Rayleigh scattering](model.md#scattering-of-ultraviolet-light), observation pressure, and solver settings),
 $T_\mathrm{surf}$ is a skin temperature at $0.53$ to $0.94$ of
 $T_\mathrm{magma}$ in the $0.08$ run, which reaches $25\,\mathrm{kyr}$ in
 $1137$ to $1138$ rows; its largest per-step drop of $T_\mathrm{magma}$ is $0.73$ of the

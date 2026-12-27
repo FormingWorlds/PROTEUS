@@ -359,11 +359,12 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_star` | `kg` | mass of star | `star/wrapper.py` | always | orbit |
 | `R_star` | `m` | photospheric radius | `star/wrapper.py` | always | atmos_chem, atmos_clim, observe, orbit, plot, star |
 | `age_star` | `yr` | age relative to deuterium fusion 'stellar birthline' | `proteus.py` | always | escape, main loop, star |
-| `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | observe, star |
+| `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | atmos_clim, main loop, observe, star |
 | `star_inst_time` | `yr` | time of the last update of the stellar radius, temperature and fluxes | `proteus.py` | always | main loop |
 | `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, star, utils |
 | `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop, star |
 | `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | atmos_chem, main loop, observe, utils |
+| `star_spec_temp` | `K` | photospheric temperature of the star at that spectrum; 0 before the first | `atmos_clim/rayleigh.py`<br>`proteus.py` | always | atmos_clim |
 
 ### Planet observational properties
 

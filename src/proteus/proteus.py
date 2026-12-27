@@ -987,6 +987,7 @@ class Proteus:
         self.hf_row['star_spec_time'] = self.hf_row['Time']
         self.hf_row['star_spec_age'] = self.hf_row['age_star']
         self.hf_row['star_spec_dist'] = flux_weighted_distance(self.hf_row)
+        self.hf_row['star_spec_temp'] = self.hf_row['T_star']
         self._set_stellar_spectrum()
         return True
 

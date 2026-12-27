@@ -1,0 +1,52 @@
+# Tutorial: ultraviolet light from a hot ground (docs/Tutorials/scattering.md).
+# A molten Earth-mass planet with a deep steam atmosphere orbits a red dwarf. Each run ends soon after 1000 yr.
+# Every option that is not set here takes its default (see all_options.toml).
+
+config_version = "3.4"
+
+[params]
+    [params.out]
+        path = "tutorial_scattering"
+        plot_mod = "none"
+    [params.stop.iters]
+        minimum = 1
+        maximum = 2                  # ends the run at its first row after 1000 yr (params.stop.time.minimum)
+
+[star]
+    mass = 0.4                       # [M_sun]
+    [star.mors]
+        spectrum_source = "phoenix"  # model spectra; they start at 300 nm
+
+[orbit]
+    semimajoraxis = 0.1              # [AU]
+
+[planet]
+    mass_tot         = 1.0           # [M_earth]
+    temperature_mode = "isothermal"
+    tsurf_init       = 3500.0        # temperature of the magma at the start [K]
+    fO2_source       = "user_constant"
+    [planet.elements]
+        H_mode   = "ppmw"
+        H_budget = 1.5e3             # hydrogen by mass of the mantle [ppm]; the module makes steam of it
+
+[interior_struct]
+    module = "dummy"
+
+[interior_energetics]
+    module = "dummy"
+
+[outgas]
+    module = "dummy"
+
+[atmos_clim]
+    module     = "agni"
+    rayleigh   = true                # Step 3 compares with false
+    surf_state = "fixed"             # the ground has the temperature of the magma
+    [atmos_clim.agni]
+        real_gas = true              # steam at 1000 bar is not an ideal gas
+
+[escape]
+    module = "none"
+
+[atmos_chem]
+    module = "none"
