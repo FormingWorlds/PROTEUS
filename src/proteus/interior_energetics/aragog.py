@@ -2650,7 +2650,7 @@ class AragogRunner:
                 check_step_heat(solver, output['F_int'] * dt_booked / out.dt_actual)
             rfront_loc = self._config.interior_energetics.rfront_loc
             write_transition_columns(output, solver, out, rfront_loc)
-            output['cmb_transition_t_end'] = step_end_of_level(
+            output['cmb_cut_step_end'] = step_end_of_level(
                 _melt_level(out), hf_row['Time'], snap['end_time'], sim_time
             )
 

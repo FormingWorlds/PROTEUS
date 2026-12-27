@@ -3162,13 +3162,13 @@ def test_run_interior_completes_the_snapshot_of_a_level_row(t_end):
     """
     config = _make_run_interior_config(prevent_warming=False)
     hf_all, hf_row = _make_run_interior_state(prev_f_int=1.0)
-    hf_row['cmb_transition_t_end'] = 0.0
+    hf_row['cmb_cut_step_end'] = 0.0
     out = {'T_magma': 2990.0, 'T_surf': 2790.0, 'Phi_global': 0.3, 'F_int': 2.0}
     out.update(M_mantle=4.0e24, M_mantle_liquid=1.0e24, M_mantle_solid=3.0e24, M_core=2.0e24)
-    out['cmb_transition_t_end'] = t_end
+    out['cmb_cut_step_end'] = t_end
     with patch('proteus.interior_energetics.wrapper.finish_snapshot') as finish:
         _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
-    assert hf_row['cmb_transition_t_end'] == t_end
+    assert hf_row['cmb_cut_step_end'] == t_end
     assert finish.call_count == (1 if t_end else 0)
     if t_end:
         assert finish.call_args.args[2] == pytest.approx(110.0)  # the time of the row [yr]
