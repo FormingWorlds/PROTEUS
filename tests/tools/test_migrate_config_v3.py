@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import sys
+import tomllib
 import types
 from contextlib import nullcontext
 from pathlib import Path
@@ -30,7 +31,8 @@ if 'proteus.proteus' not in sys.modules:
 
 import migrate_config_v3 as mig  # noqa: E402
 
-from proteus.config import read_config_object  # noqa: E402
+from proteus.config import Config, read_config_object  # noqa: E402
+from proteus.config.orphans import find_key_problems  # noqa: E402
 
 _V3_0 = """config_version = "3.0"
 
@@ -259,6 +261,7 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     src = _write(tmp_path, f'config_version = "{version}"\n' + _SOLID)
     with pytest.raises(Exception, match='bulk_l|dbulk_power|lowt_extension|predates'):
         read_config_object(src)
+    assert set(find_key_problems(tomllib.loads(src.read_text()), Config)[0]) >= set(mig.RETIRED)
     out = tmp_path / 'new.toml'
     assert mig.main([str(src), '-o', str(out)]) == 0
     text = out.read_text()

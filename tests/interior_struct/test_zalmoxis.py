@@ -4221,19 +4221,21 @@ def test_ps_cache_key_separates_table_generators():
     assert '/' not in key_default and ':' not in key_default
 
 
-def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch):
-    """The generator identity changes when the table generator source changes,
-    even at a fixed version string (an editable install keeps the version from
-    install time), and falls back to the version when a source file is missing.
+@pytest.mark.parametrize('module', ['eos_export', 'eos.paleos_overlay', 'eos.melt_overlay'])
+def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch, module):
+    """The generator identity changes when the source of the table generator or of a correction
+    of its tables changes, even at a fixed version string (an editable install keeps the version
+    from install time), and falls back to the version when a source file is missing.
     """
-    import zalmoxis.eos_export
+    import importlib
+
     import zalmoxis.melting_curves
 
     from proteus.interior_struct import zalmoxis as zmod
 
-    src = tmp_path / 'eos_export.py'
+    src = tmp_path / 'source.py'
     src.write_text('# generator A\n')
-    monkeypatch.setattr(zalmoxis.eos_export, '__file__', str(src))
+    monkeypatch.setattr(importlib.import_module(f'zalmoxis.{module}'), '__file__', str(src))
     zmod._ps_generator_identity.cache_clear()
     try:
         ident_a = zmod._ps_generator_identity()

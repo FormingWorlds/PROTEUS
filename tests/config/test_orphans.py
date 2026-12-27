@@ -1172,6 +1172,32 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
     assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
 
 
+@pytest.mark.parametrize(
+    ('before', 'after'),
+    [('10\nCompleted (solidified)', '10'), ('29\nx', '29'), ('25\nx', '20'), ('1\nx', '20')],
+)
+def test_a_refused_config_keeps_the_status_of_a_completed_run(tmp_path, before, after):
+    """Post-processing reads the config of a completed run again. When the loader refuses it, the
+    run stays completed (codes 10 to 19 and 29); any other state becomes an error, 20."""
+    import tomllib
+
+    import tomlkit
+    from helpers import PROTEUS_ROOT
+
+    from proteus import Proteus
+
+    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
+    run = tmp_path / 'run'
+    raw['params']['out']['path'] = str(run)
+    raw['orbit']['obliqua'] = {'solid': {'bulk_l': 1e9}}
+    run.mkdir()
+    (run / 'status').write_text(before + '\n')
+    (run / 'init_coupler.toml').write_text(tomlkit.dumps(raw))
+    with pytest.raises(ValueError, match='bulk_l'):
+        Proteus(config_path=run / 'init_coupler.toml')
+    assert (run / 'status').read_text().split()[0] == after
+
+
 def test_the_tool_and_the_loader_hold_the_same_retired_keys(monkeypatch):
     """Every key the loader calls retired is one that the tool removes, and the reverse; none
     of them is a key of the schema."""

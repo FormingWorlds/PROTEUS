@@ -2968,6 +2968,7 @@ _ROOT = Path(__file__).resolve().parents[2]
     [
         ('struct_mass_tot', _DIM, 'not a grid setting or a configuration field'),
         ('jax_cahce', True, 'not a grid setting or a configuration field'),
+        ('interior_struct.zalmoxis.lowt_extension', _DIM, 'a retired key; delete it'),
         ('planet.mass_totl', _DIM, 'not a grid setting or a configuration field'),
         ('planet.mass_tot.x', _DIM, 'not a grid setting or a configuration field'),
         ('planet', _DIM, 'a configuration section, not a single field'),
