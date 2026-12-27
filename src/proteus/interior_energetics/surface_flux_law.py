@@ -76,6 +76,7 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     -----
     The step ends when the surface has changed by ``SURFACE_CHANGE_MAX``, or by the change in
     which the line takes ``STEP_LINE_SHARE_MAX`` of the heat loss at its start, if that is less.
+    A change of ``LINE_CHANGE_MIN`` is always free.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
         return False
