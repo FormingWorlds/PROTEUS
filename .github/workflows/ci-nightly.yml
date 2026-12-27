@@ -365,8 +365,8 @@ jobs:
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           # The Linux tests cover AGNI with Aragog, the skin flux balance, coupled runs, a resume,
-          # the effect of band count at 9 atmospheric states, the slope of the heat loss, the
-          # condensation of S2 and the light of a star at any age.
+          # the effect of band count at 9 atmospheric states, the condensation of S2 and the light of
+          # a star at any age.
           - shard: agni
             tier: extended
             os: ubuntu-latest
@@ -377,10 +377,17 @@ jobs:
               tests/integration/test_slow_agni_resume.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
-              tests/atmos_clim/test_slow_flux_slope.py
               tests/atmos_clim/test_slow_s2_saturation.py
               tests/atmos_clim/test_slow_star_colour_reflection.py
               tests/star/test_slow_star_light.py
+          # ---- shard: heat-loss (real AGNI and Aragog; the slope of the heat loss against more
+          # column solves, and a planet that takes long steps with it. Linux-only, about 1 h) ----
+          - shard: heat-loss
+            tier: extended
+            os: ubuntu-latest
+            files: >-
+              tests/atmos_clim/test_slow_flux_slope.py
+              tests/interior_energetics/test_slow_surface_flux_law.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
           # no real submodule needed; Linux-only, ~25-40 min) ----
           - shard: orbit-evection
