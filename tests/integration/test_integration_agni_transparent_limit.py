@@ -1,33 +1,34 @@
-# AGNI transparent-atmosphere solve against the Stefan-Boltzmann limit.
-#
-# Modules under test: src/proteus/atmos_clim/agni.py, src/proteus/atmos_clim/dummy.py
-#
-# Contract clauses exercised:
-# - `update_agni_atmos` selects the transparent branch when P_surf falls
-#   below `atmos_clim.agni.psurf_thresh`.
-# - `run_agni` reports the top-of-atmosphere upward longwave flux as
-#   `F_olr`, and the net upward flux as `F_atm`.
-# - Transparent mode collapses the column to zero opacity (AGNI forces
-#   tau = 0 for the grey-gas scheme whenever atmos.transparent), so with no
-#   instellation a black surface emits the analytical limit
-#   `F_olr = sigma * T_surf**4` and a surface of albedo a emits
-#   `sigma * T_surf**4 * (1 - a)`, unattenuated between surface and TOA.
-# - With starlight, a surface of albedo a absorbs 1 - a of the light that
-#   reaches it and reflects a, in AGNI and in the dummy atmosphere.
-#
-# Invariants asserted: analytical limit (Stefan-Boltzmann), positivity,
-# monotonicity in T_surf, radiative energy balance at zero instellation,
-# and the split of the starlight at the surface.
-#
-# Integration tier: the Julia runtime boot, the AGNI package load, and the
-# SOCRATES spectral-file build dominate the wall time; each transparent
-# solve itself is milliseconds.
-#
-# Documentation: For testing standards, see:
-# - docs/How-to/testing.md
-# - docs/Explanations/test_framework.md
-# Validation records: docs/Validation/atmos_clim/agni.md and dummy.md
-#
+"""AGNI transparent-atmosphere solve against the Stefan-Boltzmann limit.
+
+Modules under test: src/proteus/atmos_clim/agni.py, src/proteus/atmos_clim/dummy.py
+
+Contract clauses exercised:
+- `update_agni_atmos` selects the transparent branch when P_surf falls
+  below `atmos_clim.agni.psurf_thresh`.
+- `run_agni` reports the top-of-atmosphere upward longwave flux as
+  `F_olr`, and the net upward flux as `F_atm`.
+- Transparent mode collapses the column to zero opacity (AGNI forces
+  tau = 0 for the grey-gas scheme whenever atmos.transparent), so with no
+  instellation a black surface emits the analytical limit
+  `F_olr = sigma * T_surf**4` and a surface of albedo a emits
+  `sigma * T_surf**4 * (1 - a)`, unattenuated between surface and TOA.
+- With starlight, a surface of albedo a absorbs 1 - a of the light that
+  reaches it and reflects a, in AGNI and in the dummy atmosphere.
+
+Invariants asserted: analytical limit (Stefan-Boltzmann), positivity,
+monotonicity in T_surf, radiative energy balance at zero instellation,
+and the split of the starlight at the surface.
+
+Integration tier: the Julia runtime boot, the AGNI package load, and the
+SOCRATES spectral-file build dominate the wall time; each transparent
+solve itself is milliseconds.
+
+Documentation: For testing standards, see:
+- docs/How-to/testing.md
+- docs/Explanations/test_framework.md
+Validation records: docs/Validation/atmos_clim/agni.md and dummy.md
+"""
+
 from __future__ import annotations
 
 import os

@@ -551,6 +551,7 @@ def test_rundummyatm_invalid_surf_state(mock_update):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_rundummyatm_albedo_calculation():
     """Test albedo calculation (scattered SW / downwelling SW).
 
