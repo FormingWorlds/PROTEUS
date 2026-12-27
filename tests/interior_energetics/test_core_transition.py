@@ -1,0 +1,293 @@
+"""Tests of ``proteus.interior_energetics.core_transition``: rows while the lowest cell freezes.
+
+Invariants asserted:
+
+- Without the level rows the time-step control gives the same step, for any place of these rows.
+- A cut step and its rest cover the step that was given, for any place of the cut.
+- The bound on the level rows holds between 2 giant impacts and starts again after each of them.
+- The melting temperatures, the melt fraction and the thickness of the bed stay in their ranges.
+
+Testing standards:
+  - docs/How-to/testing.md
+  - docs/Explanations/test_framework.md
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from proteus.interior_energetics.core_transition import (
+    REST_MIN,
+    is_level_row,
+    levels_of_call,
+    split_level_rows,
+    step_end_of_level,
+    write_transition_columns,
+)
+from proteus.interior_energetics.timestep import next_step
+from tests.interior_energetics.test_timestep_branches import _build_config, _long_hf
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+R_BASIC = np.array([3.0e6, 3.1e6, 3.3e6, 3.6e6, 4.0e6])  # m
+
+
+def _history(ends, times=None, impacts=None):
+    """Helpfile rows with the given ``cmb_transition_t_end`` [yr]."""
+    rows = {'Time': times or [100.0 * (i + 1) for i in range(len(ends))]}
+    rows['cmb_transition_t_end'] = ends
+    if impacts is not None:
+        rows['n_impacts_applied'] = impacts
+    return pd.DataFrame(rows)
+
+
+def _levels_config(n):
+    """Config with ``n`` melt levels."""
+    aragog = SimpleNamespace(cmb_transition_levels=n)
+    return SimpleNamespace(interior_energetics=SimpleNamespace(aragog=aragog))
+
+
+@pytest.mark.parametrize(
+    ('row', 'expected'),
+    [
+        ({}, False),
+        ({'cmb_transition_t_end': None}, False),
+        ({'cmb_transition_t_end': 0.0}, False),
+        ({'cmb_transition_t_end': np.nan}, False),
+        ({'cmb_transition_t_end': 1.5}, True),
+    ],
+    ids=['no-column', 'none', 'full-step', 'nan', 'level'],
+)
+def test_only_a_positive_end_time_marks_a_level_row(row, expected):
+    """A row without the column, as in an older helpfile, is a row at the end of a full step."""
+    assert is_level_row(row) is expected
+    assert is_level_row(pd.Series(row, dtype=float)) is expected
+
+
+@pytest.mark.physics_invariant
+def test_level_rows_leave_the_history_and_give_the_rest_of_the_step():
+    """The rest is the end of the cut step less the time of the row, and is at least 1 yr."""
+    rows, rest = split_level_rows(_history([0.0, 230.0, 0.0, 580.0]), 400.0)
+    assert list(rows['Time']) == [100.0, 300.0]
+    assert rest == pytest.approx(180.0, rel=1e-12)
+    assert split_level_rows(_history([0.0, 230.0]), 229.75)[1] == REST_MIN
+    # A level row in the past is not a step to end.
+    assert split_level_rows(_history([0.0, 230.0, 0.0]), 300.0)[1] == 0.0
+
+
+def test_a_history_without_level_rows_passes_unchanged():
+    """No history, an older helpfile and a run without levels give the same object and no rest."""
+    assert split_level_rows(None, 1.0) == (None, 0.0)
+    for hf_all in (_history([0.0, 0.0]), pd.DataFrame({'Time': [100.0]}), _history([])):
+        rows, rest = split_level_rows(hf_all, 100.0)
+        assert rows is hf_all
+        assert rest == 0.0
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@given(
+    places=st.sets(st.integers(min_value=0, max_value=11), max_size=11),
+    method=st.sampled_from(['adaptive', 'maximum', 'proportional']),
+)
+def test_the_ordinary_step_does_not_depend_on_the_level_rows(places, method):
+    """Level rows at any place before the last ordinary row leave the next step as it is.
+
+    The level rows hold a flux and a melt fraction that would slow the adaptive control down.
+    """
+    config = _build_config(method=method)
+    plain = _long_hf(n_rows=12, dt_prev=1.0e3)
+    plain['cmb_transition_t_end'] = 0.0
+    parts = []
+    for i in range(len(plain)):
+        if i in places:
+            level = plain.iloc[[i]].copy()
+            level['Time'] -= 400.0
+            level[['F_atm', 'Phi_global']] = 9.0e6, 0.1
+            level['cmb_transition_t_end'] = plain['Time'].iloc[i]
+            parts.append(level)
+        parts.append(plain.iloc[[i]])
+    with_levels = pd.concat(parts, ignore_index=True)
+    row = plain.iloc[-1].to_dict()
+    expected = next_step(config, {}, row, plain, 1.0)
+    assert next_step(config, {}, row, with_levels, 1.0) == expected
+    assert expected > 0.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['adaptive', 'maximum', 'proportional'])
+def test_the_step_after_a_level_row_ends_the_cut_step(method):
+    """After a row at a level the step is the rest, below the smallest ordinary step of 100 yr too."""
+    config = _build_config(method=method)
+    hf_all = _long_hf(n_rows=12, dt_prev=1.0e3)
+    hf_all['cmb_transition_t_end'] = 0.0
+    time = float(hf_all['Time'].iloc[-1])
+    ordinary = next_step(config, {}, hf_all.iloc[-1].to_dict(), hf_all, 1.0)
+    hf_all.loc[hf_all.index[-1], 'cmb_transition_t_end'] = time + 37.0
+    row = hf_all.iloc[-1].to_dict()
+    assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(37.0, rel=1e-9)
+    assert ordinary >= config.params.dt.minimum > 37.0
+    # The limits that follow the control still hold for the rest.
+    config.params.dt.maximum, config.params.dt.maximum_rel = 20.0, 0.0
+    assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(20.0, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_the_rest_of_a_cut_step_keeps_the_hysteresis_of_the_control():
+    """The rest is no speed-up of the control, so it uses none of the remaining gentle speed-ups."""
+    hf_all = _long_hf(n_rows=12, dt_prev=1.0e3)
+    hf_all['cmb_transition_t_end'] = 0.0
+    last = hf_all.index[-1]
+    row = hf_all.iloc[-1].to_dict()
+    interior_o = SimpleNamespace(
+        dt_hysteresis_remaining=3, dt_hysteresis_next=0, t_next_impact=np.inf
+    )
+    next_step(_build_config(), {}, row, hf_all, 1.0, interior_o=interior_o)
+    assert interior_o.dt_hysteresis_next == 2
+    hf_all.loc[last, 'cmb_transition_t_end'] = row['Time'] + 500.0
+    row = hf_all.iloc[-1].to_dict()
+    next_step(_build_config(), {}, row, hf_all, 1.0, interior_o=interior_o)
+    assert interior_o.dt_hysteresis_next == 3
+
+
+@pytest.mark.parametrize('n', [2, 32])
+def test_the_bound_turns_the_levels_off_with_one_warning(n, caplog):
+    """The call after 2 (n + 1) level rows gets 0 levels, and the warning comes once."""
+    config, interior_o = _levels_config(n), SimpleNamespace(cmb_levels_off=False)
+    bound = 2 * (n + 1)
+    below = _history([1.0e9] * (bound - 1) + [0.0] * 5)
+    reached = _history([1.0e9] * bound + [0.0] * 5)
+    with caplog.at_level(logging.WARNING, logger='fwl'):
+        assert levels_of_call(config, below, interior_o) == n
+        assert not caplog.records
+        assert levels_of_call(config, reached, interior_o) == 0
+        assert levels_of_call(config, reached, interior_o) == 0
+    assert [f'ended {bound} calls' in r.getMessage() for r in caplog.records] == [True]
+
+
+def test_a_giant_impact_starts_the_count_of_level_rows_again(caplog):
+    """Only the level rows since the last impact count, and a second passage can warn again."""
+    config, interior_o = _levels_config(2), SimpleNamespace(cmb_levels_off=False)
+    first = _history([1.0e9] * 6, impacts=[0.0] * 6)
+    after = _history([1.0e9] * 6 + [0.0], impacts=[0.0] * 6 + [1.0])
+    second = _history([1.0e9] * 12, impacts=[0.0] * 6 + [1.0] * 6)
+    with caplog.at_level(logging.WARNING, logger='fwl'):
+        assert levels_of_call(config, first, interior_o) == 0
+        assert levels_of_call(config, after, interior_o) == 2
+        assert levels_of_call(config, second, interior_o) == 0
+    assert len(caplog.records) == 2
+
+
+def test_levels_without_a_history_or_the_column_are_those_of_the_config():
+    """The first call and the first call after an older helpfile get the configured number."""
+    interior_o = SimpleNamespace(cmb_levels_off=False)
+    old = pd.DataFrame({'Time': [1.0] * 100})
+    assert levels_of_call(_levels_config(32), None, interior_o) == 32
+    assert levels_of_call(_levels_config(32), old, interior_o) == 32
+    assert levels_of_call(_levels_config(0), _history([1.0e9] * 100), interior_o) == 0
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None)
+@given(
+    start=st.floats(min_value=0.0, max_value=1.0e10),
+    step=st.floats(min_value=1.0, max_value=1.0e7),
+    part=st.floats(min_value=1.0e-3, max_value=1.0),
+)
+def test_the_cut_and_its_rest_cover_the_given_step(start, step, part):
+    """The time of the row and the rest add up to the end of the step, or pass it by at most 1 yr.
+
+    The flag goes through the 6 decimals and the exponent of a helpfile value, as on a resume.
+    """
+    target, end = start + step, start + part * step
+    flag = step_end_of_level(0.5, start, target, end)
+    assert flag >= end > 0.0
+    stored, now = float(f'{flag:.10e}'), float(f'{end:.10e}')
+    _, rest = split_level_rows(_history([stored], times=[now]), now)
+    assert rest >= REST_MIN
+    assert target * (1 - 1e-9) <= now + rest <= max(target, end + REST_MIN) * (1 + 1e-9)
+
+
+def test_a_call_that_ended_elsewhere_has_no_rest():
+    """A call without a level gives 0 also when it ended early, for example at the solidus."""
+    assert step_end_of_level(math.nan, 100.0, 200.0, 150.0) == 0.0
+    assert step_end_of_level(math.nan, 100.0, 200.0, 100.0) == 0.0
+
+
+@pytest.mark.parametrize('end', [100.0, 99.0, 200.1, math.nan])
+def test_a_level_outside_the_step_stops_the_run(end):
+    """The end of a call at a level lies after the start of the step and not after its end."""
+    with pytest.raises(RuntimeError, match='melt level 0.7500'):
+        step_end_of_level(0.75, 100.0, 200.0, end)
+    # Round-off of the sum of start and length is inside the step, and the flag is not before it.
+    just_after = 200.0 * (1 + 4e-16)
+    assert step_end_of_level(0.75, 100.0, 200.0, just_after) == just_after
+
+
+def _solver(solidus=3100.0):
+    """Solver stub with a liquidus of 4200 J/kg/K; T = S + 1000 K at the base, S at the surface."""
+    eos = SimpleNamespace(
+        temperature=lambda p, s: s + 1000.0 * (p > 1.0e11),
+        liquidus_entropy=lambda p: np.full(p.shape, 4200.0),
+        solidus_entropy=lambda p: np.full(p.shape, solidus),
+    )
+    return SimpleNamespace(entropy_eos=eos, _P_basic_flat=np.array([1.35e11, 9.0e10, 1.0e5]))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('phi', 'bed'),
+    [
+        ([1.0, 1.0, 1.0, 1.0], 0.0),
+        ([0.2, 0.3, 0.9, 0.1], 3.0e5),
+        ([0.2, 0.4, 0.3, 0.3], 1.0e5),
+        ([0.1, 0.1, 0.1, 0.1], 1.0e6),
+    ],
+    ids=['molten', 'bed-below-melt', 'cell-at-the-transition', 'solid'],
+)
+def test_the_columns_of_the_mantle_base(phi, bed):
+    """The bed is the connected layer above the core below the rheological transition at 0.4.
+
+    A solid cell above a molten one is not part of it, and a cell at the transition ends it. The
+    melting temperatures are those at the pressure of the lowest node, 1000 K above the surface.
+    """
+    out = SimpleNamespace(phi_stag=np.array(phi), r_basic=R_BASIC)
+    columns = {'Time': 5.0}
+    write_transition_columns(columns, _solver(), out, 0.4)
+    assert columns == {
+        'Time': 5.0,
+        'phi_cmb': phi[0],
+        'T_cmb_liquidus': pytest.approx(5200.0, rel=1e-12),
+        'T_cmb_solidus': pytest.approx(4100.0, rel=1e-12),
+        'cmb_bed_thickness': pytest.approx(bed, rel=1e-12, abs=1e-6),
+    }
+
+
+@pytest.mark.parametrize(
+    ('phi', 'solidus'),
+    [(1.2, 3100.0), (-0.1, 3100.0), (math.nan, 3100.0), (0.5, 4200.0), (0.5, math.nan)],
+    ids=['above-1', 'below-0', 'nan-melt', 'no-melting-interval', 'nan-solidus'],
+)
+def test_an_impossible_state_of_the_mantle_base_stops_the_run(phi, solidus):
+    """A melt fraction outside 0 to 1 or a solidus that is not below the liquidus raises."""
+    out = SimpleNamespace(phi_stag=np.array([phi, 1.0, 1.0, 1.0]), r_basic=R_BASIC)
+    row = {}
+    with pytest.raises(RuntimeError, match='state of the mantle base out of range'):
+        write_transition_columns(row, _solver(solidus), out, 0.4)
+    assert row == {}
+
+
+def test_constant_properties_write_no_columns():
+    """Without entropy tables there is no melting interval to report."""
+    out = SimpleNamespace(phi_stag=np.ones(4), r_basic=R_BASIC)
+    row = {'phi_cmb': 0.0}
+    write_transition_columns(row, SimpleNamespace(entropy_eos=None), out, 0.4)
+    assert row == {'phi_cmb': 0.0}

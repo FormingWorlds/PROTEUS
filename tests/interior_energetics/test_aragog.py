@@ -34,6 +34,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, create_autospec, patch
 
 import numpy as np
+import pandas as pd
 import pytest
 from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT
 from aragog.jax.phase import PhaseParams
@@ -65,6 +66,14 @@ def core_balance(monkeypatch):
     return balance
 
 
+@pytest.fixture(autouse=True)
+def no_transition_columns(monkeypatch):
+    """The stand-in solvers have no tables; test_core_transition.py tests these columns."""
+    monkeypatch.setattr(
+        'proteus.interior_energetics.aragog.write_transition_columns', lambda *args: None
+    )
+
+
 def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silicate'):
     """Create a mock config for AragogRunner.setup_solver tests."""
     config = MagicMock()
@@ -92,6 +101,7 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.aragog.entropy_step_cap = 0.0
     config.interior_energetics.aragog.phase_boundary_entropy_margin = 200.0
     config.interior_energetics.aragog.phase_boundary_cap = 'fixed'
+    config.interior_energetics.aragog.cmb_transition_levels = 32
     config.interior_energetics.aragog.separation_viscosity = 'mixture'
     config.interior_energetics.aragog.separation_buoyancy = 'mixture'
     config.interior_energetics.spider = Spider()
@@ -5858,6 +5868,7 @@ def _solver_output(dt_actual):
     out.T_basic = np.array([4100.0, 3900.0, 3500.0, 3000.0])
     out.r_basic = np.array([3.5e6, 4.5e6, 5.5e6, 6.4e6])
     out.mass_stag = np.ones(3)
+    out.cmb_melt_level = np.nan
     return out
 
 
@@ -5901,6 +5912,92 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     assert output['F_radio'] * area == pytest.approx(out.Q_radio_total, rel=1e-12)
     assert output['Q_tidal_W'] == pytest.approx(out.Q_tidal_total)
     assert output['F_tidal'] * area == pytest.approx(out.Q_tidal_total, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('level', 'write_data', 'flag', 'written'),
+    [(0.75, False, 1100.0, 1), (np.nan, False, 0.0, 0), (np.nan, True, 0.0, 1)],
+    ids=['at-a-level', 'early-end-elsewhere', 'regular-write'],
+)
+def test_a_call_at_a_melt_level_writes_its_snapshot(tmp_path, level, write_data, flag, written):
+    """A call over 100 yr that ends after 20 yr at a level keeps the end at 1100 yr and writes.
+
+    The columns of the mantle base go into the row of every call.
+    """
+    from proteus.interior_energetics import aragog
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    params = SimpleNamespace(solver=SimpleNamespace(end_time=1100.0))
+    solver = SimpleNamespace(_S0=np.array([7300.0]), parameters=params)
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._config, runner._use_jax = MagicMock(), False
+    runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
+    out = _solver_output(20.0)
+    out.cmb_melt_level = level
+    runner._solve_with_retry = lambda hf_row, interior_o, S0: out
+    runner._store_profiles = lambda interior_o, out: None
+    runner._write_output_ncdf = MagicMock()
+    interior_o = SimpleNamespace(aragog_solver=solver, dt=100.0, tides=np.zeros(3))
+    hf_row = {'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}
+    hf_row.update(Time=1000.0, F_atm=1.0e5, R_int=6.0e6)
+    base = {'phi_cmb': 0.75, 'cmb_bed_thickness': 0.0}
+    with (
+        patch.object(aragog, '_estimate_T_pot', return_value=3000.0),
+        patch.object(
+            aragog, 'write_transition_columns', side_effect=lambda row, *_: row.update(base)
+        ) as columns,
+    ):
+        sim_time, output = runner.run_solver(
+            hf_row, interior_o, {'output': str(tmp_path)}, write_data
+        )
+    assert sim_time == pytest.approx(1020.0, rel=1e-12)
+    assert output['cmb_transition_t_end'] == flag
+    assert {k: output[k] for k in base} == base
+    rfront_loc = runner._config.interior_energetics.rfront_loc
+    assert columns.call_args.args[1:] == (solver, out, rfront_loc)
+    assert runner._write_output_ncdf.call_count == written
+    if written:
+        assert runner._write_output_ncdf.call_args.args[1] == sim_time
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('n_level_rows', 'expected'), [(65, 32), (66, 0)])
+def test_the_runner_sets_the_melt_levels_of_each_call(n_level_rows, expected):
+    """A solver that is kept between calls gets the levels again, and 0 after 66 level rows."""
+    from proteus.config._interior import Aragog
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = SimpleNamespace(interior_energetics=SimpleNamespace(aragog=Aragog()))
+    energy = SimpleNamespace(cmb_transition_levels=7)
+    solver = SimpleNamespace(parameters=SimpleNamespace(energy=energy))
+    interior_o = SimpleNamespace(aragog_solver=solver, ic=2, cmb_levels_off=False)
+    hf_all = pd.DataFrame({'cmb_transition_t_end': [500.0] * n_level_rows + [0.0]})
+    with (
+        patch.object(AragogRunner, 'setup_logger'),
+        patch.object(AragogRunner, 'compute_time_step', return_value=100.0),
+        patch.object(AragogRunner, 'setup_or_update_solver'),
+    ):
+        AragogRunner(config, {'output': 'run'}, {'Time': 322.0}, hf_all, interior_o)
+    assert energy.cmb_transition_levels == expected
+    assert interior_o.cmb_levels_off is (expected == 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('level', 'booked'), [(0.5, (8.0, 8.0)), (np.nan, (8.0, 100.0))], ids=['level', 'elsewhere']
+)
+def test_a_call_that_ended_at_a_melt_level_is_no_stall(level, booked):
+    """The stall guard books a call of 8 of 100 yr as complete only when a level ended it."""
+    state = SimpleNamespace(status=0, T_core=4000.0, dt_actual=8.0, cmb_melt_level=level)
+    runner, interior_o, attempts = _retry_ladder_runner(
+        status=0, dt_actual=8.0, first_state=state
+    )
+    out = runner._solve_with_retry({'Time': 2.15e5, 'T_cmb': 4000.0}, interior_o)
+    assert len(attempts) == 1
+    assert out.dt_actual == pytest.approx(8.0)
+    assert interior_o.aragog_step_progress == [booked]
 
 
 @pytest.mark.unit
@@ -6441,7 +6538,9 @@ def test_aragog_runner_existing_solver_top_cell_dt_limit_on_computes_dt_once_bef
     hf_row = {'Time': 3102.5}
     hf_all = MagicMock()
     existing_solver = SimpleNamespace(
-        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+        parameters=SimpleNamespace(
+            solver=SimpleNamespace(end_time=0.0), energy=SimpleNamespace()
+        )
     )
     interior_o = SimpleNamespace(aragog_solver=existing_solver, ic=2)
     setup_dts: list[float] = []
@@ -6478,7 +6577,9 @@ def test_aragog_runner_resume_top_cell_dt_limit_off_no_recompute():
     hf_all = MagicMock()
     interior_o = SimpleNamespace(aragog_solver=None, ic=2)
     populated_solver = SimpleNamespace(
-        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+        parameters=SimpleNamespace(
+            solver=SimpleNamespace(end_time=0.0), energy=SimpleNamespace()
+        )
     )
 
     def _fake_setup(cfg, row, io, dt, dirs, hf_all=None):

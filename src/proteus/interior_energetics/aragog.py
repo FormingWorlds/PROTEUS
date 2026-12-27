@@ -56,6 +56,12 @@ from proteus.interior_energetics.aragog_phase import (
     check_solver_buoyancy,
 )
 from proteus.interior_energetics.common import Interior_t, finish_snapshot
+from proteus.interior_energetics.core_transition import (
+    is_level_row,
+    levels_of_call,
+    step_end_of_level,
+    write_transition_columns,
+)
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.interior_energetics.surface_flux_law import check_step_heat, start_flux_law
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
@@ -322,6 +328,7 @@ def _effective_entropy_step_cap(config: Config) -> float:
 
 _OPTIONAL_ENERGY_FIELDS = frozenset(
     {
+        'cmb_transition_levels',
         'temperature_step_cap',
         'entropy_step_cap',
         'phase_boundary_entropy_margin',
@@ -343,6 +350,11 @@ def _unsupported_energy_fields() -> set[str]:
     """
     accepted = set(inspect.signature(_EnergyParameters).parameters)
     return set(_OPTIONAL_ENERGY_FIELDS) - accepted
+
+
+def _melt_level(out) -> float:
+    """Melt level [1] of the lowest cell at which a call ended; NaN elsewhere or without the field."""
+    return float(getattr(out, 'cmb_melt_level', np.nan))
 
 
 def _is_plausible_core_density(rho_core: float) -> bool:
@@ -853,6 +865,9 @@ class AragogRunner:
         )
         self.setup_or_update_solver(config, hf_row, interior_o, dt, dirs, hf_all=hf_all)
         self.aragog_solver = getattr(interior_o, 'aragog_solver', None)
+        if self.aragog_solver is not None:
+            energy = self.aragog_solver.parameters.energy
+            energy.cmb_transition_levels = levels_of_call(config, hf_all, interior_o)
 
         self._config = config
 
@@ -1371,6 +1386,7 @@ class AragogRunner:
             # 'rate' is Aragog's default; passing it unset keeps its fallback notes at INFO.
             phase_boundary_cap='fixed' if ar.phase_boundary_cap == 'fixed' else None,
             **separation_subcell_kwargs(config),
+            cmb_transition_levels=ar.cmb_transition_levels,
         )
         # The optional stepping controls need a paired Aragog. An older Aragog drops them and
         # falls back to its defaults (no caps, 200 J/kg/K margin, fixed cap); a warning names
@@ -1381,6 +1397,7 @@ class AragogRunner:
             'entropy_step_cap': entropy_step_cap > 0.0,
             'phase_boundary_entropy_margin': float(ar.phase_boundary_entropy_margin)
             != _ARAGOG_DEFAULT_PHASE_BOUNDARY_MARGIN,
+            'cmb_transition_levels': ar.cmb_transition_levels > 0,
         }
         _dropped_active = {k for k in _unsupported if _active.get(k)}
         if _dropped_active:
@@ -2631,6 +2648,11 @@ class AragogRunner:
             if follows and out.dt_actual > 0.0:
                 dt_booked = sim_time - hf_row['Time']  # [yr], up to an impact in the step
                 check_step_heat(solver, output['F_int'] * dt_booked / out.dt_actual)
+            rfront_loc = self._config.interior_energetics.rfront_loc
+            write_transition_columns(output, solver, out, rfront_loc)
+            output['cmb_transition_t_end'] = step_end_of_level(
+                _melt_level(out), hf_row['Time'], snap['end_time'], sim_time
+            )
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
@@ -2638,8 +2660,8 @@ class AragogRunner:
             elif core_bc == 'energy_balance':
                 aragog_core_balance.write_core_columns(output, interior_o)
 
-            # Write output to a file (skipped when dt_write suppresses this step)
-            if write_data:
+            # Write output to a file (dt_write can suppress it, but not at a melt level)
+            if write_data or is_level_row(output):
                 written = sim_time
                 self._write_output_ncdf(
                     dirs['output'],
@@ -2998,10 +3020,11 @@ class AragogRunner:
                                 attempted_dt,
                             )
                         # Score progress against dt_requested rather than the halved
-                        # retry interval to prevent false progress during stalls.
-                        self._track_step_progress(
-                            interior_o, float(out.dt_actual), dt_requested, hf_row
-                        )
+                        # retry interval to prevent false progress during stalls. A call
+                        # that ended at a melt level did all it was asked to do.
+                        dt_actual = float(out.dt_actual)
+                        asked = dt_actual if np.isfinite(_melt_level(out)) else dt_requested
+                        self._track_step_progress(interior_o, dt_actual, asked, hf_row)
                         if attempt > 1:
                             log.info(
                                 'Aragog retry succeeded on attempt %d '

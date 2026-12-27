@@ -86,6 +86,7 @@ FILE_CONDITIONS = {
     'interior_energetics/impact_structure.py': (
         'giant impact, interior_energetics.module = "aragog"'
     ),
+    'interior_energetics/core_transition.py': 'interior_energetics.module = "aragog"',
     'interior_struct/zalmoxis.py': 'interior_struct.module = "zalmoxis"',
     'interior_struct/dummy.py': 'interior_struct.module = "dummy"',
     'outgas/lavatmos.py': 'outgas.vapourise = true',
