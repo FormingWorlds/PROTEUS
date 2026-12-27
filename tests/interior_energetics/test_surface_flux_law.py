@@ -17,6 +17,7 @@ from proteus.interior_energetics.surface_flux_law import (
     FluxReferenceError,
     StepHeatError,
     check_step_heat,
+    rejected_solve_heats_to_limit,
     start_flux_law,
 )
 from proteus.utils.constants import const_sigma
@@ -357,6 +358,29 @@ def test_a_line_without_a_number_is_refused(flux, slope):
         with pytest.raises(FluxReferenceError, match='does not give the loss at the'):
             start_flux_law(solver, start, config())
         assert given_to(solver) == (None, None, None, False)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'F_int', 'rise', 'marked'),
+    [
+        pytest.param({}, -9.0e4, 60.0 / 1.05, True, id='end_of_the_step'),
+        pytest.param({}, -9.0e4, 54.5, True, id='above_the_share'),
+        pytest.param({}, -9.0e4, 54.0, False, id='at_the_share'),
+        pytest.param({}, 9.0e4, -57.0, False, id='cooling'),
+        pytest.param({}, 27.0, 57.0, False, id='internal_heat'),
+        pytest.param({'atm_converged': 1.0}, -9.0e4, 57.0, False, id='solved'),
+        pytest.param({'atm_converged': 0.0}, -9.0e4, 57.0, False, id='no_outcome'),
+        pytest.param({'atm_fluxes_carried': 1.0}, -9.0e4, 57.0, False, id='carried_flux'),
+    ],
+)
+def test_only_a_rejected_solve_that_heats_to_the_limit_is_marked(before, F_int, rise, marked):
+    """From 2000 K a row keeps a rise of 60 K, and Aragog ends the step at 1/1.05 of it. The mark
+    starts above 0.9 of the limit, 54 K. A rise by internal heat, by a converged solve or by the
+    flux that a row carries from one is real."""
+    start = row(atm_converged=-1.0) | before
+    output = {'F_int': F_int, 'T_magma': 2000.0 + rise}
+    assert rejected_solve_heats_to_limit(start, output, config()) is marked
 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])

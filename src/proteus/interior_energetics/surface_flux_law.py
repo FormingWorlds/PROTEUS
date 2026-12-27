@@ -37,7 +37,7 @@ STEP_LINE_SHARE_MAX = 0.3
 STEP_CAP_OVERSHOOT = 1.05
 
 # Share of `allowed_rise` from which a step that a rejected solve heats counts as limited: Aragog
-# ends it at 1/1.05 of this rise, so the row has nothing to cut.
+# ends such a step at 1/1.05 of this rise, so the row has nothing to cut.
 LIMITED_RISE_SHARE = 0.9
 
 # Largest difference between the booked mean flux and the sum over the steps of the solver,
@@ -126,11 +126,22 @@ def _check_reference(hf_row: dict, slope: float, T_ref: float) -> None:
         )
 
 
-def rejected_flux_heats(row) -> bool:
-    """True where the flux of the ``row`` is that of its own rejected atmosphere solve and, with the
-    follow law, heats the mantle in the next step."""
-    rejected = follows_surface(row) and row['atm_converged'] == -1.0
-    return bool(rejected and row['atm_fluxes_carried'] != 1.0 and row['F_atm'] < 0.0)
+def rejected_solve_heats_to_limit(hf_row: dict, output: dict, config: Config) -> bool:
+    """True where a rejected atmosphere solve heated the mantle up to the rise that a row keeps.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Row at the start of a step with `start_flux_law`. A carried flux is not its own.
+    output : dict
+        Output of the step, with ``F_int`` [W m-2] and ``T_magma`` [K].
+    config : Config
+        Configuration, read for ``tmagma_atol`` [K] and ``tmagma_rtol``.
+    """
+    own_flux = hf_row['atm_converged'] == -1.0 and hf_row['atm_fluxes_carried'] != 1.0
+    limit = LIMITED_RISE_SHARE * allowed_rise(config, hf_row['T_magma'])
+    rise = output['T_magma'] - hf_row['T_magma']
+    return bool(own_flux and output['F_int'] < 0.0 and rise > limit)
 
 
 def check_step_heat(solver, F_int: float) -> None:
