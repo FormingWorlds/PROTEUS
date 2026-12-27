@@ -2591,7 +2591,7 @@ def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_pa
 def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_plot):
     """SPIDER writes no layer viscosity, so the reference comes from a build of the pinned
     SPIDER that also writes ``visc_s``, at 60, 20 and 7 percent melt of the Earth-Moon run."""
-    path = Path(__file__).parents[1] / 'validation/data/spider_layer_viscosity/states.json'
+    path = Path(__file__).parents[1] / 'data/spider_layer_viscosity/states.json'
     states = json.loads(path.read_text())
     states = {time: states[time] for time in ('95423', '193829', '782108')}
     layers = {}

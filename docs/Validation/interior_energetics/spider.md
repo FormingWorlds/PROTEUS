@@ -22,7 +22,7 @@ This page checks how `src/proteus/interior_energetics/spider.py` gives each mant
 **Known limit.** The law has a constant viscosity for the solid and for the melt, as PROTEUS passes them to SPIDER. When a tidal module is active, the law must also give the edge values that SPIDER writes, to 0.001 in the decimal logarithm. A SPIDER version with another law stops the run with an error.
 
 ??? info "Test details"
-    - Reference: SPIDER `c9a3fd4301c7` with the additional output field `visc_s`; states in `tests/validation/data/spider_layer_viscosity/states.json`.
+    - Reference: SPIDER `c9a3fd4301c7` with the additional output field `visc_s`; states in `tests/data/spider_layer_viscosity/states.json`.
     - Tolerance: 0.002 in log10 of the viscosity.
     - Test id: `tests/interior_energetics/test_spider.py::test_layer_viscosity_matches_the_layer_value_of_spider`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_spider.py --validation-plots`
