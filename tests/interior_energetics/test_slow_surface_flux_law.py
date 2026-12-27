@@ -4,7 +4,9 @@ The planet of ``input/tutorials/tutorial_heat_loss.toml`` cools for 20 kyr with 
 and AGNI. Its steps grow up to 1.8 kyr. The reference is the same planet with the held heat loss
 and steps of at most 25 yr, short enough that the way the flux changes inside a step does not
 matter. This run takes more than an hour, so its rows are stored. The file also holds the run
-with the long steps and the held heat loss, which shows what the limits of the test tell apart.
+with the long steps and the held heat loss, which shows what the limits of the test tell apart, and
+the rows of the run of the test. The plot comes from the file, because the last digits of a run
+differ between Linux and macOS; the test compares its run with the stored rows.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ STORED = PROTEUS_ROOT / 'tests/validation/data/surface_flux_law/grey_planet_20ky
 END, LATE = 2.0e4, 1.0e4  # [yr] end of the run, and the time after which rows are compared
 T_LIMIT = 5.0  # [K] distance of T_magma from the reference
 HEAT_RTOL = 0.01  # distance of the heat lost from the reference
+T_SAME = 0.05  # [K] distance of T_magma from the stored rows of the same run
 
 
 def _heat(rows):
@@ -38,9 +41,9 @@ def _late_miss(rows, reference):
     return late['Time'], late['T_magma'] - T_ref
 
 
-def _draw(follow, stored):
-    """T_magma of the run of the test and of the 2 stored runs, and the distance of the 2 with long
-    steps from the one with short steps."""
+def _draw(stored):
+    """T_magma of the 3 stored runs, and the distance of the 2 with long steps from the one with
+    short steps."""
     import matplotlib.pyplot as plt
 
     fig, (top, low) = plt.subplots(2, 1, figsize=(6.4, 5.6), sharex=True)
@@ -48,8 +51,8 @@ def _draw(follow, stored):
     line = ref.iloc[::4]  # 1 point per 100 yr keeps the file small
     top.plot(line['Time'] / 1e3, line['T_magma'], '-', lw=4, alpha=0.4, label='25 yr steps')
     low.axhspan(-T_LIMIT, T_LIMIT, alpha=0.2, lw=0)
-    for law, rows in (('follow', follow), ('held', stored['held'])):
-        rows = rows[rows['Time'] <= END]
+    for law in ('follow', 'held'):
+        rows = stored[law][stored[law]['Time'] <= END]
         (dots,) = top.plot(rows['Time'] / 1e3, rows['T_magma'], '.-', ms=5, lw=1, label=law)
         time, miss = _late_miss(rows, ref)
         low.plot(time / 1e3, miss, '.-', ms=5, lw=1, color=dots.get_color())
@@ -98,4 +101,7 @@ def test_long_steps_with_the_law_follow_the_planet_with_short_steps(request, val
         lost = [np.interp(t, run['Time'], _heat(run)) for run in (rows, ref)]
         assert lost[0] == pytest.approx(lost[1], rel=HEAT_RTOL), t
     assert np.abs(_late_miss(stored['held'], ref)[1]).max() > 9.0 * T_LIMIT
-    validation_plot(lambda: _draw(rows, stored), 'interior_energetics_surface_flux_law')
+    same = stored['follow']
+    moved = np.interp(same['Time'], rows['Time'], rows['T_magma']) - same['T_magma']
+    assert np.abs(moved).max() < T_SAME, f'the run left the rows of follow in {STORED.name}'
+    validation_plot(lambda: _draw(stored), 'interior_energetics_surface_flux_law')

@@ -6,7 +6,8 @@ converged column. The definition of a derivative gives it a second time: solve t
 a gas rich in H2 and CO, and a thick nitrogen atmosphere. Every column is solved
 below a layer of fixed thickness and below a layer from convection. The first solve of a column
 has the default tolerance of AGNI. Every solve after it is accepted at 0.01 W m-2 plus 1e-6 of
-the flux.
+the flux. The plot comes from stored slopes, because their last digits differ between Linux and
+macOS; the test compares each slope with its stored value.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from helpers import PROTEUS_ROOT
 
@@ -38,6 +40,8 @@ nightly = pytest.mark.skipif(
 
 STEP = 5.0  # [K] distance of the 2 more solves
 SLOPE_RTOL, SLOPE_ATOL = 0.03, 0.005  # the larger one counts; [W m-2 K-1]
+STORED = PROTEUS_ROOT / 'tests/validation/data/surface_flux_law/column_slopes.csv'
+SAME_RTOL = 0.01  # distance of each slope from its stored value
 LAYERS = (0.01, 'convection')  # thickness of the surface layer [m]
 THICK = ('reduced gas', 'nitrogen')  # columns far from a black body
 GRAVITY, RADIUS = 12.0, 7.5e6  # [m s-2], [m]
@@ -157,6 +161,13 @@ def test_the_slope_leaves_the_solved_column_as_it_was(setup):
     agni_mod.deallocate_atmos(atmos)
 
 
+def _stored():
+    """Stored slopes [W m-2 K-1] of each column and layer, in the order of `_solves`."""
+    rows = pd.read_csv(STORED, comment='#').itertuples(index=False)
+    layers = {str(d): d for d in LAYERS}
+    return {(r.gas, layers[r.layer]): (r.code, r.black_body, r.solves) for r in rows}
+
+
 def _draw(found):
     """Slope of the code against that of the solves, one panel per layer."""
     import matplotlib.pyplot as plt
@@ -164,9 +175,7 @@ def _draw(found):
     fig, axes = plt.subplots(1, 2, figsize=(8.2, 4.2), sharey=True)
     x = np.arange(len(COLUMNS))
     for ax, layer in zip(axes, LAYERS, strict=True):
-        # 3 digits: the last ones differ between platforms, and the stored plot must not
-        rows = [[float(f'{v:.3g}') for v in found[c, layer]] for c in COLUMNS]
-        code, black_body, exact = np.array(rows).T
+        code, black_body, exact = np.array([found[c, layer] for c in COLUMNS]).T
         limit = np.maximum(SLOPE_RTOL * np.abs(exact), SLOPE_ATOL)
         ax.errorbar(x, exact, limit, fmt='s', ms=9, mfc='none', capsize=4, label='3 solves')
         ax.plot(x, code, 'o', ms=4, label='slope of the code')
@@ -174,9 +183,10 @@ def _draw(found):
         ax.set_yscale('log')
         ax.set_xticks(x, list(COLUMNS))
         ax.set_yticks([5, 10, 20, 50, 100], ['5', '10', '20', '50', '100'])
-        ax.set_xlim(-0.5, len(x) - 0.5)
+        # Fixed: the automatic range of shared log axes differs between matplotlib versions
+        ax.set(xlim=(-0.5, len(x) - 0.5), ylim=(4, 130))
         ax.set_title('(a)' if layer == 0.01 else '(b)')
-    axes[0].set_ylabel(r'Slope of the heat loss [W m$^{-2}$ K$^{-1}$]')
+    axes[0].set_ylabel(r'Slope [W m$^{-2}$ K$^{-1}$]')
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     handles, names = axes[0].get_legend_handles_labels()
     legend = fig.legend(handles, names, loc='upper center', ncols=3)
@@ -202,4 +212,8 @@ def test_the_slope_is_the_derivative_of_the_solved_flux(setup, validation_plot, 
         assert slope == pytest.approx(exact, abs=limit), (column, layer)
         if column in THICK:
             assert abs(black_body - exact) > 3.0 * limit, (column, layer)
-    validation_plot(lambda: _draw(found), 'atmos_clim_flux_slope_columns')
+    stored = _stored()
+    assert stored.keys() == found.keys()
+    for case, slopes in found.items():
+        assert slopes == pytest.approx(stored[case], rel=SAME_RTOL), (case, STORED.name)
+    validation_plot(lambda: _draw(stored), 'atmos_clim_flux_slope_columns')

@@ -38,6 +38,7 @@ A black body gives a simple estimate of the radiative response, $4F_\mathrm{olr}
 ??? info "Test details"
     - Reference: central difference of two AGNI solutions 10 K apart. AGNI accepts a flux residual of 0.01 W m$^{-2}$ plus $10^{-6}$ of the absolute flux.
     - Tolerance: 3 % of the reference slope or 0.005 W m$^{-2}$ K$^{-1}$, whichever is larger.
+    - Plot: drawn from the slopes in `tests/validation/data/surface_flux_law/column_slopes.csv`, because the last digits differ between Linux and macOS. Each slope of the test must agree with its stored value within 1 %. After a change of the model that moves a slope by more, write the new slopes into the file and make the plot again.
     - Test id: `tests/atmos_clim/test_slow_flux_slope.py::test_the_slope_is_the_derivative_of_the_solved_flux`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_flux_slope.py --validation-plots`
     - Last compared: 27 December 2026.

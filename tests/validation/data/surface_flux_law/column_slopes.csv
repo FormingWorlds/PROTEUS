@@ -1,0 +1,11 @@
+# Slope of the net heat loss with the magma temperature [W m-2 K-1] of 3 AGNI columns with 2 surface layers
+# made by tests/atmos_clim/test_slow_flux_slope.py. gas and layer: the names in that test (layer in m, or set by convection)
+# code: from the matrix of the column; black_body: 4 F_olr / T_surf with the layer; solves: from 2 more solves, 10 K apart
+# AGNI ea8db30c, SOCRATES 2603.10, macOS arm64
+gas,layer,code,black_body,solves
+thin CO$_2$,0.01,105.699,104.659,105.593
+thin CO$_2$,convection,47.2633,49.5411,47.4301
+reduced gas,0.01,9.60174,6.49227,9.62806
+reduced gas,convection,7.09483,4.97605,7.07908
+nitrogen,0.01,53.725,32.1414,53.6519
+nitrogen,convection,25.5416,16.9793,25.4984
