@@ -371,7 +371,7 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
 
     seen = []
     solver = solver_stand_in()
-    solver._S0 = np.zeros(3)
+    solver._S0, solver.entropy_eos = np.zeros(3), None
     follows = law == 'follow'
     out = SimpleNamespace(dt_actual=dt_actual)
 
@@ -383,7 +383,7 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
         seen.append(follows)
         return {'F_int': 77.0}
 
-    monkeypatch.setattr(aragog, '_call_start', lambda *a: {'progress': None})
+    monkeypatch.setattr(aragog, '_call_start', lambda *a: {'progress': None, 'end_time': 0.0})
     monkeypatch.setattr(aragog, 'check_step_heat', lambda s, F: seen.append((s is solver, F)))
     runner = SimpleNamespace(
         _use_jax=False,
@@ -394,13 +394,14 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
         _config=config(law),
     )
     runner._config.interior_energetics.surface_bc_mode = 'flux'
+    runner._config.interior_energetics.rfront_loc = 0.4
     runner._config.interior_energetics.aragog = SimpleNamespace(core_bc='quasi_steady')
     interior_o = SimpleNamespace(aragog_solver=solver, t_next_impact=5.0e7 + 30.0)
     time, output = aragog.AragogRunner.run_solver(
         runner, row(Time=5.0e7), interior_o, {}, write_data=False
     )
     booked = 30.0 if dt_actual else 0.0  # [yr]
-    assert (time, output) == (5.0e7 + booked, {'F_int': 77.0})
+    assert (time, output) == (5.0e7 + booked, {'F_int': 77.0, 'cmb_cut_step_end': 0.0})
     given_law = (
         (18.4, 1990.0, SURFACE_CHANGE_MAX, True) if follows else (None, None, None, False)
     )
