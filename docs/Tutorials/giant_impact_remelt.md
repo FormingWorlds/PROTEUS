@@ -31,7 +31,7 @@ Four names on this page belong to the same quantity:
 Run the Python blocks from the PROTEUS folder in one Python session, in the order of the steps.
 Steps 4 and 6 use `out`, `runs` and `write_config` from Steps 1 and 2, and Steps 5 and 6 use `tables` from Step 4, so keep the session open during Step 3.
 Run the commands of Step 3 in a second terminal, with the same environment and from the PROTEUS folder.
-The 4 runs took about 5 minutes in total on a workstation.
+The 4 runs took about 2.5 minutes in total on a workstation.
 
 ## Step 1: write an impact timeline with a melt fraction
 
@@ -110,7 +110,7 @@ The `dummy` interior, used in the fourth run, is a fast stand-in with one mantle
 On Aragog, `planet.temperature_mode = "isothermal"` with `tsurf_init = 4000` sets a nearly uniform entropy, not one temperature.
 With one entropy, the temperature rises with depth by compression.
 Each run writes its state at every time step as one row of the output table `runtime_helpfile.csv`.
-Its first row in our run has `T_magma`, the temperature at the top of the mantle, at 4000 K, and `T_cmb`, the temperature at the core-mantle boundary, at 6197 K.
+Its first row in our run has `T_magma`, the temperature at the top of the mantle, at 4000 K, and `T_cmb`, the temperature at the core-mantle boundary, at 7088 K.
 Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the mantle starts fully molten.
 The run stops at 1500 yr, 500 yr after the impact.
 The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) bound the time step.
@@ -119,7 +119,7 @@ PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
 The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set, and the dummy structure generates none.
 Aragog then reads the melting curves from the PALEOS EOS table and not from this folder, and the run prints a warning that you can ignore.
-Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; the known limit at the end of Step 3 says why.
+We use a uniform mesh for Aragog (`interior_energetics.aragog.cmb_cell_thickness = 0`).
 The block writes 4 configuration files: `full`, `f03` (`computed` with $f = 0.3$), `f00` (`computed` with $f = 0$) and `dummy_f03` (the dummy interior with $f = 0.3$).
 The `full` run reads the $f = 0.3$ timeline but ignores its `f_melt` value.
 
@@ -175,7 +175,7 @@ Download the interior data once; the command reads `f03.toml` from Step 2:
 proteus get interiordata --config-path output/tutorial_remelt/f03.toml
 ```
 
-Then run the 4 configurations one after the other in the second terminal; together they take about 5 minutes.
+Then run the 4 configurations one after the other in the second terminal; together they take about 2.5 minutes.
 Each run writes its output table `runtime_helpfile.csv` (the helpfile) into its output folder, and the last command shows how each run ended.
 
 ```console
@@ -186,15 +186,15 @@ proteus start --offline -c output/tutorial_remelt/dummy_f03.toml
 cat output/tutorial_remelt/*/status
 ```
 
-In our run of this page on a workstation, the full re-melt took about half a minute, the run with $f = 0.3$ about 1.5 minutes, the run with $f = 0$ about 3 minutes, and the dummy run a few seconds.
+On one workstation the full re-melt took 45 s, the run with $f = 0.3$ took 49 s, the run with $f = 0$ took 48 s and the dummy run took 10 s.
 Each Aragog run warns that an isothermal initial condition is not guaranteed to be fully molten.
 Only `planet.temperature_mode = "liquidus_super"` starts above the liquidus, the temperature above which the mantle is fully molten, for any mantle.
-Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.980 at 925 yr).
+Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.965 at 988 yr).
 On our run all 4 ended with the status `Completed (target time)`, as the last command shows.
 
-**Known limit.** After the re-melt the Aragog solves of this case are stiff: on the uniform mesh the slowest solve takes 58,142 steps of CVODE, the time integrator inside Aragog, in the run with $f = 0.3$, and 107,805 steps in the run with $f = 0$.
-On the default mesh, with its 3000 m cell at the core-mantle boundary, the run with $f = 0.3$ can be much slower or stall: in one of our runs one solve took 86,045 steps, and in 2 other runs one solve did not end, after 50 minutes in a run with `mixing_length = "constant"`, the default, and after 9 minutes in a run with `mixing_length = "nearest"`.
-So this page runs Aragog on the uniform mesh.
+**Known limit.** A single time step of the planet can require hundreds of internal steps of CVODE, the integrator in Aragog.
+After the impact, the largest counts per solve on the uniform mesh were 1032 steps for $f = 0.3$ and 632 for $f = 0$.
+Both runs also finished on the default mesh, with a 3000 m cell at the core-mantle boundary. The largest counts there were 392 and 556 steps, respectively.
 
 ## Step 4: read the impact row
 
@@ -233,38 +233,38 @@ On our run this printed:
 ```text
 --- full
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
-0        0         0           1     4000 6197.16                 0
-17 924.905         0    0.980464   3540.5 6002.14                 0
-18    1000         1           1  4000.07 6197.22       1.09957e+31
-19 1060.08         0           1  3972.92 6217.07                 0
-27    1500         0    0.997046  3757.77 6142.51                 0
+0        0         0           1     4000 7088.38                 0
+24 988.036         0    0.965047   3169.1 5855.12                 0
+25    1000         1           1  4000.01 7012.53       7.88876e+30
+26 1010.01         0           1  4001.73 7051.56                 0
+39    1500         0           1  3568.27 6300.94                 0
 --- f03
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
-0        0         0           1     4000 6197.16                 0
-17 924.905         0    0.980464   3540.5 6002.14                 0
-18    1000       0.3    0.976839  4000.07  6023.7       2.88193e+30
-19 1060.08         0    0.975129  3856.42 6087.46                 0
-31    1500         0     0.96492  3412.22 6066.35                 0
+0        0         0           1     4000 7088.38                 0
+24 988.036         0    0.965047   3169.1 5855.12                 0
+25    1000       0.3    0.962796  4000.01 5850.83       1.81253e+30
+26 1010.01         0    0.960791  3938.74 5914.75                 0
+54    1500         0    0.918955   2977.3 5896.47                 0
 --- f00
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
-0        0         0           1     4000 6197.16                 0
-17 924.905         0    0.980464   3540.5 6002.14                 0
-18    1000         0    0.977168  3508.16  6023.7                 0
-19 1120.15         0    0.969496  3463.45 6075.36                 0
-25    1500         0    0.952503  3317.73 6043.23                 0
+0        0         0           1     4000 7088.38                 0
+24 988.036         0    0.965047   3169.1 5855.12                 0
+25    1000         0    0.963299  3159.97 5850.83                 0
+26 1019.14         0      0.9587  3143.31 5910.66                 0
+36    1500         0    0.888134  2862.05 5853.66                 0
 ```
 
-The full re-melt raises the whole mantle: `Phi_global` is 1, `T_cmb` rises to 6197 K, and the re-melt adds the most heat ($1.1 \times 10^{31}$ J).
-The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $2.9 \times 10^{30}$ J; the run with $f = 0$ adds none.
-`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (6023.70 K), because the deeper mantle keeps its entropy.
-In both, `T_cmb` rises across the impact also without a re-melt: the log of the $f = 0$ run shows 5994 K at the end of the step before the impact and 6024 K after it. This tutorial does not establish the cause.
-The partial re-melt adds 0.26 of the heat of the full re-melt, not 0.30.
+The full re-melt returns the entire mantle to `Phi_global` = 1. It raises `T_cmb` to 7013 K and adds $7.9 \times 10^{30}$ J.
+The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $1.8 \times 10^{30}$ J. The run with $f = 0$ adds no heat.
+`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5850.83 K), because the deeper mantle keeps its entropy.
+In the log of the $f = 0$ run, `T_cmb` is 5852 K just before the impact and 5851 K just after it.
+The partial re-melt heats 30 % of the mantle mass but adds only 23 % of the heat of the full re-melt.
 The cell-by-cell check below explains why.
 
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
-    The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 6 % of the heat it takes in the full re-melt.
-    In the full re-melt the re-melted top cells take 28 % of the heat: per kilogram they take 3.71 MJ against 3.79 MJ for the deeper mantle, because their entropy rises more (907 against 734 J/kg/K) but at a lower temperature (about 4090 K against 5160 K along the path).
+    The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5.4 % of the heat it takes in the full re-melt.
+    The outer 16 cells account for 29.9 % of the mantle mass and 22.9 % of the heat in the full re-melt. They absorb 1.58 MJ/kg, compared with 2.27 MJ/kg deeper down. Their entropy rises more (553 against 496 J/kg/K), but at a lower mean temperature along the path (2854 against 4569 K).
 
 ```python
 import matplotlib
@@ -306,23 +306,23 @@ print(f'Phi_global at the impact: f = 0.3 {phi["f03"]:.6f}, f = 0 {phi["f00"]:.6
 On our run this printed:
 
 ```text
-Phi_global at the impact: f = 0.3 0.976839, f = 0 0.977168
+Phi_global at the impact: f = 0.3 0.962796, f = 0 0.963299
 ```
 
-At the impact, the run with $f = 0.3$ has the lower `Phi_global`, by 0.0003.
+At the impact, the run with $f = 0.3$ has the lower `Phi_global`, by 0.0005.
 The difference is small, but its sign is the opposite of what a hotter mantle suggests.
-The top is 492 K hotter (`T_magma` 4000 K against 3508 K), and the re-melt added $2.9 \times 10^{30}$ J.
+The top is 840 K hotter (`T_magma` 4000 K against 3160 K), and the re-melt added $1.8 \times 10^{30}$ J.
 The reason is how `Phi_global` weights the cells.
 Each cell counts with its mass $\rho V$, and $\rho$ is the density at the current entropy.
 The re-melt heats a cell, so its density falls and it counts for less.
 In this planet the re-melted outer 30 % of the mantle mass is already fully molten before the impact, so the re-melt adds heat there but no melt.
 These hotter molten cells count for less in the average.
 Some deeper cells are not fully molten ($\phi < 1$); they now count for more, and the mean drops.
-No melt is lost: the [cell-by-cell check](#step-4-read-the-impact-row) of Step 4 found the 17 re-melted cells fully molten ($\phi = 1$) in both runs, with a mass $\rho V$ 0.3 to 5.5 % lower at $f = 0.3$.
+The [cell-by-cell check](#step-4-read-the-impact-row) of Step 4 gives $\phi = 1$ in all 17 heated cells in both runs. Their weights $\rho V$ are 0.25 to 5.7 % lower at $f = 0.3$.
 We expect a rise of `Phi_global` when the outer mantle is partly solid at the impact, because the re-melt then adds melt.
 This tutorial does not run that case.
-This mantle is 98 % molten before the impact (`Phi_global` 0.980 at 925 yr), so the effect of a partial re-melt shows in the heat and in `T_magma`, not in `Phi_global`.
-After the impact the re-melted planet stays hotter and more molten: at 1500 yr `Phi_global` is 0.965 against 0.953 (Step 4).
+At 988 yr the mantle is already 96.5 % molten. The impact changes the heat content and `T_magma` much more than the liquid fraction.
+At 1500 yr the planet with the partial re-melt is hotter at the top and more molten than the planet with $f = 0$ (`Phi_global` of 0.919 against 0.888).
 
 ## Step 6: other interiors
 
@@ -331,7 +331,7 @@ At an impact it moves that temperature the share $f$ of the way from its value j
 The dummy run keeps the default `tsurf_init` of 4000 K, because Step 2 changes the temperature settings only for Aragog.
 The rule never cools the mantle: a mantle hotter than `tsurf_init` keeps its temperature.
 The scalar interiors book no re-melt heat, so `step_dE_impact_J` is 0 on the impact row of the dummy run.
-The row before the impact in the table is at 924.9 yr.
+The row before the impact in the table is at 949.7 yr.
 The mantle evolves further until the impact at 1000 yr, so the table does not show the value that the rule starts from.
 
 ```python
@@ -348,9 +348,9 @@ On our run this printed:
 
 ```text
       Time  f_remelt  T_magma  Phi_global
-17 924.905         0  3495.51           1
-18    1000       0.3  3625.31           1
-19 1120.15         0  3570.58           1
+18 949.659         0  3475.31           1
+19    1000       0.3  3618.25           1
+20 1080.55         0  3581.01           1
 ```
 
 PROTEUS refuses an accretion run on the boundary interior.
