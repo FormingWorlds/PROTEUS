@@ -285,7 +285,7 @@ In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-m
 
 ??? info "Test details"
     - Reference: the same run with 0 levels and steps of 12 yr, a comparison of the code with itself.
-    - Tolerance: 1 % in the time of each level and 2 % in the mean heat flux between 2 levels. Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
+    - Tolerance: 1 % in the time of each level (observed: $2 \times 10^{-5}$) and 2 % in the mean heat flux between 2 levels (observed: 1.8 % between the first 2 levels, where the flux falls within 3 steps of the reference, and 0.02 % after them). Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
     - Test id: `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps`, and `tests/integration/test_slow_core_transition.py::test_the_levels_add_rows_and_move_no_ordinary_step` for the ordinary rows
     - Command: `pytest tests/integration/test_slow_core_transition.py -m slow --validation-plots`
 
