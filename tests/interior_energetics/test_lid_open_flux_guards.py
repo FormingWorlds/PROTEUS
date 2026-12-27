@@ -306,9 +306,10 @@ def test_a_state_out_of_the_tables_on_every_attempt_stops_the_run(monkeypatch):
     solver.get_state.assert_not_called()
 
 
-def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(monkeypatch):
+def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(monkeypatch, caplog):
     """After 6 attempts the row keeps the mantle of the row before with interior_converged = -1
-    and no heat, and the clock goes on by the next step. The third such row ends the run."""
+    and no heat, and the clock goes on by the next step. The third such row ends the run. The log
+    names the limit of the surface and gives no advice on the EOS tables."""
     from aragog.solver.entropy_solver import SurfaceChangeError
 
     from proteus.interior_energetics.wrapper import run_interior
@@ -344,6 +345,7 @@ def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(monke
             }
         with pytest.raises(SurfaceChangeError, match='attempt 18'):
             run_interior({}, config, hf_all, row, state, MagicMock())
+    assert 'passed the surface limit' in caplog.text and 'EOS' not in caplog.text
 
 
 def test_a_heat_loss_far_from_its_temperature_skips_the_interior_step(monkeypatch):
