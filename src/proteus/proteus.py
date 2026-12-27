@@ -936,13 +936,14 @@ class Proteus:
         change the orbit: its row updates the stellar quantities, and the spectrum if the distance
         used to scale it has changed.
 
-        The row keeps the times of the last updates and the star age and distance of the
-        last spectrum, so a resumed run computes that spectrum again and updates at the same
+        The row keeps the times of the last updates and the star age, distance and temperature of
+        the last spectrum, so a resumed run computes that spectrum again and updates at the same
         rows as a run that goes through in one go. Returns whether the spectrum changed.
         """
         from proteus.star.wrapper import (
             flux_weighted_distance,
             update_stellar_quantities,
+            update_stellar_temperature,
         )
 
         log = logging.getLogger('fwl.' + __name__)
@@ -952,6 +953,10 @@ class Proteus:
             log.info(
                 'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
             )
+            if not self.hf_row['star_spec_temp'] > 0:  # the row of an older run
+                then = {**self.hf_row, 'age_star': self.hf_row['star_spec_age']}
+                update_stellar_temperature(then, self.config, stellar_track=self.stellar_track)
+                self.hf_row['star_spec_temp'] = then['T_star']
             self._set_stellar_spectrum()
         held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
         new_distance = impact_applied and (
