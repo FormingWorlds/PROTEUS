@@ -45,7 +45,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
 LEVELS = 32  # default of interior_energetics.aragog.cmb_transition_levels
 STEP = 6.0e2  # ordinary step [yr]
 FLUX = 3.0e5  # heat flux to space [W m-2]
-T_END = 5.0e3  # end of the runs [yr]
+T_END = 4.4e3  # end of the runs [yr]; the fixed flux cools the surface below the tables later
 T_FIRST = 2.5e2  # end of the short steps at the start of a run [yr]
 
 
