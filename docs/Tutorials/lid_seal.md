@@ -140,7 +140,7 @@ mantle melt fraction without the seal: 0.041
 ```
 
 At 140 kyr the atmosphere with the seal holds 1.1 % less water than the atmosphere without it. To get this number, compute `100 * (end_on['H2O_kg_atm'] / end_off['H2O_kg_atm'] - 1)`.
-The difference in hydrogen is larger. Both runs hold the same total hydrogen, but the atmosphere with the seal has 44 % less of it (`H_kg_atm`), because the seal keeps that hydrogen below the crust as water.
+The difference in hydrogen is larger. The total hydrogen of the 2 runs agrees to 0.002 %, but the atmosphere with the seal has 44 % less hydrogen (`H_kg_atm`), because the seal keeps about that much more hydrogen below the crust as water.
 Most of the missing hydrogen is H$_2$: 1.6e13 kg with the seal and 1.75e15 kg without it (`H2_kg_atm`).
 The 2 runs also differ in their other gases; see [Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak).
 

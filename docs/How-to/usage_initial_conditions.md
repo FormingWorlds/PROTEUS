@@ -71,10 +71,12 @@ defaults to 500 K:
     Aragog and SPIDER take only the surface temperature of the accretion state
     (`T_surf_accr`) and start on the adiabat of their P-S tables, which hold the
     [corrected entropy](../Explanations/model.md#interior-structure-zalmoxis) of solid
-    bridgmanite. The accretion state itself uses the PALEOS table file without this
-    correction. This matters only for a mantle that is partly solid after accretion: its
-    heat capacity is then slightly too low, so `T_surf_accr` is slightly too high. The log
-    also prints `T_CMB` of the accretion state, which the interior does not read.
+    bridgmanite. The accretion state itself does not use this correction: with
+    `mantle_eos = "PALEOS:MgSiO3"` it reads the heat capacity from the PALEOS table file,
+    and with a 2-phase mantle table it takes a constant 1250 J/(kg K). With the table file,
+    the heat capacity of solid bridgmanite is slightly too low, so `T_surf_accr` is slightly
+    too high where the first estimate of the mantle temperature is below the melting curve.
+    The log also prints `T_CMB` of the accretion state, which the interior does not read.
 
 ### Where `tsurf_init` enters
 

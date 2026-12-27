@@ -163,9 +163,9 @@ class Zalmoxis:
         Number of pressure points in SPIDER P-S tables generated from PALEOS.
     lookup_nS: int
         Number of entropy points in SPIDER P-S tables generated from PALEOS. In the solid table
-        these points cover temperatures from 300 K up. The solid table has more points below
-        them, at the same entropy step, down to the lowest temperature of the PALEOS solid
-        table: 100 K in the PALEOS file, 300 K with a PALEOS-API mantle.
+        these points cover temperatures from 300 K up. Below them it has as many more points,
+        at the same entropy step, as fit above the lowest temperature of the PALEOS solid
+        table: 100 K in the PALEOS file, 300 K (no more points) with a PALEOS-API mantle.
     outer_solver: str
         Outer mass-radius solver: 'newton' (recommended) or 'picard'.
     use_jax: bool
