@@ -213,7 +213,7 @@ def test_the_reference_seed_conserves_the_budget_of_its_molten_copy(solver):
         [5.0e21 - GIVEN] * 2, rel=1e-14
     )
     assert [o['T_magma'] for o in solver.options] == [2173.0, 2173.0, 1800.0]
-    assert row['T_O_seed'] == 2173.0
+    assert row['T_O_seed'] == config.planet.elements.O_seed_T
     assert row['O_kg_seed_from_silicate'] == pytest.approx(GIVEN, rel=1e-14)
 
 
@@ -232,7 +232,10 @@ def test_the_closure_warning_takes_the_o_scale_of_the_solver(caplog):
             fo2_start.check_conserving_call(
                 config, row | {'O_res': res}, initial=False, prev_uncertainty=0.0, O_budget=0.0
             )
-        assert sum('O closure' in r.message for r in caplog.records) == count, res
+        warnings = [r for r in caplog.records if 'O closure' in r.message]
+        assert len(warnings) == count, res
+        if count:
+            assert warnings[0].args == pytest.approx((res, 1.0e18), rel=1e-14)
 
 
 @pytest.mark.physics_invariant
@@ -442,10 +445,11 @@ def test_without_the_terms_a_solve_leaves_the_row_of_before(monkeypatch):
     chem = _Solver()
     monkeypatch.setitem(globals(), 'GIVEN', 0.0)
     config = _config('none')
-    row = _row(3.3e21)
+    oxygen = 3.3e21
+    row = _row(oxygen)
     with patch.object(wrapper_calliope, 'equilibrium_atmosphere_authoritative_O', chem):
         wrapper_calliope.calc_surface_pressures({}, config, row)
-    assert chem.targets[0]['O'] == row['O_kg_total'] == 3.3e21
+    assert chem.targets[0]['O'] == row['O_kg_total'] == oxygen
     assert row['O_kg_from_silicate'] == 0.0
     assert set(vol_list) <= {k.split('_')[0] for k in row}
 
@@ -515,27 +519,30 @@ def test_the_o_closure_takes_the_scale_that_the_solver_balances():
         (1.0e18, {'O_kg_from_silicate': 0.0}),
         (1.0e18, {'O_kg_from_silicate_trapped': 2.0e22}),
     ):
-        with pytest.raises(RuntimeError, match='closure failed for O'):
+        with pytest.raises(RuntimeError, match='closure failed for O') as error:
             check(miss, **extra)
+        assert f'atm={8.0e19 - miss:.3e}' in str(error.value)
 
 
 @pytest.mark.parametrize(
-    'melt, O_kg, stops',
+    'melt, O_kg, dilute, stops',
     [
-        (0.0, 0.5 * GIVEN, True),
-        (0.0, 2.0 * GIVEN, False),
-        (0.7, 1.0e20, True),
-        (0.7, 0.5 * GIVEN, False),
+        (0.0, 0.5 * GIVEN, False, True),
+        (0.0, 2.0 * GIVEN, False, False),
+        (0.7, 1.0e20, True, True),
+        (0.7, 0.5 * GIVEN, False, False),
     ],
     ids=['no-melt-no-o', 'no-melt-with-o', 'melt-below-its-limit', 'melt'],
 )
-def test_a_budget_that_no_state_holds_stops_with_its_cause(solver, tmp_path, melt, O_kg, stops):
+def test_a_budget_that_no_state_holds_stops_with_its_cause(
+    solver, tmp_path, melt, O_kg, dilute, stops
+):
     """S and N without melt need their O back; a budget below the reach of the melt has no state.
 
     The lowest budget is 0 kg without melt, and the O of all S and N of the planet with melt.
     """
     # the third case has less S and N than the O that its melt gave up
-    few = {'S_kg_total': 1.0e19, 'N_kg_total': 1.0e19} if O_kg == 1.0e20 else {}
+    few = {'S_kg_total': 1.0e19, 'N_kg_total': 1.0e19} if dilute else {}
     row = _row(O_kg, O_kg_from_silicate=GIVEN, Phi_global=melt, **few)
     config = _config()
     if not stops:

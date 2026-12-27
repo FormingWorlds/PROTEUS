@@ -85,13 +85,14 @@ def _figure(grid, shift):
 def test_40_planets_have_the_offsets_of_the_separate_search(law, tmp_path, grid, request):
     """6 states of each planet under the setting ``law``: the derived offset is the stored root
     within 0.001 dex. The last setting also checks the sign of the shift by the 2 terms."""
+    assert len(PLANETS) == 40 and len(TABLE['states']) == 6
     grid[law] = {}
     for name, inputs in PLANETS.items():
         planet = Planet(inputs, tmp_path, law)
         for phi, T in TABLE['states']:
             planet.step(phi, T)
         grid[law][name] = planet.rows
-        for row, root in zip(planet.rows[1:], TABLE['roots'][law][name]):
+        for row, root in zip(planet.rows[1:], TABLE['roots'][law][name], strict=True):
             offset = row['fO2_shift_IW_derived']
             assert offset == pytest.approx(root, abs=ROOT_DEX), (name, row['Phi_global'])
     if len(grid) == len(LAWS):
