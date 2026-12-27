@@ -407,7 +407,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `S_ppmw_limit` | `ppmw` | S at which that melt would form a separate sulfide | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `N_ppmw_melt` | `ppmw` | N of the melt at the last CALLIOPE solve | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `N_ppmw_limit` | `ppmw` | highest measured N of a melt at nitride saturation | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
-| `gas_melt_exchange_ended` | `1` | 1 while the gas retains its composition because no ocean melt remains and no gas state holds the oxygen budget | `proteus.py` | always | main loop |
+| `gas_melt_exchange_ended` | `1` | 1 while the gas exchanges no mass with the mantle because the last ocean melt froze without a gas solution | `proteus.py` | always | main loop |
 | `melt_overfull` | `1` | 1 if the S or the N of the melt is above its limit, else 0 | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `H2_miscible` | `1` | 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
@@ -452,7 +452,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `trap_n_exited` | `1` | mush nodes that reached the porosity floor this step, layer scheme | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_frac_bound` | `1` | mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_n_substeps` | `1` | drainage attempts this step, including rejected sub-steps | `outgas/trap_bookkeeping.py` | always |   |
-| `trap_n_mush` | `1` | mush nodes of the whole mesh, layer scheme; 0 in the front scheme | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |
+| `trap_n_mush` | `1` | mush nodes of the whole mesh, layer scheme; 0 in the front scheme | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | main loop, outgas |
 | `trap_kg_returned` | `kg` | volatile mass trapping returned to the melt this step, by remelting, drainage or mixing | `outgas/trap_bookkeeping.py` | always | outgas |
 | `trap_Phi_ocean` | `1` | melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |
 

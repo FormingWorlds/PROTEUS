@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import logging
 import os
@@ -230,9 +231,14 @@ def _restored_crystallization(hf_all, phi_crit: float, remelt_mode: str) -> bool
 _STRUCT_REF_KEYS = ('struct_ref_time', 'struct_ref_T_magma', 'struct_ref_Phi')
 
 
+_COLUMN_KEYS = ('atm_mass_factor', 'atm_mass_factor_used', 'atm_extended', 'T_surf')
+
+
 class Proteus:
     # Warning on settings that the config file gives as "none", logged when a run starts
     none_warning = ''
+    _escape_start: tuple[dict, float, bool, object] | None = None
+    _frozen_escape: dict | None = None
 
     def __init__(self, *, config_path: Path | str) -> None:
         # Read and parse configuration file. Keys the schema cannot accept are
@@ -359,6 +365,29 @@ class Proteus:
         """
         return float(self.config.planet.tsurf_init)
 
+    def _repeat_escape(self, controls: dict, weight: float) -> None:
+        """Repeat escape on the atmosphere alone for a row that cannot exchange with the melt.
+
+        Restore the state before escape, including the time step limit [yr]. Each new
+        column on this row takes the same loss and the same plan for the gas debit.
+        """
+        from proteus.outgas.mass_factor import update_mass_factor
+
+        row = self.hf_row
+        start, self.interior_o.escape_dt_limit, self.escape_energy_warned, atmos = (
+            self._escape_start
+        )
+        row.clear()
+        row.update(start)
+        row['gas_melt_exchange_ended'] = 1.0
+        self._debit_escape(atmos, frozen=True)
+        limit = self.interior_o.escape_dt_limit
+        row['escape_dt_limit'] = 0.0 if limit == np.inf else limit
+        self._frozen_escape = dict(row)
+        row.update(controls)
+        update_mass_factor(self.config, row, initial=False, weight=weight)
+        row['desiccated'] = row['outgas_called'] = 0.0
+
     def _run_outgassing(self, weight: float = 1.0) -> None:
         """Exchange the volatiles of the row between the mantle and the atmosphere.
 
@@ -374,7 +403,6 @@ class Proteus:
         from proteus.outgas.layer_trapping import ocean_melt_written
         from proteus.outgas.lid_seal import run_lid_seal_step, seal_enabled
         from proteus.outgas.mass_factor import update_mass_factor
-        from proteus.outgas.melt_oxygen import ExchangeEnded
         from proteus.outgas.wrapper import (
             calc_target_elemental_inventories,
             check_desiccation,
@@ -383,7 +411,12 @@ class Proteus:
             run_outgassing_and_vapourisation,
         )
 
-        update_mass_factor(self.config, self.hf_row, initial=self.init_stage, weight=weight)
+        row = self.hf_row
+        no_ocean = not self.init_stage and ocean_melt_written(row) == 0
+        controls = {}
+        if no_ocean and self._escape_start is not None:
+            controls = {key: row[key] for key in _COLUMN_KEYS if key in row}
+        update_mass_factor(self.config, row, initial=self.init_stage, weight=weight)
         o_seed_due = seed_due(self.config, self.hf_row)  # row 0, or a new factor
 
         # Recalculate mass targets during init phase, since these will be adjusted
@@ -426,26 +459,38 @@ class Proteus:
                 dt=self.interior_o.dt,
             )
 
+        elif no_ocean:
+            self._outgas_without_ocean(controls, weight)
+
         else:
-            row = self.hf_row
-            before = dict(row) if not self.init_stage and ocean_melt_written(row) == 0 else None
-            try:
-                run_outgassing_and_vapourisation(
-                    self.directories, self.config, row, self.init_stage
-                )
-            except ExchangeEnded:
-                if before is None:
-                    raise
-                row.clear()
-                row.update(before)
-                run_crystallized(self.config, row, self.interior_o.dt)
-                row['gas_melt_exchange_ended'] = 1.0
-                row['outgas_converged'] = 0.0
-            else:
-                if row.get('gas_melt_exchange_ended'):
-                    row['gas_melt_exchange_ended'] = 0.0
+            run_outgassing_and_vapourisation(
+                self.directories, self.config, row, self.init_stage
+            )
+            if row.get('gas_melt_exchange_ended'):
+                row['gas_melt_exchange_ended'] = 0.0
 
         self._close_outgassing(o_seed_due)
+
+    def _outgas_without_ocean(self, controls: dict, weight: float) -> None:
+        """Keep the dissolved mass [kg] separate if no gas can hold the oxygen budget."""
+        from proteus.outgas.melt_oxygen import ExchangeEnded
+        from proteus.outgas.wrapper import run_crystallized, run_outgassing_and_vapourisation
+
+        row = self.hf_row
+        if row.get('gas_melt_exchange_ended') != 1:
+            before = dict(row)
+            try:
+                run_outgassing_and_vapourisation(self.directories, self.config, row, False)
+                return
+            except ExchangeEnded:
+                if self._escape_start is not None:
+                    self._repeat_escape(controls, weight)
+                else:
+                    row.clear()
+                    row.update(before)
+        run_crystallized(self.config, row, self.interior_o.dt)
+        row['gas_melt_exchange_ended'] = 1.0
+        row['outgas_converged'] = 0.0
 
     def _close_outgassing(self, o_seed_due: bool) -> None:
         """Fit the planet to the gas of an outgassing solve: masses, checks and surface skin.
@@ -665,16 +710,25 @@ class Proteus:
         from proteus.outgas.mass_factor import PASS_WEIGHT
 
         row, sealed, column = dict(self.hf_row), self.lid_sealed, keep_column(self.atmos_o)
+        if row.get('gas_melt_exchange_ended') and self._frozen_escape is not None:
+            start = self._frozen_escape
         # The last column gives the factor and the guess of the surface temperature
         self.hf_row.clear()
         self.hf_row.update(start)
-        for key in ('atm_mass_factor', 'atm_mass_factor_used', 'atm_extended', 'T_surf'):
+        for key in _COLUMN_KEYS:
             self.hf_row[key] = row[key]
         self.lid_sealed = was_sealed
+        warned = self.escape_energy_warned if row.get('trap_n_mush') else False
         self._run_outgassing(weight=PASS_WEIGHT)
         self._solve_atmosphere(update_stellar_spectrum=False)
         if self.atmos_o.converged:
             return True
+        if self.hf_row.get('gas_melt_exchange_ended') and not row.get(
+            'gas_melt_exchange_ended'
+        ):
+            self.interior_o.escape_dt_limit = row['escape_dt_limit'] or np.inf
+            self.escape_energy_warned = warned
+            self._frozen_escape = None
         self.hf_row.clear()
         self.hf_row.update(row)
         self.lid_sealed = sealed
@@ -1021,10 +1075,10 @@ class Proteus:
         loop. On a loop without escape the per-step limit and records are reset,
         so last step's request does not carry forward. Returns whether escape ran.
         """
-        from proteus.escape.energy import warn_energy_ratio
-        from proteus.escape.wrapper import clear_escape_rates, readable_total, run_escape
-        from proteus.interior_struct.common import debit_escaped_mass
+        from proteus.escape.wrapper import clear_escape_rates
+        from proteus.outgas.layer_trapping import ocean_melt_written
 
+        self._escape_start = self._frozen_escape = None
         if self.loops['total'] <= self.loops['init_loops'] + 2 or self.desiccated:
             self.interior_o.escape_dt_limit = np.inf
             clear_escape_rates(self.hf_row)
@@ -1032,15 +1086,39 @@ class Proteus:
             return False
         PrintHalfSeparator()
         stop = self.config.params.stop.solid
+        ocean = ocean_melt_written(self.hf_row)
         frozen = (
             self.crystallized
             or self.lid_sealed
-            or self.hf_row.get('gas_melt_exchange_ended') == 1
+            or (self.hf_row.get('gas_melt_exchange_ended') == 1 and not ocean)
             or (
                 stop.freeze_volatiles
                 and float(self.hf_row.get('Phi_global', 1.0)) <= float(stop.phi_crit)
             )
         )
+        if (
+            not frozen
+            and ocean == 0
+            and self.config.outgas.trap_mode == 'layers'
+            and self.config.outgas.module == 'calliope'
+            and self.config.outgas.calliope.melt_oxygen != 'none'
+            and self.config.escape.module
+        ):
+            self._escape_start = (
+                dict(self.hf_row),
+                self.interior_o.escape_dt_limit,
+                self.escape_energy_warned,
+                copy.copy(self.atmos_o),  # each new column replaces its escape profile
+            )
+        self._debit_escape(self.atmos_o, frozen=frozen)
+        return True
+
+    def _debit_escape(self, atmos_o, *, frozen: bool) -> None:
+        """Apply escape [kg] to the inventories and to the planet mass for this step."""
+        from proteus.escape.energy import warn_energy_ratio
+        from proteus.escape.wrapper import readable_total, run_escape
+        from proteus.interior_struct.common import debit_escaped_mass
+
         kg_before = readable_total(self.hf_row)
         run_escape(
             self.config,
@@ -1049,12 +1127,11 @@ class Proteus:
             self.interior_o.dt,
             atmosphere_only=frozen,
             interior_o=self.interior_o,
-            atmos_o=self.atmos_o,
+            atmos_o=atmos_o,
         )
         if not self.escape_energy_warned:
             self.escape_energy_warned = warn_energy_ratio(self.hf_row)
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
-        return True
 
     def _save_orbit(self):
         """Keep the tidal response with the snapshot for this helpfile row."""

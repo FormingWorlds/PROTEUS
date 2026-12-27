@@ -1399,7 +1399,7 @@ def GetHelpfileKeys():
         'S_ppmw_limit',          # S at which that melt would form a separate sulfide [ppmw]
         'N_ppmw_melt',           # N of the melt at the last CALLIOPE solve [ppmw]
         'N_ppmw_limit',          # highest measured N of a melt at nitride saturation [ppmw]
-        'gas_melt_exchange_ended',  # 1 while the gas retains its composition because no ocean melt remains and no gas state holds the oxygen budget [1]
+        'gas_melt_exchange_ended',  # 1 while the gas exchanges no mass with the mantle because the last ocean melt froze without a gas solution [1]
         'melt_overfull',         # 1 if the S or the N of the melt is above its limit, else 0 [1]
 
         'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]

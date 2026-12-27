@@ -138,7 +138,11 @@ A solid mantle holds no sulfide or nitride in CALLIOPE, so without trapping all 
 
 With `outgas.trap_mode = "layers"`, the last melt can sit in the pores of the mush. The gas then has no ocean to exchange with, even while the mantle still contains melt. The oxygen available to the gas excludes the oxygen in trapped material. If that budget is negative, no gas can hold it. Even a positive budget can fall outside the range that the gas can hold at the oxygen fugacities that CALLIOPE tests.
 
-In either case PROTEUS keeps the gas and dissolved inventories separate. Escape can still remove gas. The column `gas_melt_exchange_ended` is 1 while exchange has ceased. Each step tests for a solution again, so new ocean melt can restore exchange. A failed numerical solve does not establish that the budget is impossible. It still [stops the run](../How-to/usage_sulfur_nitrogen.md#stops).
+In either case PROTEUS keeps the gas and dissolved inventories separate. The column `gas_melt_exchange_ended` is 1 until new ocean melt restores exchange.
+
+Escape precedes the chemistry calculation. On the first step without a solution, PROTEUS restores the inventories and repeats escape on the atmosphere alone. The dissolved hydrogen, carbon, nitrogen and sulfur stay in the mantle. A wind that removes hydrogen faster than carbon can leave carbon in the form of graphite. Further passes to match the gas mass to the column use the same loss. On later steps the mark tells escape to take gas from the atmosphere alone.
+
+A failed numerical solve does not establish that the budget is impossible. It still [stops the run](../How-to/usage_sulfur_nitrogen.md#stops).
 
 ## Limits { #limits }
 

@@ -4359,7 +4359,7 @@
     {
       "name": "gas_melt_exchange_ended",
       "unit": "1",
-      "description": "1 while the gas retains its composition because no ocean melt remains and no gas state holds the oxygen budget",
+      "description": "1 while the gas exchanges no mass with the mantle because the last ocean melt froze without a gas solution",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -5056,6 +5056,7 @@
         }
       ],
       "consumers": [
+        "main loop",
         "outgas"
       ],
       "consumers_possible": []

@@ -61,7 +61,7 @@ CALLIOPE logs 1 warning for sulfur and 1 for nitrogen when the melt first holds 
 
 ## The gas ceases to exchange with the melt
 
-With `outgas.trap_mode = "layers"`, check `trap_Phi_ocean` as well as `Phi_global`. If only pore melt remains, CALLIOPE can find that no gas state holds the available oxygen. PROTEUS then records `gas_melt_exchange_ended = 1` and continues with the gas it has. Treat `fO2_shift_IW_derived` on those rows as the last value from equilibrium. A new solution sets the mark to 0. See [When the last melt is gone](../Explanations/melt_oxygen.md#last-melt).
+With `outgas.trap_mode = "layers"`, check `trap_Phi_ocean` as well as `Phi_global`. If only pore melt remains, CALLIOPE can find that no gas state holds the available oxygen. PROTEUS then records `gas_melt_exchange_ended = 1` and continues with the gas it has. Treat `fO2_shift_IW_derived` on those rows as the last value from equilibrium. Escape still changes the atmosphere. A new ocean melt that exchanges with the gas sets the mark to 0. See [When the last melt is gone](../Explanations/melt_oxygen.md#last-melt).
 
 ## The run stops { #stops }
 
