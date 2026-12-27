@@ -823,6 +823,42 @@ def test_carried_fluxes_keep_the_temperature_and_the_slope_of_their_solve(
         assert first_heat_loss(hf_row) == pytest.approx(first, abs=1e-6)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+@pytest.mark.parametrize(
+    'T_magma, law, nonphysical, carried',
+    [
+        (856.0, 'follow', '', True),
+        (850.0, 'follow', '', False),
+        (1050.0, 'follow', '', False),
+        (850.0, 'held', '', True),
+        (850.0, 'follow', FILLED, True),
+    ],
+)
+def test_a_rejected_solve_far_from_the_record_uses_its_own_flux(
+    tmp_path, T_magma, law, nonphysical, carried, resumed
+):
+    """After a solve at 950 K a step of 100 K leaves the 10 % in which its line holds. The interior
+    would refuse the carried flux in each of the next 3 rows, and the third refusal ends the run.
+    The own flux of the rejected solve belongs to the temperature of the row, so the mantle cools
+    on. The held flux has no line, and an unusable column has no flux of its own."""
+    pair = {'F_atm_slope': 5.0, 'F_atm_T_magma': 950.0}
+    atmos_o, hf_row = _atmos(), _row(T_magma=950.0) | dict.fromkeys(pair, 0.0)
+    _run(atmos_o, hf_row, _solve(1.0e3, T_magma=950.0) | pair, tmp_path)
+    if resumed:
+        rows, atmos_o = atmos_o.committed, _atmos()
+        atmos_o.committed = rows
+    for _ in range(1 if nonphysical else 3):
+        hf_row['T_magma'] = T_magma
+        own = _solve(600.0, False, nonphysical, T_magma=T_magma)
+        own |= {'F_atm_slope': 4.0, 'F_atm_T_magma': T_magma} if law == 'follow' else {}
+        _run(atmos_o, hf_row, own, tmp_path, law=law)
+        assert hf_row['atm_fluxes_carried'] == carried
+        assert hf_row['F_atm'] == pytest.approx(1.0e3 if carried else 600.0, rel=1e-12)
+        if law == 'follow':
+            assert hf_row['F_atm_T_magma'] == (950.0 if carried else T_magma)
+
+
 @pytest.mark.parametrize('converged', [True, False])
 def test_a_resume_with_the_held_flux_takes_no_slope_from_older_rows(tmp_path, converged):
     """The rows before the resume hold a slope. The solves of the held flux give none, so the next
