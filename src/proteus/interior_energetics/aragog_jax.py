@@ -60,6 +60,11 @@ class AragogJAXRunner:
         hf_all,
         interior_o: Interior_t,
     ):
+        if config.interior_energetics.surface_flux_law == 'follow':
+            raise ValueError(
+                'The diffrax solver holds F_atm over the step: '
+                "interior_energetics.surface_flux_law = 'follow' needs the CVODE solver"
+            )
         # The numpy AragogRunner already ran setup (logger, time step, solver).
         # We just grab the solver reference and build JAX-specific components.
         self.aragog_solver = interior_o.aragog_solver

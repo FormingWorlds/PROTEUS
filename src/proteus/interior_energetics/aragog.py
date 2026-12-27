@@ -2762,6 +2762,9 @@ class AragogRunner:
         AcceptedStateRangeError
             When the last attempt still leaves the EOS tables at an accepted state; earlier
             such attempts count as failures of the dt-halving branch.
+        SurfaceChangeError
+            The same for a surface that passed its limit of change without a stop. The caller
+            then skips the step.
 
         Notes
         -----
@@ -2786,7 +2789,7 @@ class AragogRunner:
         follow-up; the relaxation is measured-safe on this recovery path and the
         guard only fires on a stall.
         """
-        from aragog.solver.entropy_solver import AcceptedStateRangeError
+        from aragog.solver.entropy_solver import AcceptedStateRangeError, SurfaceChangeError
 
         solver = self.aragog_solver
         max_attempts = 6
@@ -2872,17 +2875,20 @@ class AragogRunner:
                 _t0 = time.perf_counter()
                 try:
                     solver.solve()
-                except AcceptedStateRangeError as exc:
-                    # An accepted state outside the EOS tables: never accept it; retry with
-                    # half the step, and on the last attempt pass the error up (status 21).
+                except (AcceptedStateRangeError, SurfaceChangeError) as exc:
+                    # An accepted state outside the EOS tables or past the surface limit: never
+                    # accept it; retry with half the step, on the last attempt pass the error up.
+                    outside = isinstance(exc, AcceptedStateRangeError)
+                    fault = 'left the EOS tables' if outside else 'passed the surface limit'
                     if attempt >= max_attempts:
                         log.error(
-                            'Aragog left the EOS tables at an accepted state on every attempt '
-                            '(%d); stopping. %s',
+                            'Aragog %s at an accepted state on every attempt (%d). %s',
+                            fault,
                             attempt,
                             exc,
                         )
-                        _report_eos_limit(self._config, hf_row, exc)
+                        if outside:
+                            _report_eos_limit(self._config, hf_row, exc)
                         raise
                     other_seen += 1
                     dt_new = min(
@@ -2890,10 +2896,11 @@ class AragogRunner:
                         float(solver.parameters.solver.end_time) - t_start,
                     )
                     log.warning(
-                        'Aragog attempt %d/%d left the EOS tables at an accepted state (%s). '
+                        'Aragog attempt %d/%d %s at an accepted state (%s). '
                         'Retrying with dt=%.3e yr.',
                         attempt,
                         max_attempts,
+                        fault,
                         exc,
                         dt_new,
                     )
