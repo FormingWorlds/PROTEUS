@@ -194,7 +194,7 @@ On our run all 4 ended with the status `Completed (target time)`, as the last co
 
 **Solver cost.** CVODE is the time integrator inside Aragog.
 After the impact, the largest counts of CVODE steps per solve on the uniform mesh were 1029 for $f = 0.3$ and 635 for $f = 0$.
-Both runs also finished on the default mesh, with a 3000 m cell at the core-mantle boundary. The largest counts there were 392 and 556 steps, respectively.
+Both runs also finished on the default mesh, with a 3000 m cell at the core-mantle boundary. The largest counts there were 399 and 574 steps, respectively.
 
 ## Step 4: read the impact row
 
@@ -264,7 +264,7 @@ The cell-by-cell check below explains why.
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5.4 % of the heat it takes in the full re-melt.
-    The outer 16 cells account for 29.9 % of the mantle mass and 22.9 % of the heat in the full re-melt. They absorb 1.58 MJ/kg, compared with 2.27 MJ/kg deeper down. Their entropy rises more (553 against 496 J/kg/K), but at a lower mean temperature along the path (2854 against 4569 K).
+    The outer 16 cells account for 29.9 % of the mantle mass and 22.9 % of the heat in the full re-melt. They absorb 1.58 MJ/kg, compared with 2.27 MJ/kg deeper down. Their entropy rises more (552 against 496 J/kg/K), but at a lower mean temperature along the path (2854 against 4569 K).
     All 17 heated cells are fully molten ($\phi = 1$) in both runs. Their weights $\rho V$ are 0.25 to 5.7 % lower at $f = 0.3$.
 
 ```python
