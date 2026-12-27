@@ -672,3 +672,50 @@ def test_a_failed_solve_or_an_ocean_with_melt_stops_the_run(
     status.assert_called_once_with(p.directories, 27)
     assert p.hf_row['gas_melt_exchange_ended'] == 0
     assert p.hf_row['Phi_global'] == pytest.approx(0.03)
+
+
+@pytest.mark.parametrize('saved', [None, 0, 1])
+def test_escape_reads_the_exchange_mark_on_resume(tmp_path, saved):
+    """Only a row with an explicit end of exchange draws escape from the gas alone."""
+    import pandas as pd
+
+    from proteus.utils.coupler import ReadHelpfileFromCSV, ZeroHelpfileRow
+
+    p = _layer_step(tmp_path, 2.0 * GIVEN)
+    row = ZeroHelpfileRow()
+    key = 'gas_melt_exchange_ended'
+    if saved is None:
+        del row[key]
+    else:
+        row[key] = saved
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    p.hf_row = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
+    assert p.hf_row[key] == (saved or 0)
+    p.loops = {'total': 5, 'init_loops': 2}
+    p.escape_energy_warned = True
+    p.atmos_o = None
+    with patch('proteus.escape.wrapper.run_escape') as escape:
+        assert p._run_escape_step()
+    escape.assert_called_once()
+    assert escape.call_args.kwargs['atmosphere_only'] is bool(saved)
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+def test_an_invalid_oxygen_budget_cannot_end_exchange(tmp_path, bad):
+    """An invalid inventory is no proof of an oxygen shortfall."""
+    from calliope.solve import NoOffsetHoldsO
+
+    p = _layer_step(tmp_path, GIVEN)
+    p.hf_row['O_kg_from_silicate'] = bad
+    with (
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        patch(
+            'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O',
+            side_effect=NoOffsetHoldsO('no offset'),
+        ),
+        pytest.raises(RuntimeError) as error,
+    ):
+        p._run_outgassing()
+    assert not isinstance(error.value, melt_oxygen.ExchangeEnded)
+    status.assert_called_once_with(p.directories, 27)
+    assert p.hf_row['gas_melt_exchange_ended'] == 0

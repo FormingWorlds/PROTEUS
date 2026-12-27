@@ -59,9 +59,13 @@ CALLIOPE logs 1 warning for sulfur and 1 for nitrogen when the melt first holds 
 - Do not draw conclusions from the pressures of the sulfur or nitrogen gases in them.
 - Most planets reach this state only at the end, when little melt is left. If your question ends before that, stop the run at a higher melt fraction with `params.stop.solid.phi_crit`.
 
+## The gas ceases to exchange with the melt
+
+With `outgas.trap_mode = "layers"`, check `trap_Phi_ocean` as well as `Phi_global`. If only pore melt remains, CALLIOPE can find that no gas state holds the available oxygen. PROTEUS then records `gas_melt_exchange_ended = 1` and continues with the gas it has. Treat `fO2_shift_IW_derived` on those rows as the last value from equilibrium. A new solution sets the mark to 0. See [When the last melt is gone](../Explanations/melt_oxygen.md#last-melt).
+
 ## The run stops { #stops }
 
-**"… the planet lacks … kg of O".** The sulfur and nitrogen that leave the melt take back more oxygen than the volatiles hold. This can happen once no melt exchanges with the gas. With `outgas.trap_mode = "layers"` that point comes before the mantle is solid. Use `trap_mode = "none"` or `"front"`, or `melt_oxygen = "none"`. Or stop the run earlier with `params.stop.solid.phi_crit`.
+**"… the planet lacks … kg of O".** The sulfur and nitrogen that leave the melt take back more oxygen than the volatiles hold. Check the melt fraction in contact with the gas and the oxygen inventory. The settings `trap_mode = "none"`, `"front"` and `melt_oxygen = "none"` change the physical model. Use them only if they describe the planet of interest.
 
 **"… was made with outgas.calliope.melt_oxygen = …".** A resumed run keeps the setting it started with, because the oxygen columns of the file rest on it. Set the value that the message gives. A run from before the setting existed continues with `"none"`. For another setting, start a new run.
 

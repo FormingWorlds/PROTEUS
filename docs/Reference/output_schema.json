@@ -4357,6 +4357,23 @@
       "consumers_possible": []
     },
     {
+      "name": "gas_melt_exchange_ended",
+      "unit": "1",
+      "description": "1 while the gas retains its composition because no ocean melt remains and no gas state holds the oxygen budget",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "melt_overfull",
       "unit": "1",
       "description": "1 if the S or the N of the melt is above its limit, else 0",
@@ -24290,6 +24307,10 @@
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
           "condition": "always"
         },
         {

@@ -136,7 +136,9 @@ The run goes on, and logs 1 warning per element. The number of oxygen atoms stay
 
 A solid mantle holds no sulfide or nitride in CALLIOPE, so without trapping all of this oxygen goes back to the silicate. Some planets do not have enough of it: their budget $B$ is below 0, and a gas without melt cannot have less than no oxygen.
 
-In a run that stops at 1 % melt this does not happen, because a little melt still holds the ions. It can happen with `outgas.trap_mode = "layers"`, where the melt in contact with the gas ends before the mantle is solid. The run then stops with an error that gives the missing mass and the settings that avoid it ([How-to](../How-to/usage_sulfur_nitrogen.md#stops)).
+With `outgas.trap_mode = "layers"`, the last melt can sit in the pores of the mush. The gas then has no ocean to exchange with, even while the mantle still contains melt. The oxygen available to the gas excludes the oxygen in trapped material. If that budget is negative, no gas can hold it. Even a positive budget can fall outside the range that the gas can hold at the oxygen fugacities that CALLIOPE tests.
+
+In either case PROTEUS keeps the gas and dissolved inventories separate. Escape can still remove gas. The column `gas_melt_exchange_ended` is 1 while exchange has ceased. Each step tests for a solution again, so new ocean melt can restore exchange. A failed numerical solve does not establish that the budget is impossible. It still [stops the run](../How-to/usage_sulfur_nitrogen.md#stops).
 
 ## Limits { #limits }
 

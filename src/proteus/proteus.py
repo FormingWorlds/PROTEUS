@@ -371,8 +371,10 @@ class Proteus:
             If the oxygen budget of the solve is spent.
         """
         from proteus.outgas.fo2_start import seed_due
+        from proteus.outgas.layer_trapping import ocean_melt_written
         from proteus.outgas.lid_seal import run_lid_seal_step, seal_enabled
         from proteus.outgas.mass_factor import update_mass_factor
+        from proteus.outgas.melt_oxygen import ExchangeEnded
         from proteus.outgas.wrapper import (
             calc_target_elemental_inventories,
             check_desiccation,
@@ -425,9 +427,23 @@ class Proteus:
             )
 
         else:
-            run_outgassing_and_vapourisation(
-                self.directories, self.config, self.hf_row, self.init_stage
-            )
+            row = self.hf_row
+            before = dict(row) if not self.init_stage and ocean_melt_written(row) == 0 else None
+            try:
+                run_outgassing_and_vapourisation(
+                    self.directories, self.config, row, self.init_stage
+                )
+            except ExchangeEnded:
+                if before is None:
+                    raise
+                row.clear()
+                row.update(before)
+                run_crystallized(self.config, row, self.interior_o.dt)
+                row['gas_melt_exchange_ended'] = 1.0
+                row['outgas_converged'] = 0.0
+            else:
+                if row.get('gas_melt_exchange_ended'):
+                    row['gas_melt_exchange_ended'] = 0.0
 
         self._close_outgassing(o_seed_due)
 
@@ -1019,6 +1035,7 @@ class Proteus:
         frozen = (
             self.crystallized
             or self.lid_sealed
+            or self.hf_row.get('gas_melt_exchange_ended') == 1
             or (
                 stop.freeze_volatiles
                 and float(self.hf_row.get('Phi_global', 1.0)) <= float(stop.phi_crit)
@@ -1984,6 +2001,16 @@ class Proteus:
             )
             if self._repeat_start(before[0]):
                 continue
+            ended = self.hf_row.get('gas_melt_exchange_ended', 0.0)
+            if ended != before[0].get('gas_melt_exchange_ended', 0.0):
+                if ended:
+                    log.warning(
+                        'Gas and melt cease to exchange at %.6g yr. No ocean melt remains '
+                        'and no gas state holds the oxygen budget.',
+                        self.hf_row['Time'],
+                    )
+                else:
+                    log.info('Gas and melt resume exchange at %.6g yr.', self.hf_row['Time'])
             if is_snapshot:  # the column that the row keeps
                 write_atmosphere_snapshot(
                     self.atmos_o, self.config, self.directories, self.hf_row

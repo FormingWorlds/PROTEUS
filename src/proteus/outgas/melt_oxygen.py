@@ -52,6 +52,14 @@ def oxygen_per_kg(config: Config) -> tuple[float, float]:
     return calliope_oxygen_per_kg(law)
 
 
+class OxygenShortfall(RuntimeError):
+    """The available oxygen [kg] is below the lower bound of the gas and melt."""
+
+
+class ExchangeEnded(RuntimeError):
+    """No gas state holds the oxygen budget after the last ocean melt freezes."""
+
+
 def check_oxygen_reach(config: Config, target: dict, melt_kg: float) -> None:
     """Stop with the cause where no gas and melt can hold the O budget of ``target`` [kg].
 
@@ -72,7 +80,7 @@ def check_oxygen_reach(config: Config, target: dict, melt_kg: float) -> None:
     if target['O'] >= -reach - margin:
         return
     cause = 'all S and N in the melt' if melt_kg > 0.0 else 'no melt in exchange with the gas'
-    raise RuntimeError(
+    raise OxygenShortfall(
         f'With {cause} the planet lacks {-reach - target["O"]:.3e} kg of O: the S and N that '
         'leave the melt take back the O that they set free from the silicate, and the '
         'volatiles do not hold it. A real melt would keep a separate sulfide or nitride, which '

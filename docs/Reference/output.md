@@ -407,6 +407,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `S_ppmw_limit` | `ppmw` | S at which that melt would form a separate sulfide | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `N_ppmw_melt` | `ppmw` | N of the melt at the last CALLIOPE solve | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `N_ppmw_limit` | `ppmw` | highest measured N of a melt at nitride saturation | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `gas_melt_exchange_ended` | `1` | 1 while the gas retains its composition because no ocean melt remains and no gas state holds the oxygen budget | `proteus.py` | always | main loop |
 | `melt_overfull` | `1` | 1 if the S or the N of the melt is above its limit, else 0 | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `H2_miscible` | `1` | 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
@@ -1007,7 +1008,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `desiccated` | `1` | 1 if the planet was desiccated in the step, else 0; a resumed run starts from it | `proteus.py` | always | main loop |
 | `outgas_called` | `1` | 1 if an outgassing solve ran in the step, else 0 | `outgas/atmodeller.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller" | outgas |
-| `outgas_converged` | `1` | outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/wrapper.py`<br>`utils/solve_outcomes.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope" | utils |
+| `outgas_converged` | `1` | outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/wrapper.py`<br>`proteus.py`<br>`utils/solve_outcomes.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope" | utils |
 
 ### Lid seal
 

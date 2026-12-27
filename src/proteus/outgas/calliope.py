@@ -24,7 +24,13 @@ from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys, solve_threshold
 from proteus.outgas.fo2_start import call_fO2_source
 from proteus.outgas.mass_factor import gas_gravity
-from proteus.outgas.melt_oxygen import check_oxygen_reach, oxygen_budget, oxygen_per_kg
+from proteus.outgas.melt_oxygen import (
+    ExchangeEnded,
+    OxygenShortfall,
+    check_oxygen_reach,
+    oxygen_budget,
+    oxygen_per_kg,
+)
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -458,6 +464,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
         _partition(opts.copy(), config, hf_row, limit)
         return
     except RuntimeError as err:
+        _check_exchange(err, config, hf_row)
         if not _search_exhausted(err, limit, call_fO2_source(config, hf_row)):
             log.error('Outgassing calculation with CALLIOPE failed')
             UpdateStatusfile(dirs, 27)
@@ -476,6 +483,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     try:
         fallback = _partition(opts.copy(), config, hf_row, extended)
     except Exception as err:
+        _check_exchange(err, config, hf_row)
         context = f'guess limits {limit} and {extended}'
         log.error('Outgassing calculation with CALLIOPE failed (%s)', context)
         UpdateStatusfile(dirs, 27)
@@ -485,6 +493,27 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
         raise
     if fallback:
         log.warning('CALLIOPE returned a fallback with a limit of %d guesses.', extended)
+
+
+def _check_exchange(error: Exception, config: Config, row: dict) -> None:
+    """End exchange only for a layer without ocean melt and a known oxygen shortfall.
+
+    CALLIOPE distinguishes a search with no possible offset from a failed solve.
+    The lower bound on the oxygen budget [kg] gives the other proof.
+    """
+    from proteus.outgas.layer_trapping import ocean_melt_written
+
+    no_offset = getattr(calliope.solve, 'NoOffsetHoldsO', ())
+    if (
+        isinstance(error, (OxygenShortfall, no_offset))
+        and ocean_melt_written(row) == 0.0
+        and row['trap_Phi_ocean'] == 0.0
+        and config.outgas.trap_mode == 'layers'
+        and config.outgas.calliope.melt_oxygen != 'none'
+        and call_fO2_source(config, row) == 'from_O_budget'
+        and np.isfinite(oxygen_budget(row))
+    ):
+        raise ExchangeEnded(str(error)) from error
 
 
 def _search_exhausted(error: RuntimeError, limit: int, source: str) -> bool:
