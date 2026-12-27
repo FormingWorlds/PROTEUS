@@ -71,7 +71,7 @@ The interior energetics module evolves the mantle temperature and melt fraction 
 
 By default the core below the Aragog mantle is a heat reservoir of fixed heat capacity. With `interior_energetics.aragog.core_bc = "core_module"` the core has its own energy budget instead: secular cooling along the core adiabat, the latent heat of a growing inner core, the gravitational energy of the light elements it rejects, and radiogenic heat. The core temperature is then a state of the solver, and the heat flux through the core-mantle boundary follows from the temperature contrast between the core and the base of the mantle across a boundary layer. See [Core evolution](../How-to/usage_core_evolution.md).
 
-**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) uses the temperature-entropy (T-S) formulation of Bower et al. (2018)[^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER provides an independent cross-check on Aragog for the same physical problem formulated in a different thermodynamic variable. It requires PETSc and is an optional installation component.
+**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) uses the temperature-entropy (T-S) formulation of Bower et al. (2018)[^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER provides an independent cross-check on Aragog for the same physical problem: it advances the entropy gradient, Aragog the entropy. It requires PETSc and is an optional installation component.
 
 **Boundary** solves a simplified single-node energy balance ODE for the mantle surface temperature, treating the mantle as a single thermal reservoir with Arrhenius or aggregate viscosity. It is useful for rapid exploration of parameter space and for configurations where the full radial resolution of Aragog or SPIDER is not needed.
 
@@ -81,12 +81,14 @@ Config section: `[interior_energetics]`. Reference: [Interior configuration](../
 
 In partly molten rock, called a mush, melt and crystals move past each other because their densities differ. This is the [gravitational separation](https://proteus-framework.org/aragog/Explanations/separation_flux.html). Melt that is lighter than the crystals rises, and denser melt sinks. The moving melt transports heat: where it arrives in cooler rock and freezes, it gives off the heat that melted it.
 
-The heat flux between 2 cells of the Aragog grid is the mass of melt that crosses, in kg per m$^2$ and s, times the heat that each kilogram carries, in J/kg. The setting `interior_energetics.aragog.separation_heat` selects this heat:
+The heat flux of this separation between 2 cells of the Aragog grid is the mass of melt that crosses, in kg per m$^2$ and s, times the heat that each kilogram carries, in J/kg. The setting `interior_energetics.aragog.separation_heat` selects this heat:
 
 - `"phase"`, the default, counts the heat of the phase change: what turns crystals into melt at the melt fraction that sets the flux.
 - `"interval"` counts the heat that brings the rock from the solidus, where melting starts, to the liquidus, where it ends. This also includes the heat that warms the crystals and the melt over this range of temperature. SPIDER uses this heat, so take `"interval"` to compare the 2 modules or to repeat a run made with it.
 
-For the PALEOS tables between 5 and 130 GPa the heat of the interval is about 1.3 to 1.8 times that of the phase change. The setting changes the heat that the melt transports at a given mass flux inside the mantle. It does not change the heat flux at the surface or at the core directly, so the effect on the cooling of the planet needs a run with each value. The Aragog documentation gives [the formula and its limits](https://proteus-framework.org/aragog/Explanations/separation_flux.html) and [the checks against known answers](https://proteus-framework.org/aragog/Validation/separation_flux.html).
+For the PALEOS tables between 5 and 130 GPa the heat of the interval is about 1.3 to 1.8 times that of the phase change. The setting changes the heat that the melt transports at a given mass flux inside the mantle. No melt crosses the surface or the boundary to the core, so the heat flux there changes only through the temperature of the mantle. The exception is `core_bc = "quasi_steady"`, which takes the core heat flux from the flux inside the mantle just above the core. To find the effect on the cooling of the planet, make a run with each value. The Aragog documentation gives [the formula and its limits](https://proteus-framework.org/aragog/Explanations/separation_flux.html#the-heat-that-moves-with-the-melt).
+
+**Where this is checked.** [Moving melt carries the heat of the phase change](https://proteus-framework.org/aragog/Validation/separation_flux.html#moving-melt-carries-the-heat-of-the-phase-change) in the Aragog documentation.
 
 ### The rheological transition
 

@@ -195,14 +195,22 @@ def test_an_aragog_record_without_the_heat_ran_under_that_of_the_whole_interval(
 @pytest.mark.parametrize('recorded', ['interval', None], ids=['recorded', 'not recorded'])
 @pytest.mark.parametrize(
     'ran_with, resumes_with, refused',
-    [(False, False, False), (True, False, True), (False, True, True), (True, True, True)],
+    [
+        (False, False, False),
+        (True, False, True),
+        (False, True, True),
+        (True, True, True),
+        (None, False, True),
+    ],
+    ids=['off, off', 'on, off', 'off, on', 'on, on', 'not recorded, off'],
 )
 def test_the_heat_counts_only_where_melt_moves_against_crystals(
     tmp_path, recorded, ran_with, resumes_with, refused
 ):
     """The heat acts only in the gravitational separation, so a changed heat stops the resume
-    unless trans_grav_sep is off in the run and in the resume. The drag also sets the melt
-    drainage, so it is compared without the separation too."""
+    unless trans_grav_sep is off in the run and in the resume; a record without that switch
+    counts as on. The buoyancy also sets the melt drainage and the drag has no exception, so
+    both are compared without the separation too."""
 
     def file_without(separation, **aragog):
         config, path = _user_config(tmp_path, 'constant', **aragog)
@@ -214,31 +222,40 @@ def test_the_heat_counts_only_where_melt_moves_against_crystals(
 
     out = tmp_path / 'run'
     out.mkdir()
-    file_without(ran_with, separation_heat='interval')[0].write(out / 'init_coupler.toml')
+    stated = file_without(ran_with is not False, separation_heat='interval')[0]
+    stated.write(out / 'init_coupler.toml')
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     if recorded is None:
-        doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
         del doc['interior_energetics']['aragog']['separation_heat']
-        (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    if ran_with is None:
+        del doc['interior_energetics']['trans_grav_sep']
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
     config, path = file_without(resumes_with, separation_heat='phase')
     if refused:
         with pytest.raises(ResumeSeparationLawError, match="separation_heat is 'phase'"):
             check_resume_separation_laws(config, path, out)
     else:
         assert check_resume_separation_laws(config, path, out) == []
-    config, path = file_without(
-        resumes_with, separation_heat='interval', separation_viscosity='melt'
-    )
-    with pytest.raises(ResumeSeparationLawError, match="separation_viscosity is 'melt'"):
-        check_resume_separation_laws(config, path, out)
+    for law in ({'separation_viscosity': 'melt'}, {'separation_buoyancy': 'solid'}):
+        config, path = file_without(resumes_with, separation_heat='interval', **law)
+        ((field, value),) = law.items()
+        with pytest.raises(ResumeSeparationLawError, match=f"{field} is '{value}'"):
+            check_resume_separation_laws(config, path, out)
 
 
 @pytest.mark.parametrize('heat', ['phase', 'interval'])
 def test_the_record_of_a_run_holds_its_heat(tmp_path, heat):
-    """The run writes the heat it used into its record, also when it is the default."""
-    record = tomlkit.parse(
-        (_stored_run(tmp_path, separation_heat=heat) / 'init_coupler.toml').read_text()
-    )
-    assert record['interior_energetics']['aragog']['separation_heat'] == heat
+    """The run writes the heat it used into its record as ``start()`` does, also when it is the
+    default, and a resume under the other heat stops."""
+    config, _ = _user_config(tmp_path, separation_heat=heat, allow_resume_law_change=True)
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record, overrides=RECORD_OVERRIDES)
+    stored = tomlkit.parse(record.read_text())['interior_energetics']['aragog']
+    assert (stored['separation_heat'], stored['allow_resume_law_change']) == (heat, False)
+    other = {'phase': 'interval', 'interval': 'phase'}[heat]
+    config, path = _user_config(tmp_path, separation_heat=other)
+    with pytest.raises(ResumeSeparationLawError, match=f"separation_heat is '{other}'"):
+        check_resume_separation_laws(config, path, tmp_path)
 
 
 @pytest.mark.parametrize('law', ['mixture', 'solid'])
@@ -438,14 +455,18 @@ def test_a_record_of_another_interior_module_holds_no_aragog_law(tmp_path, store
     assert 'separation_buoyancy is not recorded' in message
     assert 'separation_heat is not recorded' in message
     assert f"names interior module '{stored_module}'" in message
-    config, path = _user_config(
-        tmp_path,
-        mixing_length='constant',
-        separation_viscosity='mixture',
-        separation_buoyancy='mixture',
-        separation_heat='phase',
-    )
+    laws = {'separation_viscosity': 'mixture', 'separation_buoyancy': 'mixture'}
+    config, path = _user_config(tmp_path, 'constant', **laws, separation_heat='phase')
     assert check_resume_separation_laws(config, path, out) == []
+    # With the separation off in the record and in the resume the heat acts in neither.
+    doc['interior_energetics']['trans_grav_sep'] = False
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    config, path = _user_config(tmp_path, 'constant', **laws)
+    with pytest.raises(ResumeSeparationLawError, match='separation_heat is not recorded'):
+        check_resume_separation_laws(config, path, out)
+    line = "mixing_length = 'constant'\n"
+    path.write_text(path.read_text().replace(line, line + 'trans_grav_sep = false\n'))
+    assert check_resume_separation_laws(read_config_object(path), path, out) == []
 
 
 def test_an_allowed_switch_recorded_by_a_real_write_resumes_under_the_new_law(tmp_path):

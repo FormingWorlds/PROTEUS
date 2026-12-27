@@ -30,6 +30,8 @@ import tomllib
 from pathlib import Path
 
 import tomlkit
+from tomlkit.container import Container
+from tomlkit.items import InlineTable
 
 # One entry per step: from version, to version, dotted path -> default before the step.
 STEPS = (
@@ -72,11 +74,18 @@ RETIRED = (
 
 
 def _table(doc, keys: list[str]):
-    """Return the table at ``keys``, creating any that are missing."""
-    node = doc
+    """Return the table at ``keys``, creating any that are missing.
+
+    A missing table becomes a [section], or an inline table where its parent is inline or
+    written with dotted keys: a [section] there would take the dotted keys that follow it.
+    """
+    node, section = doc, True
     for key in keys:
         if key not in node:
-            node[key] = tomlkit.table()
+            node[key] = tomlkit.table() if section else tomlkit.inline_table()
+        body = node.body if isinstance(node, Container) else getattr(node.value, 'body', ())
+        dotted = any(name and name.key == key and name.is_dotted() for name, _ in body)
+        section = section and not dotted and not isinstance(node[key], InlineTable)
         node = node[key]
     return node
 
@@ -221,9 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     if problems:
         print(
             f'{args.input}: the translation would change the file, so nothing was written. '
-            'Write planet, escape, escape.zephyrus, and atmos_clim as [section] '
-            'tables, not dotted keys or inline tables, and put config_version first. '
-            + '. '.join(problems),
+            'Write the tables named here as [section] tables, not dotted keys or inline '
+            'tables, and put config_version first. ' + '. '.join(problems),
             file=sys.stderr,
         )
         return 1
