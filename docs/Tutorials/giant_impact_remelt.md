@@ -116,10 +116,10 @@ The run stops at 1500 yr, 500 yr after the impact.
 The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) bound the time step.
 The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
-The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
+The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short). The solid table also gets [more entropy points](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis) below 300 K.
 The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set, and the dummy structure generates none.
 Aragog then reads the melting curves from the PALEOS EOS table and not from this folder, and the run prints a warning that you can ignore.
-We use a uniform mesh for Aragog (`interior_energetics.aragog.cmb_cell_thickness = 0`).
+Aragog runs on a uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`). The default mesh also finishes this case (Step 3), but the numbers on this page are from the uniform mesh.
 The block writes 4 configuration files: `full`, `f03` (`computed` with $f = 0.3$), `f00` (`computed` with $f = 0$) and `dummy_f03` (the dummy interior with $f = 0.3$).
 The `full` run reads the $f = 0.3$ timeline but ignores its `f_melt` value.
 
@@ -192,8 +192,8 @@ Only `planet.temperature_mode = "liquidus_super"` starts above the liquidus, the
 Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.965 at 988 yr).
 On our run all 4 ended with the status `Completed (target time)`, as the last command shows.
 
-**Known limit.** A single time step of the planet can require hundreds of internal steps of CVODE, the integrator in Aragog.
-After the impact, the largest counts per solve on the uniform mesh were 1032 steps for $f = 0.3$ and 632 for $f = 0$.
+**Solver cost.** CVODE is the time integrator inside Aragog.
+After the impact, the largest counts of CVODE steps per solve on the uniform mesh were 1032 for $f = 0.3$ and 632 for $f = 0$.
 Both runs also finished on the default mesh, with a 3000 m cell at the core-mantle boundary. The largest counts there were 392 and 556 steps, respectively.
 
 ## Step 4: read the impact row
@@ -265,6 +265,7 @@ The cell-by-cell check below explains why.
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5.4 % of the heat it takes in the full re-melt.
     The outer 16 cells account for 29.9 % of the mantle mass and 22.9 % of the heat in the full re-melt. They absorb 1.58 MJ/kg, compared with 2.27 MJ/kg deeper down. Their entropy rises more (553 against 496 J/kg/K), but at a lower mean temperature along the path (2854 against 4569 K).
+    All 17 heated cells are fully molten ($\phi = 1$) in both runs. Their weights $\rho V$ are 0.25 to 5.7 % lower at $f = 0.3$.
 
 ```python
 import matplotlib
@@ -318,7 +319,7 @@ The re-melt heats a cell, so its density falls and it counts for less.
 In this planet the re-melted outer 30 % of the mantle mass is already fully molten before the impact, so the re-melt adds heat there but no melt.
 These hotter molten cells count for less in the average.
 Some deeper cells are not fully molten ($\phi < 1$); they now count for more, and the mean drops.
-The [cell-by-cell check](#step-4-read-the-impact-row) of Step 4 gives $\phi = 1$ in all 17 heated cells in both runs. Their weights $\rho V$ are 0.25 to 5.7 % lower at $f = 0.3$.
+All 17 heated cells are fully molten in both runs and weigh less at $f = 0.3$ ([cell-by-cell check](#step-4-read-the-impact-row)).
 We expect a rise of `Phi_global` when the outer mantle is partly solid at the impact, because the re-melt then adds melt.
 This tutorial does not run that case.
 At 988 yr the mantle is already 96.5 % molten. The impact changes the heat content and `T_magma` much more than the liquid fraction.

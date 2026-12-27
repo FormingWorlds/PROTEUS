@@ -61,6 +61,8 @@ Each module is maintained in its own repository and can be used as a standalone 
 
 Zalmoxis supports several EOS backends, including the PALEOS MgSiO$_3$ tables and the Wolf & Bower (2018)[^cite-wolf2018] parameterisation. The PALEOS mantle EOS comes in two forms: `PALEOS:MgSiO3` solves the structure on the unified table and derives the solidus from the liquidus with a fixed mushy-zone factor (by default the solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014], applied to the PALEOS liquidus), while `PALEOS-2phase:MgSiO3` uses separate solid and liquid tables for the latent-heat entropy gap across the melting curve and derives the solidus from the liquidus with the same mushy-zone factor. Both are detailed in the [interior configuration reference](../Reference/config/interior.md). The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
 
+In every PALEOS MgSiO$_3$ table Zalmoxis [raises the entropy](https://proteus-framework.org/Zalmoxis/Explanations/bridgmanite_entropy.html) of bridgmanite and post-perovskite, the solids above 12 GPa, by 134 to 141 J kg$^{-1}$ K$^{-1}$ above 1000 K. The tables of the liquid and all densities stay as they are, so the heat of melting of the deep mantle falls, and Aragog and SPIDER must remove less heat to freeze it. Zalmoxis [compares the corrected entropy](https://proteus-framework.org/Zalmoxis/Validation/bridgmanite_entropy.html) with laboratory data.
+
 Config section: `[interior_struct]`. Reference: [Interior configuration](../Reference/config/interior.md).
 
 ## Interior energetics: Aragog, SPIDER, boundary

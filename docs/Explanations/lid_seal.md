@@ -10,6 +10,8 @@ The seal opens again in 3 cases: the crust thins, the top cell of the mesh holds
 
 The seal is one path of the outgassing step; [Outgassing, rock vapour and volatile trapping](outgas.md) gives the order of the steps around it.
 
+The numerical examples on this page use the stored runs in `tests/data/lid_seal/` with PALEOS v1. The [tutorial](../Tutorials/lid_seal.md) uses PALEOS v2, so its times and masses differ.
+
 ## Terms used on this page
 
 - **Seal**: the state in which a closed crust holds the volatiles of the melt below it.
@@ -36,8 +38,6 @@ Where $\delta$ comes from depends on the state of the crust. The Aragog sub-grid
 | no crust | 0 | the seal stays open |
 
 The seal closes when $\delta \ge$ `delta_close` and $\phi_\mathrm{top} <$ `phi_close`. It closes after the chemistry solve of that step, so it holds the melt inventory of the state where the rule fires. A thin crust over a molten top cell does not close the seal.
-
-The numerical examples here use the stored runs in `tests/data/lid_seal/` with PALEOS v1. The [tutorial](../Tutorials/lid_seal.md) uses PALEOS v2.
 
 The default `delta_close` is 10 km. A coarse mesh moves the crust thickness in steps of one cell. On the 79-cell mesh of the stored run the top cell is 65.8 km thick (the mesh is not uniform in radius). So the seal closes when the top cell freezes, for any `delta_close` below 65.8 km, 0.3 m included. Only the Aragog sub-grid lid can see a crust thinner than one cell, so a thin chill crust closes the seal earlier only through that lid.
 

@@ -34,8 +34,7 @@ default.
 [`minimal_quick.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/minimal_quick.toml)
 runs the same modules with a grey atmosphere in place of AGNI. It takes about
 8 min on 1 thread and reaches its stop at about 1.25 Myr, after 121 output
-rows. The wall time of both runs is shorter on a machine with several free
-cores.
+rows. Both runs are faster on a machine with several free cores.
 Both examples use a [reference solve](../Explanations/fo2_start.md) at IW+2 to set the initial
 oxygen budget, then conserve oxygen apart from losses to space.
 
@@ -126,7 +125,7 @@ The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a 
 
 ### Translate a configuration file
 
-Use this command for versions 3.0 through 3.3.
+Use this command for versions 3.0 through 3.3, and for a 3.4 file that PROTEUS refuses because it holds a retired key.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
@@ -138,7 +137,7 @@ For example, a 3.1 file can receive both spectral settings, `planet.fO2_source =
 A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.
 
-The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
+The tool updates `config_version` and removes the keys that are no longer read: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
 
 !!! warning "Transparent pressure limit in version 3.4"
