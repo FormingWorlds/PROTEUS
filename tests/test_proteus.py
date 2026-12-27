@@ -4867,7 +4867,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
         hf_row={
             'atm_mass_factor': factor,
             'atm_mass_factor_used': factor,
-            'atm_mass_unsettled': 0.0,
+            'atm_extended': 0.0,
             'T_magma': 3000.0,
             'Phi_global': 1.0,
             'Time': 1.0,
@@ -6556,12 +6556,31 @@ def _run_resumed_loop_until_stop(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('factor', [0.0, 1.6], ids=['no-column-yet', 'shell'])
-def test_resume_knows_from_its_row_whether_the_start_saw_a_mass_factor(tmp_path, factor):
-    """A run that stopped with a mass factor has made the check of its start, and a resume says
-    nothing about it. A run that no column gave a factor before the stop still has to make it."""
+@pytest.mark.parametrize(
+    'factors, used, extended, checked',
+    [
+        ([0.0] * 5, [1.0] * 5, 0.0, False),
+        ([0.0, 0.0, 0.0, 0.0, 1.6], [1.0] * 5, 0.0, False),
+        ([1.6] * 5, [1.0] * 5, 0.0, False),
+        ([1.6] * 5, [1.0] * 5, 1.0, True),
+        ([1.6] * 5, [1.6] * 5, 0.0, True),
+        ([1.008] * 5, [1.0] * 5, 0.0, True),
+        ([1.6, 1.6, 1.0, 1.0, 1.6], [1.6, 1.6, 1.0, 1.0, 1.0], 0.0, True),
+    ],
+    ids=['no-column', 'last-pass', 'all-passes', 'extended', 'shell', 'flat', 'gas-back'],
+)
+def test_resume_knows_from_its_rows_whether_the_start_saw_the_shell(
+    tmp_path, factors, used, extended, checked
+):
+    """A run whose gas took the factor of its column, or whose column asked for a flat layer, has
+    made the check of its start: a resume says nothing about it, also when a pass of the last row
+    failed much later. A run whose columns or passes failed in all rows still has to make it."""
     p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
-    frame = _make_resume_checkpoint_df().assign(atm_mass_factor=factor)
+    p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
+    p._has_start_loop = lambda: True
+    frame = _make_resume_checkpoint_df().assign(
+        atm_mass_factor=factors, atm_mass_factor_used=used, atm_extended=extended
+    )
     seen = []
 
     def _stop_at_column(*_args, **_kwargs):
@@ -6569,7 +6588,7 @@ def test_resume_knows_from_its_row_whether_the_start_saw_a_mass_factor(tmp_path,
         raise _StopAfterAtmosphereCall
 
     _run_resumed_loop_until_stop(p, frame, lambda *_a, **_k: None, _stop_at_column)
-    assert seen == [factor != 0.0]
+    assert seen == [checked]
 
 
 @pytest.mark.unit

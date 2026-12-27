@@ -1073,9 +1073,16 @@ end
 """
 
 
+# Opacity switches of the SOCRATES object ``control``; AGNI turns them off in a transparent column
+_OPACITY_SWITCHES = ('l_gas', 'l_continuum', 'l_cont_gen', 'l_rayleigh', 'l_cloud')
+
+
 def keep_column(atmos_o: Atmos_t) -> dict:
-    """Copy the last AGNI solve: the records of ``atmos_o`` and the fields of its struct."""
-    return vars(atmos_o) | {'_atm': jl.deepcopy(atmos_o._atm)}
+    """Copy the last AGNI solve: the records of ``atmos_o``, the fields of its struct and, under
+    ``switches``, the opacity switches."""
+    control = atmos_o._atm.control
+    switches = {name: getattr(control, name) for name in _OPACITY_SWITCHES}
+    return vars(atmos_o) | {'_atm': jl.deepcopy(atmos_o._atm), 'switches': switches}
 
 
 def restore_column(atmos_o: Atmos_t, kept: dict) -> None:
@@ -1084,11 +1091,11 @@ def restore_column(atmos_o: Atmos_t, kept: dict) -> None:
     The struct keeps its own SOCRATES objects, which each flux calculation fills anew. The copy
     holds only their addresses, and :func:`deallocate_atmos` can have freed them since.
     """
-    atmos = atmos_o._atm
-    if kept['_atm'].transparent:  # its opacity switches are in the SOCRATES objects
-        jl.AGNI.atmosphere.make_transparent_b(atmos)
+    atmos, records = atmos_o._atm, dict(kept)
+    for name, value in records.pop('switches').items():
+        setattr(atmos.control, name, value)
     jl.seval(_COPY_FIELDS)(kept['_atm'], atmos)
-    vars(atmos_o).update(kept, _atm=atmos)
+    vars(atmos_o).update(records, _atm=atmos)
 
 
 def _validate_stored_profile(p_old, t_old) -> tuple[bool, str]:
