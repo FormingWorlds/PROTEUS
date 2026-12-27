@@ -1461,13 +1461,18 @@ def test_a_cached_spectral_file_is_not_reused_across_rayleigh_settings(monkeypat
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('cached', [False, True])
-def test_bands_without_stellar_flux_are_filled_also_from_a_cached_file(
-    monkeypatch, tmp_path, cached
+@pytest.mark.parametrize(
+    'cached, use_cache',
+    [(False, True), (True, True), (True, False)],
+    ids=['first_build', 'first_build_from_the_cache', 'later_build'],
+)
+def test_bands_without_stellar_flux_are_filled_in_each_new_atmosphere(
+    monkeypatch, tmp_path, cached, use_cache
 ):
     """With Rayleigh scattering on, each new atmosphere gets the coefficients of its dark bands
-    once, from the base file and the temperature of the star at this row. A file from the cache
-    is no exception, so an entry that an earlier version wrote is safe to use."""
+    once, from the base file and the temperature of the star at the time of its spectrum
+    (3250 K), not at this row (3300 K). A file from the cache is no exception, so an entry that
+    an earlier version wrote is safe to use, and neither is a build after the first one."""
     cache = tmp_path / 'cache'
     cache.mkdir()
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
@@ -1476,15 +1481,58 @@ def test_bands_without_stellar_flux_are_filled_also_from_a_cached_file(
         key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=True, aerosols=None)
         for suffix in ('', '_k'):
             (cache / f'{key}.sf{suffix}').write_text('from an earlier run')
+    ctx.hf_row['star_spec_temp'] = 3250.0
 
-    atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    atmos = init_agni_atmos(
+        ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux), use_cache=use_cache
+    )
 
-    assert (ctx.fake_agni.last_allocate_input_star == '') is cached
+    assert (ctx.fake_agni.last_allocate_input_star == '') is (cached and use_cache)
     assert len(ctx.filled) == 1
     spectrum, spectral_file, t_star = ctx.filled[0]
     assert spectrum is atmos.spectrum
     assert spectral_file == str(ctx.base_sf)
-    assert t_star == pytest.approx(3300.0, rel=1e-12)
+    assert t_star == pytest.approx(3250.0, rel=1e-12)
+    assert ctx.hf_row['T_star'] == pytest.approx(3300.0, rel=1e-12)
+
+
+def test_a_column_allocated_again_keeps_the_star_temperature_of_its_spectrum(
+    monkeypatch, tmp_path
+):
+    """When gas returns to a transparent column, the atmosphere is built again with the star
+    spectrum of t = 100 yr. Its dark bands get the same coefficients as in the first build,
+    although the star has warmed from 3300 K to 3310 K in between."""
+    from proteus.atmos_clim import wrapper
+    from proteus.atmos_clim.common import Atmos_t
+
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    ctx.config.atmos_clim.rayleigh = True
+    ctx.config.atmos_clim.surf_state = 'fixed'
+    ctx.config.atmos_clim.albedo_pl = 0.2
+    ctx.config.atmos_clim.module = 'agni'
+    ctx.config.interior_energetics = SimpleNamespace(module='dummy')
+    ctx.config.atmos_clim.agni.psurf_thresh = 0.1  # [bar]
+    ctx.config.params.resume = False
+    ctx.hf_row.update(star_spec_time=100.0, star_spec_temp=3300.0, T_magma=900.0)
+
+    class _Built(Exception):
+        """Stops the step after the atmosphere is built."""
+
+    def update(atmos, *args):
+        raise _Built
+
+    monkeypatch.setattr(agni_mod, 'activate_julia', lambda *args: None)
+    monkeypatch.setattr(agni_mod, 'deallocate_atmos', lambda atmos: None)
+    monkeypatch.setattr(agni_mod, 'update_agni_atmos', update)
+    atmos_o = Atmos_t()
+    for loop, t_star in enumerate((3300.0, 3310.0)):
+        ctx.hf_row['T_star'] = t_star
+        with pytest.raises(_Built):
+            wrapper.run_atmosphere(
+                atmos_o, ctx.config, ctx.dirs, {'total': loop}, [1.0], [1.0], False, None, ctx.hf_row
+            )  # fmt: skip
+        atmos_o._atm.transparent = True
+    assert [args[2] for args in ctx.filled] == [3300.0, 3300.0]
 
 
 @pytest.mark.parametrize(

@@ -7138,6 +7138,11 @@ def _toy_spectrum(age, config, **kwargs):
     ]
 
 
+def _toy_quantities(hf_row, config, **kwargs):
+    """Star temperature [K] that grows by 1 K per 100 yr step."""
+    hf_row['T_star'] = 3300.0 + (hf_row['age_star'] - _AGE_INI_YR) / _STEP_YR
+
+
 def _stellar_proteus(tmp_path, starspec, starinst):
     """Proteus object with real update intervals for the stellar step [yr]."""
     tmp_path.mkdir(exist_ok=True)
@@ -7160,7 +7165,9 @@ def _stellar_steps(p, rows, steps):
     log = []
     with (
         patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum) as spectrum,
-        patch('proteus.star.wrapper.update_stellar_quantities') as quantities,
+        patch(
+            'proteus.star.wrapper.update_stellar_quantities', side_effect=_toy_quantities
+        ) as quantities,
         patch('proteus.star.wrapper.write_spectrum') as write,
     ):
         for _ in range(steps):
@@ -7190,7 +7197,7 @@ def _run_in_one_go(p, steps):
     p.hf_row.update(Time=1.0, age_star=_AGE_INI_YR + 1.0, semimajorax=1.0e11, eccentricity=0.0)
     with (
         patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum),
-        patch('proteus.star.wrapper.update_stellar_quantities'),
+        patch('proteus.star.wrapper.update_stellar_quantities', side_effect=_toy_quantities),
         patch('proteus.star.wrapper.write_spectrum'),
     ):
         assert p._run_stellar_step() is True
@@ -7227,6 +7234,28 @@ def test_a_resumed_run_updates_the_star_as_the_run_in_one_go(tmp_path, starspec,
     _, fl = _toy_spectrum(resume_row['age_star'], None)
     at_resume_row = _at_toa(fl, resume_row['semimajorax'])
     assert np.allclose(at_resume_row, log_b[0][1], rtol=1e-12) == log_b[0][0]
+
+
+@pytest.mark.unit
+def test_a_row_keeps_the_star_temperature_of_its_last_spectrum(tmp_path):
+    """The star warms by 1 K per step and is updated at each step, its spectrum every third
+    step. Each row holds the temperature at the time of its spectrum, which a resume reads
+    from the stored row: the scattering coefficients of an atmosphere depend on it."""
+    rows, log = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 250.0, 50.0), 9)
+    at_update = {row['star_spec_time']: 3300.0 + row['Time'] / _STEP_YR for row in rows[:0:-1]}
+    # the first spectrum is 1 yr old, at 3300.01 K; the last row of the dict is its first use
+    at_update[1.0] = 3300.01
+    assert [row['star_spec_temp'] for row in rows] == pytest.approx(
+        [at_update[row['star_spec_time']] for row in rows], rel=1e-14
+    )
+    assert len({row['star_spec_temp'] for row in rows}) == 1 + sum(entry[0] for entry in log)
+    assert len({row['T_star'] for row in rows}) == len(rows)
+
+    resumed = _stellar_proteus(tmp_path / 'b', 250.0, 50.0)
+    resumed.loops['total'] = 5
+    later = [dict(row) for row in rows[:5]]
+    _stellar_steps(resumed, later, 5)
+    assert [r['star_spec_temp'] for r in later] == [r['star_spec_temp'] for r in rows]
 
 
 @pytest.mark.unit

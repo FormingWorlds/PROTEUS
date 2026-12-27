@@ -356,6 +356,7 @@ def test_an_old_cached_spectral_file_gives_the_same_coefficients(tmp_path, monke
     with _atmosphere({'N2': 1.0}, 1.0, 1000.0, cache=str(tmp_path)) as atmos:
         assert np.array_equal(_coefficients(atmos), fresh)
     assert seeded == [True]
+    assert np.all(fresh[INDEX['N2'], :N_DARK] > 0)
 
 
 @pytest.mark.reference_pinned

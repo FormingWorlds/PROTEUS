@@ -8,6 +8,7 @@ tests/integration/test_slow_agni_rayleigh.py.
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -344,3 +345,42 @@ def test_a_write_that_does_not_reach_socrates_stops_the_run(prep_spec, tmp_path)
     with pytest.raises(RuntimeError, match='did not take'):
         rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', 2), T_STAR)
     assert len(prep_spec.calls) == 1
+
+
+def test_a_relative_socrates_folder_works(prep_spec, tmp_path, monkeypatch):
+    """`prep_spec` runs in a temporary folder, so a RAD_DIR relative to the folder of the run
+    must become absolute before."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('RAD_DIR', 'socrates')
+    rayleigh.fill_dark_bands(_spectrum(3, [0]), _spectral_file(tmp_path / 'b.sf', 3), T_STAR)
+    ((program,),) = [call.cmd for call in prep_spec.calls]
+    assert Path(program) == tmp_path / 'socrates' / 'bin' / 'prep_spec'
+    assert Path(program).is_absolute()
+
+
+def test_a_row_without_the_temperature_of_its_spectrum_keeps_the_first_one(caplog):
+    """A helpfile from before the column takes T_star of the row in which the atmosphere is
+    built, says so once, and later builds of the run keep that value while T_star changes."""
+    row = {'T_star': 3300.0, 'star_spec_temp': 0.0}
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        first = rayleigh.spectrum_temperature(row)
+        row['T_star'] = 3310.0
+        second = rayleigh.spectrum_temperature(row)
+    assert (first, second) == (3300.0, 3300.0)
+    assert row == {'T_star': 3310.0, 'star_spec_temp': 3300.0}
+    assert len([r for r in caplog.records if 'star_spec_temp' in r.message]) == 1
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    stored=st.one_of(st.none(), st.floats(allow_nan=True, allow_infinity=False)),
+    t_star=st.floats(1e-3, 1e6),
+)
+def test_the_temperature_of_the_spectrum_is_the_stored_one_when_it_is_positive(stored, t_star):
+    """Any stored temperature above 0 K is used as it is. An absent column, 0, a negative
+    number and NaN give T_star of the row, so the weights always get a temperature above 0."""
+    row = {'T_star': t_star} | ({} if stored is None else {'star_spec_temp': stored})
+    good = stored is not None and stored > 0
+    assert rayleigh.spectrum_temperature(row) == (stored if good else t_star)
+    assert rayleigh.spectrum_temperature(row) > 0
+    assert row['T_star'] == t_star
