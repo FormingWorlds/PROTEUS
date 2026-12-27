@@ -4,7 +4,7 @@ This module computes the Rayleigh scattering coefficients of the gases in bands 
 
 For how this part works, see [Scattering of ultraviolet light](../../Explanations/model.md#scattering-of-ultraviolet-light).
 
-When AGNI reads a spectral file, `init_agni_atmos` calls `fill_dark_bands` if Rayleigh scattering is on and `atmos_clim.agni.spectral_file` is unset. The same rule applies on a restart and when the file comes from `atmos_clim.spectral_cache`. The weight uses the effective temperature `T_star` (K) at atmosphere setup. The log lists the affected bands in file order, starting at 1.
+When AGNI reads a spectral file, `init_agni_atmos` calls `fill_dark_bands` if Rayleigh scattering is on and `atmos_clim.agni.spectral_file` is unset. The same rule applies on a restart and when the file comes from `atmos_clim.spectral_cache`. The weight uses `star_spec_temp` (K), the effective temperature of the star at the last update of its spectrum. A resumed run reads it from the row and gets the same coefficients as a run in one go. Without this column, in a helpfile of an older run, the first setup takes `T_star` of the row, writes a line to the log and keeps the value. The log lists the affected bands in file order, starting at 1.
 
 PROTEUS changes the coefficients in memory. The file `runtime.sf` still shows zero in these bands. If you supply this file as `atmos_clim.agni.spectral_file`, AGNI uses its coefficients as written.
 

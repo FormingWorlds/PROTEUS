@@ -122,6 +122,7 @@ tutorial_scattering_off: ground 3500 K, heat loss 160407 W m-2
 - **With scattering**, about 1 part in 1000 or less of the light below 349 nm leaves. The gas sends the rest back to the ground.
 
 At 3500 K the planet loses 4238 W m$^{-2}$ with scattering and 160407 W m$^{-2}$ without it, 38 times as much.
+The heat loss is the thermal light that leaves (`F_olr`: 5000 and 161184 W m$^{-2}$) minus the absorbed starlight (761 and 777 W m$^{-2}$), so the ratio depends on the star. The thermal light alone differs by a factor of 32.
 This is the ratio of the heat loss at 1 ground temperature, not the ratio of 2 cooling times.
 The column `T_surf` of `runtime_helpfile.csv` shows why: without scattering the ground is at 3266 K after 1062 yr, and the heat loss is down to 75116 W m$^{-2}$.
 
