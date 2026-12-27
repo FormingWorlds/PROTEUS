@@ -64,7 +64,7 @@ PROTEUS checks the account on every output row. $M_\mathrm{O}^\mathrm{sil}$ must
 
 Take a planet of 1 Earth mass with 100 ppmw (parts per million of the mantle mass) of H and of C, 300 ppmw of N and 1000 ppmw of S. It starts molten at IW$-$3 and freezes under a grey atmosphere.
 
-At the start all sulfur and 8 % of the nitrogen are ions in the melt. They have set 2.08 $\times 10^{21}$ kg of oxygen free. This is 63 % of the 3.30 $\times 10^{21}$ kg in the volatiles.
+At the start all sulfur and 9 % of the nitrogen are ions in the melt. They have set 2.09 $\times 10^{21}$ kg of oxygen free. This is 61 % of the 3.39 $\times 10^{21}$ kg in the volatiles.
 
 <figure markdown>
 ![Oxygen fugacity and gas pressures of a planet that freezes from molten to 1 percent melt](../assets/validation/outgas_melt_oxygen_run.svg#only-light){ width="100%" }
@@ -78,11 +78,11 @@ When 0.8 % melt is left, the runs differ in more than fO$_2$:
 
 | | `"none"` | `"sulfide"` | `"sulfide_nitride"` |
 |---|---|---|---|
-| fO$_2$ | IW+2.93 | IW+0.69 | IW+0.40 |
-| H$_2$ \[bar\] | 24 | 148 | 181 |
-| H$_2$O \[bar\] | 639 | 302 | 266 |
-| SO$_2$ \[bar\] | 66 | 0.07 | 0.03 |
-| surface pressure \[bar\] | 1680 | 1295 | 1255 |
+| fO$_2$ | IW+2.97 | IW+0.82 | IW+0.51 |
+| H$_2$ \[bar\] | 22 | 129 | 163 |
+| H$_2$O \[bar\] | 630 | 308 | 272 |
+| SO$_2$ \[bar\] | 75 | 0.11 | 0.04 |
+| surface pressure \[bar\] | 1679 | 1299 | 1259 |
 
 Without the terms, the run keeps oxygen that belongs to the silicate. This oxygen turns H$_2$ into H$_2$O, and H$_2$S into SO$_2$.
 
@@ -104,12 +104,12 @@ The effect is large where the oxygen from the silicate is large against the oxyg
 
 | Melt fraction | Planets that change by more than 0.1 dex | by more than 1 dex | by more than 3 dex | Median change \[dex\] |
 |---|---|---|---|---|
-| 50 % | 8 of 40 | 2 | 0 | $-$0.01 |
+| 50 % | 7 of 40 | 2 | 0 | $-$0.01 |
 | 10 % | 14 | 6 | 3 | $-$0.04 |
 | 5 % | 17 | 8 | 4 | $-$0.06 |
 | 1 % | 20 | 10 | 7 | $-$0.08 |
 
-**No planet of the draw ends more oxidised.** At 80 % melt 8 of the 40 are more oxidised with the terms, by 0.01 dex at most. Their melt is hotter than at the start and holds more sulfide. From 50 % melt on all 40 are more reduced.
+**No planet of the draw ends more oxidised.** At 80 % melt 7 of the 40 are more oxidised with the terms, by 0.01 dex at most. Their melt is hotter than at the start and holds more sulfide. At 50 % melt 1 of them still is, by less than 0.0001 dex, and from 30 % melt on all 40 are more reduced.
 
 **Where this is checked.** [40 planets against a separate search](../Validation/outgas/melt_oxygen.md#40-planets-against-a-separate-search).
 

@@ -22,12 +22,12 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/outgas/test_melt_oxygen_validation.py::test_a_frozen_mantle_took_back_the_o_of_its_sulfur_and_nitrogen` | Closed form: with no melt left, the gas lacks 1 O per S and 1.5 O per nitride N of the start | 6 molten starts that freeze in 1 step | 2026-12-26 |
-| `tests/outgas/test_melt_oxygen_validation.py::test_the_offset_of_a_freezing_planet_is_that_of_a_separate_search` | Solves at a set offset without the terms, a separate atom count and a root search of the test | 4 planets from molten to 1 % melt, 3 settings | 2026-12-26 |
-| `tests/outgas/test_melt_oxygen_planets.py::test_40_planets_have_the_offsets_of_the_separate_search` | Stored offsets of the same separate search | 40 planets at 6 melt fractions, 3 settings | 2026-12-26 |
-| `tests/integration/test_integration_melt_oxygen.py::test_a_coupled_run_keeps_the_oxygen_of_its_silicate` | A separate atom count; escape as the only loss | 3 coupled runs of 1 planet, every row | 2026-12-26 |
-| `tests/outgas/test_melt_oxygen_validation.py::test_the_oxygen_of_a_run_with_trapped_melt_and_escape_is_all_there` | A separate atom count and a ledger of the trapped nitride | 2 planets that freeze, trap melt, lose gas and melt again | 2026-12-26 |
-| `tests/outgas/test_melt_oxygen_validation.py::test_a_planet_that_melts_again_has_the_offset_of_its_start` | The start state itself | 2 planets, with and without trapped melt | 2026-12-26 |
+| `tests/outgas/test_melt_oxygen_validation.py::test_a_frozen_mantle_took_back_the_o_of_its_sulfur_and_nitrogen` | Closed form: with no melt left, the gas lacks 1 O per S and 1.5 O per nitride N of the start | 6 molten starts that freeze in 1 step | 2026-12-27 |
+| `tests/outgas/test_melt_oxygen_validation.py::test_the_offset_of_a_freezing_planet_is_that_of_a_separate_search` | Solves at a set offset without the terms, a separate atom count and a root search of the test | 4 planets from molten to 1 % melt, 3 settings | 2026-12-27 |
+| `tests/outgas/test_melt_oxygen_planets.py::test_40_planets_have_the_offsets_of_the_separate_search` | Stored offsets of the same separate search | 40 planets at 6 melt fractions, 3 settings | 2026-12-27 |
+| `tests/integration/test_integration_melt_oxygen.py::test_a_coupled_run_keeps_the_oxygen_of_its_silicate` | A separate atom count; escape as the only loss | 3 coupled runs of 1 planet, every row | 2026-12-27 |
+| `tests/outgas/test_melt_oxygen_validation.py::test_the_oxygen_of_a_run_with_trapped_melt_and_escape_is_all_there` | A separate atom count and a ledger of the trapped nitride | 2 planets that freeze, trap melt, lose gas and melt again | 2026-12-27 |
+| `tests/outgas/test_melt_oxygen_validation.py::test_a_planet_that_melts_again_has_the_offset_of_its_start` | The start state itself | 2 planets, with and without trapped melt | 2026-12-27 |
 
 All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps of the main loop in their order, on a path of melt fraction and temperature that the test sets. The coupled case runs the main loop itself.
 
@@ -51,12 +51,12 @@ All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps
 
 | Start | IW offset | S \[ppmw\] | N \[ppmw\] | O from the silicate / O of the volatiles | IW offset of the gas at the end |
 |---|---|---|---|---|---|
-| 1 | IW+0 | 200 | 2 | 0.080 | IW+1.83 |
-| 2 | IW$-$2 | 200 | 2 | 0.094 | IW+1.07 |
-| 3 | IW$-$3 | 200 | 20 | 0.127 | IW+0.20 |
-| 4 | IW$-$3 | 50 | 40 | 0.037 | IW+0.33 |
+| 1 | IW+0 | 200 | 2 | 0.079 | IW+1.86 |
+| 2 | IW$-$2 | 200 | 2 | 0.089 | IW+1.34 |
+| 3 | IW$-$3 | 200 | 20 | 0.113 | IW+0.54 |
+| 4 | IW$-$3 | 50 | 40 | 0.033 | IW+0.67 |
 | 5 | IW+1 | 1000 | 2 | 0.389 | IW+1.18 |
-| 6 | IW$-$1 | 750 | 75 | 0.310 | IW+1.18 |
+| 6 | IW$-$1 | 750 | 75 | 0.305 | IW+1.24 |
 
 ??? info "Test details"
     - Reference: mass balance, solved by hand; the nitride of the start from the first term of Dasgupta et al. (2022)[^cite-dasgupta2022], Eq. 10.
@@ -84,7 +84,7 @@ All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps
 
 ??? info "Test details"
     - Reference: a root search by the test on solves with `planet.fO2_source = "user_constant"` and `melt_oxygen = "none"`.
-    - Tolerance: 0.001 dex between code and search; the 2 differ by less than $6 \times 10^{-5}$ dex, because CALLIOPE rounds the molar masses of its species. The end offsets of `"none"` and `"sulfide_nitride"` must differ by more than 100 times the tolerance.
+    - Tolerance: 0.001 dex between code and search; the 2 differ by less than $7 \times 10^{-5}$ dex, because CALLIOPE rounds the molar masses of its species. The end offsets of `"none"` and `"sulfide_nitride"` must differ by more than 100 times the tolerance.
     - Test id: `tests/outgas/test_melt_oxygen_validation.py::test_the_offset_of_a_freezing_planet_is_that_of_a_separate_search`
     - Command: `pytest tests/outgas/test_melt_oxygen_validation.py -k separate_search`
 
@@ -106,7 +106,7 @@ All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps
 
 **How to read the plot.** Each point is 1 planet. The horizontal axis is the oxygen from the silicate over the oxygen of the volatiles at the start. The vertical axis is by how many dex the planet is more reduced with `"sulfide_nitride"` than with `"none"`. A hollow point has an [overfull melt](../../Explanations/melt_oxygen.md#overfull). The planets on the right change by up to 8 dex. The test asserts the offsets behind the points, not the cloud.
 
-**Known limit.** Code and search use the same solubility laws, so an error in a law shows in neither. The gas of the heaviest atmosphere reaches 780 000 bar, far above the pressures of the nitrogen data.
+**Known limit.** Code and search use the same solubility laws, so an error in a law shows in neither. The gas of the heaviest atmosphere reaches 785 000 bar, far above the pressures of the nitrogen data.
 
 ??? info "Test details"
     - Reference: stored offsets of the separate search, 720 states.
