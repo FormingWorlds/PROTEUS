@@ -26,6 +26,7 @@ from proteus.interior_energetics.common import (
     finish_snapshot,
     solve_superliquidus_entropy_from_tables,
 )
+from proteus.interior_energetics.core_transition import is_level_row, write_transition_columns
 from proteus.interior_energetics.melting_guard import (
     LIMITS_FILE,
     MARGIN,
@@ -2605,6 +2606,8 @@ def _remelt_aragog(
     if molten_out is not None:
         AragogRunner._store_profiles(interior_o, molten_out, phase_temperature(config, solver))
         write_melt_state(config, hf_row, interior_o, molten_out)
+        rfront_loc = config.interior_energetics.rfront_loc
+        write_transition_columns(hf_row, solver, molten_out, rfront_loc)
     else:
         _split_mantle_mass(hf_row)
 
@@ -3279,6 +3282,7 @@ def run_interior(
 
     # Store the fO2 profile and tracker state with this step's output (Aragog: in
     # its _int.nc; SPIDER: a _redox.nc every step, as resume can land on any JSON).
+    write_data = write_data or is_level_row(hf_row)
     if write_data or config.interior_energetics.module == 'spider':
         finish_snapshot(config, dirs, sim_time, interior_o, hf_row)
 

@@ -557,6 +557,7 @@ config_version = "3.4"
         # it (1 yr steps with "fixed", which can stall a run; 1 to 100 yr segments with "rate").
         phase_boundary_entropy_margin = 200.0    # phase-boundary max_step band [J/kg/K]
         phase_boundary_cap            = "rate"     # phase-boundary max_step policy: "rate" (default) | "fixed"
+        cmb_transition_levels         = 32       # rows while the lowest mantle cell freezes, one per 1/n of its melting interval; 2 to 200, or 0 for none
         rheology.enabled              = false    # temperature- and pressure-dependent solid viscosity; Aragog only
         rheology.mlt_bottom_slope     = 1.0      # viscous mixing length above the CMB, l = slope (r - r_cmb); in (0, 1]
         lid_mush_base                 = false    # sub-grid lid with its base at the solidus; needs rheology.enabled and the skin surface of AGNI or the dummy (not fixed_flux), not with prevent_warming

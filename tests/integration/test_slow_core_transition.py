@@ -1,8 +1,10 @@
 """Slow-tier integration test: the rows of a run while the lowest mantle cell freezes.
 
 A dummy planet of 0.7 Earth masses with the real Aragog entropy solver takes fixed steps of
-2000 yr. Between 2 steps the melt fraction of its lowest cell falls by up to a quarter. A call
-that ends at each melt level of this cell adds rows with a snapshot in between.
+600 yr, in which the melt fraction of its lowest cell can fall by about 0.1. A call that ends at
+each melt level of this cell adds rows with a snapshot in between. The planet loses a fixed heat
+flux: a flux that follows the surface would change with each added row, since the atmosphere is
+solved again there, and the runs with and without levels would differ by this coupling error.
 
 Design. One run has the default of 32 melt levels and one has 0. A copy of the first run is
 cut back to a row in the middle of the freezing, where the last call ended at a level, and
@@ -25,11 +27,13 @@ from __future__ import annotations
 
 import netCDF4 as nc
 import numpy as np
+import pandas as pd
 import pytest
 
 from proteus.config._interior import default_rtol
 from tests.integration.test_slow_aragog_resume import (
     _config_with_output_path,
+    _cut_back,
     _ensure_aragog_data,
     _snapshot_time,
 )
@@ -37,8 +41,9 @@ from tests.integration.test_slow_aragog_resume import (
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
 
 LEVELS = 32  # default of interior_energetics.aragog.cmb_transition_levels
-STEP = 2.0e3  # ordinary step [yr]
-T_END = 1.0e4  # end of the runs [yr]
+STEP = 6.0e2  # ordinary step [yr]
+FLUX = 3.0e5  # heat flux to space [W m-2]
+T_END = 5.0e3  # end of the runs [yr]
 
 
 def _make_runner(output_dir, levels=None):
@@ -50,6 +55,7 @@ def _make_runner(output_dir, levels=None):
     cfg.planet.mass_tot = 0.7
     cfg.planet.temperature_mode = 'isothermal'
     cfg.planet.tsurf_init = 4.0e3
+    cfg.atmos_clim.dummy.fixed_flux = FLUX
     cfg.interior_struct.melting_dir = 'Monteux-600'
     cfg.interior_struct.zalmoxis.lookup_nP = 150
     cfg.interior_struct.zalmoxis.lookup_nS = 60
@@ -81,6 +87,10 @@ def _make_runner(output_dir, levels=None):
 
 def _run(output_dir, levels=None):
     """Run the planet into ``output_dir`` and return its helpfile."""
+    from aragog.parser import _EnergyParameters
+
+    if 'cmb_transition_levels' not in _EnergyParameters.__dataclass_fields__:
+        pytest.skip('the installed Aragog has no cmb_transition_levels')
     runner = _make_runner(output_dir, levels)
     _ensure_aragog_data(runner)
     runner.start(resume=False, offline=True)
@@ -111,7 +121,7 @@ def test_the_snapshots_resolve_the_freezing_of_the_lowest_cell(levels_dir):
     """Between 2 stored snapshots the lowest cell loses less than 1.5 of 32 level intervals of melt."""
     time, melt = _stored_melt(levels_dir)
     assert melt.max() == pytest.approx(1.0, abs=1e-9)
-    assert melt.min() < 0.6, 'the case does not freeze the lowest cell; choose another case'
+    assert melt.min() < 0.65, 'the case does not freeze the lowest cell; choose another case'
     assert np.all((melt >= 0.0) & (melt <= 1.0))
     lowest = np.argmin(melt)
     largest = np.abs(np.diff(melt[: lowest + 1])).max()
@@ -120,3 +130,54 @@ def test_the_snapshots_resolve_the_freezing_of_the_lowest_cell(levels_dir):
     )
     in_the_fall = (melt < 1.0) & (time <= time[lowest])
     assert in_the_fall.sum() >= 10
+
+
+@pytest.fixture(scope='module')
+def without_levels(tmp_path_factory):
+    """Helpfile of the run with 0 melt levels."""
+    return _run(tmp_path_factory.mktemp('core_transition_off') / 'off', levels=0)
+
+
+def _rows(run_dir):
+    """Helpfile of a run as written to disk."""
+    return pd.read_csv(run_dir / 'runtime_helpfile.csv', sep=r'\s+')
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+def test_the_levels_add_rows_and_move_no_ordinary_step(levels_dir, without_levels):
+    """The ordinary rows of the 2 runs have the same times, and each level row ends at k/32.
+
+    With a fixed heat flux the states differ only by the accuracy of the solver, which starts
+    again at each level.
+    """
+    rows = _rows(levels_dir)
+    level = rows['cmb_transition_t_end'] > 0.0
+    assert level.sum() >= 10
+    melt = rows.loc[level, 'phi_cmb'] * LEVELS
+    np.testing.assert_allclose(melt, np.round(melt), rtol=0, atol=1e-3)
+    assert np.all(np.diff(np.round(melt)) <= -1)
+    assert np.all(rows['cmb_transition_t_end'][level] > rows['Time'][level])
+    assert not (without_levels['cmb_transition_t_end'] > 0.0).any()
+
+    ordinary = rows[~level]
+    np.testing.assert_allclose(ordinary['Time'], without_levels['Time'], rtol=1e-9)
+    np.testing.assert_allclose(ordinary['phi_cmb'], without_levels['phi_cmb'], atol=2e-5)
+    np.testing.assert_allclose(ordinary['T_cmb'], without_levels['T_cmb'], rtol=2e-6)
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+def test_a_resume_from_a_level_row_ends_the_cut_step(levels_dir, tmp_path):
+    """A run that stopped at a level goes on to the end of the cut step and repeats the run."""
+    full = _rows(levels_dir)
+    level = np.flatnonzero(full['cmb_transition_t_end'] > 0.0)
+    seam = int(level[len(level) // 2])
+    run_dir = tmp_path / 'resumed'
+    _cut_back(levels_dir, run_dir, seam + 1)
+    runner = _make_runner(run_dir)
+    runner.start(resume=True, offline=True)
+    resumed = _rows(run_dir)
+    assert len(resumed) == len(full) > seam + 3
+    for name in ('Time', 'phi_cmb', 'T_cmb', 'T_magma', 'cmb_transition_t_end'):
+        np.testing.assert_allclose(resumed[name], full[name], rtol=1e-5, atol=1e-6)
