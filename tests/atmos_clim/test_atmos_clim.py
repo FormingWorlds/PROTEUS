@@ -566,7 +566,7 @@ def test_rundummyatm_albedo_calculation():
     config.atmos_clim.dummy.height_factor = 1.0
     config.orbit.zenith_angle = 0.0
     config.orbit.s0_factor = 1.0
-    config.atmos_clim.surf_greyalbedo = 0.5  # Moderate surface reflectivity
+    config.atmos_clim.surf_greyalbedo = 0.3  # differs from 1 - a and from albedo_pl
     config.atmos_clim.surf_state = 'fixed'
     config.planet.prevent_warming = False
 
@@ -589,9 +589,9 @@ def test_rundummyatm_albedo_calculation():
 
     D0 = 1361.0 * (1.0 - 0.2) * 1.0 * 1.0
     olr = const_sigma * ((1.0 - 0.3) * 1400.0) ** 4
-    assert output['albedo'] == pytest.approx(0.5, rel=1e-12)
-    assert output['F_sct'] == pytest.approx(0.5 * D0, rel=1e-12)
-    assert output['F_atm'] == pytest.approx(olr - 0.5 * D0, rel=1e-12)
+    assert output['albedo'] == pytest.approx(0.3, rel=1e-12)
+    assert output['F_sct'] == pytest.approx(0.3 * D0, rel=1e-12)
+    assert output['F_atm'] == pytest.approx(olr - 0.7 * D0, rel=1e-12)
 
 
 @pytest.mark.unit

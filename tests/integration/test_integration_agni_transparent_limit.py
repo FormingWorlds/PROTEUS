@@ -50,6 +50,7 @@ from proteus.atmos_clim.agni import (
 from proteus.atmos_clim.common import get_spfile_path
 from proteus.atmos_clim.dummy import RunDummyAtm
 from proteus.star.wrapper import write_spectrum
+from proteus.utils.constants import const_sigma
 from proteus.utils.coupler import ZeroHelpfileRow
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
@@ -583,6 +584,9 @@ def test_dummy_atmosphere_keeps_the_light_of_a_transparent_column(validation_plo
         for name, out in (('agni', agni), ('dummy', dummy)):
             kept[name].append((out['F_olr'] - out['F_atm']) / light)
             assert out['F_sct'] / light == pytest.approx(albedo, abs=ATOL_LIGHT)
+            assert out['albedo'] == pytest.approx(albedo, abs=ATOL_LIGHT)
+        # emissivity 1 at every albedo, without attenuation
+        assert dummy['F_olr'] == pytest.approx(const_sigma * 1000.0**4, rel=1e-12)
 
     absorbed = 1.0 - np.array(ALBEDO_GRID)
     assert kept['agni'] == pytest.approx(absorbed, abs=ATOL_LIGHT)
