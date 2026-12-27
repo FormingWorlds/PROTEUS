@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/interior_struct/test_held_volatiles.py::test_a_melt_layer_as_thick_as_a_cell_has_the_melt_of_the_interior; command: pytest tests/interior_struct/test_held_volatiles.py::test_a_melt_layer_as_thick_as_a_cell_has_the_melt_of_the_interior --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[25, -6.0, 6.0, 0.0, 2.166666666666666, 1.1563402662394873, 1.3643120704482647, 1.2567154598867305, 0.0377300881438883], [25, -6.0, 6.0, 0.0, 2.166666666666666, 0.7746806093620036, 1.8374731780790805, 1.3921161309337584, 0.22586475781670778], [1, 0.0, 0.0, 0.0, 0.0, 1.2536196938085524, 1.2536196938085524, 1.2536196938085524, 0.0]], "collections": [[2, 0.0, 0.0, 0.0, 0.0, 1.2285472999323814, 1.2786920876847234, 1.2536196938085524, 0.02507239387617103]], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/interior_struct/test_held_volatiles.py::test_a_melt_layer_as_thick_as_a_cell_has_the_melt_of_the_interior; command: pytest tests/interior_struct/test_held_volatiles.py::test_a_melt_layer_as_thick_as_a_cell_has_the_melt_of_the_interior --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[25, -6.0, 6.0, 0.0, 2.166666666666666, 1.1570263912720877, 1.3645065762344206, 1.2571293176675489, 0.037654067259316686], [25, -6.0, 6.0, 0.0, 2.166666666666666, 0.7746806093620036, 1.8374731780790805, 1.3921161309337584, 0.22586475781670778], [1, 0.0, 0.0, 0.0, 0.0, 1.2536196938085524, 1.2536196938085524, 1.2536196938085524, 0.0]], "collections": [[2, 0.0, 0.0, 0.0, 0.0, 1.2285472999323814, 1.2786920876847234, 1.2536196938085524, 0.02507239387617103]], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1054,31 +1054,31 @@ z
     </g>
    </g>
    <g id="line2d_27">
-    <path d="M 77.305387 197.790572 
-L 91.42817 196.358545 
-L 105.550953 194.974511 
-L 119.673736 193.515145 
-L 133.796519 192.085788 
-L 147.919302 190.602094 
-L 162.042085 189.118094 
-L 176.164868 187.61951 
-L 190.287651 186.080915 
-L 204.410434 184.557221 
-L 218.533217 182.974236 
-L 232.656 181.40208 
-L 246.778783 179.807136 
-L 260.901567 178.207048 
-L 275.02435 176.583755 
-L 289.147133 174.94039 
-L 303.269916 173.276385 
-L 317.392699 171.591104 
-L 331.515482 169.88568 
-L 345.638265 168.163386 
-L 359.761048 166.432666 
-L 373.883831 164.729198 
-L 388.006614 163.017678 
-L 402.129397 161.357044 
-L 416.25218 159.664329 
+    <path d="M 77.305387 197.664789 
+L 91.42817 196.254655 
+L 105.550953 194.841714 
+L 119.673736 193.433061 
+L 133.796519 191.966965 
+L 147.919302 190.526097 
+L 162.042085 189.030907 
+L 176.164868 187.520451 
+L 190.287651 185.99484 
+L 204.410434 184.449959 
+L 218.533217 182.894926 
+L 232.656 181.334153 
+L 246.778783 179.733682 
+L 260.901567 178.134369 
+L 275.02435 176.514851 
+L 289.147133 174.878269 
+L 303.269916 173.218371 
+L 317.392699 171.537398 
+L 331.515482 169.832236 
+L 345.638265 168.115723 
+L 359.761048 166.380343 
+L 373.883831 164.676658 
+L 388.006614 162.977622 
+L 402.129397 161.297049 
+L 416.25218 159.628671 
 " clip-path="url(#p645e37b15b)" style="fill: none; stroke: #f2f5f7; stroke-width: 2.2; stroke-linecap: square"/>
    </g>
    <g id="line2d_28">

@@ -1583,9 +1583,8 @@ def _zalmoxis_jax_structure_viable(mat_dicts: dict, core_eos: str, mantle_eos: s
     before the JAX dispatch checks it.
 
     When a precondition fails, the Zalmoxis dispatch raises inside
-    the JAX wrapper and falls back to the numpy ODE, which consumes
-    ``temperature_function`` rather than ``temperature_arrays``; the
-    caller must therefore keep the temperature callable in play.
+    the JAX wrapper and falls back to the numpy ODE. The caller keeps
+    the temperature callable in play for it.
 
     Parameters
     ----------
@@ -1645,9 +1644,8 @@ def _volatile_profile_jax_viable(
     place).
 
     When any check fails, the Zalmoxis dispatch raises inside the JAX
-    wrapper and falls back to the numpy ODE, which consumes
-    ``temperature_function`` rather than ``temperature_arrays``; the
-    caller must therefore keep the temperature callable in play.
+    wrapper and falls back to the numpy ODE. The caller keeps the
+    temperature callable in play for it.
 
     Parameters
     ----------
@@ -3406,8 +3404,8 @@ def zalmoxis_solver(
         external callable is withheld so the inner Picard converges on
         Zalmoxis' internal linear-T profile while the JAX RHS integrates
         against the arrays. For any other configuration the solve
-        runs on the numpy path, which consumes ``temperature_function``,
-        and the callable is therefore passed through. See Zalmoxis'
+        runs on the numpy path and the callable is passed through; with
+        ``use_jax`` Zalmoxis still takes the arrays there. See Zalmoxis'
         ``solve_structure_via_jax`` docstring for why both kwargs can be
         passed together.
     temperature_mode_override : str or None, optional
@@ -3559,10 +3557,8 @@ def zalmoxis_solver(
     # two orders of magnitude more wall time at the same JAX arrays). For
     # every other EOS configuration, and for wet solves whose profile
     # falls outside the envelope, the JAX dispatch declines and the numpy
-    # ODE runs; that path consumes only the callable, so it must pass
-    # through for the solve to follow the evolved T(r) instead of
-    # rebuilding the internal temperature_mode profile from the hot
-    # initial anchor.
+    # ODE runs. It takes the arrays with use_jax, else the callable, which
+    # must pass through for the solve to follow the evolved T(r).
     _use_jax_active = bool(config_params.get('use_jax'))
     _jax_viable = _zalmoxis_jax_structure_viable(
         mat_dicts, config.interior_struct.zalmoxis.core_eos, mantle_eos
@@ -3576,7 +3572,7 @@ def zalmoxis_solver(
     if _use_jax_active and _jax_viable and volatile_profile is not None and not _wet_jax_viable:
         log.debug(
             'VolatileProfile falls outside the Zalmoxis JAX wet envelope; '
-            'the structure solve stays on the numpy path with the callable.'
+            'the structure solve stays on the numpy path.'
         )
     _drop_callable = (
         _use_jax_active and temperature_arrays is not None and _jax_viable and _wet_jax_viable
@@ -3589,8 +3585,10 @@ def zalmoxis_solver(
         )
     elif temperature_function is not None:
         log.debug(
-            'Structure-solve T source: external temperature_function '
-            '(consumed by the numpy path).'
+            'Structure-solve T source: %s on the numpy path.',
+            'temperature_arrays'
+            if _use_jax_active and temperature_arrays is not None
+            else 'temperature_function',
         )
     else:
         log.debug(
@@ -4003,9 +4001,10 @@ def zalmoxis_solver(
         solved_T = (levels[0], _from_cmb(temperature))
         if not np.all(np.isfinite(solved_T[1])):
             raise RuntimeError('a mantle temperature of the structure is not finite')
-        if T_source[0] is None:
-            T_source = temperature_source(None, solved_T, use_jax=True)
-        share = melt_share(levels, melt_funcs, *T_source, wet_density)
+        T_of, T_radii = T_source
+        if T_of is None:
+            T_of, T_radii = lambda r, P: np.interp(r, *solved_T), solved_T[0]
+        share = melt_share(levels, melt_funcs, T_of, T_radii, wet_density)
         phases = (mass_enclosed[-1] - cmb_mass, share)
         miss = held_error(volatile_profile, booked, *phases)
         log.info(
