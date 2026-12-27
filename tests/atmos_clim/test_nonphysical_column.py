@@ -178,6 +178,8 @@ def _row(T_magma=4086.7):
         'P_surf': 100.0,
         'F_int': 240.0,
         'F_atm': 240.0,
+        'F_atm_slope': 0.0,
+        'F_atm_T_magma': 0.0,
         'F_olr': 260.0,
         'F_sct': 3.0,
         'axial_period': 86400.0,
@@ -219,6 +221,9 @@ def _run(atmos_o, hf_row, out, tmp_path, hf_all=None, **config):
     committed rows are those of the earlier calls with this struct."""
     if hf_all is None and atmos_o.committed:
         hf_all = pd.DataFrame(atmos_o.committed)
+    if config.get('law', 'follow') == 'follow':
+        out = {'F_atm_slope': 4.0 * abs(out['F_olr']) / hf_row['T_magma'], **out}
+        out = {'F_atm_T_magma': hf_row['T_magma'], **out}
     with (
         patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_, **__: a),
         patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, dict(out))),
@@ -407,7 +412,7 @@ def test_run_atmosphere_applies_a_negative_stored_offset(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(-40.0, rel=1e-12)
 
 
-def _layer_step(atmos_o, hf_row, out, tmp_path, F_layer=None, log10visc=-1.0):
+def _layer_step(atmos_o, hf_row, out, tmp_path, F_layer=None, log10visc=-1.0, law='follow'):
     """One call under a layer from convection; return the heat flux of the layer [W m-2].
 
     ``out`` is the output of the solve, with a surface that balances ``F_layer`` [W m-2], by
@@ -419,7 +424,7 @@ def _layer_step(atmos_o, hf_row, out, tmp_path, F_layer=None, log10visc=-1.0):
     F_layer = out['F_atm'] if F_layer is None else F_layer
     T_surf = hf_row['T_magma'] - F_layer * d / K_SKIN
     out = out | {'T_surf': T_surf, 'skin_balance': (F_layer, 1.0)}
-    _run(atmos_o, hf_row, out, tmp_path, surface_d='convection')
+    _run(atmos_o, hf_row, out, tmp_path, surface_d='convection', law=law)
     return K_SKIN * (hf_row['T_magma'] - hf_row['T_surf']) / d
 
 
@@ -427,19 +432,25 @@ def _layer_step(atmos_o, hf_row, out, tmp_path, F_layer=None, log10visc=-1.0):
 @pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
 @pytest.mark.parametrize('nonphysical', ['', FILLED], ids=['rejected', 'unusable'])
 @pytest.mark.parametrize(
-    'F_atm, F_layer', [(3.0e5, 3.0e5), (1e-8, -4.0e4)], ids=['cooling', 'held-from-warming']
+    'F_atm, F_layer, law',
+    [(3.0e5, 3.0e5, 'follow'), (1e-8, -4.0e4, 'held')],
+    ids=['cooling', 'held-from-warming'],
 )
 def test_a_carried_row_keeps_the_heat_flux_of_a_layer_from_convection(
-    tmp_path, F_atm, F_layer, nonphysical, resumed
+    tmp_path, F_atm, F_layer, law, nonphysical, resumed
 ):
     """The layer of a carried row has another thickness than that of the converged solve, because
     the heat loss of the row before and the gravity differ. In 2 carried rows in a series it
     still conducts the flux of that solve, live and after a resume at each row. This is the flux
-    of the layer and not F_atm, which prevent_warming holds at 1e-8 W m-2 or above."""
+    of the layer and not F_atm, which prevent_warming, only with the held flux, keeps at
+    1e-8 W m-2 or above."""
     atmos_o, hf_row = _atmos(), _row(T_magma=2900.0) | {'F_atm': 6.0e5, 'gravity': 10.0}
     solve = _solve(F_atm, T_magma=2900.0)
-    assert _layer_step(atmos_o, hf_row, solve, tmp_path, F_layer) == pytest.approx(F_layer)
+    first = _layer_step(atmos_o, hf_row, solve, tmp_path, F_layer, law=law)
+    assert first == pytest.approx(F_layer)
     d_solve, drop = hf_row['boundary_layer_thickness'], 2900.0 - hf_row['T_surf']
+    line = (hf_row['F_atm_slope'], hf_row['F_atm_T_magma'])
+    assert (min(line) > 0.0) == (law == 'follow')
     for T_magma, gravity in ((2880.0, 10.0), (2861.0, 12.0)):
         if resumed:
             rows, hf_row = atmos_o.committed, dict(atmos_o.committed[-1])
@@ -448,9 +459,10 @@ def test_a_carried_row_keeps_the_heat_flux_of_a_layer_from_convection(
             atmos_wrapper.restore_atmos_counts(atmos_o, hf_row)
         hf_row.update(T_magma=T_magma, gravity=gravity)
         own = _solve(7.0e5, False, nonphysical, T_magma=T_magma)
-        flux = _layer_step(atmos_o, hf_row, own, tmp_path)
+        flux = _layer_step(atmos_o, hf_row, own, tmp_path, law=law)
         assert flux == pytest.approx(F_layer, rel=1e-12)
         assert (hf_row['F_atm'], hf_row['atm_fluxes_carried']) == (F_atm, 1)
+        assert (hf_row['F_atm_slope'], hf_row['F_atm_T_magma']) == line
         # the drop of the converged solve would conduct another flux through this layer
         kept_drop = K_SKIN * drop / hf_row['boundary_layer_thickness']
         assert abs(kept_drop / F_layer - 1.0) > 0.1
@@ -827,6 +839,42 @@ def test_carried_fluxes_keep_the_temperature_and_the_slope_of_their_solve(
         assert first_heat_loss(hf_row) == pytest.approx(first, abs=1e-6)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+@pytest.mark.parametrize(
+    'T_magma, law, nonphysical, carried',
+    [
+        (856.0, 'follow', '', True),
+        (850.0, 'follow', '', False),
+        (1050.0, 'follow', '', False),
+        (850.0, 'held', '', True),
+        (850.0, 'follow', FILLED, True),
+    ],
+)
+def test_a_rejected_solve_far_from_the_record_uses_its_own_flux(
+    tmp_path, T_magma, law, nonphysical, carried, resumed
+):
+    """After a solve at 950 K a step of 100 K leaves the 10 % in which its line holds. The interior
+    would refuse the carried flux in each of the next 3 rows, and the third refusal ends the run.
+    The own flux of the rejected solve belongs to the temperature of the row, so the mantle cools
+    on. The held flux has no line, and an unusable column has no flux of its own."""
+    pair = {'F_atm_slope': 4.0, 'F_atm_T_magma': 950.0}
+    atmos_o, hf_row = _atmos(), _row(T_magma=950.0) | dict.fromkeys(pair, 0.0)
+    _run(atmos_o, hf_row, _solve(1.0e3, T_magma=950.0) | pair, tmp_path)
+    if resumed:
+        rows, atmos_o = atmos_o.committed, _atmos()
+        atmos_o.committed = rows
+    for _ in range(1 if nonphysical else 3):
+        hf_row['T_magma'] = T_magma
+        own = _solve(600.0, False, nonphysical, T_magma=T_magma)
+        own |= {'F_atm_slope': 4.0, 'F_atm_T_magma': T_magma} if law == 'follow' else {}
+        _run(atmos_o, hf_row, own, tmp_path, law=law)
+        assert hf_row['atm_fluxes_carried'] == carried
+        assert hf_row['F_atm'] == pytest.approx(1.0e3 if carried else 600.0, rel=1e-12)
+        if law == 'follow':
+            assert hf_row['F_atm_T_magma'] == (950.0 if carried else T_magma)
+
+
 @pytest.mark.parametrize('converged', [True, False])
 def test_a_resume_with_the_held_flux_takes_no_slope_from_older_rows(tmp_path, converged):
     """The rows before the resume hold a slope. The solves of the held flux give none, so the next
@@ -863,31 +911,41 @@ def test_a_resume_that_starts_to_follow_takes_the_temperature_of_the_carried_sol
     assert first_heat_loss(hf_row) == pytest.approx(old['F_atm'] + 20.0 * slope, rel=1e-12)
 
 
-def _reject(atmos_o, hf_row, T_magma, tmp_path, F_own=214.0, hf_all=None):
+def _reject(atmos_o, hf_row, T_magma, tmp_path, F_own=214.0, hf_all=None, law='follow'):
     """Reject a solve at T_magma [K] with its own flux F_own [W m-2]; return the F_atm of the row."""
     hf_row['T_magma'] = T_magma
     # F_olr - F_atm = 7466 W m-2, as in the rejected solves of the stored gap long_gap_13
     out = _solve(F_own, False, T_magma=T_magma, F_olr=F_own + 7466.0)
-    _run(atmos_o, hf_row, out, tmp_path, hf_all=hf_all)
+    _run(atmos_o, hf_row, out, tmp_path, hf_all=hf_all, law=law)
     return hf_row['F_atm']
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('sign', [-1.0, 1.0], ids=['cooler', 'warmer'])
 @pytest.mark.parametrize(
-    'moved, n_carried',
-    [(0.0, 30), (0.02, 30), (1.0, 30), (1.0001, 3), (650.0, 3)],
+    'moved, law, n_carried',
+    [
+        (0.0, 'follow', 30),
+        (0.02, 'follow', 30),
+        (1.0, 'follow', 30),
+        (1.0001, 'follow', 3),
+        (650.0, 'held', 3),
+        (650.0, 'follow', 0),
+    ],
 )
 def test_run_atmosphere_carries_up_to_30_rejected_columns_near_the_record(
-    tmp_path, moved, n_carried, sign
+    tmp_path, moved, law, n_carried, sign
 ):
     """With T_magma at most 1 K from the last converged solve, the first 30 rejected solves in a
-    row write its flux and the next one its own; beyond 1 K, only the first 3 do. T_magma is
-    measured from the converged solve and not from the row before."""
+    row write its flux and the next one its own; beyond 1 K, only the first 3 do, and none with
+    'follow' beyond 10 %. T_magma is measured from the converged solve and not from the row
+    before."""
     atmos_o, hf_row = _atmos(), _row(T_magma=1672.0)
-    _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path)
+    _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path, law=law)
     T_magma = 1672.0 + sign * moved
-    written = [_reject(atmos_o, hf_row, T_magma, tmp_path) for _ in range(n_carried + 1)]
+    written = [
+        _reject(atmos_o, hf_row, T_magma, tmp_path, law=law) for _ in range(n_carried + 1)
+    ]
     assert written == [13.66] * n_carried + [214.0]
     assert (hf_row['atm_fluxes_carried'], hf_row['atm_converged']) == (0, -1)
 
@@ -1133,7 +1191,7 @@ def test_a_rejected_solve_near_balance_does_not_end_the_run(tmp_path, prevent_wa
     atmos_o = _atmos()
     hf_row = {**_row(), 'F_tidal': 50.0 if prevent_warming else 0.0, 'F_radio': 0.0}
     for converged in (False, True):
-        _run(atmos_o, hf_row, _solve(flux, converged=converged), tmp_path)
+        _run(atmos_o, hf_row, _solve(flux, converged=converged), tmp_path, law='held')
         assert hf_row['F_atm'] == pytest.approx(flux, rel=1e-12)
         assert hf_row['atm_fluxes_carried'] == 0
         handler.hf_row = hf_row
@@ -1394,9 +1452,10 @@ def _play(atmos_o, hf_row, steps, tmp, hf_all=None, surface_d=D_SKIN):
 def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     """For every row: F_atm, F_olr, F_sct and T_surf are finite; a converged,
     physical row equals its solve; a flagged row, and a rejected one of the first 3 solves
-    in a row, carries the last converged F_atm and is marked, and so does a rejected one up to
-    the limit (6 here) when all rows since the converged solve are marked and T_magma and the
-    input T_surf are within 1 K of that solve; the run stops exactly when a flagged row has nothing to carry or at the limit, counted since the
+    in a row whose T_magma is in the range of the line of the converged one (within 10 %, and
+    within 0.4 of the way to zero or 5.5 K), carries the last converged F_atm and is marked, and
+    so does a rejected one up to the limit (6 here) when all rows since the converged solve are
+    marked and T_magma and the input T_surf are within 1 K of that solve; the run stops exactly when a flagged row has nothing to carry or at the limit, counted since the
     last converged physical solve."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
@@ -1411,18 +1470,23 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
             max_size=12,
         ),
     )
+    @hypothesis.example(kinds=['ok', 'rejected'], fluxes=[1.0] * 12, temps=[4e3, 3970.0] * 6)
+    @hypothesis.example(kinds=['ok', 'rejected'], fluxes=[1.0] * 12, temps=[4e3, 3985.0] * 6)
     @patch.object(atmos_wrapper, 'ATMOS_REJECTED_NEAR_MAX', 6)
     def check(kinds, fluxes, temps):
         tmp = tmp_path_factory.mktemp('seq')
         atmos_o, hf_row = _atmos(), _row()
         last_ok, T_ok, Ts_ok, streak, since, unbroken = None, math.nan, math.nan, 0, 0, True
+        slope_ok = math.nan
         for kind, F, T_magma in zip(kinds, fluxes, temps):
             hf_row['T_magma'] = T_magma
             bad = kind.startswith('bad')
             since = 0 if kind == 'ok' else since + 1
             near = since <= 6 and unbroken and abs(T_magma - T_ok) <= 1.0
             near = near and abs(hf_row['T_surf'] - Ts_ok) <= 1.0
-            carried = kind == 'rejected' and last_ok is not None and (since <= 3 or near)
+            on_line = last_ok is not None and abs(T_magma - T_ok) < 0.1 * T_ok
+            on_line = on_line and abs(T_magma - T_ok) <= max(0.4 * last_ok / slope_ok, 5.5)
+            carried = kind == 'rejected' and on_line and (since <= 3 or near)
             carried = bad or carried
             unbroken = kind == 'ok' or (unbroken and carried)
             out = _solve_of(kind, F, hf_row['T_magma'])
@@ -1439,6 +1503,7 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
             assert hf_row['atm_fluxes_carried'] == int(carried)
             if kind == 'ok':
                 last_ok, T_ok, Ts_ok = F, T_magma, hf_row['T_surf']
+                slope_ok = 4.0 * (F + 20.0) / T_magma  # that of `_run`
                 assert (hf_row['F_atm'], hf_row['atm_converged']) == (F, 1)
             else:
                 assert hf_row['F_atm'] == (last_ok if carried else F)
@@ -1497,15 +1562,18 @@ def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory, surface
 @pytest.mark.parametrize('key', ['T_magma', 'T_surf'])
 def test_a_temperature_that_is_not_finite_is_not_near_the_record(key, bad):
     """A T_magma or T_surf that is not finite, on either side of the comparison, ends the carry
-    after the third rejected solve. Equal finite values do not."""
+    after the third rejected solve, and at once for a T_magma with 'follow'. Equal finite values
+    do not."""
     hf_all = pd.DataFrame({'atm_fluxes_carried': [0.0] + [1.0] * 3})
     row = {'T_magma': 4000.0, 'T_surf': 3900.0}
-    record = atmos_wrapper._flux_regime({}, _config()) | row
+    flux = {'F_atm': 1.0e5, 'F_atm_slope': 100.0}
+    record = atmos_wrapper._flux_regime({}, _config()) | row | flux
     carries = atmos_wrapper.rejected_row_carries
     assert carries(record, row, hf_all, 4, _config())
     for then, now in ((row[key], bad), (bad, row[key]), (bad, bad)):
         args = (record | {key: then}, row | {key: now}, hf_all)
-        assert [carries(*args, n, _config()) for n in (3, 4)] == [True, False]
+        for law, third in (('held', True), ('follow', key == 'T_surf')):
+            assert [carries(*args, n, _config(law=law)) for n in (3, 4)] == [third, False]
 
 
 @pytest.mark.physics_invariant
@@ -1520,12 +1588,33 @@ def test_a_surface_that_moves_with_its_layer_is_near_the_record(surface_d, carri
     config = _config(surface_d=surface_d)
     row = {'boundary_layer_thickness': D_SKIN, 'boundary_layer_conductivity': K_SKIN}
     record = atmos_wrapper._flux_regime(row, config) | {'T_magma': 2500.0, 'T_surf': 1100.0}
+    record |= {'F_atm': 1.0e5, 'F_atm_slope': 100.0}
     row |= {'T_magma': 2499.99, 'T_surf': 1096.5}
     assert atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config) is carries
     row['T_surf'] = 1100.0
     assert atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config)
     row['T_magma'] = 2498.9
     assert not atmos_wrapper.rejected_row_carries(record, row, hf_all, 4, config)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('slope, carries', [(37.0, True), (162.0, True), (400.0, False)])
+def test_a_steep_flux_is_not_carried_far(slope, carries):
+    """35 K below the temperature of its flux of 14250 W/m2, a line of 162 W/m2/K keeps 0.60 of it
+    and one of 400 W/m2/K 0.02. The interior would refuse the last one, so the rejected solve
+    keeps its own flux. 5 K below, each line is taken. With the held flux there is no line."""
+    hf_all = pd.DataFrame({'atm_fluxes_carried': [0.0]})
+    record = atmos_wrapper._flux_regime({}, _config()) | {
+        'F_atm': 14250.0,
+        'F_atm_slope': slope,
+        'T_magma': 1401.0,
+        'T_surf': 700.0,
+    }
+    far, near = {'T_magma': 1366.0, 'T_surf': 700.0}, {'T_magma': 1396.0, 'T_surf': 700.0}
+    for law, takes in (('held', True), ('follow', carries)):
+        args = (hf_all, 1, _config(law=law))
+        assert atmos_wrapper.rejected_row_carries(record, far, *args) is takes
+        assert atmos_wrapper.rejected_row_carries(record, near, *args) is True
 
 
 # ---------------------------------------------------------------------------

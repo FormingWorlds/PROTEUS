@@ -62,6 +62,9 @@ def _handler(cfg: Any, *, phi_global: float = 0.4) -> Any:
         'F_atm': 1000.0,
         'F_tidal': 0.0,
         'F_radio': 0.0,
+        'F_cmb': 0.0,
+        'R_core': 3.5e6,
+        'R_int': 6.4e6,
         'interior_converged': 1.0,
         'P_surf': 10.0,
         'separation': 2.0,
@@ -183,6 +186,25 @@ def test_a_flux_that_follows_the_surface_is_balanced_by_its_step_mean(patch_stat
     h.hf_row['F_int'] = 70.0
     assert terminate._check_radeqm(h) is False
     assert [code for _, code in patch_statusfile] == [14]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_still_layer_above_a_cooling_mantle_shows_no_balance(patch_statusfile):
+    """A row of a coupled run at 22 % melt. More star light has warmed the top of the melt, which
+    then stops the convection below it: the surface loses the 0.125 W/m2 of the heat sources, and
+    F_atm is within 1 K of them. The core still gives 40 W/m2, and 5,800 yr later the mantle loses
+    87 W/m2. Without heat from the core, or with the held flux, the same row is in balance."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_int=0.1144, F_atm=0.9319, F_radio=0.12495, F_atm_slope=66.82)
+    h.hf_row.update(F_atm_T_magma=2047.65, F_cmb=40.39, R_core=3.96321e6, R_int=5.20214e6)
+    assert terminate._check_radeqm(h) is False and patch_statusfile == []
+    # 1.72 W/m2 at the core is 1.0 W/m2 at the surface; the limit is 1 + 0.1 * 0.1144 W/m2
+    for F_cmb, stops in ((1.72, True), (1.76, False), (-1.76, False), (0.0, True)):
+        h.hf_row['F_cmb'] = F_cmb
+        assert terminate._check_radeqm(h) is stops
+    h.hf_row.update(F_cmb=40.39, F_atm_T_magma=0.0)
+    assert terminate._check_radeqm(h) is True
 
 
 @pytest.mark.unit

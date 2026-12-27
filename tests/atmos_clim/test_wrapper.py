@@ -1092,7 +1092,7 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
             surface_d=0.01,  # m
             surface_k=2.0,  # W m-1 K-1
         ),
-        interior_energetics=SimpleNamespace(module='aragog'),
+        interior_energetics=SimpleNamespace(module='aragog', surface_flux_law='held'),
     )
     hf_row = {
         'T_magma': 1800.0,
