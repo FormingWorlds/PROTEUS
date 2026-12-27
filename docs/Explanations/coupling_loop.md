@@ -191,7 +191,7 @@ Here $\rho$ is the density of the top cell, $c_p$ its heat capacity, and $\Delta
 
 **Which heat capacity.** In a cell at most 60 % molten, $c_p$ is the smaller of the table value and the value of the solid. A look-ahead then reads from the table the temperature $T_\mathrm{trial}$ that the cell has after the allowed cooling. It starts from the temperature $T_\mathrm{top}$ and the entropy $S_\mathrm{top}$ of the cell and reads the table at $S_\mathrm{trial} = \max(S_\mathrm{top} - c_p\,\Delta T_\mathrm{allow}/T_\mathrm{top},\, S_{\min} + 300\ \mathrm{J\,kg^{-1}\,K^{-1}})$, where $S_{\min}$ is the lowest entropy of the table. If the cell would cool by more than $\Delta T_\mathrm{allow}$, the smaller chord value $T_\mathrm{top}(S_\mathrm{top} - S_\mathrm{trial})/(T_\mathrm{top} - T_\mathrm{trial})$ replaces $c_p$.
 
-**Interaction with other limits.**
+#### How the drain cap interacts with other limits
 
 - The cap never makes the step shorter than `params.dt.minimum * escape.step_dt_floor_frac`, so a step can be longer than $\tau_\mathrm{drain}$. The landing on an impact time can also make it longer.
 - On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step this clip limits the rise of `T_magma` and `T_surf` to `tmagma_atol` + `tmagma_rtol` $\times$ the last `T_magma`, and keeps the last `Phi_global` when it acts on `T_magma`. The first interior step after an impact has no clip, and with a live [sub-grid lid](lid_coupling.md) the run stops instead of a clip on `T_magma`.
@@ -207,22 +207,38 @@ The cap estimates how much the top cell cools when no heat arrives from below. I
 
 #### How large are the steps in a coupled run?
 
-We ran a planet of 1 Earth mass with a PALEOS mantle, the default `mixing_length = "constant"`, the dummy star and the dummy atmosphere for 25 kyr, at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0. Both allowances have the default 0.08. The table gives the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step.
+We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr.
+We used `mixing_length = "constant"` and `separation_viscosity = "mixture"`.
+The surface albedo was 0.2 at 0.5 au and 0 at 0.7 au.
+Both allowances were 0.08. Each temperature column gives the largest change in 1 step divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step.
+For the top cell we used only steps with a saved profile at both ends. The profile at 1 yr is absent.
 
 | Orbit | Cap | Rows | `T_surf` cools | `T_surf` warms | Top cell cools | Top cell warms |
 |---|---|---|---|---|---|---|
-| 0.5 au | on | 994 | 1.13 | 10.5 | 0.80 | 4.99 |
-| 0.5 au | off | 121 | 10.8 | 1.07 | 10.8 | 57.5 |
+| 0.5 au | on | 988 | 1.13 | 10.1 | 0.80 | 4.82 |
+| 0.5 au | off | 120 | 10.8 | 1.07 | 10.8 | 57.1 |
 | 0.7 au | on | 996 | 1.13 | 10.7 | 0.80 | 5.06 |
 | 0.7 au | off | 117 | 10.8 | 1.07 | 10.8 | 57.7 |
 
-Without the cap, `T_surf` falls from 2181 K to 305 K in 1 step of 25 yr. The top cell melts again within 200 yr, but the clip on warming then lets `T_surf` rise by only 26 to 42 K per step and holds `Phi_global` at 0.776 until 2700 yr. With the cap, `Phi_global` is 0.745 at 1000 yr and the clip never acts.
+At 0.5 au without the cap, `T_surf` falls from 2182 K to 305 K in 1 step of 25 yr.
+The top cell melts again by 302 yr.
+While the clip acts, `T_surf` rises by 26 to 42 K per step.
+The clip holds `Phi_global` at 0.776 until 2702 yr.
+With the cap, `Phi_global` is 0.745 at 1000 yr and the clip never acts.
 
-In the runs with the cap, the top cell cools by at most about 0.80 of the allowance. `T_surf` cools by up to 13 % more than the allowance in a few steps, because of the extrapolation.
+With the cap, the top cell cools by at most about 0.80 of the allowance.
+The extrapolation lets `T_surf` fall by up to 13 % more than the allowance.
 
-With AGNI in place of the dummy atmosphere at 0.5 au, the cap keeps every step within the allowance: `T_surf` cools by at most 0.65 and warms by at most 0.52 times the allowance. Without the cap it cools by 7.6 times the allowance in 1 step.
+With AGNI in place of the dummy atmosphere at 0.5 au, `T_surf` cools by at most 0.65 and warms by at most 0.52 times the allowance with the cap.
+Without the cap it cools by 7.6 times the allowance in 1 step.
 
-The large warming in the runs with the dummy atmosphere is the re-melting from below. At 0.5 au the top cell is frozen from 175 to 267 yr. The layer below it warms and is fully molten from 195 yr. At 276 yr this layer is at 2137 K, and the top cell is at 1521 K and 2 % molten. In the next step of 6.6 yr the top cell melts in full, and `T_surf` rises from 1035 K to 1908 K. Smaller steps do not remove this event. With both allowances at 0.04, `T_surf` jumps to 1893 K in a step of 2.4 yr that ends at 285 yr. With both at 0.02, it jumps to 1882 K in a step of 0.8 yr that ends at 286 yr. The melt fraction of the mantle at 500 yr is 0.755 in all 3 runs. In 5 more runs at 0.5 au with a round-off change of the start state, the largest warming is 10.53 to 10.54 times the allowance.
+#### Why does the top cell melt again?
+
+At 0.5 au with the dummy atmosphere and the cap, the top cell is frozen from 174 to 268 yr.
+The layer below it warms and is fully molten from 195 yr until the top cell melts again.
+At 277 yr this layer is at 2135 K. The top cell is at 1528 K and 3.5 % molten.
+In the next step of 6.2 yr the top cell melts in full.
+Heat from below raises `T_surf` from 1053 K to 1908 K.
 
 #### How exact is the drain time?
 

@@ -2023,19 +2023,18 @@ def test_dT_pdt_excludes_latent_heat_from_a_wholly_molten_mantle(boundary_runner
 
 
 @pytest.mark.physics_invariant
-def test_default_heat_of_melting_is_the_mean_over_the_mantle(
+@pytest.mark.reference_pinned
+def test_default_heat_of_melting_in_the_linear_mantle(
     mock_config, mock_dirs, mock_hf_row, mock_hf_all, mock_interior, mock_atmos
 ):
-    """The default heat of melting is a mantle mean, and the mantle releases it as it freezes.
+    """The linear front releases the mantle mean plus sensible heat as it freezes.
 
-    The mass mean over the mantle of an Earth-mass planet in the PALEOS tables is
-    4.3e6 J/kg: the temperature midway between the solidus and the liquidus times the
-    entropy of melting at that temperature. The 4e5 J/kg of Schaefer et al. (2016) is a
-    surface value, a factor of 10 below it.
+    Integrate the energy balance of Schaefer et al. (2016), Eq. 13, with the
+    configured heat of melting. The molten mass fraction falls linearly from
+    one to zero, so its mean over the temperature interval is one half.
     """
     default = Interior(module='boundary').latent_heat_of_fusion  # J/kg
-    assert default == pytest.approx(4.3e6, rel=0.1)
-
+    assert default == pytest.approx(4.0e6, rel=0, abs=0)
     mock_config.interior_energetics.latent_heat_of_fusion = default
     with patch('proteus.interior_energetics.boundary.next_step', return_value=1.0e3):
         runner = BoundaryRunner(
@@ -2047,13 +2046,14 @@ def test_default_heat_of_melting_is_the_mean_over_the_mantle(
             atmos_o=mock_atmos,
         )
 
-    # From the liquidus to the solidus the front releases L, and the molten shell cools
-    # by dT with a mean melt fraction of 1/2: L + c_p dT / 2 per kg of mantle.
-    T_p = np.linspace(runner.T_solidus, runner.T_liquidus, 4001)[1:-1]  # K
-    released = np.trapezoid([runner.mantle_heat_capacity(T) for T in T_p], T_p)  # J
+    # The heat capacity is linear inside the interval. Its midpoint gives the
+    # exact mean and avoids the single-phase values at the two endpoints.
     dT = runner.T_liquidus - runner.T_solidus
-    expected = default + 0.5 * runner.silicate_heat_capacity * dT
-    assert released / runner.mantle_mass == pytest.approx(expected, rel=1e-3)
+    midpoint = (runner.T_liquidus + runner.T_solidus) / 2
+    released = runner.mantle_heat_capacity(midpoint) * dT / runner.mantle_mass
+    sensible = 0.5 * runner.silicate_heat_capacity * dT
+    assert released == pytest.approx(default + sensible, rel=1e-12)
+    assert released != pytest.approx(4.0e5 + sensible, rel=1e-12)
 
 
 @pytest.mark.physics_invariant

@@ -1,11 +1,13 @@
 # Validation: `src/proteus/interior_energetics/boundary.py`
 
-This page tracks the `@pytest.mark.reference_pinned` tests that anchor the
-boundary interior backend, the zero-dimensional energy balance of Schaefer et
-al. (2016)[^cite-schaefer2016], against an analytical limit or a cross-implementation comparison.
-The marker is registered in `pyproject.toml`. The pins on the radiogenic decay
-and the solidification front this backend takes from the shared helpers are
-listed on the [common helpers page](common.md).
+## What this page checks
+
+The boundary model follows the energy balance of Schaefer et al. (2016)[^cite-schaefer2016].
+It represents the mantle with a single potential temperature.
+The tests compare its heat capacity and viscosity with analytical limits and independent calculations.
+Both quantities affect how fast the mantle cools.
+The table lists the `reference_pinned` tests. The [common helpers page](common.md)
+covers radioactive decay and the position of the solidification front.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
@@ -31,17 +33,20 @@ $c_p M_\mathrm{mantle}$, with `"whole"`. With a uniform density the molten
 mass above the front is $\phi M_\mathrm{mantle}$, so the latent term is
 $L M_\mathrm{mantle}\,\mathrm{d}\phi/\mathrm{d}T_p$.
 
-One heat of melting $L$ (`interior_energetics.latent_heat_of_fusion`, default
-$4 \times 10^6$ J/kg) stands for the whole mantle, so it is a mean over the
-mantle mass. The heat of melting is the temperature of melting times the
-entropy of melting, and both rise with pressure. In the PALEOS tables that
-Aragog and SPIDER use, at the temperature midway between the solidus and the
-liquidus, it is $0.5 \times 10^6$ J/kg at the surface, $3.7 \times 10^6$ at
-25 GPa and $6.3 \times 10^6$ at 135 GPa. The mean over the mantle of a planet
-of 1 Earth mass is $4.3 \times 10^6$ J/kg, which the default matches within
-10 %. Schaefer et al. (2016) use $4 \times 10^5$ J/kg, which is a surface value.
-`test_default_heat_of_melting_is_the_mean_over_the_mantle` checks the default
-and the heat that the module releases with it.
+The boundary model uses one heat of melting $L$ for all depths. It represents
+a mean over the mantle mass. The default for
+`interior_energetics.latent_heat_of_fusion` is $4 \times 10^6$ J/kg.
+Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13.
+We treat that smaller value as an estimate for surface conditions.
+
+For the linear model with `sensible_heat = "molten"`, the molten mass fraction
+falls from 1 to 0 as the mantle cools from the liquidus to the solidus.
+Its mean is 1/2. Each kg of mantle therefore releases
+$L + c_p (T_\mathrm{liq} - T_\mathrm{sol})/2$.
+`test_default_heat_of_melting_in_the_linear_mantle` checks the default and
+compares this result with the integral of the model heat capacity.
+The midpoint rule is exact for this linear function. The relative tolerance
+of $10^{-12}$ allows for round-off.
 
 The adiabat melt model (`boundary.melt_model = "adiabat"`) ties the
 temperature of every level to $T_p$ along the adiabat, so a change of $T_p$

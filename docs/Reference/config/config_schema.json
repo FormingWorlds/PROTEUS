@@ -6918,7 +6918,7 @@
         3
       ],
       "bounds": null,
-      "description": "Viscosity parameterisation model. Choices: 1 (constant), 2 (aggregate smooth transition), 3 (Arrhenius temperature-dependent).",
+      "description": "Model 1 keeps the viscosity constant. Model 2 (default) varies the logarithm of viscosity smoothly with melt fraction. At 40% melt the default viscosity is 1e12 Pa s, the geometric mean of 1e22 and 1e2 Pa s. Model 3 uses an Arrhenius law for the solid mantle.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8054,7 +8054,7 @@
           "value": 0
         }
       ],
-      "description": "Heat of melting of the mantle [J/kg] in the boundary module, the only module that uses it. One number stands for the whole mantle, so it is a mean over the mantle mass. In the PALEOS tables the heat of melting (the temperature midway between the solidus and the liquidus, times the entropy of melting at that temperature) is 0.5e6 J/kg at the surface, 3.7e6 at 25 GPa and 6.3e6 at 135 GPa, and its mean over the mantle of an Earth-mass planet is 4.3e6. The 4e5 J/kg of Schaefer et al. (2016)[^cite-schaefer2016] is a surface value. A smaller planet has a smaller mean: about 1.8e6 with 20 GPa at the base of the mantle. Aragog and SPIDER take the heat of melting from their entropy tables; PROTEUS passes this value to Aragog's _PhaseMixedParameters, which stores it but does not use it.",
+      "description": "Heat of melting per unit mass [J/kg], averaged over the mantle in the boundary model. The default is 4e6 J/kg. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in Eq. 13, a value representative of surface conditions. Aragog and SPIDER use their entropy tables for the heat of melting.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 6,

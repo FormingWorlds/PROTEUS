@@ -8,7 +8,7 @@ purposes:
 
 1. **Testing and validation.** Running all modules in dummy mode exercises
    the full coupling architecture (helpfile data bus, timestep control,
-   convergence checks, output pipeline) without requiring external solvers,
+   convergence checks, output pipeline) without external solvers,
    compiled code, or reference data. This makes it possible to write fast
    unit tests, verify that a new module slot is wired correctly, and
    diagnose coupling bugs in isolation from solver bugs.
@@ -150,7 +150,9 @@ $\theta$ = 48.19° and $\alpha_s$ = 0.1. Then $F_\mathrm{OLR}$ = 56704,
 $F_\downarrow$ = 1089, the surface reflects 109, and
 $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 
-`atmos_clim.surf_state` sets how the code finds $T_\mathrm{surf}$:
+#### How the surface temperature is set
+
+The `atmos_clim.surf_state` setting determines the surface temperature $T_\mathrm{surf}$.
 
 - `"skin"` (default): a thin conductive layer lies on the melt. The code finds the
   $T_\mathrm{surf}$ at which the heat conducted through this layer,
