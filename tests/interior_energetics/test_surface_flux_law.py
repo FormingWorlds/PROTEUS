@@ -18,6 +18,7 @@ from proteus.interior_energetics.surface_flux_law import (
     check_step_heat,
     start_flux_law,
 )
+from proteus.interior_energetics.wrapper import allowed_rise
 from proteus.utils.constants import const_sigma
 
 pytest.importorskip('hypothesis')
@@ -27,9 +28,11 @@ from hypothesis import strategies as st  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
-def config(law='follow'):
+def config(law='follow', atol=20.0, rtol=0.02):
     return SimpleNamespace(
-        interior_energetics=SimpleNamespace(surface_flux_law=law),
+        interior_energetics=SimpleNamespace(
+            surface_flux_law=law, tmagma_atol=atol, tmagma_rtol=rtol
+        ),
         atmos_clim=SimpleNamespace(surface_k=2.0, surface_d=0.01),
     )
 
@@ -238,24 +241,55 @@ def test_a_steep_line_ends_the_step_before_it_reaches_zero(sign):
 
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
+@given(
+    flux=st.floats(-1e7, 1e7),
+    slope=st.floats(0.0, 1e6),
+    T_magma=st.floats(300.0, 6000.0),
+    atol=st.floats(0.0, 200.0),
+    rtol=st.floats(0.0, 0.2),
+)
+@example(flux=-9.5e4, slope=86.2, T_magma=1930.0, atol=20.0, rtol=0.02)
+@example(flux=9.5e4, slope=86.2, T_magma=1930.0, atol=20.0, rtol=0.02)
+@example(flux=-9.5e4, slope=86.2, T_magma=1930.0, atol=0.0, rtol=0.0)
+def test_a_step_that_warms_ends_within_the_rise_that_a_row_keeps(
+    flux, slope, T_magma, atol, rtol
+):
+    """A row keeps a rise of T_magma up to `allowed_rise` and cuts the rest, which the solver does
+    not see. A step that starts with a gain of heat ends before that, also when the solver passes
+    its limit by the 5 % that it may, but not below 5 K. A step that cools does not change."""
+    start = row(F_atm=flux, F_atm_slope=slope, F_atm_T_magma=T_magma, T_magma=T_magma)
+    solver, free, law = solver_stand_in(), solver_stand_in(), config(atol=atol, rtol=rtol)
+    assert start_flux_law(solver, start, law) and start_flux_law(free, start, config(atol=1e9))
+    limit, limit_free = given_to(solver)[2], given_to(free)[2]
+    if flux < 0.0:
+        assert 1.05 * limit <= max(allowed_rise(law, T_magma), 5.25) * (1.0 + 1e-12)
+        assert limit == limit_free or limit >= 5.0
+    else:
+        assert limit == limit_free
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None)
 @given(flux=st.floats(-1e7, 1e7), slope=st.floats(0.0, 1e6), behind=st.floats(-150.0, 150.0))
 @example(flux=33541.0, slope=245.0, behind=145.0)
 @example(flux=33541.0, slope=245.0, behind=50.0)
 @example(flux=1000.0, slope=162.0, behind=5.25)
 @example(flux=1000.0, slope=0.0, behind=5.25)
 def test_a_line_is_used_only_near_its_temperature(flux, slope, behind):
-    """The limit of the step is 5 K to 100 K, whatever the flux and the slope. A flux that the
-    solver takes keeps 0.6 of its size at the start of the step, except within 5.5 K. In the first
-    example the line is at -1980 W/m2 less than 10 % below 1500 K, where the melt still loses heat.
-    The others are the end of a step of 5 K, which the solver may pass by 5 %."""
+    """The limit of the step is 5 K to 100 K, or to 73 K to 79 K where the planet warms, whatever
+    the flux and the slope. A flux that the solver takes keeps 0.6 of its size at the start of the
+    step, except within 5.5 K. In the first example the line is at -1980 W/m2 less than 10 % below
+    1500 K, where the melt still loses heat. The others are the end of a step of 5 K, which the
+    solver may pass by 5 %."""
     solver = solver_stand_in()
     start = row(F_atm=flux, F_atm_slope=slope, F_atm_T_magma=3000.0, T_magma=3000.0 - behind)
     near = abs(start['T_magma'] - 3000.0) <= 5.5
     if near or slope * abs(start['T_magma'] - 3000.0) <= 0.4 * abs(flux):
         assert start_flux_law(solver, start, config()) is True
-        limit, left = given_to(solver)[2], abs(flux - slope * behind)
-        share = 0.3 * left / slope if slope > 0.0 else np.inf
-        assert limit == pytest.approx(min(100.0, max(5.0, share)), rel=1e-12)
+        limit, left = given_to(solver)[2], flux - slope * behind
+        share = 0.3 * abs(left) / slope if slope > 0.0 else np.inf
+        rise = (20.0 + 0.02 * start['T_magma']) / 1.05 if left < 0.0 else np.inf
+        assert limit == pytest.approx(min(100.0, rise, max(5.0, share)), rel=1e-12)
     else:
         with pytest.raises(FluxReferenceError, match='does not give the loss at the'):
             start_flux_law(solver, start, config())
