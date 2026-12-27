@@ -365,6 +365,8 @@ the cause. With any other law the run does not stop. When a run with limited row
 `Completed` status, the text in the `status` file gives their number, for example
 `Completed (target time); rise of T_magma limited in 4 of 812 rows`.
 
+With `surface_flux_law = "follow"`, a step that starts with a gain of heat [ends before this limit](surface_heat_loss.md#which-parts-of-the-time-step-change), so it does not count here, however fast the planet warms. What counts is a step that starts with a loss of heat and still warms too far.
+
 ## Steps with a failed solve
 
 Can you still use a run in which a solver found no solution in some steps?
