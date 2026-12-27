@@ -70,6 +70,7 @@ def split(x: float, p: float, temp: float) -> tuple[float, np.ndarray]:
     """
     from calliope.sulfur import HALF_ATOMS, ln_constants
 
+    x, p, temp = float(x), float(p), float(temp)  # 1e-300 is 0 in 32 bits
     if not (0.0 <= x <= 1.0 + 1e-9 and 0.0 <= p < math.inf and 0.0 < temp < math.inf):
         raise ValueError(f'No sulfur vapour at x = {x}, p = {p} bar, T = {temp} K')
     if x < 1e-300 or p == 0.0:  # 1 / x must be a finite float
@@ -92,7 +93,7 @@ def split(x: float, p: float, temp: float) -> tuple[float, np.ndarray]:
 def true_gas(vmr: dict, p, temp) -> dict:
     """Mixing ratios of the molecules of a column, with S2 to S8 apart.
 
-    Below ``T_MIN`` the sulfur has the equilibrium of ``T_MIN``, as in AGNI. The three
+    Between 0 K and ``T_MIN`` the sulfur has the equilibrium of ``T_MIN``, as in AGNI. The three
     parameters are broadcast, so that one value can serve all levels.
 
     Parameters
@@ -112,7 +113,8 @@ def true_gas(vmr: dict, p, temp) -> dict:
     if 'S2' not in vmr:
         return vmr
     total = sum(vmr.values())
-    x_s2, p, temp = np.broadcast_arrays(vmr['S2'] / total, p, np.maximum(temp, T_MIN))
+    temp = np.where(np.greater(temp, 0.0), np.maximum(temp, T_MIN), temp)  # split refuses <= 0
+    x_s2, p, temp = np.broadcast_arrays(np.atleast_1d(vmr['S2'] / total), p, temp)
     levels = [split(*level) for level in zip(x_s2, p, temp)]
     n = np.array([level[0] for level in levels])
     p_sulfur = np.array([level[1] for level in levels]).T
@@ -178,9 +180,10 @@ def set_surface_gas(hf_row: dict, temp: float | None) -> None:
         hf_row['S3_S8_bar'] = 0.0
         return
     x_s2 = float(hf_row['S2_vmr'])
-    n, p_sulfur = (
-        (1.0, np.append(x_s2 * p, np.zeros(6))) if temp is None else split(x_s2, p, temp)
-    )
+    if temp is None:  # all sulfur is S2
+        n, p_sulfur = 1.0, [x_s2 * p]
+    else:
+        n, p_sulfur = split(x_s2, p, temp)
     for gas in gas_list:
         hf_row[f'{gas}_bar'] = float(hf_row[f'{gas}_vmr']) * p / n
     hf_row['S2_bar'], hf_row['S3_S8_bar'] = float(p_sulfur[0]), float(np.sum(p_sulfur[1:]))

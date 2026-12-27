@@ -137,9 +137,9 @@ def _build_prt_composition(
     include_rayleigh: bool,
     include_cia: bool,
     input_data_path: str,
-    sulfur: str | None = None,
+    s2_counts: str | None = None,
 ) -> tuple:
-    gases, vmrs = _get_mix(hf_row, atm, source, clip_vmr, sulfur)
+    gases, vmrs = _get_mix(hf_row, atm, source, clip_vmr, s2_counts)
     line_species = _get_supported_line_species(gases, input_data_path)
     rayleigh_species = _get_supported_rayleigh_species(gases, include_rayleigh)
     gas_continuum_contributors = _get_supported_cia_species(gases, include_cia)
@@ -303,7 +303,7 @@ def _get_atm_offchem(outdir: str, hf_row: dict, chem_module: str) -> dict:
     return df
 
 
-def _sulfur_columns(config: Config, source: str) -> str | None:
+def _s2_counts(config: Config, source: str) -> str | None:
     """What the column ``S2`` of ``source`` counts, or None without ``outgas.sulfur_vapour``.
 
     VULCAN has a column for each of its ``'molecules'``. The other sources count the ``'atoms'``
@@ -316,7 +316,7 @@ def _sulfur_columns(config: Config, source: str) -> str | None:
 
 
 def _get_mix(
-    hf_row: dict, atm: dict, source: str, clip_vmr: float, sulfur: str | None = None
+    hf_row: dict, atm: dict, source: str, clip_vmr: float, s2_counts: str | None = None
 ) -> tuple:
     """
     Get the gas abundance profiles and names of included gases.
@@ -331,8 +331,8 @@ def _get_mix(
         Method for setting the mixing ratios: "outgas", "profile", or "offchem".
     clip_vmr : float
         Minimum VMR for a species to be included in the radiative transfer.
-    sulfur : str or None
-        Result of :func:`_sulfur_columns`. Unless None, the mix includes the molecules S2 to S8,
+    s2_counts : str or None
+        Result of :func:`_s2_counts`. Unless None, the mix includes the molecules S2 to S8,
         which have no opacity here and count in the mean molar mass. ``'atoms'`` splits S2 into
         them at each level.
     """
@@ -340,7 +340,8 @@ def _get_mix(
     mix = {}
 
     # For all potentially supported gases; the split of S2 needs the whole gas
-    for gas in dict.fromkeys([*prt_gases, *((*gas_list, *SULFUR_GASES) if sulfur else ())]):
+    gases = [*prt_gases, *gas_list, *SULFUR_GASES] if s2_counts else prt_gases
+    for gas in dict.fromkeys(gases):
         key = gas + '_vmr'
         vmr = np.zeros(nlev_l)  # default to zero abundance
 
@@ -363,11 +364,11 @@ def _get_mix(
 
         mix[gas] = vmr
 
-    if sulfur == 'atoms':
+    if s2_counts == 'atoms':
         mix = true_gas(mix, np.array(atm['pl']) / 1e5, np.array(atm['tmpl']))
 
     # neglect trace gases
-    wanted = {*prt_gases, *SULFUR_GASES} if sulfur else set(prt_gases)
+    wanted = {*prt_gases, *SULFUR_GASES}
     gas_incl = [g for g, vmr in mix.items() if g in wanted and np.amax(vmr) >= clip_vmr]
     return gas_incl, [mix[g] for g in gas_incl]
 
@@ -519,7 +520,7 @@ def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         include_rayleigh,
         include_cia,
         input_data_path,
-        _sulfur_columns(config, source),
+        _s2_counts(config, source),
     )
     line_species = _prioritize_broadest_coverage_species(line_species, input_data_path)
     log.debug('Using line species: %s', ', '.join(line_species) if line_species else 'None')
@@ -683,7 +684,7 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         include_rayleigh,
         include_cia,
         input_data_path,
-        _sulfur_columns(config, source),
+        _s2_counts(config, source),
     )
     line_species = _prioritize_broadest_coverage_species(line_species, input_data_path)
 

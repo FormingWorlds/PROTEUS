@@ -275,8 +275,8 @@ def check_module_dependencies(instance, attribute, value):
         'sulfur_vapour': (
             instance.outgas.sulfur_vapour,
             'calliope.sulfur',
-            'outgas.sulfur_vapour = true needs a CALLIOPE with S3 to S8, which has the module '
-            'calliope.sulfur. Release 26.12.23 does not have it; update fwl-calliope',
+            'outgas.sulfur_vapour = true needs a CALLIOPE with S3 to S8 (module calliope.sulfur): '
+            'a release after 26.12.23, or its repository installed with pip install -e',
         ),
         'atmodeller': (
             instance.outgas.module == 'atmodeller',
