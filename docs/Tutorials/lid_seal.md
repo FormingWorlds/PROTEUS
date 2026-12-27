@@ -81,8 +81,8 @@ print(f"held: H2O {close['H2O_kg_sealed']:.3e} kg, CO2 {close['CO2_kg_sealed']:.
 The PALEOS v2 runs give the following output.
 
 ```text
-closed at 26428 yr, crust 65.6 km, top-cell melt fraction 0.0e+00, mantle melt fraction 0.212
-held: H2O 6.925e+18 kg, CO2 3.892e+17 kg
+closed at 26446 yr, crust 65.6 km, top-cell melt fraction 0.0e+00, mantle melt fraction 0.212
+held: H2O 6.925e+18 kg, CO2 3.364e+17 kg
 ```
 
 The seal closes when the top mesh cell freezes.
@@ -109,13 +109,13 @@ print(f"held / floor of water on the rows where it leaks: at least {(held['H2O_k
 The PALEOS v2 runs give the following output.
 
 ```text
-floor / held water on the first held step: 0.999397
-CO2 first leaks at 26505 yr, Phi = 0.21173
-H2O first leaks at 26505 yr, Phi = 0.21173
-held / floor of water on the rows where it leaks: at least 1.000488
+floor / held water on the first held step: 0.999380
+CO2 first leaks at 26523 yr, Phi = 0.21170
+H2O first leaks at 26523 yr, Phi = 0.21170
+held / floor of water on the rows where it leaks: at least 1.000505
 ```
 
-On the first held step $\Phi$ falls from 0.21233 to 0.21173, and water and CO$_2$ leak from that step on.
+On the first held step $\Phi$ falls from 0.21229 to 0.21170, and water and CO$_2$ leak from that step on.
 From then on the held water follows its floor down and stays above it.
 
 ## Step 6: compare the 2 atmospheres
@@ -132,14 +132,16 @@ print(f"mantle melt fraction without the seal: {end_off['Phi_global']:.3f}")
 The PALEOS v2 runs give the following output.
 
 ```text
-H2O in the atmosphere at 140 kyr: seal 1.911e+16 kg, no seal 1.864e+16 kg
-surface pressure: seal 1.291 bar, no seal 1.368 bar
-held H2O: 6.906e+18 kg, floor 6.859e+18 kg
-H2O in the melt without the seal: 6.902e+18 kg
+H2O in the atmosphere at 140 kyr: seal 1.972e+16 kg, no seal 1.994e+16 kg
+surface pressure: seal 1.249 bar, no seal 1.275 bar
+held H2O: 6.905e+18 kg, floor 6.857e+18 kg
+H2O in the melt without the seal: 6.889e+18 kg
 mantle melt fraction without the seal: 0.041
 ```
 
-At 140 kyr the atmosphere with the seal holds 2.55 % more water than the atmosphere without it. To get this number, compute `100 * (end_on['H2O_kg_atm'] / end_off['H2O_kg_atm'] - 1)`.
+At 140 kyr the atmosphere with the seal holds 1.1 % less water than the atmosphere without it. To get this number, compute `100 * (end_on['H2O_kg_atm'] / end_off['H2O_kg_atm'] - 1)`.
+The difference in hydrogen is larger. Both runs hold the same total hydrogen, but the atmosphere with the seal has 44 % less of it (`H_kg_atm`), because the seal keeps that hydrogen below the crust as water.
+Most of the missing hydrogen is H$_2$: 1.6e13 kg with the seal and 1.75e15 kg without it (`H2_kg_atm`).
 The 2 runs also differ in their other gases; see [Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak).
 
 ### Plot the tutorial runs
