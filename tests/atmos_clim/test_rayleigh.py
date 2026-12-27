@@ -304,8 +304,9 @@ def test_an_invalid_coefficient_stops_the_run_and_changes_nothing(prep_spec, tmp
 @given(t_star=st.floats(max_value=0.0) | st.sampled_from([np.nan, np.inf]))
 def test_no_planck_weights_without_a_positive_temperature(t_star):
     """A temperature of 0, below 0, NaN or infinity has no Planck function."""
-    with np.errstate(all='ignore'), pytest.raises(ValueError, match='temperature above 0 K'):
+    with pytest.raises(ValueError, match='temperature above 0 K') as error:
         rayleigh.planck_weights(EDGES, t_star)
+    assert str(error.value).endswith(f'not {t_star}')
 
 
 @pytest.mark.parametrize('t_star', [0.0, np.nan])

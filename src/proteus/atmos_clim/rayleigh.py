@@ -137,6 +137,8 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
     RuntimeError
         The gases of the spectral file and of the spectral data differ, a new coefficient
         is negative or not finite, or the memory of SOCRATES did not change.
+    ValueError
+        A band needs the weights and the temperature is not above 0 or not finite.
     """
     dark = np.flatnonzero(np.asarray(spectrum.Solar.solar_flux_band) == 0)
     if not dark.size:
