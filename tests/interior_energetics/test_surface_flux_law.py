@@ -281,6 +281,27 @@ def test_a_line_from_above_1400_K_is_not_used_far_below(T_ref, T_magma, limit):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('T_balance', [1800.0, 2400.0])
+def test_magma_that_warms_through_1400_K_misses_less_than_a_quarter_of_the_heat(T_balance):
+    """From 1399 K the slope knows the held viscosity, and above 1400 K the melt gets thinner, so
+    the real surface takes up more heat than the line. In the time of a step the line then warms
+    46 K and the real surface 58 K: 21 % to 22 % of the heat of the step is missing. Without the
+    limit of the row the step goes on for 100 K and misses 41 % to 46 %."""
+    warmer = np.linspace(1399.0, 1620.0, 222)
+    gain = [-solved_layer(T, 1.0, T_balance, 'mgsio3')['F_atm'] for T in warmer]
+    time = cumulative_trapezoid(1.0 / np.array(gain), warmer, initial=0.0)
+    for atol, least, most in ((20.0, 0.20, 0.23), (1e9, 0.40, 0.47)):
+        law = config(melt='mgsio3', atol=atol)
+        law.atmos_clim.surface_d = 'convection'
+        solver, start = solver_stand_in(), solved_layer(1399.0, 1.0, T_balance, 'mgsio3')
+        assert start_flux_law(solver, start, law) is True
+        slope, _, limit, _ = given_to(solver)
+        time_line = -np.log(1.0 + slope * limit / start['F_atm']) / slope
+        real = np.interp(time_line, time, warmer) - 1399.0
+        assert least < 1.0 - limit / real < most
+
+
+@pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
 @given(
     flux=st.floats(-1e7, 1e7),
