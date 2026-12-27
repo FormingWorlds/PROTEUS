@@ -44,7 +44,7 @@ When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` wi
 The radiogenic power test starts from `input/dummy.toml` and uses Aragog with PALEOS v2, a set of equation-of-state tables of the mantle rock.
 It takes the structure from Zalmoxis and runs PROTEUS 5 times for 150 years, each time from another age of the star.
 Each run starts from a molten mantle with 4000 K at the surface and about 7060 K at its base, with tidal heating off.
-The table lists the 5 `reference_pinned` tests on this page.
+The table lists the 6 `reference_pinned` tests on this page.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
@@ -52,6 +52,7 @@ The table lists the 5 `reference_pinned` tests on this page.
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only` | The same requirement, shown not met by `nearest` | `nearest` on 3 meshes: dips for more than 10 kyr on 2 meshes, none on the finest. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on, against `nearest`. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
+| `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps` | The same run with steps of 12 yr and no melt levels | 0.7 Earth masses with 32 melt levels: the time of each later level within 1 %, the first level in the step of 12 yr in which the cell starts to freeze, and the mean heat flux out of the core between 2 levels within 2 %. | 2026-12-28 |
 | `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth` | McDonough et al. (2020)[^cite-mcdonough2020] Table 3; Ruedas (2017)[^cite-ruedas2017] Table 2 | Radiogenic power at 5 ages from 0.1 to 4.5 billion years: within 2 % of the published budget and within 0.3 % of the hand calculation. | 2026-12-24 |
 
 ## The constant length keeps the heat flux out of the core on every mesh
@@ -259,6 +260,7 @@ A level at the wrong time would give a wrong history of the freezing, and a rest
 **What it tests.** A planet of 0.7 Earth masses with the Aragog interior starts fully molten and loses a fixed heat flux of $3 \times 10^5\ \mathrm{W\,m^{-2}}$ to space.
 The run has steps of 600 yr and the default of 32 melt levels.
 The lowest cell must reach each level at the same time as in a run with steps of 12 yr, to 1 %.
+The first level, where the cell starts to freeze, must lie in the step of 12 yr in which the cell of that run starts to freeze.
 The mean heat flux out of the core between 2 levels must agree to 2 %.
 Every level down to the lowest melt fraction of the run must have a row.
 A second test compares the ordinary rows with those of a run with the same steps and no levels.
@@ -287,7 +289,7 @@ In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-m
 
 ??? info "Test details"
     - Reference: the same run with 0 levels and steps of 12 yr, a comparison of the code with itself.
-    - Tolerance: 1 % in the time of each level (observed: $2.4 \times 10^{-5}$) and 2 % in the mean heat flux between 2 levels (observed: 0.6 % between the first 2 levels, where the flux falls within 3 steps of the reference, and 0.04 % after them). Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
+    - Tolerance: 0.1 % of the time beyond each end of the step of 12 yr for the first level, 1 % in the time of each later level (observed: $2.4 \times 10^{-5}$) and 2 % in the mean heat flux between 2 levels (observed: 0.6 % between the first 2 levels, where the flux falls within 3 steps of the reference, and 0.04 % after them). Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
     - Test id: `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps`, and `tests/integration/test_slow_core_transition.py::test_the_levels_add_rows_and_move_no_ordinary_step` for the ordinary rows
     - Command: `pytest tests/integration/test_slow_core_transition.py -m slow --validation-plots`
 

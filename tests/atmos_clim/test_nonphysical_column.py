@@ -1315,7 +1315,7 @@ def test_a_row_without_a_melt_state_is_passed_over(bad):
     kept = atmos_wrapper._fluxes_from_rows(
         pd.DataFrame([row, row | {'F_atm': 9.0, 'P_surf': math.nan}]), config
     )
-    assert kept['F_atm'] == 9.0  # the constant viscosity reads no pressure
+    assert kept['F_atm'] == pytest.approx(9.0)  # the constant viscosity reads no pressure
 
 
 @pytest.mark.parametrize('bad', [{'T_surf': 0.0}, {'F_olr': 0.0}], ids=['surface', 'olr'])

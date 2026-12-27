@@ -232,9 +232,10 @@ def test_booked_masses_are_those_of_a_row_without_a_melt_fraction_or_a_mantle(ro
 @pytest.mark.parametrize('field', ['H2O_kg_liquid', 'H2O_kg_solid'])
 def test_a_water_mass_that_is_not_a_number_is_refused(field):
     """Without this check the structure would be solved as a dry one."""
-    row = _row(0.5) | {field: np.nan}
+    row = _row(0.5)
+    assert build_volatile_profile(row, 'PALEOS:MgSiO3').w_liquid[WATER] == pytest.approx(0.02)
     with pytest.raises(RuntimeError, match='do not fit'):
-        build_volatile_profile(row, 'PALEOS:MgSiO3')
+        build_volatile_profile(row | {field: np.nan}, 'PALEOS:MgSiO3')
 
 
 def _write_structure(outdir):

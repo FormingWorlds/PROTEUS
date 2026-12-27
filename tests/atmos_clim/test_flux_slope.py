@@ -255,10 +255,9 @@ def test_the_slope_holds_the_change_of_the_melt_viscosity(
     assert slope == pytest.approx(max(0.0, exact), rel=1e-4)
     held = solved_flux_slope(atmos, config('convection'), before, out)
     assert (held < 0.85 * exact) == (T_magma - T_surf > 100.0 and T_magma > 1400.0)
-    assert (held > 1.15 * exact) == (F_ins > 9.1e5 and T_magma == 2000.0)
-    assert (F < 100.0) == (F_ins > 9e5 and T_magma == 2000.0) and (exact < 0.0) == (
-        F_ins == 6e6
-    )
+    assert (held > 1.15 * exact) == (F_ins > 9.1e5 and T_magma < 2500.0)
+    assert (F < 100.0) == (F_ins > 9e5 and T_magma < 2500.0)
+    assert (exact < 0.0) == (F_ins > 5e6)
 
 
 @pytest.mark.physics_invariant

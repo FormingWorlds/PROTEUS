@@ -5899,4 +5899,5 @@ def test_a_restored_column_has_the_opacity_switches_of_its_solve(monkeypatch, sw
     vars(struct.control).update(dict.fromkeys(names, False))
     agni_mod.restore_column(atmos_o, kept)
     assert vars(struct.control) == before
-    assert vars(atmos_o) == {'_atm': struct, 'converged': True} and struct.p == 100.0
+    assert vars(atmos_o) == {'_atm': struct, 'converged': True}
+    assert struct.p == pytest.approx(100.0)

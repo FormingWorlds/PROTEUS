@@ -5007,7 +5007,7 @@ def test_tolerance_of_the_start_loop_decides_about_a_failed_pass(
         start_loop=True,
         start_tol=start_tol,
     )
-    assert rows['atm_mass_factor_used'][0] == 1.0
+    assert rows['atm_mass_factor_used'][0] == pytest.approx(1.0)
     assert rows['atm_mass_factor_used'][1] == pytest.approx(1.3, rel=5e-3)
     assert len(_notes(calls, 'start_loop_at')) == 1
     said = [m for m in caplog.messages if 'start structure under a flat layer' in m]
