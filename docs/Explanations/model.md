@@ -89,13 +89,15 @@ This section writes the melt mass fraction as $\phi$ and the melt volume fractio
 
 Creep experiments give $\eta \propto \exp(-\alpha\phi_v)$, with $\alpha$ a constant. Scott & Kohlstedt (2006)[^cite-scott2006] find $\alpha = 21 \pm 1$ for diffusion creep and $32 \pm 1$ for grain-boundary sliding, for $\phi_v$ from 0 to 0.25. The mass fraction is $\phi = \phi_v/[\phi_v + r(1 - \phi_v)]$, with $r$ the ratio of solid to melt density, so the slope of the blend in $\phi_v$ depends on $r$. The blend is not an exponential in $\phi_v$, so its $\alpha$ is the negative slope of a straight line fitted to $\ln\eta$ against $\phi_v$ from 0.02 to 0.25. This $\alpha$ is proportional to $\log_{10}(\eta_s/\eta_l)$. With the default viscosities and the solid rheology off, $\alpha$ falls from 30.9 at $r$ = 1.0 to 19.8 at $r$ = 1.3 at the default width; a width of 0.15 gives 20.6 to 11.5.
 
+#### How does melt change the core heat flux?
+
 The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer above the core-mantle boundary sets its thickness: the layer is as thick as a layer whose Rayleigh number equals $\mathrm{Ra}_\mathrm{crit}$. So the core heat flux at a given temperature contrast scales as $\mathrm{Ra}_\mathrm{crit}^{-1/3}$. With `interior_energetics.aragog.core_bc = "core_module"` and `ra_crit_cmb = "phase"` (the default), Aragog blends a liquid and a solid $\mathrm{Ra}_\mathrm{crit}$ with the melt weight $w$ of the bottom cell.
 
 **Where this is checked.** [Critical Rayleigh number by phase](https://proteus-framework.org/aragog/Validation/core.html#15-critical-rayleigh-number-by-phase) on the core Validation page of Aragog.
 
 #### Which viscosity do the tidal modules use?
 
-Obliqua and LovePy use the viscosity of the mantle layer itself. Aragog returns the blend for each layer. SPIDER writes the viscosity only at the edges between the layers, so PROTEUS applies both steps of the blend to the entropy of each layer.
+Obliqua and LovePy use the viscosity of the mantle layer itself. Aragog returns the blend for each layer. SPIDER writes the viscosity only at the edges between the layers, so PROTEUS applies both steps of the blend to each layer. In a partly molten layer both steps use the melt fraction that SPIDER writes. In a solid or liquid layer the second step uses the entropy of the layer: the further it is from the solidus or liquidus, the closer the viscosity is to that of the pure phase.
 
 An edge and its layer can have different phases. In the [Earth-Moon tutorial](../Tutorials/orbit_tides.md) the lowest edge has the temperature of the core and stays liquid in the whole run, while the layer above it freezes within 10,000 yr.
 

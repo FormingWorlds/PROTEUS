@@ -8,18 +8,22 @@ Obliqua and LovePy need the viscosity of each mantle layer to calculate where th
 
 **Why this check exists.** A layer and its edge can have different phases. The lowest edge has the temperature of the core and can be liquid while the layer above it is frozen. With the edge value the frozen layer gets the viscosity of melt.
 
-**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten, and the first state again with other viscosity settings. It calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 17 powers of ten, so the edge value fails the test.
+**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten. It reads the 60 % state a second time with other viscosity settings. For each state it calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 17 powers of ten, so the edge value fails the test.
 
-**How we know the right answer.** We use the SPIDER version of PROTEUS with one added output field, the viscosity that SPIDER calculates at the centre of each layer. The remaining difference comes from the solidus and liquidus, which PROTEUS interpolates from the edges. Over the whole tutorial run it is at most 0.03 in the decimal logarithm (7 %), in layers that have just frozen where the solidus curve bends.
+**How we know the right answer.** We use the version of SPIDER that PROTEUS calls, with one added output field: the viscosity that SPIDER calculates at the centre of each layer.
+
+PROTEUS interpolates the solidus and liquidus from the edges, and this causes the remaining difference. The tolerance of 0.002 holds for the four profiles of the test. Over all states of the tutorial run the difference is at most 0.03 in the decimal logarithm (7 %), in layers that have just frozen where the solidus curve bends.
 
 **Why it matters.** The tidal modules use the viscosity to separate solid from fluid layers and to calculate the heat in each. A frozen layer at the core that counts as fluid changes the tidal response of the whole planet.
 
 ![Viscosity of the mantle layers against pressure at 60 and 20 percent melt](../../assets/validation/spider_layer_viscosity.svg#only-light){ width="80%" }
 ![Viscosity of the mantle layers against pressure at 60 and 20 percent melt](../../assets/validation/spider_layer_viscosity_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The panels show 60 and 20 % melt; the test also checks 7 % and the other settings. The x-axis is the decimal logarithm of the viscosity in Pa s. The y-axis is the pressure in GPa, with the core at the bottom. The line is the layer viscosity from PROTEUS. The circles are the layer values of SPIDER and the crosses its edge values, for every fourth node. A pass means that the circles lie on the line. At the core the cross is at the viscosity of melt, 100 Pa s, and the layer is close to the solid, 10<sup>22</sup> Pa s.
+**How to read the plot.** The panels show the states with 60 and 20 % melt, without the 7 % state and the second set of settings. The x-axis is the decimal logarithm of the viscosity in Pa s. The y-axis is the pressure in GPa, with the core at the bottom. The line is the layer viscosity from PROTEUS; the circles are the layer values of SPIDER and the crosses its edge values, for every fourth node. A pass means that the circles lie on the line; the tolerance is too small to see. At the core the cross is at the viscosity of melt, 100 Pa s, and the layer is close to the solid, 10<sup>22</sup> Pa s.
 
-**Known limit.** PROTEUS gives SPIDER a constant viscosity for the solid and one for the melt, and the law here has the same two constants. In runs with Obliqua or LovePy, PROTEUS also applies the law to the edges. It must give the edge values of SPIDER to 0.001 in the decimal logarithm at every edge, or the run stops with an error.
+**Known limit.** PROTEUS gives SPIDER one constant viscosity for the solid and one for the melt, and the law here has the same two constants. In a run with Obliqua or LovePy, PROTEUS also compares the law with SPIDER at every edge. The run stops with an error when the difference at an edge reaches 0.001 in the decimal logarithm, or when a layer gets no finite viscosity. With `interior_energetics.const_properties = true` each layer has the configured viscosity, and there is no such check.
+
+The interpolated solidus and liquidus matter most where the viscosity jumps at the end of the melting range. With `rfront_loc = 0.9`, `rfront_wid = 0.5` and `spider.matprop_smooth_width = 0.001` the blend is still far from the melt at the liquidus. The law then differs from SPIDER by up to 1.1 in the decimal logarithm in the Earth-Moon run, in layers that are only just liquid.
 
 ??? info "Test details"
     - Reference: SPIDER `c9a3fd4301c7` with the additional output field `visc_s`; states in `tests/data/spider_layer_viscosity/states.json`.
