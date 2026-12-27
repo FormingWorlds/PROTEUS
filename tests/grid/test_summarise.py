@@ -14,7 +14,9 @@ Testing standards:
 from __future__ import annotations
 
 import logging
+import math
 
+import pandas as pd
 import pytest
 
 import proteus.grid.summarise as summarise_mod
@@ -377,3 +379,84 @@ def test_status_19_counts_as_completed():
 
     assert status_category(19) == 'Completed'
     assert CommentFromStatus(19) == 'Completed (volatile O spent)'
+
+
+# ---------------------------------------------------------------------------
+# Skipped interior steps
+# ---------------------------------------------------------------------------
+
+
+def _write_outcomes(case_dir, outcomes):
+    """Write a helpfile with the given interior outcomes, or without the column for None."""
+    n = len(outcomes) if outcomes is not None else 3
+    rows = pd.DataFrame({'Time': [10.0 * i for i in range(n)], 'T_magma': 2500.0})
+    if outcomes is not None:
+        rows['interior_converged'] = [float(value) for value in outcomes]
+    rows.to_csv(case_dir / 'runtime_helpfile.csv', sep='\t', index=False)
+
+
+def test_the_summary_separates_skipped_steps_from_a_missing_record(tmp_path, caplog):
+    """Only completed cases count. A known skipped step goes before a gap in the record, and a
+    case that cannot be shown to be clean is listed apart."""
+    outcomes = {
+        0: [1, 1, 1],  # clean
+        1: [1, -1, -1, 1],  # 2 skipped steps
+        2: None,  # written without the column
+        3: [0, 0, -1, 1],  # an older run that a newer PROTEUS continued
+        4: [0, 0, 1],  # the same, without a known skipped step
+        5: [1, -1],  # still running
+        6: [1, -1],  # stopped with an error
+        8: [1, math.nan, 1],  # a damaged value
+        9: [1, 2, 1],  # not an outcome
+    }
+    grid = _make_grid(tmp_path, statuses=[10, 11, 14, 10, 10, 1, 21, 10, 10, 10])
+    for index, values in outcomes.items():
+        _write_outcomes(grid / f'case_{index:06d}', values)
+    (grid / 'case_000007' / 'runtime_helpfile.csv').write_text('Time\tinterior_conv')
+    (grid / 'cfgs').mkdir()
+    (grid / 'cfgs' / 'case_000010.toml').write_text('')  # not started
+
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        assert summarise_mod.summarise(str(grid), 'skipped') is True
+    # Case 7 has a cut file.
+    assert (
+        'Completed: 8, of these 2 with skipped interior steps, 5 without a full record'
+        in caplog.messages
+    )
+    assert caplog.messages[-8:] == [
+        'Completed cases with skipped interior steps, or without a full record:',
+        '  Case 1     : 2 skipped interior steps',
+        '  Case 2     : no full record',
+        '  Case 3     : 1 skipped interior steps',
+        *(f'  Case {index}     : no full record' for index in (4, 7, 8, 9)),
+    ]
+
+
+def test_a_cut_helpfile_is_no_full_record(tmp_path):
+    """A run that is killed while it writes can leave a cut last row or no row. Such a case gives
+    no count, also when a complete row has a skipped step. Both separators give the same count."""
+    head = 'Time\tinterior_converged\tT\n'
+    whole = head + '1\t-1\t9\n'
+
+    def count(text):
+        (tmp_path / 'runtime_helpfile.csv').write_text(text)
+        return summarise_mod.skipped_steps(tmp_path)
+
+    assert [count(whole), count(whole.replace('\t', ' '))] == [1, 1]
+    assert [count(t) for t in ('', head, whole + '2\t1', whole + '2\t1\t9')] == [None] * 4
+
+
+def test_the_skipped_list_of_a_clean_grid_is_empty(tmp_path, caplog):
+    """A grid of clean cases says so, in the form of the other lists."""
+    grid = _make_grid(tmp_path, statuses=[10])
+    _write_outcomes(grid / 'case_000000', [1, 1])
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        assert summarise_mod.summarise(str(grid), 'Skipped') is True
+    assert caplog.messages[-2:] == [
+        'Completed cases with skipped interior steps, or without a full record:',
+        '  (None)',
+    ]
+    assert (
+        'Completed: 1, of these 0 with skipped interior steps, 0 without a full record'
+        in caplog.messages
+    )

@@ -39,7 +39,7 @@ The Earth sheet of 15 November 2024 lists an albedo of 0.294 with the same 254.0
 
 ??? info "Test details"
     - Reference: NASA planetary fact sheets (table above), and the law T_eqm = (S (1 - A) / (4 sigma))^0.25 (analytical limit).
-    - Tolerance: absolute 0.1 K against the fact sheets, which round to 0.1 K, and against 254.6 K at an albedo of 0.3; relative 5e-6 against the law, as 48.19 degrees is arccos(2/3) to 2 decimals; more than 20 K from the form without the cosine; more than 50 K from the fifth root.
+    - Tolerance: 0.1 K against the fact sheets and 254.6 K at an albedo of 0.3. The relative tolerance is 5e-6 for the global mean and 1e-12 for the cosine of 48.19 degrees. Each temperature lies more than 20 K below the value without the cosine and more than 50 K from the cube and fifth roots.
     - Test id: `tests/star/test_wrapper.py::test_equilibrium_temperature_of_the_rocky_planets`
     - Command: `pytest -m reference_pinned tests/star/test_wrapper.py --validation-plots`
 

@@ -441,7 +441,10 @@ def test_equilibrium_temperature_of_the_rocky_planets(validation_plot):
         # 48.19 degrees is arccos(2/3) to 2 decimals, so S/4 holds to 6e-6.
         flux = S * (1 - albedo)
         assert T == pytest.approx(law(flux), rel=5e-6)
-        assert abs(T - law(flux, factor=0.375)) > 20.0
+        geometry = 0.375 * np.cos(np.radians(48.19))
+        assert T == pytest.approx(law(flux, factor=geometry), rel=1e-12)
+        assert law(flux, factor=0.375) - T > 20.0
+        assert abs(T - law(flux, power=1.0 / 3.0)) > 50.0
         assert abs(T - law(flux, power=0.2)) > 50.0
     assert _equilibrium_temperature(1361.0, 0.3) == pytest.approx(254.6, abs=0.1)
 

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import matplotlib as mpl
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -341,3 +343,81 @@ def test_plot_global_text_boxes_do_not_collide(draw_real, tmp_path, logt, rc, n_
         'top y label taller than its panel': False,
         'legends on more curves than their best place needs': [],
     }
+
+
+@pytest.mark.parametrize('style', ['default', 'dark_background'], ids=['light', 'dark'])
+@pytest.mark.parametrize('n_failed', [0, 1, 400])
+def test_failed_rows_are_marked_behind_the_curves(draw_real, tmp_path, style, n_failed):
+    """Each failed row is 1 line in all 6 panels, behind the curves and fainter in a crowd. The
+    counts stand above the panels, on no curve, panel or other text. Without a failure the
+    figure has the artists of a helpfile that has no outcome columns."""
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    config.params.out.plot_fmt = 'png'
+    bare = _full_helpfile(n=600, n_gases=6)
+    rows = bare.assign(interior_converged=1.0, atm_converged=1.0)
+    rows.loc[rows.index[100 : 100 + n_failed], 'interior_converged'] = -1.0
+    if n_failed:  # the same row fails twice: still 1 line
+        rows.loc[100, 'atm_converged'] = -1.0
+
+    rc = {} if style == 'default' else mpl.style.library[style]
+    if not n_failed:
+        (plain,) = draw_real(global_mod.plot_global, bare, str(tmp_path), config, rc=rc)
+    (fig,) = draw_real(global_mod.plot_global, rows, str(tmp_path), config, rc=rc)
+    marks = [ax.collections for ax in fig.axes]
+    assert len(fig.axes) == 6
+    if not n_failed:
+        assert not any(len(m) for m in marks) and not fig.texts
+        assert [len(ax.get_children()) for ax in fig.axes] == [
+            len(ax.get_children()) for ax in plain.axes
+        ]
+        return
+
+    assert [len(m) for m in marks] == [1] * 6
+    failed = rows['Time'].iloc[100 : 100 + n_failed]
+    for ax, (lines,) in zip(fig.axes, marks):
+        assert [seg[0][0] for seg in lines.get_segments()] == pytest.approx(list(failed))
+        assert lines.get_zorder() < min(line.get_zorder() for line in ax.lines)
+        assert lines.get_alpha() == pytest.approx(0.7 if n_failed == 1 else 0.12)
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    (key,) = fig.texts
+    box = key.get_window_extent(renderer)
+    assert key.get_text().endswith(f'(interior {n_failed}, atmosphere 1)')
+    others = [ax.bbox for ax in fig.axes]
+    others += [ax._left_title.get_window_extent(renderer) for ax in fig.axes]
+    assert not any(box.overlaps(other) for other in others)
+
+
+def test_failures_before_the_time_axis_are_named_in_the_text():
+    """The global plot starts at 1000 yr by default, so a line before it is not in the panels.
+    The text then says how many of the rows are outside, each once: 2 rows at 0 yr count as 2,
+    and a row in which 2 modules fail counts as 1."""
+    fig, ax = plt.subplots()
+    ax.set_xlim(1e3, 1e6)
+    rows = pd.DataFrame({'Time': [0.0, 0.0, 100.0, 5e3, 7e3]})
+    rows['interior_converged'] = [-1.0, -1.0, -1.0, -1.0, 1.0]
+    rows['struct_converged'] = [1.0, -1.0, 1.0, 1.0, -1.0]
+    global_mod.mark_failed_rows(fig, rows)
+    assert fig.texts[0].get_text() == (
+        'Red lines: rows with a failed solve (interior 4, structure 2), 3 before the time axis'
+    )
+    times = [segment[0][0] for segment in ax.collections[0].get_segments()]
+    assert sorted(times) == [0.0, 100.0, 5e3, 7e3]
+    ax.set_xlim(0.0, 1e6)
+    global_mod.mark_failed_rows(fig, rows)
+    assert fig.texts[1].get_text() == (
+        'Red lines: rows with a failed solve (interior 4, structure 2)'
+    )
+    plt.close(fig)
+
+
+def test_a_failed_row_without_a_time_is_counted_and_draws_no_line():
+    """A damaged row has no time to draw at. The figure is still made and names the failure."""
+    fig, ax = plt.subplots()
+    rows = pd.DataFrame({'Time': [1.0, float('nan')], 'interior_converged': [1.0, -1.0]})
+    global_mod.mark_failed_rows(fig, rows)
+    assert fig.texts[0].get_text() == 'Red lines: rows with a failed solve (interior 1)'
+    assert not any(len(segment) for segment in ax.collections[0].get_segments())
+    plt.close(fig)
