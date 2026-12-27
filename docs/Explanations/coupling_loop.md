@@ -311,7 +311,7 @@ The run writes 3 rows: at 2150 yr and 2420 yr with `cmb_transition_t_end` = 2600
 
 - The time-step control does not read the rows at a level, so they neither shorten nor lengthen an ordinary step. The limits that act on each step (escape, impacts, the end of the run) also act on the rest of a cut step.
 - The atmosphere is solved again at each level, so the surface flux follows the interior more closely than without levels. A run with levels therefore differs from a run without them, by about the error that the length of the ordinary step causes. With a fixed surface flux the two agree to the accuracy of the solver.
-- Each row at a level counts as an iteration for `params.stop.iters`.
+- Each row at a level counts as an iteration, for `params.stop.iters` and for the rows that `params.out.write_mod` selects.
 - `F_cmb` and `F_int` on a row are means over the time since the row before, also on a row at a level.
 
 **Limits.**
