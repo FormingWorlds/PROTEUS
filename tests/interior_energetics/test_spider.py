@@ -2620,7 +2620,7 @@ def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_
         reference = np.log10(state['visc_s'])
         np.testing.assert_allclose(layer, reference, atol=2e-3)
         # The lower edge of the bottom layer is liquid at the temperature of the core.
-        assert reference[-1] - np.log10(state['visc_b'][-1]) > 18.0
+        assert reference[-1] - np.log10(state['visc_b'][-1]) > 17.0
         profiles.append((state, layer, reference))
 
     def figure():

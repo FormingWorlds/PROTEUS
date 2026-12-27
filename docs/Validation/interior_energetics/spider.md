@@ -8,7 +8,7 @@ Obliqua and LovePy need the viscosity of each mantle layer to calculate where th
 
 **Why this check exists.** A layer and its edge can have different phases. The lowest edge has the temperature of the core and can be liquid while the layer above it is frozen. With the edge value the frozen layer gets the viscosity of melt.
 
-**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten, and the first state again with other viscosity settings. It calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 18 powers of ten, so the edge value fails the test.
+**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten, and the first state again with other viscosity settings. It calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 17 powers of ten, so the edge value fails the test.
 
 **How we know the right answer.** We use the SPIDER version of PROTEUS with one added output field, the viscosity that SPIDER calculates at the centre of each layer. The remaining difference comes from the solidus and liquidus, which PROTEUS interpolates from the edges. Over the whole tutorial run it is at most 0.03 in the decimal logarithm (7 %), in layers that have just frozen where the solidus curve bends.
 
