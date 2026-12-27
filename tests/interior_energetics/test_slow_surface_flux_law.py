@@ -26,7 +26,8 @@ STORED = PROTEUS_ROOT / 'tests/validation/data/surface_flux_law/grey_planet_20ky
 END, LATE = 2.0e4, 1.0e4  # [yr] end of the run, and the time after which rows are compared
 T_LIMIT = 5.0  # [K] distance of T_magma from the reference
 HEAT_RTOL = 0.01  # distance of the heat lost from the reference
-T_SAME = 0.05  # [K] distance of T_magma from the stored rows of the same run
+T_SAME = 0.05  # [K] distance of T_magma from the stored row of the same run
+SAME_RTOL = 1e-3  # distance of the time and of the heat lost from that row
 
 
 def _heat(rows):
@@ -82,6 +83,7 @@ def test_long_steps_with_the_law_follow_the_planet_with_short_steps(request, val
 
     table = pd.read_csv(STORED, comment='#')
     stored = {run: rows.reset_index(drop=True) for run, rows in table.groupby('run')}
+    assert set(stored) == {'short', 'held', 'follow'} and not table.isna().any(axis=None)
     # SOCRATES reads file names of at most 132 bytes, so the output is not under tmp_path
     folder = tempfile.TemporaryDirectory(prefix='law')
     request.addfinalizer(folder.cleanup)
@@ -101,7 +103,8 @@ def test_long_steps_with_the_law_follow_the_planet_with_short_steps(request, val
         lost = [np.interp(t, run['Time'], _heat(run)) for run in (rows, ref)]
         assert lost[0] == pytest.approx(lost[1], rel=HEAT_RTOL), t
     assert np.abs(_late_miss(stored['held'], ref)[1]).max() > 9.0 * T_LIMIT
-    same = stored['follow']
-    moved = np.interp(same['Time'], rows['Time'], rows['T_magma']) - same['T_magma']
-    assert np.abs(moved).max() < T_SAME, f'the run left the rows of follow in {STORED.name}'
+    same, left = stored['follow'], f'the run left the rows of follow in {STORED.name}'
+    np.testing.assert_allclose(rows['Time'], same['Time'], rtol=SAME_RTOL, err_msg=left)
+    np.testing.assert_allclose(rows['T_magma'], same['T_magma'], 0.0, T_SAME, err_msg=left)
+    np.testing.assert_allclose(_heat(rows), _heat(same), rtol=SAME_RTOL, err_msg=left)
     validation_plot(lambda: _draw(stored), 'interior_energetics_surface_flux_law')

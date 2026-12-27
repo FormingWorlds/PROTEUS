@@ -163,8 +163,10 @@ def test_the_slope_leaves_the_solved_column_as_it_was(setup):
 
 def _stored():
     """Stored slopes [W m-2 K-1] of each column and layer, in the order of `_solves`."""
-    rows = pd.read_csv(STORED, comment='#').itertuples(index=False)
+    table = pd.read_csv(STORED, comment='#')
+    assert not table.duplicated(['gas', 'layer']).any()
     layers = {str(d): d for d in LAYERS}
+    rows = table.itertuples(index=False)
     return {(r.gas, layers[r.layer]): (r.code, r.black_body, r.solves) for r in rows}
 
 

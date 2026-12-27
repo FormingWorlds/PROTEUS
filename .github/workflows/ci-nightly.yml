@@ -316,7 +316,7 @@ jobs:
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_accretion_oxygen_ledger.py
               tests/integration/test_slow_impact_structure.py
-          # macOS runs the files of the 3 Linux shards above in 1 shard (5 concurrent runner slots), without 5 tests of code
+          # macOS runs the files of the 3 Linux shards above in 1 shard (5 concurrent runner slots), without 5 test files of code
           # that has no platform branch: oxygen ledger, impact structure, fO2 start validation, radiogenic power and core
           # transition (Aragog tests its level rule on both platforms).
           - shard: aragog

@@ -1,7 +1,7 @@
 # 3 runs of 20 kyr with input/tutorials/tutorial_heat_loss.toml; short and held use surface_flux_law held
 # short: params.dt.initial, minimum and maximum 25 yr, params.dt.maximum_rel 0, params.stop.iters.maximum 810
 # held: the time steps of the file
-# follow: the file as it is, made by tests/interior_energetics/test_slow_surface_flux_law.py (Aragog 287093da, AGNI ea8db30c, SOCRATES 2603.10, macOS arm64)
+# follow: the file with params.stop.time.maximum 20000 yr, rows with Time > 0, made by tests/interior_energetics/test_slow_surface_flux_law.py (Aragog 287093da, AGNI ea8db30c, SOCRATES 2603.10, macOS arm64)
 # F_int is the mean heat loss of the mantle over the step that ends at Time
 # short and held: PROTEUS 26.12.17.post1.dev1327+gd18684122, Aragog 26.12.22.post1.dev300+g050242fe5, AGNI 1.15.2, SOCRATES 2603.10, CALLIOPE 26.12.23
 run,Time,T_magma,F_int
