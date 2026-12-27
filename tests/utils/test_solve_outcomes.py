@@ -235,8 +235,19 @@ def test_the_follow_law_stops_on_the_third_limited_rise_in_5_rows(
         (1 / 1.05, [1, 1, 1, 1, 1], None),
         (0.5, [-1, -1, -1, -1, -1], None),
         (-1.0, [-1, -1, -1, -1, -1], None),
+        (1 / 1.05, [-1, 1, -1, 1, -1, 1], 5),
+        (1 / 1.05, [0, 0, 0, 0, 0], None),
     ],
-    ids=['all_fail', 'then_solved', 'last_fails', 'all_solved', 'half_the_rise', 'cooling'],
+    ids=[
+        'all_fail',
+        'then_solved',
+        'last_fails',
+        'all_solved',
+        'half_the_rise',
+        'cooling',
+        'every_second',
+        'no_outcome',
+    ],
 )
 def test_failed_solves_that_heat_the_magma_stop_the_run(tmp_path, share, solves, row):
     """Aragog ends a step at 1/1.05 of the rise that a row keeps, so no row is cut. The third such
