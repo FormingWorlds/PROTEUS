@@ -285,8 +285,8 @@ def test_a_line_from_above_1400_K_is_not_used_far_below(T_ref, T_magma, limit):
 def test_magma_that_warms_through_1400_K_misses_less_than_a_quarter_of_the_heat(T_balance):
     """From 1399 K the slope knows the held viscosity, and above 1400 K the melt gets thinner, so
     the real surface takes up more heat than the line. In the time of a step the line then warms
-    46 K and the real surface 58 K: 21 % to 22 % of the heat of the step is missing. Without the
-    limit of the row the step goes on for 100 K and misses 41 % to 46 %."""
+    46 K and the real surface 58 K: 20.8 % and 21.5 % of the heat of the step is missing. Without
+    the limit of the row the step goes on for 100 K and misses 41 % and 46 %."""
     warmer = np.linspace(1399.0, 1620.0, 222)
     gain = [-solved_layer(T, 1.0, T_balance, 'mgsio3')['F_atm'] for T in warmer]
     time = cumulative_trapezoid(1.0 / np.array(gain), warmer, initial=0.0)
@@ -325,7 +325,7 @@ def test_a_step_that_warms_ends_within_the_rise_that_a_row_keeps(
     limit, limit_free = given_to(solver)[2], given_to(free)[2]
     if flux < 0.0:
         assert 1.05 * limit <= max(allowed_rise(law, T_magma), 5.25) * (1.0 + 1e-12)
-        assert limit == limit_free or limit >= 5.0
+        assert limit >= 5.0
     else:
         assert limit == limit_free
 
@@ -337,12 +337,14 @@ def test_a_step_that_warms_ends_within_the_rise_that_a_row_keeps(
 @example(flux=33541.0, slope=245.0, behind=50.0)
 @example(flux=1000.0, slope=162.0, behind=5.25)
 @example(flux=1000.0, slope=0.0, behind=5.25)
+@example(flux=-1e6, slope=1000.0, behind=50.0)
 def test_a_line_is_used_only_near_its_temperature(flux, slope, behind):
-    """The limit of the step is 5 K to 100 K, or to 73 K to 79 K where the planet warms, whatever
-    the flux and the slope. A flux that the solver takes keeps 0.6 of its size at the start of the
-    step, except within 5.5 K. In the first example the line is at -1980 W/m2 less than 10 % below
-    1500 K, where the melt still loses heat. The others are the end of a step of 5 K, which the
-    solver may pass by 5 %."""
+    """The limit of the step is 5 K to 100 K, or to 73 K to 79 K where the atmosphere heats the
+    mantle, whatever the flux and the slope. A flux that the solver takes keeps 0.6 of its size at
+    the start of the step, except within 5.5 K. In the first example the line is at -1980 W/m2 at
+    2855 K, less than 10 % below its 3000 K, where the melt still loses heat. The 2 with 5.25 K
+    are the end of a step of 5 K, which the solver may pass by 5 %. In the last one the limit
+    comes from the rise at T_magma, 75.2 K, and not from that at the reference, 76.2 K."""
     solver = solver_stand_in()
     start = row(F_atm=flux, F_atm_slope=slope, F_atm_T_magma=3000.0, T_magma=3000.0 - behind)
     near = abs(start['T_magma'] - 3000.0) <= 5.5

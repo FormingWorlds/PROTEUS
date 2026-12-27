@@ -74,8 +74,9 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     ------
     FluxReferenceError
         If the heat loss of the row or its slope is not finite, or if the loss belongs to a
-        temperature that is too far from ``T_magma`` (see `near_reference`), or to an unknown one: a row of a run with the held flux whose
-        atmosphere solve failed. The solver is then unchanged.
+        temperature that is too far from ``T_magma`` (see `near_reference`), or to an unknown one:
+        a row of a run with the held flux whose atmosphere solve failed. The solver is then
+        unchanged.
 
     Notes
     -----
