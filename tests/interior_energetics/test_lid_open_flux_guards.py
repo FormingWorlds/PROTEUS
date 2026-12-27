@@ -306,9 +306,7 @@ def test_a_state_out_of_the_tables_on_every_attempt_stops_the_run(monkeypatch):
     solver.get_state.assert_not_called()
 
 
-def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(
-    monkeypatch, tmp_path, caplog
-):
+def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(monkeypatch, caplog):
     """After 6 attempts the row keeps the mantle of the row before with interior_converged = -1
     and no heat, and the clock goes on by the next step. The third such row ends the run. The log
     names the limit of the surface and gives no advice on the EOS tables."""
@@ -339,18 +337,18 @@ def test_a_surface_past_its_limit_on_every_attempt_skips_the_interior_step(
         patch('proteus.interior_energetics.timestep.next_step', return_value=10.0),
     ):
         for failed in (1, 2):
-            run_interior({'output': tmp_path}, config, hf_all, row, state, MagicMock())
+            run_interior({}, config, hf_all, row, state, MagicMock())
             assert len(calls) == 6 * failed
             assert (row['interior_converged'], row['step_dE_F_int_J'], state.dt) == (-1, 0, 10)
             assert {k: row[k] for k in ('T_magma', 'Phi_global')} == {
                 k: start[k] for k in ('T_magma', 'Phi_global')
             }
         with pytest.raises(SurfaceChangeError, match='attempt 18'):
-            run_interior({'output': tmp_path}, config, hf_all, row, state, MagicMock())
+            run_interior({}, config, hf_all, row, state, MagicMock())
     assert 'passed the surface limit' in caplog.text and 'EOS' not in caplog.text
 
 
-def test_a_heat_loss_far_from_its_temperature_skips_the_interior_step(monkeypatch, tmp_path):
+def test_a_heat_loss_far_from_its_temperature_skips_the_interior_step(monkeypatch):
     """The step is not solved: the row keeps its mantle with interior_converged = -1 and no heat,
     the solver keeps the state that it had, and the clock goes on, so that the atmosphere is solved
     again at the same magma temperature. The third such row ends the run."""
@@ -383,12 +381,12 @@ def test_a_heat_loss_far_from_its_temperature_skips_the_interior_step(monkeypatc
         patch('proteus.interior_energetics.timestep.next_step', return_value=10.0),
     ):
         for failed in (1, 2):
-            run_interior({'output': tmp_path}, config, hf_all, row, state, MagicMock())
+            run_interior({}, config, hf_all, row, state, MagicMock())
             assert (row['interior_converged'], row['step_dE_F_int_J'], state.dt) == (-1, 0, 10)
             assert (row['T_magma'], state.aragog_fail_count) == (914.0, failed)
             assert solver._solution == ([3000.0, 2900.0], row['Time'])
         with pytest.raises(FluxReferenceError, match='914 K'):
-            run_interior({'output': tmp_path}, config, hf_all, row, state, MagicMock())
+            run_interior({}, config, hf_all, row, state, MagicMock())
     solver.solve.assert_not_called()
 
 

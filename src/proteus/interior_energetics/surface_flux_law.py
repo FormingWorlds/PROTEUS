@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.atmos_clim.flux_slope import (
+    LINE_CHANGE_MIN,
     first_heat_loss,
     flux_law,
     follows_surface,
@@ -83,7 +84,9 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     if solved:
         slope, T_ref = flux_law(hf_row, config)
         _check_reference(hf_row, slope, T_ref)
-        reach = line_change(first_heat_loss(hf_row), slope, STEP_LINE_SHARE_MAX)
+        reach = line_change(
+            first_heat_loss(hf_row), slope, STEP_LINE_SHARE_MAX, LINE_CHANGE_MIN
+        )
         limit = min(SURFACE_CHANGE_MAX, reach)
     bc = solver.parameters.boundary_conditions
     bc.surface_flux_slope, bc.surface_flux_reference_temperature = slope, T_ref

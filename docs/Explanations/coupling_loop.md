@@ -593,8 +593,9 @@ keeps its own fluxes and surface after this limit, and in 6 more cases:
   magma and the surface. This restriction applies only to `surface_d = "saturation"`;
 - **when the scaling of the star has changed** (`star.bol_scale`), because the stored fluxes
   belong to another starlight;
-- **when the heat loss follows the surface and the magma is far from the stored solve**, 10 % of
-  its temperature or less where the loss is steep. The interior would refuse the stored heat loss there (see
+- **when the heat loss follows the surface and the magma is too far from the temperature of the
+  stored solve**: by 10 % of this temperature, or by less where the loss falls fast as the magma
+  cools. The interior would refuse the stored heat loss there (see
   [When is the line too far from its temperature?](surface_heat_loss.md#when-is-the-line-too-far-from-its-temperature)).
 
 A rejected row does not count towards the stop with status 22 at the third unusable column.
