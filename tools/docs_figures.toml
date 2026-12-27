@@ -186,3 +186,11 @@ runs = [
 ]
 maker = "tools/plot_chili_comparison.py:make_figure"
 args = { fig_id = "chili_grid_solidification", chili_repo = "{chili_repo}", grid_dir = "{runs}" }
+
+# Runs of input/tutorials/tutorial_sulfur_vapour.toml and of its copy from Step 3 of the page.
+[[figure]]
+id = "sulfur_vapour_heat_loss"
+page = "sulfur_vapour.md"
+asset = "docs/assets/tutorials/sulfur_vapour/heat_loss"
+runs = ["tutorial_sulfur_vapour", "tutorial_sulfur_vapour_off"]
+maker = "tools/plot_sulfur_tutorial.py:make_heat_loss"

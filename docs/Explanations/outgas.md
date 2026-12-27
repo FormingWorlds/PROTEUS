@@ -10,6 +10,7 @@ The first section gives the order of the steps. The later sections explain these
 - the species-to-element split;
 - the H$_2$ binodal;
 - rock vapour;
+- the larger molecules of sulfur vapour, in short; [Sulfur vapour S2 to S8](sulfur_vapour.md) has the full account;
 - trapping, melt drainage, the layer scheme and the burial ledger;
 - the seal of the melt under a closed crust, in short; [Volatiles held under a closed crust](lid_seal.md) has the full account;
 - the limits of the trapping inputs.
@@ -266,6 +267,14 @@ The vapour step runs on the normal path, after the chemistry solve, and on the d
 Rock vapour enters the atmosphere without being taken from the mantle. So with `outgas.vapourise = true`, whole-planet mass is not conserved; see [Model description](model.md#whole-planet-mass-is-not-conserved-when-vapourisation-is-enabled).
 
 **Where this is checked.** [Rock-vapour molar masses](../Validation/outgas/lavatmos.md).
+
+## Sulfur vapour with S2 to S8
+
+**Question.** Which molecules does the sulfur gas of the atmosphere hold?
+
+**Short answer.** Hot, thin sulfur vapour is S$_2$. Dense or cool vapour also holds S$_3$ to S$_8$. With `outgas.sulfur_vapour = true`, CALLIOPE and AGNI compute this balance at the surface and in each layer. With the default, `false`, all of this sulfur is S$_2$. [Sulfur vapour S2 to S8](sulfur_vapour.md) explains the reactions, what they change in a run, the output columns and the limits.
+
+**Where this is checked.** [Sulfur vapour in the atmosphere column](../Validation/atmos_clim/sulfur_vapour.md).
 
 ## Volatile trapping in the freezing mantle
 
