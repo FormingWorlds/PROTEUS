@@ -53,7 +53,7 @@ The output file has the 2 masses and their parts:
 
 - **The start** sets it. A chemistry solve of the molten mantle at the start offset gives $M_\mathrm{O}$ (`O_kg_seed`) and $M_\mathrm{O}^\mathrm{sil}$ (`O_kg_seed_from_silicate`). Their difference is the budget of the run ([Start at a buffer offset](fo2_start.md)).
 - **Escape** takes oxygen out of the gas and lowers $B$ by the same mass. The silicate then gives up more or less oxygen, because the next solve moves sulfur and nitrogen between gas and melt.
-- **A giant impact** strips or delivers oxygen and changes $B$ by that mass.
+- **A giant impact** strips oxygen with the gas and delivers oxygen. An impactor with the composition of the planet (`accretion.impactor_volatiles = "match_planet"`) adds its own budget: its oxygen less the part that came from its own silicate.
 - **Cooling, freezing and melting** change $M_\mathrm{O}$ and $M_\mathrm{O}^\mathrm{sil}$ by the same mass, so $B$ stays.
 
 You can also give the budget yourself with `planet.elements.O_mode`. It is then $B$, and not the oxygen of the volatiles.
@@ -136,11 +136,13 @@ The run goes on, and logs 1 warning per element. The number of oxygen atoms stay
 
 A solid mantle holds no sulfide or nitride in CALLIOPE, so without trapping all of this oxygen goes back to the silicate. Some planets do not have enough of it: their budget $B$ is below 0, and a gas without melt cannot have less than no oxygen.
 
-With `outgas.trap_mode = "layers"`, the last melt can sit in the pores of the mush. The gas then has no ocean to exchange with, even while the mantle still contains melt. The oxygen available to the gas excludes the oxygen in trapped material. If that budget is negative, no gas can hold it. Even a positive budget can fall outside the range that the gas can hold at the oxygen fugacities that CALLIOPE tests.
+With `outgas.trap_mode = "layers"`, the last melt can sit in the pores of the mush. The gas then has no ocean to exchange with, even while the mantle still contains melt. The budget of the gas excludes the oxygen in trapped material. If it is negative, no gas can hold it. A positive budget can also be out of reach at the oxygen fugacities that CALLIOPE tests.
 
 In either case PROTEUS keeps the gas and dissolved inventories separate. The column `gas_melt_exchange_ended` is 1 until new ocean melt restores exchange.
 
 Escape precedes the chemistry calculation. On the first step without a solution, PROTEUS restores the inventories and repeats escape on the atmosphere alone. The dissolved hydrogen, carbon, nitrogen and sulfur stay in the mantle. A wind that removes hydrogen faster than carbon can leave carbon in the form of graphite. Further passes to match the gas mass to the column use the same loss. On later steps the mark tells escape to take gas from the atmosphere alone.
+
+**How much stays behind depends on the mesh and the step.** It is the part of the last ocean that the step does not bury in the mush. In 4 test planets with 40 mantle nodes this was at most 1.1 % of any of the 4 elements. With 20 nodes and a step that froze an ocean of 2.8 % of the mantle at once, it was up to 7 % of the nitrogen and sulfur.
 
 A failed numerical solve does not establish that the budget is impossible. It still [stops the run](../How-to/usage_sulfur_nitrogen.md#stops).
 
@@ -148,7 +150,7 @@ A failed numerical solve does not establish that the budget is impossible. It st
 
 - **Iron is not counted.** The silicate itself can take or give oxygen: FeO can become Fe$_2$O$_3$ or iron metal. PROTEUS does not follow this exchange here, and it can damp the change of fO$_2$. A melt redox model is a separate setting, `planet.fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
 - **Pressure.** The sulfur law rests on runs at 1 bar, and the nitrogen law on data up to 82 000 bar. Heavier atmospheres use an extrapolation.
-- **Sulfate.** From about 1 log unit above the fayalite-magnetite-quartz buffer on, most sulfur in a melt is sulfate, SO$_4^{2-}$ (Boulliung & Wood (2023)[^cite-boulliungwood2023]). Sulfate takes oxygen out of the gas. CALLIOPE has no sulfate, so its count has the wrong sign there.
+- **Sulfate.** In an oxidised melt sulfur dissolves as sulfate, SO$_4^{2-}$, which takes 3 O per S out of the gas (Boulliung & Wood (2023)[^cite-boulliungwood2023], Eq. 3). CALLIOPE has no sulfate, so its count has the wrong sign there. With their Eqs. 7 and 9, a melt of the composition of Earth's mantle holds as much sulfate as sulfide at IW+3.7 (1773 K) to IW+4.5 (1473 K). So do not trust the fO$_2$ of a sulfur-rich planet that starts at IW+4 or higher. An estimate for the volatiles of the [example](#worked-example) gives an end that is too reduced by 0.05 log units for a start at IW+3, 0.3 at IW+4 and 2 at IW+5.
 - **Crystals.** Sulfides and nitrides that crystallise are not followed. Only trapped melt keeps sulfur and nitrogen in the solid.
 - **atmodeller and the dummy outgassing** do not have these terms. Their runs have `O_kg_from_silicate` = 0.
 - **The lid seal** moves sulfur and nitrogen out of the melt without their oxygen, so it needs `melt_oxygen = "none"`. The configuration check stops any other choice.

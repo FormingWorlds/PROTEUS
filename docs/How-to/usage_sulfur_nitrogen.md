@@ -67,6 +67,8 @@ With `outgas.trap_mode = "layers"`, check `trap_Phi_ocean` as well as `Phi_globa
 
 **"… the planet lacks … kg of O".** The sulfur and nitrogen that leave the melt take back more oxygen than the volatiles hold. Check the melt fraction in contact with the gas and the oxygen inventory. The settings `trap_mode = "none"`, `"front"` and `melt_oxygen = "none"` change the physical model. Use them only if they describe the planet of interest.
 
-**"… was made with outgas.calliope.melt_oxygen = …".** A resumed run keeps the setting it started with, because the oxygen columns of the file rest on it. Set the value that the message gives. A run from before the setting existed continues with `"none"`. For another setting, start a new run.
+**"… was made with outgas.calliope.melt_oxygen = …".** A resumed run keeps the setting it started with, because the oxygen columns of the file rest on it. Set the value that the message gives. A run from before the setting existed continues with `"none"`. PROTEUS reads the setting from `init_coupler.toml` of the run, or from the rows of `runtime_helpfile.csv` if that file is damaged. For another setting, start a new run.
+
+**"… the oxygen of the rows fits none of its values".** The settings file of the run is damaged and the rows do not hold together either. Start a new run.
 
 **"The O from the silicate is not that of the dissolved and trapped S and N".** This check on every row found a step that moved sulfur or nitrogen without its oxygen. It is a fault in the code, not in your configuration. Please [report it](https://github.com/FormingWorlds/PROTEUS/issues) with the configuration file and the log.
