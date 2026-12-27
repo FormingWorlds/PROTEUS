@@ -12,7 +12,7 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 | Test ID | Reference | What is pinned |
 |---|---|---|
 | `test_energy::test_boiloff_follows_the_parker_wind_up_to_the_energy_limit` | Isothermal Parker wind of Owen & Wu (2016)[^cite-owenwu2016]; first law of a steady stream with the potential of planet and star of Erkaev et al. (2007)[^cite-erkaev2007] | The boil-off rate of 7 atmosphere columns without the limit to `rtol=1e-8`, and with it to `rtol=1e-6`. The columns `esc_energy_ratio` and `esc_limit_interior` to `rtol=1e-6`. |
-| `test_energy::test_a_coupled_run_loses_its_gas_at_the_power_at_hand` | The same first law; the time estimate from the first loss step | The energy and the rate of each loss step of a coupled run to `rtol=1e-6`. The loss of 1.2 × 10$^{22}$ kg in 30 to 130 years. |
+| `test_energy::test_a_coupled_run_loses_its_gas_at_the_power_at_hand` | The same first law; the time estimate from the first loss step | The energy, the rate and the mass of each loss step of a coupled run to `rtol=1e-6`. The loss of 1.2 × 10$^{22}$ kg in 30 to 130 years. |
 
 ## Boil-off stops at the power at hand
 
@@ -42,7 +42,7 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 
 **Why this check exists.** The first case tests single steps. In a run each step changes the gas, the surface temperature and the radius that the next step reads. If the run reads a value of the wrong step, or if the limit is not applied in the loop, the planet loses its gas at the wrong time.
 
-**What it tests.** A planet of 0.77 Earth masses evolves with its interior, its atmosphere and its outgassing beside a star of 0.51 solar masses. It loses its gas by boil-off. The test takes each loss step of this run until 1.2 × 10$^{22}$ kg are gone, 10 steps in total. It checks 3 things: the energy of each step, the rate that PROTEUS finds for the stored state, and the time that the loss takes. A second run without the limit shows the wrong result.
+**What it tests.** A planet of 0.77 Earth masses evolves with its interior, its atmosphere and its outgassing beside a star of 0.51 solar masses. It loses its gas by boil-off. The test takes each loss step of this run until 1.2 × 10$^{22}$ kg are gone, 10 steps in total. This is 94% of the atmosphere, and the surface pressure falls from 2512 to 212 bar. The test checks 4 things: the energy of each step, the rate that PROTEUS finds for the stored state, the lost mass from the rate and the length of the step, and the time that the loss takes. A second run without the limit shows the wrong result.
 
 **How we know the right answer.** The first law gives the largest rate of each step, as in the first case. The first loss step alone gives an estimate of the time: the gas mass over the limited rate of this step is 65 years. The planet cools and shrinks while it loses gas, so the estimate holds within a factor of 2, from 30 to 130 years.
 
@@ -51,13 +51,13 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 ![Lost gas and power of a coupled run against time](../../assets/validation/escape_coupled_energy_limit.svg#only-light){ width="80%" }
 ![Lost gas and power of a coupled run against time](../../assets/validation/escape_coupled_energy_limit_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time since the loss began, in years. The upper panel shows the gas that is lost, in 10$^{22}$ kg. The lower panel shows the power ratio: the power that the loss needs over the power of star and interior. Circles are the run with the limit, and squares the run without it. A pass means that the circles reach the dotted line of the upper panel between 30 and 130 years, and never lie above 1 in the lower panel. With the limit the gas lasts 68 years. Without it the gas is gone after 11 years, and 10 of them are the first time step of the loss.
+**How to read the plot.** The x-axis is the time since the loss began, in years. The upper panel shows the gas that is lost, in 10$^{22}$ kg. The lower panel shows the power ratio: the power that the loss needs over the power of star and interior. Circles are the run with the limit, and squares the run without it. A pass means that the circles reach the dotted line of the upper panel between 30 and 130 years, and never lie above 1 in the lower panel. With the limit the planet needs 68 years to lose this mass. Without it the planet needs 11 years, and 10 of them are the first time step of the loss. The power ratio belongs to the rate. PROTEUS also caps the mass that 1 step can remove, so the first step without the limit takes only 4% of the mass that its rate asks for.
 
 **Known limit.** The test reads stored steps and does not run the interior or the radiative transfer again. In the run the interior does not lose the heat that lifts the gas, so the gas leaves too fast. The run has 1 planet on a circular orbit.
 
 ??? info "Test details"
     - Reference: first law of a steady stream, with the potential of planet and star of Erkaev et al. (2007), for each step; an estimate from the first step for the time.
-    - Tolerance: relative 1e-6 for the energy and the rate of each step; 30 to 130 years for the time. The run without the limit must lose the gas in less than 30 years and need more than 40 times the power.
+    - Tolerance: relative 1e-6 for the energy, the rate and the mass of each step; 30 to 130 years for the time. The run without the limit must lose the gas in less than 30 years and need more than 40 times the power in each step.
     - Data: `tests/data/escape/boil_off_coupled_loss.json`, 2 runs of PROTEUS with Aragog, AGNI, CALLIOPE and ZEPHYRUS.
     - Test id: `tests/escape/test_energy.py::test_a_coupled_run_loses_its_gas_at_the_power_at_hand`
     - Command: `pytest -m reference_pinned tests/escape/test_energy.py --validation-plots`
