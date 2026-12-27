@@ -7,6 +7,7 @@ melt" in ``docs/Explanations/model.md`` says where it acts.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -74,6 +75,16 @@ def melt_viscosity_change(config: Config, temperature: float, pressure: float) -
     return float(
         np.log(warmer / melt_viscosity(config, temperature - step, pressure)) / (2 * step)
     )
+
+
+def melt_viscosity_reach(config: Config, temperature: float) -> float:
+    """Fall in ``temperature`` [K] down to where the law starts to hold its value, else infinite: with
+    ``'constant'``, and in a melt that is already there."""
+    if config.interior_energetics.melt_viscosity == 'constant':
+        return math.inf
+    from aragog.rheology_melt import TEMPERATURE_MIN
+
+    return temperature - TEMPERATURE_MIN if temperature > TEMPERATURE_MIN else math.inf
 
 
 def mean_melt_viscosity(config: Config, temperature, pressure, melt_mass) -> float:

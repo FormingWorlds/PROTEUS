@@ -12,7 +12,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from proteus.utils.melt_viscosity import mean_melt_viscosity, melt_viscosity
+from proteus.utils.melt_viscosity import (
+    mean_melt_viscosity,
+    melt_viscosity,
+    melt_viscosity_change,
+    melt_viscosity_reach,
+)
 
 pytest.importorskip('aragog.rheology_melt')
 
@@ -90,6 +95,18 @@ def test_the_law_is_positive_and_falls_with_temperature():
         assert melt_viscosity(_config('mgsio3'), T + hotter, P) <= cold
 
     check()
+
+
+def test_the_reach_of_the_law_ends_where_its_value_is_held():
+    """A melt at 1401 K comes after 1 K to the temperature below which the law has no slope. A colder
+    melt is past it, and a constant has none."""
+    law = _config('mgsio3')
+    reach = melt_viscosity_reach(law, 1401.0)
+    assert reach == pytest.approx(1.0, abs=1e-9)
+    assert melt_viscosity_change(law, 1401.0 - reach + 0.01, 1e5) < -0.02
+    assert melt_viscosity_change(law, 1401.0 - reach - 0.01, 1e5) == 0.0
+    assert melt_viscosity_reach(law, 1400.0) == melt_viscosity_reach(law, 1399.0) == math.inf
+    assert melt_viscosity_reach(_config('constant'), 1401.0) == math.inf
 
 
 @pytest.mark.physics_invariant

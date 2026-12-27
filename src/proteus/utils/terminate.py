@@ -101,7 +101,11 @@ def _check_radeqm(handler: Proteus) -> bool:
         F_eps_next = row['F_atm'] - row['F_tidal'] - row['F_radio']
         F_ref_next = max(F_ref, row['F_atm_slope'] * SETTLED_DT_MAGMA)
         log.debug('    next step: val, req = %.3e, %.3e  W m-2' % (F_eps_next, F_ref_next))
-        balanced &= abs(F_eps_next) <= F_ref_next
+        # A mantle at rest passes on the heat of its core. While the core gives heat that F_int does
+        # not hold, the mantle still changes below a still top layer.
+        F_core = row['F_cmb'] * (row['R_core'] / row['R_int']) ** 2
+        log.debug('    heat of the core: val, req = %.3e, %.3e  W m-2' % (F_core, F_ref))
+        balanced &= abs(F_eps_next) <= F_ref_next and abs(F_core) <= F_ref
     if balanced:
         UpdateStatusfile(handler.directories, 14)
         _msg_termination('Planet has reached global energy balance')

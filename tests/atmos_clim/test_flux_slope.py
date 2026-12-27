@@ -17,6 +17,7 @@ import proteus.atmos_clim.flux_slope as flux_slope
 from proteus.atmos_clim.flux_slope import (
     black_body_slope,
     first_heat_loss,
+    near_reference,
     solved_flux_slope,
 )
 from proteus.atmos_clim.surface_skin import convective_layer_thickness
@@ -68,8 +69,13 @@ def solved(F=1.0e4, T_surf=1500.0, converged=True, nonphysical='', F_atm=None):
 
 
 def row(slope=0.0, T_ref=0.0, d=0.01):
-    """The helpfile row before the solve."""
-    return {'F_atm_slope': slope, 'F_atm_T_magma': T_ref, 'boundary_layer_thickness': d}
+    """The helpfile row before the solve, with the fluxes [W m-2] and T_surf [K] of its own solve."""
+    before = {'F_atm': 1.0e5, 'F_olr': 5.0e5, 'T_surf': 2600.0}
+    return before | {
+        'F_atm_slope': slope,
+        'F_atm_T_magma': T_ref,
+        'boundary_layer_thickness': d,
+    }
 
 
 @pytest.mark.physics_invariant
@@ -297,22 +303,19 @@ def test_the_slope_lies_between_0_and_the_conductance_of_the_layer(share, d, sur
         'unusable',
     ],
 )
-@pytest.mark.parametrize('before', [18.4, 0.0])
-def test_a_column_without_a_slope_keeps_that_of_the_row_before(
+@pytest.mark.parametrize('before', [(18.4, 2000.0), (0.0, 2000.0), ()])
+def test_a_column_without_a_slope_takes_that_of_a_black_body(
     monkeypatch, caplog, share, output, transparent, before
 ):
-    """Also a slope of 0 is kept, and a failed solve of a transparent column gives none. Without
-    a row that holds the law the slope is that of a black body, and a warning says which of the 2
-    it is."""
+    """The slope of the row before belongs to another temperature. A run of such columns would keep
+    it for ever, so it is not used, also where it is 0. The fluxes and T_surf are those of the new
+    solve, not of the row before. A warning names the column."""
     atmos = column(share, monkeypatch, transparent=transparent)
-    assert solved_flux_slope(atmos, config(), row(before, 2000.0), output) == before
-    assert 'the row before' in caplog.text
+    slope = solved_flux_slope(atmos, config(), row(*before), output)
+    assert slope == black_body_slope({**row(), **output}, config()) > 20.0
+    assert 'No slope from this atmosphere column' in caplog.text
     outside = share in (-0.05, float('inf'), float('-inf'))
     assert ('outside 0 to 1' in caplog.text) is outside
-    caplog.clear()
-    first = solved_flux_slope(atmos, config(), row(), output)
-    assert first == black_body_slope({**row(), **output}, config()) > 20.0
-    assert 'a black body' in caplog.text and 'the row before' not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -432,3 +435,20 @@ def test_the_first_heat_loss_moves_along_the_slope():
     assert first_heat_loss({**r, 'F_atm_slope': 0.0, 'F_atm_T_magma': 0.0}) == r['F_atm']
     without = {'F_atm': np.float64(5.0), 'T_magma': 2020.0}
     assert first_heat_loss(without) == without['F_atm']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('side', [1.0, -1.0])
+@pytest.mark.parametrize('sign', [1.0, -1.0])
+@pytest.mark.parametrize(
+    'slope, inside, outside',
+    [(0.0, 199.5, 200.0), (400.0, 10.0, 10.25), (1.0e4, 5.5, 5.75), (3000.0, 5.5, 5.75)],
+    ids=['temperature', 'line', 'shortest-step', 'shortest-step-of-a-less-steep-line'],
+)
+def test_a_line_holds_up_to_each_of_its_limits(slope, inside, outside, sign, side):
+    """A line through 1e4 W/m2 at 2000 K holds below 10 % of the temperature, up to 0.4 of the
+    way to its zero (25 K for 400 W/m2/K), and always up to 5.5 K. The way to zero is 1 K and
+    3.3 K in the last 2 cases. Heat gain, and a warmer magma, have the same limits."""
+    flux = sign * 1.0e4
+    assert near_reference(2000.0 + side * inside, 2000.0, flux, slope) is True
+    assert near_reference(2000.0 + side * outside, 2000.0, flux, slope) is False
