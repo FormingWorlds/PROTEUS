@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -267,6 +269,54 @@ def test_expected_share_takes_the_temperature_that_is_handed_over(tmp_path):
     share = expected_melt_share(outdir, row, curves, lambda ri, Pi: 1.5e-7 * Pi, arrays)
     assert share == pytest.approx(expected, rel=1e-9)  # the arrays go first
     assert expected_melt_share(outdir, row, curves) == pytest.approx(0.9, rel=1e-15)
+
+
+def _thin_layer_share(outdir, shift=0.0):
+    """Melt share [1] of the stored structure with a melt layer thinner than its outer cell.
+
+    ``shift`` [m] moves the surface, and the levels in proportion to their radius, against the
+    temperature profile. Returns the share and the state.
+    """
+    from zalmoxis.melting_curves import (
+        derive_solidus_from_liquidus,
+        get_solidus_liquidus_functions,
+    )
+
+    state = json.loads((Path(__file__).parent / 'data' / 'thin_melt_layer.json').read_text())
+    r = np.array(state['r']) * (1.0 + shift / state['r'][-1])
+    liquidus = get_solidus_liquidus_functions('Stixrude14-solidus', 'PALEOS-liquidus')[1]
+    curves = (derive_solidus_from_liquidus(liquidus, 0.8), liquidus)
+    (outdir / 'data').mkdir(exist_ok=True)
+    table = np.column_stack([r, state['P'], state['rho']])
+    np.savetxt(outdir / 'data' / 'zalmoxis_output.dat', table)
+    arrays = (np.array(state['r_T']), np.array(state['T']))
+    share = expected_melt_share(
+        str(outdir), _row(0.9), curves, None, arrays, state['surface_pressure']
+    )
+    return share, state
+
+
+@pytest.mark.physics_invariant
+def test_a_melt_layer_thinner_than_a_cell_has_the_melt_of_the_interior(tmp_path):
+    """The outer cell is 54 km thick and the melt layer 53 km. The interior solver, with a mesh of
+    its own, has a melt share of 0.01254; the trapezoid over the levels gives 0.0141."""
+    pytest.importorskip('zalmoxis')
+    share, state = _thin_layer_share(tmp_path)
+    assert np.diff(state['r'])[-1] == pytest.approx(5.4e4, rel=0.01)
+    assert share == pytest.approx(state['melt_share'], rel=0.02)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('shift', [-1000.0, 1000.0])
+def test_the_melt_share_moves_with_the_radius_and_does_not_jump(tmp_path, shift):
+    """1 km is 1.9 % of the melt layer. A radius that moves by it, as between 2 solves with
+    another water content, moves the melt share by less than 2 %; at the levels alone it moves
+    by 11 %, as 1 level changes between melt and solid."""
+    pytest.importorskip('zalmoxis')
+    moved, _ = _thin_layer_share(tmp_path, shift)
+    share, _ = _thin_layer_share(tmp_path)
+    assert moved == pytest.approx(share, rel=0.02)
+    assert abs(moved / share - 1.0) > 0.005  # the share does follow the radius
 
 
 def test_a_structure_without_a_mantle_has_no_melt_share():
