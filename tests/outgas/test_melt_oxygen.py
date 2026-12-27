@@ -351,15 +351,15 @@ RECORD = 'config_version = "3.4"\n[outgas]\nmodule = "calliope"\n[outgas.calliop
 
 
 def _stored_run(folder, law, record, dry=False):
-    """Folder of a run with the setting ``law``: its settings record and 2 rows, molten and frozen."""
+    """Folder of a run with the setting ``law``: its record and its rows, the first without S and N."""
     import pandas as pd
 
     per_s = 0.0 if law == 'none' else O_PER_S
     per_n = O_PER_N if law == 'sulfide_nitride' else 0.0
     rows = []
-    for held in (0.0,) if dry else (1.0, 0.4):
+    for time, held in enumerate((0.0,) if dry else (0.0, 1.0, 0.4)):
         row = {'S2_kg_liquid': S_MELT * held, 'N2_kg_liquid': 1.2 * N_MELT * held}
-        row |= {'N_kg_nitride': N_MELT * held, 'Time': 1.0 - held}
+        row |= {'N_kg_nitride': N_MELT * held, 'Time': float(time)}
         rows.append(row | {'O_kg_from_silicate': held * (per_s * S_MELT + per_n * N_MELT)})
     pd.DataFrame(rows).to_csv(folder / 'runtime_helpfile.csv', sep='\t', index=False)
     if record is not None:
@@ -762,6 +762,30 @@ def test_escape_reads_the_exchange_mark_on_resume(tmp_path, saved):
     assert (p._escape_start is None) is bool(saved)
 
 
+def test_new_ocean_melt_opens_the_mantle_to_escape_again(tmp_path):
+    """A marked row with ocean melt again draws escape from the gas and the melt."""
+    p = _layer_step(tmp_path, 2.0 * GIVEN)
+    p.hf_row.update(gas_melt_exchange_ended=1.0, trap_Phi_ocean=0.02, trap_n_mush=3.0)
+    p.loops = {'total': 5, 'init_loops': 2}
+    p.escape_energy_warned = True
+    p.atmos_o = None
+    with patch('proteus.escape.wrapper.run_escape') as escape:
+        assert p._run_escape_step()
+    assert escape.call_args.kwargs['atmosphere_only'] is False
+
+
+@pytest.mark.parametrize(
+    ('ocean', 'mush', 'phi', 'expected'),
+    [(0.0, 3, 0.03, True), (0.0, 0, 0.0, True), (0.0, 0, 0.03, False), (0.02, 3, 0.03, False)],
+)
+def test_no_ocean_needs_a_mush_node_or_a_solid_mantle(ocean, mush, phi, expected):
+    """An ocean of 0 without a mush node is an unset column while the mantle has melt."""
+    from proteus.outgas.melt_oxygen import no_ocean_melt
+
+    row = {'trap_Phi_ocean': ocean, 'trap_n_mush': mush, 'Phi_global': phi}
+    assert no_ocean_melt(row) is expected
+
+
 @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
 def test_an_invalid_oxygen_budget_cannot_end_exchange(tmp_path, bad):
     """An invalid inventory is no proof of an oxygen shortfall."""
@@ -897,7 +921,7 @@ def test_a_late_end_of_exchange_uses_the_escape_profile_before_the_first_pass(
         start = dict(row)
         p.atmos_o.converged = converged
         p.atmos_o.escape_profile = {'T': [1100.0]}
-        row['atm_mass_factor'] = 1.6
+        row.update(atm_mass_factor=1.6, T_surf=1800.0)
         accepted = dict(row)
         assert p._repeat_gas_and_column(start, False) is converged
         assert rates.call_count == 2
@@ -905,6 +929,10 @@ def test_a_late_end_of_exchange_uses_the_escape_profile_before_the_first_pass(
         assert row['escape_dt_limit'] == p.interior_o.escape_dt_limit
         if converged:
             assert row['gas_melt_exchange_ended'] == 1
+            assert (row['atm_mass_factor'], row['T_surf']) == (
+                1.6,
+                1800.0,
+            )  # of the last column
             assert row['escape_dt_limit'] != start['escape_dt_limit']
             assert row['esc_graphite_kg'] > 0
         else:
