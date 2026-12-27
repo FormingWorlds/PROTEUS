@@ -137,7 +137,7 @@ The final state of each case against the input axes:
 <figure markdown="span">
   ![Output parameters across the grid](../assets/tutorials/grid/grid_outputs.avif#only-light){ width="100%" }
   ![Output parameters across the grid](../assets/tutorials/grid/grid_outputs_dark.avif#only-dark){ width="100%" }
-  <figcaption><strong>Figure 2.</strong> Final-state outputs across the grid, coloured by planet mass; filled circles solidified, open squares stopped at energy balance. (a) Final melt fraction collapses from 1 (molten, 0.03 AU) to near 0 (solidified) with increasing orbital distance. (b) Final surface temperature: the molten 0.03 AU cases sit near 2960 K, while solidified cases pin to the mantle solidus near 1700 K. (c) Stop time rises with planet mass and, for solidified cases, falls with orbital distance. (d) Final surface pressure rises with the hydrogen budget and with the planet mass, and is about 10 times lower in the molten 0.03 AU cases.</figcaption>
+  <figcaption><strong>Figure 2.</strong> Final-state outputs across the grid, coloured by planet mass; filled circles solidified, open squares stopped at energy balance. (a) Final melt fraction collapses from 1 (molten, 0.03 AU) to near 0 (solidified) with increasing orbital distance. (b) Final surface temperature: the molten 0.03 AU cases sit near 3050 K, while solidified cases pin to the mantle solidus near 1700 K. (c) Stop time rises with planet mass and, for solidified cases, falls with orbital distance. (d) Final surface pressure rises with the hydrogen budget and with the planet mass, and is about 10 times lower in the molten 0.03 AU cases.</figcaption>
 </figure>
 
 In words, for this dummy setup:
@@ -146,7 +146,7 @@ In words, for this dummy setup:
   mantle above its liquidus, so the planet never solidifies and stops at energy
   balance. Farther out it solidifies. Among the solidified cases, a closer orbit
   gives a *longer* cooling time, because absorbed instellation partly offsets the
-  surface cooling (for 1 M_earth: 31 kyr at 0.122 AU versus 23 kyr at 0.5 AU).
+  surface cooling (for 1 M_earth: 32 to 33 kyr at 0.122 AU versus 22 to 23 kyr at 0.5 AU).
 - **Planet mass sets the timescale.** A more massive planet holds more heat and
   takes longer to solidify (roughly 17, 23, and 30 kyr at 0.5 AU for 0.5, 1.0,
   and 2.0 M_earth).
