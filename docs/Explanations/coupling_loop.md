@@ -281,6 +281,52 @@ and $1.077$ at $0.15$ (the 2 plateau states above) and the exact-enthalpy
 maximum to $1.110$ at $0.08$ and $1.211$ at $0.15$, both at
 $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
+## Rows while the base of the mantle freezes
+
+How can you follow the time in which the lowest part of the mantle freezes on the core, when one time step can jump over all of it?
+
+With the Aragog interior a run writes a row each time the lowest mantle cell has lost another 1/32 of its melt.
+These rows come on top of the ordinary rows, and the ordinary time steps keep their lengths.
+The setting is `interior_energetics.aragog.cmb_transition_levels` (default 32; 0 switches it off).
+
+**Why it matters.** While the lowest cell is molten, it can exchange heat and elements with the liquid core.
+When it is solid, heat leaves the core by the slow creep of solid rock.
+The heat flux out of the core changes strongly between these two states.
+The time-step control looks at the melt fraction of the whole mantle (`Phi_global`), and the lowest cell is a small part of it.
+So an ordinary step can start with a molten and end with a solid lowest cell.
+
+**How it works.** The melt fraction of the lowest cell falls from 1 at its liquidus to 0 at its solidus.
+$n + 1$ levels divide this range into $n$ equal parts.
+The interior step ends when the lowest cell reaches the next level below its start ([how Aragog finds this time](https://proteus-framework.org/aragog/Explanations/phi_step_cap_rationale.html#melt-levels-of-the-lowest-cell)).
+The run then solves the other modules, writes the row and writes the snapshot files of the interior and the atmosphere, also when `params.out.write_mod` skips other rows.
+The next step goes on to the time at which the cut step was to end.
+This time is in the column `cmb_transition_t_end`.
+It is larger than 0 only on a row at a level, so it also marks these rows.
+
+**Example.** A step starts at 2000 yr and is to end at 2600 yr.
+The lowest cell reaches the level 20/32 at 2150 yr and the level 19/32 at 2420 yr.
+The run writes 3 rows: at 2150 yr and 2420 yr with `cmb_transition_t_end` = 2600, and at 2600 yr with 0.
+
+**What changes in a run and what does not.**
+
+- The time-step control does not read the rows at a level, so they neither shorten nor lengthen an ordinary step. The limits that act on each step (escape, impacts, the end of the run) also act on the rest of a cut step.
+- The atmosphere is solved again at each level, so the surface flux follows the interior more closely than without levels. A run with levels therefore differs from a run without them, by about the error that the length of the ordinary step causes. With a fixed surface flux the two agree to the accuracy of the solver.
+- Each row at a level counts as an iteration for `params.stop.iters`.
+- `F_cmb` and `F_int` on a row are means over the time since the row before, also on a row at a level.
+
+**Limits.**
+
+- A lowest cell that melts passes the levels without extra rows. When it freezes again, it gives new rows.
+- After $2(n + 1)$ rows at a level, 66 by default, the levels stay off until the next giant impact, and the log has a warning. One passage from the liquidus to the solidus has at most $n + 1$ of them.
+- The rest of a cut step is at least 1 yr long.
+- With `core_bc = "gradient"`, and with the other interior modules, there are no such rows.
+
+**When is the core closed off?** The run gives the state of the lowest cell and sets no time at which the mantle closes off the core.
+We know no source that gives the melt fraction for it.
+Choose your own criterion, as in the [tutorial](../Tutorials/core_transition.md), and read the time from the columns in the [how-to page](../How-to/usage_core_evolution.md#how-to-follow-the-freezing-of-the-mantle-base).
+
+**Where this is checked.** The [validation case](../Validation/interior_energetics/aragog.md#extra-rows-while-the-lowest-mantle-cell-freezes) compares the levels with a run of short steps. `tests/integration/test_slow_core_transition.py` also restarts a run at a level.
+
 ## Convergence and termination
 
 After initialisation, PROTEUS checks the enabled stop criteria at each iteration.

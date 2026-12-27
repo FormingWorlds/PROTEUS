@@ -12,8 +12,6 @@ from __future__ import annotations
 import attrs
 import cattrs
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from proteus.config import converter
 from proteus.config._interior import Aragog, MushRheology
@@ -125,38 +123,29 @@ def test_mixing_length_and_core_boundary_reject_unknown_values():
     check()
 
 
-@settings(max_examples=200, deadline=None, derandomize=True)
-@given(
-    value=st.one_of(
-        st.integers(min_value=-10, max_value=210),
-        st.integers(),
-        st.floats(allow_nan=True, allow_infinity=True),
-        st.booleans(),
-        st.text(max_size=5),
-        st.none(),
-    )
-)
-@example(value=0)
-@example(value=1)
-@example(value=2)
-@example(value=200)
-@example(value=201)
-@example(value=32.0)
-@example(value=True)
-@example(value='32')
-def test_melt_levels_take_only_0_and_whole_numbers_from_2_to_200(value):
+def test_melt_levels_take_only_0_and_whole_numbers_from_2_to_200():
     """A TOML value loads unchanged when it is a whole number in the range, else the load fails.
 
     ``true`` is no 1 and 32.7 is not cut to 32, which int() would do.
     """
-    allowed = type(value) is int and (value == 0 or 2 <= value <= 200)
-    raw = {'cmb_transition_levels': value}
-    if allowed:
-        levels = converter.structure(raw, Aragog).cmb_transition_levels
-        assert (levels, type(levels)) == (value, int)
-    else:
-        with pytest.raises(cattrs.errors.ClassValidationError) as error:
-            converter.structure(raw, Aragog)
-        assert isinstance(error.value.exceptions[0], (TypeError, ValueError))
-        with pytest.raises((TypeError, ValueError), match='cmb_transition_levels'):
-            Aragog(cmb_transition_levels=value)
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    edges = st.sampled_from([0, 1, 2, 200, 201, 32.0, True, '32'])
+    others = st.integers() | st.floats() | st.booleans() | st.text(max_size=5) | st.none()
+
+    @hypothesis.settings(max_examples=300, deadline=None, derandomize=True)
+    @hypothesis.given(value=edges | st.integers(-10, 210) | others)
+    def check(value):
+        """Load the value from a table and give it to the class."""
+        raw = {'cmb_transition_levels': value}
+        if type(value) is int and (value == 0 or 2 <= value <= 200):
+            levels = converter.structure(raw, Aragog).cmb_transition_levels
+            assert (levels, type(levels)) == (value, int)
+        else:
+            with pytest.raises(cattrs.errors.ClassValidationError) as error:
+                converter.structure(raw, Aragog)
+            assert isinstance(error.value.exceptions[0], (TypeError, ValueError))
+            with pytest.raises((TypeError, ValueError), match='cmb_transition_levels'):
+                Aragog(cmb_transition_levels=value)
+
+    check()
