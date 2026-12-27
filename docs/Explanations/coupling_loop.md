@@ -220,7 +220,9 @@ Without the cap, `T_surf` falls from 2181 K to 305 K in 1 step of 25 yr. The top
 
 In the runs with the cap, the top cell cools by at most about 0.80 of the allowance. `T_surf` cools by up to 13 % more than the allowance in a few steps, because of the extrapolation.
 
-The large warming is the re-melting from below. At 0.5 au the top cell is frozen from 175 to 267 yr. The layer below it warms and is fully molten from 195 yr. At 276 yr this layer is at 2137 K, and the top cell is at 1521 K and 2 % molten. In the next step of 6.6 yr the top cell melts in full, and `T_surf` rises from 1035 K to 1908 K. Smaller steps do not remove this event. With both allowances at 0.04, `T_surf` jumps to 1893 K in a step of 2.4 yr that ends at 285 yr. With both at 0.02, it jumps to 1882 K in a step of 0.8 yr that ends at 286 yr. The melt fraction of the mantle at 500 yr is 0.755 in all 3 runs. In 5 more runs at 0.5 au with a round-off change of the start state, the largest warming is 10.53 to 10.54 times the allowance.
+With AGNI in place of the dummy atmosphere at 0.5 au, the cap keeps every step within the allowance: `T_surf` cools by at most 0.65 and warms by at most 0.52 times the allowance. Without the cap it cools by 7.6 times the allowance in 1 step.
+
+The large warming in the runs with the dummy atmosphere is the re-melting from below. At 0.5 au the top cell is frozen from 175 to 267 yr. The layer below it warms and is fully molten from 195 yr. At 276 yr this layer is at 2137 K, and the top cell is at 1521 K and 2 % molten. In the next step of 6.6 yr the top cell melts in full, and `T_surf` rises from 1035 K to 1908 K. Smaller steps do not remove this event. With both allowances at 0.04, `T_surf` jumps to 1893 K in a step of 2.4 yr that ends at 285 yr. With both at 0.02, it jumps to 1882 K in a step of 0.8 yr that ends at 286 yr. The melt fraction of the mantle at 500 yr is 0.755 in all 3 runs. In 5 more runs at 0.5 au with a round-off change of the start state, the largest warming is 10.53 to 10.54 times the allowance.
 
 #### How exact is the drain time?
 
