@@ -193,7 +193,7 @@ This is the time in which $F_\mathrm{atm}$ alone cools the top cell by the allow
 **Interaction with other limits.**
 
 - $\tau_\mathrm{drain}$ stops at `params.dt.minimum * escape.step_dt_floor_frac`, which can be below `params.dt.minimum`.
-- On a step no longer than $\tau_\mathrm{drain}$, PROTEUS skips the clip that limits a rise of `T_magma` and `T_surf` to `tmagma_atol` + `tmagma_rtol` $\times$ the last `T_magma`. The clip stays active when the escape floor or an impact time makes the step longer than $\tau_\mathrm{drain}$.
+- On a step no longer than $\tau_\mathrm{drain}$, PROTEUS skips the clip that limits a rise of `T_magma` and `T_surf` to `tmagma_atol` + `tmagma_rtol` $\times$ the last `T_magma`, and that keeps the last `Phi_global` when it acts on `T_magma`. The clip stays active when the escape floor or an impact time makes the step longer than $\tau_\mathrm{drain}$.
 - `planet.prevent_warming` still limits `T_magma`, `T_surf`, `Phi_global` and `F_int`.
 - The option is refused with `interior_energetics.surface_bc_mode = "grey_body"`.
 
@@ -215,7 +215,9 @@ We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dum
 | 0.7 au | on | 996 | 1.13 | 10.7 | 0.80 | 5.06 |
 | 0.7 au | off | 117 | 10.8 | 1.07 | 10.8 | 57.7 |
 
-Without the cap, `T_surf` falls from 2181 K to 305 K in 1 step of 25 yr. This cold surface keeps the heat in: at 1000 yr the melt fraction of the mantle is 0.776, against 0.745 with the cap. At 25 kyr the 2 runs agree to 0.003. With the cap, the top cell never cools by more than the allowance. `T_surf` cools by up to 13 % more than the allowance in a few steps, because of the extrapolation.
+Without the cap, `T_surf` falls from 2181 K to 305 K in 1 step of 25 yr. The top cell melts again within 200 yr, but the clip on warming then lets `T_surf` rise by only 26 to 42 K per step and holds `Phi_global` at 0.776 until 2700 yr. With the cap, `Phi_global` is 0.745 at 1000 yr and the clip never acts.
+
+With the cap, the top cell never cools by more than the allowance. `T_surf` cools by up to 13 % more than the allowance in a few steps, because of the extrapolation.
 
 The large warming is the re-melting from below. At 277 yr the top cell is solid at 1520 K, and it lies on a fully molten layer at 2140 K. It reaches the solidus and melts within 1 step of 7 yr, and `T_surf` rises from 1035 K to 1908 K. In a run with $\eta = 0.04$ the re-melting occurs at the same time, in 1 step of 2.4 yr, and `T_surf` reaches 1893 K. A smaller step thus does not remove it, and the melt fraction of the mantle at 500 yr is 0.755 in both runs.
 
