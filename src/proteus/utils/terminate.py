@@ -74,6 +74,10 @@ def _check_radeqm(handler: Proteus) -> bool:
     if handler.hf_row.get('atm_converged', 1.0) == -1.0:
         log.debug('    skipped: the atmosphere solve of this row did not converge')
         return False
+    # The next row puts the gas onto the shell of the column: other pressure, other heat loss
+    if handler.hf_row.get('atm_mass_unsettled', 0.0):
+        log.debug('    skipped: the gas mass of this row does not fit its column')
+        return False
 
     # Balance: the heat loss equals the tidal and radiogenic heat. A loss that follows the surface
     # settles inside the step, so its step mean F_int is the loss. F_atm, of the mantle after the

@@ -223,16 +223,27 @@ def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
         ({'atm_converged': -1.0, 'atm_fluxes_carried': 1.0}, False),
         ({'atm_converged': -1.0, 'atm_fluxes_carried': 0.0}, False),
         ({'atm_converged': 1.0, 'atm_fluxes_carried': 0.0}, True),
+        ({'atm_converged': 1.0, 'atm_mass_unsettled': 1.0}, False),
+        ({'atm_converged': 1.0, 'atm_mass_unsettled': 0.0}, True),
         ({'atm_converged': 0.0}, True),
         ({}, True),
     ],
-    ids=['fluxes-carried', 'rejected-own-fluxes', 'converged', 'no-solve', 'no-column'],
+    ids=[
+        'fluxes-carried',
+        'rejected-own-fluxes',
+        'converged',
+        'gas-off-the-shell',
+        'gas-of-the-shell',
+        'no-solve',
+        'no-column',
+    ],
 )
 def test_check_radeqm_needs_a_converged_atmosphere(
     patch_statusfile, prevent_warming, flags, stops
 ):
-    """A row with a rejected atmosphere solve ends the run neither as balanced nor as no
-    longer cooling; a row of a file without the flag is checked."""
+    """A row with a rejected atmosphere solve, or with a gas mass that does not fit the shell of
+    its column, ends the run neither as balanced nor as no longer cooling: the next column has
+    another pressure. A row of a file without the flags is checked."""
     cfg = _cfg()
     cfg.planet.prevent_warming = prevent_warming
     h = _handler(cfg)
