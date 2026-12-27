@@ -2023,11 +2023,8 @@ def test_dT_pdt_excludes_latent_heat_from_a_wholly_molten_mantle(boundary_runner
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-def test_default_heat_of_melting_in_the_linear_mantle(
-    mock_config, mock_dirs, mock_hf_row, mock_hf_all, mock_interior, mock_atmos
-):
-    """The linear front releases the mantle mean plus sensible heat as it freezes.
+def test_default_heat_of_melting_in_the_linear_mantle(mock_config, request):
+    """Freezing the mantle releases the mean heat of melting plus sensible heat.
 
     Integrate the energy balance of Schaefer et al. (2016), Eq. 13, with the
     configured heat of melting. The molten mass fraction falls linearly from
@@ -2036,15 +2033,7 @@ def test_default_heat_of_melting_in_the_linear_mantle(
     default = Interior(module='boundary').latent_heat_of_fusion  # J/kg
     assert default == pytest.approx(4.0e6, rel=0, abs=0)
     mock_config.interior_energetics.latent_heat_of_fusion = default
-    with patch('proteus.interior_energetics.boundary.next_step', return_value=1.0e3):
-        runner = BoundaryRunner(
-            config=mock_config,
-            dirs=mock_dirs,
-            hf_row=mock_hf_row,
-            hf_all=mock_hf_all,
-            interior_o=mock_interior,
-            atmos_o=mock_atmos,
-        )
+    runner = request.getfixturevalue('boundary_runner')
 
     # The heat capacity is linear inside the interval. Its midpoint gives the
     # exact mean and avoids the single-phase values at the two endpoints.

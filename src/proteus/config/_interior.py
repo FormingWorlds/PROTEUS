@@ -795,13 +795,9 @@ class Aragog:
     and replaces the step-start heat capacity cp_eff with the chord heat capacity
     cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form
     whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow
-    and S_top > S_trial). dT_allow is a target for the cooling of the top cell without heat from
-    below, for the step energy q = cp_chord * dT_allow: in a scan of the PALEOS v2 tables the
-    cooling is at most 1.002 dT_allow with dS = q / T_top, and at most 1.05 dT_allow
-    (top_cell_dt_rel_dT = 0.08) or 1.10 dT_allow (0.15) with the exact entropy step (integral of
-    T dS = q at constant P_top). The temperature of the outer mantle face, which sets T_surf with
-    atmos_clim.surf_state = 'fixed', is extrapolated and can cool by more, and a top cell that
-    heat from below re-melts can warm by more. Using
+    and S_top > S_trial). dT_allow is a target for the cooling of the top cell, not a strict
+    limit: heat from below can re-melt the cell and warm it by more, and T_surf, extrapolated
+    with atmos_clim.surf_state = 'fixed', can cool by more. Using
     T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the
     fraction (T_top - T_trial) / (2 * T_top).
     See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
@@ -925,10 +921,12 @@ class InteriorBoundary:
     thermal_expansivity: float
         Thermal expansivity [1/K].
     viscosity_model: int
-        Model 1 keeps the viscosity constant. Model 2 (default) varies the logarithm
-        of viscosity smoothly with melt fraction. At 40% melt the default viscosity
-        is 1e12 Pa s, the geometric mean of 1e22 and 1e2 Pa s. Model 3 uses an
-        Arrhenius law for the solid mantle.
+        Model 1 keeps the viscosity constant (`const_log10visc`). Model 2 (default)
+        varies the logarithm of viscosity smoothly with melt fraction, from
+        `solid_log10visc` to `melt_log10visc`, centred on `rfront_loc` with the width
+        `phase_transition_width`. With the defaults it is 1e12 Pa s at 40% melt.
+        Model 3 uses an Arrhenius law below `rfront_loc` and a Vogel-Fulcher-Tammann
+        law from there up. These settings are in `[interior_energetics]`.
     dynamic_viscosity: float
         Reference dynamic viscosity [Pa s] for Arrhenius solid mantle model.
     activation_energy: float
@@ -1424,10 +1422,9 @@ class Interior:
 
     # Phase transition thermodynamics.
     latent_heat_of_fusion: float = field(default=4e6, validator=gt(0))
-    """Heat of melting per unit mass [J/kg], averaged over the mantle in the boundary
-    model. The default is 4e6 J/kg. Schaefer et al. (2016)[^cite-schaefer2016] use
-    4e5 J/kg in Eq. 13, a value representative of surface conditions. Aragog and
-    SPIDER use their entropy tables for the heat of melting."""
+    """Heat of melting per unit mass [J/kg], a mean over the mantle in the boundary
+    model. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in Eq. 13. Aragog
+    and SPIDER use their entropy tables for the heat of melting."""
 
     phase_transition_width: float = field(
         default=0.1,

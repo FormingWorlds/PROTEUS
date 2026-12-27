@@ -152,21 +152,28 @@ $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 
 #### How the surface temperature is set
 
-The `atmos_clim.surf_state` setting determines the surface temperature $T_\mathrm{surf}$.
+`atmos_clim.surf_state` sets how the code finds the surface temperature
+$T_\mathrm{surf}$ (K). The dummy atmosphere accepts 2 values:
 
-- `"skin"` (default): a thin conductive layer lies on the melt. The code finds the
-  $T_\mathrm{surf}$ at which the heat conducted through this layer,
+- `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
+  finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,
   $k\,(T_\mathrm{magma} - T_\mathrm{surf})/d$, equals the net flux. Here
   $T_\mathrm{magma}$ (K) is the magma temperature, $k$ (W m$^{-1}$ K$^{-1}$) the
   conductivity (`atmos_clim.surface_k`) and $d$ (m) the thickness
-  (`atmos_clim.surface_d`) of the layer. With `surface_d = "saturation"` and
-  `surface_k = "saturation"`, $k$ and $d$ come instead from the layers of condensate,
-  for example graphite, that float on the melt. While no such layer exists, or its
-  resistance $d/k$ is negligible, the surface counts as `"fixed"`. A
-  [sub-grid lid](lid_coupling.md) changes this balance.
+  (`atmos_clim.surface_d`). A [sub-grid lid](lid_coupling.md) changes this balance.
 - `"fixed"`: $T_\mathrm{surf}$ is the magma temperature. With
   `interior_energetics.module = "boundary"` it is the surface temperature of that
   module.
+
+The third value of the setting, `"mixed_layer"`, stops a run of the dummy atmosphere
+with an error.
+
+**Skin from condensates.** With `surface_d = "saturation"` and
+`surface_k = "saturation"`, $k$ and $d$ come from the layers of condensate, for example
+graphite, that float on the melt. While no such layer exists, or its resistance $d/k$ is
+below $10^{-5}$ m$^2$ K W$^{-1}$, the surface counts as `"fixed"`.
+
+#### What else the module returns
 
 2 further rules apply:
 

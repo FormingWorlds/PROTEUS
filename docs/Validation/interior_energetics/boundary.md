@@ -2,10 +2,15 @@
 
 ## What this page checks
 
-The boundary model follows the energy balance of Schaefer et al. (2016)[^cite-schaefer2016].
+This page checks the boundary interior model (`interior_energetics.module = "boundary"`),
+which follows the energy balance of Schaefer et al. (2016)[^cite-schaefer2016].
 It represents the mantle with a single potential temperature.
-The tests compare its heat capacity and viscosity with analytical limits and independent calculations.
-Both quantities affect how fast the mantle cools.
+Each test runs the code on a case with a known answer, from an analytical limit or a second calculation.
+The checks cover the heat capacity, the heat of melting, the viscosity for the tides, the melt fraction at the top of the mantle, the tidal heating and the structure re-solve.
+A fault in one of them can change how fast the mantle cools in a run.
+
+## Checks and their sources
+
 The table lists the `reference_pinned` tests. The [common helpers page](common.md)
 covers radioactive decay and the position of the solidification front.
 
@@ -13,7 +18,6 @@ covers radioactive decay and the position of the solidification front.
 |---|---|---|---|
 | `tests/interior_energetics/test_boundary.py::test_adiabat_isothermal_limit_reproduces_the_linear_cooling_rate` | Cross-implementation: the solidification-front energy balance of Schaefer et al. (2016), ApJ 829, 63, section 2, as implemented by the linear melt model with `sensible_heat = "whole"` | With no adiabatic gradient, pressure-independent melting curves and a uniform density, the adiabat melt model's heat capacity must equal `M (c_p + L / (T_liq - T_sol))` and its cooling rate must equal the linear model's. Guards against charging only the molten part's sensible heat, dropping the latent term, and a scale or sign slip. | 2026-11-13 |
 | `tests/interior_energetics/test_boundary.py::test_core_heat_capacity_is_added_only_when_requested` | Closed form: core heat capacity `core_heatcap * M_core` lumped with the mantle, as in the dummy backend | With `include_core_heat_capacity` the heat capacity gains 450 J kg-1 K-1 x 2e24 kg = 9.0e26 J/K whatever the melt state, so a wholly molten mantle holds 5.7e27 J/K; the reported `Cp_eff` stays the mantle's own. On an isothermal mantle T_cmb follows T_p one to one. | 2026-11-13 |
-| `tests/interior_energetics/test_boundary.py::test_default_heat_of_melting_in_the_linear_mantle` | Integral of the heat capacity in the [linear model](#energy-balance) | The default heat of melting is 4 MJ/kg of mantle. With `sensible_heat = "molten"`, the sensible heat released from the liquidus to the solidus is half that of a fully molten mantle over the same temperature interval. | 2026-12-27 |
 | `tests/interior_energetics/test_boundary.py::test_sensible_heat_whole_cools_the_whole_partly_molten_mantle` | Closed form: `c_p M + L M / (T_liq - T_sol)` against `c_p phi M + L M / (T_liq - T_sol)` | Pins 7.46667e27 J/K (`"whole"`) and 6.10987e27 J/K (`"molten"`) on the linear model at 1850.4 K, equal outside the mushy zone, and no jump in sensible heat at the solidus with `"whole"`. The adiabat model gives 7.46667e27 J/K with either setting. | 2026-11-13 |
 | `tests/interior_energetics/test_boundary.py::test_tidal_viscosity_kervazo_hands_the_tides_the_dummy_rheology` | Kervazo et al. (2021)[^cite-kervazo2021], A&A 650, A72: melt-fraction rheology, as `eval_rheoparam` evaluates it | With `tidal_viscosity = "kervazo"` a wholly solid mantle is handed 9.9798e18 Pa s per shell (critical melt fraction 1 - 0.569 of their Table 3) and a wholly molten one 1.0 Pa s, either side of the 1e9 Pa s viscous-block threshold of LovePy; the convective viscosity is unchanged. | 2026-11-10 |
 | `tests/interior_energetics/test_boundary.py::test_top_melt_fraction_is_the_top_level_of_the_adiabat` | Cross-implementation: the top level of the full adiabat integration, `AdiabatMeltModel.state(T_p).phi[-1]` | The closed form `(T_p - T_sol,top) / (T_liq,top - T_sol,top)` used with `viscosity_phi = "top"` matches the integrated adiabat and exceeds the mass average, because the mantle freezes from the bottom up. | 2026-11-10 |
@@ -34,20 +38,16 @@ $c_p M_\mathrm{mantle}$, with `"whole"`. With a uniform density the molten
 mass above the front is $\phi M_\mathrm{mantle}$, so the latent term is
 $L M_\mathrm{mantle}\,\mathrm{d}\phi/\mathrm{d}T_p$.
 
-The boundary model uses one heat of melting $L$ for all depths. It represents
-a mean over the mantle mass. The default for
-`interior_energetics.latent_heat_of_fusion` is $4 \times 10^6$ J/kg.
-Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13.
-We treat that smaller value as an estimate for surface conditions.
+The boundary model uses one heat of melting $L$ for all depths, a mean over the
+mantle mass. The default of `interior_energetics.latent_heat_of_fusion` is
+$4 \times 10^6$ J/kg. Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13.
 
-For the linear model with `sensible_heat = "molten"`, the molten mass fraction
-falls from 1 to 0 as the mantle cools from the liquidus to the solidus.
-Its mean is 1/2. Each kg of mantle therefore releases
-$L + c_p (T_\mathrm{liq} - T_\mathrm{sol})/2$.
-`test_default_heat_of_melting_in_the_linear_mantle` checks the default and
-compares this result with the integral of the model heat capacity.
-The midpoint rule is exact for this linear function. The relative tolerance
-of $10^{-12}$ allows for round-off.
+With `sensible_heat = "molten"`, the molten mass fraction of the linear model falls
+from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$, so its
+mean is 1/2. Each kg of mantle therefore releases
+$L + c_p (T_\mathrm{liq} - T_\mathrm{sol})/2$ as the mantle freezes.
+`test_default_heat_of_melting_in_the_linear_mantle` reads the default of $L$ and
+compares this result with the heat capacity of the model.
 
 The adiabat melt model (`boundary.melt_model = "adiabat"`) ties the
 temperature of every level to $T_p$ along the adiabat, so a change of $T_p$
@@ -76,7 +76,7 @@ there from about 1200 to about 50 J kg-1 K-1, because only a thin top layer is
 molten and $\mathrm{d}\phi/\mathrm{d}T_p$ is small;
 `test_adiabat_heat_capacity_follows_the_adiabat` checks both.
 
-The pinned test drives both models to the same state, where the adiabat model
+`test_adiabat_isothermal_limit_reproduces_the_linear_cooling_rate` drives both models to the same state, where the adiabat model
 must reduce to the linear one with `sensible_heat = "whole"`: an isothermal
 mantle between constant melting temperatures, uniform in density, at a
 potential temperature between two nodes of the melt curve.

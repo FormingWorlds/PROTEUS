@@ -6482,7 +6482,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Limit the coupling time step by the top-cell radiative drain time tau_drain (down to params.dt.minimum * escape.step_dt_floor_frac) and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where tau_drain is finite and the step does not exceed tau_drain (staying active when the escape step floor or an impact-landing snap-forward places the step above tau_drain); planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active. Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) and replaces the step-start heat capacity cp_eff with the chord heat capacity cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow and S_top > S_trial). dT_allow is a target for the cooling of the top cell without heat from below, for the step energy q = cp_chord * dT_allow: in a scan of the PALEOS v2 tables the cooling is at most 1.002 dT_allow with dS = q / T_top, and at most 1.05 dT_allow (top_cell_dt_rel_dT = 0.08) or 1.10 dT_allow (0.15) with the exact entropy step (integral of T dS = q at constant P_top). The temperature of the outer mantle face, which sets T_surf with atmos_clim.surf_state = 'fixed', is extrapolated and can cool by more, and a top cell that heat from below re-melts can warm by more. Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top). See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.",
+      "description": "Limit the coupling time step by the top-cell radiative drain time tau_drain (down to params.dt.minimum * escape.step_dt_floor_frac) and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where tau_drain is finite and the step does not exceed tau_drain (staying active when the escape step floor or an impact-landing snap-forward places the step above tau_drain); planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active. Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) and replaces the step-start heat capacity cp_eff with the chord heat capacity cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow and S_top > S_trial). dT_allow is a target for the cooling of the top cell, not a strict limit: heat from below can re-melt the cell and warm it by more, and T_surf, extrapolated with atmos_clim.surf_state = 'fixed', can cool by more. Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top). See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -6918,7 +6918,7 @@
         3
       ],
       "bounds": null,
-      "description": "Model 1 keeps the viscosity constant. Model 2 (default) varies the logarithm of viscosity smoothly with melt fraction. At 40% melt the default viscosity is 1e12 Pa s, the geometric mean of 1e22 and 1e2 Pa s. Model 3 uses an Arrhenius law for the solid mantle.",
+      "description": "Model 1 keeps the viscosity constant (`const_log10visc`). Model 2 (default) varies the logarithm of viscosity smoothly with melt fraction, from `solid_log10visc` to `melt_log10visc`, centred on `rfront_loc` with the width `phase_transition_width`. With the defaults it is 1e12 Pa s at 40% melt. Model 3 uses an Arrhenius law below `rfront_loc` and a Vogel-Fulcher-Tammann law from there up. These settings are in `[interior_energetics]`.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8054,7 +8054,7 @@
           "value": 0
         }
       ],
-      "description": "Heat of melting per unit mass [J/kg], averaged over the mantle in the boundary model. The default is 4e6 J/kg. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in Eq. 13, a value representative of surface conditions. Aragog and SPIDER use their entropy tables for the heat of melting.",
+      "description": "Heat of melting per unit mass [J/kg], a mean over the mantle in the boundary model. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in Eq. 13. Aragog and SPIDER use their entropy tables for the heat of melting.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 6,

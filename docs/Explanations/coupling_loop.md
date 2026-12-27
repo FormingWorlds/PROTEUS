@@ -170,31 +170,44 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 - **`maximum`**: The timestep is `params.dt.maximum`, before the limits below. Useful for
   steady-state runs.
 
-All methods enforce `params.dt.minimum` (which holds except where atmospheric
-escape, the top-cell drain cap, solver retries, mushy-zone limiting, impact
-landing steps, and other caps, among them growth, evection, bolometric clamp,
-and the final-time cap, shorten the step; escape and the drain cap stop at
-`minimum * step_dt_floor_frac`, while other caps can go lower) and
-`params.dt.maximum` bounds. The maximum grows with the simulation time $t$: it is
-`params.dt.maximum` + `params.dt.maximum_rel` $\times\,t$. During the mushy zone (melt fraction between
-`phi_crit` and `mushy_upper`), the timestep is additionally capped at
-`params.dt.mushy_maximum` to resolve the rapid solidification transition.
-Aragog runs can add the [top-cell drain cap](#how-much-may-the-top-cell-cool-in-1-step).
+The requested step then passes through these limits, where $t$ is the simulation time:
+
+- **Minimum.** The floor is `params.dt.minimum` + `params.dt.minimum_rel` $\times\,t$. Atmospheric escape, the top-cell drain cap, solver retries, the mushy zone, impact landing steps, and other caps, among them growth, evection, bolometric clamp, and the final-time cap, can shorten the step below this floor. Escape and the drain cap stop at `params.dt.minimum * escape.step_dt_floor_frac`; other caps can go lower.
+- **Maximum.** The maximum is `params.dt.maximum` + `params.dt.maximum_rel` $\times\,t$, so it grows during a run.
+- **Mushy zone.** While the melt fraction is between `params.stop.solid.phi_crit` and `params.dt.mushy_upper`, the step is at most `params.dt.mushy_maximum`. This resolves the rapid solidification.
+- **Top cell.** Aragog runs can add the [top-cell drain cap](#how-much-may-the-top-cell-cool-in-1-step).
 
 ### How much may the top cell cool in 1 step?
 
-The atmosphere sets the surface flux $F_\mathrm{atm}$ before the interior step, and Aragog holds it fixed during the step (except with the [sub-grid lid](lid_coupling.md)). A hot surface loses heat fast. In a long step the fixed flux then takes much more heat from the top cell of the mantle than a cooling surface would radiate, and the surface temperature drops by hundreds of K at once. With `interior_energetics.aragog.top_cell_dt_limit = true` (default `false`, Aragog only), PROTEUS limits the step to the drain time $\tau_\mathrm{drain}$. It estimates the time in which $F_\mathrm{atm}$ alone changes the temperature of the top cell by the allowance $\Delta T_\mathrm{allow}$:
+With `interior_energetics.aragog.top_cell_dt_limit = true` (default `false`, Aragog only), PROTEUS limits the step to the drain time $\tau_\mathrm{drain}$. This is the estimated time in which the surface flux alone changes the temperature of the top cell by an allowance $\Delta T_\mathrm{allow}$. The top cell is the outermost shell of the mantle mesh.
+
+The atmosphere sets the surface flux $F_\mathrm{atm}$ before the interior step, and Aragog holds it fixed during the step (except with the [sub-grid lid](lid_coupling.md)). A hot surface loses heat fast. In a long step the fixed flux then takes much more heat from the top cell than a cooling surface would radiate, and the surface temperature drops by hundreds of K at once.
 
 $$\tau_\mathrm{drain} = \frac{\rho\, c_p\, \Delta r\, \Delta T_\mathrm{allow}}{\max(|F_\mathrm{atm}|,\ 1\ \mathrm{W\,m^{-2}})}, \qquad \Delta T_\mathrm{allow} = \eta\, T_\mathrm{surf}.$$
 
-Here $\rho$ is the density of the top cell, $c_p$ its heat capacity, and $\Delta r$ its volume divided by the area of the planet surface. The allowance is a target and not a strict limit. A flux below 1 W m$^{-2}$ counts as 1 W m$^{-2}$, which keeps the time finite; the cell then changes by less. The allowance $\eta$ is `top_cell_dt_rel_dT` (default 0.08) in a cell that is at least 40 % molten. Below 40 % it changes linearly to `top_cell_dt_rel_dT_solid` (default 0.08) in a solid cell.
+- $\rho$ (kg m$^{-3}$) and $c_p$ (J kg$^{-1}$ K$^{-1}$) are the density and the heat capacity of the top cell.
+- $\Delta r$ (m) is the volume of the top cell divided by the area of the planet surface.
+- $F_\mathrm{atm}$ is in W m$^{-2}$. A flux below 1 W m$^{-2}$ counts as 1 W m$^{-2}$, which keeps the time finite; the cell then changes by less.
+- $T_\mathrm{surf}$ (K) is the surface temperature.
+- $\eta$ (no unit) is `top_cell_dt_rel_dT` (default 0.08) in a cell that is at least 40 % molten. Below 40 % it changes linearly to `top_cell_dt_rel_dT_solid` (default 0.08) in a solid cell.
 
-**Which heat capacity.** In a cell at most 60 % molten, $c_p$ is the smaller of the table value and the value of the solid. A look-ahead then reads from the table the temperature $T_\mathrm{trial}$ that the cell has after the allowed cooling. It starts from the temperature $T_\mathrm{top}$ and the entropy $S_\mathrm{top}$ of the cell and reads the table at $S_\mathrm{trial} = \max(S_\mathrm{top} - c_p\,\Delta T_\mathrm{allow}/T_\mathrm{top},\, S_{\min} + 300\ \mathrm{J\,kg^{-1}\,K^{-1}})$, where $S_{\min}$ is the lowest entropy of the table. If the cell would cool by more than $\Delta T_\mathrm{allow}$, the smaller chord value $T_\mathrm{top}(S_\mathrm{top} - S_\mathrm{trial})/(T_\mathrm{top} - T_\mathrm{trial})$ replaces $c_p$.
+The formula gives seconds, and PROTEUS converts them to years. The allowance is a target and not a strict limit.
+
+**Which heat capacity.** PROTEUS sets $c_p$ in 2 stages:
+
+1. In a cell at most 60 % molten, $c_p$ is the smaller of the table value and the value of the solid. In a cell with more melt it is the table value.
+2. In every cell, a look-ahead then reads from the table the temperature $T_\mathrm{trial}$ that the cell has after the allowed cooling. It reads at the entropy $S_\mathrm{trial} = \max(S_\mathrm{top} - c_p\,\Delta T_\mathrm{allow}/T_\mathrm{top},\, S_{\min} + 300\ \mathrm{J\,kg^{-1}\,K^{-1}})$. Here $T_\mathrm{top}$ and $S_\mathrm{top}$ are the temperature and the entropy of the cell, and $S_{\min}$ is the lowest entropy of the table.
+
+If $T_\mathrm{trial}$ is more than $\Delta T_\mathrm{allow}$ below $T_\mathrm{top}$, PROTEUS also computes $T_\mathrm{top}(S_\mathrm{top} - S_\mathrm{trial})/(T_\mathrm{top} - T_\mathrm{trial})$, the mean heat capacity between the 2 table points. The smaller of the 2 values is $c_p$.
 
 #### How the drain cap interacts with other limits
 
-- The cap never makes the step shorter than `params.dt.minimum * escape.step_dt_floor_frac`, so a step can be longer than $\tau_\mathrm{drain}$. The landing on an impact time can also make it longer.
-- On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step this clip limits the rise of `T_magma` and `T_surf` to `tmagma_atol` + `tmagma_rtol` $\times$ the last `T_magma`, and keeps the last `Phi_global` when it acts on `T_magma`. The first interior step after an impact has no clip, and with a live [sub-grid lid](lid_coupling.md) the run stops instead of a clip on `T_magma`.
+PROTEUS also has a **clip on warming**. After an interior step it limits the rise of `T_magma` and `T_surf` to `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. When it acts on `T_magma`, it also keeps the last `Phi_global`.
+
+- The drain cap never makes the step shorter than `params.dt.minimum * escape.step_dt_floor_frac`, so a step can be longer than $\tau_\mathrm{drain}$. The landing on an impact time can also make it longer.
+- On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step, and in a run without the drain cap, the clip is active.
+- The first interior step after an impact has no clip.
+- With a live [sub-grid lid](lid_coupling.md), the run stops where the clip would act on `T_magma`.
 - `planet.prevent_warming` still limits `T_magma`, `T_surf`, `Phi_global` and `F_int`.
 - The option is refused with `interior_energetics.surface_bc_mode = "grey_body"`.
 
@@ -207,12 +220,9 @@ The cap estimates how much the top cell cools when no heat arrives from below. I
 
 #### How large are the steps in a coupled run?
 
-We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr.
-We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`.
-The numbers can differ for other versions of the modules.
-The surface albedo was 0.2 at 0.5 au and 0 at 0.7 au.
-Both allowances were 0.08. Each temperature column gives the largest change in 1 step divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step.
-For the top cell we used only steps with a saved profile at both ends. The profile at 1 yr is absent.
+We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, with `atmos_clim.surf_state = "fixed"`. We ran it at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0, each with and without the drain cap. `top_cell_dt_rel_dT` and `top_cell_dt_rel_dT_solid` were both 0.08. We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`. The numbers can differ for other versions of the modules.
+
+The last 4 columns give the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step. A value above 1 is a change larger than the allowance. The top-cell columns use only steps with a saved profile at both ends. The profile at 1 yr is absent.
 
 | Orbit | Cap | Rows | `T_surf` cools | `T_surf` warms | Top cell cools | Top cell warms |
 |---|---|---|---|---|---|---|
@@ -221,21 +231,16 @@ For the top cell we used only steps with a saved profile at both ends. The profi
 | 0.7 au | on | 996 | 1.13 | 10.7 | 0.80 | 5.06 |
 | 0.7 au | off | 117 | 10.8 | 1.07 | 10.8 | 57.7 |
 
-At 0.5 au without the cap, `T_surf` falls from 2182 K to 305 K in 1 step of 25 yr.
-The top cell melts again by 302 yr.
-While the clip acts, `T_surf` rises by 26 to 42 K per step.
-The clip holds `Phi_global` at 0.776 until 2702 yr.
-With the cap, `Phi_global` is 0.745 at 1000 yr and the clip never acts.
+At 0.5 au without the cap, `T_surf` falls from 2182 K to 305 K in 1 step of 25 yr. The top cell melts again by 302 yr. The clip on warming then lets `T_surf` rise by only 26 to 42 K per step, so its warming stays near 1 times the allowance. The clip also holds `Phi_global` at 0.776 until 2702 yr.
 
-With the cap, the top cell cools by at most about 0.80 of the allowance.
-The extrapolation lets `T_surf` fall by up to 13 % more than the allowance.
+With the cap, the clip never acts, and `Phi_global` is 0.745 at 1000 yr. `T_surf` can then warm by 10 times the allowance when the top cell melts again. The top cell cools by at most about 0.80 of the allowance, and the extrapolation lets `T_surf` fall by up to 13 % more than the allowance.
 
 With AGNI in place of the dummy atmosphere at 0.5 au, `T_surf` cools by at most 0.65 and warms by at most 0.52 times the allowance with the cap.
 Without the cap it cools by 7.6 times the allowance in 1 step.
 
 #### Why does the top cell melt again?
 
-At 0.5 au with the dummy atmosphere and the cap, the top cell is frozen from 174 to 268 yr.
+Heat from the layer below melts it. At 0.5 au with the dummy atmosphere and the cap, the top cell is frozen from 174 to 268 yr.
 The layer below it warms and is fully molten from 195 yr until the top cell melts again.
 At 277 yr this layer is at 2135 K. The top cell is at 1528 K and 3.5 % molten.
 In the next step of 6.2 yr the top cell melts in full.
@@ -243,14 +248,22 @@ Heat from below raises `T_surf` from 1053 K to 1908 K.
 
 #### How exact is the drain time?
 
-The estimate takes the whole step energy at the temperature at the start of the step. We compared it with the PALEOS v2 tables at 0.49 and 0.51 GPa, the range of the top-cell pressure in the runs above, for top-cell entropies from $S_{\min}$ + 300 to 6000 J kg$^{-1}$ K$^{-1}$ in steps of 5, and $T_\mathrm{surf}/T_\mathrm{top}$ from 0.50 to 1.05 in steps of 0.05. The table gives the largest cooling of a cell without heat from below, over $\Delta T_\mathrm{allow}$. The linear estimate uses $\Delta S = q/T_\mathrm{top}$, with $q$ the step energy per unit mass; the exact value solves $\int T\,\mathrm{d}S = q$ at constant pressure.
+The estimate takes the whole step energy at the temperature at the start of the step. Let $q$ be the step energy per unit mass. The linear estimate uses the entropy change $\Delta S = q/T_\mathrm{top}$. The exact value solves $\int T\,\mathrm{d}S = q$ at constant pressure. We compared both on the PALEOS v2 tables of the runs above, with $S_{\min}$ = 106 J kg$^{-1}$ K$^{-1}$, over these ranges:
+
+- pressure: 0.49 and 0.51 GPa, the range of the top-cell pressure in the runs above;
+- entropy of the top cell: $S_{\min}$ + 300 to 6000 J kg$^{-1}$ K$^{-1}$ in steps of 5;
+- $T_\mathrm{surf}/T_\mathrm{top}$: 0.50 to 1.05 in steps of 0.05.
+
+The table gives the largest cooling of a cell without heat from below, divided by $\Delta T_\mathrm{allow}$.
 
 | $\eta$ | Linear estimate | Exact enthalpy |
 |---|---|---|
 | 0.08 | 1.000 | 1.046 |
 | 0.15 (largest allowed value) | 1.002 | 1.094 |
 
-The largest values belong to a liquid near 5200 K. Between 700 and 4500 K at $\eta = 0.08$ and $T_\mathrm{surf} = T_\mathrm{top}$, the exact ratio is at most 1.01, and the look-ahead does not change $c_p$. In a partly molten cell the table value of $c_p$ is a mean of the solid and the liquid value, weighted by the melt fraction. It is 0.45 to 0.71 of $T\,\mathrm{d}S/\mathrm{d}T$, so the cell cools by less than the allowance there.
+The largest values belong to a liquid between 5150 and 5400 K. Between 700 and 4500 K at $\eta = 0.08$ and $T_\mathrm{surf} = T_\mathrm{top}$, the exact ratio is at most 1.01, and the look-ahead does not change $c_p$. In a partly molten cell the table value of $c_p$ is a mean of the solid and the liquid value, weighted by the melt fraction. It is 0.45 to 0.71 of $T\,\mathrm{d}S/\mathrm{d}T$, so the cell cools by less than the allowance there.
+
+**Where this is checked.** The tests `test_estimate_tau_drain_*` in `tests/interior_energetics/test_timestep.py` check the drain time, the 2 stages of $c_p$ and the allowance $\eta$. The coupled runs and the table scan on this page are not part of the test suite.
 
 ## Convergence and termination
 
