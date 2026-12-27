@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.integrate import cumulative_trapezoid
 from scipy.optimize import brentq
 
 from proteus.atmos_clim.surface_skin import convective_layer_thickness
@@ -144,7 +145,7 @@ def test_a_heat_loss_far_from_its_temperature_is_refused(T_ref, ratio):
     solver = solver_stand_in()
     slope = 4.0 * 1.81123e5 / T_ref
     far = row(F_atm=1.81123e5, F_atm_slope=slope, F_atm_T_magma=T_ref, T_magma=ratio * T_ref)
-    with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
+    with pytest.raises(FluxReferenceError, match='does not give the loss at the'):
         start_flux_law(solver, far, config())
     assert given_to(solver) == (None, None, None, False)
     assert start_flux_law(solver, far, config('held')) is False
@@ -215,17 +216,27 @@ def test_a_step_loses_the_heat_of_the_curved_flux(T_magma, T_balance, melt, emis
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('emissivity', [1.0, 0.1])
 @pytest.mark.parametrize('T_magma', [1500.0, 2000.0])
-@pytest.mark.parametrize('above', [2.0, 4.0, 5.5])
-def test_a_step_near_the_balance_with_the_star_ends_close_to_it(T_magma, above, emissivity):
-    """A few kelvin above the balance the step may go on for 5 K. The line then reaches zero less
-    than 1.3 K before the balance, so a planet that cools along it stays that close."""
+@pytest.mark.parametrize('above', [2.0, 4.0, 5.5, 8.0, 12.0])
+def test_a_step_near_the_balance_with_the_star_stays_near_the_curve(T_magma, above, emissivity):
+    """A few kelvin above the balance the step may go on for 5 K, and the line can reach zero
+    before that. A magma that cools along it is then at no moment more than 1.4 K warmer than one
+    that cools along the real flux. The heat capacity is the same, so it does not count."""
     law = config()
     law.atmos_clim.surface_d = 'convection'
     solver, start = solver_stand_in(), solved_layer(T_magma, emissivity, T_magma - above)
     assert start_flux_law(solver, start, law) is True
-    slope, T_ref, limit, _ = given_to(solver)
+    slope, _, limit, _ = given_to(solver)
     assert limit == pytest.approx(5.0, rel=1e-12)
-    assert 0.0 <= (T_ref - start['F_atm'] / slope) - (T_magma - above) < 1.3
+    fall = np.linspace(0.0, min(limit, 0.9999 * start['F_atm'] / slope), 400)
+    time = -np.log(1.0 - slope * fall / start['F_atm']) / slope
+    fall_real = above * (1.0 - np.geomspace(1.0, 1e-4, 100))
+    pace = [
+        1.0 / solved_layer(T_magma - x, emissivity, T_magma - above)['F_atm'] for x in fall_real
+    ]
+    behind = (
+        np.interp(time, cumulative_trapezoid(pace, fall_real, initial=0.0), fall_real) - fall
+    )
+    assert behind.min() > -0.02 and behind.max() < 1.4
 
 
 @pytest.mark.physics_invariant
@@ -285,7 +296,7 @@ def test_a_line_is_used_only_near_its_temperature(flux, slope, behind):
         share = 0.3 * left / slope if slope > 0.0 else np.inf
         assert limit == pytest.approx(min(100.0, max(5.0, share)), rel=1e-12)
     else:
-        with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
+        with pytest.raises(FluxReferenceError, match='does not give the loss at the'):
             start_flux_law(solver, start, config())
         assert given_to(solver) == (None, None, None, False)
 
@@ -328,7 +339,7 @@ def test_a_failed_solve_with_its_temperature_keeps_the_law():
 def test_a_line_without_a_distance_is_refused(temperatures):
     """Infinite, missing, zero and negative temperatures start no step with the law."""
     solver = solver_stand_in()
-    with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
+    with pytest.raises(FluxReferenceError, match='does not give the loss at the'):
         start_flux_law(solver, row(**temperatures), config())
     assert given_to(solver) == (None, None, None, False)
 
@@ -344,7 +355,7 @@ def test_a_line_without_a_number_is_refused(flux, slope):
         assert start_flux_law(solver, start, config()) is True
         assert given_to(solver)[:2] == (slope, 2000.0)
     else:
-        with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
+        with pytest.raises(FluxReferenceError, match='does not give the loss at the'):
             start_flux_law(solver, start, config())
         assert given_to(solver) == (None, None, None, False)
 
