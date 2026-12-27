@@ -82,7 +82,7 @@ FLAG_NAMES = (
     'substituted_bij',
     'closure_trace_resolve_failed',
     'stale_input',
-    'energy_limited',
+    'power_limited',
 )
 FLAG_BITS = {name: 1 << i for i, name in enumerate(FLAG_NAMES)}
 FLAG_UNKNOWN_BIT = 1 << 52
@@ -156,7 +156,7 @@ def dispatch_settings(zcfg: Zephyrus):
         tidal=zcfg.effective_tidal,
         photon_limit=bool(zcfg.photon_limit),
         recombination_limit=bool(zcfg.recombination_limit),
-        bolometric_limit=zcfg.bolometric_limit,
+        power_limit=zcfg.power_limit,
         nozzle_temperature=zcfg.nozzle_temperature,
         residual_mode=zcfg.residual_mode,
         lambda_crit=float(zcfg.lambda_crit),
@@ -411,7 +411,7 @@ def _no_escape(hf_row: dict) -> float:
         'esc_profile_source',
         'esc_base_clamp_dex',
         'esc_flags',
-        'esc_energy_ratio',
+        'esc_power_ratio',
         'esc_limit_interior',
     ):
         hf_row[key] = 0.0

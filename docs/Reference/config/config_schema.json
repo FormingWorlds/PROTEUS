@@ -12296,7 +12296,7 @@
       "group_qualifier": null
     },
     {
-      "path": "escape.zephyrus.bolometric_limit",
+      "path": "escape.zephyrus.power_limit",
       "toml_section": "escape.zephyrus",
       "class": "Zephyrus",
       "type": "bool",

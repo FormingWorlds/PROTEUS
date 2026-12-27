@@ -26,7 +26,7 @@ VMR_DROP = 1.0e-30
 def _heat_capacity(read):
     """Heat capacity per level that ``read()`` returns, NaN where masked, or None if not numeric.
 
-    Without it the energy limit of the escape takes the value of a diatomic gas, so a fault
+    Without it the power limit of the escape takes the value of a diatomic gas, so a fault
     here never costs the column. Text such as '1' does not count, though it converts to a number.
     """
     try:
@@ -105,7 +105,7 @@ def _warn_without_cp(column: dict) -> dict:
     """Return the AGNI column, with a warning when it has no usable heat capacity."""
     if 'cp' not in column:
         log.warning(
-            'AGNI column with no usable heat capacity: the energy limit of the escape takes '
+            'AGNI column with no usable heat capacity: the power limit of the escape takes '
             'the value of a diatomic gas'
         )
     return column

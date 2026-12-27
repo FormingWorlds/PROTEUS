@@ -149,7 +149,7 @@ def test_dispatcher_settings_are_checked_by_zephyrus_at_load():
     assert ok.zephyrus.hydrostatic_levels_max == 800
 
 
-def test_the_energy_limit_takes_only_a_bool():
+def test_the_power_limit_takes_only_a_bool():
     """The text 'false' and the number 0 are refused, since a cast would misread the text.
 
     ``test_bool_fields.py`` tests the same for a value from a TOML file.
@@ -164,11 +164,11 @@ def test_the_energy_limit_takes_only_a_bool():
     @hypothesis.example('false')
     @hypothesis.example(0)
     def check(value):
-        chosen = Zephyrus(bolometric_limit=value)
+        chosen = Zephyrus(power_limit=value)
         if isinstance(value, bool):
-            assert Escape(module='zephyrus', zephyrus=chosen).zephyrus.bolometric_limit is value
+            assert Escape(module='zephyrus', zephyrus=chosen).zephyrus.power_limit is value
             return
-        with pytest.raises(ValueError, match='bolometric_limit must be True or False'):
+        with pytest.raises(ValueError, match='power_limit must be True or False'):
             Escape(module='zephyrus', zephyrus=chosen)
 
     check()

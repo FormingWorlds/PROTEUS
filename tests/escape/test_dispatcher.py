@@ -598,7 +598,7 @@ def test_a_skipped_step_leaves_no_diagnostic_of_the_step_before():
     run_dispatcher(_config(), row, atmos_o=_atmos(row), dt=1.0)
     assert row['esc_rate_branch'] > 0.0 and row['esc_lambda'] > 0.0
     row['esc_base_clamp_dex'] = 0.7  # as left by a step whose wind base was clamped
-    row['esc_energy_ratio'] = 2.5  # as left by a boil-off step
+    row['esc_power_ratio'] = 2.5  # as left by a boil-off step
     row['P_surf'] = 1e-12
     run_dispatcher(_config(), row, atmos_o=None, dt=1.0)
     for key in (
@@ -613,7 +613,7 @@ def test_a_skipped_step_leaves_no_diagnostic_of_the_step_before():
     ):
         assert row[key] == pytest.approx(-1.0, rel=0.0, abs=0.0), key
     assert (row['esc_base_clamp_dex'], row['esc_rate_branch'], row['esc_regime']) == (0, 0, 0)
-    assert (row['esc_flags'], row['esc_energy_ratio']) == (0, 0)
+    assert (row['esc_flags'], row['esc_power_ratio']) == (0, 0)
     assert row['p_xuv'] == pytest.approx(1e-12, rel=1e-15)
     assert row['R_xuv'] == row['R_int']
 
@@ -685,10 +685,10 @@ def test_the_flag_bits_keep_their_positions():
         'roche_subflag', 'nozzle_saturated', 'nozzle_orbit_averaged', 'nozzle_partial_orbit',
         'near_roche', 't_exo_floored_to_profile_top', 'luminosity_capped', 'k_tide_undefined',
         'split_from_base_composition', 'rock_former_bij', 'substituted_bij',
-        'closure_trace_resolve_failed', 'stale_input', 'energy_limited',
+        'closure_trace_resolve_failed', 'stale_input', 'power_limited',
     )  # fmt: skip
     assert FLAG_NAMES[: len(frozen)] == frozen
-    assert FLAG_BITS['base_clamped'] == 1 and FLAG_BITS['energy_limited'] == 1 << 35
+    assert FLAG_BITS['base_clamped'] == 1 and FLAG_BITS['power_limited'] == 1 << 35
     assert FLAG_UNKNOWN_BIT == 1 << 52 and len(FLAG_NAMES) < 52
 
 

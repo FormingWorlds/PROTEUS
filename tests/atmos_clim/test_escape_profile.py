@@ -121,7 +121,7 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
 def test_a_live_agni_column_without_usable_heat_capacity_is_still_stored(caplog, cp):
     """A column without its heat capacity is stored, with a warning.
 
-    Only the energy limit of the escape reads it, and that limit then takes a diatomic gas.
+    Only the power limit of the escape reads it, and that limit then takes a diatomic gas.
     """
     p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
     T = np.array([200.0, 250.0, 300.0])

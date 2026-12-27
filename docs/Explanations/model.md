@@ -164,11 +164,11 @@ The dispatcher places its XUV wind base near a nanobar for hydrogen, so the defa
 
 ### Does a fast loss have enough energy?
 
-Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagrange point (Roche-lobe overflow) follow from the gas alone, so without a limit they can ask for more power than there is. `escape.zephyrus.bolometric_limit` (on by default) holds both rates at the power that the star and the interior give. The core-powered wind that `residual_mode = "luminosity_capped"` admits after boil-off is held too. No other escape rate changes.
+Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagrange point (Roche-lobe overflow) follow from the gas alone, so without a limit they can ask for more power than there is. `escape.zephyrus.power_limit` (on by default) holds both rates at the power that the star and the interior give. The core-powered wind that `residual_mode = "luminosity_capped"` admits after boil-off is held too. No other escape rate changes.
 
 **At the limit, a loss that took 1 to 2 years takes decades.** For example, the first loss step of a planet of 0.76 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 6.1 × 10$^{12}$ kg s$^{-1}$ with it. At these rates the 1.21 × 10$^{22}$ kg of gas that this planet loses is gone after 1.5 and 63 years.
 
-#### How does the energy limit work?
+#### How does the power limit work?
 
 The rate is at most the power at hand over the energy that 1 kg of gas needs:
 
@@ -176,7 +176,7 @@ $$
 \dot M \le \frac{\pi R_\mathrm{disc}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}}{\Delta\Phi + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T}
 $$
 
-$\dot M$ is the escape rate (kg s$^{-1}$). The upper line is the power at hand (W): the starlight $F_\mathrm{ins}$ on a disc of radius $R_\mathrm{disc}$, and the interior heat flux $F_\mathrm{int}$ (W m$^{-2}$) through the surface at $R_\mathrm{int}$. The lower line is the energy that 1 kg of gas needs (J kg$^{-1}$): the lift $\Delta\Phi$ from the surface to the Hill radius, which the pull of the star makes smaller (Erkaev et al. 2007)[^cite-erkaev2007], plus the energy of motion at the sound speed $c_s$, minus the heat that the gas gives off while it cools from $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$ with its heat capacity $c_p$. The [ZEPHYRUS page on the energy limit](https://proteus-framework.org/ZEPHYRUS/Explanations/regimes/energy_limit.html) derives each term and the disc.
+$\dot M$ is the escape rate (kg s$^{-1}$). The upper line is the power at hand (W): the starlight $F_\mathrm{ins}$ on a disc of radius $R_\mathrm{disc}$, and the interior heat flux $F_\mathrm{int}$ (W m$^{-2}$) through the surface at $R_\mathrm{int}$. The lower line is the energy that 1 kg of gas needs (J kg$^{-1}$): the lift $\Delta\Phi$ from the surface to the Hill radius, which the pull of the star makes smaller (Erkaev et al. 2007)[^cite-erkaev2007], plus the energy of motion at the sound speed $c_s$, minus the heat that the gas gives off while it cools from $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$ with its heat capacity $c_p$. The [ZEPHYRUS section on the power limit](https://proteus-framework.org/ZEPHYRUS/Explanations/regimes/boiloff.html#the-power-limit) derives each term and the disc.
 
 PROTEUS gives ZEPHYRUS these inputs at each escape step:
 
@@ -188,13 +188,13 @@ PROTEUS gives ZEPHYRUS these inputs at each escape step:
 
 | Column | Meaning |
 |---|---|
-| `esc_flags` | The flag `energy_limited` marks a row whose rate is held at the limit. |
-| `esc_energy_ratio` | The escape rate over the rate that both powers can pay. It is 1 at the limit and below 1 where the gas alone sets the rate. Above 1, which needs the setting off, the loss is too fast, so its duration is not a result. The run then logs 1 warning, at the first such step. |
+| `esc_flags` | The flag `power_limited` marks a row whose rate is held at the limit. |
+| `esc_power_ratio` | The escape rate over the rate that both powers can pay. It is 1 at the limit and below 1 where the gas alone sets the rate. Above 1, which needs the setting off, the loss is too fast, so its duration is not a result. The run then logs 1 warning, at the first such step. |
 | `esc_limit_interior` | The rate that the interior heat alone can pay (kg s$^{-1}$), with the setting on or off. |
 
-The last 2 columns are 0 without escape and for every other escape rate. Where the heat of the gas pays for the lift and the speed, no limit exists: `esc_energy_ratio` is 0 and `esc_limit_interior` is -1. The ratio is infinite if the gas leaves although star and interior give no power, which needs the setting off. All 3 take the rate before the limit on the loss of 1 step. On an eccentric orbit the loss through the inner Lagrange point is held at each orbital phase, and both columns use the mean limit over the orbit. A marked row then has a ratio below 1 if the limit acts on only a part of the orbit. If 1 phase has no limit, the 2 columns are 0 and -1. With the setting off, a ratio of 0 or below 1 can then hide phases that ask for more power than there is.
+The last 2 columns are 0 without escape and for every other escape rate. Where the heat of the gas pays for the lift and the speed, no limit exists: `esc_power_ratio` is 0 and `esc_limit_interior` is -1. The ratio is infinite if the gas leaves although star and interior give no power, which needs the setting off. All 3 take the rate before the limit on the loss of 1 step. On an eccentric orbit both losses are held at each point of the orbit, and both columns use the mean over the orbit in time. They are 0 and -1 only if no part of the orbit needs power. A marked row of boil-off still has the ratio 1. For the loss through the inner Lagrange point the ratio is below 1 if the limit acts on only a part of the orbit. With the setting off, such a ratio below 1 can hide phases that ask for more power than there is.
 
-#### What does the energy limit leave out?
+#### What does the power limit leave out?
 
 **The limit is an estimate and no strict bound.** It simplifies 3 things:
 

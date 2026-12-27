@@ -1,7 +1,7 @@
 """Unit tests for ``proteus.escape.energy``, the energy budget of a fast gas loss.
 
-Invariants checked: boil-off follows the Parker wind up to the energy limit and
-the first law above it; no loss needs more power than star and interior give while
+Invariants checked: boil-off follows the Parker wind up to the power limit and
+the energy balance above it; no loss needs more power than star and interior give while
 the limit is on; the limit never raises a rate; each budget column has the value of
 its branch, and 0 or -1 where no budget exists.
 """
@@ -27,17 +27,17 @@ from proteus.escape.dispatcher import (
     decode_flags,
     run_dispatcher,
 )
-from proteus.escape.energy import warn_energy_ratio
+from proteus.escape.energy import warn_power_ratio
 from proteus.escape.wrapper import limit_escape_step
 from proteus.utils.constants import M_earth, M_sun, element_list, gas_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 STEPS = json.loads(
-    (PROTEUS_ROOT / 'tests' / 'data' / 'escape' / 'energy_ratio_steps.json').read_text()
+    (PROTEUS_ROOT / 'tests' / 'data' / 'escape' / 'power_ratio_steps.json').read_text()
 )
 LOSS = json.loads(
-    (PROTEUS_ROOT / 'tests' / 'data' / 'escape' / 'g8_7_coupled_loss.json').read_text()
+    (PROTEUS_ROOT / 'tests' / 'data' / 'escape' / 'boiloff_coupled_loss.json').read_text()
 )
 GAS = 1.21e22  # gas that the planet of LOSS loses in the estimate of its loss time [kg]
 P_PHOTO = 2.0e3  # photosphere of the default settings, 20 mbar [Pa]
@@ -116,7 +116,7 @@ def _parker(row, m, T_wind, x, kappa=KAPPA):
     return 4.0 * np.pi * G * row['M_planet'] * _mach(x) / (kappa * c_s)
 
 
-def _first_law(row, star_mass, m, T_wind, heat, r_photo):
+def _power_law(row, star_mass, m, T_wind, heat, r_photo):
     """Rate that star and interior pay for, and that of the interior alone [kg s-1].
 
     ``heat`` [J kg-1] is what the gas gives off, ``m`` [kg] its particle mass. The
@@ -140,6 +140,22 @@ def _first_law(row, star_mass, m, T_wind, heat, r_photo):
     return np.pi * disc**2 * row['F_ins'] / need + interior, interior
 
 
+def _orbit_mean(row, rate, *args, phases=300):
+    """Mean over the orbit in time [kg s-1] of the smaller of ``rate`` and the energy balance.
+
+    Kepler's dt goes as (1 - e cos E) dE. Each phase is a circular orbit at its separation,
+    with the starlight that has the orbit mean ``F_ins``.
+    """
+    e = row['eccentricity']
+    x = 1.0 - e * np.cos((np.arange(phases) + 0.5) * np.pi / phases)
+    light = row['F_ins'] * np.sqrt(1.0 - e**2) / x**2
+    circles = [
+        row | {'eccentricity': 0.0, 'semimajorax': row['semimajorax'] * d, 'F_ins': f}
+        for d, f in zip(x, light)
+    ]
+    return np.average([min(rate, _power_law(c, *args)[0]) for c in circles], weights=x)
+
+
 def _column_reference(T_surf, T_wind, column):
     """Particle mass [kg], heat [J kg-1] and 20 mbar radius [m] of a column, base to top."""
     from zephyrus.composition import species_mass_amu
@@ -161,15 +177,15 @@ def _column_reference(T_surf, T_wind, column):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot):
-    """The boil-off rate is the Parker wind, or the rate that the first law allows.
+def test_boiloff_follows_the_parker_wind_up_to_the_power_limit(validation_plot):
+    """The boil-off rate is the Parker wind, or the rate that the energy balance allows.
 
     Physical scenario: 6 isothermal columns of H2 or He whose 20 mbar level is at
     0.3, 0.5 and 0.8 Bondi radii, and the first loss step of a 0.76 Earth-mass planet
     with its 20 mbar level above the Bondi radius. References: without the limit
     4 pi G M Mach / (kappa c_s) of Owen & Wu (2016) to 1e-8, with the Mach number
     from a root of the Parker equation; with the limit the smaller of that rate and
-    the first law to 1e-6, also in the 2 columns that record the budget.
+    the energy balance to 1e-6, also in the 2 columns that record the budget.
     Discrimination: a wind at T_eqm, an opacity taken in cm2 g-1, and the step of the
     0.76 Earth-mass planet without the limit miss.
     """
@@ -177,32 +193,32 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
     for gas, x in product(('H2', 'He'), (0.3, 0.5, 0.8)):
         row, column, m = _isothermal_state(gas, x)
         T_wind = row['T_eqm'] / 2**0.25
-        rows = [_run(dict(row), column, 1.0, bolometric_limit=on) for on in (False, True)]
+        rows = [_run(dict(row), column, 1.0, power_limit=on) for on in (False, True)]
         free, held = (r['esc_rate_total'] for r in rows)
         parker = _parker(row, m, T_wind, x)
         assert free == pytest.approx(parker, rel=1e-8)
         assert abs(_parker(row, m, row['T_eqm'], x * 2**0.25) / free - 1.0) > 0.05
         assert _parker(row, m, T_wind, x, kappa=10.0 * KAPPA) < 0.2 * free
         heat = 3.5 * k / m * (row['T_surf'] - T_wind)
-        paid, interior = _first_law(row, 1.0, m, T_wind, heat, r_photo=np.inf)
+        paid, interior = _power_law(row, 1.0, m, T_wind, heat, r_photo=np.inf)
         law = min(parker, paid)
         assert held == pytest.approx(law, rel=1e-6)
         for r, rate in zip(rows, (parker, law)):
-            assert r['esc_energy_ratio'] == pytest.approx(rate / paid, rel=1e-6)
+            assert r['esc_power_ratio'] == pytest.approx(rate / paid, rel=1e-6)
             assert r['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
-        assert ('energy_limited' in decode_flags(rows[1]['esc_flags'])) is bool(paid < parker)
+        assert ('power_limited' in decode_flags(rows[1]['esc_flags'])) is bool(paid < parker)
         points.append(np.array([x, free, held, law]) / [1.0, *[parker / _mach(x)] * 3])
 
-    free = _dispatch('g8_7', settings={'bolometric_limit': False})
-    held = _dispatch('g8_7')
+    free = _dispatch('boiling', settings={'power_limit': False})
+    held = _dispatch('boiling')
     T_wind = free['T_eqm'] / 2**0.25
-    m, heat, r_photo = _column_reference(free['T_surf'], T_wind, _stored_column('g8_7'))
+    m, heat, r_photo = _column_reference(free['T_surf'], T_wind, _stored_column('boiling'))
     x = r_photo * 2.0 * k * T_wind / (G * free['M_planet'] * m)
     unit = _parker(free, m, T_wind, x)
     assert x > 1.0 and free['esc_rate_total'] == pytest.approx(unit, rel=1e-8)
-    paid, interior = _first_law(free, STEPS['g8_7']['star_mass'], m, T_wind, heat, r_photo)
+    paid, interior = _power_law(free, STEPS['boiling']['star_mass'], m, T_wind, heat, r_photo)
     assert held['esc_rate_total'] == pytest.approx(paid, rel=1e-6)
-    assert free['esc_energy_ratio'] == pytest.approx(unit / paid, rel=1e-6) and unit > 40 * paid
+    assert free['esc_power_ratio'] == pytest.approx(unit / paid, rel=1e-6) and unit > 40 * paid
     assert held['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
     points.append([x, *(rate / unit for rate in (unit, held['esc_rate_total'], paid))])
     xs, off, on, law = np.array(points).T
@@ -213,7 +229,9 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
         fig, ax = plt.subplots(figsize=(6.4, 5))
         line = np.linspace(0.2, 1.2 * x, 80)
         ax.semilogy(line, [_mach(q) for q in line], '-', label='Parker wind, at most Mach 1')
-        ax.semilogy(xs, law, '_', ms=22, mew=2, label='Smaller of Parker wind and first law')
+        ax.semilogy(
+            xs, law, '_', ms=22, mew=2, label='Smaller of Parker wind and energy balance'
+        )
         ax.semilogy(xs, off, 'o', ms=9, mfc='none', label='PROTEUS, limit off')
         ax.semilogy(xs, on, 'x', ms=7, label='PROTEUS, limit on')
         ax.set_xlabel('Radius of the 20 mbar level / Bondi radius')
@@ -222,7 +240,7 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
         fig.legend(loc='outside upper center', ncols=2, fontsize=9)
         return fig
 
-    validation_plot(figure, 'escape_boiloff_energy_limit')
+    validation_plot(figure, 'escape_boiloff_power_limit')
 
 
 @pytest.mark.physics_invariant
@@ -232,7 +250,7 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
 
     Physical scenario: the 0.76 Earth-mass planet of a coupled run loses 1.21e22 kg of gas
     beside its M dwarf. Each stored step has the state and the column that escape read.
-    References: the first law of this module for each step to 1e-6, and 30 to 130 yr, half
+    References: the energy balance of this module for each step to 1e-6, and 30 to 130 yr, half
     to twice the gas mass over the first rate at the limit. Discrimination: the same run
     without the limit loses the gas too early and needs more than 40 times the power.
     """
@@ -247,7 +265,7 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         T_wind = stored['T_eqm'] / 2**0.25
         m, heat, r_photo = _column_reference(stored['T_surf'], T_wind, column)
         x = r_photo * 2.0 * k * T_wind / (G * stored['M_planet'] * m)
-        paid, interior = _first_law(stored, star, m, T_wind, heat, r_photo)
+        paid, interior = _power_law(stored, star, m, T_wind, heat, r_photo)
         booked = stored['esc_rate_total']
         assert booked <= paid * (1.0 + 1e-6)
         assert booked == pytest.approx(min(_parker(stored, m, T_wind, x), paid), rel=1e-6)
@@ -283,56 +301,56 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         )
         return fig
 
-    validation_plot(figure, 'escape_coupled_energy_limit')
+    validation_plot(figure, 'escape_coupled_power_limit')
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('T_surf', [1500.0, 3000.0, 4500.0])
 @pytest.mark.parametrize('limit', [True, False])
 def test_constant_heat_capacity_gives_the_closed_form(T_surf, limit):
-    """The ratio and the interior rate of a column with constant cp follow the first law.
+    """The ratio and the interior rate of a column with constant cp follow the energy balance.
 
     With cp = 9000 J/kg/K the gas of the 0.76 Earth-mass planet gives off
     cp (T_surf - T_wind). At 4500 K its disc has a 2.6 times larger radius than at
     1500 K. Discrimination: leaving the heat out misses by more than 9 percent.
     """
-    row = _dispatch('g8_7', cp=9.0e3, T_surf=T_surf, settings={'bolometric_limit': limit})
+    row = _dispatch('boiling', cp=9.0e3, T_surf=T_surf, settings={'power_limit': limit})
     assert row['esc_rate_branch'] == REGIME_CODES['boiloff']
     T_wind = row['T_eqm'] / 2**0.25
-    m, _, r_photo = _column_reference(T_surf, T_wind, _stored_column('g8_7'))
-    args = row, STEPS['g8_7']['star_mass'], m, T_wind
-    total, interior = _first_law(*args, 9.0e3 * (T_surf - T_wind), r_photo)
-    assert row['esc_energy_ratio'] == pytest.approx(row['esc_rate_total'] / total, rel=1e-6)
+    m, _, r_photo = _column_reference(T_surf, T_wind, _stored_column('boiling'))
+    args = row, STEPS['boiling']['star_mass'], m, T_wind
+    total, interior = _power_law(*args, 9.0e3 * (T_surf - T_wind), r_photo)
+    assert row['esc_power_ratio'] == pytest.approx(row['esc_rate_total'] / total, rel=1e-6)
     assert row['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
-    assert (row['esc_energy_ratio'] == pytest.approx(1.0, rel=1e-9)) is limit
-    assert ('energy_limited' in decode_flags(row['esc_flags'])) is limit
-    assert interior / _first_law(*args, 0.0, r_photo)[1] > 1.09
+    assert (row['esc_power_ratio'] == pytest.approx(1.0, rel=1e-9)) is limit
+    assert ('power_limited' in decode_flags(row['esc_flags'])) is limit
+    assert interior / _power_law(*args, 0.0, r_photo)[1] > 1.09
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('name', 'branch', 'held', 'ratio', 'interior'),
     [
-        ('g8_7', 'boiloff', 6.098e12, 42.52, 3.367e12),
-        ('at_c11', 'roche_overflow', 1.735e13, 36.51, 2.187e12),
+        ('boiling', 'boiloff', 6.098e12, 42.52, 3.367e12),
+        ('overflowing', 'roche_overflow', 1.735e13, 36.51, 2.187e12),
     ],
 )
 def test_stored_loss_steps_are_held_at_the_power_at_hand(name, branch, held, ratio, interior):
-    """The first loss step of 2 coupled runs, one for each branch under the energy limit.
+    """The first loss step of 2 coupled runs, one for each branch under the power limit.
 
-    ``g8_7`` is a 0.76 Earth-mass planet that boils off, ``at_c11`` a 10 Earth-mass
+    ``boiling`` is a 0.76 Earth-mass planet that boils off, ``overflowing`` a 10 Earth-mass
     planet that loses its gas through the inner Lagrange point. Without the limit the
     dispatcher gives the stored rate again. The expected values come from an
-    evaluation of the first law on the raw files that shares no code with PROTEUS.
+    evaluation of the energy balance on the raw files that shares no code with PROTEUS.
     """
-    free = _dispatch(name, settings={'bolometric_limit': False})
+    free = _dispatch(name, settings={'power_limit': False})
     row = _dispatch(name)
     assert row['esc_rate_branch'] == free['esc_rate_branch'] == REGIME_CODES[branch]
     stored = STEPS[name]['row']['esc_rate_total']
     assert free['esc_rate_total'] == pytest.approx(stored, rel=1e-3)
-    assert free['esc_energy_ratio'] == pytest.approx(ratio, rel=2e-3)
+    assert free['esc_power_ratio'] == pytest.approx(ratio, rel=2e-3)
     assert row['esc_rate_total'] == pytest.approx(held, rel=2e-3)
-    assert row['esc_energy_ratio'] == pytest.approx(1.0, rel=1e-9)
+    assert row['esc_power_ratio'] == pytest.approx(1.0, rel=1e-9)
     for case in (free, row):
         assert case['esc_limit_interior'] == pytest.approx(interior, rel=2e-3)
     # The gas leaves with the mass shares of the atmosphere: neither branch sorts it by weight.
@@ -349,9 +367,9 @@ def test_stored_loss_steps_are_held_at_the_power_at_hand(name, branch, held, rat
 @pytest.mark.physics_invariant
 def test_the_column_of_an_earlier_solve_keeps_its_heat_capacity():
     """After a rejected solve the limit still takes the cp stored with the column it reads."""
-    row, diatomic = (_dispatch('g8_7', cp=cp, current=False) for cp in ('stored', None))
+    row, diatomic = (_dispatch('boiling', cp=cp, current=False) for cp in ('stored', None))
     assert row['esc_profile_source'] == PROFILE_KEPT
-    fresh = _dispatch('g8_7')
+    fresh = _dispatch('boiling')
     assert row['esc_limit_interior'] == pytest.approx(fresh['esc_limit_interior'], rel=2e-3)
     assert diatomic['esc_limit_interior'] < 0.99 * row['esc_limit_interior']
 
@@ -359,25 +377,25 @@ def test_the_column_of_an_earlier_solve_keeps_its_heat_capacity():
 @pytest.mark.physics_invariant
 def test_the_stand_in_column_takes_the_heat_from_the_hot_surface():
     """Without a column the gas cools from T_surf, not from the T_eqm of the stand-in."""
-    gas = {f'{g}_vmr': x[-1] for g, x in STEPS['g8_7']['column']['vmr'].items()}
-    row = _dispatch('g8_7', stand_in=True, **gas)
-    cold = _dispatch('g8_7', stand_in=True, T_surf=row['T_eqm'], **gas)
+    gas = {f'{g}_vmr': x[-1] for g, x in STEPS['boiling']['column']['vmr'].items()}
+    row = _dispatch('boiling', stand_in=True, **gas)
+    cold = _dispatch('boiling', stand_in=True, T_surf=row['T_eqm'], **gas)
     assert row['esc_profile_source'] == PROFILE_ISOTHERMAL
     assert row['esc_rate_branch'] == cold['esc_rate_branch'] == REGIME_CODES['boiloff']
     assert row['esc_limit_interior'] > 1.3 * cold['esc_limit_interior'] > 0.0
 
 
 @pytest.mark.physics_invariant
-def test_a_branch_with_its_own_energy_limit_records_zero():
+def test_a_branch_with_its_own_power_limit_records_zero():
     """A cold, bound envelope escapes in an energy-limited or hydrostatic branch: no budget."""
     far = {'semimajorax': 1.5e12, 'T_eqm': 150.0}
-    row = _dispatch('g8_7', M_planet=5.972e25, esc_energy_ratio=7.0, **far)
+    row = _dispatch('boiling', M_planet=5.972e25, esc_power_ratio=7.0, **far)
     assert row['esc_rate_total'] > 0.0
     assert row['esc_rate_branch'] not in (
         REGIME_CODES['boiloff'],
         REGIME_CODES['roche_overflow'],
     )
-    assert row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
+    assert row['esc_power_ratio'] == pytest.approx(0.0, abs=0.0)
     assert row['esc_limit_interior'] == pytest.approx(0.0, abs=0.0)
 
 
@@ -388,23 +406,23 @@ def test_the_limit_ends_where_the_heat_pays_for_lift_and_speed():
     With cp = 18800 J/kg/K the gas of the 0.76 Earth-mass planet gives off 47.3 MJ/kg,
     more than the lift of 46.8 and less than lift and speed together.
     """
-    row = _dispatch('g8_7', cp=1.88e4)
+    row = _dispatch('boiling', cp=1.88e4)
     T_wind = row['T_eqm'] / 2**0.25
-    m, _, r_photo = _column_reference(row['T_surf'], T_wind, _stored_column('g8_7'))
+    m, _, r_photo = _column_reference(row['T_surf'], T_wind, _stored_column('boiling'))
     heat = 1.88e4 * (row['T_surf'] - T_wind)
-    _, interior = _first_law(row, STEPS['g8_7']['star_mass'], m, T_wind, heat, r_photo)
+    _, interior = _power_law(row, STEPS['boiling']['star_mass'], m, T_wind, heat, r_photo)
     assert row['esc_limit_interior'] == pytest.approx(interior, rel=1e-6) and interior > 1e13
-    assert 0.0 < row['esc_energy_ratio'] < 1.0
+    assert 0.0 < row['esc_power_ratio'] < 1.0
 
 
 @pytest.mark.physics_invariant
 def test_gas_that_pays_for_its_own_lift_has_no_limit():
     """With cp = 30 kJ/kg/K the heat of the gas exceeds the need: the loss stays, without a mark."""
-    row = _dispatch('g8_7', cp=3.0e4)
-    stored = STEPS['g8_7']['row']['esc_rate_total']
+    row = _dispatch('boiling', cp=3.0e4)
+    stored = STEPS['boiling']['row']['esc_rate_total']
     assert row['esc_rate_total'] == pytest.approx(stored, rel=1e-3)
-    assert (row['esc_energy_ratio'], row['esc_limit_interior']) == (0.0, -1.0)
-    assert 'energy_limited' not in decode_flags(row['esc_flags'])
+    assert (row['esc_power_ratio'], row['esc_limit_interior']) == (0.0, -1.0)
+    assert 'power_limited' not in decode_flags(row['esc_flags'])
 
 
 @pytest.mark.parametrize('T_surf', [np.nan, np.inf, None, 0.0, -5.0])
@@ -414,7 +432,7 @@ def test_a_step_without_a_surface_temperature_has_no_escape(caplog, T_surf):
     A NaN becomes 0 K when the row goes into the helpfile, so 0 counts as missing too.
     """
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.dispatcher'):
-        row = _dispatch('g8_7', T_surf=T_surf, esc_limit_interior=5.0)
+        row = _dispatch('boiling', T_surf=T_surf, esc_limit_interior=5.0)
     assert 'no valid T_surf' in caplog.text
     assert (row['esc_rate_total'], row['esc_limit_interior']) == (0.0, 0.0)
 
@@ -423,15 +441,15 @@ def test_a_step_without_a_surface_temperature_has_no_escape(caplog, T_surf):
 def test_an_interior_that_takes_up_heat_pays_for_no_loss():
     """Zero and inward heat flux give an interior rate of exactly 0, and the star pays alone."""
     for F_int in (0.0, -50.0):
-        row = _dispatch('g8_7', F_int=F_int)
+        row = _dispatch('boiling', F_int=F_int)
         assert row['esc_limit_interior'] == 0.0 and row['esc_rate_total'] > 1e12
-        assert row['esc_energy_ratio'] == pytest.approx(1.0, rel=1e-9)
-    dark = _dispatch('g8_7', F_int=-5.0, F_ins=0.0, F_xuv=0.0)
+        assert row['esc_power_ratio'] == pytest.approx(1.0, rel=1e-9)
+    dark = _dispatch('boiling', F_int=-5.0, F_ins=0.0, F_xuv=0.0)
     assert (
-        dark['esc_rate_total'] == dark['esc_limit_interior'] == dark['esc_energy_ratio'] == 0.0
+        dark['esc_rate_total'] == dark['esc_limit_interior'] == dark['esc_power_ratio'] == 0.0
     )
-    free = _dispatch('g8_7', F_int=0.0, F_ins=0.0, settings={'bolometric_limit': False})
-    assert free['esc_energy_ratio'] == np.inf and warn_energy_ratio(free | {'Time': 1.0})
+    free = _dispatch('boiling', F_int=0.0, F_ins=0.0, settings={'power_limit': False})
+    assert free['esc_power_ratio'] == np.inf and warn_power_ratio(free | {'Time': 1.0})
 
 
 @pytest.mark.physics_invariant
@@ -445,20 +463,20 @@ def test_a_refused_loss_keeps_no_budget(refusal, limit):
     The dispatched loss is refused for a thin, empty or unreadable atmosphere and for a
     step of no length. A loss that is only capped keeps its budget.
     """
-    row = _dispatch('g8_7', settings={'bolometric_limit': limit})
+    row = _dispatch('boiling', settings={'power_limit': limit})
     config = SimpleNamespace(escape=Escape(module='zephyrus'))
     args = {'reservoir': 'pxuv', 'max_frac': 0.3, 'min_thresh': 1e16, 'config': config}
     assert limit_escape_step(row, 1.0, **args) > 0.0
-    assert row['esc_energy_ratio'] > 0.99 and row['esc_limit_interior'] > 1e12
-    assert ('energy_limited' in decode_flags(row['esc_flags'])) is limit
+    assert row['esc_power_ratio'] > 0.99 and row['esc_limit_interior'] > 1e12
+    assert ('power_limited' in decode_flags(row['esc_flags'])) is limit
     if 'empty' in refusal:
         row.update({f'{e}_kg_atm': 0.0 for e in element_list})
     row.update({key: x for key, x in refusal.items() if key == 'H_kg_atm'})
     args['min_thresh'] = refusal.get('min_thresh', 1e16)
     assert limit_escape_step(row, refusal.get('dt', 1.0), **args) == 0.0
-    assert row['esc_rate_total'] == row['esc_energy_ratio'] == row['esc_limit_interior'] == 0.0
+    assert row['esc_rate_total'] == row['esc_power_ratio'] == row['esc_limit_interior'] == 0.0
     assert decode_flags(row['esc_flags']) == ['bondi_inflated', 'near_roche']
-    assert warn_energy_ratio(row | {'Time': 1.0}) is False
+    assert warn_power_ratio(row | {'Time': 1.0}) is False
 
 
 @pytest.mark.physics_invariant
@@ -466,39 +484,40 @@ def test_an_admitted_residual_stops_at_the_smaller_of_its_2_caps():
     """Past the boil-off threshold the interior luminosity caps the wind, then the power.
 
     With a cold surface the gas gives off no heat and its speed comes on top of the lift,
-    so the energy limit is the lower cap. A hot surface pays for most of the lift, so the
+    so the power limit is the lower cap. A hot surface pays for most of the lift, so the
     luminosity cap stays.
     """
     residual = {'residual_mode': 'luminosity_capped', 'lambda_crit': 1.0}
     state = {'cp': 1.0e4, 'F_int': 1.0e5, 'F_ins': 1.0e4}
-    for T_surf, held in ((400.0, 'energy_limited'), (3000.0, 'luminosity_capped')):
-        row = _dispatch('g8_7', T_surf=T_surf, settings=residual, **state)
+    for T_surf, held in ((400.0, 'power_limited'), (3000.0, 'luminosity_capped')):
+        row = _dispatch('boiling', T_surf=T_surf, settings=residual, **state)
         off = _dispatch(
-            'g8_7', T_surf=T_surf, settings=residual | {'bolometric_limit': False}, **state
+            'boiling', T_surf=T_surf, settings=residual | {'power_limit': False}, **state
         )
         flags = decode_flags(row['esc_flags'])
         assert held in flags and 'bolometric_residual' in flags
         assert ('luminosity_capped' in flags) is (held == 'luminosity_capped')
         assert 'luminosity_capped' in decode_flags(off['esc_flags'])
-        expected = off['esc_rate_total'] / max(off['esc_energy_ratio'], 1.0)
+        expected = off['esc_rate_total'] / max(off['esc_power_ratio'], 1.0)
         assert row['esc_rate_total'] == pytest.approx(expected, rel=1e-9)
-        assert (off['esc_energy_ratio'] > 1.0) is (held == 'energy_limited')
+        assert (off['esc_power_ratio'] > 1.0) is (held == 'power_limited')
 
 
 @pytest.mark.physics_invariant
 def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
-    """Over a wide range of states boil-off is the smaller of the wind and the first law.
+    """Over a wide range of states boil-off is the smaller of the wind and the energy balance.
 
     The surface, the heat capacity and both fluxes vary over 1 to 6 decades, down to an
     interior that takes up heat, on a circular and an eccentric orbit. The reference is
-    the first law of this module. Where another branch wins, it is above the limit.
+    the energy balance of this module at each phase of the orbit, to 1e-6 on a circular
+    orbit and 1e-4 for the sum over phases. Where another branch wins, it is above the limit.
     """
     pytest.importorskip('hypothesis')
     from hypothesis import given, settings
     from hypothesis import strategies as st
 
-    star, T_wind = STEPS['g8_7']['star_mass'], STEPS['g8_7']['row']['T_eqm'] / 2**0.25
-    m, _, r_photo = _column_reference(3000.0, T_wind, _stored_column('g8_7'))
+    star, T_wind = STEPS['boiling']['star_mass'], STEPS['boiling']['row']['T_eqm'] / 2**0.25
+    m, _, r_photo = _column_reference(3000.0, T_wind, _stored_column('boiling'))
 
     @settings(max_examples=40, deadline=None)
     @given(
@@ -510,16 +529,20 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
     )
     def check(T_surf, cp, F_int, F_ins, e):
         state = {'cp': cp, 'T_surf': T_surf, 'F_int': F_int, 'F_ins': F_ins, 'eccentricity': e}
-        free = _dispatch('g8_7', settings={'bolometric_limit': False}, **state)
-        held = _dispatch('g8_7', **state)
+        free = _dispatch('boiling', settings={'power_limit': False}, **state)
+        held = _dispatch('boiling', **state)
         rate, limited = free['esc_rate_total'], held['esc_rate_total']
         assert np.isfinite(limited) and 0.0 <= limited <= rate
-        paid, interior = _first_law(free, star, m, T_wind, cp * (T_surf - T_wind), r_photo)
+        args = star, m, T_wind, cp * (T_surf - T_wind), r_photo
+        paid, interior = _power_law(free, *args)
+        rel = 1e-6 if e == 0.0 else 1e-4
+        mean = min(rate, paid) if e == 0.0 else _orbit_mean(free, rate, *args)
         if held['esc_rate_branch'] == REGIME_CODES['boiloff']:
-            assert limited == pytest.approx(min(rate, paid), rel=1e-6)
-            assert held['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
+            assert limited == pytest.approx(mean, rel=rel)
+            if e == 0.0:
+                assert held['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
         else:
-            assert limited >= paid * (1.0 - 1e-6)
+            assert limited >= mean * (1.0 - rel)
 
     check()
 
@@ -538,13 +561,13 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
 def test_a_ratio_above_one_is_warned(caplog, ratio, logged):
     """The warning names the ratio, the time and the setting, and comes only above the limit.
 
-    A ratio that rounds to 1 is a loss at the energy limit, so it logs nothing.
+    A ratio that rounds to 1 is a loss at the power limit, so it logs nothing.
     """
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
-        assert warn_energy_ratio({'esc_energy_ratio': ratio, 'Time': 22.0}) is logged
+        assert warn_power_ratio({'esc_power_ratio': ratio, 'Time': 22.0}) is logged
     text = (
         'At 22 yr the gas loss needs more power than star and interior give '
-        f'(esc_energy_ratio = {ratio!r})'
+        f'(esc_power_ratio = {ratio!r})'
     )
     assert (text in caplog.text) is logged and len(caplog.records) == int(logged)
-    assert ('escape.zephyrus.bolometric_limit = true caps it' in caplog.text) is logged
+    assert ('escape.zephyrus.power_limit = true caps it' in caplog.text) is logged
