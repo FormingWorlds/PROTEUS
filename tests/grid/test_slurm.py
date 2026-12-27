@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 @pytest.mark.parametrize(
     ('n_cases', 'cores', 'max_array', 'expected'),
     [
-        (10000, 16, 1000, (625, 1)),  # Interra ensemble on 1/8 rome nodes
+        (10000, 16, 1000, (625, 1)),  # large ensemble on 1/8 rome nodes
         (10000, 128, 30001, (79, 1)),  # whole rome nodes; 79 * 128 = 10112 slots
         (2500, 1, 1001, (1001, 3)),  # FormingWorlds/PROTEUS#517: Habrok limit, one core
         (20000, 16, 1000, (1000, 2)),
