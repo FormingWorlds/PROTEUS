@@ -394,8 +394,8 @@ def test_run_lovepy_spider_heated_branch_reverses_order(monkeypatch):
     from proteus.orbit import lovepy as lovepy_mod
 
     interior_o = _make_interior_t(module='spider', nlev_s=5)
-    # All cells above threshold.
-    interior_o.visc[:] = 1e18
+    # Surface to core, all cells above threshold and each with its own viscosity.
+    interior_o.visc = np.array([1e18, 1e19, 1e20, 1e21, 1e22])
     cfg = _make_config(module='spider', visc_thresh=1e9, ncalc=1000)
     hf_row = {'orbital_period': 1e7, 'eccentricity': 0.05}
 
@@ -409,6 +409,10 @@ def test_run_lovepy_spider_heated_branch_reverses_order(monkeypatch):
 
     out = lovepy_mod.run_lovepy(
         hf_row, dirs={}, interior_o=interior_o, tides_o=tides_o, config=cfg
+    )
+    # LovePy takes the i_top = 4 lowest cells, from the core upwards.
+    np.testing.assert_allclose(
+        fake_jl.calc_lovepy_tides.call_args[0][4], [1e22, 1e21, 1e20, 1e19], rtol=1e-12
     )
     # Under SPIDER ordering, the tides array is reversed on write
     # so the entry that was at index 1 (post-duplication) lands at
