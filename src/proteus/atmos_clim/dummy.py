@@ -29,8 +29,8 @@ def _fluxes(config: Config, hf_row: dict, x: float) -> dict:
         * config.orbit.s0_factor
         * np.cos(config.orbit.zenith_angle * np.pi / 180.0)
     )
+    # surface reflection; the surface absorbs (1 - albedo_s) fl_D_SW
     fl_U_SW = fl_D_SW * albedo_s
-    fl_D_SW = fl_D_SW * (1.0 - albedo_s)
     fl_N = fl_U_LW + fl_U_SW - fl_D_SW
     return {'fl_U_LW': fl_U_LW, 'fl_D_SW': fl_D_SW, 'fl_U_SW': fl_U_SW, 'fl_N': fl_N}
 
@@ -72,6 +72,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
             'R_xuv': R_xuv,
             'p_obs': hf_row['P_surf'],
             'T_obs': T_surf_atm,
+            'g_obs': hf_row['gravity'] * (hf_row['R_int'] / R_obs) ** 2,
             'T_xuv': T_surf_atm,
             'g_xuv': hf_row['gravity'] * (hf_row['R_int'] / R_xuv) ** 2,
             'ocean_areacov': 0.0,
