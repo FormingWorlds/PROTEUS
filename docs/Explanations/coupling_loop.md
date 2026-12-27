@@ -300,12 +300,12 @@ So an ordinary step can start with a molten and end with a solid lowest cell.
 The interior step ends when the lowest cell reaches the next level below its start ([how Aragog finds this time](https://proteus-framework.org/aragog/Explanations/phi_step_cap_rationale.html#melt-levels-of-the-lowest-cell)).
 The run then solves the other modules, writes the row and writes the snapshot files of the interior and the atmosphere, also when `params.out.write_mod` skips other rows.
 The next step goes on to the time at which the cut step was to end.
-This time is in the column `cmb_transition_t_end`.
+This time is in the column `cmb_cut_step_end`.
 It is larger than 0 only on a row at a level, so it also marks these rows.
 
 **Example.** A step starts at 2000 yr and is to end at 2600 yr.
 The lowest cell reaches the level 20/32 at 2150 yr and the level 19/32 at 2420 yr.
-The run writes 3 rows: at 2150 yr and 2420 yr with `cmb_transition_t_end` = 2600, and at 2600 yr with 0.
+The run writes 3 rows: at 2150 yr and 2420 yr with `cmb_cut_step_end` = 2600, and at 2600 yr with 0.
 
 **What changes in a run and what does not.**
 

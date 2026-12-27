@@ -5847,7 +5847,7 @@ def test_a_call_at_a_melt_level_writes_its_snapshot(tmp_path, level, write_data,
             hf_row, interior_o, {'output': str(tmp_path)}, write_data
         )
     assert sim_time == pytest.approx(1020.0, rel=1e-12)
-    assert output['cmb_transition_t_end'] == flag
+    assert output['cmb_cut_step_end'] == flag
     assert {k: output[k] for k in base} == base
     rfront_loc = runner._config.interior_energetics.rfront_loc
     assert columns.call_args.args[1:] == (solver, out, rfront_loc)
@@ -5867,7 +5867,7 @@ def test_the_runner_sets_the_melt_levels_of_each_call(n_level_rows, expected):
     energy = SimpleNamespace(cmb_transition_levels=7)
     solver = SimpleNamespace(parameters=SimpleNamespace(energy=energy))
     interior_o = SimpleNamespace(aragog_solver=solver, ic=2, cmb_levels_off=False)
-    hf_all = pd.DataFrame({'cmb_transition_t_end': [500.0] * n_level_rows + [0.0]})
+    hf_all = pd.DataFrame({'cmb_cut_step_end': [500.0] * n_level_rows + [0.0]})
     with (
         patch.object(AragogRunner, 'setup_logger'),
         patch.object(AragogRunner, 'compute_time_step', return_value=100.0),

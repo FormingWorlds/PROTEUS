@@ -1119,15 +1119,15 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
 def test_helpfile_without_the_mantle_base_columns_resumes_after_a_full_step():
     """A helpfile without the columns of the freezing mantle base resumes with all 5 at zero.
 
-    For ``cmb_transition_t_end`` zero is a row at the end of a full step, so the first step of
+    For ``cmb_cut_step_end`` zero is a row at the end of a full step, so the first step of
     the resume is an ordinary one. That column is state, the 4 others are diagnostics.
     """
     from proteus.interior_energetics.core_transition import split_level_rows
 
     diagnostics = {'phi_cmb', 'T_cmb_liquidus', 'T_cmb_solidus', 'cmb_bed_thickness'}
     assert diagnostics <= set(GetHelpfileDiagnosticKeys())
-    assert 'cmb_transition_t_end' in GetHelpfileCoreKeys()
-    columns = [*diagnostics, 'cmb_transition_t_end']
+    assert 'cmb_cut_step_end' in GetHelpfileCoreKeys()
+    columns = [*diagnostics, 'cmb_cut_step_end']
     with tempfile.TemporaryDirectory() as tmpdir:
         _write_drifted_helpfile(tmpdir, columns, n_rows=3)
         hf = ReadHelpfileFromCSV(tmpdir)

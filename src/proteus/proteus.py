@@ -1442,7 +1442,7 @@ class Proteus:
                 self.hf_row['step_dE_impact_core_J'] = 0.0
                 self.hf_row['step_dE_impact_core_refit_J'] = 0.0
                 self.hf_row['f_remelt'] = 0.0
-                self.hf_row['cmb_transition_t_end'] = 0.0
+                self.hf_row['cmb_cut_step_end'] = 0.0
             reset_outcomes(self.hf_row)
             log.info(' ')
             PrintSeparator()
@@ -1509,7 +1509,7 @@ class Proteus:
                 from proteus.accretion.wrapper import apply_due_impacts
 
                 if apply_due_impacts(self, is_snapshot):
-                    self.hf_row['cmb_transition_t_end'] = 0.0  # no rest of a step before it
+                    self.hf_row['cmb_cut_step_end'] = 0.0  # no rest of a step before it
 
             # One-time structure baseline in the interior-fed callable
             # representation (dynamic and static runs share an identical start).

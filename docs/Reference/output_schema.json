@@ -47,7 +47,7 @@
       "consumers_possible": []
     },
     {
-      "name": "cmb_transition_t_end",
+      "name": "cmb_cut_step_end",
       "unit": "yr",
       "description": "end time of the step that a melt level of the lowest mantle cell cut at this row, the time the next step aims at; 0 on a row at the end of a full step",
       "group": "Model tracking",

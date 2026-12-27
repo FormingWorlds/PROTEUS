@@ -99,7 +99,7 @@ These columns describe the base of the mantle:
 | `T_cmb_liquidus`, `T_cmb_solidus` | temperatures at which the mantle material starts to freeze and is fully frozen at the core-mantle boundary | K |
 | `cmb_bed_thickness` | thickness of the layer above the core in which every cell has less melt than `interior_energetics.rfront_loc` (default 0.4) | m |
 | `F_cmb` | heat flux from the core into the mantle, the mean since the row before | W/m$^2$ |
-| `cmb_transition_t_end` | on a row at a melt level, the time at which the cut step was to end; 0 on every other row | yr |
+| `cmb_cut_step_end` | on a row at a melt level, the time at which the cut step was to end; 0 on every other row | yr |
 
 ```python
 import pandas as pd
@@ -108,7 +108,7 @@ tables = {
     name: pd.read_csv(os.path.join(out, name, 'runtime_helpfile.csv'), sep=r'\s+')
     for name in ('levels', 'none', 'short')
 }
-cols = ['Time', 'phi_cmb', 'F_cmb', 'cmb_bed_thickness', 'cmb_transition_t_end']
+cols = ['Time', 'phi_cmb', 'F_cmb', 'cmb_bed_thickness', 'cmb_cut_step_end']
 for name in ('levels', 'none'):
     table = tables[name]
     freezing = table[(table['Time'] > 200.0) & (table['Time'] < 2500.0)]
@@ -120,7 +120,7 @@ On our run this printed:
 
 ```text
 --- levels: 33 rows
-  Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_transition_t_end
+  Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_cut_step_end
    202        1 3.3278e+05                  0                     0
 607.06        1 2.9399e+05                  0                  1202
 775.52  0.96875      38873                  0                  1202
@@ -133,7 +133,7 @@ On our run this printed:
   2020  0.78125      24832                  0                  2202
   2202  0.76215      22028                  0                     0
 --- none: 17 rows
- Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_transition_t_end
+ Time  phi_cmb      F_cmb  cmb_bed_thickness  cmb_cut_step_end
   202        1 3.3278e+05                  0                     0
  1202  0.77334 1.6666e+05                  0                     0
  2202  0.66899      21902                  0                     0
