@@ -3,7 +3,7 @@
 `prep_spec` of SOCRATES is replaced by a function that reads the same 2 files and writes the
 same block 3, with a scattering law that is known in closed form (coefficient of gas j equal to
 j / wavelength**4). The tests with the real `prep_spec` and the real AGNI are in
-tests/integration/test_integration_agni_rayleigh.py.
+tests/integration/test_slow_agni_rayleigh.py.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def _law(gas, wl):
     return gas * (250e-9 / wl) ** 4
 
 
-def _spectral_file(path, n_gas, absorbers=None):
+def _spectral_file(path, n_gas):
     """Write a spectral file with the blocks that the module keeps and 2 that it leaves out."""
     limits = ''.join(
         f'{i:5d}       {lo:.9E}     {hi:.9E}\n'
@@ -43,7 +43,7 @@ def _spectral_file(path, n_gas, absorbers=None):
     )
     blocks = {
         0: f'Number of spectral bands = {N_BAND:5d}\n'
-        f'Total number of gaseous absorbers = {absorbers or n_gas:5d}\n',
+        f'Total number of gaseous absorbers = {n_gas:5d}\n',
         1: f'Limits of spectral intervals (wavelengths in m.)\n{limits}',
         4: 'Gaseous absorbers in each interval\n',
         5: 'k-terms\n',
@@ -87,7 +87,8 @@ def prep_spec(monkeypatch):
         table = np.zeros((N_BAND, n_gas))
         for i, (lo, hi) in enumerate(zip(EDGES[:-1], EDGES[1:])):
             grid = np.concatenate([[lo], wl[(wl > lo) & (wl < hi)], [hi]])
-            w = np.interp(grid, wl, weight, left=0.0, right=0.0)
+            # Above the last weight, SOCRATES takes the irradiance of the Sun in W m-3.
+            w = np.interp(grid, wl, weight, left=0.0, right=1e9)
             for gas in range(1, n_gas + 1):
                 total = max(np.trapezoid(w, grid), 1e-300)
                 table[i, gas - 1] = np.trapezoid(w * _law(gas, grid), grid) / total
@@ -124,15 +125,16 @@ class _JuliaArray:
 
 
 def _spectrum(n_gas, dark):
-    """Spectral data in memory: coefficient -1 in every band, star flux 0 in the dark bands."""
+    """Spectral data in memory: coefficient -1 in every band, star flux 0 in the dark bands.
+    The arrays have room for 1 more gas than the file holds."""
     flux = np.full(N_BAND, 0.1)
     flux[dark] = 0.0
     return SimpleNamespace(
         Solar=SimpleNamespace(solar_flux_band=flux),
         Basic=SimpleNamespace(wavelength_short=EDGES[:-1], wavelength_long=EDGES[1:]),
         Rayleigh=SimpleNamespace(
-            index_rayleigh=np.arange(1, n_gas + 1),
-            rayleigh_coeff_gas=_JuliaArray(np.full((n_gas, N_BAND), -1.0)),
+            index_rayleigh=np.arange(1, n_gas + 2),
+            rayleigh_coeff_gas=_JuliaArray(np.full((n_gas + 1, N_BAND), -1.0)),
             rayleigh_coeff=_JuliaArray(np.full(N_BAND, -1.0)),
         ),
     )
@@ -195,17 +197,14 @@ def test_prep_spec_gets_short_names_and_the_4_blocks_that_it_needs(prep_spec, tm
     assert call.check and call.timeout == 60
 
 
-@pytest.mark.parametrize(
-    'n_gas, absorbers, asked', [(1, 1, True), (2, 2, False), (11, 11, False)]
-)
-def test_a_file_with_one_gas_answers_the_extra_question(
-    prep_spec, tmp_path, n_gas, absorbers, asked
-):
+@pytest.mark.parametrize('n_gas, extra', [(1, ['n']), (2, []), (11, [])])
+def test_a_file_with_one_gas_answers_the_extra_question(prep_spec, tmp_path, n_gas, extra):
     """prep_spec asks 1 more question for a file with 1 gas; the answer keeps the gas index.
     A file with 11 gases, whose number starts with 1, gets no answer that nobody asked for."""
-    source = _spectral_file(tmp_path / 'x.sf', n_gas, absorbers)
+    source = _spectral_file(tmp_path / 'x.sf', n_gas)
     coeff, gases = rayleigh.rayleigh_coefficients(source, 198e-9, 325e-9, T_STAR)
-    assert ('n' in prep_spec.calls[0].input.split()) is asked
+    answers = ['band.sf', 'a', '3', 'star.dat', 'c', 'a', *extra, '-1']
+    assert prep_spec.calls[0].input.split() == answers
     assert coeff.shape == (N_BAND, n_gas) and gases.size == n_gas
 
 
@@ -223,15 +222,22 @@ def test_a_run_without_block_3_stops_with_the_file_name(prep_spec, tmp_path):
 @pytest.mark.parametrize('dark', [[0], [0, 1, 2, 3], [2, 4], list(range(N_BAND))])
 def test_only_the_bands_without_stellar_flux_change(prep_spec, tmp_path, n_gas, dark):
     """The dark bands get the Planck average of each gas; all other bands and the band fluxes of
-    the star keep their bits. A file with 1 gas uses the array without a gas index."""
+    the star keep their bits. A file with 1 gas uses the array without a gas index. The weights
+    reach past both ends of the dark bands, where prep_spec has no Planck function."""
     spectrum = _spectrum(n_gas, dark)
     flux = spectrum.Solar.solar_flux_band.copy()
     rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', n_gas), T_STAR)
 
+    rows = prep_spec.calls[0].star.partition('*BEGIN_DATA\n')[2].splitlines()[:-1]
+    assert float(rows[0].split()[0]) < 0.999 * EDGES[dark[0]]
+    assert float(rows[-1].split()[0]) > 1.001 * EDGES[dark[-1] + 1]
     table = spectrum.Rayleigh.rayleigh_coeff_gas.memory
     other = spectrum.Rayleigh.rayleigh_coeff.memory
     if n_gas == 1:
         table, other = other[None, :], table
+    else:
+        assert np.all(table[n_gas] == -1.0)
+        table = table[:n_gas]
     assert np.all(other == -1.0)
     assert np.array_equal(spectrum.Solar.solar_flux_band, flux)
     for band in range(N_BAND):
@@ -294,12 +300,20 @@ def test_an_invalid_coefficient_stops_the_run_and_changes_nothing(prep_spec, tmp
     assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas.memory == -1.0)
 
 
+@given(t_star=st.floats(max_value=0.0) | st.sampled_from([np.nan, np.inf]))
+def test_no_planck_weights_without_a_positive_temperature(t_star):
+    """A temperature of 0, below 0, NaN or infinity has no Planck function."""
+    with np.errstate(all='ignore'), pytest.raises(ValueError, match='temperature above 0 K'):
+        rayleigh.planck_weights(EDGES, t_star)
+
+
 @pytest.mark.parametrize('t_star', [0.0, np.nan])
 def test_a_star_without_a_temperature_stops_the_run(prep_spec, tmp_path, t_star):
-    """A temperature of 0 or NaN gives no weights; the run stops instead of using them."""
+    """The run stops before prep_spec, whose build flags can turn NaN into a coefficient 0."""
     spectrum = _spectrum(2, [0])
-    with np.errstate(all='ignore'), pytest.raises(RuntimeError, match='invalid Rayleigh'):
+    with np.errstate(all='ignore'), pytest.raises(ValueError, match='temperature above 0 K'):
         rayleigh.fill_dark_bands(spectrum, _spectral_file(tmp_path / 'x.sf', 2), t_star)
+    assert prep_spec.calls == []
     assert np.all(spectrum.Rayleigh.rayleigh_coeff_gas.memory == -1.0)
 
 
