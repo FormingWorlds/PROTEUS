@@ -61,8 +61,9 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     Raises
     ------
     FluxReferenceError
-        If the row carries the heat loss of an earlier solve whose temperature is unknown or
-        further from ``T_magma`` than ``REFERENCE_DISTANCE_MAX``. The solver is then unchanged.
+        If the heat loss of the row belongs to a temperature that is ``REFERENCE_DISTANCE_MAX``
+        or more from ``T_magma``, or to an unknown one: a row of a run with the held flux whose
+        atmosphere solve failed. The solver is then unchanged.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
         return False
@@ -81,13 +82,13 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
 
 def _check_reference(hf_row: dict, T_ref: float) -> None:
     """Raise a `FluxReferenceError` where ``T_ref`` [K] is not close to the ``T_magma`` of the row."""
-    if hf_row.get('atm_fluxes_carried', 0.0) == 1.0 and not follows_surface(hf_row):
+    if hf_row.get('atm_converged', 1.0) == -1.0 and not follows_surface(hf_row):
         raise FluxReferenceError(
-            'The heat loss of the row comes from an earlier atmosphere solve, and the row does not '
-            'give its magma temperature'
+            'The atmosphere solve of the row failed, and the row does not give the magma '
+            'temperature of its heat loss'
         )
     T_magma = float(hf_row['T_magma'])
-    if not abs(T_magma - T_ref) <= REFERENCE_DISTANCE_MAX * T_ref:
+    if not abs(T_magma - T_ref) < REFERENCE_DISTANCE_MAX * T_ref:
         raise FluxReferenceError(
             f'The heat loss of the row belongs to a magma temperature of {T_ref:.6g} K, more than '
             f'{REFERENCE_DISTANCE_MAX:.0%} from the {T_magma:.6g} K of the step'

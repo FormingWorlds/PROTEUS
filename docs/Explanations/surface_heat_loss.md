@@ -111,7 +111,7 @@ A row can carry the heat loss of an earlier atmosphere solve while the magma coo
 
 So PROTEUS uses the line only if $T_\mathrm{magma}$ is within 10 % of $T_\mathrm{ref}$ at the start of the step. Up to there, the line of a black body misses less than 9 % of its heat loss, at any temperature. Farther away the interior step is [skipped](coupling_loop.md#steps-with-a-failed-solve), and the atmosphere is solved again at the same magma temperature. The third failed step in a row ends the run.
 
-With `"follow"` a step changes the magma temperature by at most 100 K, so this needs several steps with a carried heat loss. A resume is the other case: a row from a run with the held loss does not say at which temperature its carried heat loss was found. A run that is resumed from this row with `"follow"` skips its first interior step.
+With `"follow"` a step changes the magma temperature by at most 100 K, so this needs several steps with a carried heat loss. A resume is the other case. If the atmosphere solve of a row failed in a run with the held loss, the row can hold an earlier heat loss, and it does not say at which temperature this was found. A run that is resumed from this row with `"follow"` skips its first interior step.
 
 ## Limits
 

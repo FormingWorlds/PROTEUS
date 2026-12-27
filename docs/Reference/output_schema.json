@@ -2005,6 +2005,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "interior_energetics",
         "utils"
       ],
       "consumers_possible": []

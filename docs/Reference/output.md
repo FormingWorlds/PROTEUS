@@ -284,7 +284,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `atm_t_conv_over_t_rad` | `1` | convective vs radiative timescale ratio | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `interior_converged` | `1` | interior solve outcome: +1 solved, -1 failed: the old state is kept (a skipped step) or, in the boundary interior, the step ends early, 0 no record | `interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`utils/solve_outcomes.py` | always; interior_energetics.module = "boundary" | utils |
 | `struct_converged` | `1` | outcome of the structure updates: +1 solved, -1 or -2 for 1 or 2 failures with the old structure kept, 0 no update, a rejected radius increase or no record | `interior_energetics/wrapper.py`<br>`utils/solve_outcomes.py` | always | interior_energetics, utils |
-| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim, utils |
+| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim, interior_energetics, utils |
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim, main loop |
 | `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim, interior_energetics, main loop |

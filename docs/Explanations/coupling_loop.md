@@ -596,6 +596,8 @@ keeps its own fluxes and surface after this limit, and in 5 more cases:
 
 A rejected row does not count towards the stop with status 22 at the third unusable column.
 
+With `interior_energetics.surface_flux_law = "follow"`, a carried heat loss also has a reference temperature. The next interior step is skipped when the magma is [too far from it](surface_heat_loss.md#when-is-the-line-too-far-from-its-temperature).
+
 Four helpfile columns record the outcome, so a carried row is identifiable from the
 output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
 `atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
