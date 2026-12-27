@@ -11,12 +11,12 @@ Then you count the swings, read the law from the output, and compare the 2 runs.
 - `FWL_DATA` set to a directory with the interior data. Fetch them with `proteus get interiordata --config-path input/tutorials/tutorial_heat_loss.toml` before the offline runs.
 - `tomlkit` and `matplotlib`; both come with `pip install -e ".[develop]"`.
 
-The atmosphere is a real AGNI column with 1 grey opacity, so it needs no spectral file. Each run took 15 minutes on a cluster node; 10 of them went into the start.
+The atmosphere is a real AGNI column with 1 grey opacity, so it needs no spectral file. Each run took 15 minutes on a cluster node. The start alone took 10 of these minutes.
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 
 ## Step 1: the configuration
 
-`input/tutorials/tutorial_heat_loss.toml` holds an Earth-mass planet at 0.3 AU with a partly molten mantle. It loses its heat fast, freezes at the surface, and then cools slowly in steps of up to 3200 yr. The longest step that PROTEUS takes is `maximum` plus `maximum_rel` (1 by default) times the time of the run. These settings matter here:
+`input/tutorials/tutorial_heat_loss.toml` holds an Earth-mass planet at 0.3 AU with a partly molten mantle. It loses its heat fast, freezes at the surface, and then cools slowly in steps of up to 3200 yr. PROTEUS limits a step to `params.dt.maximum` plus `params.dt.maximum_rel` (1 by default) times the model time. So a step can be longer than `maximum`. These settings matter here:
 
 ```toml
 [params.dt]
@@ -121,7 +121,7 @@ for t in (5e3, 1e4, 2e4, 3e4):
  30 kyr: T_magma 1128 and 1102 K, heat 7.81e+15 and 7.77e+15 J m-2
 ```
 
-The heat agrees within 2 %, but the magma temperature of the held run is up to 87 K off after 10 kyr. Here the swings cancel in the mean, because a step that cools too much is followed by one that cools too little. This is not a rule: near the radiative balance a swing can [cool the planet much too fast](../Explanations/surface_heat_loss.md#why-can-the-heat-loss-stay-near-zero-for-a-long-time).
+The heat agrees within about 2 %. The printed times do not show the largest gap in magma temperature: after 10 kyr, the held run is up to 87 K from the run of Step 2. Here the swings cancel in the mean, because a step that cools too much is followed by one that cools too little. This is not a rule: near the radiative balance a swing can [cool the planet much too fast](../Explanations/surface_heat_loss.md#why-can-the-heat-loss-stay-near-zero-for-a-long-time).
 
 ## Step 7: plot both runs
 
@@ -141,9 +141,11 @@ fig.legend(loc='outside upper center', ncol=2)
 fig.savefig('output/surface_heat_loss_steps.png', dpi=150)
 ```
 
+The figure `output/surface_heat_loss_steps.png` shows the magma temperature (top) and `F_atm` (bottom) of both runs against time.
+
 ## Step 8: try it yourself
 
 Change one setting at a time in the `cfg` of Step 3 and run it again:
 
-- Set `params.dt.minimum` and `params.dt.maximum` to 100 yr, `params.dt.maximum_rel` to 0, and `params.stop.iters.maximum` to 210, so that the held run takes short steps. The held run then reaches 20 kyr without a turn, and after 10 kyr its magma temperature differs by less than 2 K from the run of Step 2. That run needs only a quarter of the rows.
+- Give the held run short steps: set `params.dt.minimum` and `params.dt.maximum` to 100 yr, `params.dt.maximum_rel` to 0, and `params.stop.iters.maximum` to 210. It then reaches 20 kyr without a turn. After 10 kyr its magma temperature differs by less than 3 K from the run of Step 2, which needs only a quarter of the rows.
 - Set `atmos_clim.surface_d` to `"convection"`, so that the layer on top of the magma gets thinner when the heat loss is large. The [surface layer tutorial](surface_layer.md) explains this layer.
