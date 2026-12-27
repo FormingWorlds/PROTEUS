@@ -438,6 +438,13 @@ $$M_\mathrm{held} = M_\mathrm{mantle}\,\left[\Phi\,w_\mathrm{l} + (1 - \Phi)\,w_
 
 with the mantle mass $M_\mathrm{mantle}$ in kg and the melt share $\Phi$, the mean of $\phi$ over the mantle mass.
 
+The structure is stored at levels that lie tens of kilometres apart, and a cell is the space between 2 levels. Late in the crystallization the melt can be a layer as thin as 1 cell or thinner, while the temperature at its base falls by hundreds of kelvin over a few kilometres. The melt fractions at the levels do not show where the layer ends. PROTEUS therefore takes the mean of $\phi$ on a finer grid:
+
+- **Radii.** Each cell has 8 equal steps, and also the radii at which the temperature profile has its values.
+- **Temperature.** It comes from the profile that Zalmoxis uses in the solve.
+- **Mass.** The density at each fine radius comes from the equation of state of the solve, with the dissolved volatiles. It divides the mass of the cell over the steps, so a cell with light melt above dense solid is counted correctly.
+- **Pressure.** In a cell it is linear in the enclosed mass, because $\mathrm{d}P/\mathrm{d}m = -g/(4\pi r^2)$ hardly changes over a cell. Here $g$ is the gravity in m s$^{-2}$ and $r$ the radius in m.
+
 $\Phi$ is not known before the solve, and it is not the `Phi_global` of the output row. The interior module has its own equation of state, and at a giant impact also another mantle mass. With the mass fractions of the row, a mantle that grew by 50 % at the same melt share would hold 50 % too much water.
 
 PROTEUS therefore sets the mass fractions from the structure itself:
@@ -452,7 +459,7 @@ Limits of the rule:
 - **Full or absent phase.** A phase holds at most 0.95 of its mass as volatiles. What does not fit, or belongs to a phase that the structure does not have, goes to the other phase. The log gives a warning when this moves more than 1 % of the booked volatiles. The solve ends with an error when the booked mass is larger than the room in both phases.
 - **Number of solves.** The solve ends with an error when a held mass is still more than 1 % off after 3 new solves. At a structure update PROTEUS then keeps the previous structure.
 - **Concentration.** The mass fraction in the melt of the structure is the solubility value times the melt mass of the interior module over the melt mass of the structure. In a structure with twice the melt it is half.
-- **Resolution.** The melt fraction is known at the levels of the structure (`num_levels`). A melt layer thinner than 1 shell counts with the mean of the 2 levels around it.
+- **Resolution.** The radii of the temperature profile limit how thin a melt layer can be. Between 2 of them the temperature is linear in the radius.
 - **Density of a light volatile.** The check counts the mass fractions. Where a volatile has the low density of a gas, Zalmoxis gives it a small weight in the density of the shell. There the density belongs to less volatile mass than the check counts.
 
 **Where this is checked.** [The dissolved water of a wet structure](../Validation/interior_struct/held_volatiles.md) on the Validation tab.
