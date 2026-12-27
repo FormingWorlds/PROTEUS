@@ -7,13 +7,16 @@ import logging
 import os
 import platform
 import subprocess as sp
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+from scipy.integrate import cumulative_trapezoid
 from scipy.interpolate import RegularGridInterpolator
 
 from proteus.interior_energetics.common import (
+    InitialConditionError,
     Interior_t,
     MissingMeltingCurveError,
     _mantle_note,
@@ -184,6 +187,79 @@ def _read_mesh_file(mesh_path: str) -> tuple[np.ndarray, ...]:
             g_s[i] = float(cols[3])
 
     return r_b, P_b, rho_b, g_b, r_s, P_s, rho_s, g_s
+
+
+def _adams_williamson_pressures(R, g, coresize, rhos, beta, n):
+    """Return the node pressures [Pa] of SPIDER's internal mesh, base first.
+
+    SPIDER spaces its ``n`` basic nodes, and the cell centres between them,
+    evenly in the mass coordinate xi, where xi**3 grows linearly with the
+    mantle mass below. ``R`` [m] is the outer radius, ``g`` [m s-2] the gravity,
+    ``rhos`` [kg m-3] the surface density and ``beta`` [m-1] the inverse length.
+    """
+    r = np.linspace(coresize * R, R, 4001)
+    P = rhos * g / beta * np.expm1(beta * (R - r))
+    mass = cumulative_trapezoid(rhos * np.exp(beta * (R - r)) * r**2, r, initial=0.0)
+    xi = np.cbrt(r[0] ** 3 + (R**3 - r[0] ** 3) * mass / mass[-1])
+    return np.interp(np.linspace(r[0], R, 2 * n - 1), xi, P)
+
+
+@lru_cache(maxsize=2)
+def _load_phase_boundary(curve_file, temperature_file, _modified):
+    """Load S(P) of a melting curve and T(P, S) of its phase, in SI units."""
+    from proteus.interior_energetics.wrapper import _load_spider_ps_phase_table
+
+    with open(curve_file) as f:
+        n_head = int(f.readline().strip('# \n').split()[0])
+        scales = [f.readline() for _ in range(n_head - 1)][-1].strip('# \n').split()
+    P, S = (np.loadtxt(curve_file, skiprows=n_head) * np.array(scales, dtype=float)).T
+    P_grid, S_grid, T = _load_spider_ps_phase_table(temperature_file)
+    return P, S, RegularGridInterpolator((P_grid, S_grid), T, bounds_error=False)
+
+
+def _melting_interval_is_valid(P, liquidus_ps, solidus_ps, eos_dir):
+    """Test, at each pressure ``P`` [Pa], the interval between the melting curves.
+
+    The liquidus entropy must exceed the solidus entropy by more than 8 rounding
+    units, and SPIDER's heat capacity at the midpoint [J kg-1 K-1],
+    (Sl - Ss) (Ts + Tl) / 2 / (Tl - Ts), must be finite and positive.
+    """
+    edges = []
+    for curve, phase in ((liquidus_ps, 'melt'), (solidus_ps, 'solid')):
+        files = (curve, os.path.join(eos_dir, f'temperature_{phase}.dat'))
+        P_curve, S_curve, T = _load_phase_boundary(
+            *files, tuple(os.stat(f).st_mtime_ns for f in files)
+        )
+        S = np.interp(P, P_curve, S_curve)
+        # As in SPIDER, a lookup stops at the table edge, and the first pressure
+        # interval sets the width of all of them.
+        inside = tuple(np.clip(x, a[0], a[-1]) for x, a in zip((P, S), T.grid))
+        dP = np.diff(T.grid[0])
+        i = np.minimum(np.searchsorted(T.grid[0], inside[0], 'right'), dP.size) - 1
+        edges += [S, T(inside) * dP[i] / dP[0]]
+    Sl, Tl, Ss, Ts = edges
+    with np.errstate(divide='ignore', invalid='ignore'):
+        cp = (Sl - Ss) * (Ts + Tl) / 2 / (Tl - Ts)
+    margin = 8 * np.finfo(float).eps * np.maximum(np.abs(Sl), np.abs(Ss))
+    finite = np.isfinite(P) & np.isfinite(cp)
+    return finite & (Sl - Ss > margin) & (np.minimum(Ts, Tl) > 0) & (cp > 0)
+
+
+def _check_melting_interval(P_mesh, liquidus_ps, solidus_ps, eos_dir, curve_name):
+    """Raise InitialConditionError if the melting curves cross on the mesh."""
+    tables = (liquidus_ps, solidus_ps, eos_dir)
+    if np.all(_melting_interval_is_valid(P_mesh, *tables)):
+        return
+    P_scan = np.arange(0.0, 1e12, 1e7)
+    invalid = np.flatnonzero(~_melting_interval_is_valid(P_scan, *tables))
+    P_safe = P_scan[max(invalid[0] - 1, 0)] if invalid.size else P_scan[-1]
+    raise InitialConditionError(
+        f'The mantle base is at {np.max(P_mesh) / 1e9:.2f} GPa, but SPIDER can use the '
+        f'melting curve {curve_name} with the tables in {eos_dir} only up to '
+        f'{P_safe / 1e9:.2f} GPa: above that the solidus and the liquidus cross. Choose '
+        'a curve that reaches the mantle base (interior_struct.melting_dir), or Aragog '
+        "with PALEOS tables (interior_energetics.module = 'aragog')."
+    )
 
 
 def _write_mesh_file(
@@ -1053,6 +1129,21 @@ def _try_spider(
                 '-adams_williamson_beta',
                 '%.12e' % float(config.interior_energetics.adams_williamson_beta),
             ]
+        )
+
+    # Every accepted mesh reaches a positive step; trial radii use IC_INTERIOR = 1.
+    if IC_INTERIOR == 2 and not _use_const:
+        if mesh_file and os.path.isfile(mesh_file):
+            mesh = _read_mesh_file(mesh_file)
+            P_mesh = np.concatenate([mesh[1], mesh[5]])
+        else:
+            ie = config.interior_energetics
+            law = (ie.adams_williamson_rhos, ie.adams_williamson_beta, ie.num_levels)
+            P_mesh = _adams_williamson_pressures(
+                spider_radius, spider_gravity, spider_coresize, *law
+            )
+        _check_melting_interval(
+            P_mesh, liquidus_ps, solidus_ps, eos_dir, config.interior_struct.melting_dir
         )
 
     # eddy diffusivity
