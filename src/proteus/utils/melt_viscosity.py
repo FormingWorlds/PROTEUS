@@ -69,7 +69,7 @@ def melt_viscosity_change(config: Config, temperature: float, pressure: float) -
     """
     if config.interior_energetics.melt_viscosity == 'constant':
         return 0.0
-    step = 0.1  # [K]
+    step = 1e-3  # [K]; the laws hold their value below a temperature, so keep to one side of it
     warmer = melt_viscosity(config, temperature + step, pressure)
     return float(
         np.log(warmer / melt_viscosity(config, temperature - step, pressure)) / (2 * step)

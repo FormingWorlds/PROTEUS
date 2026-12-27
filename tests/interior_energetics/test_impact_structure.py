@@ -79,8 +79,11 @@ def test_the_melt_temperature_moves_with_the_profiles(monkeypatch, tmp_path, law
 
     def update(config, hf_row, interior_o, dt, hf_all=None):
         run.follow_file(config, hf_row, interior_o, dt)
-        phase = SimpleNamespace(temperature=lambda: T_phase if evaluated else T_phase + 500.0)
-        interior_o.aragog_solver.state = SimpleNamespace(phase_staggered=phase)
+        solver = interior_o.aragog_solver
+        phase = SimpleNamespace(
+            temperature=lambda: T_phase if solver in evaluated else T_phase + 500.0
+        )
+        solver.state = SimpleNamespace(phase_staggered=phase)
 
     evaluated, evaluate = [], wrapper.evaluate_molten_state
 

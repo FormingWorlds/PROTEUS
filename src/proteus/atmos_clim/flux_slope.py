@@ -103,7 +103,7 @@ def _viscosity_factor(row: dict, config: Config) -> float:
     return max(0.0, 1.0 - drop / 4.0 * melt_viscosity_change(config, row['T_magma'], pressure))
 
 
-def _column_slope(atmos, config: Config, output: dict) -> float:
+def _column_slope(atmos, config: Config, solve: dict) -> float:
     """Slope [W m-2 K-1] from the converged AGNI column, or NaN without a usable matrix.
 
     Notes
@@ -130,9 +130,9 @@ def _column_slope(atmos, config: Config, output: dict) -> float:
         return math.nan
     conductance = float(atmos.skin_k / atmos.skin_d)
     slope = conductance * (1.0 - min(max(share, 0.0), 1.0))
-    if _layer_thins(output, config):
+    if _layer_thins(solve, config):
         slope /= 1.0 - slope / (4.0 * conductance)
-    return slope * _viscosity_factor(output, config)
+    return slope * _viscosity_factor(solve, config)
 
 
 def black_body_slope(row: dict, config: Config) -> float:
@@ -180,16 +180,17 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
         there. Where the column gives no slope (it did not converge, or its matrix is not usable),
         the slope of the row before, else that of a black body.
     """
+    solve = {**hf_row, **output}
     if output['agni_converged'] and not output['atm_nonphysical']:
         if bool(atmos.transparent):
-            return black_body_slope({**hf_row, **output}, config)
-        slope = _column_slope(atmos, config, {**hf_row, **output})
+            return black_body_slope(solve, config)
+        slope = _column_slope(atmos, config, solve)
         if math.isfinite(slope):
             return slope
     if follows_surface(hf_row):
         slope, source = float(hf_row['F_atm_slope']), 'the row before'
     else:
-        slope, source = black_body_slope({**hf_row, **output}, config), 'a black body'
+        slope, source = black_body_slope(solve, config), 'a black body'
     log.warning('No slope from this atmosphere column; %.4g W m-2 K-1 from %s', slope, source)
     return slope
 

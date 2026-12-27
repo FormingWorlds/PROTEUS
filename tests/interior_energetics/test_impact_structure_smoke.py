@@ -92,6 +92,7 @@ def remelted_planet(request, tmp_path):
         eos_method=2,
         eos_file=str(tmp_path / 'data' / 'zalmoxis_output.dat'),
     )
+    parameters.phase_mixed.melt_viscosity = melt_viscosity
     core = AragogCoreModule()
     config = SimpleNamespace(
         interior_energetics=SimpleNamespace(

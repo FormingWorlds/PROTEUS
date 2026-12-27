@@ -1241,6 +1241,20 @@ def test_run_atmosphere_stops_after_a_resume_without_a_usable_row(tmp_path, rows
     assert (tmp_path / 'status').read_text().splitlines()[0] == '22'
 
 
+@pytest.mark.parametrize('bad', [{'T_magma': math.nan}, {'T_magma': 0.0}, {'P_surf': math.nan}])
+def test_a_row_without_a_melt_state_is_passed_over(bad):
+    """The slope of a row with the held flux needs the viscosity of the melt at its T_magma and
+    P_surf. A later +1 row without these numbers is passed over and stops nothing."""
+    config = _config(surface_d='convection')
+    config.interior_energetics.melt_viscosity = 'mgsio3'
+    row = _FLUX_ROW | {'P_surf': 100.0, 'atm_converged': 1.0, 'boundary_layer_thickness': 0.01}
+    record = atmos_wrapper._fluxes_from_rows(
+        pd.DataFrame([row, row | {'F_atm': 9.0} | bad]), config
+    )
+    assert (record['F_atm'], record['F_atm_T_magma']) == (_FLUX_ROW['F_atm'], 4090.0)
+    assert record['F_atm_slope'] > 0.0
+
+
 @pytest.mark.parametrize('bad', [{'T_surf': 0.0}, {'F_olr': 0.0}], ids=['surface', 'olr'])
 def test_run_atmosphere_resumes_from_the_last_usable_converged_row(tmp_path, bad):
     """A later +1 row that fails the checks of a live column is passed over; the fluxes
