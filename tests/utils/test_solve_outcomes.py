@@ -223,6 +223,27 @@ def test_the_follow_law_stops_on_the_third_limited_rise_in_5_rows(
     assert f'at {10.0 * row:.3e} yr' in caplog.text
 
 
+@pytest.mark.parametrize(
+    ('pattern', 'level', 'first', 'row'),
+    [
+        ([0, 1, 1, 1, 1, 0], [0, 1, 1, 1, 1, 0], 0, None),
+        ([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], [0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0], 0, 10),
+        ([1, 1, 1, 1, 0, 1], [0, 0, 0, 1, 0, 0], 3, 5),
+    ],
+    ids=['limited_level_rows', 'level_rows_between', 'resume_at_a_level_row'],
+)
+def test_the_rows_at_a_melt_level_do_not_enter_the_stop(tmp_path, pattern, level, first, row):
+    """A row that a melt level of the lowest mantle cell cut is no step of its own: its limited
+    rise does not count, it does not move an ordinary row out of the window of 5, and a run that
+    stopped on limited rises does not stop again on it."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    rows = _clipped(pattern)
+    rows['cmb_transition_t_end'] = (rows['Time'] + 5.0) * level
+    assert _stop_row(rows, 'follow', dirs, first) == row
+    assert ReadStatus(tmp_path) == (1 if row is None else 31)
+
+
 @pytest.mark.parametrize('law', ['held', None], ids=['held', 'no_field'])
 def test_the_held_law_never_stops_on_limited_rises(tmp_path, law):
     """Twenty limited rises in a row go on with the held law, also when the config names no law."""
