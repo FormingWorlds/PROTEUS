@@ -4891,6 +4891,7 @@ def test_pass_starts_from_the_row_before_the_outgassing(converged):
     p = SimpleNamespace(
         hf_row=dict(row),
         lid_sealed=True,
+        desiccated=False,
         init_stage=True,
         config=SimpleNamespace(interior_struct=SimpleNamespace(module='spider')),
         atmos_o=SimpleNamespace(converged=True),
@@ -5045,6 +5046,7 @@ def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energ
     p = SimpleNamespace(
         hf_row={'atm_mass_factor': 1.6, 'atm_mass_factor_used': 1.2, 'atm_extended': 0.0},
         lid_sealed=False,
+        desiccated=False,
         init_stage=True,
         config=config,
         directories={'output': str(tmp_path)},

@@ -731,7 +731,6 @@ def _bury(
         # take up D_Z, so the step buries at that alone, on a branch of its own.
         step = TrappingStep(mode='front', dm_rm=0.0, f_tl=0.0, melt_mass=0.0)
         step.branch = BRANCH_FALLBACK
-    step.mode = 'front'
     step.dm_rm = dm_rm
     step.melt_mass = melt_mass
 

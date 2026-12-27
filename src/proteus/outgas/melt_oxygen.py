@@ -21,8 +21,10 @@ import numpy as np
 if TYPE_CHECKING:
     from proteus.config import Config
 
-# Relative tolerance of the row check: the columns come from 1 solve and are moved together
+# Relative and absolute [kg] tolerance of the row check: the columns come from 1 solve and move
+# together
 ROW_RTOL = 1.0e-9
+ROW_ATOL = 1.0
 
 
 def oxygen_budget(hf_row: dict) -> float:
@@ -67,13 +69,13 @@ def no_ocean_melt(config: Config, row: dict) -> bool:
     fully solid mantle, or after the end of the exchange, which lasts until a step writes an ocean.
     """
     return (
-        config.outgas.trap_mode == 'layers'
-        and row.get('trap_Phi_ocean') == 0
+        row.get('trap_Phi_ocean') == 0
         and (
             float(row.get('trap_n_mush', 0.0)) > 0.0
             or row.get('Phi_global') == 0
             or row.get('gas_melt_exchange_ended') == 1
         )
+        and config.outgas.trap_mode == 'layers'
     )
 
 
@@ -107,7 +109,8 @@ def _silicate_oxygen_fault(hf_row: dict, per_s: float, per_n: float) -> str:
     """Text of the masses [kg] whose O from the silicate is not that of their S and nitride N.
 
     ``per_s`` and ``per_n`` [kg/kg] are the O per S and per nitride N. The text is empty where
-    every mass is finite and not below 0 and the row holds the relations to ``ROW_RTOL``.
+    every mass is finite and not below 0 and the row holds the relations to ``ROW_RTOL`` or
+    ``ROW_ATOL``.
     """
     # Each pair: the melt, the trapped melt [kg]
     s2 = np.array([hf_row.get('S2_kg_liquid', 0.0), hf_row.get('S2_kg_trapped', 0.0)])
@@ -121,8 +124,8 @@ def _silicate_oxygen_fault(hf_row: dict, per_s: float, per_n: float) -> str:
     masses = np.concatenate([s2, n2, nitride, [whole, trapped]])
     if (
         np.all(np.isfinite(masses) & (masses >= 0.0))
-        and np.all(np.abs(given - held) <= 1.0 + ROW_RTOL * whole)
-        and np.all(nitride <= n2 + ROW_RTOL * n2.sum() + 1.0)
+        and np.all(np.abs(given - held) <= ROW_ATOL + ROW_RTOL * whole)
+        and np.all(nitride <= n2 + ROW_RTOL * n2.sum() + ROW_ATOL)
     ):
         return ''
     return (
@@ -135,7 +138,8 @@ def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
     """Runtime invariant: the O from the silicate is that of the S and nitride N in the mantle.
 
     ``O_kg_from_silicate`` and its trapped part equal 1 O per S and 1.5 O per nitride N of the
-    dissolved and the trapped mass, and nitride is a part of its N2, to ``ROW_RTOL`` of the whole.
+    dissolved and the trapped mass, and nitride is a part of its N2, to ``ROW_RTOL`` of the whole or
+    1 kg.
 
     Raises
     ------
