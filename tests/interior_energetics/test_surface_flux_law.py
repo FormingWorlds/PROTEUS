@@ -10,6 +10,7 @@ import pytest
 
 from proteus.interior_energetics.surface_flux_law import (
     SURFACE_CHANGE_MAX,
+    FluxReferenceError,
     StepHeatError,
     check_step_heat,
     start_flux_law,
@@ -109,6 +110,53 @@ def test_a_row_without_the_law_starts_with_a_black_body():
     slope, T_ref, _, _ = given_to(solver)
     assert slope == pytest.approx(1.0 / (1950.0 / 4.8e4 + 1.0 / 200.0), rel=1e-12)
     assert 21.0 < slope < 24.0 and T_ref == before['T_magma']
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=100, deadline=None)
+@given(T_ref=st.floats(300.0, 8000.0), share=st.floats(-0.0999, 0.0999))
+def test_a_heat_loss_near_its_temperature_is_close_to_a_black_body(T_ref, share):
+    """Up to 10 % from the temperature of the heat loss the solver gets the law. The line then
+    leaves the curve sigma T^4 by less than 9 % of the flux, at each temperature."""
+    solver = solver_stand_in()
+    flux = 5.670374419e-8 * T_ref**4
+    T = T_ref * (1.0 + share)
+    hf_row = row(F_atm=flux, F_atm_slope=4.0 * flux / T_ref, F_atm_T_magma=T_ref, T_magma=T)
+    assert start_flux_law(solver, hf_row, config()) is True
+    slope, T_given, _, _ = given_to(solver)
+    line = flux + slope * (T - T_given)
+    assert T_given == T_ref and abs(line / (5.670374419e-8 * T**4) - 1.0) < 0.09
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('T_ref', [600.0, 2559.0])
+@pytest.mark.parametrize('ratio', [914.0 / 2559.0, 0.899, 1.101, 2.0])
+def test_a_heat_loss_far_from_its_temperature_is_refused(T_ref, ratio):
+    """A row can carry the heat loss of an earlier solve while the magma cools or an impact heats
+    it. A line of 283 W/m2/K through 181123 W/m2 at 2559 K gives -284000 W/m2 at 914 K: the mantle
+    would take up heat. The solver then keeps its settings."""
+    solver = solver_stand_in()
+    slope = 4.0 * 1.81123e5 / T_ref
+    far = row(F_atm=1.81123e5, F_atm_slope=slope, F_atm_T_magma=T_ref, T_magma=ratio * T_ref)
+    with pytest.raises(FluxReferenceError, match='belongs to a magma temperature of'):
+        start_flux_law(solver, far, config())
+    assert given_to(solver) == (None, None, None, False)
+    assert start_flux_law(solver, far, config('held')) is False
+
+
+@pytest.mark.parametrize('carried', [1.0, 0.0])
+def test_a_carried_heat_loss_without_its_temperature_is_refused(carried):
+    """A resume with the law from a run with the held flux: a row that carries an earlier solve
+    does not say at which temperature. A row with its own solve starts with a black body."""
+    solver = solver_stand_in()
+    before = row(F_atm_slope=0.0, F_atm_T_magma=0.0, atm_fluxes_carried=carried)
+    if carried:
+        with pytest.raises(FluxReferenceError, match='an earlier atmosphere solve'):
+            start_flux_law(solver, before, config())
+        assert given_to(solver) == (None, None, None, False)
+    else:
+        assert start_flux_law(solver, before, config()) is True
+        assert given_to(solver)[1] == before['T_magma']
 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
