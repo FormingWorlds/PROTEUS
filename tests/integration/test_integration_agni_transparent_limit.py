@@ -1,31 +1,34 @@
-# AGNI transparent-atmosphere solve against the Stefan-Boltzmann limit.
-#
-# Module under test: src/proteus/atmos_clim/agni.py
-#
-# Contract clauses exercised:
-# - `update_agni_atmos` selects the transparent branch when P_surf falls
-#   below `atmos_clim.agni.psurf_thresh`.
-# - `run_agni` reports the top-of-atmosphere upward longwave flux as
-#   `F_olr`, and the net upward flux as `F_atm`.
-# - Transparent mode collapses the column to zero opacity (AGNI forces
-#   tau = 0 for the grey-gas scheme whenever atmos.transparent), so with no
-#   instellation a black surface emits the analytical limit
-#   `F_olr = sigma * T_surf**4` and a surface of albedo a emits
-#   `sigma * T_surf**4 * (1 - a)`, unattenuated between surface and TOA.
-#
-# Invariants asserted: analytical limit (Stefan-Boltzmann), positivity,
-# monotonicity in T_surf, and radiative energy balance at zero
-# instellation.
-#
-# Integration tier: the Julia runtime boot, the AGNI package load, and the
-# SOCRATES spectral-file build dominate the wall time; each transparent
-# solve itself is milliseconds.
-#
-# Documentation: For testing standards, see:
-# - docs/How-to/testing.md
-# - docs/Explanations/test_framework.md
-# Validation record: docs/Validation/atmos_clim/agni.md
-#
+"""AGNI transparent-atmosphere solve against the Stefan-Boltzmann limit.
+
+Modules under test: src/proteus/atmos_clim/agni.py, src/proteus/atmos_clim/dummy.py
+
+Contract clauses exercised:
+- `update_agni_atmos` selects the transparent branch when P_surf falls
+  below `atmos_clim.agni.psurf_thresh`.
+- `run_agni` reports the top-of-atmosphere upward longwave flux as
+  `F_olr`, and the net upward flux as `F_atm`.
+- Transparent mode collapses the column to zero opacity (AGNI forces
+  tau = 0 for the grey-gas scheme whenever atmos.transparent), so with no
+  instellation a black surface emits the analytical limit
+  `F_olr = sigma * T_surf**4` and a surface of albedo a emits
+  `sigma * T_surf**4 * (1 - a)`, unattenuated between surface and TOA.
+- With starlight, a surface of albedo a absorbs 1 - a of the light that
+  reaches it and reflects a, in AGNI and in the dummy atmosphere.
+
+Invariants asserted: analytical limit (Stefan-Boltzmann), positivity,
+monotonicity in T_surf, radiative energy balance at zero instellation,
+and the split of the starlight at the surface.
+
+Integration tier: the Julia runtime boot, the AGNI package load, and the
+SOCRATES spectral-file build dominate the wall time; each transparent
+solve itself is milliseconds.
+
+Documentation: For testing standards, see:
+- docs/How-to/testing.md
+- docs/Explanations/test_framework.md
+Validation records: docs/Validation/atmos_clim/agni.md and dummy.md
+"""
+
 from __future__ import annotations
 
 import os
@@ -39,12 +42,15 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.atmos_clim.agni import (
     activate_julia,
+    deallocate_atmos,
     init_agni_atmos,
     run_agni,
     update_agni_atmos,
 )
 from proteus.atmos_clim.common import get_spfile_path
+from proteus.atmos_clim.dummy import RunDummyAtm
 from proteus.star.wrapper import write_spectrum
+from proteus.utils.constants import const_sigma
 from proteus.utils.coupler import ZeroHelpfileRow
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
@@ -78,14 +84,18 @@ RTOL_GREYGAS = 1.0e-5
 # to a few times 1e-5. The tolerance keeps a factor of about 6 in hand.
 RTOL_SOCRATES = 5.0e-4
 
+# Surface albedos of the starlight comparison, and its tolerance on a share of the light.
+ALBEDO_GRID = (0.0, 0.1, 0.6)
+ATOL_LIGHT = 1.0e-6
+
 
 def _stellar_spectrum(n_points: int = 2000, t_star: float = 5772.0):
     """Build a black-body stellar spectrum in the units of a `.sflux` file.
 
     The spectrum exists only so AGNI can insert the solar and Planck blocks
-    into its copy of the spectral file. Every quantity pinned by this module
-    is longwave and is measured at zero instellation, so the shape of the
-    stellar spectrum does not enter the result.
+    into its copy of the spectral file. The tests pin longwave fluxes at zero
+    instellation and shares of the starlight that a grey surface keeps, so the
+    shape of the stellar spectrum does not enter the result.
 
     Parameters
     ----------
@@ -509,6 +519,81 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
         _plot_olr(validation_plot, results, 'atmos_clim_agni_banded_blackbody')
 
 
+def _plot_kept_light(validation_plot, kept):
+    """Draw the share of the light that each atmosphere keeps against the surface albedo."""
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        a = np.linspace(0.0, 0.65, 2)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.plot(a, 1.0 - a, label='$1 - a$')
+        ax.plot(a, 1.0 - 2.0 * a, '--', label='$1 - 2a$, albedo counted twice')
+        ax.plot(ALBEDO_GRID, kept['agni'], 's', mfc='none', ms=10, label='AGNI, transparent')
+        ax.plot(ALBEDO_GRID, kept['dummy'], 'o', zorder=3, label='Dummy atmosphere')
+        ax.set_xlabel('Surface albedo $a$')
+        ax.set_ylabel('Absorbed share of the light')
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'atmos_clim_dummy_kept_light')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE,
+    reason='AGNI coupling test requires Julia/AGNI binaries (nightly only)',
+)
+def test_dummy_atmosphere_keeps_the_light_of_a_transparent_column(validation_plot):
+    """The dummy atmosphere keeps the same share of the starlight as a transparent AGNI column.
+
+    Without gas opacity a surface of albedo a absorbs 1 - a of the light that reaches it and
+    reflects a. The dummy atmosphere and the SOCRATES two-stream solver get the same row, and
+    `F_olr - F_atm` is the absorbed starlight of each.
+    """
+    row = _make_hf_row(1000.0)
+    row.update(F_ins=5444.0, albedo_pl=0.2, atm_kg_per_mol=0.018)
+    kept = {'agni': [], 'dummy': []}
+    for albedo in ALBEDO_GRID:
+        # SOCRATES cuts long paths, so the run folder is not below tmp_path
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runner = _make_runner(tmpdir, spectral_file=None, surf_greyalbedo=albedo)
+            dirs, cfg = runner.directories, runner.config
+            if not os.path.isfile(get_spfile_path(dirs['fwl'], cfg)):
+                pytest.skip('spectral file not present in FWL_DATA')
+            os.makedirs(dirs['output/data'], exist_ok=True)
+            spectrum_row = {'Time': 0.0, 'age_star': 4.6e9}
+            write_spectrum(*_stellar_spectrum(), spectrum_row, dirs['output'])
+            activate_julia(dirs, 0)
+            star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+            atmos = init_agni_atmos(dirs, cfg, dict(row), star_file)
+            try:
+                atmos = update_agni_atmos(atmos, dict(row), dirs, cfg)
+                assert bool(atmos.transparent)
+                _, agni = run_agni(atmos, 1, dirs, cfg, dict(row), write_data=False)
+            finally:
+                deallocate_atmos(atmos)
+            cfg.atmos_clim.dummy.gamma = 0.0  # transparent, like the AGNI column
+            dummy = RunDummyAtm(dirs, cfg, dict(row))
+
+        # Starlight that reaches the surface [W m-2]
+        zenith = np.cos(np.radians(cfg.orbit.zenith_angle))
+        light = row['F_ins'] * (1.0 - row['albedo_pl']) * cfg.orbit.s0_factor * zenith
+        for name, out in (('agni', agni), ('dummy', dummy)):
+            kept[name].append((out['F_olr'] - out['F_atm']) / light)
+            assert out['F_sct'] / light == pytest.approx(albedo, abs=ATOL_LIGHT)
+            assert out['albedo'] == pytest.approx(albedo, abs=ATOL_LIGHT)
+        # emissivity 1 at every albedo, without attenuation
+        assert dummy['F_olr'] == pytest.approx(const_sigma * 1000.0**4, rel=1e-12)
+
+    absorbed = 1.0 - np.array(ALBEDO_GRID)
+    assert kept['agni'] == pytest.approx(absorbed, abs=ATOL_LIGHT)
+    assert kept['dummy'] == pytest.approx(kept['agni'], abs=ATOL_LIGHT)
+    _plot_kept_light(validation_plot, kept)
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.skipif(
@@ -516,8 +601,6 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
 )
 def test_real_agni_grid_at_transparency_limit(tmp_path):
     """At 10 Pa the full grid reaches both boundaries. Only lower pressures collapse."""
-    from proteus.atmos_clim.agni import deallocate_atmos
-
     runner = _make_runner(tmp_path, spectral_file='greygas', surf_greyalbedo=0.0)
     dirs, cfg = runner.directories, runner.config
     activate_julia(dirs, 0)
