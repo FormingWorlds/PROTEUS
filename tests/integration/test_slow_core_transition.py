@@ -227,21 +227,25 @@ def test_the_levels_against_a_run_with_short_steps(
         import matplotlib.pyplot as plt
 
         runs = (
-            (short_steps[::2], '-', f'steps of {STEP / 50:.0f} yr'),  # half the rows: file size
-            (without_levels, 's--', f'steps of {STEP:.0f} yr, no levels'),
-            (rows, 'o', f'steps of {STEP:.0f} yr, {LEVELS} levels'),
+            (short_steps[::3], '-', f'{STEP / 50:.0f} yr steps'),  # 1 row of 3: file size
+            (without_levels, 's--', f'{STEP:.0f} yr steps, no levels'),
+            (rows, 'o', f'{STEP:.0f} yr steps, {LEVELS} levels'),
         )
         fig, axes = plt.subplots(2, 1, figsize=(6.4, 6.4), sharex=True)
         for run, style, label in runs:
             late = run[run['Time'] >= T_FIRST]
-            axes[0].plot(late['Time'], np.round(late['phi_cmb'], 4), style, ms=4, label=label)
-            axes[1].plot(late['Time'], np.round(late['F_cmb'] / 1e4, 2), style, ms=4)
-        axes[0].set_ylabel('Melt fraction of the lowest cell')
-        axes[1].set(xlabel='Time (yr)', ylabel='Heat flux out of the core\n($10^4$ W m$^{-2}$)')
+            time = np.round(late['Time'], 1)
+            axes[0].plot(time, np.round(late['phi_cmb'], 4), style, ms=4, label=label)
+            axes[1].plot(time, np.round(late['F_cmb'] / 1e4, 2), style, ms=4)
+        axes[0].set_ylabel('Melt fraction,\nlowest cell')
+        axes[1].set(xlabel='Time (yr)', ylabel='Core heat flux\n($10^4$ W m$^{-2}$)')
         legend = axes[0].legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=1)
         fig.tight_layout()
+        fig.align_ylabels(axes)
         fig.canvas.draw()
         assert legend.get_window_extent().y0 > axes[0].get_window_extent().y1
+        upper, lower = (ax.yaxis.label.get_window_extent() for ax in axes)
+        assert upper.y0 > lower.y1, 'the axis labels overlap'
         return fig
 
     validation_plot(figure, 'interior_energetics_core_transition')
