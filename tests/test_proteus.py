@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import warnings
 from contextlib import ExitStack, nullcontext
@@ -4611,13 +4612,15 @@ def _shell_planet(
     start_loop=False,
     write_fails=False,
     write_mod=1,
+    start_tol=0.01,
 ):
     """Drive the main loop over 6 passes with a column of the mass factor ``factor``.
 
     The gas is a stand-in that holds a fixed mass under ``gravity / factor``. Returns the
     committed rows, the recorded calls and the pressure [bar] of each column. ``factor`` can
-    be a function of the planet. ``fails_at`` numbers a column that fails. ``start_loop`` gives
-    the planet a Zalmoxis structure with a start loop, a stand-in that solves the gas of the row.
+    be a function of the planet. ``fails_at`` is the number of a column that fails, or several.
+    ``start_loop`` gives the planet a Zalmoxis structure with a start loop of the tolerance
+    ``start_tol``, a stand-in that solves the gas of the row.
     ``seal`` gives it a crust that closes in the first row and stays closed. A column on disk is
     the file ``data/column.txt`` with its number; with ``write_fails`` the write of a snapshot
     leaves no new file, as a failed AGNI write does. ``flux`` gives the heat loss [W m-2] of a
@@ -4635,7 +4638,7 @@ def _shell_planet(
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
     p.config.outgas.module, p.config.atmos_clim.module = 'calliope', 'agni'
     p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
-    p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
+    p.config.interior_struct.zalmoxis.equilibrate_tol = start_tol
     p.config.star.age_ini = 0.1  # Gyr
     if flux:
         atmos_clim = p.config.atmos_clim
@@ -4684,7 +4687,7 @@ def _shell_planet(
         if write_data:
             on_disk.write_text(str(len(columns)))
         manager.xuv_level(p.hf_row['p_xuv'])
-        atmos_o.converged = len(columns) != fails_at
+        atmos_o.converged = len(columns) not in np.atleast_1d(fails_at)
         # AGNI solves its struct in place
         vars(atmos_o).setdefault('_atm', SimpleNamespace()).column = len(columns)
         p.hf_row |= {'T_surf': float(len(columns)), 'p_xuv': 1.0}
@@ -4909,18 +4912,43 @@ def test_start_structure_sees_the_pressure_of_the_shell(tmp_path, factor, starts
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('fails_at', [1, 2], ids=['first-column', 'first-pass'])
-def test_run_says_that_its_start_kept_the_flat_layer(tmp_path, caplog, fails_at):
-    """Row 0 keeps the flat 100 bar when its first column or its first pass fails. Row 1 finds
-    the shell at 100 bar / 1.6, too late for a second start: the start loop runs once, and the
-    run says once in which row it took the factor, and which one."""
-    rows, calls, _ = _shell_planet(tmp_path, fails_at=fails_at, start_loop=True)
-    assert rows['P_surf'].to_numpy() == pytest.approx([100.0] + [100.0 / 1.6] * 5, rel=5e-3)
+@pytest.mark.parametrize(
+    'fails_at, factor, row',
+    [(1, 1.6, 1), (2, 1.6, 1), ((1, 2, 3), 1.3, 3), (1, 0.8, 1)],
+    ids=['first-column', 'first-pass', 'three-columns', 'lighter-shell'],
+)
+def test_run_says_that_its_start_kept_the_flat_layer(tmp_path, caplog, fails_at, factor, row):
+    """Row 0 keeps the flat 100 bar when its first column or its first pass fails. A later row
+    finds the shell at 100 bar / factor, too late for a second start: the start loop runs once,
+    and the run says once in which row it took the factor, and which one."""
+    rows, calls, _ = _shell_planet(tmp_path, fails_at=fails_at, factor=factor, start_loop=True)
+    pressures = [100.0] * row + [100.0 / factor] * (6 - row)
+    assert rows['P_surf'].to_numpy() == pytest.approx(pressures, rel=5e-3)
     assert _notes(calls, 'start_loop_at') == [(100.0, 0.0)]
+    (said,) = [m for m in caplog.messages if 'start structure under a flat layer' in m]
+    named = re.search(r'only in row (\d+):.*mass factor of the shell ([\d.]+)\)$', said)
+    assert named.groups() == (str(row), f'{rows["atm_mass_factor_used"][row]:.3f}')
+
+
+@pytest.mark.parametrize('start_tol, first, warnings', [(0.01, 1.008, 0), (0.001, 1.0046, 1)])
+def test_tolerance_of_the_start_loop_decides_about_a_failed_pass(
+    tmp_path, caplog, start_tol, first, warnings
+):
+    """The pass that takes the factor ``first`` of the first column fails. Inside the tolerance of
+    the start loop the start is right, and the 1.3 of row 1 is no fault of it. Outside of it
+    row 1 says that the start kept the flat layer."""
+    rows, calls, _ = _shell_planet(
+        tmp_path,
+        fails_at=2,
+        factor=lambda p: 1.3 if p.loops['total'] else first,
+        start_loop=True,
+        start_tol=start_tol,
+    )
+    assert rows['atm_mass_factor_used'][0] == 1.0
+    assert rows['atm_mass_factor_used'][1] == pytest.approx(1.3, rel=5e-3)
+    assert len(_notes(calls, 'start_loop_at')) == 1
     said = [m for m in caplog.messages if 'start structure under a flat layer' in m]
-    assert len(said) == 1
-    assert 'only in row 1' in said[0]
-    assert float(said[0].split()[-1].rstrip(')')) == pytest.approx(1.6, rel=5e-3)
+    assert len(said) == warnings and all('only in row 1' in m for m in said)
 
 
 def test_factor_that_grows_after_the_start_is_no_fault_of_the_start(tmp_path, caplog):
@@ -7131,12 +7159,30 @@ def _run_resumed_loop_until_stop(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('factor', [0.0, 1.6], ids=['no-column-yet', 'shell'])
-def test_resume_knows_from_its_row_whether_the_start_saw_a_mass_factor(tmp_path, factor):
-    """A run that stopped with a mass factor has made the check of its start, and a resume says
-    nothing about it. A run that no column gave a factor before the stop still has to make it."""
+@pytest.mark.parametrize(
+    'factors, used, extended, checked',
+    [
+        ([0.0] * 5, [1.0] * 5, 0.0, False),
+        ([0.0, 0.0, 0.0, 0.0, 1.6], [1.0] * 5, 0.0, False),
+        ([1.6] * 5, [1.0] * 5, 0.0, False),
+        ([1.6] * 5, [1.0] * 5, 1.0, True),
+        ([1.6] * 5, [1.6] * 5, 0.0, True),
+        ([1.008] * 5, [1.0] * 5, 0.0, True),
+        ([1.6, 1.6, 1.0, 1.0, 1.6], [1.6, 1.6, 1.0, 1.0, 1.0], 0.0, True),
+    ],
+    ids=['no-column', 'last-pass', 'all-passes', 'extended', 'shell', 'flat', 'gas-back'],
+)
+def test_resume_knows_from_its_rows_whether_the_start_saw_the_shell(
+    tmp_path, factors, used, extended, checked
+):
+    """A run whose gas took the factor of its column, or whose column asked for a flat layer, has
+    made the check of its start: a resume says nothing about it, also when a pass of the last row
+    failed much later. A run whose columns or passes failed in all rows still has to make it."""
     p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
-    frame = _make_resume_checkpoint_df().assign(atm_mass_factor=factor)
+    p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
+    frame = _make_resume_checkpoint_df().assign(
+        atm_mass_factor=factors, atm_mass_factor_used=used, atm_extended=extended
+    )
     seen = []
 
     def _stop_at_column(*_args, **_kwargs):
@@ -7144,7 +7190,7 @@ def test_resume_knows_from_its_row_whether_the_start_saw_a_mass_factor(tmp_path,
         raise _StopAfterAtmosphereCall
 
     _run_resumed_loop_until_stop(p, frame, lambda *_a, **_k: None, _stop_at_column)
-    assert seen == [factor != 0.0]
+    assert seen == [checked]
 
 
 @pytest.mark.unit
