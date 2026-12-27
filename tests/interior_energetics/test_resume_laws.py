@@ -231,11 +231,11 @@ def test_the_heat_counts_only_where_melt_moves_against_crystals(
         del doc['interior_energetics']['trans_grav_sep']
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
     config, path = file_without(resumes_with, separation_heat='phase')
-    if refused:
-        with pytest.raises(ResumeSeparationLawError, match="separation_heat is 'phase'"):
-            check_resume_separation_laws(config, path, out)
-    else:
-        assert check_resume_separation_laws(config, path, out) == []
+    try:
+        answer = check_resume_separation_laws(config, path, out)
+    except ResumeSeparationLawError as refusal:
+        answer = str(refusal)
+    assert "separation_heat is 'phase'" in answer if refused else answer == []
     for law in ({'separation_viscosity': 'melt'}, {'separation_buoyancy': 'solid'}):
         config, path = file_without(resumes_with, separation_heat='interval', **law)
         ((field, value),) = law.items()
