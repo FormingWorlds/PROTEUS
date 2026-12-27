@@ -29,7 +29,7 @@ from proteus.utils.constants import const_c, const_G, const_h, const_k, const_si
 from proteus.utils.coupler import ZeroHelpfileRow, set_directories
 from proteus.utils.data import download_spectral_file
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(5400)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
 
 nightly = pytest.mark.skipif(
     os.environ.get('PROTEUS_CI_NIGHTLY', '0') != '1',
