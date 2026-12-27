@@ -223,6 +223,7 @@ def test_the_steps_of_the_tool_match_the_loader():
         assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
         assert pins['interior_energetics.aragog.separation_heat'] == 'interval'
         for path, value in pins.items():
+            assert f'{path} = ' in str(excinfo.value)
             stated = str(excinfo.value).split(f'{path} = ')[1].split()[0]
             assert tomlkit.parse(f'x = {stated}')['x'] == value, path
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
