@@ -1,9 +1,7 @@
 """Slow tests: PROTEUS runs the pinned AGNI, in which evaporating rain dilutes the other gases.
 
-Rain that evaporates in a dry layer adds gas to it. With `dx` evaporated moles per mole of gas
-in the layer, the mole fraction of each gas that does not rain falls by the factor 1 + dx. The
-version number of AGNI does not tell whether it does this, so one test compares the commit of the
-installed AGNI with the pin, and the other one lets rain evaporate in a column.
+The version number of AGNI does not tell whether it does this, so one test compares the commit of
+the installed AGNI with the pin, and the other one lets rain evaporate in a column.
 """
 
 from __future__ import annotations
@@ -62,8 +60,9 @@ def test_the_installed_agni_is_the_pinned_commit(dirs):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('dx', [0.1, 1.0])
 def test_evaporating_rain_dilutes_the_gases_that_do_not_rain(dirs, dx):
-    """In the first dry layer below a water cloud, CO2 falls from 0.2 to 0.2 / (1 + dx), so to
-    0.1 for dx = 1, and N2 by the same factor. Water takes the rest, and the sum stays 1."""
+    """`dx` moles of water evaporate per mole of gas in the first dry layer below a cloud. CO2
+    falls from 0.2 to 0.2 / (1 + dx), so to 0.1 for dx = 1, and N2 by the same factor. Water takes
+    the rest, and the sum stays 1."""
     jl = agni_mod.jl
     mix = {'H2O': 0.7, 'CO2': 0.2, 'N2': 0.1}
     atmos = jl.AGNI.atmosphere.Atmos_t()

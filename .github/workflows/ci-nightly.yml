@@ -365,8 +365,8 @@ jobs:
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           # The Linux tests cover AGNI with Aragog, the skin flux balance, coupled runs, a resume,
-          # the effect of band count at 9 atmospheric states, the condensation of S2, the rain that
-          # evaporates and the light of a star at any age.
+          # the band count at 9 atmospheric states, Rayleigh scattering below the star file, the
+          # condensation of S2, the evaporation of rain and the light of a star at any age.
           - shard: agni
             tier: extended
             os: ubuntu-latest
