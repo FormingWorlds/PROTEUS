@@ -2588,17 +2588,44 @@ def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_pa
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('time', ['95423', '193829', '782108'])
-def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, time):
+def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_plot):
     """SPIDER writes no layer viscosity, so the reference comes from a build of the pinned
     SPIDER that also writes ``visc_s``, at 60, 20 and 7 percent melt of the Earth-Moon run."""
-    state = _spider_states()[time]
-    interior_o = _read_layers(
-        tmp_path, {k: v for k, v in state.items() if k not in ('phi_global', 'visc_s')}
-    )
-    np.testing.assert_allclose(np.log10(interior_o.visc), np.log10(state['visc_s']), atol=2e-3)
-    # The lower edge of the bottom layer is liquid at the core temperature.
-    assert np.log10(state['visc_s'][-1] / state['visc_b'][-1]) > 19.0
+    path = Path(__file__).parents[1] / 'validation/data/spider_layer_viscosity/states.json'
+    states = json.loads(path.read_text())
+    states = {time: states[time] for time in ('95423', '193829', '782108')}
+    layers = {}
+    for time, state in states.items():
+        fields = {k: v for k, v in state.items() if k not in ('phi_global', 'visc_s')}
+        layers[time] = np.log10(_read_layers(tmp_path, fields).visc)
+        np.testing.assert_allclose(layers[time], np.log10(state['visc_s']), atol=2e-3)
+        # The lower edge of the bottom layer is liquid at the core temperature.
+        assert np.log10(state['visc_s'][-1] / state['visc_b'][-1]) > 19.0
+
+    def figure():
+        """Viscosity against pressure, one panel per state."""
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(1, 2, figsize=(6, 3.8), sharey=True, layout='constrained')
+        for ax, time in zip(axes, ('95423', '193829'), strict=True):
+            state = states[time]
+            p_s, p_b = (np.asarray(state[k]) / 1e9 for k in ('pressure_s', 'pressure_b'))
+            ax.plot(layers[time], p_s, label='PROTEUS, layer')
+            # Every fourth node, counted from the core, keeps the file small.
+            layer, edge = np.log10(state['visc_s']), np.log10(state['visc_b'])
+            ax.plot(layer[::-4], p_s[::-4], 'o', mfc='none', label='SPIDER, layer')
+            ax.plot(edge[::-4], p_b[::-4], 'x', label='SPIDER, edge')
+            ax.set_title(f'{100 * state["phi_global"]:.0f} % melt')
+            ax.set_xlim(0, 24)
+            ax.set_xticks([0, 10, 20])
+        axes[0].invert_yaxis()
+        axes[0].set_ylabel('Pressure [GPa]')
+        fig.supxlabel(r'log$_{10}$ viscosity [Pa s]', fontsize=axes[0].yaxis.label.get_size())
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc='outside upper center', ncol=3)
+        return fig
+
+    validation_plot(figure, 'spider_layer_viscosity')
 
 
 @pytest.mark.physics_invariant
@@ -2660,12 +2687,6 @@ def test_layer_viscosity_falls_with_entropy_between_solid_and_melt():
         np.testing.assert_allclose(log_visc[x > 1.1], 2.0, atol=1e-6)
 
     check()
-
-
-def _spider_states():
-    """SPIDER states with the layer viscosity, by model time [yr]."""
-    path = Path(__file__).parents[1] / 'validation/data/spider_layer_viscosity/states.json'
-    return json.loads(path.read_text())
 
 
 # ============================================================================
