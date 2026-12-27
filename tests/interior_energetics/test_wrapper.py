@@ -3342,6 +3342,24 @@ def test_the_rise_limit_acts_on_temperatures_only():
 
 
 @pytest.mark.parametrize(
+    ('mark', 'rise', 'kept', 'clipped'),
+    [(1, 48.0, 48.0, 1), (0, 48.0, 48.0, 0), (0, 80.0, 50.0, 1), (1, 80.0, 50.0, 1)],
+    ids=['marked_by_the_step', 'no_mark', 'cut_by_the_row', 'marked_and_cut'],
+)
+def test_the_row_keeps_the_mark_of_the_step_or_sets_its_own(mark, rise, kept, clipped):
+    """The row keeps a rise of 50 K. A mark that the interior step returns stays on a row that cuts
+    nothing, and a row that cuts the rise has the mark also where the step returned 0."""
+    config = _make_run_interior_config(prevent_warming=False)
+    config.interior_energetics.tmagma_rtol = 0.01  # limit 20 K + 0.01 * 3000 K = 50 K
+    hf_all, hf_row = _make_run_interior_state()
+    out = _solver_output(3000.0 + rise, 2800.0, 0.4) | {'T_magma_clipped': mark}
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+
+    assert hf_row['T_magma'] == pytest.approx(3000.0 + kept, rel=1e-12)
+    assert hf_row['T_magma_clipped'] == clipped
+
+
+@pytest.mark.parametrize(
     ('prevent_warming', 'T_magma', 'phi', 'clipped'),
     [(False, 3020.0, 0.7, 1), (True, 3000.0, 0.4, 0)],
 )
