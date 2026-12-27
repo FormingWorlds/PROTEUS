@@ -208,7 +208,8 @@ The cap estimates how much the top cell cools when no heat arrives from below. I
 #### How large are the steps in a coupled run?
 
 We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr.
-We used `mixing_length = "constant"` and `separation_viscosity = "mixture"`.
+We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`.
+The numbers can differ for other versions of the modules.
 The surface albedo was 0.2 at 0.5 au and 0 at 0.7 au.
 Both allowances were 0.08. Each temperature column gives the largest change in 1 step divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step.
 For the top cell we used only steps with a saved profile at both ends. The profile at 1 yr is absent.
