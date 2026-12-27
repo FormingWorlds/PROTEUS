@@ -1093,6 +1093,28 @@ def test_start_records_the_requested_cap_unless_aragog_drops_it(tmp_path, old_ar
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(('levels_field', 'expected'), [(True, 32), (False, 0)])
+def test_start_records_the_default_melt_levels_unless_aragog_drops_them(
+    tmp_path, levels_field, expected
+):
+    """A config that does not name the melt levels runs with 32 of them, and the record says so;
+    with an Aragog that has no such field the record says 0."""
+    path = PROTEUS_ROOT / 'input' / 'minimal.toml'
+    assert 'cmb_transition_levels' not in path.read_text(encoding='utf-8')
+
+    def _with_levels(cmb_transition_levels=0, **rest):
+        raise NotImplementedError
+
+    def _without_levels(conduction=None, convection=None, phi_step_cap=None):
+        raise NotImplementedError
+
+    stub = _with_levels if levels_field else _without_levels
+    with patch('proteus.interior_energetics.aragog._EnergyParameters', stub):
+        written = _run_start_and_read_written_config(read_config_object(path), tmp_path)
+    assert written.interior_energetics.aragog.cmb_transition_levels == expected
+
+
+@pytest.mark.unit
 def test_start_leaves_step_caps_raw_when_energetics_module_is_not_aragog(tmp_path):
     """The aragog guard must not fire, and must not rewrite caps, for a non-aragog module."""
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
