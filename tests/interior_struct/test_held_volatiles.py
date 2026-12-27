@@ -351,11 +351,26 @@ def test_a_melt_share_that_does_not_settle_is_refused():
     change = 0
     assert 0.27 < melt_share(_levels(), CURVES, temperature, (), density) < 0.29
     calls, change = [], 1
-    with pytest.raises(
-        RuntimeError, match=f'no melt share within 0.001 after {MAX_GRIDS} grids'
-    ):
+    with pytest.raises(RuntimeError, match=f'no melt share within 0.001 in {MAX_GRIDS} grids'):
         melt_share(_levels(), CURVES, temperature, (), density)
     assert len(calls) == MAX_GRIDS
+
+
+def test_a_temperature_that_no_grid_resolves_is_refused_in_time():
+    """Waves of 0.6 um in the melt fraction double the radii with each grid. The melt share is
+    refused before more than 1e5 radii fill the memory; a solved mantle needs some 1e3."""
+    sizes = []
+
+    def temperature(r, P):
+        sizes.append(len(r))
+        assert len(r) <= 1.0e5
+        return 2500.0 + 1000.0 * np.sin(1.0e7 * r)
+
+    r = np.array([6.3e6, 6.4e6])
+    levels = (r, np.array([4.0e24, 4.2e24]), np.array([5.0e9, 1.0e9]), np.full(2, 4.0e3))
+    with pytest.raises(RuntimeError, match='no melt share within 0.001'):
+        melt_share(levels, CURVES, temperature)
+    assert len(sizes) < 20 and sizes[-1] > 1.0e4
 
 
 def test_every_temperature_of_the_melt_share_is_finite():
@@ -433,7 +448,8 @@ def test_the_temperature_source_is_the_one_that_zalmoxis_takes():
 def test_a_cell_keeps_its_levels_and_the_share_stays_a_share(data, n, contrast, hotter):
     """At any levels the profiles in the cells have the mass and the pressure of each level, the
     mass rises and the pressure falls with the radius, and the melt share is in 0 to 1 and grows
-    with the temperature. A mantle with 1 melt fraction has exactly this share."""
+    with the temperature. A mantle with 1 melt fraction has exactly this share. The radii of the
+    temperature profile can lie outside the mantle, which has no pressure there."""
 
     def column(low, high, *others):
         values = st.one_of(st.floats(low, high), *others)
@@ -452,6 +468,7 @@ def test_a_cell_keeps_its_levels_and_the_share_stays_a_share(data, n, contrast, 
     T_levels = column(1000.0, 4000.0, near)
 
     def temperature(x, P):
+        assert r[0] <= x[0] and x[-1] <= r[-1]
         return np.interp(x, r, T_levels)
 
     def density(P, T):
