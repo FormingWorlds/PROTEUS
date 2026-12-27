@@ -9,6 +9,8 @@ solves, the baseline and the update, so ``struct_converged`` is -2 when both fai
 
 ``T_magma_clipped`` is 1 in a row whose rise of ``T_magma`` the interior step limited. With
 ``surface_flux_law = 'follow'`` such rises, again and again, end the run.
+
+A rejected atmosphere solve that turns the sign of the heat loss ends the run before its row.
 """
 
 from __future__ import annotations
@@ -146,6 +148,49 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
     )
     log.error(message)
     UpdateStatusfile(dirs, 31)  # before the table, whose write can fail
+    WriteHelpfileToCSV(dirs['output'], hf_all)
+    raise RuntimeError(message)
+
+
+def stop_on_reversed_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None) -> None:
+    """End a run when a rejected atmosphere solve turns the sign of the heat loss.
+
+    The present row keeps the flux of the rejected solve when it takes no stored one. A flux with
+    the other sign than the last converged one heats a planet that cools, or the reverse. The run
+    ends before this row is in the table, so a resume starts from the rows before it.
+
+    Parameters
+    ----------
+    dirs : dict
+        Directories of the run; status 32 and the table go to ``dirs['output']``.
+    hf_row : dict
+        The present row, after the atmosphere step.
+    hf_all : pandas.DataFrame or None
+        The rows before it, None on the first row.
+
+    Raises
+    ------
+    RuntimeError
+        When ``F_atm`` [W m-2] of the rejected solve and of the last converged one differ in sign.
+    """
+    if hf_all is None or hf_row['atm_converged'] != -1 or hf_row['atm_fluxes_carried'] == 1:
+        return
+    converged = hf_all[hf_all['atm_converged'] == 1]
+    if converged.empty:
+        return
+    good, flux = converged.iloc[-1], hf_row['F_atm']
+    if not min(good['F_atm'], flux) < 0 < max(good['F_atm'], flux):
+        return
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    message = (
+        f'A rejected atmosphere solve changes F_atm from {good["F_atm"]:.4g} to {flux:.4g} W m-2 '
+        f'at {hf_row["Time"]:.6e} yr (melt fraction {hf_row["Phi_global"]:.4g}, '
+        f'P_surf {hf_row["P_surf"]:.4g} bar, T_magma {hf_row["T_magma"]:.6g} K). '
+        f'Last converged solve: row {converged.index[-1]} at {good["Time"]:.6e} yr'
+    )
+    log.error(message)
+    UpdateStatusfile(dirs, 32)  # before the table, whose write can fail
     WriteHelpfileToCSV(dirs['output'], hf_all)
     raise RuntimeError(message)
 

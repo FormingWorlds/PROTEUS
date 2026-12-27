@@ -61,6 +61,7 @@ from proteus.utils.solve_outcomes import (
     reset_outcomes,
     restore_fail_counts,
     stop_on_clipped_rises,
+    stop_on_reversed_flux,
     summarise_outcomes,
 )
 
@@ -2014,6 +2015,7 @@ class Proteus:
                 )
 
             self._check_atmosphere_deadlock()
+            stop_on_reversed_flux(self.directories, self.hf_row, self.hf_all)
 
             # Issue #677: once, compare an O budget of the input with the O_kg_total that the
             # chemistry of row 0 derives, and stop above 50 % divergence.
