@@ -23,6 +23,7 @@ See also:
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -5745,3 +5746,26 @@ def test_displaced_pressure_boundary(monkeypatch, edge, stored):
     solver.atmosphere.generate_pgrid_b = displace
     with pytest.raises(RuntimeError, match='pressure grid'):
         agni_mod._apply_surface_pressure(column, 1e-4)
+
+
+@pytest.mark.parametrize(
+    'switch', ['l_gas', 'l_continuum', 'l_cont_gen', 'l_rayleigh', 'l_cloud']
+)
+def test_a_restored_column_has_the_opacity_switches_of_its_solve(monkeypatch, switch):
+    """AGNI turns 5 switches off in a transparent column and none of them on again. After the
+    restore of a column with 1 switch on, this switch is on and the other 4 are off, the struct
+    is the same object with the fields of the copy, and the records are those of the solve."""
+    names = ('l_gas', 'l_continuum', 'l_cont_gen', 'l_rayleigh', 'l_cloud')
+    jl = SimpleNamespace(
+        deepcopy=copy.deepcopy, seval=lambda _: lambda kept, atm: setattr(atm, 'p', kept.p)
+    )
+    monkeypatch.setattr(agni_mod, 'jl', jl)
+    before = {name: name == switch for name in names}
+    struct = SimpleNamespace(p=100.0, control=SimpleNamespace(**before))
+    atmos_o = SimpleNamespace(_atm=struct, converged=True)
+    kept = agni_mod.keep_column(atmos_o)
+    struct.p, atmos_o.converged = 0.05, False
+    vars(struct.control).update(dict.fromkeys(names, False))
+    agni_mod.restore_column(atmos_o, kept)
+    assert vars(struct.control) == before
+    assert vars(atmos_o) == {'_atm': struct, 'converged': True} and struct.p == 100.0
