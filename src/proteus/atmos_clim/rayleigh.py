@@ -126,8 +126,9 @@ def spectrum_temperature(hf_row: dict) -> float:
     Parameters
     ----------
     hf_row : dict
-        Helpfile row with `T_star` [K]. Without a `star_spec_temp` above 0, as in a run that
-        predates this column, the row takes `T_star` as this temperature and keeps it.
+        Helpfile row with `T_star` [K]. Without a `star_spec_temp` above 0 the row takes `T_star`
+        and keeps it. A resumed run sets the value before, so this applies to an atmosphere that
+        is built from the row of an older run alone.
 
     Returns
     -------

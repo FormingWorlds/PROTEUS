@@ -8765,27 +8765,29 @@ def test_a_row_keeps_the_star_temperature_of_its_last_spectrum(tmp_path):
 def test_a_resume_keeps_the_star_temperature_of_the_spectrum_until_a_new_one(
     tmp_path, monkeypatch, stored
 ):
-    """The star has 5000 K, and the spectrum of the stored row is from an age at which it had
-    4900 K. The resumed run restores that spectrum and keeps its 4900 K, because the scattering
-    coefficients go with the spectrum. A row without this temperature gets it from the evolution
-    track. The next new spectrum brings the temperature of the star."""
+    """A star of 5000 K has a spectrum from a time when it had 4900 K. A resume keeps the 4900 K of
+    the row until the next spectrum, because the scattering coefficients go with the spectrum. For
+    a row without this value it asks the evolution track, here 4800 K."""
 
     rows, _ = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 250.0, 1.0e9), 3)
     rows[-1].update(T_star=5000.0, star_spec_temp=stored)
     spectrum_age = rows[-1]['star_spec_age']
 
-    def star(hf_row, config, **kwargs):
-        hf_row['T_star'] = 4900.0 if hf_row['age_star'] == spectrum_age else 5000.0
+    resumed = _stellar_proteus(tmp_path / 'b', 250.0, 1.0e9)
+    resumed.stellar_track = object()
+
+    def star(hf_row, config, stellar_track):
+        assert stellar_track is resumed.stellar_track
+        hf_row['T_star'] = 4800.0 if hf_row['age_star'] == spectrum_age else 5000.0
 
     monkeypatch.setitem(globals(), '_toy_quantities', star)
     monkeypatch.setattr('proteus.star.wrapper.update_stellar_temperature', star)
-    resumed = _stellar_proteus(tmp_path / 'b', 250.0, 1.0e9)
     resumed.loops['total'] = 4
     log = _stellar_steps(resumed, rows, 5)
 
     assert [entry[0] for entry in log] == [False, False, True, False, False]
     assert [row['T_star'] for row in rows[-5:]] == [5000.0] * 5
-    assert [row['star_spec_temp'] for row in rows[-5:]] == [4900.0] * 2 + [5000.0] * 3
+    assert [row['star_spec_temp'] for row in rows[-5:]] == [stored or 4800.0] * 2 + [5000.0] * 3
 
 
 @pytest.mark.unit
