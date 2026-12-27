@@ -261,6 +261,8 @@ OVERRIDES = {
     # 3000 m and set the top cell by rule.
     'interior_energetics.aragog.cmb_cell_thickness': 0.0,
     'interior_energetics.aragog.surface_cell_thickness': 0.0,
+    # 2.0 took a flat layer for the gas mass above the ground.
+    'outgas.spherical_mass': False,
 }
 
 # Element-budget fields consumed by the element handler (not mapped directly).

@@ -622,10 +622,6 @@
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
           "condition": "interior_struct.module = \"zalmoxis\""
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -1186,10 +1182,6 @@
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
           "condition": "interior_struct.module = \"zalmoxis\""
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -2416,7 +2408,8 @@
       "consumers": [
         "accretion",
         "interior_energetics",
-        "interior_struct"
+        "interior_struct",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -3726,11 +3719,11 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/wrapper.py",
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
-          "file": "src/proteus/proteus.py",
+          "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
       ],
@@ -3740,7 +3733,6 @@
         "escape",
         "interior_energetics",
         "interior_struct",
-        "main loop",
         "outgas",
         "plot",
         "utils"
@@ -3765,6 +3757,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -3802,6 +3798,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -3858,6 +3858,124 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_extended",
+      "unit": "1",
+      "description": "1 when the gas mass of the last usable AGNI column depends on where it ends, here or at the pressures without this flag",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        },
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "main loop",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_factor",
+      "unit": "1",
+      "description": "gas mass of the last usable AGNI column over the flat mass 4 pi R_int^2 P_surf/gravity, P_surf in Pa",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        },
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "main loop",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_factor_used",
+      "unit": "1",
+      "description": "factor c between gas mass and pressure in this row, M_atm = 4 pi R_int^2 c P_surf/gravity; 1 for a flat layer",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_passes",
+      "unit": "1",
+      "description": "repeats of the outgassing and the AGNI column in this row that converged",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_unsettled",
+      "unit": "1",
+      "description": "1 when the gas mass of this row is more than 0.5 % off the shell that its column needs",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
         "outgas"
       ],
       "consumers_possible": []
@@ -4997,7 +5115,8 @@
       "consumers": [
         "accretion",
         "atmos_clim",
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -5967,6 +6086,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -6398,6 +6521,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -6826,6 +6953,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -7297,6 +7428,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -7725,6 +7860,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -8159,6 +8298,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -8587,6 +8730,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -9021,6 +9168,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -9449,6 +9600,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -9883,6 +10038,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -10311,6 +10470,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -10765,6 +10928,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -11213,6 +11380,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -11667,6 +11838,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -12115,6 +12290,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -12569,6 +12748,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -12946,6 +13129,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -13320,6 +13507,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -13724,6 +13915,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -14122,6 +14317,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -14526,6 +14725,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -14927,6 +15130,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -15304,6 +15511,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -15678,6 +15889,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -16082,6 +16297,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -16456,6 +16675,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -16860,6 +17083,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -17234,6 +17461,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -17614,6 +17845,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -17988,6 +18223,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -18392,6 +18631,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -18766,6 +19009,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -19146,6 +19393,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -19523,6 +19774,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -19897,6 +20152,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -20301,6 +20560,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -20675,6 +20938,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -21079,6 +21346,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -21453,6 +21724,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -21833,6 +22108,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -22207,6 +22486,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -22587,6 +22870,10 @@
           "condition": "always"
         },
         {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         },
@@ -22961,6 +23248,10 @@
         },
         {
           "file": "src/proteus/outgas/lid_seal.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {

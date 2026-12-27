@@ -742,6 +742,10 @@ def run_atmosphere(
         if np.isfinite(clipped) and clipped != carried:
             realign_xuv_gravity(hf_row, clipped)
 
+    # A flat layer until an AGNI column gives the mass of its shell, and with other modules
+    if config.atmos_clim.module != 'agni' or not hf_row.get('atm_mass_factor'):
+        hf_row['atm_mass_factor'], hf_row['atm_extended'] = 1.0, 0.0
+
     # Persist the solve outcome, so a row whose levels were carried can be
     # identified from the output alone rather than from the log.
     hf_row['atm_converged'] = 1.0 if atmos_o.converged else -1.0

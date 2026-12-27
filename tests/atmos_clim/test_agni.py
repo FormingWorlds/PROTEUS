@@ -555,7 +555,9 @@ class _FakeAtmosphere:
         # Pressure-temperature state
         self.tmp = [300.0]
         self.tmpl = [295.0, 305.0]
+        self.p = [3e4]
         self.pl = [1e4, 1e5]
+        self.layer_ρ = [0.216]
         self.p_toa = self.pl[0]
         self.p_boa = 1e5
         self.p_oboa = 1e5
@@ -2272,7 +2274,9 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
     return SimpleNamespace(
         tmp=[300.0],
         tmpl=[295.0, 305.0],
+        p=[3e4],
         pl=[1e4, 1e5],
+        layer_ρ=[0.216],
         p_toa=1e4,
         p_boa=1e5,
         p_oboa=1e5,
@@ -2702,6 +2706,8 @@ def _make_run_agni_atmos(*, transparent=False):
     atmos.tmp = [280.0, 900.0]
     atmos.pl = [100.0, 1.0e4, 1.0e5]
     atmos.g = [9.5, 9.8]
+    atmos.pl, atmos.tmpl = [5e2, 1e4, 2e5], [270.0, 590.0, 1000.0]
+    atmos.layer_ρ = [8.8e-3, 0.27]
     atmos.is_converged = True
     atmos.tau_band = [[0.01, 0.02], [0.5, 0.6]]
     atmos.diagnostic_Ra = [0.1, 5.0]
@@ -2725,7 +2731,9 @@ def _make_run_agni_config(
 ):
     """Build the config namespace run_agni reads."""
     return SimpleNamespace(
+        outgas=SimpleNamespace(spherical_mass=True, module='calliope'),
         atmos_clim=SimpleNamespace(
+            module='agni',
             p_obs=p_obs,
             p_top=1e-5,
             cloud_enabled=cloud_enabled,
@@ -2903,6 +2911,8 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
         'p_xuv': 1e-3,
         'R_xuv': 6.5e6,
         'gravity': 9.8,
+        'hill_radius': 1.5e9,
+        'R_int': 6.371e6,
         'Time': 100.0,
     }
     for g in ['H2O', 'CO2']:
@@ -2976,6 +2986,8 @@ def test_run_agni_p_obs_none_determines_photosphere_from_tau(monkeypatch):
         'p_xuv': 1e-3,
         'R_xuv': 6.5e6,
         'gravity': 9.8,
+        'hill_radius': 1.5e9,
+        'R_int': 6.371e6,
         'Time': 100.0,
     }
     for g in ['H2O', 'CO2']:
@@ -3021,6 +3033,9 @@ def test_run_agni_ocean_output_keys_populated(monkeypatch):
     config = _make_run_agni_config(solve_energy=False, oceans=True)
     hf_row = {
         'P_surf': 100.0,
+        'hill_radius': 1.5e9,
+        'R_int': 6.371e6,
+        'gravity': 9.8,
         'p_xuv': 1e-3,
         'R_xuv': 6.5e6,
         'Time': 100.0,
@@ -3083,6 +3098,7 @@ def test_run_agni_opaque_gobs_inverse_square_of_robs(monkeypatch):
         'R_xuv': 6.5e6,
         'R_int': R_int,
         'gravity': g_surf,
+        'hill_radius': 1.5e9,
         'Time': 100.0,
     }
     for g in ['H2O', 'CO2']:
@@ -3138,6 +3154,7 @@ def test_run_agni_xuv_level_temperature_and_gravity_from_profiles(monkeypatch):
         'R_xuv': 6.5e6,
         'R_int': 6.371e6,
         'gravity': 9.8,
+        'hill_radius': 1.5e9,
         'Time': 100.0,
     }
     for g in ['H2O', 'CO2']:
@@ -3255,6 +3272,69 @@ def test_run_agni_clip_disabled_leaves_the_level_alone(monkeypatch):
     assert output['R_xuv'] == pytest.approx(6.5e6, rel=1e-12)
     assert output['T_xuv'] == pytest.approx(280.0, rel=1e-12)
     assert output['g_xuv'] == pytest.approx(9.5, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'case', ['converged', 'rejected', 'fill-value', 'transparent', 'fill-value without gas']
+)
+def test_run_agni_reports_the_gas_mass_of_a_converged_column_only(monkeypatch, case):
+    """The mass factor of the shell comes from a converged, physical column. A rejected
+    column, one at the AGNI fill value and a transparent one with gas report none, so the
+    row keeps the factor of the last converged column. Without gas the factor is always 1."""
+    atmos = _make_run_agni_atmos(transparent=case == 'transparent')
+    atmos.pl, atmos.p_boa = [5e2, 1e4, 1e7], 1e7  # the ground pressure of the row
+    config = _make_run_agni_config(solve_energy=True)
+    hf_row = _clip_test_hf_row() | {'hill_radius': 1.5e9}
+    if case == 'fill-value without gas':
+        hf_row['P_surf'] = 0.0
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(
+        agni_mod, '_solve_energy', lambda atm, *a, **kw: (atm, case != 'rejected')
+    )
+    monkeypatch.setattr(agni_mod, '_solve_transparent', lambda atm, *a, **kw: atm)
+    reason = 'fill value' if case.startswith('fill-value') else ''
+    monkeypatch.setattr(agni_mod, 'nonphysical_column', lambda *a: reason)
+
+    dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, hf_row)
+    keys = {'atm_mass_factor', 'atm_extended'} & set(output)
+    if case == 'converged':
+        # A steam-like gas at 1000 K on an Earth holds about 3 % more than a flat layer
+        assert 1.01 < output['atm_mass_factor'] < 1.05
+        assert output['atm_extended'] == 0.0
+    elif case == 'fill-value without gas':
+        assert (output['atm_mass_factor'], output['atm_extended']) == (1.0, 0.0)
+    else:
+        assert not keys
+    assert output['agni_converged'] is (case != 'rejected')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'spherical, outgas, coupled',
+    [(True, 'calliope', True), (False, 'calliope', False), (True, 'atmodeller', False)],
+)
+def test_run_agni_tells_whether_the_outgassing_takes_the_shell_mass(
+    monkeypatch, spherical, outgas, coupled
+):
+    """The flag of an extended column changes the pressure only where the outgassing takes the
+    mass of the shell. The call says so, and the row gets the values that it returns."""
+    config = _make_run_agni_config(solve_energy=False)
+    config.outgas = SimpleNamespace(spherical_mass=spherical, module=outgas)
+    calls = []
+    monkeypatch.setattr(
+        agni_mod, 'agni_mass_factor', lambda *a, **kw: calls.append(kw) or (1.3, 1.0)
+    )
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
+    atmos = _make_run_agni_atmos(transparent=False)
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, _clip_test_hf_row())
+    assert calls == [{'solved': True, 'coupled': coupled}]
+    assert output['atm_mass_factor'] == pytest.approx(1.3, rel=1e-15)
+    assert output['atm_extended'] == pytest.approx(1.0, rel=1e-15)
 
 
 # ---------------------------------------------------------------------------
@@ -5382,6 +5462,7 @@ def test_run_agni_solves_with_the_surface_state_of_the_iteration(
         'R_xuv': 2.5e6,
         'p_xuv': 1e-3,
         'gravity': 3.7,
+        'hill_radius': 1.5e9,
         'Time': 0.0,
         'boundary_layer_thickness': thickness,
         'boundary_layer_conductivity': 2.89 if thickness > 0 else 0.0,
