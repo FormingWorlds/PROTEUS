@@ -280,7 +280,7 @@ Each flux is the mean since the row before, so a circle or a square after the fa
 
 **Known limit.** With a surface flux that follows the surface temperature, the levels do not remove the error of a long step.
 The step before the first level keeps the surface flux of its start.
-In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-melt-fraction), with steps of 1000 yr, the levels come 5 to 8 % too early, and without levels the same melt fractions come 37 to 48 % too early.
+In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-melt-fraction), with steps of 1000 yr, the levels come 5 to 7 % too early, and without levels the same melt fractions come 48 to 51 % too early.
 
 ??? info "Test details"
     - Reference: the same run with 0 levels and steps of 12 yr, a comparison of the code with itself.
