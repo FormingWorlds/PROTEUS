@@ -214,3 +214,38 @@ than `core_module`, and so are the other columns that the
 `core_bc = core_module`. Zero is also a valid value in a `core_module` run (no inner core yet, no field estimate under a
 subadiabatic CMB flux), so select runs by their configured `core_bc`, not by
 the column values.
+
+## How to follow the freezing of the mantle base
+
+While the lowest mantle cell freezes, the heat flux out of the core changes
+fast. An Aragog run writes extra rows and snapshot files in this time, for
+`core_bc = "energy_balance"`, `"quasi_steady"`, `"bower2018"` and
+`"core_module"`:
+
+```toml
+[interior_energetics.aragog]
+cmb_transition_levels = 32  # default: a row per 1/32 of the melting interval; 0 = off
+```
+
+[Rows while the base of the mantle freezes](../Explanations/coupling_loop.md#rows-while-the-base-of-the-mantle-freezes)
+explains the rule, and the tutorial
+[Follow the freezing of the mantle on the core](../Tutorials/core_transition.md)
+runs an example.
+
+| Column | Use |
+|---|---|
+| `phi_cmb` | Melt fraction of the lowest mantle cell: 1 above its liquidus, 0 below its solidus. |
+| `T_cmb_liquidus`, `T_cmb_solidus` | Liquidus and solidus temperature at the pressure of the core-mantle boundary [K], to compare with `T_cmb` and `T_cmb_node`. |
+| `cmb_bed_thickness` | Thickness [m] of the layer above the core in which every cell holds less melt than `interior_energetics.rfront_loc`. |
+| `cmb_transition_t_end` | End time [yr] of the step that a melt level cut at this row; 0 on every other row. |
+
+The run sets no time at which the mantle closes off the core, because we know
+no source that gives the melt fraction for it. Take the first row at which
+`phi_cmb` is below a value that you choose, and test how your result changes
+with this value. On rows of the other interior modules, and on rows from a
+version without these columns, the 5 columns are 0; `T_cmb_liquidus` is above
+0 on every Aragog row with entropy tables.
+
+To compare 2 runs over the freezing, use the rows with
+`cmb_transition_t_end` above 0: they have the same melt fractions in both
+runs. `F_cmb` on such a row is the mean over the time since the row before.
