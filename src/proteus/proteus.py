@@ -936,10 +936,9 @@ class Proteus:
         change the orbit: its row updates the stellar quantities, and the spectrum if the distance
         used to scale it has changed.
 
-        The row keeps the times of the last updates and the star age and distance of the
-        last spectrum, so a resumed run computes that spectrum again and updates at the same
-        rows as a run that goes through in one go. It also keeps the star temperature of that
-        spectrum, for the scattering coefficients. Returns whether the spectrum changed.
+        The row keeps the times of the last updates and the star age, distance and temperature
+        of the last spectrum, so a resumed run computes that spectrum again and updates at the
+        same rows as a run that goes through in one go. Returns whether the spectrum changed.
         """
         from proteus.star.wrapper import (
             flux_weighted_distance,
