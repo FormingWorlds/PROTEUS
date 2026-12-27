@@ -1436,7 +1436,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "utils"
+      ],
       "consumers_possible": []
     },
     {
