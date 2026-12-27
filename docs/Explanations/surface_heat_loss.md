@@ -82,7 +82,7 @@ Hot melt is also less viscous. With `melt_viscosity = "mgsio3"` the layer theref
 
 $$1 - \frac{T_\mathrm{magma} - T_\mathrm{surf}}{4}\,\frac{\partial \ln \eta}{\partial T}.$$
 
-The derivative is negative above 1400 K, so the factor is above 1 while the planet cools. Below 1400 K the law holds its value, and the factor is 1. For magma at 2000 K and a gravity of 10 m s$^{-2}$ it is 1.01 at a heat loss of 10$^3$ W m$^{-2}$, 1.5 at 10$^5$ W m$^{-2}$, and 1.9 for a bare surface without light from the star. PROTEUS sets the slope to 0 where the factor would be negative.
+The derivative is negative above 1400 K, so the factor is above 1 while the planet cools. Below 1400 K the viscosity is constant, so the factor is 1. For magma at 2000 K and a gravity of 10 m s$^{-2}$ it is 1.01 at a heat loss of 10$^3$ W m$^{-2}$, 1.5 at 10$^5$ W m$^{-2}$, and 1.9 for a bare surface without light from the star. PROTEUS sets the slope to 0 where the factor would be negative.
 
 The first step after a row with the held loss also takes the black body. A slope from a black body is wrong under a thick atmosphere. A steam atmosphere at its radiation limit loses the same heat at each surface temperature, so its slope is near 0. A black body would hold back a part of the heat in each long step.
 

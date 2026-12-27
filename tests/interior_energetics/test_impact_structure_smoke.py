@@ -111,6 +111,7 @@ def remelted_planet(request, tmp_path):
         )
     solver = EntropySolver(parameters, entropy_eos=_cached_entropy_eos(str(_EOS_DIR)))
     solver.reset()  # reads the structure file
+    assert solver.state.phase_basic._melt_viscosity == melt_viscosity
     S = np.where(np.arange(29) < 20, 2600.0, 3300.0)  # the outer third is molten
     solver.set_initial_entropy(S)
 

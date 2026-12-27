@@ -321,9 +321,6 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         return {}
     for _, series in hf_all[hf_all['atm_converged'] == 1.0].iloc[::-1].iterrows():
         row = series.to_dict()
-        # the slope of the flux needs a state in which the melt has a viscosity
-        if not (0.0 < row['T_magma'] < np.inf and np.isfinite(row.get('P_surf', 0.0))):
-            continue
         rec = {key: row[key] for key in ('F_atm', 'F_olr', 'F_sct', 'T_magma', 'T_surf')}
         rec['albedo'] = row['bond_albedo']
         row.setdefault('boundary_layer_thickness', 0.0)

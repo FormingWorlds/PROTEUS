@@ -1253,6 +1253,11 @@ def test_a_row_without_a_melt_state_is_passed_over(bad):
     )
     assert (record['F_atm'], record['F_atm_T_magma']) == (_FLUX_ROW['F_atm'], 4090.0)
     assert record['F_atm_slope'] > 0.0
+    config.interior_energetics.melt_viscosity = 'constant'
+    kept = atmos_wrapper._fluxes_from_rows(
+        pd.DataFrame([row, row | {'F_atm': 9.0, 'P_surf': math.nan}]), config
+    )
+    assert kept['F_atm'] == 9.0  # the constant viscosity reads no pressure
 
 
 @pytest.mark.parametrize('bad', [{'T_surf': 0.0}, {'F_olr': 0.0}], ids=['surface', 'olr'])

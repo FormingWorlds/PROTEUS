@@ -91,16 +91,19 @@ def _viscosity_factor(row: dict, config: Config) -> float:
     Convection gives ``d ~ (eta / F)^(1/4)``. With ``F = (k / d) (T_magma - T_surf)`` the change of
     the viscosity eta multiplies the slope at a fixed eta by
     ``1 - (T_magma - T_surf) / 4 * d(ln eta)/dT``. ``row`` holds ``T_magma`` and ``T_surf`` [K] and
-    ``P_surf`` [bar]; a constant viscosity gives 1 and reads none of them.
+    ``P_surf`` [bar]; a constant viscosity gives 1 and reads none of them. A stored row without
+    a finite pressure and a finite ``T_magma`` above 0 K gives NaN.
     """
     if (
         config.atmos_clim.surface_d != 'convection'
         or config.interior_energetics.melt_viscosity == 'constant'
     ):
         return 1.0
-    drop = float(row['T_magma']) - float(row['T_surf'])
-    pressure = float(row['P_surf']) * 1e5  # bar to Pa
-    return max(0.0, 1.0 - drop / 4.0 * melt_viscosity_change(config, row['T_magma'], pressure))
+    T_magma, pressure = float(row['T_magma']), float(row['P_surf']) * 1e5  # bar to Pa
+    if not (0.0 < T_magma < math.inf and math.isfinite(pressure)):
+        return math.nan
+    drop = T_magma - float(row['T_surf'])
+    return max(0.0, 1.0 - drop / 4.0 * melt_viscosity_change(config, T_magma, pressure))
 
 
 def _column_slope(atmos, config: Config, solve: dict) -> float:
