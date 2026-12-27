@@ -170,6 +170,27 @@ def test_the_rest_of_a_cut_step_ends_where_the_scaling_of_the_star_starts():
 
 
 @pytest.mark.physics_invariant
+def test_a_cut_step_under_a_flux_that_follows_the_surface():
+    """A step of 1000 yr that a level cuts at 900 yr goes on for 100 yr. The step after it equals
+    the step of the same run without the level row, although the flux and its slope differ there."""
+    config = _build_config()
+    config.interior_energetics.surface_flux_law = 'follow'
+    plain = _long_hf(n_rows=12, dt_prev=1.0e3).assign(F_atm_slope=150.0, cmb_cut_step_end=0.0)
+    # the last flux changes by 100 W/m2: less than its slope times 1 K, more than dt.rtol allows
+    plain.loc[plain.index[-1], 'F_atm'] = 1.01e4
+    config.params.dt.rtol = 0.005
+    level = plain.iloc[[-1]].assign(F_atm=2.0e4, F_atm_slope=0.0)
+    level['Time'], level['cmb_cut_step_end'] = 1.09e4, 1.1e4
+    cut = pd.concat([plain.iloc[:-1], level], ignore_index=True)
+    assert next_step(config, {}, cut.iloc[-1].to_dict(), cut, 1.0) == pytest.approx(100.0)
+
+    done = pd.concat([cut, plain.iloc[[-1]]], ignore_index=True)
+    expected = next_step(config, {}, plain.iloc[-1].to_dict(), plain, 1.0)
+    assert next_step(config, {}, done.iloc[-1].to_dict(), done, 1.0) == expected
+    assert expected == pytest.approx(1600.0)  # 1.6 times the whole step, not its last 100 yr
+
+
+@pytest.mark.physics_invariant
 def test_the_rest_of_a_cut_step_keeps_the_hysteresis_of_the_control():
     """The rest is no speed-up of the control, so it uses none of the remaining gentle speed-ups."""
     hf_all = _long_hf(n_rows=12, dt_prev=1.0e3)
