@@ -4416,6 +4416,7 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
     """With the interior step limited in loops 5, 7 and 9 of 10, the follow law ends the run in
     loop 9 with status 31. The held law goes on to its end, and the status text gives the
     number of limited rows."""
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
     from proteus.utils.helper import UpdateStatusfile
     from proteus.utils.solve_outcomes import record_clipped_rises
 
@@ -4431,21 +4432,15 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
             handler.finished_both = True
         return handler.finished_both
 
-    table = 'proteus.utils.coupler.'
     extra = (
         patch('proteus.interior_energetics.wrapper.run_interior', side_effect=_step),
         patch('proteus.utils.terminate.check_termination', side_effect=_end),
-        patch(table + 'CreateHelpfileFromDict', side_effect=lambda row: pd.DataFrame([row])),
-        patch(
-            table + 'ExtendHelpfile',
-            side_effect=lambda hf, row: pd.concat([hf, pd.DataFrame([row])], ignore_index=True),
-        ),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
         patch('proteus.proteus.record_clipped_rises', record_clipped_rises),
     )
-    if law == 'follow':
-        with pytest.raises(RuntimeError, match='T_magma'):
-            _run_main_loop_capturing_plots(p, *extra, stop_at_loop=10)
-    else:
+    stop = pytest.raises(RuntimeError, match='T_magma') if law == 'follow' else nullcontext()
+    with stop:
         _run_main_loop_capturing_plots(p, *extra, stop_at_loop=10)
     assert p.loops['total'] == (9 if law == 'follow' else 10)
     code, text = (tmp_path / 'status').read_text().splitlines()

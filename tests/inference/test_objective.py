@@ -1391,8 +1391,9 @@ def test_unscored_status_calls_errors_and_missing_statuses_failures():
     """Errors (20 to 28, 30 and 31), runs that never reached the main loop (0, 1) and a
     missing status (-1) are failures, also when a study lists them in failure_codes."""
     for status in (20, 25, 28, 30, 31, 0, 1, -1):
-        assert objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
-    assert objective_mod.unscored_status(25, [25]) == objective_mod.CATEGORY_FAILURE
+        for listed in ([], [status]):
+            category = objective_mod.unscored_status(status, listed)
+            assert category == objective_mod.CATEGORY_FAILURE
 
 
 def test_unscored_status_excludes_listed_completions_and_scores_the_rest():

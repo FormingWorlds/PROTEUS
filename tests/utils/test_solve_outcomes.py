@@ -13,7 +13,9 @@ Invariants checked:
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -33,7 +35,7 @@ from proteus.utils.solve_outcomes import (
 )
 
 pytest.importorskip('hypothesis')
-from hypothesis import example, given  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -166,12 +168,6 @@ def test_an_older_helpfile_resumes_with_no_outcome_on_record(tmp_path):
     assert read['Time'].tolist() == [0.0, 50.0]
 
 
-def _law(name):
-    """Config with the surface flux law ``name``; None for a config without the field."""
-    fields = {} if name is None else {'surface_flux_law': name}
-    return SimpleNamespace(interior_energetics=SimpleNamespace(**fields))
-
-
 def _clipped(pattern):
     """Helpfile with all columns, one row per 10 yr, and the limited rises of ``pattern``."""
     zero = coupler.ZeroHelpfileRow()
@@ -181,10 +177,13 @@ def _clipped(pattern):
 
 
 def _stop_row(rows, law, dirs, first=0):
-    """Index of the row on which the run stops, None when it never stops, from row ``first``."""
+    """Index of the row on which the run stops, None when it never stops, from row ``first``.
+    The law None is a config without the field."""
+    fields = {} if law is None else {'surface_flux_law': law}
+    config = SimpleNamespace(interior_energetics=SimpleNamespace(**fields))
     for i in range(first, len(rows)):
         try:
-            stop_on_clipped_rises(dirs, _law(law), rows.iloc[: i + 1])
+            stop_on_clipped_rises(dirs, config, rows.iloc[: i + 1])
         except RuntimeError:
             return i
     return None
@@ -218,7 +217,9 @@ def test_the_follow_law_stops_on_the_third_limited_rise_in_5_rows(
         assert not caplog.records
         return
     assert (tmp_path / 'status').read_text().splitlines()[1].startswith('Error (')
-    assert pd.read_csv(table, sep='\t')['Time'].tolist() == [10.0 * i for i in range(row + 1)]
+    saved = coupler.ReadHelpfileFromCSV(str(tmp_path))
+    assert saved['Time'].tolist() == [10.0 * i for i in range(row + 1)]
+    assert saved['T_magma_clipped'].tolist() == pattern[: row + 1]
     assert f'at {10.0 * row:.3e} yr' in caplog.text
 
 
@@ -233,6 +234,7 @@ def test_the_held_law_never_stops_on_limited_rises(tmp_path, law):
     assert _stop_row(rows, 'follow', dirs) == 2
 
 
+@settings(deadline=None)  # each example writes and reads a table
 @given(st.lists(st.sampled_from([0, 1]), min_size=1, max_size=12), st.data())
 def test_the_stop_survives_a_restart_at_any_row(tmp_path_factory, pattern, data):
     """A run restarted from its table at any row stops on the row of the run without a restart:
@@ -253,20 +255,65 @@ def test_the_stop_survives_a_restart_at_any_row(tmp_path_factory, pattern, data)
     assert _stop_row(rows, 'follow', dirs, first=kept) == expected
 
 
-def test_a_run_stopped_on_limited_rises_can_go_on_after_a_repair(tmp_path):
-    """The rows of the stop stay in the table, but a resumed run stops only on a new one."""
-    rows = _clipped([1, 1, 1, 0, 0, 0, 1])
+@pytest.mark.parametrize(
+    ('later', 'row'),
+    [([0, 0, 0, 1], None), ([1], 3), ([0, 1], 4), ([0, 0, 1], 5)],
+    ids=['repaired', '4_of_4', '4_of_5', '3_of_5'],
+)
+def test_a_run_stopped_on_limited_rises_stops_again_only_on_a_new_one(tmp_path, later, row):
+    """The table of the stop goes into the resumed run. Its 3 limited rows do not stop the run on
+    a row without a limit, and a new limited row stops it when it makes 3 or more of 5."""
     dirs = {'output': str(tmp_path)}
-    assert _stop_row(rows, 'follow', dirs, first=3) is None
+    rows = _clipped([1, 1, 1] + later)
     assert _stop_row(rows, 'follow', dirs) == 2
+    read = coupler.ReadHelpfileFromCSV(str(tmp_path))
+    rows = pd.concat([read, rows.iloc[3:]], ignore_index=True)
+    assert _stop_row(rows, 'follow', dirs, first=3) == row
+
+
+def test_a_failed_write_of_the_table_keeps_the_status_of_the_stop(tmp_path):
+    """A completion waits for its second row, and the disk is full on the row of the stop: the
+    run must not read as completed."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 13)
+    full = patch.object(coupler, 'WriteHelpfileToCSV', side_effect=OSError(28, 'disk full'))
+    with full, pytest.raises(OSError, match='disk full'):
+        _stop_row(_clipped([1, 1, 1]), 'follow', dirs)
+    assert ReadStatus(tmp_path) == 31
+
+
+@given(
+    st.lists(st.sampled_from([0.0, 1.0]) | st.floats() | st.booleans(), min_size=1, max_size=9)
+)
+def test_only_a_flag_of_1_counts_as_a_limited_rise(flags):
+    """No other number in the column of a damaged table counts, stops the run or raises."""
+    rows = pd.DataFrame(
+        {'Time': range(len(flags)), 'T_magma_clipped': pd.Series(flags, dtype=float)}
+    )
+    limited = [flag == 1 for flag in flags]
+    config = SimpleNamespace(interior_energetics=SimpleNamespace(surface_flux_law='follow'))
+    stops = limited[-1] and sum(limited[-5:]) >= 3
+    with (
+        patch.object(coupler, 'WriteHelpfileToCSV') as write,
+        patch('proteus.utils.solve_outcomes.UpdateStatusfile') as status,
+        pytest.raises(RuntimeError) if stops else nullcontext(),
+    ):
+        stop_on_clipped_rises({'output': 'unused'}, config, rows)
+    assert (write.call_count, status.call_count) == (stops, stops)
+    with (
+        patch('proteus.utils.solve_outcomes.UpdateStatusfile') as status,
+        patch('pathlib.Path.read_text', return_value='13\nCompleted (target time)\n'),
+    ):
+        record_clipped_rises({'output': 'unused'}, rows)
+    assert status.call_count == any(limited)
+    if any(limited):
+        assert f' in {sum(limited)} of {len(flags)} rows' in status.call_args.kwargs['reason']
 
 
 def test_a_table_without_the_column_resumes_with_no_limited_rise(tmp_path):
     """An older table reads the column as 0, so the rows before the restart do not count."""
-    coupler.WriteHelpfileToCSV(str(tmp_path), _clipped([1, 1, 1]))
-    path = tmp_path / 'runtime_helpfile.csv'
-    table = pd.read_csv(path, sep='\t').drop(columns='T_magma_clipped')
-    table.to_csv(path, sep='\t', index=False)
+    table = _clipped([1, 1, 1]).drop(columns='T_magma_clipped')
+    table.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
     read = coupler.ReadHelpfileFromCSV(str(tmp_path))
     assert read['T_magma_clipped'].tolist() == [0.0] * 3
     rows = pd.concat([read, _clipped([1, 1, 1])], ignore_index=True)
@@ -275,11 +322,15 @@ def test_a_table_without_the_column_resumes_with_no_limited_rise(tmp_path):
 
 @pytest.mark.parametrize('reason', [None, 'Completed (own reason)'], ids=['comment', 'reason'])
 def test_the_status_text_gives_the_number_of_limited_rises(tmp_path, reason):
-    """The text of the end stays, the code too, and the count of the whole run follows it."""
+    """The text of the end stays, the code too, and the count of the whole run follows it, with
+    the 3 limited rows from before a restart."""
     dirs = {'output': str(tmp_path)}
+    rows = _clipped([1, 1, 1, 0, 1, 0, 0])
+    coupler.WriteHelpfileToCSV(str(tmp_path), rows.iloc[:4])
+    read = coupler.ReadHelpfileFromCSV(str(tmp_path))
     UpdateStatusfile(dirs, 13, reason=reason)
     before = (tmp_path / 'status').read_text()
-    record_clipped_rises(dirs, _clipped([1, 1, 1, 0, 1, 0, 0]))
+    record_clipped_rises(dirs, pd.concat([read, rows.iloc[4:]], ignore_index=True))
     text = reason or 'Completed (target time)'
     assert before == f'13\n{text}\n'
     assert (tmp_path / 'status').read_text() == (
@@ -288,11 +339,10 @@ def test_the_status_text_gives_the_number_of_limited_rises(tmp_path, reason):
 
 
 def test_the_status_of_a_run_without_a_limited_rise_stays(tmp_path):
-    """No byte of the status file changes, and the file is not written again."""
+    """The status file keeps its text and is not written again."""
     dirs = {'output': str(tmp_path)}
     UpdateStatusfile(dirs, 10)
-    before = (tmp_path / 'status').read_bytes(), (tmp_path / 'status').stat().st_ino
-    record_clipped_rises(dirs, _clipped([0] * 6))
-    after = (tmp_path / 'status').read_bytes(), (tmp_path / 'status').stat().st_ino
-    assert after == before
-    assert ReadStatus(tmp_path) == 10
+    with patch('proteus.utils.solve_outcomes.UpdateStatusfile') as write:
+        record_clipped_rises(dirs, _clipped([0] * 6))
+    write.assert_not_called()
+    assert (tmp_path / 'status').read_text() == '10\nCompleted (solidified)\n'
