@@ -698,7 +698,8 @@ class Proteus:
         - If the solve did not converge AND the interior state has not
           moved (bit-exact ``T_magma`` and ``Phi_global``; relative
           ``F_atm`` change below 1e-6, as AGNI can return slightly
-          different fluxes on each retry) since the previous committed
+          different fluxes on each retry; no melt level of the lowest
+          cell reached) since the previous committed
           row, increment the counter. The boundary interior steps
           ``T_surf`` itself, so there it must be bit-exact too; with
           the others it can be AGNI's unconverged surface. The first
@@ -758,7 +759,8 @@ class Proteus:
                 == prev.get('atm_nonphysical_iters', 0.0)
             )
             interior_frozen = (
-                float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
+                not is_level_row(self.hf_row)
+                and float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
                 and float(prev.get('Phi_global', 0.0))
                 == float(self.hf_row.get('Phi_global', 0.0))
                 and (
