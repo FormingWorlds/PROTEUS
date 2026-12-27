@@ -6,8 +6,9 @@ Invariant: a resumed run continues under one separation law. The stored laws are
 ``interior_energetics.aragog`` fields of the run's ``init_coupler.toml``; a stored value
 that differs from the new config refuses the resume, unless
 ``allow_resume_law_change`` is set. An aragog record without ``separation_viscosity``
-counts as ``'melt'``; any other law the run did not record, and both laws of a record of
-another interior module, resume only when the new config file sets the field.
+counts as ``'melt'``, one without ``separation_heat`` as ``'interval'``; any other law the run
+did not record, and each law of a record of another interior module, resume only when the new
+config file sets the field.
 """
 
 from __future__ import annotations
@@ -213,9 +214,9 @@ def test_a_run_without_a_stored_buoyancy_needs_the_field_in_the_config_file(
     [None, b"[interior]\nmodule = 'aragog'\n"],
     ids=['no file', 'record in the [interior] layout'],
 )
-def test_a_run_without_a_usable_record_needs_both_laws_in_the_config_file(tmp_path, content):
-    """With no record that names the interior module, neither law is guessed: the resume stops
-    until the config file sets both, and then takes them as set, 'mixture' viscosity included."""
+def test_a_run_without_a_usable_record_needs_each_law_in_the_config_file(tmp_path, content):
+    """With no record that names the interior module, no law is guessed: the resume stops until
+    the config file sets all 3, and then takes them as set, 'mixture' viscosity included."""
     out = tmp_path / 'run'
     out.mkdir()
     if content is not None:
@@ -225,12 +226,15 @@ def test_a_run_without_a_usable_record_needs_both_laws_in_the_config_file(tmp_pa
         check_resume_separation_laws(config, path, out)
     message = str(err.value)
     assert 'separation_viscosity is not recorded' in message
-    assert "'melt'" not in message and 'separation_buoyancy' not in message
+    assert 'separation_heat is not recorded' in message
+    assert "'melt'" not in message and "'interval'" not in message
+    assert 'separation_buoyancy' not in message
     config, path = _user_config(
         tmp_path,
         mixing_length='constant',
         separation_buoyancy='mixture',
         separation_viscosity='mixture',
+        separation_heat='phase',
     )
     assert check_resume_separation_laws(config, path, out) == []
 
@@ -242,7 +246,7 @@ def _record_without_module(tmp_path):
     (out / 'init_coupler.toml').write_text(
         "[interior_energetics]\nmixing_length = 'constant'\n"
         "[interior_energetics.aragog]\nseparation_viscosity = 'mixture'\n"
-        "separation_buoyancy = 'solid'\n"
+        "separation_buoyancy = 'solid'\nseparation_heat = 'phase'\n"
     )
     return out
 
@@ -370,7 +374,7 @@ def test_a_resume_that_does_not_use_aragog_is_not_checked(tmp_path):
 @pytest.mark.parametrize('stored_module', ['dummy', 'spider'])
 def test_a_record_of_another_interior_module_holds_no_aragog_law(tmp_path, stored_module):
     """An Aragog resume of a record written under another interior module, such as a dummy
-    resume between two Aragog segments, takes both laws as unrecorded: the config file
+    resume between two Aragog segments, takes the 3 laws as unrecorded: the config file
     must set them, and the aragog values in that record are not compared."""
     out = _stored_run(tmp_path, separation_buoyancy='solid')
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
@@ -382,12 +386,14 @@ def test_a_record_of_another_interior_module_holds_no_aragog_law(tmp_path, store
     message = str(err.value)
     assert 'separation_viscosity is not recorded' in message
     assert 'separation_buoyancy is not recorded' in message
+    assert 'separation_heat is not recorded' in message
     assert f"names interior module '{stored_module}'" in message
     config, path = _user_config(
         tmp_path,
         mixing_length='constant',
         separation_viscosity='mixture',
         separation_buoyancy='mixture',
+        separation_heat='phase',
     )
     assert check_resume_separation_laws(config, path, out) == []
 
@@ -412,18 +418,18 @@ def test_an_allowed_switch_recorded_by_a_real_write_resumes_under_the_new_law(tm
 
 
 def test_a_record_that_names_no_module_but_holds_the_laws_needs_no_law_in_the_file(tmp_path):
-    """A record without interior_energetics.module that holds both laws is compared like any
-    record, so a config file that sets neither law resumes when its defaults match. The record
+    """A record without interior_energetics.module that holds the 3 laws is compared like any
+    record, so a config file that sets none of them resumes when its defaults match. The record
     holds no cell fields (the uniform mesh), which the file keeps."""
     out = tmp_path / 'run'
     out.mkdir()
     (out / 'init_coupler.toml').write_text(
         "[interior_energetics]\nmixing_length = 'constant'\n"
         "[interior_energetics.aragog]\nseparation_viscosity = 'mixture'\n"
-        "separation_buoyancy = 'mixture'\n"
+        "separation_buoyancy = 'mixture'\nseparation_heat = 'phase'\n"
     )
     config, path = _user_config(tmp_path, cmb_cell_thickness=0.0, surface_cell_thickness=0.0)
-    assert 'separation_' not in path.read_text()  # the file sets neither law
+    assert 'separation_' not in path.read_text()  # the file sets no law
     assert check_resume_separation_laws(config, path, out) == []
 
 
@@ -621,7 +627,7 @@ def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
     text = MINIMAL.read_text() + (
         "\n[interior_energetics]\n    mixing_length = 'constant'\n"
         '[interior_energetics.aragog]\n'
-        "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
+        "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n    separation_heat = 'phase'\n"
         '    lid_mush_base = true\n    separation_subcell = true\n'
         '[interior_energetics.aragog.rheology]\n    enabled = true\n'
     )
@@ -699,7 +705,7 @@ def test_a_run_without_a_usable_record_warns_about_the_end_cells(tmp_path, caplo
     text = MINIMAL.read_text() + (
         "\n[interior_energetics]\n    mixing_length = 'constant'\n"
         '[interior_energetics.aragog]\n'
-        "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
+        "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n    separation_heat = 'phase'\n"
     )
     path = tmp_path / 'user.toml'
     path.write_text(text)
@@ -791,7 +797,7 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     if module == 'aragog':
         text += "    core_bc = 'quasi_steady'\n"
     if laws:  # a record of a module without convection holds no separation law either
-        text += "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
+        text += "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n    separation_heat = 'phase'\n"
     path = Path(folder) / 'user.toml'
     path.write_text(text)
     return read_config_object(path), path, out
@@ -1089,7 +1095,11 @@ def test_a_resume_without_a_core_table_or_budget_ignores_the_core_temperature_la
 def test_a_missing_record_leaves_the_core_temperature_law_unchecked(tmp_path, caplog):
     """Without a record the law of the run is unknown, so the resume names the law it uses."""
     config, path = _user_config(
-        tmp_path, 'constant', separation_viscosity='melt', separation_buoyancy='mixture'
+        tmp_path,
+        'constant',
+        separation_viscosity='melt',
+        separation_buoyancy='mixture',
+        separation_heat='phase',
     )
     config.interior_energetics.aragog.core_module.adiabat_mode = 'power_law'
     with caplog.at_level(logging.INFO, logger=LOGGER):

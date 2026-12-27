@@ -88,6 +88,7 @@ def _make_full_config(
     ie.spider.matprop_smooth_width = 0.017
     ie.aragog.separation_viscosity = separation_viscosity
     ie.aragog.separation_buoyancy = separation_buoyancy
+    ie.aragog.separation_heat = 'interval'
     # Numpy mixed-phase parameters only.
     ie.latent_heat_of_fusion = 4.1e5
     ie.phase_transition_width = 0.019
@@ -452,6 +453,7 @@ def test_jax_only_fields_carry_configured_values():
     assert jax_params.eddy_diff_thermal == pytest.approx(ie.eddy_diffusivity_thermal)
     assert jax_params.eddy_diff_chemical == pytest.approx(ie.eddy_diffusivity_chemical)
     assert jax_params.kappah_floor == pytest.approx(ie.kappah_floor)
+    assert jax_params.separation_heat == ie.aragog.separation_heat == 'interval'
     assert jax_params.phase_smoothing_tanh == pytest.approx(0.0)
     assert float(jax_params.conduction) == pytest.approx(0.0)
     assert float(jax_params.convection) == pytest.approx(0.0)

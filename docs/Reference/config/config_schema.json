@@ -5842,6 +5842,25 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.aragog.separation_heat",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"phase\"",
+      "choices": [
+        "phase",
+        "interval"
+      ],
+      "bounds": null,
+      "description": "Heat [J/kg] that 1 kg of melt carries as it moves against crystals. 'phase' takes the heat of the phase change at the melt fraction x of the face, T(x) (S_l - S_s) - (T_l - T_s) [x c_l + (1 - x) c_s] with T(x) between the solidus and the liquidus temperature. 'interval' takes the heat that melts the whole interval, (S_l - S_s) (T_s + T_l) / 2, which also counts the warming of crystals and melt from the solidus to the liquidus. SPIDER does this, so 'interval' is for a comparison with SPIDER or to repeat a run made with it. The heat of eddy mixing (trans_mixing) takes the whole interval whatever this setting.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.aragog.allow_resume_law_change",
       "toml_section": "interior_energetics.aragog",
       "class": "Aragog",
@@ -5850,7 +5869,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Allow a change of a recorded law on resume and log each change. False stops the resume if a law differs. The comparison covers melt_viscosity for all interiors, mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy, separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty interior table without melt_viscosity means 'constant', an Aragog table without separation_subcell means false. An absent or empty table leaves these laws unchecked. An unreadable or malformed init_coupler.toml stops the resume. The run records false in init_coupler.toml.",
+      "description": "Allow a change of a recorded law on resume and log each change. False stops the resume if a law differs. The comparison covers melt_viscosity for all interiors, mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy, separation_heat, separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty interior table without melt_viscosity means 'constant', an Aragog table without separation_subcell means false, a record that names Aragog without separation_heat means 'interval'. An absent or empty table leaves these laws unchecked. An unreadable or malformed init_coupler.toml stops the resume. The run records false in init_coupler.toml.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,

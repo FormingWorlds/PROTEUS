@@ -667,15 +667,28 @@ class Aragog:
     the 2 cells, so the error of the flux is proportional to the cell size. True takes the
     profile inside the cells, with the height of a freezing front in its cell. It needs an
     Aragog with this setting; the run stops at setup without it."""
+    separation_heat: str = field(
+        default='phase',
+        validator=in_(('phase', 'interval')),
+    )
+    """Heat [J/kg] that 1 kg of melt carries as it moves against crystals. 'phase' takes the heat
+    of the phase change at the melt fraction x of the face,
+    T(x) (S_l - S_s) - (T_l - T_s) [x c_l + (1 - x) c_s] with T(x) between the solidus and the
+    liquidus temperature. 'interval' takes the heat that melts the whole interval,
+    (S_l - S_s) (T_s + T_l) / 2, which also counts the warming of crystals and melt from the
+    solidus to the liquidus. SPIDER does this, so 'interval' is for a comparison with SPIDER or
+    to repeat a run made with it. The heat of eddy mixing (trans_mixing) takes the whole
+    interval whatever this setting."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Allow a change of a recorded law on resume and log each change. False stops the
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
     mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
-    separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
+    separation_heat, separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
     rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb
     with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
     exponent and pressure shift of a power law. A nonempty interior table without
-    melt_viscosity means 'constant', an Aragog table without separation_subcell means false.
+    melt_viscosity means 'constant', an Aragog table without separation_subcell means false, a
+    record that names Aragog without separation_heat means 'interval'.
     An absent or empty table leaves these laws unchecked. An unreadable or malformed
     init_coupler.toml stops the resume. The run records false in init_coupler.toml."""
     solver_method: str = field(

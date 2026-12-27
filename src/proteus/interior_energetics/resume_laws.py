@@ -3,9 +3,9 @@
 ``init_coupler.toml`` in the run directory records the config the run last started
 with as loaded, with ``RECORD_OVERRIDES`` applied. ``Proteus.start()`` writes it again on every
 start (a resume after its first interior step, once every resume check has passed), so a
-resume compares the new config with it first. A changed ``separation_viscosity`` or ``separation_buoyancy``
-would switch the melt drainage law at the resume row; the resume stops unless
-``interior_energetics.aragog.allow_resume_law_change`` is set.
+resume compares the new config with it first. A changed ``separation_viscosity``, ``separation_buoyancy``
+or ``separation_heat`` would switch the drainage of the melt, or the heat it carries, at the resume
+row; the resume stops unless ``interior_energetics.aragog.allow_resume_law_change`` is set.
 
 The mesh end cells (``cmb_cell_thickness``, ``surface_cell_thickness``) must stay: the
 snapshot entropy is put back node by node, so other end cells would move every node. The
@@ -30,8 +30,9 @@ either module or of no named module holds it, one of a module without convection
 interior reads it too; a record without it ran under ``'constant'``.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
-aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no
-Aragog law but the core temperature law, which a Zalmoxis structure reads for every interior module.
+aragog's ``'melt'``, one that lacks ``separation_heat`` as ``'interval'``, one with the rheology on
+and no slope as 1.0. A record of another interior module holds no Aragog law but the core
+temperature law, which a Zalmoxis structure reads for every interior module.
 Any other separation law, or a mixing length, that the record does not hold must be set in the
 config file of the resume; the allow switch does not stand in for a missing record.
 """
@@ -44,8 +45,9 @@ import tomllib
 
 log = logging.getLogger('fwl.' + __name__)
 
-LAW_FIELDS = ('separation_viscosity', 'separation_buoyancy')
-UNRECORDED_VISCOSITY = 'melt'  # aragog's default, which a record without the field ran under
+LAW_FIELDS = ('separation_viscosity', 'separation_buoyancy', 'separation_heat')
+# The law that an aragog run without the field in its record ran under.
+UNRECORDED_LAW = {'separation_viscosity': 'melt', 'separation_heat': 'interval'}
 RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
 SUBCELL_KEY = 'interior_energetics.aragog.separation_subcell'
@@ -266,11 +268,9 @@ def check_resume_separation_laws(
         new = getattr(aragog, field)
         if field in stored:
             old, source = stored[field], stored_path
-        elif field == 'separation_viscosity' and module == 'aragog':
-            old, source = (
-                UNRECORDED_VISCOSITY,
-                f"not recorded in {stored_path}: aragog's default",
-            )
+        elif field in UNRECORDED_LAW and module == 'aragog':
+            old = UNRECORDED_LAW[field]
+            source = f'not recorded in {stored_path}: the law of a run without the field'
         elif field in in_file:
             note_unrecorded(key, new)
             continue

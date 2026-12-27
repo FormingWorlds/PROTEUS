@@ -355,6 +355,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         separation_buoyancy=inputs.separation_buoyancy,
         **separation_subcell_kwargs(config),
         melt_viscosity=inputs.melt_viscosity,
+        separation_heat=config.interior_energetics.aragog.separation_heat,
         **solid_rheology_kwargs(config),
     )
 

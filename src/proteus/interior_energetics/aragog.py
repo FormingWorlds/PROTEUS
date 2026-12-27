@@ -1351,6 +1351,7 @@ class AragogRunner:
             conduction=config.interior_energetics.trans_conduction,
             convection=config.interior_energetics.trans_convection,
             gravitational_separation=(config.interior_energetics.trans_grav_sep),
+            separation_heat=ar.separation_heat,
             mixing=config.interior_energetics.trans_mixing,
             radionuclides=config.interior_energetics.heat_radiogenic,
             tidal=config.interior_energetics.heat_tidal,
