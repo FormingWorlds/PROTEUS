@@ -1,6 +1,7 @@
 """AGNI transparent-atmosphere solve against the Stefan-Boltzmann limit.
 
-Modules under test: src/proteus/atmos_clim/agni.py, src/proteus/atmos_clim/dummy.py
+Modules under test: src/proteus/atmos_clim/agni.py, src/proteus/atmos_clim/dummy.py,
+src/proteus/star/wrapper.py
 
 Contract clauses exercised:
 - `update_agni_atmos` selects the transparent branch when P_surf falls
@@ -14,6 +15,8 @@ Contract clauses exercised:
   `sigma * T_surf**4 * (1 - a)`, unattenuated between surface and TOA.
 - With starlight, a surface of albedo a absorbs 1 - a of the light that
   reaches it and reflects a, in AGNI and in the dummy atmosphere.
+- `update_equilibrium_temperature` gives the T_eqm whose emission equals the
+  starlight that AGNI absorbs, at each zenith angle and `s0_factor`.
 
 Invariants asserted: analytical limit (Stefan-Boltzmann), positivity,
 monotonicity in T_surf, radiative energy balance at zero instellation,

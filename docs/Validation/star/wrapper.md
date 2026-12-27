@@ -66,7 +66,7 @@ The Earth sheet of 15 November 2024 lists an albedo of 0.294 with the same 254.0
 
 ## Last verified
 
-- Equilibrium temperature, 2026-12-25.
+- Equilibrium temperature, 2026-12-27.
 - Orbit-averaged distance, 2026-09-29.
 
 [^cite-spada2013]: F. Spada, P. Demarque, Y.-C. Kim, A. Sills, *[The radius discrepancy in low-mass stars: Single versus binaries](https://doi.org/10.1088/0004-637x/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
