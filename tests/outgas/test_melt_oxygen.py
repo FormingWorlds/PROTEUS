@@ -218,6 +218,38 @@ def test_the_reference_seed_conserves_the_budget_of_its_molten_copy(solver):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('failing', [2173.0, 1800.0], ids=['check', 'start-row'])
+def test_a_failed_reference_seed_leaves_no_oxygen_of_its_molten_copy(
+    monkeypatch, tmp_path, failing
+):
+    """The molten copy takes 1.5 times the O of the start state from the silicate. When a later
+    solve of the reference seed fails, the start state makes the seed and keeps its own O."""
+
+    class Chem(_Solver):
+        def __call__(self, target, opts, **kwargs):
+            if 'fO2_hint' in kwargs and opts['T_magma'] == failing:
+                raise RuntimeError('no solution')
+            out = super().__call__(target, opts, **kwargs)
+            if opts['T_magma'] == 2173.0:
+                for key in ('S2_kg_liquid', 'N2_kg_liquid', 'N_kg_nitride'):
+                    out[key] *= 1.5
+                out['O_kg_from_silicate'] *= 1.5
+            return out
+
+    chem = Chem()
+    for name in ('equilibrium_atmosphere', 'equilibrium_atmosphere_authoritative_O'):
+        monkeypatch.setattr(wrapper_calliope, name, chem)
+    config, row = _config(O_mode='ic_chemistry'), _row()
+    config.planet.elements.O_seed_at, config.planet.elements.O_seed_T = 'reference', 2173.0
+    config.outgas.fO2_shift_IW = -1.0
+    run_outgassing({'output': str(tmp_path)}, config, row, initial=True)
+    assert row['T_O_seed'] == 1800.0
+    assert row['O_kg_seed'] == row['O_kg_total'] == pytest.approx(5.0e21, rel=1e-14)
+    for key in ('O_kg_from_silicate', 'O_kg_seed_from_silicate'):
+        assert row[key] == pytest.approx(GIVEN, rel=1e-14)
+
+
+@pytest.mark.physics_invariant
 def test_the_closure_warning_takes_the_o_scale_of_the_solver(caplog):
     """CALLIOPE accepts an O residual relative to the O from the silicate plus a budget above 0.
     For a budget near 0 the bound of the warning rests on the first part, so a residual that

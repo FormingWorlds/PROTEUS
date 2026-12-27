@@ -248,6 +248,27 @@ def test_a_layer_step_without_profiles_moves_the_nitride_with_its_nitrogen():
     )
 
 
+@pytest.mark.physics_invariant
+def test_a_remelt_without_profiles_lowers_the_nitride_of_the_nodes_too():
+    """A step that lost the interior profiles returns 1/4 of the trapped nitride. The nodes give
+    up the same share, so the next step with profiles returns no nitride a second time."""
+    config, interior = _config('layers'), _interior(_X_FREEZE)
+    config.outgas.D_const_N2 = config.outgas.D_const_S2 = 0.5
+    rows = [_row(0.95)]
+    frozen, _ = _step(config, rows, _X_FREEZE, interior)
+    held = frozen['N_kg_nitride_trapped']
+    assert interior.trap_record.trapped('N_nitride') == pytest.approx(held, rel=1e-12)
+    solid = 1.0 - frozen['Phi_global']
+    rise, interior.radius = 1.0 - 0.75 * solid, None  # melt fraction after the remelt
+    back, _ = _step(config, rows, np.full(N_NODES, rise), interior)
+    assert held > 0.0
+    assert back['N_kg_nitride_trapped'] == pytest.approx(0.75 * held, rel=1e-12)
+    for species, column in (('N_nitride', 'N_kg_nitride'), ('N2', 'N2_kg'), ('S2', 'S2_kg')):
+        assert interior.trap_record.trapped(species) == pytest.approx(
+            back[f'{column}_trapped'], rel=1e-12
+        )
+
+
 def test_the_nitride_of_the_nodes_is_in_the_snapshot(tmp_path):
     """A resumed run reads the nitride of each node back. A snapshot without it, as a run without
     the terms leaves, reads as 0."""
