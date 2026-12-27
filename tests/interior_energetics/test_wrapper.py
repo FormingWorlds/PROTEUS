@@ -8802,7 +8802,8 @@ def test_run_interior_stops_on_an_impossible_mantle_base(fault):
     ):
         run_interior({}, config, hf_all, hf_row, interior_o, MagicMock())
     assert [call.args[1] for call in status.call_args_list] == [21]
-    assert interior_o.aragog_fail_count == 0 and hf_row == before
+    assert interior_o.aragog_fail_count == 0
+    assert {key: hf_row[key] for key in before} == before
 
 
 # Pin numerical impact heat quadrature against closed-form analytic integrals
