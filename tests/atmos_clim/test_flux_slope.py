@@ -66,8 +66,13 @@ def solved(F=1.0e4, T_surf=1500.0, converged=True, nonphysical='', F_atm=None):
 
 
 def row(slope=0.0, T_ref=0.0, d=0.01):
-    """The helpfile row before the solve."""
-    return {'F_atm_slope': slope, 'F_atm_T_magma': T_ref, 'boundary_layer_thickness': d}
+    """The helpfile row before the solve, with the fluxes [W m-2] and T_surf [K] of its own solve."""
+    before = {'F_atm': 1.0e5, 'F_olr': 5.0e5, 'T_surf': 2600.0}
+    return before | {
+        'F_atm_slope': slope,
+        'F_atm_T_magma': T_ref,
+        'boundary_layer_thickness': d,
+    }
 
 
 @pytest.mark.physics_invariant
@@ -245,7 +250,8 @@ def test_a_column_without_a_slope_takes_that_of_a_black_body(
     monkeypatch, caplog, share, output, transparent, before
 ):
     """The slope of the row before belongs to another temperature. A run of such columns would keep
-    it for ever, so it is not used, also where it is 0. A warning names the column."""
+    it for ever, so it is not used, also where it is 0. The fluxes and T_surf are those of the new
+    solve, not of the row before. A warning names the column."""
     atmos = column(share, monkeypatch, transparent=transparent)
     slope = solved_flux_slope(atmos, config(), row(*before), output)
     assert slope == black_body_slope({**row(), **output}, config()) > 20.0
