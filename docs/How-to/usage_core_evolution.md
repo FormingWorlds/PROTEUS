@@ -234,7 +234,7 @@ runs an example.
 
 | Column | Use |
 |---|---|
-| `phi_cmb` | Melt fraction of the lowest mantle cell: 1 above its liquidus, 0 below its solidus. |
+| `phi_cmb` | Melt fraction of the lowest mantle cell, at the pressure of the cell centre: 1 above its liquidus, 0 below its solidus. |
 | `T_cmb_liquidus`, `T_cmb_solidus` | Liquidus and solidus temperature at the pressure of the core-mantle boundary [K], to compare with `T_cmb` and `T_cmb_node`. |
 | `cmb_bed_thickness` | Thickness [m] of the layer above the core in which every cell holds less melt than `interior_energetics.rfront_loc`. |
 | `cmb_transition_t_end` | End time [yr] of the step that a melt level cut at this row; 0 on every other row. |
@@ -242,9 +242,10 @@ runs an example.
 The run sets no time at which the mantle closes off the core, because we know
 no source that gives the melt fraction for it. Take the first row at which
 `phi_cmb` is below a value that you choose, and test how your result changes
-with this value. On rows of the other interior modules, and on rows from a
-version without these columns, the 5 columns are 0; `T_cmb_liquidus` is above
-0 on every Aragog row with entropy tables.
+with this value. Use only rows with `T_cmb_liquidus` above 0, which every
+Aragog row with entropy tables has. On rows of the other interior modules, and
+on rows from a version without these columns, the 5 columns are 0, and a
+`phi_cmb` of 0 there does not mean a solid cell.
 
 To compare 2 runs over the freezing, use the rows with
 `cmb_transition_t_end` above 0: they have the same melt fractions in both

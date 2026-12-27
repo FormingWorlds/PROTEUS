@@ -219,7 +219,7 @@ def test_the_levels_against_a_run_with_short_steps(
         import matplotlib.pyplot as plt
 
         runs = (
-            (short_steps, '-', f'steps of {STEP / 50:.0f} yr'),
+            (short_steps[::2], '-', f'steps of {STEP / 50:.0f} yr'),  # half the rows: file size
             (without_levels, 's--', f'steps of {STEP:.0f} yr, no levels'),
             (rows, 'o', f'steps of {STEP:.0f} yr, {LEVELS} levels'),
         )
