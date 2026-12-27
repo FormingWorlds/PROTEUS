@@ -306,10 +306,11 @@ Resume refused:
 
 The run's `init_coupler.toml` records the config of its last start; a resume writes it again only after its first interior step, once every resume check and the mesh check of the interior snapshot have passed. A resume under another `separation_viscosity`, `separation_buoyancy` or `separation_heat` would change the drainage of melt, or the heat that this melt carries, from the resume row on, so the resume stops; the refused attempt writes only its own `proteus_NN.log` and status 20. Set the field to the recorded value to continue under the same law, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch the law at the resume: the log records one warning per switched law, and `init_coupler.toml` then records the new law with the switch off, so a run that stops before its first new row needs the switch again to go back to the old law. A resume with `-c` pointing at the run's own `init_coupler.toml` compares that file with itself, so an edit of a law in that file is not detected. The heat acts only in the gravitational separation, so the resume does not compare it when `interior_energetics.trans_grav_sep` is off in the run and in the resume.
 
-A record that names the Aragog module and lacks `separation_viscosity` counts as `'melt'`, and one that lacks `separation_heat` as `'interval'`. To continue such a run under its own [heat of the moving melt](../Explanations/model.md#how-much-heat-does-moving-melt-carry), set this in the config file:
+A record that names the Aragog module and lacks `separation_viscosity` counts as `'melt'`, and one that lacks `separation_heat` as `'interval'`. To continue a run whose record lacks both under its own drag and its own [heat of the moving melt](../Explanations/model.md#how-much-heat-does-moving-melt-carry), set this in the config file:
 
 ```toml
 [interior_energetics.aragog]
+    separation_viscosity = "melt"
     separation_heat = "interval"
 ```
 

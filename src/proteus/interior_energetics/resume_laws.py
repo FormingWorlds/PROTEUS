@@ -265,7 +265,7 @@ def check_resume_separation_laws(
     if config.interior_energetics.module != 'aragog':
         return _finish(switches, refusals, notes)
 
-    separates = config.interior_energetics.trans_grav_sep or recorded.get(
+    separates = config.interior_energetics.trans_grav_sep or _interior_table(stored_path).get(
         'trans_grav_sep', True
     )
     for field in LAW_FIELDS:
