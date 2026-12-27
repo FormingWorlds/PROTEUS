@@ -145,8 +145,10 @@ At 10 % melt the runs with the law need 0.80 and 0.85 times the computer time of
 
 The 2 runs of each of these pairs ran on the same machine, but with different development versions of the 2 codes. A further run of the Earth-mass planet with 100 Pa s used the versions of the run with the law and stopped below 50 % melt. It reaches 80 and 50 % melt at the same model times as the run with 100 Pa s in the table. Against it the law needs 1.01 and 0.82 times the computer time, so the versions do not explain the result for this planet.
 
-No test checks the computer times. The archive has those of the first pair in the column `runtime`. The other runs are not in the archive. The second pair and the planet close to its star used development versions of PROTEUS and Aragog, in which Aragog calculates the Jacobian of its solver with fewer operations.
+With the surface layer from convection and 80 mantle levels the result is different. In 2 runs of each case on 1 machine, all with the same versions of the 2 codes, the law needs 1.39 and 1.65 times the computer time of 100 Pa s down to 10 % melt, and 0.93 and 0.80 times that of a constant 0.1 Pa s. With the setup the ratios are 1.19 and 1.30, and 0.98 and 0.83. The law takes fewer solver steps than 100 Pa s, 19,368 against 20,906, but 88 coupled steps against 68, and some of its coupled steps below 20 % melt take more than 1 minute.
 
-Last verified: 2026-12-26
+No test checks the computer times. The archive has those of the first pair in the column `runtime`. The other runs are not in the archive. The second pair, the planet close to its star and the runs with 0.1 Pa s and their partners used versions of PROTEUS and Aragog in which Aragog calculates the Jacobian of its solver with fewer operations.
+
+Last verified: 2026-12-27
 
 [^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.
