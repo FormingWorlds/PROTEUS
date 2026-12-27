@@ -238,7 +238,7 @@ runs an example.
 | `phi_cmb` | Melt fraction of the lowest mantle cell, at the pressure of the cell centre: 1 above its liquidus, 0 below its solidus. |
 | `T_cmb_liquidus`, `T_cmb_solidus` | Liquidus and solidus temperature at the pressure of the core-mantle boundary [K], to compare with `T_cmb` and `T_cmb_node`. |
 | `cmb_bed_thickness` | Thickness [m] of the layer above the core in which every cell holds less melt than `interior_energetics.rfront_loc`. |
-| `cmb_transition_t_end` | End time [yr] of the step that a melt level cut at this row; 0 on every other row. |
+| `cmb_cut_step_end` | End time [yr] of the step that a melt level cut at this row; 0 on every other row. |
 
 The run sets no time at which the mantle closes off the core, because we know
 no source that gives the melt fraction for it. Take the first row at which
@@ -249,5 +249,5 @@ on rows from a version without these columns, the 5 columns are 0, and a
 `phi_cmb` of 0 there does not mean a solid cell.
 
 To compare 2 runs over the freezing, use the rows with
-`cmb_transition_t_end` above 0: they have the same melt fractions in both
+`cmb_cut_step_end` above 0: they have the same melt fractions in both
 runs. `F_cmb` on such a row is the mean over the time since the row before.

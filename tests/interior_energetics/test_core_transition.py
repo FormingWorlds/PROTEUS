@@ -43,9 +43,9 @@ R_BASIC = np.array([3.0e6, 3.1e6, 3.3e6, 3.6e6, 4.0e6])  # m
 
 
 def _history(ends, times=None, impacts=None):
-    """Helpfile rows with the given ``cmb_transition_t_end`` [yr]."""
+    """Helpfile rows with the given ``cmb_cut_step_end`` [yr]."""
     rows = {'Time': times or [100.0 * (i + 1) for i in range(len(ends))]}
-    rows['cmb_transition_t_end'] = ends
+    rows['cmb_cut_step_end'] = ends
     if impacts is not None:
         rows['n_impacts_applied'] = impacts
     return pd.DataFrame(rows)
@@ -61,10 +61,10 @@ def _levels_config(n):
     ('row', 'expected'),
     [
         ({}, False),
-        ({'cmb_transition_t_end': None}, False),
-        ({'cmb_transition_t_end': 0.0}, False),
-        ({'cmb_transition_t_end': np.nan}, False),
-        ({'cmb_transition_t_end': 1.5}, True),
+        ({'cmb_cut_step_end': None}, False),
+        ({'cmb_cut_step_end': 0.0}, False),
+        ({'cmb_cut_step_end': np.nan}, False),
+        ({'cmb_cut_step_end': 1.5}, True),
     ],
     ids=['no-column', 'none', 'full-step', 'nan', 'level'],
 )
@@ -107,14 +107,14 @@ def test_the_ordinary_step_does_not_depend_on_the_level_rows(places, method):
     """
     config = _build_config(method=method)
     plain = _long_hf(n_rows=12, dt_prev=1.0e3)
-    plain['cmb_transition_t_end'] = 0.0
+    plain['cmb_cut_step_end'] = 0.0
     parts = []
     for i in range(len(plain)):
         if i in places:
             level = plain.iloc[[i]].copy()
             level['Time'] -= 400.0
             level[['F_atm', 'Phi_global']] = 9.0e6, 0.1
-            level['cmb_transition_t_end'] = plain['Time'].iloc[i]
+            level['cmb_cut_step_end'] = plain['Time'].iloc[i]
             parts.append(level)
         parts.append(plain.iloc[[i]])
     with_levels = pd.concat(parts, ignore_index=True)
@@ -130,10 +130,10 @@ def test_the_step_after_a_level_row_ends_the_cut_step(method):
     """After a row at a level the step is the rest, below the smallest ordinary step of 100 yr too."""
     config = _build_config(method=method)
     hf_all = _long_hf(n_rows=12, dt_prev=1.0e3)
-    hf_all['cmb_transition_t_end'] = 0.0
+    hf_all['cmb_cut_step_end'] = 0.0
     time = float(hf_all['Time'].iloc[-1])
     ordinary = next_step(config, {}, hf_all.iloc[-1].to_dict(), hf_all, 1.0)
-    hf_all.loc[hf_all.index[-1], 'cmb_transition_t_end'] = time + 37.0
+    hf_all.loc[hf_all.index[-1], 'cmb_cut_step_end'] = time + 37.0
     row = hf_all.iloc[-1].to_dict()
     assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(37.0, rel=1e-9)
     assert ordinary >= config.params.dt.minimum > 37.0
@@ -146,7 +146,7 @@ def test_the_step_after_a_level_row_ends_the_cut_step(method):
 def test_the_rest_of_a_cut_step_keeps_the_hysteresis_of_the_control():
     """The rest is no speed-up of the control, so it uses none of the remaining gentle speed-ups."""
     hf_all = _long_hf(n_rows=12, dt_prev=1.0e3)
-    hf_all['cmb_transition_t_end'] = 0.0
+    hf_all['cmb_cut_step_end'] = 0.0
     last = hf_all.index[-1]
     row = hf_all.iloc[-1].to_dict()
     interior_o = SimpleNamespace(
@@ -154,7 +154,7 @@ def test_the_rest_of_a_cut_step_keeps_the_hysteresis_of_the_control():
     )
     next_step(_build_config(), {}, row, hf_all, 1.0, interior_o=interior_o)
     assert interior_o.dt_hysteresis_next == 2
-    hf_all.loc[last, 'cmb_transition_t_end'] = row['Time'] + 500.0
+    hf_all.loc[last, 'cmb_cut_step_end'] = row['Time'] + 500.0
     row = hf_all.iloc[-1].to_dict()
     next_step(_build_config(), {}, row, hf_all, 1.0, interior_o=interior_o)
     assert interior_o.dt_hysteresis_next == 3

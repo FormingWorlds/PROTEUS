@@ -2,7 +2,7 @@
 
 An Aragog call ends when the lowest mantle cell reaches the next of
 ``interior_energetics.aragog.cmb_transition_levels`` equal melt levels between its liquidus and
-its solidus. The row of such a call is a level row. Its column ``cmb_transition_t_end`` holds the
+its solidus. The row of such a call is a level row. Its column ``cmb_cut_step_end`` holds the
 time at which the step would have ended, and the next step runs up to this time. The column is 0
 on every other row, so it is also the flag of a level row.
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-CUT_STEP_END = 'cmb_transition_t_end'  # helpfile column of the end time of a cut step [yr]
+CUT_STEP_END = 'cmb_cut_step_end'  # helpfile column of the end time of a cut step [yr]
 REST_MIN = 1.0  # shortest rest of a cut step [yr]
 ROUND_OFF = 1e-12  # relative round-off of the sum of the step start and its length [1]
 
@@ -107,7 +107,7 @@ def levels_of_call(config: Config, hf_all: pd.DataFrame | None, interior_o) -> i
 
 
 def step_end_of_level(level: float, t_start: float, t_target: float, t_end: float) -> float:
-    """Value of ``cmb_transition_t_end`` for a call.
+    """Value of ``cmb_cut_step_end`` for a call.
 
     Parameters
     ----------
