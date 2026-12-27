@@ -286,7 +286,8 @@ function _calc_jac_res!(atmos, x, J, r, central, order, which, sol_type, oceans,
     atmos.tmp[1] += 5.0  # the matrix call moves the column
     atmos.fault == "domain" && sqrt(-1.0)
     atmos.fault == "call" && sin("text")
-    for i in eachindex(r); J[i, i] = 400.0; end
+    for i in eachindex(r); J[i, i] = 500.0; end
+    J[1, 3] = 100.0  # the row of the surface alone sets the share
     atmos.fault == "infinite" && (J[2, 1] = Inf)
     atmos.fault == "singular" && (J[3, 3] = 0.0)
     return atmos.fault != "failed"
@@ -305,14 +306,14 @@ mutable struct Column; fault; nlev_c; tmp; tmp_surf; skin_k; skin_d; end
 
 
 def test_the_column_is_put_back_after_each_fault_of_the_matrix():
-    """The Julia part runs against a stand-in for AGNI with a matrix of 400 W/m2/K on its diagonal
-    under a layer of 200 W/m2/K, so the surface takes 0.5. Each numerical fault gives no number,
+    """The Julia part runs against a stand-in for AGNI with a matrix of 500 W/m2/K on its diagonal
+    under a layer of 200 W/m2/K, so the surface takes 0.4. Each numerical fault gives no number,
     and an error of the call itself comes out. The column is at its solution after all of them."""
     julia = os.environ.get('PYTHON_JULIAPKG_EXE') or shutil.which('julia')
     if julia is None:
         pytest.skip('needs julia')
     outcomes = dict.fromkeys(['infinite', 'domain', 'singular', 'failed'], 'NaN')
-    outcomes |= {'none': '0.5', 'call': 'MethodError'}
+    outcomes |= {'none': '0.4', 'call': 'MethodError'}
     source = flux_slope._JULIA.replace('import AGNI,', 'import ..AGNI,')
     run = f"""
     share = include_string(Main, read(stdin, String))
