@@ -65,7 +65,11 @@ def _cell_shares(tmp_path, faces):
 
 
 @pytest.fixture(
-    params=[(False, 'energy_balance'), (True, 'energy_balance'), (True, 'core_module')],
+    params=[
+        (False, 'energy_balance', 'constant'),
+        (True, 'energy_balance', 'mgsio3'),
+        (True, 'core_module', 'constant'),
+    ],
     ids=['radius levels', 'mass levels', 'core module'],
 )
 def remelted_planet(request, tmp_path):
@@ -77,7 +81,7 @@ def remelted_planet(request, tmp_path):
 
     (tmp_path / 'data').mkdir()
     row = _structure(tmp_path, M_earth, 2700.0)
-    mass_coordinates, core_bc = request.param
+    mass_coordinates, core_bc, melt_viscosity = request.param
     parameters = _parameters()
     parameters.mesh = dataclasses.replace(
         parameters.mesh,
@@ -91,7 +95,9 @@ def remelted_planet(request, tmp_path):
     core = AragogCoreModule()
     config = SimpleNamespace(
         interior_energetics=SimpleNamespace(
-            const_properties=False, aragog=SimpleNamespace(core_bc=core_bc, core_module=core)
+            const_properties=False,
+            melt_viscosity=melt_viscosity,
+            aragog=SimpleNamespace(core_bc=core_bc, core_module=core),
         ),
         interior_struct=SimpleNamespace(module='zalmoxis', core_frac=0.325),
         params=SimpleNamespace(resume=False),
@@ -162,6 +168,12 @@ def test_the_state_is_that_of_the_next_structure_update(remelted_planet, tmp_pat
     for name in ('r_basic', 'P_stag', 'T_stag', 'phi_stag', 'visc_stag', 'mass_stag'):
         np.testing.assert_array_equal(getattr(out, name), getattr(live, name))
     np.testing.assert_array_equal(out.T_basic, live.T_basic)
+    if config.interior_energetics.melt_viscosity == 'constant':
+        assert interior.temp_melt is None
+    else:
+        np.testing.assert_array_equal(
+            interior.temp_melt, solver.state.phase_staggered.temperature().ravel()
+        )
     # Mass levels carry S by mass share, radius levels by volume share, 4 J/kg/K from it here
     limit = 0.1 if solver.parameters.mesh.mass_coordinates else 5.0
     S_old, shares = interior._last_entropy, _cell_shares(tmp_path, live.r_basic)

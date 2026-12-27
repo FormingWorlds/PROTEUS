@@ -425,7 +425,7 @@ A resume compares the config with the interior table of `init_coupler.toml` in t
 | `melt_viscosity` | each interior module |
 | `mixing_length` | Aragog and SPIDER |
 | `aragog.core_module.adiabat_mode`, and with `"power_law"` its exponent and pressure shift | each interior module with the Zalmoxis structure |
-| `aragog.separation_viscosity`, `aragog.separation_buoyancy`, `aragog.rheology.enabled`, `aragog.lid_mush_base` | Aragog |
+| `aragog.separation_viscosity`, `aragog.separation_buoyancy`, `aragog.separation_subcell`, `aragog.rheology.enabled`, `aragog.lid_mush_base` | Aragog |
 | `aragog.rheology.mlt_bottom_slope` | Aragog with the rheology on in both parts of the run |
 | `aragog.core_module.ra_crit_cmb` | Aragog with `core_bc = "core_module"` in both parts of the run |
 
@@ -437,8 +437,8 @@ A difference stops the run unless `allow_resume_law_change = true`. That option 
 | Absent file or absent or empty interior table | The melt viscosity is unknown. The log names the requested law. |
 | Unreadable file or invalid TOML | Stop even if a change of law is allowed. |
 | No recorded mixing length for Aragog or SPIDER | Set `mixing_length` explicitly in the config. |
-| Aragog record without `separation_viscosity` | Compare with `melt`. Set any other unrecorded separation law explicitly. |
-| A module name or an Aragog table, with no rheology or lid setting | Compare each absent setting with `false`. With neither a module name nor an Aragog table these settings are unknown. |
+| Aragog record without `separation_viscosity` | Compare with `melt`. Set an unrecorded `separation_buoyancy` explicitly. |
+| A module name or an Aragog table, with no rheology, lid or `separation_subcell` setting | Compare each absent setting with `false`. With neither a module name nor an Aragog table these settings are unknown. |
 | Zalmoxis structure, with a module name or an Aragog table but no core temperature law | Compare with `exact`. With neither a module name nor an Aragog table the core law is unknown. |
 | Rheology on, no `mlt_bottom_slope` | Compare with 1.0. |
 | `core_bc = "core_module"`, no `ra_crit_cmb` | Compare with 450. |

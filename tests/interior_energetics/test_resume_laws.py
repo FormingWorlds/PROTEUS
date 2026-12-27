@@ -408,8 +408,9 @@ def stored_template(tmp_path_factory):
 )
 @given(
     stored=st.one_of(
-        st.sampled_from(['mixture', 'solid', 'melt', 'Mixture', ' mixture', '']),
-        st.text(st.characters(exclude_categories=['Cc', 'Cs']), max_size=12),
+        st.sampled_from(['mixture', 'solid', 'melt', 'Mixture', ' mixture', '\tmixture', '']),
+        # tomlkit writes ESC as \e, which tomllib of Python 3.12 refuses
+        st.text(st.characters(codec='utf-8', exclude_characters='\x1b'), max_size=12),
         st.booleans(),
         st.integers(-3, 3),
         st.floats(allow_nan=False),
