@@ -5724,7 +5724,7 @@ def test_a_level_row_is_written_between_two_regular_writes(tmp_path, impact):
     p = _make_main_loop_proteus(
         tmp_path, plot_mod=None, write_mod=4, dt_write_rel=0.0, vapourise=False
     )
-    level_pass, last_pass, passes, written = 6, 7, [], []
+    level_pass, last_pass, passes, written, stored = 6, 7, [], [], []
 
     def run_interior(_dirs, _config, _hf_all, hf_row, _interior_o, **_kwargs):
         passes.append(p.last_write_time)
@@ -5737,7 +5737,10 @@ def test_a_level_row_is_written_between_two_regular_writes(tmp_path, impact):
     manager.apply_due_impacts.side_effect = lambda *_: (
         ['event'] if impact and len(passes) == level_pass else []
     )
+    manager.write_atmosphere_snapshot.side_effect = lambda *_: stored.append(len(passes))
     manager.scale_spectrum_to_toa.return_value = np.array([1.0])
+    manager.check_desiccation.return_value = False
+    manager.desiccated_after_trapping.return_value = False
     for method in ('_advance_to_step_end', '_end_init_stage_if_due'):
         getattr(manager, method).side_effect = getattr(p, method)
     manager.CreateHelpfileFromDict.side_effect = CreateHelpfileFromDict
@@ -5758,7 +5761,7 @@ def test_a_level_row_is_written_between_two_regular_writes(tmp_path, impact):
     with_level = [n in (1, 5, 6) for n in range(1, last_pass + 1)]
     assert [c.kwargs['write_data'] for c in manager.run_interior.call_args_list] == regular
     assert [c.args[1] for c in manager.apply_due_impacts.call_args_list] == with_level
-    assert [c.kwargs['write_data'] for c in manager.run_atmosphere.call_args_list] == with_level
+    assert stored == [1, 5, 6, last_pass]  # the last one is the end of the run
     assert written[:3] == [1, 5, 6]
     assert passes[5] == passes[6] == p.hf_all['Time'].iloc[4]
     flags = p.hf_all['cmb_transition_t_end'].to_numpy()
