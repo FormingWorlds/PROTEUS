@@ -866,7 +866,8 @@ def test_any_float_eddy_diffusivity_reaches_both_paths_unchanged(thermal, chemic
 
 
 @pytest.mark.unit
-def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
+@pytest.mark.parametrize('heat', ['phase', 'interval'])
+def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path, heat):
     """Each interior_energetics field that both the numpy parameters and the JAX PhaseParams
     read holds its configured value on both paths. The values differ from the Aragog
     defaults and from each other, so a field dropped on one path keeps a default that fails
@@ -877,7 +878,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.37, 0.11, 0.023
     ie.spider.matprop_smooth_width = 0.017
     ie.aragog.separation_viscosity, ie.aragog.separation_buoyancy = 'melt', 'solid'
-    ie.aragog.separation_heat = 'interval'
+    ie.aragog.separation_heat = heat
     ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
     ie.melt_viscosity = 'mgsio3'
     ie.solid_cond, ie.melt_cond = 4.3, 2.9
@@ -945,7 +946,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'solid',
         0.0,
     )
-    assert energy.separation_heat == jax_params.separation_heat == 'interval'
+    assert energy.separation_heat == jax_params.separation_heat == heat
     assert (energy.phase_smoothing, float(jax_params.phase_smoothing_tanh)) == (
         'cubic_hermite',
         0.0,

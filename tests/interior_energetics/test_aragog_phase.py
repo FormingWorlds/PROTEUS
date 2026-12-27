@@ -412,7 +412,8 @@ def test_the_research_runner_stops_on_jax_params_in_another_buoyancy(tmp_path):
     assert not any(hasattr(interior_o, k) for k in ('_jax_eos', '_jax_params', '_jax_bc'))
 
 
-def test_jax_only_fields_carry_configured_values():
+@pytest.mark.parametrize('heat', ['phase', 'interval'])
+def test_jax_only_fields_carry_configured_values(heat):
     """Every JAX-only configured field reaches the JAX ``PhaseParams``
     stored attribute rather than the aragog library default.
 
@@ -435,6 +436,7 @@ def test_jax_only_fields_carry_configured_values():
     """
     config = _make_full_config()
     ie = config.interior_energetics
+    ie.aragog.separation_heat = heat
 
     real_phase_params = PhaseParams
     captured_kwargs = []
@@ -453,7 +455,7 @@ def test_jax_only_fields_carry_configured_values():
     assert jax_params.eddy_diff_thermal == pytest.approx(ie.eddy_diffusivity_thermal)
     assert jax_params.eddy_diff_chemical == pytest.approx(ie.eddy_diffusivity_chemical)
     assert jax_params.kappah_floor == pytest.approx(ie.kappah_floor)
-    assert jax_params.separation_heat == ie.aragog.separation_heat == 'interval'
+    assert jax_params.separation_heat == heat
     assert jax_params.phase_smoothing_tanh == pytest.approx(0.0)
     assert float(jax_params.conduction) == pytest.approx(0.0)
     assert float(jax_params.convection) == pytest.approx(0.0)
