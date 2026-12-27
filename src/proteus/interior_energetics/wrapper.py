@@ -23,6 +23,7 @@ from proteus.interior_energetics.common import (
     Interior_t,
     MissingMeltingCurveError,
     _mantle_note,
+    allowed_rise,
     finish_snapshot,
     solve_superliquidus_entropy_from_tables,
 )
@@ -2372,25 +2373,6 @@ def check_magma_temperature(dirs: dict, T_magma: float) -> None:
     if not (0 < T_magma < 1e6):
         UpdateStatusfile(dirs, 21)
         raise ValueError('T_magma is out of range: %g K' % float(T_magma))
-
-
-def allowed_rise(config: Config, T_magma_prev: float) -> float:
-    """Largest rise of T_magma and of T_surf in one coupling step.
-
-    Parameters
-    ----------
-    config : Config
-        Model configuration, read for ``tmagma_atol`` [K] and ``tmagma_rtol``.
-    T_magma_prev : float
-        T_magma of the row before [K].
-
-    Returns
-    -------
-    float
-        ``tmagma_atol + tmagma_rtol * T_magma_prev`` [K].
-    """
-    limits = config.interior_energetics
-    return limits.tmagma_atol + limits.tmagma_rtol * T_magma_prev
 
 
 def guard_t_magma_clip(

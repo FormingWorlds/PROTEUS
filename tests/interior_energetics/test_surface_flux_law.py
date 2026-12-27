@@ -11,6 +11,7 @@ from scipy.integrate import cumulative_trapezoid
 from scipy.optimize import brentq
 
 from proteus.atmos_clim.surface_skin import convective_layer_thickness
+from proteus.interior_energetics.common import allowed_rise
 from proteus.interior_energetics.surface_flux_law import (
     SURFACE_CHANGE_MAX,
     FluxReferenceError,
@@ -18,7 +19,6 @@ from proteus.interior_energetics.surface_flux_law import (
     check_step_heat,
     start_flux_law,
 )
-from proteus.interior_energetics.wrapper import allowed_rise
 from proteus.utils.constants import const_sigma
 
 pytest.importorskip('hypothesis')
