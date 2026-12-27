@@ -746,7 +746,8 @@
       "consumers": [
         "interior_energetics",
         "interior_struct",
-        "main loop"
+        "main loop",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -2153,7 +2154,9 @@
           "condition": "interior_energetics.module = \"spider\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "utils"
+      ],
       "consumers_possible": []
     },
     {

@@ -74,7 +74,7 @@ At a fixed layer thickness the slope lies between 0 and $G$. With a layer from c
 | Atmosphere column with a solution | From the matrix, as above |
 | Layer thickness from convection (`surface_d = "convection"`) | $\frac{4}{3} G$ in place of $G$, see below |
 | Transparent column (surface pressure below `atmos_clim.agni.psurf_thresh`, or no gas) | $4 F_\mathrm{olr}/T_\mathrm{surf}$ in series with the layer, where $F_\mathrm{olr}$ is the outgoing longwave flux: the black body, which is exact here |
-| Column without a solution or without a usable matrix | The slope of the row before, with a warning in the log; the black body if that row has none |
+| Column without a solution or without a usable matrix | The black body in series with the layer, with a warning in the log. The slope of an earlier row belongs to another temperature |
 
 With `surface_d = "convection"`, a larger loss makes the layer thinner, with $F \propto (T_\mathrm{magma} - T_\mathrm{surf})^{4/3}$. Its conductance then counts as $\frac{4}{3} G$. Below a net flux of 100 W m$^{-2}$ the thickness [stays the same](surface_layer.md), and $G$ counts once.
 
@@ -84,7 +84,7 @@ $$1 - \frac{T_\mathrm{magma} - T_\mathrm{surf}}{4}\,\frac{\partial \ln \eta}{\pa
 
 The derivative is negative above 1400 K, so the factor is above 1 while the planet cools. Below 1400 K the viscosity is constant, so the factor is 1. For magma at 2000 K and a gravity of 10 m s$^{-2}$ it is 1.01 at a heat loss of 10$^3$ W m$^{-2}$, 1.5 at 10$^5$ W m$^{-2}$, and 1.9 for a bare surface without light from the star. PROTEUS sets the slope to 0 where the factor would be negative.
 
-The first step after a row with the held loss also takes the black body. A slope from a black body is wrong under a thick atmosphere. A steam atmosphere at its radiation limit loses the same heat at each surface temperature, so its slope is near 0. A black body would hold back a part of the heat in each long step.
+The first step after a row with the held loss also takes the black body. This slope is wrong under a thick atmosphere. A steam atmosphere at its radiation limit loses the same heat at each surface temperature, so its slope is near 0. A black body would hold back a part of the heat in each long step.
 
 ## What changes in the rows of a run?
 
@@ -108,7 +108,7 @@ In a coupled run, 200 W m$^{-2}$ of extra light stopped the mixing in a molten l
 - **The end of a step.** The flux of a real atmosphere is a curve in temperature, so the straight line $F(t)$ holds only for a limited change. Aragog ends the step when the magma temperature has changed by 100 K. For a black body at 2000 K the line then misses 0.5 % of the heat.
 - **A step that passes this limit.** If the solver passes the limit without a stop, PROTEUS solves the step again with half its length. It makes up to 6 attempts in all, or up to 8 after a stiff failure, in which the solver used up its internal steps. If all attempts fail, this is a [skipped step](coupling_loop.md#steps-with-a-failed-solve): the row keeps the mantle of the row before, `interior_converged` is -1, and the time goes on. The third failed step in a row ends the run.
 - **The next step.** The [adaptive method](coupling_loop.md#time-stepping) lengthens the step only when `F_atm` and the melt fraction change little. Near the balance `F_atm` is close to 0, and a harmless change of 0.1 K then looks large. With `"follow"`, a change of `F_atm` below $s$ times 1 K also counts as small.
-- **The stop at energy balance** has 2 conditions, both built on the tolerance `atol + rtol * abs(F_int)` from `params.stop.radeqm`. First, `F_int`, and not `F_atm`, must match the heat sources within this tolerance. Second, `F_atm` must match them too. `F_int` belongs to the step that ends at the row, and after a giant impact the mantle is a different one. For `F_atm` the limit is the larger of the tolerance and $s$ times 1 K. A run can therefore stop with `F_atm` further from the sources than the tolerance. The magma is then still within 1 K of its balance.
+- **The stop at energy balance** has 3 conditions, all built on the tolerance `atol + rtol * abs(F_int)` from `params.stop.radeqm`. First, `F_int`, and not `F_atm`, must match the heat sources within this tolerance. Second, `F_atm` must match them too. `F_int` belongs to the step that ends at the row, and after a giant impact the mantle is a different one. For `F_atm` the limit is the larger of the tolerance and $s$ times 1 K. A run can therefore stop with `F_atm` further from the sources than the tolerance. The magma is then still within 1 K of its balance. Third, the heat from the core, per area of the surface, must be within the tolerance. A mantle at rest would pass this heat on to `F_int`. If the core still gives heat while `F_int` equals the sources, the mantle is not at rest. This happens when the magma at the top [stops mixing](#why-can-the-heat-loss-stay-near-zero-for-a-long-time): in a coupled run the first 2 conditions held at 22 % melt while the core gave 23 W m$^{-2}$, and 5800 yr later the mantle lost 87 W m$^{-2}$ again.
 - **The estimate of the time to the balance** reads `F_int` too.
 
 ## When is the line too far from its temperature?
@@ -117,13 +117,14 @@ A row can carry the heat loss of an earlier atmosphere solve while the magma coo
 
 So PROTEUS uses the line only if $T_\mathrm{magma}$ is within 10 % of $T_\mathrm{ref}$ at the start of the step. Up to there, the line of a black body misses less than 9 % of its heat loss, at any temperature. Farther away the interior step is [skipped](coupling_loop.md#steps-with-a-failed-solve), and the atmosphere is solved again at the same magma temperature. The third failed step in a row ends the run.
 
-With `"follow"` a step changes the magma temperature by at most 100 K, so this needs several steps with a carried heat loss. A resume is the other case. If the atmosphere solve of a row failed in a run with the held loss, the row can hold an earlier heat loss, and it does not say at which temperature this was found. A run that is resumed from this row with `"follow"` skips its first interior step.
+With `"follow"` this skip needs a carried heat loss. PROTEUS does not carry the loss of a converged solve to a magma temperature more than 10 % away: a solve that did not converge then keeps [its own fluxes](coupling_loop.md#what-a-rejected-row-takes). An unusable column has no fluxes of its own, so its row still carries them, and the next interior step is skipped. A resume is the other case. If the atmosphere solve of a row failed in a run with the held loss, the row can hold an earlier heat loss, and it does not say at which temperature this was found. A run that is resumed from this row with `"follow"` skips its first interior step.
 
 ## Limits
 
 - **The gas stays the same inside a step.** A colder mantle holds other amounts of gas. The slope does not contain this. The atmosphere solve of the next row takes it into account.
 - **A new structure of the planet** changes `F_atm` between 2 steps, and $F(t)$ does not contain this. The step after the new structure is short again. A step of 4000 yr that ends with a new structure still misses the short peak of the heat loss behind it. In a coupled run at 33 % melt, the mantle then reached the same melt fraction 900 yr later than with short steps, 0.4 % of the time since the start.
 - **Escape heat** is not part of the slope.
+- **The stop at energy balance** compares sums for the whole mantle. A mantle that only moves heat from its lower to its upper part, above a core that gives none, can still look at rest.
 - **With the held loss**, steps must be shorter than the response time of the top of the mantle. See [Stabilising simulations](../How-to/stabilise_run.md#the-surface-temperature-swings-from-row-to-row).
 
 **Where this is checked.** [The slope](../Validation/atmos_clim/flux_slope.md#sensitivity-of-the-heat-loss-to-the-magma-temperature) is compared with separate atmosphere solutions. [A coupled planet with long steps](../Validation/interior_energetics/surface_flux_law.md#a-coupled-planet-with-long-steps) is compared with the same planet with short steps.

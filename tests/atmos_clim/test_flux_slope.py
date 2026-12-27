@@ -68,8 +68,13 @@ def solved(F=1.0e4, T_surf=1500.0, converged=True, nonphysical='', F_atm=None):
 
 
 def row(slope=0.0, T_ref=0.0, d=0.01):
-    """The helpfile row before the solve."""
-    return {'F_atm_slope': slope, 'F_atm_T_magma': T_ref, 'boundary_layer_thickness': d}
+    """The helpfile row before the solve, with the fluxes [W m-2] and T_surf [K] of its own solve."""
+    before = {'F_atm': 1.0e5, 'F_olr': 5.0e5, 'T_surf': 2600.0}
+    return before | {
+        'F_atm_slope': slope,
+        'F_atm_T_magma': T_ref,
+        'boundary_layer_thickness': d,
+    }
 
 
 @pytest.mark.physics_invariant
@@ -297,22 +302,19 @@ def test_the_slope_lies_between_0_and_the_conductance_of_the_layer(share, d, sur
         'unusable',
     ],
 )
-@pytest.mark.parametrize('before', [18.4, 0.0])
-def test_a_column_without_a_slope_keeps_that_of_the_row_before(
+@pytest.mark.parametrize('before', [(18.4, 2000.0), (0.0, 2000.0), ()])
+def test_a_column_without_a_slope_takes_that_of_a_black_body(
     monkeypatch, caplog, share, output, transparent, before
 ):
-    """Also a slope of 0 is kept, and a failed solve of a transparent column gives none. Without
-    a row that holds the law the slope is that of a black body, and a warning says which of the 2
-    it is."""
+    """The slope of the row before belongs to another temperature. A run of such columns would keep
+    it for ever, so it is not used, also where it is 0. The fluxes and T_surf are those of the new
+    solve, not of the row before. A warning names the column."""
     atmos = column(share, monkeypatch, transparent=transparent)
-    assert solved_flux_slope(atmos, config(), row(before, 2000.0), output) == before
-    assert 'the row before' in caplog.text
+    slope = solved_flux_slope(atmos, config(), row(*before), output)
+    assert slope == black_body_slope({**row(), **output}, config()) > 20.0
+    assert 'No slope from this atmosphere column' in caplog.text
     outside = share in (-0.05, float('inf'), float('-inf'))
     assert ('outside 0 to 1' in caplog.text) is outside
-    caplog.clear()
-    first = solved_flux_slope(atmos, config(), row(), output)
-    assert first == black_body_slope({**row(), **output}, config()) > 20.0
-    assert 'a black body' in caplog.text and 'the row before' not in caplog.text
 
 
 @pytest.mark.parametrize(
