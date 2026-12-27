@@ -87,8 +87,8 @@ _NOBLE = TemplateOverride(('noble_gases',))
 # Templated access sites whose loop domain cannot be recovered statically.
 # Values name domain lists; downstream code trims them against the schema.
 TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
-    ('accretion/wrapper.py', '_partition_impactor_content', '<?>_kg_atm'): _ELEMENTS,
-    ('accretion/wrapper.py', '_partition_impactor_content', '<?>_kg_total'): _ELEMENTS,
+    ('accretion/wrapper.py', '_atmosphere_fraction', '<?>_kg_atm'): _ELEMENTS,
+    ('accretion/wrapper.py', '_atmosphere_fraction', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_apply_volatile_consequences', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_restore_volatile_budgets', '<?>_kg_total'): _ELEMENTS,
     ('atmos_chem/common.py', 'escape_atom_fluxes', 'esc_rate_<?>'): _VOL_ELEMENTS,

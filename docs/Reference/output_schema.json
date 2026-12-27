@@ -32272,24 +32272,6 @@
   ],
   "unresolved_events": [
     {
-      "file": "src/proteus/accretion/wrapper.py",
-      "kind": "read",
-      "reason": "template <element>_kg_total",
-      "function": "_atmosphere_fraction"
-    },
-    {
-      "file": "src/proteus/accretion/wrapper.py",
-      "kind": "read",
-      "reason": "template <e>_kg_total",
-      "function": "_atmosphere_fraction"
-    },
-    {
-      "file": "src/proteus/accretion/wrapper.py",
-      "kind": "read",
-      "reason": "template <e>_kg_atm",
-      "function": "_atmosphere_fraction"
-    },
-    {
       "file": "src/proteus/atmos_chem/common.py",
       "kind": "read",
       "reason": "dynamic key key",
