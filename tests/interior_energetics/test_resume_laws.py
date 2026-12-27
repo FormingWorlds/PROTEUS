@@ -72,12 +72,16 @@ def _stored_run(folder, drop=(), **aragog):
         ('separation_buoyancy', 'mixture', 'solid'),
         ('separation_viscosity', 'melt', 'mixture'),
         ('separation_viscosity', 'mixture', 'melt'),
+        ('separation_heat', 'interval', 'phase'),
+        ('separation_heat', 'phase', 'interval'),
     ],
     ids=[
         'buoyancy solid to mixture',
         'buoyancy mixture to solid',
         'drag melt to mixture',
         'drag mixture to melt',
+        'heat interval to phase',
+        'heat phase to interval',
     ],
 )
 def test_a_changed_separation_law_refuses_the_resume(tmp_path, field, stored, new):
@@ -156,6 +160,34 @@ def test_a_run_without_a_stored_viscosity_ran_under_melt(tmp_path, new, refused)
             check_resume_separation_laws(config, path, out)
     else:
         assert check_resume_separation_laws(config, path, out) == []
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('allow', [False, True])
+def test_an_aragog_record_without_the_heat_ran_under_that_of_the_whole_interval(
+    tmp_path, caplog, allow
+):
+    """An Aragog run that records no ``separation_heat`` was made with ``'interval'``: a resume
+    under the default stops, or goes on with 1 warning when the law may change, and a resume
+    under ``'interval'`` is quiet."""
+    out = _stored_run(tmp_path, drop=('separation_heat',))
+    config, path = _user_config(tmp_path, allow_resume_law_change=allow)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        if allow:
+            changed = [('separation_heat', 'interval', 'phase')]
+            assert check_resume_separation_laws(config, path, out) == changed
+        else:
+            with pytest.raises(
+                ResumeSeparationLawError, match="separation_heat is 'phase'"
+            ) as e:
+                check_resume_separation_laws(config, path, out)
+            assert "written with 'interval'" in str(e.value) and 'the default' in str(e.value)
+    assert sum('separation_heat' in r.getMessage() for r in caplog.records) == allow
+    caplog.clear()
+    config, path = _user_config(tmp_path, separation_heat='interval')
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    assert caplog.records == []
 
 
 @pytest.mark.parametrize('law', ['mixture', 'solid'])
