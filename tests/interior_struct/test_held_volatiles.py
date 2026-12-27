@@ -484,7 +484,7 @@ def test_a_melt_layer_as_thick_as_a_cell_has_the_melt_of_the_interior(
     """The outer cell is 54 km thick and the melt layer 55 km. The interior solver, with a mesh of
     its own, has a melt share of 0.01254. The structure has the same within 2 %, and a radius that
     moves by 1 km, 1.8 % of the layer, as between 2 solves with another water content, moves the
-    share by less than 2 %. The mean over the levels is 13 % off and moves by 11 %."""
+    share by less than 2 %. The mean over the levels is 13 % off and moves by 13 %."""
     from zalmoxis.mixing import compute_melt_fraction
 
     share, state, curves = _thin_layer_share(tmp_path)

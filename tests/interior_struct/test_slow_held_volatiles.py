@@ -77,6 +77,7 @@ def _phase_masses(mesh, temperature, density, solidus, liquidus):
     ``density`` [kg/m^3] one of arrays of pressure [Pa] and temperature [K].
     """
     r, P, _, g, _ = mesh
+    mass = g * r**2 / const_G
 
     def slopes(x, y):
         P_x, T = max(y[1], P[-1]), temperature(x)
@@ -85,11 +86,13 @@ def _phase_masses(mesh, temperature, density, solidus, liquidus):
         dm = 4.0 * np.pi * x**2 * density(np.array([P_x]), np.array([T]))[0]
         return [dm, -const_G * y[0] * dm / (4.0 * np.pi * x**4), melt * dm, (1.0 - melt) * dm]
 
-    start = [g[0] * r[0] ** 2 / const_G, P[0], 0.0, 0.0]
+    start = [mass[0], P[0], 0.0, 0.0]
     scale = [1e15, 1e3, 1e13, 1e13]
     path = solve_ivp(slopes, (r[0], r[-1]), start, max_step=2.0e3, rtol=1e-8, atol=scale)
     assert path.success
-    assert path.y[1, -1] == pytest.approx(P[-1], abs=2e-3 * P[0])  # the same structure
+    # The same structure: its surface pressure and its mass
+    assert path.y[1, -1] == pytest.approx(P[-1], abs=1e-5 * P[0])
+    assert path.y[0, -1] == pytest.approx(mass[-1], rel=1e-4)
     return path.y[2, -1], path.y[3, -1]
 
 
@@ -111,14 +114,27 @@ def _solve_case(folder, monkeypatch, growth, phi, w_melt=W_MELT, layer=False):
             P, T, mix, materials, *curves, cache, mushy_zone_factors=factors, **wet
         )
 
-    # The temperature that is handed over belongs to the dry planet of the grown mass
+    booked = w_melt * phi * M_MANTLE_ROW
+    row = {
+        'P_surf': P_SURF,
+        'M_mantle': M_MANTLE_ROW,
+        'Phi_global': phi,
+        'H2O_kg_liquid': booked,
+        'H2O_kg_solid': 0.0,
+    }
+    # The temperature that is handed over belongs to the dry planet of the grown mass, and that
+    # of a thin layer to the wet planet, as the water moves the surface by more than the layer
+    mantle_eos, wet = struct.mantle_eos, {}
+    if layer:
+        wet = {'volatile_profile': zal.build_volatile_profile(row, mantle_eos)}
+        mantle_eos = zal.extend_mantle_eos_with_volatiles(mantle_eos, wet['volatile_profile'])
     mass = (1.0 + growth) * M_earth
-    dry = mass_grid_structure(
+    start = mass_grid_structure(
         m_core=CORE_FRACTION * mass,
         m_mantle=(1.0 - CORE_FRACTION) * mass,
         surface_pressure=1.0e5 * P_SURF,
         core_density=density(struct.core_eos),
-        mantle_density=density(struct.mantle_eos),
+        mantle_density=density(mantle_eos, **wet),
         core_temperature=lambda P: np.full_like(P, 6000.0),
         mantle_temperature=(
             _molten_layer(phi, curves[1]) if layer else _mantle_temperature(phi, *curves)
@@ -126,7 +142,7 @@ def _solve_case(folder, monkeypatch, growth, phi, w_melt=W_MELT, layer=False):
     )
 
     def temperature(r):
-        return float(np.interp(r, dry['r'], dry['T']))
+        return float(np.interp(r, start['r'], start['T']))
 
     solves = []
     solve = zal.main
@@ -138,21 +154,13 @@ def _solve_case(folder, monkeypatch, growth, phi, w_melt=W_MELT, layer=False):
     monkeypatch.setattr(zal, 'main', recorded)
     monkeypatch.setattr(zal, '_density_cache', dict.fromkeys(zal._density_cache))
     (folder / 'data').mkdir(parents=True)
-    booked = w_melt * phi * M_MANTLE_ROW
-    row = {
-        'P_surf': P_SURF,
-        'M_mantle': M_MANTLE_ROW,
-        'Phi_global': phi,
-        'H2O_kg_liquid': booked,
-        'H2O_kg_solid': 0.0,
-    }
     zal.zalmoxis_solver(
         config,
         str(folder),
         row,
         num_spider_nodes=0,
         temperature_function=lambda r, P: temperature(r),
-        temperature_arrays=(dry['r'], dry['T']),
+        temperature_arrays=(start['r'], start['T']),
     )
     monkeypatch.setattr(zal, 'main', solve)
     mesh = np.loadtxt(folder / 'data' / 'zalmoxis_output.dat', unpack=True)
@@ -216,6 +224,7 @@ def test_a_melt_layer_thinner_than_a_cell_holds_the_booked_water(
         )
         cell = 2.0 / 3.0 * np.pi * (r[-1] ** 3 - r[-2] ** 3) * (rho[-1] + rho[-2])
         melt = water / W_LAYER
+        assert melt / M_MANTLE_ROW == pytest.approx(LAYERS[i], rel=0.2)
         assert melt < cell
         assert held == pytest.approx(booked, rel=HELD_RTOL)
         from_levels.append(melt / (0.5 * cell))
