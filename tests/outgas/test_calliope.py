@@ -731,9 +731,8 @@ def test_from_o_budget_solve_gets_the_same_fixed_seed():
         ('user_constant', 'equilibrium_atmosphere'),
     ],
 )
-def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
-    """Both CALLIOPE solve paths get the IW buffer name as fO2_model; without it CALLIOPE takes its
-    own default buffer, which gives the same fO2 at 1 bar, so only the name tells the two apart."""
+def test_each_solve_path_sets_the_iw_buffer_and_melt_oxygen(source, solver, tmp_path):
+    """Both solves use the PROTEUS IW buffer and the full gas and melt oxygen sum."""
     config = _cold_start_config()
     config.planet.fO2_source = source
     with (
@@ -742,6 +741,7 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
     assert solve.call_args.args[1].get('fO2_model') == 'sastre27'
+    assert solve.call_args.args[1].get('melt_oxygen') == 'none'
 
 
 @pytest.mark.physics_invariant
