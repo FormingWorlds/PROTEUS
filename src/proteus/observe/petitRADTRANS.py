@@ -12,9 +12,10 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 from proteus.observe.common import latest_sflux_path, stellar_spectrum
-from proteus.outgas.sulfur_vapour import split, sulfur_vapour_on
+from proteus.outgas.sulfur_vapour import SULFUR_GASES, sulfur_vapour_on, true_gas
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
+    gas_list,
     prt_cia_species,
     prt_gases,
     prt_ignored_gases,
@@ -94,39 +95,10 @@ def _get_supported_cia_species(gases: list[str], include_cia: bool) -> list[str]
     return available
 
 
-def _sulfur_split(
-    config: Config,
-    source: str,
-    gases: list[str],
-    vmrs: list[np.ndarray],
-    prs: np.ndarray,
-    tmp: np.ndarray,
-) -> tuple[np.ndarray | float, np.ndarray | float]:
-    """True moles per mole of the mixing ratios, and the share of S2 in the sulfur vapour.
-
-    Both are 1 without ``outgas.sulfur_vapour``, for a gas without S2, and for the chemistry
-    output, whose mixing ratios are those of the molecules. ``prs`` is in Pa, ``tmp`` in K.
-    """
-    if not sulfur_vapour_on(config) or source == 'offchem' or 'S2' not in gases:
-        return 1.0, 1.0
-    x = np.asarray(vmrs[gases.index('S2')], dtype=float) / np.sum(vmrs, axis=0)
-    p_bar = np.asarray(prs, dtype=float) / 1e5
-    n, p_s2 = np.array([split(*level) for level in zip(x, p_bar, tmp)]).T
-    share = np.divide(p_s2 * n, p_bar * x, out=np.ones_like(x), where=x > 0.0)
-    return n, share
-
-
 def _vmrs_to_mass_fractions(
-    gases: list[str],
-    vmrs: list[np.ndarray],
-    n: np.ndarray | float = 1.0,
-    s2_share: np.ndarray | float = 1.0,
+    gases: list[str], vmrs: list[np.ndarray]
 ) -> tuple[dict[str, np.ndarray], np.ndarray]:
-    """Convert number fractions to pRT mass fractions and mean molar masses.
-
-    ``n`` and ``s2_share`` are those of :func:`_sulfur_split`. The mass of S3 to S8 counts in the
-    mean molar mass and has no opacity, so the mass fractions then add up to less than 1.
-    """
+    """Convert number fractions to pRT mass fractions and mean molar masses."""
 
     if len(vmrs) == 0:
         return {}, np.array([])
@@ -153,9 +125,7 @@ def _vmrs_to_mass_fractions(
         for i, gas in enumerate(gases)
         if gas not in prt_ignored_gases
     }
-    if 'S2' in mass_fractions:
-        mass_fractions['S2'] = mass_fractions['S2'] * s2_share
-    mean_molar_masses = total_mass / n / 1.0e-3  # pRT expects amu (g mol-1)
+    mean_molar_masses = total_mass / 1.0e-3  # pRT expects amu (g mol-1)
     return mass_fractions, mean_molar_masses
 
 
@@ -167,8 +137,9 @@ def _build_prt_composition(
     include_rayleigh: bool,
     include_cia: bool,
     input_data_path: str,
+    sulfur_vapour: bool = False,
 ) -> tuple:
-    gases, vmrs = _get_mix(hf_row, atm, source, clip_vmr)
+    gases, vmrs = _get_mix(hf_row, atm, source, clip_vmr, sulfur_vapour)
     line_species = _get_supported_line_species(gases, input_data_path)
     rayleigh_species = _get_supported_rayleigh_species(gases, include_rayleigh)
     gas_continuum_contributors = _get_supported_cia_species(gases, include_cia)
@@ -332,7 +303,15 @@ def _get_atm_offchem(outdir: str, hf_row: dict, chem_module: str) -> dict:
     return df
 
 
-def _get_mix(hf_row: dict, atm: dict, source: str, clip_vmr: float) -> tuple:
+def _molecules_wanted(config: Config, source: str) -> bool:
+    """Whether the mixing ratios of ``source`` count S2 to S8 as S2. VULCAN names each molecule."""
+    vulcan = source == 'offchem' and config.atmos_chem.module == 'vulcan'
+    return sulfur_vapour_on(config) and not vulcan
+
+
+def _get_mix(
+    hf_row: dict, atm: dict, source: str, clip_vmr: float, sulfur_vapour: bool = False
+) -> tuple:
     """
     Get the gas abundance profiles and names of included gases.
 
@@ -346,6 +325,9 @@ def _get_mix(hf_row: dict, atm: dict, source: str, clip_vmr: float) -> tuple:
         Method for setting the mixing ratios: "outgas", "profile", or "offchem".
     clip_vmr : float
         Minimum VMR for a species to be included in the radiative transfer.
+    sulfur_vapour : bool
+        Split S2 into the molecules S2 to S8 at each level and include them. They have no opacity
+        in petitRADTRANS and count in the mean molar mass.
     """
 
     # Output arrays
@@ -353,9 +335,10 @@ def _get_mix(hf_row: dict, atm: dict, source: str, clip_vmr: float) -> tuple:
     gas_incl = []  # list of gas names
 
     nlev_l = len(atm['pl'])
+    mix = {}
 
-    # For all potentially supported gases...
-    for gas in prt_gases:
+    # For all potentially supported gases; the split of S2 needs the whole gas
+    for gas in dict.fromkeys([*prt_gases, *(gas_list if sulfur_vapour else ())]):
         key = gas + '_vmr'
         vmr = np.zeros(nlev_l)  # default to zero abundance
 
@@ -376,7 +359,14 @@ def _get_mix(hf_row: dict, atm: dict, source: str, clip_vmr: float) -> tuple:
             if gas in atm.keys():
                 vmr = np.array(atm[gas])
 
-        # neglect trace gases
+        mix[gas] = vmr
+
+    if sulfur_vapour:
+        mix = true_gas(mix, np.array(atm['pl']) / 1e5, np.array(atm['tmpl']))
+        mix = {g: x for g, x in mix.items() if g in prt_gases or g in SULFUR_GASES}
+
+    # neglect trace gases
+    for gas, vmr in mix.items():
         if np.amax(vmr) >= clip_vmr:
             vmr_incl.append(vmr)
             gas_incl.append(gas)
@@ -531,13 +521,14 @@ def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         include_rayleigh,
         include_cia,
         input_data_path,
+        _molecules_wanted(config, source),
     )
     line_species = _prioritize_broadest_coverage_species(line_species, input_data_path)
     log.debug('Using line species: %s', ', '.join(line_species) if line_species else 'None')
 
     prs, tmp, _, vmrs = _get_ptr(atm, vmrs)
     prs, tmp, vmrs = _interpolate_prt_profiles(prs, tmp, vmrs, n_points=100)
-    n, s2_share = _sulfur_split(config, source, gases, vmrs, prs, tmp)
+    mass_fractions, mean_molar_masses = _vmrs_to_mass_fractions(gases, vmrs)
 
     def _compute_transit_column(
         gases_local: list[str],
@@ -547,7 +538,7 @@ def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         cia_local: list[str],
     ) -> tuple[np.ndarray, np.ndarray]:
         mass_fractions_local, mean_molar_masses_local = _vmrs_to_mass_fractions(
-            gases_local, vmrs_local, n, s2_share
+            gases_local, vmrs_local
         )
         radtrans = _init_radtrans(
             Radtrans,
@@ -589,6 +580,8 @@ def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
 
     if remove_one_gas:
         for idx, gas_removed in enumerate(gases):
+            if gas_removed in SULFUR_GASES:  # no opacity to remove
+                continue
             gases_opacity = [g for j, g in enumerate(gases) if j != idx]
             if len(gases_opacity) == 0:
                 continue
@@ -692,12 +685,12 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         include_rayleigh,
         include_cia,
         input_data_path,
+        _molecules_wanted(config, source),
     )
     line_species = _prioritize_broadest_coverage_species(line_species, input_data_path)
 
     prs, tmp, _, vmrs = _get_ptr(atm, vmrs)
     prs, tmp, vmrs = _interpolate_prt_profiles(prs, tmp, vmrs, n_points=100)
-    n, s2_share = _sulfur_split(config, source, gases, vmrs, prs, tmp)
 
     star_cache: dict = {}
     lum_ratio = _instellation_ratio(outdir, hf_row)
@@ -712,7 +705,7 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         cia_local: list[str],
     ) -> tuple[np.ndarray, np.ndarray]:
         mass_fractions_local, mean_molar_masses_local = _vmrs_to_mass_fractions(
-            gases_local, vmrs_local, n, s2_share
+            gases_local, vmrs_local
         )
         radtrans = _init_radtrans(
             Radtrans,
@@ -773,6 +766,8 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
 
     if remove_one_gas:
         for idx, gas_removed in enumerate(gases):
+            if gas_removed in SULFUR_GASES:  # no opacity to remove
+                continue
             gases_opacity = [g for j, g in enumerate(gases) if j != idx]
             if len(gases_opacity) == 0:
                 continue

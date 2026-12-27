@@ -526,6 +526,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
+    hf_row['S3_S8_bar'] = 0.0  # a resumed run can have the setting on before
     if sulfur_vapour_on(config):
         store_solve(hf_row, solvevol_result, opts['T_magma'])
 

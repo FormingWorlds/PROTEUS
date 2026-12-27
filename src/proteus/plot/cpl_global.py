@@ -305,7 +305,8 @@ def plot_global(
     # S3 to S8, formed from S2 with outgas.sulfur_vapour
     s3_s8 = np.array(hf['S3_S8_bar']) if 'S3_S8_bar' in hf else np.zeros(len(hf['Time']))
     s3_s8_style = dict(color=get_colour('S2'), ls=':', lw=lw, alpha=al, label=r'S$_3$ to S$_8$')
-    if np.amax(s3_s8) >= pressure_floor:
+    s3_s8_formed = np.amax(s3_s8) >= pressure_floor
+    if s3_s8_formed:
         ax_tr.plot(hf['Time'], s3_s8, **s3_s8_style)
     ax_tr.set_yscale('symlog', linthresh=max(pressure_floor, min(bar_min, 1.0e-1)))
     ax_tr.set_ylim(0, bar_max * 2.0)
@@ -324,8 +325,10 @@ def plot_global(
             alpha=al,
             label=latexify(vol),
         )
-    if np.amax(s3_s8) >= pressure_floor:
-        ax_cr.plot(hf['Time'], s3_s8 / np.array(hf['P_surf']) * 100.0, **s3_s8_style)
+    if s3_s8_formed:
+        p_surf = np.array(hf['P_surf'])
+        share = np.divide(s3_s8, p_surf, out=np.zeros_like(p_surf), where=p_surf > 1e-30)
+        ax_cr.plot(hf['Time'], share * 100.0, **s3_s8_style)
     ax_cr.set_ylim(0, 101)
 
     # PLOT ax_br
@@ -344,7 +347,9 @@ def plot_global(
     ax_br.set_ylim(0, 101)
 
     # legend with gas names
-    leg_length = np.sum([vol_present[vol] for vol in gas_list])
+    if s3_s8_formed:
+        ax_br.plot([], [], **s3_s8_style)  # the moles of S2 hold them, so there is no line
+    leg_length = np.sum([vol_present[vol] for vol in gas_list]) + s3_s8_formed
     if leg_length > 12:
         # big legend -> place below plot
         ncol = leg_length // 4

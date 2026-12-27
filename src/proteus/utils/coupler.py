@@ -1340,7 +1340,7 @@ def GetHelpfileKeys():
         'P_surf',           # total surface pressure [bar]
         'P_vap',            # rock vapour surface pressure [bar]
         'P_vol',            # volatiles surface pressure [bar]
-        'S3_S8_bar',        # surface pressure of S3 to S8 together, 0 without outgas.sulfur_vapour [bar]
+        'S3_S8_bar',        # surface pressure of S3 to S8 together, 0 without outgas.sulfur_vapour. S2_bar is S2 alone; S2_vmr, S2_kg and S2_mol count S2 to S8 [bar]
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 

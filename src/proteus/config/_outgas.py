@@ -482,11 +482,11 @@ class Outgas:
         so.
     sulfur_vapour: bool
         Form S3 to S8 in equilibrium with S2, in the outgassing of CALLIOPE and in every layer
-        of AGNI. Below about 1500 K and above about 10 bar the larger molecules hold a
-        large part of the sulfur: the gas is heavier, less S2 is left to react, and the air
-        rises on another adiabat. S3 to S8 do not absorb light in AGNI. Needs `outgas.module =
-        "calliope"` and `atmos_clim.module = "agni"`; see
-        [Sulfur vapour](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#sulfur-vapour).
+        of AGNI. In a gas of 58 % S2 the larger molecules hold more than a third of the
+        sulfur at 1100 K and 10 bar, and at 1300 K and 100 bar: the gas is heavier, less S2 is
+        left to react, and the air rises on another adiabat. S3 to S8 do not absorb light in
+        AGNI. Needs `outgas.module = "calliope"` and `atmos_clim.module = "agni"`; see
+        [Sulfur vapour](https://proteus-framework.org/PROTEUS/Explanations/sulfur_vapour.html).
     solver_rtol: float
         Relative tolerance [1] of the CALLIOPE and atmodeller equilibrium
         solvers. It is also the relative tolerance of the per-element mass

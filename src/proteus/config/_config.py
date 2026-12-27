@@ -272,6 +272,12 @@ def check_module_dependencies(instance, attribute, value):
             'outgas.module = "calliope" requires the calliope package. '
             'Install with: bash tools/get_python_module.sh CALLIOPE',
         ),
+        'sulfur_vapour': (
+            instance.outgas.sulfur_vapour,
+            'calliope.sulfur',
+            'outgas.sulfur_vapour = true needs a CALLIOPE with S3 to S8. '
+            'Install with: bash tools/get_python_module.sh CALLIOPE',
+        ),
         'atmodeller': (
             instance.outgas.module == 'atmodeller',
             'atmodeller',
@@ -643,8 +649,9 @@ def sulfur_vapour_requirements(instance, attribute, value):
             vulcan_on and vulcan.couple_agni
         ),
     }
-    for reason in (name for name, on in refused.items() if on):
-        raise ValueError(f'outgas.sulfur_vapour = true cannot be combined with {reason}.')
+    for reason, is_set in refused.items():
+        if is_set:
+            raise ValueError(f'outgas.sulfur_vapour = true cannot be combined with {reason}.')
 
 
 def lid_seal_requirements(instance, attribute, value):

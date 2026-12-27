@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.outgas.sulfur_vapour import sulfur_vapour_on, true_per_model
+from proteus.outgas.sulfur_vapour import outgas_temperature, sulfur_vapour_on, true_gas
 from proteus.utils.constants import M_sun, element_list, element_mmw, gas_list, secs_per_year
 
 if TYPE_CHECKING:
@@ -216,9 +216,8 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
     levels gets the short column of :func:`_unbound_column`. None when the surface pressure
     does not exceed ``p_top`` or the atmosphere holds no gas.
 
-    With ``outgas.sulfur_vapour`` the particles are heavier than the mixing ratios say, by 1/n
-    of the gas at the surface. The height depends on the temperature over the particle mass,
-    so ZEPHYRUS integrates it with ``n T_eqm``.
+    With ``outgas.sulfur_vapour`` the whole column holds the molecules S2 to S8 of the gas at
+    the surface: at ``T_eqm`` most of the sulfur would condense, which the stand-in leaves out.
     """
     from zephyrus.profiles import isothermal_profile
 
@@ -230,11 +229,13 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
     p_surf, p_top = float(hf_row.get('P_surf', 0.0)), float(config.atmos_clim.p_top)
     if not composition or not np.isfinite(p_surf) or p_surf <= p_top:
         return None
-    n, T_eqm = true_per_model(config, hf_row), float(hf_row['T_eqm'])
+    if sulfur_vapour_on(config):
+        surface = [p_surf], [outgas_temperature(config, hf_row)]
+        composition = {g: float(x[0]) for g, x in true_gas(composition, *surface).items()}
     args = (
         float(hf_row['M_planet']),
         float(hf_row['R_int']),
-        n * T_eqm,
+        float(hf_row['T_eqm']),
         composition,
         p_surf * 1e5,
         p_top * 1e5,
@@ -245,13 +246,8 @@ def _isothermal_column(config: Config, hf_row: dict) -> dict | None:
         if 'unbound' not in str(exc):
             raise
         log.warning('Isothermal stand-in unbound at the surface: short column to 2 R_int')
-        column = _unbound_column(*args)
-    else:
-        column = {'p': prof.p, 'r': prof.r, 'T': prof.T, 'vmr': prof.vmr}
-    if sulfur_vapour_on(config):
-        size = len(column['p'])
-        column |= {'T': np.full(size, T_eqm), 'n': np.full(size, n)}
-    return column
+        return _unbound_column(*args)
+    return {'p': prof.p, 'r': prof.r, 'T': prof.T, 'vmr': prof.vmr}
 
 
 def escape_profile(config: Config, hf_row: dict, atmos_o: Atmos_t | None):
@@ -285,8 +281,11 @@ def escape_profile(config: Config, hf_row: dict, atmos_o: Atmos_t | None):
         source = PROFILE_SOLVE
     else:
         source = PROFILE_KEPT
-    mmw = _mean_particle_mass(column['vmr'], len(column['p'])) / column.get('n', 1.0)
-    profile = Profile(p=column['p'], r=column['r'], T=column['T'], vmr=column['vmr'], mmw=mmw)
+    vmr = column['vmr']
+    if sulfur_vapour_on(config) and source != PROFILE_ISOTHERMAL:  # which has its molecules
+        vmr = true_gas(vmr, column['p'] / 1e5, column['T'])
+    mmw = _mean_particle_mass(vmr, len(column['p']))
+    profile = Profile(p=column['p'], r=column['r'], T=column['T'], vmr=vmr, mmw=mmw)
     profile.validate()
     return profile, source
 
