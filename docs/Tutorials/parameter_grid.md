@@ -148,8 +148,8 @@ In words, for this dummy setup:
   gives a *longer* cooling time, because absorbed instellation partly offsets the
   surface cooling (for 1 M_earth: 32 to 33 kyr at 0.122 AU versus 22 to 23 kyr at 0.5 AU).
 - **Planet mass sets the timescale.** A more massive planet holds more heat and
-  takes longer to solidify (roughly 17, 23, and 30 kyr at 0.5 AU for 0.5, 1.0,
-  and 2.0 M_earth).
+  takes longer to solidify (roughly 17, 22 to 23, and 30 kyr at 0.5 AU for
+  0.5, 1.0, and 2.0 M_earth).
 - **Hydrogen budget raises the surface pressure.** More hydrogen outgasses a
   thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw).
 - **Hydrogen budget changes the cooling time only through the interior mass.**
