@@ -250,9 +250,9 @@ This case has no plot: it checks one end state.
 
 **How we know the right answer.** The open state is the equilibrium on the melt alone, which is also the floor without trapping; a finite $\tau$ lags behind it. The test computes the open state with its own root find.
 
-**Why it matters.** This is the simple limit of a full run, and the band holds for this one-species state only: in a full run the held gas keeps its species and the open run does not, and the tutorial case below shows a run whose seal leaves more water in the atmosphere than the open run.
+**Why it matters.** This is the simple limit of a full run, and the band holds for this one-species state only: in a full run the held gas keeps its species and the open run does not, and the [stored PALEOS v1 run](#the-stored-paleos-v1-run-lies-above-the-held-run-and-crosses-the-open-run) has more water in the atmosphere with the seal than without it. The tutorial run, with PALEOS v2, has less.
 
-This case has no plot: the next case shows the same band on the tutorial run.
+This case has no plot: the [plot of the stored runs](#the-stored-paleos-v1-run-lies-above-the-held-run-and-crosses-the-open-run) shows the same band.
 
 ??? info "Test details"
     - Reference: the open equilibrium on the melt alone and the held state, both solved in the test.
@@ -278,7 +278,7 @@ This case has no plot: it checks the floor at closure and the row of the first l
     - Test id: `tests/outgas/test_lid_seal_tutorial.py::test_the_closing_row_of_the_tutorial_sits_on_its_floor`
     - Command: `pytest tests/outgas/test_lid_seal_tutorial.py`
 
-## The tutorial atmosphere lies above the held run and crosses the open run
+## The stored PALEOS v1 run lies above the held run and crosses the open run
 
 **Why this check exists.** The leak law must keep the floor on every row of a full PROTEUS run, with escape, all species and the adaptive step. A run that leaks past the floor, or code that no longer gives the numbers of that run, fails this check.
 
@@ -292,8 +292,8 @@ A separate check reads only the stored PALEOS v1 data. Its spread applies only t
 
 **Why it matters.** The stored runs show how much water this planet releases through a closed crust.
 
-![Water in the atmosphere of the 3 tutorial runs against time, and the distance of the held water to its floor](../../assets/validation/outgas_lid_seal_tutorial_water.svg#only-light){ width="80%" }
-![Water in the atmosphere of the 3 tutorial runs against time, and the distance of the held water to its floor](../../assets/validation/outgas_lid_seal_tutorial_water_dark.svg#only-dark){ width="80%" }
+![Water in the atmosphere of the 3 stored runs against time, and the distance of the held water to its floor](../../assets/validation/outgas_lid_seal_tutorial_water.svg#only-light){ width="80%" }
+![Water in the atmosphere of the 3 stored runs against time, and the distance of the held water to its floor](../../assets/validation/outgas_lid_seal_tutorial_water_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.** The upper panel shows the water in the atmosphere, in units of $10^{15}$ kg, against time in kyr for the open run, the seal with $\tau$ = 100 kyr, and the seal with $\tau$ infinite. The seal closes at 94 kyr. The lower panel shows, for the seal with $\tau$ = 100 kyr, how far the held water lies above its floor, as a fraction of the held water. Below the dotted zero line the held water is below its floor and does not leak. A pass means that the seal curve lies at or above the curve with $\tau$ infinite and crosses the open curve once, and the lower curve is at or above zero on every row where the held water fell.
 

@@ -139,6 +139,7 @@ To use the new default, delete the corresponding line from the translated file.
 
 The tool updates `config_version` and removes the keys that are no longer read: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
+It does not change grid files: delete a grid dimension on one of these keys by hand.
 
 !!! warning "Transparent pressure limit in version 3.4"
     The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and gives the smallest limit that loads. It prints the same notice with the reason for a stated limit that is not a valid pressure.
