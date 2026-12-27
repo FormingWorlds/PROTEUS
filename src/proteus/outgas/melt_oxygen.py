@@ -103,18 +103,12 @@ def check_oxygen_reach(config: Config, target: dict, melt_kg: float) -> None:
     )
 
 
-def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
-    """Runtime invariant: the O from the silicate is that of the S and nitride N in the mantle.
+def _silicate_oxygen_fault(hf_row: dict, per_s: float, per_n: float) -> str:
+    """Text of the masses [kg] whose O from the silicate is not that of their S and nitride N.
 
-    ``O_kg_from_silicate`` and its trapped part equal 1 O per S and 1.5 O per nitride N of the
-    dissolved and the trapped mass, and nitride is a part of its N2, to ``ROW_RTOL`` of the whole.
-
-    Raises
-    ------
-    RuntimeError
-        If a mass [kg] is not finite or below 0, or one of these relations does not hold.
+    ``per_s`` and ``per_n`` [kg/kg] are the O per S and per nitride N. The text is empty where
+    every mass is finite and not below 0 and the row holds the relations to ``ROW_RTOL``.
     """
-    per_s, per_n = oxygen_per_kg(config)
     # Each pair: the melt, the trapped melt [kg]
     s2 = np.array([hf_row.get('S2_kg_liquid', 0.0), hf_row.get('S2_kg_trapped', 0.0)])
     n2 = np.array([hf_row.get('N2_kg_liquid', 0.0), hf_row.get('N2_kg_trapped', 0.0)])
@@ -126,13 +120,45 @@ def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
     given, held = np.array([whole - trapped, trapped]), per_s * s2 + per_n * nitride
     masses = np.concatenate([s2, n2, nitride, [whole, trapped]])
     if (
-        not np.all(np.isfinite(masses) & (masses >= 0.0))
-        or np.any(np.abs(given - held) > 1.0 + ROW_RTOL * whole)
-        or np.any(nitride > n2 + ROW_RTOL * n2.sum() + 1.0)
+        np.all(np.isfinite(masses) & (masses >= 0.0))
+        and np.all(np.abs(given - held) <= 1.0 + ROW_RTOL * whole)
+        and np.all(nitride <= n2 + ROW_RTOL * n2.sum() + 1.0)
     ):
+        return ''
+    return (
+        f'melt {given[0]:.12e} kg against {held[0]:.12e} kg, trapped {given[1]:.12e} kg '
+        f'against {held[1]:.12e} kg, nitride N {nitride.tolist()} kg of {n2.tolist()} kg N2'
+    )
+
+
+def assert_silicate_oxygen(config: Config, hf_row: dict) -> None:
+    """Runtime invariant: the O from the silicate is that of the S and nitride N in the mantle.
+
+    ``O_kg_from_silicate`` and its trapped part equal 1 O per S and 1.5 O per nitride N of the
+    dissolved and the trapped mass, and nitride is a part of its N2, to ``ROW_RTOL`` of the whole.
+
+    Raises
+    ------
+    RuntimeError
+        If a mass [kg] is not finite or below 0, or one of these relations does not hold.
+    """
+    fault = _silicate_oxygen_fault(hf_row, *oxygen_per_kg(config))
+    if fault:
         raise RuntimeError(
             'The O from the silicate is not that of the dissolved and trapped S and N: '
-            f'melt {given[0]:.12e} kg against {held[0]:.12e} kg, trapped {given[1]:.12e} kg '
-            f'against {held[1]:.12e} kg, nitride N {nitride.tolist()} kg of '
-            f'{n2.tolist()} kg N2. A step moved S or N without its O.'
+            f'{fault}. A step moved S or N without its O.'
         )
+
+
+def settings_of_rows(rows: list[dict]) -> list[str]:
+    """Values of ``outgas.calliope.melt_oxygen`` that every helpfile row of a run fits.
+
+    Rows without S and N in the mantle fit each value, rows of a damaged file none.
+    """
+    from calliope.melt_oxygen import MELT_OXYGEN
+
+    return [
+        law
+        for law, per_kg in MELT_OXYGEN.items()
+        if not any(_silicate_oxygen_fault(row, *per_kg) for row in rows)
+    ]

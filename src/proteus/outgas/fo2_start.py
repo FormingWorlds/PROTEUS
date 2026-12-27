@@ -162,32 +162,47 @@ def drop_seed(hf_row: dict) -> None:
 def check_resume_melt_oxygen(config: Config, output_dir: Path | str) -> None:
     """Refuse a resume with another ``outgas.calliope.melt_oxygen`` than the stored run.
 
-    The O columns of a helpfile rest on 1 setting. A record without the key is a run without
-    the O from the silicate, which is the setting ``'none'``.
+    The O columns of a helpfile rest on 1 setting. The settings record names it. Where the record
+    is damaged or has no such key, as for a run without the O from the silicate, the rows of the
+    helpfile show it (:func:`~proteus.outgas.melt_oxygen.settings_of_rows`).
 
     Parameters
     ----------
     config
         Requested configuration with defaults applied.
     output_dir
-        Run directory with the original configuration in init_coupler.toml.
+        Run directory with the original configuration in init_coupler.toml and the helpfile.
+
+    Raises
+    ------
+    ValueError
+        If the run has another setting, or its helpfile cannot be read or fits no setting.
     """
     from proteus.config import read_config
+    from proteus.outgas.melt_oxygen import settings_of_rows
+    from proteus.utils.coupler import helpfile_path, read_helpfile_table
 
     if config.outgas.module != 'calliope':
         return
-    record = Path(output_dir) / 'init_coupler.toml'
     try:
-        stored = read_config(record)['outgas']['calliope']['melt_oxygen']
+        record = read_config(Path(output_dir) / 'init_coupler.toml')
+        stored = [record['outgas']['calliope']['melt_oxygen']]
     except (OSError, ValueError, KeyError, TypeError):
-        stored = 'none'
+        stored = []
+    if stored not in (['none'], ['sulfide'], ['sulfide_nitride']):
+        rows = read_helpfile_table(helpfile_path(str(output_dir)))
+        stored = settings_of_rows(rows.to_dict('records'))
     requested = config.outgas.calliope.melt_oxygen
-    stored = stored if stored in ('sulfide', 'sulfide_nitride') else 'none'
-    if stored != requested:
+    if not stored:
         raise ValueError(
-            f'The run in {record.parent} was made with outgas.calliope.melt_oxygen = '
-            f'"{stored}", and the resume requests "{requested}". To continue it, set '
-            f'melt_oxygen = "{stored}"; for the other setting, start a new run.'
+            f'init_coupler.toml in {output_dir} does not give outgas.calliope.melt_oxygen, and '
+            'the oxygen of the rows fits none of its values. Start a new run.'
+        )
+    if requested not in stored:
+        raise ValueError(
+            f'The run in {output_dir} was made with outgas.calliope.melt_oxygen = '
+            f'"{stored[-1]}", and the resume requests "{requested}". To continue it, set '
+            f'melt_oxygen = "{stored[-1]}"; for the other setting, start a new run.'
         )
 
 
