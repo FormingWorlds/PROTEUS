@@ -243,6 +243,11 @@ The layer below it warms and is fully molten from 195 yr until the top cell melt
 At 277 yr this layer is at 2135 K. The top cell is at 1528 K and 3.5 % molten.
 In the next step of 6.2 yr the top cell melts in full, and `T_surf` rises from 1053 K to 1908 K.
 
+Smaller steps also show this rise.
+With both allowances at 0.04, `T_surf` jumps to 1892 K in a step of 2.1 yr that ends at 284 yr.
+With both at 0.02, it jumps to 1868 K in a step of 1.2 yr that ends at 285 yr.
+The melt fraction of the mantle at 500 yr is 0.755 in all 3 runs.
+
 #### How exact is the drain time?
 
 The estimate takes the whole step energy at the temperature at the start of the step. Let $q$ be the step energy per unit mass. The linear estimate uses the entropy change $\Delta S = q/T_\mathrm{top}$. The exact value solves $\int T\,\mathrm{d}S = q$ at constant pressure. We compared both on the PALEOS v2 tables of the runs above, with $S_{\min}$ = 106 J kg$^{-1}$ K$^{-1}$, over these ranges:
