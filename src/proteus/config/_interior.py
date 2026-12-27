@@ -1353,7 +1353,9 @@ class Interior:
     (T - F_atm_T_magma) [W m-2], with T the magma temperature at each moment of the step,
     F_atm_slope [W m-2 K-1] the slope of the converged AGNI column and F_atm_T_magma
     [K] the T_magma it was solved for. A step ends after a change of 100 K, or of less where the
-    line reaches zero within 333 K; a change of 5 K is always free. 'follow' needs module = 'aragog'
+    line reaches zero within 333 K. A step that starts with a gain of heat also ends before the rise
+    of tmagma_atol + tmagma_rtol * T_magma that a row keeps. A change of 5 K is always free.
+    'follow' needs module = 'aragog'
     with surface_bc_mode = 'flux', const_properties = false, aragog.solver_method = 'cvode',
     aragog.core_bc = 'quasi_steady', 'energy_balance' or 'core_module' and
     aragog.lid_mush_base = false; atmos_clim.module = 'agni' with surf_state = 'skin' and
