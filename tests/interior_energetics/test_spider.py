@@ -1784,14 +1784,16 @@ _VISCOSITY = {
 
 
 def _spider_config(
-    prevent_warming=False, tides=None, const_properties=False, viscosity=_VISCOSITY
+    prevent_warming=False, tides=None, const_log10visc=None, viscosity=_VISCOSITY
 ):
-    """Stand-in config with the viscosity settings and a tides module."""
+    """Stand-in config with the viscosity settings and a tides module. A value for
+    ``const_log10visc`` selects constant properties."""
     config = MagicMock()
     config.planet.prevent_warming = prevent_warming
     config.orbit.module = tides
     ie = config.interior_energetics
-    ie.const_properties = const_properties
+    ie.const_properties = const_log10visc is not None
+    ie.const_log10visc = const_log10visc
     ie.melt_log10visc = viscosity['melt_log10visc']
     ie.solid_log10visc = viscosity['solid_log10visc']
     ie.rfront_loc, ie.rfront_wid = viscosity['phi_critical'], viscosity['phi_width']
@@ -2588,28 +2590,49 @@ def _read_layers(tmp_path, fields, tides='obliqua', drop=(), **config_kwargs):
 
 
 @pytest.mark.physics_invariant
-def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_path):
+@pytest.mark.parametrize('tides', ['obliqua', 'lovepy'])
+def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_path, tides):
     """A layer without melt has the viscosity of the solid, also when its lower edge is
-    liquid because the core below is hot."""
+    liquid because the core below is hot. The layer at the surface stays liquid."""
     fields = {  # the solidus is at 2600 and the liquidus at 3000 J/kg/K
-        'phi_s': [0.0] * 3,
-        'S_s': [2400.0] * 3,
-        'phi_b': [0.0, 0.0, 0.0, 1.0],
-        'S_b': [2400.0, 2400.0, 2400.0, 3400.0],
-        'visc_b': [1e22, 1e22, 1e22, 1e2],
+        'phi_s': [1.0, 0.0, 0.0],
+        'S_s': [3400.0, 2400.0, 2400.0],
+        'S_b': [3400.0, 3400.0, 2400.0, 3400.0],
+        'visc_b': [1e2, 1e2, 1e22, 1e2],
     }
-    interior_o = _read_layers(tmp_path, fields)
-    np.testing.assert_allclose(interior_o.visc, 1e22, rtol=1e-6)
+    interior_o = _read_layers(tmp_path, fields, tides)
+    np.testing.assert_allclose(interior_o.visc, [1e2, 1e22, 1e22], rtol=1e-6)
     assert interior_o.visc.shape == interior_o.phi.shape
     assert fields['visc_b'][-1] < 1e-19 * interior_o.visc[-1]  # the edge is out by 20 decades
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'phi, entropy, log10_visc',
+    [
+        (1.0, 3000.0, 3.192029),  # at the liquidus: half blend, half melt
+        (1.0, 3004.0, 2.284187),  # 1 smoothing width above: 11.92 % blend
+        (0.0, 2600.0, 21.906840),  # at the solidus: half blend, half solid
+        (0.0, 2596.0, 21.977790),  # 1 smoothing width below
+    ],
+)
+def test_pure_layer_next_to_the_melting_range_is_smoothed(tmp_path, phi, entropy, log10_visc):
+    """SPIDER smooths the step from the blend to the pure phase also in layers that are just
+    frozen or just molten. The values follow by hand from 1 / (1 + exp(-2 z)) for each step,
+    with a blend of 10^4.384058 at the liquidus and 10^21.813681 Pa s at the solidus."""
+    viscosity = _VISCOSITY | {'phi_critical': 0.7, 'phi_width': 0.3}
+    fields = {'phi_s': [phi] * 3, 'S_s': [entropy] * 3}
+    layers = _read_layers(tmp_path, fields, tides=None, viscosity=viscosity).visc
+    np.testing.assert_allclose(np.log10(layers), log10_visc, atol=2e-6)
+    assert abs(log10_visc - (2.0 if phi else 22.0)) > 0.02  # not the pure phase
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_plot):
-    """SPIDER writes no layer viscosity, so the reference comes from a build of the pinned
-    SPIDER that also writes ``visc_s``, at 60, 20 and 7 percent melt of the Earth-Moon run and
-    with other viscosity settings, which no constant in the law reproduces."""
+    """Compare with ``visc_s``, which a build of the pinned SPIDER writes in addition, at 60,
+    20 and 7 percent melt of the Earth-Moon run. The 60 percent state also has a repeat with
+    other viscosities and another transition."""
     path = Path(__file__).parents[1] / 'data/spider_layer_viscosity/states.json'
     states = [v for v in json.loads(path.read_text()).values() if isinstance(v, dict)]
     assert len(states) == 4
@@ -2648,40 +2671,53 @@ def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('tides', ['obliqua', 'lovepy', None])
-def test_another_viscosity_law_in_spider_stops_a_run_with_tides(tmp_path, tides):
-    """An edge viscosity that the law does not give, or a missing value, stops a run whose
-    tides read the layers. A run without tides does not read them and goes on."""
-    for edge in (10.0 * _MUSH_VISCOSITY, np.nan):
-        fields = {'phi_s': [0.5] * 3, 'visc_b': [_MUSH_VISCOSITY] * 3 + [edge]}
-        if tides:
-            with pytest.raises(ValueError, match='out by (1|nan) decades'):
-                _read_layers(tmp_path, fields, tides)
-            assert (tmp_path / 'status').read_text().startswith('21')
-        else:
-            interior_o = _read_layers(tmp_path, fields, tides)
-            np.testing.assert_allclose(interior_o.visc, _MUSH_VISCOSITY, rtol=1e-12)
+@pytest.mark.parametrize('edge', [0, 1, 3])
+@pytest.mark.parametrize('tides', ['obliqua', 'lovepy'])
+def test_another_viscosity_law_in_spider_stops_a_run_with_tides(tmp_path, tides, edge):
+    """The law must give the viscosity that SPIDER writes to 0.001 decades at every edge. A
+    larger difference or a missing value stops a run whose tides read the layers."""
+    fields = {'phi_s': [0.5] * 3, 'visc_b': [_MUSH_VISCOSITY] * 4}
+    fields['visc_b'][edge] = 10**0.0009 * _MUSH_VISCOSITY
+    visc = _read_layers(tmp_path, fields, tides).visc
+    np.testing.assert_allclose(visc, _MUSH_VISCOSITY, rtol=1e-12)
+    for other in (10**0.0011 * _MUSH_VISCOSITY, np.nan):
+        fields['visc_b'][edge] = other
+        with pytest.raises(ValueError, match='out by (0.0011|nan) decades'):
+            _read_layers(tmp_path, fields, tides)
+        assert (tmp_path / 'status').read_text().startswith('21')
 
 
 @pytest.mark.physics_invariant
-def test_layer_without_a_finite_viscosity_stops_a_run_with_tides(tmp_path):
+def test_run_without_tides_does_not_read_the_edges(tmp_path):
+    """Only the tides use the check at the edges, so other runs need no value there."""
+    fields = {'phi_s': [0.0, 0.5, 0.0], 'S_s': [2400.0, 2800.0, 2400.0]}
+    visc = _read_layers(tmp_path, fields, tides=None, drop=('S_b', 'phi_b', 'visc_b')).visc
+    np.testing.assert_allclose(visc, [1e22, _MUSH_VISCOSITY, 1e22], rtol=1e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('missing', [[0], [1], [2], [0, 2]])
+def test_layer_without_a_finite_viscosity_stops_a_run_with_tides(tmp_path, missing):
     """The tides get no profile with a missing value: a layer without entropy stops the run
     with the status of an interior error."""
-    fields = {'phi_s': [0.5, 0.0, 0.5], 'S_s': [2800.0, np.nan, 2800.0]}
-    fields['visc_b'] = [_MUSH_VISCOSITY] * 4
-    with pytest.raises(ValueError, match='gives 1 layers no finite'):
-        _read_layers(tmp_path, fields)
+    entropy = np.full(3, 2400.0)
+    entropy[missing] = np.nan
+    with pytest.raises(ValueError, match=f'gives {len(missing)} layers no finite'):
+        _read_layers(tmp_path, {'phi_s': [0.0] * 3, 'S_s': list(entropy)})
     assert (tmp_path / 'status').read_text().startswith('21')
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('log10_visc', [2.0, 18.5])
 @pytest.mark.parametrize('tides', ['obliqua', None])
-def test_constant_properties_give_the_layers_the_viscosity_that_spider_writes(tmp_path, tides):
-    """SPIDER with one phase writes no solidus and liquidus, and one viscosity everywhere."""
-    fields = {'phi_s': [1.0] * 3, 'visc_b': [1e3] * 4}
-    interior_o = _read_layers(
-        tmp_path, fields, tides, drop=('solidus_b', 'liquidus_b'), const_properties=True
-    )
-    np.testing.assert_allclose(interior_o.visc, 1e3, rtol=1e-12)
+def test_constant_properties_give_every_layer_the_configured_viscosity(
+    tmp_path, tides, log10_visc
+):
+    """A mantle with constant properties has no melting curves and one viscosity."""
+    drop = ('solidus_b', 'liquidus_b', 'visc_b')
+    fields = {'phi_s': [1.0, 0.5, 0.0]}
+    interior_o = _read_layers(tmp_path, fields, tides, drop, const_log10visc=log10_visc)
+    np.testing.assert_allclose(interior_o.visc, 10.0**log10_visc, rtol=1e-12)
     assert interior_o.visc.shape == (3,)
 
 
@@ -2720,7 +2756,6 @@ def test_layer_viscosity_falls_with_entropy_between_solid_and_melt():
             'pressure_s': np.linspace(1e9, 134e9, n),
             'S_s': solidus + x * gap,
             'S_b': np.full(n + 1, solidus),
-            'phi_b': np.zeros(n + 1),
             'phi_s': np.clip(x + curve, 0.0, 1.0),
         }
         json_file = MagicMock()
