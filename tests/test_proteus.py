@@ -4413,9 +4413,9 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
 def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(tmp_path, law):
-    """With the interior step limited in loops 5, 7 and 9 of 10, the follow law ends the run in
-    loop 9 with status 31. The held law goes on to its end, and the status text gives the
-    number of limited rows."""
+    """With the interior step limited in loops 5, 7 and 9, the follow law ends the run in loop 9
+    with status 31, also when the run completes in that loop. The held law completes it, and the
+    status text gives the number of limited rows."""
     from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
     from proteus.utils.helper import UpdateStatusfile
     from proteus.utils.solve_outcomes import record_clipped_rises
@@ -4427,7 +4427,7 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
         hf_row['T_magma_clipped'] = int(p.loops['total'] + 1 in (5, 7, 9))
 
     def _end(handler):
-        if handler.loops['total'] == 10:
+        if handler.loops['total'] == 9:
             UpdateStatusfile(handler.directories, 13)
             handler.finished_both = True
         return handler.finished_both
@@ -4441,14 +4441,14 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
     )
     stop = pytest.raises(RuntimeError, match='T_magma') if law == 'follow' else nullcontext()
     with stop:
-        _run_main_loop_capturing_plots(p, *extra, stop_at_loop=10)
-    assert p.loops['total'] == (9 if law == 'follow' else 10)
+        _run_main_loop_capturing_plots(p, *extra, stop_at_loop=9)
+    assert p.loops['total'] == 9
     code, text = (tmp_path / 'status').read_text().splitlines()
     if law == 'follow':
-        assert (code, text.split(' ')[0]) == ('31', 'Error')
+        assert (code, text) == ('31', 'Error (rise of T_magma limited again and again)')
     else:
         assert code == '13'
-        assert text == 'Completed (target time); rise of T_magma limited in 3 of 10 rows'
+        assert text == 'Completed (target time); rise of T_magma limited in 3 of 9 rows'
 
 
 def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
