@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.core_transition import (
     REST_MIN,
     MantleBaseError,
@@ -143,6 +144,30 @@ def test_the_step_after_a_level_row_ends_the_cut_step(method):
 
 
 @pytest.mark.physics_invariant
+def test_a_step_cut_in_the_first_2_yr_still_runs_to_its_end():
+    """A level at 1.5 yr cut a step to 9.5 yr: the rest is 8 yr, not the 1 yr step of the start."""
+    hf_all = _long_hf(n_rows=4, dt_prev=0.5)
+    hf_all['cmb_cut_step_end'] = [0.0, 0.0, 0.0, 9.5]
+    row = hf_all.iloc[-1].to_dict()
+    assert next_step(_build_config(), {}, row, hf_all, 1.0) == pytest.approx(8.0, rel=1e-12)
+    row['cmb_cut_step_end'] = hf_all.loc[3, 'cmb_cut_step_end'] = 0.0
+    assert next_step(_build_config(), {}, row, hf_all, 1.0) == pytest.approx(1.0, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_the_rest_of_a_cut_step_ends_where_the_scaling_of_the_star_starts():
+    """The limit reads the age of the star at the level row, 20 yr before the start of the scaling
+    at 1 Gyr. The full step before it ended 420 yr before the start."""
+    config = _build_config()
+    config.star = SimpleNamespace(bol_scale=2.0, bol_scale_start=1.0, bol_scale_duration=0.1)
+    hf_all = _long_hf(n_rows=3, dt_prev=400.0)
+    hf_all['cmb_cut_step_end'] = [0.0, 0.0, 1400.0]
+    hf_all['age_star'] = 1.0e9 - np.array([820.0, 420.0, 20.0])
+    row = hf_all.iloc[-1].to_dict()
+    assert next_step(config, {}, row, hf_all, 1.0) == pytest.approx(20.0, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
 def test_the_rest_of_a_cut_step_keeps_the_hysteresis_of_the_control():
     """The rest is no speed-up of the control, so it uses none of the remaining gentle speed-ups."""
     hf_all = _long_hf(n_rows=12, dt_prev=1.0e3)
@@ -162,8 +187,9 @@ def test_the_rest_of_a_cut_step_keeps_the_hysteresis_of_the_control():
 
 @pytest.mark.parametrize('n', [2, 32])
 def test_the_bound_turns_the_levels_off_with_one_warning(n, caplog):
-    """The call after 2 (n + 1) level rows gets 0 levels, and the warning comes once."""
-    config, interior_o = _levels_config(n), SimpleNamespace(cmb_levels_off=False)
+    """The call after 2 (n + 1) level rows gets 0 levels. The warning comes once, and once more
+    when the run is resumed from such a row, with a new interior state."""
+    config, interior_o = _levels_config(n), Interior_t(4)
     bound = 2 * (n + 1)
     below = _history([1.0e9] * (bound - 1) + [0.0] * 5)
     reached = _history([1.0e9] * bound + [0.0] * 5)
@@ -172,7 +198,9 @@ def test_the_bound_turns_the_levels_off_with_one_warning(n, caplog):
         assert not caplog.records
         assert levels_of_call(config, reached, interior_o) == 0
         assert levels_of_call(config, reached, interior_o) == 0
-    assert [f'ended {bound} calls' in r.getMessage() for r in caplog.records] == [True]
+        assert [f'ended {bound} calls' in r.getMessage() for r in caplog.records] == [True]
+        assert levels_of_call(config, reached, Interior_t(4)) == 0
+    assert len(caplog.records) == 2
 
 
 def test_a_giant_impact_starts_the_count_of_level_rows_again(caplog):
@@ -317,6 +345,20 @@ def test_an_impossible_state_of_the_mantle_base_raises(phi, solidus):
     row = {}
     with pytest.raises(MantleBaseError, match='state of the mantle base out of range'):
         write_transition_columns(row, _solver(solidus), out, 0.4)
+    assert row == {}
+
+
+@pytest.mark.parametrize(
+    ('second_node', 'bed'),
+    [(2.9e6, r'-1e\+05'), (4.1e6, r'1.1e\+06')],
+    ids=['below-the-core', 'above-the-surface'],
+)
+def test_a_bed_outside_the_mantle_raises(second_node, bed):
+    """Nodes out of order give a bed of negative thickness or one thicker than the mantle [m]."""
+    r_basic = np.array([3.0e6, second_node, 4.0e6])
+    out, row = SimpleNamespace(phi_stag=np.array([0.2, 0.9]), r_basic=r_basic), {}
+    with pytest.raises(MantleBaseError, match=f'bed {bed} m'):
+        write_transition_columns(row, _solver(), out, 0.4)
     assert row == {}
 
 
