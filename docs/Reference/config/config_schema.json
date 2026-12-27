@@ -6453,6 +6453,22 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.aragog.cmb_transition_levels",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float or int",
+      "accepts_none": false,
+      "default": "32",
+      "choices": null,
+      "bounds": null,
+      "description": "Number of equal melt intervals between the liquidus and the solidus of the lowest mantle cell, a whole number from 2 to 200, or 0 for none. An Aragog call ends when the falling melt fraction of this cell reaches the next level, 1/32 of the melting interval apart by default. PROTEUS writes a row and its snapshot files there, whatever `params.out.write_mod` says, and the next step takes the rest of the step that was cut. After 2 (n + 1) such rows without a giant impact between them the levels are off until the next impact. They have no effect with core_bc = 'gradient' and in the other interior modules.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.aragog.tolerance_struct",
       "toml_section": "interior_energetics.aragog",
       "class": "Aragog",

@@ -1028,6 +1028,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # zero is no column since the last converged solve that could not set the energy balance
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
+        # zero is a row that no melt level of the lowest cell cut
+        'cmb_transition_t_end',
         'dt_hysteresis_remaining',
         'escape_dt_limit',
         # the escape dispatcher: zero is a row it did not set
@@ -1142,6 +1144,7 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
+        'cmb_transition_t_end',  # end time of the step that a melt level of the lowest mantle cell cut at this row, the time the next step aims at; 0 on a row at the end of a full step [yr]
         'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
 
         # Orbital and spin parameters of planet
@@ -1221,6 +1224,8 @@ def GetHelpfileKeys():
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
         'T_cmb',           # core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 [K]
         'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification [K]
+        'T_cmb_liquidus',   # liquidus temperature at the pressure of the core-mantle boundary; Aragog only, 0 otherwise [K]
+        'T_cmb_solidus',    # solidus temperature at the pressure of the core-mantle boundary; Aragog only, 0 otherwise [K]
         'T_eqm',            # grey radiative equilibrium temperature [K]
         'T_skin',           # grey radiative skin temperature [K]
         'T_surface_initial',  # self-consistent T_surf from accretion mode [K]
@@ -1259,6 +1264,8 @@ def GetHelpfileKeys():
         'Phi_global',       # mantle melt mass-fraction [1]
         'Phi_global_vol',   # mantle melt volume-fraction [1]
         'RF_depth',         # depth of rheological front [1]
+        'phi_cmb',          # melt mass fraction of the lowest mantle cell; Aragog only, 0 otherwise [1]
+        'cmb_bed_thickness',  # thickness of the layer above the core in which every cell holds less melt than interior_energetics.rfront_loc; Aragog only, 0 otherwise [m]
         'M_core',           # dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core [kg]
         'M_mantle',         # dry mass of mantle [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
@@ -2024,6 +2031,10 @@ def _describe_missing_columns(missing: list[str]) -> str:
 _DIAGNOSTIC_KEYS = (
     'dEdt_orb',
     'T_cmb_node',
+    'phi_cmb',
+    'T_cmb_liquidus',
+    'T_cmb_solidus',
+    'cmb_bed_thickness',
     'core_r_icb',
     'core_C_eff',
     'core_dynamo_margin',

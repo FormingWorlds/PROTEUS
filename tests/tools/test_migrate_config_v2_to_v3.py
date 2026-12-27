@@ -227,6 +227,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.core_module.adiabat_exponent',
         'interior_energetics.aragog.core_module.adiabat_mode',
         'interior_energetics.aragog.core_module.adiabat_pressure_shift',
+        # On by default: rows while the lowest mantle cell freezes; 0 switches them off.
+        'interior_energetics.aragog.cmb_transition_levels',
         'interior_energetics.aragog.core_module.alpha',
         'interior_energetics.aragog.core_module.alpha_c',
         'interior_energetics.aragog.core_module.c_light',

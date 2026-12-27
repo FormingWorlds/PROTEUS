@@ -57,6 +57,8 @@ MERGE_SITES = [
     ('interior_energetics/aragog_core.py', 'write_core_diagnostics', {}),
     ('interior_energetics/aragog_core.py', 'write_core_columns', {}),
     ('interior_energetics/aragog_core_balance.py', 'write_core_columns', {}),
+    ('interior_energetics/aragog.py', 'run_solver', {}),
+    ('interior_energetics/core_transition.py', 'write_transition_columns', {}),
     ('interior_energetics/aragog_jax.py', '_extract_output', {}),
     ('interior_energetics/boundary.py', 'run_solver', {}),
     ('interior_energetics/dummy.py', 'run_dummy_int', {}),

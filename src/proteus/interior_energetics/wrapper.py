@@ -24,6 +24,7 @@ from proteus.interior_energetics.common import (
     _mantle_note,
     finish_snapshot,
 )
+from proteus.interior_energetics.core_transition import is_level_row, write_transition_columns
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
 from proteus.utils.constants import (
@@ -2367,6 +2368,8 @@ def _remelt_aragog(
         for key in LID_COLUMNS:
             if key in output:
                 hf_row[key] = output[key]
+        rfront_loc = config.interior_energetics.rfront_loc
+        write_transition_columns(hf_row, solver, molten_out, rfront_loc)
         # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
         if core_module:
             hf_row['core_T_top'] = output['T_cmb']
@@ -2988,6 +2991,7 @@ def run_interior(
 
     # Store the fO2 profile and tracker state with this step's output (Aragog: in
     # its _int.nc; SPIDER: a _redox.nc every step, as resume can land on any JSON).
+    write_data = write_data or is_level_row(hf_row)
     if write_data or config.interior_energetics.module == 'spider':
         finish_snapshot(config, dirs, sim_time, interior_o, hf_row)
 

@@ -47,6 +47,27 @@
       "consumers_possible": []
     },
     {
+      "name": "cmb_transition_t_end",
+      "unit": "yr",
+      "description": "end time of the step that a melt level of the lowest mantle cell cut at this row, the time the next step aims at; 0 on a row at the end of a full step",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "escape_dt_limit",
       "unit": "yr",
       "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
@@ -1498,6 +1519,36 @@
       "consumers_possible": []
     },
     {
+      "name": "T_cmb_liquidus",
+      "unit": "K",
+      "description": "liquidus temperature at the pressure of the core-mantle boundary; Aragog only, 0 otherwise",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/core_transition.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "T_cmb_solidus",
+      "unit": "K",
+      "description": "solidus temperature at the pressure of the core-mantle boundary; Aragog only, 0 otherwise",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/core_transition.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "T_eqm",
       "unit": "K",
       "description": "grey radiative equilibrium temperature",
@@ -2266,6 +2317,36 @@
         "interior_energetics",
         "plot"
       ],
+      "consumers_possible": []
+    },
+    {
+      "name": "phi_cmb",
+      "unit": "1",
+      "description": "melt mass fraction of the lowest mantle cell; Aragog only, 0 otherwise",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/core_transition.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "cmb_bed_thickness",
+      "unit": "m",
+      "description": "thickness of the layer above the core in which every cell holds less melt than interior_energetics.rfront_loc; Aragog only, 0 otherwise",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/core_transition.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
       "consumers_possible": []
     },
     {

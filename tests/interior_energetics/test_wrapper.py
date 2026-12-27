@@ -2968,6 +2968,27 @@ def test_run_interior_consumes_the_one_shot_impact_flag():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('t_end', [0.0, 500.0], ids=['full-step', 'cut-at-a-level'])
+def test_run_interior_completes_the_snapshot_of_a_level_row(t_end):
+    """A row that a melt level cut gets its fO2 profile and tracker state without write_data.
+
+    The interior step wrote its snapshot file already, and a resume from this row reads them.
+    """
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state(prev_f_int=1.0)
+    hf_row['cmb_transition_t_end'] = 0.0
+    out = {'T_magma': 2990.0, 'T_surf': 2790.0, 'Phi_global': 0.3, 'F_int': 2.0}
+    out.update(M_mantle=4.0e24, M_mantle_liquid=1.0e24, M_mantle_solid=3.0e24, M_core=2.0e24)
+    out['cmb_transition_t_end'] = t_end
+    with patch('proteus.interior_energetics.wrapper.finish_snapshot') as finish:
+        _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['cmb_transition_t_end'] == t_end
+    assert finish.call_count == (1 if t_end else 0)
+    if t_end:
+        assert finish.call_args.args[2] == pytest.approx(110.0)  # the time of the row [yr]
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(('impact', 'T_magma'), [(True, 4000.0), (False, 3020.0)])
 def test_run_interior_does_not_clip_the_impact_step_jump(impact, T_magma):
     """The flag is consumed at the start of run_interior, yet the jump on the impact
@@ -8435,6 +8456,12 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
             self._solution = self._prev_solution
             self.recorded_y = None
             self.recorded_t = None
+            self._P_basic_flat = np.array([1.35e11, 1e5])
+            self.entropy_eos = SimpleNamespace(
+                temperature=lambda P, S: S + 1000.0 * (P > 1e11),
+                liquidus_entropy=lambda P: np.full(P.shape, 4200.0),
+                solidus_entropy=lambda P: np.full(P.shape, 3100.0),
+            )
 
         def set_initial_core_temperature(self, t):
             self._T_core_init = t
@@ -8551,6 +8578,11 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
     assert hf_row['M_mantle_liquid'] + hf_row['M_mantle_solid'] == pytest.approx(
         hf_row['M_mantle'], rel=1e-12
     )
+    # The mantle base is molten again: no bed, and the melting curves at the core pressure.
+    assert hf_row['phi_cmb'] == pytest.approx(0.73, rel=1e-12)
+    assert hf_row['cmb_bed_thickness'] == 0.0
+    assert hf_row['T_cmb_liquidus'] == pytest.approx(5200.0, rel=1e-12)
+    assert hf_row['T_cmb_solidus'] == pytest.approx(4100.0, rel=1e-12)
     assert hf_row['F_atm'] == pytest.approx(100.0, rel=1e-12)
     assert 'core_T_top' not in hf_row  # only the core module writes it
     assert solver._solution is None

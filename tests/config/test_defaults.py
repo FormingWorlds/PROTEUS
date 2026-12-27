@@ -391,6 +391,13 @@ def test_aragog_core_module_defaults_and_mode_validator():
             AragogCoreModule(ra_crit_cmb=bad)
 
 
+def test_aragog_melt_levels_default_to_32():
+    """The schema default is 32 levels; the ends of the range and 0 are kept as they are."""
+    assert Aragog().cmb_transition_levels == 32
+    for n in (0, 2, 200):
+        assert Aragog(cmb_transition_levels=n).cmb_transition_levels == n
+
+
 def test_aragog_phase_boundary_cap_defaults_to_rate_and_rejects_other_values():
     """The schema default is 'rate'; 'fixed' is kept; anything else is rejected at load."""
     assert Aragog().phase_boundary_cap == 'rate'

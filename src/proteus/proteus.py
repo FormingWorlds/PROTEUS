@@ -30,6 +30,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
+from proteus.interior_energetics.core_transition import is_level_row
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
@@ -968,6 +969,8 @@ class Proteus:
             if 'phase_boundary_cap' in unsupported:
                 # The dropped cap falls back to Aragog's fixed 1 yr policy.
                 step_cap_overrides['interior_energetics.aragog.phase_boundary_cap'] = 'fixed'
+            if 'cmb_transition_levels' in unsupported:
+                step_cap_overrides['interior_energetics.aragog.cmb_transition_levels'] = 0
         from proteus.accretion.wrapper import IMPACT_CONFIG_FIELDS
 
         # The record keeps the loaded values of the fields a giant impact changes; a resume
@@ -1437,6 +1440,7 @@ class Proteus:
                 self.hf_row['step_dE_impact_core_J'] = 0.0
                 self.hf_row['step_dE_impact_core_refit_J'] = 0.0
                 self.hf_row['f_remelt'] = 0.0
+                self.hf_row['cmb_transition_t_end'] = 0.0
             reset_outcomes(self.hf_row)
             log.info(' ')
             PrintSeparator()
@@ -1488,6 +1492,9 @@ class Proteus:
             if pending_record is not None:
                 pending_record()
                 pending_record = None
+            # A row at a melt level of the lowest cell is written whatever write_mod says.
+            regular_write = is_snapshot
+            is_snapshot = is_snapshot or is_level_row(self.hf_row)
             if _IT_TIMING_ENABLED:
                 _t_mod['interior'] = time.perf_counter() - _t0
 
@@ -1499,7 +1506,8 @@ class Proteus:
             if self.impact_events:
                 from proteus.accretion.wrapper import apply_due_impacts
 
-                apply_due_impacts(self, is_snapshot)
+                if apply_due_impacts(self, is_snapshot):
+                    self.hf_row['cmb_transition_t_end'] = 0.0  # no rest of a step before it
 
             # One-time structure baseline in the interior-fed callable
             # representation (dynamic and static runs share an identical start).
@@ -1826,7 +1834,8 @@ class Proteus:
                 WriteHelpfileToCSV(self.directories['output'], self.hf_all)
                 if _IT_TIMING_ENABLED:
                     _t_mod['write'] = time.perf_counter() - _t0
-                self.last_write_time = self.hf_row.get('Time', 0.0)
+                if regular_write:
+                    self.last_write_time = self.hf_row.get('Time', 0.0)
             else:
                 self._write_chemistry_target_snapshot()
 

@@ -96,6 +96,19 @@ def _valid_number(instance, attribute, value):
         raise TypeError(f'`{attribute.name}` must be a number, got {value!r}')
 
 
+CMB_TRANSITION_LEVELS_MAX = 200
+
+
+def _valid_melt_levels(instance, attribute, value):
+    """Require 0 (off) or a whole number from 2 to 200; refuse a bool, a float and a string."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f'`{attribute.name}` must be a whole number, got {value!r}')
+    if value != 0 and not 2 <= value <= CMB_TRANSITION_LEVELS_MAX:
+        raise ValueError(
+            f'`{attribute.name}` must be 0 or 2 to {CMB_TRANSITION_LEVELS_MAX}, got {value}'
+        )
+
+
 RA_CRIT_EQ16 = 'eq16'
 RA_CRIT_PHASE = 'phase'
 
@@ -774,6 +787,15 @@ class Aragog:
     and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. Its
     accuracy is verified at rtol 1e-8; Aragog warns once per solver at an rtol above
     1e-7."""
+
+    cmb_transition_levels: float | int = field(default=32, validator=_valid_melt_levels)
+    """Number of equal melt intervals between the liquidus and the solidus of the lowest mantle
+    cell, a whole number from 2 to 200, or 0 for none. An Aragog call ends when the falling melt
+    fraction of this cell reaches the next level, 1/32 of the melting interval apart by default.
+    PROTEUS writes a row and its snapshot files there, whatever `params.out.write_mod` says, and
+    the next step takes the rest of the step that was cut. After 2 (n + 1) such rows without a
+    giant impact between them the levels are off until the next impact. They have no effect with
+    core_bc = 'gradient' and in the other interior modules."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute mass tolerance [kg] for the secant solver in

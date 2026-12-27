@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from proteus.interior_energetics.core_transition import split_level_rows
 from proteus.utils.constants import secs_per_year
 from proteus.utils.helper import SUBYEAR_TIME_RESOLUTION, UpdateStatusfile
 
@@ -522,12 +523,20 @@ def next_step(
     dt_sfinc = float(config.params.dt.scale_incr)
     dt_sfdec = float(config.params.dt.scale_decr)
 
+    # The comparisons below read no row that a melt level of the lowest cell cut short.
+    all_rows = hf_all
+    hf_all, rest = split_level_rows(all_rows, float(hf_row['Time']))
+
     hyst_remaining = getattr(interior_o, 'dt_hysteresis_remaining', 0)
     if interior_o is not None:
         interior_o.dt_hysteresis_next = hyst_remaining
 
+    if rest > 0.0:
+        dtswitch = rest
+        log.info('Time-stepping intent: rest of a step cut at a melt level')
+
     # First years, use small step
-    if hf_row['Time'] < 2.0:
+    elif hf_row['Time'] < 2.0:
         dtswitch = 1.0
         log.info('Time-stepping intent: static')
 
@@ -663,7 +672,7 @@ def next_step(
     # Do not allow step size to skip bolometric scaling start/stop
     if hf_all is not None:
         # Clamp dtswitch
-        dt_bolscale = _estimate_bolscale(hf_all, config)
+        dt_bolscale = _estimate_bolscale(all_rows, config)
         dtswitch = min(dtswitch, dt_bolscale)
 
         # Record the timestep as having been clamped
