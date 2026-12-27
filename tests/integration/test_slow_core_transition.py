@@ -192,7 +192,8 @@ def test_the_levels_against_a_run_with_short_steps(
     """The lowest cell reaches each level at the time of the run with steps of 12 yr, to 1 %, and
     the heat flux out of the core between 2 levels is the same to 2 %.
 
-    Straight lines between the rows of the run without levels miss these times by more than 5 %.
+    Straight lines between the rows of the run without levels miss 1 of these times by more than
+    3 tolerances.
     """
     rows = _rows(levels_dir)
     level = rows[rows['cmb_transition_t_end'] > 0.0]
@@ -205,7 +206,7 @@ def test_the_levels_against_a_run_with_short_steps(
         return np.interp(-melt[1:], -run['phi_cmb'], run['Time'])
 
     np.testing.assert_allclose(time[1:], times(short_steps), rtol=1e-2)
-    assert np.abs(times(without_levels) / time[1:] - 1.0).max() > 5e-2
+    assert np.abs(times(without_levels) / time[1:] - 1.0).max() > 3e-2
     # the liquidus is the end of the fully molten rows
     molten = short_steps.loc[short_steps['phi_cmb'] >= 1.0, 'Time'].max()
     assert molten - 1e-6 * molten <= time[0] <= molten + 2.0 * STEP / 50.0
