@@ -1,4 +1,4 @@
-"""Unit tests for ``proteus.escape.energy``, the energy budget of a fast gas loss.
+"""Unit tests for ``proteus.escape.energy``, the power budget of a fast gas loss.
 
 Invariants checked: boil-off follows the Parker wind up to the power limit and
 the energy balance above it; no loss needs more power than star and interior give while
@@ -17,7 +17,8 @@ import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
 from scipy.constants import G, atomic_mass, k
-from scipy.optimize import brentq
+from scipy.integrate import quad
+from scipy.optimize import bisect, brentq
 
 from proteus.config._escape import Escape, Zephyrus
 from proteus.escape.dispatcher import (
@@ -116,7 +117,7 @@ def _parker(row, m, T_wind, x, kappa=KAPPA):
     return 4.0 * np.pi * G * row['M_planet'] * _mach(x) / (kappa * c_s)
 
 
-def _power_law(row, star_mass, m, T_wind, heat, r_photo):
+def _power_balance(row, star_mass, m, T_wind, heat, r_photo):
     """Rate that star and interior pay for, and that of the interior alone [kg s-1].
 
     ``heat`` [J kg-1] is what the gas gives off, ``m`` [kg] its particle mass. The
@@ -140,20 +141,31 @@ def _power_law(row, star_mass, m, T_wind, heat, r_photo):
     return np.pi * disc**2 * row['F_ins'] / need + interior, interior
 
 
-def _orbit_mean(row, rate, *args, phases=300):
+def _orbit_mean(row, rate, *args):
     """Mean over the orbit in time [kg s-1] of the smaller of ``rate`` and the energy balance.
 
     Kepler's dt goes as (1 - e cos E) dE. Each phase is a circular orbit at its separation,
-    with the starlight that has the orbit mean ``F_ins``.
+    with the starlight that has the orbit mean ``F_ins``. The integral is split where the
+    limit starts to act, since without any power the rate jumps there.
     """
     e = row['eccentricity']
-    x = 1.0 - e * np.cos((np.arange(phases) + 0.5) * np.pi / phases)
-    light = row['F_ins'] * np.sqrt(1.0 - e**2) / x**2
-    circles = [
-        row | {'eccentricity': 0.0, 'semimajorax': row['semimajorax'] * d, 'F_ins': f}
-        for d, f in zip(x, light)
-    ]
-    return np.average([min(rate, _power_law(c, *args)[0]) for c in circles], weights=x)
+
+    def circle(E):
+        """Time weight, and the rate that star and interior pay for at the anomaly E."""
+        d = 1.0 - e * np.cos(E)
+        at = {'eccentricity': 0.0, 'semimajorax': row['semimajorax'] * d}
+        at['F_ins'] = row['F_ins'] * np.sqrt(1.0 - e**2) / d**2
+        return d, _power_balance(row | at, *args)[0]
+
+    split = None
+    if circle(np.pi)[1] < rate <= circle(0.0)[1]:
+        split = [bisect(lambda E: (circle(E)[1] < rate) - 0.5, 0.0, np.pi, xtol=1e-14)]
+
+    def loss(E):
+        d, paid = circle(E)
+        return d * min(rate, paid)
+
+    return quad(loss, 0.0, np.pi, points=split, limit=200)[0] / np.pi
 
 
 def _column_reference(T_surf, T_wind, column):
@@ -200,7 +212,7 @@ def test_boiloff_follows_the_parker_wind_up_to_the_power_limit(validation_plot):
         assert abs(_parker(row, m, row['T_eqm'], x * 2**0.25) / free - 1.0) > 0.05
         assert _parker(row, m, T_wind, x, kappa=10.0 * KAPPA) < 0.2 * free
         heat = 3.5 * k / m * (row['T_surf'] - T_wind)
-        paid, interior = _power_law(row, 1.0, m, T_wind, heat, r_photo=np.inf)
+        paid, interior = _power_balance(row, 1.0, m, T_wind, heat, r_photo=np.inf)
         law = min(parker, paid)
         assert held == pytest.approx(law, rel=1e-6)
         for r, rate in zip(rows, (parker, law)):
@@ -216,7 +228,9 @@ def test_boiloff_follows_the_parker_wind_up_to_the_power_limit(validation_plot):
     x = r_photo * 2.0 * k * T_wind / (G * free['M_planet'] * m)
     unit = _parker(free, m, T_wind, x)
     assert x > 1.0 and free['esc_rate_total'] == pytest.approx(unit, rel=1e-8)
-    paid, interior = _power_law(free, STEPS['boiling']['star_mass'], m, T_wind, heat, r_photo)
+    paid, interior = _power_balance(
+        free, STEPS['boiling']['star_mass'], m, T_wind, heat, r_photo
+    )
     assert held['esc_rate_total'] == pytest.approx(paid, rel=1e-6)
     assert free['esc_power_ratio'] == pytest.approx(unit / paid, rel=1e-6) and unit > 40 * paid
     assert held['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
@@ -246,7 +260,7 @@ def test_boiloff_follows_the_parker_wind_up_to_the_power_limit(validation_plot):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
-    """Each step of a coupled run closes its energy budget, and the gas lasts for decades.
+    """Each step of a coupled run closes its power budget, and the gas lasts for decades.
 
     Physical scenario: the 0.76 Earth-mass planet of a coupled run loses 1.21e22 kg of gas
     beside its M dwarf. Each stored step has the state and the column that escape read.
@@ -265,7 +279,7 @@ def test_a_coupled_run_loses_its_gas_at_the_power_at_hand(validation_plot):
         T_wind = stored['T_eqm'] / 2**0.25
         m, heat, r_photo = _column_reference(stored['T_surf'], T_wind, column)
         x = r_photo * 2.0 * k * T_wind / (G * stored['M_planet'] * m)
-        paid, interior = _power_law(stored, star, m, T_wind, heat, r_photo)
+        paid, interior = _power_balance(stored, star, m, T_wind, heat, r_photo)
         booked = stored['esc_rate_total']
         assert booked <= paid * (1.0 + 1e-6)
         assert booked == pytest.approx(min(_parker(stored, m, T_wind, x), paid), rel=1e-6)
@@ -319,12 +333,12 @@ def test_constant_heat_capacity_gives_the_closed_form(T_surf, limit):
     T_wind = row['T_eqm'] / 2**0.25
     m, _, r_photo = _column_reference(T_surf, T_wind, _stored_column('boiling'))
     args = row, STEPS['boiling']['star_mass'], m, T_wind
-    total, interior = _power_law(*args, 9.0e3 * (T_surf - T_wind), r_photo)
+    total, interior = _power_balance(*args, 9.0e3 * (T_surf - T_wind), r_photo)
     assert row['esc_power_ratio'] == pytest.approx(row['esc_rate_total'] / total, rel=1e-6)
     assert row['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
     assert (row['esc_power_ratio'] == pytest.approx(1.0, rel=1e-9)) is limit
     assert ('power_limited' in decode_flags(row['esc_flags'])) is limit
-    assert interior / _power_law(*args, 0.0, r_photo)[1] > 1.09
+    assert interior / _power_balance(*args, 0.0, r_photo)[1] > 1.09
 
 
 @pytest.mark.physics_invariant
@@ -410,7 +424,7 @@ def test_the_limit_ends_where_the_heat_pays_for_lift_and_speed():
     T_wind = row['T_eqm'] / 2**0.25
     m, _, r_photo = _column_reference(row['T_surf'], T_wind, _stored_column('boiling'))
     heat = 1.88e4 * (row['T_surf'] - T_wind)
-    _, interior = _power_law(row, STEPS['boiling']['star_mass'], m, T_wind, heat, r_photo)
+    _, interior = _power_balance(row, STEPS['boiling']['star_mass'], m, T_wind, heat, r_photo)
     assert row['esc_limit_interior'] == pytest.approx(interior, rel=1e-6) and interior > 1e13
     assert 0.0 < row['esc_power_ratio'] < 1.0
 
@@ -504,16 +518,46 @@ def test_an_admitted_residual_stops_at_the_smaller_of_its_2_caps():
 
 
 @pytest.mark.physics_invariant
+def test_the_columns_of_an_eccentric_orbit_follow_the_mean_in_time():
+    """Both columns of a boil-off row, for a limit that lowers no phase and for one that acts.
+
+    The first one is recorded at apoapsis, where it is smallest. The second one is the mean of
+    the smaller of loss and limit, for the interior alone and for both powers.
+    """
+    e, star, column = 0.3, STEPS['boiling']['star_mass'], _stored_column('boiling')
+    for F_int, F_ins, acts in ((1e9, None, False), (8.876e6, 0.0, True)):
+        state = {'eccentricity': e, 'F_int': F_int} | (
+            {} if F_ins is None else {'F_ins': F_ins}
+        )
+        row = _dispatch('boiling', **state)
+        free = _dispatch('boiling', settings={'power_limit': False}, **state)
+        T_wind = row['T_eqm'] / 2**0.25
+        m, heat, r_photo = _column_reference(row['T_surf'], T_wind, column)
+        args = star, m, T_wind, heat, r_photo
+        rate = free['esc_rate_total']
+        assert ('power_limited' in decode_flags(row['esc_flags'])) is acts
+        if acts:
+            paid = interior = _orbit_mean(row, rate, *args)
+            assert paid < 0.99 * rate
+        else:
+            far = {'eccentricity': 0.0, 'semimajorax': row['semimajorax'] * (1.0 + e)}
+            far['F_ins'] = row['F_ins'] * np.sqrt(1.0 - e**2) / (1.0 + e) ** 2
+            paid, interior = _power_balance(row | far, *args)
+        assert row['esc_limit_interior'] == pytest.approx(interior, rel=1e-4)
+        assert row['esc_power_ratio'] == pytest.approx(row['esc_rate_total'] / paid, rel=1e-4)
+
+
+@pytest.mark.physics_invariant
 def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
     """Over a wide range of states boil-off is the smaller of the wind and the energy balance.
 
     The surface, the heat capacity and both fluxes vary over 1 to 6 decades, down to an
     interior that takes up heat, on a circular and an eccentric orbit. The reference is
     the energy balance of this module at each phase of the orbit, to 1e-6 on a circular
-    orbit and 1e-4 for the sum over phases. Where another branch wins, it is above the limit.
+    orbit and 1e-4 for the mean over an orbit. Where another branch wins, it is above the limit.
     """
     pytest.importorskip('hypothesis')
-    from hypothesis import given, settings
+    from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
     star, T_wind = STEPS['boiling']['star_mass'], STEPS['boiling']['row']['T_eqm'] / 2**0.25
@@ -527,6 +571,7 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
         F_ins=st.floats(0.0, 1e7),
         e=st.sampled_from([0.0, 0.2]),
     )
+    @example(T_surf=3131.0, cp=18729.0, F_int=0.0, F_ins=0.0, e=0.2)  # a jump on the orbit
     def check(T_surf, cp, F_int, F_ins, e):
         state = {'cp': cp, 'T_surf': T_surf, 'F_int': F_int, 'F_ins': F_ins, 'eccentricity': e}
         free = _dispatch('boiling', settings={'power_limit': False}, **state)
@@ -534,7 +579,7 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
         rate, limited = free['esc_rate_total'], held['esc_rate_total']
         assert np.isfinite(limited) and 0.0 <= limited <= rate
         args = star, m, T_wind, cp * (T_surf - T_wind), r_photo
-        paid, interior = _power_law(free, *args)
+        paid, interior = _power_balance(free, *args)
         rel = 1e-6 if e == 0.0 else 1e-4
         mean = min(rate, paid) if e == 0.0 else _orbit_mean(free, rate, *args)
         if held['esc_rate_branch'] == REGIME_CODES['boiloff']:

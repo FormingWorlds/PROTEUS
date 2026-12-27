@@ -5,7 +5,7 @@
 This page checks `src/proteus/escape/energy.py` and the escape rates that it records. Boil-off is the fastest loss of gas in PROTEUS, and the power of the star and the interior limits it. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this limit is wrong, a young planet keeps or loses its whole atmosphere at the wrong time. The [explanation of the limit](../../Explanations/model.md#does-a-fast-loss-have-enough-energy) defines each term.
 
 ## Source under test
-`src/proteus/escape/energy.py` (the energy budget of a loss in the helpfile) and `src/proteus/escape/dispatcher.py` (the inputs of the limit, and the rate).
+`src/proteus/escape/energy.py` (the power budget of a loss in the helpfile) and `src/proteus/escape/dispatcher.py` (the inputs of the limit, and the rate).
 
 ## Reference-pinned tests
 

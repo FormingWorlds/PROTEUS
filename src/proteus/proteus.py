@@ -310,7 +310,7 @@ class Proteus:
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
         self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
-        self.escape_energy_warned = False  # warn_power_ratio has logged its warning
+        self.escape_power_warned = False  # warn_power_ratio has logged its warning
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -654,8 +654,8 @@ class Proteus:
             interior_o=self.interior_o,
             atmos_o=self.atmos_o,
         )
-        if not self.escape_energy_warned:
-            self.escape_energy_warned = warn_power_ratio(self.hf_row)
+        if not self.escape_power_warned:
+            self.escape_power_warned = warn_power_ratio(self.hf_row)
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
         return True
 
@@ -930,7 +930,7 @@ class Proteus:
         self.init_stage = True
         self._baseline_structure_done = False
         self.dry_gravity_warned = False
-        self.escape_energy_warned = False
+        self.escape_power_warned = False
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.
@@ -1193,9 +1193,7 @@ class Proteus:
 
             from proteus.escape.energy import RATIO_WARN
 
-            self.escape_energy_warned = bool(
-                (self.hf_all['esc_power_ratio'] > RATIO_WARN).any()
-            )
+            self.escape_power_warned = bool((self.hf_all['esc_power_ratio'] > RATIO_WARN).any())
 
             # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
             if self.config.interior_struct.module == 'zalmoxis':

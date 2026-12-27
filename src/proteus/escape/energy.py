@@ -36,7 +36,8 @@ def store_budget(hf_row: dict, result) -> None:
     without any power. ``esc_limit_interior`` [kg s-1] is the rate that the interior alone
     pays for. Both are 0 without loss and for a rate that has no such limit. If the heat of
     the gas pays for its lift and its speed, they are 0 and -1. On an eccentric orbit
-    the budget is a mean in time, and they are 0 and -1 only if no phase needs power.
+    boil-off records the mean in time of the smaller of loss and limit, or the limit at apoapsis
+    if it never lowers the loss. They are then 0 and -1 only if no phase needs power.
 
     Parameters
     ----------

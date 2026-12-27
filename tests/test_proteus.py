@@ -331,7 +331,7 @@ def test_a_resume_knows_whether_the_run_warned_of_too_little_power(tmp_path, rat
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     history = _make_hf_df().assign(esc_power_ratio=[0.0, 0.0, *ratios])
     _resume_with_patches(p, history)
-    assert p.escape_energy_warned is warned
+    assert p.escape_power_warned is warned
     assert p.hf_all['esc_power_ratio'].tolist() == [0.0, 0.0, *ratios]
 
 
@@ -984,7 +984,7 @@ def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
         for ratio in (0.5, 2.0, 3.0):
             p.hf_row = {'H_kg_total': 5.0e21, 'esc_power_ratio': ratio, 'Time': 22.0}
             p._run_escape_step()
-            warned.append(p.escape_energy_warned)
+            warned.append(p.escape_power_warned)
 
     assert warned == [False, True, True]
     records = [text for text in caplog.messages if 'needs more power' in text]
