@@ -1237,16 +1237,23 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
         ('10\nCompleted (solidified)', '10'),
         ('19\nx', '19'),
         ('29\nx', '29'),
-        ('25\nx', '20'),
+        ('20\nx', '20'),
+        ('21\nError (Interior)', '21'),
+        ('25\nx', '25'),
+        ('28\nx', '28'),
+        ('30\nx', '30'),
+        ('0\nx', '20'),
         ('1\nx', '20'),
+        (None, '20'),
     ],
 )
 @pytest.mark.parametrize('name', ['run/init_coupler.toml', 'run/case.toml', 'cfgs/case.toml'])
-def test_a_refused_config_keeps_the_status_of_a_completed_run(tmp_path, before, after, name):
-    """Post-processing reads the config of a completed run again. When the loader refuses it, the
-    status file of the completed run (codes 10 to 19 and 29) does not change, whatever the name
-    of the config; any other state becomes an error, 20. A grid keeps its configs in cfgs/, where
-    a status file of another state changes nothing."""
+def test_a_refused_config_keeps_the_status_of_a_finished_run(tmp_path, before, after, name):
+    """Post-processing reads the config of a finished run again. When the loader refuses it, the
+    status file of a completed run (codes 10 to 19 and 29) or of a failed one (20 to 28 and 30)
+    does not change, whatever the name of the config; a running state or no status file becomes
+    an error, 20. A grid keeps its configs in cfgs/, where a status file of another state
+    changes nothing."""
     import tomllib
 
     import tomlkit
@@ -1259,17 +1266,20 @@ def test_a_refused_config_keeps_the_status_of_a_completed_run(tmp_path, before, 
     raw['params']['out']['path'] = str(run)
     raw['orbit']['obliqua'] = {'solid': {'bulk_l': 1e9}}
     run.mkdir()
-    (run / 'status').write_text(before + '\n')
+    if before is not None:
+        (run / 'status').write_text(before + '\n')
+    kept = before is not None and before.split()[0] == after
     config = tmp_path / name
     if config.parent != run:
         config.parent.mkdir()
-        (config.parent / 'status').write_text('10\nx' if after == '20' else '1\nx')
+        (config.parent / 'status').write_text('1\nx' if kept else '10\nx')
     config.write_text(tomlkit.dumps(raw))
     with pytest.raises(ValueError, match='bulk_l'):
         Proteus(config_path=config)
     status = (run / 'status').read_text()
     assert status.split()[0] == after
-    assert (status == before + '\n') is (after != '20')
+    # A rewritten file has the comment of code 20 on its second line, so 20 also shows a rewrite.
+    assert (status == f'{before}\n') is kept
 
 
 def test_the_tool_and_the_loader_hold_the_same_retired_keys(monkeypatch):
