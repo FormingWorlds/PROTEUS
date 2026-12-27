@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy.integrate import solve_ivp
 
 hypothesis = pytest.importorskip('hypothesis')
 from hypothesis import example, given, settings  # noqa: E402
@@ -30,6 +29,7 @@ from proteus.interior_struct.held_volatiles import (  # noqa: E402
 )
 from proteus.interior_struct.zalmoxis import build_volatile_profile  # noqa: E402
 from proteus.utils.constants import const_G  # noqa: E402
+from tests.helpers._melt_cells import melt_cells  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -240,32 +240,10 @@ def _vapour_like_melt(P, T):
 
 
 def _cell(P_surf, depths, T, density):
-    """Structure of 3 levels 54 km apart with the temperatures ``T`` [K] at ``depths`` [km], from
-    an integration of dm/dr and dP/dr with steps of at most 50 m that stops at each depth.
-    Returns the levels, the temperature function, its radii, the melting curves and the melt
-    share."""
-    R, curves = 8.0e6, (lambda P: 1400.0 + 1.3e-7 * P, lambda P: 1800.0 + 1.3e-7 * P)
-    knots = R - 1.0e3 * np.array(depths)[::-1]
-
-    def temperature(r, P):
-        return np.interp(r, knots, T[::-1])
-
-    def slopes(r, y):
-        T_r = temperature(r, y[1])
-        phi = np.clip((T_r - curves[0](y[1])) / 400.0, 0.0, 1.0)
-        dm = 4.0 * np.pi * r**2 * density(y[1], T_r)
-        return [dm, -const_G * y[0] * dm / (4.0 * np.pi * r**4), phi * dm]
-
-    r = R - 5.4e4 * np.arange(3)
-    stops = np.unique(np.clip([*r, *knots], r[-1], R))[::-1]
-    at = {R: np.array([1.33e25, P_surf, 0.0])}
-    for a, b in zip(stops, stops[1:]):
-        leg = solve_ivp(slopes, (a, b), at[a], max_step=50.0, rtol=1e-9, atol=[1e14, 1.0, 1e11])
-        at[b] = leg.y[:, -1]
-    mass, P, melt = np.array([at[x] for x in r[::-1]]).T
-    r = r[::-1]
-    levels = (r, mass, P, density(P, temperature(r, P)))
-    return levels, temperature, knots, curves, (melt[-1] - melt[0]) / (mass[-1] - mass[0])
+    """``melt_cells`` with a solidus of 1400 K + 1.3e-7 P and a liquidus 400 K above it."""
+    curves = (lambda P: 1400.0 + 1.3e-7 * P, lambda P: 1800.0 + 1.3e-7 * P)
+    levels, temperature, knots, share = melt_cells(P_surf, depths, T, density, curves)
+    return levels, temperature, knots, curves, share
 
 
 # Depths [km] and temperatures [K] of a mantle that is solid below a thin or a deep melt layer.

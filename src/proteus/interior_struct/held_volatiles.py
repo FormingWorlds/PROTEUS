@@ -112,9 +112,9 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
     The structure solver integrates the melt fraction over the radius with steps of its own. At
     the levels alone, a melt layer as thin as a cell counts with a melt share that jumps when a
     level changes between melt and solid. So the mean is taken on a grid with ``FIRST_STEPS`` per
-    cell and the ``T_radii``. It is made finer where the density or the melt fraction bends, until the error is
-    at most ``MELT_RTOL`` of the melt share. The density, the pressure and the melt fraction
-    depend on each other: each grid starts with the pressure of the grid before.
+    cell and the ``T_radii``. It is made finer where the density or the melt fraction bends, until
+    the error is at most ``MELT_RTOL`` of the melt share. The density, the pressure and the melt
+    fraction depend on each other: each grid starts with the pressure of the grid before.
 
     Parameters
     ----------
