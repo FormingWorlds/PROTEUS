@@ -1,8 +1,8 @@
-# input/tutorials/tutorial_heat_loss.toml, 20 kyr, grey AGNI and Aragog, surface_flux_law held, 2 runs
+# 2 runs of 20 kyr with a copy of input/tutorials/tutorial_heat_loss.toml and surface_flux_law held
 # short: params.dt.initial, minimum and maximum 25 yr, params.dt.maximum_rel 0
 # held: the time steps of the file
 # F_int is the mean heat loss of the mantle over the step that ends at Time
-# PROTEUS d18684122, Aragog 050242fe5, AGNI 1.15.2 a0647c831, SOCRATES 2603.10, CALLIOPE 26.12.23
+# PROTEUS 26.12.17.post1.dev1327+gd18684122, Aragog 26.12.22.post1.dev300+g050242fe5, AGNI 1.15.2, SOCRATES 2603.10, CALLIOPE 26.12.23
 run,Time,T_magma,F_int
 short,1.0,2200.466,49043.7
 short,2.0,2198.915,49042.7

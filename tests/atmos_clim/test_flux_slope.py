@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from types import SimpleNamespace
 
 import numpy as np
@@ -245,7 +247,7 @@ def test_a_column_without_a_slope_keeps_that_of_the_row_before(
     it is."""
     atmos = column(share, monkeypatch, transparent=transparent)
     assert solved_flux_slope(atmos, config(), row(before, 2000.0), output) == before
-    assert 'the row before' in caplog.text
+    assert 'the row before' in caplog.text and 'takes nan' not in caplog.text
     caplog.clear()
     first = solved_flux_slope(atmos, config(), row(), output)
     assert first == black_body_slope({**row(), **output}, config()) > 20.0
@@ -263,6 +265,68 @@ def test_a_share_above_1_gives_no_slope_below_0(monkeypatch, caplog, share, said
         K_LAYER / 0.01 * (1.0 - min(max(share, 0.0), 1.0)), abs=1e-12
     )
     assert (f'{share:.4g}' in caplog.text) is said
+
+
+AGNI_STAND_IN = """
+module AGNI
+const CALLS = Symbol[]
+module energy
+import ..CALLS
+radtrans!(atmos, lw; calc_cf) = push!(CALLS, :radtrans)
+end
+module solver
+module solve_energy
+import ...CALLS
+@enum STATUSCODE GOOD BAD
+function _calc_jac_res!(atmos, x, J, r, central, order, which, sol_type, args...)
+    atmos.tmp[1] += 5.0  # the matrix call moves the column
+    atmos.fault == "domain" && sqrt(-1.0)
+    atmos.fault == "call" && sin("text")
+    for i in eachindex(r); J[i, i] = 400.0; end
+    atmos.fault == "infinite" && (J[2, 1] = Inf)
+    atmos.fault == "singular" && (J[3, 3] = 0.0)
+    return atmos.fault != "failed"
+end
+function _fev!(atmos, x, r, args...)
+    atmos.tmp .= x[1:end-1]
+    push!(CALLS, :fev)
+end
+end
+end
+end
+mutable struct Column; fault; nlev_c; tmp; tmp_surf; skin_k; skin_d; end
+"""
+
+
+def test_the_column_is_put_back_after_each_fault_of_the_matrix():
+    """The Julia part runs against a stand-in for AGNI with a matrix of 400 W/m2/K on its diagonal
+    under a layer of 200 W/m2/K, so the surface takes 0.5. Each numerical fault gives no number,
+    and an error of the call itself comes out. The column is at its solution after all of them."""
+    if shutil.which('julia') is None:
+        pytest.skip('needs julia')
+    faults = ['none', 'infinite', 'domain', 'singular', 'failed', 'call']
+    source = flux_slope._JULIA.replace('import AGNI,', 'import ..AGNI,')
+    run = f"""
+    share = include_string(Main, read(stdin, String))
+    for fault in {str(faults).replace("'", '"')}
+        empty!(AGNI.CALLS)
+        column = Column(fault, 2, [300.0, 400.0], 500.0, 2.0, 0.01)
+        found = try
+            share(column; latent=false, convect=true, sens=false, cond=true)
+        catch err
+            typeof(err)
+        end
+        println(found, " ", column.tmp == [300.0, 400.0], " ", join(AGNI.CALLS, "+"))
+    end"""
+    done = subprocess.run(
+        ['julia', '--startup-file=no', '-e', AGNI_STAND_IN + run],
+        input=source,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    expected = ['0.5', 'NaN', 'NaN', 'NaN', 'NaN', 'MethodError']
+    assert done.stdout.splitlines() == [f'{x} true fev+radtrans' for x in expected]
 
 
 @pytest.mark.parametrize('F_olr, T_surf', [(0.0, 1500.0), (1.0e4, 0.0), (float('nan'), 1500.0)])

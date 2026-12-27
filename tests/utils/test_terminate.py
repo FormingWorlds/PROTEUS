@@ -62,6 +62,7 @@ def _handler(cfg: Any, *, phi_global: float = 0.4) -> Any:
         'F_atm': 1000.0,
         'F_tidal': 0.0,
         'F_radio': 0.0,
+        'interior_converged': 1.0,
         'P_surf': 10.0,
         'separation': 2.0,
         'roche_limit': 1.0,

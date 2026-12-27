@@ -629,12 +629,11 @@ def next_step(
             # Determine new time-step given the tolerances
             dt_rtol = config.params.dt.rtol
             dt_atol = config.params.dt.atol
-            speed_up = True
-            # a flux that follows the surface may also change as much as in SETTLED_DT_MAGMA
+            # dF_max [W m-2]; with 'follow' at least the change of the flux over SETTLED_DT_MAGMA
             dF_max = dt_rtol * abs(F_atm_2) + dt_atol
             if config.interior_energetics.surface_flux_law == 'follow':
                 dF_max = max(dF_max, hf_all['F_atm_slope'].iloc[i2] * SETTLED_DT_MAGMA)
-            speed_up = speed_up and F_atm_12 < dF_max
+            speed_up = F_atm_12 < dF_max
             speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
 
             sfinc_effective = dt_sfinc

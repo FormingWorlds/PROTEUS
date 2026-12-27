@@ -1,6 +1,6 @@
 # Long time steps without a swing
 
-This tutorial shows how the heat loss inside a time step decides whether a run is calm.
+This tutorial shows how to take long time steps without a swing, in which the temperature jumps up and down from row to row. The heat loss inside a step decides this.
 You run the same planet twice: once with a heat loss that follows the magma temperature, and once with a heat loss that PROTEUS holds over each step.
 Then you count the swings, read the law from the output, and compare the 2 runs.
 [Heat loss of the mantle during a step](../Explanations/surface_heat_loss.md) explains the law and its terms.
@@ -27,7 +27,7 @@ Run the commands from the PROTEUS folder. Run the Python blocks in one Python se
     surface_flux_law = "follow"
 ```
 
-## Step 2: run with the heat loss that follows the surface
+## Step 2: run with the heat loss that follows the magma temperature
 
 ```console
 proteus start --offline -c input/tutorials/tutorial_heat_loss.toml
@@ -112,6 +112,10 @@ for t in (5e3, 1e4, 2e4, 3e4):
     T = [np.interp(t, run['Time'], run['T_magma']) for run in (follow, held)]
     Q = [np.interp(t, run['Time'], lost(run)) for run in (follow, held)]
     print(f'{t / 1e3:3.0f} kyr: T_magma {T[0]:.0f} and {T[1]:.0f} K, heat {Q[0]:.3g} and {Q[1]:.3g} J m-2')
+
+late = held[held['Time'].between(1e4, follow['Time'].iloc[-1])]
+gap = late['T_magma'] - np.interp(late['Time'], follow['Time'], follow['T_magma'])
+print(f'largest gap after 10 kyr: {abs(gap).max():.0f} K')
 ```
 
 ```text
@@ -119,9 +123,10 @@ for t in (5e3, 1e4, 2e4, 3e4):
  10 kyr: T_magma 1250 and 1231 K, heat 5.43e+15 and 5.45e+15 J m-2
  20 kyr: T_magma 1163 and 1157 K, heat 6.81e+15 and 6.81e+15 J m-2
  30 kyr: T_magma 1128 and 1102 K, heat 7.81e+15 and 7.77e+15 J m-2
+largest gap after 10 kyr: 87 K
 ```
 
-The heat agrees within about 2 %. The printed times do not show the largest gap in magma temperature: after 10 kyr, the held run is up to 87 K from the run of Step 2. Here the swings cancel in the mean, because a step that cools too much is followed by one that cools too little. This is not a rule: near the radiative balance a swing can [cool the planet much too fast](../Explanations/surface_heat_loss.md#why-can-the-heat-loss-stay-near-zero-for-a-long-time).
+The heat agrees within about 2 %. The largest gap in magma temperature lies between the printed times, because the rows of the held run swing. Here the swings cancel in the mean, because a step that cools too much is followed by one that cools too little. This is not a rule: near the radiative balance a swing can [cool the planet much too fast](../Explanations/surface_heat_loss.md#why-can-the-heat-loss-stay-near-zero-for-a-long-time).
 
 ## Step 7: plot both runs
 

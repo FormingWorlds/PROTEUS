@@ -52,7 +52,7 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
 
     Raises
     ------
-    RuntimeError
+    ImportError
         If the flux has to follow the surface and Aragog cannot import its CVODE solver.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
@@ -60,7 +60,7 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     from aragog.solver import cvode
 
     if not cvode.available():
-        raise RuntimeError(
+        raise ImportError(
             'surface_flux_law = "follow" needs the CVODE solver of Aragog, but sundials4py '
             f'cannot be imported: {cvode.IMPORT_ERROR}'
         )

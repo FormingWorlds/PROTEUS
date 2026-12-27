@@ -7,12 +7,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from proteus.interior_energetics.aragog import _surface_flux_of_step
 from proteus.interior_energetics.surface_flux_law import (
     StepHeatError,
     check_step_heat,
     start_flux_law,
 )
-from proteus.utils.constants import secs_per_year
 from tests.interior_energetics.test_aragog_core_balance_smoke import (
     _EOS_DIR,
     _parameters,
@@ -40,16 +40,15 @@ def test_a_real_step_books_the_mean_of_its_law():
     parameters.boundary_conditions.outer_boundary_value = 1.0e5
     solver = EntropySolver(parameters, entropy_eos=EntropyEOS(_EOS_DIR))
     solver.initialize()
-    solver.set_initial_entropy(np.full(14, 3000.0))
+    solver.set_initial_entropy(np.full(solver._n_stag, 3000.0))
     row = {'F_olr': 1.0e5, 'T_surf': 1800.0, 'F_atm_slope': 60.0, 'F_atm_T_magma': 1850.0}
     follow = SimpleNamespace(interior_energetics=SimpleNamespace(surface_flux_law='follow'))
     assert start_flux_law(solver, row, follow) is True
     solver.solve()
 
     out = solver.get_state()
-    area = 4.0 * np.pi * out.r_basic[-1] ** 2
-    F_int = -out.step_dE_F_int_J / (area * out.dt_actual * secs_per_year)
-    S_top = np.array([solver.solution.y[13, 0], solver.solution.y[13, -1]])
+    F_int = _surface_flux_of_step(out, {'Time': 0.0}, 'flux', out.dt_actual, follows=True)
+    S_top = solver.solution.y[solver._n_stag - 1, [0, -1]]
     first, last = 1.0e5 + 60.0 * (surface_node_temperature(solver, S_top) - 1850.0)
     assert last < F_int < first and first - last > 500.0
     assert check_step_heat(solver, F_int) is None

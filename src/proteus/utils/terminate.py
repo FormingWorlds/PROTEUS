@@ -75,15 +75,16 @@ def _check_radeqm(handler: Proteus) -> bool:
         log.debug('    skipped: the atmosphere solve of this row did not converge')
         return False
     # Without an interior step F_int is the loss of the row before.
-    if follows_surface(handler.hf_row) and handler.hf_row.get('interior_converged') == -1.0:
+    row = handler.hf_row
+    follows = follows_surface(row)
+    if follows and row['interior_converged'] == -1.0:
         log.debug('    skipped: the interior step of this row failed')
         return False
 
     # Balance: the heat loss equals the tidal and radiogenic heat. A loss that follows the surface
     # settles inside the step, so its step mean F_int is the loss. F_atm, of the mantle after the
     # step, can then differ from the sources by its change over SETTLED_DT_MAGMA.
-    row = handler.hf_row
-    F_loss = row['F_int'] if follows_surface(row) else row['F_atm']
+    F_loss = row['F_int'] if follows else row['F_atm']
     F_eps = F_loss - row['F_tidal'] - row['F_radio']
     F_ref = (
         abs(F_loss) * handler.config.params.stop.radeqm.rtol
@@ -92,7 +93,7 @@ def _check_radeqm(handler: Proteus) -> bool:
     log.debug('    val, req = %.3e, %.3e  W m-2' % (F_eps, F_ref))
 
     balanced = abs(F_eps) <= F_ref
-    if follows_surface(row):
+    if follows:
         F_eps_next = row['F_atm'] - row['F_tidal'] - row['F_radio']
         F_ref_next = max(F_ref, row['F_atm_slope'] * SETTLED_DT_MAGMA)
         log.debug('    next step: val, req = %.3e, %.3e  W m-2' % (F_eps_next, F_ref_next))

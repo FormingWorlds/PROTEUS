@@ -103,7 +103,7 @@ def _column_slope(atmos, config: Config, output: dict) -> float:
             cond=agni.conduction,
         )
     )
-    if not -0.01 <= share <= 1.01:
+    if share < -0.01 or share > 1.01:
         log.warning('The surface takes %.4g of a change of T_magma, outside 0 to 1', share)
     # above 1 a hotter planet radiates less; below 0 or without a number the matrix is wrong
     if not -0.01 <= share < math.inf:
