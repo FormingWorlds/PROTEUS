@@ -14,6 +14,8 @@ import logging
 import math
 from typing import TYPE_CHECKING, Callable
 
+import numpy as np
+
 from proteus.utils.constants import gas_list
 
 if TYPE_CHECKING:
@@ -71,6 +73,28 @@ def column_factor(config: Config, hf_row: dict) -> float:
     if flat_layer_reason(config) or hf_row.get('atm_extended', 0.0) != 0.0:
         return 1.0
     return _valid_factor(hf_row.get('atm_mass_factor', 0.0))
+
+
+def start_check_done(rows, tol: float) -> bool:
+    """Whether a row of ``rows`` shows that the start structure has the right gas mass, or not.
+
+    The start loop takes a flat layer. A row decides about it once a column gave a factor and
+    the row took it, or once the factor of the column is that of a flat layer. A row whose first
+    pass failed still holds the flat layer under a column that asks for another one.
+
+    Parameters
+    ----------
+    rows : dict or pandas.DataFrame
+        The present row, or the rows of a run before its resume.
+    tol : float
+        Tolerance [1] of the start loop, relative to its pressure.
+    """
+    asked = np.asarray(rows.get('atm_mass_factor', 0.0))
+    if not np.any(asked):  # no column gave a factor yet
+        return False
+    used, extended = (np.asarray(rows[k]) for k in ('atm_mass_factor_used', 'atm_extended'))
+    flat = (extended != 0.0) | (np.abs(asked - 1.0) <= tol)
+    return bool(np.any((asked != 0.0) & (flat | (np.abs(used - 1.0) > tol))))
 
 
 def update_mass_factor(

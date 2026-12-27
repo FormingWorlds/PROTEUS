@@ -551,15 +551,14 @@ class Proteus:
         before : dict
             Row 0 before its outgassing, with the XUV level that its columns are asked for.
         """
+        from proteus.outgas.mass_factor import start_check_done
+
         if self._shell_start_checked or not self._has_start_loop():
             return False
-        if self.hf_row['atm_mass_factor'] == 0.0:  # no column gave a factor yet
-            return False
+        tol = self.config.interior_struct.zalmoxis.equilibrate_tol
+        self._shell_start_checked = start_check_done(self.hf_row, tol)
         factor = self.hf_row['atm_mass_factor_used']
-        same = abs(factor - 1.0) <= self.config.interior_struct.zalmoxis.equilibrate_tol
-        # A row whose first pass failed still holds the flat layer: a later row decides
-        self._shell_start_checked = not (same and self.hf_row['atm_mass_unsettled'])
-        if same:
+        if not self._shell_start_checked or abs(factor - 1.0) <= tol:
             return False
         log = logging.getLogger('fwl.' + __name__)
         reason = ''
@@ -1227,6 +1226,7 @@ class Proteus:
         from proteus.outgas.mass_factor import (
             log_mass_rule,
             settle_mass_factor,
+            start_check_done,
         )
         from proteus.outgas.trapping import run_trapping
 
@@ -1701,7 +1701,9 @@ class Proteus:
             # launched on this code path the on-disk structure is already the
             # callable-representation baseline.
             self._baseline_structure_done = True
-            self._shell_start_checked = self.hf_row.get('atm_mass_factor', 0.0) != 0.0
+            self._shell_start_checked = not self._has_start_loop() or start_check_done(
+                self.hf_all, self.config.interior_struct.zalmoxis.equilibrate_tol
+            )
 
             # Restore the mesh path of SPIDER; only the Zalmoxis and dummy structures write the file
             if self.config.interior_energetics.module == 'spider':

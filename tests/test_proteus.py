@@ -5364,7 +5364,7 @@ def test_start_is_repeated_once_and_only_in_row_0_of_a_new_run(
         hf_row={
             'atm_mass_factor': factor,
             'atm_mass_factor_used': factor,
-            'atm_mass_unsettled': 0.0,
+            'atm_extended': 0.0,
             'T_magma': 3000.0,
             'Phi_global': 1.0,
             'Time': 1.0,
@@ -7180,6 +7180,7 @@ def test_resume_knows_from_its_rows_whether_the_start_saw_the_shell(
     failed much later. A run whose columns or passes failed in all rows still has to make it."""
     p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
     p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
+    p._has_start_loop = lambda: True
     frame = _make_resume_checkpoint_df().assign(
         atm_mass_factor=factors, atm_mass_factor_used=used, atm_extended=extended
     )

@@ -73,6 +73,10 @@ def _check_radeqm(handler: Proteus) -> bool:
     if handler.hf_row.get('atm_converged', 1.0) == -1.0:
         log.debug('    skipped: the atmosphere solve of this row did not converge')
         return False
+    # The next row puts the gas onto the shell of the column: other pressure, other heat loss
+    if handler.hf_row.get('atm_mass_unsettled', 0.0):
+        log.debug('    skipped: the gas mass of this row does not fit its column')
+        return False
 
     # Radiative equilibrium nominally occurs when F_atm is zero.
     # However, with tidal heating included, this is offset by the interior
