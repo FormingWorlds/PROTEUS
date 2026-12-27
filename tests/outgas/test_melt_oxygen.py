@@ -817,3 +817,40 @@ def test_first_loss_without_exchange_matches_a_frozen_atmosphere(tmp_path, reser
             assert [c.kwargs['atmosphere_only'] for c in escape.call_args_list] == (
                 [True] if marked else [False, True]
             )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('converged', [False, True])
+def test_a_late_end_of_exchange_uses_the_escape_profile_before_the_first_pass(
+    tmp_path, converged
+):
+    """A later mass pass can end exchange. Only an accepted pass changes the next step [yr]."""
+    from proteus.utils.constants import secs_per_year
+
+    p = _methane_step(tmp_path, 'pxuv', False)
+    p.atmos_o.escape_profile = {'T': [900.0]}
+    row = p.hf_row
+    row['esc_rate_total'] = row['esc_rate_H'] = 1.0e17 / (p.interior_o.dt * secs_per_year)
+    with (
+        patch('proteus.escape.wrapper.run_escape_module') as rates,
+        patch('proteus.atmos_clim.agni.keep_column'),
+        patch('proteus.atmos_clim.agni.restore_column'),
+        patch.object(p, '_solve_atmosphere'),
+    ):
+        assert p._run_escape_step()
+        row['escape_dt_limit'] = p.interior_o.escape_dt_limit
+        start = dict(row)
+        p.atmos_o.converged = converged
+        p.atmos_o.escape_profile = {'T': [1100.0]}
+        row['atm_mass_factor'] = 1.6
+        accepted = dict(row)
+        assert p._repeat_gas_and_column(start, False) is converged
+        assert rates.call_count == 2
+        assert rates.call_args.args[-1].escape_profile['T'] == pytest.approx([900.0])
+        assert row['escape_dt_limit'] == p.interior_o.escape_dt_limit
+        if converged:
+            assert row['gas_melt_exchange_ended'] == 1
+            assert row['escape_dt_limit'] != start['escape_dt_limit']
+            assert row['esc_graphite_kg'] > 0
+        else:
+            assert row == accepted
