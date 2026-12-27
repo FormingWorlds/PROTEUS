@@ -217,6 +217,19 @@ def test_the_cut_and_its_rest_cover_the_given_step(start, step, part):
     assert target * (1 - 1e-9) <= now + rest <= max(target, end + REST_MIN) * (1 + 1e-9)
 
 
+@pytest.mark.physics_invariant
+def test_fast_levels_move_the_end_of_a_step_by_at_most_1_yr_each():
+    """5 levels 0.8 yr apart, the first 0.5 yr before the planned end of 100 yr: every level lies
+    inside its call, and the step ends 1 yr after the last level."""
+    start, end = 0.0, 100.0
+    for level in 99.5 + 0.8 * np.arange(5):
+        flag = step_end_of_level(0.5, start, end, level)
+        _, rest = split_level_rows(_history([flag], times=[level]), level)
+        start, end = level, level + rest
+    assert end == pytest.approx(99.5 + 4 * 0.8 + REST_MIN, rel=1e-12)
+    assert 100.0 < end <= 100.0 + 5 * REST_MIN
+
+
 def test_a_call_that_ended_elsewhere_has_no_rest():
     """A call without a level gives 0 also when it ended early, for example at the solidus."""
     assert step_end_of_level(math.nan, 100.0, 200.0, 150.0) == 0.0
