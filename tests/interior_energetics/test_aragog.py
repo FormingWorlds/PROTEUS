@@ -2977,6 +2977,7 @@ def _retry_out(
     out.T_core = T_core
     out.cvode_flag = cvode_flag
     out.cvode_flag_name = cvode_flag_name
+    out.cmb_melt_level = np.nan  # no melt level ended the call
     if has_tcore_change:
         out.tcore_change_max = tcore_change_max
     else:
