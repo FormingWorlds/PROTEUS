@@ -62,6 +62,7 @@ def _handler(cfg: Any, *, phi_global: float = 0.4) -> Any:
         'F_atm': 1000.0,
         'F_tidal': 0.0,
         'F_radio': 0.0,
+        'interior_converged': 1.0,
         'P_surf': 10.0,
         'separation': 2.0,
         'roche_limit': 1.0,
@@ -220,12 +221,12 @@ def test_the_relative_tolerance_belongs_to_the_step_mean(patch_statusfile, F_int
 def test_a_step_mean_of_an_older_mantle_shows_no_balance(patch_statusfile, F_atm, slope):
     """F_int balances the sources, but the mantle after the step is more than 1 K away from its
     balance: a giant impact melted it, or the slope of the step was wrong. A flux that does not
-    change with the surface has to balance the sources itself."""
+    change with the surface has to balance the sources itself, within the tolerance of 1 W/m2."""
     h = _handler(_cfg())
     h.hf_row.update(F_int=20.0, F_tidal=15.0, F_radio=5.0, F_atm_T_magma=2000.0)
     h.hf_row.update(F_atm=F_atm, F_atm_slope=slope)
     assert terminate._check_radeqm(h) is False
-    h.hf_row['F_atm'] = 20.0
+    h.hf_row['F_atm'] = 20.5
     assert terminate._check_radeqm(h) is True
     assert [code for _, code in patch_statusfile] == [14]
 

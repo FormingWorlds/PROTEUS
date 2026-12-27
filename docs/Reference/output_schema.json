@@ -1761,7 +1761,7 @@
     {
       "name": "F_net",
       "unit": "W m-2",
-      "description": "flux difference F_int-F_atm; with surface_flux_law = 'follow' also the change of the flux inside the step",
+      "description": "flux difference F_int-F_atm; with surface_flux_law = 'follow' F_int is a step mean, so this also holds the change of the flux inside the step",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [

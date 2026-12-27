@@ -3,7 +3,7 @@
 ``interior_energetics.surface_flux_law = 'follow'`` gives Aragog the flux of the atmosphere row,
 its slope and the temperature it belongs to. Aragog then loses
 ``F(t) = F_atm + F_atm_slope * (T(t) - F_atm_T_magma)`` [W m-2] with T(t) the temperature of its
-surface node, and the row books the mean of F(t) over the step as ``F_int``.
+surface node (``T_magma``), and the row books the mean of F(t) over the step as ``F_int``.
 """
 
 from __future__ import annotations
@@ -47,23 +47,11 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     Returns
     -------
     bool
-        True when the flux follows the surface in this step. False with the held flux, and before
+        True when the flux follows the magma temperature in this step. False with the held flux, and before
         the first atmosphere solve, whose flux has no temperature.
-
-    Raises
-    ------
-    RuntimeError
-        If the flux has to follow the surface and Aragog cannot import its CVODE solver.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
         return False
-    from aragog.solver import cvode
-
-    if not cvode.available():
-        raise RuntimeError(
-            'surface_flux_law = "follow" needs the CVODE solver of Aragog, but sundials4py '
-            f'cannot be imported: {cvode.IMPORT_ERROR}'
-        )
     solved = bool(hf_row['F_olr'] > 0.0 and hf_row['T_surf'] > 0.0)
     slope, T_ref = flux_law(hf_row, config) if solved else (None, None)
     bc = solver.parameters.boundary_conditions

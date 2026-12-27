@@ -34,7 +34,7 @@ In a run, `F_atm` and `T_surf` jump up and down from row to row. In some rows th
 
 A held loss has a second error, also without a swing. A mantle that cools far from its balance loses less and less heat. The held loss keeps its first value, so the mantle cools too fast.
 
-## The heat loss that follows the surface
+## The heat loss that follows the magma temperature
 
 With `"follow"`, Aragog uses at each time $t$ inside the step
 
@@ -83,11 +83,11 @@ The first step after a row with the held loss also takes the black body. A slope
 ## What changes in the rows of a run?
 
 - **`F_atm`** is still the flux of an atmosphere solve, at the magma temperature `F_atm_T_magma`. That is the `T_magma` of the row, unless the row carries an earlier solve.
-- **`F_int`** is the mean heat loss over the step. The heat that left the mantle is `F_int` times the area and the length of the step. The exception is a row with `interior_converged` = -1: it keeps the `F_int` of the row before, and no heat left the mantle. Near the balance `F_atm` and `F_int` differ, because the loss changes during the step.
+- **`F_int`** is the mean heat loss over the step. The heat that left the mantle is `F_int` times the area and the length of the step. A row with `interior_converged` = -1 is the exception: it keeps the `F_int` of the row before, and no heat left the mantle. Near the balance `F_atm` and `F_int` differ, because the loss changes during the step.
 - **`F_atm_slope` and `F_atm_T_magma`** define $F(t)$ for the next step. Both are 0 with the held loss. A resumed run reads them from the helpfile.
 - **A row that [takes the fluxes of the last converged solve](coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance)** also takes its slope and reference temperature. The 3 numbers always belong together.
 
-PROTEUS checks the heat of each step that follows the surface. It sums $F(t)$ over the internal steps of the solver, with the temperatures that the solver reports. It compares this mean with `F_int`. The run stops with status 21 if they differ by more than 10$^{-6}$ of the largest flux in the step.
+PROTEUS checks the heat of each step that follows the magma temperature. It sums $F(t)$ over the internal steps of the solver, with the temperatures that the solver reports. It compares this mean with `F_int`. The run stops with status 21 if they differ by more than 10$^{-6}$ of the largest flux in the step.
 
 ## Why can the heat loss stay near zero for a long time?
 
@@ -99,9 +99,10 @@ In a coupled run, 200 W m$^{-2}$ of extra light stopped the mixing in a molten l
 
 ## Which parts of the time step change?
 
-- **The end of a step.** The flux of a real atmosphere is a curve in temperature, so the straight line $F(t)$ holds only for a limited change. Aragog ends the step when the magma temperature has changed by 100 K. For a black body at 2000 K the line then misses 0.5 % of the heat. If the solver passes this limit without a stop, PROTEUS solves the step again with half its length, up to 6 times in all. After that the row keeps the mantle of the row before, `interior_converged` is -1, and the time goes on. When 3 such rows follow each other, the run ends.
+- **The end of a step.** The flux of a real atmosphere is a curve in temperature, so the straight line $F(t)$ holds only for a limited change. Aragog ends the step when the magma temperature has changed by 100 K. For a black body at 2000 K the line then misses 0.5 % of the heat.
+- **A step that passes this limit.** If the solver passes the limit without a stop, PROTEUS solves the step again with half its length. It makes up to 6 attempts in all, or up to 8 after a stiff failure, in which the solver used up its internal steps. If all attempts fail, this is a [skipped step](coupling_loop.md#steps-with-a-failed-solve): the row keeps the mantle of the row before, `interior_converged` is -1, and the time goes on. The third failed step in a row ends the run.
 - **The next step.** The [adaptive method](coupling_loop.md#time-stepping) lengthens the step only when `F_atm` and the melt fraction change little. Near the balance `F_atm` is close to 0, and a harmless change of 0.1 K then looks large. With `"follow"`, a change of `F_atm` below $s$ times 1 K also counts as small.
-- **The stop at energy balance** compares `F_int`, and not `F_atm`, with the heat sources. It also asks for an `F_atm` within $s$ times 1 K of the sources: `F_int` belongs to the step before the row, and after a giant impact the mantle is a different one. This limit is a temperature: the magma is then within 1 K of its balance. Where $s$ is large it allows a larger flux than `params.stop.radeqm.atol`.
+- **The stop at energy balance** has 2 conditions, both built on the tolerance `atol + rtol * abs(F_int)` from `params.stop.radeqm`. First, `F_int`, and not `F_atm`, must match the heat sources within this tolerance. Second, `F_atm` must match them too. `F_int` belongs to the step that ends at the row, and after a giant impact the mantle is a different one. For `F_atm` the limit is the larger of the tolerance and $s$ times 1 K. A run can therefore stop with `F_atm` further from the sources than the tolerance. The magma is then still within 1 K of its balance.
 - **The estimate of the time to the balance** reads `F_int` too.
 
 ## Limits

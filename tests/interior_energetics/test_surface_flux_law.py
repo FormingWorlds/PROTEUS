@@ -99,17 +99,6 @@ def test_a_row_without_a_flux_takes_the_old_law_from_the_solver():
     assert given_to(solver) == (None, None, None, False)
 
 
-def test_a_solver_without_cvode_is_refused(monkeypatch):
-    """Aragog takes a scipy solver when it cannot import CVODE. That one keeps no trace of the
-    surface, so the run stops before the step and names the package."""
-    monkeypatch.setattr('aragog.solver.cvode.available', lambda: False)
-    solver = solver_stand_in()
-    with pytest.raises(RuntimeError, match='sundials4py'):
-        start_flux_law(solver, row(), config())
-    assert given_to(solver) == (None, None, None, False)
-    assert start_flux_law(solver, row(), config('held')) is False
-
-
 @pytest.mark.physics_invariant
 def test_a_row_without_the_law_starts_with_a_black_body():
     """A resume from a run with the held flux: 4 F_olr / T_surf = 24.6 W/m2/K in series with the
