@@ -3020,10 +3020,11 @@ class AragogRunner:
                                 attempted_dt,
                             )
                         # Score progress against dt_requested, not the halved retry interval,
-                        # to see a stall. A call that ended at a melt level is complete.
-                        dt_actual = float(out.dt_actual)
-                        asked = dt_actual if np.isfinite(_melt_level(out)) else dt_requested
-                        self._track_step_progress(interior_o, dt_actual, asked, hf_row)
+                        # to see a stall. The end of a call at a melt level is no stall.
+                        if np.isnan(_melt_level(out)):
+                            self._track_step_progress(
+                                interior_o, float(out.dt_actual), dt_requested, hf_row
+                            )
                         if attempt > 1:
                             log.info(
                                 'Aragog retry succeeded on attempt %d '

@@ -26,7 +26,11 @@ from proteus.interior_energetics.common import (
     finish_snapshot,
     solve_superliquidus_entropy_from_tables,
 )
-from proteus.interior_energetics.core_transition import is_level_row, write_transition_columns
+from proteus.interior_energetics.core_transition import (
+    MantleBaseError,
+    is_level_row,
+    write_transition_columns,
+)
 from proteus.interior_energetics.melting_guard import (
     LIMITS_FILE,
     MARGIN,
@@ -3105,9 +3109,15 @@ def run_interior(
             if save_history_on_error and hf_all is not None and not hf_all.empty:
                 WriteHelpfileToCSV(dirs['output'], hf_all)
             raise
-        except (InteriorStalledError, StepHeatError, entropy_solver.AcceptedStateRangeError):
-            # Zero progress across successful steps, an accepted state outside the EOS tables on
-            # the last attempt, or a wrong heat of the step: stop, not under the retry counter.
+        except (
+            InteriorStalledError,
+            MantleBaseError,
+            StepHeatError,
+            entropy_solver.AcceptedStateRangeError,
+        ):
+            # Zero progress across successful steps, an impossible mantle base, an accepted state
+            # outside the EOS tables on the last attempt, or a wrong heat of the step: stop, not
+            # under the retry counter.
             UpdateStatusfile(dirs, 21)
             raise
         except RuntimeError as e:
