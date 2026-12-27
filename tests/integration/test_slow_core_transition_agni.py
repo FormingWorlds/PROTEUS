@@ -41,7 +41,7 @@ pytestmark = [
     ),
 ]
 
-ROWS = 24  # iterations of the uninterrupted run
+ROWS = 27  # iterations of the uninterrupted run; 1 cut step ends at its stored end after row 23
 COLUMNS = ('Time', 'phi_cmb', 'T_cmb', 'T_magma', 'F_atm', 'F_atm_slope', 'cmb_cut_step_end')
 
 
@@ -78,9 +78,6 @@ def test_a_restart_from_a_level_row_repeats_the_run():
         run_dir, copy = Path(folder) / 'one', Path(folder) / 'two'
         full = _run(run_dir, ROWS)
         time, end = full['Time'].to_numpy(), full['cmb_cut_step_end'].to_numpy()
-        print(
-            full[[*COLUMNS, 'F_atm_T_magma', 'F_int', 'atm_converged', 'runtime']].to_string()
-        )
         # the last row at a level after which the run goes on for 2 rows, 1 of them the rest
         whole_rest = np.isclose(time[1:-1], end[:-2], rtol=1e-9, atol=0.0)
         seam = int(np.flatnonzero((end[:-2] > 0.0) & whole_rest)[-1])
@@ -90,11 +87,6 @@ def test_a_restart_from_a_level_row_repeats_the_run():
             if path.name.split('_atm')[0] not in kept:
                 path.unlink()
         resumed = _run(copy, ROWS, resume=True)
-        print(
-            resumed[
-                [*COLUMNS, 'F_atm_T_magma', 'F_int', 'atm_converged', 'runtime']
-            ].to_string()
-        )
 
     assert len(resumed) == len(full) > seam + 2
     assert (full['atm_converged'].iloc[seam:] == 1.0).all()
