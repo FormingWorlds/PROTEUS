@@ -15,6 +15,7 @@ from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.interior_struct.held_volatiles import (  # noqa: E402
+    FIRST_STEPS,
     HELD_RTOL,
     MAX_GRIDS,
     MAX_VOLATILE_FRACTION,
@@ -192,17 +193,14 @@ def test_melt_share_weights_the_melt_by_mass():
     curves = (lambda P: 1.0e-7 * P, lambda P: 1.0e-7 * P + 1000.0)
     share = melt_share(levels, curves, lambda r, P: np.full_like(r, 2500.0))
     a, b, c = np.array([1.0, 2.0, 5.0]) ** (2.0 / 3.0)
-    half = [
-        (0.5 * (a + b)) ** 1.5,
-        (0.5 * (b + c)) ** 1.5,
-    ]  # mass at a melt fraction of 0 and 1
+    m_0, m_1 = (0.5 * (a + b)) ** 1.5, (0.5 * (b + c)) ** 1.5  # mass at phi = 0 and 1
 
     def melt(m, low, high, phi_low):
         """Integral of phi = phi_low + (m^(2/3) - low) / (high - low) over the mass."""
         return (0.6 * m ** (5.0 / 3.0) - low * m) / (high - low) + phi_low * m
 
-    inner = melt(2.0, a, b, -0.5) - melt(half[0], a, b, -0.5)
-    outer = melt(half[1], b, c, 0.5) - melt(2.0, b, c, 0.5) + 5.0 - half[1]
+    inner = melt(2.0, a, b, -0.5) - melt(m_0, a, b, -0.5)
+    outer = melt(m_1, b, c, 0.5) - melt(2.0, b, c, 0.5) + 5.0 - m_1
     assert abs((inner + outer) / 4.0 / 0.6875 - 1.0) > 5e-3
     assert share == pytest.approx((inner + outer) / 4.0, rel=2e-3)
 
@@ -275,7 +273,7 @@ def test_the_melt_share_of_a_cell_is_that_of_a_50_m_integration(P_surf, front, d
         T = np.add(T, 1410.0 + 1.3e-7 * P_surf)
     levels, temperature, knots, curves, expected = _cell(P_surf, depths, T, density)
     assert 1.0e-4 < expected < 0.5
-    first = np.linspace(levels[0][0], levels[0][-1], 33)
+    first = np.linspace(levels[0][0], levels[0][-1], 2 * FIRST_STEPS + 1)
     for radii in (knots, (), np.concatenate([first[1:] - 1.0, first[:-1] + 1.0])):
         share = melt_share(levels, curves, temperature, radii, density)
         assert share == pytest.approx(expected, rel=2e-3)
@@ -549,7 +547,7 @@ def test_a_water_mass_that_is_not_a_number_is_refused(field):
 
 def _write_structure(outdir):
     """Structure file with 3 mantle levels; the outer shell has 1.5 times the mass of the inner.
-    Returns a fine grid of radii [m] and the mass [kg] of its shells."""
+    Returns the radii [m] of the levels, a fine grid of radii and the mass [kg] of its shells."""
     r, rho = np.cbrt([1.0, 2.0, 3.0]) * 3.0e6, [2e3, 4e3, 5e3]
     x = np.linspace(r[0], r[2], 200001)
     shells = 4.0 / 3.0 * np.pi * np.diff(x**3) * np.interp(0.5 * (x[1:] + x[:-1]), r, rho)
@@ -557,15 +555,14 @@ def _write_structure(outdir):
     (outdir / 'data').mkdir()
     table = np.column_stack([r, [3e10, 2e10, 1e10], rho, const_G * mass / r**2, [2e3] * 3])
     np.savetxt(outdir / 'data' / 'zalmoxis_output.dat', table)
-    return x, shells
+    return r, x, shells
 
 
 def test_expected_share_takes_the_temperature_that_is_handed_over(tmp_path):
     """The melt share is the mass integral of the melt fraction over the last structure, with the
     hydrostatic pressure in a cell and the temperature of the arrays; a function of the pressure
     gives 0.5 everywhere. The levels alone give 0.40. The row, 0.9, serves without a source."""
-    x, shells = _write_structure(tmp_path)
-    r = np.cbrt([1.0, 2.0, 3.0]) * 3.0e6
+    r, x, shells = _write_structure(tmp_path)
     curves = (lambda P: 1.0e-7 * P, lambda P: 2.0e-7 * P)
     grid = np.array([r[0], r[2]])  # the temperature between its 2 points is interpolated
     arrays = (grid, np.array([3000.0, 2000.0]))
@@ -601,8 +598,8 @@ def _thin_layer_share(outdir, shift=0.0):
     curves = (derive_solidus_from_liquidus(liquidus, 0.8), liquidus)
     (outdir / 'data').mkdir(exist_ok=True)
     P, rho = np.array(state['P']), np.array(state['rho'])
-    columns = 0.5 * (rho[1:] + rho[:-1]) * np.diff(r)
-    base = (P[0] - P[1]) / columns[0] * r[0] ** 2 / const_G  # mass below the mantle [kg]
+    column = 0.5 * (rho[0] + rho[1]) * (r[1] - r[0])  # mass per area, first cell [kg/m^2]
+    base = (P[0] - P[1]) / column * r[0] ** 2 / const_G  # mass below the mantle [kg]
     shells = 2.0 / 3.0 * np.pi * np.diff(r**3) * (rho[1:] + rho[:-1])
     mass = base + np.concatenate(([0.0], np.cumsum(shells)))
     table = np.column_stack([r, P, rho, const_G * mass / r**2])
@@ -682,7 +679,7 @@ def test_a_structure_without_a_mantle_has_no_melt_share():
 def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(tmp_path):
     """Melting curves of 0 K at zero pressure would melt the cold outer level: from 7.5e9 Pa, with
     a mean melt fraction of 1 below 5e9 Pa, a part of the outer shell."""
-    x, shells = _write_structure(tmp_path)
+    r, x, shells = _write_structure(tmp_path)
     path = tmp_path / 'data' / 'zalmoxis_output.dat'
     table = np.loadtxt(path)
     table[-1, 1] = 0.0
@@ -693,7 +690,7 @@ def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(t
         0.0, abs=1e-15
     )
     middle = 0.5 * (x[1:] + x[:-1])
-    outer, mass = middle > np.cbrt(2.0) * 3.0e6, 2.0e24 + np.cumsum(shells) - 0.5 * shells
+    outer, mass = middle > r[1], 2.0e24 + np.cumsum(shells) - 0.5 * shells
     P = np.cumsum((mass / middle**4 * shells * outer)[::-1])[::-1]
     phi = np.clip(1500.0 / (1.0e-7 * 2.0e10 * P / P[0]) - 2.0, 0.0, 1.0) * outer
     melt = np.average(phi, weights=shells)

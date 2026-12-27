@@ -141,7 +141,7 @@ def _solve(folder, monkeypatch, config, booked, phi, arrays, function):
             str(folder),
             row,
             num_spider_nodes=0,
-            temperature_function=lambda r, P: function(r, P),
+            temperature_function=function,
             temperature_arrays=arrays,
         )
     mesh = np.loadtxt(folder / 'data' / 'zalmoxis_output.dat', unpack=True)

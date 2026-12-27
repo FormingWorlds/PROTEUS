@@ -54,9 +54,9 @@ def melt_cells(P_surf, depths, T, density, curves):
         dm = 4.0 * np.pi * r**2 * float(density(np.array([y[1]]), np.array([T_r]))[0])
         return [dm, -const_G * y[0] * dm / (4.0 * np.pi * r**4), phi * dm]
 
-    r = R_SURF - CELL * np.arange(3)
+    r = R_SURF - CELL * np.arange(2, -1, -1)
     # Steps of at most 50 m that stop at each kink of the temperature
-    stops = np.unique(np.clip([*r, *knots], r[-1], R_SURF))[::-1]
+    stops = np.unique(np.clip([*r, *knots], r[0], R_SURF))[::-1]
     at = {R_SURF: np.array([M_SURF, P_surf, 0.0])}
     for a, b in zip(stops, stops[1:]):
         path = solve_ivp(
@@ -64,7 +64,6 @@ def melt_cells(P_surf, depths, T, density, curves):
         )
         assert path.success, path.message
         at[b] = path.y[:, -1]
-    mass, P, melt = np.array([at[x] for x in r[::-1]]).T
-    r = r[::-1]
+    mass, P, melt = np.array([at[x] for x in r]).T
     share = (melt[-1] - melt[0]) / (mass[-1] - mass[0])
     return (r, mass, P, density(P, temperature(r, P))), temperature, knots, share
