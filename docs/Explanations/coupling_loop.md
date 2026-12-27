@@ -604,7 +604,7 @@ keeps its own fluxes and surface after this limit, and in 6 more cases:
 - **when the scaling of the star has changed** (`star.bol_scale`), because the stored fluxes
   belong to another starlight;
 - **when the heat loss follows the surface and the magma is far from the stored solve**, 10 % of
-  its temperature or more. The interior would refuse the stored heat loss there (see
+  its temperature or less where the loss is steep. The interior would refuse the stored heat loss there (see
   [When is the line too far from its temperature?](surface_heat_loss.md#when-is-the-line-too-far-from-its-temperature)).
 
 A rejected row does not count towards the stop with status 22 at the third unusable column.
