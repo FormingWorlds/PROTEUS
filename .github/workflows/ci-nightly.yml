@@ -367,6 +367,7 @@ jobs:
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
               tests/integration/test_slow_agni_band_count.py
+              tests/integration/test_slow_agni_rayleigh.py
               tests/integration/test_slow_agni_resume.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
