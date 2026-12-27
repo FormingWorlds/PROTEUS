@@ -30,6 +30,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
+from proteus.grid.summarise import status_category
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
@@ -266,9 +267,11 @@ class Proteus:
                 ) from None
             raise
 
-        # Reject unrecognised keys now that the failure can be recorded.
+        # Reject unrecognised keys now that the failure can be recorded. A completed run
+        # keeps its status: the plot and archive commands read its stored config again.
         if orphan_error:
-            UpdateStatusfile(self.directories, 20)
+            if status_category(ReadStatus(self.directories['output'])) != 'Completed':
+                UpdateStatusfile(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
         if raw is not None:
             self.none_warning = none_warning(raw, self.config, config_path)

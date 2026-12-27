@@ -2753,8 +2753,9 @@ def _ps_generator_identity() -> str:
     """Identity of the Zalmoxis code that generates the P-S tables.
 
     The installed Zalmoxis version plus a digest of the table generator
-    (``zalmoxis.eos_export``) and the melting curves it reads
-    (``zalmoxis.melting_curves``). The digest covers editable installs, whose
+    (``zalmoxis.eos_export``), the melting curves it reads (``zalmoxis.melting_curves``) and
+    the corrections of the PALEOS tables (``zalmoxis.eos.paleos_overlay`` and
+    ``zalmoxis.eos.melt_overlay``). The digest covers editable installs, whose
     version metadata is fixed at install time while the source moves on.
 
     Returns
@@ -2766,11 +2767,17 @@ def _ps_generator_identity() -> str:
     import zalmoxis
     import zalmoxis.eos_export
     import zalmoxis.melting_curves
+    from zalmoxis.eos import melt_overlay, paleos_overlay
 
     version = str(getattr(zalmoxis, '__version__', 'unknown'))
     h = hashlib.sha1()
     try:
-        for mod in (zalmoxis.eos_export, zalmoxis.melting_curves):
+        for mod in (
+            zalmoxis.eos_export,
+            zalmoxis.melting_curves,
+            paleos_overlay,
+            melt_overlay,
+        ):
             h.update(Path(mod.__file__).read_bytes())
     except (OSError, TypeError):
         return version
