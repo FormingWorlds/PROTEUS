@@ -443,6 +443,7 @@ def test_only_a_rejected_solve_that_heats_to_the_limit_is_marked(before, F_int, 
     start = row(atm_converged=-1.0) | before
     output = {'F_int': F_int, 'T_magma': 2000.0 + rise}
     assert rejected_solve_heats_to_limit(start, output, config()) is marked
+    assert rise < allowed_rise(config(), start['T_magma'])  # the row cuts nothing
 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
