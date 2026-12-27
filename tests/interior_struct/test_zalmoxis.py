@@ -4221,7 +4221,9 @@ def test_ps_cache_key_separates_table_generators():
     assert '/' not in key_default and ':' not in key_default
 
 
-@pytest.mark.parametrize('module', ['eos_export', 'eos.paleos_overlay', 'eos.melt_overlay'])
+@pytest.mark.parametrize(
+    'module', ['eos_export', 'melting_curves', 'eos.paleos_overlay', 'eos.melt_overlay']
+)
 def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch, module):
     """The generator identity changes when the source of the table generator or of a correction
     of its tables changes, even at a fixed version string (an editable install keeps the version
@@ -4841,6 +4843,7 @@ def _generate_tables_stubbed(
     on_build=None,
     mass_tot=1.0,
     pair=(None, None),
+    eos_name='eos.dat',
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
@@ -4848,8 +4851,9 @@ def _generate_tables_stubbed(
 
     ``entry`` replaces the registry entry at run time (None removes it),
     ``melt_calls`` records melting-curve setup calls, ``on_build`` is
-    called when the phase-boundary build starts, and ``pair`` holds the solid
-    and the liquid table that stand beside the unified one."""
+    called when the phase-boundary build starts, ``pair`` holds the solid
+    and the liquid table that stand beside the unified one, and ``eos_name``
+    names the unified one."""
     from pathlib import Path
 
     import zalmoxis.eos_export
@@ -4857,7 +4861,7 @@ def _generate_tables_stubbed(
 
     from proteus.interior_struct import zalmoxis as zmod
 
-    eos = tmp_path / 'eos.dat'
+    eos = tmp_path / eos_name
     eos.write_text('table')
     unified = {'format': 'paleos_unified', 'eos_file': str(eos)}
     current = unified if entry is _UNIFIED else entry
@@ -4922,30 +4926,38 @@ def _seed_tables(eos_dir, marker):
 
 def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplog):
     """With a unified mantle, both writers take the unified table as ``eos_file`` and its solid
-    and liquid companions in their own arguments. The marker of the tables names all 3 files, so
-    another liquid table builds them again, and the log names the unified layout."""
+    and liquid companions in their own arguments. Another file for any of the 3 builds the tables
+    again, the same 3 files do not, and the log names the unified layout."""
     from pathlib import Path
 
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    solid, *liquids = (str(tmp_path / f'{name}.dat') for name in ('solid', 'liquid', 'other'))
-    for name in (solid, *liquids):
-        Path(name).write_text(name)
+    for name in ('solid', 'solid2', 'liquid', 'liquid2'):
+        (tmp_path / name).write_text(name)
     (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
-    markers = set()
-    for liquid in liquids:
+    markers = []
+    for names in (
+        ('eos.dat', 'solid', 'liquid'),
+        ('eos.dat', 'solid', 'liquid2'),
+        ('eos.dat', 'solid2', 'liquid2'),
+        ('eos2.dat', 'solid2', 'liquid2'),
+        ('eos2.dat', 'solid2', 'liquid2'),
+    ):
+        eos, solid, liquid = (str(tmp_path / name) for name in names)
         with caplog.at_level('INFO', logger='fwl.proteus.interior_struct.zalmoxis'):
-            out, *writers, key = _generate_tables_stubbed(
-                tmp_path, monkeypatch, resume=False, pair=(solid, liquid)
+            out, *writers, _ = _generate_tables_stubbed(
+                tmp_path, monkeypatch, resume=False, pair=(solid, liquid), eos_name=names[0]
             )
+        marker = (Path(out['eos_dir']) / '.cache_info.txt').read_text()
         for writer in writers:
-            writer.assert_called_once()
-            given = writer.call_args.kwargs
-            assert given['eos_file'] == str(tmp_path / 'eos.dat')
-            assert given['solid_eos_file'] == solid
-            assert given['liquid_eos_file'] == liquid
-        markers.add((Path(out['eos_dir']) / '.cache_info.txt').read_text())
-        assert key in markers
-    assert len(markers) == 2
+            assert writer.call_count == (marker not in markers)
+            if writer.call_count:
+                given = writer.call_args.kwargs
+                assert given['eos_file'] == eos
+                assert given['solid_eos_file'] == solid
+                assert given['liquid_eos_file'] == liquid
+        markers.append(marker)
+    assert len(set(markers)) == 4
+    assert markers[-1] == markers[-2]
     assert 'PALEOS unified phase boundaries' in caplog.text
     assert 'PALEOS-2phase phase boundaries' not in caplog.text
 
