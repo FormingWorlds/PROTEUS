@@ -4177,6 +4177,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/accretion/wrapper.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/calliope.py",
           "condition": "outgas.module = \"calliope\""
         },
@@ -4194,6 +4198,7 @@
         }
       ],
       "consumers": [
+        "accretion",
         "escape",
         "interior_energetics",
         "interior_struct",
@@ -32259,6 +32264,18 @@
     }
   ],
   "unresolved_events": [
+    {
+      "file": "src/proteus/accretion/wrapper.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "_snapshot_volatile_budgets"
+    },
+    {
+      "file": "src/proteus/accretion/wrapper.py",
+      "kind": "write",
+      "reason": "hf_row.update(...) bulk write",
+      "function": "_restore_volatile_budgets"
+    },
     {
       "file": "src/proteus/atmos_chem/common.py",
       "kind": "read",
