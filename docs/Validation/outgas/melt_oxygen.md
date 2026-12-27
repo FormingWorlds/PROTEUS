@@ -145,7 +145,7 @@ A second test leaves out the escape and melts the planets fully at the temperatu
 ![Oxygen of a planet that freezes with trapped melt, loses gas and melts again](../../assets/validation/outgas_melt_oxygen_path.svg#only-light){ width="100%" }
 ![Oxygen of a planet that freezes with trapped melt, loses gas and melts again](../../assets/validation/outgas_melt_oxygen_path_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Each step on the horizontal axis is 1 melt fraction. Above 0 are the oxygen of the gas, the melt and the trapped melt, and the oxygen lost to space. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts, and it must be flat. The lower panel is the error of the sum, with the limit of the test as the dashed line.
+**How to read the plot.** Each step on the horizontal axis is 1 melt fraction. Above 0 are the oxygen of the gas, the melt and the trapped melt, and the oxygen lost to space. The part lost to space is too thin to see: it reaches 0.2 % of the oxygen from the silicate. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts, and it must be flat. The lower panel is the error of the sum, with the limit of the test as the dashed line. An error below $10^{-14}$ is drawn at $10^{-14}$.
 
 ??? info "Test details"
     - Reference: the atom count and the ledger of `tests/outgas/_silicate_atoms.py`; the start state.
