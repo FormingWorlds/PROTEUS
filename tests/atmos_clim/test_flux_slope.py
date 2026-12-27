@@ -205,6 +205,16 @@ def test_the_layer_of_a_small_flux_keeps_its_thickness(monkeypatch, F_ins, trans
 
 
 @pytest.mark.physics_invariant
+def test_the_layer_gets_thinner_only_above_the_flux_that_holds_its_thickness():
+    """With G = k/d = 1 W/m2/K and 4 W/m2/K from the surface to space the slope is 0.8 W/m2/K for a
+    held thickness, still at 100 W/m2, and 1.0 W/m2/K just above, where the layer has 4/3 G."""
+    for flux, slope in ((100.0, 0.8), (np.nextafter(100.0, 101.0), 1.0)):
+        state = {**row(d=K_LAYER), **solved(1000.0, 1000.0, F_atm=flux)}
+        assert black_body_slope(state, config('convection')) == pytest.approx(slope, rel=1e-12)
+        assert black_body_slope(state, config(0.01)) == pytest.approx(0.8, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
 @settings(max_examples=300, deadline=None)
 @given(
     share=st.floats(-0.01, 1.5),
