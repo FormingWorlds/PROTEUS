@@ -36,6 +36,7 @@ See also:
 
 from __future__ import annotations
 
+import functools
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -637,21 +638,6 @@ def _hansen_integral(e, m, modes, samples):
     return np.mean(np.cos(phase) / ((1 - e) + 2 * e * np.sin(E / 2) ** 2) ** 2, axis=1)
 
 
-def _solve_kepler_once():
-    """Give ``kepler_newton`` a memory of its solutions, keyed by the exact input."""
-    solved = {}
-
-    def solve(M, e):
-        """Return the stored, read-only eccentric anomaly in radians for (M, e)."""
-        key = (M.tobytes(), e)
-        if key not in solved:
-            solved[key] = kepler_newton(M, e)
-            solved[key].flags.writeable = False
-        return solved[key]
-
-    return solve
-
-
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_hansen_table_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
@@ -713,9 +699,14 @@ def test_evection_forecast_spans_the_high_eccentricity_spectrum(monkeypatch):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
-    """Use Eq. 49 at the outer nodes and test interpolation against a direct FFT."""
+    """Compare the outer nodes with Correia & Valente (2022), Eq. 49, and midpoints with an FFT."""
     # The 5 tidal orders share the eccentric anomaly of a node, so solve it once.
-    monkeypatch.setattr(hansen_mod, 'kepler_newton', _solve_kepler_once())
+    solve = functools.cache(
+        lambda shape, M, e: kepler_newton(np.frombuffer(M).reshape(shape), e)
+    )
+    monkeypatch.setattr(
+        hansen_mod, 'kepler_newton', lambda M, e: solve(M.shape, M.tobytes(), e)
+    )
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(hansen_mod, '_FULL_GRID', np.array([0.0, 0.9, 0.92, 0.95]))
@@ -724,10 +715,10 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
     # Keep one full low node to compare its coefficients before and after extension.
     monkeypatch.setattr(hansen_mod, '_DEFAULT_E_GRID', np.array([0.0, 0.9]))
     init_hansen_table()
-    prior = get_all_m_hansen(0.9, 2, -460, 460)[1]
+    prior = {e: get_all_m_hansen(e, 2, -460, 460)[1] for e in (0.0, 0.9)}
     k, wide = get_all_m_hansen(0.9, 2, -461, 461)
     np.testing.assert_array_equal(k[[0, -1]], [-461, 461])
-    np.testing.assert_array_equal(wide[2][1:-1], prior[2])
+    np.testing.assert_array_equal(wide[2][1:-1], prior[0.9][2])
     modes = np.array(
         [-1432, -1062, -592, -485, -258, -40, -2, 0, 2, 40, 258, 485, 592, 664, 1062, 1432]
     )
@@ -752,8 +743,14 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
         midpoints.append(mid)
         fractions.append(np.max(abs(difference)) / np.max(abs(reference)))
     assert len(midpoints) == len(hansen_mod._EXTENSION) and max(fractions) < 4e-5
-    for m, old in prior.items():
-        np.testing.assert_array_equal(get_all_m_hansen(0.9, 2, -460, 460)[1][m], old)
+    # Equal weights of the 2 nodes pass at a midpoint and fail here.
+    e = 0.25 * grid[-2] + 0.75 * grid[-1]
+    for m, values in get_all_m_hansen(e, 2, -1432, 1432)[1].items():
+        direct = hansen_fft(-3, m, e, -1432, 1432)[1]
+        assert np.max(abs(values - direct)) < 4e-5 * np.max(abs(direct))
+    for e, orders in prior.items():
+        for m, old in orders.items():
+            np.testing.assert_array_equal(get_all_m_hansen(e, 2, -460, 460)[1][m], old)
     with pytest.raises(hansen_mod.HansenEccentricityError, match='Hansen limit 0.95'):
         get_all_m_hansen(np.nextafter(0.95, 1), 2, 0, 0)
 
