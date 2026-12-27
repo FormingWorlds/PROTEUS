@@ -90,7 +90,7 @@ Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, 
 2 module choices move `M_planet` off its target:
 
 - Aragog or SPIDER energetics set their own mantle mass, and `M_int` becomes that mantle plus the core. For this reason `M_int` no longer equals the mass of the dummy structure, and `M_int_struct` keeps that mass ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)). For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER.
-- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.524 % below `planet.mass_tot`.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE, `M_planet` ends 0.524 % below `planet.mass_tot`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
@@ -138,11 +138,31 @@ the planetary albedo `atmos_clim.albedo_pl`. The factor $s_0$ is `orbit.s0_facto
 and $\theta$ is the zenith angle `orbit.zenith_angle`.
 
 The surface has the albedo $\alpha_s$ (`atmos_clim.surf_greyalbedo`) and reflects
-$\alpha_s F_\downarrow$. The net upward flux at the surface is
+$\alpha_s F_\downarrow$. The net upward flux is
 
 $$F_\mathrm{atm} = F_\mathrm{OLR} - (1 - \alpha_s)\, F_\downarrow$$
 
 The emissivity is 1, so the surface albedo does not reduce $F_\mathrm{OLR}$.
+
+For example, take $T_\mathrm{surf}$ = 1000 K, $\gamma$ = 0,
+$F_\mathrm{ins}$ = 5444 W m$^{-2}$, $\alpha_\mathrm{pl}$ = 0.2, $s_0$ = 0.375,
+$\theta$ = 48.19° and $\alpha_s$ = 0.1. Then $F_\mathrm{OLR}$ = 56704,
+$F_\downarrow$ = 1089, the surface reflects 109, and
+$F_\mathrm{atm}$ = 55724 W m$^{-2}$.
+
+`atmos_clim.surf_state` sets how the code finds $T_\mathrm{surf}$:
+
+- `"skin"` (default): a thin conductive layer lies on the melt. The code finds the
+  $T_\mathrm{surf}$ at which the heat conducted through this layer,
+  $k\,(T_\mathrm{magma} - T_\mathrm{surf})/d$, equals the net flux. Here
+  $T_\mathrm{magma}$ (K) is the magma temperature, $k$ (W m$^{-1}$ K$^{-1}$) the
+  conductivity (`atmos_clim.surface_k`) and $d$ (m) the thickness
+  (`atmos_clim.surface_d`) of the layer. A [sub-grid lid](lid_coupling.md) changes
+  this balance.
+- `"fixed"`: $T_\mathrm{surf}$ is the magma temperature. With
+  `interior_energetics.module = "boundary"` it is the surface temperature of that
+  module.
+
 2 further rules apply:
 
 - With `planet.prevent_warming`, the net flux is held at
