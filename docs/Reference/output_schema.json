@@ -1424,7 +1424,7 @@
     {
       "name": "T_magma_clipped",
       "unit": "1",
-      "description": "1 where the step clipped a rise of T_magma, else 0",
+      "description": "1 where the step clipped a rise of T_magma, or a rejected atmosphere solve drove it to this limit, else 0",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [

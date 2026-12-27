@@ -37,6 +37,10 @@ STEP_LINE_SHARE_MAX = 0.3
 # Aragog refuses a call that its limit of the surface change ended past this multiple of the limit.
 STEP_CAP_OVERSHOOT = 1.05
 
+# Share of `allowed_rise` from which a step that a rejected solve heats counts as limited: Aragog
+# ends it at 1/1.05 of this rise, so the row has nothing to cut.
+LIMITED_RISE_SHARE = 0.9
+
 # Largest difference between the booked mean flux and the sum over the steps of the solver,
 # relative to the largest flux in the step. Both take the trapezoid rule over the same nodes.
 STEP_HEAT_RTOL = 1.0e-6
@@ -125,6 +129,13 @@ def _check_reference(hf_row: dict, slope: float, T_ref: float) -> None:
             f'a magma temperature of {T_ref:.6g} K, does not give the loss at the {T_magma:.6g} K '
             'of the step'
         )
+
+
+def rejected_flux_heats(row) -> bool:
+    """True where the flux of the ``row`` is that of its own rejected atmosphere solve and, with the
+    follow law, heats the mantle in the next step."""
+    rejected = follows_surface(row) and row['atm_converged'] == -1.0
+    return bool(rejected and row['atm_fluxes_carried'] != 1.0 and row['F_atm'] < 0.0)
 
 
 def check_step_heat(solver, F_int: float) -> None:
