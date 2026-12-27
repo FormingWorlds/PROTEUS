@@ -712,6 +712,7 @@ STATUS_COMMENTS = {
     27: 'Error (Outgassing model)',
     28: 'Error (Escape model)',
     30: 'Error (killed for memory)',
+    31: 'Error (rise of T_magma limited again and again)',
 }
 
 

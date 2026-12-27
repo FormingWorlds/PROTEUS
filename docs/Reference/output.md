@@ -139,6 +139,7 @@ The codes are:
 | 28 | Error: escape module |
 | 29 | Completed: planet evaporated |
 | 30 | Error: killed for memory (written by the Slurm job script) |
+| 31 | Error: the rise of `T_magma` was [limited again and again](../Explanations/coupling_loop.md#convergence-and-termination) (with `surface_flux_law = "follow"`) |
 
 ## Helpfile columns
 

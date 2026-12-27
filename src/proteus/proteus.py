@@ -57,8 +57,10 @@ from proteus.utils.logs import (
 )
 from proteus.utils.solve_outcomes import (
     check_outcomes,
+    record_clipped_rises,
     reset_outcomes,
     restore_fail_counts,
+    stop_on_clipped_rises,
     summarise_outcomes,
 )
 
@@ -2074,6 +2076,8 @@ class Proteus:
             # Print info to terminal and log file
             PrintCurrentState(self.hf_row)
 
+            stop_on_clipped_rises(self.directories, self.config, self.hf_all)
+
             # Check for convergence
             if not self.init_stage:
                 log.info('Checking convergence criteria')
@@ -2129,6 +2133,7 @@ class Proteus:
 
         summarise_trace_oxygen(self.config, self.hf_all)
         summarise_outcomes(self.hf_all)
+        record_clipped_rises(self.directories, self.hf_all)
         warn_continuum_off(self.config)
 
         # Ensure the final interior state is on disk so resume can find it.
