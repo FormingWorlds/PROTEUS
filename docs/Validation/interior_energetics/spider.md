@@ -8,7 +8,7 @@ Obliqua and LovePy need the viscosity of each mantle layer to calculate where th
 
 **Why this check exists.** A layer and its edge can have different phases. The lowest edge has the temperature of the core and can be liquid while the layer above it is frozen. With the edge value the frozen layer gets the viscosity of melt.
 
-**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten. It calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 19 powers of ten, so the edge value fails the test.
+**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten, and the first state again with other viscosity settings. It calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 18 powers of ten, so the edge value fails the test.
 
 **How we know the right answer.** We use the SPIDER version of PROTEUS with one added output field, the viscosity that SPIDER calculates at the centre of each layer. The remaining difference comes from the solidus and liquidus, which PROTEUS interpolates from the edges. Over the whole tutorial run it is at most 0.03 in the decimal logarithm (7 %), in layers that have just frozen where the solidus curve bends.
 
@@ -17,7 +17,7 @@ Obliqua and LovePy need the viscosity of each mantle layer to calculate where th
 ![Viscosity of the mantle layers against pressure at 60 and 20 percent melt](../../assets/validation/spider_layer_viscosity.svg#only-light){ width="80%" }
 ![Viscosity of the mantle layers against pressure at 60 and 20 percent melt](../../assets/validation/spider_layer_viscosity_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The panels show 60 and 20 % melt; the test also checks 7 %. The x-axis is the decimal logarithm of the viscosity in Pa s. The y-axis is the pressure in GPa, with the core at the bottom. The line is the layer viscosity from PROTEUS. The circles are the layer values of SPIDER and the crosses its edge values, for every fourth node. A pass means that the circles lie on the line. At the core the cross is at the viscosity of melt, 100 Pa s, and the layer is close to the solid, 10<sup>22</sup> Pa s.
+**How to read the plot.** The panels show 60 and 20 % melt; the test also checks 7 % and the other settings. The x-axis is the decimal logarithm of the viscosity in Pa s. The y-axis is the pressure in GPa, with the core at the bottom. The line is the layer viscosity from PROTEUS. The circles are the layer values of SPIDER and the crosses its edge values, for every fourth node. A pass means that the circles lie on the line. At the core the cross is at the viscosity of melt, 100 Pa s, and the layer is close to the solid, 10<sup>22</sup> Pa s.
 
 **Known limit.** PROTEUS gives SPIDER a constant viscosity for the solid and one for the melt, and the law here has the same two constants. In runs with Obliqua or LovePy, PROTEUS also applies the law to the edges. It must give the edge values of SPIDER to 0.001 in the decimal logarithm at every edge, or the run stops with an error.
 

@@ -1773,16 +1773,29 @@ def test_blend_mesh_malformed_file(spider_json_dir):
 _MUSH_VISCOSITY = 10.0 ** (22.0 - 20.0 * 0.5 * (1.0 + np.tanh((0.5 - 0.4) / 0.2)))
 
 
-def _spider_config(prevent_warming=False, tides=None, const_properties=False):
-    """Stand-in config with the default viscosity settings and a tides module."""
+# Viscosity settings by default, with the names of the options of SPIDER
+_VISCOSITY = {
+    'melt_log10visc': 2.0,
+    'solid_log10visc': 22.0,
+    'phi_critical': 0.4,
+    'phi_width': 0.2,
+    'matprop_smooth_width': 0.01,
+}
+
+
+def _spider_config(
+    prevent_warming=False, tides=None, const_properties=False, viscosity=_VISCOSITY
+):
+    """Stand-in config with the viscosity settings and a tides module."""
     config = MagicMock()
     config.planet.prevent_warming = prevent_warming
     config.orbit.module = tides
     ie = config.interior_energetics
     ie.const_properties = const_properties
-    ie.melt_log10visc, ie.solid_log10visc = 2.0, 22.0
-    ie.rfront_loc, ie.rfront_wid = 0.4, 0.2
-    ie.spider.matprop_smooth_width = 0.01
+    ie.melt_log10visc = viscosity['melt_log10visc']
+    ie.solid_log10visc = viscosity['solid_log10visc']
+    ie.rfront_loc, ie.rfront_wid = viscosity['phi_critical'], viscosity['phi_width']
+    ie.spider.matprop_smooth_width = viscosity['matprop_smooth_width']
     return config
 
 
@@ -2549,7 +2562,7 @@ def test_read_spider_nan_temperature(tmp_path):
 # ============================================================================
 
 
-def _read_layers(tmp_path, fields, tides='obliqua', drop=(), const_properties=False):
+def _read_layers(tmp_path, fields, tides='obliqua', drop=(), **config_kwargs):
     """Interior state that ReadSPIDER fills from a snapshot with the given arrays, without
     the arrays in ``drop``."""
     from proteus.interior_energetics.common import Interior_t
@@ -2569,7 +2582,7 @@ def _read_layers(tmp_path, fields, tides='obliqua', drop=(), const_properties=Fa
     P, S = np.meshgrid(np.linspace(0, 150e9, 3), np.linspace(0, 6000, 4))
     interior_o.lookup_rho_melt = np.stack([P, S, np.full_like(P, 4000.0)], axis=-1)
     dirs = {'output': str(tmp_path), 'output/data': str(path.parent)}
-    config = _spider_config(tides=tides, const_properties=const_properties)
+    config = _spider_config(tides=tides, **config_kwargs)
     ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o)
     return interior_o
 
@@ -2595,17 +2608,19 @@ def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_pa
 @pytest.mark.reference_pinned
 def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_plot):
     """SPIDER writes no layer viscosity, so the reference comes from a build of the pinned
-    SPIDER that also writes ``visc_s``, at 60, 20 and 7 percent melt of the Earth-Moon run."""
+    SPIDER that also writes ``visc_s``, at 60, 20 and 7 percent melt of the Earth-Moon run and
+    with other viscosity settings, which no constant in the law reproduces."""
     path = Path(__file__).parents[1] / 'data/spider_layer_viscosity/states.json'
-    data = json.loads(path.read_text())
+    states = [v for v in json.loads(path.read_text()).values() if isinstance(v, dict)]
+    assert len(states) == 4
     profiles = []
-    for state in (data[time] for time in ('95423', '193829', '782108')):
-        fields = {k: v for k, v in state.items() if k not in ('phi_global', 'visc_s')}
-        layer = np.log10(_read_layers(tmp_path, fields).visc)
+    for state in states:
+        fields = {k: v for k, v in state.items() if isinstance(v, list) and k != 'visc_s'}
+        layer = np.log10(_read_layers(tmp_path, fields, viscosity=state['settings']).visc)
         reference = np.log10(state['visc_s'])
         np.testing.assert_allclose(layer, reference, atol=2e-3)
         # The lower edge of the bottom layer is liquid at the temperature of the core.
-        assert reference[-1] - np.log10(state['visc_b'][-1]) > 19.0
+        assert reference[-1] - np.log10(state['visc_b'][-1]) > 18.0
         profiles.append((state, layer, reference))
 
     def figure():
