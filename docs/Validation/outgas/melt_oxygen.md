@@ -1,14 +1,16 @@
-# Validation: `src/proteus/outgas/melt_oxygen.py`
+# Validation: oxygen from sulfur and nitrogen in the melt
 
 ## What this page checks
 
-This page checks the oxygen that sulfur and nitrogen take from the silicate when they dissolve in a magma ocean, and that the silicate takes back later. It follows this oxygen through the steps of a run: the start, freezing, trapped melt, loss of gas to space and melting. [Oxygen from sulfur and nitrogen in the melt](../../Explanations/melt_oxygen.md) explains the model.
+This page checks the oxygen that sulfur and nitrogen take from the silicate when they dissolve in a magma ocean, and that the silicate takes back later. It follows this oxygen through the steps of a run: the start, freezing, trapped melt, loss of gas to space and melting. [Oxygen from sulfur and nitrogen in the melt](../../Explanations/melt_oxygen.md) explains the model. The code is `src/proteus/outgas/melt_oxygen.py`.
 
 Validation means that a test runs the code on a case where another source gives the right answer, and checks the result against a stated tolerance. If this part of the code is wrong, a planet rich in sulfur or nitrogen gets the wrong oxygen fugacity as it freezes, and so the wrong gas.
 
 The sources here are a balance that can be solved by hand, a separate count of the atoms and a separate search for the oxygen fugacity. The count takes the masses of the species, the pressures, the temperature and the IW offset of an output row. It has its own atomic weights, and it reads none of the oxygen columns of the code.
 
-CALLIOPE checks [1 O per sulfide S](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#1-oxygen-per-sulfur) and [1.5 O per nitride N](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#15-oxygen-per-nitrogen) against laboratory measurements. The nitrogen test allows 3 standard deviations for KH/C4 and 2 for each other melt and for the weighted mean of all 5.
+CALLIOPE checks [1 O per sulfide S](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#1-oxygen-per-sulfur) and [1.5 O per nitride N](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html#15-oxygen-per-nitrogen) against laboratory measurements.
+
+Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A plot and a guide to it follow, and a box gives the reference, the tolerance and the command.
 
 **Terms used on this page.**
 
@@ -39,10 +41,13 @@ All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps
 
 **Why it matters.** This oxygen decides whether the first atmosphere of a solid planet is H$_2$ and CO or H$_2$O and CO$_2$.
 
+<figure markdown>
 ![Oxygen that the gas lacks against the oxygen for the sulfur and nitrogen of the melt, and the error of each start](../../assets/validation/outgas_melt_oxygen_freeze.svg#only-light){ width="100%" }
 ![Oxygen that the gas lacks against the oxygen for the sulfur and nitrogen of the melt, and the error of each start](../../assets/validation/outgas_melt_oxygen_freeze_dark.svg#only-dark){ width="100%" }
+<figcaption>Oxygen that the gas of a frozen planet lacks, against the count by hand, for 6 starts.</figcaption>
+</figure>
 
-**How to read the plot.** Left: the horizontal axis is the oxygen for the S and the nitride N of the melt at the start, counted by hand. The vertical axis is what the gas lacks at the end. The points must lie on the dashed line. The dotted line is what a code without the terms gives. Right: the relative error of each start, which must stay below the dashed limit. An error below $10^{-10}$ is drawn at $10^{-10}$, because it is round-off.
+**How to read the plot.** Left: the horizontal axis is the oxygen for the S and the nitride N of the melt at the start, counted by hand, in 10$^{22}$ mol. The vertical axis is what the gas lacks at the end, in the same unit. The points must lie on the dashed line. The dotted line is what a code without the terms gives. Right: the relative error of each start, which must stay below the dashed limit. An error below $10^{-10}$ is drawn at $10^{-10}$, because it is round-off.
 
 | Start | IW offset | S \[ppmw\] | N \[ppmw\] | O from the silicate / O of the volatiles | IW offset of the gas at the end |
 |---|---|---|---|---|---|
@@ -69,10 +74,13 @@ All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps
 
 **Why it matters.** The fO$_2$ sets the gas at every step of a run, and the gas sets how fast the planet cools.
 
+<figure markdown>
 ![IW offset of 4 planets against the melt fraction with the 3 settings, from the code and from the separate search](../../assets/validation/outgas_melt_oxygen_planets.svg#only-light){ width="100%" }
 ![IW offset of 4 planets against the melt fraction with the 3 settings, from the code and from the separate search](../../assets/validation/outgas_melt_oxygen_planets_dark.svg#only-dark){ width="100%" }
+<figcaption>IW offset of 4 planets that freeze, from the code and from the separate search.</figcaption>
+</figure>
 
-**How to read the plot.** Each panel is 1 planet, which freezes from left to right. The lines are the code with the 3 settings. The open squares are the separate search, and each must lie on the line of its colour. The planet with 9600 ppmw N changes little with `"sulfide"` alone. On the planet with 2600 ppmw S the 2 lower lines lie on each other, because it has little nitrogen.
+**How to read the plot.** Each panel is 1 planet. The horizontal axis is the melt fraction on a logarithmic scale, and the planet freezes from left to right. The vertical axis is the IW offset in dex. The lines are the code with the 3 settings. The open squares are the separate search, and each must lie on the line of its colour. The planet with 9600 ppmw N changes little with `"sulfide"` alone. On the planet with 2600 ppmw S the 2 lower lines lie on each other, because it has little nitrogen.
 
 ??? info "Test details"
     - Reference: a root search by the test on solves with `planet.fO2_source = "user_constant"` and `melt_oxygen = "none"`.
@@ -90,8 +98,11 @@ All cases run the real CALLIOPE. The first 3 cases and the last 2 call the steps
 
 **Why it matters.** The ranges hold very different planets, from hydrogen-rich to dry and from reduced to oxidised, so this case shows for which of them the oxygen matters.
 
+<figure markdown>
 ![Shift in oxygen fugacity of 40 planets at 50, 10, 5 and 1 percent melt against the share of the oxygen from the silicate](../../assets/validation/outgas_melt_oxygen_map.avif#only-light){ width="100%" }
 ![Shift in oxygen fugacity of 40 planets at 50, 10, 5 and 1 percent melt against the share of the oxygen from the silicate](../../assets/validation/outgas_melt_oxygen_map_dark.avif#only-dark){ width="100%" }
+<figcaption>How much more reduced 40 planets become through the oxygen from the silicate, at 4 melt fractions.</figcaption>
+</figure>
 
 **How to read the plot.** Each point is 1 planet. The horizontal axis is the oxygen from the silicate over the oxygen of the volatiles at the start. The vertical axis is by how many dex the planet is more reduced with `"sulfide_nitride"` than with `"none"`. A hollow point has an [overfull melt](../../Explanations/melt_oxygen.md#overfull). The planets on the right change by up to 8 dex. The test asserts the offsets behind the points, not the cloud.
 
@@ -119,10 +130,13 @@ At 3 rows a solve at the IW offset of the run, without the terms, must hold the 
 
 **Why it matters.** It is the check nearest to a real run. The same planet gives the example of the [explanation](../../Explanations/melt_oxygen.md#worked-example).
 
+<figure markdown>
 ![Oxygen fugacity and gas pressures of a planet that freezes from molten to 1 percent melt](../../assets/validation/outgas_melt_oxygen_run.svg#only-light){ width="100%" }
 ![Oxygen fugacity and gas pressures of a planet that freezes from molten to 1 percent melt](../../assets/validation/outgas_melt_oxygen_run_dark.svg#only-dark){ width="100%" }
+<figcaption>The coupled run: IW offset with each setting, and 3 gases with and without the terms.</figcaption>
+</figure>
 
-**How to read the plot.** The mantle freezes from left to right. Left: the IW offset with each setting. The test asserts that the run without the terms ends more than 1 dex above the others. Right: 3 gases without the terms (dashed) and with both (solid), for context.
+**How to read the plot.** The horizontal axis is the melt fraction of the mantle on a logarithmic scale, and the mantle freezes from left to right. Left: the IW offset in dex with each setting. The test asserts that the run without the terms ends more than 1 dex above the others. Right: the partial pressures of 3 gases in bar, without the terms (dashed) and with both (solid), for context.
 
 ??? info "Test details"
     - Reference: the atom count of `tests/outgas/_silicate_atoms.py`; the escape ledger of the run.
@@ -142,14 +156,17 @@ A second test leaves out the escape and melts the planets fully at the temperatu
 
 **Why it matters.** With trapping, most of this oxygen can sit in the solid mantle: up to 66 % of it for the planet of the plot.
 
+<figure markdown>
 ![Oxygen of a planet that freezes with trapped melt, loses gas and melts again](../../assets/validation/outgas_melt_oxygen_path.svg#only-light){ width="100%" }
 ![Oxygen of a planet that freezes with trapped melt, loses gas and melts again](../../assets/validation/outgas_melt_oxygen_path_dark.svg#only-dark){ width="100%" }
+<figcaption>The oxygen of a planet by place as it freezes, loses gas and melts again, and the error of the sum.</figcaption>
+</figure>
 
-**How to read the plot.** Each step on the horizontal axis is 1 melt fraction. Above 0 are the oxygen of the gas, the melt and the trapped melt, and the oxygen lost to space. The part lost to space is too thin to see: it reaches 0.2 % of the oxygen from the silicate. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts, and it must be flat. The lower panel is the error of the sum, with the limit of the test as the dashed line. An error below $10^{-14}$ is drawn at $10^{-14}$.
+**How to read the plot.** Each step on the horizontal axis is 1 melt fraction. The vertical axis is an amount of oxygen in 10$^{23}$ mol. Above 0 are the oxygen of the gas, the melt and the trapped melt, and the oxygen lost to space. The part lost to space is too thin to see: it reaches 0.2 % of the oxygen from the silicate. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts, and it must be flat. The lower panel is the error of the sum, with the limit of the test as the dashed line. An error below $10^{-14}$ is drawn at $10^{-14}$.
 
 ??? info "Test details"
     - Reference: the atom count and the ledger of `tests/outgas/_silicate_atoms.py`; the start state.
-    - Tolerance: relative $10^{-9}$ on each part and on the budget; $10^{-6}$ dex on the offset of the planet that melts again, whose offset moved by more than 1 dex on the way.
+    - Tolerance: relative $10^{-9}$ on each part and on the budget; for the planet that melts again, $10^{-6}$ dex on the offset, which moved by more than 1 dex on the way, and relative $10^{-5}$ on the oxygen, the oxygen from the silicate, the nitride and the dissolved S$_2$.
     - Test ids: `tests/outgas/test_melt_oxygen_validation.py::test_the_oxygen_of_a_run_with_trapped_melt_and_escape_is_all_there` and `tests/outgas/test_melt_oxygen_validation.py::test_a_planet_that_melts_again_has_the_offset_of_its_start`
     - Command: `pytest tests/outgas/test_melt_oxygen_validation.py -k "trapped_melt or melts_again"`
 

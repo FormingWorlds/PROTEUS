@@ -221,7 +221,7 @@ Config section: `[escape]`. Reference: [Escape and outgassing configuration](../
 
 The outgassing module computes the thermodynamic equilibrium partitioning of volatiles between the atmosphere, silicate melt, and solid mantle.
 
-**[CALLIOPE](https://proteus-framework.org/CALLIOPE/)** (Python) solves for the equilibrium partial pressures and dissolved volatile concentrations given the mantle temperature, melt fraction, and total element inventories for H, C, N, S, and O, as in Bower et al. (2019)[^cite-bower2019]. It uses parameterised solubility laws and an oxygen fugacity (fO$_2$) buffer to compute the redox state, as in Nicholls et al. (2024)[^cite-nicholls2024]. The offset from the iron-wüstite (IW) buffer follows the available oxygen by default. By default it keeps all H$_2$ in the gas; `outgas.calliope.solubility_H2` can [dissolve H$_2$ in the melt](h2_melt.md). CALLIOPE handles the full set of major volcanic gases (H$_2$O, CO$_2$, H$_2$, CO, N$_2$, SO$_2$, S$_2$, CH$_4$).
+**[CALLIOPE](https://proteus-framework.org/CALLIOPE/)** (Python) solves for the equilibrium partial pressures and dissolved volatile concentrations given the mantle temperature, melt fraction, and total element inventories for H, C, N, S, and O, as in Bower et al. (2019)[^cite-bower2019]. It uses parameterised solubility laws and an oxygen fugacity (fO$_2$) buffer to compute the redox state, as in Nicholls et al. (2024)[^cite-nicholls2024]. The offset from the iron-wüstite (IW) buffer follows the available oxygen by default. This oxygen changes when sulfur and nitrogen dissolve in the melt or leave it ([Oxygen from sulfur and nitrogen in the melt](melt_oxygen.md)). By default it keeps all H$_2$ in the gas; `outgas.calliope.solubility_H2` can [dissolve H$_2$ in the melt](h2_melt.md). CALLIOPE handles the full set of major volcanic gases (H$_2$O, CO$_2$, H$_2$, CO, N$_2$, SO$_2$, S$_2$, CH$_4$).
 
 **[atmodeller](https://github.com/ExPlanetology/atmodeller)** (Python/JAX) is an alternative outgassing module with a more detailed thermochemical treatment, described by Bower et al. (2025)[^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem. PROTEUS does not install this upstream project: it installs the [FormingWorlds fork](https://github.com/FormingWorlds/atmodeller) of it as the package `fwl-atmodeller`, which keeps the import name `atmodeller`.
 
@@ -252,7 +252,7 @@ Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility
 
 Which mass sets the surface gravity of atmodeller, and so its surface pressure? The surface pressure is the weight of the atmosphere, so it scales with the gravity. atmodeller computes the gravity from the mass below the surface. The wrapper passes 2 values:
 
-- the interior mass without its dissolved volatiles, `M_int - M_dissolved_target`, where `M_dissolved_target` is the dissolved volatile mass that `M_int` holds from the last structure solve (0 with a dry mantle);
+- the interior mass without its dissolved volatiles, `M_int - M_dissolved_target`, where `M_dissolved_target` is the dissolved volatile mass that `M_int` holds from the last structure solve, less the [oxygen from the silicate](melt_oxygen.md) (0 with a dry mantle);
 - the core mass `M_core`.
 
 atmodeller then adds the volatiles that dissolve in its own solve. The atmosphere and the condensates are not in this mass. With a dry mantle the melt mass of atmodeller, `(M_int - M_core) * Phi_global` with `Phi_global` the melt fraction, is the melt mass of CALLIOPE.

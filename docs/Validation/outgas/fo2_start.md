@@ -47,7 +47,7 @@ The first 2 cases run CALLIOPE only, on one state, so they check the seed solve 
 
 ??? info "Test details"
     - Reference: uniqueness of fO$_2$ at a fixed O budget and state; the seed call against the `user_constant` solve, exact.
-    - Tolerance: $\max(10^{-3}, 10\,u)$ dex on the offset; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{tot}$, with $r$ = `outgas.solver_rtol` and $O_\mathrm{tot}$ the oxygen of the volatiles, the closure warning bound of the code.
+    - Tolerance: $\max(10^{-3}, 10\,u)$ dex on the offset; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{tot}$, with $r$ = `outgas.solver_rtol` and $O_\mathrm{tot}$ the oxygen of the volatiles. This is the closure warning bound of the code, because $B$ is above 0 and no oxygen is trapped here.
     - Test id: `tests/outgas/test_fo2_start_smoke.py::test_the_conserving_solve_gives_back_the_start_offset`
     - Command: `pytest tests/outgas/test_fo2_start_smoke.py -m reference_pinned`
 

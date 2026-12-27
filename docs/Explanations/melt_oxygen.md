@@ -22,7 +22,7 @@ The first is Eq. 1 of O'Neill & Mavrogenes (2002)[^cite-oneillmavrogenes2002]. T
 
 The melt stays neutral, so the charge gives the numbers: **1 O per S and 1.5 O per N**. By mass, 1 kg of dissolved sulfur sets 0.499 kg of oxygen free, and 1 kg of nitride nitrogen sets 1.713 kg free.
 
-How closely do laboratory measurements agree with these counts? For sulfur, the glasses of O'Neill & Mavrogenes (2002) give 0.96 $\pm$ 0.03 O per S. Libourel et al. (2003) and Boulliung et al. (2020)[^cite-boulliung2020] measured nitrogen solubility in 5 melts. The silica-rich melt KH/C4 gives the lowest estimate of the number of O atoms per nitride N. [CALLIOPE compares both counts with the measurements](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html).
+How closely do laboratory measurements agree with these counts? For sulfur, the glasses of O'Neill & Mavrogenes (2002) give 0.96 $\pm$ 0.03 O per S. For nitrogen, Libourel et al. (2003) and Boulliung et al. (2020)[^cite-boulliung2020] measured the solubility in 5 melts. [CALLIOPE compares both counts with the measurements](https://proteus-framework.org/CALLIOPE/Validation/melt_oxygen.html).
 
 Nitrogen also dissolves as whole N$_2$ molecules, which set no oxygen free. The solubility law of Dasgupta et al. (2022)[^cite-dasgupta2022] in CALLIOPE has 1 term for each form, and only the nitride term counts here.
 
@@ -45,7 +45,7 @@ The output file has the 2 masses and their parts:
 | `O_kg_from_silicate_trapped` | the part of it that belongs to [trapped melt](#trapped-melt) |
 | `N_kg_nitride`, `N_kg_nitride_trapped` | the nitrogen that is nitride, in the melt and in trapped melt |
 
-**The budget can be below 0.** This is no error. A planet with much sulfur and little hydrogen and carbon has little oxygen in its volatiles, and all of it can come from the silicate.
+**The budget can be below 0.** This is no error. It means that the silicate would need more oxygen back than the volatiles hold, if all sulfur and nitrogen left the melt. A very reduced planet with much sulfur and little hydrogen and carbon is like this. A part of its sulfur came as sulfide and not as S$_2$, so the volatiles never held that oxygen.
 
 **The mass of the planet counts this oxygen once.** The rock mass of the interior solvers still holds it, because they do not follow the exchange of S$^{2-}$ and O$^{2-}$. So every sum of rock and volatiles takes $M_\mathrm{O}^\mathrm{sil}$ off the volatiles. With a wet mantle (`interior_struct.zalmoxis.dry_mantle = false`) the structure solve takes the planet less its atmosphere, so there the interior is lighter by the oxygen that went to the gas.
 
@@ -53,10 +53,10 @@ The output file has the 2 masses and their parts:
 
 - **The start** sets it. A chemistry solve of the molten mantle at the start offset gives $M_\mathrm{O}$ (`O_kg_seed`) and $M_\mathrm{O}^\mathrm{sil}$ (`O_kg_seed_from_silicate`). Their difference is the budget of the run ([Start at a buffer offset](fo2_start.md)).
 - **Escape** takes oxygen out of the gas and lowers $B$ by the same mass. The silicate then gives up more or less oxygen, because the next solve moves sulfur and nitrogen between gas and melt.
-- **A giant impact** strips oxygen with the gas and delivers oxygen. An impactor with the composition of the planet (`accretion.impactor_volatiles = "match_planet"`) adds its own budget: its oxygen less the part that came from its own silicate. Where that budget is below 0, the impact must leave melt that takes up the sulfur and the nitrogen. A mantle that stays solid cannot, so the run stops.
+- **A giant impact** strips oxygen with the gas and delivers oxygen. An impactor with the composition of the planet (`accretion.impactor_volatiles = "match_planet"`) adds its own budget: its oxygen less the part that came from its own silicate. Where the budget of the planet falls below 0, sulfur and nitrogen must stay in a melt. If the impact leaves the mantle solid, the run stops.
 - **Cooling, freezing and melting** change $M_\mathrm{O}$ and $M_\mathrm{O}^\mathrm{sil}$ by the same mass, so $B$ stays.
 
-You can also give the budget yourself with `planet.elements.O_mode`. It is then $B$, and not the oxygen of the volatiles.
+You can also give the budget yourself with `planet.elements.O_mode`. The mass you give is then $B$, and not the oxygen of the volatiles. It cannot be below 0.
 
 PROTEUS checks the account on every output row. $M_\mathrm{O}^\mathrm{sil}$ must be 1 O per S and 1.5 O per nitride N of the melt and the trapped melt, to 1 part in $10^9$. If a step moves sulfur or nitrogen without its oxygen, the run stops.
 
@@ -66,10 +66,13 @@ Take a planet of 1 Earth mass with 100 ppmw (parts per million of the mantle mas
 
 At the start all sulfur and 8 % of the nitrogen are ions in the melt. They have set 2.08 $\times 10^{21}$ kg of oxygen free. This is 63 % of the 3.30 $\times 10^{21}$ kg in the volatiles.
 
+<figure markdown>
 ![Oxygen fugacity and gas pressures of a planet that freezes from molten to 1 percent melt](../assets/validation/outgas_melt_oxygen_run.svg#only-light){ width="100%" }
 ![Oxygen fugacity and gas pressures of a planet that freezes from molten to 1 percent melt](../assets/validation/outgas_melt_oxygen_run_dark.svg#only-dark){ width="100%" }
+<figcaption>A planet that freezes: fO$_2$ with each setting, and 3 gases with and without the oxygen from the silicate.</figcaption>
+</figure>
 
-**How to read the plot.** Time runs from left to right, as the mantle freezes. Left: the fO$_2$ of 3 runs, 1 for each setting of `outgas.calliope.melt_oxygen`. Right: 3 gases without the oxygen from the silicate (dashed) and with it (solid).
+**How to read the plot.** The horizontal axis is the melt fraction of the mantle, on a logarithmic scale. The mantle freezes from left to right. Left: the fO$_2$ of 3 runs in log$_{10}$ units from IW, 1 for each setting of `outgas.calliope.melt_oxygen`. Right: the pressures of 3 gases in bar, without the oxygen from the silicate (dashed) and with it (solid).
 
 When 0.8 % melt is left, the runs differ in more than fO$_2$:
 
@@ -89,21 +92,24 @@ The [tutorial](../Tutorials/melt_oxygen.md) makes these runs, in less than 1 min
 
 ## Which planets change most { #size-of-the-effect }
 
-The effect is large where the oxygen from the silicate is a large share of the oxygen of the volatiles. A planet with much sulfur or nitrogen, little hydrogen and carbon and a start far below the buffer has a large share.
+The effect is large where the oxygen from the silicate is large against the oxygen of the volatiles. This ratio is large on a planet with much sulfur or nitrogen, little hydrogen and carbon and a start far below the buffer.
 
+<figure markdown>
 ![Shift in oxygen fugacity of 40 planets at 50, 10, 5 and 1 percent melt against the share of the oxygen from the silicate](../assets/validation/outgas_melt_oxygen_map.avif#only-light){ width="100%" }
 ![Shift in oxygen fugacity of 40 planets at 50, 10, 5 and 1 percent melt against the share of the oxygen from the silicate](../assets/validation/outgas_melt_oxygen_map_dark.avif#only-dark){ width="100%" }
+<figcaption>How much more reduced 40 planets become through the oxygen from the silicate, at 4 melt fractions.</figcaption>
+</figure>
 
-**How to read the plot.** Each point is 1 of 40 planets of 0.7 to 10 Earth masses, with 10 to 10 000 ppmw of S and of N, at 4 melt fractions. The planets are a random draw that fills these ranges evenly in the logarithm, so the counts below describe the draw and not the planets in nature. The horizontal axis is $M_\mathrm{O}^\mathrm{sil}/M_\mathrm{O}$ at the start. The vertical axis is how much more reduced the planet is with both terms than without. A hollow point has an [overfull melt](#overfull).
+**How to read the plot.** Each point is 1 of 40 planets of 0.7 to 10 Earth masses, with 10 to 10 000 ppmw of S and of N, at 4 melt fractions. The planets are a random draw that fills these ranges evenly in the logarithm, so the counts below describe the draw and not the planets in nature. The horizontal axis is $M_\mathrm{O}^\mathrm{sil}/M_\mathrm{O}$ at the start. The vertical axis is by how many dex (log$_{10}$ units of fO$_2$) the planet is more reduced with both terms than without. A hollow point has an [overfull melt](#overfull).
 
-| Melt fraction | Planets that change by more than 0.1 | by more than 1 | by more than 3 | Median change |
+| Melt fraction | Planets that change by more than 0.1 dex | by more than 1 dex | by more than 3 dex | Median change \[dex\] |
 |---|---|---|---|---|
 | 50 % | 8 of 40 | 2 | 0 | $-$0.01 |
 | 10 % | 14 | 6 | 3 | $-$0.04 |
 | 5 % | 17 | 8 | 4 | $-$0.06 |
 | 1 % | 20 | 10 | 7 | $-$0.08 |
 
-**No planet of the draw ends more oxidised.** At 80 % melt 8 of the 40 are more oxidised with the terms, by 0.01 at most. Their melt is hotter than at the start and holds more sulfide. From 50 % melt on all 40 are more reduced.
+**No planet of the draw ends more oxidised.** At 80 % melt 8 of the 40 are more oxidised with the terms, by 0.01 dex at most. Their melt is hotter than at the start and holds more sulfide. From 50 % melt on all 40 are more reduced.
 
 **Where this is checked.** [40 planets against a separate search](../Validation/outgas/melt_oxygen.md#40-planets-against-a-separate-search).
 
@@ -113,10 +119,13 @@ What happens to this oxygen when melt freezes in, as with [volatile trapping](ou
 
 PROTEUS follows the trapped sulfur, the trapped N$_2$ and the share of that nitrogen that is nitride. This share is the one of the melt at the moment of trapping. The later chemistry solves see only the melt that is still in contact with the gas. When the mantle melts again, the trapped sulfide and nitride return to the melt with their oxygen.
 
+<figure markdown>
 ![Oxygen of a planet that freezes with trapped melt, loses gas and melts again](../assets/validation/outgas_melt_oxygen_path.svg#only-light){ width="100%" }
 ![Oxygen of a planet that freezes with trapped melt, loses gas and melts again](../assets/validation/outgas_melt_oxygen_path_dark.svg#only-dark){ width="100%" }
+<figcaption>Where the oxygen is while a planet freezes, traps melt, loses gas and melts again.</figcaption>
+</figure>
 
-**How to read the plot.** Each step is 1 melt fraction: the planet freezes to 1 % melt and then melts again. Above 0 is the oxygen of the volatiles, by place. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts. It is flat, so no step loses oxygen. The lower panel is the largest error of that sum.
+**How to read the plot.** Each step on the horizontal axis is 1 melt fraction: the planet freezes to 1 % melt and then melts again. The vertical axis is an amount of oxygen in 10$^{23}$ mol. Above 0 is the oxygen of the volatiles, by place. Below 0 is the oxygen from the silicate, for the melt and for the trapped melt. The black line is the sum of all parts. It is flat, so no step loses oxygen. The lower panel is the largest error of that sum.
 
 At 1 % melt, 66 % of the oxygen from the silicate of this planet belongs to trapped melt.
 
@@ -127,24 +136,30 @@ At 1 % melt, 66 % of the oxygen from the silicate of this planet belongs to trap
 A melt cannot hold any amount of sulfur or nitrogen. Above a limit, a separate sulfide liquid or a nitride forms. CALLIOPE has no such phase. It compares the melt with 2 published limits, and PROTEUS writes the result to the output file:
 
 - `S_ppmw_melt` and `S_ppmw_limit` \[ppmw\]: the sulfur of the melt and its limit. The limit is the larger of saturation in liquid FeS, Eqs. 15 and 29 of Thomas & Wood (2026)[^cite-thomaswood2026], and Eq. 10 of Namur et al. (2016)[^cite-namur2016] for melts with little iron.
-- `N_ppmw_melt` and `N_ppmw_limit` \[ppmw\]: the same for nitrogen. The limit is 9.5 wt%, the highest content that Dasgupta et al. (2022) measured next to a solid nitride.
+- `N_ppmw_melt` and `N_ppmw_limit` \[ppmw\]: the same for nitrogen. The limit is 9.5 % by weight, the highest content that Dasgupta et al. (2022) measured next to a solid nitride.
 - `melt_overfull` \[1\]: 1 if one of the 2 contents is above its limit, else 0.
 
 The run goes on, and logs 1 warning per element. The number of oxygen atoms stays right, because solid or liquid sulfide and nitride also set 1 O per S and 1.5 O per N free. The split of the sulfur between gas and mantle is uncertain in such a row. Of the 40 planets, 15 have an overfull melt at 1 % melt, 10 at 5 %, 6 at 10 % and none at 50 %.
 
 ## When the last melt is gone { #last-melt }
 
-A solid mantle holds no sulfide or nitride in CALLIOPE, so without trapping all of this oxygen goes back to the silicate. Some planets do not have enough of it: their budget $B$ is below 0, and a gas without melt cannot have less than no oxygen.
+What does the gas do when no melt is left to exchange with? A solid mantle holds no sulfide or nitride in CALLIOPE, so all of this oxygen goes back to the silicate. Some planets do not have enough of it: their budget $B$ is below 0, and a gas without melt cannot have less than no oxygen.
 
-With `outgas.trap_mode = "layers"`, the last melt can sit in the pores of the mush. The gas then has no ocean to exchange with, even while the mantle still contains melt. The budget of the gas excludes the oxygen in trapped material. If it is negative, no gas can hold it. A positive budget can also be out of reach at the oxygen fugacities that CALLIOPE tests.
+**Without trapping, or with `outgas.trap_mode = "front"`,** the run then [stops](../How-to/usage_sulfur_nitrogen.md#stops) and names the oxygen that is missing.
 
-In either case PROTEUS keeps the gas and dissolved inventories separate. The column `gas_melt_exchange_ended` is 1 until new ocean melt restores exchange.
+**With `outgas.trap_mode = "layers"`,** the run goes on. The last melt sits in the pores of the *mush*, the layers that are part melt and part crystals, and only the *ocean* of free melt above them exchanges gas ([volatile trapping](outgas.md)). So the exchange can end while the mantle still contains melt. The budget of the gas leaves out what is trapped. If it is below 0, or if none of the oxygen fugacities that CALLIOPE tests holds it, PROTEUS does this:
 
-Escape precedes the chemistry calculation. On the first step without a solution, PROTEUS restores the inventories and repeats escape on the atmosphere alone. The dissolved hydrogen, carbon, nitrogen and sulfur stay in the mantle. A wind that removes hydrogen faster than carbon can leave carbon in the form of graphite. Further passes to match the gas mass to the column use the same loss. On later steps the mark tells escape to take gas from the atmosphere alone.
+1. It writes 1 to the column `gas_melt_exchange_ended`.
+2. It repeats the escape of this step on the atmosphere alone, because escape runs before the chemistry and had taken gas from the melt too.
+3. It keeps the gas as it is. What was dissolved in the last ocean stays in the mantle.
+
+On the steps after it, escape takes its mass from the atmosphere alone. A wind that removes hydrogen faster than carbon can then turn a part of the carbon into graphite. The mark goes back to 0 when an ocean forms again, or when a giant impact strips or delivers volatiles.
 
 **How much stays behind depends on the mesh and the step.** It is the part of the last ocean that the step does not bury in the mush. In 4 test planets with 40 mantle nodes this was at most 1.1 % of any of the 4 elements. With 20 nodes and a step that froze an ocean of 2.8 % of the mantle at once, it was up to 7 % of the nitrogen and sulfur.
 
-A failed numerical solve does not establish that the budget is impossible. It still [stops the run](../How-to/usage_sulfur_nitrogen.md#stops).
+A solve that fails for another reason does not show that the budget is impossible. It still [stops the run](../How-to/usage_sulfur_nitrogen.md#stops).
+
+**Where this is checked.** No Validation case covers the end of the exchange, because no published result exists for it. `tests/outgas/test_melt_oxygen.py` and `tests/outgas/test_melt_oxygen_traps.py` check the mark, the repeated escape and the masses that stay behind.
 
 ## Limits { #limits }
 
@@ -154,7 +169,8 @@ A failed numerical solve does not establish that the budget is impossible. It st
 - **Crystals.** Sulfides and nitrides that crystallise are not followed. Only trapped melt keeps sulfur and nitrogen in the solid.
 - **atmodeller and the dummy outgassing** do not have these terms. Their runs have `O_kg_from_silicate` = 0.
 - **The lid seal** moves sulfur and nitrogen out of the melt without their oxygen, so it needs `melt_oxygen = "none"`. The configuration check stops any other choice.
-- **A fixed fO$_2$** (`planet.fO2_source = "user_constant"`) is not changed by these terms. The gas and the melt are the same with each setting, and only the oxygen columns differ.
+- **A fixed fO$_2$** (`planet.fO2_source = "user_constant"` or `"from_mantle_redox"`) is not changed by these terms. For the same mantle, the gas and the melt are the same with each setting. In a run the planet mass counts the oxygen from the silicate once, so the structure and the pressures differ a little.
+- **A gas nearly without oxygen.** The solver finds the oxygen to a relative tolerance, `outgas.solver_rtol`, of the oxygen from the silicate. Where the volatiles hold less than that, the run stops and asks for a lower tolerance.
 
 The CALLIOPE page gives the [limits of the laws](https://proteus-framework.org/CALLIOPE/Explanations/melt_oxygen.html#limits) in detail.
 

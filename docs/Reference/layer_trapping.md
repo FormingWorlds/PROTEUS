@@ -62,7 +62,7 @@ A node that becomes liquid again returns everything trapped at it to the melt, a
 
 ## The ocean melt the chemistry sees
 
-A layer step writes `trap_Phi_ocean` together with its count of mush nodes, `trap_n_mush`. Each iteration of the layer scheme sets both to 0 before it steps, so an iteration that takes no layer step, as in the initialisation stage, leaves 0 in both. A row with 0 in both leaves `Phi_global` to the solve, as on a fresh row. A value of 0 with mush nodes means that all the melt is in the mush, and the solve then dissolves nothing.
+A layer step writes `trap_Phi_ocean` together with its count of mush nodes, `trap_n_mush`. Each iteration of the layer scheme sets both to 0 before it steps, so an iteration that takes no layer step, as in the initialisation stage, leaves 0 in both. A row with 0 in both leaves `Phi_global` to the solve, as on a fresh row. A value of 0 with mush nodes means that all the melt is in the mush, and the solve then dissolves nothing. If no gas holds the oxygen budget of such a row, the exchange ends and `gas_melt_exchange_ended` is 1 ([When the last melt is gone](../Explanations/melt_oxygen.md#last-melt)).
 
 ## Resume, mesh changes and missing profiles
 

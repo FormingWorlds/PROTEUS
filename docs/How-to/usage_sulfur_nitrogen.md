@@ -13,15 +13,15 @@ Sulfur and nitrogen that dissolve in a reduced magma ocean set oxygen free from 
 - `"sulfide"`: 1 O per S alone.
 - `"none"`: no oxygen from the silicate. Use it to compare with a run that was made without these terms, or with the [lid seal](usage_lid_seal.md), which needs it.
 
-The setting acts on a run with `outgas.module = "calliope"` and `planet.fO2_source = "from_O_budget"`, both of which are defaults. With atmodeller or the dummy outgassing it changes nothing. With a fixed fO$_2$ (`"user_constant"`) it changes only the oxygen columns, not the gas.
+The setting acts on a run with `outgas.module = "calliope"` and `planet.fO2_source = "from_O_budget"`, both of which are defaults. With atmodeller or the dummy outgassing it changes nothing. With a fixed oxygen fugacity fO$_2$ (`"user_constant"` or `"from_mantle_redox"`) it changes the oxygen columns and the planet mass, and the gas only a little through them.
 
 It needs a CALLIOPE release that has the setting. A run with an older CALLIOPE stops at the first solve, and the message gives the command to update.
 
 ## Does it matter for my planet?
 
-Divide `O_kg_seed_from_silicate` by `O_kg_seed`, from any row of the output file `runtime_helpfile.csv`. This is the share of the start oxygen that came from the silicate. The table compares it with the change of the oxygen fugacity that the terms make at 1 % melt, for the 40 planets of the [Explanation page](../Explanations/melt_oxygen.md):
+Divide `O_kg_seed_from_silicate` by `O_kg_seed`, from any row of the output file `runtime_helpfile.csv`. This is the oxygen that the silicate gave at the start, against the oxygen of all volatiles. The table compares this ratio with the change of fO$_2$ that the terms make at 1 % melt, in dex (log$_{10}$ units), for the 40 planets of the [Explanation page](../Explanations/melt_oxygen.md):
 
-| Share | Planets | Median change \[dex\] | Range \[dex\] |
+| Ratio | Planets | Median change \[dex\] | Range \[dex\] |
 |---|---|---|---|
 | below 0.01 | 15 | 0.00 | &minus;0.20 to 0.00 |
 | 0.01 to 0.1 | 12 | &minus;0.09 | &minus;0.68 to &minus;0.01 |
@@ -30,25 +30,26 @@ Divide `O_kg_seed_from_silicate` by `O_kg_seed`, from any row of the output file
 
 A negative change means a more reduced gas at the end than without the terms.
 
-A share above 1 is possible: the oxygen budget is then below 0 ([why](../Explanations/melt_oxygen.md#budget)).
+A ratio above 1 is possible: the oxygen budget is then below 0 ([why](../Explanations/melt_oxygen.md#budget)).
 
 ## Read the output { #output }
 
 These columns follow the oxygen and the state of the melt ([full list](../Reference/output.md)):
 
 - `O_kg_total` \[kg\]: the oxygen of the volatiles, with the part from the silicate.
-- `O_kg_from_silicate` \[kg\]: the part that the silicate gave up. `O_kg_total` less this part is the oxygen budget, which changes by escape and impacts alone.
-- `O_kg_from_silicate_trapped` \[kg\]: the share of `O_kg_from_silicate` that belongs to trapped melt.
+- `O_kg_from_silicate` \[kg\]: the oxygen that the silicate gave up. `O_kg_total` less this mass is the oxygen budget, which changes by escape and impacts alone.
+- `O_kg_from_silicate_trapped` \[kg\]: the part of `O_kg_from_silicate` that belongs to trapped melt.
 - `N_kg_nitride` and `N_kg_nitride_trapped` \[kg\]: the nitrogen that is nitride, in the melt and in the trapped melt.
 - `O_kg_seed` and `O_kg_seed_from_silicate` \[kg\]: the first 2 masses at the start offset.
-- `S_ppmw_melt`, `S_ppmw_limit`, `N_ppmw_melt` and `N_ppmw_limit` \[ppmw of the melt\]: the content of the melt and the most it can hold.
+- `S_ppmw_melt`, `S_ppmw_limit`, `N_ppmw_melt` and `N_ppmw_limit` \[ppmw, parts per million of the melt by weight\]: the content of the melt and the most it can hold.
 - `melt_overfull` \[1\]: 1 where one of the 2 contents is above its limit.
+- `gas_melt_exchange_ended` \[1\]: 1 where the gas no longer exchanges with the melt ([below](#exchange-ended)).
 
-To sum the masses of a planet, take `O_kg_from_silicate` off once. The rock mass `M_int` still holds this oxygen:
+To sum the masses of a planet, take `O_kg_from_silicate` off once. The rock mass `M_int` still holds this oxygen. `M_dissolved_target` is what `M_int` holds of the volatiles, 0 with a dry mantle:
 
 ```python
 volatiles = sum(run[f'{e}_kg_total'] for e in 'HCNSO') - run['O_kg_from_silicate']
-planet = run['M_int'] + volatiles  # plus the noble gases, if the run has them
+planet = run['M_int'] - run['M_dissolved_target'] + volatiles  # plus the noble gases, if any
 ```
 
 ## The run warns that the melt is overfull { #overfull }
@@ -59,15 +60,27 @@ CALLIOPE logs 1 warning for sulfur and 1 for nitrogen when the melt first holds 
 - Do not draw conclusions from the pressures of the sulfur or nitrogen gases in them.
 - Most planets reach this state only at the end, when little melt is left. If your question ends before that, stop the run at a higher melt fraction with `params.stop.solid.phi_crit`.
 
-## The gas ceases to exchange with the melt
+## The gas no longer exchanges with the melt { #exchange-ended }
 
-With `outgas.trap_mode = "layers"`, check `trap_Phi_ocean` as well as `Phi_global`. If only pore melt remains, CALLIOPE can find that no gas state holds the available oxygen. PROTEUS then records `gas_melt_exchange_ended = 1` and continues with the gas it has. Treat `fO2_shift_IW_derived` on those rows as the last value from equilibrium. Escape still changes the atmosphere. A new ocean melt that exchanges with the gas sets the mark to 0. See [When the last melt is gone](../Explanations/melt_oxygen.md#last-melt).
+With `outgas.trap_mode = "layers"`, 2 columns describe the melt. `Phi_global` is the melt fraction of the whole mantle, and `trap_Phi_ocean` is the part in the ocean, the free melt that exchanges gas. The rest is pore melt between crystals. If only pore melt is left, there may be no gas that holds the oxygen budget. PROTEUS then writes `gas_melt_exchange_ended = 1` and goes on with the gas it has.
+
+- Read `fO2_shift_IW_derived` on those rows as the last value from equilibrium.
+- Escape still changes the atmosphere.
+- The mark goes back to 0 when an ocean forms again, or when a giant impact strips or delivers volatiles.
+
+[When the last melt is gone](../Explanations/melt_oxygen.md#last-melt) gives the reason.
 
 ## The run stops { #stops }
 
-**"… the planet lacks … kg of O".** The sulfur and nitrogen that leave the melt take back more oxygen than the volatiles hold. Check the melt fraction in contact with the gas and the oxygen inventory. The settings `trap_mode = "none"`, `"front"` and `melt_oxygen = "none"` change the physical model. Use them only if they describe the planet of interest.
+**"… the planet lacks … kg of O".** The sulfur and nitrogen that leave the melt take back more oxygen than the volatiles hold. The message says at which melt this happens:
 
-**"… was made with outgas.calliope.melt_oxygen = …".** A resumed run keeps the setting it started with, because the oxygen columns of the file rest on it. Set the value that the message gives. A run from before the setting existed continues with `"none"`. PROTEUS reads the setting from `init_coupler.toml` of the run, or from the rows of `runtime_helpfile.csv` if that file is damaged. For another setting, start a new run.
+- *"With no melt in exchange with the gas"*: the mantle is solid. If your question ends before that, stop the run earlier with `params.stop.solid.phi_crit`. With `outgas.trap_mode = "layers"` the run goes on with the gas alone. That setting changes the trapping model of the whole run, so choose it for its physics.
+- *"With all S and N in the melt"*: escape or an impact took more oxygen than the planet can lose. Look at the loss of the last rows.
+- *"With the melt of this solve"*: the volatiles hold nearly no oxygen, less than the error that the solver accepts. Set a lower `outgas.solver_rtol`.
+
+`melt_oxygen = "none"` removes the stop, but it also leaves out the oxygen from the silicate.
+
+**"… was made with outgas.calliope.melt_oxygen = …".** A resumed run keeps the setting it started with, because the oxygen columns of the file rest on it. Set the value that the message gives. PROTEUS reads the setting from `init_coupler.toml` of the run. If that file is damaged or does not have the key, PROTEUS finds the settings that fit the rows of `runtime_helpfile.csv`. A run whose output has no `O_kg_from_silicate` fits `"none"` alone, so set `melt_oxygen = "none"` to continue it. For another setting, start a new run.
 
 **"… the oxygen of the rows fits none of its values".** The settings file of the run is damaged and the rows do not hold together either. Start a new run.
 

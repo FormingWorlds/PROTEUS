@@ -171,12 +171,12 @@ The largest $r$ is 16.9, for hydrogen in H$_2$S with the sulfur from the melt, w
 
 **Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The escape step adds the floor-deleted mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). `esc_kg_floor_deleted` sums the floor-deleted mass of every element. It leaves out oxygen only where CALLIOPE or atmodeller derive the oxygen total from the fO$_2$ (`"user_constant"`, `"from_mantle_redox"`), so with the dummy outgassing it holds the oxygen that `O_kg_floor_deleted` leaves out.
 
-**When the floor acts.** The floor is off on a step with a crystallised mantle, a closed lid seal or, with `params.stop.solid.freeze_volatiles`, a melt fraction at or below `params.stop.solid.phi_crit`, on a step in which trapping returned mass to the melt, and on a step whose capped escape loss is 0 (an escape rate of 0, or a step that escape refuses). Oxygen is exempt in one case: with atmodeller under `"from_O_budget"`, while H, C, N or S stays above the mass threshold in the mass that the next solve sees ([When escape drains the oxygen budget](#when-escape-drains-the-oxygen-budget)). The rock-forming elements, such as Si, Mg and Fe, have a total of 0 at the escape step, because the outgassing step sets their totals to 0 before each solve; so the floor removes none of their mass.
+**When the floor acts.** The floor is off on a step with a crystallised mantle, a closed lid seal or, with `params.stop.solid.freeze_volatiles`, a melt fraction at or below `params.stop.solid.phi_crit`, on a step in which trapping returned mass to the melt, and on a step whose capped escape loss is 0 (an escape rate of 0, or a step that escape refuses). Oxygen is exempt in 2 cases: with atmodeller under `"from_O_budget"`, while H, C, N or S stays above the mass threshold in the mass that the next solve sees ([When escape drains the oxygen budget](#when-escape-drains-the-oxygen-budget)); and with CALLIOPE, while the melt holds more than the mass threshold of [oxygen from the silicate](melt_oxygen.md), because the melt then gives oxygen to the gas again. The rock-forming elements, such as Si, Mg and Fe, have a total of 0 at the escape step, because the outgassing step sets their totals to 0 before each solve; so the floor removes none of their mass.
 
-`O_kg_floor_deleted` stays 0 in 3 cases:
+`O_kg_floor_deleted` does not grow in 3 cases:
 
 - under `"user_constant"` and `"from_mantle_redox"`, because the next solve writes the oxygen total again;
-- with atmodeller under `"from_O_budget"` while the floor exempts oxygen;
+- while the floor exempts oxygen;
 - with the dummy outgassing module, because its oxygen total is not tied to its reservoirs.
 
 #### Checks of each escape step
@@ -217,7 +217,7 @@ The mass belongs to no species. So it adds no gas, trapping does not bury it whe
 
 **Short answer.** The escape credit (`esc_step_kg` for a step, `esc_kg_cumulative` for the run) is the mass that escape took: the drop of the element totals less the floor-deleted mass, held between 0 and the capped loss. A step in which that mass is above the capped loss stops with an error.
 
-The desiccation check catches an upstream failure that empties the atmosphere. It accepts a planet once H, O, C, N, S and every noble gas have a reachable mass at or below the mass threshold, and the credit explains the lost mass: `M_vol_initial`, the element totals at the first escape step, less the element totals now. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated` (the mass removed at desiccation), is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
+The desiccation check catches an upstream failure that empties the atmosphere. It accepts a planet once H, O, C, N, S and every noble gas have a reachable mass at or below the mass threshold, and the credit explains the lost mass: `M_vol_initial`, the element totals at the first escape step, less the element totals now. Both leave out the [oxygen from the silicate](melt_oxygen.md), which the rock holds. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated` (the mass removed at desiccation), is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
 
 **After a resume.** Without an atmosphere the mass threshold is lower, so the check can give another result for the last row than it gave in the run. A resumed run therefore does not repeat it. It reads the state from the column `desiccated` of the last row.
 
@@ -262,7 +262,7 @@ The Earth-mass case at IW$-$20 and 3703 K lies outside the data of the solubilit
 | S$_2$ sulfide, Boulliung & Wood (2023)[^cite-boulliung2023] | rises as fO$_2^{-1/2}$ | 1 atm, 1473 to 1773 K, more than 1 log unit below the fayalite-magnetite-quartz buffer | 1930 K above the data |
 
 - The N$_2$ and S$_2$ laws depend on fO$_2$, and the case is outside their data before the trace regime starts. At IW$-$20 the atmosphere holds 1.2 $\times$ 10$^3$ kg of N (mostly as NH$_3$) and 2.2 $\times$ 10$^7$ kg of S (mostly as H$_2$S), and less than 10$^{-10}$ kg of each at IW$-$56 (10$^7$ kg of oxygen), while the melt keeps 4.0 $\times$ 10$^{20}$ kg of each. Both values are extrapolations of the 2 laws.
-- CALLIOPE keeps the escape floor for oxygen under `"from_O_budget"`: escape below the threshold sets the oxygen to its unreachable mass. CALLIOPE cannot solve the Earth-mass state above, even before escape: its solver accepts no offset below IW$-$12, and that state is at IW$-$20.
+- CALLIOPE keeps the escape floor for oxygen under `"from_O_budget"`, unless the melt holds more than the threshold of [oxygen from the silicate](melt_oxygen.md): escape below the threshold sets the oxygen to its unreachable mass. CALLIOPE cannot solve the Earth-mass state above, even before escape: its solver accepts no offset below IW$-$12, and that state is at IW$-$20.
 
 #### How a trace-oxygen run stops
 
