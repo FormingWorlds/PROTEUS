@@ -33,6 +33,9 @@ FIRST_STEPS = 16
 MELT_RTOL = 1.0e-3
 MAX_GRIDS = 60
 
+# Below this melt share the error is relative to it: so little melt holds no mass that matters.
+TRACE_SHARE = 1.0e-9
+
 # Largest volatile mass fraction of a phase; the rest is silicate.
 MAX_VOLATILE_FRACTION = 0.95
 
@@ -113,8 +116,9 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
     the levels alone, a melt layer as thin as a cell counts with a melt share that jumps when a
     level changes between melt and solid. So the mean is taken on a grid with ``FIRST_STEPS`` per
     cell and the ``T_radii``. It is made finer where the density or the melt fraction bends, until
-    the error is at most ``MELT_RTOL`` of the melt share. The density, the pressure and the melt
-    fraction depend on each other: each grid starts with the pressure of the grid before.
+    the error is at most ``MELT_RTOL`` of the melt share, or of ``TRACE_SHARE`` where the melt share
+    is smaller. The density, the pressure and the melt fraction depend on each other: each grid
+    starts with the pressure of the grid before.
 
     Parameters
     ----------
@@ -163,8 +167,9 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
         before, share = share, np.average(0.5 * (phi[1:] + phi[:-1]), weights=shells)
         # The error of the share to first order: that of the integral of rho (phi - share)
         errors = trapezoid_errors(r_fine, 4.0 * np.pi * r_fine**2 * rho_fine * (phi - share))
-        limit = MELT_RTOL * share * np.sum(shells)
-        if np.sum(errors) <= limit and abs(share - before) <= MELT_RTOL * share:
+        tolerance = MELT_RTOL * max(share, TRACE_SHARE)
+        limit = tolerance * np.sum(shells)
+        if np.sum(errors) <= limit and abs(share - before) <= tolerance:
             if not known.all():
                 log.warning('no mantle density at %d of %d radii', np.sum(~known), known.size)
             return float(share)
