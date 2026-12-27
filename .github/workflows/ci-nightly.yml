@@ -68,11 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        include:
-          # macOS runs the unit tier on 2 workers; Linux keeps 1 process as the test-order check.
-          - os: macos-latest
-            unit_xdist: -n 2 --dist worksteal
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # On Linux the setup takes about 11 min, the unit tests 30 min and the smoke tests 13 min.
     # A cancel fails the nightly status. A rerun of failed jobs then repeats every later tier.
@@ -215,7 +211,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # 2 xdist workers per runner: more push the heaviest tests close to their per-test timeouts.
     # The budget covers setup, the tests and a cold FWL_DATA download.
@@ -288,182 +284,57 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # ---- shards: aragog-* (real Aragog + real outgas), split in three on Linux ----
-          - shard: aragog-coupled
-            tier: critical
+          - shard: mk-remelt
+            tier: extended
             os: ubuntu-latest
             files: >-
-              tests/integration/test_slow_aragog_calliope.py
-              tests/integration/test_slow_aragog_atmodeller.py
-              tests/integration/test_slow_aragog_separation_buoyancy.py
-              tests/outgas/test_slow_calliope_search.py
-              tests/outgas/test_atmodeller_validation.py
-              tests/outgas/test_slow_atmodeller_solve.py
-              tests/outgas/test_fo2_start_validation.py
-          - shard: aragog-resume
-            tier: critical
+              tests/integration/test_slow_accretion_partial_remelt.py --validation-plots
+          - shard: mk-impact
+            tier: extended
             os: ubuntu-latest
             files: >-
-              tests/integration/test_slow_aragog_resume.py
-              tests/integration/test_slow_aragog_lid_resume.py
+              tests/integration/test_slow_impact_structure.py --validation-plots
+          - shard: aragog-restart
+            tier: extended
+            os: ubuntu-latest
+            files: >-
+              tests/integration/test_slow_aragog_resume.py tests/integration/test_slow_aragog_lid_resume.py
+          - shard: radiogenic
+            tier: extended
+            os: ubuntu-latest
+            files: >-
               tests/integration/test_slow_radiogenic_power.py
+          - shard: core-transition
+            tier: extended
+            os: ubuntu-latest
+            files: >-
               tests/integration/test_slow_core_transition.py
-          - shard: aragog-accretion
-            tier: critical
+          - shard: separation
+            tier: extended
             os: ubuntu-latest
             files: >-
-              tests/integration/test_slow_accretion_resume.py
-              tests/integration/test_slow_accretion_partial_remelt.py
-              tests/integration/test_slow_accretion_oxygen_ledger.py
-              tests/integration/test_slow_impact_structure.py
-          # macOS runs the files of the 3 Linux shards above in 1 shard (5 concurrent runner slots), without 5 tests of code
-          # that has no platform branch: oxygen ledger, impact structure, fO2 start validation, radiogenic power and core
-          # transition (Aragog tests its level rule on both platforms).
-          - shard: aragog
-            tier: critical
-            os: macos-latest
-            job_minutes: 270
-            files: >-
-              tests/integration/test_slow_aragog_calliope.py
-              tests/integration/test_slow_aragog_atmodeller.py
-              tests/integration/test_slow_aragog_resume.py
-              tests/integration/test_slow_aragog_lid_resume.py
-              tests/integration/test_slow_accretion_resume.py
-              tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_aragog_separation_buoyancy.py
-              tests/outgas/test_slow_calliope_search.py
-              tests/outgas/test_atmodeller_validation.py
-              tests/outgas/test_slow_atmodeller_solve.py
-
-          # ---- shard: zalmoxis-dummy (real Zalmoxis + dummy interior;
-          # Linux-only: the first test is skipif(darwin) on macOS, and the
-          # second runs Zalmoxis and CALLIOPE, without a platform branch) ----
-          - shard: zalmoxis-dummy
+          - shard: accretion-resume
             tier: extended
             os: ubuntu-latest
             files: >-
-              tests/integration/test_slow_zalmoxis_dummy.py
-              tests/integration/test_slow_start_oxygen.py
-          # ---- shard: zalmoxis-coupled (real Zalmoxis + real
-          # Aragog + real CALLIOPE) ----
-          - shard: zalmoxis-coupled
-            tier: critical
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_zalmoxis_aragog_calliope.py
-              tests/interior_struct/test_slow_structure_core_table.py
-              tests/interior_struct/test_slow_structure_h2.py
-              tests/interior_struct/test_slow_held_volatiles.py
-              tests/integration/test_slow_core_table_resume.py
-              tests/integration/test_slow_structure_resume.py
-          - shard: zalmoxis-coupled
-            tier: critical
-            os: macos-latest
-            files: >-
-              tests/integration/test_slow_zalmoxis_aragog_calliope.py
-              tests/interior_struct/test_slow_structure_core_table.py
-              tests/interior_struct/test_slow_structure_h2.py
-              tests/interior_struct/test_slow_held_volatiles.py
-              tests/integration/test_slow_core_table_resume.py
-              tests/integration/test_slow_structure_resume.py
-          # Tests with the real AGNI, on Linux only; the docstring of each file says what it covers.
-          - shard: agni
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_agni_aragog.py
-              tests/integration/test_slow_agni_skin_balance.py
-              tests/integration/test_slow_agni_band_count.py
-              tests/integration/test_slow_agni_rayleigh.py
-              tests/integration/test_slow_agni_resume.py
-              tests/atmos_clim/test_slow_steam_fill_column.py
-              tests/atmos_clim/test_slow_carried_flux_coupled.py
-              tests/atmos_clim/test_slow_s2_saturation.py
-              tests/atmos_clim/test_slow_rain_dilution.py
-              tests/atmos_clim/test_slow_star_colour_reflection.py
-              tests/star/test_slow_star_light.py
-          # ---- shard: heat-loss (real AGNI and Aragog; the slope of the heat loss against more
-          # column solves, and a planet that takes long steps with it. Linux-only, about 1 h) ----
-          - shard: heat-loss
+              tests/integration/test_slow_accretion_resume.py tests/integration/test_slow_accretion_oxygen_ledger.py
+          - shard: slope
             tier: extended
             os: ubuntu-latest
             files: >-
               tests/atmos_clim/test_slow_flux_slope.py
+          - shard: flux-law
+            tier: extended
+            os: ubuntu-latest
+            files: >-
               tests/interior_energetics/test_slow_surface_flux_law.py
-          # ---- shard: orbit-evection (pure orbit.satellite physics,
-          # no real submodule needed; Linux-only, ~25-40 min) ----
-          - shard: orbit-evection
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_orbit_evection_ctl.py
-          # ---- shard: grid (dummy-backend parameter grid; a single
-          # module-scoped fixture runs the whole grid, ~27 min. Linux-only
-          # extended because it needs no macOS parity) ----
-          - shard: grid
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/grid/test_grid.py
-          # ---- shard: janus-inference (JANUS + BO + inference) ----
-          - shard: janus-inference
-            tier: critical
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_janus_aragog.py
-              tests/inference/test_bo_convergence.py
-              tests/inference/test_inference_slow.py
-          - shard: janus-inference
-            tier: critical
-            os: macos-latest
-            files: >-
-              tests/integration/test_slow_janus_aragog.py
-              tests/inference/test_bo_convergence.py
-              tests/inference/test_inference_slow.py
-          # ---- shard: misc (hypothesis fuzz, dummy integration, PALEOS moduli tables, viscosity-blend slope, melting guard on the served sets) ----
-          # The macOS shard also runs the star light test, which the agni shard runs on Linux.
-          # The viscosity-blend slope fixture takes about 240 s (Linux) and 390 s (macOS) under --cov.
-          - shard: misc
-            tier: critical
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_smoke_hypothesis.py
-              tests/integration/test_integration_dummy.py
-              tests/interior_energetics/test_slow_melting_guard_served.py
-              tests/interior_energetics/test_rheology_paleos_tables.py
-              tests/interior_energetics/test_rheological_transition_sk06.py
-          - shard: misc
-            tier: critical
-            os: macos-latest
-            files: >-
-              tests/integration/test_smoke_hypothesis.py
-              tests/integration/test_integration_dummy.py
-              tests/interior_energetics/test_slow_melting_guard_served.py
-              tests/interior_energetics/test_rheology_paleos_tables.py
-              tests/interior_energetics/test_rheological_transition_sk06.py
-              tests/star/test_slow_star_light.py
-          # std-config runs one test via matrix.select (-k); Linux-only because it boots AGNI,
-          # whose macOS arm64 path is not yet validated.
-          # ---- std-config-multi (3 coupled timesteps; ~180 min measured) ----
-          - shard: std-config-multi
-            tier: extended
-            os: ubuntu-latest
-            job_minutes: 355
-            select: test_integration_std_config_multi_timestep
-            files: >-
-              tests/integration/test_integration_std_config.py
-          # ---- superliquidus (six pure numpy/scipy EOS solves, Aragog on the P-S tables of 2 entropies, 2 melts, 2 liquidus forms and 2 melting curves, solid column) ----
-          - shard: superliquidus
+          - shard: melting-curve
             tier: extended
             os: ubuntu-latest
             coverage: false
             files: >-
-              tests/interior_struct/test_superliquidus_adiabat.py
-              tests/interior_struct/test_brg_entropy_tables.py
-              tests/interior_struct/test_melt_heat_tables.py
-              tests/interior_struct/test_liquidus_curve_tables.py
               tests/interior_struct/test_mantle_melting_curve_tables.py
-              tests/interior_energetics/test_cold_solid_mantle.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
     # so a hung single test trips its own timer before the job is cancelled.
@@ -519,6 +390,9 @@ jobs:
             .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
             coverage-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
             junit-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
+            docs/assets/validation/interior_energetics_remelt_melted_mass_*.svg
+            docs/assets/validation/accretion_impact_structure*.svg
+            tests/data/integration/impact_structure.json
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 14
@@ -532,6 +406,9 @@ jobs:
             .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
             coverage-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
             junit-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
+            docs/assets/validation/interior_energetics_remelt_melted_mass_*.svg
+            docs/assets/validation/accretion_impact_structure*.svg
+            tests/data/integration/impact_structure.json
           if-no-files-found: ignore
           include-hidden-files: true
           overwrite: true

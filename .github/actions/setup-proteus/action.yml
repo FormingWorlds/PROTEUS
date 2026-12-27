@@ -665,7 +665,7 @@ runs:
         # while natural end-of-script completion is unaffected. Both
         # success arms therefore fall through to the end of the script;
         # only genuine failures use explicit nonzero exits.
-        branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}"
+        branch=tl/january-joint-5
         case "$branch" in
           '' | main | master)
             echo "On '${branch:-detached HEAD}'; keeping the released submodules (no paired branch)." ;;
