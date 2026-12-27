@@ -56,6 +56,18 @@ def _planet(O_kg, source='from_O_budget', frac=0.0, **row):
     return handler
 
 
+def _computed_melt(handler):
+    """Take the melt of the impact from the event, also where it leaves the mantle solid."""
+    handler.config.accretion.remelt_mode = 'computed'
+    handler.config.params.stop.solid = SimpleNamespace(enabled=False, phi_crit=0.005)
+
+
+def _impact(**overrides):
+    """Impact of a tenth of the mass of ``_planet``."""
+    masses = {'M_impactor': 0.1 * M_PLANET, 'M_merged_after': 1.1 * M_PLANET}
+    return _impact_event(**masses | overrides)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('frac', [0.0, 0.6])
 @pytest.mark.parametrize('O_kg', [3.0e21, 1.2e21, 2.0e20], ids=['above', 'below', 'far-below'])
@@ -76,29 +88,84 @@ def test_a_planet_like_impactor_brings_its_own_oxygen_budget(monkeypatch, O_kg, 
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('frac', [0.0, 0.6])
 @pytest.mark.parametrize(
-    'O_kg, stops', [(3.0e21, False), (1.2e21, True)], ids=['above', 'below']
+    'O_kg, stops',
+    [(3.0e21, False), (1.2e21, False), (1.0e19, True)],
+    ids=['above', 'below', 'dry'],
 )
-def test_an_impactor_with_a_budget_below_0_needs_melt(monkeypatch, O_kg, stops):
-    """A mantle that stays solid takes up none of the S that arrives. The row check then stops
-    the run where the silicate of the impactor gave more O than its volatiles hold."""
+def test_a_solid_mantle_takes_the_oxygen_it_lacks_from_the_gas(monkeypatch, O_kg, stops, frac):
+    """A mantle that stays solid takes up none of the S that arrives, so its silicate gets all of
+    its O back: from the volatiles that arrive and then from the gas. The row check stops the run
+    where both hold too little."""
     from proteus.outgas.melt_oxygen import assert_silicate_oxygen, oxygen_per_kg
 
     monkeypatch.setattr(SOLVE, lambda *a, **k: None)
-    handler = _planet(O_kg, O_kg_from_silicate_trapped=GIVEN)
-    per_s, _ = oxygen_per_kg(handler.config)
-    handler.hf_row['S2_kg_trapped'] = GIVEN / per_s
-    assert_silicate_oxygen(handler.config, handler.hf_row)
-    apply_impact(
-        handler, _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=1.1 * M_PLANET)
-    )
-    owed = handler.hf_row['O_kg_from_silicate'] - GIVEN
-    assert owed == pytest.approx(0.1 * max(GIVEN - O_kg, 0.0), rel=1e-6)
+    handler = _planet(O_kg, frac=frac, O_kg_from_silicate_trapped=GIVEN, O_kg_atm=O_kg)
+    row = handler.hf_row
+    row['S2_kg_trapped'] = GIVEN / oxygen_per_kg(handler.config)[0]
+    assert_silicate_oxygen(handler.config, row)
+    before = oxygen_budget(row)
+    _computed_melt(handler)
+    apply_impact(handler, _impact(f_melt=0.0))
+    assert oxygen_budget(row) == pytest.approx(1.1 * (before - frac * O_kg), rel=1e-12)
+    assert row['O_kg_total'] >= row['O_kg_atm'] >= 0.0
     if stops:
         with pytest.raises(RuntimeError, match='moved S or N without its O'):
-            assert_silicate_oxygen(handler.config, handler.hf_row)
-    else:
-        assert_silicate_oxygen(handler.config, handler.hf_row)
+            assert_silicate_oxygen(handler.config, row)
+        return
+    assert_silicate_oxygen(handler.config, row)
+    assert row['O_kg_from_silicate'] == pytest.approx(GIVEN, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('frac', [0.0, 0.5])
+def test_an_impactor_with_too_little_oxygen_loses_none(monkeypatch, frac):
+    """All S of the planet is gas at the impact, so the impactor has no melt for its S either. Its
+    silicate gave more O than its volatiles held, so these hold no O and lose none."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(1.2e21, frac=frac)
+    row = handler.hf_row
+    row.update(O_kg_total=1.0e21, O_kg_atm=1.0e21, O_kg_from_silicate=0.0)
+    row['S_kg_atm'] = row['S_kg_total']
+    apply_impact(handler, _impact())
+    lacking = 0.1 * (GIVEN - 1.2e21)
+    assert oxygen_budget(row) == pytest.approx((1.0 - frac) * 1.0e21 - lacking, rel=1e-12)
+    assert row['O_kg_from_silicate'] == 0.0
+    assert row.get('esc_kg_cumulative', 0.0) == pytest.approx(frac * (1.0e21 + S_MELT + 1.0e19))
+
+
+@pytest.mark.parametrize('dry, f_melt', [(True, 0.0), (True, 0.3), (False, 0.0)])
+def test_an_impactor_without_volatiles_or_melt_starts_no_exchange(monkeypatch, dry, f_melt):
+    """Volatiles that arrive end the desiccation, and these or new melt start the exchange."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    empty = {'S_kg_total': 0.0, 'S_kg_atm': 0.0, 'O_kg_from_silicate': 0.0}
+    handler = _planet(0.0, **(empty if dry else {}))
+    handler.desiccated = True
+    handler.hf_row['gas_melt_exchange_ended'] = 1.0
+    _computed_melt(handler)
+    apply_impact(handler, _impact(f_melt=f_melt))
+    assert handler.desiccated is dry
+    assert handler.hf_row['gas_melt_exchange_ended'] == float(dry and f_melt == 0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('n_kg', [0.0, 1.0e-6, 0.4, 0.5])
+def test_a_planet_with_a_rest_of_nitride_sets_a_share_of_at_most_1(monkeypatch, n_kg):
+    """The row check allows 1 kg of nitride beyond the N2 of the melt. The impactor then holds
+    all its N as nitride at most, or none where the planet has no N."""
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    handler = _planet(3.0e21, frac=0.5)
+    handler.config.outgas.calliope.melt_oxygen = 'sulfide_nitride'
+    handler.hf_all['N_kg_total'] = 1.0e21
+    handler.hf_row.update(N_kg_total=n_kg, N_kg_nitride=0.5)
+    before = oxygen_budget(handler.hf_row)
+    apply_impact(handler, _impact())
+    # O of the impactor at the impact, with none or all of its N as nitride; its gas has 25 %.
+    most = 0.1 * 3.0e21 + (1.713 * 1.0e20 if n_kg > 0.0 else 0.0)
+    kept = before - 0.5 * 0.25 * 3.0e21 + 0.1 * (3.0e21 - GIVEN) - 0.5 * 0.25 * most
+    assert oxygen_budget(handler.hf_row) == pytest.approx(kept, rel=1e-3)
+    assert 5.9e24 < handler.hf_row['M_planet'] < 6.1e24
 
 
 @pytest.mark.physics_invariant
@@ -218,9 +285,7 @@ def test_an_impactor_with_nitride_loses_the_oxygen_of_its_own_gas(monkeypatch):
     given = oxygen_per_kg(handler.config)[1] * (melt + solid)
     handler.hf_row.update(S_kg_total=0.0, S_kg_atm=0.0, O_kg_from_silicate=given)
     handler.hf_all = _history([handler.hf_row])
-    apply_impact(
-        handler, _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=1.1 * M_PLANET)
-    )
+    apply_impact(handler, _impact())
     lost = 0.6 * 0.25 * oxygen
     kept = 1.1 * (oxygen - given - lost)
     assert oxygen_budget(handler.hf_row) == pytest.approx(kept, rel=1e-12)
@@ -245,9 +310,7 @@ def test_an_impact_moves_a_baseline_below_0(monkeypatch):
     """The desiccation check starts from the net volatile mass, which can be below 0."""
     monkeypatch.setattr(SOLVE, lambda *a, **k: None)
     handler = _planet(3.0e21, M_vol_initial=-5.0e20)
-    apply_impact(
-        handler, _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=1.1 * M_PLANET)
-    )
+    apply_impact(handler, _impact())
     brought = 0.1 * (S_MELT + 1.0e19 + 1.0e21)  # S and the O budget [kg]
     assert handler.hf_row['M_vol_initial'] == pytest.approx(-5.0e20 + brought, rel=1e-9)
     assert handler.hf_row['M_volatile_change'] == pytest.approx(brought, rel=1e-9)

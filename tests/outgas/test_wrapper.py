@@ -1553,7 +1553,10 @@ def test_check_ic_oxygen_budget_stays_armed_on_a_mass_that_is_not_finite():
     config.planet.fO2_source = 'user_constant'
     hf_row = {'O_kg_user_ic': 1.0e21, 'O_kg_total': float('nan')}
     check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
-    assert hf_row['O_kg_user_ic'] == 1.0e21
+    assert hf_row['O_kg_user_ic'] == pytest.approx(1.0e21, rel=1e-15)
+    hf_row['O_kg_total'] = 3.0e21
+    with pytest.raises(ValueError, match='gives 3.000e'):
+        check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
 
 
 @pytest.mark.parametrize(('given', 'ok'), [(2.0e21, True), (0.0, False)])

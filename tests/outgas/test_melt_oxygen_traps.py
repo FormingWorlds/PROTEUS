@@ -374,6 +374,19 @@ def test_a_capped_burial_takes_the_nitride_of_the_nitrogen_it_buries():
 
 
 @pytest.mark.physics_invariant
+def test_the_nodes_bury_no_more_nitride_than_nitrogen():
+    """The row check allows 1 kg of nitride beyond the N2 of the melt; the nodes take up none."""
+    config, interior = _config('layers'), _interior(_X_FREEZE)
+    row = _row(0.95)
+    row.update(N2_kg_liquid=1.0, N_kg_nitride=1.5)
+    row, _ = _step(config, [row], _X_FREEZE, interior)
+    record = interior.trap_record
+    assert record.trapped('N2') > 0.0
+    assert record.trapped('N_nitride') == pytest.approx(record.trapped('N2'), rel=1e-12)
+    assert row['N_kg_nitride_trapped'] == pytest.approx(row['N2_kg_trapped'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('melt, solid', [(1.0e19, 3.0e20), (2.293686110740076e19, 2.558e20)])
 @given(extra=st.floats(1.0, 2.0), scale=st.floats(0.1, 10.0))
 def test_a_full_burial_leaves_no_nitride_below_0(melt, solid, extra, scale):

@@ -243,7 +243,7 @@ def test_a_failed_reference_seed_leaves_no_oxygen_of_its_molten_copy(
     config.planet.elements.O_seed_at, config.planet.elements.O_seed_T = 'reference', 2173.0
     config.outgas.fO2_shift_IW = -1.0
     run_outgassing({'output': str(tmp_path)}, config, row, initial=True)
-    assert row['T_O_seed'] == 1800.0
+    assert row['T_O_seed'] == pytest.approx(1800.0, rel=1e-15)
     assert row['O_kg_seed'] == row['O_kg_total'] == pytest.approx(5.0e21, rel=1e-14)
     for key in ('O_kg_from_silicate', 'O_kg_seed_from_silicate'):
         assert row[key] == pytest.approx(GIVEN, rel=1e-14)
@@ -392,6 +392,21 @@ def test_a_desiccated_row_keeps_the_nitride_of_its_melt_with_each_setting(left):
     assert row['O_kg_from_silicate'] == 0.0
 
 
+@pytest.mark.parametrize('trap_mode', ['none', 'front'])
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+def test_a_desiccated_row_keeps_no_nitride_that_is_not_finite(trap_mode, bad):
+    """Desiccation reads a mass that is not finite as 0, as for the other masses of the melt."""
+    config = _config()
+    config.outgas.trap_mode = trap_mode
+    row = _row(0.0, O_kg_from_silicate=GIVEN, N_kg_nitride=bad)
+    row |= {'S2_kg_liquid': S_MELT, 'S2_kg_total': S_MELT, 'S_kg_total': S_MELT}
+    row |= {'N2_kg_liquid': N_MELT, 'N2_kg_total': N_MELT, 'N_kg_total': N_MELT}
+    run_desiccated({}, config, row, False)
+    kept = O_PER_S * S_MELT if trap_mode == 'front' else 0.0
+    assert row['N_kg_nitride'] == 0.0
+    assert row['O_kg_from_silicate'] == pytest.approx(kept, rel=1e-14)
+
+
 RECORD = 'config_version = "3.4"\n[outgas]\nmodule = "calliope"\n[outgas.calliope]\n'
 
 
@@ -468,6 +483,7 @@ def test_a_resume_names_each_setting_that_fits_the_rows(tmp_path):
     row = {'S2_kg_liquid': S_MELT, 'O_kg_from_silicate': O_PER_S * S_MELT * (1 + 5e-10)}
     path = tmp_path / 'runtime_helpfile.csv'
     pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
+    assert melt_oxygen.settings_of_rows([row]) == ['sulfide', 'sulfide_nitride']
     for requested in ('sulfide', 'sulfide_nitride'):
         fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
     with pytest.raises(ValueError, match='"sulfide" or "sulfide_nitride"'):
@@ -485,8 +501,9 @@ def test_rows_without_the_oxygen_column_continue_with_none(tmp_path, record):
     pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
     fo2_start.check_resume_melt_oxygen(_config('none'), tmp_path)
     for requested in ('sulfide', 'sulfide_nitride'):
-        with pytest.raises(ValueError, match='set melt_oxygen = "none"'):
+        with pytest.raises(ValueError, match='set melt_oxygen = "none"') as error:
             fo2_start.check_resume_melt_oxygen(_config(requested), tmp_path)
+        assert '"sulfide" or' not in str(error.value)
 
 
 def test_a_damaged_record_and_rows_of_no_setting_stop_the_resume(tmp_path):

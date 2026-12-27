@@ -400,6 +400,7 @@ def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(
     if row0['Phi_global'] < 1.0:
         frozen = _solve(dirs, ref, row0 | {'T_magma': T_ref}, 'user_constant')
         assert abs(frozen['O_kg_total'] / row['O_kg_seed'] - 1.0) > 1e-3
+        assert abs(oxygen_budget(frozen) / seed - 1.0) > 10.0 * SOLVE_TOL[module]
 
     seed_points[state['name']] = (
         module,
