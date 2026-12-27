@@ -224,7 +224,7 @@ def test_a_step_near_the_balance_with_the_star_ends_close_to_it(T_magma, above, 
     solver, start = solver_stand_in(), solved_layer(T_magma, emissivity, T_magma - above)
     assert start_flux_law(solver, start, law) is True
     slope, T_ref, limit, _ = given_to(solver)
-    assert limit == 5.0
+    assert limit == pytest.approx(5.0, rel=1e-12)
     assert 0.0 <= (T_ref - start['F_atm'] / slope) - (T_magma - above) < 1.3
 
 
