@@ -1,0 +1,12 @@
+# NASA CEA 3.3.4 (python package cea), equilibrium of S2 to S8 with argon as the other gas
+# n: true moles per mole of gas with all sulfur as S2; share_S2: share of the sulfur atoms in S2
+# dlnT_dlnP: temperatures at P exp(-0.01) and P exp(0.01) from 2 solves at the entropy of the state
+T_K,P_bar,x_S2,n,share_S2,dlnT_dlnP
+600,0.05,0.3,0.79323902,0.017192183,0.13756117
+700,0.5,0.3,0.80405833,0.051419531,0.1130825
+900,2,0.58,0.76186503,0.33075416,0.072339071
+900,30,0.3,0.82049277,0.098756015,0.11885854
+1000,300,0.42,0.73040314,0.049534158,0.11785355
+1200,50,0.32,0.94875033,0.66371845,0.164404
+1500,1,0.3,0.99846135,0.98465847,0.31379519
+1700,4300,0.32,0.91255235,0.45431662,0.20614003
