@@ -234,29 +234,29 @@ On our run this printed:
 --- full
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0        0         0           1     4000 7088.38                 0
-24 988.036         0    0.968141  3168.67 5859.62                 0
-25    1000         1           1  4000.01 7012.53       7.89316e+30
+24 988.036         0    0.968172  3168.84 5859.67                 0
+25    1000         1           1  4000.01 7012.53       7.89197e+30
 26 1010.01         0           1  4001.73 7051.56                 0
-39    1500         0           1  3568.27 6300.95                 0
+39    1500         0           1  3568.33 6301.05                 0
 --- f03
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0        0         0           1     4000 7088.38                 0
-24 988.036         0    0.968141  3168.67 5859.62                 0
-25    1000       0.3    0.966079  4000.01 5855.47       1.81353e+30
-26 1010.01         0    0.964265  3938.74 5919.48                 0
-54    1500         0    0.926216  2976.15 5906.93                 0
+24 988.036         0    0.968172  3168.84 5859.67                 0
+25    1000       0.3    0.966111  4000.01 5855.53       1.81314e+30
+26 1010.01         0    0.964297  3938.75 5919.54                 0
+54    1500         0    0.926259  2976.34 5906.99                 0
 --- f00
       Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0        0         0           1     4000 7088.38                 0
-24 988.036         0    0.968141  3168.67 5859.62                 0
-25    1000         0    0.966538  3159.51 5855.47                 0
-26 1019.14         0     0.96236  3142.84 5915.62                 0
-36    1500         0    0.898191  2860.44 5867.17                 0
+24 988.036         0    0.968172  3168.84 5859.67                 0
+25    1000         0     0.96657  3159.69 5855.53                 0
+26 1019.14         0    0.962393  3143.01 5915.68                 0
+36    1500         0    0.898246  2860.65 5867.25                 0
 ```
 
 The full re-melt raises the whole mantle: `Phi_global` is 1, `T_cmb` rises to 7013 K, and the re-melt adds the most heat ($7.9 \times 10^{30}$ J).
 The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $1.8 \times 10^{30}$ J; the run with $f = 0$ adds none.
-`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5855.47 K), because the deeper mantle keeps its entropy.
+`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5855.53 K), because the deeper mantle keeps its entropy.
 In both, `T_cmb` rises by about 60 K in the step after the impact, also without a re-melt. This tutorial does not establish the cause.
 The partial re-melt adds 0.23 of the heat of the full re-melt, not 0.30.
 There are 2 reasons: the re-melted part holds only 0.26 of the mantle mass that follows from the EOS density, and this part takes less heat per kilogram than the deeper mantle.
@@ -266,7 +266,7 @@ The cell-by-cell check below gives the numbers.
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
     PROTEUS selects the re-melted part (16 full cells and 6 % of the cell at the melt front) with the cell masses of the structure module, and 0.30 is its share of that mass. The heat uses the density of the EOS table, and with it the same part holds 0.263 of the mantle mass. The [re-melt validation page](../Validation/interior_energetics/remelt.md) compares the 2 masses.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5 % of the heat it takes in the full re-melt.
-    In the full re-melt the re-melted top cells take 23 % of the heat: per kilogram they take 2.18 MJ against 2.62 MJ for the deeper mantle, because their entropy rises more (553 against 496 J/kg/K) but at a lower temperature (about 4050 K against 5370 K along the path).
+    In the full re-melt the re-melted top cells take 23 % of the heat: per kilogram they take 2.18 MJ against 2.62 MJ for the deeper mantle, because their entropy rises more (553 against 495 J/kg/K) but at a lower temperature (about 4050 K against 5370 K along the path).
 
 ```python
 import matplotlib
@@ -308,7 +308,7 @@ print(f'Phi_global at the impact: f = 0.3 {phi["f03"]:.6f}, f = 0 {phi["f00"]:.6
 On our run this printed:
 
 ```text
-Phi_global at the impact: f = 0.3 0.966079, f = 0 0.966538
+Phi_global at the impact: f = 0.3 0.966111, f = 0 0.966570
 ```
 
 At the impact, the run with $f = 0.3$ has the lower `Phi_global`, by 0.0005.
@@ -350,9 +350,9 @@ On our run this printed:
 
 ```text
       Time  f_remelt  T_magma  Phi_global
-18 949.659         0  3475.31           1
-19    1000       0.3  3618.25           1
-20 1080.55         0  3581.01           1
+18 949.659         0  3475.38           1
+19    1000       0.3   3618.3           1
+20 1080.55         0  3581.07           1
 ```
 
 PROTEUS refuses an accretion run on the boundary interior.
