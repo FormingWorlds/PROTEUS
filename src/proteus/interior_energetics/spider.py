@@ -1266,55 +1266,60 @@ def _layer_viscosity(dirs: dict, config: Config, json_file: MyJSON) -> np.ndarra
     """
     Viscosity of each mantle layer [Pa s], surface to core, from SPIDER's own law
 
-    SPIDER writes the viscosity at the layer edges only (``visc_b``). An edge can have
-    another phase than the layer: the lowest edge has the core temperature. This function
-    applies the law of SPIDER (``EOSEval_Composite_TwoPhase`` in eos_composite.c) to the
-    entropy of the layer. The law blends the logarithms of the melt and solid viscosities
-    across the rheological transition, then goes to the pure phase at the solidus and the
-    liquidus over ``matprop_smooth_width``. The solidus and liquidus entropies come from
-    the edges by linear interpolation in pressure.
+    SPIDER writes the viscosity at the layer edges only (``visc_b``), and an edge can have
+    another phase than the layer: the lowest edge has the temperature of the core. This
+    function applies the law of SPIDER (``EOSEval_Composite_TwoPhase`` in eos_composite.c)
+    to the entropy of the layer. The solidus and liquidus entropies come from the edges by
+    linear interpolation in pressure.
 
     Raises
     ------
     ValueError
-        A tides module reads the viscosity and the law does not give ``visc_b`` at the
-        edges, so SPIDER uses another viscosity law than this function.
+        A tides module reads the viscosity, and the law misses ``visc_b`` at an edge by
+        0.001 decades or more, or a layer gets no finite viscosity.
     """
     ie = config.interior_energetics
+
+    def read(key):
+        return np.asarray(json_file.get_dict_values(['data', key]))
+
+    if ie.const_properties:
+        return read('visc_b')[1:]  # one value in the whole mantle
+
+    def melted(entropy, solidus, liquidus, phi):
+        """Fraction of the melting range, below 0 in the solid and above 1 in the melt."""
+        x = (entropy - solidus) / (liquidus - solidus)
+        # The melt fraction phi of SPIDER sets the phase and the value within the mush.
+        return np.where(phi <= 0, np.minimum(x, 0), np.where(phi >= 1, np.maximum(x, 1), phi))
 
     def step(x, centre, width):
         """Weight that rises from 0 to 1 across centre."""
         return 0.5 * (1.0 + np.tanh((x - centre) / width))
 
     def log10_viscosity(x):
-        """Law of SPIDER in x = (S - S_solidus) / (S_liquidus - S_solidus)."""
+        """Blend of the melt and solid values, with the pure phase outside the mush."""
         melt, solid = ie.melt_log10visc, ie.solid_log10visc
         smooth = ie.spider.matprop_smooth_width
         w = step(np.clip(x, 0.0, 1.0), ie.rfront_loc, ie.rfront_wid)
         mush = w * melt + (1.0 - w) * solid
-        in_mush = np.where(x > 0.5, 1.0 - step(x, 1.0, smooth), step(x, 0.0, smooth))
-        return in_mush * mush + (1.0 - in_mush) * np.where(x > 0.5, melt, solid)
+        near_liquidus = x > 0.5
+        weight = np.where(near_liquidus, 1.0 - step(x, 1.0, smooth), step(x, 0.0, smooth))
+        return weight * mush + (1.0 - weight) * np.where(near_liquidus, melt, solid)
 
-    def read(key):
-        return np.asarray(json_file.get_dict_values(['data', key]))
+    p_edge, solidus, liquidus = read('pressure_b'), read('solidus_b'), read('liquidus_b')
+    x_edge = melted(read('S_b'), solidus, liquidus, read('phi_b'))
+    solidus, liquidus = (np.interp(read('pressure_s'), p_edge, s) for s in (solidus, liquidus))
+    layers = 10.0 ** log10_viscosity(melted(read('S_s'), solidus, liquidus, read('phi_s')))
 
-    solidus, liquidus = read('solidus_b'), read('liquidus_b')
     if tides_read_moduli(config):
-        x_edge = (read('S_b') - solidus) / (liquidus - solidus)
         error = np.max(np.abs(log10_viscosity(x_edge) - np.log10(read('visc_b'))))
-        if not error < 1e-3:
+        if not (error < 1e-3 and np.all(np.isfinite(layers))):
             UpdateStatusfile(dirs, 21)
             raise ValueError(
-                f'The viscosity of SPIDER differs by {error:.2g} decades from the law that '
-                'gives the tides the viscosity of each layer'
+                f'The law for the layer viscosity of SPIDER is out by {error:.2g} decades at '
+                f'the edges and gives {np.sum(~np.isfinite(layers))} layers no finite value'
             )
-
-    p_edge, p_layer = read('pressure_b'), read('pressure_s')
-    solidus, liquidus = (np.interp(p_layer, p_edge, s) for s in (solidus, liquidus))
-    x = (read('S_s') - solidus) / (liquidus - solidus)
-    # Within the mush, x is the melt fraction, which SPIDER writes without interpolation.
-    phi = read('phi_s')
-    return 10.0 ** log10_viscosity(np.where((phi > 0.0) & (phi < 1.0), phi, x))
+    return layers
 
 
 def ReadSPIDER(

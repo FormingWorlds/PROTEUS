@@ -2640,7 +2640,7 @@ def test_another_viscosity_law_in_spider_stops_a_run_with_tides(tmp_path, tides)
     for edge in (10.0 * _MUSH_VISCOSITY, np.nan):
         fields = {'phi_s': [0.5] * 3, 'visc_b': [_MUSH_VISCOSITY] * 3 + [edge]}
         if tides:
-            with pytest.raises(ValueError, match='viscosity of SPIDER differs'):
+            with pytest.raises(ValueError, match='out by (1|nan) decades'):
                 _read_layers(tmp_path, fields, tides)
             assert (tmp_path / 'status').read_text().startswith('21')
         else:
@@ -2654,7 +2654,7 @@ def test_layer_without_a_finite_viscosity_stops_a_run_with_tides(tmp_path):
     with the status of an interior error."""
     fields = {'phi_s': [0.5, 0.0, 0.5], 'S_s': [2800.0, np.nan, 2800.0]}
     fields['visc_b'] = [_MUSH_VISCOSITY] * 4
-    with pytest.raises(ValueError, match='viscosity of SPIDER'):
+    with pytest.raises(ValueError, match='gives 1 layers no finite'):
         _read_layers(tmp_path, fields)
     assert (tmp_path / 'status').read_text().startswith('21')
 
@@ -2704,6 +2704,8 @@ def test_layer_viscosity_falls_with_entropy_between_solid_and_melt():
             'pressure_b': np.linspace(0.0, 135e9, n + 1),
             'pressure_s': np.linspace(1e9, 134e9, n),
             'S_s': solidus + x * gap,
+            'S_b': np.full(n + 1, solidus),
+            'phi_b': np.zeros(n + 1),
             'phi_s': np.clip(x + curve, 0.0, 1.0),
         }
         json_file = MagicMock()
