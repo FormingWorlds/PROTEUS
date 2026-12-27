@@ -3125,6 +3125,7 @@ def run_interior(
                     interior_o.aragog_fail_count,
                     cause,
                 )
+                UpdateStatusfile(dirs, 21)
                 raise
             # Keep the previous step's hf_row with the call energies at 0; the solver holds
             # the state this call started from, and the other modules advance.

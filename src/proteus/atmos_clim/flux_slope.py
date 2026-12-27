@@ -29,9 +29,15 @@ log = logging.getLogger('fwl.' + __name__)
 # Change of T_magma [K] in which a flux that follows the surface counts as settled
 SETTLED_DT_MAGMA = 1.0
 
-# Largest distance of T_magma from the temperature of a solved flux, as a share of that
-# temperature. The line of a black body is then within 9 % of its flux.
+# Largest distance of T_magma from the temperature of a solved flux: as a share of that
+# temperature, and of the change that takes the line to zero. The line of a black body, or of a
+# layer from convection above one, is then within 9 % of its flux.
 REFERENCE_DISTANCE_MAX = 0.1
+REFERENCE_LINE_SHARE_MAX = 0.4
+
+# Change of T_magma [K] for which a line is always used. The flux goes to zero at the balance with
+# the star, and without this limit so would the length of a step.
+LINE_CHANGE_MIN = 5.0
 
 # The Jacobian comes from the central differences of the AGNI solver, with its default step and
 # relaxation arguments, at the composition of the solution.
@@ -171,9 +177,19 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
     return slope
 
 
-def near_reference(T_magma: float, T_ref: float) -> bool:
-    """True where the line through the flux at ``T_ref`` [K] holds at ``T_magma`` [K]."""
-    return abs(T_magma - T_ref) < REFERENCE_DISTANCE_MAX * T_ref
+def line_change(flux: float, slope: float, share: float) -> float:
+    """Change of T_magma [K] in which a line of ``slope`` [W m-2 K-1] takes the ``share`` of its
+    ``flux`` [W m-2]: ``LINE_CHANGE_MIN`` or more, infinite for a flux without a slope."""
+    return max(LINE_CHANGE_MIN, share * abs(flux) / slope) if slope > 0.0 else math.inf
+
+
+def near_reference(T_magma: float, T_ref: float, flux: float, slope: float) -> bool:
+    """True where the line of ``slope`` [W m-2 K-1] through the ``flux`` [W m-2] at ``T_ref`` [K]
+    holds at ``T_magma`` [K]."""
+    distance = abs(T_magma - T_ref)
+    return distance < REFERENCE_DISTANCE_MAX * T_ref and distance <= line_change(
+        flux, slope, REFERENCE_LINE_SHARE_MAX
+    )
 
 
 def follows_surface(row: dict) -> bool:

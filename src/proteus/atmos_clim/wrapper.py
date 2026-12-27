@@ -282,7 +282,7 @@ def rejected_row_carries(
     if lid_acts(hf_row) or not _flux_regime(hf_row, config).items() <= record.items():
         return False
     if config.interior_energetics.surface_flux_law == 'follow' and not near_reference(
-        hf_row['T_magma'], record['T_magma']
+        hf_row['T_magma'], record['T_magma'], record['F_atm'], record['F_atm_slope']
     ):
         return False
     if rejected <= ATMOS_REJECTED_CARRY_MAX:

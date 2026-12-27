@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.atmos_clim.flux_slope import (
-    REFERENCE_DISTANCE_MAX,
+    first_heat_loss,
     flux_law,
     follows_surface,
+    line_change,
     near_reference,
 )
 
@@ -25,6 +26,10 @@ if TYPE_CHECKING:
 # Largest change of the surface temperature in 1 Aragog step [K]. The flux of a black body leaves
 # its tangent at 2000 K by 0.5 % of the heat within a fall of 100 K, and by 5 % within 300 K.
 SURFACE_CHANGE_MAX = 100.0
+
+# Largest part of the heat loss that the line takes away in 1 step. The flux through a layer from
+# convection leaves its tangent within this part by 1.5 % of the heat or less.
+STEP_LINE_SHARE_MAX = 0.3
 
 # Largest difference between the booked mean flux and the sum over the steps of the solver,
 # relative to the largest flux in the step. Both take the trapezoid rule over the same nodes.
@@ -62,37 +67,45 @@ def start_flux_law(solver, hf_row: dict, config: Config) -> bool:
     Raises
     ------
     FluxReferenceError
-        If the heat loss of the row belongs to a temperature that is ``REFERENCE_DISTANCE_MAX``
-        or more from ``T_magma``, or to an unknown one: a row of a run with the held flux whose
+        If the heat loss of the row belongs to a temperature that is too far from ``T_magma``
+        (see `near_reference`), or to an unknown one: a row of a run with the held flux whose
         atmosphere solve failed. The solver is then unchanged.
+
+    Notes
+    -----
+    The step ends when the surface has changed by ``SURFACE_CHANGE_MAX``, or by the change in
+    which the line takes ``STEP_LINE_SHARE_MAX`` of the heat loss at its start, if that is less.
     """
     if config.interior_energetics.surface_flux_law != 'follow':
         return False
     solved = bool(hf_row['F_olr'] > 0.0 and hf_row['T_surf'] > 0.0)
-    slope, T_ref = flux_law(hf_row, config) if solved else (None, None)
+    slope, T_ref, limit = None, None, None
     if solved:
-        _check_reference(hf_row, T_ref)
+        slope, T_ref = flux_law(hf_row, config)
+        _check_reference(hf_row, slope, T_ref)
+        reach = line_change(first_heat_loss(hf_row), slope, STEP_LINE_SHARE_MAX)
+        limit = min(SURFACE_CHANGE_MAX, reach)
     bc = solver.parameters.boundary_conditions
     bc.surface_flux_slope, bc.surface_flux_reference_temperature = slope, T_ref
-    solver.parameters.energy.surface_temperature_step_cap = (
-        SURFACE_CHANGE_MAX if solved else None
-    )
+    solver.parameters.energy.surface_temperature_step_cap = limit
     solver.keep_energy_trace = solved
     return solved
 
 
-def _check_reference(hf_row: dict, T_ref: float) -> None:
-    """Raise a `FluxReferenceError` where ``T_ref`` [K] is not close to the ``T_magma`` of the row."""
+def _check_reference(hf_row: dict, slope: float, T_ref: float) -> None:
+    """Raise a `FluxReferenceError` where the line of ``slope`` [W m-2 K-1] through the ``F_atm`` of
+    the row at ``T_ref`` [K] does not hold at its ``T_magma``."""
     if hf_row.get('atm_converged', 1.0) == -1.0 and not follows_surface(hf_row):
         raise FluxReferenceError(
             'The atmosphere solve of the row failed, and the row does not give the magma '
             'temperature of its heat loss'
         )
-    T_magma = float(hf_row['T_magma'])
-    if not near_reference(T_magma, T_ref):
+    T_magma, flux = float(hf_row['T_magma']), float(hf_row['F_atm'])
+    if not near_reference(T_magma, T_ref, flux, slope):
         raise FluxReferenceError(
-            f'The heat loss of the row belongs to a magma temperature of {T_ref:.6g} K, more than '
-            f'{REFERENCE_DISTANCE_MAX:.0%} from the {T_magma:.6g} K of the step'
+            f'The heat loss of the row, {flux:.6g} W m-2 with a slope of {slope:.4g} W m-2 K-1, '
+            f'belongs to a magma temperature of {T_ref:.6g} K, too far from the {T_magma:.6g} K '
+            'of the step'
         )
 
 
