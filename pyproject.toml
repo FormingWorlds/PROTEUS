@@ -269,9 +269,8 @@ directory = "htmlcov"
 
 [tool.proteus.modules.agni]
 # Radiative-convective atmosphere module (Julia, with juliacall bridge).
-# Branch tl/january-rain-mix: AGNI main with nichollsh/AGNI#266, S2 that condenses up to 1313 K,
-# new saturation curves of 6 gases, a new surface exchange coefficient, and evaporating rain that
-# dilutes each other gas of its layer. Pin main once all merge.
+# Branch tl/january-rain-mix: AGNI main, nichollsh/AGNI#266, S2 rain up to 1313 K, 6 saturation
+# curves, the surface exchange, and rain that dilutes a layer. Pin main once all merge.
 url = "https://github.com/nichollsh/AGNI.git"
 ref = "ea8db30c7babbe6e15b35ee19b8b759dde696ef2"
 
