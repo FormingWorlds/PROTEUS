@@ -81,9 +81,9 @@ def test_the_layer_counts_once(monkeypatch):
 @pytest.mark.parametrize(
     'setting, value, name',
     [
-        ('oceans', False, 'oceans'),
-        ('chemistry', 'eq', 'chem'),
-        ('rainout', False, 'rainout'),
+        ('oceans', False, None),
+        ('chemistry', 'eq', None),
+        ('rainout', False, None),
         ('latent_heat', True, 'latent'),
         ('convection', False, 'convect'),
         ('sens_heat', True, 'sens'),
@@ -91,7 +91,8 @@ def test_the_layer_counts_once(monkeypatch):
     ],
 )
 def test_the_matrix_holds_the_physics_of_the_solve(monkeypatch, setting, value, name):
-    """Each setting of the AGNI solve switches its own term of the matrix, and no other one."""
+    """Each heat flux of the AGNI solve switches its own term of the matrix. The settings that
+    change the gas do not: the matrix belongs to a fixed composition."""
     asked = []
 
     def share(atmos, **physics):
@@ -104,8 +105,9 @@ def test_the_matrix_holds_the_physics_of_the_solve(monkeypatch, setting, value, 
     setattr(cfg.atmos_clim.agni, setting, value)
     solved_flux_slope(column(None), cfg, row(), solved())
     before, after = asked
-    assert {key for key in before if before[key] != after[key]} == {name}
-    assert after[name] is (value == 'eq' if setting == 'chemistry' else value)
+    assert set(before) == set(after) == {'latent', 'convect', 'sens', 'cond'}
+    assert {key for key in before if before[key] != after[key]} == ({name} if name else set())
+    assert name is None or after[name] is value
 
 
 @pytest.mark.physics_invariant
@@ -195,7 +197,7 @@ def test_the_layer_of_a_small_flux_keeps_its_thickness(monkeypatch, F_ins, trans
 @pytest.mark.physics_invariant
 @settings(max_examples=300, deadline=None)
 @given(
-    share=st.floats(-0.5, 1.5),
+    share=st.floats(-0.01, 1.5),
     d=st.floats(1e-4, 10.0),
     surface_d=st.sampled_from([0.01, 'convection']),
 )
@@ -219,11 +221,20 @@ def test_the_slope_lies_between_0_and_the_conductance_of_the_layer(share, d, sur
         (float('nan'), solved(), False),
         (float('inf'), solved(), False),
         (float('-inf'), solved(), False),
+        (-0.2, solved(), False),
         (0.5, solved(converged=False), False),
         (0.5, solved(converged=False), True),
         (0.5, solved(nonphysical='64 bands hold the fill value'), False),
     ],
-    ids=['no_matrix', 'overflow', 'negative', 'not_converged', 'transparent', 'unusable'],
+    ids=[
+        'no_matrix',
+        'overflow',
+        'negative',
+        'below_0',
+        'not_converged',
+        'transparent',
+        'unusable',
+    ],
 )
 @pytest.mark.parametrize('before', [18.4, 0.0])
 def test_a_column_without_a_slope_keeps_that_of_the_row_before(
@@ -242,16 +253,25 @@ def test_a_column_without_a_slope_keeps_that_of_the_row_before(
 
 
 @pytest.mark.parametrize(
-    'share, said', [(1.2, True), (-0.2, True), (1.0005, False), (0.5, False)]
+    'share, said', [(1.2, True), (-0.005, False), (1.0005, False), (0.5, False)]
 )
-def test_a_share_far_outside_its_range_is_named(monkeypatch, caplog, share, said):
-    """A share of the surface below 0 or above 1 is an error of the matrix. The slope stays at
-    its limit, and a warning gives the share when the error is above 1 %."""
+def test_a_share_above_1_gives_no_slope_below_0(monkeypatch, caplog, share, said):
+    """The surface takes more than 1 K per kelvin where a hotter planet radiates less. The slope
+    stays at 0 there, and a warning gives the share when it is above 1.01."""
     atmos = column(share, monkeypatch)
     assert solved_flux_slope(atmos, config(), row(), solved()) == pytest.approx(
         K_LAYER / 0.01 * (1.0 - min(max(share, 0.0), 1.0)), abs=1e-12
     )
     assert (f'{share:.4g}' in caplog.text) is said
+
+
+@pytest.mark.parametrize('F_olr, T_surf', [(0.0, 1500.0), (1.0e4, 0.0), (float('nan'), 1500.0)])
+def test_a_surface_that_radiates_nothing_has_no_slope(F_olr, T_surf):
+    """A row from before the first atmosphere solve has no outgoing flux or no temperature. With
+    both, the same row has a slope."""
+    before = {**row(), 'F_atm': 1.0e4, 'F_olr': F_olr, 'T_surf': T_surf}
+    assert black_body_slope(before, config()) == 0.0
+    assert black_body_slope({**before, 'F_olr': 1.0e4, 'T_surf': 1500.0}, config()) > 20.0
 
 
 @pytest.mark.physics_invariant

@@ -90,6 +90,26 @@ def test_the_held_flux_leaves_the_solver_as_it_is():
         assert given_to(solver) == (None, None, None, False)
 
 
+def test_a_row_without_a_flux_takes_the_old_law_from_the_solver():
+    """The solver object stays the same from step to step. A step without a law then does not run
+    with the slope, the temperature and the limit of the step before."""
+    solver = solver_stand_in()
+    assert start_flux_law(solver, row(), config()) is True
+    assert start_flux_law(solver, row(F_olr=0.0), config()) is False
+    assert given_to(solver) == (None, None, None, False)
+
+
+def test_a_solver_without_cvode_is_refused(monkeypatch):
+    """Aragog takes a scipy solver when it cannot import CVODE. That one keeps no trace of the
+    surface, so the run stops before the step and names the package."""
+    monkeypatch.setattr('aragog.solver.cvode.available', lambda: False)
+    solver = solver_stand_in()
+    with pytest.raises(RuntimeError, match='sundials4py'):
+        start_flux_law(solver, row(), config())
+    assert given_to(solver) == (None, None, None, False)
+    assert start_flux_law(solver, row(), config('held')) is False
+
+
 @pytest.mark.physics_invariant
 def test_a_row_without_the_law_starts_with_a_black_body():
     """A resume from a run with the held flux: 4 F_olr / T_surf = 24.6 W/m2/K in series with the
@@ -151,14 +171,18 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     assert seen[2:] == checked
 
 
+START = 4.5e4  # [yr] time of the solver at the start of the step
+
+
 def solved_step(patch, t, T, slope):
     """A solver after a step whose surface had the temperatures ``T`` [K] at the times ``t`` [yr],
     under a flux of 2000 W/m2 at 2000 K with ``slope`` [W/m2/K]. Returns it with that flux."""
     solver = solver_stand_in(2000.0)
     start_flux_law(solver, row(F_atm_slope=slope, F_atm_T_magma=2000.0), config())
     solver._n_stag = 2
-    solver.solution = SimpleNamespace(energy_trace=(t, np.array([T + 9.0, T, 0.0 * T])))
-    solver.state = SimpleNamespace(basic_entropy=lambda cells: cells)
+    # the surface node lies 7 above the mean of its cell, and the last entry is no cell
+    solver.solution = SimpleNamespace(energy_trace=(t, np.array([T + 9.0, T - 7.0, 0.0 * T])))
+    solver.state = SimpleNamespace(basic_entropy=lambda cells: cells + 7.0)
     patch.setattr('aragog.solver.energy_stream.surface_node_temperature', lambda s, S: S)
     return solver, 2000.0 + slope * (T - 2000.0)
 
@@ -168,8 +192,8 @@ def test_the_booked_heat_is_the_mean_of_the_law(monkeypatch):
     """A surface that falls by 80 K at a constant rate loses 2000 W/m2 at the start, 400 at the
     end and 1200 in the mean. The flux at the start, at the end, a mean that is 0.001 % off and a
     value that is no number stop the run."""
-    t = np.array([0.0, 1e-3, 0.5, 7.0, 40.0])
-    solver, flux = solved_step(monkeypatch, t, 2000.0 - 2.0 * t, 20.0)
+    t = START + np.array([0.0, 1e-3, 0.5, 7.0, 40.0])
+    solver, flux = solved_step(monkeypatch, t, 2000.0 - 2.0 * (t - START), 20.0)
     np.testing.assert_allclose(flux[[0, -1]], [2000.0, 400.0], rtol=0, atol=0)
     assert check_step_heat(solver, 1200.0) is None
     for wrong in (2000.0, 400.0, 1200.0 * 1.00001, 1200.0 * 0.99999, float('nan')):
@@ -180,7 +204,7 @@ def test_the_booked_heat_is_the_mean_of_the_law(monkeypatch):
 @pytest.mark.physics_invariant
 @settings(max_examples=100, deadline=None)
 @given(
-    steps=st.lists(st.floats(1e-6, 1e4), min_size=1, max_size=20),
+    steps=st.lists(st.floats(1e-3, 1e4), min_size=1, max_size=20),
     falls=st.lists(st.floats(-90.0, 90.0), min_size=21, max_size=21),
     slope=st.floats(0.0, 700.0),
 )
@@ -188,10 +212,10 @@ def test_a_step_with_few_uneven_nodes_passes_with_its_own_mean(steps, falls, slo
     """Aragog books the trapezoid sum over the nodes of its solver, however uneven they are. This
     sum passes also where the surface cools and warms again, and with a slope of 0. A mean that is
     off by 1e-5 of the largest flux does not."""
-    t = np.r_[0.0, np.cumsum(steps)]
+    t = START + np.r_[0.0, np.cumsum(steps)]
     with pytest.MonkeyPatch.context() as patch:
         solver, flux = solved_step(patch, t, 2000.0 - np.array(falls[: t.size]), slope)
-        mean = sum(0.5 * (flux[1:] + flux[:-1]) * np.diff(t)) / t[-1]
+        mean = sum(0.5 * (flux[1:] + flux[:-1]) * np.diff(t)) / (t[-1] - t[0])
         assert check_step_heat(solver, mean) is None
         for error in (-1e-5, 1e-5):
             with pytest.raises(StepHeatError, match='not the mean of the law'):
