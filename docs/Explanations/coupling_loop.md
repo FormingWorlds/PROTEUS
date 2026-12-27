@@ -296,7 +296,7 @@ The time-step control looks at the melt fraction of the whole mantle (`Phi_globa
 So an ordinary step can start with a molten and end with a solid lowest cell.
 
 **How it works.** The melt fraction of the lowest cell falls from 1 at its liquidus to 0 at its solidus.
-The setting is the number $n$ of equal parts into which this range is divided, so there are $n + 1$ levels.
+`cmb_transition_levels` is the number $n$ of equal parts of this range. The $n + 1$ ends of these parts are the levels.
 The interior step ends when the lowest cell reaches the next level below its start ([how Aragog finds this time](https://proteus-framework.org/aragog/Explanations/phi_step_cap_rationale.html#melt-levels-of-the-lowest-cell)).
 The run then solves the other modules, writes the row and writes the snapshot files of the interior and the atmosphere, also when `params.out.write_mod` skips other rows.
 The next step goes on to the time at which the cut step was to end.
@@ -309,16 +309,18 @@ The run writes 3 rows: at 2150 yr and 2420 yr with `cmb_transition_t_end` = 2600
 
 **What changes in a run and what does not.**
 
-- The time-step control does not read the rows at a level. The limits that act on each step (escape, impacts, the shorter steps of a partly molten mantle, the end of the run) also act on the rest of a cut step. A limit that starts to act inside a cut step ends that step early, and the next step starts there.
+- The time-step control does not read the rows at a level.
+- The limits on each step also act on the rest of a cut step: escape, giant impacts, `params.dt.mushy_maximum` and the end of the run. A limit can end the rest early, and the next step then starts at that time.
 - The atmosphere is solved again at each level, so the surface flux follows the interior more closely than without levels. A run with levels therefore differs from a run without them, by about the error that the length of the ordinary step causes. With a fixed surface flux the two agree to the accuracy of the solver.
 - Each row at a level counts as an iteration: for `params.stop.iters`, for the rows that `params.out.write_mod` selects, and for the 2 rows in sequence of `params.stop.strict`.
-- `F_cmb` on a row is the mean over the time since the row before, also on a row at a level. So is `F_int`, but with `interior_energetics.surface_bc_mode = "grey_body"` it is the flux at the time of the row.
+- The heat flux out of the core (`F_cmb`) on a row is the mean over the time since the row before, also on a row at a level. The heat flux at the top of the mantle (`F_int`) is such a mean too. With `interior_energetics.surface_bc_mode = "grey_body"` it is instead the flux at the time of the row.
 
 **Limits.**
 
-- A lowest cell that melts passes the levels without extra rows. When it freezes again, it gives a new row at each level that it passes.
-- After $2(n + 1)$ rows at a level, 66 by default, the levels stay off until the next giant impact, and the log has a warning. One passage from the liquidus to the solidus has at most $n + 1$ of them.
-- The rest of a cut step is at least 1 yr long, unless a giant impact ends it. When several levels come less than 1 yr apart at the end of a step, each of them can move the end of this step by up to 1 yr. No time is left out.
+- A level gets no row when the step starts on it or less than 0.002 of a part above it. The row at the start of the step then has this melt fraction.
+- A lowest cell that melts passes the levels without extra rows. When it freezes again in a later step, the levels below its new start get rows again.
+- One passage from the liquidus to the solidus has $n + 1$ rows at a level. It has a few more when the cell melts a little on the way, or when a new structure of the planet changes the pressure at its base. After $2(n + 1)$ rows, 66 by default, the levels stay off until the next giant impact, and the log has a warning.
+- PROTEUS asks for a rest of at least 1 yr after a level, and the limits on each step can make it shorter. When several levels come less than 1 yr apart at the end of a step, each of them can move the end of this step by up to 1 yr. No time is left out.
 - With `core_bc = "gradient"`, and with the other interior modules, there are no such rows.
 
 **When is the core closed off?** The run gives the state of the lowest cell and sets no time at which the mantle closes off the core.

@@ -219,7 +219,7 @@ The default step control (`params.dt.method = "adaptive"`) shortens the step whe
 
 - `cmb_transition_levels = 64` gives twice as many rows in the same time. The largest value is 200.
 - `cmb_transition_levels = 0` gives no extra rows.
-- Each extra row needs a solve of every module, so a run with an expensive atmosphere takes longer. A planet that freezes once from the liquidus to the solidus at its base has at most $n + 1$ extra rows.
+- Each extra row needs a solve of every module, so a run with an expensive atmosphere takes longer. A planet that freezes once from the liquidus to the solidus at its base has about $n + 1$ extra rows.
 
 ## Next steps
 
