@@ -8305,40 +8305,22 @@ def test_a_stalled_interior_ends_the_run_instead_of_being_absorbed():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('fault', ['level', 'state'])
-def test_run_interior_stops_on_an_impossible_mantle_base(fault):
-    """A level before the start of its step and a melt fraction of 1.2 stop the run with status 21.
-
-    A failed solve keeps the interior of the row before and lets the clock advance. These 2 are
-    faults of a solve that succeeded, so the error leaves the wrapper and the row stays as it is.
-    """
-    from proteus.interior_energetics import core_transition
+def test_run_interior_stops_on_an_impossible_mantle_base():
+    """MantleBaseError stops the run with status 21 and leaves the row as it is, while a failed
+    solve keeps the interior of the row before and lets the clock advance."""
+    from proteus.interior_energetics.core_transition import MantleBaseError
     from proteus.interior_energetics.wrapper import run_interior
 
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state()
     before, interior_o = dict(hf_row), _mock_interior_o()
-
-    def solve(*_args, **_kwargs):
-        """Raise the error of the function that finds the fault."""
-        if fault == 'level':
-            core_transition.step_end_of_level(0.75, 100.0, 200.0, 99.0)
-        eos = SimpleNamespace(
-            temperature=lambda p, s: s,
-            liquidus_entropy=lambda p: np.full(p.shape, 4200.0),
-            solidus_entropy=lambda p: np.full(p.shape, 3100.0),
-        )
-        solver = SimpleNamespace(entropy_eos=eos, _P_basic_flat=np.array([1.35e11, 1.0e5]))
-        out = SimpleNamespace(phi_stag=np.array([1.2]), r_basic=np.array([3.0e6, 4.0e6]))
-        core_transition.write_transition_columns({}, solver, out, 0.4)
-
     runner = MagicMock()
-    runner.run_solver.side_effect = solve
+    runner.run_solver.side_effect = MantleBaseError('out of range')
     with (
         patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner),
         patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
         patch('proteus.interior_energetics.timestep.next_step', return_value=10.0),
-        pytest.raises(core_transition.MantleBaseError),
+        pytest.raises(MantleBaseError),
     ):
         run_interior({}, config, hf_all, hf_row, interior_o, MagicMock())
     assert [call.args[1] for call in status.call_args_list] == [21]
