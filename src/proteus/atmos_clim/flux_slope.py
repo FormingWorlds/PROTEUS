@@ -122,11 +122,11 @@ def black_body_slope(row: dict, config: Config) -> float:
     ----------
     row : dict
         ``F_atm`` and ``F_olr`` [W m-2], ``T_surf`` [K] and ``boundary_layer_thickness`` [m] of a
-        solved row. A surface without a temperature or an outgoing flux has the slope 0.
+        solved row. A surface without a temperature or a finite outgoing flux has the slope 0.
     config : Config
         Configuration, read for the conductivity and the kind of the layer.
     """
-    if not (row['F_olr'] > 0.0 and row['T_surf'] > 0.0):
+    if not (0.0 < row['F_olr'] < math.inf and row['T_surf'] > 0.0):
         return 0.0
     resistance = float(row['boundary_layer_thickness']) / float(config.atmos_clim.surface_k)
     if _layer_thins(row, config):

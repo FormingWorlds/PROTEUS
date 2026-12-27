@@ -329,11 +329,14 @@ def test_the_column_is_put_back_after_each_fault_of_the_matrix():
     assert done.stdout.splitlines() == [f'{x} true fev+radtrans' for x in expected]
 
 
-@pytest.mark.parametrize('F_olr, T_surf', [(0.0, 1500.0), (1.0e4, 0.0), (float('nan'), 1500.0)])
+@pytest.mark.parametrize(
+    'F_olr, T_surf',
+    [(0.0, 1500.0), (1.0e4, 0.0), (float('nan'), 1500.0), (float('inf'), 1500.0)],
+)
 def test_a_surface_that_radiates_nothing_has_no_slope(F_olr, T_surf):
     """A row from before the first atmosphere solve has no outgoing flux or no temperature. With
     both, the same row has a slope."""
-    before = {**row(), 'F_atm': 1.0e4, 'F_olr': F_olr, 'T_surf': T_surf}
+    before = {**row(d=0.0), 'F_atm': 1.0e4, 'F_olr': F_olr, 'T_surf': T_surf}
     assert black_body_slope(before, config()) == 0.0
     assert black_body_slope({**before, 'F_olr': 1.0e4, 'T_surf': 1500.0}, config()) > 20.0
 
