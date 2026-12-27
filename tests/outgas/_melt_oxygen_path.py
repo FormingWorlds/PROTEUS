@@ -97,6 +97,7 @@ def interior_of(row: dict) -> SimpleNamespace:
     return SimpleNamespace(
         radius=r, mass=np.full(n, row['M_mantle'] / n), density=np.full(n, 4000.0),
         rho_solid_b=rho_s, rho_melt_b=rho_l, g_b=np.full(n + 1, row['gravity']),
+        temp=np.full(n, row['T_magma']), temp_melt=None, pres=np.linspace(1.3e11, 1e9, n),
         trap_record=None, trap_snapshot=None, trap_seed_snapshot=None, visc=None, phi=None,
         phi_b=None, rho_b=None, eddy_diff_b=np.full(n + 1, 1.0e-3),
     )  # fmt: skip
