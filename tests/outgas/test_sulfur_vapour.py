@@ -21,10 +21,12 @@ pytest.importorskip('calliope.sulfur')
 from calliope.sulfur import allotrope_pressures
 
 from proteus.outgas import sulfur_vapour as sv
+from proteus.outgas.calliope import construct_options
 from proteus.outgas.fractionated_debit import plan_frozen_debit
 from proteus.outgas.wrapper import run_crystallized
 from proteus.utils.constants import element_list, gas_list
 from proteus.utils.helper import eval_gas_mmw
+from tests.outgas._calliope_helpers import _HF_ROW, _element_mode_config
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -411,3 +413,15 @@ def test_the_moles_of_the_surface_gas_follow_the_setting_and_the_temperature_flo
     assert n == sv.split(row['S2_vmr'], row['P_surf'], floor)[0]
     assert n < sv.true_per_model(_config(T_floor=1200.0), row) < 1.0
     assert not sv.sulfur_vapour_on(_config(on=False)) and sv.sulfur_vapour_on(_config())
+
+
+def test_the_setting_reaches_the_input_of_the_outgassing_solve():
+    """On, the CALLIOPE input asks for S3 to S8; off, it has no such key and is otherwise equal."""
+    config = _element_mode_config({})
+    options = {}
+    for on in (True, False):
+        config.outgas.sulfur_vapour = on
+        options[on] = construct_options({}, config, _HF_ROW)
+    assert options[True].pop('sulfur_vapour') is True
+    assert 'sulfur_vapour' not in options[False]
+    assert options[True] == options[False]
