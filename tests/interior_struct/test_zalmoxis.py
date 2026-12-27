@@ -2341,8 +2341,8 @@ def _run_gate_solver(
     core_table : tuple or None, optional
         ``core_temperature_arrays`` of the solve.
     batch_density : callable or None, optional
-        Mantle density [kg/m^3] from arrays of pressure [Pa] and temperature [K] in the melt
-        share of a wet mantle; the default is the offset fake.
+        Mantle density [kg/m^3] in the melt share of a wet mantle, with the arguments of
+        ``calculate_mixed_density_batch``; the default is the offset fake.
     **solver_args
         Further arguments of ``zalmoxis_solver``.
     """
@@ -2396,7 +2396,7 @@ def _run_gate_solver(
 
     def _fake_mixed_density_batch(P, T, *args, **kwargs):
         if batch_density is not None:
-            return batch_density(P, T)
+            return batch_density(P, T, *args, **kwargs)
         return np.array([_fake_mixed_density(p, t, *args) for p, t in zip(P, T)])
 
     with (
@@ -3680,32 +3680,63 @@ def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('use_jax', [True, False], ids=['arrays', 'function'])
-def test_a_thin_melt_layer_holds_the_water_in_its_own_mass(tmp_path, monkeypatch, use_jax):
+@pytest.mark.parametrize(
+    ('use_jax', 'viable'),
+    [(True, True), (True, False), (False, True)],
+    ids=['jax', 'jax_falls_back', 'numpy'],
+)
+def test_a_thin_melt_layer_holds_the_water_in_its_own_mass(
+    tmp_path, monkeypatch, use_jax, viable
+):
     """The outer 40 % of the outer cell is molten and has half the density of the solid below it.
     The melt holds its 1e20 kg of water in the mass of this layer; the 2 levels of the cell alone
-    give the melt half of the cell, more than 1.7 times as much."""
+    give the melt half of the cell, more than 1.7 times as much. The temperature is that of the
+    source that Zalmoxis takes, the arrays with use_jax also where it falls back to numpy; the
+    other source is solid everywhere."""
+    from zalmoxis.mixing import parse_layer_components
+
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    monkeypatch.setattr(zalmoxis_wrapper, '_volatile_profile_jax_viable', lambda *a: viable)
+
     model = _plausible_model_results()
     r, mass = model['radii'], model['mass_enclosed']
     top = r[-1] - 0.4 * (r[-1] - r[-2])
-    arrays = (np.array([r[20], top - 1.0, top, r[-1]]), np.array([3000.0, 3000.0, 8e3, 8e3]))
+    grid = np.array([r[20], top - 1.0, top, r[-1]])
+    T, solid_T = np.array([3000.0, 3000.0, 8e3, 8e3]), np.full(4, 3000.0)
     row = {'H2O_kg_liquid': 1.0e20, 'H2O_kg_solid': 0.0}
+    calls = []
+
+    def density(P, T, *args, **kwargs):
+        calls.append((args, kwargs))
+        return np.where(T > 4500.0, 2000.0, 4000.0)
+
     main_mock, *_ = _run_gate_solver(
         tmp_path,
         monkeypatch,
         'PALEOS-2phase:MgSiO3',
-        arrays,
-        lambda x, P: float(np.interp(x, *arrays)),
+        (grid, T if use_jax else solid_T),
+        lambda x, P: float(np.interp(x, grid, solid_T if use_jax else T)),
         main_results=[model] * 4,
         dry_mantle=False,
         hf_extra={'M_mantle_liquid': 1.0e23, 'M_mantle_solid': 4.0e24} | row,
         use_jax=use_jax,
-        batch_density=lambda P, T: np.where(T > 4500.0, 2000.0, 4000.0),
+        batch_density=density,
     )
     melt, solid = 2000.0 * (r[-1] ** 3 - top**3), 4000.0 * (top**3 - r[-2] ** 3)
     layer = (mass[-1] - mass[-2]) * melt / (melt + solid)
     assert _water_fractions(main_mock)[0] * layer == pytest.approx(1.0e20, rel=2e-3)
     assert 0.5 * (mass[-1] - mass[-2]) / layer > 1.7
+
+    # The density is that of the solve: its mixture, its curves and its mass fractions
+    (config_params,), solve = main_mock.call_args
+    profiles = [call.kwargs['volatile_profile'] for call in main_mock.call_args_list]
+    for (mixture, tables, *curves, _), options in calls:
+        assert mixture == parse_layer_components(config_params['layer_eos_config']['mantle'])
+        assert 'PALEOS:H2O' in mixture.components and tables is solve['material_dictionaries']
+        assert tuple(curves) == solve['melting_curves_functions']
+        assert any(options['volatile_profile'] is profile for profile in profiles)
+        assert options['mushy_zone_factors'] == config_params['mushy_zone_factors']
 
 
 def test_a_wet_start_without_a_profile_takes_the_temperature_of_the_solve(
@@ -3729,6 +3760,18 @@ def test_a_wet_start_without_a_profile_takes_the_temperature_of_the_solve(
     assert main_mock.call_count == 2  # the row alone has a melt share of 0.2
     mantle = model['mass_enclosed'][-1] - model['cmb_mass']
     assert _water_fractions(main_mock)[0] * mantle == pytest.approx(1.0e22, rel=1e-9)
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf')])
+def test_a_solved_temperature_that_is_not_finite_is_refused(tmp_path, monkeypatch, bad):
+    """A level of the solved mantle without a temperature gives no melt share, also where the
+    handed-over profile is complete. With use_jax the levels take the profile instead."""
+    model = _plausible_model_results()
+    _run_wet(tmp_path, monkeypatch, [model] * 4, use_jax=False)
+    model['temperature'] = np.array(model['temperature'], dtype=float)
+    model['temperature'][-5] = bad
+    with pytest.raises(RuntimeError, match='temperature of the structure is not finite'):
+        _run_wet(tmp_path, monkeypatch, [model] * 4, use_jax=False)
 
 
 @pytest.mark.physics_invariant

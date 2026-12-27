@@ -34,7 +34,7 @@ M_MANTLE_ROW = (1.0 - CORE_FRACTION) * M_earth  # mantle mass of the row, before
 W_MELT = 0.02  # water mass fraction of the melt of the row [1]
 P_SURF = 100.0  # surface pressure [bar]
 CASES = [(0.05, 1.0), (0.5, 0.5), (1.0, 0.05), (1.0, 0.7)]  # growth and melt fraction [1]
-LAYERS = [0.004, 0.008, 0.012, 0.016]  # mass share of a molten layer below the surface [1]
+LAYERS = [0.003, 0.006, 0.009, 0.012]  # mass share of a molten layer below the surface [1]
 W_LAYER = 0.1  # water mass fraction of the melt of the thin layer [1]
 
 
@@ -201,31 +201,40 @@ def test_a_grown_wet_structure_holds_the_booked_water(tmp_path, monkeypatch, val
 def test_a_melt_layer_thinner_than_a_cell_holds_the_booked_water(
     tmp_path, monkeypatch, validation_plot
 ):
-    """A solid mantle below a molten layer with 0.4 to 1.6 % of its mass and 10 % water in the
-    melt. The outer cell of the structure has more mass than the layer, and the solved structure
-    holds the booked water within 1 % at each thickness."""
+    """A solid mantle below a molten layer with 0.3 to 1.2 % of its mass and 10 % water in the
+    melt. The outer cell of each structure has more mass than the layer. The solved structure
+    holds the booked water within 1 %; mass fractions from the melt at its levels alone, half of
+    the outer cell, would miss it by more than 10 % at 1 thickness or more."""
     cases = [
         _solve_case(tmp_path / f'layer_{i}', monkeypatch, 0.0, share, W_LAYER, layer=True)
         for i, share in enumerate(LAYERS)
     ]
-    r, _, rho, _, _ = np.loadtxt(tmp_path / 'layer_0/data/zalmoxis_output.dat', unpack=True)
-    cell = 4.0 / 3.0 * np.pi * (r[-1] ** 3 - r[-2] ** 3) * rho[-1] / M_MANTLE_ROW
-    assert cell > LAYERS[1]
-    for booked, held, _ in cases:
+    from_levels = []
+    for i, (booked, held, water) in enumerate(cases):
+        r, _, rho, *_ = np.loadtxt(
+            tmp_path / f'layer_{i}/data/zalmoxis_output.dat', unpack=True
+        )
+        cell = 2.0 / 3.0 * np.pi * (r[-1] ** 3 - r[-2] ** 3) * (rho[-1] + rho[-2])
+        melt = water / W_LAYER
+        assert melt < cell
         assert held == pytest.approx(booked, rel=HELD_RTOL)
+        from_levels.append(melt / (0.5 * cell))
+    assert np.abs(np.array(from_levels) - 1.0).max() > 10.0 * HELD_RTOL
 
     def figure():
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(6, 4), layout='constrained')
+        fig, ax = plt.subplots(figsize=(6, 4.4), layout='constrained')
         # Rounded, as the solved masses differ by up to 1e-4 between Linux and macOS
-        ratio = [round(held / booked, 3) for booked, held, _ in cases]
+        percent = [100.0 * share for share in LAYERS]
         ax.axhspan(1.0 - HELD_RTOL, 1.0 + HELD_RTOL, alpha=0.3, label='Tolerance')
-        ax.plot([100.0 * share for share in LAYERS], ratio, 'o', label='Structure')
-        ax.set_ylim(0.95, 1.05)
+        ax.plot(percent, [round(h / b, 2) for b, h, _ in cases], 'o', label='Fine grid')
+        ax.plot(
+            percent, [round(x, 2) for x in from_levels], 's', mfc='none', label='Levels alone'
+        )
         ax.set_xlabel('Mass share of the molten layer [%]')
         ax.set_ylabel('Held water / booked water')
-        ax.legend()
+        fig.legend(loc='outside upper center', ncols=3)
         return fig
 
     validation_plot(figure, 'interior_struct_held_water_layer')

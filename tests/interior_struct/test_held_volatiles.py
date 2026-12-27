@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
 
 hypothesis = pytest.importorskip('hypothesis')
 from hypothesis import example, given, settings  # noqa: E402
@@ -24,6 +25,7 @@ from proteus.interior_struct.held_volatiles import (  # noqa: E402
     melt_share,
     row_phases,
     spread,
+    temperature_source,
 )
 from proteus.interior_struct.zalmoxis import build_volatile_profile  # noqa: E402
 
@@ -191,10 +193,10 @@ def test_melt_share_weights_the_melt_by_mass():
 
 
 @pytest.mark.physics_invariant
-def test_melt_share_takes_the_density_of_melt_and_solid_inside_a_cell():
+def test_melt_share_takes_the_density_of_melt_and_solid_inside_a_cell(caplog):
     """Melt in the outer half of 1 cell with half the density of the solid: its mass share is
     4.625 / (4.625 + 2 * 2.375). A density that is linear between the levels gives 5 % more,
-    also when the density function has no value."""
+    also when the density function has no value, which gives a warning."""
 
     def temperature(r, P):
         return np.where(r > 1.5, 4000.0, 1000.0)
@@ -202,12 +204,101 @@ def test_melt_share_takes_the_density_of_melt_and_solid_inside_a_cell():
     levels = ([1.0, 2.0], [1.0, 2.0], [2.0e10, 1.0e10], [2.0, 1.0])
     case = (levels, CURVES, temperature)
     edge = (1.5, 1.5 + 1e-9)
-    share = melt_share(*case, lambda P, T: np.where(T > 2500.0, 1.0, 2.0), edge)
+    share = melt_share(*case, edge, lambda P, T: np.where(T > 2500.0, 1.0, 2.0))
     assert share == pytest.approx(4.625 / 9.375, rel=1e-6)
-    linear = melt_share(*case, None, edge)
+    linear = melt_share(*case, edge)
     assert linear > 1.04 * share
-    unknown = melt_share(*case, lambda P, T: np.full_like(P, np.nan), edge)
+    assert not caplog.records
+    unknown = melt_share(*case, edge, lambda P, T: np.full_like(P, np.nan))
     assert unknown == pytest.approx(linear, rel=1e-15)
+    assert 'no mantle density' in caplog.text
+
+
+def _cell(P_surf, ramp, T_top, density):
+    """Structure of 3 levels 54 km apart whose temperature rises from 1400 K to ``T_top`` [K]
+    between 2 depths [km], from an integration of dm/dr and dP/dr with steps of at most 50 m.
+    Returns the levels, the temperature function, the melting curves and the melt share."""
+    R, curves = 8.0e6, (lambda P: 1400.0 + 1.3e-7 * P, lambda P: 1800.0 + 1.3e-7 * P)
+
+    def temperature(r, P):
+        return np.interp(R - r, [1000.0 * ramp[0], 1000.0 * ramp[1]], [T_top, 1400.0])
+
+    def slopes(r, y):
+        T = temperature(r, y[1])
+        phi = np.clip((T - curves[0](y[1])) / 400.0, 0.0, 1.0)
+        dm = 4.0 * np.pi * r**2 * density(y[1], T)
+        return [dm, -6.674e-11 * y[0] * dm / (4.0 * np.pi * r**4), phi * dm]
+
+    r = R - 5.4e4 * np.arange(3)
+    start, scale = [1.33e25, P_surf, 0.0], [1e15, 1.0, 1e12]
+    y = solve_ivp(slopes, (R, r[-1]), start, max_step=50.0, t_eval=r, rtol=1e-9, atol=scale).y
+    mass, P, melt = y[:, ::-1]
+    r = r[::-1]
+    levels = (r, mass, P, density(P, temperature(r, P)))
+    return levels, temperature, curves, (melt[-1] - melt[0]) / (mass[-1] - mass[0])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('P_surf', [1.0e7, 1.0e9])
+@pytest.mark.parametrize('ramp', [(12.0, 22.0), (12.0, 16.0), (30.0, 50.0)])
+@pytest.mark.parametrize('with_mass', [True, False], ids=['mass', 'no_mass'])
+def test_the_melt_share_of_a_cell_is_that_of_a_50_m_integration(P_surf, ramp, with_mass):
+    """The melting curves cross the temperature between 2 steps, and the melt has 0.6 times the
+    density of the solid, which moves the pressure. The melt share is within 1 % of a separate
+    integration, with the masses of the levels and with those of the density."""
+
+    def density(P, T):
+        return 4000.0 * (1.0 + 1.0e-11 * P) * (1.0 - 0.4 * np.clip((T - 1500.0) / 400.0, 0, 1))
+
+    levels, temperature, curves, expected = _cell(P_surf, ramp, 2150.0, density)
+    if not with_mass:
+        levels = (levels[0], None, *levels[2:])
+    share = melt_share(levels, curves, temperature, density=density)
+    assert 0.05 < expected < 0.5
+    assert share == pytest.approx(expected, rel=HELD_RTOL)
+
+
+def test_a_temperature_that_is_not_finite_stops_before_the_density():
+    """A profile with a NaN has no melt share. The density tables refuse a NaN with a ValueError,
+    which would end the run; the structure update catches a RuntimeError."""
+
+    def density(P, T):
+        if not np.all(np.isfinite(T)):
+            raise ValueError('table')
+        return np.full_like(P, 4.0e3)
+
+    def temperature(r, P):
+        return np.where(r > hot, bad, 2500.0)
+
+    hot, bad = 1.5, 2500.0
+    share = melt_share(_levels(), CURVES, temperature, density=density)
+    assert share == pytest.approx(0.5, rel=1e-12)
+    for bad in (float('nan'), float('inf')):
+        with pytest.raises(RuntimeError, match='temperature is not finite'):
+            melt_share(_levels(), CURVES, temperature, density=density)
+
+
+def test_the_temperature_source_is_the_one_that_zalmoxis_takes():
+    """Zalmoxis takes the arrays with use_jax only, else the function, else a temperature of its
+    own. The radii of the arrays serve the grid also when the function gives the temperature."""
+    arrays = (np.array([1.0, 2.0]), np.array([3000.0, 2000.0]))
+    r, P = np.array([1.0, 1.5, 3.0]), np.array([3.0e10, 2.0e10, 1.0e10])
+
+    def function(ri, Pi):
+        assert np.ndim(ri) == 0  # Zalmoxis calls it with numbers
+        return 1000.0 * ri + 1.0e-7 * Pi
+
+    for f in (function, None):
+        T, radii = temperature_source(f, arrays, use_jax=True)
+        assert T(r, P) == pytest.approx([3000.0, 2500.0, 2000.0], rel=1e-15)
+        assert radii is arrays[0]
+    T, radii = temperature_source(function, arrays, use_jax=False)
+    assert T(r, P) == pytest.approx([4000.0, 3500.0, 4000.0], rel=1e-15)
+    assert radii is arrays[0]
+    T, radii = temperature_source(function, None, use_jax=True)
+    assert T(r, P) == pytest.approx([4000.0, 3500.0, 4000.0], rel=1e-15) and len(radii) == 0
+    assert temperature_source(None, None, use_jax=True)[0] is None
+    assert temperature_source(None, arrays, use_jax=False)[0] is None
 
 
 @pytest.mark.physics_invariant
@@ -238,8 +329,10 @@ def test_the_fine_grid_keeps_the_levels_and_the_share_stays_a_share(data, n, con
     def density(P, T):
         return 4.0e3 * (1.0 - contrast * (T > 2500.0))
 
-    x, m, P = fine_levels(levels, temperature, density, radii=column(2.9e6, 5.0e6))
+    x, m, P, T = fine_levels(levels, temperature, column(2.9e6, 5.0e6), density)
     at = np.searchsorted(x, r)
+    assert (x[0], x[-1]) == (r[0], r[-1])  # a profile that is longer than the mantle
+    np.testing.assert_array_equal(T, temperature(x, P))
     np.testing.assert_allclose(m[at], mass, rtol=1e-12)
     np.testing.assert_allclose(P[at], pressure, rtol=1e-9)
     assert np.all(np.diff(m) >= 0.0) and np.all(np.diff(P) <= 0.0)
@@ -247,7 +340,9 @@ def test_the_fine_grid_keeps_the_levels_and_the_share_stays_a_share(data, n, con
     assert 0.0 <= share <= 1.0
     assert melt_share(levels, CURVES, lambda x, P: temperature(x, P) + hotter) >= share
     for T_uniform, exact in ((1500.0, 0.0), (2500.0, 0.5), (3500.0, 1.0)):
-        uniform = melt_share(levels, CURVES, lambda x, P: np.full_like(x, T_uniform), density)
+        uniform = melt_share(
+            levels, CURVES, lambda x, P: np.full_like(x, T_uniform), (), density
+        )
         assert uniform == exact
 
 
@@ -343,12 +438,11 @@ def test_expected_share_takes_the_temperature_that_is_handed_over(tmp_path):
     phi = np.clip(np.interp(x, *arrays) / (1.0e-7 * P) - 1.0, 0.0, 1.0)
     expected = np.average(0.5 * (phi[1:] + phi[:-1]), weights=shells)
     outdir, row = str(tmp_path), _row(0.9)
-    share = expected_melt_share(outdir, row, curves, None, arrays)
-    assert share == pytest.approx(expected, rel=0.015)
+    source = temperature_source(None, arrays, use_jax=True)
+    share = expected_melt_share(outdir, row, curves, *source)
+    assert share == pytest.approx(expected, rel=1e-3)
     share = expected_melt_share(outdir, row, curves, lambda ri, Pi: 1.5e-7 * Pi)
     assert share == pytest.approx(0.5, rel=1e-9)
-    share = expected_melt_share(outdir, row, curves, lambda ri, Pi: 1.5e-7 * Pi, arrays)
-    assert share == pytest.approx(expected, rel=0.015)  # the arrays go first
     assert expected_melt_share(outdir, row, curves) == pytest.approx(0.9, rel=1e-15)
 
 
@@ -373,7 +467,11 @@ def _thin_layer_share(outdir, shift=0.0):
     np.savetxt(outdir / 'data' / 'zalmoxis_output.dat', table)
     arrays = (np.array(state['r_T']), np.array(state['T']))
     share = expected_melt_share(
-        str(outdir), _row(0.9), curves, None, arrays, state['surface_pressure']
+        str(outdir),
+        _row(0.9),
+        curves,
+        *temperature_source(None, arrays, use_jax=True),
+        surface_pressure=state['surface_pressure'],
     )
     return share, state, curves
 
@@ -442,13 +540,13 @@ def test_a_structure_without_a_mantle_has_no_melt_share():
 def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(tmp_path):
     """Melting curves of 0 K at zero pressure would melt the cold outer level: with P linear in
     the mass, 0.304 of the outer shell, which has 0.6 of the mass."""
-    r = _write_structure(tmp_path)
+    _write_structure(tmp_path)
     path = tmp_path / 'data' / 'zalmoxis_output.dat'
     table = np.loadtxt(path)
     table[-1, 1] = 0.0
     np.savetxt(path, table)
     curves = (lambda P: 2.0e-7 * P, lambda P: 3.0e-7 * P)
-    source = (str(tmp_path), _row(0.9), curves, None, (r, np.full(3, 1500.0)))
+    source = (str(tmp_path), _row(0.9), curves, lambda x, P: np.full_like(x, 1500.0))
     assert expected_melt_share(*source, surface_pressure=1.0e10) == pytest.approx(
         0.0, abs=1e-15
     )
@@ -475,7 +573,8 @@ def test_without_a_usable_structure_file_the_row_gives_the_share(tmp_path, text)
     if text is not None:
         (tmp_path / 'data' / 'zalmoxis_output.dat').write_text(text)
     arrays = (np.array([1.0e6, 9.0e6]), np.array([3000.0, 3000.0]))
-    share = expected_melt_share(str(tmp_path), _row(0.7), CURVES, None, arrays)
+    source = temperature_source(None, arrays, use_jax=True)
+    share = expected_melt_share(str(tmp_path), _row(0.7), CURVES, *source)
     assert share == pytest.approx(0.7, rel=1e-15)
     share = expected_melt_share(str(tmp_path), _row(0.7), CURVES, lambda r, P: 3000.0)
     assert share == pytest.approx(0.7, rel=1e-15)
