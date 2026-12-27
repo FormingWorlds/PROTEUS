@@ -3989,10 +3989,8 @@ def zalmoxis_solver(
         solved_T = (levels[0], _from_cmb(temperature))
         if not np.all(np.isfinite(solved_T[1])):
             raise RuntimeError('a mantle temperature of the structure is not finite')
-        T_of, T_radii = T_source
-        if T_of is None:
-            T_of, T_radii = lambda r, P: np.interp(r, *solved_T), solved_T[0]
-        share = melt_share(levels, melt_funcs, T_of, T_radii, wet_density)
+        source = T_source if T_source[0] else temperature_source(None, solved_T, use_jax=True)
+        share = melt_share(levels, melt_funcs, *source, wet_density)
         phases = (mass_enclosed[-1] - cmb_mass, share)
         miss = held_error(volatile_profile, booked, *phases)
         log.info(

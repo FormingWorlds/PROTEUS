@@ -29,11 +29,11 @@ HELD_MAX_SOLVES = 3
 # First grid of the melt share: equal steps per cell between 2 structure levels.
 FIRST_STEPS = 16
 
-# Error of the melt share, relative to it, at which its grid is fine enough, and the most grids.
+# Relative error of the smaller of melt and solid at which their grid is fine enough, and the most
+# grids. Below a share of ``TRACE_SHARE`` a phase holds no mass that matters, and the error is
+# relative to this value.
 MELT_RTOL = 1.0e-3
 MAX_GRIDS = 60
-
-# Below this melt share the error is relative to it: so little melt holds no mass that matters.
 TRACE_SHARE = 1.0e-9
 
 # Largest volatile mass fraction of a phase; the rest is silicate.
@@ -94,8 +94,8 @@ def cell_profiles(levels, r_fine, rho) -> tuple:
 
     shells = 2.0 / 3.0 * np.pi * np.diff(r_fine**3) * (rho[1:] + rho[:-1])
     m = through_levels(shells, mass)
-    pull = m / r_fine**4  # the constants of dP/dm drop out of the scaled integral
-    return m, through_levels(shells * (pull[1:] + pull[:-1]), pressure)
+    dP_dm = m / r_fine**4  # without -G / (4 pi), which drops out of the scaled integral
+    return m, through_levels(shells * (dP_dm[1:] + dP_dm[:-1]), pressure)
 
 
 def trapezoid_errors(x, y) -> np.ndarray:
@@ -116,9 +116,9 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
     the levels alone, a melt layer as thin as a cell counts with a melt share that jumps when a
     level changes between melt and solid. So the mean is taken on a grid with ``FIRST_STEPS`` per
     cell and the ``T_radii``. It is made finer where the density or the melt fraction bends, until
-    the error is at most ``MELT_RTOL`` of the melt share, or of ``TRACE_SHARE`` where the melt share
-    is smaller. The density, the pressure and the melt fraction depend on each other: each grid
-    starts with the pressure of the grid before.
+    the error is at most ``MELT_RTOL`` of the smaller of the melt and the solid share, or of
+    ``TRACE_SHARE`` where this is larger. The density, the pressure and the melt fraction depend on
+    each other: each grid starts with the pressure of the grid before.
 
     Parameters
     ----------
@@ -157,17 +157,16 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
         if not np.all(np.isfinite(T)):
             raise RuntimeError('the mantle temperature is not finite: no melt share')
         phi = np.array([compute_melt_fraction(p, t, *curves) for p, t in zip(P, T)])
-        rho_fine, known = np.interp(r_fine, r, rho), np.array(True)
-        if density is not None:
-            solved = density(P, T)
-            known = np.isfinite(solved)
-            rho_fine = np.where(known, solved, rho_fine)
+        linear = np.interp(r_fine, r, rho)
+        solved = linear if density is None else density(P, T)
+        known = np.isfinite(solved)
+        rho_fine = np.where(known, solved, linear)
         m, P = cell_profiles(levels, r_fine, rho_fine)
         shells = np.diff(m)
         before, share = share, np.average(0.5 * (phi[1:] + phi[:-1]), weights=shells)
         # The error of the share to first order: that of the integral of rho (phi - share)
         errors = trapezoid_errors(r_fine, 4.0 * np.pi * r_fine**2 * rho_fine * (phi - share))
-        tolerance = MELT_RTOL * max(share, TRACE_SHARE)
+        tolerance = MELT_RTOL * max(min(share, 1.0 - share), TRACE_SHARE)
         limit = tolerance * np.sum(shells)
         if np.sum(errors) <= limit and abs(share - before) <= tolerance:
             if not known.all():
@@ -205,7 +204,8 @@ def expected_melt_share(
     """Melt share [1] of the structure to solve, from the temperature that it will take.
 
     The pressures are those of the last structure, at the same radius. Without a temperature
-    source, or an earlier structure with complete levels, it is the melt share of the row.
+    source, or an earlier structure with complete levels, it is the melt share of the row. The same
+    holds for a file with 1 gravity (``scalar_gravity_override``), which hides the enclosed mass.
 
     Parameters
     ----------
@@ -227,9 +227,10 @@ def expected_melt_share(
     if os.path.isfile(path) and os.path.getsize(path) > 0:
         with contextlib.suppress(ValueError):  # a line without 4 numbers
             levels = np.loadtxt(path, usecols=(0, 1, 2, 3), ndmin=2)
-    if temperature is None or len(levels) < 2 or not np.all(np.isfinite(levels)):
-        return row_phases(hf_row)[1]
     r, P, rho, gravity = levels.T
+    complete = len(levels) > 1 and np.all(np.isfinite(levels))
+    if temperature is None or not complete or np.all(gravity == gravity[0]):
+        return row_phases(hf_row)[1]
     columns = (r, gravity * r**2 / const_G, np.maximum(P, surface_pressure), rho)
     return melt_share(columns, melting_curves, temperature, T_radii, density)
 
