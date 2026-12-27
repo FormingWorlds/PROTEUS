@@ -684,10 +684,10 @@ def test_the_flag_bits_keep_their_positions():
         'roche_subflag', 'nozzle_saturated', 'nozzle_orbit_averaged', 'nozzle_partial_orbit',
         'near_roche', 't_exo_floored_to_profile_top', 'luminosity_capped', 'k_tide_undefined',
         'split_from_base_composition', 'rock_former_bij', 'substituted_bij',
-        'closure_trace_resolve_failed', 'stale_input',
+        'closure_trace_resolve_failed', 'stale_input', 'power_limited',
     )  # fmt: skip
     assert FLAG_NAMES[: len(frozen)] == frozen
-    assert FLAG_BITS['base_clamped'] == 1 and FLAG_BITS['stale_input'] == 1 << 34
+    assert FLAG_BITS['base_clamped'] == 1 and FLAG_BITS['power_limited'] == 1 << 35
     assert FLAG_UNKNOWN_BIT == 1 << 52 and len(FLAG_NAMES) < 52
 
 
