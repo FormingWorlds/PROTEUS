@@ -272,7 +272,7 @@ directory = "htmlcov"
 # Commit on branch tl/sulfur-vapour: the branch tl/proteus-pin (AGNI main with the
 # faster rainout loop of nichollsh/AGNI#266) with the setting sulfur_vapour.
 url = "https://github.com/nichollsh/AGNI.git"
-ref = "fe39a12f099a6ac8eb7dd440a6242f96af8263d4"
+ref = "5f938de2352548516fdb9f5532f4a89fed410186"
 
 [tool.proteus.modules.socrates]
 # Spectral radiative transfer library (Fortran). Compiled in-place
