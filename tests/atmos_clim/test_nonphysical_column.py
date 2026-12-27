@@ -1501,10 +1501,9 @@ def test_the_carry_counts_the_short_rows_of_a_freezing_core_boundary(tmp_path, d
     rejected row, with the other sign, ends the run."""
     from proteus.utils.solve_outcomes import stop_on_reversed_flux
 
-    atmos_o, hf_row = _atmos(), _row()
+    atmos_o, hf_row = _atmos(), _row() | {'Phi_global': 0.013, 'n_impacts_applied': 0.0}
     _run(atmos_o, hf_row, _solve(200.0), tmp_path)
     hf_row['T_magma'] -= dT
-    hf_row |= {'Phi_global': 0.013, 'n_impacts_applied': 0.0}
     for n in range(1, last + 2):
         hf_row['Time'] += 1.0 if n % 3 else 100.0
         _run(atmos_o, hf_row, _solve(-9.5e4, converged=False), tmp_path)
