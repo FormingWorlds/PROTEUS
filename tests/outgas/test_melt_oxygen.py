@@ -902,7 +902,13 @@ def test_escape_and_chemistry_agree_on_the_end_of_exchange(tmp_path, ocean, mush
 
 @pytest.mark.parametrize(
     ('ocean', 'mush', 'phi', 'expected'),
-    [(0.0, 3, 0.03, True), (0.0, 0, 0.0, True), (0.0, 0, 0.03, False), (0.02, 3, 0.03, False)],
+    [
+        (0.0, 3, 0.03, True),
+        (0.0, 1, 0.03, True),
+        (0.0, 0, 0.0, True),
+        (0.0, 0, 0.03, False),
+        (0.02, 3, 0.03, False),
+    ],
 )
 def test_no_ocean_needs_a_mush_node_or_a_solid_mantle(ocean, mush, phi, expected):
     """An ocean of 0 without a mush node is an unset column while the mantle has melt."""
@@ -916,6 +922,21 @@ def test_no_ocean_needs_a_mush_node_or_a_solid_mantle(ocean, mush, phi, expected
         assert no_ocean_melt(config, {'Phi_global': phi}) is False  # no layer columns
         marked = row | {'gas_melt_exchange_ended': 1.0}
         assert no_ocean_melt(config, marked) is (ocean == 0.0 and mode == 'layers')
+
+
+@pytest.mark.parametrize('melt_kg', [0.0, 1.0e24])
+def test_the_lowest_budget_is_the_last_one_in_reach(melt_kg):
+    """A melt holds all S and N at the lowest budget, and a planet without melt holds 0 kg of O.
+    A budget that is 1e-9 of the O of S and N lower stops the run."""
+    config = _config()
+    target = {'S': 3.0e20, 'N': 2.0e19}
+    per_s, per_n = melt_oxygen.oxygen_per_kg(config)
+    given = per_s * target['S'] + per_n * target['N']
+    assert given == pytest.approx(3.0e20 * 0.499 + 2.0e19 * 1.713, rel=1e-3)
+    lowest = -given if melt_kg > 0.0 else 0.0
+    assert melt_oxygen.check_oxygen_reach(config, target | {'O': lowest}, melt_kg) is None
+    with pytest.raises(melt_oxygen.OxygenShortfall, match='lacks'):
+        melt_oxygen.check_oxygen_reach(config, target | {'O': lowest - 1e-9 * given}, melt_kg)
 
 
 @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
@@ -984,6 +1005,7 @@ def test_first_loss_without_exchange_matches_a_frozen_atmosphere(tmp_path, reser
     loss = 1.0e17  # kg, below a quarter of the gas mass
     for marked in (True, False):
         p = _methane_step(tmp_path, reservoir, marked)
+        p.escape_energy_warned = False
         row = p.hf_row
         row['esc_rate_total'] = row['esc_rate_H'] = loss / (p.interior_o.dt * secs_per_year)
         with (
@@ -995,10 +1017,12 @@ def test_first_loss_without_exchange_matches_a_frozen_atmosphere(tmp_path, reser
             assert p._run_escape_step()
             row['escape_dt_limit'] = p.interior_o.escape_dt_limit
             start = dict(row)
+            p.escape_energy_warned = not marked  # the warning of the loss that is dropped
             if reservoir != 'bulk' and not marked:
                 assert row['H_kg_total'] == 0
                 assert row['esc_kg_floor_deleted'] > 0
             p._run_outgassing()
+            assert p.escape_energy_warned is False
             assert row['H_kg_total'] > 0
             assert row.get('esc_kg_floor_deleted', 0) == 0
             if marked:

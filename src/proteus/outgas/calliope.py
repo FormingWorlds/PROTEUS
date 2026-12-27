@@ -507,7 +507,6 @@ def _check_exchange(error: Exception, config: Config, row: dict) -> None:
         isinstance(error, (OxygenShortfall, no_offset))
         and no_ocean_melt(config, row)
         and config.outgas.calliope.melt_oxygen != 'none'
-        and call_fO2_source(config, row) == 'from_O_budget'
         and np.isfinite(oxygen_budget(row))
     ):
         raise ExchangeEnded(str(error)) from error
