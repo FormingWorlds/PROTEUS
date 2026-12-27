@@ -3602,15 +3602,15 @@ def zalmoxis_solver(
     booked = None
     if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
         booked = booked_masses(hf_row, h2_in_density)
-        source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
+        T_source = temperature_source(temperature_function, temperature_arrays, _use_jax_active)
         wet_density = _wet_mantle_density(
             config_params, mat_dicts, melt_funcs, volatile_profile
         )
+        P_surf = config_params['target_surface_pressure']
         if found_phases is None:
             mantle = config_params['planet_mass'] - config_params['core_mass_target']
-            P_surf = config_params['target_surface_pressure']
             share = expected_melt_share(
-                outdir, hf_row, melt_funcs, *source, P_surf, density=wet_density
+                outdir, hf_row, melt_funcs, *T_source, wet_density, P_surf
             )
             found_phases = (mantle, share)
         spread(volatile_profile, booked, *found_phases)
@@ -3994,19 +3994,18 @@ def zalmoxis_solver(
 
     if booked is not None:
         # A padded node past the surface stop has P = 0
-        P_surf = config_params['target_surface_pressure']
         levels = (
             _from_cmb(radii, cmb_radius),
             _from_cmb(mass_enclosed, cmb_mass),
             np.maximum(_from_cmb(pressure, cmb_pressure), P_surf),
             _from_cmb(density),
         )
-        # Without a handed-over profile the temperature is that of the solved levels
-        T_of = temperature_source(*source) or temperature_source(
-            None, (levels[0], _from_cmb(temperature))
-        )
-        T_radii = () if temperature_arrays is None else temperature_arrays[0]
-        share = melt_share(levels, melt_funcs, T_of, wet_density, T_radii)
+        solved_T = (levels[0], _from_cmb(temperature))
+        if not np.all(np.isfinite(solved_T[1])):
+            raise RuntimeError('a mantle temperature of the structure is not finite')
+        if T_source[0] is None:
+            T_source = temperature_source(None, solved_T, use_jax=True)
+        share = melt_share(levels, melt_funcs, *T_source, wet_density)
         phases = (mass_enclosed[-1] - cmb_mass, share)
         miss = held_error(volatile_profile, booked, *phases)
         log.info(

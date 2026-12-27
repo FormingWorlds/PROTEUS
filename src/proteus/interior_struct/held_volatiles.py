@@ -26,72 +26,106 @@ HELD_RTOL = 1.0e-2
 # Largest number of new solves with the melt share that the structure found.
 HELD_MAX_SOLVES = 3
 
-# Steps per cell between 2 structure levels in the mean of the melt fraction.
-FINE_STEPS = 8
+# Steps per cell between 2 structure levels, and passes for its pressure, in the melt share.
+FINE_STEPS = 64
+PRESSURE_PASSES = 3
 
 # Largest volatile mass fraction of a phase; the rest is silicate.
 MAX_VOLATILE_FRACTION = 0.95
 
 
-def temperature_source(temperature_function=None, temperature_arrays=None):
-    """Mantle temperature [K] as a function of arrays of radius [m] and pressure [Pa].
+def temperature_source(temperature_function, temperature_arrays, use_jax) -> tuple:
+    """Mantle temperature that Zalmoxis takes in a solve, and the radii of its profile.
 
-    ``temperature_arrays``, the radius [m], ascending, and the temperature [K], go before
-    ``temperature_function``, which takes a single radius and pressure. Without both it is None.
+    With ``use_jax`` and ``temperature_arrays`` Zalmoxis takes the arrays, also where it falls
+    back to its numpy solver. Else it takes ``temperature_function``, and without both a
+    temperature of its own.
+
+    Parameters
+    ----------
+    temperature_function : callable or None
+        Temperature [K] at a radius [m] and a pressure [Pa].
+    temperature_arrays : tuple of numpy.ndarray or None
+        Radius [m], ascending, and temperature [K].
+    use_jax : bool
+        Setting of the solve.
+
+    Returns
+    -------
+    temperature : callable or None
+        Temperature [K] from arrays of radius [m] and pressure [Pa].
+    T_radii : array_like
+        Radii [m] at which the temperature can change its slope.
     """
-    if temperature_arrays is not None:
-        return lambda r, P: np.interp(r, *temperature_arrays)
+    T_radii = () if temperature_arrays is None else temperature_arrays[0]
+    if use_jax and temperature_arrays is not None:
+        return lambda r, P: np.interp(r, *temperature_arrays), T_radii
     if temperature_function is not None:
-        return lambda r, P: np.array([temperature_function(a, b) for a, b in zip(r, P)])
-    return None
+        return np.vectorize(temperature_function, otypes=[float]), T_radii
+    return None, ()
 
 
-def fine_levels(levels, temperature, density=None, radii=()) -> tuple:
-    """Radius [m], mass [kg] and pressure [Pa] of a structure on a grid finer than its levels.
+def fine_levels(levels, temperature, T_radii=(), density=None) -> tuple:
+    """Radius [m], mass [kg], pressure [Pa] and temperature [K] on a grid finer than the levels.
 
-    A cell between 2 levels gets ``FINE_STEPS`` equal steps and the ``radii`` in it. The density
+    A cell between 2 levels gets ``FINE_STEPS`` equal steps and the ``T_radii`` in it. The density
     on this grid divides the mass of the cell over the steps. The pressure in a cell is linear in
-    the enclosed mass, as dP/dm = -g / (4 pi r^2) hardly varies in a cell, also where the density
-    jumps from melt to solid. At the levels the values are those of the structure.
+    the enclosed mass, as dP/dm = -G m / (4 pi r^4) hardly varies in a cell, also where the
+    density jumps from melt to solid. The density needs the pressure, so both are found in
+    ``PRESSURE_PASSES`` passes.
 
     Parameters
     ----------
     levels : tuple of array_like
-        Radius [m], ascending, enclosed mass [kg], pressure [Pa] and density [kg/m^3].
+        Radius [m], ascending, enclosed mass [kg], pressure [Pa] and density [kg/m^3]. With None
+        as the mass, the density gives the mass of each cell, from 0 at the first level.
     temperature : callable
         Temperature [K] from arrays of radius [m] and pressure [Pa].
+    T_radii : array_like, optional
+        Radii [m] at which the temperature can change its slope.
     density : callable or None, optional
         Density [kg/m^3] from arrays of pressure [Pa] and temperature [K], with the dissolved
         volatiles. Where it is None or not finite, the density is linear between the levels.
-    radii : array_like, optional
-        Radii [m] at which the temperature can change its slope.
+
+    Raises
+    ------
+    RuntimeError
+        If the temperature is not finite.
     """
-    r, mass, pressure, rho = (np.asarray(a, dtype=float) for a in levels)
-    steps = np.linspace(r[:-1], r[1:], FINE_STEPS, endpoint=False)
-    radii = np.asarray(radii, dtype=float)
-    inside = radii[(radii > r[0]) & (radii < r[-1])]
-    x = np.unique(np.concatenate([steps.ravel(), r, inside]))
-    rho_x = np.interp(x, r, rho)
-    if density is not None:
-        P = np.interp(x, r, pressure)
-        solved = density(P, temperature(x, P))
-        rho_x = np.where(np.isfinite(solved), solved, rho_x)
-    shells = np.diff(x**3) * (rho_x[1:] + rho_x[:-1])
-    below = np.concatenate(([0.0], np.cumsum(shells)))
-    at_levels = np.interp(r, x, below)
-    return x, np.interp(below, at_levels, mass), np.interp(below, at_levels, pressure)
+    r, mass, pressure, rho = levels
+    steps = np.linspace(r[:-1], r[1:], FINE_STEPS, endpoint=False).ravel()
+    r_fine = np.unique(np.concatenate([steps, r, np.clip(T_radii, r[0], r[-1])]))
+    P = np.interp(r_fine, r, pressure)
+    rho_fine = rho_linear = np.interp(r_fine, r, rho)
+    for _ in range(PRESSURE_PASSES):
+        T = temperature(r_fine, P)
+        if not np.all(np.isfinite(T)):
+            raise RuntimeError('the mantle temperature is not finite: no melt share')
+        if density is not None:
+            solved = density(P, T)
+            known = np.isfinite(solved)
+            rho_fine = np.where(known, solved, rho_linear)
+        shells = 2.0 / 3.0 * np.pi * np.diff(r_fine**3) * (rho_fine[1:] + rho_fine[:-1])
+        m_fine = np.concatenate(([0.0], np.cumsum(shells)))
+        m_levels = np.interp(r, r_fine, m_fine)
+        P = np.interp(m_fine, m_levels, pressure)
+    if density is not None and not known.all():
+        log.warning('no mantle density at %d of %d radii', np.sum(~known), len(known))
+    if mass is not None:
+        m_fine = np.interp(m_fine, m_levels, mass)
+    return r_fine, m_fine, P, temperature(r_fine, P)
 
 
-def melt_share(levels, melting_curves, temperature, density=None, radii=()) -> float:
+def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) -> float:
     """Melt mass over mantle mass [1], on the melting curves of the structure solver.
 
     The structure solver integrates the melt fraction over the radius with steps of its own, so
-    the mean is taken on ``fine_levels``. At the levels alone, a melt layer thinner than a cell
+    the mean is taken on ``fine_levels``. At the levels alone, a melt layer as thin as a cell
     counts with a melt share that jumps when a level changes between melt and solid.
 
     Parameters
     ----------
-    levels, temperature, density, radii
+    levels, temperature, T_radii, density
         The mantle from its base up, as in ``fine_levels``.
     melting_curves : tuple of callable or None
         Solidus and liquidus temperature [K] at a pressure [Pa]. Without them Zalmoxis takes a
@@ -105,14 +139,11 @@ def melt_share(levels, melting_curves, temperature, density=None, radii=()) -> f
     """
     from zalmoxis.mixing import compute_melt_fraction
 
-    if not np.all(np.isfinite(levels)):
+    if not all(np.all(np.isfinite(column)) for column in levels if column is not None):
         raise RuntimeError('a mantle level of the structure is not finite: no melt share')
-    if not levels[1][-1] > levels[1][0]:
+    _, mass, P, T = fine_levels(levels, temperature, T_radii, density)
+    if not mass[-1] > mass[0]:
         raise RuntimeError('the structure has no mantle: no melt share')
-    r, mass, P = fine_levels(levels, temperature, density, radii)
-    T = temperature(r, P)
-    if not np.all(np.isfinite(T)):
-        raise RuntimeError('the mantle temperature is not finite: no melt share')
     curves = melting_curves or (None, None)
     phi = np.array([compute_melt_fraction(p, t, *curves) for p, t in zip(P, T)])
     return float(np.average(0.5 * (phi[1:] + phi[:-1]), weights=np.diff(mass)))
@@ -136,10 +167,10 @@ def expected_melt_share(
     outdir,
     hf_row,
     melting_curves,
-    temperature_function=None,
-    temperature_arrays=None,
-    surface_pressure=0.0,
+    temperature=None,
+    T_radii=(),
     density=None,
+    surface_pressure=0.0,
 ) -> float:
     """Melt share [1] of the structure to solve, from the temperature that it will take.
 
@@ -154,29 +185,23 @@ def expected_melt_share(
         Helpfile row with the phase masses.
     melting_curves : tuple of callable
         Solidus and liquidus temperature [K] at a pressure [Pa].
-    temperature_function : callable or None, optional
-        Temperature [K] at radius [m] and pressure [Pa].
-    temperature_arrays : tuple of numpy.ndarray or None, optional
-        Radius [m], ascending, and temperature [K]; used before ``temperature_function``.
+    temperature, T_radii : callable or None, array_like, optional
+        The source of the solve, from ``temperature_source``.
+    density : callable or None, optional
+        Mantle density, as in ``fine_levels``.
     surface_pressure : float, optional
         Lowest pressure [Pa] of a level; the outermost levels of the file can be at 0 Pa.
-    density : callable or None, optional
-        Density [kg/m^3] of the mantle, as in ``fine_levels``.
     """
     path = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
     levels = np.empty((0, 3))
     if os.path.isfile(path) and os.path.getsize(path) > 0:
         with contextlib.suppress(ValueError):  # a line without 3 numbers
             levels = np.loadtxt(path, usecols=(0, 1, 2), ndmin=2)
-    temperature = temperature_source(temperature_function, temperature_arrays)
     if temperature is None or len(levels) < 2 or not np.all(np.isfinite(levels)):
         return row_phases(hf_row)[1]
     r, P, rho = levels.T
-    shells = 2.0 / 3.0 * np.pi * np.diff(r**3) * (rho[1:] + rho[:-1])
-    mass = np.concatenate(([0.0], np.cumsum(shells)))
-    columns = (r, mass, np.maximum(P, surface_pressure), rho)
-    radii = () if temperature_arrays is None else temperature_arrays[0]
-    return melt_share(columns, melting_curves, temperature, density, radii)
+    columns = (r, None, np.maximum(P, surface_pressure), rho)
+    return melt_share(columns, melting_curves, temperature, T_radii, density)
 
 
 def booked_masses(hf_row: dict, h2_in_density: bool = True) -> dict:
