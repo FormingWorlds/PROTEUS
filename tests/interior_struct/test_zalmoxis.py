@@ -3767,7 +3767,8 @@ def test_a_solved_temperature_that_is_not_finite_is_refused(tmp_path, monkeypatc
     """A level of the solved mantle without a temperature gives no melt share, also where the
     handed-over profile is complete. With use_jax the levels take the profile instead."""
     model = _plausible_model_results()
-    _run_wet(tmp_path, monkeypatch, [model] * 4, use_jax=False)
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, use_jax=False)
+    assert _water_fractions(main_mock)[0] > 0.0
     model['temperature'] = np.array(model['temperature'], dtype=float)
     model['temperature'][-5] = bad
     with pytest.raises(RuntimeError, match='temperature of the structure is not finite'):
