@@ -168,6 +168,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, utils |
 | `dt_hysteresis_remaining` | `1` | accepted speed-up requests still limited by hysteresis_sfinc after this step | `proteus.py` | always | main loop |
+| `cmb_transition_t_end` | `yr` | end time of the step that a melt level of the lowest mantle cell cut at this row, the time the next step aims at; 0 on a row at the end of a full step | `interior_energetics/aragog.py`<br>`proteus.py` | always; interior_energetics.module = "aragog" | interior_energetics |
 | `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero after a step without a loss | `proteus.py` | always | main loop |
 
 ### Orbital and spin parameters of planet
