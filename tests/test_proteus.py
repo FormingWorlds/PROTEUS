@@ -135,6 +135,7 @@ def _make_proteus_instance(
 
 # All the lazy imports inside start() that must be mocked to reach the resume path.
 _START_PATCHES = [
+    'proteus.proteus.record_clipped_rises',
     'proteus.proteus.restore_fail_counts',
     'proteus.proteus.summarise_outcomes',
     'proteus.atmos_chem.wrapper.run_chemistry',
@@ -4392,7 +4393,8 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
-        # The fake helpfile has no columns to count failed solves in.
+        # The fake helpfile has no columns to count failed solves or limited rises in.
+        stack.enter_context(patch('proteus.proteus.record_clipped_rises'))
         stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(
             patch('proteus.utils.coupler.UpdatePlots', side_effect=_record_plot)
@@ -4408,6 +4410,46 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         p.start(resume=False, offline=True)
 
     return plot_calls
+
+
+@pytest.mark.parametrize('law', ['follow', 'held'])
+def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(tmp_path, law):
+    """With the interior step limited in loops 5, 7 and 9, the follow law ends the run in loop 9
+    with status 31, also when the run completes in that loop. The held law completes it, and the
+    status text gives the number of limited rows."""
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
+    from proteus.utils.helper import UpdateStatusfile
+    from proteus.utils.solve_outcomes import record_clipped_rises
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
+    p.config.interior_energetics.surface_flux_law = law
+
+    def _step(_dirs, _config, _hf_all, hf_row, *_args, **_kwargs):
+        hf_row['T_magma_clipped'] = int(p.loops['total'] + 1 in (5, 7, 9))
+
+    def _end(handler):
+        if handler.loops['total'] == 9:
+            UpdateStatusfile(handler.directories, 13)
+            handler.finished_both = True
+        return handler.finished_both
+
+    extra = (
+        patch('proteus.interior_energetics.wrapper.run_interior', side_effect=_step),
+        patch('proteus.utils.terminate.check_termination', side_effect=_end),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
+        patch('proteus.proteus.record_clipped_rises', record_clipped_rises),
+    )
+    stop = pytest.raises(RuntimeError, match='T_magma') if law == 'follow' else nullcontext()
+    with stop:
+        _run_main_loop_capturing_plots(p, *extra, stop_at_loop=9)
+    assert p.loops['total'] == 9
+    code, text = (tmp_path / 'status').read_text().splitlines()
+    if law == 'follow':
+        assert (code, text) == ('31', 'Error (rise of T_magma limited again and again)')
+    else:
+        assert code == '13'
+        assert text == 'Completed (target time); rise of T_magma limited in 3 of 9 rows'
 
 
 def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
@@ -6518,7 +6560,8 @@ def _run_main_loop_recording_mass(
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
-        # The fake helpfile has no columns to count failed solves in.
+        # The fake helpfile has no columns to count failed solves or limited rises in.
+        stack.enter_context(patch('proteus.proteus.record_clipped_rises'))
         stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(patch('proteus.utils.coupler.UpdatePlots'))
         stack.enter_context(
