@@ -306,6 +306,7 @@ jobs:
             files: >-
               tests/integration/test_slow_aragog_resume.py
               tests/integration/test_slow_aragog_lid_resume.py
+              tests/integration/test_slow_core_transition.py
           - shard: aragog-accretion
             tier: critical
             os: ubuntu-latest
@@ -317,6 +318,7 @@ jobs:
           # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test, the impact structure test and the fO2 start validation, in 1 shard (5 concurrent runner slots).
           # The first 2 check the booking of impactor oxygen and the structure after an impact, which have no platform branch, so the Linux run covers them.
           # The fO2 start validation runs only the outgassing modules, and src/proteus/outgas has no platform branch either.
+          # The core transition test covers level rows, which no platform branch touches; the Aragog nightly finds the levels on both platforms.
           - shard: aragog
             tier: critical
             os: macos-latest

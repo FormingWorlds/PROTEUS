@@ -1116,6 +1116,27 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
 
 
 @pytest.mark.unit
+def test_helpfile_without_the_mantle_base_columns_resumes_after_a_full_step():
+    """A helpfile without the columns of the freezing mantle base resumes with all 5 at zero.
+
+    For ``cmb_transition_t_end`` zero is a row at the end of a full step, so the first step of
+    the resume is an ordinary one. That column is state, the 4 others are diagnostics.
+    """
+    from proteus.interior_energetics.core_transition import split_level_rows
+
+    diagnostics = {'phi_cmb', 'T_cmb_liquidus', 'T_cmb_solidus', 'cmb_bed_thickness'}
+    assert diagnostics <= set(GetHelpfileDiagnosticKeys())
+    assert 'cmb_transition_t_end' in GetHelpfileCoreKeys()
+    columns = [*diagnostics, 'cmb_transition_t_end']
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, columns, n_rows=3)
+        hf = ReadHelpfileFromCSV(tmpdir)
+    assert (hf[columns] == 0.0).all().all()
+    rows, rest = split_level_rows(hf, float(hf['Time'].iloc[-1]))
+    assert (len(rows), rest) == (3, 0.0)
+
+
+@pytest.mark.unit
 def test_helpfile_without_the_o_seed_columns_resumes_with_no_seed():
     """A helpfile without the fO2 start-mode seed columns resumes with both at zero, which
     reads as no seed, so the start mode refuses that resume instead of seeding a later state."""

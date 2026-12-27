@@ -1254,6 +1254,9 @@ class Interior_t:
         # pairs in years, tracking phase-change stalls across valid solves.
         self.aragog_step_progress: list[tuple[float, float]] = []
 
+        # True while the bound on the level rows keeps the melt levels of the lowest cell off.
+        self.cmb_levels_off = False
+
         # True from a failed Zalmoxis re-solve (previous structure kept) to the next success;
         # it arms the recovery (update_stale_ceiling) and is saved for a resume.
         self.structure_stale = False

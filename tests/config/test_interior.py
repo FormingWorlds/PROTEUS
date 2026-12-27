@@ -2,7 +2,7 @@
 
 Covers the ``[interior_energetics.rheology]`` block: the default and the valid and invalid
 inputs of the Nur model's critical melt volume fraction, the 'nur' profile requirements,
-and the block in ``input/all_options.toml``.
+and the block in ``input/all_options.toml``; and the input domain of the Aragog melt levels.
 
 See docs/How-to/testing.md for the test standards.
 """
@@ -12,9 +12,13 @@ from __future__ import annotations
 import math
 
 import attrs
+import cattrs
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
-from proteus.config._interior import MushRheology
+from proteus.config import converter
+from proteus.config._interior import Aragog, MushRheology
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -199,3 +203,40 @@ def test_the_melt_viscosity_law_needs_an_interior_that_reads_it(fields, why):
         return
     with pytest.raises(ValueError, match=f'melt_viscosity.*{why}'):
         Interior(**fields, melt_viscosity='mgsio3')
+
+
+@settings(max_examples=200, deadline=None, derandomize=True)
+@given(
+    value=st.one_of(
+        st.integers(min_value=-10, max_value=210),
+        st.integers(),
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.booleans(),
+        st.text(max_size=5),
+        st.none(),
+    )
+)
+@example(value=0)
+@example(value=1)
+@example(value=2)
+@example(value=200)
+@example(value=201)
+@example(value=32.0)
+@example(value=True)
+@example(value='32')
+def test_melt_levels_take_only_0_and_whole_numbers_from_2_to_200(value):
+    """A TOML value loads unchanged when it is a whole number in the range, else the load fails.
+
+    ``true`` is no 1 and 32.7 is not cut to 32, which int() would do.
+    """
+    allowed = type(value) is int and (value == 0 or 2 <= value <= 200)
+    raw = {'cmb_transition_levels': value}
+    if allowed:
+        levels = converter.structure(raw, Aragog).cmb_transition_levels
+        assert (levels, type(levels)) == (value, int)
+    else:
+        with pytest.raises(cattrs.errors.ClassValidationError) as error:
+            converter.structure(raw, Aragog)
+        assert isinstance(error.value.exceptions[0], (TypeError, ValueError))
+        with pytest.raises((TypeError, ValueError), match='cmb_transition_levels'):
+            Aragog(cmb_transition_levels=value)

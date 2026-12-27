@@ -18,6 +18,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from proteus.interior_energetics.core_transition import split_level_rows
 from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
@@ -135,7 +136,9 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
     """
     if getattr(config.interior_energetics, 'surface_flux_law', 'held') != 'follow':
         return
-    limited = hf_all['T_magma_clipped'].iloc[-CLIP_WINDOW:] == 1
+    # A row that a melt level of the lowest cell cut is no step of its own.
+    steps, _ = split_level_rows(hf_all, 0.0)
+    limited = steps['T_magma_clipped'].iloc[-CLIP_WINDOW:] == 1
     if not limited.iloc[-1] or limited.sum() < CLIP_LIMIT:
         return
     from proteus.utils.coupler import WriteHelpfileToCSV

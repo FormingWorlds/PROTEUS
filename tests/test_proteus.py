@@ -5709,6 +5709,64 @@ def test_resume_keeps_the_static_tables_of_another_mantle(tmp_path, caplog):
     assert 'P-S' not in caplog.text
 
 
+@pytest.mark.parametrize('impact', [False, True], ids=['no-impact', 'impact-at-the-row'])
+def test_a_level_row_is_written_between_two_regular_writes(tmp_path, impact):
+    """A row that a melt level of the lowest cell cut is written whatever write_mod says.
+
+    With write_mod = 4 the passes 1, 5 and 9 write. Pass 6 ends at a melt level: every module of
+    the pass writes its snapshot, and the time of the last regular write stays that of pass 5.
+    A giant impact at this row makes a new mantle, so no rest of the step is left.
+    """
+    from types import SimpleNamespace
+
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
+
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=None, write_mod=4, dt_write_rel=0.0, vapourise=False
+    )
+    level_pass, last_pass, passes, written = 6, 7, [], []
+
+    def run_interior(_dirs, _config, _hf_all, hf_row, _interior_o, **_kwargs):
+        passes.append(p.last_write_time)
+        if len(passes) == level_pass:
+            hf_row['cmb_transition_t_end'] = 1.0e4
+
+    manager, patches = _recording_patches(_MAIN_LOOP_NOOP_PATCHES + _FRESH_TARGETS)
+    manager.run_interior.side_effect = run_interior
+    manager.init_accretion.return_value = [SimpleNamespace(time=1.0e9)]
+    manager.apply_due_impacts.side_effect = lambda *_: (
+        ['event'] if impact and len(passes) == level_pass else []
+    )
+    manager.scale_spectrum_to_toa.return_value = np.array([1.0])
+    for method in ('_advance_to_step_end', '_end_init_stage_if_due'):
+        getattr(manager, method).side_effect = getattr(p, method)
+    manager.CreateHelpfileFromDict.side_effect = CreateHelpfileFromDict
+    manager.ExtendHelpfile.side_effect = ExtendHelpfile
+    manager.WriteHelpfileToCSV.side_effect = lambda *_: written.append(len(passes))
+    manager.check_termination.side_effect = lambda handler: setattr(
+        handler, 'finished_both', handler.loops['total'] >= last_pass
+    )
+    _run_main_loop_capturing_plots(
+        p,
+        *patches,
+        patch('proteus.outgas.trapping.trapping_active', return_value=False),
+        patch('proteus.outgas.lid_seal.seal_enabled', return_value=False),
+        stop_at_loop=last_pass,
+    )
+
+    regular = [n in (1, 5) for n in range(1, last_pass + 1)]
+    with_level = [n in (1, 5, 6) for n in range(1, last_pass + 1)]
+    assert [c.kwargs['write_data'] for c in manager.run_interior.call_args_list] == regular
+    assert [c.args[1] for c in manager.apply_due_impacts.call_args_list] == with_level
+    assert [c.kwargs['write_data'] for c in manager.run_atmosphere.call_args_list] == with_level
+    assert written[:3] == [1, 5, 6]
+    assert passes[5] == passes[6] == p.hf_all['Time'].iloc[4]
+    flags = p.hf_all['cmb_transition_t_end'].to_numpy()
+    expected = np.zeros(last_pass)
+    expected[level_pass - 1] = 0.0 if impact else 1.0e4
+    np.testing.assert_array_equal(flags, expected)
+
+
 class _StopHere(Exception):
     """Stops start() at a patched call."""
 
