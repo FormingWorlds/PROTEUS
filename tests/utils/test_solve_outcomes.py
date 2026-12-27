@@ -239,7 +239,7 @@ def test_the_rows_at_a_melt_level_do_not_enter_the_stop(tmp_path, pattern, level
     dirs = {'output': str(tmp_path)}
     UpdateStatusfile(dirs, 1)
     rows = _clipped(pattern)
-    rows['cmb_transition_t_end'] = (rows['Time'] + 5.0) * level
+    rows['cmb_cut_step_end'] = (rows['Time'] + 5.0) * level
     assert _stop_row(rows, 'follow', dirs, first) == row
     assert ReadStatus(tmp_path) == (1 if row is None else 31)
 
