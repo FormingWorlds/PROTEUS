@@ -65,7 +65,7 @@ Here $k$ is the conductivity [W m$^{-1}$ K$^{-1}$] and $d$ the thickness [m] of 
 
 $$s = G\,\bigl(1 - G\,(J^{-1})_{nn}\bigr).$$
 
-At a fixed layer thickness the slope lies between 0 and $G$. With a layer from convection it lies between 0 and $\frac{4}{3}G$. If a hotter planet radiates less, PROTEUS takes the slope 0. If the matrix says that the surface cools when the magma warms, the matrix is wrong and PROTEUS does not use it.
+At a fixed layer thickness the slope lies between 0 and $G$. With a layer from convection and a constant viscosity of the melt it lies between 0 and $\frac{4}{3}G$. If a hotter planet radiates less, PROTEUS takes the slope 0. If the matrix says that the surface cools when the magma warms, the matrix is wrong and PROTEUS does not use it.
 
 ### Which slope does a row get?
 
@@ -77,6 +77,12 @@ At a fixed layer thickness the slope lies between 0 and $G$. With a layer from c
 | Column without a solution or without a usable matrix | The slope of the row before, with a warning in the log; the black body if that row has none |
 
 With `surface_d = "convection"`, a larger loss makes the layer thinner, with $F \propto (T_\mathrm{magma} - T_\mathrm{surf})^{4/3}$. Its conductance then counts as $\frac{4}{3} G$. Below a net flux of 100 W m$^{-2}$ the thickness [stays the same](surface_layer.md), and $G$ counts once.
+
+Hot melt is also less viscous. With `melt_viscosity = "mgsio3"` the layer therefore gets thinner when the magma warms, at each flux. The thickness follows $d \propto (\eta/F)^{1/4}$, with $\eta$ the viscosity of the melt at the magma temperature and the surface pressure. This multiplies the slope by
+
+$$1 - \frac{T_\mathrm{magma} - T_\mathrm{surf}}{4}\,\frac{\partial \ln \eta}{\partial T}.$$
+
+The derivative is negative, so the factor is above 1 while the planet cools. For magma at 2000 K and a gravity of 10 m s$^{-2}$ it is 1.01 at a heat loss of 10$^3$ W m$^{-2}$, 1.5 at 10$^5$ W m$^{-2}$, and 1.9 for a bare surface without light from the star. PROTEUS sets the slope to 0 where the factor would be negative.
 
 The first step after a row with the held loss also takes the black body. A slope from a black body is wrong under a thick atmosphere. A steam atmosphere at its radiation limit loses the same heat at each surface temperature, so its slope is near 0. A black body would hold back a part of the heat in each long step.
 

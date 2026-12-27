@@ -20,6 +20,7 @@ from proteus.atmos_clim.flux_slope import (
     solved_flux_slope,
 )
 from proteus.atmos_clim.surface_skin import convective_layer_thickness
+from proteus.utils.melt_viscosity import melt_viscosity
 
 pytest.importorskip('hypothesis')
 from hypothesis import given, settings  # noqa: E402
@@ -30,7 +31,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 K_LAYER = 2.0  # [W/m/K]
 
 
-def config(surface_d=0.01):
+def config(surface_d=0.01, melt_viscosity='constant'):
     """Fields that the slope reads."""
     agni = SimpleNamespace(
         oceans=True,
@@ -42,7 +43,8 @@ def config(surface_d=0.01):
         conduction=True,
     )
     return SimpleNamespace(
-        atmos_clim=SimpleNamespace(surface_k=K_LAYER, surface_d=surface_d, agni=agni)
+        atmos_clim=SimpleNamespace(surface_k=K_LAYER, surface_d=surface_d, agni=agni),
+        interior_energetics=SimpleNamespace(melt_viscosity=melt_viscosity, melt_log10visc=-1.0),
     )
 
 
@@ -196,6 +198,58 @@ def test_the_layer_of_a_small_flux_keeps_its_thickness(monkeypatch, F_ins, trans
     assert (F > 1000.0) == (F_ins < 2.7e5) and (F < 0.0) == (F_ins > 2.88e5)
     if F < 100.0:
         assert 1.0 / (1.0 / outer + 0.75 / G) > 1.15 * slope
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('transparent', [True, False])
+@pytest.mark.parametrize('T_magma, F_ins', [(2000.0, 0.0), (2000.0, 9.0713e5), (3000.0, 1e6)])
+def test_the_slope_holds_the_change_of_the_melt_viscosity(
+    monkeypatch, transparent, T_magma, F_ins
+):
+    """The layer from convection with the viscosity of liquid MgSiO3, at 80 bar below a black
+    surface: the slope is the derivative of the flux with the layer of the code, also at a flux
+    below 100 W/m2, where the thickness follows the viscosity alone. Over a large drop the slope
+    at a held viscosity is more than 15 % too small, and at the balance both agree."""
+    cfg = config('convection', 'mgsio3')
+
+    def layer(T, F):
+        return convective_layer_thickness(F, melt_viscosity(cfg, T, 80e5), 12.0, K_LAYER, 0.089)
+
+    def solve(T_m):
+        def rest(T):
+            F = Stefan_Boltzmann * T**4 - F_ins
+            return F - K_LAYER * (T_m - T) / layer(T_m, F)
+
+        T = brentq(rest, 300.0, T_m + 50.0, xtol=1e-10)
+        return Stefan_Boltzmann * T**4 - F_ins, T
+
+    F, T_surf = solve(T_magma)
+    exact = (solve(T_magma + 0.05)[0] - solve(T_magma - 0.05)[0]) / 0.1
+    d = layer(T_magma, F)
+    G, outer = K_LAYER / d, 4.0 * Stefan_Boltzmann * T_surf**3
+    atmos = column(G / (outer + G), monkeypatch, d, transparent)
+    out = solved(Stefan_Boltzmann * T_surf**4, T_surf, F_atm=F)
+    before = row(d=d) | {'T_magma': T_magma, 'P_surf': 80.0}
+    slope = solved_flux_slope(atmos, cfg, before, out)
+    assert slope == pytest.approx(exact, rel=1e-4)
+    held = solved_flux_slope(atmos, config('convection'), before, out)
+    assert (held < 0.85 * exact) == (T_magma - T_surf > 100.0)
+    assert (F < 100.0) == (F_ins == 9.0713e5)
+
+
+@pytest.mark.physics_invariant
+def test_a_hotter_magma_that_gains_heat_has_no_negative_slope():
+    """Where the sky heats the magma through the layer, a thinner layer lets more heat in. Far
+    from the balance the factor of the viscosity is negative, and the slope is 0."""
+    solve = {'T_magma': 2000.0, 'P_surf': 0.0, 'boundary_layer_thickness': 0.01}
+    slopes = [
+        black_body_slope(
+            solve | {'T_surf': T, 'F_olr': Stefan_Boltzmann * T**4, 'F_atm': -1.0e5},
+            config('convection', 'mgsio3'),
+        )
+        for T in (2050.0, 2300.0, 4000.0)
+    ]
+    assert slopes[0] > slopes[1] > slopes[2] == 0.0
 
 
 @pytest.mark.physics_invariant

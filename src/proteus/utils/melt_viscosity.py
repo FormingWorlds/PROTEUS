@@ -61,6 +61,21 @@ def melt_viscosity(config: Config, temperature, pressure) -> float | np.ndarray:
     return viscosity
 
 
+def melt_viscosity_change(config: Config, temperature: float, pressure: float) -> float:
+    """Relative change of the melt viscosity per kelvin, d(ln eta)/dT [1/K], at a fixed pressure.
+
+    0 with ``'constant'``, which does not read the state. Takes the temperature [K], the pressure
+    [Pa] and the errors of :func:`melt_viscosity`.
+    """
+    if config.interior_energetics.melt_viscosity == 'constant':
+        return 0.0
+    step = 0.1  # [K]
+    warmer = melt_viscosity(config, temperature + step, pressure)
+    return float(
+        np.log(warmer / melt_viscosity(config, temperature - step, pressure)) / (2 * step)
+    )
+
+
 def mean_melt_viscosity(config: Config, temperature, pressure, melt_mass) -> float:
     """Geometric mean of the melt viscosity [Pa s] over the mass of the melt.
 

@@ -20,6 +20,7 @@ from functools import cache
 from typing import TYPE_CHECKING
 
 from proteus.utils.constants import SURFACE_LAYER_FLUX_MIN
+from proteus.utils.melt_viscosity import melt_viscosity_change
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -84,6 +85,24 @@ def _layer_thins(row: dict, config: Config) -> bool:
     return config.atmos_clim.surface_d == 'convection' and row['F_atm'] > SURFACE_LAYER_FLUX_MIN
 
 
+def _viscosity_factor(row: dict, config: Config) -> float:
+    """Factor on the slope, 0 or above, for a layer that gets thinner as hotter magma gets less viscous.
+
+    Convection gives ``d ~ (eta / F)^(1/4)``. With ``F = (k / d) (T_magma - T_surf)`` the change of
+    the viscosity eta multiplies the slope at a fixed eta by
+    ``1 - (T_magma - T_surf) / 4 * d(ln eta)/dT``. ``row`` holds ``T_magma`` and ``T_surf`` [K] and
+    ``P_surf`` [bar]; a constant viscosity gives 1 and reads none of them.
+    """
+    if (
+        config.atmos_clim.surface_d != 'convection'
+        or config.interior_energetics.melt_viscosity == 'constant'
+    ):
+        return 1.0
+    drop = float(row['T_magma']) - float(row['T_surf'])
+    pressure = float(row['P_surf']) * 1e5  # bar to Pa
+    return max(0.0, 1.0 - drop / 4.0 * melt_viscosity_change(config, row['T_magma'], pressure))
+
+
 def _column_slope(atmos, config: Config, output: dict) -> float:
     """Slope [W m-2 K-1] from the converged AGNI column, or NaN without a usable matrix.
 
@@ -92,6 +111,7 @@ def _column_slope(atmos, config: Config, output: dict) -> float:
     A layer from convection gets thinner as its flux rises, F ~ (T_magma - T_surf)^(4/3), so its
     conductance is 4/3 k/d and not k/d. With s_column the slope at a fixed thickness and
     ``1/s = 1/s_column - 1/G + 3/(4 G)`` the slope is ``s_column / (1 - s_column / (4 G))``.
+    :func:`_viscosity_factor` adds the change of the melt viscosity.
     """
     agni = config.atmos_clim.agni
     share = float(
@@ -112,7 +132,7 @@ def _column_slope(atmos, config: Config, output: dict) -> float:
     slope = conductance * (1.0 - min(max(share, 0.0), 1.0))
     if _layer_thins(output, config):
         slope /= 1.0 - slope / (4.0 * conductance)
-    return slope
+    return slope * _viscosity_factor(output, config)
 
 
 def black_body_slope(row: dict, config: Config) -> float:
@@ -124,14 +144,17 @@ def black_body_slope(row: dict, config: Config) -> float:
         ``F_atm`` and ``F_olr`` [W m-2], ``T_surf`` [K] and ``boundary_layer_thickness`` [m] of a
         solved row. A surface without a temperature or a finite outgoing flux has the slope 0.
     config : Config
-        Configuration, read for the conductivity and the kind of the layer.
+        Configuration, read for the conductivity and the kind of the layer. A layer from
+        convection with a viscosity that changes with temperature also reads ``T_magma`` [K] and
+        ``P_surf`` [bar] of the row.
     """
     if not (0.0 < row['F_olr'] < math.inf and row['T_surf'] > 0.0):
         return 0.0
     resistance = float(row['boundary_layer_thickness']) / float(config.atmos_clim.surface_k)
     if _layer_thins(row, config):
         resistance *= 0.75  # conductance 4/3 k/d, see _column_slope
-    return 1.0 / (float(row['T_surf']) / (4.0 * float(row['F_olr'])) + resistance)
+    slope = 1.0 / (float(row['T_surf']) / (4.0 * float(row['F_olr'])) + resistance)
+    return slope * _viscosity_factor(row, config)
 
 
 def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> float:
@@ -145,7 +168,7 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
         Configuration, read for the settings of AGNI and the kind of the layer.
     hf_row : dict
         Current helpfile row, which still holds ``F_atm_slope`` and ``F_atm_T_magma`` of the row
-        before.
+        before, and the ``T_magma`` [K] and ``P_surf`` [bar] of the solve.
     output : dict
         Output of the solve: ``F_atm`` and ``F_olr`` [W m-2], ``T_surf`` [K], ``agni_converged``
         and ``atm_nonphysical``.
@@ -160,7 +183,7 @@ def solved_flux_slope(atmos, config: Config, hf_row: dict, output: dict) -> floa
     if output['agni_converged'] and not output['atm_nonphysical']:
         if bool(atmos.transparent):
             return black_body_slope({**hf_row, **output}, config)
-        slope = _column_slope(atmos, config, output)
+        slope = _column_slope(atmos, config, {**hf_row, **output})
         if math.isfinite(slope):
             return slope
     if follows_surface(hf_row):
