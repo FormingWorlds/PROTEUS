@@ -646,15 +646,17 @@ a hot star the planet absorbs and emits, for example, 300,000 W m$^{-2}$ and los
 space. An error of 0.1 % in the emission then turns the cooling into heating, and the next interior
 step melts the mantle again. So the run stops with [status 32](../Reference/output.md#status-codes)
 when a rejected solve with its own flux gives an `F_atm` with the other sign than the last converged
-solve. The rule does not apply before the first converged solve, and a converged solve can change
-the sign.
+solve. The rule does not apply before the first converged solve of a run, or before the first one
+after a giant impact. A converged solve can change the sign.
 
 The message in the run log names the melt fraction, the surface pressure, $T_\mathrm{magma}$ and
-the row of the last converged solve. The rejected row is not in the table, so all rows up to the end
-are usable, and a resumed run starts from them. AGNI then starts from another profile and can
-converge. If it does not, the run stops again.
+the row of the last converged solve. The rejected row is not in the table. A resumed run starts from
+the last row that has its snapshots, and it can meet the same rejected solve again. So look for the
+cause first, for example in the number of steps that `atmos_clim.agni.max_steps` allows.
 
-A rejected flux that keeps its sign does not stop the run, although it can also be wrong.
+A rejected flux that keeps its sign does not stop the run and stays in the table, although it can
+also be wrong. Check the rows with `atm_converged` = -1 and `atm_fluxes_carried` = 0 before you use
+them.
 
 ### Time step on a carried row
 

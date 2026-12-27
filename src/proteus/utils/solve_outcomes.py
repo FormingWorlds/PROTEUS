@@ -155,9 +155,9 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
 def stop_on_reversed_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None) -> None:
     """End a run when a rejected atmosphere solve turns the sign of the heat loss.
 
-    A row with ``atm_converged`` = -1 has the flux of the last converged solve or, past the limits
-    on carried rows, its own. A flux with the other sign heats a planet that cools, or the reverse.
-    The run ends before this row is in the table, so a resume starts from the rows before it.
+    A row with ``atm_converged`` = -1 takes the flux of the last converged solve or keeps its own.
+    A flux with the other sign heats a planet that cools, or the reverse. The run ends before this
+    row is in the table. A solve from before a giant impact is no reference.
 
     Parameters
     ----------
@@ -175,7 +175,8 @@ def stop_on_reversed_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None)
     """
     if hf_all is None or hf_row['atm_converged'] != -1:
         return
-    converged = hf_all[hf_all['atm_converged'] == 1]
+    same_planet = hf_all['n_impacts_applied'] == hf_row['n_impacts_applied']
+    converged = hf_all[(hf_all['atm_converged'] == 1) & same_planet]
     if converged.empty:
         return
     good, flux = converged.iloc[-1], hf_row['F_atm']
