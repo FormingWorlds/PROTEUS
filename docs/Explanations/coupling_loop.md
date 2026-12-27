@@ -354,7 +354,7 @@ of the table stop the run immediately, even during initialisation or before the 
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
-| Repeated limited rise of `T_magma` | none, always active with `surface_flux_law = "follow"` | `T_magma_clipped` = 1 in the present row and in at least 3 of the last 5 rows (status 31) |
+| Repeated limited rise of `T_magma` | none, always active with `surface_flux_law = "follow"` | the rise of `T_magma` [reaches its limit](#steps-with-a-limited-rise-of-temperature) in the present row and in at least 3 of the last 5 rows (status 31) |
 
 With Aragog, a limited row has a `T_magma` that does not match the state of the interior. One such
 row can follow from a long step. Several close together are a sign that the heat loss and the
@@ -365,7 +365,7 @@ the cause. With any other law the run does not stop. When a run with limited row
 `Completed` status, the text in the `status` file gives their number, for example
 `Completed (target time); rise of T_magma limited in 4 of 812 rows`.
 
-With `surface_flux_law = "follow"`, a step that starts with a gain of heat [ends before this limit](surface_heat_loss.md#which-parts-of-the-time-step-change), so it does not count here, however fast the planet warms. What counts is a step that starts with a loss of heat and still warms too far.
+A step in which the atmosphere heats the mantle [ends before this limit](surface_heat_loss.md#which-parts-of-the-time-step-change), so its row is not cut. It still counts when the heat comes from a failed atmosphere solve (`atm_converged` = -1 in the row before) and `T_magma` rises by more than 0.9 of the limit. The same rise with a converged solve is real heating and does not count.
 
 ## Steps with a failed solve
 

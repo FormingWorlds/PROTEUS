@@ -8,7 +8,8 @@ fallback of its solver. ``atm_converged`` has the same signs. A row can hold 2 s
 solves, the baseline and the update, so ``struct_converged`` is -2 when both fail.
 
 ``T_magma_clipped`` is 1 in a row whose rise of ``T_magma`` the interior step limited. With
-``surface_flux_law = 'follow'`` such rises, again and again, end the run.
+``surface_flux_law = 'follow'`` such rises, and those that failed atmosphere solves drive to the
+limit, end the run when they come again and again.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from proteus.interior_energetics.common import allowed_rise
 from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
@@ -42,6 +44,10 @@ _LOWEST = {'interior_converged': -1, 'struct_converged': -2, 'outgas_converged':
 # With the follow law, a run ends when this many of the last CLIP_WINDOW rows are limited.
 CLIP_LIMIT = 3
 CLIP_WINDOW = 5
+
+# Share of the allowed rise from which a row counts without a cut: Aragog ends a step that starts
+# with a gain of heat at 1/1.05 of this rise.
+CLIP_SHARE = 0.9
 
 
 def reset_outcomes(hf_row: dict) -> None:
@@ -113,6 +119,16 @@ def summarise_outcomes(hf_all: pd.DataFrame) -> str:
     return line
 
 
+def limited_rises(config: Config, rows: pd.DataFrame) -> pd.Series:
+    """True for each of the ``rows`` whose rise of ``T_magma`` was cut, or reached the limit on
+    the flux of a rejected atmosphere solve, which is that of the row before."""
+    before = rows[['T_magma', 'atm_converged']].shift()
+    full = rows['T_magma'] - before['T_magma'] > CLIP_SHARE * allowed_rise(
+        config, before['T_magma']
+    )
+    return (rows['T_magma_clipped'] == 1) | (full & (before['atm_converged'] == -1))
+
+
 def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> None:
     """End a run with the follow law when the rise of ``T_magma`` is limited again and again.
 
@@ -135,7 +151,7 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
     """
     if getattr(config.interior_energetics, 'surface_flux_law', 'held') != 'follow':
         return
-    limited = hf_all['T_magma_clipped'].iloc[-CLIP_WINDOW:] == 1
+    limited = limited_rises(config, hf_all.iloc[-CLIP_WINDOW - 1 :]).iloc[-CLIP_WINDOW:]
     if not limited.iloc[-1] or limited.sum() < CLIP_LIMIT:
         return
     from proteus.utils.coupler import WriteHelpfileToCSV
