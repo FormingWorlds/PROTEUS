@@ -674,7 +674,8 @@ runs:
             for spec in \
               "aragog|https://github.com/FormingWorlds/aragog.git|tools/get_aragog.sh" \
               "Zalmoxis|https://github.com/FormingWorlds/Zalmoxis.git|tools/get_zalmoxis.sh" \
-              "MORS|https://github.com/FormingWorlds/MORS.git|tools/get_python_module.sh MORS"; do
+              "MORS|https://github.com/FormingWorlds/MORS.git|tools/get_python_module.sh MORS" \
+              "ZEPHYRUS|https://github.com/FormingWorlds/ZEPHYRUS.git|tools/get_python_module.sh ZEPHYRUS"; do
               name="${spec%%|*}"; rest="${spec#*|}"; url="${rest%%|*}"; script="${rest#*|}"
               # git ls-remote --exit-code: 0 = branch present, 2 = genuinely absent,
               # any other code = probe failure (e.g. a network blip). Only a clean
@@ -742,6 +743,10 @@ runs:
         assert os.access(fastchem, os.X_OK), f'FastChem not built: {fastchem}'
         print('vulcan:', src, '| network:', network, '| fastchem:', fastchem)
         PY
+
+    - name: Show the version and the commit of each module
+      shell: bash -el {0}
+      run: python tools/show_module_versions.py
 
     # ------------------------------------------------------------------
     # 9. FWL_DATA cache + smoke / full data download
