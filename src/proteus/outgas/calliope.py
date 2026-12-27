@@ -605,7 +605,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         np.random.set_state(state)
 
     given = float(solvevol_result.get('O_kg_from_silicate', 0.0))
-    if fO2_source == 'from_O_budget' and target['O'] + given < 0.0 < given:
+    if fO2_source == 'from_O_budget' and target['O'] + given < 0.0:
         raise OxygenShortfall(
             f'With the melt of this solve the planet lacks {-given - target["O"]:.3e} kg of O. '
             f'The solve accepts an error of outgas.solver_rtol times the {given:.3e} kg of O '

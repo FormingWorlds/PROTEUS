@@ -102,7 +102,7 @@ def test_an_impactor_with_a_budget_below_0_needs_melt(monkeypatch, O_kg, stops):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('frac', [0.5, 1.0])
+@pytest.mark.parametrize('frac', [0.0, 0.5, 1.0])
 def test_an_impact_on_a_frozen_planet_loses_no_oxygen_of_the_silicate(monkeypatch, frac):
     """The impactor splits its S between gas and mantle as the planet does at the impact.
 
@@ -183,6 +183,31 @@ def test_the_configured_oxygen_of_an_impactor_is_its_budget(monkeypatch):
     apply_impact(handler, _impact_event(M_impactor=6.0e23, M_merged_after=6.6e24))
     assert oxygen_budget(handler.hf_row) - before == pytest.approx(6.0e19, rel=1e-9)
     assert handler.hf_row['O_kg_from_silicate'] == pytest.approx(GIVEN, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_an_impactor_with_nitride_loses_the_oxygen_of_its_own_gas(monkeypatch):
+    """With all N in the mantle, 2/3 of it as nitride in the melt and in the solid, the impactor
+    has the same shares, so the gas that both bodies lose has the same O per kg of planet."""
+    from proteus.outgas.melt_oxygen import oxygen_per_kg
+
+    monkeypatch.setattr(SOLVE, lambda *a, **k: None)
+    melt, solid, oxygen = 3.0e20, 1.0e20, 1.2e21  # nitride N and O [kg]
+    nitrogen = {'N_kg_total': 1.5 * (melt + solid), 'N_kg_nitride': melt}
+    handler = _planet(oxygen, frac=0.6, N_kg_nitride_trapped=solid, **nitrogen)
+    handler.config.outgas.calliope.melt_oxygen = 'sulfide_nitride'
+    given = oxygen_per_kg(handler.config)[1] * (melt + solid)
+    handler.hf_row.update(S_kg_total=0.0, S_kg_atm=0.0, O_kg_from_silicate=given)
+    handler.hf_all = _history([handler.hf_row])
+    apply_impact(
+        handler, _impact_event(M_impactor=0.1 * M_PLANET, M_merged_after=1.1 * M_PLANET)
+    )
+    lost = 0.6 * 0.25 * oxygen
+    kept = 1.1 * (oxygen - given - lost)
+    assert oxygen_budget(handler.hf_row) == pytest.approx(kept, rel=1e-12)
+    # An impactor without the O of its trapped nitride loses 2.6e18 kg less.
+    assert 0.1 * 0.15 * given * solid / (melt + solid) > 2.5e18
+    assert handler.hf_row['N_kg_total'] == pytest.approx(1.1 * 6.0e20, rel=1e-12)
 
 
 @pytest.mark.parametrize('bad', [float('nan'), -1.0e20])

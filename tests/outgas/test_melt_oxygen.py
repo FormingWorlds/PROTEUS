@@ -586,6 +586,15 @@ def test_every_row_holds_the_silicate_o_of_its_own_sulfur_and_nitrogen():
     back = {'S2_kg_trapped': 0.0, 'N2_kg_trapped': 0.0, 'O_kg_from_silicate_trapped': 0.0}
     back |= {'O_kg_from_silicate': whole - part}
     check(config, good | back | {'N_kg_nitride_trapped': 1e-15 * N_MELT})
+    # a gas-only planet can keep 0.9 kg of S or nitride in a column, and no more than 1 kg
+    empty = dict.fromkeys(good, 0.0)
+    for column, per_kg in (('S2_kg_liquid', per_s), ('N_kg_nitride', per_n)):
+        check(config, empty | {column: 0.9 / max(per_kg, 1.0)})
+        faults[f'{column} without its O'] = empty | {column: 1.1 / min(per_kg, 1.0)}
+    faults['nitride without N2'] = empty | {
+        'N_kg_nitride': 1.1,
+        'O_kg_from_silicate': 1.1 * per_n,
+    }
     for name, fault in faults.items():
         with pytest.raises(RuntimeError, match='silicate'):
             check(config, good | fault)

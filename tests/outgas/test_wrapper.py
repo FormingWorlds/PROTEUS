@@ -265,6 +265,21 @@ def test_check_desiccation_allowed_when_loss_matches_escape():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('escaped, dry', [(0.0, False), (7.0e20, True)])
+def test_a_baseline_below_0_still_explains_the_loss_by_escape(escaped, dry):
+    """The net volatile mass is below 0 where nitride in the mantle holds less mass than the O
+    that it set free. A fall of 6.1e20 kg below such a baseline needs that much escape."""
+    config = MagicMock()
+    config.outgas.mass_thresh = 1e16
+    row = {f'{e}_kg_total': 1e10 for e in element_list}
+    row |= {'N_kg_total': 1e21, 'N_kg_trapped': 1e21, 'O_kg_from_silicate': 1.71e21}
+    row |= {'M_vol_initial': -1.0e20, 'esc_kg_cumulative': escaped}
+    assert check_desiccation(config, row) is dry
+    assert check_desiccation(config, row | {'M_vol_initial': -7.1e20}) is True
+
+
+@pytest.mark.unit
 def test_check_desiccation_gate_inactive_without_baseline():
     """
     Test that the gate falls back to threshold-only behaviour when
