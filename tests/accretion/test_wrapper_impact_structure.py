@@ -192,6 +192,7 @@ class ToyRun:
         config.params.stop = SimpleNamespace(solid=solid)
         config.interior_energetics.aragog = SimpleNamespace(core_bc='energy_balance')
         config.interior_energetics.const_properties = False
+        config.interior_energetics.melt_viscosity = 'constant'
         config.interior_struct.core_frac = CORE_FRAC
         settings = dict(
             update_interval=1.0e9,
@@ -245,7 +246,7 @@ class ToyRun:
         self.interior.aragog_solver = toy_solver(table, S)
         self.interior._last_entropy = np.asarray(S, dtype=float)
         out = toy_state(self.interior.aragog_solver)
-        AragogRunner._store_profiles(self.interior, out)
+        AragogRunner._store_profiles(self.interior, out, None)
         self.row.update(toy_columns(out, self.row))
 
     def follow_file(self, config, hf_row, interior_o, dt, hf_all=None):
@@ -649,7 +650,7 @@ def test_an_update_after_a_skipped_interior_step_reads_the_cells_at_their_mass_s
     run.impact()
     cooled = np.full(N_CELL, S_MOLTEN - 300.0)
     run.step_to(cooled, years=5.0e3)
-    AragogRunner._store_profiles(run.interior, toy_state(toy_solver(small, cooled)))
+    AragogRunner._store_profiles(run.interior, toy_state(toy_solver(small, cooled)), None)
     before = len(run.solves)
     run.update()
     assert len(run.solves) == before + 1

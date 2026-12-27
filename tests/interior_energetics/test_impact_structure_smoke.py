@@ -117,7 +117,7 @@ def remelted_planet(request, tmp_path):
         remelt_pending_reset=True,
     )
     freeze_core_profile(interior)
-    AragogRunner._store_profiles(interior, evaluate_molten_state(solver, {'Time': 6.0e3}))
+    AragogRunner._store_profiles(interior, evaluate_molten_state(solver, {'Time': 6.0e3}), None)
     interior.shares = _cell_shares(tmp_path, interior.radius)
     row = _structure(tmp_path, 1.5 * M_earth, 3300.0)
     if core_bc == 'core_module':

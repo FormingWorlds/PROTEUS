@@ -108,6 +108,7 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.adams_williamson_rhos = 4078.95095544
     config.interior_energetics.adiabatic_bulk_modulus = 260e9
     config.interior_energetics.melt_log10visc = 2.0
+    config.interior_energetics.melt_viscosity = 'constant'
     config.interior_energetics.solid_log10visc = 22.0
     config.interior_energetics.melt_cond = 4.0
     config.interior_energetics.solid_cond = 4.0
@@ -876,6 +877,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.spider.matprop_smooth_width = 0.017
     ie.aragog.separation_viscosity, ie.aragog.separation_buoyancy = 'melt', 'solid'
     ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
+    ie.melt_viscosity = 'mgsio3'
     ie.solid_cond, ie.melt_cond = 4.3, 2.9
     ie.trans_conduction, ie.trans_convection = False, False
     ie.trans_grav_sep, ie.trans_mixing = True, True
@@ -945,6 +947,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'cubic_hermite',
         0.0,
     )
+    assert (mixed.melt_viscosity, jax_params.melt_viscosity) == ('mgsio3', 'mgsio3')
     assert solid.rheology.enabled and jax_params.rheology.enabled
     # Set from a builder constant, or left at the Aragog default (PROTEUS has no such field).
     assert jax_params.phase_smoothing_width == pytest.approx(0.01, rel=1e-12)
@@ -961,6 +964,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'kappah_floor',
     }
     compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
+    compared |= {'melt_viscosity'}
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
     handled = compared | {'phase_smoothing_width', 'convective_threshold'}
@@ -1855,10 +1859,11 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     runner.aragog_solver = solver
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.planet.mass_tot = 1.0
     runner._config.interior_energetics.aragog.core_bc = core_bc
     runner._build_helpfile_output = lambda *a, **k: {}
-    runner._store_profiles = lambda interior_o, out: stored.append(out)
+    runner._store_profiles = lambda interior_o, out, temp_melt: stored.append(out)
     runner._write_output_ncdf = _write
     ledger = dict(_core_t_end=5000.0, _core_impact_booked=(1.0e30, 0.0))
     interior_o = SimpleNamespace(
@@ -4258,6 +4263,37 @@ def test_final_snapshot_keeps_the_resume_state(tmp_path, core_bc, diagnostics):
         assert ('Jcond_b' in ds.variables) == diagnostics
 
 
+@pytest.mark.parametrize('law', ['constant', 'mgsio3', 'another_law'])
+def test_run_solver_keeps_the_phase_temperature_for_a_viscosity_law(tmp_path, law):
+    """A law of the melt viscosity gets the phase temperature [K] at the end of the solve, which
+    differs from the EOS temperature near the solidus. The constant reads no temperature."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    out = _snapshot_output()
+    out.dt_actual = 80.0
+    end = np.asarray(out.T_stag) + 35.0
+    solver, phase = _StateSolver(4100.0), SimpleNamespace(T=np.zeros((end.size, 1)))
+    solver.state = SimpleNamespace(phase_staggered=SimpleNamespace(temperature=lambda: phase.T))
+
+    def solve(*args):
+        phase.T = end[:, None]
+        return out
+
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._use_jax, runner._config = False, MagicMock()
+    runner._config.interior_energetics.aragog.core_bc = 'bower2018'
+    runner._config.interior_energetics.melt_viscosity = law
+    runner._solve_with_retry, runner._build_helpfile_output = solve, lambda *a, **k: {}
+    interior_o = SimpleNamespace(aragog_solver=solver)
+    hf_row = {'boundary_layer_thickness': 0.01, 'Time': 202.0}
+    runner.run_solver(hf_row, interior_o, {'output': str(tmp_path)}, write_data=False)
+    if law == 'constant':
+        assert interior_o.temp_melt is None
+    else:
+        np.testing.assert_array_equal(interior_o.temp_melt, end)
+    np.testing.assert_array_equal(interior_o.temp, out.T_stag)
+
+
 @pytest.mark.parametrize('core_bc', ['energy_balance', 'bower2018'])
 def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     """Every in-loop snapshot written by ``run_solver`` carries the CMB
@@ -4271,6 +4307,7 @@ def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = core_bc
     runner._config.interior_energetics.write_flux_diagnostics = False
     out = _snapshot_output()
@@ -4335,6 +4372,7 @@ def test_a_step_ending_short_of_an_impact_writes_its_snapshot_at_the_impact_time
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'bower2018'
     runner._config.interior_energetics.write_flux_diagnostics = False
     t_impact = 1.0e8 / 3.0
@@ -4678,7 +4716,13 @@ def test_stored_profiles_carry_the_basic_node_drainage_fields():
         g_b=np.linspace(11.0, 9.8, n),
     )
     interior = SimpleNamespace()
-    AragogRunner._store_profiles(interior, out)
+    phase = np.linspace(2400.0, 2600.0, n - 1)
+    AragogRunner._store_profiles(interior, out, phase)
+    phase[:] = 0.0
+    np.testing.assert_array_equal(interior.temp_melt, np.linspace(2400.0, 2600.0, n - 1))
+    np.testing.assert_array_equal(interior.temp, out.T_stag)
+    AragogRunner._store_profiles(interior, out, None)
+    assert interior.temp_melt is None
     np.testing.assert_allclose(interior.phi_b, out.phi_basic, rtol=0.0)
     np.testing.assert_allclose(interior.rho_b, out.rho_basic, rtol=0.0)
     for name in ('rho_solid_b', 'rho_melt_b', 'g_b'):
@@ -4692,7 +4736,7 @@ def test_stored_profiles_carry_the_basic_node_drainage_fields():
     for name in ('phi_basic', 'rho_basic', 'rho_solid_b', 'rho_melt_b', 'g_b'):
         delattr(out, name)
     bare = SimpleNamespace()
-    AragogRunner._store_profiles(bare, out)
+    AragogRunner._store_profiles(bare, out, None)
     assert bare.phi_b is None and bare.g_b is None
     np.testing.assert_allclose(bare.phi, out.phi_stag, rtol=0.0)
 
@@ -5118,6 +5162,7 @@ def test_run_solver_invokes_core_module_diagnostics_when_active(tmp_path):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'core_module'
     runner._config.interior_energetics.write_flux_diagnostics = False
 
@@ -5168,6 +5213,7 @@ def test_run_solver_writes_the_core_impact_heat_booked_at_the_reset(tmp_path):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'core_module'
     runner._config.interior_energetics.write_flux_diagnostics = False
     out = _snapshot_output()
@@ -5824,6 +5870,7 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     solver = SimpleNamespace(_S0=np.array([7300.0]))
     runner = AragogRunner.__new__(AragogRunner)
     runner._config, runner._use_jax = MagicMock(), False
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
     out = _solver_output(500.0)
     out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
@@ -5831,7 +5878,7 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     # The fluid and lid together weigh 0.6e24 kg in the top cell.
     out.Q_tidal_total = 1.0e-11 * 0.6e24
     runner._solve_with_retry = lambda hf_row, interior_o, S0: out
-    runner._store_profiles = lambda interior_o, out: None
+    runner._store_profiles = lambda interior_o, out, temp_melt: None
     interior_o = SimpleNamespace(
         aragog_solver=solver, dt=20.0, tides=np.array([0.0, 0.0, 1.0e-11])
     )
@@ -6461,6 +6508,7 @@ def test_run_solver_builds_the_row_with_the_skin_thickness_in_effect(tmp_path):
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = MagicMock()
+    runner._config.interior_energetics.melt_viscosity = 'constant'
     runner._config.interior_energetics.aragog.core_bc = 'bower2018'
     runner._config.interior_energetics.write_flux_diagnostics = False
     runner._config.atmos_clim.surface_d = 0.01  # m, not what the row holds

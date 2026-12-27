@@ -730,16 +730,18 @@ def saturation_skin_warns_without_condensates(instance, attribute, value):
 
 
 def convection_skin_warns_about_a_stiff_melt(instance, attribute, value):
-    """With surface_d = 'convection', warn when interior_energetics.melt_log10visc is above 0
-    (1 Pa s), which is stiffer than a hot melt."""
+    """With surface_d = 'convection' and melt_viscosity = 'constant', warn when
+    interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt."""
     log10visc = instance.interior_energetics.melt_log10visc
     if instance.atmos_clim.surface_d != 'convection' or log10visc <= 0:
+        return
+    if instance.interior_energetics.melt_viscosity != 'constant':
         return
     log.warning(
         "atmos_clim.surface_d = 'convection' derives the skin thickness from "
         'interior_energetics.melt_log10visc = %s (%.3g Pa s). Liquid MgSiO3 at 1 bar has '
         'about 0.2 Pa s at 2000 K and less when it is hotter; the thickness goes as the '
-        'viscosity to the power 1/4',
+        "viscosity to the power 1/4. melt_viscosity = 'mgsio3' follows the temperature",
         log10visc,
         10.0**log10visc,
     )

@@ -17,18 +17,20 @@ from scipy.constants import Stefan_Boltzmann
 
 from proteus import Proteus
 from proteus.atmos_clim import dummy
+from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 CONDUCTIVITY = 3.7  # W m-1 K-1
 
 
-def _leg(folder, iterations, resume):
-    """Run the all-dummy config to ``iterations`` in ``folder`` and return its rows."""
+def _leg(folder, iterations, resume, **energetics):
+    """Run the all-dummy config, with ``energetics`` in its interior table, to ``iterations`` in
+    ``folder`` and return its rows."""
     config = tomlkit.parse((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
     skin = {'surface_d': 'convection', 'surface_k': CONDUCTIVITY, 'surf_state': 'skin'}
     config['atmos_clim'].update(skin)
-    config['interior_energetics']['melt_log10visc'] = -1.0
+    config['interior_energetics'].update(melt_log10visc=-1.0, **energetics)
     config['params']['out'].update(
         path=str(folder), plot_mod='none', write_mod=1, archive_mod='none'
     )
@@ -117,3 +119,25 @@ def test_a_rejected_atmosphere_does_not_set_the_layer_live_and_after_a_resume(
     np.testing.assert_allclose(d, whole['boundary_layer_thickness'], rtol=1e-9)
     # The flux of the row before gives a layer 1.4 times as thick after a row with its own flux
     assert np.max((F_layer[1:] / F[:-1]) ** 0.25) > 1.4
+
+
+@pytest.mark.physics_invariant
+def test_the_layer_of_each_row_takes_the_law_at_its_magma_temperature(tmp_path):
+    """With melt_viscosity = 'mgsio3' the thickness of each row gives back the viscosity of the
+    law at T_magma and P_surf of the row. The magma cools, so the melt gets stiffer from the
+    first row to the last, and no row has the 0.1 Pa s of the constant. A resume with the
+    constant stops."""
+    from aragog.rheology_melt import log10_melt_viscosity
+
+    rows = _leg(tmp_path / 'law', 14, resume=False, melt_viscosity='mgsio3')
+    F = rows['F_atm'].to_numpy()
+    before = np.concatenate([[Stefan_Boltzmann * 4000.0**4], F[:-1]])
+    scale = CONDUCTIVITY**2 / (0.089**3 * 2400.0**2 * 2400.0 * 7e-5)
+    d = rows['boundary_layer_thickness'].to_numpy()
+    eta = d**4 * rows['gravity'].to_numpy() * before / scale  # Pa s
+    law = 10.0 ** log10_melt_viscosity(rows['T_magma'].to_numpy(), rows['P_surf'] * 1e5)
+    np.testing.assert_allclose(eta, law, rtol=1e-6)
+    assert rows['T_magma'].iloc[-1] < rows['T_magma'].iloc[1] and eta[-1] > 1.1 * eta[1]
+    assert np.all(np.abs(eta / 0.1 - 1.0) > 0.1)
+    with pytest.raises(ResumeSeparationLawError, match='melt_viscosity'):
+        _leg(tmp_path / 'law', 24, resume=True)

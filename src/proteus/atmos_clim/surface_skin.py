@@ -21,6 +21,7 @@ from proteus.utils.constants import (
     condensate_density,
 )
 from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.melt_viscosity import melt_viscosity
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -161,11 +162,12 @@ def update_surface_skin(
 
     This is the only writer of the two columns, which every atmosphere module reads.
     Numeric config values are written as they are. With 'convection' the thickness
-    follows from ``F_atm`` of the last converged atmosphere solve in ``hf_all``, see
-    ``convective_layer_thickness``; before the first one, from ``F_atm`` of the row before,
-    or from the guess of the start in the first row. With 'saturation' the condensate
-    layers are stacked in series, d = sum(d_i) and k = d / sum(d_i / k_i), and a stack
-    with a resistance d / k below SKIN_RESISTANCE_MIN writes zeros (a fixed surface).
+    follows from the viscosity of the melt at ``T_magma`` and ``P_surf`` and from ``F_atm`` of
+    the last converged atmosphere solve in ``hf_all``, see ``convective_layer_thickness``;
+    before the first one, from ``F_atm`` of the row before, or from the guess of the start in
+    the first row. With 'saturation' the condensate layers are stacked in series,
+    d = sum(d_i) and k = d / sum(d_i / k_i), and a stack with a resistance d / k below
+    SKIN_RESISTANCE_MIN writes zeros (a fixed surface).
 
     Sets:
      - ``hf_row['boundary_layer_conductivity']`` [W m-1 K-1]
@@ -191,7 +193,10 @@ def update_surface_skin(
     atm = config.atmos_clim
     if atm.surface_d == 'convection':
         state, k_tot = atm.surf_state, float(atm.surface_k)
-        viscosity = 10.0 ** float(config.interior_energetics.melt_log10visc)
+        pressure = hf_row['P_surf'] * 1e5  # bar to Pa
+        if pressure < 0 and config.interior_energetics.melt_viscosity != 'constant':
+            raise RuntimeError(f'Negative surface pressure of {pressure} Pa.')
+        viscosity = float(melt_viscosity(config, hf_row['T_magma'], pressure))
         converged = [] if hf_all is None else hf_all['F_atm'][hf_all['atm_converged'] == 1.0]
         flux = float(converged.iloc[-1] if len(converged) else hf_row['F_atm'])
         d_tot = convective_layer_thickness(

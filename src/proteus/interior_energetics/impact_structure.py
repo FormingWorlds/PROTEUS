@@ -52,7 +52,7 @@ def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t):
     aragog.solver.entropy_solver.SolverOutput
         State of the copied solver on the structure of the row.
     """
-    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog import AragogRunner, phase_temperature
     from proteus.interior_energetics.wrapper import evaluate_molten_state
 
     trial = copy.copy(interior_o)
@@ -60,7 +60,7 @@ def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t):
     solver.parameters = copy.deepcopy(solver.parameters)
     AragogRunner._apply_structure_update(config, dict(hf_row), trial, dt=0.0)
     out = evaluate_molten_state(solver, hf_row)
-    AragogRunner._store_profiles(interior_o, out)
+    AragogRunner._store_profiles(interior_o, out, phase_temperature(config, solver))
     return out
 
 

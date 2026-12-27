@@ -143,6 +143,7 @@ from proteus.outgas.trap_bookkeeping import (
 )
 from proteus.utils.constants import noble_gases, secs_per_year, vol_element_list, vol_list
 from proteus.utils.helper import eval_gas_mmw
+from proteus.utils.melt_viscosity import melt_temperature, melt_viscosity
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -544,7 +545,6 @@ def _drainage_fraction(
     v_f = front_speed(dm_rm, geom.r_base, geom.rho_solid_base, dt_s)
 
     grain = float(config.interior_energetics.grain_size)
-    melt_visc = 10.0 ** float(config.interior_energetics.melt_log10visc)
     # Gravity averaged over the front nodes, like the density contrast: a front
     # near the core-mantle boundary sits well below the surface value.
     if g_b is None:
@@ -589,6 +589,9 @@ def _drainage_fraction(
     t_res = geom.thickness / v_f
     cell_visc = mush_viscosity(config, getattr(interior_o, 'visc', None), radius.size - 1)
     mush_visc = front_viscosity(*cell_profile(radius, cell_visc), geom.r_base, geom.r_top)
+    melt_visc = melt_viscosity(config, melt_temperature(interior_o), interior_o.pres)
+    if np.ndim(melt_visc):  # 1 value per cell: a parcel drains at the mean of 1 / viscosity
+        melt_visc = front_viscosity(*cell_profile(radius, melt_visc), geom.r_base, geom.r_top)
     f_vol, tau_d, tau_s = drainage_integral(
         geom.porosity_top,
         t_res,
@@ -614,6 +617,35 @@ def _drainage_fraction(
             step.w_matrix_over_vf,
         )
     return step
+
+
+_ROUNDING = 1.0e-9  # a mass-weighted melt fraction can leave 0 to 1 by a rounding error
+
+
+def _check_melt_budget(row, previous, interior, layers: bool) -> None:
+    """Refuse a mass [kg] or a melt fraction [1] out of its range before any gas moves.
+
+    The node values count after an interior solve, which also sets ``rho_solid_b``. Without one
+    the layers take their fallback.
+    """
+    for state in (previous, row):
+        fraction = float(state['Phi_global'])
+        mass = float(state.get('M_mantle', row['M_mantle']))
+        if not -_ROUNDING <= fraction <= 1.0 + _ROUNDING:
+            raise RuntimeError(f'Invalid global melt fraction of {fraction}.')
+        if not 0.0 < mass < np.inf:
+            raise RuntimeError(f'Invalid mantle mass of {mass} kg.')
+    if layers:
+        ocean = float(previous.get('trap_Phi_ocean', 0.0))
+        if not 0.0 <= ocean <= 1.0:
+            raise RuntimeError(f'Invalid ocean melt fraction of {ocean}.')
+        if getattr(interior, 'rho_solid_b', None) is None:
+            return
+        if not np.all(np.isfinite(interior.mass) & np.greater(interior.mass, 0.0)):
+            raise RuntimeError('The mass of each layer must be finite and positive.')
+        phi = np.asarray(interior.phi)
+        if not np.all((phi >= -_ROUNDING) & (phi <= 1.0 + _ROUNDING)):
+            raise RuntimeError('The melt fraction of each layer must lie between 0 and 1.')
 
 
 def run_trapping(
@@ -652,6 +684,12 @@ def run_trapping(
     dirs : dict or None
         Run directories. The ``layers`` mode keeps its per-node state in the
         interior snapshots under them, for a resumed run to read back.
+
+    Raises
+    ------
+    RuntimeError
+        When a mass is not positive and finite, or a melt fraction lies outside 0 to 1. No
+        reservoir has changed then.
     """
     mode = getattr(config.outgas, 'trap_mode', 'none')
     # A config that never declared a mode traps nothing: the schema restricts the
@@ -663,20 +701,22 @@ def run_trapping(
         raise ValueError(f'Unknown trapping mode {mode!r}; expected one of {TRAPPING_MODES}')
     if mode == 'none':
         return None
+    active = (
+        not init_stage
+        and hf_all is not None
+        and len(hf_all) > 0
+        and float(hf_row.get('Time', 0.0)) > 0.0
+    )
+    if active:
+        prev = hf_all.iloc[-1].to_dict()
+        _check_melt_budget(hf_row, prev, interior_o, mode == 'layers')
     if mode == 'layers':
         # Only a layer step of this iteration may hand the chemistry an ocean melt.
         hf_row['trap_Phi_ocean'] = 0.0
         hf_row['trap_n_mush'] = 0.0
-    if init_stage:
-        # The initialisation iterations advance the clock but not the mantle,
-        # and the time is reset to zero after each, so there is nothing to bury.
-        return None
-    if hf_all is None or len(hf_all) < 1:
-        return None
-    if float(hf_row.get('Time', 0.0)) <= 0.0:
+    if not active:
         return None
 
-    prev = hf_all.iloc[-1].to_dict()
     m_mantle = float(hf_row.get('M_mantle', 0.0))
     phi_now = float(hf_row.get('Phi_global', float('nan')))
     phi_prev = float(prev.get('Phi_global', float('nan')))

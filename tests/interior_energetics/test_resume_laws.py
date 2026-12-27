@@ -178,8 +178,8 @@ def test_a_run_without_a_stored_buoyancy_needs_the_field_in_the_config_file(
 
 @pytest.mark.parametrize(
     'content',
-    [None, b'\x00 not toml [', b"[interior]\nmodule = 'aragog'\n"],
-    ids=['no file', 'unreadable file', 'record in the [interior] layout'],
+    [None, b"[interior]\nmodule = 'aragog'\n"],
+    ids=['no file', 'record in the [interior] layout'],
 )
 def test_a_run_without_a_usable_record_needs_both_laws_in_the_config_file(tmp_path, content):
     """With no record that names the interior module, neither law is guessed: the resume stops
@@ -409,7 +409,7 @@ def stored_template(tmp_path_factory):
 @given(
     stored=st.one_of(
         st.sampled_from(['mixture', 'solid', 'melt', 'Mixture', ' mixture', '']),
-        st.text(max_size=12),
+        st.text(st.characters(exclude_categories=['Cc', 'Cs']), max_size=12),
         st.booleans(),
         st.integers(-3, 3),
         st.floats(allow_nan=False),
@@ -573,8 +573,8 @@ def test_resume_keeps_an_unchanged_lid(tmp_path, caplog):
 
 @pytest.mark.parametrize(
     'content',
-    [None, b'\x00 not toml [', b"[interior]\nmodule = 'aragog'\n"],
-    ids=['no file', 'unreadable file', 'record in the [interior] layout'],
+    [None, b"[interior]\nmodule = 'aragog'\n"],
+    ids=['no file', 'record in the [interior] layout'],
 )
 def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
     tmp_path, caplog, content
@@ -1096,3 +1096,89 @@ def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivit
     config, path = _core_config(tmp_path, name='other.toml', law=POWER, **core)
     with pytest.raises(ResumeSeparationLawError, match="written with 'exact'"):
         check_resume_separation_laws(config, path, out)
+
+
+def _melt_case(folder, stored, new, allow=False, module='aragog'):
+    """A ``module`` resume and its record, with the given melt viscosity laws (None: no field)."""
+    laws = module == 'aragog'
+    config, path, out = _mixing_case(folder, module, 'constant', 'constant', allow, laws=laws)
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    doc['interior_energetics'].pop('melt_viscosity', None)
+    if stored is not None:
+        doc['interior_energetics']['melt_viscosity'] = stored
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    if new is not None:
+        text = path.read_text()
+        key = "    mixing_length = 'constant'\n"
+        assert key in text
+        path.write_text(text.replace(key, f"{key}    melt_viscosity = '{new}'\n"))
+        config = read_config_object(path)
+    return config, path, out
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['aragog', 'dummy'])
+@pytest.mark.parametrize('allow', [False, True])
+@pytest.mark.parametrize(
+    ('stored', 'new', 'changes'),
+    [
+        ('constant', 'mgsio3', True),
+        ('mgsio3', 'constant', True),
+        ('mgsio3', None, True),
+        (None, 'mgsio3', True),
+        (None, None, False),
+        ('mgsio3', 'mgsio3', False),
+        ('constant', None, False),
+    ],
+)
+def test_a_resume_keeps_the_melt_viscosity_law(tmp_path, stored, new, changes, allow, module):
+    """A resume that changes the law of the melt viscosity is refused, or switches with the
+    allow switch, with Aragog and with the dummy interior, whose surface layer reads the law. A
+    record without the field ran with the constant."""
+    config, path, out = _melt_case(tmp_path, stored, new, allow=allow, module=module)
+    change = ('melt_viscosity', stored or 'constant', new or 'constant')
+    if changes and not allow:
+        with pytest.raises(ResumeSeparationLawError, match='melt_viscosity') as err:
+            check_resume_separation_laws(config, path, out)
+        assert f'written with {change[1]!r}' in str(err.value)
+    else:
+        expected = [change] if changes else []
+        assert check_resume_separation_laws(config, path, out) == expected
+
+
+def test_a_law_recorded_without_an_interior_module_still_counts(tmp_path):
+    """A record that names no module and has no Aragog table, but holds the melt viscosity law,
+    refuses another law and accepts its own."""
+    config, path, out = _melt_case(tmp_path / 'other', None, 'constant')
+    record = "[interior_energetics]\nmixing_length = 'constant'\nmelt_viscosity = 'mgsio3'\n"
+    (out / 'init_coupler.toml').write_text(record)
+    with pytest.raises(ResumeSeparationLawError, match="written with 'mgsio3'"):
+        check_resume_separation_laws(config, path, out)
+    config, path, out = _melt_case(tmp_path / 'same', None, 'mgsio3')
+    (out / 'init_coupler.toml').write_text(record)
+    assert check_resume_separation_laws(config, path, out) == []
+
+
+def test_a_missing_record_notes_the_melt_viscosity_law(tmp_path, caplog):
+    """Without a readable record the law of the run is unknown: the resume goes on and logs
+    the law that it takes."""
+    config, path, out = _melt_case(tmp_path, None, 'mgsio3')
+    (out / 'init_coupler.toml').write_text('')
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    notes = [r.getMessage() for r in caplog.records if 'melt_viscosity' in r.getMessage()]
+    assert len(notes) == 1 and "'mgsio3'" in notes[0]
+
+
+@pytest.mark.parametrize(
+    'content',
+    ["[interior_energetics]\nmixing_length = 'constant'\n", '[broken', '\x00 not toml ['],
+)
+def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content):
+    """A legacy table implies the constant. A damaged record cannot identify the law."""
+    config, path, out = _melt_case(tmp_path, None, 'mgsio3', module='dummy')
+    record = out / 'init_coupler.toml'
+    record.write_text(content)
+    with pytest.raises(ResumeSeparationLawError, match='init_coupler.toml'):
+        check_resume_separation_laws(config, path, out)
+    assert record.read_text() == content

@@ -538,7 +538,7 @@ class AtmosClim:
     surface_d: float | str
         Conductive skin thickness [m], or 'convection' to derive it at each step from the
         heat flux of the convecting magma ocean, the melt viscosity
-        `interior_energetics.melt_log10visc` and `surface_convection_coefficient`, or
+        (`interior_energetics.melt_viscosity`) and `surface_convection_coefficient`, or
         'saturation' (together with `surface_k`) to use the total thickness of the
         saturated condensate layers, such as graphite, that float on the surface.
         'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface

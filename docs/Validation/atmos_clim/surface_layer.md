@@ -8,6 +8,8 @@ With `atmos_clim.surface_d = "convection"`, PROTEUS derives the thickness of the
 
 `src/proteus/atmos_clim/surface_skin.py` (`convective_layer_thickness`, `update_surface_skin` and `assert_skin_carries_flux`)
 
+The layer over a melt whose viscosity follows its temperature is on the page [Melt viscosity in the coupled planet](../interior_energetics/melt_viscosity.md).
+
 ## Layer thickness against the heat flux law
 
 **Why this check exists.** The inputs of the law have powers from 1/4 to 3/4. A wrong power, a flux in cgs units or a kinematic in place of a dynamic viscosity gives a layer of a few millimetres that looks plausible and is wrong.

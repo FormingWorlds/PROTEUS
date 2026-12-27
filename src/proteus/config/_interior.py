@@ -96,6 +96,21 @@ def _valid_number(instance, attribute, value):
         raise TypeError(f'`{attribute.name}` must be a number, got {value!r}')
 
 
+def _melt_viscosity_law_is_read(instance, attribute, value):
+    """Refuse melt_viscosity = 'mgsio3' with SPIDER, the boundary interior, and Aragog with const_properties."""
+    if value == 'constant':
+        return
+    if instance.module == 'spider':
+        why = 'SPIDER takes the constant melt_log10visc'
+    elif instance.module == 'boundary':
+        why = 'the boundary interior has viscosity models of its own (boundary.viscosity_model)'
+    elif instance.module == 'aragog' and instance.const_properties:
+        why = 'const_properties = true takes the viscosity from const_log10visc'
+    else:
+        return
+    raise ValueError(f'interior_energetics.{attribute.name} = {value!r} has no effect: {why}')
+
+
 RA_CRIT_EQ16 = 'eq16'
 RA_CRIT_PHASE = 'phase'
 
@@ -653,23 +668,16 @@ class Aragog:
     profile inside the cells, with the height of a freezing front in its cell. It needs an
     Aragog with this setting; the run stops at setup without it."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
-    """Let a resume change separation_viscosity, separation_buoyancy, separation_subcell,
-    rheology.enabled, lid_mush_base, interior_energetics.mixing_length or the core temperature law
-    (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
-    values in the run's init_coupler.toml, with one warning per switched law in the log. False
-    stops such a resume, because the changed law would act from the resume row on. A
-    resume compares the core temperature law with interior_struct.module = 'zalmoxis', for
-    every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
-    laws for Aragog. A separation law or a mixing length the record does not hold must be set
-    in the config file either way; a record that names the Aragog module and lacks
-    separation_viscosity counts as 'melt', and one that lacks the rheology, lid_mush_base or
-    separation_subcell counts as off. A record that names any interior module or holds an
-    Aragog table, and lacks the core temperature law, counts as 'exact'. A SPIDER record holds
-    only the mixing length and the core temperature law, a record that names no module the
-    mixing length and the laws of its Aragog table; from a record of another interior module a
-    resume reads only the core temperature law. A missing record, or one that names no module
-    and holds no Aragog table, leaves the rheology, the lid, separation_subcell and the core
-    temperature law unchecked. init_coupler.toml records false."""
+    """Allow a change of a recorded law on resume and log each change. False stops the
+    resume if a law differs. The comparison covers melt_viscosity for all interiors,
+    mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
+    separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
+    rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb
+    with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
+    exponent and pressure shift of a power law. A nonempty interior table without
+    melt_viscosity means 'constant', an Aragog table without separation_subcell means false.
+    An absent or empty table leaves these laws unchecked. An unreadable or malformed
+    init_coupler.toml stops the resume. The run records false in init_coupler.toml."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
@@ -1388,10 +1396,21 @@ class Interior:
     (_MeshParameters.adiabatic_bulk_modulus). SPIDER derives its own."""
 
     # Phase viscosities (log10 Pa s).
+    melt_viscosity: str = field(
+        default='constant',
+        validator=(in_(('constant', 'mgsio3')), _melt_viscosity_law_is_read),
+    )
+    """Viscosity of molten silicate: 'constant' takes melt_log10visc everywhere, 'mgsio3' a law
+    in temperature and pressure for liquid MgSiO3. The law acts in the mantle, in the boundary
+    layer above the core (aragog.core_bc = 'core_module'), in the surface layer
+    (atmos_clim.surface_d = 'convection', at the magma temperature), in the drainage of the
+    trapped volatiles and in the tides. With the dummy interior it acts in the surface layer
+    only. SPIDER, the boundary interior and Aragog with const_properties = true refuse it."""
+
     melt_log10visc: float = field(default=2.0, validator=(_finite_number, ge(-6), le(30)))
-    """log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER
-    -melt_log10visc. Sets the skin thickness as well with
-    atmos_clim.surface_d = 'convection'."""
+    """log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s), used with
+    melt_viscosity = 'constant'. Matches SPIDER -melt_log10visc. Sets the skin thickness as well
+    with atmos_clim.surface_d = 'convection'."""
 
     solid_log10visc: float = field(default=22.0)
     """log10 viscosity of solid silicate [Pa s]. Matches SPIDER
@@ -1663,6 +1682,7 @@ DOC_GROUPS = {
             'Phase material properties',
             None,
             (
+                'melt_viscosity',
                 'melt_log10visc',
                 'solid_log10visc',
                 'melt_cond',

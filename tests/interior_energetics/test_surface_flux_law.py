@@ -25,7 +25,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 def config(law='follow'):
     return SimpleNamespace(
-        interior_energetics=SimpleNamespace(surface_flux_law=law),
+        interior_energetics=SimpleNamespace(surface_flux_law=law, melt_viscosity='constant'),
         atmos_clim=SimpleNamespace(surface_k=2.0, surface_d=0.01),
     )
 
@@ -217,7 +217,7 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
         _solve_with_retry=solve,
         _correct_lid_cap=lambda hf_row, interior_o, S0_entry, out, snap: out,
         _build_helpfile_output=build,
-        _store_profiles=lambda interior_o, out: None,
+        _store_profiles=lambda interior_o, out, temp_melt: None,
         _config=config(law),
     )
     runner._config.interior_energetics.surface_bc_mode = 'flux'

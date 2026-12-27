@@ -26,6 +26,8 @@ that structure, it also sets the heat content of the core. A record without it r
 
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
 either module or of no named module holds it, one of a module without convection does not.
+``interior_energetics.melt_viscosity`` is a law of every run, because the surface layer over a dummy
+interior reads it too; a record without it ran under ``'constant'``.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
 aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no
@@ -49,6 +51,7 @@ LID_KEY = 'interior_energetics.aragog.lid_mush_base'
 SUBCELL_KEY = 'interior_energetics.aragog.separation_subcell'
 SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
+MELT_VISCOSITY_KEY = 'interior_energetics.melt_viscosity'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
 RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
@@ -66,14 +69,22 @@ class ResumeSeparationLawError(RuntimeError):
 
 
 def _interior_table(path) -> dict:
-    """Read ``path``; return its ``interior_energetics`` table ({} if absent or unreadable)."""
+    """Return the ``interior_energetics`` table of the TOML file at ``path``.
+
+    An absent file or table gives {}. A file that cannot be read or parsed, or an entry that
+    is not a table, raises ResumeSeparationLawError.
+    """
     try:
         with open(path, 'rb') as f:
             raw = tomllib.load(f)
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
-    interior = raw.get('interior_energetics')
-    return interior if isinstance(interior, dict) else {}
+    except (OSError, ValueError) as error:
+        raise ResumeSeparationLawError(f'Cannot read {path}: {error}') from error
+    interior = raw.get('interior_energetics', {})
+    if not isinstance(interior, dict):
+        raise ResumeSeparationLawError(f'Invalid interior_energetics table in {path}')
+    return interior
 
 
 def _sets(path, key: str) -> bool:
@@ -86,10 +97,8 @@ def _sets(path, key: str) -> bool:
     return True
 
 
-def _aragog_table(path) -> tuple[str | None, dict]:
-    """Read ``path``; return its ``interior_energetics.module`` (None if absent, unreadable
-    or not a string) and its ``interior_energetics.aragog`` table."""
-    interior = _interior_table(path)
+def _aragog_table(interior: dict) -> tuple[str | None, dict]:
+    """Return the module name and Aragog table from an interior record."""
     aragog = interior.get('aragog')
     module = interior.get('module')
     return module if isinstance(module, str) else None, aragog if isinstance(
@@ -100,7 +109,7 @@ def _aragog_table(path) -> tuple[str | None, dict]:
 def _where(stored_path: str, module, modules=('aragog',)) -> str:
     """The record named in a refusal, with why it holds no law when its module is not in ``modules``."""
     if module is None:
-        return f'{stored_path}, which is missing, unreadable or names no interior module'
+        return f'{stored_path}, which is missing or names no interior module'
     if module not in modules:
         return f'{stored_path}, which names interior module {module!r}'
     return stored_path
@@ -173,9 +182,9 @@ def check_resume_separation_laws(
     -------
     list of tuple
         ``(field, recorded value, new value)`` for each law the resume changes; empty
-        when the laws stay. With the Zalmoxis structure every resume compares the core
-        temperature law. A SPIDER resume compares besides it only the mixing length, and a
-        dummy or boundary resume nothing else.
+        when the laws stay. Every resume compares the melt viscosity law, and with the Zalmoxis
+        structure the core temperature law. A SPIDER resume compares besides them only the
+        mixing length, and a dummy or boundary resume nothing else.
 
     Raises
     ------
@@ -184,7 +193,8 @@ def check_resume_separation_laws(
         record a law and the config file does not set it. Nothing is logged then.
     """
     stored_path = os.path.join(output_dir, 'init_coupler.toml')
-    module, stored = _aragog_table(stored_path)
+    table = _interior_table(stored_path)
+    module, stored = _aragog_table(table)
     blank_record = module is None and not stored  # missing, or no module and no Aragog table
     # Kept for a record of any module, because a Zalmoxis structure reads it for each of them.
     core = stored.get('core_module')
@@ -192,7 +202,7 @@ def check_resume_separation_laws(
     if module not in (None, 'aragog'):  # a record of another module holds no Aragog law
         stored = {}
     aragog = config.interior_energetics.aragog
-    in_file = _aragog_table(config_path)[1]
+    in_file = _aragog_table(_interior_table(config_path))[1]
     switches, refusals, notes = [], [], []
 
     def switch(field, key, old, new, source=''):
@@ -226,11 +236,16 @@ def check_resume_separation_laws(
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
+    new = config.interior_energetics.melt_viscosity
+    if not table:
+        note_unrecorded(MELT_VISCOSITY_KEY, new)
+    elif (old := table.get('melt_viscosity', 'constant')) != new:
+        switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')
     if config.interior_energetics.module not in MLT_MODULES:
         return _finish(switches, refusals, notes)
 
     new = config.interior_energetics.mixing_length
-    recorded = _interior_table(stored_path) if module in (None, *MLT_MODULES) else {}
+    recorded = table if module in (None, *MLT_MODULES) else {}
     if 'mixing_length' in recorded:
         old = recorded['mixing_length']
         if old != new:

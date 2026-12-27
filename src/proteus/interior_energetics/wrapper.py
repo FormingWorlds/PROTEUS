@@ -2493,7 +2493,7 @@ def _remelt_aragog(
     profile evaluated without time integration, so downstream modules on the
     impact iteration read the post-impact melt state.
     """
-    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog import AragogRunner, phase_temperature
 
     if interior_o.aragog_solver is None:
         raise RuntimeError(
@@ -2603,7 +2603,7 @@ def _remelt_aragog(
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:
-        AragogRunner._store_profiles(interior_o, molten_out)
+        AragogRunner._store_profiles(interior_o, molten_out, phase_temperature(config, solver))
         write_melt_state(config, hf_row, interior_o, molten_out)
     else:
         _split_mantle_mass(hf_row)

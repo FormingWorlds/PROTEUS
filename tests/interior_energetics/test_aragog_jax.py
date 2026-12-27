@@ -49,6 +49,7 @@ def _make_config(*, heat_radiogenic: bool = False, heat_tidal: bool = False):
     config.interior_energetics.rfront_wid = 0.15
     config.interior_energetics.solid_log10visc = 22.0
     config.interior_energetics.melt_log10visc = 2.0
+    config.interior_energetics.melt_viscosity = 'constant'
     config.interior_energetics.grain_size = 0.1
     config.interior_energetics.solid_cond = 4.0
     config.interior_energetics.melt_cond = 4.0
@@ -306,6 +307,13 @@ def test_extract_output_mass_closure(tmp_path):
     structure = 4.0 / 3.0 * np.pi * 5500.0 * (r_o**3 - r_i**3)
     assert out['M_mantle'] == pytest.approx(structure, rel=1e-12)
     assert abs(structure / np.sum(rho_profile * mesh.volume) - 1.0) > 0.1  # the EOS sum
+
+    config.interior_energetics.melt_viscosity = 'another_law'  # any choice but the constant
+    fake_props.temperature = np.linspace(3990.0, 3010.0, n_stag)
+    with patch('aragog.jax.phase.evaluate_phase', return_value=fake_props):
+        runner._extract_output(result, {'F_atm': 1e5}, interior_o)
+    np.testing.assert_array_equal(interior_o.temp_melt, fake_props.temperature)
+    np.testing.assert_array_equal(interior_o.temp, eos.temperature(None, None))
 
     # Mass closure: the conservation invariant.
     M_mantle = out['M_mantle']

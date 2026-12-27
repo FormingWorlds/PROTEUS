@@ -96,7 +96,8 @@ def _config(rfront_loc: float = 0.5, **overrides):
     for key, value in overrides.items():
         setattr(outgas, key, value)
     return SimpleNamespace(
-        outgas=outgas, interior_energetics=SimpleNamespace(rfront_loc=rfront_loc)
+        outgas=outgas,
+        interior_energetics=SimpleNamespace(rfront_loc=rfront_loc, melt_viscosity='constant'),
     )
 
 
@@ -192,6 +193,9 @@ def _aragog_interior(
         rho_solid_b=rho_s,
         rho_melt_b=rho_l,
         g_b=g_b,
+        temp=np.full(_N_BASIC - 1, 2500.0),
+        temp_melt=None,
+        pres=np.zeros(_N_BASIC - 1),
     )
 
 
@@ -211,6 +215,7 @@ def _drainage_config():
     config.interior_energetics = SimpleNamespace(
         rfront_loc=0.5,
         grain_size=1.0e-3,
+        melt_viscosity='constant',
         melt_log10visc=2.0,
         solid_log10visc=20.0,
         aragog=SimpleNamespace(

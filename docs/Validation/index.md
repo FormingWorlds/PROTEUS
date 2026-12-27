@@ -1,8 +1,8 @@
 # Scientific validation
 
 These pages track the tests that pin PROTEUS physics against published
-benchmarks, analytical limits, and cross-implementation checks. A
-page covers one source file, or a few that work together, and records the reference cited, the test
+benchmarks, analytical limits, and cross-implementation checks. Each
+page names the code under test and records the reference, the test
 ids that carry the `reference_pinned` marker, and the scope of the
 comparison. `reference_pinned` is a pytest marker for a test that compares
 the code with a published value, an analytical limit or a second
@@ -53,6 +53,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Interior energetics | `interior_energetics/rheology_paleos.py` | [Mush end members](interior_energetics/rheology_paleos.md) | |
 | Interior energetics | `interior_energetics/rheology_prf.py` | [Elastic-moduli profiles](interior_energetics/rheology_prf.md) | |
 | Interior structure | `interior_struct/table_options.py` | [Bridgmanite entropy of the tables](interior_struct/brg_entropy.md) | [heat flow at uniform temperature](interior_struct/brg_entropy.md#conduction-in-a-mantle-of-uniform-temperature), [solidus](interior_struct/brg_entropy.md#solidus-that-aragog-reads) |
+| Interior energetics | `utils/melt_viscosity.py` | [Melt viscosity in the coupled planet](interior_energetics/melt_viscosity.md) | [surface layer](interior_energetics/melt_viscosity.md#surface-layer-over-mgsio3-melt), [constant](interior_energetics/melt_viscosity.md#the-constant-changes-no-output), [Earth-mass planet](interior_energetics/melt_viscosity.md#an-earth-mass-planet-with-the-law) |
 | Interior structure | `interior_struct/common.py` | [Gravity with dissolved volatiles](interior_struct/dissolved_volatiles.md) | [first-order law](interior_struct/dissolved_volatiles.md#the-error-of-the-dry-gravity-follows-the-first-order-law), [density of dissolved water](interior_struct/dissolved_volatiles.md#two-sources-agree-on-the-density-of-dissolved-water) |
 | Interior structure | `interior_struct/held_volatiles.py` | [Dissolved water of a wet structure](interior_struct/held_volatiles.md) | [booked water](interior_struct/held_volatiles.md#the-structure-of-a-planet-that-grew-holds-the-booked-water) |
 | Interior structure | `interior_struct/core_temperature.py` | [Core temperature in the structure solve](interior_struct/core_temperature.md) | [2 independent paths](interior_struct/core_temperature.md#the-core-table-gives-the-structure-of-2-independent-paths), [pressure law](interior_struct/core_temperature.md#the-core-table-follows-the-pressure-law) |

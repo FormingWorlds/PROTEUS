@@ -670,6 +670,17 @@ def lid_resolve_skip(tangent: float, secant: float) -> bool:
     return abs(secant - tangent) <= LID_RESOLVE_RTOL * max(abs(secant), abs(tangent))
 
 
+def phase_temperature(config: Config, solver) -> np.ndarray | None:
+    """Phase temperature [K] at each staggered node of the state the solver evaluated last.
+
+    A law of the melt viscosity reads it. Aragog smooths it near the solidus and the liquidus,
+    where it differs from the EOS temperature ``T_stag``. ``None`` for the constant viscosity.
+    """
+    if config.interior_energetics.melt_viscosity == 'constant':
+        return None
+    return solver.state.phase_staggered.temperature()
+
+
 def _call_start(solver, interior_o=None) -> dict:
     """State of the solver that a call starts from and a second solve of it must see again,
     with the stall window of ``interior_o`` (a second solve of the step books it once)."""
@@ -1662,7 +1673,7 @@ class AragogRunner:
             )
 
     @staticmethod
-    def _store_profiles(interior_o: Interior_t, out) -> None:
+    def _store_profiles(interior_o: Interior_t, out, temp_melt) -> None:
         """Store the profiles of a solver state on ``interior_o`` for the other modules.
 
         Parameters
@@ -1676,6 +1687,8 @@ class AragogRunner:
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
             compares it with the core radius in metres.
+        temp_melt : array_like or None
+            :func:`phase_temperature` of the same solver state [K].
         """
         # Only the trapping step reads these, and it falls back when one is absent.
         interior_o.phi_b = getattr(out, 'phi_basic', None)
@@ -1690,6 +1703,7 @@ class AragogRunner:
         interior_o.radius = out.r_basic
         interior_o.mass = out.mass_stag
         interior_o.temp = out.T_stag
+        interior_o.temp_melt = None if temp_melt is None else np.array(temp_melt).ravel()
         interior_o.pres = out.P_stag
 
     @staticmethod
@@ -2595,6 +2609,7 @@ class AragogRunner:
             follows = start_flux_law(solver, hf_row, self._config)
             out = self._solve_with_retry(hf_row, interior_o, S0_entry)
             out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
+            temp_melt = phase_temperature(self._config, solver)
 
             # The actual integration endpoint, not the requested end_time (dt_actual is
             # shorter when the solver exits early); a step aimed at an impact ends on it,
@@ -2653,7 +2668,7 @@ class AragogRunner:
             aragog_core.commit_core_call(interior_o, out)
         elif core_bc == 'energy_balance':
             aragog_core_balance.commit_core_call(interior_o)
-        self._store_profiles(interior_o, out)
+        self._store_profiles(interior_o, out, temp_melt)
 
         return sim_time, output
 

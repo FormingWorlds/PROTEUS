@@ -42,10 +42,12 @@ For an Earth-sized planet ($g$ = 10 m s$^{-2}$) that loses 10$^5$ W m$^{-2}$ thr
 |---|---|---|
 | $C$ | 0.089 (0.05 to 0.2) | `atmos_clim.surface_convection_coefficient` |
 | $k$ | 2 W m$^{-1}$ K$^{-1}$ | `atmos_clim.surface_k` |
-| $\eta$ | 100 Pa s | `interior_energetics.melt_log10visc`, the log10 of $\eta$ |
+| $\eta$ | 100 Pa s | `interior_energetics.melt_viscosity`: the constant `melt_log10visc` (log10 of $\eta$), or a law |
 | $\rho$, $c_p$, $\alpha$ | 2400 kg m$^{-3}$, 2400 J kg$^{-1}$ K$^{-1}$, 7e-5 K$^{-1}$ | constants, rounded from the PALEOS table of liquid MgSiO$_3$ at 0.01 to 5 GPa |
 
-Aragog and SPIDER take the viscosity of the melt in the mantle from the same setting, so one value sets both. Its default, 100 Pa s, is far stiffer than a hot melt: liquid MgSiO$_3$ at 1 bar has about 0.2 Pa s at 2000 K, and less when it is hotter. PROTEUS therefore logs a warning when the layer law gets more than 1 Pa s.
+Aragog and SPIDER take a constant viscosity of the melt from the same setting, so the mantle agrees with the layer. The default, 100 Pa s, is far stiffer than a hot melt: liquid MgSiO$_3$ at 1 bar has about 0.2 Pa s at 2000 K, and less when it is hotter. PROTEUS therefore logs a warning when the constant is above 1 Pa s.
+
+With `melt_viscosity = "mgsio3"` the viscosity follows a [law in temperature and pressure](model.md#the-viscosity-of-the-melt). The layer takes it at the magma temperature and the surface pressure, and Aragog takes the same law in the mantle; SPIDER has no such option. Lebrun et al. (2013)[^cite-lebrun2013] also calculate the viscosity of their magma ocean from its temperature. At a loss of 10$^5$ W m$^{-2}$ the layer is 5.7 mm thick over a magma of 2000 K and 2.6 mm over one of 3000 K. It grows as the magma cools, because the heat loss falls and because the melt stiffens.
 
 ## In the coupled run
 
@@ -77,7 +79,7 @@ with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm
 
 - **Small heat loss.** The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
 - **Heat gain.** The law describes a surface that cools. For a planet that gains heat, PROTEUS keeps the layer of a loss of 100 W m$^{-2}$. This thickness is an assumption, not a result of the law. It matters for a strong gain: under star light of 2 MW m$^{-2}$, the surface of a magma of 1800 K and 0.1 Pa s without gas is 620 K hotter than the magma.
-- **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid.
+- **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid. With `melt_viscosity = "mgsio3"` this melt stiffens as it cools, to 109 Pa s at 1500 K, but it still holds no crystals.
 - **Giant impacts.** Until an atmosphere solve converges after an impact, the layer follows the small flux from before it, so it is too thick and the surface too cold. The converged solves that follow remove this in a few iterations.
 
 ### How uncertain is the thickness?
@@ -86,6 +88,7 @@ with the temperature drop $\Delta T_\mathrm{c}$ [K] and the thickness $d_\mathrm
 - **Coefficient.** Katsaros et al. (1977)[^cite-katsaros1977] measured 0.156 in water that cools by evaporation. The layer is then 0.66 times as thick.
 - **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants.
 - **Composition.** The constants are those of MgSiO$_3$, not of mantle rock.
+- **Temperature of the viscosity.** The melt inside the layer is colder and stiffer than the magma. PROTEUS takes the viscosity at the magma temperature. At a loss of 10$^5$ W m$^{-2}$ the law `"mgsio3"` gives a viscosity contrast across the layer of 1.2 over a magma of 3000 K and of 13 over one of 2000 K. Solomatov (2015)[^cite-solomatov2015] judges that a contrast of up to a factor of 10 has little effect on the heat flux, so the layer over the magma of 2000 K is outside this range. With the viscosity at the mean temperature of the layer, the layer would be 3 % thicker at 3000 K and 61 % thicker at 2000 K. This mean temperature depends on the unknown thickness, so the equation can have more than 1 solution; the 61 % belongs to the thinnest one.
 
 ### Which settings does PROTEUS refuse?
 
@@ -105,5 +108,6 @@ To compare a layer of 1 cm with one from convection on the same planet, follow t
 **Where this is checked.** [Surface layer from convection](../Validation/atmos_clim/surface_layer.md) compares the law with its closed form, with 7 published cooling curves and with a published fit for a bare surface.
 
 [^cite-katsaros1977]: K. B. Katsaros, W. T. Liu, J. A. Businger, J. E. Tillman, *[Heat thermal structure in the interfacial boundary layer measured in an open tank of water in turbulent free convection](https://doi.org/10.1017/S0022112077001219)*, Journal of Fluid Mechanics, 83, 311-335, 1977.
+[^cite-lebrun2013]: T. Lebrun, H. Massol, E. Chassefière, A. Davaille, E. Marcq, P. Sarda, F. Leblanc, G. Brandeis, *[Thermal evolution of an early magma ocean in interaction with the atmosphere](https://doi.org/10.1002/jgre.20068)*, Journal of Geophysical Research: Planets, 118, 1155-1176, 2013. [SciX](https://scixplorer.org/abs/2013JGRE..118.1155L/abstract).
 [^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.
 [^cite-solomatovstevenson1993]: V. S. Solomatov, D. J. Stevenson, *[Suspension in convective layers and style of differentiation of a terrestrial magma ocean](https://doi.org/10.1029/92JE02948)*, Journal of Geophysical Research: Planets, 98, 5375-5390, 1993. [SciX](https://scixplorer.org/abs/1993JGR....98.5375S/abstract).

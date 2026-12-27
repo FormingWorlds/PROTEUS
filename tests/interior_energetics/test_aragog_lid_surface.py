@@ -797,7 +797,9 @@ def test_run_solver_runs_the_corrector_on_the_first_solve():
         _correct_lid_cap=correct,
         _build_helpfile_output=build,
         _config=SimpleNamespace(
-            interior_energetics=SimpleNamespace(surface_bc_mode='flux', surface_flux_law='held')
+            interior_energetics=SimpleNamespace(
+                surface_bc_mode='flux', surface_flux_law='held', melt_viscosity='constant'
+            )
         ),
     )
     io = SimpleNamespace(aragog_solver=solver, aragog_step_progress=list(start_window))

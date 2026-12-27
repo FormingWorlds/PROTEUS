@@ -2117,6 +2117,7 @@ def test_convection_skin_warns_above_1_pa_s(surface_d, log10visc, warns, caplog)
     from convection; 1 Pa s itself, a thinner melt and any other skin are silent."""
     instance = _make_config_instance()
     instance.atmos_clim.surface_d = surface_d
+    instance.interior_energetics.melt_viscosity = 'constant'
     instance.interior_energetics.melt_log10visc = log10visc
     with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
         assert convection_skin_warns_about_a_stiff_melt(instance, None, None) is None
@@ -2124,6 +2125,22 @@ def test_convection_skin_warns_above_1_pa_s(surface_d, log10visc, warns, caplog)
     if warns:
         assert f'melt_log10visc = {log10visc}' in caplog.text
         assert f'{10**log10visc:.3g} Pa s' in caplog.text
+
+
+@pytest.mark.unit
+def test_convection_skin_is_silent_with_the_melt_viscosity_law(caplog):
+    """With melt_viscosity = 'mgsio3' the layer does not read melt_log10visc, so 100 Pa s there
+    gives no warning; with 'constant' the same instance gives it."""
+    instance = _make_config_instance()
+    instance.atmos_clim.surface_d = 'convection'
+    instance.interior_energetics.melt_log10visc = 2.0
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        instance.interior_energetics.melt_viscosity = 'mgsio3'
+        convection_skin_warns_about_a_stiff_melt(instance, None, None)
+        assert not caplog.records
+        instance.interior_energetics.melt_viscosity = 'constant'
+        convection_skin_warns_about_a_stiff_melt(instance, None, None)
+    assert len(caplog.records) == 1
 
 
 @pytest.mark.unit

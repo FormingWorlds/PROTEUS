@@ -69,6 +69,28 @@ def test_the_state_on_a_structure_leaves_the_live_solver_alone(monkeypatch, tmp_
     assert (out.r_basic[0], out.r_basic[-1]) == (3.5e6, 7.0e6)
 
 
+@pytest.mark.parametrize('law', ['constant', 'mgsio3'])
+def test_the_melt_temperature_moves_with_the_profiles(monkeypatch, tmp_path, law):
+    """The temperature that the melt viscosity reads moves to the new structure too: it is that of
+    the copied solver with the law, and None with the constant."""
+    run = ToyRun(monkeypatch, tmp_path, 0.3)
+    config, T_phase = run.handler.config, np.linspace(4000.0, 2000.0, N_CELL)
+    monkeypatch.setattr(config.interior_energetics, 'melt_viscosity', law)
+
+    def update(config, hf_row, interior_o, dt, hf_all=None):
+        run.follow_file(config, hf_row, interior_o, dt)
+        phase = SimpleNamespace(temperature=lambda: T_phase)
+        interior_o.aragog_solver.state = SimpleNamespace(phase_staggered=phase)
+
+    monkeypatch.setattr(AragogRunner, '_apply_structure_update', staticmethod(update))
+    run.interior.temp_melt = np.zeros(N_CELL)
+    im.state_on_structure(config, run.row, run.interior)
+    if law == 'constant':
+        assert run.interior.temp_melt is None
+    else:
+        np.testing.assert_array_equal(run.interior.temp_melt, T_phase)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'r_core, r_int, moves',

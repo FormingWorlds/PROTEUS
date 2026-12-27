@@ -326,6 +326,11 @@ class AragogJAXRunner:
         interior_o.radius = r_basic  # m
         interior_o.mass = mass
         interior_o.temp = T
+        interior_o.temp_melt = (
+            np.asarray(props.temperature)
+            if self._config.interior_energetics.melt_viscosity != 'constant'
+            else None
+        )
         interior_o.pres = np.asarray(P)
 
         log.info(
