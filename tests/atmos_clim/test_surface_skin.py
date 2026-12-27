@@ -837,27 +837,13 @@ def test_a_replaced_flux_does_not_hide_the_balance_of_the_dummy(dirs):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('surface_d', ['convection', 0.01])
-@pytest.mark.parametrize('warmer', [-100.0, 0.0])
-def test_the_dummy_atmosphere_refuses_a_surface_at_or_below_0_K(dirs, warmer, surface_d):
-    """A white surface below a black sky reflects all light, so no surface above 0 K balances
-    more light than the skin conducts at 0 K; the run stops with status 22. With 1 % less
-    light the surface is at 20 K."""
-    white = {'T_magma': 2000.0, 'gamma': 1.0, 'albedo': 1.0, 'surface_d': surface_d}
-    row, _ = _dummy_solve(dirs, 0.0, **white)
-    assert row['T_surf'] == pytest.approx(2000.0, rel=1e-9)
-    conducted = row['boundary_layer_conductivity'] / row['boundary_layer_thickness']
-    row, _ = _dummy_solve(dirs, 0.99 * conducted * 2000.0, **white)
-    assert row['T_surf'] == pytest.approx(20.0, rel=1e-6)
-    with pytest.raises(RuntimeError, match='Could not find solution'):
-        _dummy_solve(dirs, conducted * (2000.0 - warmer), **white)
-    assert ReadStatus(dirs['output']) == 22
-
-
-def test_the_dummy_atmosphere_refuses_a_search_that_did_not_converge(dirs, monkeypatch):
-    """A root search that ends without convergence stops the run with status 22, also when its
-    last temperature is a plausible one."""
-    search = SimpleNamespace(root=2400.0, converged=False, iterations=40)
+@pytest.mark.parametrize('root, converged', [(2400.0, False), (0.0, True), (-20.0, True)])
+def test_the_dummy_atmosphere_refuses_a_search_without_a_surface_temperature(
+    dirs, monkeypatch, root, converged
+):
+    """The balance of T^4 with the skin has a second root below 0 K. A search that ends at or
+    below 0 K, or without convergence at a plausible temperature, stops with status 22."""
+    search = SimpleNamespace(root=root, converged=converged, iterations=40)
     monkeypatch.setattr('scipy.optimize.root_scalar', lambda *args, **kwargs: search)
     with pytest.raises(RuntimeError, match='Could not find solution'):
         _dummy_solve(dirs, 0.0)

@@ -65,6 +65,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         output = {
             'T_surf': T_surf_atm,
             'F_atm': fixed_flux,
+            'skin_balance': None,  # no surface balance is solved
             'F_olr': fixed_flux,
             'F_sct': 0.0,
             'R_obs': R_obs,
