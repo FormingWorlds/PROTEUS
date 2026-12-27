@@ -9,9 +9,10 @@ and the end time of the cut step. The first step of the resumed run needs all of
 
 Invariants asserted:
 
-- The first resumed step ends at the stored end of the cut step, or at the next melt level.
+- The resumed run starts from the level row, and its first step ends at the stored end of the
+  cut step.
 - The resumed run then has the rows of the uninterrupted run: times, melt fraction of the lowest
-  cell, temperatures, flux and slope to 1e-5.
+  cell, temperatures, fluxes and slope to 1e-5.
 
 See also:
 - docs/How-to/testing.md
@@ -29,7 +30,7 @@ import pandas as pd
 import pytest
 
 from proteus.config._config import surface_flux_law_needs_aragog_and_agni
-from tests.integration.test_slow_aragog_resume import _cut_back
+from tests.integration.test_slow_aragog_resume import _cut_back, _ensure_aragog_data
 from tests.integration.test_slow_core_transition import _make_runner
 
 pytestmark = [
@@ -42,13 +43,13 @@ pytestmark = [
 ]
 
 ROWS = 27  # iterations of the uninterrupted run; 1 cut step ends at its stored end after row 23
-COLUMNS = ('Time', 'phi_cmb', 'T_cmb', 'T_magma', 'F_atm', 'F_atm_slope', 'cmb_cut_step_end')
+COLUMNS = (
+    'Time phi_cmb T_cmb T_magma F_int F_atm F_atm_slope F_atm_T_magma cmb_cut_step_end'
+).split()
 
 
 def _run(run_dir, iterations, *, resume=False):
     """Run or resume the planet in ``run_dir`` up to ``iterations`` and return its helpfile."""
-    from proteus.utils.data import download_sufficient_data
-
     runner = _make_runner(run_dir)
     cfg = runner.config
     cfg.interior_energetics.surface_flux_law = 'follow'
@@ -64,7 +65,7 @@ def _run(run_dir, iterations, *, resume=False):
     surface_flux_law_needs_aragog_and_agni(cfg, None, None)
     runner.init_directories()  # again, for the folder of SOCRATES
     if not resume:
-        download_sufficient_data(cfg)
+        _ensure_aragog_data(runner)
     runner.start(resume=resume, offline=True)
     return pd.read_csv(run_dir / 'runtime_helpfile.csv', sep=r'\s+')
 
@@ -80,13 +81,17 @@ def test_a_restart_from_a_level_row_repeats_the_run():
         time, end = full['Time'].to_numpy(), full['cmb_cut_step_end'].to_numpy()
         # the last row at a level after which the run goes on for 2 rows, 1 of them the rest
         whole_rest = np.isclose(time[1:-1], end[:-2], rtol=1e-9, atol=0.0)
-        seam = int(np.flatnonzero((end[:-2] > 0.0) & whole_rest)[-1])
+        seams = np.flatnonzero((end[:-2] > 0.0) & whole_rest)
+        assert seams.size, 'no step after a level row ends at the stored end of the cut step'
+        seam = int(seams[-1])
         _cut_back(run_dir, copy, seam + 1)
         kept = {path.name.split('_int')[0] for path in (copy / 'data').glob('*_int.nc')}
         for path in (copy / 'data').glob('*_atm.nc'):
             if path.name.split('_atm')[0] not in kept:
                 path.unlink()
         resumed = _run(copy, ROWS, resume=True)
+        logs = ''.join(path.read_text() for path in copy.glob('proteus_*.log'))
+        assert f'RESUME at helpfile row {seam + 1},' in logs
 
     assert len(resumed) == len(full) > seam + 2
     assert (full['atm_converged'].iloc[seam:] == 1.0).all()
