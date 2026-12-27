@@ -43,7 +43,7 @@ def _short_run(tmp_path):
     cfg = runner.config
     cfg.params.out.path = str(tmp_path / 'run')
     cfg.interior_energetics.module = 'aragog'
-    cfg.interior_energetics.aragog.cmb_transition_levels = 0  # more rows move P_surf
+    cfg.interior_energetics.aragog.cmb_transition_levels = 0  # level rows move the stored plot
     cfg.interior_struct.melting_dir = 'Monteux-600'
     cfg.params.dt.initial, cfg.params.dt.minimum, cfg.params.dt.maximum = 450.0, 45.0, 4500.0
     cfg.params.stop.time.minimum, cfg.params.stop.time.maximum = 1.0e2, 1.0e3
