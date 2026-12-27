@@ -155,9 +155,9 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
 def stop_on_reversed_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None) -> None:
     """End a run when a rejected atmosphere solve turns the sign of the heat loss.
 
-    The present row keeps the flux of the rejected solve when it takes no stored one. A flux with
-    the other sign than the last converged one heats a planet that cools, or the reverse. The run
-    ends before this row is in the table, so a resume starts from the rows before it.
+    A row with ``atm_converged`` = -1 has the flux of the last converged solve or, past the limits
+    on carried rows, its own. A flux with the other sign heats a planet that cools, or the reverse.
+    The run ends before this row is in the table, so a resume starts from the rows before it.
 
     Parameters
     ----------
@@ -173,7 +173,7 @@ def stop_on_reversed_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None)
     RuntimeError
         When ``F_atm`` [W m-2] of the rejected solve and of the last converged one differ in sign.
     """
-    if hf_all is None or hf_row['atm_converged'] != -1 or hf_row['atm_fluxes_carried'] == 1:
+    if hf_all is None or hf_row['atm_converged'] != -1:
         return
     converged = hf_all[hf_all['atm_converged'] == 1]
     if converged.empty:
