@@ -97,7 +97,8 @@ About a fifth of the mantle is still molten, and its dissolved water and CO$_2$ 
 
 At closure the held mass of each volatile is the mass dissolved in the melt.
 Without trapping, its floor counts the melt alone, so each held volatile starts on its floor.
-When the global melt fraction $\Phi$ falls, the melt shrinks, the floor falls below the held mass, and the volatile leaks:
+When the global melt fraction $\Phi$ falls, the melt shrinks, the floor falls below the held mass, and the volatile leaks.
+The code writes the floor `H2O_kg_eq` from the first step after closure on, so the closing row holds 0 there:
 
 ```python
 held = on.iloc[k:]

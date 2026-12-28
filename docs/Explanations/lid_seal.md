@@ -105,7 +105,7 @@ The floor is $M_{\mathrm{eq},i} = X_{\mathrm{eq},i}\, R_i$, with $X_{\mathrm{eq}
 
 The floor is one way: a species below its floor does not move, because gas does not dissolve back through the crust.
 
-**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.21508$. The held water is the dissolved water of the melt and equals its floor. The floor falls overall as the mantle freezes, and water, CO$_2$, CO and CH$_4$ leak from the first held step.
+**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.21508$. The held water is the dissolved water of the melt and equals its floor, which the column `H2O_kg_eq` gives from the next step on. The floor falls overall as the mantle freezes, and water, CO$_2$, CO and CH$_4$ leak from the first held step.
 
 ### The reservoir with front trapping
 

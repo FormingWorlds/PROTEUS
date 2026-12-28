@@ -169,23 +169,23 @@ fig.savefig('output/tutorial_fo2_start/offset.png', dpi=150)
 
 ## Step 7: other start offsets and modules
 
-The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.634. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 1e6`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
+The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.617. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 1e6`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
 
 | Module | Start offset | Offset in row 0 | Offset after $10^4$ yr | O total change, fixed offset |
 |---|---|---|---|---|
-| CALLIOPE | IW$-$4 | IW$-$4.05 | IW$-$3.28 | $-$26.27 % |
-| CALLIOPE | IW+0 | IW$-$0.26 | IW+0.58 | $-$0.33 % |
+| CALLIOPE | IW$-$4 | IW$-$4.05 | IW$-$3.24 | $-$27.87 % |
+| CALLIOPE | IW+0 | IW$-$0.26 | IW+0.61 | $-$0.36 % |
 | CALLIOPE | IW+2 | IW+0.35 | IW+2.09 | $-$6.45 % |
-| atmodeller | IW$-$4 | IW$-$4.05 | IW$-$3.70 | $-$14.33 % |
-| atmodeller | IW+0 | IW$-$0.06 | IW+0.06 | $-$1.03 % |
-| atmodeller | IW+2 | IW+1.40 | IW+2.05 | $-$6.97 % |
+| atmodeller | IW$-$4 | IW$-$4.05 | IW$-$3.67 | $-$15.42 % |
+| atmodeller | IW+0 | IW$-$0.06 | IW+0.07 | $-$1.11 % |
+| atmodeller | IW+2 | IW+1.40 | IW+2.05 | $-$6.99 % |
 
 The third and fourth columns are from the start-mode run. The last column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer.
 
 - **Row 0** differs from the start offset because the seed is made at 2173 K and row 0 holds the same O at 3712 K.
 - **The start-mode run** keeps its own seed, less the O that escapes (about 0.002 % or less here), so its offset moves instead.
 - **A small O change** can move the offset by more than 0.5 dex, as for CALLIOPE at IW+0. There the O budget fixes the fO$_2$ only loosely: `fO2_shift_uncertainty` was 0.055 dex at the start, for an O tolerance of $10^{-4}$ of the budget.
-- **With atmodeller** the same planet moves by 0.12 dex, because its melt also dissolves H$_2$.
+- **With atmodeller** the same planet moves by 0.13 dex, because its melt also dissolves H$_2$.
 
 [Why the 2 modules move differently on cooling](../Explanations/fo2_start.md#why-the-2-modules-move-differently-on-cooling) explains this for the same planets with `O_seed_at = "start"` and the PALEOS v1 tables, so its offsets differ from this table.
 
