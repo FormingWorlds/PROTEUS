@@ -68,7 +68,8 @@ def _coresize_from_mesh(mesh_file: str) -> float:
 
 
 def _read_entropy_range(filepath: str) -> tuple[float, float]:
-    """Read the lowest and highest entropy [J/kg/K] of a P-S table."""
+    """Read the lowest and highest entropy [J/kg/K] of a P-S table. Limits that are not finite, or
+    not in this order, are a ValueError."""
     with open(filepath) as f:
         head, nx, ny = map(int, f.readline().strip('# \n').split()[:3])
         # The second column is the entropy; the last header line holds the scaling factors
@@ -81,6 +82,8 @@ def _read_entropy_range(filepath: str) -> tuple[float, float]:
         for _ in range((ny - 1) * nx - 1):
             f.readline()
         y_max = float(f.readline().split()[1]) * y_scale
+    if not -np.inf < y_min <= y_max < np.inf:
+        raise ValueError(f'{filepath} holds entropies from {y_min} to {y_max} J/kg/K')
     return y_min, y_max
 
 
@@ -1231,11 +1234,9 @@ def _worst_node(state: dict, excess: np.ndarray) -> tuple[int, str] | None:
 
 def _entropy_range(eos_dir: str) -> tuple[float, float]:
     """Lowest and highest entropy [J/kg/K] of the density tables of both phases."""
-    ranges = [
-        _read_entropy_range(os.path.join(eos_dir, f'density_{phase}.dat'))
-        for phase in ('solid', 'melt')
-    ]
-    return min(r[0] for r in ranges), max(r[1] for r in ranges)
+    solid_min, solid_max = _read_entropy_range(os.path.join(eos_dir, 'density_solid.dat'))
+    melt_min, melt_max = _read_entropy_range(os.path.join(eos_dir, 'density_melt.dat'))
+    return min(solid_min, melt_min), max(solid_max, melt_max)
 
 
 def _entropy_fall(state: dict, start: dict) -> float:
@@ -1283,7 +1284,7 @@ def _entropy_refusal(
     tables : tuple of float
         Lowest and highest entropy [J/kg/K] of the density tables.
     """
-    S, power = _field(state, 'S_b', 'S_s'), _field(state, 'Etot_b')[0]
+    S, heat_flow = _field(state, 'S_b', 'S_s'), _field(state, 'Etot_b')
     (S_min, S_max), S_start = tables, np.inf
     if origin:
         try:
@@ -1306,9 +1307,10 @@ def _entropy_refusal(
             f'PROTEUS accepts {lower:.1f} to {upper:.1f}, and the tables hold '
             f'{S_min:.1f} to {S_max:.1f} J/kg/K.'
         )
-    if not np.isfinite(power):
+    if not np.isfinite(heat_flow).all():
+        node = int(np.argmin(np.isfinite(heat_flow)))
         return ImpossibleStateError(
-            f'SPIDER ended with an impossible heat flow of {power} W out of the surface.'
+            f'SPIDER ended with an impossible heat flow of {heat_flow[node]} W at basic node {node}.'
         )
     return None
 
@@ -1317,9 +1319,8 @@ def _cell_solidus(state: dict) -> np.ndarray:
     """Solidus [K] at the pressure of each cell, linear between the basic nodes. Pressures that do
     not rise with depth from 0 Pa or more, or a solidus not above 0 K, are a ValueError."""
     pressure_b, pressure_s = _field(state, 'pressure_b'), _field(state, 'pressure_s')
-    inside = (pressure_b[:-1] <= pressure_s) & (pressure_s <= pressure_b[1:])
-    rising = (np.diff(pressure_b) > 0).all() and 0 <= pressure_b[0] and pressure_b[-1] < np.inf
-    if not (rising and inside.all()):
+    inside = (pressure_b[:-1] < pressure_s) & (pressure_s < pressure_b[1:])
+    if not (inside.all() and 0 <= pressure_b[0] and pressure_b[-1] < np.inf):
         raise ValueError('pressure_b does not rise, or pressure_s is not between its 2 nodes')
     return np.interp(pressure_s, pressure_b, _positive(state, 'solidus_temp_b'))
 
@@ -1411,7 +1412,7 @@ def _state_refusal(
     Raises
     ------
     ValueError
-        When PROTEUS cannot read the density tables, which no further attempt repairs.
+        When the density tables give no entropy limits, which no further attempt repairs.
     """
     snapshots = _snapshots(dirs)
     if not snapshots:
@@ -1475,23 +1476,31 @@ def RunSPIDER(
         if start and origin is None:
             start.unlink()
 
-        # run SPIDER
-        spider_success = _try_spider(
-            dirs,
-            config,
-            interior_o.ic,
-            hf_all,
-            hf_row,
-            step_sf,
-            atol_sf,
-            mesh_file=mesh_file,
-            interior_o=interior_o,
-        )
+        # run SPIDER; after a failure or an error the snapshots are again those of the start
+        try:
+            finished = _try_spider(
+                dirs,
+                config,
+                interior_o.ic,
+                hf_all,
+                hf_row,
+                step_sf,
+                atol_sf,
+                mesh_file=mesh_file,
+                interior_o=interior_o,
+            )
+            refusal = _state_refusal(dirs, config, origin) if finished else None
+            spider_success = finished and refusal is None
+        finally:
+            if not spider_success:
+                for path in set(_snapshots(dirs)).difference(before):
+                    os.remove(path)
+                if start and (not start.exists() or start.read_bytes() != start_content):
+                    with atomic_target(str(start)) as partial:
+                        Path(partial).write_bytes(start_content)
 
-        refusal = _state_refusal(dirs, config, origin) if spider_success else None
         if refusal:
             log.warning(refusal)
-            spider_success = False
             if isinstance(refusal, ImpossibleStateError):
                 impossible = refusal
 
@@ -1501,12 +1510,6 @@ def RunSPIDER(
         else:
             # failure
             log.warning('Attempt %d failed' % attempts)
-            # the next attempt starts from the snapshot of this call, not from a new one
-            for path in set(_snapshots(dirs)).difference(before):
-                os.remove(path)
-            if start and (not start.exists() or start.read_bytes() != start_content):
-                with atomic_target(str(start)) as partial:
-                    Path(partial).write_bytes(start_content)
             if attempts >= max_attempts:
                 # give up
                 log.error('Giving up after %d attempts' % attempts)

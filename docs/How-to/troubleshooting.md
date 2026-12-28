@@ -175,7 +175,7 @@ from there if the result is below the tables:
   when heat flows into the surface.
 
 If the start snapshot lacks one of these values, or the result is not finite, only the tables set
-the limits. A heat flow that is not finite is refused. The check does not see another wrong heat
+the limits. A heat flow that is not finite, at any depth, is refused. The check does not see another wrong heat
 flow in the end state, because the fall is calculated from it.
 
 #### A cell that is too cold
@@ -215,7 +215,8 @@ a warning.
 A refused state counts as a failed attempt. So does an attempt that leaves no new state or no later
 state than the start, and a snapshot that the checks cannot use: it is cut, lacks a value (for
 example the solidus), has other levels than `interior_energetics.num_levels`, or its pressure does
-not rise with depth.
+not rise with depth. With `interior_energetics.const_properties` there are no tables and no solidus,
+so PROTEUS checks neither the limits nor the order of the pressures.
 PROTEUS deletes the snapshot, restores the one at the start of the call, and tries again with 0.3
 times the time step and 5 times the tolerance (the relative tolerance up to 0.1). A cap on the time
 step, for example `params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all
