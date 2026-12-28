@@ -164,8 +164,12 @@ def test_seeded_low_h_cold_start_returns_the_physical_root(
 ):
     """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root without
     a random start: positive H2O and H2, and each element closes within the solver's
-    mass gate. The pinned surface pressures [bar] tell the 2 IW buffers apart."""
-    monkeypatch.setattr('proteus.outgas.calliope.IW_BUFFER', buffer)
+    mass gate. The pinned surface pressures [bar] tell the 2 IW buffers apart: that of
+    PROTEUS, also when CALLIOPE has another default, and one that replaces it."""
+    if buffer == IW_BUFFER:  # the solve must not fall back on the default of CALLIOPE
+        monkeypatch.setattr('calliope.solve.DEFAULT_FO2_MODEL', 'fischer')
+    else:
+        monkeypatch.setattr('proteus.outgas.calliope.IW_BUFFER', buffer)
     config = _cold_start_config()
     config.outgas.fO2_shift_IW = 2.0
     hf_row = _surface_pressure_hf_row()
