@@ -20,7 +20,8 @@ without it ran with the cell means.
 of that version from the resume row on, with no check.
 
 The heat law of the solid iron (``core_module.solid_creep`` and its ``solid_viscosity``) is a law
-of the same runs; a record without it ran without a solid layer.
+of the same runs; a record without it ran without a solid layer. With a layer in both parts of the
+run, the conductivity ``core_module.k_core`` belongs to the law.
 
 The core temperature law (``core_module.adiabat_mode``, and with ``'power_law'`` its exponent and
 pressure shift) is a law of every run with the Zalmoxis structure, because the core temperature
@@ -58,7 +59,12 @@ MELT_VISCOSITY_KEY = 'interior_energetics.melt_viscosity'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
 # The laws of the CMB heat flux a core_module record without the setting ran under.
-UNRECORDED_CMB_LAWS = {'ra_crit_cmb': 450.0, 'solid_creep': 'none', 'solid_viscosity': 'none'}
+UNRECORDED_CMB_LAWS = {
+    'ra_crit_cmb': 450.0,
+    'solid_creep': 'none',
+    'solid_viscosity': 'none',
+    'k_core': 130.0,
+}
 CORE_KEY = 'interior_energetics.aragog.core_module'
 # The slope a record without the field ran under.
 UNRECORDED_SLOPE = 1.0
@@ -305,12 +311,23 @@ def check_resume_separation_laws(
                 'rheology.mlt_bottom_slope', SLOPE_KEY, old, aragog.rheology.mlt_bottom_slope
             )
     if aragog.core_bc == 'core_module' and stored.get('core_bc') == 'core_module':
-        for field, unrecorded in UNRECORDED_CMB_LAWS.items():
-            old, new = recorded_core.get(field, unrecorded), getattr(aragog.core_module, field)
-            new = 'none' if new is None else new
-            if old != new:
-                switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
+        for field, old, new in _cmb_law_changes(recorded_core, aragog.core_module):
+            switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     return _finish(switches, refusals, notes)
+
+
+def _cmb_law_changes(recorded, core) -> list[tuple[str, object, object]]:
+    """Return ``(field, recorded value, new value)`` for each changed law of the CMB heat flux.
+
+    The conductivity ``k_core`` [W m-1 K-1] counts only when both runs have a solid layer.
+    """
+    changes = [
+        (field, recorded.get(field, unrecorded), getattr(core, field) or 'none')
+        for field, unrecorded in UNRECORDED_CMB_LAWS.items()
+    ]
+    if 'none' in (recorded.get('solid_creep', 'none'), core.solid_creep):
+        changes = [change for change in changes if change[0] != 'k_core']
+    return [change for change in changes if change[1] != change[2]]
 
 
 def _adiabat_changes(recorded, core) -> list[tuple[str, object, object]]:

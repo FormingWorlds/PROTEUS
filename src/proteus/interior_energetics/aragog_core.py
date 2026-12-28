@@ -509,6 +509,15 @@ def carry_core_across_update(hf_row: dict, interior_o, solver, before: tuple) ->
         )
 
 
+def core_top_temperature(out, t_cmb: float) -> float:
+    """Temperature [K] at the top of the core in the Aragog state ``out``: the top shell cell of a
+    stratified core, the iron surface of a solid layer, else the core temperature ``t_cmb`` [K].
+    """
+    t_shell = getattr(out, 'core_T_shell', None)
+    top = t_shell[-1] if t_shell is not None else getattr(out, 'core_T_top', np.nan)
+    return float(top) if np.isfinite(top) else t_cmb
+
+
 def write_core_diagnostics(runner, output: dict, dt_actual_yr: float = 0.0, out=None) -> None:
     """Fill the ``core_*`` helpfile columns from the core evolution budget.
 
@@ -552,10 +561,7 @@ def write_core_diagnostics(runner, output: dict, dt_actual_yr: float = 0.0, out=
     output['core_strat_depth'] = (
         float(budget.profiles.r_cmb) - base if np.isfinite(base) else 0.0
     )
-    # The top of the core is the shell's top cell, or the iron surface of a solid layer (NaN
-    # without one).
-    surface = t_shell[-1] if t_shell is not None else getattr(out, 'core_T_top', np.nan)
-    output['core_T_top'] = float(surface) if np.isfinite(surface) else t_cmb
+    output['core_T_top'] = core_top_temperature(out, t_cmb)
 
 
 def write_core_columns(runner, output: dict, out, interior_o) -> None:

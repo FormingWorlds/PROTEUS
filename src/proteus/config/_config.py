@@ -439,11 +439,11 @@ def check_core_module_requirements(instance, attribute, value):
     """
     interior = instance.interior_energetics
     if interior.module != 'aragog' or interior.aragog.core_bc != 'core_module':
-        if interior.aragog.core_module.solid_creep != 'none':
+        law = interior.aragog.core_module.solid_creep
+        if law != 'none':
             raise ValueError(
-                'interior_energetics.aragog.core_module.solid_creep = '
-                f"{interior.aragog.core_module.solid_creep!r} needs module = 'aragog' with "
-                "core_bc = 'core_module'; elsewhere it has no effect."
+                f'interior_energetics.aragog.core_module.solid_creep = {law!r} needs '
+                "module = 'aragog' with core_bc = 'core_module'; elsewhere it has no effect."
             )
         return
     if instance.interior_struct.module != 'zalmoxis':

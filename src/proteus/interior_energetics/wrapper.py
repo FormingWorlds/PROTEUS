@@ -2294,6 +2294,7 @@ def write_melt_state(config: Config, hf_row: dict, interior_o, out) -> None:
         State from :func:`evaluate_molten_state`.
     """
     from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog_core import core_top_temperature
 
     output = AragogRunner._build_helpfile_output(
         out,
@@ -2319,9 +2320,8 @@ def write_melt_state(config: Config, hf_row: dict, interior_o, out) -> None:
     for key in LID_COLUMNS:
         if key in output:
             hf_row[key] = output[key]
-    # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
     if config.interior_energetics.aragog.core_bc == 'core_module':
-        hf_row['core_T_top'] = output['T_cmb']
+        hf_row['core_T_top'] = core_top_temperature(out, output['T_cmb'])
     _split_mantle_mass(hf_row)
 
 

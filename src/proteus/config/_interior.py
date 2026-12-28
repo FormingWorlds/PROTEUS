@@ -450,14 +450,15 @@ class AragogCoreModule:
         erosion of a layer does not run on CVODE at the default tolerances.
         Not available with accretion.
     k_core: float
-        Core thermal conductivity [W m-1 K-1] for conduction in the
-        stratified shell and the entropy and dynamo diagnostics; the default is the
-        Nimmo (2015)[^cite-nimmo2015] Table 2 value.
+        Core thermal conductivity [W m-1 K-1], finite and positive, for conduction in the
+        stratified shell and in the solid iron layer of solid_creep, and for the entropy and
+        dynamo diagnostics; the default is the Nimmo (2015)[^cite-nimmo2015] Table 2 value.
     solid_creep: str
         Heat law of an iron core that is frozen at the core-mantle boundary (CMB). With 'none'
         (the default) the mantle touches iron at the core temperature also when it is frozen,
         so the solid iron carries every heat flux. The other laws put a convecting boundary
-        layer of solid iron between the core and the CMB, which limits the CMB heat flux:
+        layer of solid iron with the conductivity k_core between the core and the CMB, which
+        limits the CMB heat flux:
         'nishihara2023' takes the dislocation creep of Nishihara et al.
         (2023)[^cite-nishihara2023], 'constant' the viscosity solid_viscosity. The layer
         appears over the 0.01 K above the melting temperature at the CMB; a core that is
@@ -526,7 +527,7 @@ class AragogCoreModule:
     c_light: float = field(default=0.0, validator=(ge(0), lt(1)))
     q_radio: float = field(default=0.0, validator=ge(0))
     stratification: bool = field(default=False)
-    k_core: float = field(default=130.0, validator=gt(0))
+    k_core: float = field(default=130.0, validator=(_finite_number, gt(0)))
     solid_creep: str = field(default='none', validator=in_(SOLID_CREEP_LAWS))
     solid_viscosity: float | str | None = field(
         default=None,
@@ -719,7 +720,8 @@ class Aragog:
     mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
     separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
     rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb,
-    solid_creep and solid_viscosity with core_bc = 'core_module' in both. With Zalmoxis it
+    solid_creep and solid_viscosity with core_bc = 'core_module' in both, k_core with a
+    solid_creep law in both. With Zalmoxis it
     also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty
     interior table without melt_viscosity means 'constant', an Aragog table without
     separation_subcell means false. An absent or empty table leaves these laws unchecked. An
