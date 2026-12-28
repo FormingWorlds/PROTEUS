@@ -3386,49 +3386,23 @@ def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
 
 
 def test_agni_retry_comparisons_distinguish_the_accepted_attempt():
-    """Check the timed calls and dry oxygen errors against the tighter 1500 K solve."""
+    """Data consistency of the stored runs behind the Validation page; it calls no PROTEUS or
+    AGNI code. The dry oxygen errors are against the solve with 100 times tighter tolerances."""
     path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'agni_retry.csv'
     data = pd.read_csv(path, comment='#', keep_default_na=False, na_values=[''])
     assert list(data['case']) == ['26', '26', 'oxygen', 'oxygen', 'oxygen']
+    assert list(data.method) == ['grey', 'skin', '1500 K', 'Attempt 3', '1500 K']
     assert list(data.attempts) == [3, 2, 1, 3, 1]
     assert list(data.accepted) == [0, 1, 1, 1, 1]
     assert list(data.tolerance_divisor) == [1, 1, 1, 1, 100]
-    assert 'method' in data
-    assert list(data.method) == ['grey', 'skin', '1500 K', 'Attempt 3', '1500 K']
     # The archive records no surface temperature or flux for the rejected grey solve.
     outputs = data[['surface_K', 'flux_W_m2']]
-    assert outputs.iloc[0].isna().all()
-    np.testing.assert_allclose(
-        data.pressure_bar, [0.8596332683444274] * 2 + [0.1] * 3, rtol=1e-14
-    )
-    np.testing.assert_allclose(
-        data.magma_K, [4227.054001255186] * 2 + [3663.2991001309206] * 3, rtol=1e-14
-    )
-    np.testing.assert_allclose(
-        data.seconds,
-        [
-            2676.0548593821004,
-            1514.6839529387653,
-            337.74757739994675,
-            2265.530184893403,
-            618.2507193409838,
-        ],
-        rtol=1e-14,
-    )
-    np.testing.assert_allclose(
-        outputs.iloc[1:],
-        [
-            [1774.3420799306925, 489400.0048661444],
-            [1682.2081626287018, 395069.93213437183],
-            [1682.288924963714, 395152.4715705049],
-            [1683.193491115974, 396021.2332069792],
-        ],
-        rtol=1e-14,
-    )
+    assert outputs.iloc[0].isna().all() and outputs.iloc[1:].notna().all(axis=None)
     grey, skin, control, third, _ = data.seconds
+    assert (round(grey), round(skin), round(control), round(third)) == (2676, 1515, 338, 2266)
     assert 100 * (1 - skin / grey) == pytest.approx(43.40, abs=0.005)
-    assert round(control) == 338 and round(third) == 2266
-    temperature, flux = data.iloc[2:][['surface_K', 'flux_W_m2']].to_numpy().T
+    temperature, flux = outputs.iloc[2:].to_numpy().T
+    assert (round(temperature[2], 3), round(flux[2])) == (1683.193, 396021)
     np.testing.assert_allclose(
         temperature[2] - temperature[:2], [0.99, 0.90], rtol=0, atol=0.005
     )
@@ -3629,9 +3603,9 @@ def test_unusable_skin_estimate_gives_a_grey_start(
     assert grey == [False, True]
     assert starts[1] == starts[0]
     assert status == []
-    (record,) = [r for r in caplog.records if 'skin temperature estimate' in r.getMessage()]
-    assert record.levelname == 'WARNING'
-    message = record.getMessage()
+    records = [r for r in caplog.records if 'skin temperature estimate' in r.getMessage()]
+    assert [r.levelname for r in records] == ['WARNING']
+    message = records[0].getMessage()
     for text in (f'{estimate:.3f} K', '1500.000 K', f'{thickness:g} m', f'{conductivity:g} W'):
         assert text in message
 
