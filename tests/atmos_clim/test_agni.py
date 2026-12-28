@@ -777,7 +777,7 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path, c
     assert fake_agni.last_setup_args[2] == 'greygas'
 
     # The spacing of the levels reaches AGNI next to their number.
-    assert fake_agni.last_setup_args[11 - 1] == 40
+    assert fake_agni.last_setup_args[10] == 40  # num_levels
     assert fake_agni.last_setup_kwargs['surf_level_density'] == pytest.approx(5.5)
 
     # Empty stellar path prevents AGNI from modifying/copying runtime spectral assets.

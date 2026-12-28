@@ -859,7 +859,9 @@ def test_surface_level_density_domain(value):
     """
     number = isinstance(value, (int, float)) and not isinstance(value, bool)
     if number and 1 <= value <= 20:
-        assert AtmosClim(module='agni', surf_level_density=value).surf_level_density == value
+        density = AtmosClim(module='agni', surf_level_density=value).surf_level_density
+        assert density == value
+        assert type(density) is float  # AGNI takes no integer here
     else:
         with pytest.raises(ValueError, match='surf_level_density'):
             AtmosClim(module='agni', surf_level_density=value)
@@ -876,11 +878,23 @@ def test_surface_level_density_reads_from_toml(tmp_path):
     from proteus.config import read_config_object
 
     text = (Path(__file__).resolve().parents[2] / 'input' / 'all_options.toml').read_text()
-    for line, expected in (('', 1.0), ('surf_level_density = 5.5', 5.5)):
+
+    def load(line):
+        """Replace the line of the key and read the file."""
         case, n = re.subn(r'surf_level_density\s*=\s*1\.0', line, text)
         assert n == 1
         (tmp_path / 'case.toml').write_text(case)
-        clim = read_config_object(tmp_path / 'case.toml').atmos_clim
+        return read_config_object(tmp_path / 'case.toml').atmos_clim
+
+    for value in ('true', '"5.5"'):
+        with pytest.raises(Exception, match='surf_level_density'):
+            load(f'surf_level_density = {value}')
+    for line, expected in (
+        ('', 1.0),
+        ('surf_level_density = 5', 5.0),
+        ('surf_level_density = 5.5', 5.5),
+    ):
+        clim = load(line)
         assert clim.surf_level_density == pytest.approx(expected, rel=1e-15)
         assert clim.num_levels == 50
 
@@ -902,6 +916,7 @@ def test_dense_levels_keep_a_gap_in_the_thinnest_column(density):
 
     with pytest.raises(ValueError, match='psurf_thresh') as error:
         column(1e-4)
+    assert f'surf_level_density = {density:g}' in str(error.value)
     limit = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
     thinnest = 0.4 * math.log10(limit / 1e-4) / (72 * density)
     assert thinnest > 2 * math.log10(1.0001)
