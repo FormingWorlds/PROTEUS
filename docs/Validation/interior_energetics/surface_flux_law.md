@@ -29,12 +29,12 @@ Each cell of the table gives the magma temperature and the heat lost since the s
 | Time | 25 yr steps | `follow`, long steps | `held`, long steps |
 |---|---|---|---|
 | 1 kyr | 1802 K, 0.95 | 1803 K, 0.94 | 1801 K, 0.97 |
-| 5 kyr | 1695 K, 3.86 | 1693 K, 3.85 | 1684 K, 3.93 |
+| 5 kyr | 1694 K, 3.86 | 1693 K, 3.85 | 1684 K, 3.93 |
 | 10 kyr | 1249 K, 5.44 | 1250 K, 5.43 | 1231 K, 5.45 |
-| 15 kyr | 1202 K, 6.20 | 1202 K, 6.20 | 1174 K, 6.21 |
-| 20 kyr | 1163 K, 6.81 | 1163 K, 6.81 | 1157 K, 6.81 |
+| 15 kyr | 1202 K, 6.20 | 1202 K, 6.20 | 1143 K, 6.21 |
+| 20 kyr | 1163 K, 6.81 | 1163 K, 6.81 | 1179 K, 6.81 |
 
-With long steps and the same rule for the step length, the `held` run is up to 73 K off after 10 kyr. Its magma temperature also turns back between rows.
+With long steps and the same rule for the step length, the `held` run is up to 75 K off after 10 kyr. Its magma temperature also turns back between rows.
 
 **Why it matters.** The gas that leaves the melt, and the moment at which the surface freezes, depend on the magma temperature.
 
@@ -43,13 +43,13 @@ With long steps and the same rule for the step length, the `held` run is up to 7
 
 **How to read the plot.** Panel (a) shows the magma temperature $T_\mathrm{magma}$ in K against time in kyr. The thick line is the run with 25 yr steps. The dots are the rows of the 2 runs with long steps, `follow` and `held`. Panel (b) shows their difference in magma temperature from the thick line after 10 kyr. The band is the limit of 5 K. All dots of `follow` must lie inside it, and `held` must leave it.
 
-**Known limit.** The limit of 5 K applies only after 10 kyr. Before that, between 5 and 7 kyr, the surface freezes and the heat loss falls by a factor of 2.5. The law is a straight line through the flux of 1 atmosphere solve, so it is less exact there. For a short time `follow` is up to 13 K off, and held steps of 100 yr are up to 41 K off.
+**Known limit.** The limit of 5 K applies only after 10 kyr. Before that, between 5 and 7 kyr, the surface freezes and the heat loss falls by a factor of 2.5. The law is a straight line through the flux of 1 atmosphere solve, so it is less exact there. For a short time `follow` is up to 12 K off, and held steps of 100 yr are up to 41 K off.
 
 In the first 200 yr the magma cools by 1.3 K per year on average, and by 2 K per year at the start. The reference holds its heat loss over 25 yr, so it loses 2.6 % too much heat in this time. The heat lost at later times includes this error; at 20 kyr it is 0.1 % of the heat lost.
 
 ??? info "Test details"
     - Reference: the rows in `tests/validation/data/surface_flux_law/grey_planet_20kyr.csv`, from `input/tutorials/tutorial_heat_loss.toml` with `surface_flux_law = "held"`, `params.dt.initial`, `minimum` and `maximum` = 25, `params.dt.maximum_rel = 0` and `params.stop.iters.maximum = 810`, up to 20 kyr. The file also holds the `held` run with long steps. The test makes the `follow` run. The plot is drawn from the rows of this run in the file, because the last digits of a run differ between Linux and macOS.
-    - Tolerance: 5 K in the magma temperature of each row after 10 kyr (measured 0.4 K) and 1 % in the heat lost at 10, 15 and 20 kyr (measured 0.04 %). The magma temperature must not rise by more than 1 K in any step. The run must have the same rows as the stored `follow`: the magma temperature within 0.05 K, the time, the heat loss of the step and the heat lost so far within 0.1 %. The stored rows come from Linux. A run on macOS without rows at melt levels (Aragog 287093da) differs from them by at most 0.03 K, and by at most 0.01 % in the heat loss of each step that both runs have. After a change of the model that moves the run by more, write the new rows into the file and make the plot again. The stored `held` run must be off by more than 45 K, so the limit tells the 2 laws apart.
+    - Tolerance: 5 K in the magma temperature of each row after 10 kyr (measured 0.4 K) and 1 % in the heat lost at 10, 15 and 20 kyr (measured 0.04 %). The magma temperature must not rise by more than 1 K in any step. The run must have the same rows as the stored `follow`: the magma temperature within 0.05 K, the time, the heat loss of the step and the heat lost so far within 0.1 %. The stored rows come from Linux. Between Linux and macOS a run differs by at most 0.03 K, and by at most 0.01 % in the heat loss of each step (measured with Aragog 287093da, which has no rows at melt levels, and CALLIOPE 26.12.23). The differences for held steps of 100 yr are also from CALLIOPE 26.12.23. After a change of the model that moves the run by more, write the new rows into the file and make the plot again. The stored `held` run must be off by more than 45 K, so the limit tells the 2 laws apart.
     - Test id: `tests/interior_energetics/test_slow_surface_flux_law.py::test_long_steps_with_the_law_follow_the_planet_with_short_steps`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/interior_energetics/test_slow_surface_flux_law.py --validation-plots`
     - Last compared: 28 December 2026. The table and the plot are from this comparison.
