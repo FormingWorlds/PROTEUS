@@ -194,7 +194,7 @@ With `surf_state = 'skin'`, every level of the AGNI column carries the skin flux
 
 ### Where AGNI puts its levels
 
-How many levels does AGNI need above a hot surface? The number matters less than their place. In a thin atmosphere above magma, 50 evenly spaced levels can miss most of the net heat loss, and 72 levels with more of them at the surface find it within a few percent.
+How many levels does AGNI need above a hot surface? The number matters less than their place. In a thin atmosphere above magma, 50 evenly spaced levels can miss most of the net heat loss. 72 levels, with more of them at the surface, gave 88 % of the heat loss of 200 such levels where 50 even ones gave 11 %.
 
 By default the levels of the column have an even spacing in the logarithm of pressure, from `p_top` to the surface. With 50 levels and the default `p_top`, 1 layer covers a factor of 1.7 in pressure. The opacity of a gas rises with pressure, so a warm surface below less than about 100 bar cools the gas mostly within the last factor of 2 to 3 in pressure. Even levels resolve this step with 1 or 2 layers.
 
