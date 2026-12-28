@@ -1726,12 +1726,12 @@ def test_host_git_once_remembers_only_lasting_answers(monkeypatch, tmp_path, req
     asked = []
 
     def stdout(path, *args, options=()):
-        asked.append((path, *args, *options))
+        asked.append(path)
         return None if path == '/gone' else str(len(asked))
 
     def note(path, *args):
-        asked.append((path, *args))
-        return {'fatal': 128, 'no': 1}.get(args[0], 0), str(len(asked))
+        asked.append(path)
+        return {'killed': -9, 'no': 1, 'fatal': 128}.get(args[0], 0), str(len(asked))
 
     monkeypatch.setattr(doctor, '_git_stdout', stdout)
     monkeypatch.setattr(doctor, '_git_note_output', note)
@@ -1741,16 +1741,18 @@ def test_host_git_once_remembers_only_lasting_answers(monkeypatch, tmp_path, req
         """The number of times git is asked for 2 equal calls."""
         start = len(asked)
         first, second = ask(*args, **kwargs), ask(*args, **kwargs)
-        assert (first == second) == (len(asked) == start + 1 or first is None)
-        return len(asked) - start
+        calls = len(asked) - start
+        assert (first == second) == (calls == 1 or first is None)
+        return calls
 
-    clone = '/a/clone of the computer'
+    clone = f'/a clone outside the tests/{tmp_path.name}'
     assert count(doctor._git_stdout, clone, 'status') == 1
     assert count(doctor._git_stdout, clone, 'status', options=('-x',)) == 1
     assert count(doctor._git_stdout, clone, 'rev-parse') == 1
     assert count(doctor._git_note_output, clone, 'rev-parse') == 1
     assert count(doctor._git_note_output, clone, 'no') == 1
     assert count(doctor._git_note_output, clone, 'fatal') == 2
+    assert count(doctor._git_note_output, clone, 'killed') == 2
     assert count(doctor._git_stdout, '/gone', 'status') == 2
     assert count(doctor._git_stdout, str(tmp_path), 'status') == 2
 
@@ -2253,7 +2255,8 @@ class TestCheckGitModuleStandard:
         _init_test_repo(obliqua_dir, 'another repository')
         (obliqua_dir / 'Project.toml').write_text('name = "Obliqua"\nversion = "0.1.0"\n')
         (obliqua_dir / 'Manifest.toml').touch()
-        obliqua_head = _git_head(str(obliqua_dir))
+        obliqua_head = git(obliqua_dir, 'rev-parse', 'HEAD')
+        assert obliqua_head != git(tmp_path, 'rev-parse', 'HEAD')
         pins = {'obliqua': {'ref': '0' * 40}}
         with patch('proteus.doctor._module_pins', return_value=pins):
             r = check_git_module('Obliqua', {'obliqua': str(obliqua_dir)}, required=False)
