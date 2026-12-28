@@ -796,8 +796,8 @@ class Aragog:
     cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form
     whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow
     and S_top > S_trial). dT_allow is a target and not a strict limit, and T_surf can change by
-    more than dT_allow in a step.
-    See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
+    more in a step. See docs/Explanations/coupling_loop.md for the measured run results
+    and EOS evaluations."""
 
     top_cell_dt_rel_dT: float = field(
         default=0.08,

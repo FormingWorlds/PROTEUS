@@ -849,17 +849,11 @@ def test_aragog_top_cell_dt_limit_defaults_and_validators():
         for name in ('top_cell_dt_limit', 'top_cell_dt_rel_dT')
     )
     assert 'and the step does not exceed tau_drain' in limit_row
-    assert (
-        'dT_allow is a target for the cooling of the top cell, not a strict limit' in limit_row
+    target = (
+        'dT_allow is a target and not a strict limit, and T_surf can change by more in a step'
     )
-    assert (
-        'Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord '
-        'by the fraction (T_top - T_trial) / (2 * T_top)' in interior_md
-    )
-    assert (
-        'dT_allow is a target and not a strict limit, and T_surf can change by more in a step '
-        '(see top_cell_dt_limit).' in rel_row
-    )
+    assert f'{target}. See docs/Explanations/coupling_loop.md' in limit_row
+    assert f'{target} (see top_cell_dt_limit).' in rel_row
     assert '<= dT_allow' not in interior_md
     assert 'exceeded dT_allow' not in interior_md
     assert 'low-entropy clamp at P_top can give' not in interior_md
