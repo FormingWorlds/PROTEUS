@@ -466,7 +466,7 @@ jobs:
               tests/interior_struct/test_mantle_melting_curve_tables.py
               tests/interior_energetics/test_cold_solid_mantle.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
+    # Job cap defaults to 270 min, kept above each shard's per-test pytest-timeout
     # so a hung single test trips its own timer before the job is cancelled.
     # Shards with longer tests raise the cap via matrix.job_minutes.
     timeout-minutes: ${{ matrix.job_minutes || 270 }}
