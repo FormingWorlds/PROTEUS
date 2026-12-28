@@ -1,7 +1,8 @@
 """Unit tests for the binodal H2 partitioning module
 (``proteus.outgas.binodal``).
 
-Exercises early-return guards, the Rogers+2025 sigma plumbing, and
+Exercises early-return guards, the names and the unit of the Zalmoxis
+weight function, the sigma plumbing, and
 the bookkeeping that recomputes partial pressures, VMRs, and the
 atmospheric mean molecular weight after redistribution.
 
@@ -22,13 +23,17 @@ Anti-happy-path coverage:
 
 from __future__ import annotations
 
+import importlib.util
 import math
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
+import zalmoxis.binodal
 
+from proteus.outgas import binodal
 from proteus.outgas.binodal import apply_binodal_h2
 from proteus.utils.constants import gas_list
 
@@ -140,6 +145,93 @@ def test_returns_early_when_any_state_variable_is_non_physical(override):
 
 
 # ---------------------------------------------------------------------------
+# Zalmoxis weight function: name and unit of the composition
+# ---------------------------------------------------------------------------
+
+
+def _load_with_zalmoxis_names(*names):
+    """Load a second copy of the module against a Zalmoxis with only these functions.
+
+    Each function records its keyword arguments and returns 0.25.
+    """
+    calls: list[tuple[str, dict]] = []
+    stub = ModuleType('zalmoxis.binodal')
+    for name in names:
+        setattr(stub, name, lambda _name=name, **kw: calls.append((_name, kw)) or 0.25)
+    spec = importlib.util.spec_from_file_location('binodal_copy', binodal.__file__)
+    copy = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {'zalmoxis.binodal': stub}):
+        spec.loader.exec_module(copy)
+        copy.apply_binodal_h2(hf_row := _make_hf_row(), _make_config())
+    return calls, hf_row
+
+
+@pytest.mark.parametrize(
+    'names, used',
+    [
+        (['h2_silicate_weight'], 'h2_silicate_weight'),
+        (['rogers2025_suppression_weight'], 'rogers2025_suppression_weight'),
+        (['rogers2025_suppression_weight', 'h2_silicate_weight'], 'h2_silicate_weight'),
+    ],
+    ids=['new name', 'old name', 'both names'],
+)
+def test_each_zalmoxis_name_gets_pressure_in_pa_and_mass_fractions(names, used):
+    """Either name of the weight function is called once with 100 bar = 1e7 Pa, 3000 K
+    and the mass fractions of 1e18 kg H2 in 4e24 kg of mantle, and its weight is used."""
+    calls, hf_row = _load_with_zalmoxis_names(*names)
+    assert [name for name, _ in calls] == [used]
+    w_h2 = 1e18 / (4e24 + 1e18)
+    expected = {'P_Pa': 1e7, 'T_K': 3000.0, 'w_H2': w_h2, 'w_sil': 1.0 - w_h2}
+    assert calls[0][1] == pytest.approx(expected, rel=1e-12)
+    assert hf_row['H2_kg_liquid'] == pytest.approx(0.25e18, rel=1e-12)
+
+
+def test_a_zalmoxis_without_a_weight_function_is_refused():
+    """With neither name the import fails and names the missing function."""
+    with pytest.raises(ImportError, match='rogers2025_suppression_weight'):
+        _load_with_zalmoxis_names()
+    calls, _ = _load_with_zalmoxis_names('h2_silicate_weight')
+    assert len(calls) == 1
+
+
+# Separation temperature [K] of 0.2 % H2 by mass in MgSiO3 at 5 GPa, calculated without Zalmoxis:
+# Rogers et al. (2025) Eqs. A3 and A7; Gilmore & Stixrude (2026) Eq. 8 by the lower convex hull.
+_T_SEPARATION = {'rogers2025_suppression_weight': 953.9, 'h2_silicate_weight': 1766.0}
+
+
+@pytest.mark.physics_invariant
+def test_the_composition_is_a_mass_fraction_not_a_mole_fraction():
+    """At the calculated separation temperature half of the H2 dissolves.
+
+    0.2 % H2 by mass is a mole fraction of (0.002 / 2.016) / (0.002 / 2.016 + 0.998 / 100.39)
+    = 0.0907. Read as a mass fraction, 0.0907 separates 1400 K (Gilmore & Stixrude) or
+    2600 K (Rogers et al.) higher, so nothing dissolves. A mass fraction read as a mole
+    fraction separates at least 250 K lower, so more than 99 % dissolves.
+    """
+    name = 'h2_silicate_weight'
+    name = name if hasattr(zalmoxis.binodal, name) else 'rogers2025_suppression_weight'
+    w_h2, m_mantle, temperature = 0.002, 4e24, _T_SEPARATION[name]
+    x_h2 = (w_h2 / 2.016) / (w_h2 / 2.016 + (1.0 - w_h2) / 100.39)
+    assert x_h2 == pytest.approx(0.0907, abs=1e-4)
+
+    def dissolved(fraction):
+        """Dissolved share of the H2 when it is this mass fraction of mantle plus H2."""
+        total = fraction / (1.0 - fraction) * m_mantle
+        row = _make_hf_row(
+            H2_kg_total=total, M_mantle=m_mantle, T_magma=temperature, P_surf_bar=5e4
+        )
+        apply_binodal_h2(row, _make_config())
+        assert row['H2_kg_liquid'] + row['H2_kg_atm'] == pytest.approx(total, rel=1e-12)
+        return row['H2_kg_liquid'] / total
+
+    assert dissolved(w_h2) == pytest.approx(0.5, abs=0.01)
+    assert dissolved(x_h2) < 1e-9
+    # The mass fraction that has the mole fraction 0.002, i.e. the opposite mix-up
+    w_low = 0.002 * 2.016 / (0.002 * 2.016 + 0.998 * 100.39)
+    assert dissolved(w_low) > 0.99
+
+
+# ---------------------------------------------------------------------------
 # Sigma plumbing: partition between dissolved and atmospheric reservoirs
 # ---------------------------------------------------------------------------
 
@@ -159,7 +251,7 @@ def test_sigma_partitions_h2_linearly(sigma, expected_liquid_frac, expected_atm_
     """
     cfg = _make_config()
     hf_row = _make_hf_row(H2_kg_total=1e18)
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=sigma):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=sigma):
         apply_binodal_h2(hf_row, cfg)
     assert hf_row['H2_kg_liquid'] == pytest.approx(expected_liquid_frac * 1e18, rel=1e-12)
     assert hf_row['H2_kg_atm'] == pytest.approx(expected_atm_frac * 1e18, rel=1e-12)
@@ -186,7 +278,7 @@ def test_only_a_round_off_negative_h_atm_is_floored(h2_atm, h_atm, sigma, floore
     hf_row = _make_hf_row(
         H2_kg_total=1e21, H2_kg_atm=h2_atm, extra={'H_kg_atm': h_atm, 'H_kg_liquid': 0.0}
     )
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=sigma):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=sigma):
         apply_binodal_h2(hf_row, _make_config())
     expected = 0.0 if floored else h_atm + (1.0 - sigma) * 1e21 - h2_atm
     assert hf_row['H_kg_atm'] == pytest.approx(expected, rel=1e-6, abs=0.0, nan_ok=True)
@@ -200,7 +292,7 @@ def test_a_shortfall_exactly_at_the_round_off_bound_is_floored():
     hf_row = _make_hf_row(
         H2_kg_total=1e12, H2_kg_atm=1e12, extra={'H_kg_atm': 1e12 - 1.0, 'H_kg_liquid': 0.0}
     )
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=1.0):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=1.0):
         apply_binodal_h2(hf_row, _make_config())
     assert hf_row['H_kg_atm'] == 0.0
     assert hf_row['H_kg_liquid'] == pytest.approx(1e12, rel=1e-12)
@@ -214,7 +306,7 @@ def test_an_infinite_h2_atmosphere_is_not_floored_away():
     hf_row = _make_hf_row(
         H2_kg_total=1e21, H2_kg_atm=float('inf'), extra={'H_kg_atm': 1e21, 'H_kg_liquid': 0.0}
     )
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=1.0):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=1.0):
         apply_binodal_h2(hf_row, cfg)
     assert hf_row['H_kg_atm'] == -math.inf
     assert hf_row['H2_kg_atm'] == pytest.approx(0.0, abs=0.0)
@@ -226,7 +318,7 @@ def test_solid_h2_reservoir_is_always_zero():
     must be zeroed regardless of sigma."""
     cfg = _make_config()
     hf_row = _make_hf_row(extra={'H2_kg_solid': 1e20})  # stale junk to be cleared
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=0.3):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=0.3):
         apply_binodal_h2(hf_row, cfg)
     assert hf_row['H2_kg_solid'] == pytest.approx(0.0, abs=1e-12)
     assert hf_row['H2_mol_solid'] == pytest.approx(0.0, abs=1e-12)
@@ -258,7 +350,7 @@ def test_h2_mole_total_uses_h2_molecular_mass_per_rogers2025(validation_plot):
     cfg = _make_config()
     budget = 5e17
     hf_row = _make_hf_row(H2_kg_total=budget)
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=0.4):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=0.4):
         apply_binodal_h2(hf_row, cfg)
 
     # kg closure (still required, but it's a sanity rail not a discrimination guard).
@@ -337,7 +429,7 @@ def test_h2_partial_pressure_uses_g_over_area_in_pa_to_bar():
         gravity=9.81,
         extra={'H2O_bar': 0.0},  # isolate H2 contribution
     )
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=0.0):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=0.0):
         # sigma=0 → all H2 in the atmosphere
         apply_binodal_h2(hf_row, cfg)
     area = 4.0 * math.pi * 6.371e6**2
@@ -359,7 +451,7 @@ def test_vmr_closure_after_partition():
     """Volume mixing ratios must sum to 1.0 once ``P_surf`` is rebuilt."""
     cfg = _make_config()
     hf_row = _make_hf_row(H2_kg_total=1e18, extra={'H2O_bar': 50.0, 'CO2_bar': 25.0})
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=0.5):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=0.5):
         apply_binodal_h2(hf_row, cfg)
     vmr_sum = sum(hf_row[s + '_vmr'] for s in gas_list)
     assert vmr_sum == pytest.approx(1.0, rel=1e-12)
@@ -377,13 +469,13 @@ def test_atmospheric_mmw_recomputed_when_h2_mass_changes():
     cfg = _make_config()
     hf_row = _make_hf_row(H2_kg_total=1e18, extra={'H2O_bar': 50.0})
     # sigma=0 → H2-dominated atmosphere → light MMW
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=0.0):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=0.0):
         apply_binodal_h2(hf_row, cfg)
         mmw_h2_heavy = hf_row['atm_kg_per_mol']
 
     # Reset hf_row to the same starting state but with sigma=1
     hf_row2 = _make_hf_row(H2_kg_total=1e18, extra={'H2O_bar': 50.0})
-    with patch('zalmoxis.binodal.rogers2025_suppression_weight', return_value=1.0):
+    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=1.0):
         apply_binodal_h2(hf_row2, cfg)
         mmw_h2_dissolved = hf_row2['atm_kg_per_mol']
 
