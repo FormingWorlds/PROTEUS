@@ -143,7 +143,7 @@ H2O in the melt without the seal: 6.909e+18 kg
 mantle melt fraction without the seal: 0.050
 ```
 
-At 140 kyr the atmosphere with the seal holds 0.57 % less water than the atmosphere without it. Less water is the expected sign of a slow leak: as the melt fraction falls, the open atmosphere gets the released water at once, while a crust with a leak time of 100 kyr still holds a part of it. The open run also turns a little water into H$_2$, which the held gas does not, and this works the other way: a replay with a leak time of 100 yr ends 0.12 % above the open run ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)). Use the full precision of the output rows to calculate the difference.
+At 140 kyr the atmosphere with the seal holds 0.57 % less water than the atmosphere without it. Less water is the expected sign of a slow leak: as the melt fraction falls, the open atmosphere gets the released water at once, while a crust with a leak time of 100 kyr still holds a part of it. A smaller effect works the other way: the held gas keeps the composition it had at closure, and the open gas does not. The open run solves the chemistry again at each step, and a little H$_2$O and CO turn into H$_2$ and CO$_2$. A replay with a leak time of 100 yr, which removes almost all of the delay, ends 0.12 % above the open run ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)). Use the full precision of the output rows to calculate the difference.
 
 ### Plot the tutorial runs
 
