@@ -1374,26 +1374,25 @@ def _cold_refusal(state: dict, origin: dict | None, smooth_width: float) -> Runt
 def _base_refusal(state: dict, origin: dict | None) -> RuntimeError | None:
     """Name the lowest cell when it lost more heat than a liquid base can lose, if that is so.
 
-    Convection and conduction do not cool the lowest cell far below its entropy at the start, that
-    of the cell above it or that of the core edge. Melt that leaves a mush can, but no crystals
-    form in the cell while all 3 are above the liquidus at the core. It must then not end more than
-    100 J/kg/K below the lowest of the 3. In SPIDER runs of the Earth and Moon tutorial, good
-    states ended at most 0.2 J/kg/K below it and false ones 136 or more. Without an ``origin``, the
-    start snapshot, the cell above and the core edge count.
+    Convection and conduction do not cool the lowest cell far below the lowest of 3 entropies: its
+    own at the start of the call, that of the cell above it and that of the core edge. Melt that
+    leaves a mush can, but no crystals form in the cell while all 3 are above the liquidus at the
+    core. It must then not end more than 100 J/kg/K below the lowest of the 3. In SPIDER runs of the
+    Earth and Moon tutorial, good states ended at most 0.2 J/kg/K below it and false ones 107 or
+    more. Without an ``origin`` (no start snapshot) only the cell above and the core edge count.
     """
     S, liquidus = _field(state, 'S_s'), _positive(state, 'liquidus_b')[-1]
-    around = [S[-2], _field(state, 'S_b')[-1]]
+    around = {'the cell above it': S[-2], 'the core edge': _field(state, 'S_b')[-1]}
     if origin:
-        around.append(_field(origin, 'S_s')[-1])
-    if min(around) <= liquidus or S[-1] >= min(around) - 100.0:
+        around['the node at the start of the call'] = _field(origin, 'S_s')[-1]
+    limit = min(around.values()) - 100.0
+    if min(around.values()) <= liquidus or S[-1] >= limit:
         return None
-    pressure = _field(state, 'pressure_s')[-1]
+    liquids = ', '.join(f'{name} ({value:.1f})' for name, value in around.items())
     return ImpossibleStateError(
         f'SPIDER ended with an impossible entropy: staggered node {S.size - 1} at '
-        f'{pressure:.3e} Pa has {S[-1]:.1f} J/kg/K, below {min(around) - 100.0:.1f}. The cell above '
-        f'it, the core edge and the node at the start of the call have '
-        f'{", ".join(f"{value:.1f}" for value in around)} J/kg/K, above the liquidus of '
-        f'{liquidus:.1f}.'
+        f'{_field(state, "pressure_s")[-1]:.3e} Pa has {S[-1]:.1f} J/kg/K. PROTEUS accepts '
+        f'{limit:.1f} or more, because these are above the liquidus of {liquidus:.1f}: {liquids}.'
     )
 
 
