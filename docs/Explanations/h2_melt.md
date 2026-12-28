@@ -20,15 +20,15 @@ A law needs CALLIOPE 26.12.23 or newer. An older version would ignore the settin
 
 ## What happens to the pressure
 
-Take the mantle of an Earth-mass planet at 4000 K, fully molten, with 5000 ppmw of H. Its oxygen budget is set 2 log units below the iron-wüstite buffer (IW$-$2) at 2173 K. The surface pressure is 5205 bar without H$_2$ in the melt and 1946 bar with `"basalt_gilmore26"`. The dissolved H$_2$ then holds 59 % of all H.
+Take the mantle of an Earth-mass planet at 4000 K, fully molten, with 5000 ppmw of H. Its oxygen budget is set 2 log units below the iron-wüstite buffer (IW$-$2) at 2173 K. The surface pressure is 4822 bar without H$_2$ in the melt and 1801 bar with `"basalt_gilmore26"`. The dissolved H$_2$ then holds 55 % of all H.
 
 On a planet with 1 Earth ocean of H, carbon gases carry the pressure. There the law changes it by about 1 %.
 
 ## What happens to the oxygen
 
-H$_2$ that dissolves takes H out of the gas but no O. With a fixed oxygen budget, the O that is left makes the gas more oxidised. For both planets above, the oxygen fugacity (fO$_2$) at 4000 K is 10 times higher with `"basalt_gilmore26"`.
+H$_2$ that dissolves takes H out of the gas but no O. With a fixed oxygen budget, the O that is left makes the gas more oxidised. For both planets above, the oxygen fugacity (fO$_2$) at 4000 K is 8 to 10 times higher with `"basalt_gilmore26"`.
 
-PROTEUS makes the oxygen budget with the same law, in a [reference state](fo2_start.md): a fully molten mantle at 2173 K. Each law gives the same fO$_2$ there, IW$-$2 here, so each law has its own oxygen budget. Later in a run the melt holds less H$_2$ than in the reference state, because it is colder and less of it is left. The gas is then a little more reduced than without the law. The temperature at which the sign changes depends on the melt fraction and on the element budgets. In the [tutorial](../Tutorials/h2_melt.md) it is 2275 K, where 72 % of the mantle is molten.
+PROTEUS makes the oxygen budget with the same law, in a [reference state](fo2_start.md): a fully molten mantle at 2173 K. Each law gives the same fO$_2$ there, IW$-$2 here, so each law has its own oxygen budget. Later in a run the melt holds less H$_2$ than in the reference state, because it is colder and less of it is left. The gas is then a little more reduced than without the law. The temperature at which the sign changes depends on the melt fraction and on the element budgets. In the [tutorial](../Tutorials/h2_melt.md) it is 2273 K, where 72 % of the mantle is molten.
 
 ## Where the dissolved hydrogen counts
 
@@ -36,8 +36,8 @@ The mass of the dissolved H$_2$ is in the output column `H2_kg_liquid`, and its 
 
 - **Element budgets.** H, C, N, S and O close at each solve with the dissolved H$_2$ included.
 - **Escape.** It depends on `escape.reservoir`. With `"outgas"` and `"pxuv"`, escape takes atmospheric H only, and dissolved H$_2$ is out of its reach until it returns to the gas. With `"bulk"`, the H that escape can take includes the dissolved H$_2$, until the frozen mantle stops exchanging gas with the atmosphere.
-- **Structure.** By default (`interior_struct.zalmoxis.dry_mantle = true`) the structure solve leaves out all dissolved volatiles, H$_2$ included, so a change of the dissolved H$_2$ starts no new solve. With `dry_mantle = false` the dissolved H$_2$ is part of the interior mass, but at the density of the silicate. The planet is then too small, by about 1 % of the radius for 0.3 wt% of H$_2$ in the melt of an Earth-mass planet. The config logs a warning about this. With `dry_mantle = false`, `core_frac` at the start is a fraction of the interior with its dissolved volatiles, water and H$_2$ alike, so a law also makes the core heavier: by 0.5 % for an Earth-mass planet at 4000 K with 10 000 ppmw of H in the mantle and an oxygen budget of IW$-$2.
-- **Melt mass.** The laws give the H$_2$ per mass of dry melt, and the chemistry multiplies by the mantle mass times the melt fraction. With `dry_mantle = false` that mass includes the dissolved volatiles, so the law gives too much H$_2$. Where volatiles are 1.5 wt% of the melt, as on the planet above, the law gives 1.5 % too much at a fixed gas. A full solve gives 0.94 % too much at IW$-$2 and 1.05 % at IW$-$4 (1 Earth mass, fully molten, 3000 K), because the gas then has less H$_2$ to give.
+- **Structure.** By default (`interior_struct.zalmoxis.dry_mantle = true`) the structure solve leaves out all dissolved volatiles, H$_2$ included, so a change of the dissolved H$_2$ starts no new solve. With `dry_mantle = false` the dissolved H$_2$ is part of the interior mass, but at the density of the silicate. The planet is then too small, by about 1 % of the radius for 0.3 wt% of H$_2$ in the melt of an Earth-mass planet. The config logs a warning about this. With `dry_mantle = false`, `core_frac` at the start is a fraction of the interior with its dissolved volatiles, water and H$_2$ alike, so a law also makes the core heavier: by 0.4 % for an Earth-mass planet at 4000 K with 10 000 ppmw of H in the mantle and an oxygen budget of IW$-$2.
+- **Melt mass.** The laws give the H$_2$ per mass of dry melt, and the chemistry multiplies by the mantle mass times the melt fraction. With `dry_mantle = false` that mass includes the dissolved volatiles, so the law gives too much H$_2$. Where volatiles are 1.5 wt% of the melt, the law gives 1.5 % too much at a fixed gas. A full solve gives about 0.9 % too much at IW$-$2 and 1.0 % at IW$-$4 (1 Earth mass, fully molten, 3000 K), because the gas then has less H$_2$ to give.
 - **Trapping.** `outgas.D_const_H2` sets how much H$_2$ enters the crystals, 0 by default. The pore melt that freezes in keeps its H$_2$.
 - **Lid seal.** A law with `outgas.lid_seal.enabled = true` is refused. The leak has no equilibrium for dissolved H$_2$ and would release all of it.
 
