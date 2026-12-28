@@ -33,7 +33,7 @@ Both errors must be at most 1e-9.
 **Known limit.** The planet mass error is at most 1e-9 on the init rows of every run, since `check_planet_mass` stops the run there when it is larger. The H budget error is checked on the init rows only. After the init stage the planet mass error holds only with the dummy energetics and an outgassing module that does not set the O total itself ([why](../../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)). The numbers for `input/dummy.toml`:
 
 - With Aragog and the Monteux-600 melting curves, the Aragog mantle is 5.5 % heavier than the dummy mantle, and `M_planet` is 1.034 times `planet.mass_tot`. With SPIDER, `M_planet` is 1 - 4e-8 times `planet.mass_tot`.
-- With CALLIOPE, the O total (`O_kg_total`, the mass of oxygen in the planet) follows the oxygen fugacity (fO2) on each step, and `M_planet` ends 0.508 % below `planet.mass_tot` after 21,768 yr, a loss of 3.03e22 kg of O.
+- With CALLIOPE, the O total (`O_kg_total`, the mass of oxygen in the planet) follows the oxygen fugacity (fO2) on each step, and `M_planet` ends 0.552 % below `planet.mass_tot` after 22,200 yr, a loss of 3.29e22 kg of O.
 
 ??? info "Test details"
     - Reference: the definitions of `planet.mass_tot` (total planet mass) and of a ppmw budget (fraction of the mantle mass).

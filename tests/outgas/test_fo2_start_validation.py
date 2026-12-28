@@ -36,7 +36,7 @@ SLOPE_MARGIN = 0.1
 # two solves of one O mass agree to 10 times the root x tolerance (solver_atol 1e-6) in CALLIOPE
 SOLVE_TOL = {'calliope': 1e-5, 'atmodeller': 1e-9}
 # CALLIOPE root tolerance of the sweep: a tolerance of 1e-11 moves the curves by less than 1e-11 dex,
-# inside the plot check (1e-6 of a line's range); the default 1e-6 moves them by 1.5e-7 dex
+# inside the plot check (1e-6 of a line's range)
 SWEEP_XTOL = 1e-10
 SOSSI_T = 2173.0  # reference temperature of Sossi et al. 2020 [K]
 
