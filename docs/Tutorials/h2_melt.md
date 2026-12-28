@@ -16,6 +16,7 @@ The setting `outgas.calliope.solubility_H2` names a law that dissolves H$_2$ in 
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
+The printed numbers on this page come from runs with CALLIOPE 26.12.23. From 26.12.28 on, the melt dissolves more H$_2$O and CO, and the pressures are lower: by 7 % for the molten planet at 4000 K.
 Each of the 2 runs takes about 1 hour on 1 core, and up to 2 hours on a busy computer.
 
 ## Step 1: the configuration

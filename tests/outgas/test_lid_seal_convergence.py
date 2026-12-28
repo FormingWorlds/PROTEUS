@@ -101,7 +101,8 @@ def test_leak_step_converges_to_the_continuous_law(tau):
     inventory = np.tile(ref[:3] + ref[3:], 2)
     code = {n: _code(tau, n) for n in (STEPS, 4 * STEPS)}
     err = {n: np.abs(code[n] - ref) / inventory for n in code}
-    assert err[STEPS].max() < 1e-4
-    assert (np.abs(code[STEPS][:3] - ref[:3]) / ref[:3]).max() < ATM_TOL
+    for n, end in code.items():
+        assert err[n].max() < 1e-4, n
+        assert (np.abs(end[:3] - ref[:3]) / ref[:3]).max() < ATM_TOL, n
     if SPAN / STEPS / tau < 0.1:
         assert err[STEPS].max() / err[4 * STEPS].max() > 3.5

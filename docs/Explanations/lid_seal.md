@@ -39,7 +39,7 @@ The seal closes when $\delta \ge$ `delta_close` and $\phi_\mathrm{top} <$ `phi_c
 
 The numerical examples here use the runs of the [tutorial](../Tutorials/lid_seal.md); rows of these runs are stored in `tests/data/lid_seal/`.
 
-The default `delta_close` is 10 km. A coarse mesh moves the crust thickness in steps of one cell. On the 79-cell mesh of these runs the top cell is 65.6 km thick (the mesh is not uniform in radius). So the seal closes when the top cell freezes, for any `delta_close` below 65.6 km, 0.3 m included. Only the Aragog sub-grid lid can see a crust thinner than one cell, so a thin chill crust closes the seal earlier only through that lid.
+The default `delta_close` is 10 km. A coarse mesh moves the crust thickness in steps of one cell. On the 79-cell mesh of these runs the top cell is 65.6 km thick (the mesh is not uniform in radius). So the seal closes when the top cell freezes, for any `delta_close` up to 65.5 km, 0.3 m included. Only the Aragog sub-grid lid can see a crust thinner than one cell, so a thin chill crust closes the seal earlier only through that lid.
 
 The seal covers the whole surface at once. A planet with a molten dayside and a frozen nightside, without heat transport between them, is outside this rule.
 

@@ -13,6 +13,7 @@ See ``docs/Validation/outgas/lid_seal.md`` for the comparison.
 
 from __future__ import annotations
 
+import copy
 import re
 from pathlib import Path
 
@@ -104,6 +105,10 @@ def test_the_tutorial_prints_the_numbers_of_the_stored_runs():
     assert seal.CO2_kg_atm / off.CO2_kg_atm == pytest.approx(0.86, abs=5e-3)
 
     close, leak = rows.iloc[0], rows.iloc[1]
+    seal_cfg = CFG.outgas.lid_seal
+    assert CFG.params.stop.solid.enabled and seal_cfg.enabled
+    assert close.seal_delta >= max(seal_cfg.delta_close, 65.5e3)  # the largest threshold named
+    assert close.seal_phi_top < seal_cfg.phi_close
     ratio = (held['seal_held'] / held['seal_eq'])[held['seal_held'].diff() < 0.0]
     printed = f"""
 closed at {close.Time:.0f} yr, crust {close.seal_delta / 1e3:.1f} km, top-cell melt fraction {close.seal_phi_top:.1e}, mantle melt fraction {close.Phi_global:.3f}
@@ -122,6 +127,22 @@ mantle melt fraction without the seal: {off.Phi_global:.3f}"""
     assert '\n'.join(blocks[:3]).split('\n') == printed.split('\n')[1:]
 
 
+def _replay(cfg, held):
+    """Held H2O, its floor and the H2O in the atmosphere [kg] on each row of ``held`` after its
+    closing row, from the escape and leak code under the config ``cfg``."""
+    row, _ = _closing_row()
+    assert row['Time'] == held['Time'].iloc[0]
+    out = []
+    for r in held.iloc[1:].itertuples():
+        dt = r.Time - row['Time']
+        row.update({'Time': r.Time, 'Phi_global': r.Phi_global, 'M_mantle': r.M_mantle})
+        row.update({'esc_step_kg': r.esc_step_kg, 'esc_rate_total': r.esc_rate_total})
+        run_crystallized(cfg, row, dt)
+        leak_step(cfg, row, dt)
+        out.append((row['H2O_kg_sealed'], row['H2O_kg_eq'], row['H2O_kg_atm']))
+    return np.array(out)
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run(
@@ -134,21 +155,13 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run(
     row on which the held water fell ends at or above its floor. From the closing
     row on, the water in the atmosphere is at or above the run that holds it
     (tau_leak inf) and more than 10 times it at the end. It equals the open run up
-    to the closing row, lies above it on every later row, and ends 2 to 4 % above it."""
+    to the closing row, lies above it on every later row, and ends 2 to 4 % above it. With
+    tau_leak 100 yr the same path keeps the held water within 1e-5 of its floor and ends
+    4.27 % above the open run."""
     w = _read(DATA / 'tutorial_water.csv')
     held = w[w['seal_active'] > 0.5]
-    row, _ = _closing_row()
-    assert row['Time'] == held['Time'].iloc[0]
-    cfg, out = CFG, []
-    for r in held.iloc[1:].itertuples():
-        dt = r.Time - row['Time']
-        row.update({'Time': r.Time, 'Phi_global': r.Phi_global, 'M_mantle': r.M_mantle})
-        row.update({'esc_step_kg': r.esc_step_kg, 'esc_rate_total': r.esc_rate_total})
-        run_crystallized(cfg, row, dt)
-        leak_step(cfg, row, dt)
-        out.append((row['H2O_kg_sealed'], row['H2O_kg_eq'], row['H2O_kg_atm']))
     stored = held[['seal_held', 'seal_eq', 'seal_atm']].values[1:]
-    np.testing.assert_allclose(np.array(out), stored, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(_replay(CFG, held), stored, rtol=1e-12, atol=0.0)
     fell = held['seal_held'].diff() < 0.0
     assert fell.sum() > 0.5 * len(held)
     assert np.all(held['seal_held'][fell] >= held['seal_eq'][fell] * (1.0 - 1e-12))
@@ -158,6 +171,12 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run(
     gap = (held['seal_atm'] / held['open_atm']).values[1:] - 1.0
     assert np.all(gap > 0.0) and 0.02 < gap[-1] < 0.04
     assert held['seal_atm'].iloc[-1] > 10.0 * held['hold_atm'].iloc[-1]
+    fast = copy.deepcopy(CFG)
+    fast.outgas.lid_seal.tau_leak = 1.0e2
+    kept, floor, atm = _replay(fast, held).T
+    np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
+    gap = atm / held['open_atm'].values[1:] - 1.0
+    assert np.all(gap > 0.0) and gap[-1] == pytest.approx(0.0427, abs=5e-5)
 
     def figure():
         import matplotlib.pyplot as plt

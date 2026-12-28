@@ -87,7 +87,7 @@ held: H2O 6.925e+18 kg, CO2 3.890e+17 kg
 ```
 
 The seal closes when the top mesh cell freezes.
-The top cell of this mesh is 65.6 km thick, so the crust jumps from 0 to 65.6 km in one step, and any `delta_close` up to 65.6 km closes the seal at the same step.
+The top cell of this mesh is 65.6 km thick, so the crust jumps from 0 to 65.6 km in one step, and any `delta_close` up to 65.5 km closes the seal at the same step.
 About a fifth of the mantle is still molten, and its dissolved water and CO$_2$ are now held under the crust.
 
 ## Step 5: when does each volatile start to leak?
@@ -166,7 +166,7 @@ fig.savefig('output/tutorial_lid_seal/water.png', dpi=150)
 
 ## Step 7: try it yourself
 
-- Set `tau_leak` to `1e2` and run again. Check whether the shorter leak time brings the held water closer to its floor. Measure the change in atmospheric water at the end of the run.
+- Set `tau_leak` to `1e2` and run again. Check whether the shorter leak time brings the held water closer to its floor. Measure the change in atmospheric water at the end of the run. On the melt fractions of the run above, the [validation test](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-above-the-held-run-and-the-open-run) gives 4.27 % more water than without the seal, in place of 3.51 %.
 - Set `crust_rate` above 0 to add the volcanic leak; the columns `{e}_kg_leak_volc` and `{e}_kg_leak_tau` show the 2 parts in each step, and `seal_volc_capped` shows the steps where the crust production was cut to the melt mass. Both parts stop at the same floor.
 - Set `delta_close` to 0.3 m: on this mesh the seal closes at the same step, because a crust on the mesh is 0 or a whole cell. A thin crust closes the seal earlier only through the Aragog sub-grid lid.
 
