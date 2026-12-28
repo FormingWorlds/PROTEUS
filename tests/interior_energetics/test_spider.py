@@ -2764,18 +2764,32 @@ def test_run_spider_names_the_limits_of_both_entropy_tables(tmp_path, solid, mel
 
 
 @pytest.mark.parametrize(
-    ('S', 'const_properties'),
-    [(1000.0, False), (501.0, False), (3500.0, False), (4999.0, False), (-4911.0, True)],
-    ids=['table-minimum', 'cold-rock', 'hot-start', 'below-upper-limit', 'constant-properties'],
+    ('S', 'base', 'const_properties'),
+    [
+        (1000.0, 1000.0, False),
+        (501.0, 501.0, False),
+        (3500.0, 3500.0, False),
+        (4999.0, 4999.0, False),
+        (-4911.0, -4911.0, True),
+        (8000.0, 6000.0, True),
+    ],
+    ids=[
+        'table-minimum',
+        'cold-rock',
+        'hot-start',
+        'below-upper-limit',
+        'constant-properties',
+        'constant-properties-cold-base',
+    ],
 )
-def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, const_properties):
+def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, base, const_properties):
     """A new start (ic 1) passes just outside the tables, however far from the old snapshot.
-    Constant properties need no table."""
+    Constant properties need no table, and no check compares their base with the liquidus."""
     dirs, config = _entropy_refusal_env(tmp_path)
     if const_properties:
         dirs['spider_eos_dir'] = str(tmp_path / 'absent')
     config.interior_energetics.const_properties = const_properties
-    states = [('120.json', [S] * 11, [S] * 10)]
+    states = [('120.json', [S] * 11, [S] * 9 + [base])]
     result, found = _run_spider_with_states(dirs, config, states, ic=1)
     assert result is True
     assert len(found) == 1
