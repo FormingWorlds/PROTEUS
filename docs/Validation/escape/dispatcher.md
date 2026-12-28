@@ -21,7 +21,7 @@ This page checks `src/proteus/escape/dispatcher.py`, the coupling of PROTEUS to 
 
 **How we know the right answer.** The energy-limited rate is a closed form. The test evaluates it with the released ZEPHYRUS function `EL_escape` (`scaling = 2`), which ZEPHYRUS validates against Erkaev et al. (2007), at the photospheric radius read from the column.
 
-**Why it matters.** The energy-limited rate is a closed form that can be evaluated by hand, so a coupling error shows here directly. The case does not reproduce the rates of the `el` scheme, which PROTEUS used before the dispatcher. That scheme takes the $R_\mathrm{xuv}^3$ form, which the dashed line shows at the same radius, and reads $R_\mathrm{xuv}$ at `escape.zephyrus.Pxuv` (5e-5 bar by default) rather than at the 0.02 bar level.
+**Why it matters.** The energy-limited rate is a closed form that can be evaluated by hand, so a coupling error shows here directly. The case does not reproduce the rates of the `el` scheme, which PROTEUS used before the dispatcher. The dashed line shows the $R_\mathrm{xuv}^3$ form at the same radius. The `el` scheme used it before config format 3.5 and still offers it with `scaling = 3`. Its radius is at the wind base, or at `escape.zephyrus.Pxuv` with `base_method = "fixed_pressure"`.
 
 **Known limit.** The case checks the coupling on one branch. The other branches (boil-off, recombination- and photon-limited winds, Jeans escape, and Roche-lobe overflow) take the same inputs, but their rates are pinned only in ZEPHYRUS.
 

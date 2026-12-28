@@ -100,7 +100,7 @@ def carry_converged_levels(atmos_o: Atmos_t, hf_row: dict, previous_row: dict | 
 
     A solver that rejects its solution still returns an atmospheric structure,
     and the levels read off that structure can sit far outside the planet. The
-    energy-limited escape rate goes as the cube of the XUV radius, so a rejected
+    energy-limited escape rate goes as the square or cube of the XUV radius, so a rejected
     structure otherwise becomes a large mass-loss rate that looks like a
     physical result. Each converged solve records its levels; a rejected one has
     its levels replaced by that record, and the substitution is logged.
@@ -628,7 +628,7 @@ def run_atmosphere(
 
     # A carried radius can come from a row written before the clip existed, or
     # under a different Hill radius, so bound it here as well. The rate escape
-    # computes goes as the cube of this radius, so the bound wins; the gravity
+    # computes grows with a power of this radius, so the bound wins; the gravity
     # is then placed at the radius the bound left behind. The finiteness test is
     # on the RESULT rather than on the carried value, because a radius of NaN
     # compares unequal to everything: testing it there skips the placement in

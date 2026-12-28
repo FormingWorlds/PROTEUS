@@ -504,8 +504,9 @@ def test_every_chili_config_runs_energy_limited_escape():
     """The 5 cases and the 9 grid configs use the escape of the submitted runs.
 
     The submitted CHILI runs used energy-limited escape split by atmospheric
-    abundance, clipped at the Hill radius and without the tidal factor. The
-    PROTEUS default is the ZEPHYRUS dispatcher, which differs in all four, so
+    abundance, clipped at the Hill radius and without the tidal factor, with the
+    cube of the XUV radius at a fixed pressure. The
+    PROTEUS default is the ZEPHYRUS dispatcher, which differs in all of these, so
     each config states the energy-limited scheme and resolves to that split.
     """
     gen = _load_generator()
@@ -520,10 +521,14 @@ def test_every_chili_config_runs_energy_limited_escape():
             esc.effective_reservoir,
             esc.effective_hill_clamp,
             esc.zephyrus.effective_tidal,
+            esc.zephyrus.base_method,
+            esc.zephyrus.scaling,
         ) == (
             'outgas',
             True,
             False,
+            'fixed_pressure',
+            3,
         )
         assert esc.uses_dispatcher is False, path.name
 

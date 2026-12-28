@@ -75,15 +75,18 @@ class Zephyrus:
         overflow) and returns a rate per element; "el" is energy-limited
         escape alone, split over the elements by mass fraction.
     Pxuv: float
-        Pressure at which XUV radiation becomes opaque [bar]. Used by "el",
-        and by the dispatcher when ``base_method = "fixed_pressure"``.
+        Pressure at which XUV radiation becomes opaque [bar]. Used when
+        ``base_method = "fixed_pressure"``.
     efficiency: float
         Escape efficiency factor.
+    scaling: int
+        Radius term of the "el" rate: 2 for R_int R_xuv^2, the planet radius for the
+        gravity and the XUV radius for the absorbing disk; 3 for R_xuv^3.
     tidal: bool | None
         Tidal reduction of the escape barrier. Unset resolves to on under the
         dispatcher and off under "el".
     base_method: str
-        Dispatcher wind base: "lopez" (where the base is optically thick to
+        Wind base, for both schemes: "lopez" (where the base is optically thick to
         XUV, Lopez (2017)[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``).
     base_out_of_range: str
         Dispatcher wind base above the top of the atmosphere profile: "clamp"
@@ -150,6 +153,7 @@ class Zephyrus:
     scheme: str = field(default='dispatcher', validator=in_(('dispatcher', 'el')))
     Pxuv: float = field(default=5e-5, validator=ge(0))
     efficiency: float = field(default=0.1, validator=(ge(0), le(1)))
+    scaling: int = field(default=2, validator=in_((2, 3)))
     tidal: bool | None = field(default=None, converter=none_if_none)
 
     base_method: str = field(default='lopez', validator=in_(('lopez', 'fixed_pressure')))
@@ -377,8 +381,7 @@ class Escape:
     def xuv_defined_by_radius(self) -> bool:
         """Does Rxuv define the escape level?
 
-        If the escape level is defined by constant Pxuv, then return False. This depends
-        on the escape module used. BOREAS calculates both Pxuv and Rxuv, while the default
-        assumes that Pxuv is constant, which is used to find Rxuv from the r(p) profile.
+        False if the escape module sets the pressure of the level, from which the
+        atmosphere module finds Rxuv on its r(p) profile. BOREAS sets both.
         """
         return self.module == 'boreas'

@@ -1,4 +1,4 @@
-config_version = "3.4"
+config_version = "3.5"
 
 [params]
 resume = false
@@ -693,6 +693,8 @@ Pxuv = 5e-05
 efficiency = 0.1
 tidal = false
 scheme = "el"
+base_method = "fixed_pressure"
+scaling = 3
 
 [escape.dummy]
 rate = 0.0

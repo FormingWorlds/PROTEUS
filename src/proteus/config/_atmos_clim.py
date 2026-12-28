@@ -514,7 +514,7 @@ class AtmosClim:
         Number of vertical atmosphere levels.
     p_top: float
         Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the
-        XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen,
+        XUV wind base of ZEPHYRUS, near a nanobar for hydrogen,
         inside the column.
     p_obs: float | Literal['none']
         Observation pressure level [bar] (transit radius). Set to 'none'

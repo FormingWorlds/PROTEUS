@@ -10868,7 +10868,7 @@
           "value": 0
         }
       ],
-      "description": "Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen, inside the column.",
+      "description": "Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the XUV wind base of ZEPHYRUS, near a nanobar for hydrogen, inside the column.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,
@@ -11897,7 +11897,7 @@
           "value": 0
         }
       ],
-      "description": "Pressure at which XUV radiation becomes opaque [bar]. Used by \"el\", and by the dispatcher when ``base_method = \"fixed_pressure\"``.",
+      "description": "Pressure at which XUV radiation becomes opaque [bar]. Used when ``base_method = \"fixed_pressure\"``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11923,6 +11923,25 @@
         }
       ],
       "description": "Escape efficiency factor.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.scaling",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "int",
+      "accepts_none": false,
+      "default": "2",
+      "choices": [
+        2,
+        3
+      ],
+      "bounds": null,
+      "description": "Radius term of the \"el\" rate: 2 for R_int R_xuv^2, the planet radius for the gravity and the XUV radius for the absorbing disk; 3 for R_xuv^3.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11957,7 +11976,7 @@
         "fixed_pressure"
       ],
       "bounds": null,
-      "description": "Dispatcher wind base: \"lopez\" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or \"fixed_pressure\" (at ``Pxuv``).",
+      "description": "Wind base, for both schemes: \"lopez\" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or \"fixed_pressure\" (at ``Pxuv``).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -13990,7 +14009,7 @@
       "class": "Config",
       "type": "str",
       "accepts_none": false,
-      "default": "\"3.4\"",
+      "default": "\"3.5\"",
       "choices": null,
       "bounds": null,
       "description": "Version of the configuration file format.",

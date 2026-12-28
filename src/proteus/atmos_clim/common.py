@@ -95,7 +95,7 @@ class Atmos_t:
         # `atm_nonphysical_iters` and restored on a resume.
         self.nonphysical_iters: int = 0
 
-        # Last converged column for the escape dispatcher (p [Pa], r [m], T [K], vmr),
+        # Last converged column for ZEPHYRUS (p [Pa], r [m], T [K], vmr),
         # base to top; see atmos_clim.escape_profile. Transient.
         self.escape_profile: dict | None = None
 
@@ -839,7 +839,7 @@ def clip_radius_to_hill(config: Config, hf_row: dict, radius: float) -> float:
 
     Gas beyond the Hill radius is not bound to the planet, so an XUV radius
     outside it sizes the escape cross-section with material the planet does
-    not hold, and the energy-limited rate grows as the cube of the excess.
+    not hold, and the energy-limited rate grows with a power of the excess.
     The limit is ``escape.hill_clamp_frac`` of the Hill radius, floored at
     ``R_int`` since the solid body is always bound.
 

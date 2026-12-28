@@ -98,7 +98,7 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Set `config_version = "3.4"` in each configuration file.
+Set `config_version = "3.5"` in each configuration file.
 PROTEUS refuses other versions because an omitted setting can change the result.
 It treats a missing version as 3.0.
 The table lists the relevant defaults.
@@ -111,6 +111,8 @@ The table lists the relevant defaults.
 | 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
 | 3.3 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
 | 3.4 | `atmos_clim.agni.psurf_thresh` | 0.1 bar | 0.0001 bar |
+| 3.5 | `escape.zephyrus.base_method` under `scheme = "el"` | no effect: XUV radius at `Pxuv` | `"lopez"`, XUV radius at the wind base |
+| 3.5 | `escape.zephyrus.scaling` | no setting: $R_\mathrm{xuv}^3$ | `2`, $R_\mathrm{int} R_\mathrm{xuv}^2$ |
 
 By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
 The first output row can have another offset if the starting temperature differs.
@@ -122,11 +124,11 @@ PROTEUS refuses it with dummy outgassing or initial partial pressures (`planet.v
 For the ZEPHYRUS dispatcher, an omitted `escape.reservoir` selects `pxuv`.
 The default for `escape.hill_clamp` is off and the default for `escape.zephyrus.tidal` is on.
 Version 3.0 uses `outgas`, with the clamp on and the tidal correction off.
-The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column.
+The top pressure of 1e-10 bar keeps the XUV wind base of ZEPHYRUS, near a nanobar for hydrogen, inside the column.
 
 ### Translate a configuration file
 
-Use this command for versions 3.0 through 3.3.
+Use this command for versions 3.0 through 3.4.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
@@ -140,6 +142,9 @@ To use the new default, delete the corresponding line from the translated file.
 
 The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
+
+!!! warning "Energy-limited escape in version 3.5"
+    In a file with `scheme = "el"` the migration tool writes `base_method = "fixed_pressure"` and `scaling = 3`, which keep the rate of the older version. It does the same for a 3.0 file that states no scheme, since `el` was the only one then. It replaces a stated `base_method`, because `el` did not read it before. To keep the old rate in a grid that varies `escape.zephyrus.scheme`, run the `el` cases as a separate grid: `base_method` also moves the wind base of the dispatcher.
 
 !!! warning "Transparent pressure limit in version 3.4"
     The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and gives the smallest limit that loads. It prints the same notice with the reason for a stated limit that is not a valid pressure.
@@ -159,7 +164,7 @@ Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
 ### Resume a run
 
 1. Translate a copy of the input file. Keep `init_coupler.toml` in the output directory unchanged.
-2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and versions 3.3 and 3.4 imply `from_O_budget`. In all these versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
+2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and versions 3.3 through 3.5 imply `from_O_budget`. In all these versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
 3. Specify each setting that you want to change. PROTEUS refuses a change by default. A record with both settings needs no version. If PROTEUS cannot determine the saved oxygen law, specify both settings in the input file.
 4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
 

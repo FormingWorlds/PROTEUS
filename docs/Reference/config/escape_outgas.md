@@ -35,10 +35,11 @@ efficiency.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `scheme` | str | `"dispatcher"` | Escape prescription. "dispatcher" selects the escape regime per state (boil-off, hydrodynamic wind, hydrostatic Jeans escape, Roche-lobe overflow) and returns a rate per element; "el" is energy-limited escape alone, split over the elements by mass fraction. Choices: `"dispatcher"`, `"el"`. |
-| `Pxuv` | float | `5e-05` | Pressure at which XUV radiation becomes opaque \[bar\]. Used by "el", and by the dispatcher when ``base_method = "fixed_pressure"``. Must be >= 0. |
+| `Pxuv` | float | `5e-05` | Pressure at which XUV radiation becomes opaque \[bar\]. Used when ``base_method = "fixed_pressure"``. Must be >= 0. |
 | `efficiency` | float | `0.1` | Escape efficiency factor. Must be >= 0 and <= 1. |
+| `scaling` | int | `2` | Radius term of the "el" rate: 2 for R_int R_xuv^2, the planet radius for the gravity and the XUV radius for the absorbing disk; 3 for R_xuv^3. Choices: `2`, `3`. |
 | `tidal` | bool or none | `none` | Tidal reduction of the escape barrier. Unset resolves to on under the dispatcher and off under "el". |
-| `base_method` | str | `"lopez"` | Dispatcher wind base: "lopez" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``). Choices: `"lopez"`, `"fixed_pressure"`. |
+| `base_method` | str | `"lopez"` | Wind base, for both schemes: "lopez" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``). Choices: `"lopez"`, `"fixed_pressure"`. |
 | `base_out_of_range` | str | `"clamp"` | Dispatcher wind base above the top of the atmosphere profile: "clamp" to the top level, or "extend" the profile above it with the Bates upper structure of the hydrostatic branch. Choices: `"clamp"`, `"extend"`. |
 | `P_photo` | float | `0.02` | Photospheric level of the dispatcher \[bar\]: the radius of the energy-limited rate and the boil-off launch level. Must be > 0. |
 | `kappa_photo` | float | `0.01` | Grey photospheric opacity \[m2 kg-1\]; the boil-off rate scales as its inverse. Must be > 0. |

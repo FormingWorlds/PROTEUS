@@ -2,7 +2,7 @@
 # An Earth-mass planet at 1 AU cools from a magma ocean; a crust closing over the melt holds its volatiles.
 # Every option that is not set here takes its default (see all_options.toml).
 
-config_version = "3.4"
+config_version = "3.5"
 
 [params]
     [params.out]
@@ -56,3 +56,5 @@ config_version = "3.4"
 
 [escape.zephyrus]
     scheme = "el"                    # energy-limited escape, split by atmospheric abundance
+    base_method = "fixed_pressure"
+    scaling = 3

@@ -24,7 +24,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.4"
+config_version = "3.5"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -583,6 +583,8 @@ config_version = "3.4"
 
     [escape.zephyrus]
         scheme                = "el"         # energy-limited escape, cheaper for inference forward runs
+        base_method           = "fixed_pressure"
+        scaling               = 3
         Pxuv                  = 5e-5         # XUV opacity pressure level [bar]
         efficiency            = 0.1          # escape efficiency
 
