@@ -5,7 +5,8 @@ leak starts for each species at the step the floor predicts; replayed over the
 whole held span with the stored escape and melt fraction, the code gives the
 held water, its floor and the atmospheric water of the run on every row, held
 water that leaked ends at or above its floor, and the water in the atmosphere
-lies between the run that holds it and the open run.
+lies between the run that holds it and the open run; with a fast leak it differs
+from the open run by the frozen gas alone.
 Older runs with PALEOS v1 give the spread in the seal effect over 6 starts.
 See ``docs/Validation/outgas/lid_seal.md`` for the comparison.
 """
@@ -18,8 +19,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from proteus.outgas import lid_seal
 from proteus.outgas.lid_seal import leak_step
 from proteus.outgas.wrapper import run_crystallized
+from proteus.utils.helper import eval_gas_mmw
 
 from .test_lid_seal import _assert_legend_clear, _config, _eq_row
 
@@ -67,8 +70,9 @@ def test_the_closing_row_of_the_tutorial_sits_on_its_floor():
 
 
 def _replay(cfg, held):
-    """Held H2O, its floor and the H2O in the atmosphere [kg] on each row of ``held``
-    after its closing row, from the escape and leak code under the config ``cfg``."""
+    """Held H2O, its floor, the H2O and the hydrogen in the atmosphere [kg] and the mean
+    molar mass [kg mol-1] on each row of ``held`` after its closing row, from the escape
+    and leak code under the config ``cfg``."""
     row, _ = _closing_row()
     first = held.iloc[0]
     assert (row['Time'], row['H2O_kg_sealed']) == (first['Time'], first['seal_held'])
@@ -80,8 +84,30 @@ def _replay(cfg, held):
         row.update({'esc_step_kg': r.esc_step_kg, 'esc_rate_total': r.esc_rate_total})
         run_crystallized(cfg, row, dt)
         leak_step(cfg, row, dt)
-        out.append((row['H2O_kg_sealed'], row['H2O_kg_eq'], row['H2O_kg_atm']))
+        water = (row['H2O_kg_sealed'], row['H2O_kg_eq'], row['H2O_kg_atm'])
+        out.append((*water, row['H_kg_atm'], row['atm_kg_per_mol']))
     return np.array(out)
+
+
+def _frozen_gas_miss(held):
+    """Distance of the atmospheric H2O from its estimate under a frozen gas [1].
+
+    Replays ``held`` with tau_leak = 100 yr, where the held H2O sits on its floor,
+    and returns ``w_s/w_o - 1`` less its estimate on each row after the closing row,
+    for the sealed run ``s`` and the open run ``o``. With ``w`` and ``d`` the moles of
+    H2O in the atmosphere and in the melt, ``h`` the moles of H2 bound in the other
+    gases and ``mu`` the mean molar mass, equal hydrogen in both runs and the square
+    root law, ``d ~ (w mu)^0.5``, give to first order
+
+        w_s/w_o - 1 = [h_o - h_s - 0.5 d_o ln(mu_s/mu_o)] / (w_o + 0.5 d_o).
+    """
+    _, _, atm, hyd, mu = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
+    o = held.iloc[1:]
+    m_w, m_h2 = eval_gas_mmw('H2O'), eval_gas_mmw('H2')
+    w, d = o['open_atm'].values / m_w, o['open_liquid'].values / m_w
+    h_o, h_s = o['open_H'].values / m_h2 - w, hyd / m_h2 - atm / m_w
+    estimate = (h_o - h_s - 0.5 * d * np.log(mu / o['open_mmw'].values)) / (w + 0.5 * d)
+    return atm / o['open_atm'].values - 1.0 - estimate
 
 
 @pytest.mark.reference_pinned
@@ -99,7 +125,7 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     w = _read(DATA / 'tutorial_water.csv')
     held = w[w['seal_active'] > 0.5]
     stored = held[['seal_held', 'seal_eq', 'seal_atm']].values[1:]
-    np.testing.assert_allclose(_replay(CFG, held), stored, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(_replay(CFG, held)[:, :3], stored, rtol=1e-12, atol=0.0)
     fell = held['seal_held'].diff() < 0.0
     assert fell.sum() > 0.5 * len(held)
     assert np.all(held['seal_held'][fell] >= held['seal_eq'][fell] * (1.0 - 1e-12))
@@ -108,13 +134,12 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     gap = (held['seal_atm'] / held['open_atm']).values[1:] - 1.0
     assert np.all(gap < 0.0)
     assert gap[-1] == pytest.approx(-0.01165, abs=5e-5)
-    kept, floor, atm = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
+    kept, floor, atm = _replay(_config(solubility=True, tau_leak=1.0e2), held).T[:3]
     assert np.all(np.isfinite([kept, floor])) and np.all(kept > 0.0) and np.all(floor > 0.0)
     np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
     fast = atm / held['open_atm'].values[1:] - 1.0
     k = int(np.argmax(fast > 0.0))
     assert k > 0 and np.all(fast[:k] < 0.0) and np.all(fast[k:] > 0.0)
-    assert np.abs(fast).max() < 2e-3
     assert fast[-1] == pytest.approx(0.00278, abs=5e-5)
 
     def figure():
@@ -139,6 +164,22 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
         return fig
 
     validation_plot(figure, 'outgas_lid_seal_tutorial_water')
+
+
+@pytest.mark.physics_invariant
+def test_a_fast_leak_differs_from_the_open_run_by_its_frozen_gas_alone(monkeypatch):
+    """With tau_leak 100 yr the water in the atmosphere differs from that of the open
+    run by the estimate of :func:`_frozen_gas_miss`, within 0.005 percentage points on
+    every held row. The estimate has no fitted number. A water law 0.01 % too high
+    moves the floor with it, so the held water still sits on its floor, but the
+    atmosphere then misses the estimate on every row."""
+    w = _read(DATA / 'tutorial_water.csv')
+    held = w[w['seal_active'] > 0.5]
+    assert len(held) > 400
+    assert np.abs(_frozen_gas_miss(held)).max() < 5e-5
+    law = lid_seal._LAW['H2O']
+    monkeypatch.setitem(lid_seal._LAW, 'H2O', lambda p: 1.0001 * law(p))
+    assert np.abs(_frozen_gas_miss(held)).min() > 5e-5
 
 
 def test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts():

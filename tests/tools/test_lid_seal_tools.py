@@ -47,6 +47,8 @@ def _run(folder: Path, n=30, close=12, h2o=1.0, superheat=None):
         'H2O_kg_sealed': np.where(np.arange(n) >= close, 5e18, 0.0),
         'H2O_kg_eq': np.where(np.arange(n) >= close, 4e18, 0.0),
         'esc_step_kg': np.full(n, 1e10), 'esc_rate_total': np.full(n, 1e3),
+        'H2O_kg_liquid': h2o * (7 - t / 1e4), 'H_kg_atm': h2o * (0.2 + t / 1e4),
+        'atm_kg_per_mol': h2o * (0.02 + t / 1e6),
     }  # fmt: skip
     pd.DataFrame(data).to_csv(folder / 'runtime_helpfile.csv', sep=' ', index=False)
     planet = '' if superheat is None else f'delta_T_super = {superheat!r}\n'
@@ -66,7 +68,9 @@ def test_the_closing_row_is_the_first_active_row_and_a_run_without_one_is_refuse
 def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp_path):
     """The extractor keeps the rows around the closing and thins the rows before it."""
     tool = _load('extract_data')
-    seal, off, hold = (_run(tmp_path / name) for name in ('seal', 'off', 'hold'))
+    seal, off, hold = (
+        _run(tmp_path / name, h2o=x) for name, x in (('seal', 1.0), ('off', 2.0), ('hold', 1.0))
+    )
     tool.main(
         [
             str(seal),
@@ -86,6 +90,13 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     assert 'H2O_kg_sealed' in rows and 'CO2_kg_atm' not in rows  # zero on the closing row
     water = pd.read_csv(tmp_path / 'out' / 'tutorial_water.csv', comment='#')
     assert list(water['Time'] / 100) == [0, 5, 10, *range(12, 30)]
+    t = water['Time'].values
+    for name, value in (  # the columns of the open run, twice those of the seal run
+        ('open_liquid', 2.0 * (7 - t / 1e4)),
+        ('open_H', 2.0 * (0.2 + t / 1e4)),
+        ('open_mmw', 2.0 * (0.02 + t / 1e6)),
+    ):
+        np.testing.assert_allclose(water[name], value, rtol=1e-14)
     head = (tmp_path / 'out' / 'tutorial_water.csv').read_text().splitlines()[0]
     assert 'PROTEUS commit abc, aragog commit def, CALLIOPE 1.' in head
 
