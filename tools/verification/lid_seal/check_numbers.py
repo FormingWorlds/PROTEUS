@@ -14,7 +14,7 @@ A number passes in one of 3 ways:
 A number that passes in none of these ways fails, and so does a fragment that is on no page. The
 other digits of a fragment, for example ``the 2 atmospheres``, are only held to its text. A digit
 in a formula or a unit must belong to a name of ``NAMES``. Not checked: dates, equation and table
-numbers, links and references.
+numbers, links and references, and that a formula is the right one of the names.
 
 Usage::
 
@@ -72,9 +72,10 @@ COMMENT = re.compile(r'(?s)<!--.*?-->')
 # Text that holds digits but no quoted number: links, references, dates, indices, units.
 LINK_TEXT = r'^\[\^.*$|\]\([^)\s]*\)|\[\^[^\]]*\]|\{ width.*?\}|https?://\S+'
 LINK = re.compile(LINK_TEXT, re.M)
+BLOCK = re.compile(r'(?s)```(?:python|text)\n.*?```')
 MASKED = re.compile(
     LINK_TEXT + r'|\\\[1\\\]|\b\d{4}-\d\d-\d\d\b'
-    r'|\((?:19|20)\d\d\)|\bEq\. \d+|\bTable \d+|_\{[^}]*\}|_\w+|(?<!10)\^\{?[-\d]+\}?'
+    r'|\((?:19|20)\d\d\)|\bEq\. \d+|\bTable \d+|_\{[^}\d]*\}|_\w+|(?<!10)\^\{?[-\d]+\}?'
     r'|\b(?:W|m|K)-\d',
     re.M,
 )
@@ -120,8 +121,7 @@ def _blank(m: re.Match) -> str:
 
 
 def numbers(page: str) -> list[re.Match]:
-    """Every number of a page outside its python and text blocks and its masked parts."""
-    page = re.sub(r'(?s)```(?:python|text)\n.*?```', _blank, page)
+    """Every number of a page outside its masked parts."""
     return list(NUMBER.finditer(MASKED.sub(_blank, page)))
 
 
@@ -270,7 +270,7 @@ def page_values(block_env: dict) -> dict:
         'h2_seal': end_on['H2_kg_atm'],
         'less': -gap.iloc[-1],
         'less_max': gap.abs().max(),
-        'hold_bound': 10.0 if hold_ratio >= 10.0 else hold_ratio,
+        'hold_bound': '10' if hold_ratio >= 10.0 else f'{hold_ratio:.3f}',
         'fast_more': fast[-1],
         'fast_max': np.abs(fast).max(),
         'fast_floor': np.abs(kept / floor - 1.0).max(),
@@ -309,22 +309,23 @@ def table_values() -> dict:
     """The errors of the convergence section, from the functions of its test."""
     from tests.outgas import test_lid_seal_convergence as conv
 
-    v, start, names = {}, np.array(list(conv.ATM0.values())), list(conv.ATM0)
+    v, names, held_gas = {}, list(conv.ATM0), []
     h2o, co2, n2 = (names.index(x) for x in ('H2O', 'CO2', 'N2'))
-    held_gas = []
     for power in TABLE_POWERS:
-        ref = conv._reference(10.0**power)  # masses in the atmosphere, then held [kg]
-        err = {n: np.abs(conv._code(10.0**power, n) - ref) for n in (120, 480)}
+        tau = 10.0**power  # [yr]
+        ref = conv._reference(tau)  # masses in the atmosphere, then held [kg]
+        err = {n: np.abs(conv._code(tau, n) - ref) for n in (120, 480)}
         inventory = np.tile(ref[:3] + ref[3:], 2)
         coarse, fine = ((err[n] / inventory).max() for n in (120, 480))
         v[f'coarse{power}'], v[f'fine{power}'], v[f'cut{power}'] = coarse, fine, coarse / fine
-        v[f'mass{power}'] = (err[120] / ref).max()
-        held_gas += list((err[120] / ref)[[3 + co2, 3 + n2]])
+        relative = err[120] / ref
+        v[f'mass{power}'] = relative.max()
+        held_gas.append(relative[[3 + co2, 3 + n2]])
     v['coarse_max'] = max(v[f'coarse{p}'] for p in TABLE_POWERS)
-    v['held_gas_max'] = max(held_gas)
+    v['held_gas_max'] = np.max(held_gas, axis=0)
     # At the last relaxation time, 10 Myr
-    v['water_slow'] = (err[120] / ref)[h2o]
-    v['co2_moved'] = 100.0 * err[120][co2] / (ref[co2] - start[co2])
+    v['water_slow'] = relative[h2o]
+    v['co2_moved'] = 100.0 * err[120][co2] / (ref[co2] - conv.ATM0['CO2'])
     return v
 
 
@@ -394,27 +395,30 @@ def apply_rules(page: str, fragments: list[str], values: dict) -> tuple[list[str
 
 
 def page_faults(name: str, page: str, values: dict) -> tuple[list[str], int]:
-    """Faults of the numbers of one page outside its blocks, and the count of numbers."""
+    """Faults of the numbers of one page, and their count.
+
+    The python and text blocks of the tutorial are left out; ``check`` compares them.
+    """
     faults, spans = apply_rules(page, RULES[name], values)
     heads = [0, *(m.start() for m in re.finditer(r'(?m)^## ', page)), len(page)]
-    found, titles = numbers(page), []
+    found, titles = numbers(BLOCK.sub(_blank, page) if name == TUTORIAL else page), set()
+    expected = TEST_NUMBERS if name == VALIDATION else {}
     for start, end in itertools.pairwise(heads):
         section = page[start:end]
         rest = [m for m in found if start <= m.start() < end]
         rest = [m for m in rest if not any(a <= m.start() and m.end() <= b for a, b in spans)]
-        titles.append(section.split('\n', 1)[0].strip('# '))
-        listed = TEST_NUMBERS.get(titles[-1], '') if name == VALIDATION else ''
-        printed = ' '.join(m[0] for m in rest)
+        title = section.split('\n', 1)[0].strip('# ')
+        titles.add(title)
+        printed, listed = ' '.join(m[0] for m in rest), expected.get(title, '')
         if printed != listed:
-            faults.append(f'{titles[-1]}: numbers {printed!r}, listed {listed!r}')
+            faults.append(f'{title}: numbers {printed!r}, listed {listed!r}')
         known = numbers_of_tests(section) if name == VALIDATION else set()
         for m in rest:
             if not in_tests(page, m, known):
                 around = page[max(m.start() - 40, 0) : m.end() + 25]
-                faults.append(f'{titles[-1]}: no check for {m[0]} in {around!r}')
-    if name == VALIDATION:
-        faults += [f'no section {title!r}' for title in TEST_NUMBERS if title not in titles]
-    unknown = {m[0] for m in NAME.finditer(LINK.sub(_blank, page))} - NAMES
+                faults.append(f'{title}: no check for {m[0]} in {around!r}')
+    faults += [f'no section {title!r}' for title in expected if title not in titles]
+    unknown = set(NAME.findall(LINK.sub(' ', page))) - NAMES
     faults += [f'no formula or unit of NAMES: {x!r}' for x in sorted(unknown)]
     return [f'{name}: {fault}' for fault in faults], len(found)
 

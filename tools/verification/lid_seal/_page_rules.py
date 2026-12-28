@@ -252,10 +252,10 @@ CODE_NUMBERS = [
 
 # Every formula, unit, power and symbol with a digit on the pages.
 NAMES = {
-    *('CH$_4$', 'CO$_2$', 'H$_2$', 'H$_2$O', 'H$_2$S', 'N$_2$', 'NH$_3$', 'O$_2$', 'S$_2$'),
-    *('SO$_2$', 'CO2', 'H2O', 'fO2', 'K$^{-1}', 'm$^{-2}', 'yr$^{-1}', 'K-1', 'm-1', 'm-2'),
-    *('R^2', 'surf}^3', 'M_0', 'log10'),
-}
+    'CH$_4$', 'CO$_2$', 'H$_2$', 'H$_2$O', 'H$_2$S', 'N$_2$', 'NH$_3$', 'O$_2$', 'S$_2$',
+    'SO$_2$', 'CO2', 'H2O', 'fO2', 'K$^{-1}', 'm$^{-2}', 'yr$^{-1}', 'K-1', 'm-1', 'm-2',
+    'R^2', 'surf}^3', 'M_0', 'log10',
+}  # fmt: skip
 
 RULES = {
     'Tutorials/lid_seal.md': TUTORIAL,
