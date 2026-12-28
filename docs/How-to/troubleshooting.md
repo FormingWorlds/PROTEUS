@@ -174,8 +174,9 @@ from there if the result is below the tables:
   the call, divided by the lowest product of mass and temperature of a cell at the start. It is 0
   when heat flows into the surface.
 
-If the start snapshot lacks one of these values, only the tables set the limits. The check does not
-see a wrong heat flow in the end state, because the fall is calculated from it.
+If the start snapshot lacks one of these values, or the result is not finite, only the tables set
+the limits. A heat flow that is not finite is refused. The check does not see another wrong heat
+flow in the end state, because the fall is calculated from it.
 
 #### A cell that is too cold
 
@@ -211,22 +212,24 @@ a warning.
 
 #### What PROTEUS does with a refused state
 
-A refused state counts as a failed attempt. So does an attempt that leaves no later state than the
-start, and a snapshot that is cut or lacks a value that the checks need, for example the solidus.
+A refused state counts as a failed attempt. So does an attempt that leaves no new state or no later
+state than the start, and a snapshot that the checks cannot use: it is cut, lacks a value (for
+example the solidus), has other levels than `interior_energetics.num_levels`, or its pressure does
+not rise with depth.
 PROTEUS deletes the snapshot, restores the one at the start of the call, and tries again with 0.3
 times the time step and 5 times the tolerance (the relative tolerance up to 0.1). A cap on the time
 step, for example `params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all
 attempts at the same length. If none of the 8 attempts is good, the reason decides what follows:
 
-- At least 1 attempt gave an impossible entropy or temperature: the run stops at once with status
-  21. PROTEUS saves the helpfile rows up to the last good step and adds no further row.
+- At least 1 attempt gave an impossible entropy, temperature or heat flow: the run stops at once
+  with status 21. PROTEUS saves the helpfile rows up to the last good step and adds no further row.
 - All attempts failed without an impossible state: PROTEUS writes status 21, keeps the interior
   state of the previous step and goes on; 3 failed calls in a row stop the run. The status file
   can therefore show 21 while the run goes on.
 
 A warning needs no action when a later attempt of the same call succeeds. When the run stops on an
 impossible state, the message and the second line of the status file name the node (node 0 is at
-the surface), its pressure, its entropy or temperature, and the limits. Then try smaller values of
+the surface), its pressure, its entropy or temperature, and the limits, or the heat flow. Then try smaller values of
 `params.dt.maximum` and `params.dt.maximum_rel`, so that a call covers less time, or a tighter
 `interior_energetics.rtol`.
 

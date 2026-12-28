@@ -2006,7 +2006,7 @@ def test_spider_retries_use_the_same_growth_limit(tmp_path, remaining, window, e
     )
 
     config = _make_config(hysteresis_iters=window)
-    config.interior_energetics = MagicMock(const_properties=True)
+    config.interior_energetics = MagicMock(const_properties=True, num_levels=11)
     history = _make_hf_all()
     interior = _make_interior_o()
     interior.ic = 2
