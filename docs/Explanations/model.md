@@ -174,10 +174,10 @@ Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagr
 |---|---|
 | Another module than ZEPHYRUS, or `scheme = "el"` | none |
 | The XUV wind or the slow loss from the exobase | none |
-| Boil-off or Roche-lobe overflow with a rate below the limit | none |
-| Boil-off or Roche-lobe overflow with a rate above the limit | The rate falls to the limit, and the gas stays longer. In a [coupled run](../Validation/escape/energy.md#a-coupled-run-loses-its-gas-over-decades) of the planet above, the first rate is 43 times lower, and the gas lasts 67 years instead of 11. If the limited rate is below the one of the XUV wind, the wind sets the rate. |
+| Boil-off, the core-powered wind or Roche-lobe overflow, below the limit on the whole orbit | none |
+| Boil-off, the core-powered wind or Roche-lobe overflow, above the limit on at least a part of the orbit | The rate there falls to the limit, and the gas stays longer. If another escape process that is possible in this state is then faster, it sets the rate. |
 
-`escape.zephyrus.power_limit = false` gives the rates of the gas alone.
+In a [coupled run](../Validation/escape/energy.md#a-coupled-run-loses-its-gas-over-decades) of the planet above on a circular orbit, the first rate is 43 times lower with the limit. The planet loses 1.21 × 10$^{22}$ kg of gas in 67 years instead of 11. `escape.zephyrus.power_limit = false` takes away this limit only. The caps of the other escape rates stay.
 
 #### How does the power limit work?
 

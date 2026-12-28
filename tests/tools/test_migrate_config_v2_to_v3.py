@@ -209,6 +209,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'escape.zephyrus.lambda_crit',
         'escape.zephyrus.nozzle_temperature',
         'escape.zephyrus.photon_limit',
+        'escape.zephyrus.power_limit',
         'escape.zephyrus.recombination_limit',
         'escape.zephyrus.residual_mode',
         # The per-step escape cap and its step floor apply at their measured

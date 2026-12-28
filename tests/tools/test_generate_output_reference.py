@@ -120,6 +120,8 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         'src/proteus/atmos_chem/common.py::resolve_chemistry_targets:dynamic key key',
         'src/proteus/atmos_clim/agni.py::_validate_surface_state:dynamic key name',
         'src/proteus/escape/common.py::calc_unfract_fluxes:dynamic key e + key',
+        # the inputs of the escape dispatcher are checked in a loop
+        'src/proteus/escape/dispatcher.py::run_dispatcher:dynamic key k',
         "src/proteus/escape/wrapper.py::reservoir_mass:dynamic key f'{element}{key}'",
         "src/proteus/interior_struct/common.py::warn_dry_gravity:dynamic key f'{e}_kg_{r}'",
         'src/proteus/observe/petitRADTRANS.py::_get_mix:dynamic key key',
