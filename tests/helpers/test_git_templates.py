@@ -14,6 +14,7 @@ Contract clauses exercised:
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 
@@ -173,13 +174,21 @@ def test_an_existing_file_is_not_replaced(tmp_path, kind):
         assert not (taken / 'nowhere').exists()
 
 
-def test_templates_stay_out_of_a_redirected_temporary_folder(tmp_path, system_tmp):
+def test_templates_stay_out_of_a_redirected_temporary_folder(tmp_path, monkeypatch):
     """A test that redirects the temporary folder keeps it empty, also as the first caller."""
+    spec = importlib.util.find_spec('_git_templates')
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    redirected = tmp_path / 'redirected'
+    redirected.mkdir()
+    monkeypatch.setenv('TMPDIR', str(redirected))
+    monkeypatch.setattr('tempfile.tempdir', None)
 
-    @built_once
+    @fresh.built_once
     def build(folder):
-        (folder / 'where.txt').write_text(str(folder.parent))
-        return str(folder.parent)
+        (folder / 'a.txt').write_text('a')
+        return str(folder)
 
     assert not build(tmp_path / 'copy').startswith(str(tmp_path))
-    assert list(system_tmp.iterdir()) == []
+    assert (tmp_path / 'copy' / 'a.txt').read_text() == 'a'
+    assert list(redirected.iterdir()) == []
