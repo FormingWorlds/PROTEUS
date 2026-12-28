@@ -50,11 +50,11 @@ Validation means that a test compares the result with a known right answer withi
 
 **Why this check exists.** A layer and its edge can have different phases. The lowest edge has the temperature of the core and can be liquid while the layer above it is frozen. With the edge value the frozen layer gets the viscosity of melt.
 
-**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten. It reads the 60 % state a second time with other viscosity settings. For each state it calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 17 powers of ten, so the edge value fails the test.
+**What it tests.** PROTEUS reads three states of the [Earth-Moon tutorial](../../Tutorials/orbit_tides.md), with 60, 20 and 7 % of the mantle mass molten. In the run behind them SPIDER made the lowest layer too cold in its first long step, so this layer is frozen under a hot core. The test needs this case and does not depend on how the layer cooled: the law uses only the entropy, the pressure and the melt fraction of each layer. It reads the 60 % state a second time with other viscosity settings. For each state it calculates the viscosity of all 79 layers. Each value must agree with the layer viscosity of SPIDER to 0.002 in the decimal logarithm. The lowest edge must differ from its layer by more than 17 powers of ten, so the edge value fails the test.
 
 **How we know the right answer.** We use SPIDER itself, with one added output field: the viscosity that SPIDER calculates at the centre of each layer.
 
-PROTEUS interpolates the solidus and liquidus from the edges, and this causes the remaining difference. The tolerance of 0.002 holds for the four profiles of the test. Over all states of the tutorial run the difference is at most 0.03 in the decimal logarithm (7 %), in layers that have just frozen where the solidus curve bends.
+PROTEUS interpolates the solidus and liquidus from the edges, and this causes the remaining difference. The tolerance of 0.002 holds for the four profiles of the test. Over the 604 states of a later run of the tutorial, in which this layer and the core reach the same temperature after 710 yr, the difference is at most 0.033 in the decimal logarithm (8 %), in layers that have just frozen where the solidus curve bends.
 
 **Why it matters.** The tidal modules use the viscosity to separate solid from fluid layers and to calculate the heat in each. A frozen layer at the core that counts as fluid changes the tidal response of the whole planet.
 
