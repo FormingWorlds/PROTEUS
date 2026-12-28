@@ -6,10 +6,9 @@ Source: ``proteus.interior_energetics.wrapper.apply_structure_mass``.
 Invariants checked:
   - M_int is the structure mass M_int_struct and M_mantle that mass less the core, for every
     energetics module, and the melt share of the energetics output holds
-  - an Aragog mantle mass within STRUCTURE_MASS_RTOL times M_int_struct of the structure
-    mantle passes, equality included, at every core size; a positive one outside it stops the
-    run with the limit in the message, and the row is left as it was
-  - a row without the liquid or the solid mantle raises and is left as it was
+  - an Aragog mantle mass within STRUCTURE_MASS_RTOL of the structure mantle passes,
+    equality included, at every core size; a positive one outside it stops the run with the
+    limit in the message, and the row is left as it was
   - a structure mantle or an energetics mantle that is not finite and positive stops the run
     with every energetics module, and the row is left as it was
 """
@@ -39,10 +38,10 @@ M_STRUCT, M_CORE = 5.5e24, 2.0e24
 MODULES = ['aragog', 'spider', 'dummy', 'boundary']
 
 
-def _config(energetics='aragog', num_levels=40):
+def _config(energetics='aragog'):
     return SimpleNamespace(
         interior_struct=SimpleNamespace(module='dummy'),
-        interior_energetics=SimpleNamespace(module=energetics, num_levels=num_levels),
+        interior_energetics=SimpleNamespace(module=energetics),
     )
 
 
@@ -66,10 +65,10 @@ def _row(m_out, *, m_struct=M_STRUCT, phi=0.3):
     frac=st.floats(min_value=-1.0, max_value=1.0),
 )
 def test_an_aragog_mantle_within_the_limit_takes_the_structure_mass(core, frac):
-    """An Aragog mantle within 1e-9 of the structure mass passes and is set to the structure
-    mantle, at a core of 1 % to 99 % of the mass."""
+    """An Aragog mantle within 1e-9 of the structure mantle passes and is set to it, at a core
+    of 1 % to 99 % of the mass."""
     m_core = core * M_STRUCT
-    row = _row(M_STRUCT - m_core + 0.999e-9 * frac * M_STRUCT) | {'M_core': m_core}
+    row = _row((M_STRUCT - m_core) * (1.0 + 0.999e-9 * frac)) | {'M_core': m_core}
     apply_structure_mass(_config('aragog'), row)
     assert row['M_int'] == pytest.approx(M_STRUCT, rel=0)
     assert row['M_mantle'] == pytest.approx(M_STRUCT - m_core, rel=0)
@@ -80,16 +79,17 @@ def test_an_aragog_mantle_within_the_limit_takes_the_structure_mass(core, frac):
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None, derandomize=True)
 @given(
-    num_levels=st.sampled_from([40, 80, 160]),
-    off=st.one_of(st.floats(1.001e-9, 1e20), st.floats(-0.63, -1.001e-9)),
+    core=st.floats(min_value=0.01, max_value=0.99),
+    off=st.one_of(st.floats(1.001e-9, 1e20), st.floats(-0.999, -1.001e-9)),
 )
-def test_an_aragog_mantle_off_the_structure_mantle_stops_the_run(num_levels, off):
-    """A positive Aragog mantle more than 1e-9 of the structure mass off on either side raises
-    and leaves the row as it was, at every level count."""
-    row = _row(M_STRUCT - M_CORE + off * M_STRUCT)
+def test_an_aragog_mantle_off_the_structure_mantle_stops_the_run(core, off):
+    """A positive Aragog mantle more than 1e-9 off the structure mantle on either side raises
+    and leaves the row as it was, at a core of 1 % to 99 % of the mass."""
+    m_core = core * M_STRUCT
+    row = _row((M_STRUCT - m_core) * (1.0 + off)) | {'M_core': m_core}
     before = dict(row)
     with pytest.raises(StructureMassError, match='differs from the dummy structure'):
-        apply_structure_mass(_config('aragog', num_levels), row)
+        apply_structure_mass(_config('aragog'), row)
     assert row == before
 
 
@@ -99,10 +99,10 @@ def test_the_limit_holds_at_equality_and_not_one_float_beyond(monkeypatch, side)
     """An Aragog mantle exactly at the limit passes; the next float beyond it raises and
     leaves the row as it was."""
     assert STRUCTURE_MASS_RTOL == pytest.approx(1e-9, rel=0)
-    # Powers of 2 make the limit exact: 2^-30 (0.93e-9) of a structure mass of 2^82 kg.
+    # Powers of 2 make the limit exact: 2^-30 (0.93e-9) of a structure mantle of 2^81 kg.
     monkeypatch.setattr('proteus.interior_energetics.wrapper.STRUCTURE_MASS_RTOL', 2.0**-30)
-    m_struct, m_core = 2.0**82, 2.0**80
-    m_out = m_struct - m_core + side * 2.0**52
+    m_struct, m_core = 2.0**82, 2.0**81
+    m_out = m_struct - m_core + side * 2.0**51
     row = _row(m_out, m_struct=m_struct) | {'M_core': m_core}
     apply_structure_mass(_config('aragog'), row)
     assert row['M_mantle'] == pytest.approx(m_struct - m_core, rel=0)
@@ -111,20 +111,9 @@ def test_the_limit_holds_at_equality_and_not_one_float_beyond(monkeypatch, side)
     beyond = float(np.nextafter(m_out, side * np.inf))
     row = _row(beyond, m_struct=m_struct) | {'M_core': m_core}
     before = dict(row)
-    limit = re.escape(f'by more than {2.0**-30:.1e} of the structure mass.')
+    limit = re.escape(f'by more than {2.0**-30:.1e} of it.')
     with pytest.raises(StructureMassError, match=limit):
         apply_structure_mass(_config('aragog'), row)
-    assert row == before
-
-
-@pytest.mark.parametrize('key', ['M_mantle_liquid', 'M_mantle_solid'])
-def test_a_row_without_a_mantle_part_is_left_as_it_was(key):
-    """A row that lacks the liquid or the solid mantle raises before any value is written."""
-    row = _row((M_STRUCT - M_CORE) * 1.5)
-    del row[key]
-    before = dict(row)
-    with pytest.raises(KeyError, match=key):
-        apply_structure_mass(_config('dummy'), row)
     assert row == before
 
 

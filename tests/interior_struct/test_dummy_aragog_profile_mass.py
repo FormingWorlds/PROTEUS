@@ -8,8 +8,6 @@ The coupled cases are in ``tests/integration/test_integration_dummy_mass_budget.
 Contract clauses checked:
   - the profile density times the shell volume 4/3 pi (R_p^3 - R_c^3) is the structure mantle
     M_int_struct - M_core, and so is the sum of the cell masses, within 1e-12
-  - with every value rounded to the digits of the helpfile, as after a resume, the cells stay
-    within the limit of ``apply_structure_mass``, also with a mantle of 1 % of the mass
   - ``rewrite_structure_profile`` refuses a row without a finite positive ``M_int_struct``,
     ``M_int``, ``M_core``, ``R_core``, ``R_int`` or ``core_density``, a row whose ``M_int`` is
     not ``M_int_struct`` (a mantle on another profile), another ``num_levels`` than the stored
@@ -108,37 +106,6 @@ def test_the_cells_on_the_dummy_profile_hold_the_structure_mantle(
     assert row['M_mantle'] == pytest.approx(mantle, rel=0)
     assert row['M_mantle_liquid'] == pytest.approx(0.25 * mantle, rel=1e-14)
     assert row['M_mantle_solid'] == pytest.approx(0.75 * mantle, rel=1e-14)
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    ('mode', 'core_frac'),
-    [('mass', 0.325), ('radius', 0.55), ('radius', 0.9), ('radius', 0.95)],
-)
-def test_a_row_with_the_digits_of_the_helpfile_stays_within_the_mass_limit(
-    tmp_path, mode, core_frac
-):
-    """The helpfile holds 11 digits, so a resumed row and its profile are rounded. The cells of
-    a thin mantle then miss the structure mantle by more than 1e-9 of it in some planets; the
-    limit is 1e-9 of the interior mass, and the rule takes each of the 20 planets."""
-    from proteus.interior_struct.dummy import solve_dummy_structure
-
-    config = _config(80, core_frac)
-    config.interior_struct.core_frac_mode = mode
-    out, worst = str(tmp_path), 0.0
-    for mass in np.random.default_rng(1).uniform(0.5, 3.0, 20) * M_earth:
-        solved = {}
-        solve_dummy_structure(config, solved, out, mass=mass, check_range=False)
-        saved = {k: float(f'{v:.10e}') for k, v in solved.items() if isinstance(v, float)}
-        solve_dummy_structure(
-            config, dict(saved), out, mass=saved['M_int_struct'], check_range=False
-        )
-        cells = _cell_mass(saved, tmp_path, 80)
-        row = _take(config, saved, cells)
-        assert row['M_int'] == pytest.approx(saved['M_int_struct'], rel=0)
-        worst = max(worst, abs(cells / row['M_mantle'] - 1.0))
-    # Only a thin mantle tells the two limits apart.
-    assert (worst > 1e-9) == (core_frac >= 0.9), worst
 
 
 def _profile(tmp_path):
@@ -338,14 +305,19 @@ def test_a_profile_cut_in_a_row_is_refused_without_a_snapshot(tmp_path):
     assert _files(tmp_path) == files
 
 
-@pytest.mark.parametrize('header', [True, False], ids=['header_only', 'empty'])
-def test_a_profile_without_a_level_is_refused_without_a_snapshot(tmp_path, header):
-    """A profile that an interrupted write left without any level refuses the resume as one that
-    cannot be read. The message does not ask for num_levels = 0, and every file stays."""
+@pytest.mark.parametrize(
+    'text',
+    ['# Radius [m], Pressure [Pa]\n', '', '# Radius [m], Pressure [Pa]\n3.4e6 1.2e1'],
+    ids=['header_only', 'empty', 'cut_in_the_first_row'],
+)
+def test_a_profile_without_a_full_level_is_refused_without_a_snapshot(tmp_path, text):
+    """A profile that an interrupted write cut in or before its first level refuses the resume as
+    one that cannot be read. The message does not ask for num_levels = 0 or 1, and every file
+    stays."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path)
-    _profile(tmp_path).write_text('# Radius [m], Pressure [Pa]\n' if header else '')
+    _profile(tmp_path).write_text(text)
     files = _files(tmp_path)
     with pytest.raises(RuntimeError, match='output.dat cannot be read .*again from t = 0'):
         rewrite_structure_profile(_config(80), row, str(tmp_path))
@@ -356,7 +328,7 @@ def test_the_snapshot_radii_count_before_its_entropies(tmp_path):
     """A snapshot whose radii and cell entropies disagree gives the count of the radii."""
     import netCDF4
 
-    from proteus.interior_energetics.aragog_resume import read_snapshot_levels
+    from proteus.interior_energetics.aragog_resume import read_snapshot_nodes
 
     (tmp_path / 'data').mkdir()
     _write_snapshot(tmp_path, 80, 'radius_b')
@@ -364,11 +336,13 @@ def test_the_snapshot_radii_count_before_its_entropies(tmp_path):
     with netCDF4.Dataset(snapshot, 'a') as ds:
         ds.createDimension('cells', 60)
         ds.createVariable('entropy_s', 'f8', ('cells',))[:] = 3000.0
-    assert read_snapshot_levels(str(tmp_path), 1500.0) == (str(snapshot), 80)
+    path, radii, levels = read_snapshot_nodes(str(tmp_path), 1500.0)
+    assert (path, levels) == (str(snapshot), 80)
+    np.testing.assert_allclose(radii[[0, -1]], [3.4e6, 6.2e6], rtol=1e-12)  # km to m
     # The same entropies without the radii give their own count, so the radii set the 80.
     with netCDF4.Dataset(snapshot, 'a') as ds:
         ds.renameVariable('radius_b', 'other')
-    assert read_snapshot_levels(str(tmp_path), 1500.0) == (str(snapshot), 61)
+    assert read_snapshot_nodes(str(tmp_path), 1500.0) == (str(snapshot), None, 61)
 
 
 def test_a_resume_without_a_profile_folder_writes_the_profile_of_the_row(tmp_path):

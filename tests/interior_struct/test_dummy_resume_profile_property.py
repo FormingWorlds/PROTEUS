@@ -29,19 +29,24 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
 @given(
     mass=st.floats(min_value=0.8, max_value=2.0),
     rock=st.floats(min_value=1e-6, max_value=0.5),
+    mode=st.sampled_from(['mass', 'radius']),
 )
-def test_a_resumed_row_gets_its_own_profile_back_after_an_impact(tmp_path_factory, mass, rock):
+def test_a_resumed_row_gets_its_own_profile_back_after_an_impact(
+    tmp_path_factory, mass, rock, mode
+):
     """After a solve at mass + rock replaced the profile, the profile of the row comes back
     bitwise, and the row stays as it was."""
     from proteus.interior_struct.dummy import rewrite_structure_profile, solve_dummy_structure
 
+    config = _config(80)
+    config.interior_struct.core_frac_mode = mode
     out = tmp_path_factory.mktemp('resume')
     row = {'Time': 1500.0}
-    solve_dummy_structure(_config(80), row, str(out), mass=mass * M_earth)
+    solve_dummy_structure(config, row, str(out), mass=mass * M_earth)
     saved = _files(out)
-    solve_dummy_structure(_config(80), {}, str(out), mass=(mass + rock) * M_earth)
+    solve_dummy_structure(config, {}, str(out), mass=(mass + rock) * M_earth)
     assert _files(out) != saved
     before = dict(row)
-    rewrite_structure_profile(_config(80), row, str(out))
+    rewrite_structure_profile(config, row, str(out))
     assert _files(out) == saved
     assert row == before

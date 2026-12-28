@@ -2931,6 +2931,26 @@ def test_run_interior_reports_the_mass_of_the_dummy_structure(m_mantle_out):
 
 
 @pytest.mark.unit
+def test_run_interior_records_an_interior_error_for_a_structure_without_a_mantle():
+    """A structure mass at the core mass stops the run with the status of an interior error,
+    21, and the reason, before the interior mass is written."""
+    from proteus.interior_energetics.wrapper import StructureMassError
+
+    config = _make_run_interior_config(prevent_warming=False)
+    config.interior_struct.module = 'dummy'
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row.update(M_int=6.0e24, M_int_struct=2.0e24, R_int=6.2e6)
+    with (
+        patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
+        pytest.raises(StructureMassError, match='M_int_struct - M_core = 0.0 kg'),
+    ):
+        _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=_structure_row(3.7e24))
+    assert status.call_args.args[1] == 21
+    assert 'M_int_struct' in status.call_args.kwargs['reason']
+    assert hf_row['M_int'] == pytest.approx(6.0e24, rel=0)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ('struct_module', 'struct_mass'),
     [('zalmoxis', 5.5e24), ('dummy', 0.0), ('dummy', None)],

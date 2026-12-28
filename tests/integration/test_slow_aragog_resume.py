@@ -360,7 +360,7 @@ def test_resume_matches_the_uninterrupted_control(resume_runs):
 
     Physical scenario: the same molten mantle and seam as the gradient test;
     the resumed Aragog mesh must be the one the control built from the profile
-    of the dummy structure, to the 11 digits of the helpfile.
+    of the dummy structure.
     """
     r = resume_runs
     ctrl, res = r['ctrl'], r['restored']

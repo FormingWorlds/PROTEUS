@@ -73,11 +73,22 @@ LEVELS = (40, 80, 160)
 CORES = (0.325, 0.01)  # core mass over interior mass
 
 
-def _run(output, *, energetics, rate=0.0, outgas='dummy', dt_max=2.0, t_max=20.0):
+def _run(
+    output,
+    *,
+    energetics,
+    rate=0.0,
+    outgas='dummy',
+    dt_max=2.0,
+    t_max=20.0,
+    impact=None,
+    resume=False,
+):
     """Run ``input/dummy.toml`` to ``t_max`` [yr] with Aragog or SPIDER energetics.
 
     ``rate`` is the escape rate [kg/s] and ``dt_max`` the step cap at t = 0 [yr]. CALLIOPE
     runs with the default oxygen law. The entropy tables are coarse, to keep the run short.
+    ``impact`` is the time [yr] of a dry impact of 0.1 Earth masses.
     """
     from proteus.config._interior import default_rtol
 
@@ -92,6 +103,10 @@ def _run(output, *, energetics, rate=0.0, outgas='dummy', dt_max=2.0, t_max=20.0
     cfg.interior_struct.zalmoxis.lookup_nP = 150
     cfg.interior_struct.zalmoxis.lookup_nS = 60
     cfg.escape.dummy.rate = rate
+    if impact is not None:
+        cfg.accretion.module = 'dummy'
+        cfg.accretion.dummy.num_impacts, cfg.accretion.dummy.time_last = 1, impact
+        cfg.accretion.dummy.mass_accreted = 0.1
     cfg.params.out.path = str(output)
     runner.init_directories()
     cfg.params.dt.maximum = dt_max
@@ -99,7 +114,7 @@ def _run(output, *, energetics, rate=0.0, outgas='dummy', dt_max=2.0, t_max=20.0
     cfg.params.stop.time.maximum = t_max
     cfg.params.out.plot_mod = 0
     cfg.params.out.archive_mod = 'none'
-    runner.start(resume=False, offline=True)
+    runner.start(resume=resume, offline=True)
     return runner
 
 
@@ -274,11 +289,11 @@ def test_with_spider_the_planet_mass_closes_and_falls_by_the_escaped_mass(tmp_pa
     assert fall.iloc[-1] == pytest.approx(lost.iloc[-1], abs=TOL * M_earth)
 
 
-def _solver_mantle(runner, outdir, num_levels, core_frac):
+def _solver_mantle(runner, outdir, num_levels=None, core_frac=None):
     """Mantle mass errors of the Aragog solver that PROTEUS sets up on a dummy structure.
 
-    The structure holds 0.95 Earth masses, with the entropy tables of the finished ``runner``.
-    Returns the relative differences to ``M_int_struct - M_core`` of the cell masses of the
+    The structure holds 0.95 Earth masses with a core of ``core_frac`` of the mass, or it is
+    that of the finished ``runner``, which also gives the entropy tables. Returns the relative differences to ``M_int_struct - M_core`` of the cell masses of the
     solver, of the trapezoid sum over its levels, and of the cells of Aragog's own
     Adams-Williamson density on the same radii.
     """
@@ -288,11 +303,15 @@ def _solver_mantle(runner, outdir, num_levels, core_frac):
     from proteus.interior_struct.dummy import solve_dummy_structure
 
     config = copy.deepcopy(runner.config)
-    config.interior_energetics.num_levels = num_levels
-    config.interior_struct.core_frac = core_frac
-    config.interior_struct.core_frac_mode = 'mass'
     row = dict(runner.hf_all.iloc[-1])
-    solve_dummy_structure(config, row, str(outdir), mass=0.95 * M_earth)
+    mass = row['M_int_struct']
+    if core_frac is not None:
+        mass = 0.95 * M_earth
+        config.interior_energetics.num_levels = num_levels
+        config.interior_struct.core_frac = core_frac
+        config.interior_struct.core_frac_mode = 'mass'
+    num_levels = config.interior_energetics.num_levels
+    solve_dummy_structure(config, row, str(outdir), mass=mass)
     tables = str(runner.directories['output'] + '/data/spider_eos')
     interior_o = SimpleNamespace(tides=np.zeros(num_levels - 1), _spider_eos_dir=tables)
     AragogRunner.setup_solver(config, row, interior_o, str(outdir))
@@ -359,6 +378,21 @@ def test_the_aragog_cells_hold_the_mantle_of_the_structure(
     validation_plot(figure, 'interior_struct_dummy_aragog_cell_mass')
 
 
+def _snapshot_mantle_errors(output, hf):
+    """Times [yr] of the interior snapshots, and the relative difference of their summed cell
+    masses to ``M_int_struct - M_core`` of the row at that time."""
+    import netCDF4
+
+    errors = {}
+    for path in (output / 'data').glob('*_int.nc'):
+        with netCDF4.Dataset(path) as ds:
+            time, cells = float(ds['time'][:].item()), float(ds['mass_s'][:].sum())
+        row = hf.iloc[(hf['Time'] - time).abs().argmin()]
+        assert row['Time'] == pytest.approx(time, abs=1e-3)
+        errors[time] = cells / (row['M_int_struct'] - row['M_core']) - 1.0
+    return zip(*sorted(errors.items()))
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(900)
@@ -366,24 +400,15 @@ def test_the_cells_hold_the_mantle_of_the_structure_during_a_run(tmp_path, valid
     """In each snapshot from 0 to 500 yr the cell masses that weight the heat equation sum to
     M_int_struct - M_core within 1e-6. The column M_mantle is no reference here: without the
     structure profile it is the sum of the same cells after the init stage."""
-    import netCDF4
-
     runner = _run(tmp_path / 'output', energetics='aragog', dt_max=100.0, t_max=500.0)
     hf = runner.hf_all
-    times, errors = [], []
-    for path in (tmp_path / 'output' / 'data').glob('*_int.nc'):
-        with netCDF4.Dataset(path) as ds:
-            time, cells = float(ds['time'][:].item()), float(ds['mass_s'][:].sum())
-        row = hf.iloc[(hf['Time'] - time).abs().argmin()]
-        assert row['Time'] == pytest.approx(time, abs=1e-3)
-        times.append(time)
-        errors.append(cells / (row['M_int_struct'] - row['M_core']) - 1.0)
+    times, errors = _snapshot_mantle_errors(tmp_path / 'output', hf)
     assert min(times) == pytest.approx(0.0, abs=1e-12)
     assert max(times) == pytest.approx(500.0, rel=1e-9)
     assert len(times) >= 5
     assert np.abs(errors).max() <= RUN_TOL, dict(zip(times, errors))
     assert hf['Phi_global'].iloc[-1] < 0.99, 'the mantle must cool during the run'
-    own = _solver_mantle(runner, tmp_path / 'own', LEVELS[1], CORES[0])[2]
+    own = _solver_mantle(runner, tmp_path / 'own')[2]
     assert abs(own) > 1e4 * RUN_TOL
 
     def figure():
@@ -573,3 +598,34 @@ def test_a_dummy_run_resumes_after_a_wet_impact(tmp_path, impact_time):
     d_planet = after['M_planet'] - hf['M_planet'].iloc[-1]
     d_oxygen = after['O_kg_total'] - hf['O_kg_total'].iloc[-1]
     assert abs(d_planet - d_oxygen) <= TOL * after['M_planet']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(900)
+def test_a_run_with_aragog_resumes_on_the_profile_of_its_row(tmp_path):
+    """A run stopped in the step of an impact leaves the profile of the grown planet beside a
+    row from before the impact. The resume writes the profile of that row again, so the cells
+    hold the structure mantle before the impact at 10 yr, and that of the grown planet after it."""
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    out = tmp_path / 'output'
+    first = _run(out, energetics='aragog', t_max=5.0, impact=10.0)
+    saved = first.hf_all.iloc[-1]
+    profile = out / 'data' / 'zalmoxis_output.dat'
+    stored = profile.read_bytes()
+    solve_dummy_structure(
+        first.config, dict(saved), str(out), mass=saved['M_int_struct'] + 0.1 * M_earth
+    )
+    assert profile.read_bytes() != stored
+
+    hf = _run(out, energetics='aragog', t_max=20.0, impact=10.0, resume=True).hf_all
+    rock = hf['M_accreted_rock'].iloc[-1]
+    before = (hf['Time'] > saved['Time']) & (hf['M_accreted_rock'] == 0.0)
+    assert before.any() and rock > 0.05 * M_earth
+    assert np.all(hf['M_int_struct'][before] == saved['M_int_struct'])
+    last = hf.iloc[-1]
+    assert last['M_int_struct'] == pytest.approx(saved['M_int_struct'] + rock, rel=1e-12)
+    assert last['M_int'] == pytest.approx(last['M_int_struct'], rel=1e-15)
+    times, errors = _snapshot_mantle_errors(out, hf)
+    assert any(saved['Time'] < t < 10.0 for t in times) and max(times) > 10.0
+    assert np.abs(errors).max() <= RUN_TOL
