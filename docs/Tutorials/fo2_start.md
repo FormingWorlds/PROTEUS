@@ -123,8 +123,9 @@ end: t = 237479 yr, melt fraction 0.010; IW+3.57 against IW-2.00
 
 Each line is the first output row whose melt fraction is at or below the value in the first column. The time column is the time of the start-mode run.
 As the melt freezes, the dissolved water leaves it, and its O goes to the atmosphere.
-With the same H and C, more O in the atmosphere means a higher fO$_2$, so the offset of the start mode rises by 5.6 dex.
-At the fixed offset the solver removes that O at each solve instead, and the offset stays at IW$-$2.
+Over the start-mode run the atmosphere gains a factor of 103 in O and a factor of 17 in H, so the gas becomes more oxidised relative to the buffer: the offset rises by 5.6 dex.
+The fO$_2$ itself falls on cooling, from $10^{-3.0}$ to $10^{-24.6}$ bar, but the buffer falls more.
+At the fixed offset the solver removes or adds O at each solve to stay on the buffer, and the offset stays at IW$-$2.
 
 ## Step 6: the O budget of both runs
 
@@ -145,7 +146,7 @@ fixed offset: O_kg_total from 1.1892e+21 kg to 6.1699e+19 kg
 
 In the start mode the O budget falls by 0.03 %, the O that escapes.
 `O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $10^{-3}$ of the O budget, more than 1 million times the largest residual.
-At the fixed offset the O total falls to 5.2 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
+At the fixed offset the O total falls to 5.2 % of its start value: the solver removed almost all of that O to hold the buffer, and no reservoir received it. Less than 0.1 % of the loss is escape.
 
 The block plots the offset and the O total of both runs against the melt fraction:
 
