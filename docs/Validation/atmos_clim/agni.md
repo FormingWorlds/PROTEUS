@@ -6,6 +6,8 @@ AGNI supplies the heat flux that cools the interior. For a transparent atmospher
 
 Another case checks that the starlight which AGNI absorbs is the one behind the equilibrium temperature of the star step.
 
+A further case checks that levels concentrated at the surface give the heat loss of a much finer grid.
+
 A separate test checks the pressure grid at the [transparent limit](../../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent). Pairs of stored columns show how much gas opacity matters near this pressure.
 
 ## Source under test
@@ -23,6 +25,7 @@ A separate test checks the pressure grid at the [transparent limit](../../Explan
 | `test_integration_agni_transparent_limit::test_real_agni_grid_at_transparency_limit` | Configured top pressure and imposed surface pressure | The full grid extends to 10 Pa at the default limit. |
 | `test_integration_agni_transparency_pairs::test_agni_transparency_pairs` | Heat conducted through the surface layer | The stored net fluxes of 30 pairs agree with the conductive flux to within the bound from the solver residuals. |
 | `test_integration_agni_retry::test_skin_retry_balances_emission_and_conduction` | Black-body emission and conduction through the skin | The retry temperatures satisfy the flux balance and agree with the logged estimates to 0.0005 K |
+| `test_slow_agni_surface_levels::test_levels_at_the_surface_give_the_heat_loss_of_the_finest_grid` | The same column with 200 levels and `surf_level_density` = 5.5 | Net heat loss with 72 levels and a density of 5.5 at the surface (rel=0.15); 50 even levels miss it by more than 50 % |
 
 ## Black-body emission of a grey-gas transparent column
 
@@ -157,6 +160,36 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_skin_balance.py --validation-plots`
     - Tier: slow, timeout 3600 s; the unit tier checks the consistency of the stored file with `tests/atmos_clim/test_agni.py::test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2`.
 
+## Levels at the surface
+
+**Why this check exists.** A hot planet close to the balance with its star loses the small difference of 2 large fluxes. In a thin atmosphere the gas just above the surface sets this difference: it cools by about 45 K within the lowest 20 % of the pressure. With 50 evenly spaced levels, 1 layer covers this step, and the net heat loss comes out much too small. The test fails when AGNI ignores `surf_level_density`, or puts the extra levels at another place in the column.
+
+**What it tests.** The test solves 1 atmosphere of 73 bar above a surface at 2662 K on 3 grids:
+
+- 50 evenly spaced levels, the default,
+- 72 levels with `surf_level_density = 5.5` ([where AGNI puts its levels](../../Explanations/model.md#where-agni-puts-its-levels)),
+- 200 levels with the same density, the finest grid.
+
+The state is that of a super-Earth of 2.1 Earth masses at a melt fraction of 10 %, with an atmosphere of 59 % S$_2$, 21 % SO$_2$, 11 % H$_2$O, 4 % H$_2$ and 4 % H$_2$S. The surface has a fixed temperature. The star is a black body at 5632 K, whose flux of 1.525 MW m$^{-2}$ at the planet puts the column near the balance. The heat loss on 72 levels must agree with that on the finest grid to within 15 %, and its error must be below 20 % of the error of 50 even levels. The even levels must miss the finest grid by more than 50 %.
+
+**How we know the right answer.** The reference is the same model on a finer grid, so the case checks the resolution and not the physics. The levels just above the surface are 2.8 times closer on the finest grid than on the grid under test. The even grids rise towards the same value: 104, 486 and 739 W m$^{-2}$ with 50, 100 and 200 levels, against 921 W m$^{-2}$ on the finest grid. A straight line in the inverse number of levels through the last 2 grids of each series gives a limit of 992 W m$^{-2}$ for the even levels and 982 W m$^{-2}$ for the dense ones, so the finest grid is still about 6 % below the limit.
+
+**Why it matters.** The net heat loss sets how fast the magma ocean freezes. Near the balance with the star, an error of the grid changes the time that a planet needs for its last cooling.
+
+![Net heat loss against the number of levels, and temperature above the surface for 3 grids](../../assets/validation/atmos_clim_agni_surface_levels.svg#only-light){ width="100%" }
+![Net heat loss against the number of levels, and temperature above the surface for 3 grids](../../assets/validation/atmos_clim_agni_surface_levels_dark.svg#only-dark){ width="100%" }
+
+**How to read the plot.** The left panel shows the net heat loss in W m$^{-2}$ against the number of levels. Circles are even levels, squares are levels with a density of 5.5 at the surface. The band is the test limit of 15 % around the finest grid. The test asserts that the square at 72 lies in the band and that the circle at 50 lies far below it; the other points are context. The right panel shows the temperature in K against the pressure divided by the surface pressure, with the surface at the bottom. Each mark is a level. The plot draws stored solves (`tests/data/agni_surface_levels.json`); the test solves its 3 grids again.
+
+**Known limit.** The error of a grid in W m$^{-2}$ hardly changes with the starlight: it was 111 W m$^{-2}$ with 72 dense levels and 817 W m$^{-2}$ with 50 even levels here, and 109 and 806 W m$^{-2}$ with a stellar flux 1.1 % higher (measured once, not by a test). So the relative error of each grid grows as the planet gets closer to the balance. The case has 1 state with a fixed surface temperature. In a coupled run the surface temperature reacts to the heat loss, which corrects a part of the error of a coarse grid. The option is of use for a surface pressure below about 100 bar near the balance with the star. In 38 cooling columns of 189 bar to 151,000 bar, the heat loss on 50 even levels was within 4 % of that on 200 even levels, except in 1 column at 2027 bar with 9 % (measured once, not by a test).
+
+??? info "Test details"
+    - Reference: the same column with 200 levels and `surf_level_density = 5.5`.
+    - Tolerance: $|F_{72} / F_{200} - 1| \le 0.15$, $|F_{72} - F_{200}| < 0.2\,|F_{50} - F_{200}|$, and $|F_{50} / F_{200} - 1| > 0.5$ for the even grid.
+    - Test id: `tests/integration/test_slow_agni_surface_levels.py::test_levels_at_the_surface_give_the_heat_loss_of_the_finest_grid`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_surface_levels.py --validation-plots`
+    - Tier: slow, timeout 3600 s.
+
 ## Gas opacity near the transparent limit
 
 **Why this check exists.** A thin gas can still absorb radiation. Ignoring absorption can change the sign of the heat flux. For steam at 0.1 bar with a reference temperature of 800 K, the full column gives a net flux of about -3.60 kW/m² and the transparent column gives +7.82 kW/m². A negative flux heats the planet.
@@ -274,6 +307,7 @@ FWL_DATA and skips when that file is absent.
 
 ## Last verified
 
+- Levels at the surface, 2026-12-29.
 - Absorbed starlight, 2026-12-25.
 - Paired columns and live steam column, 2026-12-26.
 - Transparent emission and pressure grid, 2026-12-20.

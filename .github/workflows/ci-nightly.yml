@@ -374,6 +374,7 @@ jobs:
             files: >-
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
+              tests/integration/test_slow_agni_surface_levels.py
               tests/integration/test_slow_agni_band_count.py
               tests/integration/test_slow_agni_rayleigh.py
               tests/integration/test_slow_agni_resume.py
