@@ -4053,11 +4053,8 @@ def _put_folder_in_state(site: dict, repo: str, dist: str, state: str) -> tuple[
     (remotes / 'module.git').rename(remotes / f'{repo}.git')
     config = folder / '.git' / 'config'
     if config.exists():
-        config.write_text(
-            config.read_text().replace(
-                '/FormingWorlds/module.git', f'/FormingWorlds/{repo}.git'
-            )
-        )
+        old = '/FormingWorlds/module.git'
+        config.write_text(config.read_text().replace(old, f'/FormingWorlds/{repo}.git'))
     at_tag = f'{dist}: {folder} is at the release tag 26.04.22'
     newer = f'{dist}: {folder} is newer than the release tag 26.04.22'
     stays = f'{dist}: {folder} stays as it is'

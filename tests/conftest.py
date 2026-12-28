@@ -159,7 +159,7 @@ def host_git_once(monkeypatch, tmp_path_factory, _host_git_answers):
     that run every doctor check.
 
     A repository in the temporary folder of the tests is asked each time, as a test can change
-    it, and so is one for which git was missing, too slow or stopped with a fatal error.
+    it, and so is one for which git was missing, too slow or did not end with 0 or 1.
     """
     from proteus import doctor
 
@@ -172,7 +172,7 @@ def host_git_once(monkeypatch, tmp_path_factory, _host_git_answers):
             if key in _host_git_answers:
                 return _host_git_answers[key]
             result = ask(path, *args, **kwargs)
-            failed = result is None or (isinstance(result, tuple) and result[0] > 1)
+            failed = result is None or (isinstance(result, tuple) and result[0] not in (0, 1))
             if not failed and not repo.is_relative_to(tests):
                 _host_git_answers[key] = result
             return result

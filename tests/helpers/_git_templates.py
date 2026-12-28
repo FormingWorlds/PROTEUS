@@ -53,9 +53,11 @@ def built_once(build: Callable) -> Callable:
         folder = Path(tempfile.mkdtemp(dir=os.path.realpath(_STORE.name)))
         result = build(folder, *args, **kwargs)
         files = (Path(top) / name for top, _, names in os.walk(folder) for name in names)
-        files = (f for f in files if not f.is_symlink())
+        prefix = os.fsencode(folder)
         with_path = [
-            f.relative_to(folder) for f in files if os.fsencode(folder) in f.read_bytes()
+            file.relative_to(folder)
+            for file in files
+            if not file.is_symlink() and prefix in file.read_bytes()
         ]
         return folder, result, with_path
 
