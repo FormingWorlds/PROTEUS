@@ -244,29 +244,29 @@ On our run this printed:
 --- full
      Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0       0         0           1     4000  7045.4                 0
-29 952.09         0    0.974393   3210.9 5819.26                 0
-30   1000         1           1  4000.01 6950.33       7.89879e+30
+29 952.09         0    0.974422  3211.07 5819.31                 0
+30   1000         1           1  4000.01 6950.33        7.8976e+30
 31   1010         0           1     4002 7074.68                 0
-47   1500         0           1  3575.89 6289.26                 0
+47   1500         0           1  3575.95 6289.36                 0
 --- f03
      Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0       0         0           1     4000  7045.4                 0
-29 952.09         0    0.974393   3210.9 5819.26                 0
-30   1000       0.3    0.967329  4000.01 5806.39       1.62175e+30
-31   1010         0    0.963346  3933.04 5941.49                 0
-59   1500         0    0.922782  2974.22 5879.77                 0
+29 952.09         0    0.974422  3211.07 5819.31                 0
+30   1000       0.3    0.967361  4000.01 5806.45        1.6214e+30
+31   1010         0    0.963379  3933.05 5941.54                 0
+59   1500         0    0.922826  2974.41 5879.84                 0
 --- f00
      Time  f_remelt  Phi_global  T_magma   T_cmb  step_dE_impact_J
 0       0         0           1     4000  7045.4                 0
-29 952.09         0    0.974393   3210.9 5819.26                 0
-30   1000         0    0.967721  3173.02 5806.39                 0
-31   1010         0    0.962829   3159.2 5940.07                 0
-47   1500         0    0.897869  2872.72  5844.7                 0
+29 952.09         0    0.974422  3211.07 5819.31                 0
+30   1000         0    0.967753  3173.19 5806.45                 0
+31   1010         0    0.962863  3159.38 5940.12                 0
+47   1500         0    0.897924  2872.93 5844.77                 0
 ```
 
 The full re-melt raises the whole mantle: `Phi_global` is 1, `T_cmb` goes back to 6950 K, its value at the start on this structure, and the re-melt adds the most heat ($7.9 \times 10^{30}$ J).
 The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $1.6 \times 10^{30}$ J; the run with $f = 0$ adds none.
-`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5806.39 K), because the deeper mantle keeps its entropy.
+`T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5806.45 K), because the deeper mantle keeps its entropy.
 
 On the row after the impact, `T_cmb` rises in all 3 runs, also without a re-melt: from 5806 to 5940 K at $f = 0$.
 Most of this rise is compression.
@@ -323,7 +323,7 @@ print(f'Phi_global at the impact: f = 0.3 {phi["f03"]:.6f}, f = 0 {phi["f00"]:.6
 On our run this printed:
 
 ```text
-Phi_global at the impact: f = 0.3 0.967329, f = 0 0.967721
+Phi_global at the impact: f = 0.3 0.967361, f = 0 0.967753
 ```
 
 At the impact, the run with $f = 0.3$ has the lower `Phi_global`, by 0.0004.
@@ -366,9 +366,9 @@ On our run this printed:
 
 ```text
       Time  f_remelt  T_magma  Phi_global
-22 943.639         0  3479.17           1
-23    1000       0.3  3619.15           1
-24    1010         0  3614.52           1
+22 943.639         0  3479.24           1
+23    1000       0.3   3619.2           1
+24    1010         0  3614.57           1
 ```
 
 PROTEUS refuses an accretion run on the boundary interior.
@@ -443,9 +443,9 @@ On our run this printed:
 structure after the impact, solve 1: temperature differs from the re-melted planet by 0.01 in the mantle (mean) and 0.002 in the core
 structure after the impact, solve 2: temperature differs from the re-melted planet by 0.00066 in the mantle (mean) and 0.00011 in the core
       Time       M_int       R_int       P_cmb  Phi_global
-30 997.735 5.61309e+24  6.5809e+06 1.19082e+11    0.939747
-31    1000 6.21099e+24 6.78876e+06 1.31194e+11    0.934815
-32    1010 6.21522e+24 6.78876e+06 1.31194e+11    0.935177
+30 997.735 5.61309e+24 6.58092e+06  1.1908e+11    0.939783
+31    1000   6.211e+24 6.78877e+06 1.31194e+11    0.934848
+32    1010 6.21522e+24 6.78877e+06 1.31194e+11     0.93521
 ```
 
 The impact needed 2 new solves.
@@ -501,28 +501,28 @@ print(
 On our run this printed:
 
 ```text
-Dissolved volatiles in the structure: 0.059 off the booked mass at a melt share of 1.0000 (0.9442 expected)
-Dissolved volatiles in the structure: 2.7e-07 off the booked mass at a melt share of 1.0000 (1.0000 expected)
-Dissolved volatiles in the structure: 1.9e-07 off the booked mass at a melt share of 1.0000 (1.0000 expected)
-Dissolved volatiles in the structure: 0.0082 off the booked mass at a melt share of 0.9328 (0.9405 expected)
+Dissolved volatiles in the structure: 0.059 off the booked mass at a melt share of 1.0000 (0.9443 expected)
+Dissolved volatiles in the structure: 5.2e-07 off the booked mass at a melt share of 1.0000 (1.0000 expected)
+Dissolved volatiles in the structure: 2.3e-07 off the booked mass at a melt share of 1.0000 (1.0000 expected)
+Dissolved volatiles in the structure: 0.0082 off the booked mass at a melt share of 0.9329 (0.9406 expected)
 structure after the impact, solve 1: temperature differs from the re-melted planet by 0.0099 in the mantle (mean) and 0.0019 in the core
-Dissolved volatiles in the structure: 4.1e-05 off the booked mass at a melt share of 0.9386 (0.9386 expected)
-structure after the impact, solve 2: temperature differs from the re-melted planet by 0.00099 in the mantle (mean) and 0.00012 in the core
-Dissolved volatiles in the structure: 0.0012 off the booked mass at a melt share of 0.9378 (0.9389 expected)
-Dissolved volatiles in the structure: 0.0014 off the booked mass at a melt share of 0.9375 (0.9389 expected)
-Dissolved volatiles in the structure: 0.001 off the booked mass at a melt share of 0.9375 (0.9384 expected)
-Dissolved volatiles in the structure: 0.0018 off the booked mass at a melt share of 0.9355 (0.9372 expected)
+Dissolved volatiles in the structure: 6.6e-06 off the booked mass at a melt share of 0.9387 (0.9387 expected)
+structure after the impact, solve 2: temperature differs from the re-melted planet by 0.001 in the mantle (mean) and 0.0001 in the core
+Dissolved volatiles in the structure: 0.0011 off the booked mass at a melt share of 0.9379 (0.9390 expected)
+Dissolved volatiles in the structure: 0.0015 off the booked mass at a melt share of 0.9376 (0.9390 expected)
+Dissolved volatiles in the structure: 0.001 off the booked mass at a melt share of 0.9376 (0.9385 expected)
+Dissolved volatiles in the structure: 0.0018 off the booked mass at a melt share of 0.9356 (0.9373 expected)
       Time       M_int       R_int  H2O_kg_liquid  Phi_global
-30 997.735 5.95761e+24 6.72643e+06    3.47489e+22    0.944449
-31    1000 6.55451e+24 6.92717e+06    3.49271e+22     0.93976
-32    1010 6.55002e+24 6.92717e+06    3.49248e+22    0.940093
+30 997.735 5.95817e+24 6.72724e+06    3.51891e+22    0.944556
+31    1000 6.55519e+24 6.92794e+06    3.53002e+22    0.939859
+32    1010 6.55088e+24 6.92794e+06    3.52989e+22    0.940192
 ```
 
 The first 3 lines belong to the impact itself, whose solves take a fully molten mantle.
 Before a solve, PROTEUS estimates the molten share of the mantle.
 Where it hands a temperature to the solve, the estimate comes from this temperature and the last structure.
-The first solve of the impact computes its own temperature, so the estimate is the melt fraction of the planet just before the impact: 0.9442.
-The solve had a molten share of 1, so its mantle held 1/0.9442 = 1.06 times the booked mass, and the limit is 1 %.
+The first solve of the impact computes its own temperature, so the estimate is the melt fraction of the planet just before the impact: 0.9443.
+The solve had a molten share of 1, so its mantle held 1/0.9443 = 1.06 times the booked mass, and the limit is 1 %.
 PROTEUS then solved again with the molten share of that solve, and the difference is only a rounding error.
 All later solves, with the temperature of the re-melted mantle, agree within 1 % at once: the 2 after the impact and the 4 updates while the planet cools.
 

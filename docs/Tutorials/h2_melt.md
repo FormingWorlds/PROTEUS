@@ -78,8 +78,8 @@ print('rows in which H2 and melt are 1 fluid:', int(melt['H2_miscible'].sum()))
 The run printed:
 
 ```text
-with the law: largest H error of a row 8.1e-09, H lost to space 9.5e-06 of the budget
-without it: largest H error of a row 9.7e-09, H lost to space 9.0e-06 of the budget
+with the law: largest H error of a row 6.9e-09, H lost to space 8.9e-06 of the budget
+without it: largest H error of a row 2.9e-08, H lost to space 8.4e-06 of the budget
 rows in which H2 and melt are 1 fluid: 0
 ```
 
@@ -108,19 +108,19 @@ for phi in (1.0, 0.9, 0.5, 0.2, 0.05):
 The run printed:
 
 ```text
- with: melt fraction 0.0100 after 263672 yr
- none: melt fraction 0.0099 after 263641 yr
+ with: melt fraction 0.0100 after 263555 yr
+ none: melt fraction 0.0099 after 263495 yr
   law  melt fraction  T_magma [K]  H in dissolved H2  P_surf [bar]  IW offset
- with          1.000         3722              51.7%          2041      -1.34
- none          1.000         3732               0.0%          4167      -2.05
- with          0.899         2798              27.3%          3225      -1.78
- none          0.900         2809               0.0%          4376      -1.97
- with          0.499         1863               4.0%          5285      -1.48
- none          0.499         1881               0.0%          5712      -1.41
- with          0.200         1137               0.1%          7394      -0.70
- none          0.200         1140               0.0%          7846      -0.59
- with          0.050          840               0.0%          9103      -0.04
- none          0.050          842               0.0%          9702      +0.08
+ with          1.000         3721              48.4%          1896      -1.38
+ none          1.000         3731               0.0%          3873      -2.07
+ with          0.899         2797              25.8%          3014      -1.79
+ none          0.900         2808               0.0%          4082      -1.98
+ with          0.499         1862               3.9%          5091      -1.45
+ none          0.499         1879               0.0%          5476      -1.38
+ with          0.199         1137               0.1%          7505      -0.61
+ none          0.200         1142               0.0%          7930      -0.50
+ with          0.050          842               0.0%          9718      +0.10
+ none          0.050          844               0.0%         10331      +0.21
 ```
 
 At the start the melt holds half of all H as dissolved H$_2$. The surface pressure is half of the pressure without the law, and the gas is 0.7 dex more oxidised, because the H$_2$ that dissolves takes H out of the gas and no O.
