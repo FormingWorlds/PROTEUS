@@ -23,9 +23,7 @@ Fixtures from conftest.py:
 
 from __future__ import annotations
 
-import contextlib
 import errno
-import io
 import json
 import logging
 import math
@@ -36,7 +34,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import traceback
 import types
 from datetime import datetime
 from unittest.mock import MagicMock, patch
@@ -4580,44 +4577,9 @@ def test_remove_excess_files_without_spectra(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _snapshot_check_in_process(monkeypatch):
-    """Each test starts and ends with an empty cache of snapshot check results, and the check
-    script runs in this process (exit code and printed lines as from the child), with the
-    command and options of the child asserted; every other command runs as usual. The
-    stand-in is the fixture value, and its ``last`` holds the result of the last check. The
-    real child is tested in test_snapshot_check_child.py, and so is every real truncated
-    HDF5 file: netCDF4 can abort the process that opens one."""
-    real_run = subprocess.run
-    options = {'capture_output': True, 'stdin': subprocess.DEVNULL}
-
-    def run(cmd, *args, **kwargs):
-        if coupler_mod._NETCDF_PROBE not in cmd:
-            return real_run(cmd, *args, **kwargs)
-        run.env = kwargs.pop('env', None)
-        assert list(cmd[:4]) == [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE], cmd
-        assert len(cmd) == 5 and not args, (cmd, args)
-        assert kwargs == {**options, 'timeout': coupler_mod._PROBE_TIMEOUT}, kwargs
-        out, err = io.StringIO(), io.StringIO()
-        with monkeypatch.context() as m:
-            m.setattr(sys, 'argv', ['-c', *cmd[4:]])
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                try:
-                    exec(cmd[3], {'__name__': '__main__'})
-                    code = 0
-                except SystemExit as exc:
-                    code = exc.code or 0
-                except Exception as exc:
-                    err.write(''.join(traceback.format_exception_only(exc)))
-                    code = 1
-        run.last = subprocess.CompletedProcess(
-            cmd, code, out.getvalue().encode(), err.getvalue().encode()
-        )
-        return run.last
-
-    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
-    coupler_mod._probe_netcdf.cache_clear()
-    yield run
-    coupler_mod._probe_netcdf.cache_clear()
+def _snapshot_check_in_process(snapshot_check_in_process):
+    """Run the check of each snapshot in this process, for every test here."""
+    return snapshot_check_in_process
 
 
 def _write_valid_nc(path: str) -> str:

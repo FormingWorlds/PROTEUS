@@ -10,7 +10,6 @@ Testing standards:
 
 from __future__ import annotations
 
-import functools
 import importlib.metadata
 import importlib.util
 import io
@@ -897,17 +896,6 @@ class TestCheckPythonPackage:
         assert 'site-packages/aragog' in r.message
         # The misleading checkout->hash form is replaced, not appended.
         assert 'editable @' not in r.message
-
-
-_git_stdout_once = functools.cache(doctor._git_stdout)
-_git_note_output_once = functools.cache(doctor._git_note_output)
-
-
-@pytest.fixture
-def host_git_once(monkeypatch):
-    """Ask git about each module checkout of this computer once for all tests that run every check."""
-    monkeypatch.setattr(doctor, '_git_stdout', _git_stdout_once)
-    monkeypatch.setattr(doctor, '_git_note_output', _git_note_output_once)
 
 
 @built_once

@@ -22,7 +22,7 @@ from proteus.utils.helper import format_subyear_time
 pytestmark = [
     pytest.mark.unit,
     pytest.mark.timeout(30),
-    pytest.mark.usefixtures('snapshot_hansen_limits'),
+    pytest.mark.usefixtures('snapshot_hansen_limits', 'snapshot_check_in_process'),
 ]
 
 

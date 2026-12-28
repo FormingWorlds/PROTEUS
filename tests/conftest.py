@@ -37,10 +37,15 @@ the testing framework.
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import io
 import logging
 import os
 import signal
+import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
@@ -141,6 +146,68 @@ def _clear_atmodeller_model_cache():
     _MODEL_CACHE.clear()
     yield
     _MODEL_CACHE.clear()
+
+
+@pytest.fixture(scope='session')
+def _host_git_answers():
+    """The 2 git readers of the doctor, each with a memory of its answers."""
+    from proteus import doctor
+
+    return {
+        name: functools.cache(getattr(doctor, name))
+        for name in ('_git_stdout', '_git_note_output')
+    }
+
+
+@pytest.fixture
+def host_git_once(monkeypatch, _host_git_answers):
+    """Ask git about each module checkout of this computer once in the session, for the tests
+    that run every doctor check."""
+    for name, answer in _host_git_answers.items():
+        monkeypatch.setattr(f'proteus.doctor.{name}', answer)
+
+
+@pytest.fixture
+def snapshot_check_in_process(monkeypatch):
+    """The test starts and ends with an empty cache of snapshot check results, and the check
+    script runs in this process (exit code and printed lines as from the child), with the
+    command and options of the child asserted; every other command runs as usual. The
+    stand-in is the fixture value, and its ``last`` holds the result of the last check. The
+    real child is tested in test_snapshot_check_child.py, and so is every real truncated
+    HDF5 file: netCDF4 can abort the process that opens one."""
+    from proteus.utils import coupler
+
+    real_run = subprocess.run
+    options = {'capture_output': True, 'stdin': subprocess.DEVNULL}
+
+    def run(cmd, *args, **kwargs):
+        if coupler._NETCDF_PROBE not in cmd:
+            return real_run(cmd, *args, **kwargs)
+        run.env = kwargs.pop('env', None)
+        assert list(cmd[:4]) == [sys.executable, '-P', '-c', coupler._NETCDF_PROBE], cmd
+        assert len(cmd) == 5 and not args, (cmd, args)
+        assert kwargs == {**options, 'timeout': coupler._PROBE_TIMEOUT}, kwargs
+        out, err = io.StringIO(), io.StringIO()
+        with monkeypatch.context() as m:
+            m.setattr(sys, 'argv', ['-c', *cmd[4:]])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    exec(cmd[3], {'__name__': '__main__'})
+                    code = 0
+                except SystemExit as exc:
+                    code = exc.code or 0
+                except Exception as exc:
+                    err.write(''.join(traceback.format_exception_only(exc)))
+                    code = 1
+        run.last = subprocess.CompletedProcess(
+            cmd, code, out.getvalue().encode(), err.getvalue().encode()
+        )
+        return run.last
+
+    monkeypatch.setattr(coupler.subprocess, 'run', run)
+    coupler._probe_netcdf.cache_clear()
+    yield run
+    coupler._probe_netcdf.cache_clear()
 
 
 @pytest.fixture

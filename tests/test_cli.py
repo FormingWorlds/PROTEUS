@@ -69,6 +69,7 @@ def _solar_dir(root):
 
 
 @pytest.mark.unit
+@pytest.mark.usefixtures('host_git_once')
 def test_doctor(monkeypatch, tmp_path):
     """``proteus doctor`` renders its report and returns a health-coded exit.
 
