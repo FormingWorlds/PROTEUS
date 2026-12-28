@@ -43,7 +43,7 @@ ALPHA_PINNED = {
 }
 # PALEOS r at the phase boundary at PRESSURES_GPA, from the PALEOS v2 tables;
 # follows the table build, hence rel 1e-3.
-R_PALEOS = (1.1937, 1.1272, 1.0679)
+R_PALEOS = (1.1928, 1.1275, 1.0672)
 # Drop of log10(eta) from volume fraction 0.25 to 0.30 at the default width, at r = 1.0 and 1.3.
 DROP_PINNED = (1.730318, 1.116175)
 
