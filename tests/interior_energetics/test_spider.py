@@ -937,18 +937,19 @@ _EOS_FILE_NAMES = [
 def _write_melting_tables(
     curve_dir,
     eos_dir,
-    pressures=(0, 474, 475),
-    S_liquidus=(1959, 3236, 3236),
-    S_solidus=(1192, 2083, 2084),
-    T_liquidus=(1980, 9641.67, 9646.43),
-    T_solidus=(1381, 9641.00, 9656.96),
+    pressures=(0, 397, 398, 399),
+    S_liquidus=(1959, 3235.99, 3236.04, 3236.04),
+    S_solidus=(1192, 2004, 2005, 2006),
+    T_liquidus=(1980, 9240, 9257, 9262),
+    T_solidus=(1381, 8412, 8428, 8444),
+    S_end=3236.04,
     scale=1.0,
 ):
     """Write melting curves in P [GPa] and S [J/(kg K)] and temperature tables in K.
 
-    The defaults reduce Wolf_Bower+2018 to 3 pressures: the entropy gap stays positive
-    as the temperature difference changes sign. ``scale`` moves a factor of the entropy
-    column into the header.
+    The defaults reduce Wolf_Bower+2018 to 4 pressures: the liquidus reaches ``S_end``,
+    the last entropy of the melt table, at 398 GPa. ``scale`` moves a factor of the
+    entropy column into the header.
     """
     grid_P = np.arange(pressures[-1] + 1)
     for phase, boundary, entropy, temperature in (
@@ -963,7 +964,7 @@ def _write_melting_tables(
         )
         # Linear dependence on entropy with slope 1 K per J/(kg K).
         offset = np.interp(grid_P, pressures, np.subtract(temperature, entropy))
-        rows = [np.c_[grid_P, np.full(grid_P.size, s / scale), offset + s] for s in (0, 3300)]
+        rows = [np.c_[grid_P, np.full(grid_P.size, s / scale), offset + s] for s in (0, S_end)]
         np.savetxt(
             Path(eos_dir) / f'temperature_{phase}.dat',
             np.vstack(rows),
@@ -1073,8 +1074,8 @@ def _setup_spider_env(tmp_path, *, with_mesh=False):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('updated', [False, True], ids=['first-step', 'new-mesh'])
-def test_spider_refuses_a_melt_curve_crossing_at_the_last_basic_node(tmp_path, updated):
-    """Stop before a positive step even when all cell centres have positive heat capacity."""
+def test_spider_refuses_a_liquidus_at_the_table_end_at_the_last_basic_node(tmp_path, updated):
+    """Stop before a positive step even when the curves are valid at all cell centres."""
     from proteus.interior_energetics import spider
     from proteus.interior_energetics.common import InitialConditionError
 
@@ -1100,19 +1101,18 @@ def test_spider_refuses_a_melt_curve_crossing_at_the_last_basic_node(tmp_path, u
     ):
         run.return_value.returncode = 0
         if updated:
-            assert step(474)
+            assert step(397)
             run.assert_called_once()
             run.reset_mock()
-        run.side_effect = pytest.fail.Exception('SPIDER started with a 475 GPa mantle base')
+        run.side_effect = pytest.fail.Exception('SPIDER started with a 398 GPa mantle base')
         with pytest.raises(InitialConditionError) as error:
-            step(475)
+            step(398)
         run.assert_not_called()
-        # The temperatures cross at 474 + 0.67 / 11.2 GPa.
         for part in (
             f'melting curves in {tmp_path}',
-            "melting_dir = 'Wolf_Bower+2018') at 475.00 GPa",
-            'mantle base is at 475.00 GPa',
-            'valid down to 474.05 GPa',
+            "melting_dir = 'Wolf_Bower+2018') at 398.00 GPa",
+            'mantle base is at 398.00 GPa',
+            'valid down to 397.99 GPa',
             'PALEOS',
         ):
             assert part in str(error.value), part
@@ -1151,15 +1151,15 @@ def _step_internal_mesh(
 
 @pytest.mark.physics_invariant
 def test_internal_mesh_beyond_the_curve_stops_without_a_retry(tmp_path):
-    """The base pressures are 413 GPa at 1.4 Earth radii and 488 GPa at 1.6."""
+    """The base pressures are 377 GPa at 1.3 Earth radii and 413 GPa at 1.4."""
     from proteus.interior_energetics.common import InitialConditionError
 
     (tmp_path / 'inside').mkdir()
-    _step_internal_mesh(tmp_path / 'inside', 1.4 * 6.371e6).assert_called_once()
+    _step_internal_mesh(tmp_path / 'inside', 1.3 * 6.371e6).assert_called_once()
     (tmp_path / 'beyond').mkdir()
     launch = pytest.fail.Exception('SPIDER started beyond the melting curves')
-    with pytest.raises(InitialConditionError, match='valid down to 474.05 GPa'):
-        _step_internal_mesh(tmp_path / 'beyond', 1.6 * 6.371e6, launch=launch)
+    with pytest.raises(InitialConditionError, match='valid down to 397.99 GPa'):
+        _step_internal_mesh(tmp_path / 'beyond', 1.4 * 6.371e6, launch=launch)
 
 
 @pytest.mark.physics_invariant
@@ -1174,7 +1174,7 @@ def test_internal_mesh_spans_the_core_to_the_solvus(tmp_path):
     with pytest.raises(InitialConditionError) as error:
         _step_internal_mesh(tmp_path, R_int, R_solvus=R_solvus)
     assert f'mantle base is at {base:.2f} GPa' in str(error.value)
-    assert 'valid down to 474.05 GPa' in str(error.value)
+    assert 'valid down to 397.99 GPa' in str(error.value)
 
 
 @pytest.mark.unit
@@ -1251,6 +1251,20 @@ def test_entropy_gap_must_exceed_eight_rounding_units(tmp_path):
         assert got.tolist() == [expected], spacings
     # A gap of 0.5 J/(kg K) is far above the margin.
     assert _valid(tmp_path, [0], S_liquidus=(2048.5,) * 2, T_liquidus=(3500, 3500), **fixed)[0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('S_end', [3236.0361307298285, 8605.95970093856])
+def test_liquidus_must_stay_eight_rounding_units_below_the_table_end(tmp_path, S_end):
+    """Use the last entropies of the Wolf & Bower melt table and of a PALEOS melt table."""
+    fixed = dict(pressures=(0, 1), S_solidus=(2000, 2000), T_solidus=(3000, 3000))
+    margin = 8 * np.finfo(float).eps * S_end
+    for gap, expected in ((-1.0, False), (0.0, False), (0.9, False), (1.2, True)):
+        S = S_end - gap * margin
+        got = _valid(
+            tmp_path, [0], S_liquidus=(S, S), T_liquidus=(9000, 9000), S_end=S_end, **fixed
+        )
+        assert got.tolist() == [expected], gap
 
 
 @pytest.mark.unit
