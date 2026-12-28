@@ -39,7 +39,6 @@ P_SURF = 100.0  # surface pressure [bar]
 CASES = [(0.05, 1.0), (0.5, 0.5), (1.0, 0.05), (1.0, 0.7)]  # growth and melt fraction [1]
 LAYERS = [12.0, 20.0, 28.0]  # thickness of a molten layer below the surface [km]
 W_LAYER = 0.1  # water mass fraction of the melt of the thin layer, about [1]
-UPDATES = 3  # structure updates of a thin layer
 
 
 def _config(growth):
@@ -223,11 +222,12 @@ def test_a_grown_wet_structure_holds_the_booked_water(folder, monkeypatch, valid
 def test_a_melt_layer_thinner_than_a_cell_holds_the_booked_water(
     folder, monkeypatch, validation_plot
 ):
-    """A solid mantle below a molten layer of 12 to 28 km, thinner than the outer cell, with about
-    10 % water in the melt. Each update takes the temperature at the radii and pressures of the
-    last structure, as in a run. The solved structure holds the booked water within 1 %; mass
-    fractions from the melt at its levels alone would miss it by more than 10 %. The temperature
-    function is solid everywhere: Zalmoxis takes the arrays."""
+    """A solid mantle below a molten layer that grows from 12 to 28 km in 3 updates, thinner than
+    the outer cell, with about 10 % water in the melt. Each update takes the temperature at the
+    radii and pressures of the last structure, as in a run. An update before them gives the first
+    radii and pressures. The solved structure holds the booked water within 1 %; mass fractions
+    from the melt at its levels alone would miss it by more than 10 %. The temperature function is
+    solid everywhere: Zalmoxis takes the arrays."""
     from zalmoxis.mixing import compute_melt_fraction
 
     config = _config(0.0)
@@ -238,19 +238,20 @@ def test_a_melt_layer_thinner_than_a_cell_holds_the_booked_water(
     def cold(P):
         return 0.7 * np.vectorize(curves[1])(P)
 
-    start, held, from_levels = _start_planet(config, lambda share, P: cold(P)), [], []
-    for km in LAYERS:
-        run, (r, P) = folder(f'{km}_km'), (start['r'], start['P'])
+    start = _start_planet(config, lambda share, P: cold(P))
+    run, r, P, held, from_levels = folder('layers'), start['r'], start['P'], [], []
+    for update, km in enumerate([LAYERS[0], *LAYERS]):
         booked = W_LAYER * 2500.0 * 4.0 * np.pi * r[-1] ** 2 * 1.0e3 * km  # melt of 2500 kg/m^3
-        for _ in range(UPDATES):
-            base = r[-1] - 1.0e3 * km
-            x = np.sort(np.concatenate([np.linspace(r[0], r[-1], 2000), [base, base + 1.0]]))
-            T = cold(np.interp(x, r, P)) * np.where(x > base, 1.1 / 0.7, 1.0)
-            share = booked / W_LAYER / M_MANTLE_ROW
-            mesh, (melt, solid), water = _solve(
-                run, monkeypatch, config, booked, share, (x, T), lambda r, P: float(cold(P))
-            )
-            r, P, _, g, _ = mesh
+        base = r[-1] - 1.0e3 * km
+        x = np.sort(np.concatenate([np.linspace(r[0], r[-1], 2000), [base, base + 1.0]]))
+        T = cold(np.interp(x, r, P)) * np.where(x > base, 1.1 / 0.7, 1.0)
+        share = booked / W_LAYER / M_MANTLE_ROW
+        mesh, (melt, _), water = _solve(
+            run, monkeypatch, config, booked, share, (x, T), lambda r, P: float(cold(P))
+        )
+        r, P, _, g, _ = mesh
+        if update == 0:  # the planet of _start_planet is larger by more than the layer
+            continue
         cells = np.diff(g * r**2 / const_G)
         assert 0.0 < melt < cells[-1]
         assert sum(water) == pytest.approx(booked, rel=HELD_RTOL)
