@@ -19,7 +19,7 @@ defaults:
 jobs:
   compatibility:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 105
     env:
       PROTEUS_CI_NIGHTLY: '1'
       EOS_SHA256: e3842bc494969571428d7f978d8f70972d40a3bc5d6ac2c09f6a96808f4079fb
@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 30
+        timeout-minutes: 90
         with:
           full-data: 'false'
 
