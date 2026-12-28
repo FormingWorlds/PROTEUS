@@ -20,6 +20,7 @@ step-by-step guide or the advice below,
 | `SnapshotCheckError` for `<time>_orbit.nc` | [The orbit snapshot check stops a restart](#orbit-snapshot-check) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
+| `Resume refused: M_int = ... is not the mass of the dummy structure`, `Resume refused: interior_energetics.num_levels = ...`, `Resume refused: the dummy structure at M_int_struct = ...` or `Resume refused: ... cannot be read` | [Resume stops on the dummy structure](#resume-stops-on-the-dummy-structure) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
@@ -246,6 +247,19 @@ R_int -5.486e+04 m; ...
 
 A structure solve rewrites `data/zalmoxis_output.dat` at once, while the helpfile and the snapshots are written only on snapshot iterations, so a stopped run can hold a structure newer than the row it resumes from. PROTEUS tries three files in this order: the copy saved with that row (`data/<time>_zalmoxis.dat`), `data/zalmoxis_output.dat`, and its backup `data/zalmoxis_output.dat.prev`. The run resumes on the first one whose inner and outer radii match the row within the tolerance in the message. When none of them matches, or none of them exists, run the configuration again from `t = 0`.
 
+### Resume stops on the dummy structure {#resume-stops-on-the-dummy-structure}
+
+`proteus start --resume` on a run with `interior_struct.module = "dummy"` and Aragog writes the mantle profile of the last helpfile row to `data/zalmoxis_output.dat` before Aragog starts. It stops with status 20, and changes neither the helpfile nor the profile, when the row, the configuration and the stored files do not belong together:
+
+| Message after `Resume refused:` | What to do |
+|---|---|
+| `M_int = ... is not the mass of the dummy structure` | The run integrated Aragog on another mantle profile, such as the Adams-Williamson profile that some PROTEUS versions use with the dummy structure. Run the configuration again from `t = 0`, or resume it with the PROTEUS version that wrote it. |
+| `interior_energetics.num_levels = ..., but ... holds ... levels` | Set `interior_energetics.num_levels` to the number of levels in the message. |
+| `the dummy structure at M_int_struct = ... gives ...` | Set `interior_struct.core_frac` and `core_frac_mode` to the values of the run. When they are unchanged, run the configuration again from `t = 0`. |
+| `... cannot be read ..., and no interior snapshot ... holds the entropy` | An interrupted write cut the profile, and no snapshot holds the state. Run the configuration again from `t = 0`. |
+
+[Limits of the solve](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve) gives the tolerance of each check.
+
 ### Resume stops on a separation law {#resume-stops-on-a-separation-law}
 
 `proteus start --resume` stops with status 20 when a recorded law of the run changes. For an Aragog run the message is, for example:
@@ -284,7 +298,7 @@ Resume refused: the interior snapshot output/run/data/5000p000_int.nc holds a me
 
 Set `num_levels`, `cmb_cell_thickness` and `surface_cell_thickness` to the values the run used; `allow_resume_law_change` does not cover the mesh. When the resume builds the solver on a structure that moved since the snapshot (see the structure update below), the check compares the node count and the 2 end cells: a set cell must keep its length to 1 m, and a uniform cell, scaled with the mantle thickness, must agree to 10 %. It does not compare `mass_coordinates`. An older snapshot without `radius_b` is not checked.
 
-With the dummy structure and Aragog, before this step the resume compares `num_levels` with the level count of the run, and `M_int` with `M_int_struct` to a relative tolerance of 1e-9. It stops when they differ. The level count comes from the interior snapshot: its node radii `radius_b`, or in an older snapshot its cell entropies `entropy_s`. Only a run whose snapshot holds neither is checked against the stored profile `zalmoxis_output.dat`. If the message says that this file cannot be read, no snapshot of that row holds the entropy to resume from, and the run must start again from t = 0. The [limits of the dummy structure](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve) list these cases.
+With the dummy structure and Aragog the resume compares `num_levels` and the mass of the row before this step ([Resume stops on the dummy structure](#resume-stops-on-the-dummy-structure)).
 
 A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check.
 Keep `nearest` only if the core boundary condition permits it.

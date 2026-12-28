@@ -605,11 +605,11 @@ def test_a_dummy_run_resumes_after_a_wet_impact(tmp_path, impact_time):
 def test_a_run_with_aragog_resumes_on_the_profile_of_its_row(tmp_path):
     """A run stopped in the step of an impact leaves the profile of the grown planet beside a
     row from before the impact. The resume writes the profile of that row again, so the cells
-    hold the structure mantle before the impact at 10 yr, and that of the grown planet after it."""
+    hold the structure mantle before the impact at 20 yr, and that of the grown planet after it."""
     from proteus.interior_struct.dummy import solve_dummy_structure
 
     out = tmp_path / 'output'
-    first = _run(out, energetics='aragog', t_max=5.0, impact=10.0)
+    first = _run(out, energetics='aragog', t_max=5.0, impact=20.0)
     saved = first.hf_all.iloc[-1]
     profile = out / 'data' / 'zalmoxis_output.dat'
     stored = profile.read_bytes()
@@ -618,7 +618,7 @@ def test_a_run_with_aragog_resumes_on_the_profile_of_its_row(tmp_path):
     )
     assert profile.read_bytes() != stored
 
-    hf = _run(out, energetics='aragog', t_max=20.0, impact=10.0, resume=True).hf_all
+    hf = _run(out, energetics='aragog', t_max=30.0, impact=20.0, resume=True).hf_all
     rock = hf['M_accreted_rock'].iloc[-1]
     before = (hf['Time'] > saved['Time']) & (hf['M_accreted_rock'] == 0.0)
     assert before.any() and rock > 0.05 * M_earth
@@ -627,5 +627,5 @@ def test_a_run_with_aragog_resumes_on_the_profile_of_its_row(tmp_path):
     assert last['M_int_struct'] == pytest.approx(saved['M_int_struct'] + rock, rel=1e-12)
     assert last['M_int'] == pytest.approx(last['M_int_struct'], rel=1e-15)
     times, errors = _snapshot_mantle_errors(out, hf)
-    assert any(saved['Time'] < t < 10.0 for t in times) and max(times) > 10.0
+    assert any(saved['Time'] < t < 20.0 for t in times) and max(times) > 20.0
     assert np.abs(errors).max() <= RUN_TOL
