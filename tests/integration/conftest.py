@@ -62,9 +62,11 @@ def aragog_sources():
         radius = out.r_basic
         volume = 4 * np.pi / 3 * np.diff(radius**3)
         mass = out.rho_stag @ volume
-        rate = np.ravel(interior_o.aragog_solver.state.heating_radio)
+        state = interior_o.aragog_solver.state
+        rate = np.ravel(state.heating_radio)
         assert np.all(rate == rate[0])
-        pending.append((radius[-1], mass, time, rate[0]))
+        table_mass = np.ravel(state.phase_staggered.density()) @ volume
+        pending.append((radius[-1], mass, time, rate[0], table_mass))
         return row
 
     def record(write):
