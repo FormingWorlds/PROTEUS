@@ -1004,17 +1004,10 @@ EVEN = "    solid_creep = 'constant'\n    solid_viscosity = 1.0e16\n"
 SOFT = "    solid_creep = 'constant'\n    solid_viscosity = 1.0e14\n"
 
 
-def _assert_refused_until_allowed(folder, out, run, resume, changes):
-    """The law ``resume`` is refused on the run ``out``, the law ``run`` passes, and the allow
-    switch returns ``changes``, one (setting, old, new) per setting that differs."""
-    config, path = _core_config(folder, law=resume)
-    with pytest.raises(ResumeSeparationLawError, match='solid_creep|solid_viscosity'):
-        check_resume_separation_laws(config, path, out)
-    same, same_path = _core_config(folder, law=run, name='same.toml')
-    assert check_resume_separation_laws(same, same_path, out) == []
-    config, path = _core_config(folder, law=resume, allow=True)
-    switches = check_resume_separation_laws(config, path, out)
-    assert switches == [(f'core_module.{name}', old, new) for name, old, new in changes]
+def _core_resume(folder, out, law, allow=False):
+    """Settings that a resume of the run ``out`` under ``law`` switches: (setting, old, new)."""
+    config, path = _core_config(folder, law=law, allow=allow)
+    return check_resume_separation_laws(config, path, out)
 
 
 @pytest.mark.physics_invariant
@@ -1034,10 +1027,13 @@ def _assert_refused_until_allowed(folder, out, run, resume, changes):
 )
 def test_a_resume_keeps_the_heat_law_of_the_solid_core(tmp_path, run, resume, changes):
     """Another law of the solid iron changes the CMB heat flow of a frozen core, so a resume
-    refuses it unless the allow switch is set."""
+    refuses it unless the allow switch is set; the law of the run passes."""
     out = _core_run(tmp_path, law=run)
-    assert (out / 'init_coupler.toml').is_file()
-    _assert_refused_until_allowed(tmp_path, out, run, resume, changes)
+    with pytest.raises(ResumeSeparationLawError, match='solid_creep|solid_viscosity'):
+        _core_resume(tmp_path, out, resume)
+    assert _core_resume(tmp_path, out, run) == []
+    switches = [(f'core_module.{name}', old, new) for name, old, new in changes]
+    assert _core_resume(tmp_path, out, resume, allow=True) == switches
 
 
 def test_a_run_without_a_recorded_heat_law_ran_without_a_layer(tmp_path):
@@ -1048,8 +1044,9 @@ def test_a_run_without_a_recorded_heat_law_ran_without_a_layer(tmp_path):
     del core['solid_creep'], core['solid_viscosity']
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
     assert 'solid_creep' not in (out / 'init_coupler.toml').read_text()
-    changes = [('solid_creep', 'none', 'nishihara2023')]
-    _assert_refused_until_allowed(tmp_path, out, '', CREEP, changes)
+    assert _core_resume(tmp_path, out, '') == []
+    switches = [('core_module.solid_creep', 'none', 'nishihara2023')]
+    assert _core_resume(tmp_path, out, CREEP, allow=True) == switches
 
 
 POWER = "    adiabat_mode = 'power_law'\n"

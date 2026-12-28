@@ -110,4 +110,5 @@ def test_the_written_config_reads_back(tmp_path):
     config = _config(tmp_path, 'core_module')
     config.write(tmp_path / 'record.toml')
     core = read_config_object(tmp_path / 'record.toml').interior_energetics.aragog.core_module
-    assert (core.solid_creep, core.solid_viscosity) == ('nishihara2023', None)
+    assert core.solid_creep == 'nishihara2023'
+    assert core.solid_viscosity is None
