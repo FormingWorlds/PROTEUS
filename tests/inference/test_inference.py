@@ -973,7 +973,11 @@ def test_nicholls2026_rejects_incompatible_options_before_cleanup(
         **{option: value},
     )
     original = previous.read_bytes()
-    with pytest.raises(ValueError, match=option):
+    monkeypatch.setattr(
+        inference_mod, 'apply_noise', lambda _: pytest.fail('noise before validation')
+    )
+    message = 'needs bo_per_observable = false' if option == 'bo_per_observable' else option
+    with pytest.raises(ValueError, match=message):
         inference_mod.run_inference(config)
     assert previous.read_bytes() == original
 

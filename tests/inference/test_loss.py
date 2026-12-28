@@ -733,6 +733,27 @@ def test_nicholls2026_compares_element_ratios_in_linear_space():
     assert loss_mod.eval_obj(sim, target).item() == pytest.approx(-1.10176424742602)
     with pytest.raises(ValueError, match='sigma'):
         loss_mod.eval_obj(sim, target, sigma={'C/O_atm': 0.1}, loss=loss)
+    with pytest.raises(ValueError, match='nicholls2026 takes neither sigma nor correlation'):
+        loss_mod.eval_obj(sim, target, whitener=object(), loss=loss)
+
+
+def test_nicholls2026_requires_raw_observables():
+    """The composite objective must not silently use the default C/O score."""
+    from proteus.inference.composite import ObservableObjective
+
+    target = {'C/O_atm': 1.0}
+    simulated = loss_mod.observable_row({'C/O_atm': 1 / 35}, target)
+    with pytest.raises(ValueError, match='nicholls2026'):
+        ObservableObjective(target, loss=loss_mod.NICHOLLS2026)(simulated)
+
+
+@pytest.mark.parametrize('name', ['C/O_atm', 'R_obs'])
+def test_nicholls2026_target_errors_do_not_suggest_an_incompatible_score(name):
+    """Invalid targets must not prompt a logarithmic ratio or the use of sigma."""
+    with pytest.raises(ValueError, match=name) as exc:
+        loss_mod.validate_sigma({name: 0.0}, None)
+    assert 'ln(' not in str(exc.value)
+    assert 'give a [sigma]' not in str(exc.value)
 
 
 def test_nicholls2026_regularises_the_transformed_target_away_from_zero():
@@ -742,6 +763,8 @@ def test_nicholls2026_regularises_the_transformed_target_away_from_zero():
     absent = loss_mod.eval_obj({'P_surf': 0.0}, {'P_surf': 1.0}, loss=loss)
     assert below.item() == pytest.approx(1.30288355370625e-10, abs=1e-15)
     assert absent.item() == pytest.approx(-22.6020599913323, abs=1e-12)
+    clipped = loss_mod.eval_obj({'P_surf': 1e-20}, {'P_surf': 0.0}, loss=loss)
+    assert clipped.item() == pytest.approx(10.0, abs=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -769,7 +792,7 @@ def test_the_published_runs_scored_again(validation_plot):
                 for row in sim
             ]
         )
-        assert published == pytest.approx(stored, abs=1e-8)
+        np.testing.assert_allclose(published, stored, rtol=1e-11, atol=0)
         # The same build differs by one ulp between x86 processors on two of the runs.
         np.testing.assert_allclose(published, rows['J_reference'], rtol=0, atol=1e-15)
         new = -np.log10(_summed_square(sim, tru))
