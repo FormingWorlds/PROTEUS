@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import logging
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pandas as pd
@@ -64,7 +65,8 @@ from proteus.outgas.layer_trapping import (
 from proteus.outgas.node_record import RECORD_SPECIES, NodeRecord
 from proteus.outgas.trap_bookkeeping import _FALLBACK_LOGGED, TRAPPED_SPECIES
 from proteus.outgas.trapping import run_trapping, trapped_mass, trapping_returned_mass
-from proteus.utils.constants import secs_per_year
+from proteus.outgas.wrapper import run_outgassing
+from proteus.utils.constants import gas_list, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -277,6 +279,67 @@ def test_remelting_is_decided_node_by_node():
         assert row[f'{name}_kg_liquid'] + row[f'{name}_kg_solid'] == pytest.approx(
             row[f'{name}_kg_total'], rel=1e-12
         )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('mode', ['front', 'layers', 'none'])
+@pytest.mark.parametrize('locked', [(0.2, 0.3, 0.3), (1.0, 1.0, 0.4, 0.4, 1.0, 1.0)])
+def test_the_structure_holds_the_water_of_the_mantle_through_freezing_and_remelting(
+    mode, locked
+):
+    """The mantle freezes to a melt fraction of 0.8 and 0.4 with outgassing on, then freezes and
+    remelts with outgassing locked. The structure solve of each step, before trapping, holds the
+    whole water of the mantle, less the part of the melt that froze in the step; in a step
+    without freezing or melting, melt and solid each hold their own. From the lock on, the mantle
+    keeps the water it had at the lock."""
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+
+    def solve(_dirs, _config, row, *, initial):
+        # The melt holds 1e-3 of its mass, the atmosphere the rest
+        row.update(H2O_kg_liquid=_C_H2O * row['Phi_global'] * _M_MANTLE, H2O_kg_solid=0.0)
+
+    def outgas(row):
+        with patch('proteus.outgas.wrapper._solve_chemistry', side_effect=solve):
+            run_outgassing({}, chemistry, row, initial=False)
+
+    def x_of(phi):  # freezes node by node from the bottom
+        return np.clip(_N * phi - np.arange(_N)[::-1], 0.0, 1.0)
+
+    config, chemistry = _config(), MagicMock()
+    config.outgas.trap_mode = mode
+    chemistry.outgas.module, chemistry.outgas.trap_mode = 'calliope', mode
+    chemistry.planet.fO2_source, chemistry.outgas.fO2_shift_IW = 'user_constant', 2.0
+    gas = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
+    interior = _interior(x_of(1.0))
+    rows = [gas | _hf_row(x_of(1.0), time=1.0e4, P_surf=0.0, atm_kg_per_mol=0.018)]
+    outgas(rows[0])
+    for i, phi in enumerate((0.8, 0.4, *locked)):
+        last = rows[-1]
+        row = last | {'Time': last['Time'] + 1.0e4, '_Phi_global_prev': last['Phi_global']}
+        interior.phi = x_of(phi)
+        row['Phi_global'] = float(np.mean(interior.phi))
+        share = row['Phi_global'] / last['Phi_global']
+        melt, rock = row['H2O_kg_liquid'], row['H2O_kg_solid']
+
+        profile = build_volatile_profile(row, 'PALEOS:MgSiO3')
+        in_melt = profile.w_liquid['PALEOS:H2O'] * row['Phi_global'] * _M_MANTLE
+        in_rock = profile.w_solid['PALEOS:H2O'] * (1.0 - row['Phi_global']) * _M_MANTLE
+        held = in_melt + in_rock + melt * max(0.0, 1.0 - share)
+        assert held == pytest.approx(melt + rock, rel=1e-12), f'step {i}'
+        if row['Phi_global'] == last['Phi_global']:
+            assert in_melt == pytest.approx(melt, rel=1e-12)
+            assert in_rock == pytest.approx(rock, abs=1e-12 * melt)
+
+        run_trapping(config, row, pd.DataFrame(rows), interior)
+        if i < 2:
+            outgas(row)
+            at_lock = row['H2O_kg_liquid'] + row['H2O_kg_solid']  # kg
+        else:
+            in_mantle = row['H2O_kg_liquid'] + row['H2O_kg_solid']
+            assert in_mantle == pytest.approx(at_lock, rel=1e-12), f'step {i}'
+        rows.append(row)
+    trapped = [r['H2O_kg_solid'] for r in rows]
+    assert (max(trapped) > 1.0e17) == (mode != 'none')
 
 
 @pytest.mark.physics_invariant

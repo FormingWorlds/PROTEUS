@@ -1741,8 +1741,9 @@ def test_run_solver_logs_warning_when_tsurf_event_terminates_step(
         with caplog.at_level(
             logging.WARNING, logger='fwl.proteus.interior_energetics.boundary'
         ):
-            boundary_runner.run_solver(mock_hf_row, mock_interior, mock_dirs)
+            _, output = boundary_runner.run_solver(mock_hf_row, mock_interior, mock_dirs)
 
+    assert output['interior_converged'] == 1  # a step the event cut is solved
     warning_texts = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert any('Tsurf event' in msg for msg in warning_texts), (
         'Expected a warning about Tsurf event termination when sol.status==1'
@@ -1775,8 +1776,9 @@ def test_run_solver_logs_warning_when_integration_fails(
         with caplog.at_level(
             logging.WARNING, logger='fwl.proteus.interior_energetics.boundary'
         ):
-            boundary_runner.run_solver(mock_hf_row, mock_interior, mock_dirs)
+            _, output = boundary_runner.run_solver(mock_hf_row, mock_interior, mock_dirs)
 
+    assert output['interior_converged'] == -1
     warning_texts = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert any('failed to integrate' in msg for msg in warning_texts)
     assert any('Required step size' in msg for msg in warning_texts), (

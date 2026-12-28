@@ -267,6 +267,10 @@ centre temperatures directly.
     as the [Solar System CHILI intercomparison](../Tutorials/chili_intercomparison.md).
     Check the solidus and liquidus entropies for the chosen tables. At fixed
     `ini_entropy`, a change in either curve can change the initial melt fraction.
+    With SPIDER, keep `ini_entropy` below the top of the melt table, 3236 J/kg/K
+    for the Wolf and Bower (2018) tables. Above it, SPIDER holds the temperature
+    at the edge of the table until the entropy falls below the top, so the magma
+    ocean loses heat but does not cool.
 
 ---
 

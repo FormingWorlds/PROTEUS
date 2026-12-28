@@ -96,7 +96,7 @@ for name in ('tutorial_core_table', 'tutorial_core_table_cm'):
 tutorial_core_table
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
        0     5848.8       4061.4          447.43     1  0.0000
-     102     5665.7       4056.2          449.70     1  0.0063
+     102     5665.8       4056.2          449.70     1  0.0063
      220     5498.3       4050.8          452.09     1  0.0066
      347     5341.3       4045.5          454.53     1  0.0067
      450     5324.3       4044.0          455.47     1  0.0026
