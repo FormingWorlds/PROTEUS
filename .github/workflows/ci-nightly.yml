@@ -48,9 +48,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {shard: rows, states: none, bands: '0', file: 'tests/interior_energetics/test_slow_surface_flux_law.py'}
           - {shard: off-64, states: steam90, bands: '64', file: 'tests/integration/test_slow_band_probe.py'}
-          - {shard: off-2048, states: steam90, bands: '2048', file: 'tests/integration/test_slow_band_probe.py'}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:

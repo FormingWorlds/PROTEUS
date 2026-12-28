@@ -750,7 +750,7 @@ runs:
       run: |
         python tools/show_module_versions.py
         python -c 'import aragog.rheology_melt, zalmoxis.eos.paleos_overlay'
-        git -C aragog rev-parse HEAD | grep abca2cb5
+        git -C aragog rev-parse HEAD | grep a8c6bcba
         git -C Zalmoxis rev-parse HEAD | grep 51aaff1e
         git -C ZEPHYRUS rev-parse HEAD | grep e16695e0
 
