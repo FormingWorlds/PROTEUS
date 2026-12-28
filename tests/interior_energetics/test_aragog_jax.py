@@ -89,10 +89,6 @@ def _make_interior_o(*, spider_eos_dir: str | None, prepopulate_jax: bool = Fals
     interior_o.aragog_solver.parameters.solver.start_time = 0.0
     interior_o.aragog_solver.parameters.solver.end_time = 1.0
     interior_o.aragog_solver._S0 = np.linspace(2000.0, 3000.0, 5)
-    # A mantle of one structural density, other than the EOS density of the cells.
-    interior_o.aragog_solver.evaluator.mesh.eos.get_mass_within_radii = lambda r: (
-        4.0 / 3.0 * np.pi * 5500.0 * np.asarray(r) ** 3
-    )
     if prepopulate_jax:
         interior_o._jax_eos = MagicMock()
         interior_o._jax_params = MagicMock()
@@ -251,10 +247,11 @@ def test_extract_output_mass_closure(tmp_path):
     """``_extract_output`` builds a helpfile dict that satisfies the
     mass-closure invariant ``M_mantle_liquid + M_mantle_solid == M_mantle``.
 
-    M_mantle is the structural mass of the solver mesh, not the sum of the EOS cell masses
-    rho * vol. Phi_global, the mean of phi over the cell masses, splits it.
+    The cell masses are the structure density of the mesh times the volume, the weights of the
+    heat equation, not the EOS masses rho * vol. They sum to M_mantle, are stored on
+    interior_o, and weigh Phi_global, Cp_eff, the thermal energy and both heating powers.
 
-    The density falls outward and phi rises, so a mean of phi over the volumes and a
+    The structure density falls outward and phi rises, so a mean of phi over the volumes and a
     swap of liquid and solid both miss the expected melt mass.
     """
     config = _make_config()
@@ -275,6 +272,7 @@ def test_extract_output_mass_closure(tmp_path):
     eos.temperature = lambda P, S: np.linspace(4000.0, 3000.0, n_stag)
     eos.melt_fraction = lambda P, S: phi_profile
     rho_profile = np.linspace(5500.0, 3500.0, n_stag)
+    mesh.cell_density = np.linspace(6100.0, 4300.0, n_stag)
     eos.density = lambda P, S: rho_profile
 
     # Mock evaluate_phase so _extract_output can compute Cp / viscosity.
@@ -289,7 +287,8 @@ def test_extract_output_mass_closure(tmp_path):
             config, {'output': str(tmp_path)}, {'F_atm': 1e5}, None, interior_o
         )
 
-    runner._last_heating = np.zeros(n_stag)
+    runner._last_radio = np.linspace(1.0e-11, 3.0e-11, n_stag)  # [W kg-1]
+    runner._last_tidal = np.linspace(9.0e-11, 2.0e-11, n_stag)
 
     result = SimpleNamespace(
         success=True,
@@ -301,9 +300,15 @@ def test_extract_output_mass_closure(tmp_path):
     with patch('aragog.jax.phase.evaluate_phase', return_value=fake_props):
         out = runner._extract_output(result, {'F_atm': 1e5}, interior_o)
 
-    r_i, r_o = mesh.radii_basic[[0, -1]]
-    structure = 4.0 / 3.0 * np.pi * 5500.0 * (r_o**3 - r_i**3)
+    cells = mesh.cell_density * mesh.volume
+    structure = cells.sum()
     assert out['M_mantle'] == pytest.approx(structure, rel=1e-12)
+    np.testing.assert_allclose(interior_o.mass, cells, rtol=1e-12)
+    np.testing.assert_allclose(interior_o.density, rho_profile, rtol=1e-12)
+    temp = np.linspace(4000.0, 3000.0, n_stag)
+    assert out['E_th_mantle'] == pytest.approx(np.sum(cells * cp_profile * temp), rel=1e-12)
+    assert out['Q_radio_W'] == pytest.approx(runner._last_radio @ cells, rel=1e-12)
+    assert out['Q_tidal_W'] == pytest.approx(runner._last_tidal @ cells, rel=1e-12)
     assert abs(structure / np.sum(rho_profile * mesh.volume) - 1.0) > 0.1  # the EOS sum
 
     # Mass closure: the conservation invariant.
@@ -318,11 +323,11 @@ def test_extract_output_mass_closure(tmp_path):
     assert out['T_magma'] > 0, f'T_magma not positive: {out["T_magma"]}'
     assert 0.0 <= out['Phi_global'] <= 1.0, f'Phi_global out of [0,1]: {out["Phi_global"]}'
 
-    # The cells weigh by EOS mass; a mean by density or by volume alone is another number.
+    # The cells weigh by structure mass; a mean by EOS mass, density or volume is another number.
     for key, profile in (('Phi_global', phi_profile), ('Cp_eff', cp_profile)):
         by_mass, *others = (
             np.average(profile, weights=w)
-            for w in (rho_profile * mesh.volume, rho_profile, mesh.volume, None)
+            for w in (cells, rho_profile * mesh.volume, mesh.cell_density, mesh.volume, None)
         )
         assert out[key] == pytest.approx(by_mass, rel=1e-12)
         assert min(abs(x / by_mass - 1.0) for x in others) > 0.01
@@ -345,6 +350,7 @@ def test_extract_output_t_cmb_node_uses_basic_node_entropy(tmp_path):
     mesh.P_stag = np.linspace(1.0e9, 1.5e11, n_stag)
     mesh.P_basic = np.linspace(0.0, 1.6e11, n_stag + 1)
     mesh.volume = np.full(n_stag, 1.0e19)
+    mesh.cell_density = np.linspace(6500.0, 3500.0, n_stag)
     mesh.radii_basic = np.linspace(3.0e6, 6.4e6, n_stag + 1)
     mesh.radii_stag = np.linspace(3.1e6, 6.3e6, n_stag)
     qm = np.eye(n_stag + 1, n_stag)
@@ -395,6 +401,7 @@ def test_extract_output_rheological_front_follows_rfront_loc(tmp_path, rfront_lo
     mesh.P_stag = np.linspace(1.0e9, 1.5e11, n_stag)
     mesh.P_basic = np.linspace(0.0, 1.6e11, n_stag + 1)
     mesh.volume = np.full(n_stag, 1.0e19)
+    mesh.cell_density = np.linspace(6500.0, 3500.0, n_stag)
     mesh.radii_basic = np.linspace(3.0e6, 6.4e6, n_stag + 1)
     mesh.quantity_matrix = np.eye(n_stag + 1, n_stag)
 
@@ -546,6 +553,7 @@ def _jax_writer_runner(n=4):
         radii_stag=np.linspace(3.6e6, 6.3e6, n),
         radii_basic=np.linspace(3.5e6, 6.371e6, n + 1),
         volume=np.full(n, 1.0e19),
+        cell_density=np.linspace(6500.0, 3500.0, n),
     )
     runner._params_jax = None
     runner._last_heating = np.zeros(n)
@@ -555,7 +563,7 @@ def _jax_writer_runner(n=4):
 def test_jax_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
     """A JAX interior snapshot write that fails after several variables (the viscosity step)
     leaves no file under ``data/<time>_int.nc``; a complete write leaves the readable file and
-    its mass column (density times cell volume)."""
+    its mass column (structure density of the cell times its volume)."""
     from netCDF4 import Dataset
 
     data = tmp_path / 'data'
@@ -576,7 +584,7 @@ def test_jax_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
     assert [p.name for p in data.iterdir()] == ['500p000_int.nc']
     with Dataset(str(data / '500p000_int.nc')) as ds:
         np.testing.assert_allclose(
-            ds['mass_s'][:], np.linspace(5000.0, 3000.0, 4) * 1.0e19, rtol=1e-15
+            ds['mass_s'][:], np.linspace(6500.0, 3500.0, 4) * 1.0e19, rtol=1e-15
         )
         assert float(ds['phi_global'][0]) == pytest.approx(0.75, rel=1e-15)
 
@@ -611,15 +619,15 @@ def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
     np.testing.assert_allclose(
         solve.call_args.args[7], [5e-12, 4e-12, 4e-12, 8e-12], rtol=1e-7, atol=0
     )
-    # Equal volumes and densities from 5000 to 3000 kg/m³ at four evenly spaced nodes.
+    # Equal volumes and structure densities of 6500, 5500, 4500 and 3500 kg/m³.
     assert out['Cp_eff'] == pytest.approx(
-        np.average(props.heat_capacity, weights=[15, 13, 11, 9]), rel=1e-12
+        np.average(props.heat_capacity, weights=[13, 11, 9, 7]), rel=1e-12
     )
     area = 4 * np.pi * mesh.radii_basic[-1] ** 2
     assert {'Q_radio_W', 'Q_tidal_W'} <= out.keys()
     for name, power in [
-        ('radio', 2e-12 * (4 * 4000 + 3000) * 1e19),
-        ('tidal', 1e-12 * 5000 * 1e19),
+        ('radio', 2e-12 * (6500 + 5500 + 4500 + 2 * 3500) * 1e19),
+        ('tidal', 1e-12 * 6500 * 1e19),
     ]:
         assert out[f'F_{name}'] * area == pytest.approx(power, rel=1e-12)
         assert out[f'Q_{name}_W'] == pytest.approx(power, rel=1e-12)

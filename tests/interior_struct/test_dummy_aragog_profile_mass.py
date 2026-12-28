@@ -2,18 +2,14 @@
 
 Source: ``proteus.interior_struct.dummy.solve_dummy_structure`` writes the uniform-density
 mantle profile on ``num_levels`` radii from R_c to R_p; ``aragog.mesh.pressure_eos.UserDefinedEOS``
-integrates ``4 pi r^2 rho`` over it with the trapezoid rule, which is the mantle mass of an
-Aragog run on the dummy structure.
+integrates it over each cell, which is the mantle mass of an Aragog run on the dummy structure.
+The coupled cases are in ``tests/integration/test_integration_dummy_mass_budget.py``.
 
 Contract clauses checked:
   - the profile density times the shell volume 4/3 pi (R_p^3 - R_c^3) is the structure mantle
-    M_int_struct - M_core
-  - the relative error of the Aragog mass against that mantle is the trapezoid error of r^2
-    on a uniform grid, eps(N) = (b - a) h^2 / (2 (b^3 - a^3)), h = (b - a)/(N - 1), for
-    N = 40, 80, 160 levels, with a core of 32.5 % and of 1 % of the mass
-  - the error lies below the run-time bound 1 / (N - 1)^2, and with the 1 % core above a
-    quarter of it; ``apply_structure_mass`` takes the measured Aragog mass and sets the
-    structure mass
+    M_int_struct - M_core, and so is the sum of the cell masses, within 1e-12
+  - with every value rounded to the digits of the helpfile, as after a resume, the cells stay
+    within the limit of ``apply_structure_mass``, also with a mantle of 1 % of the mass
   - ``rewrite_structure_profile`` refuses a row without a finite positive ``M_int_struct``,
     ``M_int``, ``M_core``, ``R_core``, ``R_int`` or ``core_density``, a row whose ``M_int`` is
     not ``M_int_struct`` (a mantle on another profile), another ``num_levels`` than the stored
@@ -57,102 +53,92 @@ def _config(num_levels, core_frac=0.325):
     )
 
 
-def _bound(num_levels):
-    """The run-time bound of ``apply_structure_mass``."""
-    return 1.0 / (num_levels - 1) ** 2
-
-
-def _mesh_mass_error(tmp_path, num_levels, core_frac=0.325):
-    """Return (Aragog mesh mass / structure mantle - 1, eps(N)) on a solved dummy structure."""
+def _cell_mass(row, outdir, num_levels):
+    """Mantle mass [kg] that the cells of an Aragog mesh hold on the stored profile."""
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
     from proteus.interior_energetics.aragog import _MeshParameters
-    from proteus.interior_energetics.wrapper import apply_structure_mass
-    from proteus.interior_struct.dummy import solve_dummy_structure
 
-    outdir = tmp_path / f'n{num_levels}_c{core_frac}'
-    hf_row = {}
-    config = _config(num_levels, core_frac)
-    solve_dummy_structure(config, hf_row, str(outdir), mass=0.95 * M_earth)
     r, P, rho, _, _ = np.loadtxt(outdir / 'data' / 'zalmoxis_output.dat', unpack=True)
     assert len(r) == num_levels
     assert np.ptp(rho) == 0.0, 'the dummy mantle has one density'
-
-    a, b = hf_row['R_core'], hf_row['R_int']
+    a, b = row['R_core'], row['R_int']
     settings = _MeshParameters(
         outer_radius=b,
         inner_radius=a,
         number_of_nodes=num_levels,
         mixing_length_profile='constant',
-        core_density=hf_row['core_density'],
+        core_density=row['core_density'],
         eos_method=2,
     )
     settings.eos_radius, settings.eos_pressure, settings.eos_density = r, P, rho
-    eos = UserDefinedEOS(settings, np.linspace(a, b, num_levels).reshape(-1, 1))
-    mesh_mass = float(np.diff(eos.get_mass_within_radii(np.array([a, b])), axis=0)[0])
+    radii = np.linspace(a, b, num_levels).reshape(-1, 1)
+    return float(UserDefinedEOS(settings, radii).get_cell_mass(radii).sum())
 
-    mantle = hf_row['M_int_struct'] - hf_row['M_core']
-    assert rho[0] * 4.0 / 3.0 * np.pi * (b**3 - a**3) == pytest.approx(mantle, rel=1e-12)
-    row = dict(hf_row, M_int=0.0, M_mantle=mesh_mass)
-    row.update(M_mantle_liquid=0.25 * mesh_mass, M_mantle_solid=0.75 * mesh_mass)
+
+def _take(config, row, cells):
+    """The row of an energetics step with the mantle mass ``cells``, after the mass rule."""
+    from proteus.interior_energetics.wrapper import apply_structure_mass
+
+    row = dict(row, M_int=0.0, M_mantle=cells)
+    row.update(M_mantle_liquid=0.25 * cells, M_mantle_solid=0.75 * cells)
     apply_structure_mass(config, row)
-    assert row['M_int'] == pytest.approx(hf_row['M_int_struct'], rel=0)
+    return row
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('core_frac', [0.325, 0.01])
+@pytest.mark.parametrize('num_levels', LEVELS)
+def test_the_cells_on_the_dummy_profile_hold_the_structure_mantle(
+    tmp_path, num_levels, core_frac
+):
+    """The cell masses sum to M_int_struct - M_core within 1e-12, and the row takes it."""
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    config, solved = _config(num_levels, core_frac), {}
+    solve_dummy_structure(config, solved, str(tmp_path), mass=0.95 * M_earth)
+    mantle = solved['M_int_struct'] - solved['M_core']
+    rho = np.loadtxt(_profile(tmp_path), unpack=True)[2][0]
+    shell = 4.0 / 3.0 * np.pi * (solved['R_int'] ** 3 - solved['R_core'] ** 3)
+    assert rho * shell == pytest.approx(mantle, rel=1e-12)
+    cells = _cell_mass(solved, tmp_path, num_levels)
+    assert cells == pytest.approx(mantle, rel=1e-12)
+    row = _take(config, solved, cells)
+    assert row['M_int'] == pytest.approx(solved['M_int_struct'], rel=0)
     assert row['M_mantle'] == pytest.approx(mantle, rel=0)
     assert row['M_mantle_liquid'] == pytest.approx(0.25 * mantle, rel=1e-14)
     assert row['M_mantle_solid'] == pytest.approx(0.75 * mantle, rel=1e-14)
-    h = (b - a) / (num_levels - 1)
-    return mesh_mass / mantle - 1.0, (b - a) * h**2 / (2.0 * (b**3 - a**3))
 
 
-@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_aragog_mass_of_the_dummy_profile_follows_the_trapezoid_law(
-    tmp_path, validation_plot
+@pytest.mark.parametrize(
+    ('mode', 'core_frac'),
+    [('mass', 0.325), ('radius', 0.55), ('radius', 0.9), ('radius', 0.95)],
+)
+def test_a_row_with_the_digits_of_the_helpfile_stays_within_the_mass_limit(
+    tmp_path, mode, core_frac
 ):
-    """The mesh-mass error equals eps(N) to 1e-6 of eps at 40, 80 and 160 levels."""
-    errors, laws = zip(*(_mesh_mass_error(tmp_path, n) for n in LEVELS))
-    for n, err, law in zip(LEVELS, errors, laws):
-        assert err == pytest.approx(law, rel=1e-6), n
-    assert all(0.0 < e < _bound(n) for n, e in zip(LEVELS, errors))
+    """The helpfile holds 11 digits, so a resumed row and its profile are rounded. The cells of
+    a thin mantle then miss the structure mantle by more than 1e-9 of it in some planets; the
+    limit is 1e-9 of the interior mass, and the rule takes each of the 20 planets."""
+    from proteus.interior_struct.dummy import solve_dummy_structure
 
-    def figure():
-        import matplotlib.pyplot as plt
-
-        fig, ax = plt.subplots(figsize=(6.4, 3.6))
-        grid = np.geomspace(30, 200, 12)
-        b_a = laws[1] * 2.0 * (LEVELS[1] - 1) ** 2  # (b - a)^3 / (b^3 - a^3), from N = 80
-        ax.plot(grid, b_a / (2.0 * (grid - 1) ** 2), '-', label='trapezoid error of $r^2$')
-        ax.plot(LEVELS, errors, 'o', label='Aragog mesh mass')
-        ax.plot(grid, 1.0 / (grid - 1) ** 2, '--', label='run-time bound')
-        ax.set_xscale('log')
-        ax.set_yscale('log')
-        ax.set_xticks(LEVELS, [str(n) for n in LEVELS])
-        ax.minorticks_off()
-        ax.set_xlabel('Mantle levels $N$')
-        ax.set_ylabel('Relative mass error')
-        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
-        fig.tight_layout()
-        fig.canvas.draw()
-        box = ax.get_legend().get_window_extent()
-        for line in ax.get_lines():
-            x, y = ax.transData.transform(line.get_xydata()).T
-            assert not ((box.x0 <= x) & (x <= box.x1) & (box.y0 <= y) & (y <= box.y1)).any()
-        return fig
-
-    validation_plot(figure, 'interior_struct_dummy_aragog_mesh_mass')
-
-
-@pytest.mark.reference_pinned
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('num_levels', [40, 160])
-def test_a_small_core_brings_the_mesh_mass_error_above_a_quarter_of_the_bound(
-    tmp_path, num_levels
-):
-    """With a core of 1 % of the mass (R_c / R_p = 0.156) the error is eps(N), 0.30 of the bound."""
-    err, law = _mesh_mass_error(tmp_path, num_levels, core_frac=0.01)
-    assert err == pytest.approx(law, rel=1e-6)
-    # A bound 4 times tighter would stop this planet with a false error.
-    assert 0.25 < err / _bound(num_levels) < 0.5
+    config = _config(80, core_frac)
+    config.interior_struct.core_frac_mode = mode
+    out, worst = str(tmp_path), 0.0
+    for mass in np.random.default_rng(1).uniform(0.5, 3.0, 20) * M_earth:
+        solved = {}
+        solve_dummy_structure(config, solved, out, mass=mass, check_range=False)
+        saved = {k: float(f'{v:.10e}') for k, v in solved.items() if isinstance(v, float)}
+        solve_dummy_structure(
+            config, dict(saved), out, mass=saved['M_int_struct'], check_range=False
+        )
+        cells = _cell_mass(saved, tmp_path, 80)
+        row = _take(config, saved, cells)
+        assert row['M_int'] == pytest.approx(saved['M_int_struct'], rel=0)
+        worst = max(worst, abs(cells / row['M_mantle'] - 1.0))
+    # Only a thin mantle tells the two limits apart.
+    assert (worst > 1e-9) == (core_frac >= 0.9), worst
 
 
 def _profile(tmp_path):

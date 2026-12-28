@@ -13,10 +13,17 @@ Contract clauses checked:
   - with CALLIOPE and the fO2 of input/dummy.toml, M_planet moves after the init stage by the
     change of O_kg_total
   - with Aragog energetics, M_planet closes and falls by the escaped mass, also with CALLIOPE
-    and the default oxygen law, planet.fO2_source = 'from_O_budget'
+    and the default oxygen law, planet.fO2_source = 'from_O_budget'; with SPIDER energetics too
+    (skipped where the SPIDER program is not built)
+  - the cells of the Aragog solver that PROTEUS sets up hold the mantle mass of the structure,
+    M_int_struct - M_core, within 1e-12 at 40, 80 and 160 levels, and within 1e-6 in a run,
+    from its first snapshot to 500 yr
 """
 
 from __future__ import annotations
+
+import copy
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -30,6 +37,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 CASES = {'H 1e4 ppmw': 1.0e4, 'H 5e4 ppmw': 5.0e4}
 FLOOR = 1e-12  # relative errors below this are drawn at it, so the plot does not hold round-off
 TOL = 1e-9
+CELL_TOL, CELL_FLOOR = 1e-12, 1e-14  # cells of a solver at rest
+RUN_TOL = 1e-6  # cells of a run
 
 
 @pytest.fixture(scope='module')
@@ -60,6 +69,40 @@ def runs(tmp_path_factory):
     return out
 
 
+LEVELS = (40, 80, 160)
+CORES = (0.325, 0.01)  # core mass over interior mass
+
+
+def _run(output, *, energetics, rate=0.0, outgas='dummy', dt_max=2.0, t_max=20.0):
+    """Run ``input/dummy.toml`` to ``t_max`` [yr] with Aragog or SPIDER energetics.
+
+    ``rate`` is the escape rate [kg/s] and ``dt_max`` the step cap at t = 0 [yr]. CALLIOPE
+    runs with the default oxygen law. The entropy tables are coarse, to keep the run short.
+    """
+    from proteus.config._interior import default_rtol
+
+    runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
+    cfg = runner.config
+    if outgas == 'calliope':
+        cfg.outgas.module = outgas
+        cfg.planet.fO2_source = 'from_O_budget'
+    cfg.interior_energetics.module = energetics
+    cfg.interior_energetics.rtol = default_rtol(energetics)  # the file resolved it for 'dummy'
+    cfg.interior_struct.melting_dir = 'Monteux-600'
+    cfg.interior_struct.zalmoxis.lookup_nP = 150
+    cfg.interior_struct.zalmoxis.lookup_nS = 60
+    cfg.escape.dummy.rate = rate
+    cfg.params.out.path = str(output)
+    runner.init_directories()
+    cfg.params.dt.maximum = dt_max
+    cfg.params.stop.time.minimum = 0.0
+    cfg.params.stop.time.maximum = t_max
+    cfg.params.out.plot_mod = 0
+    cfg.params.out.archive_mod = 'none'
+    runner.start(resume=False, offline=True)
+    return runner
+
+
 # Escape rate [kg/s] and outgassing module; CALLIOPE runs with the default oxygen law.
 ARAGOG_CASES = {
     'no escape': (0.0, 'dummy'),
@@ -75,38 +118,19 @@ def aragog_runs(tmp_path_factory):
     Escape starts 2 loops after the init stage. The step cap is dt.maximum + dt.maximum_rel
     times the model time (2 yr + Time here), so escape acts on the last 2 rows.
     """
-    from proteus.config._interior import default_rtol
-
-    out = {}
-    for name, (rate, outgas) in ARAGOG_CASES.items():
-        runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
-        cfg = runner.config
-        if outgas == 'calliope':
-            cfg.outgas.module = outgas
-            cfg.planet.fO2_source = 'from_O_budget'
-        cfg.interior_energetics.module = 'aragog'
-        cfg.interior_energetics.rtol = default_rtol(
-            'aragog'
-        )  # dummy.toml resolved it for 'dummy'
-        cfg.interior_struct.melting_dir = 'Monteux-600'
-        # A coarse entropy table, as in the slow accretion tests: each run builds its own.
-        cfg.interior_struct.zalmoxis.lookup_nP = 150
-        cfg.interior_struct.zalmoxis.lookup_nS = 60
-        cfg.escape.dummy.rate = rate
-        cfg.params.out.path = str(tmp_path_factory.mktemp('dummy_aragog') / 'output')
-        runner.init_directories()
-        cfg.params.dt.maximum = 2.0
-        cfg.params.stop.time.minimum = 0.0
-        cfg.params.stop.time.maximum = 20.0
-        cfg.params.out.plot_mod = 0
-        cfg.params.out.archive_mod = 'none'
-        runner.start(resume=False, offline=True)
-        out[name] = (runner.hf_all, runner.loops['init_loops'], cfg.planet.mass_tot)
-    return out
+    return {
+        name: _run(
+            tmp_path_factory.mktemp('dummy_aragog') / 'output',
+            energetics='aragog',
+            rate=rate,
+            outgas=outgas,
+        )
+        for name, (rate, outgas) in ARAGOG_CASES.items()
+    }
 
 
-def _floored(values):
-    return np.maximum(np.abs(np.asarray(values, dtype=float)), FLOOR)
+def _floored(values, floor=FLOOR):
+    return np.maximum(np.abs(np.asarray(values, dtype=float)), floor)
 
 
 def _assert_no_overlap(fig):
@@ -165,6 +189,34 @@ def test_the_planet_mass_and_the_ppmw_budget_close_on_every_row(runs, validation
     validation_plot(figure, 'interior_struct_dummy_mass_closure')
 
 
+def _assert_mass_follows_escape(runner, rate, name):
+    """Assert the mass rules of a run of ``_run`` to 20 yr; return the escaped mass and the fall
+    of ``M_planet`` [kg] on the rows after the init stage."""
+    hf, last_init = runner.hf_all, runner.loops['init_loops']
+    # The row at index init_loops (1 yr) still runs the init solve of the structure.
+    times = hf['Time'].iloc[last_init:]
+    assert len(times) == 5 and times.iloc[-1] == pytest.approx(20.0, rel=1e-12), (name, times)
+    moved = np.ptp(hf['M_int_struct'].iloc[last_init:])
+    assert moved == 0.0, f'{name}: the structure mass must not move after the init stage'
+    post = hf.iloc[last_init + 1 :]
+    step = np.diff(hf['esc_kg_cumulative'].to_numpy(), prepend=0.0)
+    dt_s = np.diff(hf['Time'].to_numpy(), prepend=0.0) * secs_per_year
+    expected = np.zeros_like(step)
+    expected[-2:] = rate * dt_s[-2:]  # escape acts on the last 2 steps
+    np.testing.assert_allclose(step, expected, rtol=TOL, atol=0.0, err_msg=name)
+    target = runner.config.planet.mass_tot * M_earth + hf['M_volatile_change']
+    mass_err = hf['M_planet'] / target - 1.0
+    assert np.all(np.abs(mass_err) <= TOL), name
+    assert np.all(post['M_int'] == post['M_int_struct']), name
+    assert np.all(post['M_mantle'] == post['M_int'] - post['M_core']), name
+    split = post['M_mantle_liquid'] + post['M_mantle_solid']
+    np.testing.assert_allclose(split, post['M_mantle'], rtol=1e-12, err_msg=name)
+    lost = post['esc_kg_cumulative'] - post['esc_kg_cumulative'].iloc[0]
+    fall = post['M_planet'].iloc[0] - post['M_planet']
+    assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name
+    return lost, fall
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(900)
@@ -176,33 +228,15 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
     row after the init stage, and with escape M_planet falls by the escaped mass, all within
     1e-9; each escape step removes the prescribed rate times the step, the control nothing."""
     curves = {}
-    for name, (hf, last_init, mass_tot) in aragog_runs.items():
-        # The row at index init_loops (1 yr) still runs the init solve of the structure.
-        # Each later step is at most 2 yr + Time, and the last one ends at the stop time.
-        times = hf['Time'].iloc[last_init:]
-        np.testing.assert_allclose(times, [1.0, 2.0, 6.0, 14.0, 20.0], rtol=1e-12, err_msg=name)
-        moved = np.ptp(hf['M_int_struct'].iloc[last_init:])
-        assert moved == 0.0, f'{name}: the structure mass must not move after the init stage'
-        post = hf.iloc[last_init + 1 :]
+    for name, runner in aragog_runs.items():
         rate, outgas = ARAGOG_CASES[name]
-        step = np.diff(hf['esc_kg_cumulative'].to_numpy(), prepend=0.0)
-        dt_s = np.diff(hf['Time'].to_numpy(), prepend=0.0) * secs_per_year
-        expected = np.zeros_like(step)
-        expected[-2:] = rate * dt_s[-2:]  # escape acts on the last 2 steps
-        np.testing.assert_allclose(step, expected, rtol=TOL, atol=0.0, err_msg=name)
-        target = mass_tot * M_earth + hf['M_volatile_change']
-        mass_err = hf['M_planet'] / target - 1.0
-        assert np.all(np.abs(mass_err) <= TOL), name
-        assert np.all(post['M_int'] == post['M_int_struct']), name
-        assert np.all(post['M_mantle'] == post['M_int'] - post['M_core']), name
-        split = post['M_mantle_liquid'] + post['M_mantle_solid']
-        np.testing.assert_allclose(split, post['M_mantle'], rtol=1e-12, err_msg=name)
-        lost = post['esc_kg_cumulative'] - post['esc_kg_cumulative'].iloc[0]
-        fall = post['M_planet'].iloc[0] - post['M_planet']
-        assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name
+        curve = _assert_mass_follows_escape(runner, rate, name)
+        # Each step after the init stage is at most 2 yr + Time; the last ends at the stop time.
+        times = runner.hf_all['Time'].iloc[-5:]
+        np.testing.assert_allclose(times, [1.0, 2.0, 6.0, 14.0, 20.0], rtol=1e-12)
         if outgas == 'dummy':  # the CALLIOPE points fall on those of the other escape case
-            curves[name] = (lost, fall)
-    lost = aragog_runs['escape 1e10 kg/s'][0]['esc_kg_cumulative'].iloc[-1]
+            curves[name] = curve
+    lost = aragog_runs['escape 1e10 kg/s'].hf_all['esc_kg_cumulative'].iloc[-1]
     assert lost > 1e2 * TOL * M_earth, 'the escape case must lose a mass above the tolerance'
 
     def figure():
@@ -223,6 +257,152 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
         return fig
 
     validation_plot(figure, 'interior_struct_dummy_mass_aragog_escape')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(900)
+@pytest.mark.skipif(
+    not (PROTEUS_ROOT / 'SPIDER' / 'spider').is_file(), reason='the SPIDER program is not built'
+)
+def test_with_spider_the_planet_mass_closes_and_falls_by_the_escaped_mass(tmp_path):
+    """SPIDER energetics keep the same mass rules as Aragog on every row, with an escape of
+    1e10 kg/s, which removes a mass above 100 times the tolerance."""
+    runner = _run(tmp_path / 'output', energetics='spider', rate=1.0e10)
+    lost, fall = _assert_mass_follows_escape(runner, 1.0e10, 'spider')
+    assert lost.iloc[-1] > 1e2 * TOL * M_earth
+    assert fall.iloc[-1] == pytest.approx(lost.iloc[-1], abs=TOL * M_earth)
+
+
+def _solver_mantle(runner, outdir, num_levels, core_frac):
+    """Mantle mass errors of the Aragog solver that PROTEUS sets up on a dummy structure.
+
+    The structure holds 0.95 Earth masses, with the entropy tables of the finished ``runner``.
+    Returns the relative differences to ``M_int_struct - M_core`` of the cell masses of the
+    solver, of the trapezoid sum over its levels, and of the cells of Aragog's own
+    Adams-Williamson density on the same radii.
+    """
+    from aragog.mesh import Mesh
+
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    config = copy.deepcopy(runner.config)
+    config.interior_energetics.num_levels = num_levels
+    config.interior_struct.core_frac = core_frac
+    config.interior_struct.core_frac_mode = 'mass'
+    row = dict(runner.hf_all.iloc[-1])
+    solve_dummy_structure(config, row, str(outdir), mass=0.95 * M_earth)
+    tables = str(runner.directories['output'] + '/data/spider_eos')
+    interior_o = SimpleNamespace(tides=np.zeros(num_levels - 1), _spider_eos_dir=tables)
+    AragogRunner.setup_solver(config, row, interior_o, str(outdir))
+    solver = interior_o.aragog_solver
+    solver.initialize()
+    assert solver.evaluator.mesh.basic.radii.size == num_levels
+
+    def cells(mesh):
+        return float(
+            (mesh.staggered_effective_density.ravel() * mesh.basic.volume.ravel()).sum()
+        )
+
+    bounds = np.array([row['R_core'], row['R_int']])
+    levels = float(np.diff(solver.evaluator.mesh.eos.get_mass_within_radii(bounds), axis=0)[0])
+    solver.parameters.mesh.eos_method = 1  # Adams-Williamson
+    own = cells(Mesh(solver.parameters))
+    mantle = row['M_int_struct'] - row['M_core']
+    solver_cells = float(solver.state.cell_density @ solver.evaluator.mesh.basic.volume.ravel())
+    return tuple(m / mantle - 1.0 for m in (solver_cells, levels, own))
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(900)
+def test_the_aragog_cells_hold_the_mantle_of_the_structure(
+    aragog_runs, tmp_path, validation_plot
+):
+    """The cells of the solver sum to M_int_struct - M_core within 1e-12 at 40, 80 and 160
+    levels, with a core of 32.5 % and of 1 % of the mass. The trapezoid sum over the levels
+    misses by more than 1e-6, and Aragog's own density by more than 5 %."""
+    runner = aragog_runs['no escape']
+    errors = {}
+    for core in CORES:
+        rows = [_solver_mantle(runner, tmp_path / f'{core}_{n}', n, core) for n in LEVELS]
+        errors[core] = np.abs(rows)
+        solver, levels, own = errors[core].T
+        assert np.all(solver <= CELL_TOL), (core, solver)
+        assert np.all(levels > 1e-6), (core, levels)
+        assert np.all(own > 0.05), (core, own)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 3.6))
+        solver, levels, own = errors[CORES[0]].T
+        ax.plot(LEVELS, own, '^', label='own density of Aragog')
+        ax.plot(LEVELS, levels, 's', label='trapezoid sum over levels')
+        ax.plot(LEVELS, _floored(solver, CELL_FLOOR), 'o', label='cells of the solver')
+        ax.axhline(CELL_TOL, ls='--', label='pass mark')
+        ax.set_xscale('log')
+        ax.set_yscale('log')
+        ax.set_xlim(30, 210)
+        ax.set_ylim(CELL_FLOOR / 10, 1.0)
+        ax.set_yticks([1e-14, 1e-10, 1e-6, 1e-2])
+        ax.set_xticks(LEVELS, [str(n) for n in LEVELS])
+        ax.minorticks_off()
+        ax.set_xlabel('Mantle levels')
+        ax.set_ylabel('Relative mass error')
+        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        _assert_no_overlap(fig)
+        return fig
+
+    validation_plot(figure, 'interior_struct_dummy_aragog_cell_mass')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(900)
+def test_the_cells_hold_the_mantle_of_the_structure_during_a_run(tmp_path, validation_plot):
+    """In each snapshot from 0 to 500 yr the cell masses that weight the heat equation sum to
+    M_int_struct - M_core within 1e-6. The column M_mantle is no reference here: without the
+    structure profile it is the sum of the same cells after the init stage."""
+    import netCDF4
+
+    runner = _run(tmp_path / 'output', energetics='aragog', dt_max=100.0, t_max=500.0)
+    hf = runner.hf_all
+    times, errors = [], []
+    for path in (tmp_path / 'output' / 'data').glob('*_int.nc'):
+        with netCDF4.Dataset(path) as ds:
+            time, cells = float(ds['time'][:].item()), float(ds['mass_s'][:].sum())
+        row = hf.iloc[(hf['Time'] - time).abs().argmin()]
+        assert row['Time'] == pytest.approx(time, abs=1e-3)
+        times.append(time)
+        errors.append(cells / (row['M_int_struct'] - row['M_core']) - 1.0)
+    assert min(times) == pytest.approx(0.0, abs=1e-12)
+    assert max(times) == pytest.approx(500.0, rel=1e-9)
+    assert len(times) >= 5
+    assert np.abs(errors).max() <= RUN_TOL, dict(zip(times, errors))
+    assert hf['Phi_global'].iloc[-1] < 0.99, 'the mantle must cool during the run'
+    own = _solver_mantle(runner, tmp_path / 'own', LEVELS[1], CORES[0])[2]
+    assert abs(own) > 1e4 * RUN_TOL
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 3.6))
+        ax.plot(times, _floored(errors), 'o', label='cells in the snapshots')
+        ax.axhline(RUN_TOL, ls='--', label='pass mark')
+        ax.set_yscale('log')
+        ax.set_ylim(FLOOR / 10, 1e-2)
+        ax.set_yticks([1e-12, 1e-9, 1e-6, 1e-3])
+        ax.set_xlabel('Time [yr]')
+        ax.set_ylabel('Relative mass error')
+        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        _assert_no_overlap(fig)
+        return fig
+
+    validation_plot(figure, 'interior_struct_dummy_aragog_cell_mass_run')
 
 
 @pytest.mark.reference_pinned
