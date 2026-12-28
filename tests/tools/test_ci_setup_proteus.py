@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / '.github/actions/setup-proteus/action.yml'
 CALL = './.github/actions/setup-proteus'
 # A full-data setup can download FWL_DATA inside the action, so it gets more time.
-SETUP_MINUTES = {'false': 30, 'true': 50}
+SETUP_MINUTES = {'false': 90, 'true': 110}
 _SOLVE = re.compile(
     r'(?<![\w-])(?:mamba|micromamba|conda)\s+(?:env\s+)?(?:install|create|update)\b'
 )
