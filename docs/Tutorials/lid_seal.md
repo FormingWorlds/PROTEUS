@@ -11,7 +11,7 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 [Volatiles held under a closed crust](../Explanations/lid_seal.md) explains the rule.
 
 !!! note "Oxygen in the example results"
-    The tutorial conserves the oxygen of the planet, so the offset from the iron-wüstite buffer changes.
+    The chemistry conserves the oxygen of the planet, less the part that escapes, so the offset from the iron-wüstite buffer changes.
     It is IW+1.50 when the seal closes and IW+0.89 at the end of the run without the seal.
 
 ## Prerequisites
