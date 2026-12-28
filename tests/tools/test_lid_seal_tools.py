@@ -104,12 +104,13 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     assert 'PROTEUS commit abc, aragog def, zalmoxis ghi, CALLIOPE 1.' in head
 
 
-def _refusal(tmp_path, runs, match):
-    """The extractor refuses ``runs`` (seal, open, hold) and writes no water table."""
+def _refusal(tmp_path, runs):
+    """Message with which the extractor refuses ``runs`` (seal, open, hold); no water table."""
     versions = ['--commit', 'a', '--aragog', 'b', '--zalmoxis', 'c', '--calliope', 'd']
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError) as refused:
         _load('extract_data').main([*map(str, runs), str(tmp_path / 'out'), *versions])
     assert not (tmp_path / 'out' / 'tutorial_water.csv').exists()
+    return str(refused.value)
 
 
 @pytest.mark.parametrize('changed, name', [(1, 'open_atm'), (2, 'hold_atm')])
@@ -123,10 +124,10 @@ def test_the_data_extractor_refuses_a_run_on_another_path(tmp_path, column, chan
     file = runs[changed] / 'runtime_helpfile.csv'
     table = pd.read_csv(file, sep=' ')
     table.iloc[:-1].to_csv(file, sep=' ', index=False)
-    _refusal(tmp_path, runs, f'{name}: Time differs')
+    assert _refusal(tmp_path, runs).startswith(f'{name}: Time differs')
     table.loc[20, column] *= 1.01
     table.to_csv(file, sep=' ', index=False)
-    _refusal(tmp_path, runs, f'{name}: {column} differs')
+    assert _refusal(tmp_path, runs).startswith(f'{name}: {column} differs')
 
 
 def test_the_data_extractor_refuses_exchanged_runs(tmp_path):
@@ -134,8 +135,8 @@ def test_the_data_extractor_refuses_exchanged_runs(tmp_path):
     seal, off, hold = (
         _run(tmp_path / n, close=k) for n, k in (('seal', 12), ('off', 99), ('hold', 12))
     )
-    _refusal(tmp_path, (seal, hold, off), 'open_atm: seal_active')
-    _refusal(tmp_path, (seal, off, off), 'hold_atm: seal_active')
+    assert _refusal(tmp_path, (seal, hold, off)).startswith('open_atm: seal_active')
+    assert _refusal(tmp_path, (seal, off, off)).startswith('hold_atm: seal_active')
 
 
 def test_the_ensemble_writes_the_superheat_offset_and_refuses_unpaired_starts(tmp_path):
