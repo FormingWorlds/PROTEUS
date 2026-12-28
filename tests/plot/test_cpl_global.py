@@ -211,6 +211,27 @@ def test_plot_global_takes_its_neutral_colours_from_the_style(draw_real, tmp_pat
     assert to_rgb(panel['(c)'].lines[0].get_color()) == pytest.approx(to_rgb('#ff7f0e'))
 
 
+def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path):
+    """The legend of 13 gases is taller than a panel, so it hangs below the panel at its right
+    edge, while the legends of the fluxes and the mantle stay inside their panels."""
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    config.params.out.plot_fmt = 'png'
+    (fig,) = draw_real(
+        global_mod.plot_global, _full_helpfile(n_gases=13), str(tmp_path), config
+    )
+    renderer = fig.canvas.get_renderer()
+    flux, mantle, gas = (fig.axes[i] for i in (0, 4, 5))
+    box = gas.get_legend().get_window_extent(renderer)
+    assert (len(gas.get_legend().get_texts()), gas.get_legend()._ncols) == (13, 3)
+    assert box.y1 < gas.bbox.y0
+    assert box.x1 == pytest.approx(gas.bbox.x1, abs=10)
+    for ax in (flux, mantle):
+        inside = ax.get_legend().get_window_extent(renderer)
+        assert ax.bbox.y0 <= inside.y0 < inside.y1 <= ax.bbox.y1
+
+
 # Font sizes of a presentation style, larger than the matplotlib defaults.
 _LARGE_FONTS = {'font.size': 14.5, 'axes.labelsize': 18, 'legend.fontsize': 14.5}
 
@@ -345,7 +366,7 @@ def test_plot_global_text_boxes_do_not_collide(draw_real, tmp_path, logt, rc, n_
 @pytest.mark.parametrize('level', [0.2, 0.5, 0.8], ids=['low', 'middle', 'high'])
 def test_the_legend_leaves_a_line_that_crosses_the_panel(level):
     """A legend that lies on a horizontal line of 2 points and on a curve with a step moves to a
-    place inside the panel where it covers neither of them."""
+    place inside the panel that is at least 5 pixels from both."""
     fig, ax = plt.subplots(figsize=(4, 3))
     try:
         ax.plot([0.0, 1.0], [level, level], label='boundary')
@@ -354,8 +375,8 @@ def test_the_legend_leaves_a_line_that_crosses_the_panel(level):
         legend = ax.legend(loc='best')
         renderer = fig.canvas.get_renderer()
 
-        def covered():
-            box = legend.get_window_extent(renderer)
+        def covered(margin=0):
+            box = legend.get_window_extent(renderer).padded(margin)
             return sum(
                 line.get_transform().transform_path(line.get_path()).intersects_bbox(box, False)
                 for line in ax.lines
@@ -366,7 +387,7 @@ def test_the_legend_leaves_a_line_that_crosses_the_panel(level):
         assert covered() == 2
         global_mod.move_legend_off_curves(ax)
         box, panel = legend.get_window_extent(renderer), ax.get_window_extent()
-        assert covered() == 0
+        assert covered(margin=5) == 0
         assert panel.x0 <= box.x0 < box.x1 <= panel.x1
         assert panel.y0 <= box.y0 < box.y1 <= panel.y1
     finally:
