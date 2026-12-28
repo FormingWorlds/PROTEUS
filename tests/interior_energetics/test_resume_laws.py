@@ -1186,30 +1186,32 @@ def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content
 
 
 def _pressure_case(folder, stored, new):
-    """A stored run and a new config with these values of ``gas_pressure``; None leaves it out of
-    the record."""
-    name = 'gas_pressure'
+    """Build the resume config and its record, omitting the old rule when stored is None."""
     out = folder / 'run'
     out.mkdir()
-    base = MINIMAL.read_text()
-    text = base.replace('[interior_struct.zalmoxis]\n', '[interior_struct.zalmoxis]\n@@\n')
-    assert text != base
+    record = out / 'init_coupler.toml'
     path = folder / 'user.toml'
-    path.write_text(text.replace('@@', f"    {name} = '{stored or 'last_solve'}'"))
-    read_config_object(path).write(out / 'init_coupler.toml')
+    base = MINIMAL.read_text()
+    header = '[interior_struct.zalmoxis]\n'
+    assert header in base
+
+    def load(rule):
+        path.write_text(base.replace(header, f"{header}    gas_pressure = '{rule}'\n"))
+        return read_config_object(path)
+
+    load(stored or 'last_solve').write(record)
     if stored is None:
-        doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
-        del doc['interior_struct']['zalmoxis'][name]
-        (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
-    path.write_text(text.replace('@@', f"    {name} = '{new}'"))
-    return read_config_object(path), path, out
+        doc = tomlkit.parse(record.read_text())
+        del doc['interior_struct']['zalmoxis']['gas_pressure']
+        record.write_text(tomlkit.dumps(doc))
+    return load(new), path, out
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'stored, new', [('last_solve', 'follow'), ('follow', 'last_solve'), (None, 'follow')]
 )
-def test_a_resume_keeps_the_rule_of_the_mantle_pressure(tmp_path, stored, new):
+def test_a_resume_keeps_the_rule_of_the_mantle_pressure(tmp_path, caplog, stored, new):
     """A mantle that kept the pressures of the solve would jump by all the gas since then when it
     starts to follow the gas at a resume, so the resume stops and names both rules; a run that
     did not record the rule kept the pressures. The allow switch lets it change with 1 warning."""
@@ -1222,6 +1224,42 @@ def test_a_resume_keeps_the_rule_of_the_mantle_pressure(tmp_path, stored, new):
     config.interior_energetics.aragog.allow_resume_law_change = True
     changes = check_resume_separation_laws(config, path, out)
     assert changes == [('gas_pressure', old, new)]
+    warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1 and f'gas_pressure from {old!r} to {new!r}' in warned[0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'stored, new', [('last_solve', 'follow'), ('follow', 'last_solve'), (None, 'follow')]
+)
+def test_the_rule_of_the_mantle_pressure_needs_no_record_of_the_interior(tmp_path, stored, new):
+    """A record that lost its interior table still tells the rule, so the resume stops. Without
+    any record the rule is not known, and the resume goes on."""
+    config, path, out = _pressure_case(tmp_path, stored, new)
+    record = out / 'init_coupler.toml'
+    doc = tomlkit.parse(record.read_text())
+    del doc['interior_energetics']
+    record.write_text(tomlkit.dumps(doc))
+    with path.open('a') as file:  # the laws that such a record does not tell
+        file.write("\n[interior_energetics]\n    mixing_length = 'constant'\n")
+        file.write('[interior_energetics.aragog]\n')
+        for law in ('separation_buoyancy', 'separation_viscosity'):
+            file.write(f"    {law} = 'mixture'\n")
+    config = read_config_object(path)
+    with pytest.raises(ResumeSeparationLawError, match=f"gas_pressure is '{new}'"):
+        check_resume_separation_laws(config, path, out)
+    record.unlink()
+    assert check_resume_separation_laws(config, path, out) == []
+
+
+@pytest.mark.physics_invariant
+def test_a_run_that_follows_the_gas_cannot_drop_the_rule_with_its_structure_module(tmp_path):
+    """A resume with another structure module takes the mantle off the gas, so it is refused as
+    a resume with the other rule is."""
+    config, path, out = _pressure_case(tmp_path, 'follow', 'last_solve')
+    config.interior_struct.module = 'dummy'
+    with pytest.raises(ResumeSeparationLawError, match="gas_pressure is 'last_solve'"):
+        check_resume_separation_laws(config, path, out)
 
 
 @pytest.mark.parametrize('stored, new', [('follow', 'follow'), (None, 'last_solve')])
@@ -1231,11 +1269,15 @@ def test_a_resume_under_the_same_rule_of_the_mantle_pressure_goes_on(tmp_path, s
     assert check_resume_separation_laws(config, path, out) == []
 
 
-def test_a_table_of_the_structure_that_is_no_table_is_refused(tmp_path):
+@pytest.mark.parametrize('name', ['interior_struct', 'interior_struct.zalmoxis'])
+def test_a_table_of_the_structure_that_is_no_table_is_refused(tmp_path, name):
     """A damaged record stops the resume with the name of the table."""
     config, path, out = _pressure_case(tmp_path, 'follow', 'follow')
     record = tomlkit.parse((out / 'init_coupler.toml').read_text())
-    record['interior_struct'] = 'zalmoxis'
+    if name == 'interior_struct':
+        record['interior_struct'] = 'zalmoxis'
+    else:
+        record['interior_struct']['zalmoxis'] = 'last_solve'
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(record))
-    with pytest.raises(ResumeSeparationLawError, match='Invalid interior_struct table'):
+    with pytest.raises(ResumeSeparationLawError, match=f'Invalid {name} table'):
         check_resume_separation_laws(config, path, out)

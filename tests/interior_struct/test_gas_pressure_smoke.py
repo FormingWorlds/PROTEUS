@@ -5,8 +5,9 @@ Module under test: ``interior_struct/gas_pressure.py`` with the structure update
 then the gas grows. The tables are at ``ARAGOG_TEST_EOS_DIR`` or ``$FWL_DATA/aragog/spider_eos``;
 without them the file skips.
 
-Invariants: the restarted solver has the start vector, the pressures and the compression work of
-the running one; the work is that of the gas since the last step, once.
+Invariants: the restarted solver has the start vector, the pressures, the compression work and the
+core heat of the running one; the pressures are those of the structure file moved by the gas since
+its solve, and the work is the enthalpy between the old and the new pressures of each cell.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.interpolate import PchipInterpolator
 
 from proteus.interior_energetics.aragog import AragogRunner
 from proteus.interior_struct.gas_pressure import row_of_last_step, surface_pressure_line
@@ -98,6 +100,9 @@ def test_a_restart_equals_the_run_without_a_stop(tmp_path, eos, solve_waits):
         return solver
 
     restart, late = resumed(start), resumed(P_SURF[2])
+    solved = P_SURF[1] if solve_waits else P_SURF[0]
+    at_solve = PchipInterpolator(*np.loadtxt(live, usecols=(0, 1), unpack=True))
+    S, core_heat = state[:n], []
     for solver, update in (
         (running, AragogRunner._apply_structure_update),
         (restart, AragogRunner._replay_structure_update),
@@ -105,10 +110,19 @@ def test_a_restart_equals_the_run_without_a_stop(tmp_path, eos, solve_waits):
     ):
         interior_o = SimpleNamespace(aragog_solver=solver, ic=2, tides=np.zeros(n))
         interior_o._last_entropy = state[:n].copy()
+        mass, h_old = solver._mass_flat.copy(), eos.specific_enthalpy(solver._P_stag_flat, S)
         with patch.object(AragogRunner, '_refresh_entropy_eos'):
             update(config, dict(row), interior_o, 50.0)
+        assert solver._r_basic_flat[-1] == pytest.approx(radius, rel=1e-12)
         assert solver._P_basic_flat[-1] == pytest.approx(P_SURF[2] * 1.0e5, abs=1.0)
+        P_new = at_solve(solver._r_stag_flat) + (P_SURF[2] - solved) * 1.0e5
+        np.testing.assert_allclose(solver._P_stag_flat, P_new, rtol=1e-12)
+        want = np.sum(mass * (eos.specific_enthalpy(P_new, S) - h_old))
+        assert solver._last_compression_J == pytest.approx(want, rel=1e-9, abs=1e18)
+        core_heat.append(interior_o._core_struct_booked)
 
+    assert core_heat[1] == pytest.approx(core_heat[0], rel=1e-9)
+    assert core_heat[0] > 1.0e26  # the base of the mantle warms the core [J]
     work = running._last_compression_J
     assert restart._last_compression_J == pytest.approx(work, rel=1e-9)
     np.testing.assert_allclose(restart._S0, running._S0, rtol=1e-12)

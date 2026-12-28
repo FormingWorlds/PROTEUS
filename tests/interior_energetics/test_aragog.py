@@ -4102,6 +4102,24 @@ def test_snapshot_round_trips_the_cmb_entropy_gradient(tmp_path, dSdr_cmb, expec
     np.testing.assert_array_equal(read_last_Sfield(str(tmp_path), 2512.69358), out.S_final)
 
 
+def test_a_cell_without_a_written_entropy_reads_as_no_number(tmp_path):
+    """An unwritten cell of a snapshot is NaN and not the fill value 9.97e36 of the file, so a
+    resume can see that the profile is not complete; the other cells stay."""
+    import netCDF4 as nc
+
+    from proteus.interior_energetics.aragog import AragogRunner, read_last_Sfield
+
+    (tmp_path / 'data').mkdir()
+    out = _snapshot_output()
+    AragogRunner._write_output_ncdf(str(tmp_path), 10.0, out)
+    (file,) = (tmp_path / 'data').glob('*_int.nc')
+    with nc.Dataset(file, 'r+') as ds:
+        ds['entropy_s'][1] = np.ma.masked
+    entropy = read_last_Sfield(str(tmp_path), 10.0)
+    assert np.isnan(entropy[1])
+    np.testing.assert_array_equal(np.delete(entropy, 1), np.delete(out.S_final, 1))
+
+
 class _RestoreSolver:
     """Records the CMB gradient override that ``set_initial_entropy`` sees."""
 
@@ -6179,10 +6197,12 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
     assert carried['solved'][1][1] == pytest.approx(7350.0 - 100.0 * 7.625 / 19.0)
 
 
-def _first_call(pending, S_snap=_S_SNAP, dt_limit=False, hf_all='history', core_bc=None):
+def _first_call(
+    pending, S_snap=_S_SNAP, dt_limit=False, hf_all='history', core_bc=None, calls=None
+):
     """The stage calls, in order, and the row that the resume gets. ``S_snap`` is the
     snapshot entropy on a solver of 3 staggered nodes, None for no entropy. With ``core_bc``
-    the mantle follows the gas pressure on the rows ``hf_all``."""
+    the mantle follows the gas pressure on the rows ``hf_all``. ``calls`` records them."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     S_snap = None if S_snap is None else np.array(S_snap)
@@ -6203,7 +6223,7 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False, hf_all='history', core_
         config.interior_energetics.aragog.core_bc = core_bc
         hf_row['P_surf'] = 5000.0
     given = dict(hf_row)
-    calls = MagicMock()
+    calls = calls or MagicMock()
 
     def _step(config, dirs, row, hf_all, interior_o):
         calls.time_step(dict(row), hf_all, interior_o.aragog_solver)
@@ -6287,8 +6307,13 @@ def test_a_resume_with_a_pending_update_builds_on_the_earlier_structure_first():
 @pytest.mark.parametrize('waits', [True, False], ids=['solve_waits', 'gas_alone'])
 @pytest.mark.parametrize(
     'S_snap, size',
-    [([7400.0, 7300.0], '2 values'), (None, 'None values')],
-    ids=['short', 'none'],
+    [
+        ([7400.0, 7300.0], '2 finite values'),
+        ([7400.0, np.nan, 7200.0], '2 finite values'),
+        ([[7400.0], [7300.0], [7200.0]], '3 finite values'),
+        (None, '0 finite values'),
+    ],
+    ids=['short', 'not_a_number', 'two_dimensions', 'none'],
 )
 def test_a_pending_update_without_an_entropy_that_fits_stops_the_resume(S_snap, size, waits):
     """Built on the earlier structure, or at the gas pressure of the row before, with no snapshot
@@ -6297,9 +6322,12 @@ def test_a_pending_update_without_an_entropy_that_fits_stops_the_resume(S_snap, 
     pending = _pending_update() if waits else None
     gas = {} if waits else dict(hf_all=_GAS_ROWS, core_bc='energy_balance')
 
+    refused = MagicMock()
     with pytest.raises(RuntimeError, match=f'{size}.* 3 cells. Run again from t = 0') as err:
-        _first_call(pending, S_snap=S_snap, **gas)
+        _first_call(pending, S_snap=S_snap, calls=refused, **gas)
     assert 'Resume' in str(err.value)
+    names = {c[0] for c in refused.mock_calls}
+    assert 'initialize' in names and not names & {'set_initial_entropy', 'fresh_ic', 'replay'}
     calls, _ = _first_call(pending, **gas)
     assert [c[0] for c in calls.mock_calls][-2:] == ['set_initial_entropy', 'replay']
 
