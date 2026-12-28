@@ -222,6 +222,9 @@ while all 3 are above the liquidus at the core.
   such a run again from the beginning.
 - A cold base after a call that started with the lowest cell below the liquidus at the core, because
   melt that leaves this cell can cool it.
+- A base that is too cold by less than 100 J/kg/K. After a refusal, the shorter step of the next
+  attempt can end with such a base, and the next calls can be refused again. In 6 repeats from 1 cold
+  base of the Earth and Moon tutorial, SPIDER needed 1 to 6 attempts per call.
 - A cold base of 2 or more cells, and a base that cools in many calls by less than 100 J/kg/K each.
 - The cause, which is in SPIDER. From 1 start state and with 10 different tolerances, SPIDER gave 6
   good states, 2 failures and 2 impossible states. The checks only refuse the result.

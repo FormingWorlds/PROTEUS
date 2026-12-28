@@ -1377,9 +1377,11 @@ def _base_refusal(state: dict, origin: dict | None) -> RuntimeError | None:
     Convection and conduction do not cool the lowest cell far below the lowest of 3 entropies: its
     own at the start of the call, that of the cell above it and that of the core edge. Melt that
     leaves a mush can, but no crystals form in the cell while all 3 are above the liquidus at the
-    core. It must then not end more than 100 J/kg/K below the lowest of the 3. In SPIDER runs of the
-    Earth and Moon tutorial, good states ended at most 0.2 J/kg/K below it and false ones 107 or
-    more. Without an ``origin`` (no start snapshot) only the cell above and the core edge count.
+    core. It must then not end more than 100 J/kg/K below the lowest of the 3. In full SPIDER runs of
+    the Earth and Moon tutorial, good states ended at most 0.2 J/kg/K below it and false ones 107 or
+    more. The shorter steps of a new attempt also ended between these values, so an accepted base can
+    be too cold by up to 100 J/kg/K. Without an ``origin`` (no start snapshot) only the cell above
+    and the core edge count.
     """
     S, liquidus = _field(state, 'S_s'), _positive(state, 'liquidus_b')[-1]
     around = {'the cell above it': S[-2], 'the core edge': _field(state, 'S_b')[-1]}
