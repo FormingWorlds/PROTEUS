@@ -253,8 +253,8 @@ def test_the_star_light_test_runs_on_both_systems():
 
 def test_paired_branch_step_installs_modules_whose_script_follows_the_branch():
     """The step that installs module branches named like the PROTEUS branch lists Aragog, Zalmoxis,
-    MORS, ZEPHYRUS and CALLIOPE, each with a script of ``tools/`` that checks out that branch and
-    not only a tag. A later step prints the commit of each module."""
+    MORS and ZEPHYRUS, each with a script of ``tools/`` that checks out that branch and not only a
+    tag. A later step prints the commit of each module."""
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
     names = [s.get('name') for s in steps]
     show = names.index('Show the version and the commit of each module')
@@ -262,7 +262,7 @@ def test_paired_branch_step_installs_modules_whose_script_follows_the_branch():
     assert not any('pip install' in s.get('run', '') for s in steps[show:])
     (run,) = [s['run'] for s in steps if s.get('name') == 'Install paired-branch submodules']
     specs = re.findall(r'"(\w+)\|(https://\S+?)\|(tools/[^"]+)"', run)
-    assert [n for n, _, _ in specs] == ['aragog', 'Zalmoxis', 'MORS', 'ZEPHYRUS', 'CALLIOPE']
+    assert [name for name, _, _ in specs] == ['aragog', 'Zalmoxis', 'MORS', 'ZEPHYRUS']
     for name, url, command in specs:
         assert url == f'https://github.com/FormingWorlds/{name}.git'
         path, *arguments = command.split()
