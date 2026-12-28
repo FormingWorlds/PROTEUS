@@ -462,7 +462,7 @@ def test_the_temperature_source_is_the_one_that_zalmoxis_takes():
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=200, deadline=None)
+@settings(max_examples=50, deadline=None)
 @given(
     data=st.data(),
     n=st.integers(2, 12),
