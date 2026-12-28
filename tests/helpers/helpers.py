@@ -5,6 +5,7 @@ import hashlib
 import os
 import shlex
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -284,7 +285,8 @@ def install_git_guard(
 
 
 def tree_snapshot(root: Path) -> dict[str, tuple]:
-    """Return every entry below ``root``, ``.git`` included, with its kind, size and SHA-256.
+    """Return every entry below ``root``, ``.git`` included, with its kind; for a file also its
+    permissions, size and SHA-256.
 
     Parameters
     ----------
@@ -295,7 +297,7 @@ def tree_snapshot(root: Path) -> dict[str, tuple]:
     -------
     dict of str to tuple
         Relative path to ``('dir',)``, ``('link', target)`` or
-        ``('file', size, sha256)``.
+        ``('file', mode, size, sha256)``.
     """
     snap: dict[str, tuple] = {}
     for dirpath, dirnames, filenames in os.walk(root):
@@ -308,7 +310,8 @@ def tree_snapshot(root: Path) -> dict[str, tuple]:
                 snap[rel] = ('dir',)
             else:
                 data = path.read_bytes()
-                snap[rel] = ('file', len(data), hashlib.sha256(data).hexdigest())
+                mode = stat.S_IMODE(path.stat().st_mode)
+                snap[rel] = ('file', mode, len(data), hashlib.sha256(data).hexdigest())
     return snap
 
 

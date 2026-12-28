@@ -144,12 +144,16 @@ Shared fixtures live in `tests/conftest.py`:
   that fills a folder with git repositories. The function runs once for each set
   of arguments, and every test gets its own copy of the folder, which it can
   change. Use it when more than one test starts from the same repository, as
-  each `git init`, `git add` and `git commit` starts a process
+  each `git init`, `git add` and `git commit` starts a process. Two copies of one
+  build have the same commit hashes; pass the name of the repository as an
+  argument, and commit it, when the test must tell them apart
 - `host_git_once`: git is asked once in the session about each module checkout of
-  the computer. Use it for a test that runs every check of `proteus doctor`
+  the computer. Use it for a test that runs every check of `proteus doctor`, not
+  for a test of the git answers themselves
 - `snapshot_check_in_process`: the check that a netCDF snapshot can be opened runs
   in the test process, not in a child Python process. Do not use it for a
-  truncated HDF5 file, which can abort the process that opens it
+  truncated HDF5 file, which can abort the process that opens it, or for a file
+  that is locked or still open for writing
 - `tmp_path`: pytest built-in for temporary directories
 
 ### Optional dependencies

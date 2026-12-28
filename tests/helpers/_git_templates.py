@@ -10,11 +10,8 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-
-@functools.cache
-def _store() -> tempfile.TemporaryDirectory:
-    """Return the folder of all templates of this process; it is deleted when the process ends."""
-    return tempfile.TemporaryDirectory(prefix='proteus-git-templates-')
+# Made at import, before a test can redirect the temporary folder; deleted when the process ends.
+_STORE = tempfile.TemporaryDirectory(prefix='proteus-git-templates-')
 
 
 def _copy_new(source: str, target: str) -> str:
@@ -29,8 +26,12 @@ def built_once(build: Callable) -> Callable:
 
     The first call runs ``build`` in an empty folder outside every test. Each
     call copies what it made there into its own ``folder``, so a test can change
-    its copy. Git writes the absolute path of the source of a clone into text
-    files; the copy names its own folder there.
+    its copy. A file that holds the path of the folder, as git writes it for the
+    source of a clone, names the folder of the copy instead.
+
+    Copies of one build have the same commit hashes: pass a name as an argument,
+    and commit it, when a test must tell two repositories apart. The files of a
+    copy are new to git, so a plain ``git status`` rewrites ``.git/index``.
 
     Parameters
     ----------
@@ -42,22 +43,24 @@ def built_once(build: Callable) -> Callable:
     Returns
     -------
     callable
-        Function with the arguments and the result of ``build``. The folder can
-        exist and hold other files. It raises ``shutil.Error`` when a file of
+        Function with the arguments and the result of ``build``; the folder is
+        positional, and can exist and hold other files. It raises ``shutil.Error`` when a file of
         the template is already there.
     """
 
     @functools.cache
     def template(*args, **kwargs):
-        folder = Path(tempfile.mkdtemp(dir=os.path.realpath(_store().name)))
+        folder = Path(tempfile.mkdtemp(dir=os.path.realpath(_STORE.name)))
         result = build(folder, *args, **kwargs)
         files = (Path(top) / name for top, _, names in os.walk(folder) for name in names)
-        texts = {f.relative_to(folder): f.read_bytes() for f in files if not f.is_symlink()}
-        with_path = [f for f, text in texts.items() if os.fsencode(folder) in text]
+        files = (f for f in files if not f.is_symlink())
+        with_path = [
+            f.relative_to(folder) for f in files if os.fsencode(folder) in f.read_bytes()
+        ]
         return folder, result, with_path
 
     @functools.wraps(build)
-    def copied(folder: Path, *args, **kwargs):
+    def copied(folder: Path, /, *args, **kwargs):
         source, result, with_path = template(*args, **kwargs)
         shutil.copytree(
             source, folder, symlinks=True, copy_function=_copy_new, dirs_exist_ok=True

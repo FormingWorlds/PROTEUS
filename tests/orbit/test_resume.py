@@ -22,8 +22,16 @@ from proteus.utils.helper import format_subyear_time
 pytestmark = [
     pytest.mark.unit,
     pytest.mark.timeout(30),
-    pytest.mark.usefixtures('snapshot_hansen_limits', 'snapshot_check_in_process'),
+    pytest.mark.usefixtures('snapshot_hansen_limits'),
 ]
+
+
+@pytest.fixture(autouse=True)
+def _snapshot_check(request):
+    """Check each snapshot in this process, except in the test of a save and a restore, which
+    keeps the child process of a run."""
+    if request.node.originalname != 'test_archived_orbit_restores_both_spectra_and_interior':
+        request.getfixturevalue('snapshot_check_in_process')
 
 
 def _case(model='ps1d_evec'):

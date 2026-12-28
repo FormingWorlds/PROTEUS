@@ -899,14 +899,14 @@ class TestCheckPythonPackage:
 
 
 @built_once
-def _init_test_repo(path):
-    """Create a git repo with one commit at the given path.
+def _init_test_repo(path, text='x'):
+    """Create a git repo at the given path with one commit, of a file that holds ``text``.
 
     Sets local user.name/user.email so commits work on CI runners
     that have no global git config.
     """
     p = str(path)
-    subprocess.run(['git', 'init', p], check=True, capture_output=True)
+    subprocess.run(['git', 'init', '-b', 'main', p], check=True, capture_output=True)
     subprocess.run(
         ['git', '-C', p, 'config', 'user.name', 'Test'], check=True, capture_output=True
     )
@@ -915,7 +915,7 @@ def _init_test_repo(path):
         check=True,
         capture_output=True,
     )
-    (path / 'f.txt').write_text('x')
+    (path / 'f.txt').write_text(text)
     subprocess.run(['git', '-C', p, 'add', '.'], check=True, capture_output=True)
     git(path, 'commit', '-q', '-m', 'init')
 
@@ -1720,6 +1720,41 @@ class TestGetScriptForPackage:
         assert _get_script_for_package('fwl-not-a-real-package') is None
 
 
+def test_host_git_once_remembers_only_lasting_answers(monkeypatch, tmp_path, request):
+    """git is asked once about a checkout of the computer, and each time about a folder of a
+    test, for another command, and after a call that gave no answer."""
+    asked = []
+
+    def stdout(path, *args, options=()):
+        asked.append((path, *args, *options))
+        return None if path == '/gone' else str(len(asked))
+
+    def note(path, *args):
+        asked.append((path, *args))
+        return {'fatal': 128, 'no': 1}.get(args[0], 0), str(len(asked))
+
+    monkeypatch.setattr(doctor, '_git_stdout', stdout)
+    monkeypatch.setattr(doctor, '_git_note_output', note)
+    request.getfixturevalue('host_git_once')
+
+    def count(ask, *args, **kwargs):
+        """The number of times git is asked for 2 equal calls."""
+        start = len(asked)
+        first, second = ask(*args, **kwargs), ask(*args, **kwargs)
+        assert (first == second) == (len(asked) == start + 1 or first is None)
+        return len(asked) - start
+
+    clone = '/a/clone of the computer'
+    assert count(doctor._git_stdout, clone, 'status') == 1
+    assert count(doctor._git_stdout, clone, 'status', options=('-x',)) == 1
+    assert count(doctor._git_stdout, clone, 'rev-parse') == 1
+    assert count(doctor._git_note_output, clone, 'rev-parse') == 1
+    assert count(doctor._git_note_output, clone, 'no') == 1
+    assert count(doctor._git_note_output, clone, 'fatal') == 2
+    assert count(doctor._git_stdout, '/gone', 'status') == 2
+    assert count(doctor._git_stdout, str(tmp_path), 'status') == 2
+
+
 class TestRunAllChecks:
     """Integration: run_all_checks returns a flat list of CheckResults."""
 
@@ -2215,7 +2250,7 @@ class TestCheckGitModuleStandard:
         """An Obliqua directory that is its own clone warns and advises --force when off pin."""
         _init_test_repo(tmp_path)
         obliqua_dir = tmp_path / 'Obliqua'
-        _init_test_repo(obliqua_dir)
+        _init_test_repo(obliqua_dir, 'another repository')
         (obliqua_dir / 'Project.toml').write_text('name = "Obliqua"\nversion = "0.1.0"\n')
         (obliqua_dir / 'Manifest.toml').touch()
         obliqua_head = _git_head(str(obliqua_dir))

@@ -1050,8 +1050,8 @@ class TestNonInteractive:
 
 
 @built_once
-def _module_repo(path: Path, tag: str | None = '26.10.06') -> tuple[str, str]:
-    """Build a repository with 3 commits and ``tag`` on the second one.
+def _module_repo(path: Path, tag: str | None = '26.10.06', name: str = '') -> tuple[str, str]:
+    """Build a repository with 3 commits, named after ``name``, and ``tag`` on the second one.
 
     Returns the tagged commit and the tip, which differ, so a checkout that
     stays on the branch is told apart from one at the tag.
@@ -1060,7 +1060,7 @@ def _module_repo(path: Path, tag: str | None = '26.10.06') -> tuple[str, str]:
     for i in range(3):
         (path / 'version.txt').write_text(f'{i}\n')
         git(path, 'add', 'version.txt')
-        git(path, 'commit', '-q', '-m', f'commit {i}')
+        git(path, 'commit', '-q', '-m', f'{name} commit {i}')
         if i == 1 and tag:
             git(path, 'tag', tag)
     tagged = git(path, 'rev-parse', 'HEAD~1')
@@ -1072,7 +1072,7 @@ def _module_remote(folder: Path, repo: str, tag: str = '26.10.06') -> tuple[str,
     """Fill ``folder`` with ``work/<repo>``, a ``_module_repo``, and its bare clone
     ``remotes/FormingWorlds/<repo>.git``; return the tagged commit and the tip."""
     work = folder / 'work' / repo
-    shas = _module_repo(work, tag)
+    shas = _module_repo(work, tag, repo)
     bare = folder / 'remotes' / 'FormingWorlds' / f'{repo}.git'
     git(folder, 'clone', '-q', '--bare', str(work), str(bare))
     return shas

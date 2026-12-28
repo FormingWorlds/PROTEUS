@@ -38,7 +38,6 @@ the testing framework.
 from __future__ import annotations
 
 import contextlib
-import functools
 import io
 import logging
 import os
@@ -150,21 +149,38 @@ def _clear_atmodeller_model_cache():
 
 @pytest.fixture(scope='session')
 def _host_git_answers():
-    """The 2 git readers of the doctor, each with a memory of its answers."""
-    from proteus import doctor
-
-    return {
-        name: functools.cache(getattr(doctor, name))
-        for name in ('_git_stdout', '_git_note_output')
-    }
+    """The answers of git that ``host_git_once`` remembers."""
+    return {}
 
 
 @pytest.fixture
-def host_git_once(monkeypatch, _host_git_answers):
+def host_git_once(monkeypatch, tmp_path_factory, _host_git_answers):
     """Ask git about each module checkout of this computer once in the session, for the tests
-    that run every doctor check."""
-    for name, answer in _host_git_answers.items():
-        monkeypatch.setattr(f'proteus.doctor.{name}', answer)
+    that run every doctor check.
+
+    A repository in the temporary folder of the tests is asked each time, as a test can change
+    it, and so is one for which git was missing, too slow or stopped with a fatal error.
+    """
+    from proteus import doctor
+
+    tests = Path(os.path.realpath(tmp_path_factory.getbasetemp()))
+
+    def once(name, ask):
+        def answer(path, *args, **kwargs):
+            repo = Path(os.path.realpath(path))
+            key = (name, repo, args, tuple(sorted(kwargs.items())))
+            if key in _host_git_answers:
+                return _host_git_answers[key]
+            result = ask(path, *args, **kwargs)
+            failed = result is None or (isinstance(result, tuple) and result[0] > 1)
+            if not failed and not repo.is_relative_to(tests):
+                _host_git_answers[key] = result
+            return result
+
+        return answer
+
+    for name in ('_git_stdout', '_git_note_output'):
+        monkeypatch.setattr(doctor, name, once(name, getattr(doctor, name)))
 
 
 @pytest.fixture
@@ -174,7 +190,8 @@ def snapshot_check_in_process(monkeypatch):
     command and options of the child asserted; every other command runs as usual. The
     stand-in is the fixture value, and its ``last`` holds the result of the last check. The
     real child is tested in test_snapshot_check_child.py, and so is every real truncated
-    HDF5 file: netCDF4 can abort the process that opens one."""
+    HDF5 file: netCDF4 can abort the process that opens one. The child opens a file that is
+    locked or still open for writing; the stand-in does not."""
     from proteus.utils import coupler
 
     real_run = subprocess.run

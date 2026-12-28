@@ -3051,11 +3051,17 @@ MANUAL_INSTALL_MD = TOOLS_DIR.parent / 'docs' / 'How-to' / 'manual_installation.
 
 
 @built_once
-def _module_history(
-    work: Path, tag: str | None, branch: str | None, files: tuple[tuple[str, str], ...]
+def _module_remote(
+    folder: Path,
+    owner: str,
+    repo: str,
+    tag: str | None,
+    branch: str | None,
+    files: tuple[tuple[str, str], ...],
 ) -> list[str]:
-    """Fill ``work`` with the repository that ``_bare_remote`` describes; return its commits."""
-    (work / 'fastchem_vulcan').mkdir()
+    """Fill ``folder`` with ``work/<repo>`` and its bare clone, as ``_bare_remote`` describes."""
+    work = folder / 'work' / repo
+    (work / 'fastchem_vulcan').mkdir(parents=True)
     (work / 'fastchem_vulcan' / 'Makefile').write_text('all:\n')
     for name, text in files:
         (work / name).write_text(text)
@@ -3063,24 +3069,16 @@ def _module_history(
     for i in range(3):
         (work / 'version.txt').write_text(f'{i}\n')
         git(work, 'add', '.')
-        git(work, 'commit', '-q', '-m', f'commit {i}')
+        git(work, 'commit', '-q', '-m', f'{repo} commit {i}')
         if i == 1 and tag:
             git(work, 'tag', tag)
     shas = git(work, 'rev-parse', 'HEAD~1', 'HEAD').split()
     if branch:
         git(work, 'checkout', '-q', '-b', branch, 'HEAD~2')
         (work / 'version.txt').write_text('paired\n')
-        git(work, 'commit', '-q', '-am', 'paired commit')
+        git(work, 'commit', '-q', '-am', f'{repo} paired commit')
         shas.append(git(work, 'rev-parse', 'HEAD'))
         git(work, 'checkout', '-q', 'main')
-    return shas
-
-
-@built_once
-def _module_remote(folder: Path, owner: str, repo: str, *history) -> list[str]:
-    """Fill ``folder`` with ``work/<repo>``, a ``_module_history``, and its bare clone."""
-    work = folder / 'work' / repo
-    shas = _module_history(work, *history)
     git(folder, 'clone', '-q', '--bare', str(work), str(folder / owner / f'{repo}.git'))
     return shas
 
@@ -3097,7 +3095,8 @@ def _bare_remote(
     Every commit carries ``version.txt`` and ``fastchem_vulcan/Makefile``, so
     the VULCAN build step finds its directory; ``files`` maps further file names
     to their text. Returns the tagged commit and the tip, which differ, so a
-    clone left on the branch is told apart. With ``branch`` the remote also has
+    clone left on the branch is told apart; the commits of two repositories
+    differ as well. With ``branch`` the remote also has
     this branch, with 1 commit of its own on the first commit, and the hash of
     that commit is the third value.
     """
@@ -3142,7 +3141,8 @@ def _floor_tag_site(
     branch of each. The ssh stub refuses the key, so a script that probes
     clones over https, which git rewrites to the local remotes. The branch
     variables of CI are removed and git stops its repository search at
-    ``tmp_path``, so get_aragog.sh and get_zalmoxis.sh pair no branch.
+    ``tmp_path``, so get_aragog.sh and get_zalmoxis.sh pair no branch, except
+    one that ``root_branch`` names.
     """
     root = tmp_path / 'PROTEUS'
     _proteus_copy(root, pyproject, root_branch)
@@ -3487,7 +3487,7 @@ def _paired_site(tmp_path: Path, repo: str, dist: str) -> dict:
     """
     pyproject = f'[project]\nname = "fixture"\ndependencies = ["{dist}>=26.4.22"]\n'
     site = _floor_tag_site(tmp_path, pyproject, {repo: '26.04.22'}, branch=_PAIRED_BRANCH)
-    *site['shas'][repo], site['paired'] = site['shas'][repo]
+    site['paired'] = site['shas'][repo].pop()
     log = tmp_path / 'git.log'
     log.write_text('')
     _write_stub(
@@ -4053,7 +4053,11 @@ def _put_folder_in_state(site: dict, repo: str, dist: str, state: str) -> tuple[
     (remotes / 'module.git').rename(remotes / f'{repo}.git')
     config = folder / '.git' / 'config'
     if config.exists():
-        config.write_text(config.read_text().replace('module.git', f'{repo}.git'))
+        config.write_text(
+            config.read_text().replace(
+                '/FormingWorlds/module.git', f'/FormingWorlds/{repo}.git'
+            )
+        )
     at_tag = f'{dist}: {folder} is at the release tag 26.04.22'
     newer = f'{dist}: {folder} is newer than the release tag 26.04.22'
     stays = f'{dist}: {folder} stays as it is'

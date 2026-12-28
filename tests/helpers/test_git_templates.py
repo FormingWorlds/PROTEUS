@@ -140,10 +140,11 @@ def test_a_build_can_use_another_build(tmp_path):
         inner(folder / 'part')
         (folder / 'outer.txt').write_text(str(folder))
 
-    copy = tmp_path / 'copy'
-    outer(copy)
-    assert (copy / 'outer.txt').read_text() == str(copy)
-    assert (copy / 'part' / 'inner.txt').read_text() == str(copy / 'part')
+    for name in ('first', 'second'):
+        copy = tmp_path / name
+        outer(copy)
+        assert (copy / 'outer.txt').read_text() == str(copy)
+        assert (copy / 'part' / 'inner.txt').read_text() == str(copy / 'part')
 
 
 @pytest.mark.parametrize('kind', ['file', 'broken link'])
@@ -167,4 +168,18 @@ def test_an_existing_file_is_not_replaced(tmp_path, kind):
         build(taken)
     if kind == 'file':
         assert (taken / 'a.txt').read_text() == 'mine'
-    assert not (taken / 'nowhere').exists()
+    else:
+        assert os.readlink(taken / 'a.txt') == 'nowhere'
+        assert not (taken / 'nowhere').exists()
+
+
+def test_templates_stay_out_of_a_redirected_temporary_folder(tmp_path, system_tmp):
+    """A test that redirects the temporary folder keeps it empty, also as the first caller."""
+
+    @built_once
+    def build(folder):
+        (folder / 'where.txt').write_text(str(folder.parent))
+        return str(folder.parent)
+
+    assert not build(tmp_path / 'copy').startswith(str(tmp_path))
+    assert list(system_tmp.iterdir()) == []
