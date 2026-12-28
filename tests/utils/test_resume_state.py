@@ -65,8 +65,10 @@ LOST = {
         'no readable orbit snapshot': 'tides_o',
     },
     'Interior_t': {
-        'a structure update waits at the stop, and the resume cannot replay it': 'aragog_solver',
-        'core heat ledger columns of the first Aragog step after the resume': """
+        'a waiting structure update that a resume cannot replay, or core_bc "bower2018"': """
+            aragog_solver
+        """,
+        'first Aragog step after the resume (its core heat ledger columns)': """
             _core_budget_end _core_heat_end _core_t_end
         """,
         'Aragog failed after a core heat booking': """
