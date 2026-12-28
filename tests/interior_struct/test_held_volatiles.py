@@ -27,6 +27,7 @@ from proteus.interior_struct.held_volatiles import (  # noqa: E402
     row_phases,
     spread,
     temperature_source,
+    trapezoid_errors,
 )
 from proteus.interior_struct.zalmoxis import build_volatile_profile  # noqa: E402
 from proteus.utils.constants import const_G  # noqa: E402
@@ -294,17 +295,35 @@ def test_a_thin_solid_layer_on_a_molten_mantle_has_its_mass(density, thickness):
     assert 1.0 - share == pytest.approx(1.0 - melt, rel=2e-3)
 
 
-def test_a_melt_sheet_between_2_steps_counts_with_the_radii_of_its_profile():
-    """Melt between 28 and 29.5 km depth lies between 2 points of the first grid, at 27.0 and
-    30.4 km. Only the radii of the temperature profile show it."""
-    case = (1.0e9, (28.0, 28.2, 29.3, 29.5), (1400.0, 2150.0, 2150.0, 1400.0), _soft_melt)
+@pytest.mark.parametrize('top, seen', [(28.0, False), (22.9, True)])
+def test_a_melt_sheet_counts_where_the_first_grid_has_a_point(top, seen):
+    """The first grid has points at 23.6, 27.0 and 30.4 km depth, 1/16 of a cell apart. Melt from
+    22.9 to 24.4 km counts without the radii of the temperature profile. Melt from 28.0 to 29.5 km
+    lies between 2 points, so it counts only with these radii."""
+    depths = np.add(top, (0.0, 0.2, 1.3, 1.5))
+    case = (1.0e9, depths, (1400.0, 2150.0, 2150.0, 1400.0), _soft_melt)
     levels, temperature, knots, curves, expected = _cell(*case)
     assert expected > 0.005
     share = melt_share(levels, curves, temperature, knots, _soft_melt)
     assert share == pytest.approx(expected, rel=2e-3)
-    assert melt_share(levels, curves, temperature, (), _soft_melt) == pytest.approx(
-        0, abs=1e-15
-    )
+    without_radii = melt_share(levels, curves, temperature, (), _soft_melt)
+    assert without_radii == pytest.approx(expected if seen else 0.0, rel=2e-3, abs=1e-15)
+
+
+@pytest.mark.parametrize('position', [0.01, 0.3, 0.5, 0.99])
+def test_the_error_estimate_covers_a_kink_or_a_jump_inside_a_step(position):
+    """The integral of a line with a kink or a jump is known. In a step h the trapezoidal rule is
+    wrong by at most h^2 / 8 times the change of the slope, or by h / 2 times the jump. The
+    estimate is 2 times the first and 1 time the second, also beside narrow steps."""
+    x = np.array([0.0, 1.0, 5.0, 5.5])
+    change = 1.0 + 4.0 * position
+    above = np.maximum(x - change, 0.0)
+    kink, jump = 3.0 * x + 2.0 * above, 3.0 * x + 7.0 * (above > 0.0)
+    kink_error = 2.0 * (kink[1] + kink[2]) - (36.0 + (5.0 - change) ** 2)
+    jump_error = 2.0 * (jump[1] + jump[2]) - (36.0 + 7.0 * (5.0 - change))
+    assert 0.0 < kink_error <= 4.0 and abs(jump_error) < 14.0
+    assert trapezoid_errors(x, kink)[1] == pytest.approx(8.0, rel=1e-12)
+    assert trapezoid_errors(x, jump)[1] == pytest.approx(14.0, rel=1e-12)
 
 
 @pytest.mark.physics_invariant

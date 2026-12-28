@@ -29,8 +29,8 @@ HELD_MAX_SOLVES = 3
 # First grid of the melt share: equal steps per cell between 2 structure levels.
 FIRST_STEPS = 16
 
-# Relative error of the smaller of melt and solid at which their grid is fine enough. Below a
-# share of ``TRACE_SHARE`` a phase holds no mass that matters: the error is relative to this value.
+# Estimated relative error of the smaller of melt and solid at which the grid is fine enough. A
+# phase below ``TRACE_SHARE`` holds no mass that matters: the error is relative to this value.
 MELT_RTOL = 1.0e-3
 TRACE_SHARE = 1.0e-9
 
@@ -101,7 +101,7 @@ def cell_profiles(levels, r_fine, rho) -> tuple:
 
 
 def trapezoid_errors(x, y) -> np.ndarray:
-    """Error of the trapezoidal integral of ``y`` in each step h between the points ``x``.
+    """Estimated error of the trapezoidal integral of ``y`` in each step h of the points ``x``.
 
     A kink inside a step gives an error of at most h^2 / 8 times the change of the slope between
     the steps before and after it. The estimate is twice this, for a jump inside the step.
@@ -118,9 +118,9 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
     the levels alone, a melt layer as thin as a cell counts with a melt share that jumps when a
     level changes between melt and solid. So the mean is taken on a grid with ``FIRST_STEPS`` per
     cell and the ``T_radii``. It is made finer where the density or the melt fraction bends, until
-    the error is at most ``MELT_RTOL`` of the smaller of the melt and the solid share, or of
-    ``TRACE_SHARE`` where this is larger. The density, the pressure and the melt fraction depend on
-    each other: each grid starts with the pressure of the grid before.
+    the estimated error is at most ``MELT_RTOL`` of the smaller of the melt and the solid share,
+    or of ``TRACE_SHARE`` where this is larger. The density, the pressure and the melt fraction
+    depend on each other: each grid starts with the pressure of the grid before.
 
     Parameters
     ----------
@@ -141,7 +141,7 @@ def melt_share(levels, melting_curves, temperature, T_radii=(), density=None) ->
     ------
     RuntimeError
         If a value is not finite, as the lever rule would give it a melt fraction, if the levels
-        hold no mass, or if the error stays above ``MELT_RTOL``.
+        hold no mass, or if the estimated error stays above ``MELT_RTOL``.
     """
     from zalmoxis.mixing import compute_melt_fraction
 
