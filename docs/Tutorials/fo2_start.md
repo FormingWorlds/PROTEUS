@@ -115,10 +115,10 @@ The run printed:
 ```text
  melt fraction   time [yr]   start mode   fixed offset   P_surf start / fixed [bar]
           0.90        3758        -1.92          -2.00          4.2 / 4.5
-          0.50       14768        -1.06          -2.00          6.6 / 10.9
-          0.20       28765        +0.40          -2.00         16.5 / 22.4
-          0.05      123689        +2.33          -2.00         72.2 / 27.9
-end: t = 237044 yr, melt fraction 0.010; IW+3.16 against IW-2.00
+          0.50       14773        -1.06          -2.00          6.6 / 10.9
+          0.20       28785        +0.40          -2.00         16.5 / 22.4
+          0.05      123800        +2.32          -2.00         72.3 / 27.9
+end: t = 237476 yr, melt fraction 0.010; IW+3.16 against IW-2.00
 ```
 
 Each line is the first output row whose melt fraction is at or below the value in the first column. The time column is the time of the start-mode run.
@@ -138,9 +138,9 @@ print(f"fixed offset: O_kg_total from {fixed['O_kg_total'].iloc[0]:.4e} kg to {f
 The run printed:
 
 ```text
-start mode: O budget / seed from 1.000000 to 0.999672
-start mode: largest |O_res| / O_kg_seed = 4.1e-10
-fixed offset: O_kg_total from 1.1579e+21 kg to 5.6829e+19 kg
+start mode: O budget / seed from 1.000000 to 0.999671
+start mode: largest |O_res| / O_kg_seed = 4.0e-10
+fixed offset: O_kg_total from 1.1579e+21 kg to 5.7119e+19 kg
 ```
 
 In the start mode the O budget falls by 0.03 %, the O that escapes.

@@ -67,13 +67,16 @@ defaults to 500 K:
     delta_T_super    = 500.0              # [K] above the liquidus at the core-mantle boundary
 ```
 
-!!! note "Accretion mode: the entropy of bridgmanite"
-    The P-S tables hold a [corrected entropy](../Explanations/model.md#interior-structure-zalmoxis)
-    of solid bridgmanite, the main mineral of the lower mantle. The adiabat of the
-    `accretion` mode takes its gradient from the PALEOS table file, which does not have
-    this correction. With the default `f_accretion` and `f_differentiation` the mantle
-    starts fully molten, so the difference changes nothing at 1 and 10 Earth masses. With
-    both at 0, the core-mantle boundary of a planet of 1 Earth mass starts about 2 K too hot.
+!!! note "Accretion mode: which temperature starts the interior"
+    Aragog and SPIDER take only the surface temperature of the accretion state
+    (`T_surf_accr`) and start on the adiabat of their P-S tables, which hold the
+    [corrected entropy](../Explanations/model.md#interior-structure-zalmoxis) of solid
+    bridgmanite. The accretion state itself does not use this correction: with
+    `mantle_eos = "PALEOS:MgSiO3"` it reads the heat capacity from the PALEOS table file,
+    and with a 2-phase mantle table it takes a constant 1250 J/(kg K). With the table file,
+    the heat capacity of solid bridgmanite is slightly too low, so `T_surf_accr` is slightly
+    too high where the first estimate of the mantle temperature is below the melting curve.
+    The log also prints `T_CMB` of the accretion state, which the interior does not read.
 
 ### Where `tsurf_init` enters
 
