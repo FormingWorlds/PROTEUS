@@ -16,6 +16,7 @@ For heavy gas it is close to 1. Hot and light gas reaches far out, and $c$ grows
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 On 1 thread of a busy server, the flat run took 14 minutes and the shell run 25 minutes, because it solves some atmospheres more than once. Most of the time goes into the first atmosphere, which AGNI starts from a single temperature.
+The printed numbers come from runs with CALLIOPE 26.12.28. An older version has other solubility laws for H$_2$O and CO, so the pressures differ.
 
 ## Step 1: the mass factor of 3 gases
 

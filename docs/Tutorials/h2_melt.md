@@ -17,6 +17,7 @@ The setting `outgas.calliope.solubility_H2` names a law that dissolves H$_2$ in 
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 Each of the 2 runs takes about 1 hour on 1 core, and up to 2 hours on a busy computer.
+The printed numbers come from runs with CALLIOPE 26.12.28. An older version has other solubility laws for H$_2$O and CO, so the pressures differ.
 
 ## Step 1: the configuration
 
