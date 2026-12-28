@@ -568,10 +568,10 @@ def test_dummy_atmosphere_keeps_the_light_of_a_transparent_column(validation_plo
             if not os.path.isfile(get_spfile_path(dirs['fwl'], cfg)):
                 pytest.skip('spectral file not present in FWL_DATA')
             os.makedirs(dirs['output/data'], exist_ok=True)
-            spectrum_row = {'Time': 0.0, 'age_star': 4.6e9}
+            spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 4.6e9}
             write_spectrum(*_stellar_spectrum(), spectrum_row, dirs['output'])
             activate_julia(dirs, 0)
-            star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+            star_file = os.path.join(dirs['output'], 'data', '0p000.sflux')
             atmos = init_agni_atmos(dirs, cfg, dict(row), star_file)
             try:
                 atmos = update_agni_atmos(atmos, dict(row), dirs, cfg)
