@@ -15,7 +15,7 @@ Run the commands from the PROTEUS folder. Each run took 10 to 17 minutes with 1 
 ## Step 1: the configuration
 
 The configuration is `input/tutorials/tutorial_scattering.toml`.
-A molten planet of 1 Earth mass at 3500 K has an atmosphere of steam with 955 bar at the ground.
+A molten planet of 1 Earth mass at 3500 K has an atmosphere of steam with 954 bar at the ground (950 bar without scattering).
 It orbits a red dwarf of 0.4 solar masses at 0.1 AU.
 AGNI solves the atmosphere; the interior, the structure and the outgassing are [dummy modules](../Explanations/dummy_modules.md).
 The run ends at its first row after 1000 yr (`params.stop.time.minimum`), because the tutorial needs only the first atmosphere. These are 12 rows with scattering and 17 rows without it.
@@ -64,7 +64,7 @@ proteus start -c input/tutorials/tutorial_scattering_off.toml
 
 ## Step 4: read the light per band
 
-The block reads the first atmosphere of each run, where both have the same ground temperature.
+The block reads the first stored atmosphere of each run, at 1 yr, and the row of the output table at the same time. There both runs have the same ground temperature.
 `ba_U_LW` is the upward heat radiation per band, from the top of the atmosphere (first row) to the ground (last row).
 
 ```python
@@ -75,7 +75,8 @@ import pandas as pd
 
 for name in ('tutorial_scattering', 'tutorial_scattering_off'):
     run = Path('output') / name
-    row = pd.read_csv(run / 'runtime_helpfile.csv', sep=r'\s+').iloc[0]
+    rows = pd.read_csv(run / 'runtime_helpfile.csv', sep=r'\s+')
+    row = rows[rows['Time'] >= 1].iloc[0]  # the start rows before it have the time 0
     print(f'{name}: ground {row["T_surf"]:.0f} K, heat loss {row["F_atm"]:.0f} W m-2')
     snapshot = min(
         (run / 'data').glob('*_atm.nc'),
@@ -89,7 +90,7 @@ for name in ('tutorial_scattering', 'tutorial_scattering_off'):
 ```
 
 ```text
-tutorial_scattering: ground 3500 K, heat loss 4652 W m-2
+tutorial_scattering: ground 3500 K, heat loss 4657 W m-2
    band [nm]     ground     leaves  [W m-2]
     200- 219       58.9        0.0
     219- 241      227.7        0.1
@@ -101,7 +102,7 @@ tutorial_scattering: ground 3500 K, heat loss 4652 W m-2
     383- 421    48427.4      100.1
     421- 462    82536.9       55.3
     462- 507   129895.1       12.2
-tutorial_scattering_off: ground 3500 K, heat loss 163271 W m-2
+tutorial_scattering_off: ground 3500 K, heat loss 163307 W m-2
    band [nm]     ground     leaves  [W m-2]
     200- 219       53.0       53.0
     219- 241      204.9      204.9
@@ -121,8 +122,8 @@ tutorial_scattering_off: ground 3500 K, heat loss 163271 W m-2
 - **Without scattering**, almost all light below 383 nm leaves the planet. In the opacity tables, steam absorbs almost nothing there. From 383 to 507 nm it absorbs more and more.
 - **With scattering**, about 1 part in 1000 or less of the light below 349 nm leaves. The gas sends the rest back to the ground.
 
-At 3500 K the planet loses 4652 W m$^{-2}$ with scattering and 163271 W m$^{-2}$ without it, 35 times as much.
-The heat loss is the thermal light that leaves (`F_olr`: 5414 and 164048 W m$^{-2}$) minus the absorbed starlight (762 and 777 W m$^{-2}$), so the ratio depends on the star. The thermal light alone differs by a factor of 30.
+At 3500 K the planet loses 4657 W m$^{-2}$ with scattering and 163307 W m$^{-2}$ without it, 35 times as much.
+The heat loss is the thermal light that leaves (`F_olr`: 5419 and 164083 W m$^{-2}$) minus the absorbed starlight (762 and 777 W m$^{-2}$), so the ratio depends on the star. The thermal light alone differs by a factor of 30.
 This is the ratio of the heat loss at 1 ground temperature, not the ratio of 2 cooling times.
 The column `T_surf` of `runtime_helpfile.csv` shows why: without scattering the ground is at 3263 K after 1062 yr, and the heat loss is down to 75709 W m$^{-2}$.
 
