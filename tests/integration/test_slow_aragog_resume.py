@@ -258,8 +258,8 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs):
 
     The orbit supplies tidal rates, but tidal heating is disabled.
     With no surface lid, the total source is entirely radiogenic.
-    Each cell has the uniform mantle density of the dummy structure, and not that of the
-    equation-of-state tables, which differs by more than 5 % in at least one cell.
+    Each cell has the uniform mantle density of the dummy structure, in its density and its mass.
+    The density of the equation-of-state tables differs by more than 5 % in at least one cell.
     The initial structure solve can change the radius after the interior step.
     At the first common age after restart the powers must agree.
     """

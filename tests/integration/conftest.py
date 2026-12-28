@@ -65,12 +65,12 @@ def aragog_sources():
         state = interior_o.aragog_solver.state
         rate = np.ravel(state.heating_radio)
         assert np.all(rate == rate[0])
-        # Largest offset of a cell from the mean density of the structure mantle, for both densities
-        mean = (hf_row['M_int'] - hf_row['M_core']) / volume.sum()
-        offsets = (
-            np.max(np.abs(np.ravel(rho) / mean - 1))
-            for rho in (out.rho_stag, state.phase_staggered.density())
-        )
+        # Largest offset of a cell from the mean density of the structure mantle [kg/m3]
+        shell = 4 * np.pi / 3 * (hf_row['R_int'] ** 3 - hf_row['R_core'] ** 3)
+        mean = (hf_row['M_int'] - hf_row['M_core']) / shell
+        cells = np.stack([out.rho_stag, out.mass_stag / volume])
+        table = state.phase_staggered.density()
+        offsets = [np.max(np.abs(rho / mean - 1)) for rho in (cells, table)]
         pending.append((radius[-1], mass, time, rate[0], *offsets))
         return row
 
