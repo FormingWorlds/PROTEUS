@@ -68,8 +68,8 @@ NAME = re.compile(
     r'[A-Z][A-Za-z]*\$_\d+\$[A-Z]?|[A-Za-z]*[A-Z]\d+[A-Z]?|\b(?:W|m|K)-\d+'
     r'|[\w}]+(?<!10)\$?\^\{?-?\d+\}?|\bM_\d|\blog\d+'
 )
-# Text that holds digits but no quoted number: links, references, dates, indices, units.
 COMMENT = re.compile(r'(?s)<!--.*?-->')
+# Text that holds digits but no quoted number: links, references, dates, indices, units.
 LINK_TEXT = r'^\[\^.*$|\]\([^)\s]*\)|\[\^[^\]]*\]|\{ width.*?\}|https?://\S+'
 LINK = re.compile(LINK_TEXT, re.M)
 MASKED = re.compile(
@@ -103,7 +103,8 @@ def parse(text: str) -> tuple[float, float]:
 def agrees(text: str, value, limit: bool = False) -> bool:
     """Whether the printed number is ``value``, or its closest upper limit at the last digit.
 
-    All values of an array must agree. ``None`` stands for a value that was not computed, and agrees with any number.
+    All values of an array must agree. ``None`` stands for a value that was not computed, and
+    agrees with any number.
     """
     if value is None or isinstance(value, str):
         return value is None or text == value
