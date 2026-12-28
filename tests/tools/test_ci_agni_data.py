@@ -61,7 +61,9 @@ def test_new_basic_request_requires_a_check_of_the_list(tmp_path):
 
 
 @pytest.mark.parametrize('dataverse_first', [True, False])
-@pytest.mark.parametrize('first', ['ok', 'timeout', 'corrupt', 'both-fail'])
+@pytest.mark.parametrize(
+    'first', ['ok', 'timeout', 'curl-timeout', 'http-error', 'corrupt', 'both-fail']
+)
 def test_restore_repairs_only_bad_files_and_checks_before_extraction(
     tmp_path, monkeypatch, first, dataverse_first
 ):
@@ -95,6 +97,8 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
         calls.append(url)
         if len(calls) == 1 and first == 'timeout':
             raise subprocess.TimeoutExpired(command, timeout)
+        if len(calls) == 1 and first in ('curl-timeout', 'http-error'):
+            raise subprocess.CalledProcessError(28 if first == 'curl-timeout' else 22, command)
         payload = good if '22' in url or 'gases.zip' in url else b'new'
         if first == 'both-fail' or (len(calls) == 1 and first == 'corrupt'):
             payload = bad
@@ -122,7 +126,7 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
     else:
         install(cache, res, manifest)
         install(cache, res, manifest)
-        expected.append(new[0])
+        expected.append(new[1] if first in ('timeout', 'curl-timeout') else new[0])
         assert (res / 'sun.txt').read_bytes() == b'sun'
         assert (res / 'new.txt').read_bytes() == b'new'
         assert (res / 'H2O.nc').read_bytes() == b'water'
@@ -142,3 +146,53 @@ def test_gas_archive_requires_water_before_extraction(tmp_path):
     with pytest.raises(KeyError, match='H2O.nc'):
         runpy.run_path(str(SCRIPT))['install'](tmp_path, tmp_path / 'res', manifest)
     assert not (tmp_path / 'res/CO2.nc').exists()
+
+
+def test_mirror_order_follows_timeouts_only_within_one_install(monkeypatch, tmp_path):
+    """Keep the other mirror available and start each install in the configured order."""
+    from tempfile import TemporaryDirectory
+    from urllib.parse import urlparse
+
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    install = runpy.run_path(str(SCRIPT))['install']
+    manifest = tmp_path / 'inputs.txt'
+    digest = hashlib.sha256(b'sun').hexdigest()
+    manifest.write_text(''.join(f'{i}.txt 1 {i} {digest}\n' for i in range(5)))
+
+    @settings(max_examples=20, deadline=None)
+    @given(st.booleans(), st.lists(st.booleans(), min_size=3, max_size=3))
+    def check(dataverse_first, timeouts):
+        """A cached file between downloads must preserve the order."""
+        monkeypatch.setenv('DATAVERSE_FIRST', str(dataverse_first).lower())
+        hosts = ['dataverse.nl', 'zenodo.org']
+        first, second = hosts if dataverse_first else reversed(hosts)
+        calls = []
+        failures = set()
+
+        def download(cmd, *, check, timeout):
+            """Time out only the first attempt for each selected file."""
+            target = Path(cmd[-2])
+            calls.append(urlparse(cmd[-1]).hostname)
+            if target.name in failures:
+                failures.remove(target.name)
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            target.write_bytes(b'sun')
+
+        monkeypatch.setattr(subprocess, 'run', download)
+        with TemporaryDirectory(dir=tmp_path) as folder:
+            root = Path(folder)
+            for run in range(2):
+                cache = root / str(run)
+                cache.mkdir()
+                (cache / '3.txt').write_bytes(b'sun')
+                calls.clear()
+                failures.update(f'{i}.txt' for i, stop in enumerate(timeouts) if stop)
+                install(cache, root / 'res', manifest)
+                assert calls[0] == first
+                assert len(calls) == 4 + sum(timeouts)
+                assert calls[-1] == (first if sum(timeouts) % 2 == 0 else second)
+                assert (root / 'res/4.txt').read_bytes() == b'sun'
+
+    check()
