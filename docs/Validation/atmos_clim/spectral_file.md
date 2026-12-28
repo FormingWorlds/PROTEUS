@@ -55,7 +55,7 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tight
 
 **Known limit.**
 
-- At 2 states 64 bands give a flux outside the 10 % threshold: 12.9 % too low in state 1, with 46 % O$_2$ above a magma ocean at 4168 K, and 13.2 % too low in state 9, at 8,663 bar. 128 bands are within 9.2 % and 256 bands within 4.8 % at all 9 states.
+- At 2 states 64 bands give a flux outside the 10 % threshold: 12.9 % too low in state 1, with 46 % O$_2$ above a magma ocean at 4168 K, and 13.2 % too low in state 9, at 8,663 bar. The largest error at the 9 states is 9.2 % with 128 bands and 4.8 % with 256 bands.
 - In state 8, 270 bar of 90 % steam, 64 bands give 5.6 % too much flux, and 128 and 256 bands give 2.3 % and 1.4 % too little. The error changes its sign between 64 and 128 bands, so the size of the error at 1 band count does not give its direction at another.
 - The case checks convergence in the band count, not the line data: both files use the same opacities, so an error in those is not seen.
 - The CH$_4$ and NH$_3$ opacities come from DACE, whose data stop at 10$^3$ bar, at 2500 K for CH$_4$ and at 1900 K for NH$_3$. Beyond these limits the files use the nearest point for these 2 gases ([SOCRATES spectral file reference, Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)). State 9, at 8,663 bar, is beyond the pressure limit in both files, so the case does not see the error of that limit.

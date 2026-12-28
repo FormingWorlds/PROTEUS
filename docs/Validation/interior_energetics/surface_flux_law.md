@@ -45,7 +45,7 @@ With long steps and the same rule for the step length, the `held` run is up to 7
 
 **Known limit.** The limit of 5 K applies only after 10 kyr. Before that, between 5 and 7 kyr, the surface freezes and the heat loss falls by a factor of 2.5. The law is a straight line through the flux of 1 atmosphere solve, so it is less exact there. For a short time `follow` is up to 13 K off, and held steps of 100 yr are up to 41 K off.
 
-In the first 200 yr the magma cools by 1.3 K per year on average, and by 2 K per year at the start. The reference holds its heat loss over 25 yr, so it loses 2.6 % too much heat in this time. The heat lost at later times includes this error; at 20 kyr it is 0.3 % of the heat lost.
+In the first 200 yr the magma cools by 1.3 K per year on average, and by 2 K per year at the start. The reference holds its heat loss over 25 yr, so it loses 2.6 % too much heat in this time. The heat lost at later times includes this error; at 20 kyr it is 0.1 % of the heat lost.
 
 ??? info "Test details"
     - Reference: the rows in `tests/validation/data/surface_flux_law/grey_planet_20kyr.csv`, from `input/tutorials/tutorial_heat_loss.toml` with `surface_flux_law = "held"`, `params.dt.initial`, `minimum` and `maximum` = 25, `params.dt.maximum_rel = 0` and `params.stop.iters.maximum = 810`, up to 20 kyr. The file also holds the `held` run with long steps. The test makes the `follow` run. The plot is drawn from the rows of this run in the file, because the last digits of a run differ between Linux and macOS.

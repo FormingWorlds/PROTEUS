@@ -228,6 +228,16 @@ jobs:
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_accretion_partial_remelt.py
+          - shard: level-agni
+            tier: extended
+            os: ubuntu-latest
+            files: >-
+              tests/integration/test_slow_core_transition_agni.py
+          - shard: core-transition
+            tier: extended
+            os: ubuntu-latest
+            files: >-
+              tests/integration/test_slow_core_transition.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
     # so a hung single test trips its own timer before the job is cancelled.
