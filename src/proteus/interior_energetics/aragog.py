@@ -943,10 +943,10 @@ class AragogRunner:
             # A resume builds the solver on the structure of its snapshot; the update to
             # the structure of the row follows once the snapshot state is restored.
             pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
-            build_row = hf_row
-            if config.interior_energetics.aragog.core_bc in _REPLAY_CORE_BCS:
-                build_row = row_of_last_step(config, hf_row, hf_all)
-            replay = pending is not None or build_row is not hf_row
+            replays = config.interior_energetics.aragog.core_bc in _REPLAY_CORE_BCS
+            last_step = row_of_last_step(config, hf_row, hf_all) if replays else None
+            replay = pending is not None or last_step is not None
+            build_row = last_step or hf_row
             if pending is None:
                 AragogRunner.setup_solver(config, build_row, interior_o, dirs['output'])
             else:
@@ -980,11 +980,12 @@ class AragogRunner:
                 )
             S_last = getattr(interior_o, '_last_entropy', None)
             n_stag = getattr(interior_o.aragog_solver, '_n_stag', None)
-            if replay and (S_last is None or len(S_last) != n_stag):
+            finite = 0 if S_last is None else np.count_nonzero(np.isfinite(S_last))
+            if replay and not np.shape(S_last) == (n_stag,) == (finite,):
                 raise RuntimeError(
                     'Resume: the solver is on the structure of the interior snapshot, and the '
-                    f'snapshot entropy ({None if S_last is None else len(S_last)} values) does '
-                    f'not fit its {n_stag} cells. Run again from t = 0.'
+                    f'snapshot entropy ({finite} finite values) does not fit its {n_stag} cells. '
+                    'Run again from t = 0.'
                 )
             if config.params.resume and getattr(interior_o, '_last_entropy', None) is not None:
                 # Restore the evolved entropy field from the last NetCDF
@@ -3621,7 +3622,7 @@ def read_last_Sfield(output_dir: str, time: float):
     fpath = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
     ds = nc.Dataset(fpath)
     try:
-        S_stag = np.array(ds['entropy_s'][:])
+        S_stag = np.ma.filled(ds['entropy_s'][:], np.nan)  # NaN in an unwritten cell
     except (KeyError, IndexError):
         # Fallback: older output format without entropy; read T and convert
         log.warning('No entropy_s in %s; falling back to temp_s', fpath)

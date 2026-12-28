@@ -48,20 +48,19 @@ def surface_pressure_now(config: Config, hf_row: dict) -> float | None:
     return atm if pressure == 0.0 else pressure  # Aragog refuses all but a finite number >= 0
 
 
-def row_of_last_step(config: Config, hf_row: dict, hf_all: pd.DataFrame | None) -> dict:
-    """Return the row with the surface pressure [bar] used by its interior step.
+def row_of_last_step(config: Config, hf_row: dict, hf_all: pd.DataFrame | None) -> dict | None:
+    """Return ``hf_row`` with the surface pressure [bar] that its interior step used.
 
-    Outgassing follows the step, so replay starts at the previous row's pressure.
-    Return the original object when there is no gas update to replay, including
-    after an impact. The caller uses object identity to decide whether to replay.
+    Outgassing follows the step, so this is the pressure of the row before, and a resume repeats
+    the change to that of ``hf_row``. None where there is nothing to repeat, as after an impact.
     """
     if config.interior_struct.zalmoxis.gas_pressure != 'follow' or not config.params.resume:
-        return hf_row
+        return None
     if hf_all is None or len(hf_all) < 2:
-        return hf_row
+        return None
     before = hf_all.iloc[-2]
     if before.get('n_impacts_applied', 0.0) != hf_row.get('n_impacts_applied', 0.0):
-        return hf_row
+        return None
     return {**hf_row, 'P_surf': surface_pressure_now(config, before) / bar}
 
 
@@ -70,8 +69,8 @@ def check_gas_pressure(config: Config, hf_row: dict, solver) -> None:
 
     Each must be at ``max(P_solve(r) + P_surf(now) - P_surf(solve), P_surf(now))`` [Pa], with
     ``P_solve(r)`` of the structure file and ``P_surf(now)`` of ``hf_row``, and the top node at
-    ``P_surf(now)``. Without a change, or in a file that does not name the surface pressure of its
-    solve, the pressures are those of the file and are not checked.
+    ``P_surf(now)``. Without a change each must be at ``P_solve(r)``, whose top can lie below the
+    gas. Not checked for a file that does not name the surface pressure of its solve.
 
     Raises
     ------
@@ -83,13 +82,15 @@ def check_gas_pressure(config: Config, hf_row: dict, solver) -> None:
         return
     mesh = solver.parameters.mesh
     solved = mesh.eos_surface_pressure
-    if solved is None or now == solved:
+    if solved is None:
         return
     radii = np.append(solver._r_basic_flat, solver._r_stag_flat)
     pressure = np.append(solver._P_basic_flat, solver._P_stag_flat)
-    at_solve = PchipInterpolator(mesh.eos_radius, mesh.eos_pressure)(radii)
-    error = np.max(np.abs(pressure - np.maximum(at_solve + now - solved, now)))
-    top = solver._P_basic_flat[-1] - now
+    want, top = PchipInterpolator(mesh.eos_radius, mesh.eos_pressure)(radii), 0.0
+    if now != solved:
+        want = np.maximum(want + now - solved, now)
+        top = solver._P_basic_flat[-1] - now
+    error = np.max(np.abs(pressure - want))
     if not (error <= NODE_TOLERANCE and abs(top) <= TOP_TOLERANCE):
         raise RuntimeError(
             f'The surface pressure went from {solved:.6e} Pa at the structure solve to '

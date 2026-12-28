@@ -802,7 +802,7 @@ Setting `update_interval = 0` disables dynamic updates entirely; the structure i
 
 A magma ocean releases gas while it freezes, and the weight of the gas presses the mantle. When does the mantle notice the new gas? The option `interior_struct.zalmoxis.gas_pressure` decides it for Aragog:
 
-- `"last_solve"` (default): at the next structure solve. Until then the mantle keeps the pressures of the last solve. When the gas has grown in between, the temperature of the ground jumps up at the solve.
+- `"last_solve"` (default): at the next structure solve. Until then the mantle keeps the pressures of the last solve. When the gas has grown in between, the temperature of the ground jumps up in the first step after the solve.
 - `"follow"`: at every time step. Each pressure of the mantle moves by the change of the surface pressure since the last solve,
 
 $$
@@ -811,7 +811,7 @@ $$
 
 Here $r$ is the radius, $P_\mathrm{solve}(r)$ the pressure that the last structure solve found, and $P_\mathrm{surf}$ the surface pressure (`P_surf`), the current one and that of the solve. No pressure falls below the current surface pressure. The change is the same at every depth, because the pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2).
 
-Rock that is pressed gets hotter, also when no heat flows into it. In 5 structure solves of a planet of 4.8 Earth masses under 52 to 69 kbar of gas, the ground warmed by 3.7 to 3.9 K per kbar. The planet radiates more from a hotter ground, so the time of the pressure change matters for the cooling time. With `planet.prevent_warming = true` the atmosphere does not see this rise.
+Rock that is pressed gets hotter, also when no heat flows into it. In 5 structure solves of a planet of 4.8 Earth masses under 52 to 69 kbar of gas, the ground warmed by 3.7 to 3.9 K per kbar. The planet radiates more from a hotter ground, so the time of the pressure change matters for the cooling time. With `planet.prevent_warming = true` the ground cannot get hotter in a normal step, so more gas then only slows its cooling.
 
 What `"follow"` does with the rest of the planet:
 
@@ -821,7 +821,7 @@ What `"follow"` does with the rest of the planet:
 - **Loss of gas.** The same formula holds with the other sign: the rock cools when gas escapes. A planet that has lost all its gas gets 1 atm, the pressure of bare rock in PROTEUS.
 - **Restart.** The solve writes its surface pressure into the last line of `data/zalmoxis_output.dat`. A resumed run reads it there and goes on as a run without a stop. A run that started with an earlier PROTEUS has no such line: its mantle keeps the pressures of the last solve until the next one, and the log warns once. A resume with another value of `gas_pressure` than the run [stops](../How-to/troubleshooting.md#resume-stops-on-a-separation-law), because the mantle would take up all the gas since the last solve in 1 step.
 
-PROTEUS checks each step: the top of the mantle must be at the surface pressure within 5 bar, and each node and cell at the pressure of the formula within 10 mbar. Otherwise the run stops with an error. It also stops when a pressure lies above the end of an entropy table. Below the first pressure of the tables (1 bar) a node gets the values at 1 bar, which changes its temperature by less than 0.002 K. `"follow"` needs `interior_struct.module = "zalmoxis"`, `interior_energetics.module = "aragog"` and `interior_energetics.const_properties = false`.
+PROTEUS checks each step: the top of the mantle must be at the surface pressure within 5 bar, and each node and cell at the pressure of the formula within 10 mbar. Otherwise the run stops with an error. It also stops when a pressure lies above the end of an entropy table or of a melting curve. Below the first pressure of the tables (1 bar) a node gets the values at 1 bar, which changes its temperature by about 0.01 K at most for rock below 4500 K. `"follow"` needs `interior_struct.module = "zalmoxis"`, `interior_energetics.module = "aragog"` and `interior_energetics.const_properties = false`.
 
 **Where this is checked.** [The pressure of the gas on the mantle](../Validation/interior_struct/gas_pressure.md).
 
