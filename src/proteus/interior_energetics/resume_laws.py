@@ -321,13 +321,14 @@ def _cmb_law_changes(recorded, core) -> list[tuple[str, object, object]]:
 
     The conductivity ``k_core`` [W m-1 K-1] counts only when both runs have a solid layer.
     """
+    layers = 'none' not in (recorded.get('solid_creep', 'none'), core.solid_creep)
     changes = [
         (field, recorded.get(field, unrecorded), getattr(core, field) or 'none')
         for field, unrecorded in UNRECORDED_CMB_LAWS.items()
+        if layers or field != 'k_core'
     ]
-    if 'none' in (recorded.get('solid_creep', 'none'), core.solid_creep):
-        changes = [change for change in changes if change[0] != 'k_core']
-    return [change for change in changes if change[1] != change[2]]
+    # No law here is a switch, and true == 1.0 in Python.
+    return [c for c in changes if isinstance(c[1], bool) or c[1] != c[2]]
 
 
 def _adiabat_changes(recorded, core) -> list[tuple[str, object, object]]:
