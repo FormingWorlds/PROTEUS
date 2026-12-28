@@ -307,19 +307,20 @@ def test_a_profile_cut_in_a_row_is_refused_without_a_snapshot(tmp_path):
 
 @pytest.mark.parametrize(
     'text',
-    ['# Radius [m], Pressure [Pa]\n', '', '# Radius [m], Pressure [Pa]\n3.4e6 1.2e1'],
-    ids=['header_only', 'empty', 'cut_in_the_first_row'],
+    ['# r P rho g T\n', '', '# r P rho g T\n3.4e6 1.2e1', '3.4e6 1.2e11 4.4e3 9.8 4e3\n'],
+    ids=['header_only', 'empty', 'cut_in_the_first_row', 'one_level'],
 )
 def test_a_profile_with_fewer_than_2_levels_is_refused_without_a_snapshot(tmp_path, text):
-    """A profile that an interrupted write cut in or before its first level refuses the resume as
-    one that cannot be read. The message does not ask for num_levels = 0 or 1, and every file
+    """A profile that an interrupted write cut before its second level refuses the resume as one
+    that cannot be read. The message does not ask for num_levels = 0 or 1, and every file
     stays."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path)
     _profile(tmp_path).write_text(text)
     files = _files(tmp_path)
-    with pytest.raises(RuntimeError, match='output.dat cannot be read .*again from t = 0'):
+    match = r'output\.dat cannot be read \(it holds fewer than 2 levels\).*again from t = 0'
+    with pytest.raises(RuntimeError, match=match):
         rewrite_structure_profile(_config(80), row, str(tmp_path))
     assert _files(tmp_path) == files
 

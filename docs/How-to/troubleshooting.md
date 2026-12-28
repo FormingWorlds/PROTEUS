@@ -20,7 +20,7 @@ step-by-step guide or the advice below,
 | `SnapshotCheckError` for `<time>_orbit.nc` | [The orbit snapshot check stops a restart](#orbit-snapshot-check) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
-| `Resume refused: M_int = ... is not the mass of the dummy structure`, `Resume refused: interior_energetics.num_levels = ...`, `Resume refused: the dummy structure at M_int_struct = ...` `Resume refused: ... cannot be read`, `Resume refused: ... of the last row is not finite and positive` or `Cannot resume: ...` | [Resume stops on the dummy structure](#resume-stops-on-the-dummy-structure) |
+| `Resume refused: M_int = ... is not the mass of the dummy structure`, `Resume refused: interior_energetics.num_levels = ...`, `Resume refused: the dummy structure at M_int_struct = ...`, `Resume refused: ... cannot be read`, `Resume refused: ... of the last row is not finite and positive` or `Cannot resume: ...` | [Resume stops on the dummy structure](#resume-stops-on-the-dummy-structure) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
@@ -263,8 +263,9 @@ A run on the dummy structure can also stop with one of these messages, with ever
 
 | Message after `Cannot resume:` | What to do |
 |---|---|
-| `the dummy structure of this run holds the whole of planet.mass_tot` | The run put the volatiles on top of `planet.mass_tot`, or its `core_frac` differs from the configuration. Set `core_frac` to the value of the run, or run the configuration again from `t = 0`. |
-| `the volatile inventory ... leaves no interior`, `the mass rule of the last init row ...` or `... of the last init row is not finite` | The saved rows and `planet.mass_tot` give no valid interior mass. Set `planet.mass_tot` to the value of the run, or run the configuration again from `t = 0`. |
+| `the dummy structure of this run holds the whole of planet.mass_tot` | The run put the volatiles on top of `planet.mass_tot`, or `planet.mass_tot`, `core_frac` or `core_frac_mode` differs from the run. Set these 3 fields to the values of the run. When they are unchanged, run the configuration again from `t = 0`. |
+| `the volatile inventory ... leaves no interior` or `the mass rule of the last init row ...` | The saved rows and `planet.mass_tot` give no valid interior mass. Set `planet.mass_tot` to the value of the run. When it is unchanged, run the configuration again from `t = 0`. |
+| `... of the last init row is not finite` | A saved mass is not finite. Run the configuration again from `t = 0`. |
 
 [Limits of the solve](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve) gives the tolerance of each check.
 
