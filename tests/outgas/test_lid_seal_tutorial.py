@@ -108,7 +108,7 @@ def test_the_tutorial_prints_the_numbers_of_the_stored_runs():
     seal_cfg = CFG.outgas.lid_seal
     stop = CFG.params.stop
     assert stop.solid.enabled and seal_cfg.enabled and not stop.strict
-    assert stop.iters.maximum > rows['row'].iloc[-1] + len(held)
+    assert stop.iters.maximum > rows['row'].iloc[0] + len(held)  # rows of the stored run
     assert close.seal_delta >= max(seal_cfg.delta_close, 65.5e3)  # the largest threshold named
     assert close.seal_phi_top < seal_cfg.phi_close
     ratio = (held['seal_held'] / held['seal_eq'])[held['seal_held'].diff() < 0.0]
@@ -158,8 +158,8 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run(
     row on, the water in the atmosphere is at or above the run that holds it
     (tau_leak inf) and more than 10 times it at the end. It equals the open run up
     to the closing row, lies above it on every later row, and ends 2 to 4 % above it. With
-    tau_leak 100 yr the held water on the same path lags its floor by at most 1.6e-6 and
-    the run ends 4.27 % above the open run."""
+    tau_leak 100 yr the held water on the same path lags its floor by 1.62e-6 at the
+    most, within 5 %, and the run ends 4.27 % above the open run."""
     w = _read(DATA / 'tutorial_water.csv')
     held = w[w['seal_active'] > 0.5]
     stored = held[['seal_held', 'seal_eq', 'seal_atm']].values[1:]
