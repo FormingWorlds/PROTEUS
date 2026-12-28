@@ -216,8 +216,14 @@ def test_plot_global_takes_its_neutral_colours_from_the_style(draw_real, tmp_pat
 def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path, monkeypatch):
     """The legend of 13 gases is taller than a panel, so it hangs below the panel at its right
     edge, while the legends of the fluxes and the mantle move off the curves inside
-    their panels."""
-    move = MagicMock(wraps=global_mod.move_legend_off_curves)
+    their panels, after the final spacing of the panels is set."""
+    place, moved = global_mod.move_legend_off_curves, []
+
+    def move(ax):
+        """Note the panel and the row spacing at the call, then place the legend."""
+        moved.append((ax, ax.figure.subplotpars.hspace))
+        place(ax)
+
     monkeypatch.setattr(global_mod, 'move_legend_off_curves', move)
     (tmp_path / 'plots').mkdir()
     config = _make_config()
@@ -232,7 +238,7 @@ def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path,
     assert (len(gas.get_legend().get_texts()), gas.get_legend()._ncols) == (13, 3)
     assert box.y1 < gas.bbox.y0
     assert box.x1 == pytest.approx(gas.bbox.x1, abs=10)
-    assert [call.args for call in move.call_args_list] == [(flux,), (mantle,)]
+    assert moved == [(flux, 0.2), (mantle, 0.2)]
     for ax in (flux, mantle):
         inside = ax.get_legend().get_window_extent(renderer)
         assert ax.bbox.x0 <= inside.x0 < inside.x1 <= ax.bbox.x1
