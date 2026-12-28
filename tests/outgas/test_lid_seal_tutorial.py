@@ -103,6 +103,13 @@ def _frozen_gas_estimate(w_o, d_o, h_o, h_s, mu_ratio):
     return (h_o - h_s - 0.5 * d_o * np.log(mu_ratio)) / (w_o + 0.5 * d_o)
 
 
+def _moles(water, hydrogen):
+    """H2O and the H2 bound in the other gases [mol] of an atmosphere with ``water`` kg of
+    H2O and ``hydrogen`` kg of H in all its gases."""
+    w = water / eval_gas_mmw('H2O')
+    return w, hydrogen / eval_gas_mmw('H2') - w
+
+
 def _held_rows():
     """The stored rows of the tutorial run under the seal, closing row first."""
     w = _read(DATA / 'tutorial_water.csv')
@@ -119,9 +126,8 @@ def _fast_leak(law_factor=1.0):
     with patch.dict(lid_seal._LAW, H2O=lambda p: law_factor * law(p)):
         kept, floor, atm, hyd, mu = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
     o = held.iloc[1:]
-    m_w, m_h2 = eval_gas_mmw('H2O'), eval_gas_mmw('H2')
-    w_o, d_o = o['open_atm'].values / m_w, o['open_liquid'].values / m_w
-    h_o, h_s = o['open_H'].values / m_h2 - w_o, hyd / m_h2 - atm / m_w
+    w_o, h_o = _moles(o['open_atm'].values, o['open_H'].values)
+    d_o, h_s = o['open_liquid'].values / eval_gas_mmw('H2O'), _moles(atm, hyd)[1]
     estimate = _frozen_gas_estimate(w_o, d_o, h_o, h_s, mu / o['open_mmw'].values)
     return kept, floor, atm / o['open_atm'].values - 1.0, estimate
 
@@ -138,7 +144,7 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     times it at the end, and below the open run on every step after closure, 1.165 %
     at the end."""
     w = _read(DATA / 'tutorial_water.csv')
-    held = _held_rows()
+    held = w[w['seal_active'] > 0.5]
     stored = held[['seal_held', 'seal_eq', 'seal_atm']].values[1:]
     np.testing.assert_allclose(_replay(CFG, held)[:, :3], stored, rtol=1e-12, atol=0.0)
     fell = held['seal_held'].diff() < 0.0
@@ -222,20 +228,22 @@ def test_a_fast_leak_follows_the_estimate_for_a_frozen_gas(validation_plot):
 def test_a_water_law_that_is_slightly_too_high_misses_the_estimate_on_every_row():
     """A water law 0.01 % too high moves the floor and the held water together, so the held
     water still agrees with its floor within 1e-5, but the atmosphere holds less water than
-    the estimate by more than its tolerance of 0.005 percentage points on every row."""
+    the estimate by 0.0172 to 0.0201 percentage points, above its tolerance of 0.005."""
     kept, floor, gap, estimate = _fast_leak(1.0001)
     assert np.all(np.isfinite(kept)) and np.all(floor > 0.0)
     np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
-    assert np.all(gap - estimate < -5e-5)
+    miss = gap - estimate
+    assert np.all(miss < -5e-5)
+    assert (miss.min(), miss.max()) == pytest.approx((-2.006e-4, -1.724e-4), rel=1e-3)
 
 
 @pytest.mark.physics_invariant
 def test_the_frozen_gas_estimate_is_the_first_order_of_the_exact_balance():
-    """For equal amounts of H2O in gas and melt and other hydrogen in both runs, the root
-    of ``w + d_o (w mu_ratio / w_o)^0.5 + h_s = w_o + d_o + h_o`` differs from the estimate
-    by a second-order term: 4 times less at half the difference between the runs. The
-    estimate without any one of its terms, or with the whole ``d_o``, misses the root by
-    more than 10 times this difference."""
+    """The root of ``w + d_o (w mu_ratio / w_o)^0.5 + h_s = w_o + d_o + h_o`` differs from
+    the estimate by a second-order term: 4 times less at half the difference between the
+    runs. An estimate with one changed input misses the root by more than 10 times this
+    difference. The hydrogen of the other gases that the estimate reads equals the
+    stored H2 on the closing row of the tutorial (relative 1e-3), as CH4 is negligible."""
     w_o, d_o, h_s = 2.0, 3.0, 0.7
 
     def exact(eps):
@@ -245,6 +253,10 @@ def test_the_frozen_gas_estimate_is_the_first_order_of_the_exact_balance():
 
     def estimate(eps, w=w_o, d=d_o, h=h_s, mu=1.0):
         return _frozen_gas_estimate(w, d, h_s + 2.0 * eps, h, 1.0 + mu * eps)
+
+    row = _closing_row()[0]
+    other = _moles(row['H2O_kg_atm'], row['H_kg_atm'])[1]
+    assert other == pytest.approx(row['H2_mol_atm'], rel=1e-3)
 
     miss = [exact(eps) - estimate(eps) for eps in (1e-3, 5e-4)]
     assert miss[0] / miss[1] == pytest.approx(4.0, rel=0.01)

@@ -2,11 +2,11 @@
 
 ## What this page checks
 
-The tutorial cases here use rows of the [tutorial](../../Tutorials/lid_seal.md) runs, stored in `tests/data/lid_seal/`. Only the check of the spread over 6 starts uses older runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
-
 This page checks the lid seal (`proteus.outgas.lid_seal`). It is the part of the model that holds the volatiles dissolved in the magma ocean once a crust closes over it. While the seal holds, the volatiles reach the atmosphere only by a slow leak. The leak stops at a floor: the mass that the melt holds in equilibrium with the atmosphere; with front trapping the floor also counts the solid formed since closure, as trapping buries it. [Volatiles held under a closed crust](../../Explanations/lid_seal.md) explains the model.
 
 Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the atmosphere gets the held volatiles too early, too late or in the wrong amount, or more than the melt would release, and the mass of an element is not conserved.
+
+The tutorial cases here use rows of the [tutorial](../../Tutorials/lid_seal.md) runs, stored in `tests/data/lid_seal/`. Only the check of the spread over 6 starts uses older runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
 
 Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, and a box "Test details". Symbols used on this page:
 
@@ -326,9 +326,9 @@ $$
 \frac{w_\mathrm{s}}{w_\mathrm{o}} - 1 = \frac{h_\mathrm{o} - h_\mathrm{s} - \frac{1}{2} d_\mathrm{o} \ln(\mu_\mathrm{s}/\mu_\mathrm{o})}{w_\mathrm{o} + \frac{1}{2} d_\mathrm{o}}
 $$
 
-The formula has no fitted number. At 140 kyr it gives 0.275 %, and the replay gives 0.278 %. The largest miss on any row is 0.0027 percentage points. A third test compares the formula with the exact solution of the 2 relations for a small set of chosen amounts, and shows that the formula without any one of its terms is wrong.
+The formula has no fitted number. At 140 kyr it gives 0.275 %, and the replay gives 0.278 %. The largest miss on any row is 0.0027 percentage points. A third test compares the formula with the exact solution of the 2 relations for a small set of chosen amounts. It checks how the error falls as the 2 runs come closer, and that a change of any one input makes the formula wrong.
 
-**Known limit.** The estimate takes $h_\mathrm{o}$ and $\mu_\mathrm{o}$ from the stored open run, so it does not test the chemistry that sets them. The tolerance holds for this stored path only.
+**Known limit.** The estimate takes $h_\mathrm{o}$ and $\mu_\mathrm{o}$ from the stored open run, so it does not test the chemistry that sets them. CALLIOPE gives 1500 to 3000 K as the range of its 2 equilibrium fits, so the constants above are extrapolated on the whole held span. The tolerance holds for this stored path only.
 
 **Why it matters.** When the leak is fast, the model must release the amount of water that the solubility law allows, and no more.
 
@@ -339,10 +339,11 @@ The formula has no fitted number. At 140 kyr it gives 0.275 %, and the replay gi
 
 ??? info "Test details"
     - Reference: the estimate above, with the square root law of Sossi et al. (2023)[^cite-sossi2023], and the stored open run of the tutorial.
-    - Tolerance: 0.005 percentage points on every row. The estimate leaves out 3 terms. Their largest sizes on the stored path are 0.0031 percentage points for the unequal hydrogen that escape takes from the 2 runs, 0.0003 for the delay of the held water behind its floor, and 0.0002 for the second order of the formula.
-    - Planted fault: the miss is 0.017 to 0.020 percentage points, and the held water stays within $1.5 \times 10^{-6}$ of its floor.
+    - Tolerance: 0.005 percentage points on every row, and for the end value of 0.278 %; relative $10^{-5}$ for the held water against its floor. The estimate leaves out 3 terms. Their largest sizes on the stored path are 0.0031 percentage points for the unequal hydrogen that escape takes from the 2 runs, 0.0003 for the delay of the held water behind its floor, and 0.0002 for the second order of the formula.
+    - Planted fault: the miss is 0.0172 to 0.0201 percentage points (relative tolerance 0.1 %), and the held water stays within $1.5 \times 10^{-6}$ of its floor.
+    - Exact balance: at half the difference between the runs the error is 4 times smaller, within 1 %. Each changed input gives more than 10 times the error of the estimate. On the closing row the hydrogen of the other gases equals the stored H$_2$ within 0.1 %; CH$_4$ adds only a fraction of $2 \times 10^{-10}$.
     - Test ids: `tests/outgas/test_lid_seal_tutorial.py::test_a_fast_leak_follows_the_estimate_for_a_frozen_gas`, `tests/outgas/test_lid_seal_tutorial.py::test_a_water_law_that_is_slightly_too_high_misses_the_estimate_on_every_row`, `tests/outgas/test_lid_seal_tutorial.py::test_the_frozen_gas_estimate_is_the_first_order_of_the_exact_balance`
-    - Command: `pytest tests/outgas/test_lid_seal_tutorial.py`
+    - Command: `pytest tests/outgas/test_lid_seal_tutorial.py`. Add `--validation-plots` to make the plot.
 
 ## Invariants checked alongside
 

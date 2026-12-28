@@ -169,7 +169,7 @@ fig.savefig('output/tutorial_fo2_start/offset.png', dpi=150)
 
 ## Step 7: other start offsets and modules
 
-The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.617. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 1e6`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
+The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.617. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 43200`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
 
 | Module | Start offset | Offset in row 0 | Offset after $10^4$ yr | O total change, fixed offset |
 |---|---|---|---|---|
