@@ -53,10 +53,10 @@ def test_the_closing_row_of_the_tutorial_sits_on_its_floor():
     row each held species is the dissolved mass of the closing solve and equals
     its floor (relative 1e-15): closure is a fixed point of the leak. Replayed
     with escape off over the stored melt fractions, H2O, CO2, CO and CH4 leak
-    on every row from 751 on, as the falling melt fraction lowers each floor. They
+    on every row from 684 on, as the falling melt fraction lowers each floor. They
     leak on these rows in the stored run too, which has escape on."""
     row, rows = _closing_row()
-    assert rows['row'].tolist() == list(range(750, 764))
+    assert rows['row'].tolist() == list(range(683, 697))
     assert (rows[[f'{s}_kg_sealed' for s in LEAKING]].diff()[1:] < 0.0).all(axis=None)
     at_close = dict(row)
     leak_step(CFG, at_close, 1.0e-9)
@@ -72,9 +72,10 @@ def test_the_closing_row_of_the_tutorial_sits_on_its_floor():
 
 def test_the_tutorial_prints_the_numbers_of_the_stored_runs():
     """The output blocks of docs/Tutorials/lid_seal.md hold the values of the stored rows, and
-    the 4 tables of stored rows agree with each other where they overlap. The runs have the end
-    time and the oxygen setting of the tutorial config. The sealed atmosphere ends with 1.74
-    times the CO and 0.87 times the CO2 of the open one."""
+    the 4 tables of stored rows agree with each other where they overlap. The runs end on the
+    first row below the melt fraction at which the tutorial config stops, and have its oxygen
+    setting. The sealed atmosphere ends with 1.76 times the CO and 0.86 times the CO2 of the
+    open one."""
     rows, end = _read(DATA / 'tutorial_closing_rows.csv'), _read(DATA / 'tutorial_end_rows.csv')
     water, starts = _read(DATA / 'tutorial_water.csv'), _read(DATA / 'tutorial_ensemble.csv')
     held = water[water['seal_active'] > 0.5]
@@ -91,14 +92,16 @@ def test_the_tutorial_prints_the_numbers_of_the_stored_runs():
     ends = [run.H2O_kg_atm for run in (seal, off, hold)] + [seal.H2O_kg_sealed, seal.H2O_kg_eq]
     columns = ['seal_atm', 'open_atm', 'hold_atm', 'seal_held', 'seal_eq']
     assert ends == water.iloc[-1][columns].tolist()
-    assert CFG.params.stop.time.maximum == seal.Time == 140_000
+    molten = (water['Phi_global'] > CFG.params.stop.solid.phi_crit).tolist()
+    assert all(molten[:-1]) and not molten[-1]
+    assert seal.Time < CFG.params.stop.time.maximum
     assert (rows['fO2_shift_IW_derived'] == CFG.outgas.fO2_shift_IW).all()
     for name in ('closing_rows', 'water', 'end_rows', 'ensemble'):
         head = (DATA / f'tutorial_{name}.csv').read_text().splitlines()[0]
         assert f'planet.fO2_source = "{CFG.planet.fO2_source}"' in head
     assert starts.iloc[0].tolist() == ['printed', 0.0, rows['Time'][0], *ends[:2]]
-    assert seal.CO_kg_atm / off.CO_kg_atm == pytest.approx(1.74, abs=5e-3)
-    assert seal.CO2_kg_atm / off.CO2_kg_atm == pytest.approx(0.87, abs=5e-3)
+    assert seal.CO_kg_atm / off.CO_kg_atm == pytest.approx(1.76, abs=5e-3)
+    assert seal.CO2_kg_atm / off.CO2_kg_atm == pytest.approx(0.86, abs=5e-3)
 
     close, leak = rows.iloc[0], rows.iloc[1]
     ratio = (held['seal_held'] / held['seal_eq'])[held['seal_held'].diff() < 0.0]
@@ -109,7 +112,7 @@ floor / held water on the first held step: {1.0 / ratio.iloc[0]:.6f}
 CO2 first leaks at {leak.Time:.0f} yr, Phi = {leak.Phi_global:.5f}
 H2O first leaks at {leak.Time:.0f} yr, Phi = {leak.Phi_global:.5f}
 held / floor of water on the rows where it leaks: at least {ratio.min():.6f}
-H2O in the atmosphere at 140 kyr: seal {seal.H2O_kg_atm:.3e} kg, no seal {off.H2O_kg_atm:.3e} kg
+H2O in the atmosphere at {seal.Time / 1e3:.1f} kyr: seal {seal.H2O_kg_atm:.3e} kg, no seal {off.H2O_kg_atm:.3e} kg
 surface pressure: seal {seal.P_surf:.3f} bar, no seal {off.P_surf:.3f} bar
 held H2O: {seal.H2O_kg_sealed:.3e} kg, floor {seal.H2O_kg_eq:.3e} kg
 H2O in the melt without the seal: {off.H2O_kg_liquid:.3e} kg
@@ -184,7 +187,7 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run(
 def test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts():
     """The stored end values of the printed run and of 5 starts whose initial
     superheat is higher by 0.5 to 2.5e-9 K, each with the seal on and off: the seal
-    run has 3 % more water in the atmosphere at 140 kyr than the open run of its
+    run ends with 3.5 % more water in the atmosphere than the open run of its
     start in each pair. The test bounds the spread of the water and of the closing
     time over the starts."""
     d = _read(DATA / 'tutorial_ensemble.csv')
