@@ -62,23 +62,22 @@ LOST = {
         'SPIDER: a mesh change goes on at the stop': 'directories',
         'the stop came between the 2 confirmations of params.stop.strict': 'finished_prev',
         'params.out.dt_write_rel > 0': 'last_write_time',
-        'star_planet_model = "sp1d", or no readable orbit snapshot': 'tides_o',
+        'no readable orbit snapshot': 'tides_o',
     },
     'Interior_t': {
-        'a structure update waits at the stop': 'aragog_solver',
+        'a structure update waits at the stop, and the resume cannot replay it': 'aragog_solver',
         'core heat ledger columns of the first Aragog step after the resume': """
             _core_budget_end _core_heat_end _core_t_end
         """,
         'Aragog failed after a core heat booking': """
             _core_impact_booked _core_impact_heat _core_struct_booked
         """,
-        'the solver failed in the steps before the stop': """
-            aragog_fail_count spider_fail_count zalmoxis_fail_count
+        'the solver failed before the stop, and the helpfile lacks the outcome columns': """
+            aragog_fail_count spider_fail_count structure_stale zalmoxis_fail_count
         """,
         'Aragog advances less than 1 % of the requested time in 20 steps around the stop': """
             aragog_step_progress
         """,
-        'the flag file is lost, or not from the step of the snapshot': 'structure_stale',
         'no orbit snapshot: zeros, or 8 digits, mostly of another step': 'tides',
         'the first interior solve after the resume fails (phi: also in the case of tides)': """
             bulk bulk_liq bulk_visc bulkd density eddy_diff_b g_b mass perm phi phi_b
