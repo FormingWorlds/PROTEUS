@@ -1331,6 +1331,7 @@ def test_profile_files_of_a_non_finite_time_never_seed(tmp_path, time, row_times
 
 
 @pytest.mark.unit
+@pytest.mark.timeout(60)  # five netCDF files, about 5 s each on a slow disk
 @pytest.mark.parametrize('step_end', [23.0, 24.5], ids=['shorter-step', 'same-step'])
 def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_row(
     monkeypatch, tmp_path, step_end
