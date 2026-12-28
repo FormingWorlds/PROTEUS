@@ -103,5 +103,7 @@ def test_leak_step_converges_to_the_continuous_law(tau):
     err = {n: np.abs(code[n] - ref) / inventory for n in code}
     assert err[STEPS].max() < 1e-4
     assert (np.abs(code[STEPS][:3] - ref[:3]) / ref[:3]).max() < ATM_TOL
+    # The step uses the floor at its end, so each gas leaks too much on this path
+    assert (code[STEPS][:3] > ref[:3]).all()
     if SPAN / STEPS / tau < 0.1:
         assert err[STEPS].max() / err[4 * STEPS].max() > 3.5

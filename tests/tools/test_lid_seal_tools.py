@@ -204,7 +204,7 @@ def test_a_code_block_that_prints_needs_its_output_on_the_page():
     A text block is never run as code, nor is a python block that saves a plot or edits a config.
     """
     tool = _load('check_numbers')
-    assert tool.run_blocks('```text\n1\n```\n')[0] == [('', '1\n')]
+    assert tool.run_blocks('```text\nprint(1)\n```\n')[0] == [('', 'print(1)\n')]
     code = "```python\nprint('{}')\n```\n"
     page = code.format('a') + code.format('b') + '```text\nb\n```\n' + code.format('c')
     pairs, _ = tool.run_blocks(page)
@@ -308,6 +308,7 @@ def test_the_convergence_text_names_its_gases_and_an_upper_limit():
         'co2_held4': 1.832e-3, 'coarse_max': 4.410e-5,
     }  # fmt: skip
     rules = [r for r in tool.TABLE if 'entries' in r or 'at most' in r]
+    assert {name for r in rules for _, name in tool.FIELD.findall(r)} == set(values)
     assert tool.apply_rules(page, rules, values)[0] == []
     # A rounded value below the error is no upper limit, and another gas has its own error
     low = page.replace('at most $4.5\\times', 'at most $4.4\\times')
