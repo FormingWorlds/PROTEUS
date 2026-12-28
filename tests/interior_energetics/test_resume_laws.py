@@ -1232,9 +1232,11 @@ def test_a_resume_keeps_the_rule_of_the_mantle_pressure(tmp_path, caplog, stored
 @pytest.mark.parametrize(
     'stored, new', [('last_solve', 'follow'), ('follow', 'last_solve'), (None, 'follow')]
 )
-def test_the_rule_of_the_mantle_pressure_needs_no_record_of_the_interior(tmp_path, stored, new):
+def test_the_rule_of_the_mantle_pressure_needs_no_record_of_the_interior(
+    tmp_path, caplog, stored, new
+):
     """A record that lost its interior table still tells the rule, so the resume stops. Without
-    any record the rule is not known, and the resume goes on."""
+    any record the rule is not known, and the resume goes on with a note in the log."""
     config, path, out = _pressure_case(tmp_path, stored, new)
     record = out / 'init_coupler.toml'
     doc = tomlkit.parse(record.read_text())
@@ -1249,7 +1251,40 @@ def test_the_rule_of_the_mantle_pressure_needs_no_record_of_the_interior(tmp_pat
     with pytest.raises(ResumeSeparationLawError, match=f"gas_pressure is '{new}'"):
         check_resume_separation_laws(config, path, out)
     record.unlink()
+    caplog.set_level(logging.INFO)
     assert check_resume_separation_laws(config, path, out) == []
+    note = f"interior_struct.zalmoxis.gas_pressure is not recorded for this run; it resumes under '{new}'"
+    assert [r.levelno for r in caplog.records if r.getMessage() == note] == [logging.INFO]
+
+
+@pytest.mark.physics_invariant
+def test_a_record_without_a_structure_table_kept_the_pressures_of_the_solve(tmp_path):
+    """The interior table alone shows that the run started, and without a rule of its own it kept
+    the pressures of the last solve, so a resume that follows the gas stops."""
+    config, path, out = _pressure_case(tmp_path, 'last_solve', 'follow')
+    record = out / 'init_coupler.toml'
+    doc = tomlkit.parse(record.read_text())
+    del doc['interior_struct']
+    record.write_text(tomlkit.dumps(doc))
+    with pytest.raises(ResumeSeparationLawError) as err:
+        check_resume_separation_laws(config, path, out)
+    assert f"interior_struct.zalmoxis.gas_pressure is 'follow' in {path}" in str(err.value)
+    assert "written with 'last_solve'" in str(err.value)
+
+
+@pytest.mark.physics_invariant
+def test_a_run_that_follows_the_gas_stops_at_a_config_file_without_the_rule(tmp_path):
+    """The default rule would take the mantle off the gas; the message says that the file does not
+    set the rule, because the user cannot find it there."""
+    _, path, out = _pressure_case(tmp_path, 'follow', 'last_solve')
+    line = "    gas_pressure = 'last_solve'\n"
+    assert path.read_text().count(line) == 1
+    path.write_text(path.read_text().replace(line, ''))
+    with pytest.raises(ResumeSeparationLawError) as err:
+        check_resume_separation_laws(read_config_object(path), path, out)
+    key = 'interior_struct.zalmoxis.gas_pressure'
+    assert f"{key} is 'last_solve' (the default; {path} does not set it)" in str(err.value)
+    assert "written with 'follow'" in str(err.value)
 
 
 @pytest.mark.physics_invariant

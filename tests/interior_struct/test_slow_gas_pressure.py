@@ -42,7 +42,7 @@ pytestmark = [
 ROOT = Path(__file__).parents[2]
 DATA = ROOT / 'tests' / 'validation' / 'data' / 'gas_pressure'
 JUMPS, STORED = DATA / 'ground_jumps.csv', DATA / 'new_solves.csv'
-SAME = 0.1  # distance of a solve from its stored curve [kbar]
+SAME = 0.002, 1.5e-5  # distance of a solve from its stored curve: [kbar], part of the pressure
 KBAR = 1.0e8  # [Pa]
 P_SURF = 57.0 * KBAR  # surface pressure of the first solve [Pa]
 ENTROPY = 4311.6  # of the molten mantle [J kg-1 K-1], that of the coupled run of JUMPS
@@ -165,12 +165,14 @@ def test_the_followed_pressure_is_that_of_a_new_structure_solve(
     fractional fall of the radius. A shift added twice or missing is off by 100 percent.
 
     The plot comes from stored curves, because solves on Linux and macOS differ by up to 0.035
-    kbar at the base; each solve lies within ``SAME`` of its curve."""
+    kbar at the base; each solve lies within ``SAME`` of its curve, 0.003 kbar at the surface and
+    0.1 kbar at the base."""
     r, p, above = _structure(solves[0.0])
     depth = np.array([100.0, 320.0])  # pressure below the surface [kbar]
     table = np.loadtxt(STORED, delimiter=',', skiprows=5)
     assert table.shape == (4 * 21, 4) and np.isfinite(table).all()
     stored = {change: table[table[:, 0] == change, 1:].T for change in CHANGES}
+    assert all(curves.shape == (3, 21) for curves in stored.values())
     for change, (levels, *curves) in stored.items():
         solver = _solver(eos, solves[0.0])
         _next_row(config, solver, P_SURF + change * KBAR)
@@ -191,7 +193,8 @@ def test_the_followed_pressure_is_that_of_a_new_structure_solve(
         assert at[0][0] < 0.05 and at[0][1] < 0.20, (change, at)
         np.testing.assert_allclose(at[0], at[1], rtol=0.1)
         found = [np.interp(levels, below[::-1], y[::-1]) for y in (gain, 1.0 + law)]
-        np.testing.assert_allclose(found, curves, 0.0, SAME / abs(change), err_msg=STORED.name)
+        limit = (SAME[0] + SAME[1] * (P_SURF / KBAR + levels)) / abs(change)
+        assert np.all(np.abs(np.subtract(found, curves)) <= limit), (change, STORED.name)
 
     def figure():
         import matplotlib.pyplot as plt
