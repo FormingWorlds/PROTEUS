@@ -268,11 +268,9 @@ directory = "htmlcov"
 # branch CI reproducible.
 
 [tool.proteus.modules.agni]
-# Radiative-convective atmosphere module (Julia, with juliacall bridge).
-# Branch tl/ground-dense-grid: AGNI main, nichollsh/AGNI#266, S2 that condenses up to 1313 K, 6 new
-# saturation curves, surface exchange, rain that dilutes a layer, ideal gas law below 100 Pa,
-# levels concentrated at the surface.
-# Pin main once all merge.
+# Radiative-convective atmosphere module (Julia, with juliacall bridge). Branch
+# tl/ground-dense-grid: AGNI main, nichollsh/AGNI#266, 6 new saturation curves, rain, surface
+# exchange, ideal gas law below 100 Pa, levels at the surface. Pin main once all merge.
 url = "https://github.com/nichollsh/AGNI.git"
 ref = "a6befdb00f50d066a405611ab709b6452855ced0"
 
