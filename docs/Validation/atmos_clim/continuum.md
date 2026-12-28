@@ -80,7 +80,7 @@ The table gives the net upward flux `F_atm` at the 9 atmosphere states of the [b
 | 5 | CO$_2$ and CO, 104 bar | 1838 | 4,963 | 4,883 | -1.6 | -1.7 |
 | 6 | CO$_2$, H$_2$O and CO, 123 bar | 1568 | 1,006 | 828 | -17.7 | -18.0 |
 | 7 | state 4 at 1 bar | 2112 | 78,373 | 78,347 | -0.0 | -0.0 |
-| 8 | 90 % steam, 270 bar | 2112 | 738 | 303 | -59.0 | -63.5 |
+| 8 | 90 % steam, 270 bar | 2112 | 920 | 344 | -62.7 | -61.8 |
 | 9 | CO, H$_2$, H$_2$O and N$_2$, 8,663 bar | 2162 | 79 | 68 | -14.7 | -8.4 |
 
 The continuum lowers the flux at every state, and by very different amounts:
