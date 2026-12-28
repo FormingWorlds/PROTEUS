@@ -99,7 +99,7 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 Obliqua and LovePy use the viscosity of the mantle layer itself. Aragog returns the blend for each layer. SPIDER writes the viscosity only at the edges between the layers, so PROTEUS applies both steps of the blend to each layer. In a partly molten layer both steps use the melt fraction that SPIDER writes. In a solid or liquid layer the second step uses the entropy of the layer: the further it is from the solidus or liquidus, the closer the viscosity is to that of the pure phase.
 
-An edge and its layer can have different phases. In the [Earth-Moon tutorial](../Tutorials/orbit_tides.md) the lowest edge has the temperature of the core and stays liquid in the whole run, while the layer above it freezes within 10,000 yr and has at most 6 % melt after that. The plots `plot_interior` and `plot_interior_cmesh` of a SPIDER run show the viscosity at the edges, so at the core they show the value of the liquid edge and not the value that the tides use.
+An edge and its layer can have different phases. The lowest edge has the temperature of the core. When the lowest layer freezes while the core stays hot, this edge is liquid and the layer above it is solid. The plots `plot_interior` and `plot_interior_cmesh` of a SPIDER run show the viscosity at the edges, so at the core they can show the value of a liquid edge and not the value that the tides use.
 
 After a restart, the first step uses the tidal response and the heat stored in the [orbit snapshot](../Reference/output.md#orbit-snapshots). If a version of PROTEUS that gives the tides the edge viscosity wrote this snapshot, the tides change at the second step, without a message in the log.
 
