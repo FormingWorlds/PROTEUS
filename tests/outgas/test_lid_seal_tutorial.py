@@ -109,7 +109,7 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     assert np.all(gap < 0.0)
     assert gap[-1] == pytest.approx(-0.00818, abs=5e-5)
     kept, floor, atm = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
-    assert np.all(kept > 0.0) and np.all(floor > 0.0)  # false for NaN also
+    assert np.all(np.isfinite([kept, floor])) and np.all(kept > 0.0) and np.all(floor > 0.0)
     np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
     fast = atm / held['open_atm'].values[1:] - 1.0
     k = int(np.argmax(fast > 0.0))

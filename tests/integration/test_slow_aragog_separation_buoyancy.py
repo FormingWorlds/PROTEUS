@@ -14,7 +14,8 @@ Invariants asserted:
   regimes (McKenzie 1984, Eq. 3.7, against Abe 1995, Eq. 40), towards 1 on the Stokes regime.
 - The heat flux jgrav_b between 2 cells is the smallest value of the solver's flux law between
   their melt fractions (Buerger et al. 2012, Eq. 9; the melt fraction rises upward here) times
-  the latent heat, in each mode. The law at the melt fraction of the node misses it.
+  the latent heat, in each mode. The law at the melt fraction of the node misses it. The flux
+  of 'solid' is up to 2.9 times that of 'mixture'.
 - Without aragog's ratio: 1 / (1 - phi) on the Blake-Kozeny-Carman nodes and on the
   Rumpf-Gupte nodes with 0.3 < phi < 0.5, and 1 within 1e-2 on the Stokes nodes above 0.91.
 - The JAX separation velocity from the parameters that the installed JAX factory of each solver
@@ -89,7 +90,7 @@ def _separation_heat_flux(solver, phi_b):
     latent = np.ravel(solver.state.phase_basic.latent_heat())[1:-1]
     x = np.ravel(solver.state.phase_staggered.melt_fraction())
     assert np.all(np.diff(x) > 0.0), 'the melt fraction does not rise upward'
-    between = x[:-1] + np.linspace(0.0, 1.0, 201)[:, None] * np.diff(x)
+    between = x[:-1] + np.linspace(0.0, 1.0, 2001)[:, None] * np.diff(x)
     return law(between).min(axis=0) * latent, law(phi_b[None, 1:-1])[0] * latent
 
 
@@ -137,7 +138,8 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     stokes = flux & (por > 0.91)  # aragog's law gives 1 to 1e-2 above phi 0.9015
     assert np.count_nonzero(stokes) >= 2, 'no Stokes node above phi 0.91'
     np.testing.assert_allclose(ratio[stokes], 1.0, rtol=1e-2)
-    assert ratio.max() > 1.5  # an ignored field gives 1 on every node
+    of_flux = sol.jgrav_b[flux] / mix.jgrav_b[flux]
+    assert min(ratio.max(), of_flux.max()) > 1.5  # an ignored field gives 1 on every node
 
     # The front drainage moves melt with the built solver's own mobility law: its real
     # evaluator on the run's tables, at the evaluator's own porosity, in each mode, compared
