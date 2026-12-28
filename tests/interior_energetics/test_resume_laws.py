@@ -231,11 +231,11 @@ def test_the_heat_counts_only_where_melt_moves_against_crystals(
         del doc['interior_energetics']['trans_grav_sep']
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
     config, path = file_without(resumes_with, separation_heat='phase')
-    if refused:
-        with pytest.raises(ResumeSeparationLawError, match="separation_heat is 'phase'"):
-            check_resume_separation_laws(config, path, out)
-    else:
-        assert check_resume_separation_laws(config, path, out) == []
+    try:
+        answer = check_resume_separation_laws(config, path, out)
+    except ResumeSeparationLawError as refusal:
+        answer = str(refusal)
+    assert "separation_heat is 'phase'" in answer if refused else answer == []
     for law in ({'separation_viscosity': 'melt'}, {'separation_buoyancy': 'solid'}):
         config, path = file_without(resumes_with, separation_heat='interval', **law)
         ((field, value),) = law.items()
@@ -255,6 +255,23 @@ def test_the_record_of_a_run_holds_its_heat(tmp_path, heat):
     other = {'phase': 'interval', 'interval': 'phase'}[heat]
     config, path = _user_config(tmp_path, separation_heat=other)
     with pytest.raises(ResumeSeparationLawError, match=f"separation_heat is '{other}'"):
+        check_resume_separation_laws(config, path, tmp_path)
+
+
+def test_a_run_from_a_file_without_the_heat_records_that_of_aragog(tmp_path):
+    """A file that leaves ``separation_heat`` out runs under the default of Aragog itself, and the
+    record says so: the same file resumes, and one with ``'interval'`` is refused."""
+    from aragog.separation import SEPARATION_HEAT_DEFAULT
+
+    config, path = _user_config(tmp_path)
+    assert 'separation_heat' not in path.read_text()
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record, overrides=RECORD_OVERRIDES)
+    stored = tomlkit.parse(record.read_text())['interior_energetics']['aragog']
+    assert stored.get('separation_heat') == SEPARATION_HEAT_DEFAULT == 'phase'
+    assert check_resume_separation_laws(config, path, tmp_path) == []
+    config, path = _user_config(tmp_path, separation_heat='interval')
+    with pytest.raises(ResumeSeparationLawError, match="separation_heat is 'interval'"):
         check_resume_separation_laws(config, path, tmp_path)
 
 
