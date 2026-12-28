@@ -18,7 +18,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+# The shared set-up replays 451 steps: 5 s, but over 30 s on a loaded machine.
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
 
 _DIR = Path(__file__).resolve().parents[2] / 'tools' / 'verification' / 'lid_seal'
 
