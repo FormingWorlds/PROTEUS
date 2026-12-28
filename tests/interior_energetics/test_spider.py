@@ -2931,8 +2931,9 @@ def test_run_spider_refuses_a_cold_cell_between_liquids(tmp_path, above, base, e
         assert isinstance(error, ImpossibleStateError)
         for text in (
             f'staggered node 9 at 1.455e+11 Pa has {base:.1f} J/kg/K',
-            f'below {above - 100.0:.1f}',
-            f'{above:.1f}, {edge:.1f}, 3535.8 J/kg/K',
+            f'accepts {above - 100.0:.1f} or more',
+            f'the cell above it ({above:.1f}), the core edge ({edge:.1f}), the node at the start '
+            'of the call (3535.8)',
             'liquidus of 2625.1',
         ):
             assert text in str(error)
@@ -2950,6 +2951,7 @@ def test_run_spider_judges_a_base_that_was_and_is_between_liquids(tmp_path, lowe
 
     def accepted(base, liquidus):
         run = _run_spider_with_base(dirs, config, base=base, liquidus=liquidus, **entropies)
+        assert run[0] is True or 'accepts 2800.0 or more' in str(run[0])
         return run[0] is True
 
     assert accepted(2800.0, 2600.0)
@@ -2963,14 +2965,14 @@ def test_run_spider_judges_a_base_that_was_and_is_between_liquids(tmp_path, lowe
     ('start', 'base'), [(2100.0, 2100.0), (2100.0, 2150.0), (2500.0, 2200.0)], ids=str
 )
 def test_run_spider_accepts_an_old_cold_base_below_new_melt(tmp_path, start, base):
-    """Heat can melt the mantle above a base that is still a mush. The base was cold before the
-    call, so the call did not make a false base. Without a start state the 2 neighbours count."""
+    """Heat can melt the mantle above a base that is still a mush. Such a base is not judged,
+    because melt that leaves it can cool it. Without a start state only the 2 neighbours count."""
     dirs, config = _entropy_refusal_env(tmp_path, melt=(1500.0, 3300.0))
     states = {'start': start, 'above': 3000.0, 'base': base, 'edge': 3100.0, 'liquidus': 2600.0}
     assert _run_spider_with_base(dirs, config, **states) == (True, 1)
     error, attempts = _run_spider_with_base(dirs, config, **states, ic=1)
     assert attempts == 8
-    assert ' 3000.0, 3100.0 J/kg/K' in str(error)
+    assert 'the cell above it (3000.0), the core edge (3100.0).' in str(error)
 
 
 def _run_spider_with_field(dirs, config, name, change, ic):
