@@ -208,7 +208,7 @@ def test_fitted_core_budget_and_structure_table_use_one_law(shift):
             boundary_conditions=SimpleNamespace(core_module_params=params)
         ),
         _r_basic_flat=np.array([ROW['R_core']]),
-        _P_basic_flat=np.array([ROW['P_cmb']]),
+        structure_pressure_cmb=ROW['P_cmb'],
     )
     budget, _ = fitted_core_budget(solver, ROW['M_core'], ROW['P_center'])
     prof = budget.profiles

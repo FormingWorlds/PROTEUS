@@ -480,3 +480,59 @@ def test_a_wet_mgsio3_mantle_loads(mantle):
     loaded = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=False))
     assert (loaded.zalmoxis.mantle_eos, loaded.zalmoxis.dry_mantle) == (mantle, False)
     assert Zalmoxis().dry_mantle is True
+
+
+def _config_with(gas_pressure, struct='zalmoxis', interior='aragog'):
+    """The reference config with this gas pressure rule, structure and interior module."""
+    import attrs
+
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'all_options.toml')
+    zalmoxis = attrs.evolve(cfg.interior_struct.zalmoxis, gas_pressure=gas_pressure)
+    melting_dir = None if struct == 'zalmoxis' else 'Monteux-600'
+    return attrs.evolve(
+        cfg,
+        interior_struct=attrs.evolve(
+            cfg.interior_struct, module=struct, zalmoxis=zalmoxis, melting_dir=melting_dir
+        ),
+        interior_energetics=attrs.evolve(cfg.interior_energetics, module=interior),
+    )
+
+
+@pytest.mark.parametrize(
+    'struct, interior, loads',
+    [('zalmoxis', 'aragog', True), ('dummy', 'aragog', False), ('zalmoxis', 'spider', False)],
+    ids=['zalmoxis_aragog', 'dummy_structure', 'spider_interior'],
+)
+def test_a_mantle_that_follows_the_gas_needs_zalmoxis_and_aragog(struct, interior, loads):
+    """``gas_pressure = 'follow'`` loads with the Zalmoxis structure and the Aragog interior, and
+    every other pair is refused with the 2 modules it needs. The same pair loads with
+    ``last_solve``, the default, so the refusal is of this rule alone."""
+    assert Zalmoxis().gas_pressure == 'last_solve'
+    assert _config_with('last_solve', struct, interior).interior_struct.module == struct
+    if loads:
+        built = _config_with('follow', struct, interior)
+        assert built.interior_struct.zalmoxis.gas_pressure == 'follow'
+    else:
+        with pytest.raises(ValueError, match="gas_pressure = 'follow' needs") as err:
+            _config_with('follow', struct, interior)
+        assert f"not '{struct}' and '{interior}'" in str(err.value)
+
+
+def test_no_other_value_is_a_gas_pressure_rule():
+    """A TOML boolean, a number, a list, another text or another case of the 2 names is refused
+    at load, over the whole range of wrong values."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    scalars = st.booleans() | st.integers() | st.floats() | st.text(max_size=12)
+    names = st.sampled_from(['Follow', 'follow ', 'last solve', '', 'none', 'true'])
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(value=scalars | names | st.lists(scalars, max_size=2) | st.none())
+    def refused(value):
+        hypothesis.assume(value not in ('last_solve', 'follow'))
+        with pytest.raises((ValueError, TypeError)):
+            Zalmoxis(gas_pressure=value)
+
+    refused()
+    for value in ('last_solve', 'follow'):
+        assert Zalmoxis(gas_pressure=value).gas_pressure == value

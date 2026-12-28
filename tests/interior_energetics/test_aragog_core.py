@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from aragog.solver.entropy_solver import EntropySolver
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -194,6 +195,9 @@ class _RealSolver(SimpleNamespace):
     """Solver stand-in that builds its budget as Aragog does, from the live params on its
     own CMB radius and pressure, and records the core temperature it is given."""
 
+    structure_pressure_cmb = EntropySolver.structure_pressure_cmb
+    _solved_pressure_cmb = None  # [Pa]; a value where the mantle left the pressure of the solve
+
     def _cache_bc_constants(self):
         from aragog.core import build_core_module_budget
 
@@ -203,7 +207,7 @@ class _RealSolver(SimpleNamespace):
         self._core_module_budget = build_core_module_budget(
             params,
             r_cmb=float(self._r_basic_flat[0]),
-            p_cmb_fallback=float(self._P_basic_flat[0]),
+            p_cmb_fallback=self.structure_pressure_cmb,
         )
 
     def set_initial_core_temperature(self, t_core):
@@ -468,6 +472,7 @@ def test_a_reset_that_keeps_the_cmb_leaves_the_core_as_it_is(case):
         _core_module_budget=object(),
         _r_basic_flat=np.array([r_cmb, 3.5e6]),
         _P_basic_flat=np.array([p_cmb, 1.0e11]),
+        structure_pressure_cmb=p_cmb,
     )
     state = dict(vars(solver))
     interior_o = SimpleNamespace()
@@ -475,6 +480,32 @@ def test_a_reset_that_keeps_the_cmb_leaves_the_core_as_it_is(case):
     carry_core_across_update({}, interior_o, solver, before)
     assert vars(interior_o) == {}
     assert vars(solver) == state
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_gas_that_presses_on_the_mantle_leaves_the_core_on_its_structure_solve():
+    """1,000 bar more gas since the structure solve moves the mantle pressures at the core-mantle
+    boundary and above. The core keeps the radius, the pressure and the centre of the solve: no
+    new profile, no new temperature, no heat in the ledger. The next solve carries it from there.
+    A core that took the mantle pressure would book heat at every step."""
+    from proteus.interior_energetics.aragog_core import carry_core_across_update
+
+    solver, interior_o = _core_solver()
+    r_cmb, p_cmb, p_cen = GEOMETRY[0]
+    budget, t_core = solver._core_module_budget, 6053.74
+    solver._P_basic_flat = np.array([p_cmb + 1.0e8, 1.0e11 + 1.0e8])
+    solver._solved_pressure_cmb = p_cmb
+    row = {'P_center': p_cen, 'M_core': M_CORE}
+    carry_core_across_update(row, interior_o, solver, (budget, t_core))
+    assert solver._core_module_budget is budget
+    assert solver._T_core_init is None and not hasattr(interior_o, '_core_struct_booked')
+
+    solver._solved_pressure_cmb = None  # the new solve holds the gas
+    _update(solver, interior_o, 1, t_core)
+    assert solver._core_module_budget.profiles.p_cmb == pytest.approx(GEOMETRY[1][1], rel=1e-12)
+    assert solver._T_core_init > t_core  # the core of a denser structure is hotter
+    assert interior_o._core_struct_booked > 0.0
 
 
 @pytest.mark.unit

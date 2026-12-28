@@ -6334,3 +6334,46 @@ def test_shared_grid_without_file_locks(tmp_path, monkeypatch, caplog):
     assert str(directory) in warning
     assert 'without a lock' in warning
     assert 'No locks available' in warning
+
+
+@pytest.mark.physics_invariant
+def test_the_structure_file_ends_with_the_surface_pressure_of_its_solve(tmp_path, monkeypatch):
+    """The last line of ``zalmoxis_output.dat`` is the surface pressure [Pa] that the solve took,
+    all digits of 55386.28029869276 bar. The line is a comment: the 5 columns, the core-mantle
+    boundary in the first line and the radius check of a resume read the file as before. A solve
+    whose file is refused leaves the file of the solve before it, with the pressure of that one."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    def solve(p_surf):
+        return _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'Seager2007:silicate',
+            None,
+            None,
+            hf_extra={'P_surf': p_surf},
+        )
+
+    main_mock, _, _, hf_row, *_ = solve(55386.28029869276)
+    file = tmp_path / 'data' / 'zalmoxis_output.dat'
+    text = file.read_text()
+    key, value = text.splitlines()[-1].split(' = ')
+    assert key == '# surface_pressure_Pa' and text.endswith('\n')
+    assert float(value) == main_mock.call_args.args[0]['target_surface_pressure']
+    assert float(value) == pytest.approx(5538628029.869276, rel=1e-15)
+
+    data = np.loadtxt(file)
+    assert data.shape == (len(text.splitlines()) - 1, 5)
+    assert float(text.split()[0]) == data[0, 0] == pytest.approx(hf_row['R_core'], rel=1e-9)
+    assert max(map(abs, zalmoxis_wrapper.zalmoxis_mesh_gaps(str(file), hf_row)[:2])) < 1e-3
+
+    with (
+        patch.object(
+            zalmoxis_wrapper,
+            'validate_zalmoxis_output_schema',
+            side_effect=RuntimeError('schema violation'),
+        ),
+        pytest.raises(RuntimeError, match='schema violation'),
+    ):
+        solve(56000.0)
+    assert file.read_text() == text

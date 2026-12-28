@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+from aragog.solver.entropy_solver import EntropySolver
 from scipy import constants
 from scipy.integrate import cumulative_trapezoid, trapezoid
 
@@ -45,6 +46,9 @@ class _Budget:
 
 class _Solver(SimpleNamespace):
     """Solver stand-in: _cache_bc_constants rebuilds the budget from the params."""
+
+    structure_pressure_cmb = EntropySolver.structure_pressure_cmb
+    _solved_pressure_cmb = None
 
     def _cache_bc_constants(self):
         self.rebuilds += 1
@@ -326,6 +330,9 @@ class _RealSolver(SimpleNamespace):
     """Solver stand-in that builds its budget as Aragog does: from the live params with
     the solver-only keys taken out, on its own CMB radius and pressure."""
 
+    structure_pressure_cmb = EntropySolver.structure_pressure_cmb
+    _solved_pressure_cmb = None
+
     def _cache_bc_constants(self):
         from aragog.core import build_core_module_budget
 
@@ -335,7 +342,7 @@ class _RealSolver(SimpleNamespace):
         self._core_module_budget = build_core_module_budget(
             params,
             r_cmb=float(self._r_basic_flat[0]),
-            p_cmb_fallback=float(self._P_basic_flat[0]),
+            p_cmb_fallback=self.structure_pressure_cmb,
         )
 
 
