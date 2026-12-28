@@ -258,7 +258,8 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs):
 
     The orbit supplies tidal rates, but tidal heating is disabled.
     With no surface lid, the total source is entirely radiogenic.
-    The cells have the mass of the structure, which the density of the EOS tables misses.
+    Each cell has the uniform mantle density of the dummy structure, and not that of the
+    equation-of-state tables, which differs by more than 5 % in at least one cell.
     The initial structure solve can change the radius after the interior step.
     At the first common age after restart the powers must agree.
     """
@@ -271,15 +272,15 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs):
         )
         power = rows['Q_radio_W'].to_numpy()
         assert np.all(np.isfinite(power) & (power > 0))
-        radius, mass, _, _, table_mass = resume_runs['sources'][name].T
+        radius, mass, _, _, cell_offset, table_offset = resume_runs['sources'][name].T
         rate = resume_runs['rates'][name]
         cell = rate * mass
         np.testing.assert_allclose(
             rows['F_radio'] * (4 * np.pi * radius**2), power, rtol=1e-9, atol=0
         )
         np.testing.assert_allclose(power, cell, rtol=1e-9, atol=0)
-        # A solver that takes its cells from the density of the EOS tables fails here.
-        assert np.all(np.abs(table_mass / mass - 1) > 0.05), table_mass / mass
+        assert np.all(cell_offset < 1e-9), cell_offset
+        assert np.all((table_offset > 0.05) & (table_offset < 1)), table_offset
         assert rows['Time'].iloc[first] == pytest.approx(
             resume_runs['ctrl']['Time'].iloc[first]
         )
