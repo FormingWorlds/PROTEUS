@@ -304,7 +304,7 @@ def test_extract_output_mass_closure(tmp_path):
     structure = cells.sum()
     assert out['M_mantle'] == pytest.approx(structure, rel=1e-12)
     np.testing.assert_allclose(interior_o.mass, cells, rtol=1e-12)
-    np.testing.assert_allclose(interior_o.density, rho_profile, rtol=1e-12)
+    np.testing.assert_allclose(interior_o.density, mesh.cell_density, rtol=1e-12)
     temp = np.linspace(4000.0, 3000.0, n_stag)
     assert out['E_th_mantle'] == pytest.approx(np.sum(cells * cp_profile * temp), rel=1e-12)
     assert out['Q_radio_W'] == pytest.approx(runner._last_radio @ cells, rel=1e-12)
@@ -583,9 +583,9 @@ def test_jax_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
         runner._write_ncdf(str(tmp_path), 500.0, result)
     assert [p.name for p in data.iterdir()] == ['500p000_int.nc']
     with Dataset(str(data / '500p000_int.nc')) as ds:
-        np.testing.assert_allclose(
-            ds['mass_s'][:], np.linspace(6500.0, 3500.0, 4) * 1.0e19, rtol=1e-15
-        )
+        cells = np.linspace(6500.0, 3500.0, 4)
+        np.testing.assert_allclose(ds['density_s'][:], cells, rtol=1e-15)
+        np.testing.assert_allclose(ds['mass_s'][:], cells * 1.0e19, rtol=1e-15)
         assert float(ds['phi_global'][0]) == pytest.approx(0.75, rel=1e-15)
 
 

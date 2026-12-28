@@ -210,16 +210,12 @@ def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, va
     shares = [float(np.sum(w * x)) / float(np.sum(x)) for x in (m, V, m_eos)]
     assert shares[0] == pytest.approx(F_MELT, rel=1e-9)
     assert abs(shares[2] - F_MELT) > 1e-4
-    # On the dummy structure M_mantle is the structure mass, one trapezoid error off the mesh.
     is_dummy = d['structure'] == 'dummy'
-    tol = 1.0 / d['r'].size ** 2 if is_dummy else 1e-9
-    assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=tol)
+    assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=1e-9)
     assert 0.0 < float(d['hf_row']['f_remelt']) == F_MELT
     if is_dummy:
-        # One density: the volume share misses by the trapezoid error of r^2 over a cell.
-        r = np.sort(d['r'])
-        h = float(np.max(np.diff(r)))
-        assert abs(shares[1] - F_MELT) <= h**2 / (6.0 * (r[0] - h / 2.0) ** 2)
+        # One density: the volume share is the mass share.
+        assert shares[1] == pytest.approx(F_MELT, rel=1e-9)
     else:
         # A volume basis puts the melt in other cells: the density rises with depth.
         assert abs(shares[1] - F_MELT) > 1e-3

@@ -244,7 +244,7 @@ class AragogJAXRunner:
         P = mesh.P_stag
         T = np.asarray(eos.temperature(P, S))
         phi = np.asarray(eos.melt_fraction(P, S))
-        rho = np.asarray(eos.density(P, S))
+        rho = np.asarray(mesh.cell_density)  # structure density [kg m-3]
         vol = np.asarray(mesh.volume)
 
         T_magma = float(T[-1])
@@ -255,7 +255,7 @@ class AragogJAXRunner:
             np.asarray(eos.temperature(mesh.P_basic[:1], jnp.asarray(S_basic[:1])))[0]
         )
         # Structure mass [kg] of each cell, as in EntropySolver.get_state()
-        mass = np.asarray(mesh.cell_density) * vol
+        mass = rho * vol
         M_mantle = float(mass.sum())
         # Mass-weighted melt fraction = M_mantle_liquid / M_mantle.
         # Matches the formulation in aragog/src/aragog/solver/
@@ -353,7 +353,7 @@ class AragogJAXRunner:
         P = mesh.P_stag
         T = np.asarray(eos.temperature(P, S))
         phi = np.asarray(eos.melt_fraction(P, S))
-        rho = np.asarray(eos.density(P, S))
+        rho = np.asarray(mesh.cell_density)  # structure density [kg m-3]
 
         final = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
         with atomic_target(final) as fpath, nc.Dataset(fpath, mode='w') as ds:
@@ -376,7 +376,7 @@ class AragogJAXRunner:
             _add('pres_s', np.asarray(P) / 1e9, 'staggered', 'GPa')
             _add('radius_b', np.asarray(mesh.radii_basic) / 1e3, 'basic', 'km')
             _add('density_s', rho, 'staggered', 'kg m-3')
-            _add('mass_s', np.asarray(mesh.cell_density * mesh.volume), 'staggered', 'kg')
+            _add('mass_s', rho * np.asarray(mesh.volume), 'staggered', 'kg')
 
             # Viscosity (compute from phase evaluator)
             from aragog.jax.phase import evaluate_phase

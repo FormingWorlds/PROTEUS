@@ -95,11 +95,13 @@ After each energetics step PROTEUS sets `M_int` to `M_int_struct` and `M_mantle`
 
 #### Which mantle Aragog uses on the dummy structure
 
-Which densities does Aragog use when the structure is the dummy module? The uniform density of the structure sets its mesh and mantle mass; the equation of state (EOS) sets the density in its energy equation.
+Which densities does Aragog use when the structure is the dummy module? The uniform density of the structure sets the mesh and the mass of each cell. The equation of state (EOS) sets the density in the heat flux between the cells.
 
-**The mesh and the mantle mass.** The dummy structure writes its mantle to `data/zalmoxis_output.dat`, on $N$ = `interior_energetics.num_levels` radii. Aragog builds its mesh on this file, and a resumed run writes it again before Aragog starts. Aragog integrates the mass of the profile with the trapezoid rule, so its mantle mass differs from the structure mantle by the trapezoid error only: 8.8e-6 relative for `input/dummy.toml` at the default 80 levels, at most $1 / (2 (N - 1)^2)$. Above $1 / (N - 1)^2$ the run stops with `StructureMassError`.
+**The mesh and the mantle mass.** The dummy structure writes its mantle to `data/zalmoxis_output.dat`, on $N$ = `interior_energetics.num_levels` radii. Aragog builds its mesh on this file, and a resumed run writes it again before Aragog starts. The mass of a cell is the exact integral of the structure density over the cell, and the energy equation uses this mass. So the cells hold the structure mantle, `M_int_struct` less `M_core`, to the round-off of the computer at each number of levels. The radiogenic and tidal powers `Q_radio_W` and `Q_tidal_W` (W) sum over the same cells.
 
-**Known limit: the cell masses of the energy equation.** In the energy equation, the mass of a cell is its volume times the PALEOS table density $\rho(P, S)$, with $P$ the pressure (Pa) and $S$ the specific entropy (J kg$^{-1}$ K$^{-1}$) of the cell. For `input/dummy.toml` with Aragog and `interior_struct.melting_dir = "Monteux-600"` these cells hold 0.868 of the structure mantle at the start and 0.876 after 300 yr (PALEOS v2.0.0 tables, [10.5281/zenodo.24929219](https://doi.org/10.5281/zenodo.24929219), with the separate solid and liquid MgSiO3 tables [10.5281/zenodo.25242964](https://doi.org/10.5281/zenodo.25242964)). The radiogenic and tidal powers `Q_radio_W` and `Q_tidal_W` (W) sum over the same cells, so they are the same share of the heating rate per kg times `M_mantle`.
+A resumed run reads the masses and radii from the helpfile, which holds 11 digits. The 2 masses then differ by up to 1e-10 of the interior mass. When they differ by more than 1e-9 of it, the run stops with `StructureMassError`.
+
+**Known limit: the density in the heat flux.** The heat flux between 2 cells uses the PALEOS table density $\rho(P, S)$, with $P$ the pressure (Pa) and $S$ the specific entropy (J kg$^{-1}$ K$^{-1}$), and not the uniform density of the structure. For `input/dummy.toml` with Aragog and `interior_struct.melting_dir = "Monteux-600"` the structure density is 4399 kg m$^{-3}$. The table density runs from 2370 kg m$^{-3}$ at the top of the mantle to 4890 kg m$^{-3}$ at its base at the start. Summed over the volume of the cells it gives 0.868 of the structure mantle at the start and 0.875 after 300 yr (PALEOS v2.0.0 tables, [10.5281/zenodo.24929219](https://doi.org/10.5281/zenodo.24929219), with the separate solid and liquid MgSiO3 tables [10.5281/zenodo.25242964](https://doi.org/10.5281/zenodo.25242964)).
 
 **Known limit: pressure and gravity inside the mantle.** The dummy structure takes both as straight lines in radius, and Aragog reads both. In a shell of uniform density the gravity inside the mantle is lower than its line, so the pressure at the core-mantle boundary (CMB) is too high. For the solved interior of `input/dummy.toml` (0.9426 Earth masses), against a shell of the same mass, radii and density:
 
@@ -112,7 +114,7 @@ Aragog therefore takes the melting curves and the mantle properties near the cor
 
 Which module choice moves `M_planet` off its target? With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) each time the chemistry is solved. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.552 % below `planet.mass_tot`.
 
-**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md). With the SPIDER and the boundary energetics only unit tests check the rule.
+**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md). The check with SPIDER needs the compiled SPIDER program and is skipped without it. With the boundary energetics only unit tests check the rule.
 
 ### Interior energetics: dummy (`interior_energetics.module = 'dummy'`)
 
