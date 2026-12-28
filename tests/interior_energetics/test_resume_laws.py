@@ -243,6 +243,26 @@ def test_the_heat_counts_only_where_melt_moves_against_crystals(
             check_resume_separation_laws(config, path, out)
 
 
+def test_a_spider_record_without_the_separation_switch_counts_as_a_run_with_separation(
+    tmp_path,
+):
+    """SPIDER separates melt and crystals too, so an Aragog resume with the separation off needs a
+    stated heat after a SPIDER record that holds neither the switch nor a heat."""
+    config, _ = _user_config(tmp_path, 'constant')
+    config.interior_energetics.module = 'spider'
+    out = tmp_path / 'run'
+    out.mkdir()
+    config.write(out / 'init_coupler.toml')
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    del doc['interior_energetics']['trans_grav_sep']
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    laws = {'separation_viscosity': 'melt', 'separation_buoyancy': 'mixture'}
+    config, path = _user_config(tmp_path, 'constant', **laws)
+    config.interior_energetics.trans_grav_sep = False
+    with pytest.raises(ResumeSeparationLawError, match='separation_heat is not recorded'):
+        check_resume_separation_laws(config, path, out)
+
+
 @pytest.mark.parametrize('heat', ['phase', 'interval'])
 def test_the_record_of_a_run_holds_its_heat(tmp_path, heat):
     """The run writes the heat it used into its record as ``start()`` does, also when it is the
