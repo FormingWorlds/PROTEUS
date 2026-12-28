@@ -19,7 +19,7 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 Use the same tables and settings for both runs, so that only the seal changes.
 
-The numbers in Steps 4 to 6 come from runs with the PALEOS v2 tables, Zalmoxis 26.12.28 and CALLIOPE 26.12.28. Your times and masses can differ, so use your own closing row and the first decrease in each sealed mass.
+The numbers in Steps 4 to 6 come from runs with the PALEOS v2 tables, Aragog 26.12.22, Zalmoxis 26.12.28 and CALLIOPE 26.12.28. Your times and masses can differ, so use your own closing row and the first decrease in each sealed mass.
 The [validation cases](../Validation/outgas/lid_seal.md) use rows of these runs.
 
 ## Step 1: the configuration
