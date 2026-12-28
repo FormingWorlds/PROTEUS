@@ -1085,9 +1085,10 @@ def _make_hf_df():
 
 
 @pytest.mark.unit
-def test_proteus_resume_restores_zalmoxis_mesh(tmp_path):
+@pytest.mark.parametrize('structure', ['zalmoxis', 'dummy'])
+def test_proteus_resume_restores_the_mesh_of_the_structure(tmp_path, structure):
     """start(resume=True) restores spider_mesh path from output directory."""
-    p = _make_proteus_instance(tmp_path)
+    p = _make_proteus_instance(tmp_path, struct_module=structure)
 
     data_dir = tmp_path / 'data'
     data_dir.mkdir(exist_ok=True)
