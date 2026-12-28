@@ -2,8 +2,8 @@
 
 The data tools run on small synthetic run folders: the closing row is the first active row, the
 data extractor keeps the closing row and the 13 after it and every 5th row before closure, the
-ensemble tool writes the superheat offset and the end values of each start, and the number check
-fills its templates and runs the code blocks of a page. The replay tools need the full tutorial
+ensemble tool writes the superheat offset and the end values of each start. The number check runs
+on the real pages and the stored rows, and finds a wrong digit on each page. The replay tools need the full tutorial
 runs and have no stored input small enough for a unit test.
 """
 
@@ -47,6 +47,8 @@ def _run(folder: Path, n=30, close=12, h2o=1.0, superheat=None):
         'H2O_kg_sealed': np.where(np.arange(n) >= close, 5e18, 0.0),
         'H2O_kg_eq': np.where(np.arange(n) >= close, 4e18, 0.0),
         'esc_step_kg': np.full(n, 1e10), 'esc_rate_total': np.full(n, 1e3),
+        'seal_delta': np.full(n, 6e4), 'seal_phi_top': np.zeros(n), 'P_surf': 1.0 + t / 1e4,
+        'H2O_kg_liquid': np.full(n, 5e18), 'H2_kg_atm': np.full(n, h2o), 'CO_kg_atm': np.ones(n),
     }  # fmt: skip
     pd.DataFrame(data).to_csv(folder / 'runtime_helpfile.csv', sep=' ', index=False)
     planet = '' if superheat is None else f'delta_T_super = {superheat!r}\n'
@@ -88,6 +90,10 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     assert list(water['Time'] / 100) == [0, 5, 10, *range(12, 30)]
     head = (tmp_path / 'out' / 'tutorial_water.csv').read_text().splitlines()[0]
     assert 'PROTEUS commit abc, aragog commit def, CALLIOPE 1.' in head
+    ends = pd.read_csv(tmp_path / 'out' / 'tutorial_end_rows.csv', comment='#')
+    assert list(ends['run']) == ['seal', 'seal', 'open']
+    assert list(ends['Time']) == [1200.0, 2900.0, 2900.0]
+    assert ends['P_surf'].tolist() == pytest.approx([1.12, 1.29, 1.29])
 
 
 def test_the_ensemble_writes_the_superheat_offset_and_refuses_unpaired_starts(tmp_path):
@@ -118,22 +124,71 @@ def test_the_ensemble_writes_the_superheat_offset_and_refuses_unpaired_starts(tm
         )
 
 
-def test_the_number_check_formats_its_values_and_runs_the_page_blocks(tmp_path):
-    """The number check formats its values and runs the number blocks of the page."""
+DOCS = _DIR.parents[2] / 'docs'
+
+
+@pytest.fixture(scope='module')
+def number_check():
+    """The number check and the values of its page fragments, without the convergence table."""
     tool = _load('check_numbers')
-    assert tool._sci(1.3391e15) == '1.339e15' and tool._sci(6.7994e-4) == '6.799e-4'
-    assert tool._tex(8.678e-4) == '$8.7 \\times 10^{-4}$'
-    seal = _run(tmp_path / 'seal')
-    page = (
-        '```python\nimport pandas as pd\n'
-        "on = pd.read_csv('output/tutorial_lid_seal/runtime_helpfile.csv', sep=r'\\s+')\n"
-        'print(len(on))\n```\n\n```text\n30\n```\n'
-    )
-    assert tool.tutorial_blocks(page, seal, seal) == [('30', '30')]
-    names = {n for _, t in tool.TEMPLATES for n in __import__('re').findall(r'{(\w+)', t)}
-    assert names == {
-        'crust', 'phi_k', 'phi_k1', 'melt', 'total', 'spec', 'leak', 'leak_abs', 'rest', 'plow',
-        'ptot', 'co', 'co2', 'h2o', 't_spread', 'seal_spread_tex', 'open_spread_tex',
-        'band_printed', 'n_below', 'span_below', 'below_max', 't_close_kyr',
-        'trap_h2o', 'trap_all', 'trap_ratio', 'seq', 'closed_gas',
-    }  # fmt: skip
+    env = tool.run_blocks((DOCS / tool.TUTORIAL).read_text())[1]
+    table = {field[1]: None for field in tool.FIELD.findall(' '.join(tool.TABLE))}
+    return tool, table | tool.page_values(env)
+
+
+def test_every_number_of_the_lid_seal_pages_has_a_check_that_passes(number_check):
+    """No number and no printed block of the 3 pages is wrong or without a check."""
+    tool, _ = number_check
+    faults, count = tool.check(DOCS, table=False)
+    assert faults == []
+    assert count > 400  # an empty page or a pattern that finds nothing also has no fault
+
+
+@pytest.mark.parametrize(
+    ('page', 'right', 'wrong', 'fault'),
+    [
+        ('Tutorials/lid_seal.md', 'holds 0.57 % less', 'holds 0.58 % less', '0.58: less is'),
+        ('Tutorials/lid_seal.md', '65999 W', '65989 W', '65989: f_skin is'),
+        ('Explanations/lid_seal.md', '8.8\\times10^{14}', '8.8\\times10^{15}', 'h2_open is'),
+        ('Explanations/lid_seal.md', 'less than 3 %', 'less than 4 %', '4: carbon_gap is'),
+        ('Explanations/lid_seal.md', 'in 3 cases', 'in 4 cases', "not on the page: 'in 3 cases'"),
+        ('Validation/outgas/lid_seal.md', 'span 2.5 yr', 'span 2.6 yr', 'old_close_span is'),
+        ('Validation/outgas/lid_seal.md', 'relative 1e-9 for', 'relative 1e-7 for', 'no check for 1e-7'),
+        ('Validation/outgas/lid_seal.md', '$\\Phi$ = 0.2 and', '$\\Phi$ = 0.4 and', 'listed'),
+    ],
+    ids=['run', 'hand', 'power', 'limit', 'count', 'spread', 'tolerance', 'setting'],
+)  # fmt: skip
+def test_one_wrong_digit_on_a_page_is_a_fault(number_check, page, right, wrong, fault):
+    """One changed digit gives a fault that names the number, and the page has none before it."""
+    tool, values = number_check
+    text = (DOCS / page).read_text()
+    assert right in text
+    assert tool.page_faults(page, text, values)[0] == []
+    faults, _ = tool.page_faults(page, text.replace(right, wrong), values)
+    assert any(fault in f for f in faults), faults
+
+
+def test_a_wrong_digit_in_a_printed_block_and_an_unlisted_number_are_faults(tmp_path):
+    """A wrong digit in the output of a tutorial block and a new number both fail the tool."""
+    tool = _load('check_numbers')
+    for name in tool.RULES:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        text = (DOCS / name).read_text()
+        text = text.replace('closed at 29310 yr', 'closed at 29311 yr')
+        (tmp_path / name).write_text(text + '\nA new sentence with 77 rows.\n')
+    faults, _ = tool.check(tmp_path, table=False)
+    assert sum('block prints' in f and '29311' in f for f in faults) == 1
+    assert sum('no check for 77' in f for f in faults) == len(tool.RULES)
+    assert tool.main(['--docs', str(tmp_path), '--no-table']) == 1
+
+
+def test_a_printed_number_agrees_at_its_own_precision():
+    """The last printed digit sets the tolerance; a limit is the closest one above the value."""
+    tool = _load('check_numbers')
+    assert tool.agrees('0.57', 0.5671) and not tool.agrees('0.57', 0.5751)
+    assert tool.agrees('8.8\\times10^{14}', 8.846e14) and not tool.agrees('8.8', 8.86)
+    assert tool.agrees('3', 2.6, limit=True)
+    assert not tool.agrees('4', 2.6, limit=True) and not tool.agrees('2', 2.6, limit=True)
+    assert tool.agrees('10^{-5}', 4.4e-6, limit=True)
+    assert not tool.agrees('10^{-4}', 4.4e-6, limit=True)
+    assert tool.agrees('26.12.28', '26.12.28') and not tool.agrees('26.12.2', '26.12.28')
