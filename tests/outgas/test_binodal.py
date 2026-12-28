@@ -31,7 +31,6 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-import zalmoxis.binodal
 
 from proteus.outgas import binodal
 from proteus.outgas.binodal import apply_binodal_h2
@@ -208,9 +207,8 @@ def test_the_composition_is_a_mass_fraction_not_a_mole_fraction():
     2600 K (Rogers et al.) higher, so nothing dissolves. A mass fraction read as a mole
     fraction separates at least 250 K lower, so more than 99 % dissolves.
     """
-    name = 'h2_silicate_weight'
-    name = name if hasattr(zalmoxis.binodal, name) else 'rogers2025_suppression_weight'
-    w_h2, m_mantle, temperature = 0.002, 4e24, _T_SEPARATION[name]
+    temperature = _T_SEPARATION[binodal.h2_silicate_weight.__name__]
+    w_h2, m_mantle = 0.002, 4e24
     x_h2 = (w_h2 / 2.016) / (w_h2 / 2.016 + (1.0 - w_h2) / 100.39)
     assert x_h2 == pytest.approx(0.0907, abs=1e-4)
 
