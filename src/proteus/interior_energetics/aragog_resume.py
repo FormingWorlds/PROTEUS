@@ -21,8 +21,8 @@ from proteus.utils.helper import snapshot_path_for_time
 
 log = logging.getLogger('fwl.' + __name__)
 
-# Helpfile columns that define the structure the Aragog mesh is built on.
-STRUCTURE_ROW_KEYS = ('R_int', 'R_core', 'gravity', 'M_core', 'core_density')
+# Helpfile columns that define the structure the Aragog mesh and core are built on
+STRUCTURE_ROW_KEYS = ('R_int', 'R_core', 'gravity', 'M_core', 'core_density', 'P_center')
 
 
 def pending_structure_update(

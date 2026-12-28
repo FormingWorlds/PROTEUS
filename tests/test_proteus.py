@@ -1085,23 +1085,32 @@ def _make_hf_df():
 
 
 @pytest.mark.unit
-def test_proteus_resume_restores_zalmoxis_mesh(tmp_path):
-    """start(resume=True) restores spider_mesh path from output directory."""
-    p = _make_proteus_instance(tmp_path)
-
-    data_dir = tmp_path / 'data'
-    data_dir.mkdir(exist_ok=True)
-    mesh_file = data_dir / 'spider_mesh.dat'
-    mesh_file.write_text('# 3 2\n6.371e6 0.0 3500.0 -9.81\n')
-    prev_file = data_dir / 'spider_mesh.dat.prev'
-    prev_file.write_text('# 3 2\n6.371e6 0.0 3500.0 -9.81\n')
+@pytest.mark.parametrize(
+    'struct, interior, names',
+    [
+        ('zalmoxis', 'spider', ['spider_mesh.dat', 'spider_mesh.dat.prev']),
+        ('dummy', 'spider', ['spider_mesh.dat']),  # its solver writes no copy
+        ('dummy', 'aragog', ['spider_mesh.dat']),
+    ],
+)
+def test_a_resumed_spider_run_takes_the_mesh_file_of_the_run(tmp_path, struct, interior, names):
+    """Both structures that write a mesh file for SPIDER hand it over again at a resume. Without
+    it SPIDER takes the Adams-Williamson pressure profile, and the mantle mass jumps. A run
+    with Aragog leaves the file alone."""
+    p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module=interior)
+    (tmp_path / 'data').mkdir()
+    files = [tmp_path / 'data' / name for name in names]
+    for file in files:
+        file.write_text('# 3 2\n6.371e6 0.0 3500.0 -9.81\n')
 
     _resume_with_patches(p, _make_hf_df())
 
-    assert p.directories.get('spider_mesh') == str(mesh_file)
-    assert p.directories.get('spider_mesh_prev') == str(prev_file)
-    assert p.directories.get('mesh_shift_active') is False
-    assert p.directories.get('mesh_convergence_steps') == 0
+    found = {k: v for k, v in p.directories.items() if 'mesh' in k}
+    if interior == 'aragog':
+        assert found == {}
+        return
+    slots = zip(('spider_mesh', 'spider_mesh_prev'), map(str, files))
+    assert found == dict(slots, mesh_shift_active=False, mesh_convergence_steps=0)
 
 
 @pytest.mark.unit

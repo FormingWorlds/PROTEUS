@@ -81,6 +81,7 @@ def _run_dir(tmp_path, *, snapshot_on=OLD, saved_copy=True, prev_on=None):
         _mesh_file(data / 'zalmoxis_output.dat.prev', prev_on)
     old = {**OLD, 'gravity': 8.29, 'M_core': 1.92e24, 'core_density': 11574.0}
     new = {**NEW, 'gravity': 8.56, 'M_core': 1.95e24, 'core_density': 12003.0}
+    old['P_center'], new['P_center'] = 3.41e11, 3.61e11
     rows = [{'Time': T_OLDER, **old}, {'Time': T_OLD, **old}, {'Time': T_NEW, **new}]
     hf_all = pd.DataFrame(rows)
     return tmp_path, hf_all.iloc[-1].to_dict(), hf_all
