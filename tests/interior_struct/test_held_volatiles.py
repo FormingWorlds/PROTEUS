@@ -348,11 +348,14 @@ def test_a_trace_of_melt_has_a_melt_share(above):
 
 
 def test_a_melt_layer_without_thickness_has_no_melt_share():
-    """Only the radius of the surface is molten, so the melt layer gets thinner with each step."""
+    """Only the radius of the surface is molten, so the melt layer gets thinner with each step. A
+    solid surface on molten rock has no solid share in the same way."""
     r = np.array([6.35e6, 6.4e6])
     levels = (r, np.array([4.0e24, 4.1e24]), np.array([3.0e9, 1.0e9]), np.full(2, 4.0e3))
     share = melt_share(levels, CURVES, lambda x, P: np.where(x < r[1], 1000.0, 4000.0))
     assert share == pytest.approx(0.0, abs=1e-12)
+    share = melt_share(levels, CURVES, lambda x, P: np.where(x < r[1], 4000.0, 1000.0))
+    assert share == pytest.approx(1.0, abs=1e-12)
 
 
 def test_a_melt_share_that_does_not_settle_is_refused():
