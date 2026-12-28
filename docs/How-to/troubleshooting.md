@@ -348,6 +348,7 @@ With `interior_energetics.aragog.allow_resume_law_change = true` you can switch 
 
 - After a switch to `'follow'`, `step_dE_compression_J` holds the change of the gas in the last row before the stop, and the structure solve that waits for this step, if there is one.
 - After a switch to `'last_solve'`, it holds only the structure solve that waits, if there is one.
+- The 2 points above need `core_bc = 'energy_balance'` or `'core_module'`. With another `core_bc` the first step after a resume holds neither of the 2 changes, also without a switch.
 - With `core_bc = 'energy_balance'`, `step_dE_struct_core_J` holds the heat of the core for the same changes only. `step_dE_core_J` holds this heat and that of the step itself, but not the heat of the switch.
 
 A run that started with an earlier PROTEUS has no surface pressure in the last line of `data/zalmoxis_output.dat`. Its record counts as `'last_solve'`, so a switch to `'follow'` needs the allow switch. Its mantle then keeps the pressures of the last solve until the next one, also in the first step, and the log warns once.
