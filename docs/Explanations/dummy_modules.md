@@ -90,7 +90,7 @@ Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, 
 2 module choices move `M_planet` off its target:
 
 - Aragog or SPIDER energetics set their own mantle mass, and `M_int` becomes that mantle plus the core. For this reason `M_int` no longer equals the mass of the dummy structure, and `M_int_struct` keeps that mass ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)). For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER.
-- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE, `M_planet` ends 0.524 % below `planet.mass_tot`.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE, `M_planet` ends 0.552 % below `planet.mass_tot`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
