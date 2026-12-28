@@ -195,9 +195,11 @@ VALIDATION = [
 TABLE_POWERS = range(2, 8)
 TABLE_ROW = '| $10^#$ | $<coarse#>$ | $<fine#>$ | <cut#> | $<mass#>$ |'
 TABLE = [
-    'The $<n2_entries>$ entries at $\\tau$ = $10^3$ and $10^4$ yr are the held N$_2$; the held '
-    'CO$_2$ has $<co2_held3>$ and $<co2_held4>$ there',
-    'At 120 steps of <conv_step> yr it reaches $<held_gas_max>$ of the held CO$_2$ and N$_2$',
+    'The $<n2_entries>$ entries at $\\tau$ = $10^3$ and $10^4$ yr are errors of the held N$_2$. In '
+    'these 2 rows the errors of the held CO$_2$ are a little smaller, $<co2_held3>$ and '
+    '$<co2_held4>$ (see',
+    'At the 6 values of $\\tau$ in the table, with 120 steps of <conv_step> yr, it reaches '
+    '$<held_gas_max>$ of the held CO$_2$ and N$_2$',
     'It reaches $<water_slow>$ of the atmospheric water',
     'it reaches <co2_moved> % (CO$_2$',
     'over the inventory is at most $<below:coarse_max>$',
@@ -218,7 +220,7 @@ TEST_NUMBERS = {
     'The leak stops at the floor of the end state': '0 1 1 100 1 1e-9 1e-12',
     'The step converges to the continuous law': (
         '0.19 0.135 43 100 10 10^{-4} 0.1 4 3.5 10^{-11} 1.5\\times10^{-3} 0.1 10^4 100 1 10 '
-        '10 1.5\\times10^{-3} 1 0 10^{-4} 1.5\\times10^{-3} 3.5 4 0.1'
+        '10 10^{-4} 1.5\\times10^{-3} 1 0 10^{-4} 1.5\\times10^{-3} 3.5 4 0.1'
     ),
     'With front trapping the floor counts the solid formed since closure': (
         '0.0017 0.05 1 1 0.2 0.1 0.8 0.2 0.3 0.001 0.19 0.0017 0.3 0.12 0.02 0.1 0.35 1 '

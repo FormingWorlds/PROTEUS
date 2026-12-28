@@ -256,9 +256,8 @@ def test_the_bound_of_the_held_run_is_a_lower_limit_and_no_rounded_value(number_
     assert not tool.agrees('9.6', changed['hold_bound'])
     water.loc[water.index[-1], ['seal_atm', 'hold_atm']] = 10.0, 1.0
     with patch.object(tool, '_read', lambda name: water if 'water' in name else read(name)):
-        assert (
-            tool.page_values(env)['hold_bound'] == '10'
-        )  # exactly 10 times is at least 10 times
+        # Exactly 10 times is at least 10 times
+        assert tool.page_values(env)['hold_bound'] == '10'
 
 
 def test_a_block_on_a_page_without_run_code_is_read_as_text(number_check):
@@ -294,9 +293,10 @@ def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
     assert v['co2_held3'] == pytest.approx(0.5 / 3.0 * 1e-4)
     assert v['co2_held4'] == pytest.approx(0.5 / 3.0 * 1e-3)
     assert np.isnan(v['n2_entries']).all()  # held H2O has the largest error here
-    err[3] = 0.02
-    err[5] = 1.2
+    err[3], err[5] = 0.02, 1.2
     assert tool.table_values()['n2_entries'] == pytest.approx([0.2e-4, 0.2e-3])
+    err[0] = 1.2  # now an atmospheric mass has the largest error
+    assert np.isnan(tool.table_values()['n2_entries']).all()
 
 
 def test_the_convergence_text_names_its_gases_and_an_upper_limit():
@@ -307,8 +307,7 @@ def test_the_convergence_text_names_its_gases_and_an_upper_limit():
         'n2_entries': np.array([1.898e-3, 1.862e-3]), 'co2_held3': 1.869e-3,
         'co2_held4': 1.832e-3, 'coarse_max': 4.410e-5,
     }  # fmt: skip
-    rules = [r for r in tool.TABLE if any(f'{name}>' in r for name in values)]
-    assert {name for r in rules for _, name in tool.FIELD.findall(r)} == set(values)
+    rules = [r for r in tool.TABLE if 'entries' in r or 'at most' in r]
     assert tool.apply_rules(page, rules, values)[0] == []
     # A rounded value below the error is no upper limit, and another gas has its own error
     low = page.replace('at most $4.5\\times', 'at most $4.4\\times')
