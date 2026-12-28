@@ -2847,6 +2847,17 @@ def test_get_socrates_skips_when_workpath_exists(mock_run, tmp_path):
     assert workpath.is_dir()
 
 
+@pytest.fixture
+def isolated_rad_dir():
+    """Check that the SOCRATES setup test leaves RAD_DIR unchanged."""
+    import os
+
+    original = os.environ.get('RAD_DIR')
+    yield
+    assert os.environ.get('RAD_DIR') == original
+
+
+@pytest.mark.usefixtures('isolated_rad_dir')
 @pytest.mark.unit
 @patch('proteus.utils.data.sp.run')
 def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path, monkeypatch):
@@ -3370,6 +3381,7 @@ def test_get_sufficient_fetches_aerosol_data_only_for_agni_with_aerosols(
 # ============================================================================
 
 
+@pytest.mark.usefixtures('isolated_rad_dir')
 @pytest.mark.unit
 @patch('proteus.utils.data.sp.run')
 def test_get_socrates_uses_none_dirs_when_not_given(mock_run, tmp_path, monkeypatch):
