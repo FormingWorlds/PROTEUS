@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[core_module-zalmoxis]; command: pytest 'tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[core_module-zalmoxis]' --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["Structural mass", "Cell volume", "EOS mass\n$\\rho(P, S_\\mathrm{end})V$"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.3, 0.3, 0.3, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 0.3654506059681082, 0.12868711156454038, 0.00916362518469999]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[core_module-zalmoxis]; command: pytest 'tests/integration/test_slow_accretion_partial_remelt.py::test_the_melted_mass_closes_on_the_pre_impact_cell_masses[core_module-zalmoxis]' --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["Structural\nmass", "Cell\nvolume", "EOS mass\n$\\rho(P, S_\\mathrm{end})V$"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.3, 0.3, 0.3, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 0.3654506059681082, 0.12868711156454038, 0.00916362518469999]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -55,8 +55,8 @@ L 0 3.5
       </g>
      </g>
      <g id="text_1">
-      <!-- Structural mass -->
-      <g style="fill: #9fb0be" transform="translate(42.823241 242.565) scale(0.145 -0.145)">
+      <!-- Structural -->
+      <g style="fill: #9fb0be" transform="translate(61.716287 242.565) scale(0.145 -0.145)">
        <defs>
         <path id="InstrumentSans-Regular-50" d="M 2112 -58 
 Q 1306 -58 829 339 
@@ -228,7 +228,21 @@ L 1024 0
 L 512 0 
 z
 " transform="scale(0.015625)"/>
-        <path id="InstrumentSans-Regular-155" transform="scale(0.015625)"/>
+       </defs>
+       <use xlink:href="#InstrumentSans-Regular-50"/>
+       <use xlink:href="#InstrumentSans-Regular-ed" transform="translate(60.796875 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-e3" transform="translate(98.5 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-f0" transform="translate(135.203125 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-a3" transform="translate(193.90625 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-ed" transform="translate(247 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-f0" transform="translate(284.203125 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-e3" transform="translate(343.109375 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-96" transform="translate(379.109375 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(432.40625 0)"/>
+      </g>
+      <!-- mass -->
+      <g style="fill: #9fb0be" transform="translate(77.362694 260.255) scale(0.145 -0.145)">
+       <defs>
         <path id="InstrumentSans-Regular-cf" d="M 512 0 
 L 512 3264 
 L 992 3264 
@@ -300,21 +314,10 @@ Q 2195 -64 1619 -64
 z
 " transform="scale(0.015625)"/>
        </defs>
-       <use xlink:href="#InstrumentSans-Regular-50"/>
-       <use xlink:href="#InstrumentSans-Regular-ed" transform="translate(60.796875 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-e3" transform="translate(98.5 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-f0" transform="translate(135.203125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-a3" transform="translate(193.90625 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-ed" transform="translate(247 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-f0" transform="translate(284.203125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-e3" transform="translate(343.109375 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-96" transform="translate(379.109375 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(432.40625 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-155" transform="translate(456.40625 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-cf" transform="translate(476.40625 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-96" transform="translate(568.3125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-e7" transform="translate(621.40625 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-e7" transform="translate(669.703125 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-cf"/>
+       <use xlink:href="#InstrumentSans-Regular-96" transform="translate(91.90625 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-e7" transform="translate(145 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-e7" transform="translate(193.296875 0)"/>
       </g>
      </g>
     </g>
@@ -330,8 +333,8 @@ L 184.273757 21.93
       </g>
      </g>
      <g id="text_2">
-      <!-- Cell volume -->
-      <g style="fill: #9fb0be" transform="translate(145.187195 242.565) scale(0.145 -0.145)">
+      <!-- Cell -->
+      <g style="fill: #9fb0be" transform="translate(171.354031 242.565) scale(0.145 -0.145)">
        <defs>
         <path id="InstrumentSans-Regular-e" d="M 2502 -64 
 Q 2029 -64 1629 112 
@@ -391,6 +394,15 @@ Q 3098 454 2723 195
 Q 2349 -64 1850 -64 
 z
 " transform="scale(0.015625)"/>
+       </defs>
+       <use xlink:href="#InstrumentSans-Regular-e"/>
+       <use xlink:href="#InstrumentSans-Regular-ac" transform="translate(73.796875 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(130.203125 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(154.203125 0)"/>
+      </g>
+      <!-- volume -->
+      <g style="fill: #9fb0be" transform="translate(159.556921 260.255) scale(0.145 -0.145)">
+       <defs>
         <path id="InstrumentSans-Regular-fa" d="M 1466 0 
 L 115 3264 
 L 666 3264 
@@ -430,17 +442,12 @@ Q 1542 371 1869 371
 z
 " transform="scale(0.015625)"/>
        </defs>
-       <use xlink:href="#InstrumentSans-Regular-e"/>
-       <use xlink:href="#InstrumentSans-Regular-ac" transform="translate(73.796875 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(130.203125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(154.203125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-155" transform="translate(178.203125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-fa" transform="translate(198.203125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-d6" transform="translate(249.203125 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(307.609375 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-f0" transform="translate(331.609375 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-cf" transform="translate(390.515625 0)"/>
-       <use xlink:href="#InstrumentSans-Regular-ac" transform="translate(482.71875 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-fa"/>
+       <use xlink:href="#InstrumentSans-Regular-d6" transform="translate(51 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-ca" transform="translate(109.40625 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-f0" transform="translate(133.40625 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-cf" transform="translate(192.3125 0)"/>
+       <use xlink:href="#InstrumentSans-Regular-ac" transform="translate(284.515625 0)"/>
       </g>
      </g>
     </g>
@@ -515,6 +522,7 @@ Q 1274 902 1645 656
 Q 2016 410 2509 410 
 z
 " transform="scale(0.015625)"/>
+        <path id="InstrumentSans-Regular-155" transform="scale(0.015625)"/>
        </defs>
        <use xlink:href="#InstrumentSans-Regular-17"/>
        <use xlink:href="#InstrumentSans-Regular-3f" transform="translate(59.703125 0)"/>
