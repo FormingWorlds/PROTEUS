@@ -731,7 +731,8 @@ def test_write_without_overrides_matches_the_live_config(tmp_path):
     """Config.write() with no overrides writes fields verbatim, except an
     aragog step cap left at its 0.0 default, which is omitted so a reload
     resolves it to the same schema default rather than to the -1.0 disabled
-    sentinel, the actual grid-writer scenario.
+    sentinel, the actual grid-writer scenario. An unset setting whose default
+    follows other settings is omitted too (test_config_record.py).
     """
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
 
@@ -918,7 +919,9 @@ def test_read_config_object_omitted_step_cap_resolves_to_schema_default():
     assert cfg.interior_energetics.aragog.phi_step_cap == pytest.approx(0.0)
 
 
-def _run_start_and_read_written_config(cfg, tmp_path):
+def _run_start_and_read_written_config(
+    cfg, tmp_path, config_path=PROTEUS_ROOT / 'input' / 'minimal.toml', none_warning=''
+):
     """Run the real Proteus.start init-time step-cap write against a config, return the result.
 
     Drives the actual production code path (proteus.py's module=='aragog' guard
@@ -933,7 +936,8 @@ def _run_start_and_read_written_config(cfg, tmp_path):
 
     proteus = object.__new__(Proteus)
     proteus.config = cfg
-    proteus.config_path = str(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    proteus.config_path = str(config_path)
+    proteus.none_warning = none_warning
     proteus.directories = {
         'output': str(outdir),
         'output/data': str(outdir / 'data'),
