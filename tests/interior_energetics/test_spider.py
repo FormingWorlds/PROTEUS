@@ -2196,8 +2196,10 @@ def _write_entropy_snapshot(
         **fields,
     }
     for name, values in fields.items():
-        data['data'][name] = {'scaling': '2.0', 'values': [str(v / 2.0) for v in values]}
+        data['data'][name] = {'scaling': 2.0, 'values': [v / 2.0 for v in values]}
     data['data'].setdefault('solidus_temp_b', {'scaling': 2.0, 'values': [1000.0] * 11})
+    for field in data['data'].values():  # SPIDER writes each number of a field as text
+        field.update(scaling=str(field['scaling']), values=[str(v) for v in field['values']])
     path.write_text(json.dumps(data))
 
 
@@ -2897,7 +2899,7 @@ def _run_spider_with_field(dirs, config, name, change, ic):
         field = data['data'].pop(name)
         if change is not None:
             values = [float(field['scaling']) * float(value) for value in field['values']]
-            data['data'][name] = {'scaling': 1.0, 'values': change(values)}
+            data['data'][name] = {'scaling': '1.0', 'values': change(values)}
         end.write_text(json.dumps(data))
         return True
 
@@ -3040,6 +3042,20 @@ def test_run_spider_keeps_the_start_without_an_executable(tmp_path, ic):
     assert _files(dirs) == before
 
 
+def test_run_spider_keeps_the_start_after_an_interrupt_at_its_removal(tmp_path):
+    """A first call removes the start snapshot. A stop by the user right after that restores it."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    before, unlink = _files(dirs), Path.unlink
+
+    def interrupted(path, *args, **kwargs):
+        unlink(path, *args, **kwargs)
+        raise KeyboardInterrupt
+
+    with patch.object(Path, 'unlink', interrupted), pytest.raises(KeyboardInterrupt):
+        _run_attempts(dirs, config, 1, _snapshot_attempt(Path(dirs['output/data'], '100.json')))
+    assert _files(dirs) == before
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('ic', [1, 2])
 @pytest.mark.parametrize(
@@ -3064,7 +3080,13 @@ def test_run_spider_stops_at_0_K_beside_another_fault(tmp_path, name, change, ic
     if name == 'time_years':
         fields['years'] = change
     elif change is not None:
-        fields[name] = change([1e9 * i for i in range(11)])
+        # The values of a good snapshot, so that the change is the only fault
+        good = {'solidus_temp_b': [1000.0] * 11, 'pressure_b': 15e9 * np.arange(11)}[name]
+        assert (
+            _run_attempts(dirs, config, ic, _snapshot_attempt(end, **{name: good}))[0] is True
+        )
+        end.unlink()
+        fields[name] = change(good)
 
     def attempt(*args, **kwargs):
         _write_entropy_snapshot(end, **fields)
