@@ -668,10 +668,15 @@ def update_instellation(hf_row: dict, config: Config, stellar_track=None):
 def update_equilibrium_temperature(hf_row: dict, config: Config):
     """
     Calculate planetary equilibrium temperature.
+
+    The absorbed flux is the one the atmosphere modules heat the column with:
+    the instellation times ``orbit.s0_factor`` and the cosine of
+    ``orbit.zenith_angle``. Their default product is the global mean of 1/4.
     """
 
     # Absorbed stellar flux
-    F_asf = hf_row['F_ins'] * config.orbit.s0_factor * (1 - hf_row['albedo_pl'])
+    cos_zenith = np.cos(np.radians(config.orbit.zenith_angle))
+    F_asf = hf_row['F_ins'] * config.orbit.s0_factor * cos_zenith * (1 - hf_row['albedo_pl'])
 
     # Planetary equilibrium temperature
     hf_row['T_eqm'] = (F_asf / const_sigma) ** (1.0 / 4.0)
