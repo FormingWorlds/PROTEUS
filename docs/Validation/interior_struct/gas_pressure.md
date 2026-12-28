@@ -43,7 +43,7 @@ from the surface down to the layer, with the pressure $P$ before the change. The
 
 **How to read the plot.** The vertical axis is the pressure of the rock minus the surface pressure, both before the change, in kbar, so the surface is at the top. The horizontal axis is the change of the pressure of the rock, divided by the change of the surface pressure. The dashed line at 1 is `"follow"`: the same change at every depth. The marks are the new structure solves, one colour for each change. The thin lines are 1 plus the integral above, divided by the change of the surface pressure. A pass means that the marks lie on the thin lines at 100 and 320 kbar, close to the dashed line. The rest of the plot shows how the error grows with depth.
 
-**Known limit.** The formula misses the contraction of the planet. At 100 kbar below the surface this is 3.8 to 3.9 % of the change, and at 320 kbar 11 %. At the core-mantle boundary, 6,400 kbar below the surface, it is 107 %: the pressure there rises by 2 times the change of the gas, and `"follow"` gives it 1 time. The next structure solve removes this error. The core keeps the pressure of the last solve.
+**Known limit.** The formula misses the contraction of the planet. At 100 kbar below the surface this is 3.8 to 3.9 % of the change, and at 320 kbar 11 %. At the core-mantle boundary, 6,340 kbar below the surface, it is 104 to 106 %: the pressure there rises by 2 times the change of the gas, and `"follow"` gives it 1 time. The next structure solve removes this error. The core keeps the pressure of the last solve.
 
 ??? info "Test details"
     - Reference: Seager et al. (2007), Eqs. 1 and 2, solved by Zalmoxis with the PALEOS MgSiO$_3$ tables.
