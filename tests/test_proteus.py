@@ -4467,6 +4467,7 @@ LID, SLOPE = {'lid_weight': 0.5, 'lid_conductance': 0.6}, {'F_atm_slope': 86.25}
         pytest.param(1488.0, {'bol_scale': 0.65}, {}, False, id='dimmer_star'),
         pytest.param(-1.0, {'bol_scale': 1.2}, {}, False, id='brighter_star'),
         pytest.param(1488.0, {'bol_scale': 1.0 + 1e-11}, {}, True, id='star_at_round_off'),
+        pytest.param(-1.0, {'bol_scale': 1.0 + 5e-7}, {}, False, id='slightly_brighter_star'),
         pytest.param(1488.0, {'boundary_layer_thickness': 0.0101}, {}, True, id='thicker_skin'),
         pytest.param(1488.0, LID, {}, False, id='new_lid'),
         pytest.param(1488.0, LID, {'lid': 1.0}, False, id='live_lid'),
@@ -4478,6 +4479,13 @@ LID, SLOPE = {'lid_weight': 0.5, 'lid_conductance': 0.6}, {'F_atm_slope': 86.25}
         pytest.param(401.0, {'T_magma': 1868.0}, SLOPE, True, id='colder_magma_loses_more'),
         pytest.param(
             -572.0, {'T_magma': 1868.0}, SLOPE | {'F_atm': -200.0}, False, id='gains_more_heat'
+        ),
+        pytest.param(
+            -573.0,
+            {'T_magma': 1868.0},
+            SLOPE | {'F_atm': -200.0},
+            True,
+            id='gains_too_much_heat',
         ),
         pytest.param(
             -401.0, {'T_magma': 1872.0}, SLOPE | {'F_atm': -200.0}, True, id='hotter_gains_more'
@@ -4495,7 +4503,6 @@ def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(
     from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
-    p.config.atmos_clim.surface_d = 'saturation'
     good = {'F_atm': 200.0, 'T_magma': 1870.0, 'n_impacts': 0.0, 'bol_scale': 1.0, 'lid': 0.0}
     skin = {'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}
 
@@ -4503,7 +4510,8 @@ def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(
         rejected = p.loops['total'] + 1 == 7
         hf_row |= {'F_atm': flux if rejected else 200.0, 'atm_fluxes_carried': 0.0}
         hf_row['atm_converged'] = -1.0 if rejected else 1.0
-        hf_row |= {'bol_scale': 1.0, 'T_magma': 1870.0, 'lid_weight': 0.0} | skin | row
+        hf_row |= {'bol_scale': 1.0, 'T_magma': 1870.0, 'lid_weight': 0.0} | skin
+        hf_row |= row if rejected else {}
         atmos_o.fluxes_converged = good | skin | record
 
     extra = (
@@ -4517,8 +4525,8 @@ def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(
         assert stops and 'rejected atmosphere solve' in str(error), error
     assert p.loops['total'] == (6 if stops else 9)
     assert len(p.hf_all) == p.loops['total']
-    if stops:
-        assert (tmp_path / 'status').read_text().splitlines()[0] == '32'
+    status = tmp_path / 'status'
+    assert (status.exists() and status.read_text().splitlines()[0] == '32') == stops
 
 
 def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
