@@ -74,15 +74,15 @@ At the start all sulfur and 9 % of the nitrogen are ions in the melt. They have 
 
 **How to read the plot.** The horizontal axis is the melt fraction of the mantle, on a logarithmic scale. The mantle freezes from left to right. Left: the fO$_2$ of 3 runs in log$_{10}$ units from IW, 1 for each setting of `outgas.calliope.melt_oxygen`. Right: the pressures of 3 gases in bar, without the oxygen from the silicate (dashed) and with it (solid).
 
-When 0.8 % melt is left, the runs differ in more than fO$_2$:
+When 0.9 % melt is left, the runs differ in more than fO$_2$:
 
 | | `"none"` | `"sulfide"` | `"sulfide_nitride"` |
 |---|---|---|---|
 | fO$_2$ | IW+2.97 | IW+0.82 | IW+0.51 |
 | H$_2$ \[bar\] | 22 | 129 | 163 |
-| H$_2$O \[bar\] | 630 | 308 | 272 |
-| SO$_2$ \[bar\] | 75 | 0.11 | 0.04 |
-| surface pressure \[bar\] | 1679 | 1299 | 1259 |
+| H$_2$O \[bar\] | 626 | 308 | 272 |
+| SO$_2$ \[bar\] | 74 | 0.11 | 0.04 |
+| surface pressure \[bar\] | 1674 | 1294 | 1254 |
 
 Without the terms, the run keeps oxygen that belongs to the silicate. This oxygen turns H$_2$ into H$_2$O, and H$_2$S into SO$_2$.
 
