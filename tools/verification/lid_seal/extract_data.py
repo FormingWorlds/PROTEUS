@@ -2,8 +2,10 @@
 
 Reads the seal run, the open run (seal off) and the hold run (tau_leak = inf) and writes, into
 the output folder, ``tutorial_closing_rows.csv`` (the closing row and the 13 rows after it, the
-columns that are not 0 on the closing row) and ``tutorial_water.csv`` (water in the atmosphere
-and under the crust; every 5th row before closure, every row from it).
+columns that are not 0 on the closing row), ``tutorial_water.csv`` (water in the atmosphere
+and under the crust; every 5th row before closure, every row from it) and
+``tutorial_end_rows.csv`` (the other columns that the pages quote, on the closing row and the
+last rows).
 
 Usage::
 
@@ -19,6 +21,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from _runs import closing_row, read_run
+
+# Columns of tutorial_end_rows.csv: [yr], [m], [1], [bar], [log10], then 4 masses [kg].
+END_COLUMNS = ['Time', 'seal_delta', 'seal_phi_top', 'P_surf', 'fO2_shift_IW_derived']
+END_COLUMNS += ['H2O_kg_liquid', 'H2_kg_atm', 'CO_kg_atm', 'CO2_kg_atm']
 
 
 def main(argv=None) -> int:
@@ -81,6 +87,12 @@ def main(argv=None) -> int:
         )
         f.write(f'# Every 5th row before the closing row {k}, every row from it.\n')
         water.to_csv(f, index=False, float_format='%.17g')
+    ends = pd.concat([seal.iloc[[k, -1]], off.iloc[[-1]]])[END_COLUMNS]
+    ends.insert(0, 'run', ['seal', 'seal', 'open'])
+    with open(a.out / 'tutorial_end_rows.csv', 'w') as f:
+        f.write(head)
+        f.write('# Closing row and last row of the seal run, last row of the open run.\n')
+        ends.to_csv(f, index=False, float_format='%.17g')
     print('closing row', k, 'columns', len(keep), 'water rows', len(water))
     return 0
 
