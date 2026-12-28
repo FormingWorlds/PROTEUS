@@ -418,15 +418,16 @@ def test_run_obliqua_without_a_rheology_profile_raises(monkeypatch, tmp_path, pr
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
 def test_run_obliqua_passes_the_bulk_profiles_in_order(monkeypatch, tmp_path, module):
     """Drained and melt bulk moduli reach run_tides in that order after the
-    grain bulk modulus, each from its own interior profile, and are reversed with the other
-    arrays for SPIDER (centre first)."""
+    grain bulk modulus, each from its own interior profile, and are reversed with the
+    viscosity and the other arrays for SPIDER (centre first)."""
     interior_o = _make_interior_t(3)
+    interior_o.visc = np.array([1e2, 1e17, 1e22])
     interior_o.bulk = np.array([3.0e11, 2.9e11, 2.8e11])
     interior_o.bulkd = np.array([2.0e11, 5.0e10, 0.0])
     interior_o.bulk_liq = np.array([2.0e10, 2.1e10, 2.2e10])
     args, _ = _run_args(monkeypatch, tmp_path, interior_o, module=module)
     order = slice(None, None, -1) if module == 'spider' else slice(None)
-    for slot, name in ((10, 'bulk'), (11, 'bulkd'), (12, 'bulk_liq')):
+    for slot, name in ((7, 'visc'), (10, 'bulk'), (11, 'bulkd'), (12, 'bulk_liq')):
         np.testing.assert_allclose(args[slot], getattr(interior_o, name)[order], err_msg=name)
     assert not np.allclose(args[12], args[11]) and not np.allclose(args[11], args[10])
     # 16 arguments: no undrained modulus between the melt bulk modulus and the porosity

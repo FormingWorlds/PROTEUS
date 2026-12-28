@@ -23,6 +23,7 @@ from proteus.interior_energetics.common import (
     get_file_tides,
 )
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
+from proteus.interior_energetics.rheology_prf import tides_read_moduli
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_struct.common import solvus_radius
 from proteus.utils.constants import radnuc_data
@@ -1363,6 +1364,67 @@ def RunSPIDER(
         )
 
 
+def _layer_viscosity(dirs: dict, config: Config, json_file: MyJSON) -> np.ndarray:
+    """
+    Viscosity of each mantle layer [Pa s], surface to core, from SPIDER's own law
+
+    SPIDER writes the viscosity at the layer edges only (``visc_b``), and an edge can have
+    another phase than the layer: the lowest edge has the temperature of the core. This
+    function applies the law of SPIDER (``EOSEval_Composite_TwoPhase`` in eos_composite.c)
+    to the layer. The solidus and liquidus entropies come from the edges by linear
+    interpolation in pressure. With constant properties, each layer has the configured value.
+
+    Raises
+    ------
+    ValueError
+        A tides module reads the viscosity, and the law misses ``visc_b`` at an edge by
+        0.001 decades or more, or a layer gets no finite viscosity.
+    """
+    ie = config.interior_energetics
+
+    def read(key):
+        return np.asarray(json_file.get_dict_values(['data', key]))
+
+    phi = read('phi_s')
+    if ie.const_properties:
+        return np.full(phi.shape, 10.0**ie.const_log10visc)
+
+    def step(x, centre, width):
+        """Weight that rises from 0 to 1 across centre."""
+        return 0.5 * (1.0 + np.tanh((x - centre) / width))
+
+    def log10_viscosity(x):
+        """Blend of the melt and solid values, with the pure phase outside the mush. The melt
+        fraction x goes on below 0 in the solid and above 1 in the melt (``gphi``)."""
+        melt, solid = ie.melt_log10visc, ie.solid_log10visc
+        smooth = ie.spider.matprop_smooth_width
+        w = step(np.clip(x, 0.0, 1.0), ie.rfront_loc, ie.rfront_wid)
+        mush = w * melt + (1.0 - w) * solid
+        near_liquidus = x > 0.5
+        weight = np.where(near_liquidus, 1.0 - step(x, 1.0, smooth), step(x, 0.0, smooth))
+        return weight * mush + (1.0 - weight) * np.where(near_liquidus, melt, solid)
+
+    solidus_b, liquidus_b = read('solidus_b'), read('liquidus_b')
+    p_layer, p_edge = read('pressure_s'), read('pressure_b')
+    solidus, liquidus = (np.interp(p_layer, p_edge, s) for s in (solidus_b, liquidus_b))
+    x = (read('S_s') - solidus) / (liquidus - solidus)
+    # The interpolated curves are approximate, so SPIDER's melt fraction sets the phase.
+    x = np.where(phi <= 0, np.minimum(x, 0), np.where(phi >= 1, np.maximum(x, 1), phi))
+    layers = 10.0 ** log10_viscosity(x)
+
+    if tides_read_moduli(config):
+        x_edge = (read('S_b') - solidus_b) / (liquidus_b - solidus_b)
+        error = np.max(np.abs(log10_viscosity(x_edge) - np.log10(read('visc_b'))))
+        n_missing = np.count_nonzero(~np.isfinite(layers))
+        if not error < 1e-3 or n_missing:
+            UpdateStatusfile(dirs, 21)
+            raise ValueError(
+                f'The law for the layer viscosity of SPIDER is out by {error:.2g} decades at '
+                f'the edges and gives {n_missing} layers no finite value'
+            )
+    return layers
+
+
 def ReadSPIDER(
     dirs: dict,
     config: Config,
@@ -1423,7 +1485,7 @@ def ReadSPIDER(
     interior_o.phi = np.array(json_file.get_dict_values(['data', 'phi_s']))
     interior_o.density = np.array(json_file.get_dict_values(['data', 'rho_s']))
     interior_o.radius = np.array(json_file.get_dict_values(['data', 'radius_b']))
-    interior_o.visc = np.array(json_file.get_dict_values(['data', 'visc_b']))[1:]
+    interior_o.visc = _layer_viscosity(dirs, config, json_file)
     interior_o.mass = np.array(json_file.get_dict_values(['data', 'mass_s']))
     interior_o.temp = np.array(json_file.get_dict_values(['data', 'temp_s']))
     interior_o.pres = np.array(json_file.get_dict_values(['data', 'pressure_s']))

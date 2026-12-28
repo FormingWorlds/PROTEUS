@@ -895,6 +895,30 @@ def test_plot_orbit_entry_dispatches_to_plot_lovenumber_for_obliqua(monkeypatch,
     assert captured['data'][2] == [1000, 2000]
 
 
+def test_plot_orbit_period_legend_is_clear_of_both_lines(draw_real, tmp_path):
+    """The legend of the planet periods lies between its panel and the panel above, so it
+    crosses neither line, for a day that lengthens from 4.4 to 7.2 h at a fixed year."""
+    hf_all = _make_hf_all(n=200, t_end=8e5)
+    hf_all['orbital_period'] = 365.2563 * 86400
+    hf_all['axial_period'] = np.geomspace(4.4, 7.2, 200) * secs_per_hour
+    (tmp_path / 'plots').mkdir()
+
+    (fig,) = draw_real(orbit_mod.plot_orbit, hf_all, str(tmp_path), True, 'png')
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    ax_left, ax_right = fig.axes[4], fig.axes[6]
+    box = ax_left.get_legend().get_window_extent(renderer)
+
+    lines = [*ax_left.lines, *ax_right.lines]
+    assert [ln.get_color() for ln in lines] == ['tab:orange', 'tab:red']
+    for ln in lines:
+        x, y = ln.get_transform().transform(ln.get_xydata()).T
+        inside = (x > box.x0) & (x < box.x1) & (y > box.y0) & (y < box.y1)
+        assert not inside.any()
+    panel, above = (ax.get_window_extent(renderer) for ax in (ax_left, fig.axes[2]))
+    assert panel.y1 <= box.y0 < box.y1 <= above.y0
+
+
 def test_the_orbit_plots_take_their_neutral_colours_from_the_style(draw_real, tmp_path, style):
     """On real axes the note of an absent satellite and the Love-number
     trajectories have the mid grey of the style, and the satellite semi-major

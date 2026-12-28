@@ -92,10 +92,10 @@ def plot_orbit(
     ax_right.tick_params(axis='y', labelcolor='tab:red')
     ax_right.set_yscale('log')
 
-    # Combined Legend
+    # Above the panel: loc='best' would not see the line of the right axis
     lines = l1 + l2
     labels = [l.get_label() for l in lines]
-    ax_left.legend(lines, labels, loc='best')
+    ax_left.legend(lines, labels, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncols=2)
 
     # ----------------- COLUMN 1: SATELLITE -----------------
     if has_sat:

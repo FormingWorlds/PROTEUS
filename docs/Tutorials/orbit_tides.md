@@ -115,9 +115,10 @@ Monitor progress with `tail -f output/tutorial_earth_moon/proteus_00.log`
 (the log appears once PROTEUS has initialized).
 
 !!! info "Runtime"
-    This run takes roughly 30 minutes depending on hardware. A fine excuse to go
-    read up on the physics while SPIDER, AGNI, and Obliqua sort out the
-    Earth-Moon system on your behalf: the [orbital dynamics](../Explanations/orbit.md)
+    This run can take several hours. The reference run needed 3.7 hours on a
+    desktop computer that other jobs kept busy. A fine excuse to go read up on
+    the physics while SPIDER, AGNI, and Obliqua sort out the Earth-Moon system
+    on your behalf: the [orbital dynamics](../Explanations/orbit.md)
     page covers PROTEUS's own orbital models, or head over to the
     [Obliqua documentation](https://proteus-framework.org/Obliqua) for the
     multi-phase tidal-response theory driving this tutorial, whose
@@ -162,13 +163,8 @@ The run also writes these plots by itself when it ends. Its Love number
 figure, shown below, holds every snapshot; `proteus plot` draws that figure
 from a sample of 8 snapshots.
 
-!!! note "Settings of the reference run"
-    The results below use a fixed IW+2 offset (`planet.fO2_source = "user_constant"`).
-    The reference run below used the Dayspring spectral file with 48 bands
-    (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
-    and no gas continuum (`atmos_clim.continua = false`).
-    The config sets Proudspire with 64 bands and keeps the continuum, the PROTEUS defaults, so a run of it gives
-    numbers and figures that differ from those below.
+The figures below come from one run of this config without any change, the
+reference run.
 
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time
@@ -186,9 +182,13 @@ longer to run.
   1.00 AU and 0 (Obliqua evolves the planet-satellite pair; the star-planet
   orbit is not perturbed by it here), so the planet's orbital period holds at
   365.2563 days while its axial (spin) period lengthens from 4.00 h to
-  6.76 h. The satellite's semi-major axis climbs
-  from ~3.5 to ~16.8 Earth radii over the run, with its orbital and axial spin
-  periods rising together from ~9.1 h to ~96 h (in the plotted time range
+  7.18 h. About two thirds of this change comes from the tides, which move
+  angular momentum from the spin of the planet to the orbit of the satellite.
+  The rest comes from the moment of inertia of the planet: it rises by 20%,
+  because PROTEUS applies the density of the freezing mantle to a fixed planet
+  radius. The satellite's semi-major axis climbs
+  from ~3.5 to ~19.7 Earth radii over the run, with its orbital and axial spin
+  periods rising together from ~9.1 h to ~121 h (in the plotted time range
   the two agree to within 0.1%, i.e. it stays tidally locked). Its
   eccentricity, 0.05 at the start, is damped away
   within the first ~20 yr, before the plotted time range.</figcaption>
@@ -197,13 +197,13 @@ longer to run.
 <figure markdown="span">
   ![Global flux budget](../assets/orbit/orbit_tides_fluxes_global.avif#only-light){ width="100%" }
   ![Global flux budget](../assets/orbit/orbit_tides_fluxes_global_dark.avif#only-dark){ width="100%" }
-  <figcaption><b>Global flux budget.</b> Tidal heating (gold) starts at ~5.0 &times; 10<sup>5</sup> W m<sup>-2</sup>, comparable to the net interior/atmosphere flux (orange/grey) at that time, then decreases as the satellite moves away from the planet, first dropping below the runaway-greenhouse (S&ndash;N) limit at t &approx; 8.9 &times; 10<sup>4</sup> yr. It falls to a minimum of ~1.0 W m<sup>-2</sup> near 1.7 &times; 10<sup>5</sup> yr and rises by a factor of ~60 at the next output time, then to ~130 W m<sup>-2</sup> at 1.75 &times; 10<sup>5</sup> yr: that jump comes in the snapshot where the layer list of the tidal model turns from a solid base under a fluid mantle into a single solid layer (see the Love-number figure below). After a last rise to ~98 W m<sup>-2</sup> near 2.1 &times; 10<sup>5</sup> yr it drops to ~6 W m<sup>-2</sup> and then decays smoothly, with one step from ~2.1 to ~2.8 W m<sup>-2</sup> near 3.9 &times; 10<sup>5</sup> yr, to ~2 W m<sup>-2</sup> when the run ends at t = 8 &times; 10<sup>5</sup> yr. The mantle is then still ~7% molten, and the tidal heating sits well below the net interior/atmosphere flux, which ranges over ~40 to ~80 W m<sup>-2</sup> in the last 2 &times; 10<sup>4</sup> yr.</figcaption>
+  <figcaption><b>Global flux budget.</b> The tides of one step heat the mantle in the next step. The first value of the tidal heating (gold), ~5.5 &times; 10<sup>5</sup> W m<sup>-2</sup> at 10<sup>3</sup> yr, therefore belongs to the orbit at ~20 yr, with the satellite at ~5.3 Earth radii. The next value, ~1.7 &times; 10<sup>4</sup> W m<sup>-2</sup>, belongs to the orbit at 10<sup>3</sup> yr (~9.5 Earth radii) and is about 50 times below the net interior/atmosphere flux (orange/grey). The heating then decreases as the satellite moves away from the planet. At t &approx; 7.8 &times; 10<sup>4</sup> yr it drops from ~290 to ~32 W m<sup>-2</sup>, below the runaway-greenhouse (S&ndash;N) limit: the tidal model has just begun to count the base of the mantle as a solid layer (see the Love-number figure below). It is back at ~210 W m<sup>-2</sup> at 8.8 &times; 10<sup>4</sup> yr, falls in steps to ~5 W m<sup>-2</sup> at 1.5 &times; 10<sup>5</sup> yr, and stays between ~8 and ~13 W m<sup>-2</sup> until 1.8 &times; 10<sup>5</sup> yr. Once less than a quarter of the mantle is molten, it falls below 2 W m<sup>-2</sup> at 1.9 &times; 10<sup>5</sup> yr and then decays smoothly to ~0.5 W m<sup>-2</sup> when the run ends at t = 8 &times; 10<sup>5</sup> yr. The mantle is then still ~7% molten, and the tidal heating sits well below the net interior/atmosphere flux, which ranges over ~40 to ~120 W m<sup>-2</sup> in the last 2 &times; 10<sup>4</sup> yr.</figcaption>
 </figure>
 
 <figure markdown="span">
   ![Love number spectrum evolution](../assets/orbit/orbit_tides_lovenumber.avif#only-light){ width="100%" }
   ![Love number spectrum evolution](../assets/orbit/orbit_tides_lovenumber_dark.avif#only-dark){ width="100%" }
-  <figcaption><b>Degree-2 Love number spectrum evolution (Obliqua).</b> The dominant, almost always populated mode is the semidiurnal (n=2, m=2, k=2) tide; its forcing frequency |&sigma;| rises from ~4.9 &times; 10<sup>-4</sup> to ~6.5 &times; 10<sup>-4</sup> rad s<sup>-1</sup> in the first ~10<sup>3</sup> yr and then decreases to ~4.8 &times; 10<sup>-4</sup> rad s<sup>-1</sup> as the planet despins. Both panels show magnitudes. Re(k<sub>22</sub>) is near 0.02 at 10<sup>3</sup> yr and stays below 0.04 while the layer list of the tidal model holds only a fluid layer. It jumps to ~1.3 at t &approx; 1.0 &times; 10<sup>5</sup> yr, in the snapshot where the first solid layer appears (&Phi; &approx; 0.68), and the forcing frequency changes by less than 0.5% between these two snapshots. It stays between ~1.0 and ~1.3 while the solid base lies under the fluid, and once the layer list holds a single solid layer, from t &approx; 1.7 &times; 10<sup>5</sup> yr, it falls from ~0.93 to ~0.39 at the end of the run. It never reaches the threshold of the red rings and is never negative. The magnitude of Im(k<sub>22</sub>) stays below ~0.09 and is smallest, 10<sup>-3.4</sup>, near 1.6 &times; 10<sup>5</sup> yr, next to the minimum of the tidal heating.</figcaption>
+  <figcaption><b>Degree-2 Love number spectrum evolution (Obliqua).</b> The dominant, almost always populated mode is the semidiurnal (n=2, m=2, k=2) tide; its forcing frequency |&sigma;| rises from ~4.9 &times; 10<sup>-4</sup> to ~6.5 &times; 10<sup>-4</sup> rad s<sup>-1</sup> in the first ~10<sup>3</sup> yr and then decreases to ~4.6 &times; 10<sup>-4</sup> rad s<sup>-1</sup> as the spin of the planet slows. Both panels show magnitudes. From 10<sup>3</sup> yr on, Re(k<sub>22</sub>) lies between ~0.07 and ~0.12 while the layer list of the tidal model holds only a fluid layer. It jumps to ~1.3 at t &approx; 7.5 &times; 10<sup>4</sup> yr, in the snapshot where a solid layer first appears in this list (&Phi; &approx; 0.69), and the forcing frequency changes by less than 0.5% between these two snapshots. The lowest mantle layer freezes at ~10<sup>4</sup> yr, but Obliqua merges a solid base thinner than 2% of the mantle thickness (<code>orbit.obliqua.min_frac</code>) with the fluid above it. From ~2.8 &times; 10<sup>5</sup> yr on this layer is slightly molten again, with 6% melt at the end of the run. Re(k<sub>22</sub>) stays between ~0.95 and ~1.3 while the solid base lies under the fluid, and once the layer list holds a single solid layer, from t &approx; 1.6 &times; 10<sup>5</sup> yr, it falls from ~0.93 to ~0.64 at the end of the run. It never reaches the threshold of the red rings and is never negative. The magnitude of Im(k<sub>22</sub>) stays below ~0.32 and is smallest, 10<sup>-3.1</sup>, at the end of the run, where the tidal heating is also at its minimum.</figcaption>
 </figure>
 
 ---

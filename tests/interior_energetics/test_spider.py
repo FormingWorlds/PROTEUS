@@ -18,6 +18,7 @@ Functions tested:
 - blend_mesh_files(): Clamp mesh shift by linear blending
 - remap_entropy_for_new_mesh(): Core remapping logic
 - _try_spider(): SPIDER call-sequence building (EOS paths, mesh mode)
+- _layer_viscosity(): Viscosity of each layer (between melt and solid, falls with melting)
 """
 
 from __future__ import annotations
@@ -2083,6 +2084,38 @@ def test_blend_mesh_malformed_file(spider_json_dir):
 # ============================================================================
 
 
+# Pa s, of a layer with melt fraction 0.5 at the default viscosity settings
+_MUSH_VISCOSITY = 10.0 ** (22.0 - 20.0 * 0.5 * (1.0 + np.tanh((0.5 - 0.4) / 0.2)))
+
+
+# Viscosity settings by default, with the names of the options of SPIDER
+_VISCOSITY = {
+    'melt_log10visc': 2.0,
+    'solid_log10visc': 22.0,
+    'phi_critical': 0.4,
+    'phi_width': 0.2,
+    'matprop_smooth_width': 0.01,
+}
+
+
+def _spider_config(
+    prevent_warming=False, tides=None, const_log10visc=None, viscosity=_VISCOSITY
+):
+    """Stand-in config with the viscosity settings and a tides module. A value for
+    ``const_log10visc`` selects constant properties."""
+    config = MagicMock()
+    config.planet.prevent_warming = prevent_warming
+    config.orbit.module = tides
+    ie = config.interior_energetics
+    ie.const_properties = const_log10visc is not None
+    ie.const_log10visc = const_log10visc
+    ie.melt_log10visc = viscosity['melt_log10visc']
+    ie.solid_log10visc = viscosity['solid_log10visc']
+    ie.rfront_loc, ie.rfront_wid = viscosity['phi_critical'], viscosity['phi_width']
+    ie.spider.matprop_smooth_width = viscosity['matprop_smooth_width']
+    return config
+
+
 def _make_spider_json(filepath, step=0, sim_time=0.0, num_stag=10, num_basic=11):
     """Write a minimal SPIDER-compatible JSON file for testing."""
     import json as json_mod
@@ -2120,7 +2153,10 @@ def _make_spider_json(filepath, step=0, sim_time=0.0, num_stag=10, num_basic=11)
                 'units': 'm',
                 'values': list(np.linspace(6.371e6, 3.48e6, n_b)),
             },
-            'visc_b': {'scaling': 1, 'units': 'Pa.s', 'values': [1e21] * n_b},
+            'visc_b': {'scaling': 1, 'units': 'Pa.s', 'values': [_MUSH_VISCOSITY] * n_b},
+            'S_b': {'scaling': 1, 'units': 'J/(kg.K)', 'values': [2800.0] * n_b},
+            'solidus_b': {'scaling': 1, 'units': 'J/(kg.K)', 'values': [2600.0] * n_b},
+            'liquidus_b': {'scaling': 1, 'units': 'J/(kg.K)', 'values': [3000.0] * n_b},
             'temp_s': {'scaling': 1, 'units': 'K', 'values': [2500.0] * n_s},
             'temp_b': {
                 'scaling': 1,
@@ -2550,8 +2586,7 @@ def test_read_spider_basic(tmp_path):
     interior_o = Interior_t(11)
     interior_o.lookup_rho_melt = lookup
 
-    config = MagicMock()
-    config.planet.prevent_warming = False
+    config = _spider_config()
 
     dirs = {
         'output': str(tmp_path),
@@ -2604,8 +2639,7 @@ def test_read_spider_solver_power_uses_rho_s_volume_s(tmp_path):
     lookup = np.zeros((4, 3, 3))
     lookup[:, :, 0], lookup[:, :, 1], lookup[:, :, 2] = P_vals, S_vals[:, None], 4000.0
     interior_o.lookup_rho_melt = lookup
-    config = MagicMock()
-    config.planet.prevent_warming = False
+    config = _spider_config()
     dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
     _, output = ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o)
 
@@ -2650,8 +2684,7 @@ def test_read_spider_cmb_pressure_and_flux(tmp_path):
     interior_o = Interior_t(11)
     interior_o.lookup_rho_melt = lookup
 
-    config = MagicMock()
-    config.planet.prevent_warming = False
+    config = _spider_config()
 
     dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
 
@@ -2687,8 +2720,7 @@ def test_read_spider_t_cmb_node_is_last_basic_node(tmp_path):
     interior_o = Interior_t(11)
     interior_o.lookup_rho_melt = lookup
 
-    config = MagicMock()
-    config.planet.prevent_warming = False
+    config = _spider_config()
     dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
 
     _, output = ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o)
@@ -2740,8 +2772,7 @@ def test_read_spider_returns_precise_time_years(tmp_path):
     interior_o = Interior_t(11)
     interior_o.lookup_rho_melt = lookup
 
-    config = MagicMock()
-    config.planet.prevent_warming = False
+    config = _spider_config()
 
     dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
 
@@ -2782,8 +2813,7 @@ def test_read_spider_prevent_warming(tmp_path):
     interior_o = Interior_t(11)
     interior_o.lookup_rho_melt = lookup
 
-    config = MagicMock()
-    config.planet.prevent_warming = True
+    config = _spider_config(prevent_warming=True)
 
     dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
 
@@ -2830,8 +2860,7 @@ def test_read_spider_nan_temperature(tmp_path):
     interior_o = Interior_t(11)
     interior_o.lookup_rho_melt = lookup
 
-    config = MagicMock()
-    config.planet.prevent_warming = False
+    config = _spider_config()
 
     dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
 
@@ -2843,6 +2872,229 @@ def test_read_spider_nan_temperature(tmp_path):
     # a regression that raised on a different field would name a
     # different quantity here.
     assert 'temperature' in str(excinfo.value).lower()
+
+
+# ============================================================================
+# viscosity of the layers
+# ============================================================================
+
+
+def _read_layers(tmp_path, fields, tides='obliqua', drop=(), **config_kwargs):
+    """Interior state that ReadSPIDER fills from a snapshot with the given arrays, without
+    the arrays in ``drop``."""
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.spider import ReadSPIDER
+
+    n_s = len(fields['phi_s'])
+    path = tmp_path / 'data' / '0.json'
+    path.parent.mkdir(exist_ok=True)
+    _make_spider_json(str(path), num_stag=n_s, num_basic=n_s + 1)
+    doc = json.loads(path.read_text())
+    for key, values in fields.items():
+        doc['data'][key]['values'] = values
+    for key in drop:
+        del doc['data'][key]
+    path.write_text(json.dumps(doc))
+    interior_o = Interior_t(n_s + 1)
+    P, S = np.meshgrid(np.linspace(0, 150e9, 3), np.linspace(0, 6000, 4))
+    interior_o.lookup_rho_melt = np.stack([P, S, np.full_like(P, 4000.0)], axis=-1)
+    dirs = {'output': str(tmp_path), 'output/data': str(path.parent)}
+    config = _spider_config(tides=tides, **config_kwargs)
+    ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o)
+    return interior_o
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('tides', ['obliqua', 'lovepy'])
+def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_path, tides):
+    """A layer without melt has the viscosity of the solid, also when its lower edge is
+    liquid because the core below is hot. The layer at the surface stays liquid."""
+    fields = {  # the solidus is at 2600 and the liquidus at 3000 J/kg/K
+        'phi_s': [1.0, 0.0, 0.0],
+        'S_s': [3400.0, 2400.0, 2400.0],
+        'S_b': [3400.0, 3400.0, 2400.0, 3400.0],
+        'visc_b': [1e2, 1e2, 1e22, 1e2],
+    }
+    interior_o = _read_layers(tmp_path, fields, tides)
+    np.testing.assert_allclose(interior_o.visc, [1e2, 1e22, 1e22], rtol=1e-6)
+    assert interior_o.visc.shape == interior_o.phi.shape
+    assert fields['visc_b'][-1] < 1e-19 * interior_o.visc[-1]  # the edge is out by 20 decades
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'phi, entropy, log10_visc',
+    [
+        (1.0, 3000.0, 3.192029),  # at the liquidus: half blend, half melt
+        (1.0, 3004.0, 2.284187),  # 1 smoothing width above: 11.92 % blend
+        (0.0, 2600.0, 21.906840),  # at the solidus: half blend, half solid
+        (0.0, 2596.0, 21.977790),  # 1 smoothing width below
+        (0.005, 2602.0, 21.859217),  # 0.5 % melt: 73.11 % blend
+        (1.0, 2992.0, 3.192029),  # molten in SPIDER, below the interpolated liquidus
+        (0.0, 2608.0, 21.906840),  # frozen in SPIDER, above the interpolated solidus
+    ],
+)
+def test_layer_next_to_a_pure_phase_is_smoothed(tmp_path, phi, entropy, log10_visc):
+    """SPIDER smooths the step from the blend to the pure phase also in layers that are just
+    frozen or just molten. The values follow by hand from 1 / (1 + exp(-2 z)) for each step,
+    with a blend of 10^4.384058 at the liquidus and 10^21.813681 Pa s at the solidus. A layer
+    that SPIDER calls pure stays pure when the interpolated curve puts it in the mush."""
+    viscosity = _VISCOSITY | {'phi_critical': 0.7, 'phi_width': 0.3}
+    fields = {'phi_s': [phi] * 3, 'S_s': [entropy] * 3}
+    layers = _read_layers(tmp_path, fields, tides=None, viscosity=viscosity).visc
+    np.testing.assert_allclose(np.log10(layers), log10_visc, atol=2e-6)
+    assert abs(log10_visc - (2.0 if phi > 0.5 else 22.0)) > 0.02  # not the pure phase
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_plot):
+    """Compare with ``visc_s``, which a build of the pinned SPIDER writes in addition, at 60,
+    20 and 7 percent melt of the Earth-Moon run. The 60 percent state also has a repeat with
+    other viscosities and another transition."""
+    path = Path(__file__).parents[1] / 'data/spider_layer_viscosity/states.json'
+    states = [v for v in json.loads(path.read_text()).values() if isinstance(v, dict)]
+    assert len(states) == 4
+    profiles = []
+    for state in states:
+        fields = {k: v for k, v in state.items() if isinstance(v, list) and k != 'visc_s'}
+        # Without tides no check at the edges can stop the read before the comparison.
+        visc = _read_layers(tmp_path, fields, None, viscosity=state['settings']).visc
+        layer = np.log10(visc)
+        reference = np.log10(state['visc_s'])
+        np.testing.assert_allclose(layer, reference, atol=2e-3)
+        with_tides = _read_layers(tmp_path, fields, viscosity=state['settings']).visc
+        np.testing.assert_array_equal(with_tides, visc)
+        # The lower edge of the bottom layer is liquid at the temperature of the core.
+        assert reference[-1] - np.log10(state['visc_b'][-1]) > 17.0
+        profiles.append((state, layer, reference))
+
+    def figure():
+        """Viscosity against pressure, one panel for each of the first two states."""
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(1, 2, figsize=(6, 3.8), sharey=True, layout='constrained')
+        for ax, (state, layer, reference) in zip(axes, profiles[:2], strict=True):
+            p_s, p_b = (np.asarray(state[k]) / 1e9 for k in ('pressure_s', 'pressure_b'))
+            ax.plot(layer, p_s, label='PROTEUS, layer')
+            # Every fourth node, counted from the core, keeps the file small.
+            ax.plot(reference[::-4], p_s[::-4], 'o', mfc='none', label='SPIDER, layer')
+            ax.plot(np.log10(state['visc_b'])[::-4], p_b[::-4], 'x', label='SPIDER, edge')
+            ax.set_title(f'{100 * state["phi_global"]:.0f} % melt')
+            ax.set_xlim(0, 24)
+            ax.set_xticks([0, 10, 20])
+        axes[0].invert_yaxis()
+        axes[0].set_ylabel('Pressure [GPa]')
+        fig.supxlabel(r'log$_{10}$ viscosity [Pa s]', fontsize=axes[0].yaxis.label.get_size())
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc='outside upper center', ncol=3)
+        return fig
+
+    validation_plot(figure, 'spider_layer_viscosity')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('edge', [0, 1, 3])
+@pytest.mark.parametrize('tides', ['obliqua', 'lovepy'])
+def test_another_viscosity_law_in_spider_stops_a_run_with_tides(tmp_path, tides, edge):
+    """The law must give the viscosity that SPIDER writes to 0.001 decades at every edge. A
+    larger difference or a missing value stops a run whose tides read the layers."""
+    fields = {'phi_s': [0.5] * 3, 'visc_b': [_MUSH_VISCOSITY] * 4}
+    fields['visc_b'][edge] = 10**0.0009 * _MUSH_VISCOSITY
+    visc = _read_layers(tmp_path, fields, tides).visc
+    np.testing.assert_allclose(visc, _MUSH_VISCOSITY, rtol=1e-12)
+    for other in (10**0.0011 * _MUSH_VISCOSITY, np.nan):
+        fields['visc_b'][edge] = other
+        with pytest.raises(ValueError, match='out by (0.0011|nan) decades'):
+            _read_layers(tmp_path, fields, tides)
+        assert (tmp_path / 'status').read_text().startswith('21')
+
+
+@pytest.mark.physics_invariant
+def test_run_without_tides_does_not_read_the_edges(tmp_path):
+    """Only the tides use the check at the edges, so other runs need no value there."""
+    fields = {'phi_s': [0.0, 0.5, 0.0], 'S_s': [2400.0, 2800.0, 2400.0]}
+    visc = _read_layers(tmp_path, fields, tides=None, drop=('S_b', 'phi_b', 'visc_b')).visc
+    np.testing.assert_allclose(visc, [1e22, _MUSH_VISCOSITY, 1e22], rtol=1e-6)
+    np.testing.assert_array_equal(visc, _read_layers(tmp_path, fields, 'obliqua').visc)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('missing', [[0], [1], [2], [0, 2]])
+def test_layer_without_a_finite_viscosity_stops_a_run_with_tides(tmp_path, missing):
+    """The tides get no profile with a missing value: a layer without entropy stops the run
+    with the status of an interior error."""
+    entropy = np.full(3, 2400.0)
+    entropy[missing] = np.nan
+    with pytest.raises(ValueError, match=f'gives {len(missing)} layers no finite'):
+        _read_layers(tmp_path, {'phi_s': [0.0] * 3, 'S_s': list(entropy)})
+    assert (tmp_path / 'status').read_text().startswith('21')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('log10_visc', [2.0, 18.5])
+@pytest.mark.parametrize('tides', ['obliqua', None])
+@pytest.mark.parametrize('drop', [(), ('solidus_b', 'liquidus_b', 'visc_b')])
+def test_constant_properties_give_every_layer_the_configured_viscosity(
+    tmp_path, tides, log10_visc, drop
+):
+    """A mantle with constant properties needs no melting curves, uses none that the
+    snapshot has, and has one viscosity."""
+    fields = {'phi_s': [1.0, 0.5, 0.0]}
+    interior_o = _read_layers(tmp_path, fields, tides, drop, const_log10visc=log10_visc)
+    np.testing.assert_allclose(interior_o.visc, 10.0**log10_visc, rtol=1e-12)
+    assert interior_o.visc.shape == (3,)
+
+
+@pytest.mark.physics_invariant
+def test_layer_viscosity_falls_with_entropy_between_solid_and_melt():
+    """For any entropy, melting range and transition the viscosity stays between melt and
+    solid, falls as the layer melts, and is the pure value away from the melting range."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.interior_energetics.spider import _layer_viscosity
+
+    near_solidus, near_liquidus = st.floats(-0.05, 0.05), st.floats(0.95, 1.05)
+
+    @settings(derandomize=True, max_examples=200, deadline=None)
+    @given(
+        x=st.lists(
+            near_solidus | near_liquidus | st.floats(-1.0, 2.0), min_size=2, max_size=20
+        ),
+        solidus=st.floats(1000.0, 3000.0),
+        gap=st.floats(100.0, 2000.0),
+        centre=st.floats(0.2, 0.8),
+        width=st.floats(0.02, 0.4),
+        curve=st.floats(-0.03, 0.03),
+    )
+    def check(x, solidus, gap, centre, width, curve):
+        """Read the layers from a stand-in snapshot. ``curve`` is the difference in melt
+        fraction between the solidus of SPIDER at the layer and the mean of its edges."""
+        x = np.sort(x)
+        n = len(x)
+        data = {
+            'solidus_b': np.full(n + 1, solidus),
+            'liquidus_b': np.full(n + 1, solidus + gap),
+            'pressure_b': np.linspace(0.0, 135e9, n + 1),
+            'pressure_s': np.linspace(1e9, 134e9, n),
+            'S_s': solidus + x * gap,
+            'S_b': np.full(n + 1, solidus),
+            'phi_s': np.clip(x + curve, 0.0, 1.0),
+        }
+        json_file = MagicMock()
+        json_file.get_dict_values = lambda keys: data[keys[1]]
+        config = _spider_config()
+        ie = config.interior_energetics
+        ie.rfront_loc, ie.rfront_wid = centre, width
+        log_visc = np.log10(_layer_viscosity({}, config, json_file))
+        assert np.all((log_visc > 2.0 - 1e-9) & (log_visc < 22.0 + 1e-9))
+        assert np.all(np.diff(log_visc) < 1e-9)
+        np.testing.assert_allclose(log_visc[x < -0.1], 22.0, atol=1e-6)
+        np.testing.assert_allclose(log_visc[x > 1.1], 2.0, atol=1e-6)
+
+    check()
 
 
 # ============================================================================
@@ -3149,8 +3401,7 @@ def test_read_spider_records_the_skin_thickness_in_effect(tmp_path):
     def _read(surface_d_config, **kwargs):
         interior_o = Interior_t(11)
         interior_o.lookup_rho_melt = lookup
-        config = MagicMock()
-        config.planet.prevent_warming = False
+        config = _spider_config()
         config.atmos_clim.surface_d = surface_d_config
         return ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o, **kwargs)[1]
 
