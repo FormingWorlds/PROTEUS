@@ -279,7 +279,8 @@ class Zalmoxis:
         surface pressure at every step, ``P(r) = P_solve(r) + P_surf(now) - P_surf(solve)``; the
         masses, the radii and a ``core_module`` core keep the values of the solve. ``'follow'`` needs
         ``interior_struct.module = 'zalmoxis'``, ``interior_energetics.module = 'aragog'`` and
-        ``interior_energetics.const_properties = false``.
+        ``interior_energetics.const_properties = false``. A resume that changes the recorded value
+        is refused unless ``interior_energetics.aragog.allow_resume_law_change`` is true.
     global_miscibility: bool
         Enable the H2-silicate binodal-aware radial structure. True is
         rejected at config load: it requires the binodal handoff on the

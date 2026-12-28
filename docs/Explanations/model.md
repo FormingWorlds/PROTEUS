@@ -819,7 +819,7 @@ Here $r$ is the radius, $P_\mathrm{solve}(r)$ the pressure that the last structu
 
 ### What new gas does to the mantle
 
-Rock that is pressed gets hotter, also when no heat flows into it. In 5 structure solves of a planet of 4.8 Earth masses under 52 to 69 kbar of gas, the ground warmed by 3.7 to 3.9 K per kbar. The planet radiates more from a hotter ground, so the time of the pressure change matters for the cooling time. With `planet.prevent_warming = true` the ground cannot get hotter in a normal step, so more gas then only slows its cooling.
+Rock that is pressed gets hotter, also when no heat flows into it. In 5 structure solves of a planet of 4.8 Earth masses under 52 to 69 kbar of gas, the ground (the top of the mantle, column `T_magma`) warmed by 3.7 to 3.9 K per kbar. The planet radiates more from a hotter ground, so the time of the pressure change matters for the cooling time. With `planet.prevent_warming = true` the ground cannot get hotter in a normal step, so more gas then only slows its cooling.
 
 What `"follow"` does with the rest of the planet:
 
@@ -827,7 +827,7 @@ What `"follow"` does with the rest of the planet:
 - **Structure.** The masses, the radii and the gravity stay those of the last solve. The real planet also shrinks a little under more gas and while it cools. The formula leaves this out until the next solve, so its error grows with depth.
 - **Core.** With `core_bc = "core_module"` the core keeps the pressure of the last solve, and moves at the next one. With `core_bc = "energy_balance"` the core has the temperature of the base of the mantle, so it warms with the base at once. This heat is in `step_dE_struct_core_J`, as at a structure solve.
 - **Loss of gas.** The same formula holds with the other sign: the rock cools when gas escapes. A planet that has lost all its gas gets 1 atm, the pressure of bare rock in PROTEUS.
-- **Restart.** The solve writes its surface pressure into the last line of `data/zalmoxis_output.dat`. A resumed run reads it there and goes on as a run without a stop. A resume with another value of `gas_pressure` [stops](../How-to/troubleshooting.md#resume-stops-on-a-separation-law).
+- **Restart.** The solve writes its surface pressure into the last line of `data/zalmoxis_output.dat`. A resumed run reads it there and goes on as a run without a stop. A resume with another value of `gas_pressure` [stops](../How-to/troubleshooting.md#the-pressure-rule-of-the-mantle), unless `interior_energetics.aragog.allow_resume_law_change = true`.
 
 ---
 

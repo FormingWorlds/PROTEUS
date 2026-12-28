@@ -1,8 +1,8 @@
 # A mantle that feels the new gas at once
 
-This tutorial shows what the gas of a magma ocean does to the temperature of the ground.
+This tutorial shows what the gas of a magma ocean does to the temperature of the ground, the top of the mantle.
 You run the same planet twice: once with a mantle that keeps its pressures between 2 structure solves, and once with a mantle that follows the gas.
-Then you read the ground temperature and the cooling time of both runs, and check the temperature change with the output table.
+Then you compare the ground temperature and the cooling time of the 2 runs from their output tables.
 
 A magma ocean releases gas while it freezes, because the crystals hold much less gas than the melt.
 The gas lies on the mantle and presses it, and pressed rock gets hotter.
@@ -64,7 +64,7 @@ proteus start --offline -c input/tutorials/tutorial_gas_pressure_follow.toml
 ## Step 4: compare the temperatures of the ground
 
 How much hotter is the ground when the mantle follows the gas?
-The ground is the top of the mantle, and its temperature is the column `T_magma`.
+The temperature of the ground is the column `T_magma`.
 The block takes the temperatures of both runs at the same time and subtracts them.
 For each structure solve of the first run it prints the gas that came out since the solve before, the largest difference in that time, and the difference 2 rows after the solve.
 

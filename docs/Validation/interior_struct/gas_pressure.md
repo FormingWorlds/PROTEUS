@@ -2,13 +2,9 @@
 
 ## What this page checks
 
-A magma ocean releases gas while it freezes, and the weight of the gas presses the mantle. Zalmoxis computes the pressures of the mantle only at a structure solve. With `interior_struct.zalmoxis.gas_pressure = "follow"`, Aragog moves them between 2 solves by the change of the surface pressure ([The gas between 2 structure solves](../../Explanations/model.md#the-gas-between-2-structure-solves)). This page checks that these pressures and the temperature of the rock are right.
+A magma ocean releases gas while it freezes, and the weight of the gas presses the mantle. Zalmoxis computes the pressures of the mantle only at a structure solve. With `interior_struct.zalmoxis.gas_pressure = "follow"`, Aragog moves them between 2 solves by the change of the surface pressure ([The gas between 2 structure solves](../../Explanations/model.md#the-gas-between-2-structure-solves)). This page checks that these pressures and the temperature of the rock are right. A wrong pressure gives a wrong temperature of the ground (the top of the mantle, column `T_magma`), and the planet then cools too fast or too slowly.
 
-Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. Here the right answers are a new structure solve, the tables of the rock and a stored coupled run.
-
-A pressure with a wrong sign, or one that is added 2 times, gives a wrong temperature of the ground. The planet then radiates a wrong amount of heat and cools too fast or too slowly. The ground is the top of the mantle; its temperature is the column `T_magma`.
-
-Each case below says why the check exists, what it tests, how we know the right answer and why it matters. Then it shows a plot and the test details. The first check of the formula, with a rock of constant properties, is on the [Aragog page](https://proteus-framework.org/aragog/Validation/gas_pressure.html).
+Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. Here the right answers are a new structure solve, the tables of the rock and a stored coupled run. The first check of the formula, with a rock of constant properties, is on the [Aragog page](https://proteus-framework.org/aragog/Validation/gas_pressure.html).
 
 ## Source under test
 
@@ -41,13 +37,14 @@ from the surface down to the layer, with the pressure $P$ before the change. The
 ![Change of the mantle pressure in units of the change of the surface pressure, against depth](../../assets/validation/interior_struct_gas_pressure_new_solve.svg#only-light){ width="80%" }
 ![Change of the mantle pressure in units of the change of the surface pressure, against depth](../../assets/validation/interior_struct_gas_pressure_new_solve_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The vertical axis is the pressure of the rock minus the surface pressure, both before the change, in kbar, so the surface is at the top. The horizontal axis is the change of the pressure of the rock, divided by the change of the surface pressure. The dashed line at 1 is `"follow"`: the same change at every depth. The marks are the new structure solves, one colour for each change. The thin lines are 1 plus the integral above, divided by the change of the surface pressure. A pass means that the marks lie on the thin lines at 100 and 320 kbar, close to the dashed line. The rest of the plot shows how the error grows with depth. The plot shows stored solves, because solves on Linux and macOS differ by up to 0.035 kbar at the base of the mantle.
+**How to read the plot.** The vertical axis is the pressure of the rock minus the surface pressure, both before the change, in kbar, so the surface is at the top. The horizontal axis is the change of the pressure of the rock, divided by the change of the surface pressure. The dashed line at 1 is `"follow"`: the same change at every depth. The marks are the new structure solves, one colour for each change. The thin lines are the integral above, divided by the change of the surface pressure, plus 1. A pass means that the marks lie on the thin lines at 100 and 320 kbar, close to the dashed line. The rest of the plot shows how the error grows with depth.
 
 **Known limit.** The formula misses the contraction of the planet. At 100 kbar below the surface this is 3.8 to 3.9 % of the change, and at 320 kbar 11 %. At the core-mantle boundary, 6,340 kbar below the surface, it is 104 to 106 %: the pressure there rises by 2 times the change of the gas, and `"follow"` gives it 1 time. The next structure solve removes this error. The core keeps the pressure of the last solve.
 
 ??? info "Test details"
     - Reference: Seager et al. (2007), Eqs. 1 and 2, solved by Zalmoxis with the PALEOS MgSiO$_3$ tables.
     - Tolerance: 5 % of the change at 100 kbar and 20 % at 320 kbar below the surface. The difference has the sign and, within 10 %, the size of the integral of $4\varepsilon$. Each solve must also lie within 0.1 kbar of its stored curve in `tests/validation/data/gas_pressure/new_solves.csv`.
+    - The plot shows the stored curves, because solves on Linux and macOS differ by up to 0.035 kbar at the base of the mantle.
     - Test id: `tests/interior_struct/test_slow_gas_pressure.py::test_the_followed_pressure_is_that_of_a_new_structure_solve` (slow tier)
     - Command: `pytest -m reference_pinned tests/interior_struct/test_slow_gas_pressure.py --validation-plots`
 
@@ -64,7 +61,7 @@ from the surface down to the layer, with the pressure $P$ before the change. The
 ![Change of the temperature of the rock against its pressure](../../assets/validation/interior_struct_gas_pressure_rock.svg#only-light){ width="80%" }
 ![Change of the temperature of the rock against its pressure](../../assets/validation/interior_struct_gas_pressure_rock_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is the pressure of the rock before the change in GPa, on a logarithmic scale, with the surface on the left. The vertical axis is the change of its temperature in K. The lines are the tables. The marks are some of the Aragog cells; the test checks all of them. A pass means that the marks lie on the lines. The rock near the surface warms most, because it is least dense there.
+**How to read the plot.** The horizontal axis is the pressure of the rock before the change in GPa, on a logarithmic scale, with the surface on the left. The vertical axis is the change of its temperature in K. The lines are the tables. The marks are some of the Aragog cells; the test checks all of them. A pass means that the marks lie on the lines. The temperature changes most near the surface, because the rock is least dense there.
 
 ??? info "Test details"
     - Reference: the tables of temperature and density at pressure and entropy that PROTEUS writes from PALEOS.
@@ -82,12 +79,12 @@ from the surface down to the layer, with the pressure $P$ before the change. The
 
 **Why it matters.** The jump is 10 to 15 K, or 3.7 to 3.9 K for each kbar. With `"follow"` the ground gets this warming while the gas comes out, and not in 1 step.
 
-![5 jumps of the ground temperature: coupled run, follow, and a wrong reference pressure](../../assets/validation/interior_struct_gas_pressure_jumps.svg#only-light){ width="80%" }
-![5 jumps of the ground temperature: coupled run, follow, and a wrong reference pressure](../../assets/validation/interior_struct_gas_pressure_jumps_dark.svg#only-dark){ width="80%" }
+![5 jumps of the ground temperature against the melt fraction: coupled run, follow, and a mantle that was solved with the gas of the next row](../../assets/validation/interior_struct_gas_pressure_jumps.svg#only-light){ width="80%" }
+![5 jumps of the ground temperature against the melt fraction: coupled run, follow, and a mantle that was solved with the gas of the next row](../../assets/validation/interior_struct_gas_pressure_jumps_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is the melt fraction at the jump; time runs to the right. The vertical axis is the height of the jump. The circles are the coupled run and the crosses the formula. A pass means that each cross lies in its circle. The triangles are a mantle that held the gas of the row after the solve before the jump. They must miss by more than 5 %. This shows that the mantle of the coupled run held the gas of the solve, as the formula says.
+**How to read the plot.** The horizontal axis is the melt fraction at the jump in percent; time runs to the right. The vertical axis is the height of the jump in K. The circles are the coupled run and the crosses the formula. A pass means that each cross lies in its circle. The triangles (`mantle 1 row later`) are the formula for a mantle whose last solve took the gas of the row after it. They must miss by more than 5 %. This shows that the mantle of the coupled run held the gas of the solve, as the formula says.
 
-**Known limit.** The ground does not show a wrong reference pressure, because no pressure falls below that of the gas. With the gas of the row after the solve as the reference, the ground is the same, and the base of the mantle misses 320 to 710 bar. The test therefore checks the base too. It takes single pressure changes, not a coupled run with `"follow"`.
+**Known limit.** The ground does not show a reference pressure that is too high. The moved pressures are then too low, and near the top the code holds them at the surface pressure of the row. With the gas of the row after the solve as the reference, the ground is therefore the same, and the base of the mantle misses 320 to 710 bar. The test therefore checks the base too. It takes single pressure changes, not a coupled run with `"follow"`.
 
 ??? info "Test details"
     - Reference: 5 rows of a coupled run of a planet of 4.8 Earth masses, `tests/validation/data/gas_pressure/ground_jumps.csv`.

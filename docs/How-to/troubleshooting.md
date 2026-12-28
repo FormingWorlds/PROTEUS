@@ -24,6 +24,7 @@ step-by-step guide or the advice below,
 | `Resume: ... which holds the melt-redox state, is damaged` | [The melt redox state is damaged](#resume-stops-the-melt-redox-state-is-damaged) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
+| `interior_struct.zalmoxis.gas_pressure is ... but the run was written with`, after `Resume refused:` | [The pressure rule of the mantle](#the-pressure-rule-of-the-mantle) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
@@ -312,16 +313,6 @@ The same check keeps the solid rheology (`interior_energetics.aragog.rheology.en
 
 The same check, with the same allow switch, keeps the core temperature law of every run with the Zalmoxis structure: `adiabat_mode` in `[interior_energetics.aragog.core_module]`, and with `'power_law'` its exponent and pressure shift. A record that names its interior module or holds an Aragog table, and lacks `adiabat_mode`, counts as `'exact'`. A missing record, or one with neither, leaves the law unchecked, with a note in the log.
 
-The same check keeps the [pressure rule of the mantle](../Explanations/model.md#the-gas-between-2-structure-solves) (`interior_struct.zalmoxis.gas_pressure`) of every run, because the mantle would take up all the gas since the last solve in 1 step. A record with a table of the structure or of the interior, but without the rule, counts as `'last_solve'`. A missing record, or one with neither table, leaves the rule unchecked, with a note in the log.
-
-With `interior_energetics.aragog.allow_resume_law_change = true` you can switch the pressure rule at the resume. The first step then has the pressures and the temperatures of the new rule, but its heat columns do not hold the pressure change of the switch itself:
-
-- After a switch to `'follow'`, `step_dE_compression_J` holds the change of the gas in the last row before the stop, and the structure solve that waits for this step, if there is one.
-- After a switch to `'last_solve'`, it holds only the structure solve that waits, if there is one.
-- With `core_bc = 'energy_balance'`, `step_dE_struct_core_J` and `step_dE_core_J` hold the heat of the core for the same changes only.
-
-A run that started with an earlier PROTEUS has no surface pressure in the last line of `data/zalmoxis_output.dat`. With `'follow'` its mantle keeps the pressures of the last solve until the next one, and the log warns once.
-
 The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20:
 
 ```console
@@ -348,6 +339,18 @@ With the dummy structure and Aragog, before this step the resume compares `num_l
 A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check.
 Keep `nearest` only if the core boundary condition permits it.
 For `energy_balance` or `gradient`, use the instructions above to change the law or start a new run.
+
+#### The pressure rule of the mantle {#the-pressure-rule-of-the-mantle}
+
+The same check keeps the [pressure rule of the mantle](../Explanations/model.md#the-gas-between-2-structure-solves) (`interior_struct.zalmoxis.gas_pressure`) of every run, because after a switch the mantle would gain or lose all the gas since the last solve in 1 step. A record with a table of the structure or of the interior, but without the rule, counts as `'last_solve'`. A missing record, or one with neither table, leaves the rule unchecked, with a note in the log.
+
+With `interior_energetics.aragog.allow_resume_law_change = true` you can switch the pressure rule at the resume. The first step then has the pressures and the temperatures of the new rule, but its heat columns do not hold the pressure change of the switch itself:
+
+- After a switch to `'follow'`, `step_dE_compression_J` holds the change of the gas in the last row before the stop, and the structure solve that waits for this step, if there is one.
+- After a switch to `'last_solve'`, it holds only the structure solve that waits, if there is one.
+- With `core_bc = 'energy_balance'`, `step_dE_struct_core_J` and `step_dE_core_J` hold the heat of the core for the same changes only.
+
+A run that started with an earlier PROTEUS has no surface pressure in the last line of `data/zalmoxis_output.dat`. Its record counts as `'last_solve'`, so a switch to `'follow'` needs the allow switch. Its mantle then keeps the pressures of the last solve until the next one, also in the first step, and the log warns once.
 
 ### A resumed run and the uninterrupted run {#a-resumed-run-and-the-uninterrupted-run}
 
