@@ -18,7 +18,7 @@ The first output row can differ from the set offset, because the default seed is
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 The numbers on this page come from runs with the PALEOS v2 tables, Aragog 26.12.28, Zalmoxis 26.12.28 and CALLIOPE 26.12.28.
-The two runs took 24 and 29 minutes on an Apple M1 Ultra. A run stops after 3 hours of wall time (`params.stop.clock.maximum`); raise this limit on a slow machine.
+The two runs took 25 minutes each on an Apple M1 Ultra. A run stops after 3 hours of wall time (`params.stop.clock.maximum`); raise this limit on a slow machine.
 
 ## Step 1: the configuration
 
