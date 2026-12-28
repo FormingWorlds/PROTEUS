@@ -39,7 +39,7 @@ config_version = "3.4"
         C_budget = 2.73e20           # [kg of carbon]
 
 [interior_struct.zalmoxis]
-    update_interval = 1.0e9          # [yr]; the melt fraction decides when the structure is solved
+    update_interval = 1.0e9          # [yr]; longer than the run, so other changes start the solves
     update_dphi_abs = 0.10           # change of the melt fraction that starts a structure solve
     update_dtmagma_frac = 0.9        # so large that the ground temperature starts no solve
     gas_pressure    = "last_solve"   # the tutorial also runs "follow"

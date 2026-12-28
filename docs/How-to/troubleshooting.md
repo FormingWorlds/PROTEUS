@@ -312,7 +312,15 @@ The same check keeps the solid rheology (`interior_energetics.aragog.rheology.en
 
 The same check, with the same allow switch, keeps the core temperature law of every run with the Zalmoxis structure: `adiabat_mode` in `[interior_energetics.aragog.core_module]`, and with `'power_law'` its exponent and pressure shift. A record that names its interior module or holds an Aragog table, and lacks `adiabat_mode`, counts as `'exact'`. A missing record, or one with neither, leaves the law unchecked, with a note in the log.
 
-The same check, with the same allow switch, keeps the [pressure rule of the mantle](../Explanations/model.md#the-gas-between-2-structure-solves) (`interior_struct.zalmoxis.gas_pressure`) of every run. A record without it counts as `'last_solve'`. When you switch the rule at the resume, the pressures and the temperatures of the first step are those of the new rule, but `step_dE_compression_J` of that step does not hold the whole change. After a switch to `'follow'` it holds only the change of the gas in the last row before the stop. After a switch to `'last_solve'` it leaves out the gas that the mantle loses, and holds only a structure solve that waits for this step.
+The same check keeps the [pressure rule of the mantle](../Explanations/model.md#the-gas-between-2-structure-solves) (`interior_struct.zalmoxis.gas_pressure`) of every run, because the mantle would take up all the gas since the last solve in 1 step. A record with a table of the structure or of the interior, but without the rule, counts as `'last_solve'`. A missing record, or one with neither table, leaves the rule unchecked, with a note in the log.
+
+With `interior_energetics.aragog.allow_resume_law_change = true` you can switch the pressure rule at the resume. The first step then has the pressures and the temperatures of the new rule, but its heat columns do not hold the pressure change of the switch itself:
+
+- After a switch to `'follow'`, `step_dE_compression_J` holds the change of the gas in the last row before the stop, and the structure solve that waits for this step, if there is one.
+- After a switch to `'last_solve'`, it holds only the structure solve that waits, if there is one.
+- With `core_bc = 'energy_balance'`, `step_dE_struct_core_J` and `step_dE_core_J` hold the heat of the core for the same changes only.
+
+A run that started with an earlier PROTEUS has no surface pressure in the last line of `data/zalmoxis_output.dat`. With `'follow'` its mantle keeps the pressures of the last solve until the next one, and the log warns once.
 
 The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20:
 

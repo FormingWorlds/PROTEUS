@@ -26,13 +26,14 @@ The run stops at 40 % melt.
 
 ```toml
 [interior_struct.zalmoxis]
-update_interval = 1.0e9          # [yr]; the melt fraction decides when the structure is solved
+update_interval = 1.0e9          # [yr]; longer than the run, so other changes start the solves
 update_dphi_abs = 0.10           # change of the melt fraction that starts a structure solve
 update_dtmagma_frac = 0.9        # so large that the ground temperature starts no solve
 gas_pressure    = "last_solve"   # the tutorial also runs "follow"
 ```
 
-PROTEUS solves the structure each time the melt fraction has changed by 0.10. The default is 0.05, and by default a change of the ground temperature by 5 % starts a solve too.
+A change of the melt fraction by 0.10 starts a structure solve. The default is 0.05, and by default a change of the ground temperature by 5 % starts one too.
+A change of the dissolved water by 5 % also starts a solve (`update_dw_comp_abs`). In both runs the melt fraction starts the first 4 solves, and the dissolved water the last 2.
 Few solves and much water make the effect easy to see: the gas grows from 2,400 to 8,000 bar, by up to 1,100 bar between 2 solves.
 
 ## Step 2: run the planet with the pressures of the last solve
@@ -60,11 +61,12 @@ open('input/tutorials/tutorial_gas_pressure_follow.toml', 'w').write(tomlkit.dum
 proteus start --offline -c input/tutorials/tutorial_gas_pressure_follow.toml
 ```
 
-## Step 4: read the jumps of the ground temperature
+## Step 4: compare the temperatures of the ground
 
 How much hotter is the ground when the mantle follows the gas?
-The block takes the ground temperature of both runs at the same time and subtracts them.
-For each structure solve it prints the gas that came out since the solve before, the largest difference in that time, and the difference 2 rows after the solve.
+The ground is the top of the mantle, and its temperature is the column `T_magma`.
+The block takes the temperatures of both runs at the same time and subtracts them.
+For each structure solve of the first run it prints the gas that came out since the solve before, the largest difference in that time, and the difference 2 rows after the solve.
 
 ```python
 import numpy as np
@@ -75,7 +77,9 @@ last, follow = (pd.read_csv(f'output/{n}/runtime_helpfile.csv', sep=r'\s+') for 
 warmer = np.interp(last['Time'], follow['Time'], follow['T_magma']) - last['T_magma']
 
 print(f'{"t [yr]":>8} {"melt":>6} {"new gas [bar]":>14} {"largest [K]":>12} {"after [K]":>10}')
-start, used = 0, last['P_surf'][0]
+with open(f'output/{names[0]}/data/0p000_zalmoxis.dat') as file:
+    used = float(file.readlines()[-1].split('=')[1]) / 1e5  # the gas of the first solve [bar]
+start = 0
 for i in last.index[last['R_int'].diff().fillna(0) != 0]:  # the rows with a structure solve
     gas = last['P_surf'][i - 1]  # the solve takes the gas of the row before
     print(
@@ -87,7 +91,7 @@ for i in last.index[last['R_int'].diff().fillna(0) != 0]:  # the rows with a str
 
 ```text
   t [yr]   melt  new gas [bar]  largest [K]  after [K]
-   55454  0.898            365          0.9        0.2
+   55454  0.898            366          0.9        0.2
    94336  0.795            564          1.2       -0.1
   150018  0.693            735          1.2       -0.0
   231582  0.588           1019          1.5       -0.4
@@ -96,13 +100,14 @@ for i in last.index[last['R_int'].diff().fillna(0) != 0]:  # the rows with a str
 ```
 
 Between 2 solves the ground of the run with `"follow"` gets hotter than that of the other run, because its rock feels the new gas.
-At each solve the other mantle gets the same gas in 1 step: its ground jumps up, and the difference falls back to 1 K or less.
+At each solve the other mantle takes the same gas in 1 step, and the difference falls back to about 1 K or less.
+The ground can still cool in that step, because it also loses heat. In the first run it cools in 4 of the 6 steps after a solve.
 
 Why is the difference so much larger at the last 2 solves, with about the same new gas?
 At first the ground is fully molten. In the tables of this run it then warms by 3 to 4 K when the pressure rises by 1000 bar at the same entropy. The difference stays below that, because the hotter ground also loses heat faster.
 
 At the end the ground starts to freeze. Rock with some crystals stays close to the temperature at which it freezes, and this temperature rises by 12 K per 1000 bar. The rock therefore warms more, by 5.7 K per 1000 bar with 7 % of crystals.
-This gives about 6 of the 8.3 K before the last solve. The rest is heat: the uppermost rock of the run with `"follow"` then holds a little more of it than that of the other run.
+This gives about 6 of the 8.3 K before the last solve. The rest comes from the entropy of the uppermost cell (`entropy_s` in the files `data/*_int.nc`), which is then higher by 4 J/kg/K in the run with `"follow"`.
 
 ## Step 5: compare the cooling times
 
