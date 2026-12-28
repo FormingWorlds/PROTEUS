@@ -86,7 +86,7 @@ def _no_skip_in_nightly(test):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.timeout(18000)  # 300 min ceiling; the coupled run measures ~180 min on the runner
+@pytest.mark.timeout(14400)  # leaves the 110 min of the setup step inside the job limit
 @_no_skip_in_nightly
 def test_integration_std_config_multi_timestep(proteus_multi_timestep_run):
     """Test standard PROTEUS configuration with all real modules (3 timesteps).
