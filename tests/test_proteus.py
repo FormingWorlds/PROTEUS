@@ -4454,35 +4454,66 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('flux', 'stops'),
-    [(-9.5e4, True), (1488.0, True), (158.5, False)],
-    ids=['heats', 'cools_too_fast', 'near_miss'],
+    ('flux', 'row', 'record', 'stops'),
+    [
+        (-9.5e4, {}, {}, True),
+        (1488.0, {}, {}, True),
+        (158.5, {}, {}, False),
+        (400.0, {}, {'F_atm': 9.0}, True),
+        (1488.0, {'bol_scale': 0.65}, {}, False),
+        (-1.0, {'bol_scale': 1.2}, {}, False),
+        (1488.0, {'lid_weight': 0.5, 'lid_conductance': 0.6}, {}, False),
+        (1000.0, {'T_magma': 1880.0}, {'F_atm_slope': 86.25}, False),
+        (1100.0, {'T_magma': 1880.0}, {'F_atm_slope': 86.25}, True),
+        (-1.0, {'T_magma': 1860.0}, {'F_atm_slope': 86.25}, True),
+    ],
+    ids=[
+        'heats',
+        'cools_too_fast',
+        'near_miss',
+        'last_good_row_of_the_table_unusable',
+        'dimmer_star',
+        'brighter_star',
+        'live_lid',
+        'hotter_magma',
+        'hotter_magma_too_fast',
+        'colder_magma_heats',
+    ],
 )
-def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(tmp_path, flux, stops):
-    """The solve converges with 200 W m-2 up to loop 6, and loop 7 keeps the flux of a rejected one.
-    A negative flux, or one further than 200 W m-2 from the last good one, ends the run with
-    status 32, and the row does not reach the table. A near miss goes on to the end."""
+def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(
+    tmp_path, flux, row, record, stops
+):
+    """The solve converges with 200 W m-2 at 1870 K up to loop 6, and loop 7 keeps the flux of a
+    rejected one. A negative flux, or one further from the last good one than its size, ends the
+    run with status 32, and the row does not reach the table. Another starlight or a live lid can
+    change the flux by any amount; with a slope of 86.25 W m-2 K-1, 10 K allow 862.5 W m-2 more."""
     from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
 
-    def _solve(_atmos, _config, _dirs, _loops, _wl, _fl, _update, _all, hf_row, **_kwargs):
+    def _solve(atmos_o, _config, _dirs, _loops, _wl, _fl, _update, _all, hf_row, **_kwargs):
         rejected = p.loops['total'] + 1 == 7
         hf_row |= {'F_atm': flux if rejected else 200.0, 'atm_fluxes_carried': 0.0}
         hf_row['atm_converged'] = -1.0 if rejected else 1.0
+        hf_row |= {'bol_scale': 1.0, 'T_magma': 1870.0, 'lid_weight': 0.0} | row
+        good = {'F_atm': 200.0, 'T_magma': 1870.0, 'n_impacts': 0.0, 'bol_scale': 1.0}
+        atmos_o.fluxes_converged = good | {'lid': 0.0} | record
 
     extra = (
         patch('proteus.atmos_clim.run_atmosphere', side_effect=_solve),
         patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
         patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
     )
-    stop = pytest.raises(RuntimeError, match='rejected') if stops else nullcontext()
-    with stop:
+    try:
         _run_main_loop_capturing_plots(p, *extra, stop_at_loop=9)
+        stopped = False
+    except RuntimeError as error:
+        stopped = 'rejected atmosphere solve' in str(error)
+    assert stopped == stops
     assert p.loops['total'] == (6 if stops else 9)
-    assert (p.hf_all['F_atm'] > 0).all() and len(p.hf_all) == p.loops['total']
-    if stops:
-        assert (tmp_path / 'status').read_text().splitlines()[0] == '32'
+    assert len(p.hf_all) == p.loops['total']
+    status = tmp_path / 'status'
+    assert (status.exists() and status.read_text().startswith('32')) == stops
 
 
 def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
