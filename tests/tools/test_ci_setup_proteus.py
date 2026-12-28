@@ -186,9 +186,12 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
     """Only a clean download log permits the setup action to save FWL_DATA."""
     steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
     (ready,) = (s for s in steps if s.get('id') == 'data-ready')
-    (save,) = (s for s in steps if s.get('uses') == 'actions/cache/save@v5')
-    assert save['with']['path'] == '~/fwl_data'
-    assert save['if'] == "steps.data-ready.outputs.complete == 'true'"
+    (save,) = (
+        s
+        for s in steps
+        if s.get('uses') == 'actions/cache/save@v5' and s['with']['path'] == '~/fwl_data'
+    )
+    assert save['if'].startswith("steps.data-ready.outputs.complete == 'true' &&")
 
     failures = re.findall(
         r"log\.(?:warning|error)\(\s*'((?:Problem|Failed|Could|Lookup)[^']*)'",
@@ -216,3 +219,53 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         )
         assert output.read_text() == ('complete=true\n' if message == '' else ''), message
         assert ('::warning::' in result.stdout) == bool(message)
+
+
+def test_agni_source_and_inputs_have_separate_lifetimes():
+    """Always check the source pin and the data, even on an exact cache hit."""
+    steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
+    assert 'agni-clone-' not in ACTION.read_text()
+    (clone,) = (s for s in steps if 'git -C AGNI checkout' in s.get('run', ''))
+    assert 'steps.pins.outputs.agni_ref' in clone['run']
+    (restore,) = (s for s in steps if s.get('id') == 'agni-data')
+    assert restore['uses'] == 'actions/cache/restore@v5'
+    config = restore['with']
+    assert config['path'] == '~/.cache/proteus-agni'
+    assert config['key'] == "agni-data-${{ hashFiles('tools/ci_agni_data.txt') }}"
+    assert config['restore-keys'].strip() == 'agni-data-'
+    (check,) = (s for s in steps if 'python tools/ci_agni_data.py' in s.get('run', ''))
+    (save,) = (
+        s
+        for s in steps
+        if s.get('uses') == 'actions/cache/save@v5' and s['with']['path'] == config['path']
+    )
+    assert 'if' not in check and 'continue-on-error' not in check
+    assert save['with']['key'] == '${{ steps.agni-data.outputs.cache-primary-key }}'
+    assert save['if'].startswith("steps.agni-data.outputs.cache-hit != 'true' &&")
+    assert steps.index(clone) < steps.index(restore) < steps.index(check) < steps.index(save)
+
+
+@pytest.mark.parametrize(
+    'path,job,cache',
+    [
+        (ACTION, None, 'agni-data'),
+        (ACTION, None, 'data-cache'),
+        (ROOT / '.github/workflows/ci-nightly.yml', 'conda-route-install', 'data-cache'),
+        (ROOT / '.github/workflows/docs-install-linux.yml', 'install', 'data-cache'),
+    ],
+)
+def test_branch_saves_data_only_after_a_complete_miss(path, job, cache):
+    """Only main saves a new key after a prefix match."""
+    workflow = yaml.safe_load(path.read_text())
+    steps = (workflow['runs'] if job is None else workflow['jobs'][job])['steps']
+    (restore,) = (s for s in steps if s.get('id') == cache)
+    (save,) = (
+        s
+        for s in steps
+        if s.get('uses') == 'actions/cache/save@v5'
+        and s['with']['path'] == restore['with']['path']
+    )
+    matched = f'steps.{cache}.outputs.cache-matched-key'
+    assert save['if'].endswith(f"&& (github.ref == 'refs/heads/main' || {matched} == '')")
+    if job:
+        assert f'{matched} != steps.data-key.outputs.key' in save['if']

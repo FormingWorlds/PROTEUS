@@ -1,0 +1,115 @@
+"""Check the AGNI download list and the contents of restored files."""
+
+from __future__ import annotations
+
+import hashlib
+import runpy
+import subprocess
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / 'tools/ci_agni_data.py'
+MANIFEST = SCRIPT.with_suffix('.txt')
+
+
+def test_basic_inputs_cover_the_spectral_pairs_and_both_aerosol_registries():
+    """Check all records that the basic request in AGNI reads."""
+    assert MANIFEST.is_file()
+    expected = {
+        'stellar_spectra/sun.txt': '17981836',
+        'thermodynamics/gases.zip': '23419000',
+        'parfiles/h2o-co2_4000-5000.par': '15806626',
+    }
+    for name, bands, record in [
+        ('Oak', 318, '15743843'),
+        ('Proudspire', 64, '23838157'),
+        ('Proudspire', 32, '23837929'),
+    ]:
+        for suffix in ('sf', 'sf_k'):
+            expected[f'spectral_files/{name}/{bands}/{name}.{suffix}'] = record
+    for folder, record in [('refractive', '23000222'), ('scattering', '19294180')]:
+        (registry,) = (ROOT / 'src/proteus/data').glob(
+            f'atmos_clim.{folder}.*aerosols.registry.txt'
+        )
+        for line in registry.read_text().splitlines():
+            expected[f'{folder}/{line.split()[0]}'] = record
+    rows = [line.split() for line in MANIFEST.read_text().splitlines()]
+    assert len(rows) == len(expected)
+    assert {path: record for path, record, _, _ in rows} == expected
+    assert len({file_id for _, _, file_id, _ in rows}) == len(rows)
+    for _, _, file_id, digest in rows:
+        assert int(file_id) > 0 and len(bytes.fromhex(digest)) == 32
+
+
+def test_new_basic_request_requires_a_check_of_the_list(tmp_path):
+    """Fail before any download if the AGNI script changes its requests."""
+    assert SCRIPT.is_file()
+    script = tmp_path / 'get_data.sh'
+    script.write_text('zenodo 1234 $stellar missing.txt\n')
+    with pytest.raises(ValueError, match='get_data.sh'):
+        runpy.run_path(str(SCRIPT))['check_requests'](script)
+
+
+@pytest.mark.parametrize('first', ['ok', 'timeout', 'corrupt', 'both-fail'])
+def test_restore_repairs_only_bad_files_and_checks_before_extraction(
+    tmp_path, monkeypatch, first
+):
+    """A bad archive must never reach the resource folder, even if it is a valid zip."""
+    assert SCRIPT.is_file()
+    cache = tmp_path / 'cache'
+    res = tmp_path / 'res'
+    cache.mkdir()
+    (cache / 'sun.txt').write_bytes(b'sun')
+    (cache / 'stale.txt').write_bytes(b'stale')
+    with ZipFile(cache / 'gases.zip', 'w') as archive:
+        archive.writestr('old.nc', b'old')
+    with ZipFile(tmp_path / 'good.zip', 'w') as archive:
+        archive.writestr('H2O.nc', b'water')
+        archive.writestr('_readme.txt', b'ignore')
+        archive.writestr('MANIFEST.TXT', b'ignore')
+    good = (tmp_path / 'good.zip').read_bytes()
+    bad = (cache / 'gases.zip').read_bytes()
+    manifest = tmp_path / 'list.txt'
+    manifest.write_text(
+        f'sun.txt 1 11 {hashlib.sha256(b"sun").hexdigest()}\n'
+        f'gases.zip 2 22 {hashlib.sha256(good).hexdigest()}\n'
+        f'new.txt 3 33 {hashlib.sha256(b"new").hexdigest()}\n'
+    )
+    calls = []
+
+    def download(command, *, check, timeout):
+        """Return a known payload for each URL and record the time limit in seconds."""
+        url = command[-1]
+        assert check and 0 < timeout <= 600
+        calls.append(url)
+        if len(calls) == 1 and first == 'timeout':
+            raise subprocess.TimeoutExpired(command, timeout)
+        payload = good if '22' in url or 'gases.zip' in url else b'new'
+        if first == 'both-fail' or (len(calls) == 1 and first == 'corrupt'):
+            payload = bad
+        Path(command[command.index('--output') + 1]).write_bytes(payload)
+
+    monkeypatch.setattr(subprocess, 'run', download)
+    install = runpy.run_path(str(SCRIPT))['install']
+    expected = ['https://dataverse.nl/api/access/datafile/22']
+    if first != 'ok':
+        expected.append('https://zenodo.org/records/2/files/gases.zip')
+    if first == 'both-fail':
+        with pytest.raises(RuntimeError, match='gases.zip'):
+            install(cache, res, manifest)
+        assert not (res / 'H2O.nc').exists()
+    else:
+        install(cache, res, manifest)
+        install(cache, res, manifest)
+        expected.append('https://dataverse.nl/api/access/datafile/33')
+        assert (res / 'sun.txt').read_bytes() == b'sun'
+        assert (res / 'new.txt').read_bytes() == b'new'
+        assert (res / 'H2O.nc').read_bytes() == b'water'
+        for name in ('_readme.txt', 'MANIFEST.TXT', 'stale.txt', 'gases.zip'):
+            assert not (res / name).exists()
+    assert not (res / 'old.nc').exists()
+    assert calls == expected
