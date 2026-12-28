@@ -220,8 +220,8 @@ def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path,
     place, moved = global_mod.move_legend_off_curves, []
 
     def move(ax):
-        """Note the panel and the row spacing at the call, then place the legend."""
-        moved.append((ax, ax.figure.subplotpars.hspace))
+        """Note the panel and the column spacing at the call, then place the legend."""
+        moved.append((ax, ax.figure.subplotpars.wspace))
         place(ax)
 
     monkeypatch.setattr(global_mod, 'move_legend_off_curves', move)
@@ -238,7 +238,7 @@ def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path,
     assert (len(gas.get_legend().get_texts()), gas.get_legend()._ncols) == (13, 3)
     assert box.y1 < gas.bbox.y0
     assert box.x1 == pytest.approx(gas.bbox.x1, abs=10)
-    assert moved == [(flux, 0.2), (mantle, 0.2)]
+    assert moved == [(flux, 0.05), (mantle, 0.05)]
     for ax in (flux, mantle):
         inside = ax.get_legend().get_window_extent(renderer)
         assert ax.bbox.x0 <= inside.x0 < inside.x1 <= ax.bbox.x1
