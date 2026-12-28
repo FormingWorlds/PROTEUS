@@ -354,14 +354,15 @@ def test_an_empty_planet_is_refilled_with_h2_beside_its_steam():
 
 @pytest.mark.physics_invariant
 def test_sulfur_near_the_moving_threshold_does_not_alternate():
-    """SO2 from 1.719e15 kg of S raises the atmosphere mass, and with it the mass threshold, by
-    0.18 %, to above the S mass. At constant element totals SO2 then stays out of the solve; it
-    comes back once S is above ``RETURN_FACTOR`` times the threshold, and stays."""
+    """The mass threshold is 1e-3 of the atmosphere mass. The S mass is set 0.09 % above the
+    threshold of the atmosphere without sulfur; its own SO2 raises the threshold by 0.18 %, to
+    above the S mass. At constant element totals SO2 then stays out of the solve; it comes back
+    once S is above ``RETURN_FACTOR`` times the threshold, and stays."""
     config = _cold_start_config()
     config.params.stop.escape.p_stop = 1.0e-3
     row = dict(_surface_pressure_hf_row(), R_int=6.284777e6, gravity=10.09, Phi_global=0.3)
-    row.update({f'{e}_kg_total': 0.0 for e in element_list}, T_magma=2100.0, M_atm=1.7174e18)
-    row.update({f'{e}_kg_total': 4.0e17 for e in 'HCN'}, S_kg_total=1.719e15)
+    row.update({f'{e}_kg_total': 0.0 for e in element_list}, T_magma=2100.0, M_atm=1.7e18)
+    row.update({f'{e}_kg_total': 4.0e17 for e in 'HCN'})
     row |= {f'{s}_bar': 1.0e-3 for s in vol_list} | {'Time': 1.0e4}
 
     def steps(n):
@@ -372,10 +373,13 @@ def test_sulfur_near_the_moving_threshold_does_not_alternate():
             bars.append(row['SO2_bar'])
         return bars
 
+    assert steps(1) == [0.0]
+    threshold = 1.0e-3 * row['M_atm']
+    row.update(S_kg_total=1.0009 * threshold, SO2_bar=1.0e-3)
     first, *later = steps(5)
     assert first > 1.0e-4
     assert later == [0.0] * 4
-    threshold = 1.0e-3 * row['M_atm']
+    assert 1.0e-3 * row['M_atm'] == pytest.approx(threshold, rel=1e-4)
     row['S_kg_total'] = 0.999 * RETURN_FACTOR * threshold
     assert steps(1) == [0.0]
     row['S_kg_total'] = 1.001 * RETURN_FACTOR * threshold
