@@ -29,8 +29,9 @@ bash tools/get_spider.sh
     `PETSC_DIR` and `PETSC_ARCH` automatically.
 
     !!! note "Fedora / RHEL / Rocky"
-        PETSc needs a BLAS and LAPACK library with its development files. Without
-        one, `get_petsc.sh` stops with `Could not find a functional BLAS`. Install
+        PETSc needs a BLAS and LAPACK library with its development files. The script
+        downloads one only on Habrok, on Snellius and at the IoA in Cambridge. On other
+        machines it stops without one: `Could not find a functional BLAS`. Install
         `lapack-devel` with `dnf`, or, without root rights, install the libraries and
         a C compiler that finds them into your conda environment:
 
@@ -39,7 +40,8 @@ bash tools/get_spider.sh
         ```
 
         If no `mpicc` is on your `PATH`, `get_petsc.sh` builds MPICH inside `petsc/`.
-        Add it to your `PATH` before you run `get_spider.sh`:
+        Then run the 2 scripts one at a time, and add this MPICH to your `PATH` before
+        you run `get_spider.sh`:
 
         ```console
         export PATH="$PWD/petsc/arch-linux-c-opt/bin:$PATH"
