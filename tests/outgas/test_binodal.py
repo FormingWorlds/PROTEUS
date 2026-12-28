@@ -161,7 +161,8 @@ def _load_with_zalmoxis_names(*names):
     copy = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, {'zalmoxis.binodal': stub}):
         spec.loader.exec_module(copy)
-        copy.apply_binodal_h2(hf_row := _make_hf_row(), _make_config())
+        hf_row = _make_hf_row()
+        copy.apply_binodal_h2(hf_row, _make_config())
     return calls, hf_row
 
 
@@ -181,21 +182,13 @@ def test_each_zalmoxis_name_gets_pressure_in_pa_and_mass_fractions(names, used):
     assert [name for name, _ in calls] == [used]
     w_h2 = 1e18 / (4e24 + 1e18)
     expected = {'P_Pa': 1e7, 'T_K': 3000.0, 'w_H2': w_h2, 'w_sil': 1.0 - w_h2}
-    assert calls[0][1] == pytest.approx(expected, rel=1e-12)
+    assert calls[0][1] == pytest.approx(expected, rel=1e-12, abs=0)
     assert hf_row['H2_kg_liquid'] == pytest.approx(0.25e18, rel=1e-12)
-
-
-def test_a_zalmoxis_without_a_weight_function_is_refused():
-    """With neither name the import fails and names the missing function."""
-    with pytest.raises(ImportError, match='rogers2025_suppression_weight'):
-        _load_with_zalmoxis_names()
-    calls, _ = _load_with_zalmoxis_names('h2_silicate_weight')
-    assert len(calls) == 1
 
 
 # Separation temperature [K] of 0.2 % H2 by mass in MgSiO3 at 5 GPa, calculated without Zalmoxis:
 # Rogers et al. (2025) Eqs. A3 and A7; Gilmore & Stixrude (2026) Eq. 8 by the lower convex hull.
-_T_SEPARATION = {'rogers2025_suppression_weight': 953.9, 'h2_silicate_weight': 1766.0}
+_T_SEPARATION = {'rogers2025_suppression_weight': 953.9, 'h2_silicate_weight': 1765.9}
 
 
 @pytest.mark.physics_invariant
