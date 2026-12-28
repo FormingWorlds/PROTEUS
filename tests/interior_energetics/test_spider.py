@@ -2642,7 +2642,7 @@ def test_entropy_refusal_counts_the_heat_of_a_part_of_a_year(tmp_path):
     _write_entropy_snapshot(path, [-6754.0] * 11, power=1e22, years=100.7)
     assert _entropy_refusal(dirs, config, start) is None
     _write_entropy_snapshot(path, [-6756.0] * 11, power=1e22, years=100.7)
-    assert '-6754.9 to 5000.0' in _entropy_refusal(dirs, config, start)
+    assert '-6754.9 to 5000.0' in str(_entropy_refusal(dirs, config, start))
 
 
 @pytest.mark.physics_invariant
@@ -2660,7 +2660,7 @@ def test_entropy_refusal_gives_no_fall_when_heat_enters_the_surface(tmp_path, S_
     _write_entropy_snapshot(end, [lower + 0.1] + [2800.0] * 10, power=-1e17)
     assert _entropy_refusal(dirs, config, start.read_bytes()) is None
     _write_entropy_snapshot(end, [lower - 1.0] + [2800.0] * 10, power=-1e17)
-    refusal = _entropy_refusal(dirs, config, start.read_bytes())
+    refusal = str(_entropy_refusal(dirs, config, start.read_bytes()))
     assert f'PROTEUS accepts {lower:.1f} to 5000.0' in refusal
 
 

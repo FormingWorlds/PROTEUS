@@ -2700,8 +2700,8 @@ def run_interior(
             early evolution. SPIDER JSON writes are unaffected (managed by
             the C binary).
         save_history_on_error : bool
-            Save accepted rows on an Aragog step bound. On the first resumed
-            step the selected snapshot can precede the last row on disk.
+            Save accepted rows on an Aragog step bound or an impossible SPIDER state. On the
+            first resumed step the selected snapshot can precede the last row on disk.
     """
 
     interior_o.trap_snapshot = None
@@ -2721,7 +2721,11 @@ def run_interior(
 
     if config.interior_energetics.module == 'spider':
         # Import
-        from proteus.interior_energetics.spider import ReadSPIDER, RunSPIDER
+        from proteus.interior_energetics.spider import (
+            ImpossibleStateError,
+            ReadSPIDER,
+            RunSPIDER,
+        )
 
         # Run SPIDER (pass external mesh file if available from Zalmoxis).
         # Note: write_data is not forwarded here. SPIDER JSON output is
@@ -2733,6 +2737,12 @@ def run_interior(
         except (InitialConditionError, *ANCHOR_PASSTHROUGH_ERRORS):
             # No valid initial condition exists, or a programming error; a retry
             # cannot fix either.
+            raise
+        except ImpossibleStateError:
+            from proteus.utils.coupler import WriteHelpfileToCSV
+
+            if save_history_on_error and hf_all is not None:
+                WriteHelpfileToCSV(dirs['output'], hf_all)
             raise
         except RuntimeError as e:
             interior_o.spider_fail_count += 1

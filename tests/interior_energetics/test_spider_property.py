@@ -51,7 +51,7 @@ def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
     if lower < S < upper:
         assert refusal is None
     else:
-        assert f'basic node {node} ' in refusal
+        assert f'basic node {node} ' in str(refusal)
 
 
 def _entropies(node, S):
@@ -108,7 +108,7 @@ def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
     else:
         assume((share - explained) * unit_fall > 10 * room and S < 499.0)
         name = f'basic node {node} ' if node < 11 else f'staggered node {node - 11} '
-        assert name in refusal
+        assert name in str(refusal)
 
 
 @pytest.mark.physics_invariant
@@ -139,7 +139,7 @@ def test_entropy_refusal_accepts_the_start_entropy_on_each_new_mesh(S_s, shift, 
         too_low = _entropy_refusal(dirs, config, start.read_bytes())
     assume(max(basic(moved)) < 5000.0)
     assert refusal is None
-    assert 'staggered node 0 ' in too_low
+    assert 'staggered node 0 ' in str(too_low)
 
 
 @pytest.mark.parametrize('power', [np.nan, np.inf, -np.inf])
@@ -152,4 +152,4 @@ def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power, new_entrop
     _write_entropy_snapshot(end)
     assert _entropy_refusal(dirs, config, start) is None
     _write_entropy_snapshot(end, power=power)
-    assert 'impossible entropy' in _entropy_refusal(dirs, config, start)
+    assert 'impossible entropy' in str(_entropy_refusal(dirs, config, start))

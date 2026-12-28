@@ -1178,6 +1178,11 @@ def _try_spider(
     return spider_succ
 
 
+class ImpossibleStateError(RuntimeError):
+    """SPIDER ended with an entropy outside the limits of `_entropy_refusal`. The run stops,
+    because a further row would keep the old interior."""
+
+
 def _snapshots(dirs: dict) -> list[str]:
     """Paths of the SPIDER JSON files, oldest first. SPIDER starts from the last one.
     SPIDER names them after the model time, for example ``100.json``."""
@@ -1219,7 +1224,9 @@ def _entropy_fall(state: dict, start: dict) -> float:
     return 2 * loss / _field(start, 'capacitance_s').min()
 
 
-def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> str | None:
+def _entropy_refusal(
+    dirs: dict, config: Config, start: bytes | None = None
+) -> RuntimeError | None:
     """Say why the newest SPIDER state cannot be used: an incomplete file or an impossible entropy.
 
     SPIDER clamps its table lookups, so a node far outside the tables does not stop it. The
@@ -1245,14 +1252,15 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
 
     Returns
     -------
-    str or None
-        Text that names the missing or incomplete file, or the node furthest outside the limits,
-        its pressure [Pa], its entropy [J/kg/K] and the limits. None for a valid state. With
-        ``interior_energetics.const_properties``, which has no tables, only the file is checked.
+    RuntimeError or None
+        Error that names the missing or incomplete file, or an `ImpossibleStateError` that names
+        the node furthest outside the limits, its pressure [Pa], its entropy [J/kg/K] and the
+        limits. None for a valid state. With ``interior_energetics.const_properties``, which has
+        no tables, only the file is checked.
     """
     snapshots = _snapshots(dirs)
     if not snapshots:
-        return f'SPIDER wrote no snapshot in {dirs["output/data"]}'
+        return RuntimeError(f'SPIDER wrote no snapshot in {dirs["output/data"]}')
     incomplete = (ValueError, KeyError, TypeError, IndexError)
     try:
         state = json.loads(Path(snapshots[-1]).read_bytes())
@@ -1260,7 +1268,7 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
         # The next call reads these fields from this file as its start
         S_start, fall = np.inf, _entropy_fall(state, state)
     except incomplete as error:
-        return f'SPIDER wrote an incomplete snapshot {snapshots[-1]}: {error!r}'
+        return RuntimeError(f'SPIDER wrote an incomplete snapshot {snapshots[-1]}: {error!r}')
     try:
         if start:
             origin = json.loads(start)
@@ -1287,7 +1295,7 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
         return None
     n_basic = len(state['data']['S_b']['values'])
     grid, node = ('basic', worst) if worst < n_basic else ('staggered', worst - n_basic)
-    return (
+    return ImpossibleStateError(
         f'SPIDER ended with an impossible entropy: {grid} node {node} at '
         f'{pressure[worst]:.3e} Pa has {S[worst]:.1f} J/kg/K. PROTEUS accepts '
         f'{lower:.1f} to {upper:.1f}, and the tables hold '
@@ -1306,7 +1314,9 @@ def RunSPIDER(
     """
     Wrapper function for running SPIDER.
     This wrapper handles cases where SPIDER fails to find a solution. An incomplete snapshot
-    and an impossible entropy (`_entropy_refusal`) count as a failed attempt.
+    and an impossible entropy (`_entropy_refusal`) count as a failed attempt. When no attempt
+    is good, the call raises an `ImpossibleStateError` if at least 1 attempt had an impossible
+    entropy, else a RuntimeError.
     """
 
     # parameters
@@ -1317,6 +1327,7 @@ def RunSPIDER(
     # tracking
     spider_success = False  # success?
     attempts = 0  # number of attempts so far
+    impossible = None  # last attempt with an impossible entropy
 
     # snapshots at the start of the call, and the content of the newest, for the next attempt
     before = _snapshots(dirs)
@@ -1347,6 +1358,8 @@ def RunSPIDER(
         if refusal:
             log.warning(refusal)
             spider_success = False
+            if isinstance(refusal, ImpossibleStateError):
+                impossible = refusal
 
         if spider_success:
             # success
@@ -1383,11 +1396,13 @@ def RunSPIDER(
         return True
     else:
         # failure of all attempts
-        UpdateStatusfile(dirs, 21)
-        raise RuntimeError(
+        cause = impossible or refusal
+        error = (ImpossibleStateError if impossible else RuntimeError)(
             'An error occurred when executing SPIDER (made %d attempts)' % attempts
-            + (f'. {refusal}' if refusal else '')
+            + (f'. {cause}' if cause else '')
         )
+        UpdateStatusfile(dirs, 21, reason=str(error) if impossible else None)
+        raise error
 
 
 def ReadSPIDER(

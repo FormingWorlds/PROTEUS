@@ -177,15 +177,19 @@ A refused state counts as a failed attempt, and so does an incomplete snapshot, 
 leaves none. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries
 again with 0.3 times the time step and 5 times the tolerance. A cap on the time step, for example
 `params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all attempts at the same
-length. After 8 failed attempts PROTEUS writes status 21, keeps the interior state of the previous
-step and goes on; 3 failed calls in a row stop the run. The status file can therefore show 21 while
-the run goes on.
+length. If none of the 8 attempts is good, the reason decides what follows:
 
-A warning needs no action when a later attempt of the same call succeeds. When the run
-stops, read the message, or the last warning that names an entropy when SPIDER itself failed in
-the last attempt: it names the node (node 0 is at the surface), its pressure, its entropy, the
-limits and the range of the tables. Then try smaller values of `params.dt.maximum` and
-`params.dt.maximum_rel`, so that a call covers less time, or a tighter `interior_energetics.rtol`.
+- At least 1 attempt gave an impossible entropy: the run stops at once with status 21. PROTEUS
+  saves the helpfile rows up to the last good step and adds no further row.
+- All attempts failed without an impossible entropy: PROTEUS writes status 21, keeps the interior
+  state of the previous step and goes on; 3 failed calls in a row stop the run. The status file
+  can therefore show 21 while the run goes on.
+
+A warning needs no action when a later attempt of the same call succeeds. When the run stops on an
+impossible entropy, the message and the second line of the status file name the node (node 0 is at
+the surface), its pressure, its entropy, the limits and the range of the tables. Then try smaller
+values of `params.dt.maximum` and `params.dt.maximum_rel`, so that a call covers less time, or a
+tighter `interior_energetics.rtol`.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 
