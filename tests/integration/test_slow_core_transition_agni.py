@@ -5,14 +5,17 @@ atmosphere with ``surface_flux_law = 'follow'``. Its lowest mantle cell freezes,
 melt levels. A copy of the run is cut back to such a row and resumed.
 
 The row at a level holds the flux of the atmosphere, its slope and the temperature they belong to,
-and the end time of the cut step. The first step of the resumed run needs all of them.
+and the end time of the cut step, for the first step of the resumed run.
 
 Invariants asserted:
 
+- The restart row lies on a melt level, and its flux has a positive slope and belongs to the
+  magma temperature of the row.
 - The resumed run starts from the level row, and its first step ends at the stored end of the
   cut step.
-- The resumed run then has the rows of the uninterrupted run: times, melt fraction of the lowest
-  cell, temperatures, fluxes and slope to 1e-5.
+- Every atmosphere solve from the level row on converges, in both runs.
+- The resumed run then has the rows of the uninterrupted run, finite and equal to 1e-5: times,
+  melt fractions, temperatures, fluxes, slope and the heat ledger.
 
 See also:
 - docs/How-to/testing.md
@@ -31,7 +34,7 @@ import pytest
 
 from proteus.config._config import surface_flux_law_needs_aragog_and_agni
 from tests.integration.test_slow_aragog_resume import _cut_back, _ensure_aragog_data
-from tests.integration.test_slow_core_transition import _make_runner
+from tests.integration.test_slow_core_transition import LEVELS, _make_runner
 
 pytestmark = [
     pytest.mark.slow,
@@ -44,7 +47,8 @@ pytestmark = [
 
 ROWS = 27  # iterations of the uninterrupted run; 1 cut step ends at its stored end after row 23
 COLUMNS = (
-    'Time phi_cmb T_cmb T_magma F_int F_atm F_atm_slope F_atm_T_magma cmb_cut_step_end'
+    'Time phi_cmb Phi_global T_cmb T_magma T_surf F_cmb F_int F_atm F_atm_slope F_atm_T_magma '
+    'E_state_heat_cons_J cmb_cut_step_end'
 ).split()
 
 
@@ -81,7 +85,7 @@ def test_a_restart_from_a_level_row_repeats_the_run():
         time, end = full['Time'].to_numpy(), full['cmb_cut_step_end'].to_numpy()
         # the last row at a level after which the run goes on for 2 rows, 1 of them the rest
         whole_rest = np.isclose(time[1:-1], end[:-2], rtol=1e-9, atol=0.0)
-        seams = np.flatnonzero((end[:-2] > 0.0) & whole_rest)
+        seams = np.flatnonzero((end[:-2] > time[:-2]) & whole_rest)
         assert seams.size, 'no step after a level row ends at the stored end of the cut step'
         seam = int(seams[-1])
         _cut_back(run_dir, copy, seam + 1)
@@ -94,11 +98,16 @@ def test_a_restart_from_a_level_row_repeats_the_run():
         assert f'RESUME at helpfile row {seam + 1},' in logs
 
     assert len(resumed) == len(full) > seam + 2
-    assert full['atm_converged'].iloc[seam:].eq(1).all()
-    assert resumed['atm_converged'].iloc[seam:].eq(1).all()
-    assert full['F_atm_slope'].iloc[seam] > 0.0
+    row = full.iloc[seam]
+    level = row['phi_cmb'] * LEVELS
+    assert level == pytest.approx(round(level), abs=1e-3) and 0 <= round(level) <= LEVELS
+    assert row['F_atm_slope'] > 0.0
+    assert row['F_atm_T_magma'] == pytest.approx(row['T_magma'], rel=1e-9)
+    for run in (full, resumed):
+        assert run['atm_converged'].iloc[seam:].eq(1).all()
     assert resumed['Time'].iloc[seam + 1] == pytest.approx(end[seam], rel=1e-9)
+    assert np.isfinite(full[COLUMNS]).all(axis=None)
     for name in COLUMNS:
         np.testing.assert_allclose(
-            resumed[name], full[name], rtol=1e-5, atol=1e-6, err_msg=name
+            resumed[name], full[name], rtol=1e-5, atol=1e-6, equal_nan=False, err_msg=name
         )
