@@ -256,17 +256,19 @@ def _check_melting_interval(P_mesh, liquidus_ps, solidus_ps, eos_dir, curve_name
     if not invalid.any():
         return
     P_bad = np.min(P_mesh[invalid])
-    P_scan = np.arange(0.0, np.nan_to_num(P_bad), 1e7)
+    # Steps of 0.01 GPa; no table reaches 5 TPa, which bounds the scan for an infinite pressure.
+    P_scan = np.arange(0.0, np.clip(np.nan_to_num(P_bad), 0.0, 5e12), 1e7)
     n_safe = int(np.logical_and.accumulate(_melting_interval_is_valid(P_scan, *tables)).sum())
-    P_safe = P_scan[:n_safe].max(initial=0.0)
-    safe = f' From the surface they are valid down to {P_safe / 1e9:.2f} GPa.'
+    safe = ''
+    if n_safe:
+        safe = f' From the surface they are valid down to {P_scan[n_safe - 1] / 1e9:.2f} GPa.'
     name = f' (interior_struct.melting_dir = {curve_name!r})'
     raise InitialConditionError(
         f'SPIDER cannot use the melting curves in {os.path.dirname(liquidus_ps)}'
         f'{name if curve_name else ""} at {P_bad / 1e9:.2f} GPa: the liquidus reaches '
         'the last entropy of the melt table or is not above the solidus. '
         f'The mantle base is at {np.max(P_mesh) / 1e9:.2f} GPa.'
-        f'{safe if n_safe else ""} Choose melting curves that reach the mantle base, or '
+        f'{safe} Choose melting curves that reach the mantle base, or '
         "Aragog with PALEOS tables (interior_energetics.module = 'aragog')."
     )
 
