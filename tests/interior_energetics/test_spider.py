@@ -2198,7 +2198,7 @@ def _write_entropy_snapshot(
     for name, values in fields.items():
         data['data'][name] = {'scaling': 2.0, 'values': [v / 2.0 for v in values]}
     data['data'].setdefault('solidus_temp_b', {'scaling': 2.0, 'values': [1000.0] * 11})
-    # At 5000 J/kg/K the base is below its liquidus, so the check of a liquid base does not act
+    # At 5000 J/kg/K the deepest nodes are below the liquidus, so no check of a liquid base acts
     data['data'].setdefault('liquidus_b', {'scaling': 2.0, 'values': [2500.0] * 11})
     for field in data['data'].values():  # SPIDER writes each number of a field as text
         field.update(scaling=str(field['scaling']), values=[str(v) for v in field['values']])
@@ -2890,16 +2890,20 @@ def test_run_spider_accepts_a_cell_at_the_temperature_limit(tmp_path, width, mar
     assert 'impossible temperature: staggered node 6' in str(error)
 
 
-def _run_spider_with_base(dirs, config, above, base, edge, liquidus):
-    """Run RunSPIDER with an end state of these entropies [J/kg/K]: ``base`` in the lowest cell,
-    ``edge`` at the core, ``above`` elsewhere, and this liquidus at the core."""
+def _run_spider_with_base(dirs, config, start, above, base, edge, liquidus, ic=2):
+    """Run RunSPIDER with these entropies [J/kg/K]: the lowest cell goes from ``start`` to
+    ``base``, below a cell at ``above`` and over a core edge at ``edge``, with this ``liquidus`` at
+    the core. The rest of the mantle is 400 J/kg/K hotter or colder than the 2 lowest cells."""
+    data_dir = Path(dirs['output/data'])
+    (data_dir / '120.json').unlink(missing_ok=True)
+    _write_entropy_snapshot(data_dir / '100.json', S_s=[start - 400.0] * 9 + [start])
     attempt = _snapshot_attempt(
-        Path(dirs['output/data'], '120.json'),
-        S_b=[above] * 10 + [edge],
-        S_s=[above] * 9 + [base],
-        liquidus_b=[1000.0] * 10 + [liquidus],
+        data_dir / '120.json',
+        S_b=[above + 400.0] * 10 + [edge],
+        S_s=[above - 400.0] * 4 + [above + 400.0] * 4 + [above, base],
+        liquidus_b=[above + 400.0] * 5 + [above - 400.0] * 5 + [liquidus],
     )
-    return _run_attempts(dirs, config, 2, attempt)
+    return _run_attempts(dirs, config, ic, attempt)
 
 
 @pytest.mark.physics_invariant
@@ -2913,42 +2917,60 @@ def _run_spider_with_base(dirs, config, above, base, edge, liquidus):
     ids=['false-base-liquid', 'false-base-mush', 'good-base'],
 )
 def test_run_spider_refuses_a_cold_cell_between_liquids(tmp_path, above, base, edge, accepted):
-    """3 states that SPIDER gave for the Earth and Moon tutorial after its first long step. The
-    lowest cell cannot lose heat to a hotter liquid above it and a hotter core below it."""
+    """3 states that SPIDER gave for the Earth and Moon tutorial in its first long step. A liquid
+    cell cannot lose heat to a hotter liquid above it and a hotter core below it."""
     from proteus.interior_energetics.spider import ImpossibleStateError
 
-    dirs, config = _entropy_refusal_env(tmp_path)
-    before = _files(dirs)
-    result, attempts = _run_spider_with_base(dirs, config, above, base, edge, 2625.06)
+    dirs, config = _entropy_refusal_env(tmp_path, melt=(1500.0, 3300.0))
+    run = _run_spider_with_base(dirs, config, 3535.78, above, base, edge, 2625.06)
     if accepted:
-        assert (result, attempts) == (True, 1)
+        assert run == (True, 1)
     else:
+        error, attempts = run
         assert attempts == 8
-        assert isinstance(result, ImpossibleStateError)
-        for text in (f'has {base:.1f} J/kg/K', f'{above:.1f}', f'{edge:.1f}', '2625.1'):
-            assert text in str(result)
-        assert _files(dirs) == before
+        assert isinstance(error, ImpossibleStateError)
+        for text in (
+            f'staggered node 9 at 1.455e+11 Pa has {base:.1f} J/kg/K',
+            f'below {above - 100.0:.1f}',
+            f'{above:.1f}, {edge:.1f}, 3535.8 J/kg/K',
+            'liquidus of 2625.1',
+        ):
+            assert text in str(error)
+        assert [f.name for f in Path(dirs['output/data']).iterdir()] == ['100.json']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lowest', ['start', 'above', 'edge'])
+def test_run_spider_judges_a_base_that_was_and_is_between_liquids(tmp_path, lowest):
+    """The limit is 100 J/kg/K below the lowest of the cell at the start, the cell above and the
+    core edge. It acts only while all 3 are above the liquidus: melt that leaves a mush can cool
+    the lowest cell further."""
+    dirs, config = _entropy_refusal_env(tmp_path, melt=(1500.0, 3300.0))
+    entropies = {'start': 3000.0, 'above': 3000.0, 'edge': 3000.0, lowest: 2900.0}
+
+    def accepted(base, liquidus):
+        run = _run_spider_with_base(dirs, config, base=base, liquidus=liquidus, **entropies)
+        return run[0] is True
+
+    assert accepted(2800.0, 2600.0)
+    assert not accepted(np.nextafter(2800.0, 0.0), 2600.0)
+    assert not accepted(2000.0, np.nextafter(2900.0, 0.0))
+    assert accepted(2000.0, 2900.0)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('above', 'edge', 'liquidus'),
-    [(3000.0, 2900.0, 2600.0), (2900.0, 3000.0, 2600.0)],
-    ids=['core-lower', 'mantle-lower'],
+    ('start', 'base'), [(2100.0, 2100.0), (2100.0, 2150.0), (2500.0, 2200.0)], ids=str
 )
-def test_run_spider_accepts_a_base_that_crystals_can_cool(tmp_path, above, edge, liquidus):
-    """The limit is 100 J/kg/K below the lower of the 2 neighbours. It acts only while both are
-    above the liquidus: melt that leaves a mush can cool the lowest cell further."""
-    dirs, config = _entropy_refusal_env(tmp_path)
-
-    def accepted(base, liquidus):
-        Path(dirs['output/data'], '120.json').unlink(missing_ok=True)
-        return _run_spider_with_base(dirs, config, above, base, edge, liquidus)[0] is True
-
-    assert accepted(2800.0, liquidus)
-    assert not accepted(np.nextafter(2800.0, 0.0), liquidus)
-    assert not accepted(1500.0, np.nextafter(2900.0, 0.0))
-    assert accepted(1500.0, 2900.0)
+def test_run_spider_accepts_an_old_cold_base_below_new_melt(tmp_path, start, base):
+    """Heat can melt the mantle above a base that is still a mush. The base was cold before the
+    call, so the call did not make a false base. Without a start state the 2 neighbours count."""
+    dirs, config = _entropy_refusal_env(tmp_path, melt=(1500.0, 3300.0))
+    states = {'start': start, 'above': 3000.0, 'base': base, 'edge': 3100.0, 'liquidus': 2600.0}
+    assert _run_spider_with_base(dirs, config, **states) == (True, 1)
+    error, attempts = _run_spider_with_base(dirs, config, **states, ic=1)
+    assert attempts == 8
+    assert ' 3000.0, 3100.0 J/kg/K' in str(error)
 
 
 def _run_spider_with_field(dirs, config, name, change, ic):
