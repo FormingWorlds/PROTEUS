@@ -142,9 +142,9 @@ Report the failed interval and step count with these files so the solver call ca
 
 ### SPIDER ends with an impossible state {#spider-ends-with-an-impossible-state}
 
-SPIDER can report success although its result is not possible. PROTEUS checks the entropy and the
-temperature after each SPIDER call, unless `interior_energetics.const_properties = true`, which
-uses no tables.
+SPIDER can report success although its result is not possible. PROTEUS therefore checks the entropy
+and the temperature after each attempt that SPIDER reports as a success, unless
+`interior_energetics.const_properties = true`, which uses no tables.
 
 #### Entropy outside the tables
 
@@ -191,31 +191,32 @@ that rises out of a partly molten layer takes its latent heat along. This can co
 hundreds of kelvin, down to its solidus. SPIDER gave this result from a start state made for the
 test; no recorded run is known that has it.
 
-A state is refused when a cell is more than 300 K colder than the lowest of the 3. SPIDER smooths
-the melt flux across the solidus over the width `interior_energetics.spider.matprop_smooth_width`,
-so a cell that loses melt can end below its solidus: by up to 210 K at the default width of 0.01
-and 754 K at 0.05, in 15 test calls. Above the default the margin grows with the width, to 1,500 K
-at 0.05.
+A state is refused when a cell is colder than the lowest of the 3 by more than a margin. The margin
+is 300 K up to the default width of 0.01 in `interior_energetics.spider.matprop_smooth_width`, and
+grows with a larger width, to 1,500 K at 0.05. SPIDER smooths the melt flux across the solidus over
+this width, so a cell that loses melt can end below its solidus: by up to 210 K at 0.01 and 754 K
+at 0.05, in 15 test calls.
 
-A first call has no start state, so only the entropy limits apply. They are also the only limits
-when the start snapshot lacks its temperatures; PROTEUS then prints a warning.
+A temperature of 0 K or below is always refused. It is the only limit of the temperature when SPIDER
+starts from a new entropy, and when the start snapshot lacks its temperatures; PROTEUS then prints
+a warning.
 
 #### What the checks do not see
 
-- A false base that is less than the margin below the lowest of the 3 temperatures. Such a base
-  can be up to 300 K below its solidus. Below a cold surface it can be much colder than its solidus:
-  the limit is then 300 K less than the surface, and at a surface below 300 K there is no limit.
+- A false base that is not colder than the lowest of the 3 temperatures by more than the margin. At
+  the default width it can be 300 K below its solidus. Below a cold surface, or after a start with a
+  cold node, it can be much colder: when the surface is below 300 K, only 0 K is left as a limit.
 - The cause, which is in SPIDER. From 1 start state and with 10 different tolerances, SPIDER gave 6
   good states, 2 failures and 2 impossible states. The checks only refuse the result.
 
 #### What PROTEUS does with a refused state
 
-A refused state counts as a failed attempt. So does a first call that leaves no snapshot, and a
-snapshot that is cut or lacks a value that the checks need, for example the solidus. PROTEUS
-deletes the snapshot, restores the one at the start of the call, and tries again with 0.3 times
-the time step and 5 times the tolerance. A cap on the time step, for example
-`params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all attempts at the same
-length. If none of the 8 attempts is good, the reason decides what follows:
+A refused state counts as a failed attempt. So does an attempt that leaves no later state than the
+start, and a snapshot that is cut or lacks a value that the checks need, for example the solidus.
+PROTEUS deletes the snapshot, restores the one at the start of the call, and tries again with 0.3
+times the time step and 5 times the tolerance (the relative tolerance up to 0.1). A cap on the time
+step, for example `params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all
+attempts at the same length. If none of the 8 attempts is good, the reason decides what follows:
 
 - At least 1 attempt gave an impossible entropy or temperature: the run stops at once with status
   21. PROTEUS saves the helpfile rows up to the last good step and adds no further row.
@@ -224,10 +225,10 @@ length. If none of the 8 attempts is good, the reason decides what follows:
   can therefore show 21 while the run goes on.
 
 A warning needs no action when a later attempt of the same call succeeds. When the run stops on an
-impossible state, the message and the second line of the status file name the node or the cell
-(number 0 is at the surface), its pressure, its entropy or temperature, and the limits. Then try
-smaller values of `params.dt.maximum` and `params.dt.maximum_rel`, so that a call covers less time,
-or a tighter `interior_energetics.rtol`.
+impossible state, the message and the second line of the status file name the node (node 0 is at
+the surface), its pressure, its entropy or temperature, and the limits. Then try smaller values of
+`params.dt.maximum` and `params.dt.maximum_rel`, so that a call covers less time, or a tighter
+`interior_energetics.rtol`.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 
