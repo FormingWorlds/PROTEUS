@@ -369,6 +369,7 @@ def test_a_line_without_a_number_is_refused(flux, slope):
         pytest.param({}, -9.0e4, 54.0, False, id='at_the_share'),
         pytest.param({}, 9.0e4, -57.0, False, id='cooling'),
         pytest.param({}, 27.0, 57.0, False, id='internal_heat'),
+        pytest.param({}, 0.0, 57.0, False, id='no_net_heat'),
         pytest.param({'atm_converged': 1.0}, -9.0e4, 57.0, False, id='solved'),
         pytest.param({'atm_converged': 0.0}, -9.0e4, 57.0, False, id='no_outcome'),
         pytest.param({'atm_fluxes_carried': 1.0}, -9.0e4, 57.0, False, id='carried_flux'),
@@ -386,12 +387,19 @@ def test_only_a_rejected_solve_that_heats_to_the_limit_is_marked(before, F_int, 
 
 @pytest.mark.parametrize('law', ['follow', 'held'])
 @pytest.mark.parametrize('dt_actual', [30.0, 0.0, 30.0 - 4e-5])
-def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual):
+@pytest.mark.parametrize(
+    ('carried', 'T_end', 'marked'),
+    [(0.0, 2057.0, 1), (1.0, 2057.0, 0), (0.0, 2005.0, 0)],
+    ids=['to_the_limit', 'carried_flux', 'small_rise'],
+)
+def test_a_step_books_and_checks_the_heat_of_the_law(
+    monkeypatch, law, dt_actual, carried, T_end, marked
+):
     """``run_solver`` gives the solver the law before the solve, books the mean of the step and
     compares it with the law. The held flux, and a call without time, get no check. A step that
     ends 4e-5 yr before a giant impact at 50 million yr is booked up to the impact; the check then
-    takes the heat over the time that the solver ran. A rejected atmosphere solve heats this step by
-    57 of the 60 K that a row keeps, so the law marks it."""
+    takes the heat over the time that the solver ran. A rejected atmosphere solve that heats this
+    step by 57 of the 60 K that a row keeps is marked. A carried flux and a rise of 5 K are not."""
     from proteus.interior_energetics import aragog
 
     seen = []
@@ -406,7 +414,7 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
 
     def build(out, hf_row, follows=None, **kw):
         seen.append(follows)
-        return {'F_int': -77.0, 'T_magma': 2057.0}
+        return {'F_int': -77.0, 'T_magma': T_end}
 
     monkeypatch.setattr(aragog, '_call_start', lambda *a: {'progress': None})
     monkeypatch.setattr(aragog, 'check_step_heat', lambda s, F: seen.append((s is solver, F)))
@@ -421,12 +429,13 @@ def test_a_step_books_and_checks_the_heat_of_the_law(monkeypatch, law, dt_actual
     runner._config.interior_energetics.surface_bc_mode = 'flux'
     runner._config.interior_energetics.aragog = SimpleNamespace(core_bc='quasi_steady')
     interior_o = SimpleNamespace(aragog_solver=solver, t_next_impact=5.0e7 + 30.0)
+    start = row(Time=5.0e7, atm_converged=-1.0, atm_fluxes_carried=carried)
     time, output = aragog.AragogRunner.run_solver(
-        runner, row(Time=5.0e7, atm_converged=-1.0), interior_o, {}, write_data=False
+        runner, start, interior_o, {}, write_data=False
     )
     booked = 30.0 if dt_actual else 0.0  # [yr]
-    mark = {'T_magma_clipped': 1} if follows and dt_actual else {}
-    assert (time, output) == (5.0e7 + booked, {'F_int': -77.0, 'T_magma': 2057.0} | mark)
+    mark = {'T_magma_clipped': marked} if follows and dt_actual else {}
+    assert (time, output) == (5.0e7 + booked, {'F_int': -77.0, 'T_magma': T_end} | mark)
     given_law = (
         (18.4, 1990.0, SURFACE_CHANGE_MAX, True) if follows else (None, None, None, False)
     )
