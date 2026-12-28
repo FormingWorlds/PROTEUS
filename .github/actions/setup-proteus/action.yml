@@ -749,10 +749,10 @@ runs:
       shell: bash -el {0}
       run: |
         git -C aragog fetch -q --unshallow origin tl/january-joint-5 || git -C aragog fetch -q origin tl/january-joint-5
-        git -C aragog checkout -q 2273958f
+        git -C aragog checkout -q b9dfd0e3
         python tools/show_module_versions.py
         python -c 'import aragog.rheology_melt, zalmoxis.eos.paleos_overlay'
-        git -C aragog rev-parse HEAD | grep 2273958f
+        git -C aragog rev-parse HEAD | grep b9dfd0e3
         git -C Zalmoxis rev-parse HEAD | grep 51aaff1e
         python -c 'import calliope; assert calliope.__version__ == "26.12.28", calliope.__version__'
         git -C ZEPHYRUS rev-parse HEAD | grep e16695e0

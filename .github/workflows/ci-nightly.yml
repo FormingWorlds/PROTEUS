@@ -232,6 +232,8 @@ jobs:
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
+              tests/interior_struct/test_slow_structure_h2.py
+              tests/integration/test_slow_start_oxygen.py
           - shard: impact
             tier: extended
             os: ubuntu-latest
