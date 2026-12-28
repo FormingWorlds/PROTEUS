@@ -12,6 +12,7 @@ Testing standards:
 
 from __future__ import annotations
 
+import importlib
 from unittest.mock import MagicMock
 
 import matplotlib as mpl
@@ -20,6 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.colors import to_rgb
+from matplotlib.figure import Figure
 
 import proteus.plot.cpl_global as global_mod
 
@@ -392,6 +394,25 @@ def test_the_legend_leaves_a_line_that_crosses_the_panel(level):
         assert panel.y0 <= box.y0 < box.y1 <= panel.y1
     finally:
         plt.close(fig)
+
+
+@pytest.mark.parametrize('backend', ['agg', 'pdf', 'svg'])
+def test_the_legend_moves_the_same_way_on_each_canvas(backend):
+    """A vector canvas has no renderer of its own; the legend still leaves the curve, in pixels of
+    the figure and inside the panel."""
+    fig = Figure(figsize=(4, 3), dpi=72)
+    importlib.import_module(f'matplotlib.backends.backend_{backend}').FigureCanvas(fig)
+    ax = fig.subplots()
+    ax.plot([0.0, 1.0], [0.9, 0.9], label='boundary')
+    ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.0))
+    legend = ax.legend(loc='upper center')
+    y_line = ax.transData.transform((0.0, 0.9))[1]
+    before = legend.get_window_extent()
+    assert before.y0 < y_line < before.y1
+    global_mod.move_legend_off_curves(ax)
+    box, panel = legend.get_window_extent(), ax.get_window_extent()
+    assert box.y1 < y_line - 5 or box.y0 > y_line + 5
+    assert panel.y0 <= box.y0 < box.y1 <= panel.y1
 
 
 @pytest.mark.parametrize('style', ['default', 'dark_background'], ids=['light', 'dark'])
