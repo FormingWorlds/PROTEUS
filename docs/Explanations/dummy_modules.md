@@ -103,7 +103,9 @@ A resumed run reads the masses and radii from the helpfile, which holds 11 digit
 
 **Known limit: the density in the heat flux.** The heat flux between 2 cells uses the PALEOS table density $\rho(P, S)$, with $P$ the pressure (Pa) and $S$ the specific entropy (J kg$^{-1}$ K$^{-1}$), and not the uniform density of the structure. For `input/dummy.toml` with Aragog and `interior_struct.melting_dir = "Monteux-600"` the structure density is 4399 kg m$^{-3}$. The table density runs from 2370 kg m$^{-3}$ at the top of the mantle to 4890 kg m$^{-3}$ at its base at the start. Summed over the volume of the cells it gives 0.868 of the structure mantle at the start and 0.875 after 300 yr (PALEOS v2.0.0 tables, [10.5281/zenodo.24929219](https://doi.org/10.5281/zenodo.24929219), with the separate solid and liquid MgSiO3 tables [10.5281/zenodo.25242964](https://doi.org/10.5281/zenodo.25242964)).
 
-**Known limit: pressure and gravity inside the mantle.** The dummy structure takes both as straight lines in radius, and Aragog reads both. In a shell of uniform density the gravity inside the mantle is lower than its line, so the pressure at the core-mantle boundary (CMB) is too high. For the solved interior of `input/dummy.toml` (0.9426 Earth masses), against a shell of the same mass, radii and density:
+#### The pressure and gravity inside the mantle
+
+How good are the pressure and the gravity that Aragog reads? The dummy structure takes both as straight lines in radius, and both are too high. In a shell of uniform density the gravity inside the mantle is lower than its line, so the pressure at the core-mantle boundary (CMB) is too high. For the solved interior of `input/dummy.toml` (0.9426 Earth masses), against a shell of the same mass, radii and density:
 
 - the pressure at the CMB is 130.8 GPa, against 121.7 GPa from hydrostatic balance (7.5 % too high);
 - the gravity is too high by up to 11.6 %, at 42 % of the mantle thickness above the core.
