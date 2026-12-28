@@ -295,8 +295,9 @@ def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path)
 
 def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(tmp_path):
     """The step that asks DataverseNL first runs after the last install and before the data steps.
-    On the installed fwl-io it moves Zenodo to the end of the mirrors, where it stays the fallback;
-    on a copy without the loop that it replaces it stops the setup."""
+    When the file store of DataverseNL does not answer, it changes nothing. Else it moves Zenodo to
+    the end of the mirrors of the installed fwl-io, where it stays the fallback; on a copy without
+    the loop that it replaces it stops the setup."""
     import fwl_io
 
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
@@ -313,6 +314,10 @@ def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(
     fetch.write_text(fetch.read_text().replace(new, old))
     python = Path(sys.executable).parent
     env = dict(os.environ, PYTHONPATH=str(tmp_path), PATH=f'{python}:{os.environ["PATH"]}')
+    # Each Python process of the step reads this file at its start: no test opens a connection.
+    connect = 'import socket\ndef connect(address, timeout):\n    print(*address)\n    {}\n'
+    connect += 'socket.create_connection = connect\n'
+    site = tmp_path / 'sitecustomize.py'
 
     def run(*command):
         return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
@@ -334,8 +339,15 @@ except DownloadError:
 """
     zenodo, dataverse = 'doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/'
     assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
+    site.write_text(connect.format("raise OSError('Network is unreachable')"))
+    away = run('bash', '-e', '-c', steps[ask]['run'])
+    assert away.returncode == 0, away.stderr
+    assert away.stdout.splitlines()[0] == 'objectstore.surf.nl 443'
+    assert 'Zenodo stays first' in away.stdout
+    assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
+    site.write_text(connect.format('return None'))
     first = run('bash', '-e', '-c', steps[ask]['run'])
     assert first.returncode == 0, first.stderr
-    assert first.stdout.strip() == str(fetch)
+    assert first.stdout.split() == ['objectstore.surf.nl', '443', str(fetch)]
     assert run(sys.executable, '-c', asked).stdout.split() == [dataverse, zenodo]
     assert run('bash', '-e', '-c', steps[ask]['run']).returncode != 0
