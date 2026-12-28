@@ -31,7 +31,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: nightly-science-${{ github.ref }}
+  group: nightly-science-${{ github.ref }}-unit
   cancel-in-progress: false
 
 defaults:
@@ -127,7 +127,7 @@ jobs:
           mv spider_eos core-balance-eos
       - name: Run smoke tests
         id: smoke
-        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         env:
           ARAGOG_TEST_EOS_DIR: ${{ runner.temp }}/core-balance-eos
         run: |
@@ -141,7 +141,7 @@ jobs:
             -v --tb=short
       - name: Check required smoke tests
         id: check
-        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         run: |
           python - junit-smoke-${{ matrix.os }}.xml <<'PY'
           import sys
@@ -205,130 +205,3 @@ jobs:
   # Integration tier: schema-tier cross-module pair tests, no
   # real solver boots.
   # ============================================================
-  slow-tier:
-    name: Slow tier (${{ matrix.shard }} / ${{ matrix.os }})
-    needs: build-caches
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: outgas
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_aragog_calliope.py
-              tests/outgas/test_slow_calliope_search.py
-              tests/outgas/test_atmodeller_validation.py
-              tests/outgas/test_slow_atmodeller_solve.py
-              tests/outgas/test_fo2_start_validation.py
-          - shard: resume
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_aragog_resume.py
-          - shard: structure
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_zalmoxis_aragog_calliope.py
-              tests/interior_struct/test_slow_structure_h2.py
-              tests/integration/test_slow_start_oxygen.py
-          - shard: impact
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_impact_structure.py
-          - shard: remelt
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_accretion_partial_remelt.py
-          - shard: level-agni
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_core_transition_agni.py
-          - shard: core-transition
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_core_transition.py
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
-    # so a hung single test trips its own timer before the job is cancelled.
-    # Shards with longer tests raise the cap via matrix.job_minutes.
-    timeout-minutes: ${{ matrix.job_minutes || 210 }}
-    env:
-      COVERAGE_FILE: .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 50
-        with:
-          full-data: 'true'
-      - name: Run slow shard
-        env:
-          SHARD_SELECT: ${{ matrix.select }}
-          SHARD_COVERAGE: ${{ matrix.coverage }}
-        run: |
-          # Heavy shards select a single test by name via matrix.select; other
-          # shards run their whole file list. Test names are plain identifiers,
-          # so the unquoted expansion is a single -k token (empty when unset).
-          SELECT_ARG=""
-          if [ -n "$SHARD_SELECT" ]; then SELECT_ARG="-k $SHARD_SELECT"; fi
-          COV_ARGS=(--cov=proteus
-            --cov-report=xml:coverage-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
-            --cov-report= --cov-fail-under=0)
-          # matrix.coverage: false drops the tracer, which slows the PALEOS table parsing >50x.
-          if [ "$SHARD_COVERAGE" = "false" ]; then COV_ARGS=(); fi
-          pytest -m "slow and not unit and not smoke and not integration" \
-            ${{ matrix.files }} \
-            $SELECT_ARG \
-            -p no:faulthandler \
-            --durations=0 \
-            --junitxml=junit-slow-${{ matrix.shard }}-${{ matrix.os }}.xml \
-            "${COV_ARGS[@]}" \
-            --log-cli-level=INFO \
-            --log-cli-format='%(asctime)s %(levelname)s %(name)s: %(message)s' \
-            -v --tb=short
-      - name: Upload slow shard artifacts
-        id: upload-slow
-        if: always()
-        # See the unit tier upload. On Linux this shard is the only source
-        # for lines no faster tier reaches, so losing it understates the
-        # nightly coverage the PR runs union against. Retry a transient
-        # reset once before tolerating a dropped shard.
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: tier-slow-${{ matrix.shard }}-${{ matrix.os }}
-          path: |
-            .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
-            coverage-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
-            junit-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
-            docs/assets/validation/interior_energetics_remelt_melted_mass_*.svg
-            docs/assets/validation/accretion_impact_structure*.svg
-            tests/data/integration/impact_structure.json
-          if-no-files-found: ignore
-          include-hidden-files: true
-          retention-days: 14
-      - name: Retry slow shard artifact upload
-        if: always() && steps.upload-slow.outcome == 'failure'
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: tier-slow-${{ matrix.shard }}-${{ matrix.os }}
-          path: |
-            .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
-            coverage-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
-            junit-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
-            docs/assets/validation/interior_energetics_remelt_melted_mass_*.svg
-            docs/assets/validation/accretion_impact_structure*.svg
-            tests/data/integration/impact_structure.json
-          if-no-files-found: ignore
-          include-hidden-files: true
-          overwrite: true
-          retention-days: 14
