@@ -13,7 +13,8 @@ Invariants asserted:
   mobility ratio F_solid / F_mixture at every node with a flux: 1 / (1 - phi) on the matrix
   regimes (McKenzie 1984, Eq. 3.7, against Abe 1995, Eq. 40), towards 1 on the Stokes regime.
 - The heat flux jgrav_b has the ratio at the melt fraction of the cell below, which sets the
-  flux where it grows with the melt fraction (porosity above the node below 0.6), to 1e-4.
+  flux where it grows with the melt fraction (porosity above the node below 0.6) and the
+  cell holds more than 3 % melt, to 1e-4.
 - Without aragog's ratio: 1 / (1 - phi) on the Blake-Kozeny-Carman nodes and on the
   Rumpf-Gupte nodes with 0.3 < phi < 0.5, and 1 within 1e-2 on the Stokes nodes above 0.91.
 - The JAX separation velocity from the parameters PROTEUS builds for the factory gives
@@ -126,7 +127,8 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
         x / rho_l[1:-1] / (x / rho_l[1:-1] + (1.0 - x) / rho_s[1:-1])
         for x in (mix.phi_stag[:-1], mix.phi_stag[1:])
     )
-    lower = flux[1:-1] & (above < 0.6)
+    # Below 3 % melt the density blend at the solidus (width 1 %) lowers aragog's porosity.
+    lower = flux[1:-1] & (above < 0.6) & (mix.phi_stag[:-1] > 0.03)
     assert np.count_nonzero(lower & (below < _ZETA_1)) >= 2, 'no BKC cell below a flux'
     of_flux = sol.jgrav_b[1:-1][lower] / mix.jgrav_b[1:-1][lower]
     of_cell = mobility_function(below, a, 'solid') / mobility_function(below, a, 'mixture')
