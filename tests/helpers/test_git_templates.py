@@ -174,11 +174,12 @@ def test_an_existing_file_is_not_replaced(tmp_path, kind):
         assert not (taken / 'nowhere').exists()
 
 
-def test_templates_stay_out_of_a_redirected_temporary_folder(tmp_path, monkeypatch):
+def test_templates_stay_out_of_a_redirected_temporary_folder(tmp_path, monkeypatch, request):
     """A test that redirects the temporary folder keeps it empty, also as the first caller."""
     spec = importlib.util.find_spec('_git_templates')
     fresh = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fresh)
+    request.addfinalizer(fresh._STORE.cleanup)
     redirected = tmp_path / 'redirected'
     redirected.mkdir()
     monkeypatch.setenv('TMPDIR', str(redirected))

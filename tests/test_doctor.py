@@ -1720,7 +1720,9 @@ class TestGetScriptForPackage:
         assert _get_script_for_package('fwl-not-a-real-package') is None
 
 
-def test_host_git_once_remembers_only_lasting_answers(monkeypatch, tmp_path, request):
+def test_host_git_once_remembers_only_lasting_answers(
+    monkeypatch, tmp_path, request, _host_git_answers
+):
     """git is asked once about a checkout of the computer, and each time about a folder of a
     test, for another command, and after a call that gave no answer."""
     asked = []
@@ -1745,16 +1747,17 @@ def test_host_git_once_remembers_only_lasting_answers(monkeypatch, tmp_path, req
         assert (first == second) == (calls == 1 or first is None)
         return calls
 
-    clone = f'/a clone outside the tests/{tmp_path.name}'
-    assert count(doctor._git_stdout, clone, 'status') == 1
-    assert count(doctor._git_stdout, clone, 'status', options=('-x',)) == 1
-    assert count(doctor._git_stdout, clone, 'rev-parse') == 1
-    assert count(doctor._git_note_output, clone, 'rev-parse') == 1
-    assert count(doctor._git_note_output, clone, 'no') == 1
-    assert count(doctor._git_note_output, clone, 'fatal') == 2
-    assert count(doctor._git_note_output, clone, 'killed') == 2
-    assert count(doctor._git_stdout, '/gone', 'status') == 2
-    assert count(doctor._git_stdout, str(tmp_path), 'status') == 2
+    clone = '/a clone outside the tests'
+    with patch.dict(_host_git_answers, clear=True):
+        assert count(doctor._git_stdout, clone, 'status') == 1
+        assert count(doctor._git_stdout, clone, 'status', options=('-x',)) == 1
+        assert count(doctor._git_stdout, clone, 'rev-parse') == 1
+        assert count(doctor._git_note_output, clone, 'rev-parse') == 1
+        assert count(doctor._git_note_output, clone, 'no') == 1
+        assert count(doctor._git_note_output, clone, 'fatal') == 2
+        assert count(doctor._git_note_output, clone, 'killed') == 2
+        assert count(doctor._git_stdout, '/gone', 'status') == 2
+        assert count(doctor._git_stdout, str(tmp_path), 'status') == 2
 
 
 class TestRunAllChecks:
