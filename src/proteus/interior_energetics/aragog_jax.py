@@ -254,11 +254,9 @@ class AragogJAXRunner:
         T_cmb_node = float(
             np.asarray(eos.temperature(mesh.P_basic[:1], jnp.asarray(S_basic[:1])))[0]
         )
-        mass = rho * vol
-        # Structural mass of the solver mesh, as in EntropySolver.get_state()
-        radii = np.asarray(mesh.radii_basic)[[0, -1]]
-        mesh_eos = self.aragog_solver.evaluator.mesh.eos
-        M_mantle = float(np.diff(mesh_eos.get_mass_within_radii(radii))[0])
+        # Structure mass [kg] of each cell, as in EntropySolver.get_state()
+        mass = np.asarray(mesh.cell_density) * vol
+        M_mantle = float(mass.sum())
         # Mass-weighted melt fraction = M_mantle_liquid / M_mantle.
         # Matches the formulation in aragog/src/aragog/solver/
         # entropy_solver.py:get_state(). Mass-weighting (not
@@ -266,7 +264,7 @@ class AragogJAXRunner:
         # mass-coordinate meshes and PROTEUS's stop / structure-update
         # logic tracks the true liquid fraction.
         Phi_global = (
-            float(np.dot(phi, mass) / mass.sum()) if mass.sum() > 0.0 else float(phi.mean())
+            float(np.dot(phi, mass) / M_mantle) if M_mantle > 0.0 else float(phi.mean())
         )
 
         # Rheological front
@@ -291,7 +289,7 @@ class AragogJAXRunner:
         props = evaluate_phase(eos, self._params_jax, P, S)
         visc = np.asarray(props.viscosity)
         Cp_arr = np.asarray(props.heat_capacity)
-        Cp_eff = float(np.sum(mass * Cp_arr)) / max(float(mass.sum()), 1.0)
+        Cp_eff = float(np.sum(mass * Cp_arr)) / max(M_mantle, 1.0)
 
         # Thermal energy: E_th = sum(mass_i * Cp_i * T_i)
         E_th = float(np.sum(mass * Cp_arr * T))
@@ -378,7 +376,7 @@ class AragogJAXRunner:
             _add('pres_s', np.asarray(P) / 1e9, 'staggered', 'GPa')
             _add('radius_b', np.asarray(mesh.radii_basic) / 1e3, 'basic', 'km')
             _add('density_s', rho, 'staggered', 'kg m-3')
-            _add('mass_s', rho * np.asarray(mesh.volume), 'staggered', 'kg')
+            _add('mass_s', np.asarray(mesh.cell_density * mesh.volume), 'staggered', 'kg')
 
             # Viscosity (compute from phase evaluator)
             from aragog.jax.phase import evaluate_phase

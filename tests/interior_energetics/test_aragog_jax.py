@@ -272,7 +272,7 @@ def test_extract_output_mass_closure(tmp_path):
     eos.temperature = lambda P, S: np.linspace(4000.0, 3000.0, n_stag)
     eos.melt_fraction = lambda P, S: phi_profile
     rho_profile = np.linspace(5500.0, 3500.0, n_stag)
-    mesh.cell_density = np.linspace(6100.0, 4300.0, n_stag)
+    mesh.cell_density = np.linspace(3000.0, 6500.0, n_stag)
     eos.density = lambda P, S: rho_profile
 
     # Mock evaluate_phase so _extract_output can compute Cp / viscosity.

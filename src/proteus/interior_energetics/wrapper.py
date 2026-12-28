@@ -164,6 +164,10 @@ def update_gravity(hf_row: dict):
     hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
+# Largest difference of Aragog's mantle from the dummy structure mantle, over the structure mass.
+STRUCTURE_MASS_RTOL = 1e-9
+
+
 class StructureMassError(RuntimeError):
     """The mantle of the dummy structure or of the energetics step is not a valid mass."""
 
@@ -175,8 +179,9 @@ def apply_structure_mass(config: Config, hf_row: dict):
     the interior mass is that structure mass and the mantle is it less ``M_core``; the
     liquid and solid mantle are scaled by the same factor, so the melt share of the
     energetics output holds. Otherwise ``M_int = M_mantle + M_core`` of the energetics output.
-    Aragog's trapezoid integral of the uniform-density profile on N = ``num_levels`` radii
-    has a relative error of at most 1 / (2 (N - 1)^2); its mantle may differ by twice that.
+    Aragog integrates the structure profile exactly over each cell, so its mantle differs from
+    the structure mantle by round-off, and after a resume by the rounding of the helpfile
+    values, at most 1e-10 of the structure mass; ``STRUCTURE_MASS_RTOL`` is 10 times that.
 
     Parameters
     ----------
@@ -192,7 +197,8 @@ def apply_structure_mass(config: Config, hf_row: dict):
     StructureMassError
         On a dummy structure with ``M_int_struct`` other than 0, before any write, when the
         structure mantle or the energetics mantle is not finite and positive, or when
-        Aragog's mantle differs from the structure mantle by more than 1 / (N - 1)^2.
+        Aragog's mantle differs from the structure mantle by more than
+        ``STRUCTURE_MASS_RTOL`` times ``M_int_struct``.
     """
     m_struct = float(hf_row.get('M_int_struct') or 0.0)
     if config.interior_struct.module != 'dummy' or m_struct == 0.0:
@@ -210,11 +216,10 @@ def apply_structure_mass(config: Config, hf_row: dict):
         raise StructureMassError(
             f'The {module} mantle mass {m_out!r} kg is not finite and positive.'
         )
-    cells2 = (config.interior_energetics.num_levels - 1) ** 2
-    if module == 'aragog' and abs(m_out - m_mantle) * cells2 > m_mantle:
+    if module == 'aragog' and abs(m_out - m_mantle) > STRUCTURE_MASS_RTOL * m_struct:
         raise StructureMassError(
-            f'The aragog mantle mass {m_out:.9e} kg differs from the dummy structure mantle '
-            f'{m_mantle:.9e} kg by more than 1 / (N - 1)^2 = {1.0 / cells2:.3e}.'
+            f'The aragog mantle mass {m_out:.12e} kg differs from the dummy structure mantle '
+            f'{m_mantle:.12e} kg by more than {STRUCTURE_MASS_RTOL:.1e} of the structure mass.'
         )
     # Both parts before any write, so that a row without one of them stays as it was.
     scale = m_mantle / m_out
