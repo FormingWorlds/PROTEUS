@@ -10,19 +10,21 @@ Invariants asserted:
 
 - The profile has basic nodes in the Blake-Kozeny-Carman, Rumpf-Gupte and Stokes regimes.
 - The separation velocity of the 2 built solvers, 'solid' over 'mixture', equals aragog's
-  mobility ratio F_solid / F_mixture at every node with a flux: 1 / (1 - phi) on the matrix
+  mobility ratio F_solid / F_mixture at every interior node: 1 / (1 - phi) on the matrix
   regimes (McKenzie 1984, Eq. 3.7, against Abe 1995, Eq. 40), towards 1 on the Stokes regime.
-- The heat flux jgrav_b follows this ratio within 10 %. It takes the melt fraction of a
-  neighbouring cell or of the largest flux between them, which the node does not hold.
+- The heat flux jgrav_b between 2 cells is the smallest value of the solver's flux law between
+  their melt fractions (Buerger et al. 2012, Eq. 9; the melt fraction rises upward here) times
+  the latent heat, in each mode. The law at the melt fraction of the node misses it.
 - Without aragog's ratio: 1 / (1 - phi) on the Blake-Kozeny-Carman nodes and on the
   Rumpf-Gupte nodes with 0.3 < phi < 0.5, and 1 within 1e-2 on the Stokes nodes above 0.91.
-- The JAX separation velocity from the parameters PROTEUS builds for the factory gives
-  the same ratio.
+- The JAX separation velocity from the parameters that the installed JAX factory of each solver
+  holds gives the same ratio.
 """
 
 from __future__ import annotations
 
 import copy
+import inspect
 import os
 
 import numpy as np
@@ -80,13 +82,25 @@ def _mush_state(runner, mode):
     return cfg, solver, solver.get_state()
 
 
+def _separation_heat_flux(solver, phi_b):
+    """Heat flux of separation [W/m^2] at the interior nodes from the solver's flux law: the
+    smallest value between the melt fractions of the 2 cells, and the value at ``phi_b``."""
+    law = solver.state.separation_law()
+    latent = np.ravel(solver.state.phase_basic.latent_heat())[1:-1]
+    x = np.ravel(solver.state.phase_staggered.melt_fraction())
+    assert np.all(np.diff(x) > 0.0), 'the melt fraction does not rise upward'
+    between = x[:-1] + np.linspace(0.0, 1.0, 201)[:, None] * np.diff(x)
+    return law(between).min(axis=0) * latent, law(phi_b[None, 1:-1])[0] * latent
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_plot):
     """The aragog solver built by PROTEUS in 'solid' and in 'mixture' separates melt with a
     velocity whose ratio is aragog's mobility ratio at each node (McKenzie 1984, Eq. 3.7;
-    Abe 1995, Eq. 40): 1 / (1 - phi) on the matrix regimes; the flux follows it. A field the
-    runner drops or swaps gives the ratio 1 or its inverse, wrong by up to the factor 2.8."""
+    Abe 1995, Eq. 40): 1 / (1 - phi) on the matrix regimes. The heat flux
+    of each is the flux between 2 cells. A field the runner drops or swaps gives the ratio 1
+    or its inverse, wrong by up to the factor 2.8."""
     from aragog.eos.entropy_phase import mobility_function
 
     runner = _short_run(tmp_path)
@@ -96,7 +110,12 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     por = mix.porosity_b
     # The solve of no length moves each state by round-off only.
     np.testing.assert_allclose(sol.porosity_b, por, rtol=1e-12, atol=1e-15)
-    flux = mix.jgrav_b != 0.0
+    for built, state in ((solver, mix), (solver_sol, sol)):
+        between_cells, at_node = _separation_heat_flux(built, state.phi_basic)
+        np.testing.assert_allclose(state.jgrav_b[1:-1], between_cells, rtol=1e-9)
+        assert np.max(np.abs(at_node / between_cells - 1.0)) > 0.01
+    flux = np.zeros(por.size, dtype=bool)
+    flux[1:-1] = True
     assert np.count_nonzero(flux & (por > 0.0) & (por < _ZETA_1)) >= 2, 'no BKC node'
     assert np.count_nonzero(flux & (por > _ZETA_1 + 0.05) & (por < _ZETA_2 - 0.1)) >= 5, (
         'no RG node'
@@ -118,9 +137,7 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     stokes = flux & (por > 0.91)  # aragog's law gives 1 to 1e-2 above phi 0.9015
     assert np.count_nonzero(stokes) >= 2, 'no Stokes node above phi 0.91'
     np.testing.assert_allclose(ratio[stokes], 1.0, rtol=1e-2)
-    of_flux = sol.jgrav_b[flux] / mix.jgrav_b[flux]
-    np.testing.assert_allclose(of_flux, want[flux], rtol=0.1)
-    assert min(ratio.max(), of_flux.max()) > 1.5  # an ignored field gives 1 on every node
+    assert ratio.max() > 1.5  # an ignored field gives 1 on every node
 
     # The front drainage moves melt with the built solver's own mobility law: its real
     # evaluator on the run's tables, at the evaluator's own porosity, in each mode, compared
@@ -164,14 +181,12 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
 
     validation_plot(figure, 'compaction_solver_mobility')
 
-    # The JAX path: the separation velocity from the factory parameters PROTEUS builds.
+    # The JAX path: the separation velocity from the parameters in the installed factory.
     jnp = pytest.importorskip('jax.numpy')
     from aragog.jax.phase import relative_velocity
 
     from proteus.interior_energetics.aragog import _cached_entropy_eos_jax
-    from proteus.interior_energetics.aragog_phase import build_jax_phase_params
 
-    assert getattr(solver, '_jax_cvode_factory', None) is not None
     eos_dir = runner.interior_o._spider_eos_dir
     if not (eos_dir and os.path.isdir(eos_dir)):  # the fallback of setup_solver
         eos_dir = os.path.join(runner.directories['output'], 'data', 'spider_eos')
@@ -179,11 +194,10 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     P_b = jnp.asarray(solver._P_basic_flat)
     args = [jnp.asarray(x) for x in (mix.rho_basic, mix.phi_basic, mix.g_b)]
 
-    def velocity(mode):
-        cfg.interior_energetics.aragog.separation_buoyancy = mode
-        params = build_jax_phase_params(cfg)
+    def velocity(built):
+        params = inspect.getclosurevars(built._jax_cvode_factory).nonlocals['params_jax']
         return np.asarray(relative_velocity(eos_jax, params, P_b, *args, jnp.ones_like(P_b)))
 
     inner = flux & (por > 0.01) & (por < 0.99)
-    ratio_jax = velocity('solid')[inner] / velocity('mixture')[inner]
+    ratio_jax = velocity(solver_sol)[inner] / velocity(solver)[inner]
     np.testing.assert_allclose(ratio_jax, ratio[inner], rtol=1e-9)
