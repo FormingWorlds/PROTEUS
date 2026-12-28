@@ -669,9 +669,9 @@ The heat loss can also change for a real reason:
   impact, or of another scaling of the star (`star.bol_scale`).
 
 A converged solve can change the flux by any amount. A heat loss that really more than doubles while
-AGNI rejects all solves can stop the run, for example when a saturation skin gets much thinner. With `planet.prevent_warming = true` a heating flux is
-stored as 10$^{-8}$ W m$^{-2}$, so a rejected solve that heats the planet does not stop the run: the
-planet loses no heat in that row.
+AGNI rejects all solves can stop the run, for example when a saturation skin gets much thinner.
+With `planet.prevent_warming = true` a heating flux is stored as 10$^{-8}$ W m$^{-2}$, so a rejected
+solve that heats the planet does not stop the run: the planet loses no heat in that row.
 
 The message in the run log names the melt fraction, the surface pressure, $T_\mathrm{magma}$ and
 the one of the last converged solve. The rejected row is not in the table. A resumed run starts from
@@ -679,8 +679,8 @@ the last row that has its snapshots, and it can meet the same rejected solve aga
 cause first, for example in the number of steps that `atmos_clim.agni.max_steps` allows.
 
 A rejected flux that meets neither condition stays in the table. The stop compares it with an older
-solve and does not check its energy balance, so it can still be wrong. Check the rows with `atm_converged` = -1 and
-`atm_fluxes_carried` = 0 before you use them.
+solve and does not check its energy balance, so it can still be wrong. Check the rows with
+`atm_converged` = -1 and `atm_fluxes_carried` = 0 before you use them.
 
 ### Time step on a carried row
 
