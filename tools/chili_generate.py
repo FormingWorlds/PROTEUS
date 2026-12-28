@@ -147,13 +147,15 @@ PROTOCOL_ATMOSPHERE = {
     'atmos_clim.agni.psurf_thresh': 0.1,
 }
 
-# The escape of the submitted runs: the "el" scheme with its defaults written out,
-# since the PROTEUS default is the dispatcher.
+# The escape of the submitted runs: the "el" scheme with every setting written out.
+# They took the cube of the XUV radius at Pxuv, which the defaults no longer do.
 PROTOCOL_ESCAPE = {
     'escape.reservoir': 'outgas',
     'escape.hill_clamp': True,
     'escape.zephyrus.scheme': 'el',
     'escape.zephyrus.tidal': False,
+    'escape.zephyrus.base_method': 'fixed_pressure',
+    'escape.zephyrus.scaling': 3,
 }
 
 # Protocol H and C inventory axes [kg] for the grid sweeps. The

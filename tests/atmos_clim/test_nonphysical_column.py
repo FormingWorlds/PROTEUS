@@ -404,7 +404,7 @@ def test_run_atmosphere_keeps_the_escape_column_of_the_last_physical_solve(tmp_p
     the last physical solve stays in place and is not current."""
     atmos_o, hf_row = _atmos(), _row()
     config = _config()
-    config.escape = SimpleNamespace(uses_dispatcher=True)
+    config.escape = SimpleNamespace(module='zephyrus', uses_dispatcher=True)
     columns = iter([{'solve': 'physical'}, {'solve': 'filled'}])
 
     def run(out):

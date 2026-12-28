@@ -843,7 +843,7 @@ def test_carry_levels_substitutes_last_converged_after_failed_solve():
     """A converged solve records its levels; the next solve that fails has its
     photospheric and XUV levels replaced by the recorded ones.
 
-    The energy-limited escape rate goes as R_xuv**3, so the discriminating
+    The energy-limited escape rate goes as R_xuv**3 with ``scaling = 3``, so the discriminating
     quantity is the cube of the radius ratio, not the ratio itself. The
     rejected structure is inflated 12-fold in radius, which is 1728-fold in
     escape rate; a substitution that held a squared quantity, or held nothing,

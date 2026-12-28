@@ -30652,9 +30652,15 @@
         {
           "file": "src/proteus/escape/dispatcher.py",
           "condition": "escape.module = \"zephyrus\""
+        },
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "escape"
+      ],
       "consumers_possible": []
     },
     {

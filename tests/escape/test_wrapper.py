@@ -686,6 +686,136 @@ def test_run_zephyrus_with_tidal(mock_el_escape):
     assert mock_el_escape.call_args[0][0]  # tidal parameter
 
 
+def _el_state():
+    """A 5 Earth-mass planet with an isothermal hydrogen envelope, and its column for escape."""
+    from zephyrus.profiles import isothermal_profile
+
+    M_p, R_p = 5 * 5.972e24, 1.5 * 6.371e6
+    col = isothermal_profile(M_p, R_p, 800.0, {'H2': 0.9, 'He': 0.1}, 1e7, 1e-5)
+    row = {
+        'semimajorax': 1.5e10,
+        'eccentricity': 0.0,
+        'M_planet': M_p,
+        'R_int': R_p,
+        'R_xuv': 1.4 * R_p,
+        'F_xuv': 10.0,
+    }
+    atmos_o = SimpleNamespace(
+        escape_profile={'p': col.p, 'r': col.r, 'T': col.T, 'vmr': col.vmr},
+        escape_profile_current=True,
+    )
+    return row, atmos_o
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_the_el_rate_takes_the_radius_term_of_its_scaling():
+    """The rate is eps pi F R_int R_xuv^2 / (G M), or the cube of R_xuv with scaling 3.
+
+    Erkaev et al. (2007, A&A 472, 329, Eq. 21) for scaling 2, with no tide. The XUV
+    radius is 1.4 times the planet radius, so the two differ by 40%, and a swap of the
+    two radii (R_int^2 R_xuv) is 1.4 times too low.
+    """
+    from proteus.config._escape import Zephyrus
+    from proteus.escape.wrapper import run_zephyrus
+
+    row, _ = _el_state()
+    closed = math.pi * 0.1 * 10.0 / (6.6743e-11 * row['M_planet'])
+    rates = {}
+    for scaling in (2, 3):
+        config = MagicMock()
+        config.star.mass = 1.0
+        config.escape.zephyrus = Zephyrus(scheme='el', scaling=scaling)
+        rates[scaling] = run_zephyrus(config, dict(row))
+    R_int, R_xuv = row['R_int'], row['R_xuv']
+    assert rates[2] == pytest.approx(closed * R_int * R_xuv**2, rel=1e-3)
+    assert rates[3] == pytest.approx(closed * R_xuv**3, rel=1e-3)
+    with pytest.raises(ValueError, match='scaling'):
+        Zephyrus(scaling=1)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_el_scheme_reads_its_radius_at_the_wind_base_of_the_dispatcher():
+    """The level handed to the atmosphere module is the wind base the dispatcher finds.
+
+    On a hydrogen envelope it lies near a nanobar, four decades above the fixed level.
+    Without a stored column the isothermal stand-in gives a level of the same order. The
+    fixed level stands with ``fixed_pressure``, and when there is no gas for a column.
+    """
+    from proteus.config._escape import Zephyrus
+    from proteus.escape.dispatcher import escape_inputs, escape_profile
+    from proteus.escape.wrapper import run_zephyrus
+
+    row, atmos_o = _el_state()
+
+    def level(atmos, extra=None, **settings):
+        config = MagicMock()
+        config.atmos_clim.p_top = 1e-10
+        config.star.mass = 1.0
+        config.escape.zephyrus = Zephyrus(scheme='el', **settings)
+        out = row | (extra or {})
+        run_zephyrus(config, out, atmos_o=atmos)
+        return config, out['p_xuv']
+
+    config, p_base = level(atmos_o)
+    from zephyrus import dispatch
+
+    full = row | {
+        'age_star': 1e9,
+        'T_eqm': 800.0,
+        'F_ins': 1e5,
+        'F_int': 0.1,
+    }
+    profile, _ = escape_profile(config, full, atmos_o)
+    base = dispatch(escape_inputs(config, full, profile, 1.0)).diagnostics['base_level']
+    assert p_base == pytest.approx(base['p_Pa'] * 1e-5, rel=1e-12)
+    assert 1e-10 < p_base < 1e-8
+    gas = {'H2_vmr': 0.9, 'He_vmr': 0.1, 'P_surf': 100.0, 'T_eqm': 800.0}
+    assert level(None, extra=gas)[1] == pytest.approx(p_base, rel=0.2)
+    assert level(None)[1] == pytest.approx(5e-5, rel=1e-12)
+    assert level(atmos_o, base_method='fixed_pressure', Pxuv=1e-3)[1] == pytest.approx(
+        1e-3, rel=1e-12
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_escape_step_hands_the_column_to_the_el_scheme(caplog):
+    """The escape step passes its column on, and a base above the column is reported.
+
+    The full column gives a level near a nanobar. Cut at 1e-6 bar, it ends below the wind
+    base: the level is the top of the column, and the row records the distance in decades.
+    """
+    from proteus.config._escape import Escape, Zephyrus
+    from proteus.escape.wrapper import run_escape_module
+
+    row, atmos_o = _el_state()
+    config = SimpleNamespace(
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')),
+        star=SimpleNamespace(mass=1.0),
+        outgas=SimpleNamespace(mass_thresh=1e16),
+        atmos_clim=SimpleNamespace(module='agni', p_top=1e-10),
+    )
+    full = dict(row)
+    run_escape_module(config, full, {}, 1.0, atmos_o=atmos_o)
+    assert 1e-10 < full['p_xuv'] < 1e-8
+    assert full['esc_base_clamp_dex'] == pytest.approx(0.0, abs=1e-12)
+
+    col = atmos_o.escape_profile
+    keep = col['p'] >= 0.1
+    atmos_o.escape_profile = {k: col[k][keep] for k in ('p', 'r', 'T')} | {
+        'vmr': {g: x[keep] for g, x in col['vmr'].items()}
+    }
+    cut = dict(row)
+    run_escape_module(config, cut, {}, 1.0, atmos_o=atmos_o)
+    assert cut['p_xuv'] == pytest.approx(col['p'][keep][-1] * 1e-5, rel=1e-12)
+    decades = math.log10(cut['p_xuv'] / full['p_xuv'])
+    assert cut['esc_base_clamp_dex'] == pytest.approx(decades, abs=0.3)
+    assert 'outside the atmosphere column' in caplog.text
+
+
 # =======================================================================================
 # SECTION: calc_new_elements(), elemental inventory updates
 # =======================================================================================

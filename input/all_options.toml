@@ -24,7 +24,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.4"
+config_version = "3.5"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -862,10 +862,11 @@ config_version = "3.4"
 
     [escape.zephyrus]
         scheme                = "dispatcher" # dispatcher (escape regime per state) | el (energy-limited)
-        Pxuv                  = 5e-5         # XUV opacity pressure level [bar], for el and base_method = fixed_pressure
+        Pxuv                  = 5e-5         # XUV opacity pressure level [bar], for base_method = fixed_pressure
         efficiency            = 0.1          # escape efficiency
+        scaling               = 2            # radius term of the el rate: 2 = R_int R_xuv^2 | 3 = R_xuv^3
         tidal                 = "none"       # tidal reduction of the escape barrier: true | false; none: on under the dispatcher, off under el
-        base_method           = "lopez"      # dispatcher wind base: lopez | fixed_pressure
+        base_method           = "lopez"      # level of the XUV radius and the wind base: lopez | fixed_pressure
         base_out_of_range     = "clamp"      # wind base above the profile top: clamp | extend
         P_photo               = 0.02         # photospheric level [bar]
         kappa_photo           = 1e-2         # grey photospheric opacity [m2 kg-1]

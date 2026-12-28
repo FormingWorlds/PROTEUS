@@ -1,7 +1,7 @@
 # PROTEUS configuration file for TOI-561 b.
 # Includes a orbit.parameterized migration track
 
-config_version = "3.4"
+config_version = "3.5"
 
 [atmos_chem]
 Kzz_const = "none"
@@ -144,6 +144,8 @@ hill_clamp = false
 
 [escape.zephyrus]
 scheme = "el"
+base_method = "fixed_pressure"
+scaling = 3
 Pxuv = 0.01
 efficiency = 0.001
 tidal = false

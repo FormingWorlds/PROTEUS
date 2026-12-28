@@ -1,4 +1,4 @@
-config_version = "3.4"
+config_version = "3.5"
 
 [params]
 offline = true
@@ -149,6 +149,8 @@ step_max_frac = 0.5
 
 [escape.zephyrus]
 scheme = "el"
+base_method = "fixed_pressure"
+scaling = 3
 efficiency_mode = "caldiroli"
 T_exo_mode = "thermostat"
 T_exo = 100.0

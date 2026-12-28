@@ -7,8 +7,9 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum by default. If an AGNI or grid file omits ``atmos_clim.continua``, the tool writes nothing for it and prints a notice that AGNI results change.
 - 3.2 to 3.3: pin the fixed IW offset with ``planet.fO2_source = "user_constant"``.
 - 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
+- 3.4 to 3.5: ``scheme = "el"`` took the cube of the radius at ``escape.zephyrus.Pxuv`` and ignored ``base_method``. It now follows ``base_method`` and ``scaling``. In a file with ``scheme = "el"``, and in a 3.0 file that states no scheme, the tool sets ``base_method = "fixed_pressure"``, also over a stated value, and ``scaling = 3``. Other files take no pin.
 
-The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
+The tool pins the settings above where the file leaves them unset, keeps every other value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them. The exception is a grid that varies ``escape.zephyrus.scheme``: ``base_method`` acts on both schemes, and the tool prints a notice.
 
 The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
 
@@ -19,7 +20,7 @@ reference config.
 Usage
 -----
     python tools/migrate_config_v3.py old.toml -o new.toml
-    python tools/migrate_config_v3.py old.toml      # writes old.v3_4.toml
+    python tools/migrate_config_v3.py old.toml      # writes old.v3_5.toml
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ STEPS = (
     ),
     ('3.2', '3.3', {'planet.fO2_source': 'user_constant'}),
     ('3.3', '3.4', {'atmos_clim.agni.psurf_thresh': 0.1}),
+    ('3.4', '3.5', {}),
 )
 OLDEST_VERSION, NEW_VERSION = STEPS[0][0], STEPS[-1][1]
 
@@ -54,6 +56,24 @@ def pins_from(version: str) -> dict:
     for _, _, changed in reversed(STEPS[known.index(version) :]):
         pins.update(changed)
     return pins
+
+
+# What ``scheme = "el"`` did before 3.5. A stated base_method had no effect on it.
+EL_BEFORE_3_5 = {
+    'escape.zephyrus.base_method': 'fixed_pressure',
+    'escape.zephyrus.scaling': 3,
+}
+
+
+def el_settings(version: str, scheme: str | None) -> dict:
+    """Return the settings that keep the ``"el"`` rate of a file from before 3.5.
+
+    ``scheme`` is the one the file states, or None. 3.0 had energy-limited escape only.
+    """
+    if version == NEW_VERSION:
+        return {}
+    scheme = scheme or ('el' if version == OLDEST_VERSION else 'dispatcher')
+    return dict(EL_BEFORE_3_5) if scheme == 'el' else {}
 
 
 # Keys no longer read: Obliqua takes the melt bulk modulus and the drained frame modulus
@@ -100,7 +120,9 @@ def migrate(doc) -> list[str]:
     A document of the current version takes no pins. The ``RETIRED`` keys are left to
     :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`.
     """
-    pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
+    version = str(doc.get('config_version', OLDEST_VERSION))
+    pins = pins_from(version)
+    scheme = doc.get('escape', {}).get('zephyrus', {}).get('scheme')
     doc['config_version'] = NEW_VERSION
     if 'ref_config' in doc:
         return []
@@ -108,6 +130,10 @@ def migrate(doc) -> list[str]:
     for path, value in pins.items():
         if _has(doc, path):
             continue
+        *parents, leaf = path.split('.')
+        _table(doc, parents)[leaf] = value
+        pinned.append(f'{path} = {tomlkit.item(value).as_string()}')
+    for path, value in el_settings(version, scheme).items():
         *parents, leaf = path.split('.')
         _table(doc, parents)[leaf] = value
         pinned.append(f'{path} = {tomlkit.item(value).as_string()}')
@@ -176,6 +202,9 @@ def check(before: str, after: str) -> list[str]:
     want = {k: v for k, v in old.items() if k not in RETIRED}
     want['config_version'] = NEW_VERSION
     want.update({k: v for k, v in pins.items() if k not in old})
+    if 'ref_config' not in old:
+        version = str(old.get('config_version', OLDEST_VERSION))
+        want.update(el_settings(version, old.get('escape.zephyrus.scheme')))
     problems = [f'{k} is missing or changed' for k in want if repr(new.get(k)) != repr(want[k])]
     problems += [f'{k} was added' for k in new if k not in want]
     return problems
@@ -239,6 +268,12 @@ def main(argv: list[str] | None = None) -> int:
             'New files use planet.fO2_source = "from_O_budget" by default. '
             'For element budgets with CALLIOPE or atmodeller, the default chemistry solve sets the initial oxygen inventory. '
             'This file keeps the fixed offset with planet.fO2_source = "user_constant".'
+        )
+    if version != NEW_VERSION and 'ref_config' in doc and 'escape.zephyrus.scheme' in doc:
+        print(
+            'This grid varies escape.zephyrus.scheme. The "el" cases change unless their reference '
+            'config sets base_method = "fixed_pressure" and scaling = 3, and that base_method also '
+            'moves the wind base of the dispatcher cases. Run one grid per scheme.'
         )
     if problem := limit_problem(doc):
         print(f'PROTEUS refuses the new file: {problem}')

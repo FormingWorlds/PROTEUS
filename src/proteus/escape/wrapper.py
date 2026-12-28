@@ -301,7 +301,9 @@ def run_escape_module(
 
             run_dispatcher(config, hf_row, atmos_o=atmos_o, dt=dt)
         else:
-            run_zephyrus(config, hf_row, stellar_track, atmosphere_only=atmosphere_only)
+            run_zephyrus(
+                config, hf_row, stellar_track, atmosphere_only=atmosphere_only, atmos_o=atmos_o
+            )
 
     elif config.escape.module == 'boreas':
         from proteus.escape.boreas import run_boreas
@@ -704,10 +706,47 @@ def run_dummy(config: Config, hf_row: dict, atmosphere_only: bool = False):
             hf_row[f'esc_rate_{e}'] = 0.0
 
 
+def xuv_pressure(config: Config, hf_row: dict, atmos_o=None) -> float:
+    """Pressure [bar] at which the energy-limited scheme takes its XUV radius.
+
+    With ``escape.zephyrus.base_method = 'lopez'`` it is the wind base on the last converged
+    column, or on the isothermal stand-in of the dispatcher when none is stored. It is
+    ``escape.zephyrus.Pxuv`` with ``'fixed_pressure'``, or when there is no gas to build a
+    column from. A base outside the column is clamped to its end, logged, and recorded in
+    ``esc_base_clamp_dex``.
+    """
+    zcfg = config.escape.zephyrus
+    hf_row['esc_base_clamp_dex'] = 0.0
+    if zcfg.base_method != 'lopez':
+        return float(zcfg.Pxuv)
+
+    from zephyrus.profiles import wind_base_level
+
+    from proteus.escape.dispatcher import escape_profile
+
+    profile, _ = escape_profile(config, hf_row, atmos_o)
+    if profile is None:
+        return float(zcfg.Pxuv)
+    base, flags = wind_base_level(profile, float(hf_row['M_planet']))
+    if flags.get('base_clamped'):
+        hf_row['esc_base_clamp_dex'] = float(flags['base_clamp_decades'])
+        log.warning(
+            'XUV wind base outside the atmosphere column by %.1f decades in pressure; '
+            'clamped to %.2e bar',
+            hf_row['esc_base_clamp_dex'],
+            base['p'] * 1e-5,
+        )
+    return base['p'] * 1e-5
+
+
 def run_zephyrus(
-    config: Config, hf_row: dict, stellar_track=None, atmosphere_only: bool = False
+    config: Config,
+    hf_row: dict,
+    stellar_track=None,
+    atmosphere_only: bool = False,
+    atmos_o=None,
 ) -> float:
-    """Run ZEPHYRUS escape model.
+    """Run the energy-limited scheme of ZEPHYRUS.
 
     Calculates the bulk mass loss rate of all elements.
 
@@ -720,6 +759,8 @@ def run_zephyrus(
         atmosphere_only : bool
             If True, size the per-element fluxes from the atmospheric reservoir
             (used once the mantle has solidified).
+        atmos_o : Atmos_t or None
+            Atmosphere state holding the last converged column.
     """
 
     from zephyrus.escape import EL_escape
@@ -735,11 +776,12 @@ def run_zephyrus(
         hf_row['R_int'],  # planetary radius [m]
         hf_row['R_xuv'],  # XUV optically thick planetary radius [m]
         hf_row['F_xuv'],  # [W m-2]
-        scaling=3,
+        scaling=config.escape.zephyrus.scaling,
     )
 
     hf_row['esc_rate_total'] = mlr
-    hf_row['p_xuv'] = config.escape.zephyrus.Pxuv
+    # The atmosphere module finds R_xuv at this level in its next solve.
+    hf_row['p_xuv'] = xuv_pressure(config, hf_row, atmos_o)
     hf_row['R_xuv'] = 0.0  # to be calc'd by atmosphere module
 
     # Always unfractionating - escaping in bulk

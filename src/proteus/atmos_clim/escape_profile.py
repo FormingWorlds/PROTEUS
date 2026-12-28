@@ -1,7 +1,7 @@
 """The atmosphere column that the escape step reads.
 
 The ZEPHYRUS dispatcher locates its wind base, exobase and photosphere on the
-atmosphere profile, so the climate step keeps a copy of its last converged
+atmosphere profile, and the energy-limited scheme its wind base, so the climate step keeps a copy of its last converged
 column for the escape step of the next iteration.
 """
 
@@ -106,10 +106,10 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
 
     A rejected solve leaves the previous column in place and marks it as not
     current, so escape never reads a structure the solver rejected. Nothing is
-    stored when escape does not use the ZEPHYRUS dispatcher, for the dummy
+    stored when ``escape.module`` is not ``'zephyrus'``, for the dummy
     atmosphere, or for an AGNI column in transparent mode (surface pressure
     below ``atmos_clim.agni.psurf_thresh``), which AGNI collapses onto its top
-    level; escape then builds its own isothermal stand-in.
+    level. Escape then builds its own isothermal stand-in.
 
     Parameters
     ----------
@@ -121,9 +121,9 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
         Helpfile row of this iteration, for the interior radius under JANUS.
     """
     module = config.atmos_clim.module
-    dispatcher = bool(getattr(getattr(config, 'escape', None), 'uses_dispatcher', False))
+    reads_column = getattr(getattr(config, 'escape', None), 'module', None) == 'zephyrus'
     transparent = module == 'agni' and bool(getattr(atmos_o._atm, 'transparent', False))
-    if module not in ('agni', 'janus') or not dispatcher or transparent:
+    if module not in ('agni', 'janus') or not reads_column or transparent:
         # A transparent AGNI column is collapsed onto its top level, so escape
         # builds its stand-in from the surface pressure instead.
         atmos_o.escape_profile = None
@@ -182,8 +182,8 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
     from proteus.utils.helper import snapshot_names_for_time, snapshot_path_for_time
 
     module = config.atmos_clim.module
-    dispatcher = bool(getattr(getattr(config, 'escape', None), 'uses_dispatcher', False))
-    if module not in ('agni', 'janus') or not dispatcher or len(hf_all) == 0:
+    reads_column = getattr(getattr(config, 'escape', None), 'module', None) == 'zephyrus'
+    if module not in ('agni', 'janus') or not reads_column or len(hf_all) == 0:
         return
 
     stale = float(hf_all.iloc[-1].get('atm_levels_stale', 0.0))

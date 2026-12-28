@@ -30,11 +30,11 @@ def _agni_atm(p_top_down, r_top_down, t_top_down, vmr_top_down, transparent=Fals
     )
 
 
-def _config(module, dispatcher=True):
-    """Config stub selecting the climate backend and whether escape uses the dispatcher."""
+def _config(module, escape='zephyrus'):
+    """Config stub selecting the climate backend and the escape module."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(module=module),
-        escape=SimpleNamespace(uses_dispatcher=dispatcher),
+        escape=SimpleNamespace(module=escape),
     )
 
 
@@ -170,29 +170,29 @@ def test_levels_with_no_pressure_or_temperature_are_dropped():
     assert np.all(col['p'] > 0.0) and np.all(col['T'] > 0.0)
 
 
-def test_no_column_is_kept_without_the_dispatcher_or_for_a_transparent_agni():
-    """Escape keeps no column when it does not use the dispatcher, or when AGNI is transparent.
+def test_no_column_is_kept_for_other_escape_modules_or_for_a_transparent_agni():
+    """Escape keeps no column when ZEPHYRUS does not run it, or when AGNI is transparent.
 
     Below its surface-pressure threshold AGNI collapses the column onto the
     top level at its floor temperature, which escape must not read as an
     atmosphere: the stored column is cleared so escape builds its stand-in
-    from the surface pressure. Without the dispatcher nothing is stored.
+    from the surface pressure. The other escape modules read no column.
     """
     p = np.array([1e-4, 1e0, 1e4])
     r = np.array([6.6e6, 6.5e6, 6.4e6])
     T = np.array([200.0, 250.0, 300.0])
     stale = {'p': np.ones(3)}
-    for atm, dispatcher in (
-        (_agni_atm(p, r, T, {'N2': np.ones(3)}, transparent=True), True),
-        (_agni_atm(p, r, T, {'N2': np.ones(3)}), False),
+    for atm, escape in (
+        (_agni_atm(p, r, T, {'N2': np.ones(3)}, transparent=True), 'zephyrus'),
+        (_agni_atm(p, r, T, {'N2': np.ones(3)}), 'boreas'),
     ):
         atmos_o = SimpleNamespace(
             _atm=atm, converged=True, escape_profile=stale, escape_profile_current=True
         )
-        store_escape_profile(atmos_o, _config('agni', dispatcher=dispatcher), {})
+        store_escape_profile(atmos_o, _config('agni', escape=escape), {})
         assert atmos_o.escape_profile is None
         assert atmos_o.escape_profile_current is False
-    # The same opaque column under the dispatcher is stored.
+    # The same opaque column is stored for either scheme of ZEPHYRUS.
     atmos_o = SimpleNamespace(
         _atm=_agni_atm(p, r, T, {'N2': np.ones(3)}),
         converged=True,
@@ -462,7 +462,7 @@ def test_a_resume_without_a_usable_snapshot_leaves_the_stand_in(tmp_path, caplog
     """No column is restored from a missing, corrupt, or transparent snapshot, or past the record.
 
     Escape then builds its isothermal stand-in, as it did before, and the resume
-    goes on. Without the dispatcher, or with the dummy atmosphere, nothing is
+    goes on. With another escape module, or with the dummy atmosphere, nothing is
     read at all.
     """
     from proteus.atmos_clim.escape_profile import restore_escape_profile
@@ -502,6 +502,6 @@ def test_a_resume_without_a_usable_snapshot_leaves_the_stand_in(tmp_path, caplog
     assert resumed.escape_profile is None
 
     _write_snapshot(tmp_path / 'data', 30.0, p, r, T, {'N2': np.ones(3)})
-    for config in (_config('agni', dispatcher=False), _config('dummy')):
+    for config in (_config('agni', escape='boreas'), _config('dummy')):
         restore_escape_profile(resumed, config, hf_all, str(tmp_path))
         assert resumed.escape_profile is None
