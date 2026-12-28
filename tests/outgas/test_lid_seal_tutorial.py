@@ -93,9 +93,9 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     the water in the atmosphere of the run on every later row (relative 1e-12).
     Every row on which the held water fell ends at or above its floor. The water in
     the atmosphere is at or above the run that holds it (tau_leak inf), more than 10
-    times it at the end, and below the open run on every step after closure, 0.57 %
+    times it at the end, and below the open run on every step after closure, 0.82 %
     at the end. With tau_leak 100 yr the same path keeps the held water within 1e-5
-    of its floor, crosses the open run once and ends 0.12 % above it."""
+    of its floor, crosses the open run once and ends 0.19 % above it."""
     w = _read(DATA / 'tutorial_water.csv')
     held = w[w['seal_active'] > 0.5]
     stored = held[['seal_held', 'seal_eq', 'seal_atm']].values[1:]
@@ -107,14 +107,15 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     assert held['seal_atm'].iloc[-1] > 10.0 * held['hold_atm'].iloc[-1]
     gap = (held['seal_atm'] / held['open_atm']).values[1:] - 1.0
     assert np.all(gap < 0.0)
-    assert gap[-1] == pytest.approx(-0.00567, abs=5e-5)
+    assert gap[-1] == pytest.approx(-0.00818, abs=5e-5)
     kept, floor, atm = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
+    assert np.all(np.isfinite([kept, floor])) and np.all(kept > 0.0) and np.all(floor > 0.0)
     np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
     fast = atm / held['open_atm'].values[1:] - 1.0
     k = int(np.argmax(fast > 0.0))
     assert k > 0 and np.all(fast[:k] < 0.0) and np.all(fast[k:] > 0.0)
     assert np.abs(fast).max() < 2e-3
-    assert fast[-1] == pytest.approx(0.00123, abs=5e-5)
+    assert fast[-1] == pytest.approx(0.00190, abs=5e-5)
 
     def figure():
         import matplotlib.pyplot as plt

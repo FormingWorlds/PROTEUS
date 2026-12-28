@@ -5,9 +5,10 @@ Plot the EOS-consistent energy-conservation diagnostic for a PROTEUS run.
 Reads ``runtime_helpfile.csv`` from a single output directory and writes
 a 3-panel PDF (plus a per-source-power PDF) summarising:
 
-(a) ``E_state_cons``(t) (frozen-mass integrated mantle enthalpy) and
-    ``E_state_cons``(0) + cumulative integral of the RHS power balance.
-    A perfectly-conserving run has the two curves overlap.
+(a) ``E_state_cons``(t) (mantle enthalpy) and ``E_state_cons``(0) +
+    cumulative integral of the RHS power balance. The curves of a run that
+    conserves energy can differ, since dh = T dS does not hold for the
+    tables across the mushy zone; panel (b) is the check.
 (b) The fractional residual ``E_residual_cons_frac`` vs time. The 1 J
     floor on the divisor keeps this bounded at quiescent steady state.
 (c) Source-power decomposition: -F_int*A_int (top boundary loss),
@@ -104,7 +105,7 @@ def _plot_balance(df: pd.DataFrame, out_path: str, label: str) -> None:
     fig, axes = plt.subplots(3, 1, figsize=(7.0, 9.0), sharex=True)
 
     ax = axes[0]
-    ax.plot(t, E_state, label=r'$E_{\rm state\_cons}$ (EOS-integrated, frozen mass)', lw=1.5)
+    ax.plot(t, E_state, label=r'$E_{\rm state\_cons}$ (mantle enthalpy)', lw=1.5)
     ax.plot(
         t,
         E_predicted,

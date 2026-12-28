@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio; command: pytest tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 21.0, 21.0, 21.0, 0.0], [2, 0.0, 1.0, 0.5, 0.5, 32.0, 32.0, 32.0, 0.0], [2, 1.1936509070077022, 1.1936509070077022, 1.1936509070077022, 0.0, 0.0, 1.0, 0.5, 0.5], [2, 1.1272483177846402, 1.1272483177846402, 1.1272483177846402, 0.0, 0.0, 1.0, 0.5, 0.5], [2, 1.0678761149882816, 1.0678761149882816, 1.0678761149882816, 0.0, 0.0, 1.0, 0.5, 0.5], [31, 1.0, 1.3, 1.15, 0.053333333333333316, 19.777315737196645, 30.880275117483436, 24.66422520120556, -1.9522653289382779], [31, 1.0, 1.3, 1.15, 0.053333333333333316, 11.533007244723946, 20.617489454779914, 15.411884305396164, -1.5891562428342092]], "collections": [], "values": [], "value_scales": [], "patches": [[10, 0.0, 1.0, 0.4, -0.04444444444444449, 20.0, 33.0, 26.3, 3.1444444444444444]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio; command: pytest tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 21.0, 21.0, 21.0, 0.0], [2, 0.0, 1.0, 0.5, 0.5, 32.0, 32.0, 32.0, 0.0], [2, 1.192832794514245, 1.192832794514245, 1.192832794514245, 0.0, 0.0, 1.0, 0.5, 0.5], [2, 1.1274733896184392, 1.1274733896184392, 1.1274733896184392, 0.0, 0.0, 1.0, 0.5, 0.5], [2, 1.0671938216921912, 1.0671938216921912, 1.0671938216921912, 0.0, 0.0, 1.0, 0.5, 0.5], [31, 1.0, 1.3, 1.15, 0.053333333333333316, 19.777315737196645, 30.880275117483492, 24.664225201205564, -1.9522653289382694], [31, 1.0, 1.3, 1.15, 0.053333333333333316, 11.533007244723926, 20.617489454779875, 15.411884305396153, -1.5891562428342088]], "collections": [], "values": [], "value_scales": [], "patches": [[10, 0.0, 1.0, 0.4, -0.04444444444444449, 20.0, 33.0, 26.3, 3.1444444444444444]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -776,18 +776,18 @@ L 310.294956 28.4676
 " clip-path="url(#pb9aa23d597)" style="fill: none; stroke-dasharray: 6.4,1.6,1,1.6; stroke-dashoffset: 0; stroke: #10151b"/>
    </g>
    <g id="line2d_17">
-    <path d="M 220.99915 184.43 
-L 220.99915 7.2 
+    <path d="M 220.312223 184.43 
+L 220.312223 7.2 
 " clip-path="url(#pb9aa23d597)" style="fill: none; stroke: #57a05c; stroke-opacity: 0.6; stroke-width: 0.8; stroke-linecap: square"/>
    </g>
    <g id="line2d_18">
-    <path d="M 165.244346 184.43 
-L 165.244346 7.2 
+    <path d="M 165.433327 184.43 
+L 165.433327 7.2 
 " clip-path="url(#pb9aa23d597)" style="fill: none; stroke: #57a05c; stroke-opacity: 0.6; stroke-width: 0.8; stroke-linecap: square"/>
    </g>
    <g id="line2d_19">
-    <path d="M 115.392593 184.43 
-L 115.392593 7.2 
+    <path d="M 114.819707 184.43 
+L 114.819707 7.2 
 " clip-path="url(#pb9aa23d597)" style="fill: none; stroke: #57a05c; stroke-opacity: 0.6; stroke-width: 0.8; stroke-linecap: square"/>
    </g>
    <g id="line2d_20">
