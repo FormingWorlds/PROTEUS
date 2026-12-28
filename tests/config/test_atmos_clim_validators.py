@@ -920,6 +920,9 @@ def test_dense_levels_keep_a_gap_in_the_thinnest_column(density):
     limit = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
     thinnest = 0.4 * math.log10(limit / 1e-4) / (72 * density)
     assert thinnest > 2 * math.log10(1.0001)
+    assert thinnest / math.log10(1.0001) == pytest.approx(
+        3.92, abs=0.02
+    )  # 10 * 0.4, less the ends
     assert column(limit * (1 + 1e-6)).num_levels == 72
     with pytest.raises(ValueError, match='psurf_thresh'):
         column(limit * (1 - 1e-6))

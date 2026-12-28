@@ -172,7 +172,7 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 The state is that of a super-Earth of 2.1 Earth masses at a melt fraction of 10 %, with an atmosphere of 59 % S$_2$, 21 % SO$_2$, 11 % H$_2$O, 4 % H$_2$ and 4 % H$_2$S. The surface has a fixed temperature. The star is a black body at 5632 K, whose flux of 1.525 MW m$^{-2}$ at the planet puts the column near the balance. The heat loss on 72 levels must agree with that on the finest grid to within 15 %, and its error must be below 20 % of the error of 50 even levels. The even levels must miss the finest grid by more than 50 %.
 
-**How we know the right answer.** The reference is the same model on a finer grid, so the case checks the resolution and not the physics. The levels just above the surface are 2.8 times closer on the finest grid than on the grid under test. The even grids rise towards the same value: 104, 486 and 739 W m$^{-2}$ with 50, 100 and 200 levels, against 921 W m$^{-2}$ on the finest grid. A straight line in the inverse number of levels through the last 2 grids of each series gives a limit of 992 W m$^{-2}$ for the even levels and 982 W m$^{-2}$ for the dense ones, so the finest grid is still about 6 % below the limit.
+**How we know the right answer.** The reference is the same model on a finer grid, so the case checks the resolution and not the physics. Above the thin layer at the surface, the levels are 2.8 times closer on the finest grid than on the grid under test. The even grids rise towards the same value: 104, 486 and 739 W m$^{-2}$ with 50, 100 and 200 levels, against 921 W m$^{-2}$ on the finest grid. A straight line in the inverse number of levels through the last 2 grids of each series gives a limit of 992 W m$^{-2}$ for the even levels and 982 W m$^{-2}$ for the dense ones, so the finest grid is still about 6 % below the limit.
 
 **Why it matters.** The net heat loss sets how fast the magma ocean freezes. Near the balance with the star, an error of the grid changes the time that a planet needs for its last cooling.
 
@@ -185,7 +185,7 @@ The state is that of a super-Earth of 2.1 Earth masses at a melt fraction of 10 
 
 ??? info "Test details"
     - Reference: the same column with 200 levels and `surf_level_density = 5.5`.
-    - Tolerance: $|F_{72} / F_{200} - 1| \le 0.15$, $|F_{72} - F_{200}| < 0.2\,|F_{50} - F_{200}|$, and $|F_{50} / F_{200} - 1| > 0.5$ for the even grid.
+    - Tolerance: $|F_{72} / F_{200} - 1| \le 0.15$, $|F_{72} - F_{200}| < 0.2\,|F_{50} - F_{200}|$, and $0 < F_{50} < 0.5\,F_{200}$ for the even grid.
     - Test id: `tests/integration/test_slow_agni_surface_levels.py::test_levels_at_the_surface_give_the_heat_loss_of_the_finest_grid`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_surface_levels.py --validation-plots`
     - Tier: slow, timeout 3600 s.

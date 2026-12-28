@@ -3,8 +3,8 @@
 A thin atmosphere above a hot surface, close to the balance with its star, loses the small
 difference of 2 large fluxes. The gas cools by about 45 K within the lowest 20 % of the pressure,
 where 50 evenly spaced levels have 1 layer and the thin layer at the surface. The reference is the
-same column on the finest grid: 200 levels with `surf_level_density = 5.5`, whose layers at the
-surface are 2.8 times thinner than those of the 72 levels under test.
+same column on the finest grid: 200 levels with `surf_level_density = 5.5`. Its layers above the
+thin one at the surface are 2.8 times thinner than those of the 72 levels under test.
 `_write_stored(_solve(STORED_GRIDS))` writes the stored solves that the plot draws.
 """
 
@@ -60,8 +60,8 @@ STATE = {
     'M_planet': 1.2392758e25,  # [kg]
     'axial_period': 126434.1,  # [s]
     'hill_radius': 4.8151042e7,  # [m]
+    'T_star': 5631.58,  # [K]
 }
-T_STAR = 5631.58  # [K]
 VMR = {
     'H2O': 0.1130304,
     'O2': 1.686661e-05,
@@ -104,7 +104,7 @@ def _solve(grids):
             download_spectral_file(clim.spectral_group, clim.spectral_bands)
         os.makedirs(dirs['output/data'], exist_ok=True)
         write_spectrum(
-            *_stellar_spectrum(t_star=T_STAR),
+            *_stellar_spectrum(t_star=STATE['T_star']),
             {'star_spec_time': 0.0, 'star_spec_age': 4.6e9},
             dirs['output'],
         )
@@ -149,9 +149,8 @@ def test_levels_at_the_surface_give_the_heat_loss_of_the_finest_grid(validation_
     results = _solve(grids)
     even, dense, finest = (results[g]['F_atm'] for g in grids)
     log.info('net heat loss [W m-2]: %.2f, %.2f, finest %.2f', even, dense, finest)
-    assert finest > 0
+    assert 0 < even < 0.5 * finest < np.inf
     assert dense == pytest.approx(finest, rel=LIMIT)
-    assert abs(even / finest - 1) > 0.5
     # The absolute errors barely depend on the starlight, so this ratio does not either
     assert abs(dense - finest) < 0.2 * abs(even - finest)
     for grid in grids:  # the grids share both end pressures and the ground temperature
@@ -159,7 +158,7 @@ def test_levels_at_the_surface_give_the_heat_loss_of_the_finest_grid(validation_
         assert len(pl) == grid[0] + 1
         assert np.all(np.diff(pl) > 0)
         assert pl[-1] == pytest.approx(STATE['P_surf'] * 1e5, rel=1e-6)
-        assert pl[0] == pytest.approx(1e-5, rel=1e-2)
+        assert pl[0] == pytest.approx(1e-5, rel=1e-9)
         # The gas at the ground is within 1 K of it
         assert results[grid]['tmpl'][-1] == pytest.approx(STATE['T_surf'], abs=1.0)
     # Levels in the lowest 10 % of the pressure, with the one at the surface

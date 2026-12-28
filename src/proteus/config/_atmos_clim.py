@@ -132,7 +132,7 @@ def valid_surf_level_density(instance, attribute, value):
     """surf_level_density is a finite number from 1 to 20, and 1 with JANUS or the dummy module."""
     _finite_number(instance, attribute, value)
     if not 1 <= value <= 20:
-        raise ValueError(f'`{attribute.name}` must be from 1 to 20, got {value:g}')
+        raise ValueError(f'`{attribute.name}` must be from 1 to 20, got {value}')
     if value != 1 and instance.module != 'agni':
         raise ValueError(
             f"`{attribute.name} = {value:g}` needs module = 'agni'; '{instance.module}' has no "
