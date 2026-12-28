@@ -3,6 +3,7 @@
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -26,7 +27,7 @@ def test_tutorial(monkeypatch):
     download_sufficient_data(planet.config)
     jobs = [
         subprocess.Popen(
-            [sys.executable, '-m', 'proteus.cli', 'start', '--offline', '-c', c],
+            [Path(sys.executable).with_name('proteus'), 'start', '--offline', '-c', c],
             stdout=open(f'{k}.log', 'w'),
             stderr=subprocess.STDOUT,
         )
