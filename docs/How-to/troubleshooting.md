@@ -27,7 +27,7 @@ step-by-step guide or the advice below,
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
-| `SPIDER ended with an impossible entropy` | [SPIDER ends with an impossible entropy](#spider-ends-with-an-impossible-entropy) |
+| `SPIDER ended with an impossible entropy` / `an impossible temperature` | [SPIDER ends with an impossible state](#spider-ends-with-an-impossible-state) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
 | `Out-of-date modules detected` | [Module updates](#out-of-date-modules-detected) |
@@ -140,12 +140,16 @@ through the last accepted step.
 Keep the status file, the run log and the configuration with the last snapshots.
 Report the failed interval and step count with these files so the solver call can be reproduced.
 
-### SPIDER ends with an impossible entropy {#spider-ends-with-an-impossible-entropy}
+### SPIDER ends with an impossible state {#spider-ends-with-an-impossible-state}
 
-SPIDER can report success although the entropy of a node is far outside its P-S tables, because
-it reads the edge of the table there. PROTEUS checks every node after each SPIDER call, unless
-`interior_energetics.const_properties = true`, which uses no tables. It refuses a state with an
-entropy that is
+SPIDER can report success although its result is not possible. PROTEUS checks the entropy and the
+temperature after each SPIDER call, unless `interior_energetics.const_properties = true`, which
+uses no tables.
+
+#### Entropy outside the tables
+
+The entropy of a node can be far outside the P-S tables, because SPIDER reads the edge of the
+table there. PROTEUS refuses a state with an entropy that is
 
 - not a finite number,
 - below the lowest entropy of the density tables of the run by more than a quarter of their range, or
@@ -173,23 +177,57 @@ from there if the result is below the tables:
 If the start snapshot lacks one of these values, only the tables set the limits. The check does not
 see a wrong heat flow in the end state, because the fall is calculated from it.
 
-A refused state counts as a failed attempt, and so does an incomplete snapshot, or a first call that
-leaves none. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries
-again with 0.3 times the time step and 5 times the tolerance. A cap on the time step, for example
+#### A cell that is too cold
+
+The entropy can also be wrong inside the tables: a base at 1,088 K below a mantle at 3,900 K, for
+example. PROTEUS therefore compares each cell with the lowest of 3 temperatures:
+
+- the coldest node at the start of the call, the core-mantle boundary included,
+- the uppermost cell at the end of the call,
+- the solidus at the pressure of the cell.
+
+Conduction and convection do not cool a cell below the first 2. The solidus is there because melt
+that rises out of a partly molten layer takes its latent heat along. This can cool a deep cell by
+hundreds of kelvin, down to its solidus. SPIDER gave this result from a start state made for the
+test; no recorded run is known that has it.
+
+A state is refused when a cell is more than 300 K colder than the lowest of the 3. SPIDER smooths
+the melt flux across the solidus over the width `interior_energetics.spider.matprop_smooth_width`,
+so a cell that loses melt can end below its solidus: by up to 210 K at the default width of 0.01
+and 754 K at 0.05, in 15 test calls. Above the default the margin grows with the width, to 1,500 K
+at 0.05.
+
+A first call has no start state, so only the entropy limits apply. They are also the only limits
+when the start snapshot lacks its temperatures; PROTEUS then prints a warning.
+
+#### What the checks do not see
+
+- A false base that is less than the margin below the lowest of the 3 temperatures. Such a base
+  can be up to 300 K below its solidus. Below a cold surface it can be much colder than its solidus:
+  the limit is then 300 K less than the surface, and at a surface below 300 K there is no limit.
+- The cause, which is in SPIDER. From 1 start state and with 10 different tolerances, SPIDER gave 6
+  good states, 2 failures and 2 impossible states. The checks only refuse the result.
+
+#### What PROTEUS does with a refused state
+
+A refused state counts as a failed attempt. So does a first call that leaves no snapshot, and a
+snapshot that is cut or lacks a value that the checks need, for example the solidus. PROTEUS
+deletes the snapshot, restores the one at the start of the call, and tries again with 0.3 times
+the time step and 5 times the tolerance. A cap on the time step, for example
 `params.dt.mushy_maximum`, applies after the factor of 0.3 and can keep all attempts at the same
 length. If none of the 8 attempts is good, the reason decides what follows:
 
-- At least 1 attempt gave an impossible entropy: the run stops at once with status 21. PROTEUS
-  saves the helpfile rows up to the last good step and adds no further row.
-- All attempts failed without an impossible entropy: PROTEUS writes status 21, keeps the interior
+- At least 1 attempt gave an impossible entropy or temperature: the run stops at once with status
+  21. PROTEUS saves the helpfile rows up to the last good step and adds no further row.
+- All attempts failed without an impossible state: PROTEUS writes status 21, keeps the interior
   state of the previous step and goes on; 3 failed calls in a row stop the run. The status file
   can therefore show 21 while the run goes on.
 
 A warning needs no action when a later attempt of the same call succeeds. When the run stops on an
-impossible entropy, the message and the second line of the status file name the node (node 0 is at
-the surface), its pressure, its entropy, the limits and the range of the tables. Then try smaller
-values of `params.dt.maximum` and `params.dt.maximum_rel`, so that a call covers less time, or a
-tighter `interior_energetics.rtol`.
+impossible state, the message and the second line of the status file name the node or the cell
+(number 0 is at the surface), its pressure, its entropy or temperature, and the limits. Then try
+smaller values of `params.dt.maximum` and `params.dt.maximum_rel`, so that a call covers less time,
+or a tighter `interior_energetics.rtol`.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 
