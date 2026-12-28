@@ -95,6 +95,7 @@ def test_long_steps_with_the_law_follow_the_planet_with_short_steps(request, val
     planet.start(offline=True)
 
     rows = planet.hf_all[planet.hf_all['Time'] > 0.0].reset_index(drop=True)
+    rows.to_csv('probe.json', float_format='%.9g')
     ref = stored['short']
     assert rows['Time'].iloc[-1] >= END and np.diff(rows['Time']).max() > 1000.0
     assert np.diff(rows['T_magma']).max() < 1.0

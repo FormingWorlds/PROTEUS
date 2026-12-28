@@ -42,6 +42,7 @@ env:
   PROTEUS_CI_NIGHTLY: "1"
 
 jobs:
+<<<<<<< HEAD
   # Restores or builds the Linux SOCRATES, AGNI, Julia depot and FWL_DATA caches once, so the
   # tiers below start together; macOS is left out because its runners can wait long for a slot.
   build-caches:
@@ -284,10 +285,15 @@ jobs:
     name: Slow tier (${{ matrix.shard }} / ${{ matrix.os }})
     needs: build-caches
     if: ${{ !cancelled() }}
+=======
+  probe:
+    name: Probe (${{ matrix.shard }})
+>>>>>>> 37b6cc5fe (Check: rows of the heat-loss planet and the steam state without the continuum)
     strategy:
       fail-fast: false
       matrix:
         include:
+<<<<<<< HEAD
           # ---- shards: aragog-* (real Aragog + real outgas), split in three on Linux ----
           - shard: aragog-coupled
             tier: critical
@@ -472,49 +478,30 @@ jobs:
     timeout-minutes: ${{ matrix.job_minutes || 210 }}
     env:
       COVERAGE_FILE: .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
+=======
+          - {shard: rows, states: none, bands: '0', file: 'tests/interior_energetics/test_slow_surface_flux_law.py'}
+          - {shard: rows, states: none, bands: '0', file: 'tests/interior_energetics/test_slow_surface_flux_law.py'}
+          - {shard: off-2048, states: steam90, bands: '2048', file: 'tests/integration/test_slow_band_probe.py'}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+>>>>>>> 37b6cc5fe (Check: rows of the heat-loss planet and the steam state without the continuum)
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 50
+        timeout-minutes: 90
         with:
           full-data: 'true'
-      - name: Run slow shard
+      - name: Solve the states
         env:
-          SHARD_SELECT: ${{ matrix.select }}
-          SHARD_COVERAGE: ${{ matrix.coverage }}
-        run: |
-          # Heavy shards select a single test by name via matrix.select; other
-          # shards run their whole file list. Test names are plain identifiers,
-          # so the unquoted expansion is a single -k token (empty when unset).
-          SELECT_ARG=""
-          if [ -n "$SHARD_SELECT" ]; then SELECT_ARG="-k $SHARD_SELECT"; fi
-          COV_ARGS=(--cov=proteus
-            --cov-report=xml:coverage-slow-${{ matrix.shard }}-${{ matrix.os }}.xml
-            --cov-report= --cov-fail-under=0)
-          # matrix.coverage: false drops the tracer, which slows the PALEOS table parsing >50x.
-          if [ "$SHARD_COVERAGE" = "false" ]; then COV_ARGS=(); fi
-          pytest -m "slow and not unit and not smoke and not integration" \
-            ${{ matrix.files }} \
-            $SELECT_ARG \
-            -p no:faulthandler \
-            --durations=0 \
-            --junitxml=junit-slow-${{ matrix.shard }}-${{ matrix.os }}.xml \
-            "${COV_ARGS[@]}" \
-            --log-cli-level=INFO \
-            --log-cli-format='%(asctime)s %(levelname)s %(name)s: %(message)s' \
-            -v --tb=short
-      - name: Upload slow shard artifacts
-        id: upload-slow
+          PROBE_STATES: ${{ matrix.states }}
+          PROBE_BANDS: ${{ matrix.bands }}
+        run: pytest ${{ matrix.file }} -m slow -s -p no:faulthandler
+      - uses: actions/upload-artifact@v6
         if: always()
-        # See the unit tier upload. On Linux this shard is the only source
-        # for lines no faster tier reaches, so losing it understates the
-        # nightly coverage the PR runs union against. Retry a transient
-        # reset once before tolerating a dropped shard.
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
         with:
+<<<<<<< HEAD
           name: tier-slow-${{ matrix.shard }}-${{ matrix.os }}
           path: |
             .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
@@ -956,3 +943,7 @@ jobs:
             exit 1
           fi
           echo "All nightly tiers green"
+=======
+          name: probe-${{ matrix.shard }}
+          path: probe.json
+>>>>>>> 37b6cc5fe (Check: rows of the heat-loss planet and the steam state without the continuum)
