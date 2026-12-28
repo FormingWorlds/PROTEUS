@@ -56,24 +56,23 @@ def mark_failed_rows(fig: plt.Figure, hf_all: pd.DataFrame) -> None:
 def move_legend_off_curves(ax: plt.Axes) -> None:
     """Move the legend to the place in the panel where it covers the fewest curves.
 
-    ``loc='best'`` counts the points of a line under the legend, so it misses a line that
-    crosses the legend between 2 points. Call this after the axis limits and the layout are set.
+    ``loc='best'`` tries 10 fixed places, and the points of a curve under the legend outweigh the
+    number of curves there. Call this after the axis limits and the layout are set.
     """
     legend = ax.get_legend()
-    renderer = ax.figure.canvas.get_renderer()
     curves = [line.get_transform().transform_path(line.get_path()) for line in ax.lines]
 
     def covered(place: tuple[float, float]) -> list[int]:
         """Count the curves in the legend box, then in the box with a margin of 5 pixels."""
         legend.set_bbox_to_anchor(place, transform=ax.transAxes)
-        box = legend.get_window_extent(renderer)
+        box = legend.get_window_extent()
         return [
             sum(curve.intersects_bbox(area, filled=False) for curve in curves)
             for area in (box, box.padded(5))
         ]
 
     legend.set_loc('center')
-    axes_box, box = ax.get_window_extent(), legend.get_window_extent(renderer)
+    axes_box, box = ax.get_window_extent(), legend.get_window_extent()
     x_edge = 0.5 * box.width / axes_box.width + 0.02
     y_edge = 0.5 * box.height / axes_box.height + 0.02
     places = [

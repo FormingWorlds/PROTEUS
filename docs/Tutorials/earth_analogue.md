@@ -2,8 +2,10 @@
 
 This tutorial simulates the thermal and atmospheric evolution of an
 Earth-mass planet at 1 AU from a Sun-like star. It follows the nominal
-Earth case from the CHILI intercomparison [^cite-lichtenberg2026], with a
-reference oxygen fugacity of IW+2. The PROTEUS intercomparison runs hold the offset at IW+4.
+Earth case of the CHILI intercomparison of Lichtenberg et al. (2026)[^cite-lichtenberg2026].
+Oxygen fugacity is given relative to the iron-wüstite buffer (IW), in log10 units: a reference
+solve at IW+2 sets the oxygen budget of the planet, and the fugacity then follows from that budget.
+The PROTEUS intercomparison runs hold the offset at IW+4.
 
 It uses the production-quality module combination:
 [Aragog](https://proteus-framework.org/aragog/) (interior energetics),
@@ -192,7 +194,7 @@ The surface temperature (c, solid) decreases from ~2900 K to
 orange) tracks above it, starting near 3700 K. Most of the cooling is over at
 ~3 $\times$ 10$^5$ yr, when the surface is at ~1700 K and the melt fraction is ~0.19.
 From there the OLR comes close to the absorbed stellar flux while H$_2$O takes over the atmosphere,
-and the net flux drops below 100 W m$^{-2}$ at ~8 $\times$ 10$^5$ yr.
+and the net atmospheric flux drops below 100 W m$^{-2}$ at ~8 $\times$ 10$^5$ yr.
 The last melt therefore freezes slowly: the melt fraction needs 2.7 Myr to fall from 0.1 to 0.05.
 At termination the net interior and
 atmospheric fluxes have fallen to ~34 W m$^{-2}$ (OLR ~259 W m$^{-2}$,
@@ -262,7 +264,8 @@ to ~0.7%.
   (`input/tutorials/tutorial_venus.toml`), which sets `planet.mass_tot = 0.815`
   and `orbit.semimajoraxis = 0.723`, to explore the effect of higher
   instellation on solidification. That run ends at ~2.35 Myr with a mantle that is still
-  ~14% molten: its net flux falls to ~1.2 W m$^{-2}$, where the
+  ~14% molten: its net atmospheric flux (`F_atm`) falls to ~1.2 W m$^{-2}$, which balances the internal
+  heating within the tolerance of ~1 W m$^{-2}$, and the
   [radiative equilibrium criterion](../Reference/config/params.md#radiative-equilibrium-paramsstopradeqm) stops the run.
   The reference solve at IW+2 sets the initial oxygen budget, which the Venus run
   conserves apart from oxygen lost to space.

@@ -3703,8 +3703,6 @@ def test_validate_module_versions_checks_each_run_that_imports_zalmoxis(
     """The dummy structure imports the Zalmoxis coupling for the tables of Aragog and SPIDER, so an
     old Zalmoxis stops the run with its installed and expected version. Without either module and
     with the SPIDER structure the version is not checked."""
-    from unittest.mock import MagicMock
-
     from proteus.utils.coupler import validate_module_versions
 
     config = _all_dummy_modules_config()
@@ -3719,12 +3717,11 @@ def test_validate_module_versions_checks_each_run_that_imports_zalmoxis(
         patch('importlib.metadata.requires', return_value=['fwl-zalmoxis>=26.12.28']),
         patch('proteus.utils.coupler.UpdateStatusfile') as status,
         caplog.at_level('ERROR', logger='fwl.proteus.utils.coupler'),
+        pytest.raises(EnvironmentError, match='Out-of-date modules')
+        if checked
+        else contextlib.nullcontext(),
     ):
-        if checked:
-            with pytest.raises(EnvironmentError, match='Out-of-date modules'):
-                validate_module_versions({'rad': str(tmp_path)}, config)
-        else:
-            validate_module_versions({'rad': str(tmp_path)}, config)
+        validate_module_versions({'rad': str(tmp_path)}, config)
     message = 'Zalmoxis module is out of date: installed 26.12.10 < expected 26.12.28'
     assert (message in caplog.text) is checked
     assert [call.args[1] for call in status.call_args_list] == ([20] if checked else [])
