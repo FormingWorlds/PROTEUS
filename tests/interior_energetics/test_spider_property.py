@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from proteus.interior_energetics.spider import _entropy_refusal
+from proteus.interior_energetics.spider import _state_refusal
 from tests.interior_energetics.test_spider import (
     CELL_FRACTION,
     _entropy_refusal_env,
@@ -49,7 +49,7 @@ def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
         S_b[node] = S
         snapshot = Path(dirs['output/data'], '120.json')
         _write_entropy_snapshot(snapshot, S_b, [S_min + 0.5 * span] * 10)
-        refusal = _entropy_refusal(dirs, config)
+        refusal = _state_refusal(dirs, config)
 
     if lower < S < upper:
         assert refusal is None
@@ -104,7 +104,7 @@ def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
         # A fault can lower the capacity of the end state, which must not widen the limit
         S_end = _entropies(node, S + room if valid else S)
         _write_entropy_snapshot(end, *S_end, power, 1e-3 * capacity)
-        refusal = _entropy_refusal(dirs, config, content)
+        refusal = _state_refusal(dirs, config, content)
 
     if valid:
         assert refusal is None
@@ -135,11 +135,11 @@ def test_entropy_refusal_accepts_the_start_entropy_on_each_new_mesh(S_s, shift, 
         start, end = (Path(dirs['output/data'], f'{year}.json') for year in (100, 101))
         _write_entropy_snapshot(start, basic(S_s), list(S_s))
         _write_entropy_snapshot(end, basic(moved), list(moved))
-        refusal = _entropy_refusal(dirs, config, start.read_bytes())
+        refusal = _state_refusal(dirs, config, start.read_bytes())
         # The lowest surface on a mesh, the tables (1000 J/kg/K) and 1/4 span (500 J/kg/K)
         lowest = min(1.5 * S_s.min() - 0.5 * S_s.max(), 1000.0) - 500.0
         _write_entropy_snapshot(end, None, [lowest - 1.0] + [2800.0] * 9)
-        too_low = _entropy_refusal(dirs, config, start.read_bytes())
+        too_low = _state_refusal(dirs, config, start.read_bytes())
     assume(max(basic(moved)) < 5000.0)
     assert refusal is None
     assert 'staggered node 0 ' in str(too_low)
@@ -153,9 +153,9 @@ def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power, new_entrop
     start = None if new_entropy else Path(dirs['output/data'], '100.json').read_bytes()
     end = Path(dirs['output/data'], '120.json')
     _write_entropy_snapshot(end)
-    assert _entropy_refusal(dirs, config, start) is None
+    assert _state_refusal(dirs, config, start) is None
     _write_entropy_snapshot(end, power=power)
-    assert 'impossible entropy' in str(_entropy_refusal(dirs, config, start))
+    assert 'impossible entropy' in str(_state_refusal(dirs, config, start))
 
 
 def _temperatures(size):
@@ -176,8 +176,6 @@ def _temperatures(size):
 def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, solidus, width):
     """A state is refused exactly when a cell lies more than the margin below the coldest start
     node, the uppermost cell and its own solidus, and the error names the cell furthest below."""
-    from proteus.interior_energetics.spider import _cold_refusal
-
     end, solidus = np.broadcast_to(end, 10), np.broadcast_to(solidus, 11)
     margin = 300.0 if width <= 0.01 else 30000.0 * width
     coldest = min(np.min(start), np.min(interfaces), end[0])
@@ -193,7 +191,7 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
         before, after = (Path(dirs['output/data'], f'{year}.json') for year in (100, 120))
         _write_temperature_snapshot(before, start, interfaces)
         _write_temperature_snapshot(after, end, 4000.0, solidus)
-        refusal = _cold_refusal(dirs, config, before.read_bytes())
+        refusal = _state_refusal(dirs, config, before.read_bytes())
 
     if deepest < 0:
         assert refusal is None
@@ -213,16 +211,14 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
 )
 def test_cold_refusal_never_passes_a_state_with_a_wrong_temperature(value, node, name):
     """A temperature that is no number, not finite or not above 0 K refuses the state."""
-    from proteus.interior_energetics.spider import _cold_refusal
-
     with tempfile.TemporaryDirectory() as folder:
         dirs, config = _entropy_refusal_env(Path(folder))
         before, after = (Path(dirs['output/data'], f'{year}.json') for year in (100, 120))
         _write_temperature_snapshot(before)
         _write_temperature_snapshot(after)
-        assert _cold_refusal(dirs, config, before.read_bytes()) is None
+        assert _state_refusal(dirs, config, before.read_bytes()) is None
         data = json.loads(after.read_text())
         data['data'][name]['values'][node] = value
         after.write_text(json.dumps(data))
-        refusal = _cold_refusal(dirs, config, before.read_bytes())
+        refusal = _state_refusal(dirs, config, before.read_bytes())
     assert isinstance(refusal, RuntimeError)

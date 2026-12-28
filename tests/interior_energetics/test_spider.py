@@ -2235,7 +2235,9 @@ def _run_spider_with_states(dirs, config, states, ic=2):
     def attempt(*args, **kwargs):
         found.append({f.name: f.read_text() for f in data_dir.glob('*.json')})
         name, S_b, S_s, *success = states[min(len(found), len(states)) - 1]
-        _write_entropy_snapshot(data_dir / name, S_b, S_s)
+        # A call can end half a year later in a file of the same name
+        years = float(Path(name).stem) + 0.5
+        _write_entropy_snapshot(data_dir / name, S_b, S_s, years=years)
         return all(success)
 
     result, _ = _run_attempts(dirs, config, ic, attempt)
@@ -2677,7 +2679,7 @@ def test_run_spider_does_not_compare_a_new_entropy_with_an_old_snapshot(tmp_path
 @pytest.mark.physics_invariant
 def test_entropy_refusal_counts_the_heat_of_a_part_of_a_year(tmp_path):
     """A call from 100.3 to 100.7 yr writes over its start file and counts for 0.4 yr of heat."""
-    from proteus.interior_energetics.spider import _entropy_refusal
+    from proteus.interior_energetics.spider import _state_refusal
 
     dirs, config = _entropy_refusal_env(tmp_path)
     path = Path(dirs['output/data'], '100.json')
@@ -2685,9 +2687,9 @@ def test_entropy_refusal_counts_the_heat_of_a_part_of_a_year(tmp_path):
     start = path.read_bytes()
     # 2 * 1e22 W * 0.4 yr / 5e26 kg K = 504.9 J/kg/K below 1.5 * -2900 - 0.5 * 2800 - 500
     _write_entropy_snapshot(path, [-6754.0] * 11, power=1e22, years=100.7)
-    assert _entropy_refusal(dirs, config, start) is None
+    assert _state_refusal(dirs, config, start) is None
     _write_entropy_snapshot(path, [-6756.0] * 11, power=1e22, years=100.7)
-    assert '-6754.9 to 5000.0' in str(_entropy_refusal(dirs, config, start))
+    assert '-6754.9 to 5000.0' in str(_state_refusal(dirs, config, start))
 
 
 @pytest.mark.physics_invariant
@@ -2697,15 +2699,15 @@ def test_entropy_refusal_gives_no_fall_when_heat_enters_the_surface(tmp_path, S_
 
     A surface that starts below the tables stays valid while it warms up.
     """
-    from proteus.interior_energetics.spider import _entropy_refusal
+    from proteus.interior_energetics.spider import _state_refusal
 
     dirs, config = _entropy_refusal_env(tmp_path)
     start, end = (Path(dirs['output/data'], f'{year}.json') for year in (100, 1000100))
     _write_entropy_snapshot(start, None, [S_cell] + [2800.0] * 9)
     _write_entropy_snapshot(end, [lower + 0.1] + [2800.0] * 10, power=-1e17)
-    assert _entropy_refusal(dirs, config, start.read_bytes()) is None
+    assert _state_refusal(dirs, config, start.read_bytes()) is None
     _write_entropy_snapshot(end, [lower - 1.0] + [2800.0] * 10, power=-1e17)
-    refusal = str(_entropy_refusal(dirs, config, start.read_bytes()))
+    refusal = str(_state_refusal(dirs, config, start.read_bytes()))
     assert f'PROTEUS accepts {lower:.1f} to 5000.0' in refusal
 
 
