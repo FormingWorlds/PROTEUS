@@ -58,7 +58,7 @@ The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Her
 
 **What it tests.** Nicholls et al. (2026)[^cite-nicholls2026] ran 3 studies with 103 simulations each. The test scores all 309 final states with [`objective = "nicholls2026"`](../../How-to/inference.md#reproduce-the-published-score) and with the default. Of the 7 observables, only the mean molecular weight enters Eq. 1 as a logarithm. The default also compares C/O, S/O and O/H in logarithms.
 
-**How we know the right answer.** The [archive](https://doi.org/10.5281/zenodo.24947951) gives the score of each simulation. The test compares these values with the scores from the published option. For the default, the names of the best runs below serve as a regression check.
+**How we know the right answer.** The [archive](https://doi.org/10.5281/zenodo.24947951) gives the score of each simulation. The test compares the published option with both the archived scores and a double precision calculation on the same input rows. The latter distinguishes the sign of the small offset in the denominator even when the rounded archive values cannot. For the default, the names of the best runs below serve as a regression check.
 
 **Why it matters.** It shows how much the choice of the score changes a study.
 
@@ -79,7 +79,7 @@ A name such as `w_4/i_19` means worker 4, iteration 19. The super-Earth study ch
 
 ??? info "Test details"
     - Reference: Nicholls et al. (2026), Eq. 1 and the archived runs; data in `tests/validation/data/inference_published_runs/final_observables.csv`.
-    - Tolerance: $10^{-8}$ on the stored scores; the names of the best runs must be equal.
+    - Tolerance: $10^{-8}$ on the archived scores and $10^{-15}$ on the double precision reference. The best runs must have the same names as in the table.
     - Last compared: 2026-12-26.
     - Test id: `tests/inference/test_loss.py::test_the_published_runs_scored_again`
     - Command: `pytest tests/inference/test_loss.py -m reference_pinned -k published_runs --validation-plots`

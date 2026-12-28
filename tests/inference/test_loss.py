@@ -752,7 +752,7 @@ def test_the_published_runs_scored_again(validation_plot):
     correctly. The best runs with ln(sim/true) are a regression check: two studies keep their
     best run and the super-Earth study gets another one."""
     data = pd.read_csv(PUBLISHED, comment='#', float_precision='round_trip')
-    names = list(data.columns[3:])
+    names = list(data.columns[4:])
     ranks, top = {}, {}
     for study in ('sub-neptune', 'super-earth', 'terrestrial'):
         rows = data[data['study'] == study]
@@ -770,6 +770,8 @@ def test_the_published_runs_scored_again(validation_plot):
             ]
         )
         assert published == pytest.approx(stored, abs=1e-8)
+        # The same build differs by one ulp between x86 processors on two of the runs.
+        np.testing.assert_allclose(published, rows['J_reference'], rtol=0, atol=1e-15)
         new = -np.log10(_summed_square(sim, tru))
         ranks[study] = [np.argsort(np.argsort(-J)) + 1 for J in (published, new)]
         top[study] = (runs[np.argmax(published)], runs[np.argmax(new)])
