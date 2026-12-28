@@ -1,10 +1,11 @@
-"""Property tests of the entropy limits that PROTEUS sets for a SPIDER state.
+"""Property tests of the entropy and temperature limits that PROTEUS sets for a SPIDER state.
 
 See also docs/How-to/testing.md and docs/Explanations/test_framework.md.
 """
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from proteus.interior_energetics.spider import _entropy_refusal
 from tests.interior_energetics.test_spider import (
     _entropy_refusal_env,
     _write_entropy_snapshot,
+    _write_temperature_snapshot,
 )
 
 pytest.importorskip('hypothesis')
@@ -153,3 +155,72 @@ def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power, new_entrop
     assert _entropy_refusal(dirs, config, start) is None
     _write_entropy_snapshot(end, power=power)
     assert 'impossible entropy' in str(_entropy_refusal(dirs, config, start))
+
+
+def _temperatures(size):
+    """``size`` temperatures [K] of a mantle, or 1 value for all nodes."""
+    kelvin = st.floats(260.0, 8000.0)
+    return st.one_of(kelvin, st.lists(kelvin, min_size=size, max_size=size).map(np.array))
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=150, deadline=None)
+@given(
+    start=_temperatures(10),
+    interfaces=_temperatures(11),
+    end=_temperatures(10),
+    solidus=_temperatures(11),
+    width=st.floats(0.0, 0.1, exclude_min=True),
+)
+def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, solidus, width):
+    """A state is refused exactly when a cell lies more than the margin below the coldest start
+    node, the uppermost cell and its own solidus, and the error names the cell furthest below."""
+    from proteus.interior_energetics.spider import _cold_refusal
+
+    end, solidus = np.broadcast_to(end, 10), np.broadcast_to(solidus, 11)
+    margin = 300.0 if width <= 0.01 else 30000.0 * width
+    # A cell lies halfway between 2 basic nodes in pressure
+    limits = [
+        min(np.min(start), np.min(interfaces), end[0], 0.5 * (solidus[i] + solidus[i + 1]))
+        for i in range(10)
+    ]
+    depth = np.array(limits) - margin - end
+    assume(abs(depth.max()) > 1e-6)
+    with tempfile.TemporaryDirectory() as folder:
+        dirs, config = _entropy_refusal_env(Path(folder))
+        config.interior_energetics.spider.matprop_smooth_width = width
+        before, after = (Path(dirs['output/data'], f'{year}.json') for year in (100, 120))
+        _write_temperature_snapshot(before, start, interfaces)
+        _write_temperature_snapshot(after, end, 4000.0, solidus)
+        refusal = _cold_refusal(dirs, config, before.read_bytes())
+
+    if depth.max() < 0:
+        assert refusal is None
+    else:
+        named = int(str(refusal).split('cell ')[1].split()[0])
+        assert depth[named] == pytest.approx(depth.max(), abs=1e-6)
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    value=st.one_of(
+        st.floats(max_value=0.0), st.sampled_from([np.nan, np.inf, 'text', None, [1.0]])
+    ),
+    node=st.integers(0, 9),
+    name=st.sampled_from(['temp_s', 'temp_b', 'solidus_temp_b']),
+)
+def test_cold_refusal_never_passes_a_state_with_a_wrong_temperature(value, node, name):
+    """A temperature that is no number, not finite or not above 0 K refuses the state."""
+    from proteus.interior_energetics.spider import _cold_refusal
+
+    with tempfile.TemporaryDirectory() as folder:
+        dirs, config = _entropy_refusal_env(Path(folder))
+        before, after = (Path(dirs['output/data'], f'{year}.json') for year in (100, 120))
+        _write_temperature_snapshot(before)
+        _write_temperature_snapshot(after)
+        assert _cold_refusal(dirs, config, before.read_bytes()) is None
+        data = json.loads(after.read_text())
+        data['data'][name]['values'][node] = value
+        after.write_text(json.dumps(data))
+        refusal = _cold_refusal(dirs, config, before.read_bytes())
+    assert 'incomplete snapshot' in str(refusal)

@@ -18,13 +18,14 @@ Functions tested:
 - blend_mesh_files(): Clamp mesh shift by linear blending
 - remap_entropy_for_new_mesh(): Core remapping logic
 - _try_spider(): SPIDER call-sequence building (EOS paths, mesh mode)
-- RunSPIDER(): Retry ladder, and the refusal of a state with an impossible entropy
+- RunSPIDER(): Retry ladder, and the refusal of an impossible entropy or temperature
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -2150,6 +2151,7 @@ def _entropy_refusal_env(
     }
     config = MagicMock()
     config.interior_energetics.const_properties = False
+    config.interior_energetics.spider.matprop_smooth_width = 0.01
     return dirs, config
 
 
@@ -2170,7 +2172,34 @@ def _write_entropy_snapshot(
     for name, values, size in (('S_b', S_b, 11), ('S_s', S_s, 10)):
         values = [2800.0] * size if values is None else values
         data['data'][name] = {'scaling': 2.0, 'values': [str(v / 2.0) for v in values]}
+    data['data']['solidus_temp_b'] = {'scaling': 2.0, 'values': [1000.0] * 11}
     Path(path).write_text(json.dumps(data))
+
+
+def _write_temperature_snapshot(path, T_s=2500.0, T_b=None, solidus=2000.0):
+    """Write a snapshot with these temperatures [K] of the 10 cells, the 11 basic nodes and the
+    solidus at the basic nodes. One number stands for all nodes, and the basic nodes are at 4000 K
+    by default. Basic node i is at 15 i GPa, and cell i at 7.5 + 15 i GPa."""
+    _write_entropy_snapshot(path)
+    data = json.loads(Path(path).read_text())
+    T_b = 4000.0 if T_b is None else T_b
+    fields = {
+        'temp_s': np.broadcast_to(T_s, 10),
+        'temp_b': np.broadcast_to(T_b, 11),
+        'solidus_temp_b': np.broadcast_to(solidus, 11),
+        'pressure_s': 7.5e9 + 15e9 * np.arange(10),
+        'pressure_b': 15e9 * np.arange(11),
+    }
+    for name, values in fields.items():
+        data['data'][name] = {'scaling': 2.0, 'values': [str(v / 2.0) for v in values]}
+    Path(path).write_text(json.dumps(data))
+
+
+def _at(node, value, size=10, rest=4500.0):
+    """``size`` temperatures [K] of ``rest``, with ``value`` at ``node``."""
+    values = np.full(size, rest)
+    values[node] = value
+    return values
 
 
 def _run_spider_with_states(dirs, config, states, ic=2):
@@ -2697,6 +2726,193 @@ def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, const_prope
     assert result is True
     assert len(found) == 1
     assert Path(dirs['output/data'], '120.json').is_file()
+
+
+def _run_spider_with_temperatures(dirs, config, start, end, ic=2):
+    """Run RunSPIDER from ``start`` with ``end`` after every attempt, both the arguments of
+    `_write_temperature_snapshot`. Returns the result, or the error, and the attempts made."""
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    data_dir, calls = Path(dirs['output/data']), []
+    # The end of an earlier call must not be the start of this one
+    (data_dir / '120.json').unlink(missing_ok=True)
+    _write_temperature_snapshot(data_dir / '100.json', **start)
+
+    def attempt(*args, **kwargs):
+        calls.append(1)
+        _write_temperature_snapshot(data_dir / '120.json', **end)
+        return True
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        try:
+            result = RunSPIDER(dirs, config, None, {}, MagicMock(ic=ic))
+        except RuntimeError as error:
+            result = error
+    return result, len(calls)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('width', 'margin'), [(0.01, 300.0), (0.005, 300.0), (0.05, 1500.0)], ids=str
+)
+@pytest.mark.parametrize(
+    ('start', 'surface', 'solidus', 'limit'),
+    [
+        ({'T_s': _at(3, 3000.0)}, 4500.0, 4500.0, 3000.0),
+        ({'T_s': 4500.0, 'T_b': _at(5, 3000.0, 11)}, 4500.0, 4500.0, 3000.0),
+        ({'T_s': 4500.0, 'T_b': _at(10, 3000.0, 11)}, 4500.0, 4500.0, 3000.0),
+        ({'T_s': 4500.0, 'T_b': 4500.0}, 3000.0, 4500.0, 3000.0),
+        # The solidus rises by 200 K per 15 GPa, so it is 3300 K at the 97.5 GPa of cell 6
+        ({'T_s': 4500.0, 'T_b': 4500.0}, 4500.0, 2000.0 + 200.0 * np.arange(11), 3300.0),
+    ],
+    ids=['start-cell', 'start-interface', 'start-core', 'surface', 'solidus'],
+)
+def test_run_spider_refuses_a_cell_colder_than_heat_transport_leaves_it(
+    tmp_path, width, margin, start, surface, solidus, limit
+):
+    """A cell can end 1 K less than the margin below the lowest of 3 temperatures, not 1 K more:
+    the coldest node at the start, the uppermost cell at the end, the solidus of the cell."""
+    from proteus.interior_energetics.spider import ImpossibleStateError
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    config.interior_energetics.spider.matprop_smooth_width = width
+    ends = []
+    for distance in (margin - 1.0, margin + 1.0):
+        cells = _at(6, limit - distance)
+        cells[0] = surface
+        end = {'T_s': cells, 'solidus': solidus}
+        ends.append(_run_spider_with_temperatures(dirs, config, start, end))
+
+    (accepted, attempts), (error, refused_attempts) = ends
+    assert accepted is True
+    assert attempts == 1
+    assert isinstance(error, ImpossibleStateError)
+    assert refused_attempts == 8
+    for text in (
+        'cell 6 at 9.750e+10 Pa',
+        f'has {limit - margin - 1.0:.1f} K',
+        f'not below {limit - margin:.1f} K',
+    ):
+        assert text in str(error)
+    assert (tmp_path / 'status').read_text().startswith('21\n')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('start', 'cells', 'solidus', 'accepted'),
+    [
+        # Melt drains out of a mush at 44 GPa: SPIDER takes the cell 102 K below its solidus
+        ({'T_s': 2950.0, 'T_b': 2934.0}, _at(3, 2426.0, rest=3498.0), 2528.0, True),
+        # False base of 556 J/kg/K in a molten mantle, inside the tables
+        ({'T_s': 3820.0}, _at(9, 1088.0, rest=3916.0), 4163.0, False),
+        # A magma ocean over a base that was cold at the start
+        ({'T_s': _at(9, 1000.0)}, _at(9, 1000.0), 4500.0, True),
+        # A surface at the cold edge of the tables, which holds the temperature at 260 K
+        ({'T_s': _at(0, 260.0)}, _at(0, 260.0, rest=1500.0), 2000.0, True),
+    ],
+    ids=['drained-mush', 'false-base', 'old-cold-base', 'surface-below-tables'],
+)
+def test_run_spider_tells_a_cold_layer_from_a_false_base(
+    tmp_path, start, cells, solidus, accepted
+):
+    """Separation of melt, an old cold base and a frozen surface pass; a false base does not."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    end = {'T_s': cells, 'solidus': solidus}
+    result, attempts = _run_spider_with_temperatures(dirs, config, start, end)
+    assert attempts == (1 if accepted else 8)
+    if accepted:
+        assert result is True
+    else:
+        assert 'cell 9 at 1.425e+11 Pa has 1088.0 K' in str(result)
+
+
+@pytest.mark.parametrize('ic', [1, 2])
+@pytest.mark.parametrize('name', ['solidus_temp_b', 'temp_s', 'temp_b', 'pressure_b'])
+@pytest.mark.parametrize(
+    'values',
+    [None, [], [math.nan], [math.inf], [-math.inf], ['text']],
+    ids=['missing', 'no-values', 'nan', 'inf', 'minus-inf', 'text'],
+)
+def test_run_spider_refuses_a_state_without_a_usable_temperature(tmp_path, name, values, ic):
+    """Without the solidus or a temperature the cold rule has no limit. The attempt then fails
+    with the name of the field, and does not pass without the rule."""
+    from proteus.interior_energetics.spider import ImpossibleStateError, RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    end = Path(dirs['output/data'], '120.json')
+
+    def attempt(*args, **kwargs):
+        _write_temperature_snapshot(end)
+        data = json.loads(end.read_text())
+        field = data['data'].pop(name)
+        if values is not None:
+            # Only the last node is wrong
+            field['values'] = field['values'][:-1] + values if values else []
+            data['data'][name] = field
+        end.write_text(json.dumps(data))
+        return True
+
+    with (
+        patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt) as calls,
+        pytest.raises(RuntimeError, match='incomplete snapshot') as caught,
+    ):
+        RunSPIDER(dirs, config, None, {}, MagicMock(ic=ic))
+    assert calls.call_count == 8
+    assert not isinstance(caught.value, ImpossibleStateError)
+    assert not end.exists()
+    if values != ['text']:
+        assert name in str(caught.value)
+
+
+@pytest.mark.parametrize('zero', [0.0, -10.0])
+def test_run_spider_refuses_a_solidus_that_is_not_above_0_kelvin(tmp_path, zero):
+    """A solidus of 0 K would set a limit that no cell can reach."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    end = {'T_s': _at(6, 100.0), 'solidus': zero}
+    result, attempts = _run_spider_with_temperatures(dirs, config, {}, end)
+    assert attempts == 8
+    assert 'solidus_temp_b' in str(result)
+
+
+@pytest.mark.parametrize('spoil', ['missing', 'nan'])
+def test_run_spider_warns_when_the_start_has_no_temperature(tmp_path, caplog, spoil):
+    """A start without temperatures gives no limit: a retry would find the same start, so the
+    state passes with a warning, and the entropy limits stay."""
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json')
+    data = json.loads(start.read_text())
+    if spoil == 'missing':
+        del data['data']['temp_b']
+    else:
+        data['data']['temp_b']['values'][-1] = math.nan
+    start.write_text(json.dumps(data))
+
+    def attempt(*args, **kwargs):
+        _write_temperature_snapshot(Path(dirs['output/data'], '120.json'), T_s=_at(6, 100.0))
+        return True
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt) as calls:
+        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=2)) is True
+    assert calls.call_count == 1
+    assert 'gives no temperature limit' in caplog.text
+    error, _ = _run_spider_with_states(dirs, config, [('130.json', [-4911.0] * 11, None)])
+    assert 'impossible entropy' in str(error)
+
+
+@pytest.mark.parametrize(('ic', 'const_properties'), [(1, False), (2, True)])
+def test_run_spider_sets_no_temperature_limit_without_a_start_or_tables(
+    tmp_path, ic, const_properties
+):
+    """A new entropy (ic 1) has no start temperatures, and constant properties have no solidus."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    end = {'T_s': _at(6, 100.0)}
+    assert _run_spider_with_temperatures(dirs, config, {}, end)[1] == 8
+    config.interior_energetics.const_properties = const_properties
+    result, attempts = _run_spider_with_temperatures(dirs, config, {}, end, ic=ic)
+    assert result is True
+    assert attempts == 1
 
 
 @pytest.mark.unit
