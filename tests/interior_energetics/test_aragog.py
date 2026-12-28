@@ -4394,6 +4394,7 @@ def test_snapshot_round_trips_the_mesh_surface_pressure(tmp_path, value, expecte
         'shifted-profile',
         'fresh-run-rounded-helpfile',
         'not-finite-stored',
+        'stored',
     ],
 )
 def test_update_solver_infers_the_mesh_pressure_of_an_older_snapshot(tmp_path, caplog, case):
@@ -4402,7 +4403,8 @@ def test_update_solver_infers_the_mesh_pressure_of_an_older_snapshot(tmp_path, c
     mesh, not the restored row's P_surf, also when an 11-digit helpfile rounds R and g
     (a fresh run's 0 Pa comes back as exactly 0). A mesh-file run keeps its
     setup value, and so does a snapshot without the profile or one not written
-    on this mesh, even at a relative difference of 1e-6; the log says at
+    on this mesh, even at a relative difference of 1e-6. A stored pressure is
+    taken as it is, not the row's P_surf. The log says at
     WARNING which value the mesh uses and whether the stored value was absent
     or not finite."""
     from types import SimpleNamespace
@@ -4432,7 +4434,8 @@ def test_update_solver_infers_the_mesh_pressure_of_an_older_snapshot(tmp_path, c
     elif case == 'shifted-profile':
         out.P_stag = out.P_stag + 1.0e7
     (tmp_path / 'data').mkdir()
-    AragogRunner._write_output_ncdf(str(tmp_path), 202.0, out)
+    stored = {'mesh_surface_pressure': 1.7e8} if case == 'stored' else {}
+    AragogRunner._write_output_ncdf(str(tmp_path), 202.0, out, **stored)
     import netCDF4 as nc
 
     snap = next((tmp_path / 'data').glob('*_int.nc'))
@@ -4470,6 +4473,8 @@ def test_update_solver_infers_the_mesh_pressure_of_an_older_snapshot(tmp_path, c
         # A fresh run's mesh had exactly 0 Pa; the round-off residue is snapped to 0.
         assert got == 0.0  # exact: 0 Pa is the setup value, not a tolerance match
         assert 'inferred from its profile' in messages
+    elif case == 'stored':
+        assert got == pytest.approx(1.7e8, rel=1e-15) and messages == ''
     else:
         assert got == pytest.approx(8.12e8, rel=1e-15, abs=0.0)
         if case == 'mesh-file':

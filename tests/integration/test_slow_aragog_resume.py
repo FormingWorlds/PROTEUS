@@ -3,13 +3,13 @@
 Exercises the resume branch of ``Proteus.start()`` with the real Aragog
 entropy solver on the ``energy_balance`` core boundary condition, where the
 CMB entropy gradient is a state variable of the solve. Each ``_int.nc``
-snapshot stores it (``dSdr_cmb_state``) together with the surface pressure of
-the solver's Adams-Williamson mesh (``mesh_surface_pressure``), and the resume
-restores both. Restarting the gradient from a finite difference of the
-restored profile gives a first-step CMB flux and mantle heat release away
-from the control; rebuilding the
-mesh from the restored row's P_surf shifts every mesh pressure by the
-atmospheric load and the run no longer follows the control.
+snapshot stores it (``dSdr_cmb_state``), and the resume restores it.
+Restarting the gradient from a finite difference of the restored profile gives
+a first-step CMB flux and mantle heat release away from the control. The mesh
+comes from the mantle profile that the dummy structure writes, and the resume
+writes that profile again. The restored pressure of Aragog's own
+Adams-Williamson mesh is checked in
+``tests/interior_energetics/test_aragog.py``.
 
 Design. One uninterrupted control run writes a snapshot on every step. Two
 copies of its output directory are cut back to the same earlier step: one is
@@ -22,7 +22,8 @@ Invariants asserted:
 - The seam snapshot holds a finite CMB gradient, and the resume hands exactly
   that value to the solver's ``set_initial_dSdr_cmb``; the copy without it
   hands None, so the solver starts from the finite difference.
-- A fresh run's snapshot stores the setup mesh surface pressure, 0 Pa.
+- The resumed run builds the mesh of the control: the node radii, cell pressures
+  and cell masses of its last snapshot are those of the control.
 - The resumed run's first-step ``F_cmb`` and mantle heat release are closer to
   the control than the finite-difference restart's, which moves both visibly.
 - Temperatures stay positive and melt fraction in [0, 1] after the seam.
@@ -61,8 +62,7 @@ CONFIG = PROTEUS_ROOT / 'input' / 'dummy.toml'
 N_ITERS = 12
 SEAM_ITERS = 6
 
-# A mesh rebuilt from P_surf moves F_cmb and T_magma by 1e-2 and 5e-3; both bounds sit
-# far below that and above the differences a resumed run shows.
+# Bounds on the difference of a resumed run from the control.
 FLUX_RTOL = 2.0e-3
 STATE_RTOL = 1.0e-5
 
@@ -123,6 +123,13 @@ def _snapshot_time(path):
     """Model time [yr] stored in an Aragog ``_int.nc`` snapshot."""
     with nc.Dataset(path) as ds:
         return float(np.asarray(ds['time'][:]).item())
+
+
+def _last_mesh(run_dir):
+    """Node radii [km], cell pressures [GPa] and cell masses [kg] of the last snapshot."""
+    last = max((run_dir / 'data').glob('*_int.nc'), key=_snapshot_time)
+    with nc.Dataset(last) as ds:
+        return {k: np.asarray(ds[k][:]) for k in ('radius_b', 'pres_s', 'mass_s')}
 
 
 def _cut_back(src, dst, n_rows):
@@ -226,7 +233,6 @@ def resume_runs(tmp_path_factory, aragog_sources):
     t_seam, seam = _cut_back(base / 'control', base / 'restored', SEAM_ITERS + 1)
     with nc.Dataset(seam) as ds:
         stored = float(np.asarray(ds['dSdr_cmb_state'][:]).item())
-        mesh_P = float(np.asarray(ds['mesh_surface_pressure'][:]).item())
     _, seam_fd = _cut_back(base / 'control', base / 'fd_restart', SEAM_ITERS + 1)
     _drop_gradient(seam_fd)
 
@@ -247,7 +253,7 @@ def resume_runs(tmp_path_factory, aragog_sources):
         'start_restored': start_restored,
         'start_fd': start_fd,
         'final': final,
-        'mesh_P': mesh_P,
+        'mesh': {k: _last_mesh(base / k) for k in ('control', 'restored')},
     }
 
 
@@ -353,17 +359,13 @@ def test_resume_matches_the_uninterrupted_control(resume_runs):
     ledger within STATE_RTOL.
 
     Physical scenario: the same molten mantle and seam as the gradient test;
-    the resumed Aragog mesh must be the one the control built at setup, not
-    one rebuilt from the restored P_surf.
+    the resumed Aragog mesh must be the one the control built from the profile
+    of the dummy structure, to the 11 digits of the helpfile.
     """
     r = resume_runs
     ctrl, res = r['ctrl'], r['restored']
-    # A fresh run builds its mesh at the setup surface pressure, 0 Pa.
-    assert r['mesh_P'] == pytest.approx(0.0, abs=1.0)
-    # Discrimination: the seam row's P_surf, about 8.1e3 bar in this setup, is
-    # far from it, so a mesh rebuilt from the row would differ.
-    seam_row = int(np.argmin(np.abs(ctrl['Time'].to_numpy() - r['t_seam'])))
-    assert abs(float(ctrl['P_surf'].iloc[seam_row]) * 1e5 - r['mesh_P']) > 1e8
+    for key, stored in r['mesh']['control'].items():
+        np.testing.assert_allclose(r['mesh']['restored'][key], stored, rtol=1e-8, err_msg=key)
     assert len(res) == len(ctrl)
     after = (ctrl['Time'] > r['t_seam']).to_numpy()
     np.testing.assert_allclose(res['Time'][after], ctrl['Time'][after], rtol=1e-9)
