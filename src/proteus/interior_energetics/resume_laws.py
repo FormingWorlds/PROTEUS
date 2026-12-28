@@ -92,6 +92,16 @@ def _interior_table(path, name='interior_energetics') -> dict:
     return table
 
 
+def _gas_pressure(path, interior: dict) -> str | None:
+    """Rule of the mantle pressure in the record at ``path`` with the table ``interior`` of the
+    interior: ``'last_solve'`` where only the rule is missing, None without both tables."""
+    structure = _interior_table(path, 'interior_struct')
+    zalmoxis = structure.get('zalmoxis', {})
+    if not isinstance(zalmoxis, dict):
+        raise ResumeSeparationLawError(f'Invalid interior_struct.zalmoxis table in {path}')
+    return zalmoxis.get('gas_pressure', 'last_solve') if structure or interior else None
+
+
 def _sets(path, key: str) -> bool:
     """Whether the config file at ``path`` sets the dotted ``key``."""
     name, *parts = key.split('.')
@@ -243,16 +253,10 @@ def check_resume_separation_laws(
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
-    structure = _interior_table(stored_path, 'interior_struct')
-    zalmoxis = structure.get('zalmoxis', {})
-    if not isinstance(zalmoxis, dict):
-        raise ResumeSeparationLawError(
-            f'Invalid interior_struct.zalmoxis table in {stored_path}'
-        )
-    new = config.interior_struct.zalmoxis.gas_pressure
-    if not (structure or table):
+    old, new = _gas_pressure(stored_path, table), config.interior_struct.zalmoxis.gas_pressure
+    if old is None:
         note_unrecorded(GAS_KEY, new)
-    elif (old := zalmoxis.get('gas_pressure', 'last_solve')) != new:
+    elif old != new:
         switch('gas_pressure', GAS_KEY, old, new, f' ({stored_path})')
     new = config.interior_energetics.melt_viscosity
     if not table:
