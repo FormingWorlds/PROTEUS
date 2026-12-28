@@ -198,7 +198,8 @@ and the net atmospheric flux drops below 100 W m$^{-2}$ at ~8 $\times$ 10$^5$ yr
 The last melt therefore freezes slowly: the melt fraction needs 2.7 Myr to fall from 0.1 to 0.05.
 At termination the net interior and
 atmospheric fluxes have fallen to ~34 W m$^{-2}$ (OLR ~259 W m$^{-2}$,
-absorbed stellar flux ~227 W m$^{-2}$).
+absorbed stellar flux ~227 W m$^{-2}$). The difference is ~32 W m$^{-2}$; the other ~2 W m$^{-2}$
+are starlight that the atmosphere scatters back to space, which the dashed line does not subtract.
 
 ### Atmospheric evolution (b, d)
 
@@ -233,6 +234,7 @@ The reduced species CO and H$_2$ are not negligible: CO falls from
 ~48 bar at t = 0 to ~9 bar (~2 mol% at the end), while H$_2$ climbs
 from ~0.3 bar to ~14 bar as the mantle solidifies. CH$_4$ is negligible.
 The oxygen fugacity follows the oxygen budget of the planet: it starts at IW+1.9 and ends at IW+2.8.
+The buffer is calibrated up to 3000 K, so until ~4 $\times$ 10$^3$ yr, while the magma is hotter, the offset is relative to an extrapolated buffer.
 
 ### Mantle evolution (e, f)
 

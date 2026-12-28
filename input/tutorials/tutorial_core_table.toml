@@ -60,7 +60,7 @@ S_budget = 500
 [interior_struct]
 module = "zalmoxis"
 core_frac = 0.55
-core_frac_mode = "radius"
+core_frac_mode = "mass"
 
 [interior_struct.zalmoxis]
 update_interval = 100.0  # ceiling of the structure update triggers [yr]

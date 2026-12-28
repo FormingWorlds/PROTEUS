@@ -60,27 +60,26 @@ def move_legend_off_curves(ax: plt.Axes) -> None:
     number of curves there. Call this after the axis limits and the layout are set.
     """
     legend = ax.get_legend()
+    legend.set_loc('center')
+    legend.set_bbox_to_anchor((0.5, 0.5), transform=ax.transAxes)
+    box, panel = legend.get_window_extent(), ax.get_window_extent()
     curves = [line.get_transform().transform_path(line.get_path()) for line in ax.lines]
 
-    def covered(place: tuple[float, float]) -> list[int]:
-        """Count the curves in the legend box, then in the box with a margin of 5 pixels."""
-        legend.set_bbox_to_anchor(place, transform=ax.transAxes)
-        box = legend.get_window_extent()
+    def covered(shift: tuple[float, float]) -> list[int]:
+        """Count the curves in the shifted legend box, then with a margin of 5 pixels."""
         return [
             sum(curve.intersects_bbox(area, filled=False) for curve in curves)
-            for area in (box, box.padded(5))
+            for area in (box.translated(*shift), box.translated(*shift).padded(5))
         ]
 
-    legend.set_loc('center')
-    axes_box, box = ax.get_window_extent(), legend.get_window_extent()
-    x_edge = 0.5 * box.width / axes_box.width + 0.02
-    y_edge = 0.5 * box.height / axes_box.height + 0.02
-    places = [
-        (x, y)
-        for x in np.linspace(x_edge, 1.0 - x_edge, 5)
-        for y in np.linspace(1.0 - y_edge, y_edge, 13)
+    x_max = 0.48 * panel.width - 0.5 * box.width
+    y_max = 0.48 * panel.height - 0.5 * box.height
+    shifts = [
+        (x, y) for x in np.linspace(-x_max, x_max, 9) for y in np.linspace(y_max, -y_max, 25)
     ]
-    legend.set_bbox_to_anchor(min(places, key=covered), transform=ax.transAxes)
+    x, y = min(shifts, key=covered)
+    place = (0.5 + x / panel.width, 0.5 + y / panel.height)
+    legend.set_bbox_to_anchor(place, transform=ax.transAxes)
 
 
 def plot_global(
