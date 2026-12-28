@@ -6274,24 +6274,27 @@ def test_the_runner_hands_the_helpfile_table_to_the_solver_setup():
 
 
 @pytest.mark.unit
-def test_a_step_from_the_restored_state_needs_a_resume_that_builds_the_solver():
+def test_a_step_from_the_restored_state_needs_a_resume_that_builds_the_solver(tmp_path):
     """A call without a step [yr] is refused before it builds or moves a solver, when the
     solver exists or when the run is not resumed: neither has a restored state to take the
     step from. A step of 0 yr is a step, as each initial condition takes it."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     config, solver = MagicMock(), object()
+    dirs = {'output': str(tmp_path)}
     interior_o = SimpleNamespace(aragog_solver=solver, ic=2, structure_stale=False)
     with (
         patch.object(AragogRunner, '_apply_structure_update') as update,
-        patch.object(AragogRunner, 'setup_solver') as build,
+        patch.object(
+            AragogRunner, 'setup_solver', side_effect=AssertionError('Unexpected solver setup')
+        ),
     ):
         for resume, present in ((True, solver), (False, None), (False, solver)):
             config.params.resume, interior_o.aragog_solver = resume, present
             with pytest.raises(ValueError, match='dt = None needs a resume'):
-                AragogRunner.setup_or_update_solver(config, {}, interior_o, None, {})
-        assert not update.called and not build.called
-        AragogRunner.setup_or_update_solver(config, {}, interior_o, 0.0, {})
+                AragogRunner.setup_or_update_solver(config, {}, interior_o, None, dirs)
+        update.assert_not_called()
+        AragogRunner.setup_or_update_solver(config, {}, interior_o, 0.0, dirs)
     assert update.call_args.args[3] == 0.0
 
 
