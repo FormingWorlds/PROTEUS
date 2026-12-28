@@ -128,7 +128,7 @@ def _default_spectral_file():
     spfile = get_spfile_path(os.environ['FWL_DATA'], cfg)
     if not os.path.isfile(spfile):
         download_spectral_file(clim.spectral_group, clim.spectral_bands)
-    return spfile
+    return os.path.realpath(spfile)  # AGNI would write through a link
 
 
 @pytest.mark.reference_pinned
