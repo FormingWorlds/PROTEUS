@@ -198,17 +198,17 @@ How many levels does AGNI need above a hot surface? The number matters less than
 
 By default the levels of the column have an even spacing in the logarithm of pressure, from `p_top` to the surface. With 50 levels and the default `p_top`, 1 layer covers a factor of 1.7 in pressure. The opacity of a gas rises with pressure, so a warm surface below less than about 100 bar cools the gas mostly within the last factor of 2 to 3 in pressure. Even levels resolve this step with 1 or 2 layers.
 
-`atmos_clim.surf_level_density` is the number of levels per decade of pressure at the surface, relative to that at the top. With $x = \log_{10}(p/p_s) \le 0$, the distance to the surface pressure $p_s$ in decades, and the density $D$, the levels per decade follow
+`atmos_clim.surf_level_density` is the number of levels per decade of pressure at the surface, relative to that at the top. With $x = \log_{10}(p/p_s) \le 0$, the distance to the surface pressure $p_s$ in decades, and this option $D$, the relative density of the levels is
 
 $$n(x) = 1 + (D-1)\left[\tfrac{2}{9}\,S(x+3) + \tfrac{7}{9}\,S(x+0.6)\right], \qquad S(y) = \tfrac{1}{2}\left[1 + \tanh(y/0.2)\right].$$
 
-So the density is 1 above $p_s/1000$, rises to $1 + \tfrac{2}{9}(D-1)$ below it, and to $D$ within a factor of 4 of the surface pressure. The edges between the zones are smooth, and the zones move with the surface pressure. The pressures at the top and at the surface stay the same. The [AGNI documentation](https://www.h-nicholls.space/AGNI/) gives the details.
+The density rises in 2 smooth steps: around $p_s/1000$ from 1 to $1 + \tfrac{2}{9}(D-1)$, and around $p_s/4$ to $D$. For $D = 5.5$ it is within 3 % of $D$ below a height of $p_s/2$. The steps move with the surface pressure. The pressures at the top and at the surface stay the same. The [AGNI documentation](https://www.h-nicholls.space/AGNI/) gives the details.
 
 - **Default, 1.** The levels have an even spacing.
-- **Recommended for a surface pressure below about 100 bar:** `surf_level_density = 5.5` with `num_levels = 72`. The dense zones take levels from the upper atmosphere, and 22 more levels give them back: at 10 bar an upper layer keeps the thickness that it has with 50 even levels. With 50 levels and this density, the upper atmosphere is up to 22 K wrong.
-- **Thick atmospheres.** Above 1000 bar, 50 even levels gave a heat loss within 9 % of that of 200 even levels in the columns compared so far. The solver can need many more steps on the dense levels there, so keep the default.
+- **Recommended for a surface pressure below about 100 bar:** `surf_level_density = 5.5` with `num_levels = 72`. This rests on columns at 12 to 14 bar and at 73 bar. The dense zones take levels from the upper atmosphere, and 22 more levels give them back: at 10 bar an upper layer keeps the thickness that it has with 50 even levels. Do not use this density with 50 levels: in 1 comparison the upper atmosphere was then up to 22 K off.
+- **Thick atmospheres.** Above 189 bar, 50 even levels gave a heat loss within 9 % of that of 200 even levels in 38 cooling columns. Of 20 difficult columns on 72 dense levels, the solver did not converge in the 5 with more than 600,000 bar, so keep the default there.
 - **Limits.** The value must be from 1 to 20. JANUS and the dummy module have no such levels, so PROTEUS refuses another value than 1 with them.
-- **Resume.** A resumed run takes the levels from the config. It puts the stored temperature profile on them by interpolation, so keep `num_levels` and `surf_level_density` of the run.
+- **Resume.** A resumed run takes the levels from the config. It puts the stored temperature profile on them by interpolation, so keep `num_levels` and `surf_level_density` of the run. For a run whose atmosphere gets thin late, you can change both at a resume; 1 coupled run was continued this way from 50 even to 72 dense levels.
 
 **Where this is checked.** [Levels at the surface](../Validation/atmos_clim/agni.md#levels-at-the-surface) compares the heat loss of 1 column on 6 grids.
 
