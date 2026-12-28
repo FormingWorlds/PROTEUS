@@ -178,6 +178,12 @@ bash tools/get_agni.sh
 proteus doctor          # the AGNI commit-drift warning clears
 ```
 
+CI installs the AGNI input data from the list in `tools/ci_agni_data.txt` and stops
+if `src/get_data.sh` differs from the version that the list was made for. If the
+new commit changes that script, compare its `basic` request with the list, correct
+the list where they differ, and set the digest that the CI error prints in
+`tools/ci_agni_data.py`.
+
 Before the re-sync, `proteus doctor` reports the drift explicitly, for example
 `AGNI: 1.10.1 (bf65a56c) differs from pin (179472b)`. After `get_agni.sh`
 checks out the pinned SHA, the check reads `ok`.

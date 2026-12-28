@@ -408,10 +408,21 @@ runs:
     - name: Check out the pinned AGNI source
       shell: bash
       run: |
+        ref="${{ steps.pins.outputs.agni_ref }}"
+        : "${ref:?AGNI has no pinned commit}"
         git init -q AGNI
         git -C AGNI remote add origin "${{ steps.pins.outputs.agni_url }}"
-        git -C AGNI fetch --quiet --depth=1 origin "${{ steps.pins.outputs.agni_ref }}"
+        git -C AGNI fetch --quiet --depth=1 origin "$ref"
         git -C AGNI checkout --quiet --detach FETCH_HEAD
+
+    # AGNI does not track Manifest.toml. Without the stored file, each run would
+    # resolve the newest Julia packages for the same AGNI commit.
+    - name: Restore the Julia manifest of AGNI
+      id: agni-manifest
+      uses: actions/cache/restore@v5
+      with:
+        path: AGNI/Manifest.toml
+        key: agni-manifest-${{ runner.os }}-${{ runner.arch }}-${{ inputs.julia-version }}-${{ steps.pins.outputs.agni_ref }}
 
     - name: Restore AGNI inputs
       id: agni-data
@@ -485,6 +496,14 @@ runs:
         cd AGNI
         julia --project=. -e 'using Pkg; Pkg.instantiate()'
         julia --project=. deps/build.jl nodata
+        shasum -a 256 Manifest.toml
+
+    - name: Save the Julia manifest of AGNI
+      if: steps.agni-manifest.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: AGNI/Manifest.toml
+        key: ${{ steps.agni-manifest.outputs.cache-primary-key }}
 
     # ------------------------------------------------------------------
     # 7b. Verify the SOCRATES shim's symbol export (macOS only)

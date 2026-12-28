@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import runpy
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
@@ -69,6 +70,27 @@ def test_new_basic_request_requires_a_check_of_the_list(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='^Check ci_agni_data'):
         check(script, truncated)
     assert not (tmp_path / 'AGNI/res').exists()
+
+
+def test_the_checked_request_installs_into_the_agni_checkout(tmp_path, monkeypatch):
+    """A known request passes the check and hands the shipped list to the install."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    script = tmp_path / 'AGNI/src/get_data.sh'
+    script.parent.mkdir(parents=True)
+    script.write_text('basic request\n')
+    main = runpy.run_path(str(SCRIPT))['main']
+    installs = []
+    monkeypatch.setitem(
+        main.__globals__, 'SCRIPT_SHA256', hashlib.sha256(script.read_bytes()).hexdigest()
+    )
+    monkeypatch.setitem(main.__globals__, 'install', lambda *paths: installs.append(paths))
+    main()
+    assert installs == [(tmp_path / '.cache/proteus-agni', Path('AGNI/res'), MANIFEST)]
+    script.write_text('another request\n')
+    with pytest.raises(ValueError, match='^Compare get_data'):
+        main()
+    assert len(installs) == 1
 
 
 @pytest.mark.parametrize('dataverse_first', [True, False])
@@ -161,7 +183,7 @@ def test_one_retry_for_a_transient_error_with_the_other_server_down(
     manifest.write_text(f'a.sf_k 1 11 {digest}\nb.sf_k 2 22 {digest}\n')
     hosts = ['dataverse.nl', 'zenodo.org']
     slow, other = hosts if dataverse_first else reversed(hosts)
-    calls = []
+    calls, waits = [], []
 
     def download(command, *, check, timeout):
         """The first server stalls and the second interrupts a transfer."""
@@ -177,6 +199,7 @@ def test_one_retry_for_a_transient_error_with_the_other_server_down(
         target.write_bytes(b'spectrum')
 
     monkeypatch.setattr(subprocess, 'run', download)
+    monkeypatch.setattr(time, 'sleep', waits.append)
     install = runpy.run_path(str(SCRIPT))['install']
     cache, res = tmp_path / 'cache', tmp_path / 'res'
     if recover:
@@ -189,6 +212,7 @@ def test_one_retry_for_a_transient_error_with_the_other_server_down(
         assert calls == [slow, other, other]
         assert not (cache / 'a.sf_k').exists()
         assert not res.exists()
+    assert waits == [10]
 
 
 def test_gas_archive_requires_water_before_extraction(tmp_path):
