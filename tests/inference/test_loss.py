@@ -849,12 +849,16 @@ def test_targets_without_sigma_must_allow_a_relative_difference(name):
     with pytest.raises(ValueError, match=f"'{name}'.*(positive|\\[sigma\\])") as exc:
         loss_mod.validate_sigma({name: 0.0}, None)
     assert 'ln(' not in str(exc.value)
-    assert 'default objective' in str(exc.value)
     if log_space:
+        assert 'default objective' not in str(exc.value)
+        with pytest.raises(ValueError, match='positive when a sigma is given'):
+            loss_mod.validate_sigma({name: 0.0}, {name: 1.0})
         for bad in (-2.0, 1e-25):
             with pytest.raises(ValueError, match=f"'{name}'.*positive"):
                 loss_mod.validate_sigma({name: bad}, None)
     else:
+        assert 'default objective' in str(exc.value)
+        assert loss_mod.validate_sigma({name: 0.0}, {name: 1.0})[name] == pytest.approx(1.0)
         assert loss_mod.validate_sigma({name: -2.0}, None) is None
         assert loss_mod.validate_sigma({name: 1e-12}, None) is None
         with pytest.raises(ValueError, match=f"'{name}'.*sigma"):
