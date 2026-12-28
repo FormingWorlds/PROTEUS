@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytest.importorskip('hypothesis')
 pytest.importorskip('zalmoxis')
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st

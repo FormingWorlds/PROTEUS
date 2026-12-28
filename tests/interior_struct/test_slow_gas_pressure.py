@@ -1,0 +1,315 @@
+"""The pressure of the gas on the mantle between 2 structure solves, on real solves and tables.
+
+A planet of 4.8 Earth masses with a molten mantle of one entropy lies under 57 kbar of gas.
+Zalmoxis solves its structure, Aragog reads it with ``gas_pressure = 'follow'``, and the PALEOS
+P-S tables that PROTEUS writes give the temperature.
+
+Invariants: the followed pressure is that of a new solve, less the small contraction of the
+planet; the rock keeps its entropy and gains the enthalpy of the work of the gas, with its sign;
+the ground warms as in the first row after a structure solve of a coupled run.
+"""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import pytest
+from scipy.constants import G
+from scipy.integrate import cumulative_trapezoid
+from scipy.optimize import brentq
+
+from proteus.config import read_config_object
+from proteus.interior_energetics.aragog import AragogRunner
+from proteus.interior_struct import table_options as opts
+from proteus.interior_struct import zalmoxis as zmod
+from proteus.interior_struct.gas_pressure import TOP_TOLERANCE
+
+pytest.importorskip('aragog')
+pytest.importorskip('zalmoxis.eos.melt_overlay')
+
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.timeout(3600),
+    pytest.mark.reference_pinned,
+    pytest.mark.physics_invariant,
+]
+
+ROOT = Path(__file__).parents[2]
+JUMPS = ROOT / 'tests' / 'validation' / 'data' / 'gas_pressure' / 'ground_jumps.csv'
+KBAR = 1.0e8  # [Pa]
+P_SURF = 57.0 * KBAR  # surface pressure of the first solve [Pa]
+ENTROPY = 4311.6  # of the molten mantle [J kg-1 K-1], that of the coupled run of JUMPS
+CHANGES = (1.0, 5.0, 10.0, -5.0)  # of the surface pressure [kbar]
+
+
+@pytest.fixture(scope='module')
+def config():
+    """The planet, with the MgSiO3 tables of 2 phases; the process gets its options back."""
+    planet = read_config_object(ROOT / 'input' / 'all_options.toml')
+    planet.planet.mass_tot = 4.8
+    planet.planet.temperature_mode = 'liquidus_super'
+    planet.interior_struct.core_frac = 0.276
+    z = planet.interior_struct.zalmoxis
+    z.mantle_eos, z.melt_heat, z.brg_entropy = 'PALEOS-2phase:MgSiO3', 'twostate', 'debye893'
+    z.dry_mantle, z.use_jax = True, False  # the numpy path takes T as a function of pressure
+    z.gas_pressure = 'follow'
+    liquid = zmod.load_zalmoxis_material_dictionaries()[z.mantle_eos]['melted_mantle']
+    if not Path(liquid['eos_file']).is_file():
+        pytest.skip('no PALEOS MgSiO3 tables in FWL_DATA')
+    before = {option: opts.selected_value(option) for option in opts.OPTIONS}
+    opts.select_table_options(planet, '')
+    yield planet
+    for option, value in before.items():
+        opts.use_value(option, value)
+    zmod._clear_superliquidus_cache()
+
+
+@pytest.fixture(scope='module')
+def eos(config, tmp_path_factory):
+    """The P-S tables that PROTEUS writes for the planet."""
+    from aragog.eos.entropy import EntropyEOS
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+        out = tmp_path_factory.mktemp('tables')
+        return EntropyEOS(Path(zmod.generate_spider_tables(config, str(out))['eos_dir']))
+
+
+def _at(eos, name, pressure, entropy=ENTROPY):
+    """Property ``name`` of the tables at ``pressure`` [Pa] and ``entropy`` [J kg-1 K-1]."""
+    pressure = np.asarray(pressure, dtype=float)
+    return np.ravel(getattr(eos, name)(pressure, np.full_like(pressure, entropy)))
+
+
+@pytest.fixture(scope='module')
+def solves(config, eos, tmp_path_factory):
+    """``zalmoxis_output.dat`` of a structure solve at each surface pressure, by its change
+    [kbar]. The mantle has ``ENTROPY`` at every pressure and the core one temperature."""
+    pressure = np.geomspace(1.0e9, 6.0e11, 4000)
+    temperature = _at(eos, 'temperature', pressure)
+
+    def adiabat(radius, p):
+        return float(np.interp(p, pressure, temperature))
+
+    files = {}
+    for change in (0.0, *CHANGES):
+        out = tmp_path_factory.mktemp('solve')
+        (out / 'data').mkdir()
+        zmod._density_cache.update(dict.fromkeys(zmod._density_cache))
+        row = {'P_surf': (P_SURF + change * KBAR) / 1.0e5}
+        zmod.zalmoxis_solver(config, str(out), row, temperature_function=adiabat)
+        files[change] = out / 'data' / 'zalmoxis_output.dat'
+    return files
+
+
+def _structure(file):
+    """Radius [m], pressure [Pa] and mass above [kg] of the mantle levels, base first."""
+    r, p, rho = np.loadtxt(file)[:, :3].T
+    mass = cumulative_trapezoid(4.0 * np.pi * r**2 * rho, r, initial=0.0)
+    return r, p, mass[-1] - mass
+
+
+def _solver(eos, file, entropy=ENTROPY):
+    """An Aragog solver on the structure ``file``, with ``entropy`` in all of its cells."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    from tests.interior_energetics.test_aragog_core_balance_smoke import _parameters
+
+    r = np.loadtxt(file)[:, 0]
+    fields = dict(eos_method=2, eos_file=str(file), number_of_nodes=80)
+    fields |= dict(inner_radius=float(r[0]), outer_radius=float(r[-1]))
+    parameters = _parameters()
+    parameters = replace(parameters, mesh=replace(parameters.mesh, **fields))
+    solver = EntropySolver(parameters, entropy_eos=eos)
+    solver.initialize()
+    solver.set_initial_entropy(np.full(solver._n_stag, entropy))
+    return solver
+
+
+def _next_row(config, solver, p_surf):
+    """Move ``solver`` to the surface pressure ``p_surf`` [Pa] as the loop does between solves;
+    returns the compression work [J] that it books."""
+    n = solver._n_stag
+    row = dict(Time=0.0, P_surf=p_surf / 1.0e5, F_atm=1.0e5, T_eqm=255.0, M_core=8.0e24)
+    mesh = solver.parameters.mesh
+    row |= dict(R_int=mesh.outer_radius, R_core=mesh.inner_radius, gravity=20.0)
+    interior_o = SimpleNamespace(aragog_solver=solver, ic=2, tides=np.zeros(n))
+    interior_o._last_entropy = solver._S0[:n].copy()
+    settings = MagicMock()
+    settings.interior_struct = config.interior_struct
+    settings.planet = config.planet
+    settings.interior_energetics.aragog.core_bc = 'energy_balance'
+    with patch.object(AragogRunner, '_refresh_entropy_eos'):
+        AragogRunner._replay_structure_update(settings, row, interior_o, 1.0)
+    return solver._last_compression_J
+
+
+def test_the_followed_pressure_is_that_of_a_new_structure_solve(
+    config, eos, solves, validation_plot
+):
+    """Hydrostatic balance (Seager et al. 2007, Eqs. 1 and 2, doi:10.1086/521346): 1, 5 and
+    10 kbar more gas and 5 kbar less change the pressure at equal mass above by the same amount
+    at every depth, less the contraction of the planet. Against a new Zalmoxis solve the followed
+    pressure is off by less than 5 percent of the change at 100 kbar below the surface and 20
+    percent at 320 kbar, with the sign and, within a tenth, the size of 4 int eps dP, eps the
+    fractional fall of the radius. A shift added twice or missing is off by 100 percent."""
+    r, p, above = _structure(solves[0.0])
+    depth = np.array([100.0, 320.0])  # pressure below the surface [kbar]
+    shown = {}
+    for change in CHANGES:
+        solver = _solver(eos, solves[0.0])
+        _next_row(config, solver, P_SURF + change * KBAR)
+        mesh = solver.evaluator.mesh
+        followed = np.ravel(mesh.eos.get_pressure_from_radii(r))
+        r_new, p_new, above_new = _structure(solves[change])
+        order = np.argsort(above_new)
+        at_equal_mass = [np.interp(above, above_new[order], y[order]) for y in (p_new, r_new)]
+        gain = (at_equal_mass[0] - p) / (change * KBAR)
+        missed = (at_equal_mass[0] - followed) / (change * KBAR)
+        eps = 1.0 - at_equal_mass[1] / r
+        law = cumulative_trapezoid(4.0 * eps[::-1], p[::-1], initial=0.0)[::-1] / (
+            change * KBAR
+        )
+        below = (p - p[-1]) / KBAR
+        at = [np.interp(depth, below[::-1], y[::-1]) for y in (missed, law)]
+        assert np.all(at[0] > 0.0), (change, at)
+        assert at[0][0] < 0.05 and at[0][1] < 0.20, (change, at)
+        np.testing.assert_allclose(at[0], at[1], rtol=0.1)
+        shown[change] = below, gain, 1.0 + law
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.6))
+        ax.axhline(1.0, color='C7', ls='--', label='follow')
+        for i, (change, (below, gain, law)) in enumerate(shown.items()):
+            some = np.unique(np.searchsorted(-below, -np.linspace(0.0, below[0], 15)))
+            label = f'{change:+.0f} kbar'
+            ax.plot(
+                gain[some].round(4), below[some].round(1), 'osD^'[i], color=f'C{i}', label=label
+            )
+            ax.plot(law[::4].round(4), below[::4].round(1), color=f'C{i}', lw=1)
+        ax.set(xlabel='change of the pressure / change of the surface pressure')
+        ax.set(ylabel='pressure below the surface [kbar]')
+        ax.invert_yaxis()
+        fig.legend(*ax.get_legend_handles_labels(), loc='lower center', ncol=5, frameon=False)
+        fig.tight_layout(rect=(0.0, 0.07, 1.0, 1.0))
+        return fig
+
+    validation_plot(figure, 'interior_struct_gas_pressure_new_solve')
+
+
+def test_the_rock_takes_the_enthalpy_and_the_temperature_of_the_table(
+    config, eos, solves, validation_plot
+):
+    """10 kbar more and 5 kbar less gas on the solved mantle: each cell gets the temperature of
+    the table at its new pressure and old entropy within 1e-6 K, and the booked work is the sum
+    of m int dP / rho over the cells within 0.3 percent, positive for more gas."""
+    shown = {}
+    for change in (10.0, -5.0):
+        solver = _solver(eos, solves[0.0])
+        mass, old = np.ravel(solver._mass_flat), solver._P_stag_flat.copy()
+        work = _next_row(config, solver, P_SURF + change * KBAR)
+        new = solver._P_stag_flat
+        np.testing.assert_allclose(new - old, change * KBAR, rtol=1e-9)
+        temperature = np.ravel(solver.entropy_eos.temperature(new, solver._S0[: new.size]))
+        expected = _at(eos, 'temperature', old + change * KBAR)
+        np.testing.assert_allclose(temperature, expected, rtol=0, atol=1e-6)
+        levels = old + np.linspace(0.0, 1.0, 5)[:, None] * change * KBAR
+        volume = np.array([1.0 / _at(eos, 'density', q) for q in levels])  # [m3 kg-1]
+        simpson = np.array([1.0, 4.0, 2.0, 4.0, 1.0]) @ volume / 12.0
+        assert work == pytest.approx(np.sum(mass * simpson) * change * KBAR, rel=3e-3)
+        assert np.sign(work) == np.sign(change)
+        start = _at(eos, 'temperature', old)
+        shown[change] = old / 1.0e9, temperature - start, expected - start
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.4))
+        for i, (change, (pressure, solved, table)) in enumerate(shown.items()):
+            label = f'{change:+.0f} kbar'
+            some = np.unique(np.geomspace(1, pressure.size, 16).astype(int)) * -1
+            ax.plot(pressure, table.round(3), color=f'C{i}', lw=1, label=f'table, {label}')
+            ax.plot(pressure[some], solved[some].round(3), 'os'[i], color=f'C{i}', label=label)
+        ax.set(xlabel='pressure before the change [GPa]', xscale='log')
+        ax.set(ylabel='change of the temperature [K]')
+        fig.legend(*ax.get_legend_handles_labels(), loc='lower center', ncol=4, frameon=False)
+        fig.tight_layout(rect=(0.0, 0.08, 1.0, 1.0))
+        return fig
+
+    validation_plot(figure, 'interior_struct_gas_pressure_rock')
+
+
+def test_the_ground_jumps_of_a_coupled_run_are_those_of_the_followed_pressure(
+    config, eos, solves, tmp_path, validation_plot
+):
+    """5 jumps of the ground temperature in the first row after a structure solve of a coupled
+    run with ``last_solve``, 95 to 74 percent melt: 3.7 to 3.9 K per 1,000 bar. The followed
+    pressure gives each within 2.5 percent from the state before it. With the surface pressure
+    one row after the solve as the reference it misses each by more than 10 percent."""
+    with open(JUMPS) as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith('#')))
+    assert len(rows) == 5
+    columns, shown = np.loadtxt(solves[0.0]), []
+    for row in rows:
+        p_ref, p_now, late, before, after = (
+            float(row[k]) for k in ('P_solve', 'P_now', 'P_solve_late', 'T_before', 'T_after')
+        )
+
+        def rise(reference):
+            """Temperature rise [K] of the ground with a file that gives ``reference`` [bar]."""
+            file = tmp_path / 'structure.dat'
+            table = columns.copy()
+            table[:, 1] += reference * 1.0e5 - columns[-1, 1]
+            np.savetxt(file, table, fmt='%.17e')
+            with open(file, 'a') as f:
+                f.write(f'# surface_pressure_Pa = {reference * 1.0e5:.17g}\n')
+
+            def excess(s):
+                return _at(eos, 'temperature', [reference * 1.0e5], s)[0] - before
+
+            entropy = brentq(excess, 4000.0, 4600.0, xtol=1e-9)
+            solver = _solver(eos, file, entropy)
+            _next_row(config, solver, p_now * 1.0e5)
+            return _at(eos, 'temperature', solver._P_basic_flat[-1:], entropy)[0] - before
+
+        jump, followed, one_row_late = after - before, rise(p_ref), rise(late)
+        assert followed == pytest.approx(jump, rel=0.025)
+        assert abs(one_row_late / jump - 1.0) > 0.1
+        shown.append((100.0 * float(row['melt']), jump, followed, one_row_late))
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.4))
+        melt, *jumps = np.round(np.transpose(shown), 3)
+        labels = ('coupled run', 'follow', 'reference 1 row late')
+        for y, marker, size, label in zip(jumps, 'oxv', (10, 7, 7), labels):
+            ax.plot(melt, y, marker, ms=size, mfc='none', label=label)
+        ax.invert_xaxis()
+        ax.set(xlabel='melt [%]', ylabel='jump of the ground temperature [K]')
+        fig.legend(*ax.get_legend_handles_labels(), loc='lower center', ncol=3, frameon=False)
+        fig.tight_layout(rect=(0.0, 0.08, 1.0, 1.0))
+        return fig
+
+    validation_plot(figure, 'interior_struct_gas_pressure_jumps')
+
+
+def test_each_solve_has_the_planet_mass_and_its_surface_pressure(solves):
+    """The gravity of the top level gives one mass in all solves, within 1e-4, and the top level
+    and the last line of each file hold the surface pressure that the solve was asked for."""
+    top = {change: np.loadtxt(file)[-1] for change, file in solves.items()}
+    mass = [level[3] * level[0] ** 2 / G for level in top.values()]
+    np.testing.assert_allclose(mass, mass[0], rtol=1e-4)
+    for change, file in solves.items():
+        asked = P_SURF + change * KBAR
+        name, _, value = file.read_text().splitlines()[-1].partition(' = ')
+        assert name == '# surface_pressure_Pa'
+        assert float(value) == pytest.approx(asked, rel=1e-12)
+        assert top[change][1] == pytest.approx(asked, abs=TOP_TOLERANCE)

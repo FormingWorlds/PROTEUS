@@ -354,6 +354,7 @@ jobs:
               tests/interior_struct/test_slow_structure_core_table.py
               tests/interior_struct/test_slow_structure_h2.py
               tests/interior_struct/test_slow_held_volatiles.py
+              tests/interior_struct/test_slow_gas_pressure.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           - shard: zalmoxis-coupled
@@ -364,6 +365,7 @@ jobs:
               tests/interior_struct/test_slow_structure_core_table.py
               tests/interior_struct/test_slow_structure_h2.py
               tests/interior_struct/test_slow_held_volatiles.py
+              tests/interior_struct/test_slow_gas_pressure.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           # Tests with the real AGNI, on Linux only; the docstring of each file says what it covers.
