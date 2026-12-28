@@ -198,14 +198,18 @@ def test_a_wrong_digit_in_a_printed_block_and_an_unlisted_number_are_faults(
     assert tool.main(['--docs', str(tmp_path), '--no-table']) == 1
 
 
-def test_a_code_block_that_prints_needs_its_output_on_the_page(number_check):
-    """The output of each block has its own text block; one that is missing is a pair with ''."""
-    tool, _ = number_check
+def test_a_code_block_that_prints_needs_its_output_on_the_page():
+    """The output of each block has its own text block; one that is missing is a pair with ''.
+
+    A text block is never run as code, nor is a python block that saves a plot or edits a config.
+    """
+    tool = _load('check_numbers')
     code = "```python\nprint('{}')\n```\n"
     page = code.format('a') + code.format('b') + '```text\nb\n```\n' + code.format('c')
     pairs, _ = tool.run_blocks(page)
     assert pairs == [('a\n', ''), ('b\n', 'b\n'), ('c\n', '')]
-    assert tool.run_blocks('```text\nx\n```\n')[0] == [('', 'x\n')]
+    assert tool.run_blocks('```text\n1\n```\n')[0] == [('', '1\n')]
+    assert tool.run_blocks(code.format('savefig') + code.format('tomlkit'))[0] == []
 
 
 def test_a_message_at_the_import_of_proteus_is_no_output_of_a_block(
@@ -250,6 +254,11 @@ def test_the_bound_of_the_held_run_is_a_lower_limit_and_no_rounded_value(number_
     assert len(faults) == 2 and all('below 10' in f for f in faults)
     # The ratio itself is no value that a page can print
     assert not tool.agrees('9.6', changed['hold_bound'])
+    water.loc[water.index[-1], ['seal_atm', 'hold_atm']] = 10.0, 1.0
+    with patch.object(tool, '_read', lambda name: water if 'water' in name else read(name)):
+        assert (
+            tool.page_values(env)['hold_bound'] == '10'
+        )  # exactly 10 times is at least 10 times
 
 
 def test_a_block_on_a_page_without_run_code_is_read_as_text(number_check):
@@ -282,6 +291,32 @@ def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
     assert v['co2_moved'] == pytest.approx(100.0 * 0.2 / 4.0)  # 0.2 of the 4 that moved
     assert v['coarse_max'] == v['coarse7']
     assert v['mass6'] == pytest.approx(0.02)
+    assert v['co2_held3'] == pytest.approx(0.5 / 3.0 * 1e-4)
+    assert v['co2_held4'] == pytest.approx(0.5 / 3.0 * 1e-3)
+    assert np.isnan(v['n2_entries']).all()  # held H2O has the largest error here
+    err[3] = 0.02
+    err[5] = 1.2
+    assert tool.table_values()['n2_entries'] == pytest.approx([0.2e-4, 0.2e-3])
+
+
+def test_the_convergence_text_names_its_gases_and_an_upper_limit():
+    """The text gives N2 for the largest entries, CO2 beside it, and a limit above the error."""
+    tool = _load('check_numbers')
+    page = (DOCS / tool.VALIDATION).read_text()
+    values = {
+        'n2_entries': np.array([1.898e-3, 1.862e-3]), 'co2_held3': 1.869e-3,
+        'co2_held4': 1.832e-3, 'coarse_max': 4.410e-5,
+    }  # fmt: skip
+    rules = [r for r in tool.TABLE if any(f'{name}>' in r for name in values)]
+    assert {name for r in rules for _, name in tool.FIELD.findall(r)} == set(values)
+    assert tool.apply_rules(page, rules, values)[0] == []
+    # A rounded value below the error is no upper limit, and another gas has its own error
+    low = page.replace('at most $4.5\\times', 'at most $4.4\\times')
+    assert any(
+        '4.4\\times10^{-5}: coarse_max' in f for f in tool.apply_rules(low, rules, values)[0]
+    )
+    swapped = values | {'co2_held4': 1.862e-3}
+    assert any('co2_held4 is' in f for f in tool.apply_rules(page, rules, swapped)[0])
 
 
 def test_a_printed_number_agrees_at_its_own_precision():
