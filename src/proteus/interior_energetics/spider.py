@@ -1179,8 +1179,13 @@ def _try_spider(
 
 
 class ImpossibleStateError(RuntimeError):
-    """SPIDER ended with an entropy outside the limits of `_entropy_refusal`. The run stops,
-    because a further row would keep the old interior."""
+    """SPIDER ended with an entropy outside the limits of `_entropy_refusal`, or with a cell below
+    the limit of `_cold_refusal`. The run stops, because a further row would keep the old
+    interior."""
+
+
+# What a snapshot that is cut or lacks a value raises when PROTEUS reads it
+INCOMPLETE = (ValueError, KeyError, TypeError, IndexError)
 
 
 def _snapshots(dirs: dict) -> list[str]:
@@ -1261,20 +1266,19 @@ def _entropy_refusal(
     snapshots = _snapshots(dirs)
     if not snapshots:
         return RuntimeError(f'SPIDER wrote no snapshot in {dirs["output/data"]}')
-    incomplete = (ValueError, KeyError, TypeError, IndexError)
     try:
         state = json.loads(Path(snapshots[-1]).read_bytes())
         S, pressure = (_field(state, f'{name}_b', f'{name}_s') for name in ('S', 'pressure'))
         # The next call reads these fields from this file as its start
         S_start, fall = np.inf, _entropy_fall(state, state)
-    except incomplete as error:
+    except INCOMPLETE as error:
         return RuntimeError(f'SPIDER wrote an incomplete snapshot {snapshots[-1]}: {error!r}')
     try:
         if start:
             origin = json.loads(start)
             cells = _field(origin, 'S_s')
             S_start, fall = 1.5 * cells.min() - 0.5 * cells.max(), _entropy_fall(state, origin)
-    except incomplete as error:
+    except INCOMPLETE as error:
         log.warning(f'The start snapshot of SPIDER gives no entropy limit: {error!r}')
     if config.interior_energetics.const_properties:
         return None
@@ -1303,6 +1307,76 @@ def _entropy_refusal(
     )
 
 
+def _kelvin(state: dict, *names: str) -> np.ndarray:
+    """Temperatures [K] of the named fields (`_field`). One that is not finite or not above 0 is
+    a ValueError."""
+    values = _field(state, *names)
+    if not (np.isfinite(values) & (values > 0)).all():
+        raise ValueError(f'no temperature at a node of {names}')
+    return values
+
+
+def _cold_refusal(
+    dirs: dict, config: Config, start: bytes | None = None
+) -> RuntimeError | None:
+    """Say why the newest SPIDER state cannot be used: a cell colder than heat transport leaves it.
+
+    Conduction and convection do not cool a cell below the coldest node of the start or below the
+    surface. Melt that separates from a mush takes its latent heat along and can cool the cell to
+    its solidus, or a little below, because SPIDER smooths the melt flux across the solidus. So a
+    cell must not end more than a margin below the lowest of these 3 temperatures. In SPIDER runs
+    with a draining mush, cells ended up to 210 K below their solidus at the default
+    ``matprop_smooth_width`` of 0.01, and up to 754 K at 0.05. The margin is 300 K, times
+    ``matprop_smooth_width / 0.01`` above the default.
+
+    Parameters
+    ----------
+    dirs, config, start
+        As in `_entropy_refusal`. Without a start, only the temperatures in the file are checked.
+
+    Returns
+    -------
+    RuntimeError or None
+        Error that names a field without usable values, or an `ImpossibleStateError` that names
+        the cell furthest below its limit, its pressure [Pa], its temperature [K] and the limit.
+        None for a valid state, for a start snapshot without temperatures (with a warning), and
+        with ``interior_energetics.const_properties``, which has no solidus.
+    """
+    if config.interior_energetics.const_properties:
+        return None
+    path = _snapshots(dirs)[-1]
+    try:
+        state = json.loads(Path(path).read_bytes())
+        T, solidus_b = _kelvin(state, 'temp_s'), _kelvin(state, 'solidus_temp_b')
+        _kelvin(state, 'temp_b')  # the next call reads it from this file as its start
+        pressure_b, pressure = _field(state, 'pressure_b'), _field(state, 'pressure_s')
+        if not np.isfinite([*pressure_b, *pressure]).all():
+            raise ValueError('pressure_b or pressure_s is not finite')
+    except INCOMPLETE as error:
+        return RuntimeError(f'SPIDER wrote an incomplete snapshot {path}: {error!r}')
+    if not start:
+        return None
+    try:
+        T_start = _kelvin(json.loads(start), 'temp_s', 'temp_b').min()
+    except INCOMPLETE as error:
+        log.warning(f'The start snapshot of SPIDER gives no temperature limit: {error!r}')
+        return None
+
+    smooth_width = config.interior_energetics.spider.matprop_smooth_width
+    margin = 300.0 * max(1.0, smooth_width / 0.01)
+    solidus = np.interp(pressure, pressure_b, solidus_b)
+    lower = np.minimum(solidus, min(T_start, T[0])) - margin
+    worst = int(np.argmax(lower - T))
+    if T[worst] >= lower[worst]:
+        return None
+    return ImpossibleStateError(
+        f'SPIDER ended with an impossible temperature: cell {worst} at {pressure[worst]:.3e} Pa '
+        f'has {T[worst]:.1f} K. PROTEUS accepts a cell that is not below {lower[worst]:.1f} K: '
+        f'{margin:.0f} K less than the lowest of the start of the call ({T_start:.1f} K), the '
+        f'uppermost cell ({T[0]:.1f} K) and the solidus of the cell ({solidus[worst]:.1f} K).'
+    )
+
+
 def RunSPIDER(
     dirs: dict,
     config: Config,
@@ -1314,9 +1388,9 @@ def RunSPIDER(
     """
     Wrapper function for running SPIDER.
     This wrapper handles cases where SPIDER fails to find a solution. An incomplete snapshot
-    and an impossible entropy (`_entropy_refusal`) count as a failed attempt. When no attempt
-    is good, the call raises an `ImpossibleStateError` if at least 1 attempt had an impossible
-    entropy, else a RuntimeError.
+    and an impossible entropy (`_entropy_refusal`) or temperature (`_cold_refusal`) count as a
+    failed attempt. When no attempt is good, the call raises an `ImpossibleStateError` if at
+    least 1 attempt gave an impossible state, else a RuntimeError.
     """
 
     # parameters
@@ -1327,7 +1401,7 @@ def RunSPIDER(
     # tracking
     spider_success = False  # success?
     attempts = 0  # number of attempts so far
-    impossible = None  # last attempt with an impossible entropy
+    impossible = None  # last attempt with an impossible state
 
     # snapshots at the start of the call, and the content of the newest, for the next attempt
     before = _snapshots(dirs)
@@ -1354,7 +1428,11 @@ def RunSPIDER(
 
         # only with ic = 2 SPIDER starts from the snapshot and not from a new entropy
         origin = start_content if interior_o.ic == 2 else None
-        refusal = _entropy_refusal(dirs, config, origin) if spider_success else None
+        refusal = None
+        if spider_success:
+            refusal = _entropy_refusal(dirs, config, origin) or _cold_refusal(
+                dirs, config, origin
+            )
         if refusal:
             log.warning(refusal)
             spider_success = False
