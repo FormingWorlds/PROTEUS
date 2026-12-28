@@ -200,8 +200,8 @@ def test_the_melt_fills_from_the_largest_radius_down(partial_remelt):
 def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, validation_plot):
     """sum(w m) = f sum(m) for the structural cell mass m of the pre-impact mesh, the mass
     M_mantle reports. With PALEOS v2 the EOS masses rho(P, S_end) V miss the target by
-    3.04e-4 for core_module and 5.73e-4 for energy_balance on the Zalmoxis structure, and
-    by 6.52e-2 on the dummy structure. A bound of 1e-4 distinguishes all 3 from the
+    2.97e-4 for core_module and 5.72e-4 for energy_balance on the Zalmoxis structure, and
+    by 6.53e-2 on the dummy structure. A bound of 1e-4 distinguishes all 3 from the
     structural share, which closes to a relative 1e-9."""
     d = partial_remelt
     w = (d['S_new'] - d['S_end']) / (d['S_molten'] - d['S_end'])
@@ -226,7 +226,7 @@ def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, va
 
         fig, ax = plt.subplots(figsize=(6, 4))
         ax.bar(
-            ['Structural mass', 'Cell volume', r'EOS mass $\rho(P, S_\mathrm{end})V$'],
+            ['Structural\nmass', 'Cell\nvolume', 'EOS mass\n' + r'$\rho(P, S_\mathrm{end})V$'],
             shares,
             width=0.5,
         )
@@ -234,7 +234,7 @@ def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, va
         ax.set_ylim(0.0, 0.45)
         ax.set_ylabel('Melted share of the mantle')
         ax.set_title(f'Core boundary: {case}', loc='left', fontsize=9)
-        ax.legend()
+        ax.legend(loc='upper left', bbox_to_anchor=(1.0, 1.0))
         fig.tight_layout()
         return fig
 
