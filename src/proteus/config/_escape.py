@@ -91,8 +91,9 @@ class Zephyrus:
         structure of the hydrostatic branch.
     P_photo: float
         Photospheric level of the dispatcher [bar]: the launch level of boil-off
-        and of the L1 overflow, and the upper bound of the disc that takes up the
-        starlight for the power limit.
+        and, with ``nozzle_temperature = "photospheric"``, of the L1 overflow, and
+        the upper bound of the disc that takes up the starlight for the power
+        limit.
     kappa_photo: float
         Grey photospheric opacity [m2 kg-1]; the boil-off rate scales as its
         inverse.

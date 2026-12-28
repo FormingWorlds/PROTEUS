@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.constants import atomic_mass
 
 from proteus.config._escape import Escape, Zephyrus
 from proteus.escape.dispatcher import (
@@ -97,13 +98,14 @@ def _wind_base(row, col):
     """Radius [m] of the wind base of a column with 1 composition, and of its 20 mbar level.
 
     Lopez (2017): the pressure m g / sigma at which 1 scale height absorbs the XUV,
-    with the gravity at the base itself.
+    with the gravity at the base itself and the mean atom of the H2-He gas. The cross
+    section [m2] is 6e-22 (20 / 13.6)^-3 for H, at 20 eV (Murray-Clay et al. 2009),
+    and 4.38e-22 for He, at 33.6 eV (Verner et al. 1996, their Table 1).
     """
-    from zephyrus.composition import atomize
-    from zephyrus.profiles import lopez_base_pressure
-
+    n_h, n_he = 2.0 * col['vmr']['H2'][0], col['vmr']['He'][0]
+    mass = (1.008 * n_h + 4.0026 * n_he) * atomic_mass
+    per_gravity = mass / (6.0e-22 * (20.0 / 13.6) ** -3 * n_h + 4.38e-22 * n_he)
     ln_p, r = np.log(col['p'][::-1]), col['r'][::-1]
-    per_gravity = lopez_base_pressure(atomize({g: x[0] for g, x in col['vmr'].items()}), 1.0)
     excess = ln_p - np.log(per_gravity * const_G * row['M_planet'] / r**2)
     assert excess[0] < 0.0 < excess[-1]  # the base lies inside the column
     at_base = np.interp(0.0, excess, ln_p)
