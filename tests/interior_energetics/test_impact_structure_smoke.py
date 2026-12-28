@@ -100,7 +100,11 @@ def remelted_planet(request, tmp_path):
             melt_viscosity=melt_viscosity,
             aragog=SimpleNamespace(core_bc=core_bc, core_module=core),
         ),
-        interior_struct=SimpleNamespace(module='zalmoxis', core_frac=0.325),
+        interior_struct=SimpleNamespace(
+            module='zalmoxis',
+            core_frac=0.325,
+            zalmoxis=SimpleNamespace(gas_pressure='last_solve'),
+        ),
         params=SimpleNamespace(resume=False),
     )
     interior = SimpleNamespace()
