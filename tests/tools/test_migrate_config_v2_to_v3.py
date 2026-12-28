@@ -345,6 +345,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_struct.zalmoxis.equilibrate_init',
         'interior_struct.zalmoxis.equilibrate_max_iter',
         'interior_struct.zalmoxis.equilibrate_tol',
+        # The default 'last_solve' keeps the mantle pressures of the last solve, as 2.0 did.
+        'interior_struct.zalmoxis.gas_pressure',
         'interior_struct.zalmoxis.global_miscibility',
         'interior_struct.zalmoxis.liquidus_curve',
         'interior_struct.zalmoxis.lookup_nP',
