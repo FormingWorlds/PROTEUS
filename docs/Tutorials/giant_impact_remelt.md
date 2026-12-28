@@ -399,7 +399,7 @@ The validation cases of the rule are on the [re-melt validation page](../Validat
 
 ## Next steps
 
-- Repeat the run with $f = 0.3$ on the default mesh, with its 3000 m cell at the core-mantle boundary. Do this after Step 6, because Steps 4 to 6 read the output of the uniform mesh: remove the line with `cmb_cell_thickness` from Step 2, run the block again to write the configurations, and repeat the run of `f03.toml`. In our run it gave `Phi_global` 0.927 at 1500 yr (0.926 on the uniform mesh) and a `T_cmb` that is 10 K higher.
+- Repeat the run with $f = 0.3$ on the default mesh, with its 3000 m cell at the core-mantle boundary. Do this after Step 6, because Steps 4 to 6 read the output of the uniform mesh: remove the line with `cmb_cell_thickness` from Step 2, run the block again to write the configurations, and repeat the run of `f03.toml`. The run takes about as long as on the uniform mesh. In our run it gave `Phi_global` 0.927 at 1500 yr (0.926 on the uniform mesh) and a `T_cmb` that is 10 K higher.
 - Start from a mantle that is partly solid at the impact, for example a lower `tsurf_init`, and compare `Phi_global` at the impact row with and without the re-melt.
 - Run an accretion case with the Morrigan module, which reports $f$ for each merger, instead of a timeline file.
 - Use `planet.temperature_mode = "liquidus_super"`, so that the re-melted cells are fully molten for any mantle.

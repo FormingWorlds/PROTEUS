@@ -187,9 +187,9 @@ $$\tau_\mathrm{drain} = \frac{\rho\, c_p\, \Delta r\, \Delta T_\mathrm{allow}}{\
 
 - $\rho$ (kg m$^{-3}$) and $c_p$ (J kg$^{-1}$ K$^{-1}$) are the density and the heat capacity of the top cell.
 - $\Delta r$ (m) is the volume of the top cell divided by the area of the planet surface.
-- $F_\mathrm{atm}$ is in W m$^{-2}$. A flux below 1 W m$^{-2}$ counts as 1 W m$^{-2}$, which keeps the time finite; the cell then changes by less.
+- $F_\mathrm{atm}$ is in W m$^{-2}$. A flux with a size below 1 W m$^{-2}$ counts as 1 W m$^{-2}$, which keeps the time finite; the cell then changes by less.
 - $T_\mathrm{surf}$ (K) is the surface temperature.
-- $\eta$ (no unit) is `top_cell_dt_rel_dT` (default 0.08) in a cell that is at least 40 % molten. Below 40 % it changes linearly to `top_cell_dt_rel_dT_solid` (default 0.08) in a solid cell.
+- $\eta$ (no unit) is `top_cell_dt_rel_dT` (default 0.08) in a cell that is at least 40 % molten. Below 40 % it changes linearly to `top_cell_dt_rel_dT_solid` (default 0.08) in a solid cell. Both keys are in `[interior_energetics.aragog]`, and a value of `top_cell_dt_rel_dT` below 0.08 needs a value of `top_cell_dt_rel_dT_solid` at or below it.
 
 The formula gives seconds, and PROTEUS converts them to years. The allowance is a target and not a strict limit.
 
@@ -206,7 +206,7 @@ PROTEUS also has a **clip on warming**. After an interior step it limits the ris
 - On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step, and in a run without the drain cap, the clip is active.
 - The first interior step after an impact has no clip.
 - With a live [sub-grid lid](lid_coupling.md), the run stops where the clip would act on `T_magma`.
-- `planet.prevent_warming` still limits `T_magma`, `T_surf`, `Phi_global` and `F_int`.
+- `planet.prevent_warming` still limits `T_magma`, `T_surf`, `Phi_global` and `F_int`. In the first interior step after an impact it only keeps `F_int` above 0.
 - The option is refused with `interior_energetics.surface_bc_mode = "grey_body"`.
 
 #### What the drain cap does not limit
@@ -218,7 +218,77 @@ The cap estimates how much the top cell cools when no heat arrives from below. I
 
 #### How large are the steps in a coupled run?
 
-We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, with `atmos_clim.surf_state = "fixed"`. We ran it at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0, each with and without the drain cap. `top_cell_dt_rel_dT` and `top_cell_dt_rel_dT_solid` were both 0.08. We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`. Many other settings are not the defaults. `params.dt.initial` is 100 yr (default 30 yr), the same as `params.dt.minimum` (default 100 yr). The mantle starts on an adiabat with 6000 K at the core-mantle boundary, and its viscosity changes from melt-like to solid-like around a melt fraction of 0.9 (`interior_energetics.rfront_loc`, default 0.4). The dummy atmosphere is transparent (`atmos_clim.dummy.gamma = 0`, default 0.5), and the planetary albedo is 0.1 (`atmos_clim.albedo_pl`, default 0). The numbers can differ for other settings and for other versions of the modules.
+We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, with `atmos_clim.surf_state = "fixed"`. We ran it at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0, each with and without the drain cap. `top_cell_dt_rel_dT` and `top_cell_dt_rel_dT_solid` were both 0.08. We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`. `params.dt.initial` is 100 yr (default 30 yr), the same as `params.dt.minimum` (default 100 yr). The mantle starts on an adiabat with 6000 K at the core-mantle boundary, and its viscosity changes from melt-like to solid-like around a melt fraction of 0.9 (`interior_energetics.rfront_loc`, default 0.4). The dummy atmosphere is transparent (`atmos_clim.dummy.gamma = 0`, default 0.5), and the planetary albedo is 0.1 (`atmos_clim.albedo_pl`, default 0). The block lists all settings. The numbers can differ for other settings and for other versions of the modules.
+
+??? info "Settings of these runs"
+
+    Start from `input/dummy.toml` and set the keys below. A section can stand only once in a file, so put the keys in the sections that the file has. All other settings that these runs use stay at the value of that file or at the default. This is the run at 0.5 au with the cap:
+
+    ```toml
+    [params.stop.time]
+    maximum = 25000.0  # yr
+
+    [params.stop.solid]
+    enabled = false
+    phi_crit = 0.75
+    freeze_volatiles = true
+
+    [planet.elements]
+    H_mode = "kg"
+    H_budget = 3e17  # kg
+    C_mode = "kg"
+    C_budget = 1e18  # kg
+    N_mode = "kg"
+    N_budget = 3e16  # kg
+    S_mode = "kg"
+    S_budget = 0.0  # kg
+
+    [interior_struct]
+    module = "zalmoxis"
+
+    [interior_struct.zalmoxis]
+    update_interval = 0.0
+    update_dphi_abs = 0.999
+    update_dtmagma_frac = 0.999
+    update_dw_comp_abs = 0.999
+    update_stale_ceiling = 0.0
+
+    [interior_energetics]
+    module = "aragog"
+    rtol = 1e-8
+    rfront_loc = 0.9
+    radio_Al = 0.0
+    radio_Fe = 0.0
+
+    [interior_energetics.aragog]
+    top_cell_dt_limit = true
+
+    [outgas]
+    module = "calliope"
+    trap_mode = "front"
+
+    [atmos_clim]
+    surf_greyalbedo = 0.2
+
+    [atmos_clim.dummy]
+    gamma = 0.0
+
+    [escape.dummy]
+    rate = 1e6  # kg/s
+    ```
+
+    The other runs change these keys as well:
+
+    | Run | Keys |
+    |---|---|
+    | Without the cap | `interior_energetics.aragog.top_cell_dt_limit = false` |
+    | 0.7 au | `orbit.semimajoraxis = 0.7`, `atmos_clim.surf_greyalbedo = 0.0` |
+    | Allowance 0.04 (0.02) | `interior_energetics.aragog.top_cell_dt_rel_dT = 0.04 (0.02)`, `interior_energetics.aragog.top_cell_dt_rel_dT_solid = 0.04 (0.02)`, `params.stop.time.maximum = 1000.0`, `params.stop.time.minimum = 500.0` |
+    | Round-off, $k$ = 1 to 5 | `planet.tcmb_init` = 6000 $\times\,(1 + k \times 10^{-13})$ K, `params.stop.time.maximum = 1000.0`, `params.stop.time.minimum = 500.0` |
+    | AGNI | `atmos_clim.module = "agni"`, `atmos_clim.p_top = 1e-6`, `atmos_clim.spectral_group = "Honeyside"`, `atmos_clim.spectral_bands = "48"`, `atmos_clim.agni.conduction = false`, `atmos_clim.agni.ls_default = 2`, `atmos_clim.agni.psurf_thresh = 0.1`, `atmos_clim.agni.solution_rtol = 0.15` |
+    | AGNI with a skin | the keys of the AGNI run, and `atmos_clim.surf_state = "skin"`, `atmos_clim.surf_greyalbedo = 0.1`, `atmos_clim.albedo_pl = 0.0`, `atmos_clim.p_obs = "none"`, `atmos_clim.rayleigh = true`, `atmos_clim.agni.dx_max = 200.0`, `atmos_clim.agni.hydrograv_steps = 4096` |
+
+    On 1 CPU core and with the dummy atmosphere, the first row came after 8 minutes on a Linux cluster (4 minutes on a Mac), because PROTEUS first solves the structure and makes the entropy tables. The run at 0.5 au with the cap took 38 minutes, and its AGNI version 98 minutes (129 minutes with a skin).
 
 The last 4 columns give the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step. A value above 1 is a change larger than the allowance. The top-cell columns use only steps with a saved profile at both ends. The profile at 1 yr is absent.
 
@@ -235,6 +305,8 @@ With the cap, the clip never acts, and `Phi_global` is 0.745 at 1000 yr. `T_surf
 
 With AGNI in place of the dummy atmosphere at 0.5 au, `T_surf` cools by at most 0.65 and warms by at most 0.52 times the allowance with the cap.
 Without the cap it cools by 7.6 times the allowance in 1 step.
+
+The cap acts in the same way with `atmos_clim.surf_state = "skin"`, the default. $\Delta T_\mathrm{allow}$ then uses the temperature on top of the skin, which is lower than that of the mantle below. With AGNI and a skin at 0.5 au, the top cell cools by at most 0.44 times the allowance in 1 step with the cap, and by 3.1 times without it.
 
 #### Why does the top cell melt again?
 

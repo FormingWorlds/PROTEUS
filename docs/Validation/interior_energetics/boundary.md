@@ -44,10 +44,14 @@ $4 \times 10^6$ J/kg. Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13,
 is close to the value at the surface.
 
 We computed the heat of melting from the PALEOS v2 tables for MgSiO$_3$, with both
-phases at the temperature halfway between the solidus and the liquidus. It is
+phases at the temperature halfway between the solidus and the liquidus. The heat is this
+temperature times the entropy difference of the 2 phases at the same pressure. It is
 $0.5 \times 10^6$ J/kg at the surface and $6.3 \times 10^6$ J/kg at 135 GPa, the
 pressure at the base of the mantle of the Earth. The mean over the mass of that
-mantle is about $4.3 \times 10^6$ J/kg.
+mantle is about $4.3 \times 10^6$ J/kg. The enthalpy difference of the 2 phases at the same
+temperature and pressure is larger, $7.3 \times 10^6$ J/kg at 135 GPa and
+$5.3 \times 10^6$ J/kg in the mean. The 2 quantities are equal only where both phases
+have the same Gibbs energy.
 
 With `sensible_heat = "molten"`, the molten mass fraction of the linear model falls
 from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$, so its

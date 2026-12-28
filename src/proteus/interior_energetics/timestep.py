@@ -95,7 +95,8 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
     this keeps the linearized unresupplied top-cell temperature drop
     $T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{top}} - q / T_{\\text{top}})$ near
     $\\Delta T_{\\text{allow}}$ or below it where $c_{p,\\text{eff}}$ exceeds
-    $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS, for example across a liquidus crossing.
+    $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS, for example in liquid between about 5000 and
+    5400 K at 0.5 GPa in the PALEOS tables.
     $\\Delta T_{\\text{allow}}$ is a target and not a strict limit;
     ``docs/Explanations/coupling_loop.md`` gives the measured runs and a scan of the EOS
     tables. The condition $\\Delta T_{\\text{trial}} > \\Delta T_{\\text{allow}}$ forces the
