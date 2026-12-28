@@ -213,9 +213,12 @@ def test_plot_global_takes_its_neutral_colours_from_the_style(draw_real, tmp_pat
     assert to_rgb(panel['(c)'].lines[0].get_color()) == pytest.approx(to_rgb('#ff7f0e'))
 
 
-def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path):
+def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path, monkeypatch):
     """The legend of 13 gases is taller than a panel, so it hangs below the panel at its right
-    edge, while the legends of the fluxes and the mantle stay inside their panels."""
+    edge, while the legends of the fluxes and the mantle move off the curves inside
+    their panels."""
+    move = MagicMock(wraps=global_mod.move_legend_off_curves)
+    monkeypatch.setattr(global_mod, 'move_legend_off_curves', move)
     (tmp_path / 'plots').mkdir()
     config = _make_config()
     config.interior_struct.core_frac = 0.325
@@ -229,8 +232,10 @@ def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path)
     assert (len(gas.get_legend().get_texts()), gas.get_legend()._ncols) == (13, 3)
     assert box.y1 < gas.bbox.y0
     assert box.x1 == pytest.approx(gas.bbox.x1, abs=10)
+    assert [call.args for call in move.call_args_list] == [(flux,), (mantle,)]
     for ax in (flux, mantle):
         inside = ax.get_legend().get_window_extent(renderer)
+        assert ax.bbox.x0 <= inside.x0 < inside.x1 <= ax.bbox.x1
         assert ax.bbox.y0 <= inside.y0 < inside.y1 <= ax.bbox.y1
 
 
@@ -390,6 +395,37 @@ def test_the_legend_leaves_a_line_that_crosses_the_panel(level):
         global_mod.move_legend_off_curves(ax)
         box, panel = legend.get_window_extent(renderer), ax.get_window_extent()
         assert covered(margin=5) == 0
+        assert panel.x0 <= box.x0 < box.x1 <= panel.x1
+        assert panel.y0 <= box.y0 < box.y1 <= panel.y1
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    ('levels', 'best'),
+    [((0.1, 0.5, 0.9), 1), ((0.29, 0.65, 0.85), 0), ((0.13, 0.36, 0.64, 0.87), 2)],
+    ids=['wide_gaps', 'uneven_gaps', 'narrow_gaps'],
+)
+def test_the_legend_moves_into_the_gap_between_curves(levels, best):
+    """The legend goes to a gap between level curves with at least 5 pixels on each side.
+    The default placement of matplotlib leaves it on ``best`` curves. With 4 curves no gap is high
+    enough, and the legend lies on 1 curve."""
+    fig, ax = plt.subplots(figsize=(4, 3))
+    try:
+        for level in levels:
+            ax.plot(np.linspace(0, 1, 400), np.full(400, level), label=f'{level:.2f}')
+        ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.0))
+        legend = ax.legend(loc='best')
+
+        def covered(margin=0):
+            box = legend.get_window_extent().padded(margin)
+            heights = [ax.transData.transform((0.0, level))[1] for level in levels]
+            return sum(box.y0 <= y <= box.y1 for y in heights)
+
+        assert covered() == best
+        global_mod.move_legend_off_curves(ax)
+        box, panel = legend.get_window_extent(), ax.get_window_extent()
+        assert covered(margin=5) == (1 if len(levels) == 4 else 0)
         assert panel.x0 <= box.x0 < box.x1 <= panel.x1
         assert panel.y0 <= box.y0 < box.y1 <= panel.y1
     finally:

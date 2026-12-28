@@ -3697,7 +3697,7 @@ def test_validate_module_versions_raises_when_module_out_of_date(tmp_path):
         ('spider', 'spider', False),
     ],
 )
-def test_validate_module_versions_checks_each_run_that_imports_zalmoxis(
+def test_validate_module_versions_checks_zalmoxis_for_the_entropy_tables(
     tmp_path, caplog, struct, energetics, checked
 ):
     """The dummy structure imports the Zalmoxis coupling for the tables of Aragog and SPIDER, so an
