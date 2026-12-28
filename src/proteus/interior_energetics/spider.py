@@ -1473,11 +1473,11 @@ def RunSPIDER(
         # only with ic = 2 SPIDER starts from the snapshot; from a new entropy it must write a
         # new one, so the old one cannot stay for the check
         origin = start_content if interior_o.ic == 2 else None
-        if start and origin is None:
-            start.unlink()
 
-        # run SPIDER; after a failure or an error the snapshots are again those of the start
+        # after a failure or an error the snapshots are again those of the start
         try:
+            if start and origin is None:
+                start.unlink()
             finished = _try_spider(
                 dirs,
                 config,
