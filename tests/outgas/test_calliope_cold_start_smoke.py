@@ -162,10 +162,11 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
 def test_seeded_low_h_cold_start_returns_the_physical_root(
     buffer, p_surf, monkeypatch, tmp_path
 ):
-    """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root without
-    a random start: positive H2O and H2, and each element closes within the solver's
-    mass gate. The pinned surface pressures [bar] tell the 2 IW buffers apart: that of
-    PROTEUS, also when CALLIOPE has another default, and one that replaces it."""
+    """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root without a
+    random start: positive H2O and H2, and each element closes within the relative
+    tolerance of a converged solve. The pinned surface pressures [bar] tell the 2 IW
+    buffers apart: that of PROTEUS, also when CALLIOPE has another default, and one that
+    replaces it."""
     if buffer == IW_BUFFER:  # the solve must not fall back on the default of CALLIOPE
         monkeypatch.setattr('calliope.solve.DEFAULT_FO2_MODEL', 'fischer')
     else:
@@ -181,10 +182,10 @@ def test_seeded_low_h_cold_start_returns_the_physical_root(
     assert hf_row['H2O_bar'] > 0.0
     assert hf_row['H2_bar'] > 0.0
     assert hf_row['P_surf'] == pytest.approx(p_surf, rel=1e-4)
-    gate = max(budgets.values()) * config.outgas.solver_rtol + config.outgas.mass_thresh
+    assert hf_row['outgas_converged'] == 1
     for e, m in budgets.items():
         held = sum(hf_row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
-        assert abs(held - m) <= gate, e
+        assert held == pytest.approx(m, rel=config.outgas.solver_rtol), e
 
 
 def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
