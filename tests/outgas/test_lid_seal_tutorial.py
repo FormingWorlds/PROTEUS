@@ -5,15 +5,17 @@ leak starts for each species at the step the floor predicts; replayed over the
 whole held span with the stored escape and melt fraction, the code gives the
 held water, its floor and the atmospheric water of the run on every row, held
 water that leaked ends at or above its floor, and the water in the atmosphere
-lies between the run that holds it and the open run; with a fast leak it differs
-from the open run by the frozen gas alone.
+lies between the run that holds it and the open run; with a fast leak its distance to the
+open run follows the first-order estimate for a frozen gas.
 Older runs with PALEOS v1 give the spread in the seal effect over 6 starts.
 See ``docs/Validation/outgas/lid_seal.md`` for the comparison.
 """
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -89,25 +91,39 @@ def _replay(cfg, held):
     return np.array(out)
 
 
-def _frozen_gas_miss(held):
-    """Distance of the atmospheric H2O from its estimate under a frozen gas [1].
+def _frozen_gas_estimate(w_o, d_o, h_o, h_s, mu_ratio):
+    """First-order ``w_s/w_o - 1`` [1] of the H2O in the atmosphere, ``w``, between a sealed
+    run ``s`` whose melt keeps its dissolved equilibrium and an open run ``o``.
 
-    Replays ``held`` with tau_leak = 100 yr, where the held H2O sits on its floor,
-    and returns ``w_s/w_o - 1`` less its estimate on each row after the closing row,
-    for the sealed run ``s`` and the open run ``o``. With ``w`` and ``d`` the moles of
-    H2O in the atmosphere and in the melt, ``h`` the moles of H2 bound in the other
-    gases and ``mu`` the mean molar mass, equal hydrogen in both runs and the square
-    root law, ``d ~ (w mu)^0.5``, give to first order
-
-        w_s/w_o - 1 = [h_o - h_s - 0.5 d_o ln(mu_s/mu_o)] / (w_o + 0.5 d_o).
+    ``w_o`` and ``d_o`` are the H2O in the atmosphere and in the melt, ``h`` the H2 bound in
+    the other gases [mol], and ``mu_ratio`` the mean molar mass of the gas, sealed over open.
+    Follows from equal hydrogen ``w + d + h`` and the square root law of Sossi et al.
+    (2023), ``d ~ (w mu)^0.5``; derived in ``docs/Validation/outgas/lid_seal.md``.
     """
-    _, _, atm, hyd, mu = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
+    return (h_o - h_s - 0.5 * d_o * np.log(mu_ratio)) / (w_o + 0.5 * d_o)
+
+
+def _held_rows():
+    """The stored rows of the tutorial run under the seal, closing row first."""
+    w = _read(DATA / 'tutorial_water.csv')
+    return w[w['seal_active'] > 0.5]
+
+
+@cache
+def _fast_leak(law_factor=1.0):
+    """Replay of :func:`_held_rows` with tau_leak = 100 yr and the water law times ``law_factor``.
+
+    Returns, on each row after the closing row, the held H2O and its floor [kg], and
+    ``w_s/w_o - 1`` against the open run with its estimate [1]."""
+    held, law = _held_rows(), lid_seal._LAW['H2O']
+    with patch.dict(lid_seal._LAW, H2O=lambda p: law_factor * law(p)):
+        kept, floor, atm, hyd, mu = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
     o = held.iloc[1:]
     m_w, m_h2 = eval_gas_mmw('H2O'), eval_gas_mmw('H2')
-    w, d = o['open_atm'].values / m_w, o['open_liquid'].values / m_w
-    h_o, h_s = o['open_H'].values / m_h2 - w, hyd / m_h2 - atm / m_w
-    estimate = (h_o - h_s - 0.5 * d * np.log(mu / o['open_mmw'].values)) / (w + 0.5 * d)
-    return atm / o['open_atm'].values - 1.0 - estimate
+    w_o, d_o = o['open_atm'].values / m_w, o['open_liquid'].values / m_w
+    h_o, h_s = o['open_H'].values / m_h2 - w_o, hyd / m_h2 - atm / m_w
+    estimate = _frozen_gas_estimate(w_o, d_o, h_o, h_s, mu / o['open_mmw'].values)
+    return kept, floor, atm / o['open_atm'].values - 1.0, estimate
 
 
 @pytest.mark.reference_pinned
@@ -120,10 +136,9 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     Every row on which the held water fell ends at or above its floor. The water in
     the atmosphere is at or above the run that holds it (tau_leak inf), more than 10
     times it at the end, and below the open run on every step after closure, 1.165 %
-    at the end. With tau_leak 100 yr the same path keeps the held water within 1e-5
-    of its floor, crosses the open run once and ends 0.278 % above it."""
+    at the end."""
     w = _read(DATA / 'tutorial_water.csv')
-    held = w[w['seal_active'] > 0.5]
+    held = _held_rows()
     stored = held[['seal_held', 'seal_eq', 'seal_atm']].values[1:]
     np.testing.assert_allclose(_replay(CFG, held)[:, :3], stored, rtol=1e-12, atol=0.0)
     fell = held['seal_held'].diff() < 0.0
@@ -134,13 +149,6 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     gap = (held['seal_atm'] / held['open_atm']).values[1:] - 1.0
     assert np.all(gap < 0.0)
     assert gap[-1] == pytest.approx(-0.01165, abs=5e-5)
-    kept, floor, atm = _replay(_config(solubility=True, tau_leak=1.0e2), held).T[:3]
-    assert np.all(np.isfinite([kept, floor])) and np.all(kept > 0.0) and np.all(floor > 0.0)
-    np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
-    fast = atm / held['open_atm'].values[1:] - 1.0
-    k = int(np.argmax(fast > 0.0))
-    assert k > 0 and np.all(fast[:k] < 0.0) and np.all(fast[k:] > 0.0)
-    assert fast[-1] == pytest.approx(0.00278, abs=5e-5)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -166,20 +174,82 @@ def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(vali
     validation_plot(figure, 'outgas_lid_seal_tutorial_water')
 
 
+@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_a_fast_leak_differs_from_the_open_run_by_its_frozen_gas_alone(monkeypatch):
-    """With tau_leak 100 yr the water in the atmosphere differs from that of the open
-    run by the estimate of :func:`_frozen_gas_miss`, within 0.005 percentage points on
-    every held row. The estimate has no fitted number. A water law 0.01 % too high
-    moves the floor with it, so the held water still sits on its floor, but the
-    atmosphere then misses the estimate on every row."""
-    w = _read(DATA / 'tutorial_water.csv')
-    held = w[w['seal_active'] > 0.5]
-    assert len(held) > 400
-    assert np.abs(_frozen_gas_miss(held)).max() < 5e-5
-    law = lid_seal._LAW['H2O']
-    monkeypatch.setitem(lid_seal._LAW, 'H2O', lambda p: 1.0001 * law(p))
-    assert np.abs(_frozen_gas_miss(held)).min() > 5e-5
+@pytest.mark.timeout(60)
+def test_a_fast_leak_follows_the_estimate_for_a_frozen_gas(validation_plot):
+    """With tau_leak 100 yr the replay of the held span keeps the held water within 1e-5
+    of its floor. The water in the atmosphere crosses that of the open run once and ends
+    0.278 % above it, and on every row this difference equals the estimate of
+    :func:`_frozen_gas_estimate` (square root law of Sossi et al. 2023, no fitted number)
+    within 0.005 percentage points."""
+    kept, floor, gap, estimate = _fast_leak()
+    assert len(gap) > 400
+    assert np.all(np.isfinite([kept, floor])) and np.all(kept > 0.0) and np.all(floor > 0.0)
+    np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
+    k = int(np.argmax(gap > 0.0))
+    assert k > 0 and np.all(gap[:k] < 0.0) and np.all(gap[k:] > 0.0)
+    assert gap[-1] == pytest.approx(0.00278, abs=5e-5)
+    np.testing.assert_allclose(gap, estimate, rtol=0.0, atol=5e-5)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        plt.rcParams['svg.fonttype'] = 'none'  # text as SVG text, not glyph paths
+        _, _, bad_gap, bad_estimate = _fast_leak(1.0001)
+        fig, (ax, ax2) = plt.subplots(2, 1, figsize=(6.5, 7), sharex=True)
+        t = _held_rows()['Time'].values[1:] / 1e3
+        ax.plot(t, 100 * gap, label=r'seal, $\tau$ = 100 yr')
+        ax.plot(t, 100 * estimate, '--', label='estimate')
+        ax.set_ylabel('Atmospheric H$_2$O\nabove the open run [%]')
+        ax.legend(loc='upper left')
+        ax2.plot(t, 100 * (gap - estimate), label='water law of the code')
+        ax2.plot(t, 100 * (bad_gap - bad_estimate), '-.', label='water law 0.01 % too high')
+        for y in (-0.005, 0.005):
+            ax2.axhline(y, ls=':', color=plt.rcParams['text.color'], alpha=0.6)
+        ax2.set_ylim(-0.025, 0.02)
+        ax2.set_ylabel('Seal minus estimate\n[percentage points]')
+        ax2.set_xlabel('Time [kyr]')
+        ax2.legend(loc='upper right')
+        fig.tight_layout()
+        _assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'outgas_lid_seal_fast_leak')
+
+
+@pytest.mark.physics_invariant
+def test_a_water_law_that_is_slightly_too_high_misses_the_estimate_on_every_row():
+    """A water law 0.01 % too high moves the floor and the held water together, so the held
+    water still agrees with its floor within 1e-5, but the atmosphere holds less water than
+    the estimate by more than its tolerance of 0.005 percentage points on every row."""
+    kept, floor, gap, estimate = _fast_leak(1.0001)
+    assert np.all(np.isfinite(kept)) and np.all(floor > 0.0)
+    np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
+    assert np.all(gap - estimate < -5e-5)
+
+
+@pytest.mark.physics_invariant
+def test_the_frozen_gas_estimate_is_the_first_order_of_the_exact_balance():
+    """For equal amounts of H2O in gas and melt and other hydrogen in both runs, the root
+    of ``w + d_o (w mu_ratio / w_o)^0.5 + h_s = w_o + d_o + h_o`` differs from the estimate
+    by a second-order term: 4 times less at half the difference between the runs. The
+    estimate without any one of its terms, or with the whole ``d_o``, misses the root by
+    more than 10 times this difference."""
+    w_o, d_o, h_s = 2.0, 3.0, 0.7
+
+    def exact(eps):
+        b, c = d_o * np.sqrt(1.0 + eps), w_o + d_o + 2.0 * eps
+        root = (np.sqrt(b**2 + 4.0 * w_o * c) - b) / (2.0 * w_o)  # (w_s / w_o)^0.5
+        return root**2 - 1.0
+
+    def estimate(eps, w=w_o, d=d_o, h=h_s, mu=1.0):
+        return _frozen_gas_estimate(w, d, h_s + 2.0 * eps, h, 1.0 + mu * eps)
+
+    miss = [exact(eps) - estimate(eps) for eps in (1e-3, 5e-4)]
+    assert miss[0] / miss[1] == pytest.approx(4.0, rel=0.01)
+    for wrong in ({'w': 0.0}, {'d': 0.0}, {'h': 0.0}, {'mu': 0.0}, {'d': 2.0 * d_o}):
+        assert abs(exact(1e-3) - estimate(1e-3, **wrong)) > 10.0 * abs(miss[0]), wrong
 
 
 def test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts():

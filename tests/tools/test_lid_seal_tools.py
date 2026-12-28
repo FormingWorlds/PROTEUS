@@ -81,6 +81,8 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
             'abc',
             '--aragog',
             'def',
+            '--zalmoxis',
+            'ghi',
             '--calliope',
             '1',
         ]
@@ -98,7 +100,21 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     ):
         np.testing.assert_allclose(water[name], value, rtol=1e-14)
     head = (tmp_path / 'out' / 'tutorial_water.csv').read_text().splitlines()[0]
-    assert 'PROTEUS commit abc, aragog commit def, CALLIOPE 1.' in head
+    assert 'PROTEUS commit abc, aragog def, zalmoxis ghi, CALLIOPE 1.' in head
+
+
+@pytest.mark.parametrize('column', ['Time', 'Phi_global', 'M_mantle', 'gravity', 'R_int'])
+def test_the_data_extractor_refuses_an_open_run_on_another_path(tmp_path, column):
+    """The open run shares times, melt mass and gravity with the seal run, else it is refused."""
+    tool = _load('extract_data')
+    runs = [_run(tmp_path / name) for name in ('seal', 'off', 'hold')]
+    table = pd.read_csv(runs[1] / 'runtime_helpfile.csv', sep=' ')
+    table.loc[20, column] *= 1.01
+    table.to_csv(runs[1] / 'runtime_helpfile.csv', sep=' ', index=False)
+    versions = ['--commit', 'a', '--aragog', 'b', '--zalmoxis', 'c', '--calliope', 'd']
+    with pytest.raises(AssertionError, match=f'open_atm: {column} differs'):
+        tool.main([*map(str, runs), str(tmp_path / 'out'), *versions])
+    assert not (tmp_path / 'out' / 'tutorial_water.csv').exists()
 
 
 def test_the_ensemble_writes_the_superheat_offset_and_refuses_unpaired_starts(tmp_path):

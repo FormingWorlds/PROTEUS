@@ -9,7 +9,7 @@ before closure, every row from it).
 Usage::
 
     python tools/verification/lid_seal/extract_data.py SEAL OPEN HOLD OUTDIR --commit SHA
-        --aragog SHA --calliope VERSION
+        --aragog VERSION --zalmoxis VERSION --calliope VERSION
 """
 
 from __future__ import annotations
@@ -29,15 +29,16 @@ def main(argv=None) -> int:
     ap.add_argument('hold', type=Path)
     ap.add_argument('out', type=Path)
     ap.add_argument('--commit', required=True, help='PROTEUS commit of the runs')
-    ap.add_argument('--aragog', required=True, help='aragog commit of the runs')
-    ap.add_argument('--calliope', required=True, help='CALLIOPE version of the runs')
+    for module in ('aragog', 'zalmoxis', 'calliope'):
+        ap.add_argument(f'--{module}', required=True, help='version and commit of the runs')
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     seal, off, hold = read_run(a.seal), read_run(a.open), read_run(a.hold)
     k = closing_row(seal)
     head = (
         '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), '
-        f'PROTEUS commit {a.commit}, aragog commit {a.aragog}, CALLIOPE {a.calliope}.\n'
+        f'PROTEUS commit {a.commit}, aragog {a.aragog}, zalmoxis {a.zalmoxis}, '
+        f'CALLIOPE {a.calliope}.\n'
     )
     c = seal.iloc[k]
     keep = ['Time', 'Phi_global', 'M_mantle', 'R_int', 'gravity', 'T_magma']
@@ -67,8 +68,8 @@ def main(argv=None) -> int:
         | {x: seal[x].values[idx] for x in cols}
     )
     for name, run in (('open_atm', off), ('hold_atm', hold)):
-        same = np.array_equal(run['Time'].values[: len(seal)], seal['Time'].values[: len(run)])
-        assert same, f'{name}: the run times differ from the seal run'
+        for x in ('Time', 'Phi_global', 'M_mantle', 'gravity', 'R_int'):  # one path for all
+            assert np.array_equal(run[x], seal[x]), f'{name}: {x} differs from the seal run'
         water[name] = run['H2O_kg_atm'].values[idx]
     for name, x in (
         ('open_liquid', 'H2O_kg_liquid'),
