@@ -164,7 +164,7 @@ def update_gravity(hf_row: dict):
     hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
-# Largest difference of Aragog's mantle from the dummy structure mantle, over the structure mass.
+# Largest relative difference of Aragog's mantle mass from the dummy structure mantle.
 STRUCTURE_MASS_RTOL = 1e-9
 
 
@@ -180,8 +180,7 @@ def apply_structure_mass(config: Config, hf_row: dict):
     liquid and solid mantle are scaled by the same factor, so the melt share of the
     energetics output holds. Otherwise ``M_int = M_mantle + M_core`` of the energetics output.
     Aragog integrates the structure profile exactly over each cell, so its mantle differs from
-    the structure mantle by round-off, and after a resume by the rounding of the helpfile
-    values, at most 1e-10 of the structure mass; ``STRUCTURE_MASS_RTOL`` is 10 times that.
+    the structure mantle by round-off only.
 
     Parameters
     ----------
@@ -198,7 +197,7 @@ def apply_structure_mass(config: Config, hf_row: dict):
         On a dummy structure with ``M_int_struct`` other than 0, before any write, when the
         structure mantle or the energetics mantle is not finite and positive, or when
         Aragog's mantle differs from the structure mantle by more than
-        ``STRUCTURE_MASS_RTOL`` times ``M_int_struct``.
+        ``STRUCTURE_MASS_RTOL`` of the structure mantle.
     """
     m_struct = float(hf_row.get('M_int_struct') or 0.0)
     if config.interior_struct.module != 'dummy' or m_struct == 0.0:
@@ -216,16 +215,14 @@ def apply_structure_mass(config: Config, hf_row: dict):
         raise StructureMassError(
             f'The {module} mantle mass {m_out!r} kg is not finite and positive.'
         )
-    if module == 'aragog' and abs(m_out - m_mantle) > STRUCTURE_MASS_RTOL * m_struct:
+    if module == 'aragog' and abs(m_out - m_mantle) > STRUCTURE_MASS_RTOL * m_mantle:
         raise StructureMassError(
             f'The aragog mantle mass {m_out:.12e} kg differs from the dummy structure mantle '
-            f'{m_mantle:.12e} kg by more than {STRUCTURE_MASS_RTOL:.1e} of the structure mass.'
+            f'{m_mantle:.12e} kg by more than {STRUCTURE_MASS_RTOL:.1e} of it.'
         )
-    # Both parts before any write, so that a row without one of them stays as it was.
-    scale = m_mantle / m_out
-    liquid, solid = hf_row['M_mantle_liquid'] * scale, hf_row['M_mantle_solid'] * scale
     hf_row['M_int'], hf_row['M_mantle'] = m_struct, m_mantle
-    hf_row['M_mantle_liquid'], hf_row['M_mantle_solid'] = liquid, solid
+    hf_row['M_mantle_liquid'] *= m_mantle / m_out
+    hf_row['M_mantle_solid'] *= m_mantle / m_out
 
 
 def _prevent_warming_clamp_active(config: Config) -> bool:
@@ -2970,7 +2967,11 @@ def run_interior(
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
 
     # Update dry interior mass and the surface gravity that the other modules read
-    apply_structure_mass(config, hf_row)
+    try:
+        apply_structure_mass(config, hf_row)
+    except StructureMassError as err:
+        UpdateStatusfile(dirs, 21, reason=str(err))
+        raise
     update_gravity(hf_row)
 
     # Update planet mass

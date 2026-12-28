@@ -110,27 +110,22 @@ def pending_structure_update(
     return None
 
 
-def read_snapshot_radii(output_dir: str, time: float) -> tuple[str, np.ndarray | None]:
-    """Path of the interior snapshot at ``time`` [yr] and its basic radii [m], None where the
-    snapshot is absent or holds no ``radius_b``."""
+def read_snapshot_nodes(
+    output_dir: str, time: float
+) -> tuple[str, np.ndarray | None, int | None]:
+    """Path of the interior snapshot at ``time`` [yr], its basic radii [m] and its number of
+    basic nodes. The radii are None without ``radius_b``; the number is then one more than the
+    cells of ``entropy_s``, and None where the snapshot is absent or holds neither."""
     snapshot = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
-    if os.path.isfile(snapshot):
-        with nc.Dataset(snapshot) as ds:
-            if 'radius_b' in ds.variables:  # stored in km
-                return snapshot, np.asarray(ds['radius_b'][:], dtype=float).ravel() * 1.0e3
-    return snapshot, None
-
-
-def read_snapshot_levels(output_dir: str, time: float) -> tuple[str, int | None]:
-    """Path of the interior snapshot at ``time`` [yr] and its number of basic nodes: the size of
-    ``radius_b``, else one more than the cells of ``entropy_s``, else None."""
-    snapshot = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
-    if os.path.isfile(snapshot):
-        with nc.Dataset(snapshot) as ds:
-            for name, extra in (('radius_b', 0), ('entropy_s', 1)):
-                if name in ds.variables:
-                    return snapshot, int(ds[name].size) + extra
-    return snapshot, None
+    if not os.path.isfile(snapshot):
+        return snapshot, None, None
+    with nc.Dataset(snapshot) as ds:
+        if 'radius_b' in ds.variables:  # stored in km
+            radii = np.asarray(ds['radius_b'][:], dtype=float).ravel() * 1.0e3
+            return snapshot, radii, radii.size
+        if 'entropy_s' in ds.variables:
+            return snapshot, None, int(ds['entropy_s'].size) + 1
+    return snapshot, None, None
 
 
 def refuse_another_mesh(
@@ -169,7 +164,7 @@ def refuse_another_mesh(
     from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
     from proteus.interior_struct.zalmoxis import mesh_radius_tolerance
 
-    snapshot, stored = read_snapshot_radii(output_dir, time)
+    snapshot, stored, _ = read_snapshot_nodes(output_dir, time)
     if stored is None:
         return
     built = np.asarray(r_basic, dtype=float).ravel()

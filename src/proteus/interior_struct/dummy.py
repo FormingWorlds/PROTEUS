@@ -129,18 +129,18 @@ def _refuse_another_level_count(config: Config, time: float, outdir: str) -> Non
     """Raise if the interior snapshot at ``time`` [yr] holds another number of levels than
     ``interior_energetics.num_levels``. The stored profile counts only when the snapshot gives
     no level count: an interrupted write can cut it, and the rewrite repairs it."""
-    from proteus.interior_energetics.aragog_resume import read_snapshot_levels
+    from proteus.interior_energetics.aragog_resume import read_snapshot_nodes
 
     num_levels = int(config.interior_energetics.num_levels)
-    path, levels = read_snapshot_levels(outdir, time)
+    path, _, levels = read_snapshot_nodes(outdir, time)
     if levels is None:
         path = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
         if not os.path.isfile(path):
             return
         try:
             levels = np.loadtxt(path, ndmin=2).shape[0]
-            if levels == 0:
-                raise ValueError('it holds no level')
+            if levels < 2:
+                raise ValueError('it holds no full level')
         except ValueError as err:
             raise RuntimeError(
                 f'Resume refused: {path} cannot be read ({err}), and no interior snapshot '
@@ -223,8 +223,8 @@ def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:
     """
     if m_mantle_trial > 0.0:
         scale = hf_row['M_mantle'] / m_mantle_trial
-        liquid, solid = hf_row['M_mantle_liquid'] * scale, hf_row['M_mantle_solid'] * scale
-        hf_row['M_mantle_liquid'], hf_row['M_mantle_solid'] = liquid, solid
+        hf_row['M_mantle_liquid'] *= scale
+        hf_row['M_mantle_solid'] *= scale
 
 
 def solve_dummy_structure(
