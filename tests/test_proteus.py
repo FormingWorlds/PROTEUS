@@ -4471,6 +4471,84 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
         assert text == 'Completed (target time); rise of T_magma limited in 3 of 9 rows'
 
 
+LID, SLOPE = {'lid_weight': 0.5, 'lid_conductance': 0.6}, {'F_atm_slope': 86.25}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('flux', 'row', 'record', 'stops'),
+    [
+        pytest.param(-9.5e4, {}, {}, True, id='heats'),
+        pytest.param(1488.0, {}, {}, True, id='cools_too_fast'),
+        pytest.param(158.5, {}, {}, False, id='near_miss'),
+        pytest.param(400.0, {}, {'F_atm': 9.0}, True, id='record_differs_from_the_table'),
+        pytest.param(1488.0, {'n_impacts_applied': 1.0}, {}, False, id='after_an_impact'),
+        pytest.param(1488.0, {'bol_scale': 0.65}, {}, False, id='dimmer_star'),
+        pytest.param(-1.0, {'bol_scale': 1.2}, {}, False, id='brighter_star'),
+        pytest.param(1488.0, {'bol_scale': 1.0 + 1e-11}, {}, True, id='star_at_round_off'),
+        pytest.param(-1.0, {'bol_scale': 1.0 + 5e-7}, {}, False, id='slightly_brighter_star'),
+        pytest.param(1488.0, {'boundary_layer_thickness': 0.0101}, {}, True, id='thicker_skin'),
+        pytest.param(1488.0, LID, {}, False, id='new_lid'),
+        pytest.param(1488.0, LID, {'lid': 1.0}, False, id='live_lid'),
+        pytest.param(1488.0, {}, {'lid': 1.0}, False, id='lid_gone'),
+        pytest.param(-1.0, LID, {'lid': 1.0}, True, id='live_lid_heats'),
+        pytest.param(1262.0, {'T_magma': 1880.0}, SLOPE, False, id='hotter_magma'),
+        pytest.param(1263.0, {'T_magma': 1880.0}, SLOPE, True, id='hotter_magma_too_fast'),
+        pytest.param(100.0, {'T_magma': 1872.0}, SLOPE, False, id='hotter_magma_loses_less'),
+        pytest.param(400.0, {'T_magma': 1868.0}, SLOPE, False, id='colder_magma'),
+        pytest.param(401.0, {'T_magma': 1868.0}, SLOPE, True, id='colder_magma_loses_more'),
+        pytest.param(
+            -572.0, {'T_magma': 1868.0}, SLOPE | {'F_atm': -200.0}, False, id='gains_more_heat'
+        ),
+        pytest.param(
+            -573.0,
+            {'T_magma': 1868.0},
+            SLOPE | {'F_atm': -200.0},
+            True,
+            id='gains_too_much_heat',
+        ),
+        pytest.param(
+            -401.0, {'T_magma': 1872.0}, SLOPE | {'F_atm': -200.0}, True, id='hotter_gains_more'
+        ),
+    ],
+)
+def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(
+    tmp_path, flux, row, record, stops
+):
+    """The solve converges with 200 W m-2 at 1870 K up to loop 6, and loop 7 keeps the flux of a
+    rejected one. A flux of the other sign, or one further from the last good one than its size,
+    ends the run with status 32, and the row does not reach the table. After an impact or with
+    another starlight nothing stops, and under a lid only the sign counts. A slope of 86.25
+    W m-2 K-1 moves the limit by 172.5 W m-2 for 2 K, on the side to which the flux moves."""
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
+    good = {'F_atm': 200.0, 'T_magma': 1870.0, 'n_impacts': 0.0, 'bol_scale': 1.0, 'lid': 0.0}
+    skin = {'boundary_layer_thickness': 0.01, 'boundary_layer_conductivity': 2.0}
+
+    def _solve(atmos_o, _config, _dirs, _loops, _wl, _fl, _update, _all, hf_row, **_kwargs):
+        rejected = p.loops['total'] + 1 == 7
+        hf_row |= {'F_atm': flux if rejected else 200.0, 'atm_fluxes_carried': 0.0}
+        hf_row['atm_converged'] = -1.0 if rejected else 1.0
+        hf_row |= {'bol_scale': 1.0, 'T_magma': 1870.0, 'lid_weight': 0.0} | skin
+        hf_row |= row if rejected else {}
+        atmos_o.fluxes_converged = good | skin | record
+
+    extra = (
+        patch('proteus.atmos_clim.run_atmosphere', side_effect=_solve),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
+    )
+    try:
+        _run_main_loop_capturing_plots(p, *extra, stop_at_loop=9)
+    except RuntimeError as error:
+        assert stops and 'rejected atmosphere solve' in str(error), error
+    assert p.loops['total'] == (6 if stops else 9)
+    assert len(p.hf_all) == p.loops['total']
+    status = tmp_path / 'status'
+    assert (status.exists() and status.read_text().splitlines()[0] == '32') == stops
+
+
 def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
     """Plots must be generated on every `plot_mod`-multiple iteration,
     even on iterations that are NOT a write/archive snapshot.
@@ -4754,6 +4832,7 @@ def _shell_planet(
         atmos_o.converged = len(columns) not in np.atleast_1d(fails_at)
         # AGNI solves its struct in place
         vars(atmos_o).setdefault('_atm', SimpleNamespace()).column = len(columns)
+        atmos_o.fluxes_converged = {}  # no record, so no judgement of the flux
         p.hf_row |= {'T_surf': float(len(columns)), 'p_xuv': 1.0}
         if atmos_o.converged:
             p.hf_row['atm_mass_factor'] = factor(p) if callable(factor) else factor

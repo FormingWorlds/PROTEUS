@@ -9,6 +9,8 @@ solves, the baseline and the update, so ``struct_converged`` is -2 when both fai
 
 ``T_magma_clipped`` is 1 in a row whose rise of ``T_magma`` the interior step limited. With
 ``surface_flux_law = 'follow'`` such rises, again and again, end the run.
+
+A rejected atmosphere solve with a wrong flux of its own ends the run before its row.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from proteus.utils.helper import UpdateStatusfile
 if TYPE_CHECKING:
     import pandas as pd
 
+    from proteus.atmos_clim.common import Atmos_t
     from proteus.config import Config
     from proteus.interior_energetics.common import Interior_t
 
@@ -151,6 +154,51 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
     )
     log.error(message)
     UpdateStatusfile(dirs, 31)  # before the table, whose write can fail
+    WriteHelpfileToCSV(dirs['output'], hf_all)
+    raise RuntimeError(message)
+
+
+def stop_on_wrong_flux(
+    dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None, atmos_o: Atmos_t
+) -> None:
+    """End a run before it takes a wrong heat loss from a rejected atmosphere solve.
+
+    A row with ``atm_converged`` = -1 takes the flux of the last converged solve or keeps its own.
+    `proteus.atmos_clim.wrapper.own_flux_is_wrong` judges its own flux. The run then ends before the
+    row is in the table.
+
+    Parameters
+    ----------
+    dirs : dict
+        Directories of the run; status 32 and the table go to ``dirs['output']``.
+    hf_row : dict
+        The present row, after the atmosphere step; fluxes in W m-2.
+    hf_all : pandas.DataFrame or None
+        The rows before it, None on the first row.
+    atmos_o : Atmos_t
+        Atmosphere struct, with the record of the last converged solve.
+
+    Raises
+    ------
+    RuntimeError
+        When the flux is wrong.
+    """
+    if hf_all is None or hf_row['atm_converged'] != -1:
+        return
+    from proteus.atmos_clim.wrapper import own_flux_is_wrong
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    record = atmos_o.fluxes_converged
+    if not own_flux_is_wrong(record, hf_row):
+        return
+    message = (
+        f'A rejected atmosphere solve changes F_atm from {record["F_atm"]:.10g} to '
+        f'{hf_row["F_atm"]:.10g} W m-2 at {hf_row["Time"]:.6e} yr '
+        f'(melt fraction {hf_row["Phi_global"]:.4g}, P_surf {hf_row["P_surf"]:.4g} bar, '
+        f'T_magma {hf_row["T_magma"]:.6g} K; {record["T_magma"]:.6g} K in the last converged solve)'
+    )
+    log.error(message)
+    UpdateStatusfile(dirs, 32)  # before the table, whose write can fail
     WriteHelpfileToCSV(dirs['output'], hf_all)
     raise RuntimeError(message)
 

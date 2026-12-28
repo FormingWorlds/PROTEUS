@@ -713,6 +713,7 @@ STATUS_COMMENTS = {
     28: 'Error (Escape model)',
     30: 'Error (killed for memory)',
     31: 'Error (rise of T_magma limited again and again)',
+    32: 'Error (rejected atmosphere solve gives a wrong heat loss)',
 }
 
 

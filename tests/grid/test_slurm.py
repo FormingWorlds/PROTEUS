@@ -517,11 +517,17 @@ def test_sigterm_to_the_batch_shell_stops_new_cases_and_reaches_running_ones(tmp
 
 @pytest.mark.parametrize(
     ('status', 'fails'),
-    [(20, True), (28, True), (29, False), (31, True)],
-    ids=['first-error', 'last-module-error', 'planet-evaporated', 'limited-rises'],
+    [(20, True), (28, True), (29, False), (31, True), (32, True)],
+    ids=[
+        'first-error',
+        'last-module-error',
+        'planet-evaporated',
+        'limited-rises',
+        'reversed-flux',
+    ],
 )
 def test_error_status_fails_the_job_also_after_exit_code_0(tmp_path, status, fails):
-    """A case that writes an error status (20 to 28, 31) and exits with code 0 keeps its
+    """A case that writes an error status (20 to 28, 31, 32) and exits with code 0 keeps its
     status and fails its job, so sacct doesn't show the job as completed. Status 29,
     "Completed (planet evaporated)", is no error: that case and its job succeed."""
     env = _fake_tools(
