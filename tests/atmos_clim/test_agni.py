@@ -3600,9 +3600,9 @@ def test_unusable_skin_estimate_gives_a_grey_start(
     assert grey == [False, True]
     assert starts[1] == starts[0]
     assert status == []
-    (record,) = [r for r in caplog.records if 'skin temperature estimate' in r.getMessage()]
-    assert record.levelname == 'WARNING'
-    message = record.getMessage()
+    records = [r for r in caplog.records if 'skin temperature estimate' in r.getMessage()]
+    assert [r.levelname for r in records] == ['WARNING']
+    message = records[0].getMessage()
     for text in (f'{estimate:.3f} K', '1500.000 K', f'{thickness:g} m', f'{conductivity:g} W'):
         assert text in message
 
