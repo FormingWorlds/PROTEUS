@@ -82,6 +82,7 @@ nav:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
+          - Starlight that the surface keeps (dummy.py): Validation/atmos_clim/dummy.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
