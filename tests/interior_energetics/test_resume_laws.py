@@ -1051,6 +1051,18 @@ def test_the_conductivity_without_a_layer_is_no_law(tmp_path, run, resume):
     assert names == ([] if run == '' and 'creep' not in resume else ['core_module.solid_creep'])
 
 
+def test_a_law_without_a_recorded_conductivity_ran_under_130(tmp_path):
+    """A record that names a creep law but no ``k_core`` belongs to a run with 130 W/m/K."""
+    out = _core_run(tmp_path, law=CREEP)
+    record = out / 'init_coupler.toml'
+    text = record.read_text()
+    assert text.count('k_core = 130.0\n') == 1
+    record.write_text(text.replace('k_core = 130.0\n', ''))
+    assert _core_resume(tmp_path, out, CREEP) == []
+    switches = [('core_module.k_core', 130.0, 40.0)]
+    assert _core_resume(tmp_path, out, CREEP + POOR, allow=True) == switches
+
+
 def test_a_recorded_conductivity_of_true_is_not_one(tmp_path):
     """``true`` in the record is no conductivity, so a resume with 1.0 W/m/K does not match it."""
     out = _core_run(tmp_path, law=CREEP + '    k_core = 1.0\n')
