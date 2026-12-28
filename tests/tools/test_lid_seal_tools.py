@@ -204,11 +204,11 @@ def test_a_code_block_that_prints_needs_its_output_on_the_page():
     A text block is never run as code, nor is a python block that saves a plot or edits a config.
     """
     tool = _load('check_numbers')
+    assert tool.run_blocks('```text\n1\n```\n')[0] == [('', '1\n')]
     code = "```python\nprint('{}')\n```\n"
     page = code.format('a') + code.format('b') + '```text\nb\n```\n' + code.format('c')
     pairs, _ = tool.run_blocks(page)
     assert pairs == [('a\n', ''), ('b\n', 'b\n'), ('c\n', '')]
-    assert tool.run_blocks('```text\n1\n```\n')[0] == [('', '1\n')]
     assert tool.run_blocks(code.format('savefig') + code.format('tomlkit'))[0] == []
 
 
