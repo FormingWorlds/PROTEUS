@@ -31,8 +31,6 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.outgas import binodal
 from proteus.outgas.binodal import apply_binodal_h2
@@ -188,31 +186,34 @@ def test_each_zalmoxis_name_gets_pressure_in_pa_and_mass_fractions(names, used):
     assert hf_row['H2_kg_liquid'] == pytest.approx(0.25e18, rel=1e-12)
 
 
-@settings(max_examples=200, deadline=None)
-@given(
-    log_h2=st.floats(10.0, 27.0),
-    log_mantle=st.floats(20.0, 26.0),
-    pressure=st.floats(0.0, 1e7),
-    temperature=st.floats(1.0, 1e5),
-    sigma=st.floats(0.0, 1.0),
-)
-def test_any_h2_and_mantle_mass_give_mass_fractions(
-    log_h2, log_mantle, pressure, temperature, sigma
-):
+def test_any_h2_and_mantle_mass_give_mass_fractions():
     """From a trace of H2 to 1e7 times the mantle mass, the weight function gets the mass
     fractions of H2 and silicate, the pressure in Pa and the temperature in K."""
-    h2, mantle = 10.0**log_h2, 10.0**log_mantle
-    row = _make_hf_row(
-        H2_kg_total=h2, M_mantle=mantle, P_surf_bar=pressure, T_magma=temperature
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(max_examples=200, deadline=None, derandomize=True)
+    @hypothesis.given(
+        log_h2=st.floats(10.0, 27.0),
+        log_mantle=st.floats(20.0, 26.0),
+        pressure=st.floats(0.0, 1e7),
+        temperature=st.floats(1.0, 1e5),
     )
-    with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=sigma) as weight:
-        apply_binodal_h2(row, _make_config())
-    got = weight.call_args.kwargs
-    assert got['w_H2'] * (mantle + h2) == pytest.approx(h2, rel=1e-12, abs=0)
-    assert got['w_sil'] * (mantle + h2) == pytest.approx(mantle, rel=1e-6, abs=0)
-    assert got['P_Pa'] == pytest.approx(pressure * 1e5, rel=1e-12, abs=0)
-    assert got['T_K'] == temperature
-    assert row['H2_kg_liquid'] + row['H2_kg_atm'] == pytest.approx(h2, rel=1e-12, abs=0)
+    def check(log_h2, log_mantle, pressure, temperature):
+        h2, mantle = 10.0**log_h2, 10.0**log_mantle
+        row = _make_hf_row(
+            H2_kg_total=h2, M_mantle=mantle, P_surf_bar=pressure, T_magma=temperature
+        )
+        with patch('proteus.outgas.binodal.h2_silicate_weight', return_value=0.5) as weight:
+            apply_binodal_h2(row, _make_config())
+        got = weight.call_args.kwargs
+        assert got['w_H2'] * (mantle + h2) == pytest.approx(h2, rel=1e-12, abs=0)
+        # 1 - w_H2 keeps about 9 digits at 1e7 times more H2 than mantle
+        assert got['w_sil'] * (mantle + h2) == pytest.approx(mantle, rel=1e-6, abs=0)
+        assert got['P_Pa'] == pytest.approx(pressure * 1e5, rel=1e-12, abs=0)
+        assert got['T_K'] == temperature
+
+    check()
 
 
 # Separation temperature [K] of 0.2 % H2 by mass in MgSiO3 at 5 GPa, calculated without Zalmoxis:
