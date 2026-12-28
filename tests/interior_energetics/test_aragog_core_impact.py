@@ -363,7 +363,7 @@ def _secular_capacity(rho_cen, length, r_cmb, linear=False, alpha=1.35e-5, c_p=8
 
 
 @pytest.mark.physics_invariant
-def test_a_real_refit_books_the_lift_the_next_call_measures():
+def test_a_real_refit_books_the_lift_the_next_call_measures(caplog):
     """With the real profile fit and budget, the full config parameter set and the
     pre- and post-impact structure of a 0.05 M_E giant impact: the reset refit books a lift
     and a refit term, and the next call measures their sum again as the jump of the heat
@@ -400,7 +400,9 @@ def test_a_real_refit_books_the_lift_the_next_call_measures():
     solver._P_basic_flat = np.array([solver._solved_pressure_cmb + 1.0e8, 1.0e11])  # Pa
     solver._cache_bc_constants()
     hf_row = dict(M_core=2.055439e24, P_center=3.608753e11)
-    refit_core_at_reset(hf_row, interior_o, solver)
+    with caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.aragog_core_impact'):
+        refit_core_at_reset(hf_row, interior_o, solver)
+    assert 'P_cmb 1.057153e+11 Pa' in caplog.text
     profiles = solver._core_module_budget.profiles
     assert profiles.p_cmb == pytest.approx(1.057153e11, rel=1e-15)
     assert profiles.pressure(0.0) == pytest.approx(3.608753e11, rel=1e-6)
