@@ -74,21 +74,22 @@ for f in files[::4]:
 ```
 
 ```text
-242 rows, 21 spectra
+268 rows, 25 spectra
 star    3.0 Myr, 4411 K, 1.584 R_sun
-star   11.1 Myr, 4479 K, 1.145 R_sun
-star   16.0 Myr, 4785 K, 1.069 R_sun
-star   21.0 Myr, 5143 K, 1.039 R_sun
-star   27.2 Myr, 5651 K, 1.037 R_sun
-star  237.4 Myr, 5729 K, 0.891 R_sun
+star   11.1 Myr, 4480 K, 1.144 R_sun
+star   16.1 Myr, 4787 K, 1.068 R_sun
+star   21.0 Myr, 5147 K, 1.039 R_sun
+star   26.3 Myr, 5581 K, 1.040 R_sun
+star   31.0 Myr, 5820 K, 0.977 R_sun
+star  240.7 Myr, 5729 K, 0.891 R_sun
 ```
 
-The loop prints every fourth file; write `files` instead of `files[::4]` to see all 21.
+The loop prints every fourth file; write `files` instead of `files[::4]` to see all 25.
 
-The star first shrinks at nearly the same temperature, and then warms by 1,200 K between 11 and 27 Myr.
-Most of the 21 spectra belong to this time.
-The temperature asks for one more at 29.5 Myr and the gravity for one at 36.7 Myr.
-Then the star changes so slowly that only `starspec` asks for the last 2, at 137 and 237 Myr.
+The star first shrinks at nearly the same temperature, and then warms by 1,300 K between 11 and 31 Myr.
+Most of the 25 spectra belong to this time.
+Then the star cools by 100 K, and the temperature asks for 2 more, at 35 and 39 Myr.
+After that the star changes so slowly that only `starspec` asks for the last 2, at 140 and 241 Myr.
 
 ## Step 4: add up the light
 
@@ -112,11 +113,11 @@ for f in (files[0], files[4], files[-1]):
 
 ```text
     3 Myr: 1161.2 W m-2, F_ins 1161.2; below 0.7 um 24.6 %, above 2.5 um 7.7 %
-   11 Myr:  644.9 W m-2, F_ins  644.9; below 0.7 um 25.7 %, above 2.5 um 7.4 %
-  237 Myr: 1046.5 W m-2, F_ins 1046.5; below 0.7 um 45.8 %, above 2.5 um 3.8 %
+   11 Myr:  645.0 W m-2, F_ins  645.0; below 0.7 um 25.7 %, above 2.5 um 7.4 %
+  241 Myr: 1046.8 W m-2, F_ins 1046.8; below 0.7 um 45.8 %, above 2.5 um 3.8 %
 ```
 
-At 3 Myr the planet gets more light than at 237 Myr, but only half the share of blue and visible light.
+At 3 Myr the planet gets more light than at 241 Myr, but only half the share of blue and visible light.
 A gas scatters this part best, so the same atmosphere reflects less of the light of the young star.
 
 ## Step 5: draw the spectra

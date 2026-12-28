@@ -63,9 +63,9 @@ for label, run in {'fixed': fixed, 'convection': layer}.items():
 
 ```text
 fixed           1 yr  d = 10.00 mm  F = 2.31e+05 W m-2  T_surf = 2845 K
-fixed       38419 yr  d = 10.00 mm  F = 2.21e+04 W m-2  T_surf = 1598 K
+fixed       38427 yr  d = 10.00 mm  F = 2.21e+04 W m-2  T_surf = 1600 K
 convection      1 yr  d =  3.46 mm  F = 4.12e+05 W m-2  T_surf = 3286 K
-convection  31019 yr  d =  7.06 mm  F = 2.36e+04 W m-2  T_surf = 1623 K
+convection  31019 yr  d =  7.06 mm  F = 2.35e+04 W m-2  T_surf = 1624 K
 ```
 
 At the start the layer is 3 times thinner than 1 cm, so the surface is hotter and the planet loses more heat.
@@ -91,7 +91,7 @@ print(f"law {1e3 * d:.4f} mm, output {1e3 * now['boundary_layer_thickness']:.4f}
 ```
 
 ```text
-law 3.6352 mm, output 3.6352 mm
+law 3.6354 mm, output 3.6354 mm
 ```
 
 ## Step 5: compare the cooling times
@@ -109,8 +109,8 @@ for melt in (0.9, 0.5, 0.1):
 
 ```text
 90 % melt: fixed 12.4 kyr, convection 8.3 kyr
-50 % melt: fixed 20.1 kyr, convection 14.6 kyr
-10 % melt: fixed 33.7 kyr, convection 26.5 kyr
+50 % melt: fixed 20.2 kyr, convection 14.6 kyr
+10 % melt: fixed 33.8 kyr, convection 26.6 kyr
 ```
 
 The planet with the thinner layer cools faster. The relative difference is largest early on, when the heat loss is high.
