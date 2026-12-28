@@ -35,7 +35,7 @@ The PALEOS data directory for the source runs contains PALEOS record 22776069 fo
 | 5 | `minimal.toml` row | 1838 | 104 | CO$_2$, CO | 4,849 | +0.7 |
 | 6 | `minimal.toml` row | 1568 | 123 | CO$_2$, H$_2$O, CO | 795 | +4.1 |
 | 7 | state 4, at 1 bar | 2112 | 1 | CO$_2$, CO | 79,361 | -1.3 |
-| 8 | state 4, 270 bar of 90 % steam | 2112 | 270 | H$_2$O | 314 | -3.6 |
+| 8 | state 4, 270 bar of 90 % steam | 2112 | 270 | H$_2$O | 325 | +5.6 |
 | 9 | row of another run | 2162 | 8,663 | CO, H$_2$, H$_2$O, N$_2$ | 78 | -13.2 |
 
 At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tighter than the PROTEUS default of 3e-3, starting from the stored solution of that state, with the [gas continuum](continuum.md) included. The test compares the result with the stored Proudspire 2048 value through $\delta = F_\mathrm{atm}(64) / F_\mathrm{atm}(2048) - 1$, the band-count error. It asserts 3 things per state:
@@ -55,15 +55,15 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tight
 
 **Known limit.**
 
-- At 2 states 64 bands give a flux outside the 10 % threshold: 12.9 % too low in state 1, with 46 % O$_2$ above a magma ocean at 4168 K, and 13.2 % too low in state 9, at 8,663 bar. 128 bands are within 9.4 % and 256 bands within 4.8 % at all 9 states.
-- In state 8, 270 bar of 90 % steam, the error of 64 bands (3.6 %) is smaller than that of 128 bands (9.4 %). The errors of single bands partly cancel there, so a smaller value at 1 state does not show that fewer bands are more exact.
+- At 2 states 64 bands give a flux outside the 10 % threshold: 12.9 % too low in state 1, with 46 % O$_2$ above a magma ocean at 4168 K, and 13.2 % too low in state 9, at 8,663 bar. The largest error at the 9 states is 9.2 % with 128 bands and 4.8 % with 256 bands.
+- In state 8, 270 bar of 90 % steam, 64 bands give 5.6 % too much flux, and 128 and 256 bands give 2.3 % and 1.4 % too little. The error changes its sign between 64 and 128 bands, so the size of the error at 1 band count does not give its direction at another.
 - The case checks convergence in the band count, not the line data: both files use the same opacities, so an error in those is not seen.
 - The CH$_4$ and NH$_3$ opacities come from DACE, whose data stop at 10$^3$ bar, at 2500 K for CH$_4$ and at 1900 K for NH$_3$. Beyond these limits the files use the nearest point for these 2 gases ([SOCRATES spectral file reference, Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)). State 9, at 8,663 bar, is beyond the pressure limit in both files, so the case does not see the error of that limit.
 - The columns of all 9 states end at 10$^{-6}$ bar, below the top of a run with the default `p_top` of 10$^{-10}$ bar. The band-count error of the added, very thin layers is not tested.
 - The stored solutions start each solve near its end. A solve from a guess, as at the start of a run, is not tested here.
 
 ??? info "Test details"
-    - Reference: Proudspire 2048 (record 23838267) solves of the 9 states at `solution_rtol` 1e-3 and `solution_atol` 0.5 W m$^{-2}$, stored in `tests/data/agni_band_count/states.json`; Proudspire 64 is record 23838157.
+    - Reference: Proudspire 2048 (record 23838267) solves of the 9 states at `solution_rtol` 1e-3 and `solution_atol` 0.5 W m$^{-2}$, stored in `tests/data/agni_band_count/states.json`; state 8 is from AGNI ea8db30c, which mixes evaporating rain into the gas of a layer, and the other 8 states are from AGNI 861d7a33. Proudspire 64 is record 23838157.
     - Tolerance: $|\delta - \delta_\mathrm{stored}|$ at most 1 percentage point, about 5 times the largest change of $\delta$ between a solve from a guess and a solve from the stored solution (0.18 points, measured without the continuum); a repeat from the stored solution changes $\delta$ by at most 0.02 points; $|F_\mathrm{atm} / F_\mathrm{skin} - 1|$ at most 5e-3; every solve converged.
     - Needs: the Julia AGNI installation; the test skips unless `PROTEUS_CI_NIGHTLY=1` is set, as in the nightly workflow.
     - Test id: `tests/integration/test_slow_agni_band_count.py::test_proudspire_64_keeps_its_stored_band_count_error_at_9_states`
