@@ -52,7 +52,7 @@ The table lists the 6 `reference_pinned` tests on this page.
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only` | The same requirement, shown not met by `nearest` | `nearest` on 3 meshes: dips for more than 10 kyr on 2 meshes, none on the finest. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on, against `nearest`. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
-| `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps` | The same run with steps of 12 yr and no melt levels | 0.7 Earth masses with 32 melt levels: the time of each later level within 1 %, the first level in the step of 12 yr in which the cell starts to freeze, and the mean heat flux out of the core between 2 levels within 2 %. | 2026-12-28 |
+| `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps` | The same run with steps of 12 yr and no melt levels | 0.7 Earth masses with 32 melt levels: the time of each later level within 1 %, the first level in the step of 12 yr in which the cell starts to freeze (0.1 % of the time beyond each end is allowed), and the mean heat flux out of the core between 2 levels within 2 %. | 2026-12-28 |
 | `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth` | McDonough et al. (2020)[^cite-mcdonough2020] Table 3; Ruedas (2017)[^cite-ruedas2017] Table 2 | Radiogenic power at 5 ages from 0.1 to 4.5 billion years: within 2 % of the published budget and within 0.3 % of the hand calculation. | 2026-12-24 |
 
 ## The constant length keeps the heat flux out of the core on every mesh
@@ -259,8 +259,8 @@ A level at the wrong time would give a wrong history of the freezing, and a rest
 
 **What it tests.** A planet of 0.7 Earth masses with the Aragog interior starts fully molten and loses a fixed heat flux of $3 \times 10^5\ \mathrm{W\,m^{-2}}$ to space.
 The run has steps of 600 yr and the default of 32 melt levels.
-The lowest cell must reach each level at the same time as in a run with steps of 12 yr, to 1 %.
-The first level, where the cell starts to freeze, must lie in the step of 12 yr in which the cell of that run starts to freeze.
+The lowest cell must reach each level after the first at the same time as in a run with steps of 12 yr, to 1 %.
+The first level, where the cell starts to freeze, must lie in the step of 12 yr in which the cell of that run starts to freeze, or at most 0.1 % of the time outside it.
 The mean heat flux out of the core between 2 levels must agree to 2 %.
 Every level down to the lowest melt fraction of the run must have a row.
 A second test compares the ordinary rows with those of a run with the same steps and no levels.
