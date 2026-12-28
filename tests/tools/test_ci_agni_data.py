@@ -1,4 +1,4 @@
-"""Check the AGNI download list and the contents of restored files."""
+"""Check the input list, mirror order and file checksums in tools/ci_agni_data.py."""
 
 from __future__ import annotations
 
@@ -6,9 +6,13 @@ import hashlib
 import runpy
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlparse
 from zipfile import ZipFile
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +22,6 @@ MANIFEST = SCRIPT.with_suffix('.txt')
 
 def test_basic_inputs_cover_the_spectral_pairs_and_both_aerosol_registries():
     """Check all records that the basic request in AGNI reads."""
-    assert MANIFEST.is_file()
     expected = {
         'stellar_spectra/sun.txt': '17981836',
         'thermodynamics/gases.zip': '23419000',
@@ -45,30 +48,38 @@ def test_basic_inputs_cover_the_spectral_pairs_and_both_aerosol_registries():
         assert int(file_id) > 0 and len(bytes.fromhex(digest)) == 32
 
 
-def test_new_basic_request_requires_a_check_of_the_list(tmp_path):
+def test_new_basic_request_requires_a_check_of_the_list(tmp_path, monkeypatch):
     """Fail before any download if the AGNI script changes its requests."""
-    assert SCRIPT.is_file()
-    script = tmp_path / 'get_data.sh'
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    script = tmp_path / 'AGNI/src/get_data.sh'
+    script.parent.mkdir(parents=True)
     script.write_text('zenodo 1234 $stellar missing.txt\n')
     check = runpy.run_path(str(SCRIPT))['check_requests']
-    with pytest.raises(ValueError, match='get_data.sh'):
-        check(script)
+
+    def unexpected_download(*args, **kwargs):
+        """Reject network access during the input check."""
+        pytest.fail('A changed request must stop before the first download')
+
+    monkeypatch.setattr(subprocess, 'run', unexpected_download)
+    with pytest.raises(ValueError, match='^Compare get_data'):
+        runpy.run_path(str(SCRIPT), run_name='__main__')
     truncated = tmp_path / 'inputs.txt'
     truncated.write_text(''.join(MANIFEST.read_text().splitlines(keepends=True)[:-1]))
-    with pytest.raises(ValueError, match='ci_agni_data.txt'):
+    with pytest.raises(ValueError, match='^Check ci_agni_data'):
         check(script, truncated)
-    assert not (tmp_path / 'res').exists()
+    assert not (tmp_path / 'AGNI/res').exists()
 
 
 @pytest.mark.parametrize('dataverse_first', [True, False])
 @pytest.mark.parametrize(
-    'first', ['ok', 'timeout', 'curl-timeout', 'http-error', 'corrupt', 'both-fail']
+    'first',
+    ['ok', 'timeout', 'curl-timeout', 'http-error', 'connection-error', 'corrupt', 'both-fail'],
 )
 def test_restore_repairs_only_bad_files_and_checks_before_extraction(
     tmp_path, monkeypatch, first, dataverse_first
 ):
     """A bad archive must never reach the resource folder, even if it is a valid zip."""
-    assert SCRIPT.is_file()
     cache = tmp_path / 'cache'
     res = tmp_path / 'res'
     cache.mkdir()
@@ -93,12 +104,14 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
     def download(command, *, check, timeout):
         """Return a known payload for each URL and record the time limit in seconds."""
         url = command[-1]
-        assert check and 0 < timeout <= 600
+        assert command[:-2] == ['curl', '-fsSL', '--connect-timeout', '10', '--output']
+        assert check and timeout == (600 if Path(command[-2]).suffix == '.zip' else 30)
         calls.append(url)
         if len(calls) == 1 and first == 'timeout':
             raise subprocess.TimeoutExpired(command, timeout)
-        if len(calls) == 1 and first in ('curl-timeout', 'http-error'):
-            raise subprocess.CalledProcessError(28 if first == 'curl-timeout' else 22, command)
+        errors = {'curl-timeout': 28, 'http-error': 22, 'connection-error': 7}
+        if len(calls) == 1 and first in errors:
+            raise subprocess.CalledProcessError(errors[first], command)
         payload = good if '22' in url or 'gases.zip' in url else b'new'
         if first == 'both-fail' or (len(calls) == 1 and first == 'corrupt'):
             payload = bad
@@ -136,6 +149,48 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
     assert calls == expected
 
 
+@pytest.mark.parametrize('dataverse_first', [True, False])
+@pytest.mark.parametrize('recover', [True, False])
+def test_one_retry_for_a_transient_error_with_the_other_server_down(
+    tmp_path, monkeypatch, dataverse_first, recover
+):
+    """Retry a failed request once, and never install partial data."""
+    monkeypatch.setenv('DATAVERSE_FIRST', str(dataverse_first).lower())
+    manifest = tmp_path / 'inputs.txt'
+    digest = hashlib.sha256(b'spectrum').hexdigest()
+    manifest.write_text(f'a.sf_k 1 11 {digest}\nb.sf_k 2 22 {digest}\n')
+    hosts = ['dataverse.nl', 'zenodo.org']
+    slow, other = hosts if dataverse_first else reversed(hosts)
+    calls = []
+
+    def download(command, *, check, timeout):
+        """The first server stalls and the second interrupts a transfer."""
+        assert check and timeout == 120
+        host = urlparse(command[-1]).hostname
+        calls.append(host)
+        target = Path(command[-2])
+        target.write_bytes(b'partial')
+        if host == slow:
+            raise subprocess.TimeoutExpired(command, timeout)
+        if not recover or calls.count(other) == 1:
+            raise subprocess.CalledProcessError(22, command)
+        target.write_bytes(b'spectrum')
+
+    monkeypatch.setattr(subprocess, 'run', download)
+    install = runpy.run_path(str(SCRIPT))['install']
+    cache, res = tmp_path / 'cache', tmp_path / 'res'
+    if recover:
+        install(cache, res, manifest)
+        assert calls == [slow, other, other, other]
+        assert (res / 'b.sf_k').read_bytes() == b'spectrum'
+    else:
+        with pytest.raises(RuntimeError, match='a.sf_k'):
+            install(cache, res, manifest)
+        assert calls == [slow, other, other]
+        assert not (cache / 'a.sf_k').exists()
+        assert not res.exists()
+
+
 def test_gas_archive_requires_water_before_extraction(tmp_path):
     """Even a matching archive must supply the water data that AGNI reads."""
     archive = tmp_path / 'gases.zip'
@@ -150,12 +205,6 @@ def test_gas_archive_requires_water_before_extraction(tmp_path):
 
 def test_mirror_order_follows_timeouts_only_within_one_install(monkeypatch, tmp_path):
     """Keep the other mirror available and start each install in the configured order."""
-    from tempfile import TemporaryDirectory
-    from urllib.parse import urlparse
-
-    from hypothesis import given, settings
-    from hypothesis import strategies as st
-
     install = runpy.run_path(str(SCRIPT))['install']
     manifest = tmp_path / 'inputs.txt'
     digest = hashlib.sha256(b'sun').hexdigest()

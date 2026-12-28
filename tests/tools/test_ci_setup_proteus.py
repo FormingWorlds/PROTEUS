@@ -223,12 +223,63 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         assert ('::warning::' in result.stdout) == bool(message)
 
 
+def test_agni_checkout_requires_the_pinned_commit(tmp_path):
+    """Check out a pin behind HEAD and reject an empty pin before checkout."""
+    steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
+    (clone,) = (s for s in steps if 'git -C AGNI checkout' in s.get('run', ''))
+    remote = tmp_path / 'remote'
+    subprocess.run(['git', 'init', '-q', remote], check=True)
+
+    def commit(message):
+        """Create a local reference for the checkout test."""
+        subprocess.run(
+            [
+                'git',
+                '-c',
+                'user.name=Test',
+                '-c',
+                'user.email=test@example.org',
+                'commit',
+                '-q',
+                '--allow-empty',
+                '--no-gpg-sign',
+                '-m',
+                message,
+            ],
+            cwd=remote,
+            check=True,
+        )
+        return subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=remote, text=True
+        ).strip()
+
+    pin = commit('Pinned')
+    assert commit('Unpinned') != pin
+    script = clone['run'].replace('${{ steps.pins.outputs.agni_url }}', remote.as_uri())
+    assert '${{ steps.pins.outputs.agni_ref }}' in script
+    for ref in (pin, ''):
+        work = tmp_path / (ref or 'empty')
+        work.mkdir()
+        command = script.replace('${{ steps.pins.outputs.agni_ref }}', ref)
+        result = subprocess.run(['bash', '-eo', 'pipefail', '-c', command], cwd=work)
+        if ref:
+            assert result.returncode == 0
+            head = subprocess.check_output(
+                ['git', '-C', work / 'AGNI', 'rev-parse', 'HEAD'], text=True
+            )
+            assert head.strip() == pin
+        else:
+            assert result.returncode != 0
+            assert not (work / 'AGNI/.git/FETCH_HEAD').exists()
+
+
 def test_agni_source_and_inputs_have_separate_lifetimes():
     """Always check the source pin and the data, even on an exact cache hit."""
     steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
     assert 'agni-clone-' not in ACTION.read_text()
     (clone,) = (s for s in steps if 'git -C AGNI checkout' in s.get('run', ''))
-    assert 'steps.pins.outputs.agni_ref' in clone['run']
+    assert 'if' not in clone and 'continue-on-error' not in clone
+    assert clone['shell'] == 'bash'
     (restore,) = (s for s in steps if s.get('id') == 'agni-data')
     assert restore['uses'] == 'actions/cache/restore@v5'
     config = restore['with']
@@ -268,9 +319,19 @@ def test_branch_saves_data_only_after_a_complete_miss(path, job, cache):
         and s['with']['path'] == restore['with']['path']
     )
     matched = f'steps.{cache}.outputs.cache-matched-key'
-    assert save['if'].endswith(f"&& (github.ref == 'refs/heads/main' || {matched} == '')")
     if job:
-        assert f'{matched} != steps.data-key.outputs.key' in save['if']
+        guard = (
+            "success() && steps.data-key.outcome == 'success' && steps.data-key.outputs.key != '' && "
+            f"{matched} != steps.data-key.outputs.key && steps.data-cache.outcome == 'success'"
+        )
+    elif cache == 'agni-data':
+        guard = "steps.agni-data.outputs.cache-hit != 'true'"
+    else:
+        guard = "steps.data-ready.outputs.complete == 'true'"
+    assert restore['uses'] == 'actions/cache/restore@v5'
+    assert ' '.join(save['if'].split()) == (
+        f"{guard} && (github.ref == 'refs/heads/main' || {matched} == '')"
+    )
 
 
 def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(tmp_path):
