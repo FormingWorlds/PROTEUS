@@ -371,6 +371,7 @@ jobs:
           - shard: agni
             tier: extended
             os: ubuntu-latest
+            job_minutes: 330
             files: >-
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
