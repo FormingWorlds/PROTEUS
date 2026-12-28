@@ -2929,7 +2929,7 @@ def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_pa
         (1.0, 3004.0, 2.284187),  # 1 smoothing width above: 11.92 % blend
         (0.0, 2600.0, 21.906840),  # at the solidus: half blend, half solid
         (0.0, 2596.0, 21.977790),  # 1 smoothing width below
-        (0.005, 2602.0, 21.859217),  # 0.5 % melt: 73.11 % blend
+        (0.005, 2640.0, 21.859217),  # 0.5 % melt in SPIDER, 10 % by entropy: 73.11 % blend
         (1.0, 2992.0, 3.192029),  # molten in SPIDER, below the interpolated liquidus
         (0.0, 2608.0, 21.906840),  # frozen in SPIDER, above the interpolated solidus
     ],
@@ -2937,8 +2937,9 @@ def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_pa
 def test_layer_next_to_a_pure_phase_is_smoothed(tmp_path, phi, entropy, log10_visc):
     """SPIDER smooths the step from the blend to the pure phase also in layers that are just
     frozen or just molten. The values follow by hand from 1 / (1 + exp(-2 z)) for each step,
-    with a blend of 10^4.384058 at the liquidus and 10^21.813681 Pa s at the solidus. A layer
-    that SPIDER calls pure stays pure when the interpolated curve puts it in the mush."""
+    with a blend of 10^4.384058 at the liquidus, 10^21.813681 at the solidus and 10^21.807426
+    Pa s at 0.5 % melt. The melt fraction of SPIDER decides if a layer is in the mush, also
+    when the interpolated curves say otherwise, and in the mush it replaces the entropy."""
     viscosity = _VISCOSITY | {'phi_critical': 0.7, 'phi_width': 0.3}
     fields = {'phi_s': [phi] * 3, 'S_s': [entropy] * 3}
     layers = _read_layers(tmp_path, fields, tides=None, viscosity=viscosity).visc
