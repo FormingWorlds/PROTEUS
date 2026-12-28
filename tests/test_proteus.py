@@ -4454,23 +4454,22 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('flux', 'spread', 'stops'),
-    [(-9.5e4, 1.0, True), (1488.0, 783.0, True), (158.5, 6.13, False)],
-    ids=['heats', 'levels_disagree', 'near_miss'],
+    ('flux', 'stops'),
+    [(-9.5e4, True), (1488.0, True), (158.5, False)],
+    ids=['heats', 'cools_too_fast', 'near_miss'],
 )
-def test_the_loop_stops_before_the_flux_of_an_unusable_solve(tmp_path, flux, spread, stops):
+def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(tmp_path, flux, stops):
     """The solve converges with 200 W m-2 up to loop 6, and loop 7 keeps the flux of a rejected one.
-    A negative flux, or levels whose fluxes differ by more than 200 W m-2, end the run with
+    A negative flux, or one further than 200 W m-2 from the last good one, ends the run with
     status 32, and the row does not reach the table. A near miss goes on to the end."""
     from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=1, dt_write_rel=0.0)
 
-    def _solve(atmos_o, _config, _dirs, _loops, _wl, _fl, _update, _all, hf_row, **_kwargs):
+    def _solve(_atmos, _config, _dirs, _loops, _wl, _fl, _update, _all, hf_row, **_kwargs):
         rejected = p.loops['total'] + 1 == 7
         hf_row |= {'F_atm': flux if rejected else 200.0, 'atm_fluxes_carried': 0.0}
         hf_row['atm_converged'] = -1.0 if rejected else 1.0
-        atmos_o.flux_spread = spread if rejected else 0.4
 
     extra = (
         patch('proteus.atmos_clim.run_atmosphere', side_effect=_solve),
