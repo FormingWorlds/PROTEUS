@@ -18,8 +18,8 @@ from helpers import PROTEUS_ROOT
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 REFERENCE = PROTEUS_ROOT / 'tests/validation/data/spider_melting_curves/spider_7c120115.csv'
-# Highest pressure [GPa], on a grid of 0.01 GPa, with a positive heat capacity in SPIDER.
-HIGHEST_GPA = {'Wolf_Bower+2018': 474.05, 'Monteux+600': 616.86, 'Monteux-600': 862.07}
+# Pressure [GPa] at which the liquidus reaches the last entropy of the melt table.
+TABLE_END_GPA = {'Wolf_Bower+2018': 398, 'Monteux+600': 539, 'Monteux-600': 714}
 
 
 @pytest.fixture(scope='module')
@@ -42,21 +42,21 @@ def tables(tmp_path_factory):
     return provide
 
 
-def _figure(gaps):
-    """Plot the entropy and temperature gaps between the melting curves."""
+def _figure(curves):
+    """Plot the error of the liquidus and the heat capacity in the mush."""
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(2, 1, figsize=(6.4, 5.6), sharex=True)
-    for (curve, (P, dS, dT, P_ref, dS_ref, dT_ref)), style in zip(
-        gaps.items(), ('-', '--', '-.')
-    ):
-        for ax, gap, ref in zip(axes, (dS, dT), (dS_ref, dT_ref)):
-            (line,) = ax.plot(P, gap, style, label=curve)
-            ax.plot(P_ref, ref, 'o', ms=4, mfc='none', color=line.get_color())
-    for ax in axes:
-        ax.axhline(0, lw=0.8, color=plt.rcParams['axes.edgecolor'])
-    axes[0].set_ylabel('Entropy gap\n[J/(kg K)]', fontsize=11)
-    axes[1].set_ylabel('Temperature gap\n[K]', fontsize=11)
+    for (curve, (P, lines, P_ref, points)), marker in zip(curves.items(), 'os^'):
+        used = P <= TABLE_END_GPA[curve]
+        for ax, line, point in zip(axes, lines, points):
+            (drawn,) = ax.plot(P[used], line[used], label=curve)
+            style = dict(color=drawn.get_color(), marker=marker, ms=5, mfc='none')
+            ax.plot(P[~used], line[~used], ':', color=drawn.get_color())
+            ax.plot(P_ref, point, ls='none', **style)
+    axes[0].set_ylabel('Liquidus error\n[K]', fontsize=11)
+    axes[1].set_ylabel('Heat capacity\n[kJ/(kg K)]', fontsize=11)
+    axes[1].set_ylim(0, 100)
     axes[1].set_xlabel('Pressure [GPa]', fontsize=11)
     for ax in axes:
         ax.tick_params(labelsize=10)
@@ -75,51 +75,55 @@ def _figure(gaps):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_melting_curves_cross_where_the_heat_capacity_of_spider_turns_negative(
-    tables, validation_plot
-):
-    """Compare entropies, temperatures and the accepted range with SPIDER 7c120115."""
+def test_spider_follows_a_melting_curve_until_the_melt_table_ends(tables, validation_plot):
+    """Compare the liquidus with SPIDER 7c120115 and with the P-T file of the curve."""
     from proteus.interior_energetics import spider
     from proteus.interior_energetics.common import InitialConditionError
+    from proteus.utils.data import resolve_melting_curve_files
 
     ref = np.genfromtxt(
         REFERENCE, delimiter=',', skip_header=5, names=True, dtype=None, encoding='utf-8'
     )
-    gaps = {}
-    for curve, highest in HIGHEST_GPA.items():
+    curves = {}
+    for curve, end in TABLE_END_GPA.items():
         paths = tables(curve)
         rows = ref[ref['curve'] == curve]
-        P = rows['pressure_GPa'] * 1e9
-        fine = np.r_[0:20:5, 20:1000:20] * 1e9
-        names = 'S_liquidus', 'T_liquidus', 'S_solidus', 'T_solidus'
-        states = spider._phase_boundary_states(P, *paths)
-        for state, name in zip(states, names):
-            np.testing.assert_allclose(state, rows[name], rtol=1e-8, err_msg=name)
+        P = rows['pressure_GPa']
+        states = spider._phase_boundary_states(P * 1e9, *paths)
+        for (S, T, _), name in zip(states, ('liquidus', 'solidus')):
+            np.testing.assert_allclose(S, rows[f'S_{name}'], rtol=1e-8, err_msg=name)
+            np.testing.assert_allclose(T, rows[f'T_{name}'], rtol=1e-8, err_msg=name)
 
-        valid = spider._melting_interval_is_valid(P, *paths)
-        np.testing.assert_array_equal(valid, rows['cp_midpoint'] > 0)
-        assert P[valid].max() / 1e9 == pytest.approx(highest, abs=1e-6)
-        assert P[~valid].min() / 1e9 == pytest.approx(highest + 0.01, abs=1e-6)
+        valid = spider._melting_interval_is_valid(P * 1e9, *paths)
+        np.testing.assert_array_equal(valid, P < end)
+        spider._check_melting_interval(np.array([0.0, end - 0.01]) * 1e9, *paths, curve)
+        with pytest.raises(InitialConditionError, match=f'down to {end - 0.01:.2f} GPa'):
+            spider._check_melting_interval(np.array([0.0, end]) * 1e9, *paths, curve)
 
-        spider._check_melting_interval(np.array([0.0, highest * 1e9]), *paths, curve)
-        with pytest.raises(InitialConditionError, match=f'valid down to {highest:.2f} GPa'):
-            spider._check_melting_interval(
-                np.array([0.0, (highest + 0.01) * 1e9]), *paths, curve
-            )
+        _, liquidus = resolve_melting_curve_files(curve)
+        file = np.loadtxt(liquidus).T
+        error = rows['T_liquidus'] - np.interp(P * 1e9, *file)
+        # The file has a node at each GPa; the table ends inside the last interval below ``end``.
+        assert np.abs(error[P < end - 1]).max() < 0.01
+        assert np.abs(error[P < end]).max() < 6.0
+        assert np.all(rows['cp_midpoint'][valid] > 0)
+        if curve != 'Wolf_Bower+2018':  # this file lies on the edge of the melt table
+            assert error[P > end + 40].max() < -150
 
-        gap, gap_fine = (
-            np.subtract(x[:2], x[2:])
-            for x in (states, spider._phase_boundary_states(fine, *paths))
+        fine = np.unique(np.r_[np.arange(0, 999, 20.0), end])
+        (Sl, Tl, _), (Ss, Ts, _) = spider._phase_boundary_states(fine * 1e9, *paths)
+        with np.errstate(divide='ignore'):
+            cp = (Sl - Ss) * (Ts + Tl) / 2 / (Tl - Ts)
+        cp[(cp <= 0) | (cp > 2e5)] = np.nan
+        shown = np.isclose(P % 150, 0)
+        positive = np.where(
+            np.abs(rows['cp_midpoint'] - 5e4) < 5e4, rows['cp_midpoint'], np.nan
         )
-        # The entropy gap alone does not show the crossing.
-        first = np.flatnonzero(~valid)[0]
-        assert gap[0][first] > 1000 and gap[1][first] < 0
-        shown = np.isclose(P % 200e9, 0)
-        gaps[curve] = (
-            fine / 1e9,
-            *gap_fine,
-            P[shown] / 1e9,
-            *(g[shown] for g in gap),
+        curves[curve] = (
+            fine,
+            (Tl - np.interp(fine * 1e9, *file), cp / 1e3),
+            P[shown],
+            (error[shown], positive[shown] / 1e3),
         )
 
-    validation_plot(lambda: _figure(gaps), 'interior_energetics_spider_melting_curves')
+    validation_plot(lambda: _figure(curves), 'interior_energetics_spider_melting_curves')
