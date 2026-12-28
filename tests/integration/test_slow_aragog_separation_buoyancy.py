@@ -12,10 +12,10 @@ Invariants asserted:
 - The separation velocity of the 2 built solvers, 'solid' over 'mixture', equals aragog's
   mobility ratio F_solid / F_mixture at every interior node: 1 / (1 - phi) on the matrix
   regimes (McKenzie 1984, Eq. 3.7, against Abe 1995, Eq. 40), towards 1 on the Stokes regime.
-- The heat flux jgrav_b between 2 cells is the smallest value of the solver's flux law between
-  their melt fractions (Buerger et al. 2012, Eq. 9; the melt fraction rises upward here) times
-  the latent heat, in each mode. The law at the melt fraction of the node misses it. The flux
-  of 'solid' is up to 2.9 times that of 'mixture'.
+- The heat flux jgrav_b between 2 cells is the smaller of the 2 values of rho x (1 - x) v w L
+  at their melt fractions x, in each mode, with the velocity v that the check above compares.
+  The melt is the lighter phase and x rises upward here, so the smallest value between the cells
+  lies at 1 of them (Buerger et al. 2012, Eq. 9). The value at the node misses the flux.
 - Without aragog's ratio: 1 / (1 - phi) on the Blake-Kozeny-Carman nodes and on the
   Rumpf-Gupte nodes with 0.3 < phi < 0.5, and 1 within 1e-2 on the Stokes nodes above 0.91.
 - The JAX separation velocity from the parameters that the installed JAX factory of each solver
@@ -83,15 +83,27 @@ def _mush_state(runner, mode):
     return cfg, solver, solver.get_state()
 
 
-def _separation_heat_flux(solver, phi_b):
-    """Heat flux of separation [W/m^2] at the interior nodes from the solver's flux law: the
-    smallest value between the melt fractions of the 2 cells, and the value at ``phi_b``."""
-    law = solver.state.separation_law()
-    latent = np.ravel(solver.state.phase_basic.latent_heat())[1:-1]
-    x = np.ravel(solver.state.phase_staggered.melt_fraction())
-    assert np.all(np.diff(x) > 0.0), 'the melt fraction does not rise upward'
-    between = x[:-1] + np.linspace(0.0, 1.0, 2001)[:, None] * np.diff(x)
-    return law(between).min(axis=0) * latent, law(phi_b[None, 1:-1])[0] * latent
+def _separation_heat_flux(solver, x):
+    """Heat flux of separation [W/m^2] at the basic nodes for the melt fractions ``x``:
+    rho x (1 - x) v w L, with the relative velocity v of the phase evaluator and the taper w
+    of SPIDER (tanh, width 0.01) towards the solid and the clear melt."""
+    phase = copy.copy(solver.state.phase_basic)
+    P, eos = np.asarray(solver._P_basic_flat), solver.entropy_eos
+    S_sol, S_liq = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    phase.set_pressure(P)
+    phase.set_entropy(S_sol + x * (S_liq - S_sol))
+    phase.update()
+    rho_s, rho_l = phase.phase_boundary_densities()
+    assert np.all(rho_s > rho_l), 'the melt is not the lighter phase'
+    taper = 0.5 + 0.5 * np.tanh(np.minimum(x, 1.0 - x) / 0.01)
+    return (
+        phase.density()
+        * x
+        * (1.0 - x)
+        * phase.relative_velocity()
+        * taper
+        * phase.latent_heat()
+    )
 
 
 @pytest.mark.physics_invariant
@@ -112,9 +124,13 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     # The solve of no length moves each state by round-off only.
     np.testing.assert_allclose(sol.porosity_b, por, rtol=1e-12, atol=1e-15)
     for built, state in ((solver, mix), (solver_sol, sol)):
-        between_cells, at_node = _separation_heat_flux(built, state.phi_basic)
-        np.testing.assert_allclose(state.jgrav_b[1:-1], between_cells, rtol=1e-9)
-        assert np.max(np.abs(at_node / between_cells - 1.0)) > 0.01
+        x = np.ravel(built.state.phase_staggered.melt_fraction())
+        assert np.all(np.diff(x) > 0.0), 'the melt fraction does not rise upward'
+        below = _separation_heat_flux(built, np.r_[x[0], x])[1:-1]
+        above = _separation_heat_flux(built, np.r_[x, x[-1]])[1:-1]
+        np.testing.assert_allclose(state.jgrav_b[1:-1], np.minimum(below, above), rtol=1e-9)
+        at_node = _separation_heat_flux(built, state.phi_basic)[1:-1]
+        assert np.max(np.abs(at_node / state.jgrav_b[1:-1] - 1.0)) > 0.01
     flux = np.zeros(por.size, dtype=bool)
     flux[1:-1] = True
     assert np.count_nonzero(flux & (por > 0.0) & (por < _ZETA_1)) >= 2, 'no BKC node'
@@ -138,8 +154,7 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     stokes = flux & (por > 0.91)  # aragog's law gives 1 to 1e-2 above phi 0.9015
     assert np.count_nonzero(stokes) >= 2, 'no Stokes node above phi 0.91'
     np.testing.assert_allclose(ratio[stokes], 1.0, rtol=1e-2)
-    of_flux = sol.jgrav_b[flux] / mix.jgrav_b[flux]
-    assert min(ratio.max(), of_flux.max()) > 1.5  # an ignored field gives 1 on every node
+    assert ratio.max() > 1.5  # an ignored field gives 1 on every node
 
     # The front drainage moves melt with the built solver's own mobility law: its real
     # evaluator on the run's tables, at the evaluator's own porosity, in each mode, compared
