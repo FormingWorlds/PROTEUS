@@ -396,10 +396,16 @@ def test_a_real_refit_books_the_lift_the_next_call_measures():
     interior_o = SimpleNamespace(_core_t_end=5940.16)
     remelt_core_module(dict(STRUCT, P_cmb=1.057153e11), interior_o, solver, 5940.16, 3100.0)
     solver._r_basic_flat = np.array([3.508037e6, 3.6e6])
-    solver._P_basic_flat = np.array([1.057153e11, 1.0e11])
+    # the gas pressed the mantle by 1,000 bar since the solve, which the core does not feel
+    solver._P_basic_flat = np.array([1.058153e11, 1.0e11])
+    solver._solved_pressure_cmb = 1.057153e11
     solver._cache_bc_constants()
     hf_row = dict(M_core=2.055439e24, P_center=3.608753e11)
     refit_core_at_reset(hf_row, interior_o, solver)
+    assert solver._core_module_budget.profiles.p_cmb == pytest.approx(1.057153e11, rel=1e-15)
+    assert solver._core_module_budget.profiles.pressure(0.0) == pytest.approx(
+        3.608753e11, rel=1e-6
+    )
     lift, refit = interior_o._core_impact_booked
     solver._S0, solver._n_stag = np.array([3100.0, 0.0, 6124.36]), 1
     out = SimpleNamespace(step_dE_core_J=0.0, T_core=6100.0, dt_actual=0.0)

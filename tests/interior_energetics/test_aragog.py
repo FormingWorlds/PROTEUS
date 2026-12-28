@@ -6196,11 +6196,12 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False, hf_all='history', core_
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     config.interior_energetics.aragog.top_cell_dt_limit = dt_limit
     config.interior_energetics.aragog.cmb_transition_levels = 0
+    hf_row = {'Time': 322.0, 'R_int': 6.819e6, 'R_core': 3.387e6, 'gravity': 8.56}
+    hf_row.update(M_core=1.95e24, core_density=12003.0, P_center=3.61e11, F_atm=1.0e5)
     if core_bc is not None:
         config.interior_struct.zalmoxis.gas_pressure = 'follow'
         config.interior_energetics.aragog.core_bc = core_bc
-    hf_row = {'Time': 322.0, 'R_int': 6.819e6, 'R_core': 3.387e6, 'gravity': 8.56}
-    hf_row.update(M_core=1.95e24, core_density=12003.0, P_center=3.61e11, F_atm=1.0e5)
+        hf_row['P_surf'] = 5000.0
     given = dict(hf_row)
     calls = MagicMock()
 
@@ -6240,8 +6241,6 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False, hf_all='history', core_
         patch.object(AragogRunner, 'setup_logger'),
         patch.object(AragogRunner, 'compute_time_step', side_effect=_step),
     ):
-        if core_bc is not None:
-            hf_row['P_surf'] = given['P_surf'] = 5000.0
         AragogRunner(config, {'output': 'run'}, hf_row, hf_all, interior_o)
     return calls, given
 
@@ -6254,6 +6253,7 @@ def _pending_update():
 
 
 _STAGES = ['setup_solver', 'update_solver', 'initialize', 'check', 'set_initial_entropy']
+_GAS_ROWS = pd.DataFrame({'P_surf': [10.0, 4000.0, 5000.0]})  # surface pressures of a run [bar]
 
 
 @pytest.mark.unit
@@ -6284,21 +6284,23 @@ def test_a_resume_with_a_pending_update_builds_on_the_earlier_structure_first():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('waits', [True, False], ids=['solve_waits', 'gas_alone'])
 @pytest.mark.parametrize(
     'S_snap, size',
     [([7400.0, 7300.0], '2 values'), (None, 'None values')],
     ids=['short', 'none'],
 )
-def test_a_pending_update_without_an_entropy_that_fits_stops_the_resume(S_snap, size):
-    """Built on the earlier structure with no snapshot entropy on its 3 cells, the
-    resume stops with an error that names both sizes, before any initial condition
-    is set; an entropy that fits passes the same guard and is replayed."""
-    pending = _pending_update()
+def test_a_pending_update_without_an_entropy_that_fits_stops_the_resume(S_snap, size, waits):
+    """Built on the earlier structure, or at the gas pressure of the row before, with no snapshot
+    entropy on its 3 cells, the resume stops with an error that names both sizes, before any
+    initial condition is set; an entropy that fits passes the same guard and is replayed."""
+    pending = _pending_update() if waits else None
+    gas = {} if waits else dict(hf_all=_GAS_ROWS, core_bc='energy_balance')
 
     with pytest.raises(RuntimeError, match=f'{size}.* 3 cells. Run again from t = 0') as err:
-        _first_call(pending, S_snap=S_snap)
+        _first_call(pending, S_snap=S_snap, **gas)
     assert 'Resume' in str(err.value)
-    calls, _ = _first_call(pending)
+    calls, _ = _first_call(pending, **gas)
     assert [c[0] for c in calls.mock_calls][-2:] == ['set_initial_entropy', 'replay']
 
 
@@ -6315,17 +6317,19 @@ def test_a_resume_without_a_pending_update_sets_up_as_before():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('core_bc', ['core_module', 'energy_balance'])
 @pytest.mark.parametrize('waits', [True, False], ids=['solve_waits', 'gas_alone'])
-def test_a_resume_builds_at_the_gas_pressure_of_the_last_step_and_then_moves(waits):
+def test_a_resume_builds_at_the_gas_pressure_of_the_last_step_and_then_moves(waits, core_bc):
     """With mantle pressures that follow the gas, the solver of a resume is built at the surface
     pressure of the row before (4,000 bar), which the last step used, and then moves to that of
     the row (5,000 bar), with or without a waiting structure solve: a running loop does this
     update at the start of its next step. A core that gets no repeated update, or a mantle that
     keeps the pressures of the solve, is set up on the row alone."""
     pending = _pending_update() if waits else None
-    rows = pd.DataFrame({'P_surf': [10.0, 4000.0, 5000.0]})
-    calls, hf_row = _first_call(pending, hf_all=rows, core_bc='core_module')
+    calls, hf_row = _first_call(pending, hf_all=_GAS_ROWS, core_bc=core_bc)
     assert calls.setup_solver.call_args.args[0]['P_surf'] == pytest.approx(4000.0)
+    assert calls.check.call_args.args[1]['P_surf'] == pytest.approx(4000.0)
     assert hf_row['P_surf'] == pytest.approx(5000.0)
     assert [c[0] for c in calls.mock_calls][-2:] == ['set_initial_entropy', 'replay']
     assert calls.replay.call_args.args[:2] == (hf_row, 100.0)
@@ -6333,12 +6337,13 @@ def test_a_resume_builds_at_the_gas_pressure_of_the_last_step_and_then_moves(wai
     assert calls.setup_solver.call_args.args[0]['R_int'] == pytest.approx(r_int)
 
     if not waits:
-        calls, hf_row = _first_call(None, hf_all=rows, core_bc='gradient')
+        calls, hf_row = _first_call(None, hf_all=_GAS_ROWS, core_bc='gradient')
         assert calls.setup_solver.call_args.args[0] == hf_row
         assert not calls.replay.called
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('core_bc', ['energy_balance', 'core_module'])
 def test_an_update_with_a_gas_pressure_counted_twice_ends_the_call(core_bc):
     """The reset of a structure update is followed by the check of the gas pressure: a mantle that
@@ -6350,9 +6355,11 @@ def test_an_update_with_a_gas_pressure_counted_twice_ends_the_call(core_bc):
     config.interior_struct.zalmoxis.gas_pressure = 'follow'
     config.interior_energetics.aragog.core_bc = core_bc
     solver = MagicMock()
-    solver.parameters.mesh.gas_pressure_now = 5.1e8
-    solver.parameters.mesh.eos_surface_pressure = 5.0e8
-    solver.structure_pressure_cmb = 1.3e11
+    mesh = solver.parameters.mesh
+    mesh.eos_radius = solver._r_basic_flat = np.array([3.5e6, 6.4e6])
+    mesh.eos_pressure, mesh.eos_surface_pressure = np.array([1.3e11, 5.0e8]), 5.0e8
+    solver._r_stag_flat, cell = np.array([4.95e6]), np.array([6.525e10])
+    row = {'Time': 1.0, 'P_surf': 5100.0}
     interior_o = SimpleNamespace(aragog_solver=solver, ic=2, _last_entropy=np.array(_S_SNAP))
     with (
         patch.object(AragogRunner, 'update_structure'),
@@ -6361,14 +6368,14 @@ def test_an_update_with_a_gas_pressure_counted_twice_ends_the_call(core_bc):
         patch(f'{_CORE}.carry_core_across_update') as carry,
         patch('proteus.interior_energetics.aragog.aragog_core_balance'),
     ):
-        solver._P_basic_flat = np.array([1.3e11 + 2.0e7, 5.2e8])
+        solver._P_basic_flat, solver._P_stag_flat = mesh.eos_pressure + 2.0e7, cell + 2.0e7
         with pytest.raises(
-            RuntimeError, match='pressure of the mantle is wrong by 1.000e.07 Pa'
+            RuntimeError, match='pressure of the mantle is wrong by up to 1.000e.07 Pa'
         ):
-            AragogRunner._apply_structure_update(config, {'Time': 1.0}, interior_o, 1.0)
+            AragogRunner._apply_structure_update(config, row, interior_o, 1.0)
         assert not solver.set_initial_entropy.called and not carry.called
-        solver._P_basic_flat = np.array([1.3e11 + 1.0e7, 5.1e8])
-        AragogRunner._apply_structure_update(config, {'Time': 1.0}, interior_o, 1.0)
+        solver._P_basic_flat, solver._P_stag_flat = mesh.eos_pressure + 1.0e7, cell + 1.0e7
+        AragogRunner._apply_structure_update(config, row, interior_o, 1.0)
     assert solver.set_initial_entropy.call_count == 1
     assert carry.called is (core_bc == 'core_module')
 

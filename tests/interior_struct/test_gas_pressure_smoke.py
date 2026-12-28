@@ -22,6 +22,7 @@ import pytest
 from proteus.interior_energetics.aragog import AragogRunner
 from proteus.interior_struct.gas_pressure import row_of_last_step, surface_pressure_line
 from tests.interior_energetics.test_aragog_core_balance_smoke import _EOS_DIR, _parameters
+from tests.interior_energetics.test_aragog_core_balance_smoke import eos as eos
 
 pytestmark = [
     pytest.mark.smoke,
@@ -40,26 +41,17 @@ def _write_structure(file, p_surf, squeeze=0.0):
     rho = 4000.0 + 5.0e-4 * depth
     pressure = p_surf * 1.0e5 + 10.0 * (4000.0 * depth + 2.5e-4 * depth**2)
     columns = np.column_stack([r, pressure, rho, np.full_like(r, 10.0), 3000.0 + 0.0 * r])
-    np.savetxt(file, columns, fmt='%.17e')
-    with open(file, 'a') as f:
-        f.write(surface_pressure_line(p_surf * 1.0e5))
+    footer = surface_pressure_line(p_surf * 1.0e5).rstrip()
+    np.savetxt(file, columns, fmt='%.17e', footer=footer, comments='')
     return r[-1]
 
 
-@pytest.fixture(scope='module')
-def eos():
-    """The P-S tables, read once for the file."""
-    from aragog.eos.entropy import EntropyEOS
-
-    return EntropyEOS(_EOS_DIR)
-
-
-def _solver(eos, file, p_surf, radius=R_INT):
+def _solver(eos, file, p_surf):
     """A solver on the structure ``file`` at the surface pressure ``p_surf`` [bar]."""
     from aragog.solver.entropy_solver import EntropySolver
 
     p = _parameters()
-    fields = dict(eos_method=2, eos_file=str(file), outer_radius=radius)
+    fields = dict(eos_method=2, eos_file=str(file), outer_radius=R_INT)
     p = replace(p, mesh=replace(p.mesh, **fields, gas_pressure_now=p_surf * 1.0e5))
     solver = EntropySolver(p, entropy_eos=eos)
     solver.initialize()
@@ -91,7 +83,9 @@ def test_a_restart_equals_the_run_without_a_stop(tmp_path, eos, solve_waits):
         radius = _write_structure(live, P_SURF[1], squeeze=400.0)
 
     row = {'Time': 50.0, 'P_surf': P_SURF[2], 'R_int': radius, 'R_core': R_CORE}
-    row.update(gravity=10.0, F_atm=1.0e5, T_eqm=255.0, M_core=1.85e24)
+    core_density = running.parameters.mesh.core_density
+    m_core = core_density * 4.0 / 3.0 * np.pi * R_CORE**3  # the gas leaves the core as it is
+    row.update(gravity=10.0, F_atm=1.0e5, T_eqm=255.0, M_core=m_core)
     rows = pd.DataFrame({'P_surf': P_SURF})
     start = row_of_last_step(config, row, rows)['P_surf']
     assert start == pytest.approx(P_SURF[1])
@@ -103,31 +97,32 @@ def test_a_restart_equals_the_run_without_a_stop(tmp_path, eos, solve_waits):
         solver.set_initial_entropy(state[:n])
         return solver
 
-    results = {}
-    for name, solver, update in (
-        ('loop', running, AragogRunner._apply_structure_update),
-        ('restart', resumed(start), AragogRunner._replay_structure_update),
-        ('late', resumed(P_SURF[2]), AragogRunner._replay_structure_update),
+    restart, late = resumed(start), resumed(P_SURF[2])
+    for solver, update in (
+        (running, AragogRunner._apply_structure_update),
+        (restart, AragogRunner._replay_structure_update),
+        (late, AragogRunner._replay_structure_update),
     ):
         interior_o = SimpleNamespace(aragog_solver=solver, ic=2, tides=np.zeros(n))
         interior_o._last_entropy = state[:n].copy()
         with patch.object(AragogRunner, '_refresh_entropy_eos'):
             update(config, dict(row), interior_o, 50.0)
-        results[name] = (solver._last_compression_J, solver._S0, solver._P_basic_flat)
         assert solver._P_basic_flat[-1] == pytest.approx(P_SURF[2] * 1.0e5, abs=1.0)
 
-    work = {name: r[0] for name, r in results.items()}
-    assert work['restart'] == pytest.approx(work['loop'], rel=1e-9)
-    np.testing.assert_allclose(results['restart'][1], results['loop'][1], rtol=1e-12)
-    np.testing.assert_array_equal(results['restart'][2], results['loop'][2])
+    work = running._last_compression_J
+    assert restart._last_compression_J == pytest.approx(work, rel=1e-9)
+    np.testing.assert_allclose(restart._S0, running._S0, rtol=1e-12)
+    for name in ('_P_basic_flat', '_P_stag_flat'):
+        np.testing.assert_array_equal(getattr(restart, name), getattr(running, name))
+    assert running.parameters.mesh.core_density == pytest.approx(core_density, rel=1e-12)
 
     gas = np.sum(
         running._mass_flat / running.evaluator.mesh.staggered_effective_density.ravel()
     )
     gas *= (P_SURF[2] - P_SURF[1]) * 1.0e5  # sum of m dP / rho of the mesh [J]
     if solve_waits:
-        assert work['loop'] > 0.9 * gas
+        assert work > 0.9 * gas
     else:
-        assert work['loop'] == pytest.approx(gas, rel=0.15)  # the table has another density
-        assert work['late'] == pytest.approx(0.0, abs=1e-9 * gas)
-    assert work['loop'] - work['late'] == pytest.approx(gas, rel=0.15)
+        assert work == pytest.approx(gas, rel=0.15)  # the table has another density
+        assert late._last_compression_J == pytest.approx(0.0, abs=1e-9 * gas)
+    assert work - late._last_compression_J == pytest.approx(gas, rel=0.15)

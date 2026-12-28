@@ -1,8 +1,8 @@
 """Tests of the mantle pressures that follow the gas (``interior_struct/gas_pressure.py``).
 
 Invariants: the mantle and the structure solve of one row use the same surface pressure; Aragog
-reads the pressure that the solve wrote without a changed digit; the change is counted once, at the
-top and at the core-mantle boundary; a resume starts at the surface pressure of the last step.
+reads the pressure that the solve wrote without a changed digit; the change is counted once, in
+each node and cell of the mantle; a resume starts at the surface pressure of the last step.
 """
 
 from __future__ import annotations
@@ -17,10 +17,10 @@ pytest.importorskip('hypothesis')
 pytest.importorskip('zalmoxis')
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
+from scipy.interpolate import PchipInterpolator
 
 from proteus.config._struct import Zalmoxis
 from proteus.interior_struct.gas_pressure import (
-    TOP_TOLERANCE,
     check_gas_pressure,
     row_of_last_step,
     surface_pressure_line,
@@ -31,8 +31,11 @@ from proteus.interior_struct.zalmoxis import _get_target_surface_pressure
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 BAR = 1.0e5  # [Pa]
-P_FILE = np.array([1.4e11, 7.0e10, 5.5386e9])  # mantle pressures of a solve [Pa], base first
+R_FILE = np.array([3.5e6, 5.0e6, 6.4e6])  # radii of the structure file [m]
+P_FILE = np.array([1.4e11, 7.0e10, 5.5386e9])  # mantle pressures of its solve [Pa], base first
 P_SOLVE = P_FILE[-1]  # its surface pressure [Pa]
+R_CELL = np.array([4.2e6, 5.7e6])  # radii of the 2 cells [m]
+P_CELL = PchipInterpolator(R_FILE, P_FILE)(R_CELL)  # their pressures in the file [Pa]
 
 
 def _config(gas_pressure='follow', resume=False, start_gas=0.0):
@@ -44,14 +47,22 @@ def _config(gas_pressure='follow', resume=False, start_gas=0.0):
     )
 
 
-def _solver(pressure, now, solved=P_SOLVE):
-    """A solver with the mantle pressures ``pressure`` [Pa] at the surface pressure ``now``."""
-    mesh = SimpleNamespace(gas_pressure_now=now, eos_surface_pressure=solved)
+def _solver(nodes, cells=P_CELL, solved=P_SOLVE, file=P_FILE):
+    """A solver with the pressures ``nodes`` and ``cells`` [Pa] on a solve with the pressures
+    ``file`` and the surface pressure ``solved``."""
+    mesh = SimpleNamespace(eos_radius=R_FILE, eos_pressure=file, eos_surface_pressure=solved)
     return SimpleNamespace(
         parameters=SimpleNamespace(mesh=mesh),
-        _P_basic_flat=np.asarray(pressure, dtype=float),
-        structure_pressure_cmb=float(P_FILE[0]),
+        _P_basic_flat=np.asarray(nodes, dtype=float),
+        _P_stag_flat=np.asarray(cells, dtype=float),
+        _r_basic_flat=R_FILE,
+        _r_stag_flat=R_CELL,
     )
+
+
+def _check(now, solver, gas_pressure='follow'):
+    """Check ``solver`` on a row with the surface pressure ``now`` [Pa]."""
+    return check_gas_pressure(_config(gas_pressure), {'P_surf': now / BAR, 'Time': 1.0}, solver)
 
 
 @pytest.mark.physics_invariant
@@ -77,8 +88,7 @@ def test_the_mantle_follows_the_surface_pressure_of_a_solve_on_the_same_row(
     now = surface_pressure_now(config, row)
     assert now == pytest.approx(expected, rel=1e-15)
     assert now == _get_target_surface_pressure(config, row)
-    for setting in ('last_solve', Zalmoxis().gas_pressure):
-        assert surface_pressure_now(_config(setting, start_gas=start_gas), row) is None
+    assert surface_pressure_now(_config('last_solve', start_gas=start_gas), row) is None
 
 
 @pytest.mark.physics_invariant
@@ -106,9 +116,8 @@ def test_aragog_reads_the_surface_pressure_of_the_solve_exactly(tmp_path_factory
 
     r = np.linspace(3.48e6, 6.371e6, 5)
     file = tmp_path_factory.mktemp('structure') / 'zalmoxis_output.dat'
-    np.savetxt(file, np.column_stack([r, 1e11 - 1e4 * (r - r[0]), 5e3 + 0 * r, r / r, r / r]))
-    with open(file, 'a') as f:
-        f.write(surface_pressure_line(solved))
+    columns = np.column_stack([r, 1e11 - 1e4 * (r - r[0]), 5e3 + 0 * r, r / r, r / r])
+    np.savetxt(file, columns, footer=surface_pressure_line(solved).rstrip(), comments='')
     mesh = _MeshParameters(
         outer_radius=r[-1],
         inner_radius=r[0],
@@ -129,40 +138,49 @@ CHANGE = 1.0e8  # rise of the surface pressure since the solve [Pa]
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'pressure, counted_once',
+    'nodes, cells',
     [
-        (P_FILE + CHANGE, True),
-        (P_FILE, False),
-        (P_FILE + 2.0 * CHANGE, False),
-        (P_FILE - CHANGE, False),
-        (P_FILE + CHANGE - 200.0 * BAR, False),
-        (P_FILE + [0.0, 0.0, CHANGE], False),
-        (P_FILE + [CHANGE, CHANGE, 0.0], False),
-        (P_FILE + np.nan, False),
+        (0.0, 0.0),
+        (2.0, 2.0),
+        (-1.0, -1.0),
+        (0.8, 0.8),
+        (1.0, 0.0),
+        (1.0, [1.0, 0.0]),
+        ([1.0, 0.0, 1.0], 1.0),
+        ([0.0, 0.0, 1.0], 1.0),
+        ([1.0, 1.0, 0.0], 1.0),
+        (np.nan, 1.0),
+        ([np.inf, 1.0, 1.0], 1.0),
+        (1.0, [np.nan, 1.0]),
     ],
     ids=[
-        'once',
         'not_at_all',
         'twice',
         'wrong_sign',
-        'solve_of_a_row_before',
+        'gas_of_a_row_before',
+        'not_in_the_cells',
+        'not_in_the_top_cell',
+        'not_in_an_inner_node',
         'at_the_top_alone',
         'not_at_the_top',
-        'not_finite',
+        'not_a_number',
+        'infinite_base',
+        'cell_without_a_number',
     ],
 )
-def test_a_change_that_is_not_counted_once_stops_the_run(pressure, counted_once):
-    """The gas added 1,000 bar since the solve. A mantle that holds this change once passes; each
-    other mantle raises an error that names both surface pressures. With ``last_solve`` the check
-    does not read the solver."""
-    solver = _solver(pressure, P_SOLVE + CHANGE)
-    if counted_once:
-        assert check_gas_pressure(_config(), solver) is None
-    else:
-        with pytest.raises(RuntimeError, match='5.538600e.09 Pa.*5.638600e.09 Pa') as err:
-            check_gas_pressure(_config(), solver)
-        assert 'core-mantle boundary' in str(err.value)
-    assert check_gas_pressure(_config('last_solve'), None) is None
+def test_a_change_that_is_not_counted_once_stops_the_run(nodes, cells):
+    """The gas added 1,000 bar since the solve. A mantle that holds this change once in each node
+    and cell passes; each other one raises an error that names both surface pressures. The
+    pressure of now is that of the row. With ``last_solve`` the check does not read the solver."""
+    now = P_SOLVE + CHANGE
+    once = _solver(P_FILE + CHANGE, P_CELL + CHANGE)
+    assert _check(now, once) is None
+    wrong = _solver(P_FILE + np.multiply(nodes, CHANGE), P_CELL + np.multiply(cells, CHANGE))
+    with pytest.raises(RuntimeError, match='5.538600e.09 Pa.*5.638600e.09 Pa.*wrong by'):
+        _check(now, wrong)
+    with pytest.raises(RuntimeError, match='wrong by'):
+        _check(now + CHANGE, once)
+    assert _check(now, None, 'last_solve') is None
 
 
 @pytest.mark.physics_invariant
@@ -172,11 +190,33 @@ def test_a_change_that_is_not_counted_once_stops_the_run(pressure, counted_once)
 def test_a_mantle_at_the_pressures_of_the_file_is_not_refused(now, solved):
     """Without a change since the solve, or with a structure file that does not name its surface
     pressure, the mantle keeps the pressures of the file, whose outermost node can be at 0 Pa.
-    The same pressures with a known change are refused."""
+    With a known change this node is at the surface pressure, and 0 Pa is refused."""
     padded = P_FILE * [1.0, 1.0, 0.0]
-    assert check_gas_pressure(_config(), _solver(padded, now, solved)) is None
+    cells = PchipInterpolator(R_FILE, padded)(R_CELL)
+    assert _check(now, _solver(padded, cells, solved, padded)) is None
+    moved = _solver([*(padded[:2] + CHANGE), P_SOLVE + CHANGE], cells + CHANGE, file=padded)
+    assert _check(P_SOLVE + CHANGE, moved) is None
     with pytest.raises(RuntimeError, match='wrong by'):
-        check_gas_pressure(_config(), _solver(padded, P_SOLVE + CHANGE))
+        _check(P_SOLVE + CHANGE, _solver(padded + CHANGE, cells + CHANGE, file=padded))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'top, node, refused',
+    [(4.9, 0.0, False), (5.1, 0.0, True), (0.0, 0.009, False), (0.0, 0.011, True)],
+    ids=['top_in', 'top_out', 'node_in', 'node_out'],
+)
+def test_the_check_allows_5_bar_at_the_top_and_10_mbar_in_a_node(top, node, refused):
+    """The solve may miss its surface pressure by 5 bar at the last row of the file, and each node
+    may miss the shifted pressure of the file by 10 mbar; each limit holds alone."""
+    file = P_FILE + [0.0, 0.0, top * BAR]
+    cells = PchipInterpolator(R_FILE, file)(R_CELL)
+    solver = _solver(file + CHANGE + [node * BAR, 0.0, 0.0], cells + CHANGE, file=file)
+    if refused:
+        with pytest.raises(RuntimeError, match='wrong by'):
+            _check(P_SOLVE + CHANGE, solver)
+    else:
+        assert _check(P_SOLVE + CHANGE, solver) is None
 
 
 @pytest.mark.physics_invariant
@@ -184,12 +224,14 @@ def test_a_mantle_at_the_pressures_of_the_file_is_not_refused(now, solved):
 @given(now=st.floats(1.01325e5, 3.0e10), times=st.sampled_from([-1.0, 0.0, 2.0]))
 def test_the_check_separates_one_count_from_any_other(now, times):
     """For every surface pressure from 1 atm to 300 kbar, a rise or a fall counted once passes, and
-    the same change counted -1, 0 or 2 times is refused when it is above the tolerance."""
+    the same change counted -1, 0 or 2 times is refused when it is above 10 mbar."""
     change = now - P_SOLVE
-    assert check_gas_pressure(_config(), _solver(P_FILE + change, now)) is None
-    assume(abs(change) > 1.01 * TOP_TOLERANCE)
+    lowest = float(np.float64(now / BAR) * BAR)
+    once = _solver(np.maximum(P_FILE + change, lowest), P_CELL + change)
+    assert _check(now, once) is None
+    assume(abs(change) > 1.1e3)
     with pytest.raises(RuntimeError, match='wrong by'):
-        check_gas_pressure(_config(), _solver(P_FILE + times * change, now))
+        _check(now, _solver(P_FILE + times * change, P_CELL + times * change))
 
 
 def _rows(before, last, impacts=(0.0, 0.0)):
@@ -197,6 +239,7 @@ def _rows(before, last, impacts=(0.0, 0.0)):
     return pd.DataFrame({'P_surf': [1.0, before, last], 'n_impacts_applied': [0.0, *impacts]})
 
 
+@pytest.mark.physics_invariant
 def test_a_resume_starts_at_the_surface_pressure_of_the_last_step():
     """The interior step of the last row used the gas of the row before (4,000 bar, not the
     5,000 bar of its own outgassing), so the solver of a resume starts there; all other values of
