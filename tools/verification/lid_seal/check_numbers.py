@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import functools
 import io
 import math
 import re
@@ -139,6 +140,19 @@ def run_blocks(page: str) -> tuple[list[tuple[str, str]], dict]:
     return pairs, env
 
 
+@functools.cache
+def fast_replay() -> np.ndarray:
+    """Held water, its floor and the water in the atmosphere [kg] of the replay at ``TAU_FAST``.
+
+    One column per held step of the stored seal run; takes about 5 s.
+    """
+    from tests.outgas import test_lid_seal_tutorial as tut
+
+    water = _read('tutorial_water.csv')
+    held = water[water['seal_active'] > 0.5]
+    return tut._replay(tut._config(solubility=True, tau_leak=TAU_FAST), held).T
+
+
 def page_values(block_env: dict) -> dict:
     """The values of the names in ``_page_rules.py``; ``block_env`` holds the tutorial blocks."""
     from aragog.surface_lid import LID_WEIGHT_FLOOR
@@ -157,7 +171,7 @@ def page_values(block_env: dict) -> dict:
     ends = _read('tutorial_end_rows.csv')
     close, end_on, end_off = (ends.iloc[i] for i in range(3))
     gap = 100.0 * (held['seal_atm'] / held['open_atm'] - 1.0)
-    kept, floor, atm = tut._replay(tut._config(solubility=True, tau_leak=TAU_FAST), held).T
+    kept, floor, atm = fast_replay()
     fast = 100.0 * (atm / held['open_atm'].values[1:] - 1.0)
     steps, carbon = np.diff(held['Time']), ('CO_kg_atm', 'CO2_kg_atm')
     ens = _read('tutorial_ensemble.csv')

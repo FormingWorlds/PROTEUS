@@ -168,9 +168,11 @@ def test_one_wrong_digit_on_a_page_is_a_fault(number_check, page, right, wrong, 
     assert any(fault in f for f in faults), faults
 
 
-def test_a_wrong_digit_in_a_printed_block_and_an_unlisted_number_are_faults(tmp_path):
+def test_a_wrong_digit_in_a_printed_block_and_an_unlisted_number_are_faults(
+    number_check, tmp_path
+):
     """A wrong digit in the output of a tutorial block and a new number both fail the tool."""
-    tool = _load('check_numbers')
+    tool, _ = number_check
     for name in tool.RULES:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         text = (DOCS / name).read_text()
@@ -180,6 +182,26 @@ def test_a_wrong_digit_in_a_printed_block_and_an_unlisted_number_are_faults(tmp_
     assert sum('block prints' in f and '29311' in f for f in faults) == 1
     assert sum('no check for 77' in f for f in faults) == len(tool.RULES)
     assert tool.main(['--docs', str(tmp_path), '--no-table']) == 1
+
+
+def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
+    """Each column of the convergence table has its definition, on a code with a known error."""
+    from tests.outgas import test_lid_seal_convergence as conv
+
+    tool = _load('check_numbers')
+    ref = np.array([3.0, 5.0, 2.0, 1.0, 3.0, 6.0])  # 3 masses in the atmosphere, 3 held
+    err = np.array([0.4, 0.0, 0.0, 0.0, 0.8, 0.6])  # at 120 steps, first order
+    monkeypatch.setattr(conv, 'ATM0', {'H2O': 1.0, 'CO2': 1.0, 'N2': 1.0})
+    monkeypatch.setattr(conv, '_reference', lambda tau: ref)
+    monkeypatch.setattr(conv, '_code', lambda tau, n: ref + err * 120 / n * (tau / 1e7))
+    v = tool.table_values()
+    assert v['coarse7'] == pytest.approx(0.1)  # 0.4 / (3 + 1), 0.8 / (5 + 3), 0.6 / (2 + 6)
+    assert v['fine7'] == pytest.approx(0.025)
+    assert v['cut7'] == pytest.approx(4.0)
+    assert v['mass7'] == pytest.approx(0.8 / 3.0)  # not divided by the inventory
+    assert v['moved7'] == pytest.approx(20.0)  # 0.4 of the 2 that moved
+    assert (v['coarse_max'], v['mass_max']) == (v['coarse7'], v['mass7'])
+    assert v['moved6'] == pytest.approx(2.0)
 
 
 def test_a_printed_number_agrees_at_its_own_precision():
