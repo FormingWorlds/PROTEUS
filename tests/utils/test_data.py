@@ -2853,14 +2853,18 @@ def isolated_rad_dir():
     import os
 
     original = os.environ.get('RAD_DIR')
-    yield
+    with pytest.MonkeyPatch.context() as env:
+        # setenv records even an absent key. Start the setup with no RAD_DIR.
+        env.setenv('RAD_DIR', '')
+        env.delenv('RAD_DIR')
+        yield
     assert os.environ.get('RAD_DIR') == original
 
 
 @pytest.mark.usefixtures('isolated_rad_dir')
 @pytest.mark.unit
 @patch('proteus.utils.data.sp.run')
-def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path, monkeypatch):
+def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path):
     """get_socrates invokes get_socrates.sh and sets RAD_DIR when workpath is missing."""
     import os
 
@@ -2868,9 +2872,6 @@ def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path, monkeyp
 
     dirs = {'proteus': str(tmp_path), 'tools': str(tmp_path / 'tools')}
     (tmp_path / 'tools').mkdir()
-
-    # Make sure RAD_DIR is unset to start
-    monkeypatch.delenv('RAD_DIR', raising=False)
 
     get_socrates(dirs=dirs)
 
