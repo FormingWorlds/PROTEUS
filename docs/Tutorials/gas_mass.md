@@ -189,5 +189,5 @@ In the flat run, the chemistry has exactly 1 flat mass of gas, but the column ab
 
 Change the configuration of Step 2, one change at a time, and run both variants again:
 
-- Set `fO2_shift_IW = -2.0`. The gas is then mostly H$_2$ and CO, at a mean molar mass of 4.5 instead of 7.6 g/mol. At the start the column `atm_extended` is 1 and the log has a warning. `atm_mass_factor` still records the factor of the bound part, about 2, and `atm_mass_factor_used` stays 1. In the last 2 rows the column is cooler and `atm_extended` is 0. The outgassing then takes the factor, 1.6, and the pressure falls from 658 to 466 bar in 1 row.
+- Set `fO2_shift_IW = -2.0`. The gas is then 87 % H$_2$ by mole, with H$_2$O and CO, at a mean molar mass of 4.5 instead of 7.6 g/mol. At the start the column `atm_extended` is 1 and the log has a warning. `atm_mass_factor` still records the factor of the bound part, about 2, and `atm_mass_factor_used` stays 1. In the last 2 rows the column is cooler and `atm_extended` is 0. The outgassing then takes the factor, 1.6, and the pressure falls from 658 to 466 bar in 1 row.
 - Set `H_budget = 100.0` and `C_budget = 1000.0`. The gas is then heavier, and $c$ is much closer to 1, so the 2 runs differ less.
