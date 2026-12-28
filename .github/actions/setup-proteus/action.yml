@@ -665,7 +665,8 @@ runs:
         # while natural end-of-script completion is unaffected. Both
         # success arms therefore fall through to the end of the script;
         # only genuine failures use explicit nonzero exits.
-        branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}"
+        branch=tl/january-joint-5
+        export GITHUB_HEAD_REF=$branch
         case "$branch" in
           '' | main | master)
             echo "On '${branch:-detached HEAD}'; keeping the released submodules (no paired branch)." ;;
@@ -746,7 +747,15 @@ runs:
 
     - name: Show the version and the commit of each module
       shell: bash -el {0}
-      run: python tools/show_module_versions.py
+      run: |
+        git -C aragog fetch -q --unshallow origin tl/january-joint-5 || git -C aragog fetch -q origin tl/january-joint-5
+        git -C aragog checkout -q 2273958f
+        python tools/show_module_versions.py
+        python -c 'import aragog.rheology_melt, zalmoxis.eos.paleos_overlay'
+        git -C aragog rev-parse HEAD | grep 2273958f
+        git -C Zalmoxis rev-parse HEAD | grep 51aaff1e
+        python -c 'import calliope; assert calliope.__version__ == "26.12.28", calliope.__version__'
+        git -C ZEPHYRUS rev-parse HEAD | grep e16695e0
 
     # ------------------------------------------------------------------
     # 9. FWL_DATA cache + smoke / full data download
