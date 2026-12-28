@@ -896,8 +896,8 @@ def test_plot_orbit_entry_dispatches_to_plot_lovenumber_for_obliqua(monkeypatch,
 
 
 def test_plot_orbit_period_legend_is_clear_of_both_lines(draw_real, tmp_path):
-    """The legend of the planet periods crosses neither line of its panel, nor the
-    panel above, for a day that lengthens from 4.4 to 7.2 h at a fixed year."""
+    """The legend of the planet periods lies between its panel and the panel above, so it
+    crosses neither line, for a day that lengthens from 4.4 to 7.2 h at a fixed year."""
     hf_all = _make_hf_all(n=200, t_end=8e5)
     hf_all['orbital_period'] = 365.2563 * 86400
     hf_all['axial_period'] = np.geomspace(4.4, 7.2, 200) * secs_per_hour
@@ -915,7 +915,8 @@ def test_plot_orbit_period_legend_is_clear_of_both_lines(draw_real, tmp_path):
         x, y = ln.get_transform().transform(ln.get_xydata()).T
         inside = (x > box.x0) & (x < box.x1) & (y > box.y0) & (y < box.y1)
         assert not inside.any()
-    assert box.y1 <= fig.axes[2].get_window_extent(renderer).y0
+    panel, above = (ax.get_window_extent(renderer) for ax in (ax_left, fig.axes[2]))
+    assert panel.y1 <= box.y0 < box.y1 <= above.y0
 
 
 def test_the_orbit_plots_take_their_neutral_colours_from_the_style(draw_real, tmp_path, style):

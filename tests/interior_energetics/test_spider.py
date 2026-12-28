@@ -2614,17 +2614,21 @@ def test_frozen_layer_on_a_molten_core_boundary_keeps_the_solid_viscosity(tmp_pa
         (1.0, 3004.0, 2.284187),  # 1 smoothing width above: 11.92 % blend
         (0.0, 2600.0, 21.906840),  # at the solidus: half blend, half solid
         (0.0, 2596.0, 21.977790),  # 1 smoothing width below
+        (0.005, 2602.0, 21.859217),  # 0.5 % melt: 73.11 % blend
+        (1.0, 2992.0, 3.192029),  # molten in SPIDER, below the interpolated liquidus
+        (0.0, 2608.0, 21.906840),  # frozen in SPIDER, above the interpolated solidus
     ],
 )
-def test_pure_layer_next_to_the_melting_range_is_smoothed(tmp_path, phi, entropy, log10_visc):
+def test_layer_next_to_a_pure_phase_is_smoothed(tmp_path, phi, entropy, log10_visc):
     """SPIDER smooths the step from the blend to the pure phase also in layers that are just
     frozen or just molten. The values follow by hand from 1 / (1 + exp(-2 z)) for each step,
-    with a blend of 10^4.384058 at the liquidus and 10^21.813681 Pa s at the solidus."""
+    with a blend of 10^4.384058 at the liquidus and 10^21.813681 Pa s at the solidus. A layer
+    that SPIDER calls pure stays pure when the interpolated curve puts it in the mush."""
     viscosity = _VISCOSITY | {'phi_critical': 0.7, 'phi_width': 0.3}
     fields = {'phi_s': [phi] * 3, 'S_s': [entropy] * 3}
     layers = _read_layers(tmp_path, fields, tides=None, viscosity=viscosity).visc
     np.testing.assert_allclose(np.log10(layers), log10_visc, atol=2e-6)
-    assert abs(log10_visc - (2.0 if phi else 22.0)) > 0.02  # not the pure phase
+    assert abs(log10_visc - (2.0 if phi > 0.5 else 22.0)) > 0.02  # not the pure phase
 
 
 @pytest.mark.physics_invariant
@@ -2639,9 +2643,13 @@ def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_
     profiles = []
     for state in states:
         fields = {k: v for k, v in state.items() if isinstance(v, list) and k != 'visc_s'}
-        layer = np.log10(_read_layers(tmp_path, fields, viscosity=state['settings']).visc)
+        # Without tides no check at the edges can stop the read before the comparison.
+        visc = _read_layers(tmp_path, fields, None, viscosity=state['settings']).visc
+        layer = np.log10(visc)
         reference = np.log10(state['visc_s'])
         np.testing.assert_allclose(layer, reference, atol=2e-3)
+        with_tides = _read_layers(tmp_path, fields, viscosity=state['settings']).visc
+        np.testing.assert_array_equal(with_tides, visc)
         # The lower edge of the bottom layer is liquid at the temperature of the core.
         assert reference[-1] - np.log10(state['visc_b'][-1]) > 17.0
         profiles.append((state, layer, reference))
@@ -2711,11 +2719,12 @@ def test_layer_without_a_finite_viscosity_stops_a_run_with_tides(tmp_path, missi
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('log10_visc', [2.0, 18.5])
 @pytest.mark.parametrize('tides', ['obliqua', None])
+@pytest.mark.parametrize('drop', [(), ('solidus_b', 'liquidus_b', 'visc_b')])
 def test_constant_properties_give_every_layer_the_configured_viscosity(
-    tmp_path, tides, log10_visc
+    tmp_path, tides, log10_visc, drop
 ):
-    """A mantle with constant properties has no melting curves and one viscosity."""
-    drop = ('solidus_b', 'liquidus_b', 'visc_b')
+    """A mantle with constant properties needs no melting curves, uses none that the
+    snapshot has, and has one viscosity."""
     fields = {'phi_s': [1.0, 0.5, 0.0]}
     interior_o = _read_layers(tmp_path, fields, tides, drop, const_log10visc=log10_visc)
     np.testing.assert_allclose(interior_o.visc, 10.0**log10_visc, rtol=1e-12)
