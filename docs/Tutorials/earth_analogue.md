@@ -165,6 +165,9 @@ proteus plot -c input/tutorials/tutorial_earth.toml all
     (`planet.fO2_source = "user_constant"`), no [gas continuum](../Explanations/model.md#the-gas-continuum)
     (`atmos_clim.continua = false`) and `solution_rtol = 0.03`.
     The tutorial configuration uses the oxygen budget, the continuum and a tighter tolerance.
+    The run used an H$_2$O solubility of 524 ppmw at 1 bar, where CALLIOPE has 663 ppmw, and a CO law with 2.3 times less dissolved CO.
+    A single solve at the start state with the current laws lowers the partial pressures of H$_2$O and H$_2$ by 37 %, those of CO$_2$ and CO by 3.4 % and the total pressure by 2.4 %.
+    At 5 % melt and 1740 K, with the initial H and C, it lowers those of H$_2$O and H$_2$ by 12 % and the total pressure by 10 %, raises those of CO$_2$ and CO by 2 %, and keeps 53 % of the H$_2$O in the interior.
 
 <figure markdown="span">
   ![Earth tutorial output](../assets/tutorials/earth_global_log.avif#only-light){ width="100%" }

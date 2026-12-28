@@ -96,6 +96,7 @@ nav:
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
           - Condensation of sulfur (agni.py): Validation/atmos_clim/sulfur_condensation.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
+          - Starlight that the surface keeps (dummy.py): Validation/atmos_clim/dummy.md
           - Reflected light of a young star (agni.py): Validation/atmos_clim/star_colour.md
           - Surface layer from convection (surface_skin.py): Validation/atmos_clim/surface_layer.md
           - Gas mass of an extended atmosphere (gas_shell.py): Validation/atmos_clim/gas_shell.md
