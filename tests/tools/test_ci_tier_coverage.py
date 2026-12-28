@@ -46,10 +46,9 @@ SETUP_BUDGET_MIN = 110
 # GitHub hosted-runner hard job limit. A timeout-minutes value at or above this
 # is silently clamped, so a cap set here loses the "test times out first" order.
 RUNNER_HARD_LIMIT_MIN = 360
-# The slow-tier job cap a shard falls back to when it pins no ``job_minutes``.
-# Mirrors ``timeout-minutes: ${{ matrix.job_minutes || 270 }}`` in the workflow
-# and is verified against it, so the value cannot drift out of the assertion
-# messages that cite it.
+# The slow-tier job cap of a shard without ``job_minutes``. Mirrors ``timeout-minutes:
+# ${{ matrix.job_minutes || 270 }}`` in the workflow and is checked against it, because
+# the assertion messages cite it.
 DEFAULT_JOB_MINUTES = 270
 
 
