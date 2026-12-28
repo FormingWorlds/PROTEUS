@@ -2843,9 +2843,12 @@ def test_run_spider_accepts_a_cell_at_the_temperature_limit(tmp_path, width, mar
     dirs, config = _entropy_refusal_env(tmp_path)
     config.interior_energetics.spider.matprop_smooth_width = width
     start = {'T_s': 4500.0, 'T_b': 4500.0}
-    for T, attempts in ((3000.0 - margin, 1), (np.nextafter(3000.0 - margin, 0.0), 8)):
+    ends = []
+    for T in (3000.0 - margin, np.nextafter(3000.0 - margin, 0.0)):
         end = {'T_s': _at(6, T), 'solidus': 3000.0}
-        assert _run_spider_with_temperatures(dirs, config, start, end)[1] == attempts
+        ends.append(_run_spider_with_temperatures(dirs, config, start, end))
+    assert ends[0] == (True, 1)
+    assert 'impossible temperature: staggered node 6' in str(ends[1][0])
 
 
 def _run_spider_with_field(dirs, config, name, change, ic=2):
