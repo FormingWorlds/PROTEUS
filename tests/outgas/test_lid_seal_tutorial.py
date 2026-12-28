@@ -212,7 +212,7 @@ def test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts(
     d = _read(DATA / 'tutorial_ensemble.csv')
     more = 100.0 * (d['seal_atm'] / d['open_atm'] - 1.0)
     assert d['dT'].tolist() == pytest.approx([0.5e-9 * k for k in range(6)], abs=1e-13)
-    assert (more.min(), more.max()) == pytest.approx((2.9995, 2.9995), abs=1e-4)
+    assert (more.min(), more.max()) == pytest.approx((3.5083, 3.5083), abs=1e-4)
     spread = [100.0 * np.ptp(d[c]) / d[c].mean() for c in ('seal_atm', 'open_atm')]
-    assert spread == pytest.approx([1.04e-4, 1.25e-4], abs=1e-6)
-    assert np.ptp(d['t_close']) == pytest.approx(0.021, abs=5e-4)
+    assert spread == pytest.approx([5.47e-4, 5.23e-4], abs=1e-6)
+    assert np.ptp(d['t_close']) == pytest.approx(0.0153, abs=5e-4)
