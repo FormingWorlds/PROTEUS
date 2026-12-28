@@ -180,9 +180,9 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float, density: fl
     if math.log10(limit) < minimum:
         raise ValueError(
             'Must set `p_top` to be less than `agni.psurf_thresh`. '
-            f'For p_top = {top:g} bar and {levels} levels, {limit:g} bar leaves too little '
-            f'room for the pressure grid. Lower p_top or set agni.psurf_thresh above '
-            f'{10**minimum:.8g} bar.'
+            f'For p_top = {top:g} bar, {levels} levels and surf_level_density = {density:g}, '
+            f'{limit:g} bar leaves too little room for the pressure grid. Lower one of the 3 '
+            f'or set agni.psurf_thresh above {10**minimum:.8g} bar.'
         )
 
 
@@ -195,10 +195,7 @@ def valid_agni(instance, attribute, value):
     density = instance.surf_level_density
     valid_surf_level_density(instance, fields(AtmosClim).surf_level_density, density)
     _check_agni_pressure_grid(
-        instance.p_top,
-        instance.num_levels,
-        instance.agni.psurf_thresh,
-        density,
+        instance.p_top, instance.num_levels, instance.agni.psurf_thresh, density
     )
 
     # ensure p_obs is greater than p_top
@@ -611,7 +608,9 @@ class AtmosClim:
     spectral_bands: str = field(default='64')
     spectral_cache: str | None = field(default=None, converter=none_if_none)
     num_levels: int = field(default=50, validator=ge(15))
-    surf_level_density: float = field(default=1.0, validator=valid_surf_level_density)
+    surf_level_density: float = field(
+        default=1.0, converter=_number_as_float, validator=valid_surf_level_density
+    )
     p_top: float = field(default=1e-10, validator=gt(0))
     p_obs: Union[float, Literal['none']] = field(
         default=20e-3, validator=valid_p_obs, converter=none_if_none
