@@ -9085,7 +9085,8 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
     np.testing.assert_array_equal(interior_o.radius, np.linspace(3.4e6, 6.3e6, 81))
     np.testing.assert_array_equal(interior_o.pres, np.linspace(1.4e11, 1e5, 80))
 
-    # With the core module the re-melted core's top is its T_cmb (accretion excludes a shell).
+    # With the core module the top of the re-melted core is its T_cmb, or the iron surface that
+    # Aragog reports for a core that stays frozen.
     config.interior_energetics.aragog.core_bc = 'core_module'
     solver._solution = solver._prev_solution
     solver._step_heat_content = lambda s_end, s_new: 0.0
@@ -9098,6 +9099,9 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
     row['boundary_layer_thickness'] = 0.01  # m
     _remelt_aragog(config, {'output': str(tmp_path), 'spider_eos_dir': ''}, row, interior_o)
     assert row['core_T_top'] == pytest.approx(5200.0, rel=1e-12)
+    solver.get_state = lambda: SimpleNamespace(**vars(out), core_T_top=4050.0)
+    _remelt_aragog(config, {'output': str(tmp_path), 'spider_eos_dir': ''}, row, interior_o)
+    assert row['core_T_top'] == pytest.approx(4050.0, rel=1e-12) and row['T_cmb'] > 4050.0
     config.interior_energetics.aragog.core_bc = 'energy_balance'
 
     # A skin from saturation passes the thickness of the row (5.9 m), not the string

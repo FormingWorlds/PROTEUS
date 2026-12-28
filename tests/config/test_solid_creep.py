@@ -73,6 +73,27 @@ def test_a_law_takes_only_its_own_viscosity(law, viscosity):
             AragogCoreModule(solid_creep=law, solid_viscosity=viscosity)
 
 
+@settings(max_examples=100, deadline=None)
+@given(
+    k_core=st.one_of(
+        st.booleans(), st.floats(), st.integers(), st.text(), st.just(10**400), st.none()
+    )
+)
+def test_the_conductivity_is_a_positive_finite_number(k_core):
+    """``k_core`` [W m-1 K-1] sets the heat flux of the solid iron, so ``true``, which counts as
+    1, infinity and NaN are refused like zero, a negative number and text."""
+    good = isinstance(k_core, (int, float)) and not isinstance(k_core, bool)
+    try:
+        good = good and 0.0 < float(k_core) < math.inf
+    except OverflowError:
+        good = False
+    if good:
+        assert AragogCoreModule(k_core=k_core).k_core == k_core
+    else:
+        with pytest.raises((TypeError, ValueError), match='k_core'):
+            AragogCoreModule(k_core=k_core)
+
+
 def test_a_stratified_core_refuses_the_law():
     """The layer sits on 1 core temperature, so the resolved shell and the layer exclude each
     other; each of them alone is accepted."""

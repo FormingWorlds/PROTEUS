@@ -1002,6 +1002,7 @@ def test_the_critical_rayleigh_number_is_a_law_of_core_module_runs_only(
 CREEP = "    solid_creep = 'nishihara2023'\n"
 EVEN = "    solid_creep = 'constant'\n    solid_viscosity = 1.0e16\n"
 SOFT = "    solid_creep = 'constant'\n    solid_viscosity = 1.0e14\n"
+POOR = '    k_core = 40.0\n'
 
 
 def _core_resume(folder, out, law, allow=False):
@@ -1022,20 +1023,33 @@ def _core_resume(folder, out, law, allow=False):
             EVEN,
             [('solid_creep', 'nishihara2023', 'constant'), ('solid_viscosity', 'none', 1e16)],
         ),
+        (CREEP, CREEP + POOR, [('k_core', 130.0, 40.0)]),
+        (EVEN + POOR, EVEN, [('k_core', 40.0, 130.0)]),
     ],
-    ids=['law on', 'law off', 'viscosity', 'other law'],
+    ids=['law on', 'law off', 'viscosity', 'other law', 'conductivity', 'back to 130'],
 )
 def test_a_resume_keeps_the_heat_law_of_the_solid_core(tmp_path, run, resume, changes):
     """Another law of the solid iron changes the CMB heat flow of a frozen core, so a resume
-    refuses it unless the allow switch is set; the law of the run passes."""
+    refuses it unless the allow switch is set; the law of the run passes. The conductivity of
+    the iron belongs to the law."""
     out = _core_run(tmp_path, law=run)
-    with pytest.raises(ResumeSeparationLawError, match='solid_creep|solid_viscosity'):
+    with pytest.raises(ResumeSeparationLawError, match='solid_creep|solid_viscosity|k_core'):
         _core_resume(tmp_path, out, resume)
     assert _core_resume(tmp_path, out, run) == []
     switches = [(f'core_module.{name}', old, new) for name, old, new in changes]
     assert _core_resume(tmp_path, out, resume, allow=True) == switches
 
 
+@pytest.mark.parametrize(('run', 'resume'), [('', POOR), (CREEP, POOR), ('', CREEP + POOR)])
+def test_the_conductivity_without_a_layer_is_no_law(tmp_path, run, resume):
+    """Without a solid layer in both parts of the run ``k_core`` sets no heat flux that the run
+    and the resume share, so a resume can change it; only the law itself is reported."""
+    out = _core_run(tmp_path, law=run)
+    names = [name for name, _, _ in _core_resume(tmp_path, out, resume, allow=True)]
+    assert names == ([] if run == '' and 'creep' not in resume else ['core_module.solid_creep'])
+
+
+@pytest.mark.physics_invariant
 def test_a_run_without_a_recorded_heat_law_ran_without_a_layer(tmp_path):
     """A record that does not name the law belongs to a run without the solid layer."""
     out = _core_run(tmp_path)
