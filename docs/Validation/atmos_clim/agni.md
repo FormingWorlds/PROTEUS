@@ -188,7 +188,7 @@ At the last step above the limit the full column has a flux 0.05% lower and a su
 
 **Why this check exists.** If the estimate omits the skin thickness, AGNI starts its next attempt with a column that can be much too cold.
 
-**What it tests.** The [retry test](../../Tutorials/earth_analogue.md#check-a-second-atmosphere-attempt) sets a grey AGNI column to the [skin estimate](../../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt). It checks the temperature that PROTEUS assigns to the surface, every cell centre and every edge. The test uses steam with the melt temperature and pressure of each recorded case. The estimate ignores the gas composition. AGNI starts its own surface temperature 1 K above the lowest cell centre.
+**What it tests.** The [retry test](../../Tutorials/earth_analogue.md#check-the-start-of-a-second-atmosphere-attempt) sets a grey AGNI column to the [skin estimate](../../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt). It checks the temperature that PROTEUS assigns to the surface, every cell centre and every edge. The test uses steam with the melt temperature and pressure of each recorded case. The estimate ignores the gas composition. AGNI starts its own surface temperature 1 K above the lowest cell centre.
 
 **How we know the right answer.** Black-body emission equals conduction through the skin at just one temperature. The test finds this temperature by bisection with the Stefan-Boltzmann constant used in AGNI. For melt at 4227 K, the answer is about 1724 K. Omitting the skin thickness gives only 598 K.
 
@@ -204,10 +204,10 @@ At the last step above the limit the full column has a flux 0.05% lower and a su
 
 **Known limit.** The skin estimate led to convergence on attempt 2 in only 1 of the 2 thin columns. Neither case tests a retry in a thick atmosphere. The runs missed the targets of half the time, 0.1 K and 0.1%.
 
-- **Case 26.** At 0.86 bar, the first attempt reached the iteration limit. With the grey retry, attempts 2 and 3 reached the time limit of 900 s each. With the skin estimate, attempt 2 succeeded. The first call took 1515 s instead of 2676 s, a 43% reduction against a target of 50%. This single pair does not measure a general speed gain. The run with the grey retry rejected 1 of 6 complete calls through 12 yr. The skin run rejected none of 9 through 280 yr. Later calls follow different trajectories. PALEOS clamps a temperature outside its table and CALLIOPE extrapolates the oxygen buffer. This case tests the solver, not the physics of this planet.
+- **Case 26.** At 0.86 bar, the first attempt reached the iteration limit. With the grey retry, attempts 2 and 3 reached the time limit of 900 s each. With the skin estimate, attempt 2 succeeded. The first call took 1515 s instead of 2676 s, a 43% reduction against a target of 50%. This single pair does not measure a general speed gain. PALEOS clamps a temperature outside its table and CALLIOPE extrapolates the oxygen buffer. This case tests the solver, not the physics of this planet.
 - **Dry oxygen.** The skin retry ran out of time. Attempt 3 converged. The full call took 2266 s against 338 s for one solve from 1500 K. The initial profiles differ. The surface was 0.90 K cooler and the net flux 0.22% lower than the reference. The default relative tolerance of 0.003 applies to the flux residuals. It does not guarantee 0.1% accuracy in the net flux. The reference starts at 1500 K with both solver tolerances 100 times tighter, giving 1683.193 K and 396021 W m$^{-2}$. At default tolerances the same isothermal start gave a surface 0.99 K cooler and a flux 0.24% lower. Both starts missed both targets, so this comparison cannot attribute the errors to the retry. The original dry adiabatic start with the grey retry ran out of time.
 
-**First-attempt results.** For the same input, a successful first attempt keeps the temperature and flux bit for bit, except when the [bottom cell bound](../../Reference/lid_coupling.md#agni-start-temperatures) changes the start. In a coupled Earth run, the first 5 calls agreed exactly. On call 6 at 10 yr, pressure fell from 169.64 to 169.44 bar. Both solves took 1 step without a retry. The surface temperature changed by $-5.5\times10^{-5}$ K and the net flux by $+0.011$ W m$^{-2}$. Of 83 numeric profile fields, 42 differed. The dry carbon dioxide and 270 bar steam controls agreed bit for bit in all 83 fields. These controls converged on attempt 1.
+**First-attempt results.** For the same input, a successful first attempt keeps the temperature and flux bit for bit, except when the [bottom cell bound](../../Reference/lid_coupling.md#agni-start-temperatures) changes the start. A changed start then changes the converged temperature and flux within the solver tolerances.
 
 ??? info "Test details"
     - Reference: Stefan-Boltzmann emission and conduction through a 0.01 m skin of conductivity 2 W m$^{-1}$ K$^{-1}$. The recorded comparisons in `tests/data/agni_skin_balance/agni_retry.csv` use the default solver tolerances of 0.5 W m$^{-2}$ and 0.003, both divided by `tolerance_divisor`. Empty fields denote a rejected solution.
@@ -218,7 +218,7 @@ At the last step above the limit the full column has a flux 0.05% lower and a su
 
 ## Coverage
 
-The integration test checks the starting profile. Its comparison with the logged temperatures checks the value of the Stefan-Boltzmann constant independently of the bound on the root ratio. The unit test `test_agni_retry_comparisons_distinguish_the_accepted_attempt` checks the recorded inputs, times, accepted outputs and errors. The unit tests check when the retry runs and when the pressure bound changes the lowest cell.
+The integration test checks the starting profile. Its comparison with the logged temperatures checks the value of the Stefan-Boltzmann constant independently of the bound on the root ratio. The unit test `test_agni_retry_comparisons_distinguish_the_accepted_attempt` reads the stored file and checks which attempts succeeded, the time saved and the errors of this section. It calls no PROTEUS or AGNI code. The unit tests check when the retry runs and when the pressure bound changes the lowest cell.
 
 Besides the values in the cases, the grey-gas test and the banded test both run the shared asserts of `_assert_blackbody_limit`, each at its own tolerance. They assert that `F_olr` is positive, between 1e4 and 1e5 W m$^{-2}$ at 1000 K, and rises with the surface temperature. They also assert that the upward longwave flux is the same at the top and at the bottom of the column, that the net upward flux `F_atm` equals `F_olr`, and that the reflected flux `F_sct` is 0, as there is no stellar flux.
 
@@ -236,7 +236,7 @@ A unit test checks that the stored file is consistent, without a solve: the acce
 
 ## Scope and limits
 
-Only the recorded runs test whether a second attempt converges. They use 64 bands of the Proudspire spectral file with continuum absorption enabled in a separate configuration. The grey test does not use this spectral file. These runs ended an attempt after 900 s. PROTEUS now ends an attempt after a number of steps, 200 in the first 3 iterations, so a repeat can give other times and other failed attempts. Timings also depend on the machine.
+Only the recorded runs test whether a second attempt converges. They use 64 bands of the Proudspire spectral file with continuum absorption, which is on by default in AGNI runs. The grey test does not use this spectral file. These runs ended an attempt after 900 s. PROTEUS now ends an attempt after a number of steps, 200 in the first 3 iterations, so a repeat can give other times and other failed attempts. Timings also depend on the machine.
 
 The transparent cases constrain the surface boundary condition, the band
 integration and the flux plumbing. The energy-balance case constrains what the

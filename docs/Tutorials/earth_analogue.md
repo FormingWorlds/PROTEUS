@@ -260,9 +260,9 @@ atmosphere only as crystallization completes. CO$_2$ (orange) is far less
 soluble in silicate melt, starting at ~14% interior and dropping
 to ~0.5%.
 
-## Check a second atmosphere attempt
+## Check the start of a second atmosphere attempt
 
-The Earth run can converge on the first attempt. To check a retry, use 2 separate test columns. With Julia and AGNI installed, run this command from the repository root. It tests the [start temperature](../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt) directly, so you need not wait for an Earth run to fail.
+The Earth run can converge on the first attempt, and then it never needs the [start temperature of a second attempt](../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt). To see this temperature, use 2 separate test columns. With Julia and AGNI installed, run this command from the repository root. It sets the start temperature of each column and compares it with the flux balance. It does not run the energy solve.
 
 ```bash
 PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_retry.py -m reference_pinned
