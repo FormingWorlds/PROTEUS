@@ -2949,7 +2949,7 @@ def test_layer_next_to_a_pure_phase_is_smoothed(tmp_path, phi, entropy, log10_vi
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_layer_viscosity_matches_the_layer_value_of_spider(tmp_path, validation_plot):
-    """Compare with ``visc_s``, which a build of the pinned SPIDER writes in addition, at 60,
+    """Compare with ``visc_s``, which SPIDER c9a3fd43 wrote as an additional output, at 60,
     20 and 7 percent melt of the Earth-Moon run. The 60 percent state also has a repeat with
     other viscosities and another transition."""
     path = Path(__file__).parents[1] / 'data/spider_layer_viscosity/states.json'
