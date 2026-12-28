@@ -676,6 +676,7 @@ def _build_greygas_config():
             surface_k=0.0,
             tmp_minimum=50.0,
             num_levels=40,
+            surf_level_density=5.5,
             p_top=1e-5,
             overlap_method='ro',
             agni=SimpleNamespace(
@@ -774,6 +775,10 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path, c
 
     # setup_b positional args: [dirs['agni'], dirs['output'], input_sf, ...]
     assert fake_agni.last_setup_args[2] == 'greygas'
+
+    # The spacing of the levels reaches AGNI next to their number.
+    assert fake_agni.last_setup_args[11 - 1] == 40
+    assert fake_agni.last_setup_kwargs['surf_level_density'] == pytest.approx(5.5)
 
     # Empty stellar path prevents AGNI from modifying/copying runtime spectral assets.
     assert fake_agni.last_allocate_input_star == ''

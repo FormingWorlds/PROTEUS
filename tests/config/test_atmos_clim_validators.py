@@ -40,6 +40,7 @@ def _make_agni_instance(**kwargs):
         'spectral_bands': '64',
         'p_top': 1e-5,
         'num_levels': 50,
+        'surf_level_density': 1.0,
         'p_obs': 1e-3,
     }
     agni_defaults = {
@@ -518,6 +519,7 @@ def test_saturation_skin_loads_from_toml_and_a_half_pair_is_refused(tmp_path):
 
 # AtmosClim with the skin thickness from convection; keyword arguments set other fields
 _atmos_clim = partial(AtmosClim, surface_d='convection')
+_dummy_clim = partial(AtmosClim, module='dummy', rayleigh=False)
 
 
 @pytest.mark.unit
@@ -832,6 +834,80 @@ def test_agni_grid_preserves_top(levels, top, ratio):
         named = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
         assert named == pytest.approx(ratio * top, rel=1e-6, abs=0)
     assert column(ratio + 1e-9).p_top == pytest.approx(top, rel=0, abs=0)
+
+
+@hypothesis.given(
+    st.one_of(
+        st.floats(),
+        st.floats(0.0, 25.0),
+        st.integers(-1, 25),
+        st.booleans(),
+        st.text(max_size=5),
+        st.none(),
+    )
+)
+@hypothesis.example(1.0)
+@hypothesis.example(20.0)
+@hypothesis.example(math.nextafter(1.0, 0.0))
+@hypothesis.example(math.nextafter(20.0, 21.0))
+@hypothesis.example(True)
+@hypothesis.example('5.5')
+def test_surface_level_density_domain(value):
+    """AGNI takes a number from 1 to 20; a bool, a string, None, NaN and inf are refused.
+
+    The other modules have no such setting, so they take 1 only.
+    """
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if number and 1 <= value <= 20:
+        assert AtmosClim(module='agni', surf_level_density=value).surf_level_density == value
+    else:
+        with pytest.raises(ValueError, match='surf_level_density'):
+            AtmosClim(module='agni', surf_level_density=value)
+    for other in (partial(AtmosClim, module='janus'), _dummy_clim):
+        if number and value == 1:
+            assert other(surf_level_density=value).surf_level_density == value
+        else:
+            with pytest.raises(ValueError, match='surf_level_density'):
+                other(surf_level_density=value)
+
+
+def test_surface_level_density_reads_from_toml(tmp_path):
+    """The key loads from a file; without it the levels stay evenly spaced."""
+    from proteus.config import read_config_object
+
+    text = (Path(__file__).resolve().parents[2] / 'input' / 'all_options.toml').read_text()
+    for line, expected in (('', 1.0), ('surf_level_density = 5.5', 5.5)):
+        case, n = re.subn(r'surf_level_density\s*=\s*1\.0', line, text)
+        assert n == 1
+        (tmp_path / 'case.toml').write_text(case)
+        clim = read_config_object(tmp_path / 'case.toml').atmos_clim
+        assert clim.surf_level_density == pytest.approx(expected, rel=1e-15)
+        assert clim.num_levels == 50
+
+
+@pytest.mark.parametrize('density', [1.0, 5.5, 20.0])
+def test_dense_levels_keep_a_gap_in_the_thinnest_column(density):
+    """At the smallest accepted surface pressure the thinnest layer, 0.4 of a layer that is
+    `density` times thinner than the mean one, still holds 2 pressure ratios of 1.0001."""
+
+    def column(limit):
+        """Set the lowest surface pressure of a full column [bar]."""
+        return AtmosClim(
+            module='agni',
+            num_levels=72,
+            p_top=1e-4,
+            surf_level_density=density,
+            agni=Agni(psurf_thresh=limit),
+        )
+
+    with pytest.raises(ValueError, match='psurf_thresh') as error:
+        column(1e-4)
+    limit = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
+    thinnest = 0.4 * math.log10(limit / 1e-4) / (72 * density)
+    assert thinnest > 2 * math.log10(1.0001)
+    assert column(limit * (1 + 1e-6)).num_levels == 72
+    with pytest.raises(ValueError, match='psurf_thresh'):
+        column(limit * (1 - 1e-6))
 
 
 @pytest.mark.parametrize('top', [0.0, -1.0, math.nan, math.inf])
