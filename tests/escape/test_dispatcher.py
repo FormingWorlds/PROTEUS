@@ -126,6 +126,15 @@ def test_regime_codes_cover_every_zephyrus_label_once():
     assert min(codes) >= 1
 
 
+def _wind_base_radius(config, row, atmos):
+    """Radii [m] of the Lopez (2017) wind base and of the 0.02 bar level on the column."""
+    from zephyrus.profiles import photospheric_level, wind_base_level
+
+    profile, _ = escape_profile(config, row, atmos)
+    base, _ = wind_base_level(profile, row['M_planet'])
+    return base['r'], photospheric_level(profile)[0]['r']
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_energy_limited_state_matches_the_energy_limited_formula(validation_plot):
@@ -135,11 +144,12 @@ def test_energy_limited_state_matches_the_energy_limited_formula(validation_plot
     isothermal 800 K H2-He envelope at 0.1 au, with the photon and
     recombination limits off so that the wind rate is the energy-limited one.
     Reference: the released ``zephyrus.escape.EL_escape`` with ``scaling = 2``,
-    epsilon pi R_xuv^2 F_xuv R_p / (G M_p), at the radius of the 0.02 bar
-    level of the column (Erkaev et al. 2007, without the tidal factor). The
+    epsilon pi R_xuv^2 F_xuv R_p / (G M_p), at the radius of the wind base
+    of Lopez (2017) on the column (Erkaev et al. 2007, without the tidal factor). The
     per-element rates must sum to the bulk rate, and the rate must scale
     linearly with the XUV flux. Discrimination: the R_xuv^3 form, which uses
-    the XUV radius in place of R_p, sits above it by R_xuv / R_p.
+    the XUV radius in place of R_p, sits above it by R_xuv / R_p. The radius of
+    the 0.02 bar level is more than 5% smaller.
     """
     from zephyrus.escape import EL_escape
 
@@ -150,8 +160,8 @@ def test_energy_limited_state_matches_the_energy_limited_formula(validation_plot
         row = _row(F_xuv=F)
         atmos = _atmos(row)
         mdot = run_dispatcher(config, row, atmos_o=atmos, dt=1.0e3)
-        col = atmos.escape_profile
-        r_xuv = np.interp(np.log(2000.0), np.log(col['p'][::-1]), col['r'][::-1])
+        r_xuv, r_photo = _wind_base_radius(config, row, atmos)
+        assert r_xuv > 1.05 * r_photo
         ref = EL_escape(False, row['semimajorax'], 0.0, row['M_planet'], M_sun, 0.1,
                         row['R_int'], r_xuv, F, scaling=2)  # fmt: skip
         assert row['esc_regime'] == REGIME_CODES['hydrodynamic:EL']
@@ -471,8 +481,7 @@ def test_tidal_eccentric_state_matches_the_tidal_energy_limited_formula():
     row = dict(_row(F_xuv=10.0), eccentricity=0.3)
     atmos = _atmos(row)
     mdot = run_dispatcher(config, row, atmos_o=atmos, dt=1.0e3)
-    col = atmos.escape_profile
-    r_xuv = np.interp(np.log(2000.0), np.log(col['p'][::-1]), col['r'][::-1])
+    r_xuv, _ = _wind_base_radius(config, row, atmos)
     tidal = EL_escape(True, row['semimajorax'], 0.3, row['M_planet'], M_sun, 0.1,
                       row['R_int'], r_xuv, 10.0, scaling=2)  # fmt: skip
     plain = EL_escape(False, row['semimajorax'], 0.3, row['M_planet'], M_sun, 0.1,
