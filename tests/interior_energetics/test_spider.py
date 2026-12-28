@@ -1304,7 +1304,7 @@ def test_liquidus_must_stay_eight_rounding_units_below_the_table_end(tmp_path, S
         ([0, 1, 4], '1.00', '0.83'),
         ([2, 4], '4.00', '0.83'),
         ([0, np.nan], 'nan', None),
-        ([0, np.inf], 'inf', '0.83'),
+        ([0, np.inf], 'inf', None),
         ([-np.inf, 0], '-inf', None),
     ],
     ids=['two-bad-nodes', 'dip-between-nodes', 'nan', 'infinite', 'minus-infinite'],
