@@ -195,11 +195,12 @@ VALIDATION = [
 TABLE_POWERS = range(2, 8)
 TABLE_ROW = '| $10^#$ | $<coarse#>$ | $<fine#>$ | <cut#> | $<mass#>$ |'
 TABLE = [
-    'the $<held_gas_max>$ entries are the held CO$_2$ and N$_2$',
+    'The $<n2_entries>$ entries at $\\tau$ = $10^3$ and $10^4$ yr are the held N$_2$; the held '
+    'CO$_2$ has $<co2_held3>$ and $<co2_held4>$ there',
     'At 120 steps of <conv_step> yr it reaches $<held_gas_max>$ of the held CO$_2$ and N$_2$',
     'It reaches $<water_slow>$ of the atmospheric water',
     'it reaches <co2_moved> % (CO$_2$',
-    'over the inventory is at most $<coarse_max>$',
+    'over the inventory is at most $<below:coarse_max>$',
     *(TABLE_ROW.replace('#', str(power)) for power in TABLE_POWERS),
 ]
 

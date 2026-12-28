@@ -143,11 +143,11 @@ This case has no plot; the table gives its result. Each error is the largest ove
 | $10^6$ | $2.1\times10^{-6}$ | $5.3\times10^{-7}$ | 4.00 | $3.9\times10^{-4}$ |
 | $10^7$ | $2.0\times10^{-6}$ | $5.1\times10^{-7}$ | 3.99 | $1.2\times10^{-3}$ |
 
-Only the error over each atmospheric mass is asserted per mass (below $1.5\times10^{-3}$); the $1.9\times10^{-3}$ entries are the held CO$_2$ and N$_2$ (see the Known limit below).
+Only the error over each atmospheric mass is asserted per mass (below $1.5\times10^{-3}$). The $1.9\times10^{-3}$ entries at $\tau$ = $10^3$ and $10^4$ yr are the held N$_2$; the held CO$_2$ has $1.87\times10^{-3}$ and $1.83\times10^{-3}$ there (see the Known limit below).
 
 The cut is asserted only where the step is short against the leak ($\lambda \Delta t < 0.1$), which is $\tau \ge 10^4$ yr. At $\tau$ = 100 yr and 1 kyr, $\lambda \Delta t$ is 3.6 and 0.36, so the cut in those 2 rows is shown for context and not tested.
 
-**Known limit.** Per mass, the error can be larger than per inventory. At 120 steps of 358 yr it reaches $1.9\times10^{-3}$ of the held CO$_2$ and N$_2$, which sit at a floor that moves with the melt fraction. It reaches $1.2\times10^{-3}$ of the atmospheric water at $\tau$ = 10 Myr, because the first leaking step is resolved only to one step. As a fraction of the mass a species moved into the atmosphere, it reaches 0.9 % (CO$_2$ at $\tau$ = 10 Myr). The error over the inventory is at most $4.4\times10^{-5}$. The test asserts the error over the inventory, the error over each atmospheric mass (below $1.5\times10^{-3}$) and the cut; the errors per held mass are results of the same run.
+**Known limit.** Per mass, the error can be larger than per inventory. At 120 steps of 358 yr it reaches $1.9\times10^{-3}$ of the held CO$_2$ and N$_2$, which sit at a floor that moves with the melt fraction. It reaches $1.2\times10^{-3}$ of the atmospheric water at $\tau$ = 10 Myr, because the first leaking step is resolved only to one step. As a fraction of the mass a species moved into the atmosphere, it reaches 0.9 % (CO$_2$ at $\tau$ = 10 Myr). The error over the inventory is at most $4.5\times10^{-5}$. The test asserts the error over the inventory, the error over each atmospheric mass (below $1.5\times10^{-3}$) and the cut; the errors per held mass are results of the same run.
 
 ??? info "Test details"
     - Reference: Radau integration of $dM_i/dt = -(1/\tau) \max(M_i - M_{\mathrm{eq},i}, 0)$ with the laws written in the test.

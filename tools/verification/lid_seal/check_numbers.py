@@ -311,7 +311,7 @@ def table_values() -> dict:
     """The errors of the convergence section, from the functions of its test."""
     from tests.outgas import test_lid_seal_convergence as conv
 
-    v, names, held_errors = {}, list(conv.ATM0), []
+    v, names, held_errors, n2_largest = {}, list(conv.ATM0), [], []
     h2o, co2, n2 = (names.index(x) for x in ('H2O', 'CO2', 'N2'))
     for power in TABLE_POWERS:
         tau = 10.0**power  # [yr]
@@ -323,8 +323,12 @@ def table_values() -> dict:
         relative = err[120] / ref
         v[f'mass{power}'] = relative.max()
         held_errors.append(relative[[3 + co2, 3 + n2]])
+        v[f'co2_held{power}'] = relative[3 + co2]
+        n2_largest.append(relative[3 + n2] if relative.argmax() == 3 + n2 else np.nan)
     v['coarse_max'] = max(v[f'coarse{p}'] for p in TABLE_POWERS)
     v['held_gas_max'] = np.max(held_errors, axis=0)
+    # Rows 10^3 and 10^4 yr; nan where another mass has the largest error
+    v['n2_entries'] = np.array(n2_largest[1:3])
     # At the last relaxation time, 10 Myr
     v['water_slow'] = relative[h2o]
     v['co2_moved'] = 100.0 * err[120][co2] / (ref[co2] - conv.ATM0['CO2'])
