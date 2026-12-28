@@ -69,7 +69,8 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     """The extractor keeps the rows around the closing and thins the rows before it."""
     tool = _load('extract_data')
     seal, off, hold = (
-        _run(tmp_path / name, h2o=x) for name, x in (('seal', 1.0), ('off', 2.0), ('hold', 1.0))
+        _run(tmp_path / name, h2o=x, close=k)
+        for name, x, k in (('seal', 1.0, 12), ('off', 2.0, 99), ('hold', 1.0, 12))
     )
     tool.main(
         [
@@ -103,18 +104,38 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     assert 'PROTEUS commit abc, aragog def, zalmoxis ghi, CALLIOPE 1.' in head
 
 
-@pytest.mark.parametrize('column', ['Time', 'Phi_global', 'M_mantle', 'gravity', 'R_int'])
-def test_the_data_extractor_refuses_an_open_run_on_another_path(tmp_path, column):
-    """The open run shares times, melt mass and gravity with the seal run, else it is refused."""
-    tool = _load('extract_data')
-    runs = [_run(tmp_path / name) for name in ('seal', 'off', 'hold')]
-    table = pd.read_csv(runs[1] / 'runtime_helpfile.csv', sep=' ')
-    table.loc[20, column] *= 1.01
-    table.to_csv(runs[1] / 'runtime_helpfile.csv', sep=' ', index=False)
+def _refusal(tmp_path, runs, match):
+    """The extractor refuses ``runs`` (seal, open, hold) and writes no water table."""
     versions = ['--commit', 'a', '--aragog', 'b', '--zalmoxis', 'c', '--calliope', 'd']
-    with pytest.raises(AssertionError, match=f'open_atm: {column} differs'):
-        tool.main([*map(str, runs), str(tmp_path / 'out'), *versions])
+    with pytest.raises(ValueError, match=match):
+        _load('extract_data').main([*map(str, runs), str(tmp_path / 'out'), *versions])
     assert not (tmp_path / 'out' / 'tutorial_water.csv').exists()
+
+
+@pytest.mark.parametrize('changed, name', [(1, 'open_atm'), (2, 'hold_atm')])
+@pytest.mark.parametrize(
+    'column', ['Time', 'Phi_global', 'M_mantle', 'gravity', 'R_int', 'T_magma']
+)
+def test_the_data_extractor_refuses_a_run_on_another_path(tmp_path, column, changed, name):
+    """The open and hold runs share times, melt mass, gravity, radius and magma temperature
+    with the seal run on every row, else they are refused, as is a run with fewer rows."""
+    runs = [_run(tmp_path / n, close=k) for n, k in (('seal', 12), ('off', 99), ('hold', 12))]
+    file = runs[changed] / 'runtime_helpfile.csv'
+    table = pd.read_csv(file, sep=' ')
+    table.iloc[:-1].to_csv(file, sep=' ', index=False)
+    _refusal(tmp_path, runs, f'{name}: Time differs')
+    table.loc[20, column] *= 1.01
+    table.to_csv(file, sep=' ', index=False)
+    _refusal(tmp_path, runs, f'{name}: {column} differs')
+
+
+def test_the_data_extractor_refuses_exchanged_runs(tmp_path):
+    """An open run with an active seal, or a hold run without one, is refused."""
+    seal, off, hold = (
+        _run(tmp_path / n, close=k) for n, k in (('seal', 12), ('off', 99), ('hold', 12))
+    )
+    _refusal(tmp_path, (seal, hold, off), 'open_atm: seal_active')
+    _refusal(tmp_path, (seal, off, off), 'hold_atm: seal_active')
 
 
 def test_the_ensemble_writes_the_superheat_offset_and_refuses_unpaired_starts(tmp_path):
