@@ -89,12 +89,12 @@ for name, run in (('sulfide_nitride', both), ('none', none)):
 The run printed:
 
 ```text
-sulfide_nitride: O of the volatiles 3.394e+21 kg at the start, 1.830e+21 kg at the end
-   from the silicate 61.5% at the start, 28.6% at the end
-   escaped 2.1e-04 of it, budget closes to 1e-15
+sulfide_nitride: O of the volatiles 3.394e+21 kg at the start, 1.841e+21 kg at the end
+   from the silicate 61.5% at the start, 29.0% at the end
+   escaped 2.1e-04 of it, budget closes to 8e-16
 none: O of the volatiles 3.405e+21 kg at the start, 3.405e+21 kg at the end
    from the silicate 0.0% at the start, 0.0% at the end
-   escaped 2.2e-04 of it, budget closes to 8e-16
+   escaped 2.2e-04 of it, budget closes to 5e-16
 ```
 
 In both runs the budget closes to round-off. The oxygen of the volatiles does not stay constant in the first run: it falls by almost half. The silicate takes back what it gave, less the part that the last 1 % of melt still holds. The second run keeps all of it in the volatiles.
@@ -119,16 +119,16 @@ The run printed, with pressures in bar:
 sulfide_nitride  1.000  -3.10    372.6   51.8    1.6   0.000    0.0
            none  1.000  -3.04    373.7   48.5    1.6   0.000    0.0
 sulfide_nitride  0.497  -2.40    411.4   86.4    5.9   0.000    0.2
-           none  0.496  -1.86    409.9   51.5    6.5   0.000    0.3
-sulfide_nitride  0.099  -0.16    571.9  116.7   93.2   0.002   35.5
-           none  0.099  +0.57    588.8   60.5  112.2   0.031   42.6
-sulfide_nitride  0.050  +0.30    787.4  136.2  182.0   0.014  127.9
-           none  0.050  +1.95    899.7   29.2  258.5   3.683  166.0
-sulfide_nitride  0.008  +0.51   1258.7  163.0  272.3   0.043  443.0
-           none  0.008  +2.97   1678.9   22.2  629.8  74.941  368.6
+           none  0.497  -1.86    409.9   51.5    6.5   0.000    0.3
+sulfide_nitride  0.100  -0.16    571.3  116.7   92.9   0.002   35.3
+           none  0.099  +0.57    588.2   60.5  111.9   0.031   42.4
+sulfide_nitride  0.050  +0.30    785.8  136.1  181.5   0.014  127.1
+           none  0.050  +1.94    896.8   29.4  257.4   3.571  165.0
+sulfide_nitride  0.009  +0.51   1254.4  162.8  272.5   0.043  439.2
+           none  0.009  +2.97   1673.6   22.2  626.3  74.354  367.4
 ```
 
-The 2 planets start alike. Without the oxygen from the silicate the planet ends 2.5 log units more oxidised, with 7 times less H$_2$, 2.3 times more water, and 75 bar of SO$_2$ where the first run has 0.04 bar.
+The 2 planets start alike. Without the oxygen from the silicate the planet ends 2.5 log units more oxidised, with 7 times less H$_2$, 2.3 times more water, and 74 bar of SO$_2$ where the first run has 0.04 bar.
 
 The difference grows late. At 50 % melt it is 0.5 log units, because almost all sulfur is still in the melt. Most of it leaves below 10 % melt.
 
@@ -148,8 +148,8 @@ The run printed:
 
 ```text
 12 of 76 rows are marked, from 12% melt on
-S of the melt 8042 ppmw, limit 7327 ppmw
-at the end 32572 ppmw, limit 4463 ppmw
+S of the melt 8030 ppmw, limit 7334 ppmw
+at the end 32295 ppmw, limit 4469 ppmw
 ```
 
 A real melt would form a separate sulfide liquid from about 12 % melt on. In these rows the oxygen count stays right, but the split of the sulfur between gas and mantle is uncertain ([why](../Explanations/melt_oxygen.md#overfull)). Leave them out before you read much into the H$_2$S or the SO$_2$ of a planet at the end of its freezing.
