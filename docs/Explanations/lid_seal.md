@@ -107,7 +107,7 @@ The pressures above the crust follow from the gas masses with the [mass factor](
 
 The floor is one way: a species below its floor does not move, because gas does not dissolve back through the crust.
 
-**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.22003$. The held water is the dissolved water of the melt and equals its floor. The floor falls overall as the mantle freezes, and water, CO$_2$, CO and CH$_4$ leak from the first held step.
+**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.21999$. The held water is the dissolved water of the melt and equals its floor. The floor falls overall as the mantle freezes, and water, CO$_2$, CO and CH$_4$ leak from the first held step.
 
 ### The reservoir with front trapping
 
@@ -145,7 +145,7 @@ After each step the code checks that every species that leaked ends at or above 
 - **First order in the step.** Within a step the floor moves for 3 reasons: the melt fraction falls, the leak fills the atmosphere, and escape thins it. The step takes the floor of its end state, so its error falls in proportion to $\Delta t$ where the step is short against the leak ($\lambda_i \Delta t < 0.1$). [Validation](../Validation/outgas/lid_seal.md#the-step-converges-to-the-continuous-law) gives the size of the error.
 - **Crystals.** Without trapping the floor counts no crystals, as the CALLIOPE solve, so closure is a fixed point of the leak. With front trapping it counts the solid formed since closure at $(1 - F_\mathrm{tl}) D_i + F_\mathrm{tl}$ at [one melt concentration](../Validation/outgas/lid_seal.md#with-front-trapping-the-floor-counts-the-solid-formed-since-closure). At opening all held mass returns to the melt.
 - **Erupted melt.** Of the volatile in the melt that reaches the crust, only the degassed share leaves the held mass; the rest stays counted as held.
-- **Frozen chemistry.** The held and leaked gas keep the species they had at closure; the floor does not see a change of speciation in the atmosphere. The open run solves the equilibrium of gas and melt again at each step. In the stored tutorial runs the open atmosphere holds $9.0\times10^{14}$ kg of H$_2$ at 140 kyr, the sealed one $1.1\times10^{13}$ kg; their CO and CO$_2$ masses differ by less than 3 % ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)).
+- **Frozen chemistry.** The held and leaked gas keep the species they had at closure; the floor does not see a change of speciation in the atmosphere. The open run solves the equilibrium of gas and melt again at each step. In the stored tutorial runs the open atmosphere holds $8.8\times10^{14}$ kg of H$_2$ at 140 kyr, the sealed one $1.1\times10^{13}$ kg; their CO and CO$_2$ masses differ by less than 3 % ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)).
 
 ## Laws that fall with pressure
 

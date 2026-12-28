@@ -2,6 +2,7 @@
 
 !!! info "PROTEUS version"
     The figures and numbers on this page were generated with PROTEUS at commit d0c7f080 (version 26.7.14.post1.dev148, a development state included in release 26.10.16). This analysis is regenerated from time to time, not with every PROTEUS update, because the simulations take days of compute.
+    The runs used CALLIOPE 26.10.05, with an H$_2$O solubility of 524 ppmw at 1 bar, where CALLIOPE 26.12.28 has 663 ppmw, and a CO law with 2.3 times less dissolved CO. The gas pressures of the current PROTEUS runs on this page come from these older laws.
 
 The CHILI (Coupled atmospHere Interior modeL Intercomparison) project is a
 community benchmark that fixes shared initial and boundary conditions for
