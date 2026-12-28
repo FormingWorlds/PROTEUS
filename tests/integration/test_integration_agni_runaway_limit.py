@@ -14,8 +14,10 @@ The column is prescribed, so no energy solve and no solver tolerance enter.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -59,8 +61,8 @@ def _band(agni_dir):
     return lo - (hi - lo) / 2, hi + (hi - lo) / 2, (0.95 * means.min(), 1.05 * means.max())
 
 
-def _sweep(tmp_path, continua=True):
-    """OLR [W m-2] of the pure-steam column on T_GRID, with or without the gas continuum."""
+def _sweep(tmp_path, continua=True, t_surf=T_GRID):
+    """OLR [W m-2] of the pure-steam column at `t_surf` [K], with or without the gas continuum."""
     dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
     spectral_file = _default_spectral_file()
     agni_mod.activate_julia(dirs, 0)
@@ -97,7 +99,7 @@ def _sweep(tmp_path, continua=True):
         star = os.path.join(dirs['agni'], 'res', 'stellar_spectra', 'sun.txt')
         assert agni.atmosphere.allocate_b(atmos, star, check_safe_gas=False)
         olr = []
-        for t in T_GRID:
+        for t in t_surf:
             atmos.tmp_surf = float(t)
             jl.fill_b(atmos.tmpl, float(t))
             jl.fill_b(atmos.tmp, float(t))
@@ -126,7 +128,7 @@ def _default_spectral_file():
     spfile = get_spfile_path(os.environ['FWL_DATA'], cfg)
     if not os.path.isfile(spfile):
         download_spectral_file(clim.spectral_group, clim.spectral_bands)
-    return spfile
+    return os.path.realpath(spfile)  # AGNI would write through a link
 
 
 @pytest.mark.reference_pinned
@@ -176,6 +178,32 @@ def test_steam_without_the_continuum_radiates_above_every_published_curve(
 
     assert_legend_clear(_figure_continuum())
     validation_plot(_figure_continuum, 'atmos_clim_agni_continuum_steam')
+
+
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE, reason='needs the Julia AGNI install (PROTEUS_CI_NIGHTLY=1)'
+)
+def test_the_column_leaves_a_linked_spectral_file_unchanged(tmp_path, monkeypatch):
+    """A data folder can hold the spectral file as a link to a file that other runs share.
+    AGNI adds the star to its own copy, and the shared pair keeps its content."""
+    source = _default_spectral_file()
+    data = str(tmp_path / 'data')
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    linked = Path(get_spfile_path(data, cfg))
+    shared = tmp_path / 'shared'
+    shared.mkdir()
+    linked.parent.mkdir(parents=True)
+    pair = []
+    for suffix in ('', '_k'):
+        pair.append(Path(shutil.copy(f'{source}{suffix}', shared)))
+        os.symlink(pair[-1], f'{linked}{suffix}')
+    before = [hashlib.md5(file.read_bytes()).hexdigest() for file in pair]
+
+    monkeypatch.setenv('FWL_DATA', data)
+    olr = _sweep(tmp_path, t_surf=[1000.0])
+
+    assert 200.0 < olr[0] < 400.0  # W m-2: the column ran
+    assert [hashlib.md5(file.read_bytes()).hexdigest() for file in pair] == before
 
 
 def _figure_continuum():
