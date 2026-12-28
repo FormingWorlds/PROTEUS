@@ -94,7 +94,7 @@ def test_a_restart_from_a_level_row_repeats_the_run():
         assert f'RESUME at helpfile row {seam + 1},' in logs
 
     assert len(resumed) == len(full) > seam + 2
-    assert (full['atm_converged'].iloc[seam:] == 1.0).all()
+    assert (full['atm_converged'].iloc[seam:] > 0.5).all()
     assert full['F_atm_slope'].iloc[seam] > 0.0
     assert resumed['Time'].iloc[seam + 1] == pytest.approx(end[seam], rel=1e-9)
     for name in COLUMNS:
