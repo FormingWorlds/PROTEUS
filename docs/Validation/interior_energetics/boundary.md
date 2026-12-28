@@ -40,7 +40,14 @@ $L M_\mathrm{mantle}\,\mathrm{d}\phi/\mathrm{d}T_p$.
 
 The boundary model uses one heat of melting $L$ for all depths, a mean over the
 mantle mass. The default of `interior_energetics.latent_heat_of_fusion` is
-$4 \times 10^6$ J/kg. Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13.
+$4 \times 10^6$ J/kg. Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13, which
+is close to the value at the surface.
+
+We computed the heat of melting from the PALEOS v2 tables for MgSiO$_3$, with both
+phases at the temperature halfway between the solidus and the liquidus. It is
+$0.5 \times 10^6$ J/kg at the surface and $6.3 \times 10^6$ J/kg at 135 GPa, the
+pressure at the base of the mantle of the Earth. The mean over the mass of that
+mantle is about $4.3 \times 10^6$ J/kg.
 
 With `sensible_heat = "molten"`, the molten mass fraction of the linear model falls
 from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$, so its

@@ -153,8 +153,8 @@ $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 #### How the surface temperature is set
 
 `atmos_clim.surf_state` sets how the code finds the surface temperature
-$T_\mathrm{surf}$ (K). The dummy atmosphere accepts 2 values. Without a fixed flux, the
-third value, `"mixed_layer"`, stops the run with an error.
+$T_\mathrm{surf}$ (K). The dummy atmosphere accepts the 2 values below. The third
+value, `"mixed_layer"`, stops the run with an error, except in fixed-flux mode (see below).
 
 - `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
   finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,

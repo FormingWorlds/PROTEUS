@@ -795,11 +795,8 @@ class Aragog:
     and replaces the step-start heat capacity cp_eff with the chord heat capacity
     cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form
     whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow
-    and S_top > S_trial). dT_allow is a target for the cooling of the top cell, not a strict
-    limit: in a scan of the EOS tables the cell cools by up to about 10% more, and heat from
-    below can re-melt it and warm it by more than dT_allow. With atmos_clim.surf_state = 'fixed',
-    T_surf is extrapolated and can cool by more. Using T_mean = 0.5 * (T_top + T_trial) in the
-    chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top).
+    and S_top > S_trial). dT_allow is a target and not a strict limit, and T_surf can change by
+    more than dT_allow in a step.
     See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
 
     top_cell_dt_rel_dT: float = field(
@@ -926,8 +923,7 @@ class InteriorBoundary:
         `solid_log10visc` to `melt_log10visc`, centred on `rfront_loc` with the width
         `phase_transition_width`. With the defaults it is 1e12 Pa s at 40% melt.
         Model 3 uses an Arrhenius law below `rfront_loc` and a Vogel-Fulcher-Tammann
-        law from there up. `const_log10visc`, `solid_log10visc`, `melt_log10visc`,
-        `rfront_loc` and `phase_transition_width` are in `[interior_energetics]`.
+        law from there up. The keys named here are in `[interior_energetics]`.
     dynamic_viscosity: float
         Reference dynamic viscosity [Pa s] for Arrhenius solid mantle model.
     activation_energy: float

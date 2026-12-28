@@ -170,9 +170,9 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 - **`maximum`**: The timestep is `params.dt.maximum`, before the limits below. Useful for
   steady-state runs.
 
-The requested step then passes through these limits, where $t$ is the simulation time:
+At the start of a run the method is not used: PROTEUS requests 1 yr while the simulation time $t$ is below 2 yr, and then `params.dt.initial` until the run has more than `params.dt.window` + 3 rows. The requested step then passes through these limits:
 
-- **Minimum.** The step is 1 yr while $t$ < 2 yr, and then `params.dt.initial` until the run has more than `params.dt.window` + 3 rows. After these first steps, the floor is `params.dt.minimum` + `params.dt.minimum_rel` $\times\,t$. Atmospheric escape and the top-cell drain cap can shorten the step below the floor, down to `params.dt.minimum * escape.step_dt_floor_frac`. Other limits can go lower: solver retries, the mushy zone, impact landing steps, growth, evection, the bolometric clamp and the final-time cap.
+- **Minimum.** The floor is `params.dt.minimum` + `params.dt.minimum_rel` $\times\,t$. It does not apply to the requests at the start of a run; the other limits do. Atmospheric escape and the top-cell drain cap can shorten the step below the floor, down to `params.dt.minimum * escape.step_dt_floor_frac`. Other limits can go lower: solver retries, the mushy zone, impact landing steps, growth, evection, the bolometric clamp and the final-time cap.
 - **Maximum.** The maximum is `params.dt.maximum` + `params.dt.maximum_rel` $\times\,t$, so it grows during a run.
 - **Mushy zone.** With `params.dt.mushy_maximum` above 0 (default 0, which means off), the step is at most this value while the melt fraction is between `params.stop.solid.phi_crit` and `params.dt.mushy_upper`. This resolves the rapid solidification.
 - **Top cell.** Aragog runs can add the [top-cell drain cap](#how-much-may-the-top-cell-cool-in-1-step).
@@ -196,7 +196,7 @@ The formula gives seconds, and PROTEUS converts them to years. The allowance is 
 **Which heat capacity.** PROTEUS sets $c_p$ in 2 stages:
 
 1. In a cell at most 60 % molten, $c_p$ is the smaller of the table value and the value of the solid. In a cell with more melt it is the table value.
-2. In every cell, a look-ahead then takes the entropy that the cell would have after the allowed cooling, $S_\mathrm{trial} = \max(S_\mathrm{top} - c_p\,\Delta T_\mathrm{allow}/T_\mathrm{top},\, S_{\min} + 300\ \mathrm{J\,kg^{-1}\,K^{-1}})$, and reads the temperature $T_\mathrm{trial}$ at this entropy from the table. Here $T_\mathrm{top}$ and $S_\mathrm{top}$ are the temperature and the entropy of the cell, and $S_{\min}$ is the lowest entropy of the table. If $T_\mathrm{trial}$ is more than $\Delta T_\mathrm{allow}$ below $T_\mathrm{top}$, $c_p$ is the smaller of the value of stage 1 and $T_\mathrm{top}(S_\mathrm{top} - S_\mathrm{trial})/(T_\mathrm{top} - T_\mathrm{trial})$. This second value is a heat capacity from the 2 table points, taken with $T_\mathrm{top}$.
+2. In every cell, a look-ahead then takes the entropy that the cell would have after the allowed cooling, $S_\mathrm{trial} = \max(S_\mathrm{top} - c_p\,\Delta T_\mathrm{allow}/T_\mathrm{top},\, S_{\min} + 300\ \mathrm{J\,kg^{-1}\,K^{-1}})$, and reads the temperature $T_\mathrm{trial}$ at this entropy from the table. Here $T_\mathrm{top}$ and $S_\mathrm{top}$ are the temperature and the entropy of the cell, and $S_{\min}$ is the lowest entropy of the table. If $T_\mathrm{trial}$ is more than $\Delta T_\mathrm{allow}$ below $T_\mathrm{top}$, $c_p$ is the smaller of the value of stage 1 and the heat capacity between these 2 states, $T_\mathrm{top}(S_\mathrm{top} - S_\mathrm{trial})/(T_\mathrm{top} - T_\mathrm{trial})$.
 
 #### How the drain cap interacts with other limits
 
@@ -218,7 +218,7 @@ The cap estimates how much the top cell cools when no heat arrives from below. I
 
 #### How large are the steps in a coupled run?
 
-We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, with `atmos_clim.surf_state = "fixed"`. We ran it at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0, each with and without the drain cap. `top_cell_dt_rel_dT` and `top_cell_dt_rel_dT_solid` were both 0.08. We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`. Many other settings are not the defaults. The mantle starts on an adiabat with 6000 K at the core-mantle boundary, and its viscosity changes from melt-like to solid-like around a melt fraction of 0.9 (`interior_energetics.rfront_loc`, default 0.4). The dummy atmosphere is transparent (`atmos_clim.dummy.gamma = 0`, default 0.5), and the planetary albedo is 0.1 (`atmos_clim.albedo_pl`, default 0). The numbers can differ for other settings and for other versions of the modules.
+We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, with `atmos_clim.surf_state = "fixed"`. We ran it at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0, each with and without the drain cap. `top_cell_dt_rel_dT` and `top_cell_dt_rel_dT_solid` were both 0.08. We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`. Many other settings are not the defaults. `params.dt.initial` is 100 yr (default 30 yr), the same as `params.dt.minimum` (default 100 yr). The mantle starts on an adiabat with 6000 K at the core-mantle boundary, and its viscosity changes from melt-like to solid-like around a melt fraction of 0.9 (`interior_energetics.rfront_loc`, default 0.4). The dummy atmosphere is transparent (`atmos_clim.dummy.gamma = 0`, default 0.5), and the planetary albedo is 0.1 (`atmos_clim.albedo_pl`, default 0). The numbers can differ for other settings and for other versions of the modules.
 
 The last 4 columns give the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step. A value above 1 is a change larger than the allowance. The top-cell columns use only steps with a saved profile at both ends. The profile at 1 yr is absent.
 
@@ -229,7 +229,7 @@ The last 4 columns give the largest change in 1 step, divided by $\Delta T_\math
 | 0.7 au | on | 996 | 1.13 | 10.7 | 0.80 | 5.06 |
 | 0.7 au | off | 117 | 10.8 | 1.07 | 10.8 | 57.7 |
 
-At 0.5 au without the cap, `T_surf` falls from 2182 K to 305 K in 1 step of 25 yr. The top cell melts again by 302 yr. The clip on warming then lets `T_surf` rise by only 26 to 42 K per step. In units of the allowance this limit falls from 1.07 to 0.48, because the allowance grows with `T_surf`. The clip also holds `Phi_global` at 0.776 until 2702 yr.
+At 0.5 au without the cap, `T_surf` falls from 2182 K to 305 K in 1 step of 25 yr. PROTEUS requested 100 yr for this step, and each of 2 solver retries halved it. The top cell melts again by 302 yr. The clip on warming then lets `T_surf` rise by only 26 to 42 K per step. In units of the allowance this limit falls from 1.07 to 0.48, because the limit, 20 K + 0.02 $\times$ `T_magma`, grows more slowly than the allowance. The clip also holds `Phi_global` at 0.776 until 2702 yr.
 
 With the cap, the clip never acts, and `Phi_global` is 0.745 at 1000 yr. `T_surf` can then warm by 10 times the allowance when the top cell melts again. The top cell cools by at most about 0.80 of the allowance, and the extrapolation lets `T_surf` fall by up to 13 % more than the allowance.
 
@@ -247,6 +247,7 @@ Smaller steps also show this rise.
 With both allowances at 0.04, `T_surf` jumps to 1892 K in a step of 2.1 yr that ends at 284 yr.
 With both at 0.02, it jumps to 1868 K in a step of 1.2 yr that ends at 285 yr.
 The melt fraction of the mantle at 500 yr is 0.755 in all 3 runs.
+In 5 runs with a round-off change to the initial state, the largest rise is 10.14 to 10.15 times the allowance.
 
 #### How exact is the drain time?
 
