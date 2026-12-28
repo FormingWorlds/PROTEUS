@@ -50,8 +50,14 @@ def test_new_basic_request_requires_a_check_of_the_list(tmp_path):
     assert SCRIPT.is_file()
     script = tmp_path / 'get_data.sh'
     script.write_text('zenodo 1234 $stellar missing.txt\n')
+    check = runpy.run_path(str(SCRIPT))['check_requests']
     with pytest.raises(ValueError, match='get_data.sh'):
-        runpy.run_path(str(SCRIPT))['check_requests'](script)
+        check(script)
+    truncated = tmp_path / 'inputs.txt'
+    truncated.write_text(''.join(MANIFEST.read_text().splitlines(keepends=True)[:-1]))
+    with pytest.raises(ValueError, match='ci_agni_data.txt'):
+        check(script, truncated)
+    assert not (tmp_path / 'res').exists()
 
 
 @pytest.mark.parametrize('first', ['ok', 'timeout', 'corrupt', 'both-fail'])
@@ -113,3 +119,15 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
             assert not (res / name).exists()
     assert not (res / 'old.nc').exists()
     assert calls == expected
+
+
+def test_gas_archive_requires_water_before_extraction(tmp_path):
+    """Even a matching archive must supply the water data that AGNI reads."""
+    archive = tmp_path / 'gases.zip'
+    with ZipFile(archive, 'w') as stream:
+        stream.writestr('CO2.nc', b'carbon dioxide')
+    manifest = tmp_path / 'list.txt'
+    manifest.write_text(f'gases.zip 2 22 {hashlib.sha256(archive.read_bytes()).hexdigest()}\n')
+    with pytest.raises(KeyError, match='H2O.nc'):
+        runpy.run_path(str(SCRIPT))['install'](tmp_path, tmp_path / 'res', manifest)
+    assert not (tmp_path / 'res/CO2.nc').exists()

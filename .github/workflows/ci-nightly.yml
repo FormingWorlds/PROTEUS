@@ -874,7 +874,9 @@ jobs:
       - name: Save the data folder of the installer
         if: >-
           success() && steps.data-key.outcome == 'success' && steps.data-key.outputs.key != '' &&
-          steps.data-cache.outputs.cache-matched-key != steps.data-key.outputs.key
+          steps.data-cache.outputs.cache-matched-key != steps.data-key.outputs.key &&
+          steps.data-cache.outcome == 'success' &&
+          (github.ref == 'refs/heads/main' || steps.data-cache.outputs.cache-matched-key == '')
         continue-on-error: true
         uses: actions/cache/save@v5
         with:
