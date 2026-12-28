@@ -60,9 +60,10 @@ def test_new_basic_request_requires_a_check_of_the_list(tmp_path):
     assert not (tmp_path / 'res').exists()
 
 
+@pytest.mark.parametrize('dataverse_first', [True, False])
 @pytest.mark.parametrize('first', ['ok', 'timeout', 'corrupt', 'both-fail'])
 def test_restore_repairs_only_bad_files_and_checks_before_extraction(
-    tmp_path, monkeypatch, first
+    tmp_path, monkeypatch, first, dataverse_first
 ):
     """A bad archive must never reach the resource folder, even if it is a valid zip."""
     assert SCRIPT.is_file()
@@ -101,9 +102,19 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
 
     monkeypatch.setattr(subprocess, 'run', download)
     install = runpy.run_path(str(SCRIPT))['install']
-    expected = ['https://dataverse.nl/api/access/datafile/22']
-    if first != 'ok':
-        expected.append('https://zenodo.org/records/2/files/gases.zip')
+    monkeypatch.setenv('DATAVERSE_FIRST', str(dataverse_first).lower())
+    gas = [
+        'https://dataverse.nl/api/access/datafile/22',
+        'https://zenodo.org/records/2/files/gases.zip',
+    ]
+    new = [
+        'https://dataverse.nl/api/access/datafile/33',
+        'https://zenodo.org/records/3/files/new.txt',
+    ]
+    if not dataverse_first:
+        gas.reverse()
+        new.reverse()
+    expected = gas[:1] if first == 'ok' else gas
     if first == 'both-fail':
         with pytest.raises(RuntimeError, match='gases.zip'):
             install(cache, res, manifest)
@@ -111,7 +122,7 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
     else:
         install(cache, res, manifest)
         install(cache, res, manifest)
-        expected.append('https://dataverse.nl/api/access/datafile/33')
+        expected.append(new[0])
         assert (res / 'sun.txt').read_bytes() == b'sun'
         assert (res / 'new.txt').read_bytes() == b'new'
         assert (res / 'H2O.nc').read_bytes() == b'water'

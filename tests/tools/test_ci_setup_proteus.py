@@ -274,15 +274,18 @@ def test_branch_saves_data_only_after_a_complete_miss(path, job, cache):
 
 
 def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(tmp_path):
-    """The step that asks DataverseNL first runs after the last install and before the data steps.
-    When the file store of DataverseNL does not answer, it changes nothing. Else it moves Zenodo to
-    the end of the mirrors of the installed fwl-io, where it stays the fallback; on a copy without
-    the loop that it replaces it stops the setup."""
+    """AGNI and FWL-IO use one connection check before they download data."""
     import fwl_io
 
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
     names = [s.get('name') for s in steps]
     ask = names.index('Ask DataverseNL before Zenodo for the reference data')
+    (probe,) = (s for s in steps if 'socket.create_connection' in s.get('run', ''))
+    agni = names.index('Check and install AGNI inputs')
+    assert steps.index(probe) < agni < ask
+    assert probe['id'] == 'dataverse'
+    assert steps[agni]['env']['DATAVERSE_FIRST'] == '${{ steps.dataverse.outputs.first }}'
+    assert steps[ask]['if'] == "steps.dataverse.outputs.first == 'true'"
     assert ask < names.index('Read the shared, MORS and PROTEUS data pins')
     assert ask < names.index('Download smoke data')
     assert not any('pip install' in s.get('run', '') for s in steps[ask:])
@@ -294,10 +297,13 @@ def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(
     fetch.write_text(fetch.read_text().replace(new, old))
     python = Path(sys.executable).parent
     env = dict(os.environ, PYTHONPATH=str(tmp_path), PATH=f'{python}:{os.environ["PATH"]}')
-    # Each Python process of the step reads this file at its start: no test opens a connection.
-    connect = 'import socket\ndef connect(address, timeout):\n    print(*address)\n    {}\n'
-    connect += 'socket.create_connection = connect\n'
+    output = tmp_path / 'output'
+    env['GITHUB_OUTPUT'] = str(output)
     site = tmp_path / 'sitecustomize.py'
+    connect = (
+        'import socket\ndef connect(address, timeout):\n    print(*address, timeout)\n    {}\n'
+    )
+    connect += 'socket.create_connection = connect\n'
 
     def run(*command):
         return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
@@ -320,14 +326,20 @@ except DownloadError:
     zenodo, dataverse = 'doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/'
     assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
     site.write_text(connect.format("raise OSError('Network is unreachable')"))
-    away = run('bash', '-e', '-c', steps[ask]['run'])
+    away = run('bash', '-e', '-c', probe['run'])
     assert away.returncode == 0, away.stderr
-    assert away.stdout.splitlines()[0] == 'objectstore.surf.nl 443'
+    assert away.stdout.splitlines()[0] == 'objectstore.surf.nl 443 5'
+    assert output.read_text() == 'first=false\n'
     assert 'Zenodo stays first' in away.stdout
     assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
     site.write_text(connect.format('return None'))
+    output.write_text('')
+    reachable = run('bash', '-e', '-c', probe['run'])
+    assert reachable.returncode == 0, reachable.stderr
+    assert reachable.stdout.splitlines() == ['objectstore.surf.nl 443 5']
+    assert output.read_text() == 'first=true\n'
     first = run('bash', '-e', '-c', steps[ask]['run'])
     assert first.returncode == 0, first.stderr
-    assert first.stdout.split() == ['objectstore.surf.nl', '443', str(fetch)]
+    assert first.stdout.strip() == str(fetch)
     assert run(sys.executable, '-c', asked).stdout.split() == [dataverse, zenodo]
     assert run('bash', '-e', '-c', steps[ask]['run']).returncode != 0
