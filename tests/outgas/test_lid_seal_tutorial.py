@@ -5,8 +5,8 @@ leak starts for each species at the step the floor predicts; replayed over the
 whole held span with the stored escape and melt fraction, the code gives the
 held water, its floor and the atmospheric water of the run on every row, held
 water that leaked ends at or above its floor, and the water in the atmosphere
-lies above the run that holds it and crosses the open run once.
-The stored PALEOS v1 runs also give the spread in the seal effect over 6 starts.
+lies between the run that holds it and the open run.
+Older runs with PALEOS v1 give the spread in the seal effect over 6 starts.
 See ``docs/Validation/outgas/lid_seal.md`` for the comparison.
 """
 
@@ -66,25 +66,14 @@ def test_the_closing_row_of_the_tutorial_sits_on_its_floor():
     assert first == dict.fromkeys(('H2O', 'CO2', 'CO', 'CH4'), int(rows['row'].iloc[0]) + 1)
 
 
-@pytest.mark.reference_pinned
-@pytest.mark.physics_invariant
-def test_the_tutorial_atmosphere_lies_above_the_held_run_and_crosses_the_open_run(
-    validation_plot,
-):
-    """The held span of the stored tutorial run (tau_leak 1e5 yr), replayed from
-    its closing row through run_crystallized and leak_step with the stored escape
-    and melt fraction of each step, gives the held water, its floor H2O_kg_eq and
-    the water in the atmosphere of the run on every row (relative 1e-12). Every
-    row on which the held water fell ends at or above its floor. From the closing
-    row on, the water in the atmosphere is at or above the run that holds it
-    (tau_leak inf) and 1.5 times it at the end. Against the open run it is lower
-    on the first held steps, while the leak lags its falling floor, crosses it
-    once, and ends more than 1 % above it."""
-    w = _read(DATA / 'tutorial_water.csv')
-    held = w[w['seal_active'] > 0.5]
+def _replay(cfg, held):
+    """Held H2O, its floor and the H2O in the atmosphere [kg] on each row of ``held``
+    after its closing row, from the escape and leak code under the config ``cfg``."""
     row, _ = _closing_row()
-    assert row['Time'] == held['Time'].iloc[0]
-    cfg, out = CFG, []
+    first = held.iloc[0]
+    assert (row['Time'], row['H2O_kg_sealed']) == (first['Time'], first['seal_held'])
+    assert row['H2O_kg_atm'] == first['seal_atm'] == first['open_atm'] == first['hold_atm']
+    out = []
     for r in held.iloc[1:].itertuples():
         dt = r.Time - row['Time']
         row.update({'Time': r.Time, 'Phi_global': r.Phi_global, 'M_mantle': r.M_mantle})
@@ -92,17 +81,40 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_crosses_the_open_ru
         run_crystallized(cfg, row, dt)
         leak_step(cfg, row, dt)
         out.append((row['H2O_kg_sealed'], row['H2O_kg_eq'], row['H2O_kg_atm']))
+    return np.array(out)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run(validation_plot):
+    """The held span of the stored tutorial run (tau_leak 1e5 yr), replayed from
+    its closing row through run_crystallized and leak_step with the stored escape
+    and melt fraction of each step, gives the held water, its floor H2O_kg_eq and
+    the water in the atmosphere of the run on every later row (relative 1e-12).
+    Every row on which the held water fell ends at or above its floor. The water in
+    the atmosphere is at or above the run that holds it (tau_leak inf), more than 10
+    times it at the end, and below the open run on every step after closure, 0.57 %
+    at the end. With tau_leak 100 yr the same path keeps the held water within 1e-5
+    of its floor, crosses the open run once and ends 0.12 % above it."""
+    w = _read(DATA / 'tutorial_water.csv')
+    held = w[w['seal_active'] > 0.5]
     stored = held[['seal_held', 'seal_eq', 'seal_atm']].values[1:]
-    np.testing.assert_allclose(np.array(out), stored, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(_replay(CFG, held), stored, rtol=1e-12, atol=0.0)
     fell = held['seal_held'].diff() < 0.0
     assert fell.sum() > 0.5 * len(held)
     assert np.all(held['seal_held'][fell] >= held['seal_eq'][fell] * (1.0 - 1e-12))
     assert np.all(held['seal_atm'] >= held['hold_atm'])
+    assert held['seal_atm'].iloc[-1] > 10.0 * held['hold_atm'].iloc[-1]
     gap = (held['seal_atm'] / held['open_atm']).values[1:] - 1.0
-    k = int(np.argmax(gap > 0.0))
-    assert k > 0 and np.all(gap[:k] < 0.0) and np.all(gap[k:] > 0.0)
-    assert gap[-1] > 0.01
-    assert held['seal_atm'].iloc[-1] > 1.5 * held['hold_atm'].iloc[-1]
+    assert np.all(gap < 0.0)
+    assert gap[-1] == pytest.approx(-0.00567, abs=5e-5)
+    kept, floor, atm = _replay(_config(solubility=True, tau_leak=1.0e2), held).T
+    np.testing.assert_allclose(kept, floor, rtol=1e-5, atol=0.0)
+    fast = atm / held['open_atm'].values[1:] - 1.0
+    k = int(np.argmax(fast > 0.0))
+    assert k > 0 and np.all(fast[:k] < 0.0) and np.all(fast[k:] > 0.0)
+    assert np.abs(fast).max() < 2e-3
+    assert fast[-1] == pytest.approx(0.00123, abs=5e-5)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -111,8 +123,8 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_crosses_the_open_ru
         fig, (ax, ax2) = plt.subplots(2, 1, figsize=(6.5, 7), sharex=True)
         t = w['Time'] / 1e3
         ax.plot(t, w['open_atm'] / 1e15, label='open run')
-        ax.plot(t, w['seal_atm'] / 1e15, label=r'seal, $\tau$ = 100 kyr')
-        ax.plot(t, w['hold_atm'] / 1e15, '--', label=r'seal, $\tau$ infinite')
+        ax.plot(t, w['seal_atm'] / 1e15, '--', label=r'seal, $\tau$ = 100 kyr')
+        ax.plot(t, w['hold_atm'] / 1e15, ':', label=r'seal, $\tau$ infinite')
         ax.set_ylabel('H$_2$O in the atmosphere\n[$10^{15}$ kg]')
         ax.legend(loc='upper left')
         on = held[held['seal_eq'] > 0.0]
@@ -129,7 +141,7 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_crosses_the_open_ru
 
 
 def test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts():
-    """The stored end values of the printed run and of 5 starts whose initial
+    """The stored end values of an older PALEOS v1 run and of 5 starts whose initial
     superheat differs by up to 2.5e-9 K, each with the seal on and off: the seal
     run holds 1.730 % more water in the atmosphere at 140 kyr than the open run of
     its start in each start; over the 6 starts the water spreads by 7.2e-4 % with
@@ -137,9 +149,9 @@ def test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts(
     d = _read(DATA / 'tutorial_ensemble.csv')
     more = 100.0 * (d['seal_atm'] / d['open_atm'] - 1.0)
     printed, starts = d['run'] == 'printed', d[d['run'] != 'printed']
-    assert len(starts) == 5 and starts['dT'].max() < 2.5e-9 * (1 + 1e-6)
+    assert printed.sum() == 1 and len(starts) == 5
+    assert starts['dT'].max() < 2.5e-9 * (1 + 1e-6)
     assert (more.min(), more.max()) == pytest.approx((1.730, 1.730), abs=5e-4)
-    assert more[printed].item() == pytest.approx(1.730, abs=5e-4)
     spread = [100.0 * np.ptp(d[c]) / d[c].mean() for c in ('seal_atm', 'open_atm')]
     assert spread == pytest.approx([7.2e-4, 9.6e-4], abs=5e-5)
     assert np.ptp(d['t_close']) == pytest.approx(2.5, abs=0.05)

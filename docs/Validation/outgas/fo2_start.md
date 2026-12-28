@@ -18,10 +18,10 @@ Each case explains why the check exists, what it tests, how we know the right an
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/outgas/test_fo2_start_smoke.py::test_the_conserving_solve_gives_back_the_start_offset` | One O budget at one state has one fO$_2$ | The derived offset after the seed, at the state of the seed, for start offsets from IW$-$4 to IW$+$4. | 2026-12-24 |
-| `tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere` | Mass balance: no melt holds no dissolved O | The atmospheric O at melt fractions from 1 to 0, at IW$-$4 and IW$+$2. | 2026-12-24 |
-| `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed` | Slope limits of the gas equilibria; O$_2$ uptake of the reduced species | One O budget from 1500 to 4500 K for 12 stored start states, both modules. | 2026-12-24 |
-| `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref` | An independent fixed-offset solve at $T_\mathrm{ref}$ | The seed, its check at $T_\mathrm{ref}$ and row 0 for 13 start states, both modules. | 2026-12-13 |
+| `tests/outgas/test_fo2_start_smoke.py::test_the_conserving_solve_gives_back_the_start_offset` | One O budget at one state has one fO$_2$ | The derived offset after the seed, at the state of the seed, for start offsets from IW$-$4 to IW$+$4. | 2026-12-26 |
+| `tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere` | Mass balance: no melt holds no dissolved O | The atmospheric O at melt fractions from 1 to 0, at IW$-$4 and IW$+$2. | 2026-12-26 |
+| `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed` | Slope limits of the gas equilibria; O$_2$ uptake of the reduced species | One O budget from 1500 to 4500 K for 12 stored start states, both modules. | 2026-12-26 |
+| `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref` | An independent fixed-offset solve at $T_\mathrm{ref}$ | The seed, its check at $T_\mathrm{ref}$ and row 0 for 13 start states, both modules. | 2026-12-26 |
 
 The first 2 cases run CALLIOPE only, on one state, so they check the seed solve at that state whatever `O_seed_at` is. The last 2 cases run both CALLIOPE and atmodeller.
 
@@ -71,7 +71,7 @@ The first 2 cases run CALLIOPE only, on one state, so they check the seed solve 
 <figcaption>Freezing at a fixed O budget, start offset IW+2.</figcaption>
 </figure>
 
-**How to read the plot.** The x axis is the melt fraction, from full melt on the left to none on the right. The top panel is the IW offset in dex; the bottom panel is the atmospheric O over $O_\mathrm{seed}$. The solid line with dots is the start mode, and the dashed line is the fixed-offset mode. The test asserts the first dot of the top panel at the start offset. In the bottom panel it asserts that the solid line does not fall, that it ends at 1, and that the dashed line ends more than 0.1 % away from 1. At IW$-$4 the offset rises by 5.7 dex as the melt freezes. Read the IW$+$2 figure the same way.
+**How to read the plot.** The x axis is the melt fraction, from full melt on the left to none on the right. The top panel is the IW offset in dex; the bottom panel is the atmospheric O over $O_\mathrm{seed}$. The solid line with dots is the start mode, and the dashed line is the fixed-offset mode. The test asserts the first dot of the top panel at the start offset. In the bottom panel it asserts that the solid line does not fall, that it ends at 1, and that the dashed line ends more than 0.1 % away from 1. At IW$-$4 the offset rises by 6.1 dex as the melt freezes. Read the IW$+$2 figure the same way.
 
 ??? info "Test details"
     - Reference: mass balance at $\Phi = 0$; the dissolved mass of CALLIOPE is proportional to $\Phi$.
@@ -95,7 +95,7 @@ The first 2 cases run CALLIOPE only, on one state, so they check the seed solve 
 **How we know the right answer.** 3 limits give the bounds. All use the constants of the module itself.
 
 - **Slope range.** A gas pair at a fixed mole ratio gives $\log_{10} f\mathrm{O_2} = 2 \log_{10} K(T)$ + a constant; the steeper of the H$_2$O and CO$_2$ pairs gives the steep end of the slope range. A fixed amount of O$_2$ gas at a fixed mean molar mass and gravity gives a fixed fO$_2$, slope 0. The 2 limits are approximate: the pressure, the solubility and the share of each gas pair also change with temperature. So a state can lie just outside them, and the test allows a margin of 10 % (results below).
-- **Regime A band.** The O sits in CO and H$_2$O. Where the C stays as CO and the H$_2$/H$_2$O ratio stays fixed, the offset follows the H$_2$O line, $2[\log_{10} K(T) - \log_{10} K(T_0)] - [\mathrm{IW}(T) - \mathrm{IW}(T_0)]$ with the $K$ of H$_2$O = H$_2$ + ½ O$_2$. The CO$_2$ line is the same expression for CO$_2$ = CO + ½ O$_2$, and the gap is the distance between the 2 lines at one temperature. O that shifts between these species moves the offset off the H$_2$O line. The offset need not lie between the 2 lines: the 5 M$_\oplus$ CALLIOPE state lies 0.028 dex outside them at 2500 K, on the side away from the CO$_2$ line. So the band is centred on the H$_2$O line.
+- **Regime A band.** The O sits in CO and H$_2$O. Where the C stays as CO and the H$_2$/H$_2$O ratio stays fixed, the offset follows the H$_2$O line, $2[\log_{10} K(T) - \log_{10} K(T_0)] - [\mathrm{IW}(T) - \mathrm{IW}(T_0)]$ with the $K$ of H$_2$O = H$_2$ + ½ O$_2$. The CO$_2$ line is the same expression for CO$_2$ = CO + ½ O$_2$, and the gap is the distance between the 2 lines at one temperature. O that shifts between these species moves the offset off the H$_2$O line. The offset need not lie between the 2 lines: the 5 M$_\oplus$ CALLIOPE state lies 0.017 dex outside them at 2500 K, on the side away from the CO$_2$ line. So the band is centred on the H$_2$O line.
 - **Regime B drop.** The O$_2$ that the reduced gases (H$_2$, CO, CH$_4$, S$_2$, H$_2$S, NH$_3$) and graphite can take up at most sets the largest drop, together with the change of the mean molar mass of the gas and, with atmodeller, of the gravity. The H$_2$O solubility laws of both modules have no temperature term, so water that is already in the melt does not leave it while more H$_2$O forms.
 
 **Why it matters.** Every solve after the seed is a solve of this kind. These bounds tie the fO$_2$ path of a run to the chemistry of its seed.
@@ -131,21 +131,21 @@ The first 2 cases run CALLIOPE only, on one state, so they check the seed solve 
 
 | State | Regime | Bound | Measured |
 |---|---|---|---|
-| 1 M$_\oplus$, CALLIOPE, IW+0 | B | drop 0.39 dex | 0.207 dex |
-| 1 M$_\oplus$, CALLIOPE, IW+2 | B | drop 0.0016 dex | 6.05e-05 dex |
+| 1 M$_\oplus$, CALLIOPE, IW+0 | B | drop 0.34 dex | 0.171 dex |
+| 1 M$_\oplus$, CALLIOPE, IW+2 | B | drop 0.0016 dex | 0.000131 dex |
 | 1 M$_\oplus$, atmodeller, IW+2 | B | drop 0.0668 dex | 0.0362 dex |
-| 1 M$_\oplus$, CALLIOPE, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.00016 dex; at most 0.41 % of its bound |
+| 1 M$_\oplus$, CALLIOPE, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.000178 dex; at most 0.46 % of its bound |
 | 1 M$_\oplus$, atmodeller, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.000169 dex; at most 0.79 % of its bound |
-| 5 M$_\oplus$, CALLIOPE, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.0278 dex; at most 7.2 % of its bound |
+| 5 M$_\oplus$, CALLIOPE, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.0174 dex; at most 4.5 % of its bound |
 | 5 M$_\oplus$, atmodeller, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.000897 dex; at most 0.29 % of its bound |
 
-Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep limit of the same pair of temperatures; the test allows $-0.1$ to 1.1. The largest O residual is 0.0010 $r\,O_\mathrm{seed}$. The 1 M$_\oplus$ CALLIOPE state seeded at IW+2 reaches IW+13.55 at 1500 K, where it holds 85 bar of O$_2$. A fixed-offset solve at IW+12 and 1500 K holds 64.7 % of the seed.
+Over all 12 sweeps the slope lies between 3.8e-09 and 0.999 times the steep limit of the same pair of temperatures; the test allows $-0.1$ to 1.1. The largest O residual is 0.0009 $r\,O_\mathrm{seed}$. The 1 M$_\oplus$ CALLIOPE state seeded at IW+2 reaches IW+13.55 at 1500 K, where it holds 85 bar of O$_2$. A fixed-offset solve at IW+12 and 1500 K holds 64.7 % of the seed.
 
 **Known limit.**
 
 - The 5 M$_\oplus$ IW+0 and IW+2 states and the 1 M$_\oplus$ IW+0 state with atmodeller are in neither regime at some temperatures; there the test asserts only the O checks (items 1 and 5) and the slope range.
-- Below 2500 K the test does not assert the regime A band. The 1 M$_\oplus$ IW$-$4 states stay within 0.0022 dex of the H$_2$O line down to 1500 K.
-- The 5 M$_\oplus$ IW$-$4 states leave the band below 2500 K. They lie above the H$_2$O line by 0.076 dex (CALLIOPE) and 0.229 dex (atmodeller) at 2250 K, by 0.105 and 0.337 dex at 2173 K (one solve outside the test) and by 1.13 and 1.09 dex at 1500 K. On cooling, the C leaves CO: CALLIOPE forms CH$_4$ (4.4 bar at 2250 K, 43 bar at 1500 K) and atmodeller forms graphite ($2.9 \times 10^{20}$ kg at 2250 K). Both take up H$_2$, so H$_2$/H$_2$O falls and fO$_2$ rises. Twice the change of $\log_{10}$(H$_2$/H$_2$O) from the seed gives the distance from the line to $10^{-4}$ dex.
+- Below 2500 K the test does not assert the regime A band. The 1 M$_\oplus$ IW$-$4 states stay within 0.0017 dex of the H$_2$O line down to 1500 K.
+- The 5 M$_\oplus$ IW$-$4 states move away from the H$_2$O line below 2500 K. With atmodeller the state leaves the band; with CALLIOPE it stays inside. They lie above the H$_2$O line by 0.050 dex (CALLIOPE) and 0.229 dex (atmodeller) at 2250 K, by 0.071 and 0.337 dex at 2173 K (one solve outside the test) and by 1.01 and 1.09 dex at 1500 K. On cooling, the C leaves CO: CALLIOPE forms CH$_4$ (2.0 bar at 2250 K, 26 bar at 1500 K) and atmodeller forms graphite ($2.9 \times 10^{20}$ kg at 2250 K). Both take up H$_2$, so H$_2$/H$_2$O falls and fO$_2$ rises. Twice the change of $\log_{10}$(H$_2$/H$_2$O) from the seed gives the distance from the line to $10^{-4}$ dex.
 
 ??? info "Test details"
     - Setup: the CALLIOPE solves run with `solver_rtol` and `solver_atol` at $10^{-10}$, so here $r = 10^{-10}$ for CALLIOPE.
@@ -171,21 +171,21 @@ Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep lim
 
 | State | Start temperature | Row-0 offset \[dex\] | Reference seed divided by start-state seed \[1\] | $P_\mathrm{surf}$ at row 0, reference seed \[bar\] | $P_\mathrm{surf}$ at row 0, start-state seed \[bar\] |
 |---|---|---|---|---|---|
-| 1 M$_\oplus$, CALLIOPE, IW$-$4 | 4227 K | -4.02 | 0.993 | 10.6 | 10.6 |
-| 1 M$_\oplus$, CALLIOPE, IW+0 | 4227 K | -0.57 | 0.992 | 1.8 | 2.26 |
-| 1 M$_\oplus$, CALLIOPE, IW+2 | 4227 K | -0.30 | 0.636 | 1.9 | 86.2 |
+| 1 M$_\oplus$, CALLIOPE, IW$-$4 | 4227 K | -4.02 | 0.994 | 8.98 | 8.91 |
+| 1 M$_\oplus$, CALLIOPE, IW+0 | 4227 K | -0.66 | 0.993 | 1.38 | 1.95 |
+| 1 M$_\oplus$, CALLIOPE, IW+2 | 4227 K | -0.38 | 0.636 | 1.49 | 86.0 |
 | 1 M$_\oplus$, atmodeller, IW$-$4 | 4227 K | -4.01 | 0.994 | 2.93 | 2.92 |
 | 1 M$_\oplus$, atmodeller, IW+0 | 4227 K | -0.09 | 0.991 | 1.79 | 1.95 |
 | 1 M$_\oplus$, atmodeller, IW+2 | 4227 K | +0.86 | 0.625 | 7.23 | 86 |
-| 5 M$_\oplus$, CALLIOPE, IW$-$4 | 3936 K | -4.17 | 0.982 | 392 | 391 |
-| 5 M$_\oplus$, CALLIOPE, IW+0 | 3936 K | +0.47 | 1.012 | 425 | 424 |
-| 5 M$_\oplus$, CALLIOPE, IW+2 | 3937 K | +1.86 | 0.987 | 471 | 491 |
+| 5 M$_\oplus$, CALLIOPE, IW$-$4 | 3936 K | -4.13 | 0.992 | 328 | 327 |
+| 5 M$_\oplus$, CALLIOPE, IW+0 | 3936 K | +0.47 | 1.010 | 371 | 366 |
+| 5 M$_\oplus$, CALLIOPE, IW+2 | 3937 K | +1.88 | 0.988 | 437 | 458 |
 | 5 M$_\oplus$, atmodeller, IW$-$4 | 3936 K | -4.04 | 0.990 | 404 | 405 |
 | 5 M$_\oplus$, atmodeller, IW+0 | 3937 K | +0.09 | 1.009 | 469 | 468 |
 | 5 M$_\oplus$, atmodeller, IW+2 | 3937 K | +1.47 | 0.925 | 587 | 717 |
-| 1 M$_\oplus$, CALLIOPE, IW+2, $\Phi$ = 0.23 | 1823 K | +2.14 | 1.005 | 487 | 483 |
+| 1 M$_\oplus$, CALLIOPE, IW+2, $\Phi$ = 0.23 | 1823 K | +2.01 | 1.000 | 454 | 454 |
 
-At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 8.7 bar of CH$_4$ at $T_\mathrm{ref}$. Its H returns as H$_2$ at $T_0$, and row 0 lies 0.13 dex below the H$_2$O line of the case above, taken from $T_\mathrm{ref}$ to $T_0$ (atmodeller: 0.001 dex). With condensates, atmodeller would form graphite at 2173 K on this planet and seed 17 % less O. The test does not assert these values.
+At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 3.8 bar of CH$_4$ at $T_\mathrm{ref}$. Its H returns as H$_2$ at $T_0$, and row 0 lies 0.09 dex below the H$_2$O line of the case above, taken from $T_\mathrm{ref}$ to $T_0$ (atmodeller: 0.001 dex above). With condensates, atmodeller would form graphite at 2173 K on this planet and seed 17 % less O. The test does not assert these values.
 
 <figure markdown>
 ![Change in IW offset at the start temperature and absolute error in dex at 2173 K](../../assets/validation/outgas_fo2_start_reference.svg#only-light)
@@ -195,7 +195,7 @@ At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 8.7 bar of CH$_4$ at $T_\mathrm{ref}$
 
 **How to read the plot.** Panel (a) shows the row-0 offset minus the start offset, rounded to 0.001 dex, against the start temperature in K. The inverse hyperbolic sine scale expands the vertical axis near zero to separate small changes. The vertical dashed line marks 2173 K, where the fully molten state without condensates should recover the start offset. None of the 13 states starts at 2173 K, so panel (a) has no point on this line.
 
-Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each point must lie on or below the dashed line for its module's tolerance. The logarithmic axis shows errors below 1% of that tolerance at 1%, but the test checks the full values. Over the 13 states, the largest absolute errors at 2173 K were $5.6 \times 10^{-9}$ dex for CALLIOPE (the part-frozen state) and $9.50 \times 10^{-14}$ dex for atmodeller.
+Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each point must lie on or below the dashed line for its module's tolerance. The logarithmic axis shows errors below 1% of that tolerance at 1%, but the test checks the full values. Over the 13 states, the largest absolute errors at 2173 K were $3.9 \times 10^{-8}$ dex for CALLIOPE (the part-frozen state) and $9.50 \times 10^{-14}$ dex for atmodeller.
 
 **Known limit.** The 2 sides of each comparison use the same chemistry solver, so an error in the chemistry itself shows in neither. This case checks how the seed is set up and used. A fresh run holds back no condensed, trapped or layered mass at the seed call, so no state with held-back mass can be tested.
 
