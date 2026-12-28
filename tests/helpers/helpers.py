@@ -71,7 +71,7 @@ def df_intersect(df1, df2):
 
 
 def git(cwd: Path, *args: str) -> str:
-    """Run git in ``cwd`` with a fixed identity and no signing; return its stdout.
+    """Run git in ``cwd`` with a fixed identity, no signing and no upkeep; return its stdout.
 
     Parameters
     ----------
@@ -87,6 +87,7 @@ def git(cwd: Path, *args: str) -> str:
     """
     result = subprocess.run(
         ['git', '-c', 'user.email=t@e.st', '-c', 'user.name=t', '-c', 'commit.gpgsign=false']
+        + ['-c', 'maintenance.auto=false']
         + list(args),
         cwd=cwd,
         check=True,

@@ -86,6 +86,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from _git_templates import built_once
 from helpers import (
     git,
     git_call_is_read_only,
@@ -3049,31 +3050,59 @@ PYTHON_MODULE_SCRIPT = TOOLS_DIR / 'get_python_module.sh'
 MANUAL_INSTALL_MD = TOOLS_DIR.parent / 'docs' / 'How-to' / 'manual_installation.md'
 
 
-def _bare_remote(
-    remotes: Path, repo: str, tag: str, files: dict[str, str] | None = None
-) -> tuple[str, str]:
-    """Publish ``remotes/FormingWorlds/<repo>.git`` with 3 commits and ``tag`` on the second.
-
-    Every commit carries ``version.txt`` and ``fastchem_vulcan/Makefile``, so
-    the VULCAN build step finds its directory; ``files`` maps further file names
-    to their text. Returns the tagged commit and the tip, which differ, so a
-    clone left on the branch is told apart.
-    """
-    work = remotes.parent / 'work' / repo
-    (work / 'fastchem_vulcan').mkdir(parents=True)
+@built_once
+def _module_history(
+    work: Path, tag: str | None, branch: str | None, files: tuple[tuple[str, str], ...]
+) -> list[str]:
+    """Fill ``work`` with the repository that ``_bare_remote`` describes; return its commits."""
+    (work / 'fastchem_vulcan').mkdir()
     (work / 'fastchem_vulcan' / 'Makefile').write_text('all:\n')
-    for name, text in (files or {}).items():
+    for name, text in files:
         (work / name).write_text(text)
     git(work, 'init', '-q', '-b', 'main')
     for i in range(3):
         (work / 'version.txt').write_text(f'{i}\n')
         git(work, 'add', '.')
         git(work, 'commit', '-q', '-m', f'commit {i}')
-        if i == 1:
+        if i == 1 and tag:
             git(work, 'tag', tag)
-    shas = (git(work, 'rev-parse', 'HEAD~1'), git(work, 'rev-parse', 'HEAD'))
-    git(remotes, 'clone', '-q', '--bare', str(work), str(remotes / f'{repo}.git'))
+    shas = git(work, 'rev-parse', 'HEAD~1', 'HEAD').split()
+    if branch:
+        git(work, 'checkout', '-q', '-b', branch, 'HEAD~2')
+        (work / 'version.txt').write_text('paired\n')
+        git(work, 'commit', '-q', '-am', 'paired commit')
+        shas.append(git(work, 'rev-parse', 'HEAD'))
+        git(work, 'checkout', '-q', 'main')
     return shas
+
+
+@built_once
+def _module_remote(folder: Path, owner: str, repo: str, *history) -> list[str]:
+    """Fill ``folder`` with ``work/<repo>``, a ``_module_history``, and its bare clone."""
+    work = folder / 'work' / repo
+    shas = _module_history(work, *history)
+    git(folder, 'clone', '-q', '--bare', str(work), str(folder / owner / f'{repo}.git'))
+    return shas
+
+
+def _bare_remote(
+    remotes: Path,
+    repo: str,
+    tag: str | None,
+    files: dict[str, str] | None = None,
+    branch: str | None = None,
+) -> list[str]:
+    """Publish ``remotes/<repo>.git`` with 3 commits and ``tag``, if any, on the second.
+
+    Every commit carries ``version.txt`` and ``fastchem_vulcan/Makefile``, so
+    the VULCAN build step finds its directory; ``files`` maps further file names
+    to their text. Returns the tagged commit and the tip, which differ, so a
+    clone left on the branch is told apart. With ``branch`` the remote also has
+    this branch, with 1 commit of its own on the first commit, and the hash of
+    that commit is the third value.
+    """
+    more = tuple(sorted((files or {}).items()))
+    return _module_remote(remotes.parent, remotes.name, repo, tag, branch, more)
 
 
 def _tag_the_tip(site: dict, repo: str, tag: str = '26.11.01') -> None:
@@ -3084,27 +3113,43 @@ def _tag_the_tip(site: dict, repo: str, tag: str = '26.11.01') -> None:
     git(site['root'].parent / 'remotes' / 'FormingWorlds' / f'{repo}.git', 'tag', tag, 'main')
 
 
-def _floor_tag_site(
-    tmp_path: Path, pyproject: str, remotes: dict[str, str], files: dict[str, str] | None = None
-) -> dict:
-    """A PROTEUS copy, local bare remotes, and stubs for pip, make and ssh.
-
-    The copy holds the shipped scripts, the helper library and the pin
-    reader below ``pyproject``. ``remotes`` maps each repository name to
-    the one tag it carries. The ssh stub refuses the key, so a script that
-    probes clones over https, which git rewrites to the local remotes. The
-    branch variables of CI are removed and git stops its repository search
-    at ``tmp_path``, so get_aragog.sh and get_zalmoxis.sh pair no branch.
-    """
-    root = tmp_path / 'PROTEUS'
-    (root / 'tools').mkdir(parents=True)
+@built_once
+def _proteus_copy(root: Path, pyproject: str, root_branch: str | None) -> None:
+    """Fill ``root`` with the shipped scripts, the helper library and the pin reader below
+    ``pyproject``; with ``root_branch``, all in 1 commit on this branch."""
+    (root / 'tools').mkdir()
     for src in [*TOOLS_DIR.glob('get_*.sh'), COMMON_LIB, TOOLS_DIR / '_module_pins.py']:
         shutil.copy2(src, root / 'tools' / src.name)
     (root / 'pyproject.toml').write_text(pyproject)
+    if root_branch:
+        git(root, 'init', '-q', '-b', root_branch)
+        git(root, 'add', '-A')
+        git(root, 'commit', '-q', '-m', 'PROTEUS')
+
+
+def _floor_tag_site(
+    tmp_path: Path,
+    pyproject: str,
+    remotes: dict[str, str | None],
+    files: dict[str, str] | None = None,
+    branch: str | None = None,
+    root_branch: str | None = None,
+) -> dict:
+    """A PROTEUS copy, local bare remotes, and stubs for pip, make and ssh.
+
+    The copy is that of ``_proteus_copy``. ``remotes`` maps each repository
+    name to the one tag it carries, or to None, and ``branch`` is an extra
+    branch of each. The ssh stub refuses the key, so a script that probes
+    clones over https, which git rewrites to the local remotes. The branch
+    variables of CI are removed and git stops its repository search at
+    ``tmp_path``, so get_aragog.sh and get_zalmoxis.sh pair no branch.
+    """
+    root = tmp_path / 'PROTEUS'
+    _proteus_copy(root, pyproject, root_branch)
     base = tmp_path / 'remotes'
     (base / 'FormingWorlds').mkdir(parents=True)
     shas = {
-        repo: _bare_remote(base / 'FormingWorlds', repo, tag, files)
+        repo: _bare_remote(base / 'FormingWorlds', repo, tag, files, branch)
         for repo, tag in remotes.items()
     }
     stubs = tmp_path / 'stubs'
@@ -3441,13 +3486,8 @@ def _paired_site(tmp_path: Path, repo: str, dist: str) -> dict:
     rewrites the github URLs to the local remotes, so no call leaves the host.
     """
     pyproject = f'[project]\nname = "fixture"\ndependencies = ["{dist}>=26.4.22"]\n'
-    site = _floor_tag_site(tmp_path, pyproject, {repo: '26.04.22'})
-    work = tmp_path / 'remotes' / 'work' / repo
-    git(work, 'checkout', '-q', '-b', _PAIRED_BRANCH, '26.04.22~1')
-    (work / 'version.txt').write_text('paired\n')
-    git(work, 'commit', '-q', '-am', 'paired commit')
-    site['paired'] = git(work, 'rev-parse', 'HEAD')
-    git(work, 'push', '-q', str(tmp_path / 'remotes' / 'FormingWorlds' / f'{repo}.git'), 'HEAD')
+    site = _floor_tag_site(tmp_path, pyproject, {repo: '26.04.22'}, branch=_PAIRED_BRANCH)
+    *site['shas'][repo], site['paired'] = site['shas'][repo]
     log = tmp_path / 'git.log'
     log.write_text('')
     _write_stub(
@@ -3958,82 +3998,92 @@ _STATES = [
 ]
 
 
-def _put_folder_in_state(site: dict, repo: str, dist: str, state: str) -> tuple[Path, str, str]:
-    """Make the module folder of ``repo`` in the site root in ``state``.
+@built_once
+def _module_in_state(folder: Path, state: str) -> tuple[str, str]:
+    """Fill ``folder`` with a remote, ``remotes/FormingWorlds/module.git``, and the module
+    folder ``PROTEUS/module`` in ``state``.
 
     The remote carries 26.04.21 on its first commit and the floor tag
-    26.04.22 on its second. Returns the folder, the line the script must
-    print for it and the entry of the installer summary (empty for a clone at
-    the tag or newer than it).
+    26.04.22 on its second. Returns the first commit and the tip.
     """
-    tagged, tip = site['shas'][repo]
-    remote = site['root'].parent / 'remotes' / 'FormingWorlds' / f'{repo}.git'
+    tagged, tip = _bare_remote(folder / 'remotes' / 'FormingWorlds', 'module', '26.04.22')
+    remote = folder / 'remotes' / 'FormingWorlds' / 'module.git'
     first = git(remote, 'rev-parse', f'{tagged}~1')
     git(remote, 'tag', '26.04.21', first)
-    folder = site['root'] / repo
+    module = folder / 'PROTEUS' / 'module'
+    if state in ('plain folder', 'empty .git in the PROTEUS repository'):
+        (module / 'fastchem_vulcan').mkdir(parents=True)
+        (module / 'fastchem_vulcan' / 'Makefile').write_text('all:\n')
+        (module / 'notes.txt').write_text('mine\n')
+        if state != 'plain folder':
+            (module / '.git').mkdir()
+        return first, tip
+    git(folder, 'clone', '-q', str(remote), str(module))
+    if state == 'on a branch behind the tag':
+        git(module, 'checkout', '-q', '-b', 'old', first)
+    elif state == 'detached one tag behind':
+        git(module, 'checkout', '-q', 'tags/26.04.21')
+    elif state == 'detached ahead':
+        git(module, 'checkout', '-q', '--detach', tip)
+    elif state not in ('on a branch newer than the tag', 'modified tracked file'):
+        git(module, 'checkout', '-q', 'tags/26.04.22')
+    if state == 'tracked file with a changed mtime':
+        # Stale stat data in the index: git status rewrites .git/index unless its lock is optional.
+        os.utime(module / 'version.txt', (1_000_000_000, 1_000_000_000))
+    elif state == 'untracked file and stash entry':
+        (module / 'version.txt').write_text('stashed work\n')
+        git(module, 'stash', '-q')
+        (module / 'notes.txt').write_text('mine\n')
+    elif 'modified' in state or 'staged' in state:
+        (module / 'version.txt').write_text('local work\n')
+        if 'staged' in state:
+            git(module, 'add', 'version.txt')
+    return first, tip
+
+
+def _put_folder_in_state(site: dict, repo: str, dist: str, state: str) -> tuple[Path, str, str]:
+    """Make the module folder of ``repo`` in the site root in ``state``, with its remote.
+
+    Returns the folder, the line the script must print for it and the entry
+    of the installer summary (empty for a clone at the tag or newer than it).
+    """
+    first, tip = _module_in_state(site['root'].parent, state)
+    folder = (site['root'] / 'module').rename(site['root'] / repo)
+    remotes = site['root'].parent / 'remotes' / 'FormingWorlds'
+    (remotes / 'module.git').rename(remotes / f'{repo}.git')
+    config = folder / '.git' / 'config'
+    if config.exists():
+        config.write_text(config.read_text().replace('module.git', f'{repo}.git'))
     at_tag = f'{dist}: {folder} is at the release tag 26.04.22'
     newer = f'{dist}: {folder} is newer than the release tag 26.04.22'
+    stays = f'{dist}: {folder} stays as it is'
     expects = 'PROTEUS expects the release tag 26.04.22'
-    if state in ('plain folder', 'empty .git in the PROTEUS repository'):
-        (folder / 'fastchem_vulcan').mkdir(parents=True)
-        (folder / 'fastchem_vulcan' / 'Makefile').write_text('all:\n')
-        (folder / 'notes.txt').write_text('mine\n')
-        if state == 'plain folder':
-            found = 'not a git clone'
-        else:
-            (folder / '.git').mkdir()
-            found = 'not a readable git clone'
-        return (
-            folder,
-            f'{dist}: {folder} stays as it is: {found}; PROTEUS expects release 26.4.22',
-            found,
-        )
-    git(site['root'], 'clone', '-q', str(remote), str(folder))
-    if state.startswith('at the tag'):
-        git(folder, 'checkout', '-q', 'tags/26.04.22')
-        if state == 'at the tag':
-            return folder, at_tag, ''
-        (folder / 'version.txt').write_text('local work\n')
-        if state == 'at the tag with a staged file':
-            git(folder, 'add', 'version.txt')
-        return folder, f'{at_tag}, with local changes', ''
-    if state in ('on a branch newer than the tag', 'modified tracked file'):
-        if state == 'modified tracked file':
-            (folder / 'version.txt').write_text('local work\n')
-        return folder, f'{newer} (branch main)', ''
-    if state == 'on a branch behind the tag':
-        git(folder, 'checkout', '-q', '-b', 'old', first)
-        found = 'on branch old, behind the tag'
-        summary = 'branch old, behind'
-    elif state == 'detached one tag behind':
-        git(folder, 'checkout', '-q', 'tags/26.04.21')
-        found = f'commit {first[:7]} (26.04.21), behind the tag'
-        summary = f'commit {first[:7]}, behind'
-    elif state == 'detached ahead':
-        git(folder, 'checkout', '-q', '--detach', tip)
-        return folder, f'{newer} (commit {tip[:7]})', ''
-    elif state == 'tracked file with a changed mtime':
-        # Stale stat data in the index: git status rewrites .git/index unless its lock is optional.
-        git(folder, 'checkout', '-q', 'tags/26.04.22')
-        os.utime(folder / 'version.txt', (1_000_000_000, 1_000_000_000))
-        return folder, at_tag, ''
-    else:
-        git(folder, 'checkout', '-q', 'tags/26.04.22')
-        (folder / 'version.txt').write_text('stashed work\n')
-        git(folder, 'stash', '-q')
-        (folder / 'notes.txt').write_text('mine\n')
-        return folder, at_tag, ''
-    return folder, f'{dist}: {folder} stays as it is: {found}; {expects}', summary
-
-
-def _repo_state(path: Path) -> tuple[str, str, str]:
-    """HEAD, branch and ``git status --porcelain`` of the repository at ``path``, read without
-    a write to its index."""
-    return (
-        git(path, 'rev-parse', 'HEAD'),
-        git(path, 'symbolic-ref', '--short', 'HEAD'),
-        git(path, '--no-optional-locks', 'status', '--porcelain'),
-    )
+    return folder, *{
+        'at the tag': (at_tag, ''),
+        'at the tag with a modified file': (f'{at_tag}, with local changes', ''),
+        'at the tag with a staged file': (f'{at_tag}, with local changes', ''),
+        'on a branch newer than the tag': (f'{newer} (branch main)', ''),
+        'on a branch behind the tag': (
+            f'{stays}: on branch old, behind the tag; {expects}',
+            'branch old, behind',
+        ),
+        'detached one tag behind': (
+            f'{stays}: commit {first[:7]} (26.04.21), behind the tag; {expects}',
+            f'commit {first[:7]}, behind',
+        ),
+        'detached ahead': (f'{newer} (commit {tip[:7]})', ''),
+        'modified tracked file': (f'{newer} (branch main)', ''),
+        'untracked file and stash entry': (at_tag, ''),
+        'tracked file with a changed mtime': (at_tag, ''),
+        'plain folder': (
+            f'{stays}: not a git clone; PROTEUS expects release 26.4.22',
+            'not a git clone',
+        ),
+        'empty .git in the PROTEUS repository': (
+            f'{stays}: not a readable git clone; PROTEUS expects release 26.4.22',
+            'not a readable git clone',
+        ),
+    }[state]
 
 
 @pytest.mark.parametrize('state', _STATES)
@@ -4054,19 +4104,16 @@ def test_no_git_write_and_no_change_in_an_existing_folder(
     at the tag with a modified or staged file reads) has its size and SHA-256
     of before (the pip and make stubs write their logs outside it, so no
     change is allowed), the state line is the expected one, the summary file
-    has its entry (none for a clone at the tag or newer than it), and the root
-    keeps its HEAD, branch and status. VULCAN builds fastchem in the kept
+    has its entry (none for a clone at the tag or newer than it), and every
+    file of the root, its .git included, is as before. VULCAN builds fastchem in the kept
     folder before pip.
     """
-    site = _floor_tag_site(tmp_path, _ALL_FLOORS_PYPROJECT, {repo: '26.04.22'})
+    site = _floor_tag_site(tmp_path, _ALL_FLOORS_PYPROJECT, {}, root_branch='main')
     root = site['root']
-    git(root, 'init', '-q', '-b', 'main')
-    git(root, 'add', '-A')
-    git(root, 'commit', '-q', '-m', 'PROTEUS')
     folder, line, summary = _put_folder_in_state(site, repo, dist, state)
     index = folder / '.git' / 'index'
     index_before = index.read_bytes() if index.is_file() else None
-    before, root_before = tree_snapshot(folder), _repo_state(root)
+    before = tree_snapshot(root)
 
     guard = tmp_path / 'guard'
     guard.mkdir()
@@ -4095,13 +4142,12 @@ def test_no_git_write_and_no_change_in_an_existing_folder(
     guarded = [c for c in calls if f'-C {folder}' in c or f'-C {root} ' in c]
     assert [c for c in guarded if not git_call_is_read_only(c.split('\t')[1].split())] == []
     assert (index.read_bytes() if index.is_file() else None) == index_before
-    assert tree_snapshot(folder) == before
+    assert tree_snapshot(root) == before
     assert result.stdout.splitlines().count(line) == 1, result.stdout
     assert result.stdout.splitlines()[-1] == 'Done!'
     assert (stays.read_text() if stays.exists() else '') == (
         f'{repo} ({summary})\n' if summary else ''
     )
-    assert _repo_state(root) == root_before
     assert site['log'].read_text().splitlines() == [f'install -U -e {folder}']
     built = make_log.read_text().splitlines() if make_log.exists() else []
     assert built == ([f'{folder}/fastchem_vulcan'] if repo == 'VULCAN' else [])
@@ -4111,6 +4157,17 @@ def test_no_git_write_and_no_change_in_an_existing_folder(
         assert on_folder == []
     else:
         assert on_folder[0] == f'-C {folder} rev-parse --show-toplevel'
+
+
+@built_once
+def _tagged_repository(path: Path) -> None:
+    """Make a repository at ``path`` with 1 commit, 1 tag and stale stat data in its index."""
+    git(path, 'init', '-q', '-b', 'main')
+    (path / 'version.txt').write_text('0\n')
+    git(path, 'add', 'version.txt')
+    git(path, 'commit', '-q', '-m', 'commit 0')
+    git(path, 'tag', '26.10.06')
+    os.utime(path / 'version.txt', (1_000_000_000, 1_000_000_000))
 
 
 @pytest.mark.parametrize(
@@ -4147,17 +4204,11 @@ def test_no_git_write_and_no_change_in_an_existing_folder(
 def test_git_guard_runs_only_read_only_calls_on_a_guarded_folder(tmp_path, argv, read_only):
     """The guard of the clone tests runs a call on a guarded folder only when it is on the
     read-only list, which the Python check of the guard agrees with; any other call exits 97,
-    writes the marker and leaves HEAD, the tags and .git/index byte-equal. The same call on
+    writes the marker and leaves every file, .git included, byte-equal. The same call on
     a folder that is not guarded runs."""
     repo, other = tmp_path / 'MORS', tmp_path / 'other'
     for path in (repo, other):
-        path.mkdir()
-        git(path, 'init', '-q', '-b', 'main')
-        (path / 'version.txt').write_text('0\n')
-        git(path, 'add', 'version.txt')
-        git(path, 'commit', '-q', '-m', 'commit 0')
-        git(path, 'tag', '26.10.06')
-        os.utime(path / 'version.txt', (1_000_000_000, 1_000_000_000))
+        _tagged_repository(path)
     guard = tmp_path / 'guard'
     guard.mkdir()
     log, marker = tmp_path / 'git-calls.log', tmp_path / 'git-write.marker'
@@ -4165,9 +4216,7 @@ def test_git_guard_runs_only_read_only_calls_on_a_guarded_folder(tmp_path, argv,
     env = {**os.environ, 'PATH': f'{guard}{os.pathsep}{os.environ["PATH"]}'}
     env.pop('GIT_OPTIONAL_LOCKS', None)
     words = [w.format(repo=repo, other=other) for w in argv]
-    index = (repo / '.git' / 'index').read_bytes()
-    head = (repo / '.git' / 'HEAD').read_bytes()
-    refs = git(repo, 'for-each-ref')
+    before = tree_snapshot(repo)
 
     result = subprocess.run(
         ['git', *words], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=20
@@ -4176,10 +4225,7 @@ def test_git_guard_runs_only_read_only_calls_on_a_guarded_folder(tmp_path, argv,
     assert (result.returncode != 97) is read_only, result.stderr
     assert marker.exists() is not read_only
     if not read_only:
-        assert (repo / '.git' / 'index').read_bytes() == index
-        assert (repo / '.git' / 'HEAD').read_bytes() == head
-        assert git(repo, 'for-each-ref') == refs
-        assert not (repo / 'sub').exists()
+        assert tree_snapshot(repo) == before
         on_other = [w.replace(str(repo), str(other)) for w in words]
         marker.unlink()
         rerun = subprocess.run(
@@ -4189,44 +4235,31 @@ def test_git_guard_runs_only_read_only_calls_on_a_guarded_folder(tmp_path, argv,
         assert not marker.exists()
 
 
+@built_once
 def _other_repository(path: Path) -> None:
     """Make a repository at ``path`` on the branch ``elsewhere`` with one commit."""
-    path.mkdir()
     git(path, 'init', '-q', '-b', 'elsewhere')
     (path / 'other.txt').write_text('other\n')
     git(path, 'add', 'other.txt')
     git(path, 'commit', '-q', '-m', 'other')
 
 
-def _other_state(path: Path) -> tuple[str, str, bytes, str]:
-    """HEAD, branch, .git/index bytes and status of the repository at ``path``, read in this
-    order so that the status call cannot change the index bytes it is compared with."""
-    index = (path / '.git' / 'index').read_bytes()
-    return (
-        git(path, 'rev-parse', 'HEAD'),
-        git(path, 'symbolic-ref', '--short', 'HEAD'),
-        index,
-        git(path, '--no-optional-locks', 'status', '--porcelain'),
-    )
-
-
 def test_git_dir_in_the_environment_does_not_redirect_the_state_line(tmp_path):
     """With GIT_DIR naming another repository, a MORS folder with an empty .git in a PROTEUS
-    root that is a git repository is not a readable clone, and the other repository keeps its
-    HEAD, branch, index bytes and status.
+    root that is a git repository is not a readable clone, and the other repository keeps
+    every file, .git included.
 
     With GIT_DIR set, ``git -C MORS rev-parse --show-toplevel`` names MORS and every later
     call reads the other repository, so the line would say ``on branch elsewhere``.
     """
-    site = _floor_tag_site(tmp_path, _ALL_FLOORS_PYPROJECT, {'MORS': '26.04.22'})
+    site = _floor_tag_site(
+        tmp_path, _ALL_FLOORS_PYPROJECT, {'MORS': '26.04.22'}, root_branch='main'
+    )
     root = site['root']
-    git(root, 'init', '-q', '-b', 'main')
-    git(root, 'add', '-A')
-    git(root, 'commit', '-q', '-m', 'PROTEUS')
     (root / 'MORS' / '.git').mkdir(parents=True)
     other = tmp_path / 'other'
     _other_repository(other)
-    before = _other_state(other)
+    before = tree_snapshot(other)
     site['env']['GIT_DIR'] = str(other / '.git')
     site['env'].pop('GIT_CEILING_DIRECTORIES')
 
@@ -4237,19 +4270,18 @@ def test_git_dir_in_the_environment_does_not_redirect_the_state_line(tmp_path):
         ' PROTEUS expects release 26.4.22'
     ) in result.stdout.splitlines()
     assert 'elsewhere' not in result.stdout
-    assert _other_state(other) == before
+    assert tree_snapshot(other) == before
     assert sorted(p.name for p in (root / 'MORS').iterdir()) == ['.git']
 
 
 def test_new_clone_with_git_dir_in_the_environment_lands_at_its_tag(tmp_path):
     """With GIT_DIR naming another repository, a new MORS clone still lands detached at the
-    tag 26.04.22 in MORS, and the other repository keeps its HEAD, branch, index bytes and
-    status; the checkout of the tag would act on that repository otherwise."""
+    tag 26.04.22 in MORS, and the other repository keeps every file, .git included; the checkout of the tag would act on that repository otherwise."""
     site = _floor_tag_site(tmp_path, _ALL_FLOORS_PYPROJECT, {'MORS': '26.04.22'})
     tagged, tip = site['shas']['MORS']
     other = tmp_path / 'other'
     _other_repository(other)
-    before = _other_state(other)
+    before = tree_snapshot(other)
     site['env']['GIT_DIR'] = str(other / '.git')
 
     result = _run_tool(site, 'get_python_module.sh', 'MORS')
@@ -4257,7 +4289,7 @@ def test_new_clone_with_git_dir_in_the_environment_lands_at_its_tag(tmp_path):
     clone = site['root'] / 'MORS'
     assert git(clone, 'rev-parse', 'HEAD') == tagged != tip
     assert _is_detached(clone)
-    assert _other_state(other) == before
+    assert tree_snapshot(other) == before
 
 
 # Two scripts that share install_existing_clone, one under set -euo pipefail and one without.
@@ -4881,6 +4913,24 @@ def test_use_proteus_julia_shadows_no_other_program_of_the_binary_folder(tmp_pat
     assert os.listdir(tmp_path / 'proteus' / '.proteus-julia') == ['julia']
 
 
+@built_once
+def _julia_module_remotes(folder: Path) -> None:
+    """Fill ``folder`` with an AGNI and an Obliqua repository and their bare remotes."""
+    for repo, name, text in (
+        ('AGNI', 'src/get_agni.sh', 'julia --project=. -e "instantiate $1"\n'),
+        ('Obliqua', 'Project.toml', 'name = "Obliqua"\n'),
+    ):
+        work = folder / 'work' / repo
+        (work / name).parent.mkdir(parents=True)
+        (work / name).write_text(text)
+        git(work, 'init', '-q', '-b', 'main')
+        git(work, 'add', '.')
+        git(work, 'commit', '-q', '-m', 'initial')
+        git(work, 'tag', 'v1.0.0')
+        bare = folder / 'remotes' / f'{repo}.git'
+        git(folder, 'clone', '-q', '--bare', str(work), str(bare))
+
+
 def _julia_site(tmp_path: Path, bound: bool) -> dict:
     """A PROTEUS copy, local AGNI and Obliqua remotes and two logging julia stubs.
 
@@ -4893,20 +4943,7 @@ def _julia_site(tmp_path: Path, bound: bool) -> dict:
     """
     root = _fake_checkout(tmp_path)
     remotes = tmp_path / 'remotes'
-    remotes.mkdir()
-    for repo, files in (
-        ('AGNI', {'src/get_agni.sh': 'julia --project=. -e "instantiate $1"\n'}),
-        ('Obliqua', {'Project.toml': 'name = "Obliqua"\n'}),
-    ):
-        work = tmp_path / 'work' / repo
-        for name, text in files.items():
-            (work / name).parent.mkdir(parents=True, exist_ok=True)
-            (work / name).write_text(text)
-        git(work, 'init', '-q', '-b', 'main')
-        git(work, 'add', '.')
-        git(work, 'commit', '-q', '-m', 'initial')
-        git(work, 'tag', 'v1.0.0')
-        git(remotes, 'clone', '-q', '--bare', str(work), str(remotes / f'{repo}.git'))
+    _julia_module_remotes(tmp_path)
     log = tmp_path / 'julia.log'
     log.write_text('')
     marker = tmp_path / 'path-julia-ran'
@@ -5127,10 +5164,9 @@ def _pinned_module_site(
     pinned commit, the second of the 3 commits of the remote, and the tip is the third.
     The remote has no tag, so ``git describe`` names a commit by its hash.
     """
-    site = _floor_tag_site(tmp_path, '', {repo: 'unused'}, files)
+    site = _floor_tag_site(tmp_path, '', {repo: None}, files)
     target, tip = site['shas'][repo]
     remotes = tmp_path / 'remotes' / 'FormingWorlds'
-    git(remotes / f'{repo}.git', 'tag', '-d', 'unused')
     (site['root'] / 'pyproject.toml').write_text(pyproject.replace('@REF@', target))
     return {
         **site,

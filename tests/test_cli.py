@@ -15,6 +15,7 @@ import types
 from pathlib import Path
 
 import pytest
+from _git_templates import built_once
 from click.testing import CliRunner
 
 from proteus import __version__ as proteus_version
@@ -3219,13 +3220,14 @@ def _is_detached(clone: Path) -> bool:
     return done.returncode == 1
 
 
-def _agni_remote(tmp_path: Path) -> tuple[Path, list[str]]:
-    """Make a bare AGNI remote with 3 commits on main; return it and the hashes, oldest first.
+@built_once
+def _agni_remote(folder: Path) -> list[str]:
+    """Make a bare remote ``AGNI.git`` with 3 commits on main; return the hashes, oldest first.
 
     Its ``src/get_agni.sh`` only prints a line, and the second commit adds
     ``src/pin_only.jl``, so an untracked file of that name blocks the checkout.
     """
-    work = tmp_path / 'agni_work'
+    work = folder / 'agni_work'
     _REAL_RUN(['git', 'init', '-q', '-b', 'main', str(work)], check=True)
     (work / 'src').mkdir()
     (work / 'src' / 'get_agni.sh').write_text('#!/bin/bash\necho "AGNI setup ${1:-}"\n')
@@ -3237,9 +3239,8 @@ def _agni_remote(tmp_path: Path) -> tuple[Path, list[str]]:
         _git(work, 'add', '-A')
         _git(work, 'commit', '-q', '-m', f'AGNI commit {n}')
         commits.append(_git(work, 'rev-parse', 'HEAD'))
-    bare = tmp_path / 'AGNI.git'
-    _REAL_RUN(['git', 'clone', '-q', '--bare', str(work), str(bare)], check=True)
-    return bare, commits
+    _REAL_RUN(['git', 'clone', '-q', '--bare', str(work), str(folder / 'AGNI.git')], check=True)
+    return commits
 
 
 def _agni_update_site(monkeypatch, tmp_path: Path, script: str, clone: bool = True):
@@ -3268,7 +3269,8 @@ def _agni_update_site(monkeypatch, tmp_path: Path, script: str, clone: bool = Tr
     bindir = tmp_path / 'bin'
     _julia_stub(bindir)
     monkeypatch.setenv('PATH', os.pathsep.join([str(bindir), os.environ['PATH']]))
-    bare, commits = _agni_remote(tmp_path)
+    commits = _agni_remote(tmp_path)
+    bare = tmp_path / 'AGNI.git'
     monkeypatch.setenv('AGNI_GIT_URL', str(bare))
     monkeypatch.setenv('AGNI_GIT_REF', commits[1])
     (root / 'tools').mkdir()

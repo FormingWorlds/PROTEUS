@@ -10,6 +10,7 @@ Testing standards:
 
 from __future__ import annotations
 
+import functools
 import importlib.metadata
 import importlib.util
 import io
@@ -23,6 +24,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+from _git_templates import built_once
 from helpers import (
     PROTEUS_ROOT,
     git,
@@ -897,6 +899,18 @@ class TestCheckPythonPackage:
         assert 'editable @' not in r.message
 
 
+_git_stdout_once = functools.cache(doctor._git_stdout)
+_git_note_output_once = functools.cache(doctor._git_note_output)
+
+
+@pytest.fixture
+def host_git_once(monkeypatch):
+    """Ask git about each module checkout of this computer once for all tests that run every check."""
+    monkeypatch.setattr(doctor, '_git_stdout', _git_stdout_once)
+    monkeypatch.setattr(doctor, '_git_note_output', _git_note_output_once)
+
+
+@built_once
 def _init_test_repo(path):
     """Create a git repo with one commit at the given path.
 
@@ -925,13 +939,11 @@ def _git_commit_all(path, message):
     git(path, 'commit', '-q', '-m', message)
 
 
-def _detached_clone(tmp_path, checkout, late_tag: str) -> list[str]:
-    """Clone a 3-commit remote to ``checkout`` at tag 26.10.05 on its first commit.
-
-    After the clone, ``late_tag`` goes on the second commit in the remote
-    only. Returns the 3 commit hashes in order.
-    """
-    source = tmp_path / 'source'
+@built_once
+def _remote_and_clone(folder, late_tag: str) -> list[str]:
+    """Fill ``folder`` with ``source``, its bare clone ``MORS.git`` and a clone of that,
+    ``clone``, as ``_detached_clone`` describes."""
+    source = folder / 'source'
     source.mkdir()
     git(source, 'init', '-q', '-b', 'main')
     commits = []
@@ -941,12 +953,23 @@ def _detached_clone(tmp_path, checkout, late_tag: str) -> list[str]:
         git(source, 'commit', '-q', '-m', f'commit {i}')
         commits.append(git(source, 'rev-parse', 'HEAD'))
     git(source, 'tag', '26.10.05', commits[0])
-    remote = tmp_path / 'MORS.git'
-    git(tmp_path, 'clone', '-q', '--bare', str(source), str(remote))
-    git(tmp_path, 'clone', '-q', str(remote), str(checkout))
-    git(checkout, 'checkout', '-q', 'tags/26.10.05')
+    remote, clone = folder / 'MORS.git', folder / 'clone'
+    git(folder, 'clone', '-q', '--bare', str(source), str(remote))
+    git(folder, 'clone', '-q', str(remote), str(clone))
+    git(clone, 'checkout', '-q', 'tags/26.10.05')
     git(source, 'tag', late_tag, commits[1])
     git(source, 'push', '-q', str(remote), f'refs/tags/{late_tag}')
+    return commits
+
+
+def _detached_clone(tmp_path, checkout, late_tag: str) -> list[str]:
+    """Clone a 3-commit remote to ``checkout`` at tag 26.10.05 on its first commit.
+
+    After the clone, ``late_tag`` goes on the second commit in the remote
+    only. Returns the 3 commit hashes in order.
+    """
+    commits = _remote_and_clone(tmp_path, late_tag)
+    (tmp_path / 'clone').rename(checkout)
     return commits
 
 
@@ -962,11 +985,11 @@ def _stub_pip(tmp_path, monkeypatch):
     return log
 
 
+@built_once
 def _tagged_module(path, annotated: bool = False) -> list[str]:
     """Build a repository with 3 commits on main, the tag 26.10.05 on the first and 26.10.06
     on the second; return the 3 commit hashes. ``annotated`` makes 26.10.06 an annotated tag,
     whose tag object differs from its commit."""
-    path.mkdir(parents=True)
     git(path, 'init', '-q', '-b', 'main')
     commits = []
     for i in range(3):
@@ -1712,6 +1735,7 @@ class TestGetScriptForPackage:
 class TestRunAllChecks:
     """Integration: run_all_checks returns a flat list of CheckResults."""
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_returns_list_of_check_results(self):
         """All items are CheckResult instances with valid status values."""
         with (
@@ -1724,6 +1748,7 @@ class TestRunAllChecks:
             assert isinstance(r, CheckResult)
             assert r.status in (PASS, WARN, FAIL)
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_run_all_checks_handles_standard_module_check_exception(self):
         """run_all_checks records a check error when check_python_package raises."""
         with (
@@ -2485,6 +2510,7 @@ class TestCheckGitModuleStandard:
         assert r.status == PASS
         assert r.message == '1.13.0'
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_run_all_checks_warns_obliqua_when_not_installed(self, tmp_path):
         """With no Obliqua checkout, run_all_checks returns WARN."""
         with (
@@ -2508,6 +2534,7 @@ class TestCheckGitModuleStandard:
         assert len(agni_results) == 1
         assert agni_results[0].status == FAIL
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_run_all_checks_includes_obliqua_when_installed(self, tmp_path, mock_own_clone):
         """With a real Obliqua checkout present, run_all_checks
         must include its CheckResult in the top-level report -- the
@@ -2532,6 +2559,7 @@ class TestCheckGitModuleStandard:
         assert len(obliqua_results) == 1
         assert obliqua_results[0].status == PASS
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_run_all_checks_reports_check_error_for_standard_module_that_raises(self):
         """A crash inside the standard-module loop must degrade to a FAIL
         CheckResult (the same recovery pattern the mandatory-module loop
@@ -3796,6 +3824,7 @@ class TestCheckCvode:
         assert error in r.message and 'sundials4py==7.9.0' in r.message
         assert 'Radau instead' not in r.message
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_the_check_is_wired_into_the_diagnose_run(self):
         """`proteus doctor` runs the check rather than only defining it.
 
@@ -4067,6 +4096,7 @@ class TestJuliaDepot:
         assert result.status == WARN
         assert 'shared' in result.message
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_run_all_checks_holds_the_depot_check(self, site):
         """The check runs in the doctor, and a raised error becomes a FAIL row."""
         with (
@@ -4273,6 +4303,7 @@ class TestAtmodellerSource:
         )
 
     @pytest.mark.parametrize('order', ['checks', 'reversed'])
+    @pytest.mark.usefixtures('host_git_once')
     def test_update_with_the_fork_below_its_floor_and_upstream_ends_at_the_floor(
         self, tmp_path, order
     ):
@@ -4415,6 +4446,7 @@ class TestAtmodellerSource:
 
         check()
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_run_all_checks_reports_the_upstream_distribution(self):
         """run_all_checks carries the source check."""
         with (
@@ -4431,6 +4463,7 @@ class TestAtmodellerSource:
         assert len(source) == 1
         assert source[0].status == WARN
 
+    @pytest.mark.usefixtures('host_git_once')
     def test_run_all_checks_reports_an_error_of_the_source_check(self):
         """An exception in the source check is a FAIL row; the other checks still report."""
         with (

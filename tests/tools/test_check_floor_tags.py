@@ -23,6 +23,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _git_templates import built_once
 from helpers import git
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -48,6 +49,24 @@ def _padded(floor: str) -> str:
     return '.'.join(f'{int(part):02d}' for part in floor.split('.'))
 
 
+@built_once
+def _tagged_remote(folder: Path, repo: str, floor: str) -> None:
+    """Fill ``folder`` with ``work/<repo>`` and its bare clone ``remotes/FormingWorlds/<repo>.git``:
+    an annotated tag of ``floor`` on the first of 2 commits and a newer tag on the tip."""
+    work = folder / 'work' / repo
+    work.mkdir(parents=True)
+    git(work, 'init', '-q', '-b', 'main')
+    for i in range(2):
+        (work / 'version.txt').write_text(f'{i}\n')
+        git(work, 'add', 'version.txt')
+        git(work, 'commit', '-q', '-m', f'commit {i}')
+        if i == 0:
+            git(work, 'tag', '-a', '-m', 'release', _padded(floor))
+    git(work, 'tag', '27.01.01')
+    bare = folder / 'remotes' / 'FormingWorlds' / f'{repo}.git'
+    git(folder, 'clone', '-q', '--bare', str(work), str(bare))
+
+
 @pytest.fixture
 def site(tmp_path) -> dict:
     """A PROTEUS copy with the script, the helper library and the pin reader below a
@@ -65,19 +84,8 @@ def site(tmp_path) -> dict:
         f'vulcan = ["fwl-vulcan>={_MODULES[6][2]}"]\nmorrigan = ["fwl-morrigan>={_MODULES[7][2]}"]\n'
     )
     remotes = tmp_path / 'remotes' / 'FormingWorlds'
-    remotes.mkdir(parents=True)
     for repo, _, floor in _MODULES:
-        work = tmp_path / 'work' / repo
-        work.mkdir(parents=True)
-        git(work, 'init', '-q', '-b', 'main')
-        for i in range(2):
-            (work / 'version.txt').write_text(f'{i}\n')
-            git(work, 'add', 'version.txt')
-            git(work, 'commit', '-q', '-m', f'commit {i}')
-            if i == 0:
-                git(work, 'tag', '-a', '-m', 'release', _padded(floor))
-        git(work, 'tag', '27.01.01')
-        git(tmp_path, 'clone', '-q', '--bare', str(work), str(remotes / f'{repo}.git'))
+        _tagged_remote(tmp_path, repo, floor)
     env = {**os.environ, 'PROTEUS_MODULE_GIT_BASE': f'{tmp_path / "remotes"}/'}
     env.pop('GIT_DIR', None)
     return {'root': root, 'remotes': remotes, 'env': env}

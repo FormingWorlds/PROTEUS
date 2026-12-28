@@ -41,6 +41,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from _git_templates import built_once
 from helpers import PROTEUS_ROOT, git, install_git_guard, scratch_proteus_root
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1048,13 +1049,13 @@ class TestNonInteractive:
         assert 'Phase 2' not in output
 
 
+@built_once
 def _module_repo(path: Path, tag: str | None = '26.10.06') -> tuple[str, str]:
     """Build a repository with 3 commits and ``tag`` on the second one.
 
     Returns the tagged commit and the tip, which differ, so a checkout that
     stays on the branch is told apart from one at the tag.
     """
-    path.mkdir(parents=True)
     git(path, 'init', '-q', '-b', 'main')
     for i in range(3):
         (path / 'version.txt').write_text(f'{i}\n')
@@ -1064,6 +1065,17 @@ def _module_repo(path: Path, tag: str | None = '26.10.06') -> tuple[str, str]:
             git(path, 'tag', tag)
     tagged = git(path, 'rev-parse', 'HEAD~1')
     return tagged, git(path, 'rev-parse', 'HEAD')
+
+
+@built_once
+def _module_remote(folder: Path, repo: str, tag: str = '26.10.06') -> tuple[str, str]:
+    """Fill ``folder`` with ``work/<repo>``, a ``_module_repo``, and its bare clone
+    ``remotes/FormingWorlds/<repo>.git``; return the tagged commit and the tip."""
+    work = folder / 'work' / repo
+    shas = _module_repo(work, tag)
+    bare = folder / 'remotes' / 'FormingWorlds' / f'{repo}.git'
+    git(folder, 'clone', '-q', '--bare', str(work), str(bare))
+    return shas
 
 
 def _run_checkout_floor_tag(
@@ -1318,12 +1330,9 @@ class TestCloneAndInstall:
         root = scratch_proteus_root(
             tmp_path / 'proteus', ['fwl-mors>=26.10.6', 'fwl-janus>=26.10.08']
         )
-        remotes = tmp_path / 'remotes' / 'FormingWorlds'
         shas = {}
         for repo, tag in (('MORS', '26.10.06'), ('JANUS', '26.07.10')):
-            work = tmp_path / 'work' / repo
-            shas[repo] = _module_repo(work, tag)
-            git(tmp_path, 'clone', '-q', '--bare', str(work), str(remotes / f'{repo}.git'))
+            shas[repo] = _module_remote(tmp_path, repo, tag)
         stubs = tmp_path / 'stubs'
         stubs.mkdir()
         pip = stubs / 'pip'
@@ -1653,15 +1662,7 @@ class TestModulePhaseSummary:
         base = tmp_path / 'remotes'
         shas = {}
         for repo in self.REPOS:
-            shas[repo] = _module_repo(tmp_path / 'work' / repo)
-            git(
-                tmp_path,
-                'clone',
-                '-q',
-                '--bare',
-                str(tmp_path / 'work' / repo),
-                str(base / 'FormingWorlds' / f'{repo}.git'),
-            )
+            shas[repo] = _module_remote(tmp_path, repo)
         stubs = tmp_path / 'stubs'
         stubs.mkdir()
         for name, body in (('pip', 'echo "$@" >> "$STUB_PIP_LOG"'), ('ssh', 'exit 255')):

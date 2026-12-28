@@ -12,16 +12,19 @@ Git runs with no global or system configuration and cannot look above ``tmp_path
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
-from helpers import tree_snapshot
+from _git_templates import built_once
+from helpers import git, tree_snapshot
 
 from .test_install_scripts import (
     _INSTALL_STUB_COMMANDS,
@@ -88,28 +91,24 @@ def _norm(path):
     return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
 
 
-def _pin_url(root, pin):
-    """Return the url the script clones: the pyproject pin, or a literal url."""
+@functools.cache
+def _pin_url(pin):
+    """Return the url the script clones: the pin in pyproject.toml, or a literal url."""
     if pin is None or pin.startswith('https://'):
         return pin
     return subprocess.run(
-        [sys.executable, str(root / 'tools' / '_module_pins.py'), pin, 'url'],
+        [sys.executable, str(COMMON_LIB.parent / '_module_pins.py'), pin, 'url'],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.strip()
 
 
-def _make_own(env, tmp_path, dest, url, origin=None):
-    """Make ``dest`` a clean clone whose origin is ``origin`` or ``url``; an earlier PETSc tree
-    when ``url`` is None."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if url is None:
-        dest.mkdir()
-        (dest / 'setup.py').write_text('# an earlier build\n')
-        return
-    upstream = tmp_path / 'upstream'
-    if not upstream.exists():
+@built_once
+def _clean_clone(folder):
+    """Fill ``folder`` with a clean clone, on main, of a repository of 1 commit at PRT_URL."""
+    with tempfile.TemporaryDirectory() as scratch:
+        env, upstream = _env(Path(scratch)), Path(scratch) / 'upstream'
         upstream.mkdir()
         _git(env, upstream, 'init', '-q', '-b', 'main')
         (upstream / 'setup.py').write_text('# tracked\n')
@@ -117,8 +116,23 @@ def _make_own(env, tmp_path, dest, url, origin=None):
         (upstream / 'make' / 'Mk_cmd').write_text('# build config\n')
         _git(env, upstream, 'add', 'setup.py', 'make/Mk_cmd')
         _git(env, upstream, 'commit', '-q', '-m', 'c1')
-    _git(env, tmp_path, 'clone', '-q', str(upstream), str(dest))
-    _git(env, dest, 'remote', 'set-url', 'origin', origin or url)
+        _git(env, folder, 'clone', '-q', str(upstream), '.')
+        _git(env, folder, 'remote', 'set-url', 'origin', PRT_URL)
+
+
+def _make_own(dest, url, origin=None):
+    """Make ``dest`` a clean clone whose origin is ``origin`` or ``url``; an earlier PETSc tree
+    when ``url`` is None."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if url is None:
+        dest.mkdir()
+        (dest / 'setup.py').write_text('# an earlier build\n')
+        return
+    _clean_clone(dest)
+    config = dest / '.git' / 'config'
+    config.write_text(config.read_text().replace(PRT_URL, origin or url))
+    # A copy has new inodes; the index records them, as after a real clone.
+    git(dest, 'update-index', '--refresh')
 
 
 def _make_case(env, tmp_path, case, dest, url):
@@ -129,7 +143,7 @@ def _make_case(env, tmp_path, case, dest, url):
         return dest
     if case == 'symlink':
         target = tmp_path / 'elsewhere'
-        _make_own(env, tmp_path, target, url)
+        _make_own(target, url)
         (target / 'notes.txt').write_text('my own work\n')
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.symlink_to(target)
@@ -140,16 +154,16 @@ def _make_case(env, tmp_path, case, dest, url):
     if case == 'nothing':
         return None
     if case.startswith('own clone'):
-        _make_own(env, tmp_path, dest, url, origin=case.partition(' at ')[2] or None)
+        _make_own(dest, url, origin=case.partition(' at ')[2] or None)
         return dest
     if case == 'other repository':
-        _make_own(env, tmp_path, dest, url or OTHER_URL, origin=OTHER_URL)
+        _make_own(dest, url or OTHER_URL, origin=OTHER_URL)
         return dest
     if case == 'build config change':
-        _make_own(env, tmp_path, dest, url)
+        _make_own(dest, url)
         (dest / 'make' / 'Mk_cmd').write_text('# written by configure\n')
         return dest
-    _make_own(env, tmp_path, dest, url)
+    _make_own(dest, url)
     (dest / 'setup.py').write_text('# my change\n')
     return dest
 
@@ -210,7 +224,7 @@ def _run(tmp_path, case, script, dest_tpl, argv, pin, failing_move=False, failin
     root = _fake_checkout(base)
     cwd = base / 'cwd'
     cwd.mkdir()
-    url = _pin_url(root, pin)
+    url = _pin_url(pin)
     dest = Path(dest_tpl.format(root=root, cwd=cwd))
     kept = _make_case(env, tmp_path, case, dest, url)
     before = tree_snapshot(kept) if kept is not None else None
@@ -343,8 +357,7 @@ def test_an_empty_folder_is_used_as_it_is(tmp_path, script, dest, argv, pin):
 def test_a_clean_clone_of_the_pinned_url_is_replaced(tmp_path, script, dest, argv, pin, origin):
     """A clean clone of the pinned url, in its https or SSH form, is the script's own
     installation: it is deleted and fetched again into the same path, with nothing kept."""
-    root = _fake_checkout(tmp_path / 'probe')
-    repo = _pin_url(root, pin).removeprefix('https://github.com/FormingWorlds/')
+    repo = _pin_url(pin).removeprefix('https://github.com/FormingWorlds/')
     res, path, _, calls = _run(tmp_path, origin.format(repo=repo), script, dest, argv, pin)
     assert _fetch_target(calls, path.parent) == _norm(path), res.stdout + res.stderr
     assert not (path / 'setup.py').exists()
@@ -447,7 +460,7 @@ def test_a_symbolic_link_behind_several_trailing_slashes_stops(tmp_path):
     """``sym//`` is still the link ``sym``: neither the link nor the clean clone it points to,
     with a file git does not track, is removed."""
     target = tmp_path / 'target'
-    _make_own(_env(tmp_path), tmp_path, target, PRT_URL)
+    _make_own(target, PRT_URL)
     (target / 'notes.txt').write_text('mine\n')
     (tmp_path / 'sym').symlink_to(target)
     res = _helper(tmp_path, f'make_room sym// get_prt.sh "{PRT_URL}"')
@@ -461,7 +474,7 @@ def test_a_folder_with_an_empty_git_folder_inside_a_clean_clone_is_moved(tmp_pat
     """An empty ``.git`` makes git answer for the clone around the folder; the folder is not that
     clone, so it is moved aside, not deleted."""
     outer = tmp_path / 'outer'
-    _make_own(_env(tmp_path), tmp_path, outer, PRT_URL)
+    _make_own(outer, PRT_URL)
     (outer / 'child' / '.git').mkdir(parents=True)
     (outer / 'child' / 'mine.txt').write_text('mine\n')
     child = shlex.quote(str(outer / 'child'))
@@ -478,7 +491,7 @@ def test_a_clone_with_a_linked_worktree_keeps_its_detached_commit(tmp_path, flag
     env = _env(tmp_path)
     dest = tmp_path / 'module'
     linked = tmp_path / 'linked'
-    _make_own(env, tmp_path, dest, PRT_URL)
+    _make_own(dest, PRT_URL)
     _git(env, dest, 'worktree', 'add', '-q', '--detach', str(linked))
     (linked / 'notes').write_text('local work')
     _git(env, linked, 'add', 'notes')
@@ -498,7 +511,7 @@ def test_a_clone_with_a_linked_worktree_keeps_its_detached_commit(tmp_path, flag
 def test_a_symbolic_link_to_another_git_directory_preserves_local_files(tmp_path, flag):
     """A matching origin reached through a .git link cannot authorise deletion."""
     dest = tmp_path / 'module'
-    _make_own(_env(tmp_path), tmp_path, dest, PRT_URL)
+    _make_own(dest, PRT_URL)
     git_dir = (dest / '.git').rename(tmp_path / 'metadata')
     (dest / '.git').symlink_to(git_dir)
     (dest / 'notes').write_text('local work')
@@ -525,7 +538,7 @@ def test_prt_ignores_exported_get_force(tmp_path, monkeypatch):
 def test_a_failed_delete_stops_the_script(tmp_path):
     """When the clean clone cannot be deleted in full, the script stops instead of installing
     into what is left."""
-    _make_own(_env(tmp_path), tmp_path, tmp_path / 'prt', PRT_URL)
+    _make_own(tmp_path / 'prt', PRT_URL)
     body = f'rm() {{ return 1; }}\nmake_room prt get_prt.sh "{PRT_URL}"\necho GOES_ON'
     res = _helper(tmp_path, body)
     assert res.returncode == 1, res.stdout
@@ -576,7 +589,7 @@ def test_a_dirty_clone_whose_git_entry_is_a_file_is_moved(tmp_path, kind):
     local work: it is moved aside, not deleted."""
     env = _env(tmp_path)
     main = tmp_path / 'main'
-    _make_own(env, tmp_path, main, PRT_URL)
+    _make_own(main, PRT_URL)
     dest = tmp_path / 'prt'
     if kind == 'linked worktree':
         _git(env, main, 'worktree', 'add', '-q', '--detach', str(dest))
