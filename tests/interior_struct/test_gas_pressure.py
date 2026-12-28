@@ -62,7 +62,7 @@ def _solver(pressure, now, solved=P_SOLVE):
         ({'P_surf': 0.0}, 5000.0, 5.0e8),
         ({'P_surf': np.nan}, 5000.0, 5.0e8),
         ({}, 0.0, 101325.0),
-        ({'P_surf': 0.0}, 0.0, 101325.0),
+        ({'P_surf': 0.0, 'Time': 2.0e6}, 0.0, 101325.0),
     ],
     ids=['gas', 'start_gas', 'not_finite', 'start_without_gas', 'all_gas_lost'],
 )
@@ -79,6 +79,19 @@ def test_the_mantle_follows_the_surface_pressure_of_a_solve_on_the_same_row(
     assert now == _get_target_surface_pressure(config, row)
     for setting in ('last_solve', Zalmoxis().gas_pressure):
         assert surface_pressure_now(_config(setting, start_gas=start_gas), row) is None
+
+
+@pytest.mark.physics_invariant
+def test_a_planet_without_gas_does_not_get_its_start_gas_again():
+    """A planet that started with 5,000 bar and lost all gas has bare rock at 1 atm. With the start
+    gas the mantle would be 5,000 bar too high. A pressure that is no number is not replaced, so
+    Aragog refuses it."""
+    config = _config(start_gas=5000.0)
+    lost = surface_pressure_now(config, {'P_surf': 0.0, 'Time': 1.0})
+    assert lost == pytest.approx(101325.0, rel=1e-15)
+    assert surface_pressure_now(config, {'P_surf': 0.0, 'Time': 0.0}) == pytest.approx(5.0e8)
+    assert np.isnan(surface_pressure_now(config, {'P_surf': np.nan, 'Time': 1.0}))
+    assert surface_pressure_now(config, {'P_surf': -1.0, 'Time': 1.0}) < 0.0
 
 
 @pytest.mark.physics_invariant
