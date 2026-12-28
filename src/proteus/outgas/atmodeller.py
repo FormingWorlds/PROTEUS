@@ -19,8 +19,7 @@ import equinox as eqx
 import numpy as np
 from calliope.oxygen_fugacity import OxygenFugacity
 
-from proteus.config._outgas import _ATMODELLER_NAME
-from proteus.interior_chem.redox import IW_BUFFER
+from proteus.config._outgas import _ATMODELLER_NAME, H21_BUFFERS
 from proteus.outgas.common import (
     O_TRACE_MIN_KG,
     VOLATILE_ELEMENT_STOICH,
@@ -47,7 +46,7 @@ _PRESSURE_RTOL = 1e-10
 _FO2_ATOL_DEX = 1e-6
 _GRAVITY_RTOL = 1e-9
 
-# Under user_constant below this temperature [K] the O2 target uses atmodeller's own IW buffer.
+# Below this temperature [K] the O2 target can use atmodeller's own buffer (_own_buffer_holds).
 _OWN_IW_BELOW_K = 1000.0
 
 # Gases with a solubility_<gas> field; a noble gas dissolves by Jambon et al. (1986).
@@ -63,16 +62,27 @@ _MODEL_CACHE: dict = {}
 _TO_DICT = eqx.filter_jit(lambda output: output.to_dict())
 
 
+def _own_buffer_holds(config: Config, source: str, T: float) -> bool:
+    """Whether atmodeller's own IW buffer sets the fO2 of a solve at ``T`` [K]: under
+    ``user_constant`` below 1000 K, where the Hirschmann (2021) fit has no data, with an
+    ``outgas.iw_buffer`` that is this fit."""
+    return (
+        source == 'user_constant'
+        and T < _OWN_IW_BELOW_K
+        and config.outgas.iw_buffer in H21_BUFFERS
+    )
+
+
 def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
     """log10 O2 fugacity target [bar] of a buffered fO2 source, or None.
 
     The IW buffer at 1 bar and ``T`` plus the offset (``outgas.fO2_shift_IW`` under
     ``user_constant``, ``fO2_shift_IW_mantle`` of the row under ``from_mantle_redox``). The
-    buffer is CALLIOPE's Hirschmann (2021) fit, the call that sets O2 in CALLIOPE's own solve,
-    except under ``user_constant`` below 1000 K, where it is atmodeller's own
-    ``IronWustiteBuffer``: below 1000 K that is its ``IronWustiteBufferHirschmann08`` form, on
-    the Fe-"FeO" data of O'Neill & Pownceby (1993) over 833-1184 K. The two agree from 1000 to
-    8148 K; below 1000 K atmodeller's lies 0.019 dex (999 K) to 0.18 dex (700 K) lower.
+    buffer is CALLIOPE's ``outgas.iw_buffer``, the call that sets O2 in CALLIOPE's own solve,
+    except where :func:`_own_buffer_holds`: there it is atmodeller's own ``IronWustiteBuffer``,
+    below 1000 K its ``IronWustiteBufferHirschmann08`` form, on the Fe-"FeO" data of O'Neill &
+    Pownceby (1993) over 833-1184 K. It agrees with the Hirschmann (2021) fit from 1000 to
+    8148 K; below 1000 K it lies 0.019 dex (999 K) to 0.18 dex (700 K) lower.
 
     Parameters
     ----------
@@ -105,11 +115,11 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
         raise ValueError(
             f'O2 target under {source} is not finite: T = {T} K, offset = {offset}'
         )
-    if source == 'user_constant' and T < _OWN_IW_BELOW_K:
+    if _own_buffer_holds(config, source, T):
         from atmodeller import IronWustiteBuffer
 
         return float(IronWustiteBuffer(offset).log10_fugacity(T, 1.0))
-    return float(OxygenFugacity(IW_BUFFER)(T, offset))
+    return float(OxygenFugacity(config.outgas.iw_buffer)(T, offset))
 
 
 def _book_noble_rest(hf_row: dict, gases: list, bar_per_kg: float) -> list:
@@ -505,11 +515,10 @@ def calc_surface_pressures_atmodeller(
     )
 
     O_kg = sum(hf_row[f'O_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
-    if fO2_source == 'from_O_budget' or (
-        fO2_source == 'user_constant' and T_magma < _OWN_IW_BELOW_K
-    ):
-        # The column is the offset from CALLIOPE's buffer, also under atmodeller's own target.
-        hf_row['fO2_shift_IW_derived'] = log10_aO2 - float(OxygenFugacity(IW_BUFFER)(T_magma))
+    if fO2_source == 'from_O_budget' or _own_buffer_holds(config, fO2_source, T_magma):
+        # The column is the offset from outgas.iw_buffer, also under atmodeller's own target.
+        iw_buffer = OxygenFugacity(config.outgas.iw_buffer)
+        hf_row['fO2_shift_IW_derived'] = log10_aO2 - float(iw_buffer(T_magma))
     if fO2_source == 'from_O_budget':
         # The O budget is the escape-owned constraint; the solve holds it to its residual.
         hf_row['O_res'] = O_kg - mass_constraints['O']

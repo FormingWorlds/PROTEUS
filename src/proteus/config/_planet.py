@@ -7,7 +7,7 @@ from attrs import define, field
 
 from ._converters import none_if_none
 
-# Range [K] of the reference seed temperature: the calibrated range of the IW buffer fit.
+# Range [K] of the reference seed temperature: the calibrated range of the default IW buffer.
 O_SEED_T_RANGE = (1000.0, 3000.0)
 
 
@@ -19,7 +19,7 @@ def _validate_O_seed_T(instance, attribute, value):
     if not lo <= value <= hi:
         raise ValueError(
             f'planet.elements.O_seed_T = {value} K lies outside {lo:.0f}-{hi:.0f} K, '
-            'the calibrated range of the IW buffer fit'
+            'the calibrated range of the default IW buffer'
         )
 
 

@@ -445,3 +445,61 @@ def test_atmodeller_solver_mode_is_ignored_with_a_warning():
         Atmodeller()
         Atmodeller(solver_mode='none')
     assert seen == []
+
+
+def test_the_iw_buffer_choices_are_those_of_calliope():
+    """``outgas.iw_buffer`` takes every buffer name of the installed CALLIOPE and no other, and
+    is sastre27 by default."""
+    from calliope.oxygen_fugacity import FO2_MODELS
+
+    from proteus.config._outgas import IW_BUFFERS, Outgas
+
+    assert sorted(IW_BUFFERS) == sorted(FO2_MODELS)
+    assert Outgas().iw_buffer == 'sastre27'
+
+
+def test_the_iw_buffer_key_over_its_input_domain():
+    """The config loader accepts exactly the buffer names: another type, another case, a space
+    or an unknown name is refused with the key and the choices in the message."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    from helpers import PROTEUS_ROOT
+
+    from proteus.config import read_config, structure_config
+    from proteus.config._outgas import IW_BUFFERS
+
+    raw = read_config(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    names = st.sampled_from(IW_BUFFERS)
+    values = st.one_of(
+        names,
+        names.map(str.upper),
+        names.map(lambda n: f'{n} '),
+        st.text(max_size=12),
+        st.booleans(),
+        st.integers(),
+        st.floats(),
+        st.lists(names, max_size=2),
+    )
+
+    @hypothesis.settings(max_examples=80, deadline=None, derandomize=True)
+    @hypothesis.given(value=values)
+    @hypothesis.example(value='hirschmann')
+    @hypothesis.example(value=['sastre27'])
+    def check(value):
+        doc = raw | {'outgas': raw['outgas'] | {'iw_buffer': value}}
+        if isinstance(value, str) and value in IW_BUFFERS:
+            assert structure_config(doc, 'x.toml').outgas.iw_buffer == value
+        else:
+            with pytest.raises(ValueError, match='outgas.iw_buffer: .*sastre27'):
+                structure_config(doc, 'x.toml')
+
+    check()
+
+
+def test_the_lavatmos_table_has_no_buffer_of_its_own():
+    """The rock-vapour step reads ``outgas.iw_buffer``: a second key would allow 2 buffers in
+    one run."""
+    from proteus.config._outgas import Lavatmos, Outgas
+
+    assert not hasattr(Lavatmos(), 'fO2_buffer_model')
+    assert [f.name for f in Outgas.__attrs_attrs__ if 'buffer' in f.name] == ['iw_buffer']

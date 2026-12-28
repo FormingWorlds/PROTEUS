@@ -13,7 +13,7 @@ For how this part works, see [Start at a buffer offset and keep the oxygen](../.
 
 The code makes this check for a start-state seed, and for a reference seed that fell back to the start state. It finds a fallback from `T_O_seed`, which then differs from `O_seed_T`. A fallback at a start temperature equal to `O_seed_T` shows only its own WARNING.
 
-- **A cold start with atmodeller.** A seed below 1000 K is made at atmodeller's own IW buffer. This buffer lies 0.18, 0.10 and 0.019 dex below the CALLIOPE buffer at 700, 800 and 999 K, and equals it from 1000 K (`_o2_log10_fugacity` in `src/proteus/outgas/atmodeller.py`). The derived offset is taken from the CALLIOPE buffer, so the warning can fire on a correct start.
+- **A cold start with atmodeller.** With `outgas.iw_buffer` at `"sastre27"` or `"hirschmann"`, a seed below 1000 K is made at atmodeller's own IW buffer. This buffer lies 0.18, 0.10 and 0.019 dex below the CALLIOPE buffer at 700, 800 and 999 K, and equals it from 1000 K (`_o2_log10_fugacity` in `src/proteus/outgas/atmodeller.py`). The derived offset is taken from the CALLIOPE buffer, so the warning can fire on a correct start.
 - **A planet that changes during the initialisation.** A planet of 5 Earth masses at IW+2 with atmodeller and a start-state seed is an example. Its fixed-offset run needs $1.3 \times 10^{-4}$ more O, as a fraction of the seed, at its first output. The start-mode run lies $1.04 \times 10^{-3}$ dex below the start offset there, just above the limit of $10^{-3}$ dex.
 
 ## The small seed warning

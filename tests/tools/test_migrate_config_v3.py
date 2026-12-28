@@ -32,7 +32,7 @@ if 'proteus.proteus' not in sys.modules:
 import migrate_config_v3 as mig  # noqa: E402
 
 from proteus.config import Config, read_config_object  # noqa: E402
-from proteus.config.orphans import find_key_problems  # noqa: E402
+from proteus.config.orphans import IGNORED_KEYS, find_key_problems  # noqa: E402
 
 _V3_0 = """config_version = "3.0"
 
@@ -261,7 +261,9 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     src = _write(tmp_path, f'config_version = "{version}"\n' + _SOLID)
     with pytest.raises(Exception, match='bulk_l|dbulk_power|lowt_extension|predates'):
         read_config_object(src)
-    assert set(find_key_problems(tomllib.loads(src.read_text()), Config)[0]) >= set(mig.RETIRED)
+    assert set(find_key_problems(tomllib.loads(src.read_text()), Config)[0]) >= set(
+        mig.RETIRED
+    ) - set(IGNORED_KEYS)
     out = tmp_path / 'new.toml'
     assert mig.main([str(src), '-o', str(out)]) == 0
     text = out.read_text()
@@ -279,7 +281,8 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
 
 
 def test_a_retired_key_is_refused_and_removed_whatever_its_value():
-    """Each retired key counts as unknown and is removed with a value of a wrong type, NaN,
+    """Each key that the tool removes, except one the loader ignores, counts as unknown. The tool
+    removes it with a value of a wrong type, NaN,
     an infinity, an array or a table. The other key of its section keeps its value."""
     pytest.importorskip('hypothesis')
     from hypothesis import given, settings
@@ -298,7 +301,8 @@ def test_a_retired_key_is_refused_and_removed_whatever_its_value():
         for name in reversed(sections):
             before, after = {name: before}, {name: after}
         text = tomlkit.dumps(before)
-        assert key in find_key_problems(tomllib.loads(text), Config)[0]
+        refused = key in find_key_problems(tomllib.loads(text), Config)[0]
+        assert refused is (key not in IGNORED_KEYS)
         doc = tomlkit.parse(text)
         assert mig.drop_retired(doc) == [key]
         assert tomllib.loads(tomlkit.dumps(doc)) == after
@@ -542,3 +546,20 @@ def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, 
         assert config.outgas.module == 'dummy'
     else:
         assert config.planet.volatile_mode == 'gas_prs'
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.4'])
+def test_the_old_buffer_key_is_removed_and_the_file_loads_without_a_warning(
+    tmp_path, version, recwarn
+):
+    """``outgas.lavatmos.fO2_buffer_model`` has no effect: the tool removes it, keeps the rest of
+    the table, and the loader then has nothing to warn about."""
+    lava = '[outgas.lavatmos]\n    xatol = 2e-5  # kept\n    fO2_buffer_model = "fischer"\n'
+    src = _write(tmp_path, f'config_version = "{version}"\n{lava}')
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    assert 'fO2_buffer_model' not in out.read_text() and '# kept' in out.read_text()
+    cfg = read_config_object(out)
+    assert cfg.outgas.lavatmos.xatol == pytest.approx(2e-5, rel=1e-12)
+    assert cfg.outgas.iw_buffer == 'sastre27'
+    assert not [w for w in recwarn if 'buffer' in str(w.message)]

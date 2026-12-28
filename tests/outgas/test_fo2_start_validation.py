@@ -56,12 +56,10 @@ def _case(state, tmp_path):
 
 
 def _iw():
-    """The IW buffer of both modules in PROTEUS."""
+    """The default IW buffer of a run, used by both modules."""
     from calliope.oxygen_fugacity import OxygenFugacity
 
-    from proteus.outgas.atmodeller import IW_BUFFER
-
-    return OxygenFugacity(IW_BUFFER)
+    return OxygenFugacity('sastre27')
 
 
 def _log10_k(module):

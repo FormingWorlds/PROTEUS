@@ -1341,13 +1341,12 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
-        # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
-        # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
+        # IW offsets are relative to the IW buffer of the run (atmodeller under user_constant
+        # below 1000 K can differ from the input); rock-vapour columns: LavAtmos, 0 without it.
+        'fO2_shift_IW_derived',  # offset of the fO2 from outgas.iw_buffer [dex]
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
-        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
+        'fO2_vapourise_shift_IW_derived',  # offset of the rock-vapour fO2 from outgas.iw_buffer [dex]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
@@ -1357,7 +1356,7 @@ def GetHelpfileKeys():
         # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
         'a_fe_max_mantle',  # Fe-metal activity of the tested cell (base or largest) [1]
         'a_fe_max_cell_mantle',  # index of the tested cell (-1: none tested) [1]
-        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [log10 bar]
+        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [dex]
         'fe_metal_kg_mantle',  # cumulative Fe metal formed in the mantle [kg]
         'ferric_frac_mantle',  # global melt Fe3+/FeT from the tracker [1]
         'n_fe_metal_mantle',  # cumulative Fe metal formed in the mantle [mol]

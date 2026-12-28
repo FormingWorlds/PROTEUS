@@ -20,7 +20,6 @@ import pytest
 
 pytest.importorskip('calliope')
 
-from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.calliope import calc_surface_pressures
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _cold_start_config,
@@ -155,15 +154,20 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('buffer, p_surf', [(IW_BUFFER, 24.0992), ('fischer', 22.7382)])
+@pytest.mark.parametrize('buffer, p_surf', [('sastre27', 24.0992), ('fischer', 22.7382)])
 def test_seeded_low_h_cold_start_returns_the_physical_root(
     buffer, p_surf, monkeypatch, tmp_path
 ):
     """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root without
     a random start: positive H2O and H2, and each element closes within the solver's
-    mass gate. The pinned surface pressures [bar] tell the 2 IW buffers apart."""
-    monkeypatch.setattr('proteus.outgas.calliope.IW_BUFFER', buffer)
+    mass gate. The pinned surface pressures [bar] tell the 2 IW buffers apart; the default
+    buffer of CALLIOPE is the other one of them."""
+    import calliope.solve as solve
+
+    other = {'sastre27': 'fischer', 'fischer': 'sastre27'}[buffer]
+    monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', other)
     config = _cold_start_config()
+    config.outgas.iw_buffer = buffer
     config.outgas.fO2_shift_IW = 2.0
     hf_row = _surface_pressure_hf_row()
     budgets = {'H': 1.0e19, 'C': 5.0e19, 'N': 1.0e17, 'S': 1.0e18}
