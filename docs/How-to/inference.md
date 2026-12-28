@@ -168,18 +168,23 @@ The study stops at start, with a message, for a target that allows no relative d
 
 For a new study without measured uncertainties, keep the default. It gives the same penalty to an element ratio that is too high or too low by the same factor.
 
-To reproduce Eq. 1 of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. Omit `[sigma]` and `upper_limits`, and leave `bo_per_observable` at `false`.
+To reproduce the scores in the archive of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. Omit `[sigma]` and `upper_limits`, and leave `bo_per_observable` at `false`.
 
 ```toml
 objective = "nicholls2026"
 ```
 
-The published code uses `r = 1 - sim / d`. For the [logarithmic quantities](#observables-compared-in-logarithms) except element ratios, it first takes the log10 of both values, with a lower bound of 1e-20. Use the units of the original study because a change of unit changes the ratio of logarithms. The denominator `d` is the target in this comparison space plus 1e-10 for a non-negative target and minus 1e-10 for a negative target.
+The published code uses `r = 1 - sim / d`. For the [logarithmic quantities](#observables-compared-in-logarithms) except element ratios, it first takes the log10 of both values, with a lower bound of 1e-20. Eq. 1 in the paper adds 1e-10 to the target in this comparison space. The archived code adds it for a non-negative target and subtracts it for a negative target. This option follows the code.
+
+Give targets in the [units of the output columns](../Reference/output.md). The ratio of logarithms depends on the unit. At a target of 1 bar the logarithm is zero, so the offset alone sets the denominator. A simulated pressure of 1.01 bar then gives `J = -15.27` for that pressure alone. Both objectives without `[sigma]` use the same [target limits](#zero-values-and-refused-targets), including the lower bound of 1e-20 for element ratios.
+
+!!! warning "A valid score can fall below the failure threshold"
+    The Gaussian process uses only scores above -20. For example, a pressure of 11 bar against a target of 1 bar gives `J = -20.04`. The fit excludes this simulation even if it succeeded. The option reproduces individual scores. It cannot guarantee the same search.
 
 For example, take only the atmospheric C/O mass ratio, with a target of 1 and a simulated value of 1/35. The default gives `r = ln(1/35)` and `J = -1.101764`. The published score uses the linear ratio, so `r` is about 0.9714 and `J = 0.025178`. The [validation example](../Validation/inference/loss.md#the-published-runs-scored-again) shows how the choice changes the rank of the simulations.
 
 !!! warning "Do not compare `J` between objectives"
-    Compare scores only for studies with the same objective and targets. The study log names the objective at start-up.
+    Compare scores only for studies with the same objective, targets, uncertainties and correlations. The study log names the objective at start-up.
 
 ### Observable uncertainties
 

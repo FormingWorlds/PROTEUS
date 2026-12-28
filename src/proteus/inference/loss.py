@@ -113,6 +113,8 @@ def squared_distance(diff, names, whitener=None, loss=None, upper=None):
     (`CorrelationWhitener.chi_squared`); with a robust loss it must be correlated with none.
     """
     name, param = loss if loss is not None else (None, None)
+    if name == 'nicholls2026':
+        raise ValueError('nicholls2026 requires raw observables in eval_obj')
     limits = {k for k, f in zip(names, upper.tolist()) if f} if upper is not None else set()
     if whitener is not None and name is None:
         return whitener.chi_squared(names, diff, limits)
@@ -129,7 +131,7 @@ def squared_distance(diff, names, whitener=None, loss=None, upper=None):
 
 
 def _nicholls2026(sim_dict, tru_dict):
-    """Score one simulation with Eq. 1 of Nicholls et al. (2026).
+    """Score one simulation with the archived code convention of Nicholls et al. (2026).
 
     Both mappings use the same units per observable. The published code takes
     NumPy log10 values before the ratio, except for linear quantities such as
@@ -174,7 +176,7 @@ def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     - whitener (CorrelationWhitener, optional): Observable correlations; needs `sigma`.
     - loss (tuple[str, float], optional): Loss function to use. If None, the
       squared-error loss is used. Supported options are:
-        - NICHOLLS2026: Eq. 1 of Nicholls et al. (2026), without sigma.
+        - NICHOLLS2026: archived score of Nicholls et al. (2026), without sigma.
         - ('student-t', nu): Student-t loss with degrees of freedom nu.
         - ('huber', delta): Huber loss with threshold delta.
 
@@ -344,13 +346,13 @@ def _validate_targets(observables: dict, sigma) -> None:
             continue
         if compared_in_log(k) and v < LOG_CLIP:
             raise ValueError(
-                f"Observable '{k}' is compared as ln(simulated / target), so its target must "
-                f'be positive and at least {LOG_CLIP:g}, got {v!r}'
+                f"Without [sigma], the target of '{k}' must be positive and at least "
+                f'{LOG_CLIP:g}, got {v!r}'
             )
         if abs(v) < LOG_CLIP:
             raise ValueError(
-                f"The target of '{k}' is 0 or below {LOG_CLIP:g} in size, which gives no "
-                f'relative difference; give a [sigma], got {v!r}'
+                f"The target of '{k}' must have magnitude at least {LOG_CLIP:g} "
+                f'without [sigma], got {v!r}'
             )
 
 

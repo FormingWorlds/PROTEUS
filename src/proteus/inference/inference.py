@@ -506,7 +506,7 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
 def objective_label(config: dict) -> str:
     """Name of the objective of a validated config, as the study log reports it."""
     if config['loss'] == NICHOLLS2026:
-        return 'Nicholls et al. (2026), Eq. 1'
+        return 'Nicholls et al. (2026), archived score'
     if config['loss'] is not None:
         name, param = config['loss']
         return {

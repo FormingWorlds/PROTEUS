@@ -770,10 +770,11 @@ def test_nicholls2026_regularises_the_transformed_target_away_from_zero():
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_published_runs_scored_again(validation_plot):
-    """The 309 runs of Nicholls et al. (2026, arXiv:2607.25845; Zenodo 10.5281/zenodo.24947951)
-    under the score without sigma. The stored J follows from their Eq. 1, so the data are read
-    correctly. The best runs with ln(sim/true) are a regression check: two studies keep their
-    best run and the super-Earth study gets another one."""
+    """Compare 309 runs with the scores archived by Nicholls et al. (2026).
+
+    The archive (Zenodo 10.5281/zenodo.24947951) supplies J. The double precision
+    scores and the best runs with ln(sim/true) serve as regression checks.
+    """
     data = pd.read_csv(PUBLISHED, comment='#', float_precision='round_trip')
     names = list(data.columns[4:])
     ranks, top = {}, {}

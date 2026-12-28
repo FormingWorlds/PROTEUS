@@ -4,7 +4,7 @@
 
 `proteus infer` searches for the planet whose simulated properties fit a set of targets best. The score $J$ ranks the simulations, and a larger $J$ is a better fit. This page checks $J$ for a study without a `[sigma]` table, which holds the uncertainties of the targets. We run the code on cases where the right answer follows from mathematics, and on published simulations. A wrong score would not stop a study: it would report the wrong planet as the best fit.
 
-The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Here $s$ is the simulated value and $t$ the target; the plot legends call them `sim` and `true`. For pressures, mixing ratios, the molecular weight and element ratios, $r=\ln(s/t)$. For other quantities, such as the radius, $r=(s-t)/|t|$. [How the score works](../../How-to/inference.md#objective-function) has the full list. The plots compare it with 2 other forms: the ratio of two logarithms, $1-\log_{10}s/\log_{10}t$, and the plain ratio, $1-s/t$.
+We check the default score and the `nicholls2026` option for the published runs. The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Here $s$ is the simulated value and $t$ the target; the plot legends call them `sim` and `true`. For pressures, mixing ratios, the molecular weight and element ratios, the default uses $r=\ln(s/t)$. For other quantities, such as the radius, $r=(s-t)/|t|$. [How the score works](../../How-to/inference.md#objective-function) has the full list. The plots compare it with 2 other forms: the ratio of two logarithms, $1-\log_{10}s/\log_{10}t$, and the plain ratio, $1-s/t$.
 
 ## One pressure with two targets gives their geometric mean
 
@@ -56,13 +56,13 @@ The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Her
 
 **Why this check exists.** A change in how one kind of observable is scored can move which simulation of a study is the best. For example, the plain ratio for the element ratios gives the super-Earth study another best run.
 
-**What it tests.** Nicholls et al. (2026)[^cite-nicholls2026] ran 3 studies with 103 simulations each. The test scores all 309 final states with [`objective = "nicholls2026"`](../../How-to/inference.md#reproduce-the-published-score) and with the default. Of the 7 observables, only the mean molecular weight enters Eq. 1 as a logarithm. The default also compares C/O, S/O and O/H in logarithms.
+**What it tests.** Nicholls et al. (2026)[^cite-nicholls2026] ran 3 studies with 103 simulations each. The test scores all 309 final states with [`objective = "nicholls2026"`](../../How-to/inference.md#reproduce-the-published-score) and with the default. The published option uses $r=1-s/d$. Of the 7 observables, only the mean molecular weight enters as a logarithm. For this quantity, replace $s$ and $t$ by their base-10 logarithms after applying a floor of $10^{-20}$. Eq. 1 prints $d=t+10^{-10}$. The archived code uses $d=t-10^{-10}$ when $t<0$ and the printed form otherwise. The default also compares C/O, S/O and O/H in logarithms.
 
-**How we know the right answer.** The [archive](https://doi.org/10.5281/zenodo.24947951) gives the score of each simulation. The test compares the published option with both the archived scores and a double precision calculation on the same input rows. The latter distinguishes the sign of the small offset in the denominator even when the rounded archive values cannot. For the default, the names of the best runs below serve as a regression check.
+**How we know the right answer.** The [archive](https://doi.org/10.5281/zenodo.24947951) gives the score of each simulation. The test compares the published option with these scores. The separate `J_reference` column records a double precision calculation by PROTEUS on the same inputs. It checks numerical agreement with that implementation. For the default, the names of the best runs below serve as a regression check.
 
 **Why it matters.** It shows how much the choice of the score changes a study.
 
-| Study | Best run with Eq. 1 | Best run with $\ln(s/t)$ |
+| Study | Best run with the published score | Best run with $\ln(s/t)$ |
 |---|---|---|
 | Sub-Neptune | `w_4/i_19` | `w_4/i_19` |
 | Super-Earth | `w_0/i_14` | `w_3/i_19` |
@@ -70,17 +70,17 @@ The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Her
 
 A name such as `w_4/i_19` means worker 4, iteration 19. The super-Earth study changes because of the element ratio C/O. In `w_0/i_14`, C/O is 1/35 of its target. The plain ratio gives this difference a squared term of 0.94, and the logarithm gives it 12.6.
 
-![Rank of the best runs with Eq. 1 of the paper and with the logarithm of the ratio](../../assets/validation/inference_published_runs.svg#only-light){ width="80%" }
-![Rank of the best runs with Eq. 1 of the paper and with the logarithm of the ratio](../../assets/validation/inference_published_runs_dark.svg#only-dark){ width="80%" }
+![Rank of the best runs with the published score and the logarithm of the ratio](../../assets/validation/inference_published_runs.svg#only-light){ width="80%" }
+![Rank of the best runs with the published score and the logarithm of the ratio](../../assets/validation/inference_published_runs_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Each mark is one simulation. Its horizontal position is its rank with Eq. 1 and its vertical position its rank with $\ln(s/t)$. Rank 1 is the best. Circles are the sub-Neptune study, squares the super-Earth study and diamonds the terrestrial study. Marks on the line keep their rank. The large open marks show the best run with $\ln(s/t)$; the test checks these. The plot shows the simulations that are among the best 20 in at least one of the 2 rankings.
+**How to read the plot.** Each mark is one simulation. The horizontal axis gives the rank with Eq. 1 as implemented in the archived code. The vertical axis gives the rank with $\ln(s/t)$. Rank 1 is the best. Circles are the sub-Neptune study, squares the super-Earth study and diamonds the terrestrial study. Marks on the line keep their rank. The large open marks show the best run with $\ln(s/t)$; the test checks these. The plot shows the simulations that are among the best 20 in at least one of the 2 rankings.
 
-**Known limit.** The simulations were chosen by a search that used Eq. 1. A new search with $\ln(s/t)$ would try other planets, so this case does not show where such a search would end.
+**Known limit.** The simulations were chosen by a search that used the published score. A new search with $\ln(s/t)$ would try other planets, so this case does not show where such a search would end.
 
 ??? info "Test details"
     - Reference: Nicholls et al. (2026), Eq. 1 and the archived runs; data in `tests/validation/data/inference_published_runs/final_observables.csv`.
-    - Tolerance: $10^{-8}$ on the archived scores and $10^{-15}$ on the double precision reference. The best runs must have the same names as in the table.
-    - Last compared: 2026-12-26.
+    - Tolerance: $10^{-11}$ relative to the archived scores and $10^{-15}$ in absolute value for the double precision regression check. The best runs must have the same names as in the table.
+    - Last compared: 2026-12-28.
     - Test id: `tests/inference/test_loss.py::test_the_published_runs_scored_again`
     - Command: `pytest tests/inference/test_loss.py -m reference_pinned -k published_runs --validation-plots`
 
