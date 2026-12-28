@@ -599,6 +599,91 @@ def test_orphans_detected_at_top_level_in_toml_file(tmp_path):
     assert find_key_problems(raw, Config)[0] == orphans
 
 
+_RETIRED = {
+    'interior_struct.zalmoxis.lowt_extension': (
+        'the solid tables take the cold part of the PALEOS solid table without it'
+    ),
+    'orbit.obliqua.solid.bulk_l': (
+        'Obliqua takes the melt bulk modulus from the interior rheology profiles'
+    ),
+    'orbit.obliqua.solid.dbulk_power': (
+        'Obliqua takes the drained frame modulus from the interior rheology profiles'
+    ),
+}
+
+
+@pytest.mark.parametrize('key', sorted(_RETIRED))
+def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
+    """A key that PROTEUS read earlier is reported with its reason and the tool that removes
+    it, not as a possible typo. The same block stands beside an unknown key, which keeps the
+    typo text, beside a mistyped section, and once for 2 retired keys."""
+    msg = format_orphan_message([key], '/runs/case.toml')
+    assert f'  "{key}": {_RETIRED[key]}.\n' in msg
+    assert msg.startswith('Retired configuration key in /runs/case.toml:\n')
+    assert '`python tools/migrate_config_v3.py /runs/case.toml`' in msg
+    assert 'writes a new file, and use that file, also to resume or plot a run.' in msg
+    assert 'with cfgs/, put the new file in its place' in msg  # a grid tool reads it by name
+    assert 'typo' not in msg and 'Unrecognised' not in msg
+
+    both = format_orphan_message(['planet.mass_total', key], '/runs/case.toml')
+    unknown, _, retired = both.partition('Retired configuration key')
+    assert '"planet.mass_total"' in unknown and 'typos' in unknown and key not in unknown
+    assert f'"{key}"' in retired and 'planet.mass_total' not in retired
+    block = msg[: msg.index('cfgs/')]
+    beside = format_orphan_message([key], '/runs/case.toml', ['star'])
+    assert block in beside
+    assert 'Misdeclared configuration section in /runs/case.toml:\n  "star"\n' in beside
+
+    other = next(k for k in _RETIRED if k != key)
+    two = format_orphan_message([key, other], '/runs/case.toml')
+    assert two.startswith('Retired configuration keys in /runs/case.toml:\n')
+    assert all(two.count(f'  "{k}": {_RETIRED[k]}.\n') == 1 for k in (key, other))
+    assert two.count('Retired configuration') == two.count('migrate_config_v3.py') == 1
+
+
+def test_the_printed_command_and_the_key_split_hold_for_any_path_and_keys():
+    """The printed command gives the tool the exact path as 1 argument, for any file name (spaces,
+    quotes, an end in a space). Each refused key stands once in the block of its kind."""
+    pytest.importorskip('hypothesis')
+    import shlex
+
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    names = st.text(
+        st.characters(exclude_characters='\0/', exclude_categories=['Cs']), min_size=1
+    )
+    retired = st.lists(st.sampled_from(sorted(_RETIRED)), min_size=1, unique=True)
+
+    @settings(max_examples=100, deadline=None, derandomize=True)
+    @example(name='a b.toml ', keys=sorted(_RETIRED), unknown=True)
+    @example(name='a`, which writes a new z.toml', keys=sorted(_RETIRED)[1:], unknown=False)
+    @example(name="it's `x`.toml", keys=sorted(_RETIRED)[:1], unknown=False)
+    @given(name=names, keys=retired, unknown=st.booleans())
+    def check(name, keys, unknown):
+        path = f'/runs/{name}'
+        msg = format_orphan_message(['planet.mass_total'] * unknown + keys, path)
+        command = msg.split('Remove retired keys with `')[1].rpartition('`, which writes')[0]
+        assert shlex.split(command) == ['python', 'tools/migrate_config_v3.py', path]
+        assert [msg.count(f'  "{k}": {_RETIRED[k]}.\n') for k in keys] == [1] * len(keys)
+        assert msg.count('"planet.mass_total"') == unknown
+
+    check()
+
+
+def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
+    """The tool cannot repair a misspelled key, so the message does not name it. A key that
+    contains the name of a retired one, or a part of it, is unknown."""
+    for key in (
+        'planet.mass_total',
+        'interior_struct.zalmoxis.lowt_extension2',
+        'interior_struct.zalmoxis.lowt_extensio',
+    ):
+        msg = format_orphan_message([key], 'case.toml')
+        assert 'migrate_config' not in msg
+        assert 'typos' in msg
+
+
 # ---------------------------------------------------------------------------
 # Proteus.__init__ integration
 # ---------------------------------------------------------------------------
@@ -1106,3 +1191,105 @@ def test_orphans_field_path_kind_follows_the_schema_not_the_dots(path, kind):
     case-sensitive."""
     assert field_path_kind(path) == kind
     assert field_path_kind(path.upper() or 'X') == 'unknown'
+
+
+@pytest.mark.parametrize('value', [True, False])
+def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
+    tmp_path, monkeypatch, value
+):
+    """The config that an old run stored holds ``lowt_extension``, on or off. The runner, which
+    a resume starts from the same file, refuses it. The command it prints works in a shell, also
+    for a folder with a space in its name, and the runner loads the file that it writes."""
+    import re
+    import shlex
+    import tomllib
+
+    import tomlkit
+    from helpers import PROTEUS_ROOT
+
+    from proteus import Proteus
+    from proteus.config import UnknownConfigKeyError
+
+    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
+    raw['params']['out']['path'] = str(tmp_path / 'run')
+    raw.setdefault('interior_struct', {}).setdefault('zalmoxis', {})['lowt_extension'] = value
+    stored = tmp_path / 'old run' / 'init_coupler.toml'
+    stored.parent.mkdir()
+    stored.write_text(tomlkit.dumps(raw))
+
+    with pytest.raises(UnknownConfigKeyError, match='Retired configuration key') as err:
+        Proteus(config_path=stored)
+    command = re.search('`(python tools/migrate_config_v3.py .*?)`', str(err.value)).group(1)
+    assert shlex.split(command)[2:] == [str(stored)]
+
+    monkeypatch.syspath_prepend(str(PROTEUS_ROOT / 'tools'))
+    import migrate_config_v3 as mig
+
+    assert mig.main(shlex.split(command)[2:]) == 0
+    runner = Proteus(config_path=stored.with_name('init_coupler.v3_4.toml'))
+    assert runner.config.params.out.path == str(tmp_path / 'run')
+    assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
+
+
+@pytest.mark.parametrize(
+    ('before', 'after'),
+    [
+        ('10\nCompleted (solidified)', '10'),
+        ('19\nx', '19'),
+        ('29\nx', '29'),
+        ('20\nx', '20'),
+        ('21\nError (Interior)', '21'),
+        ('25\nx', '25'),
+        ('28\nx', '28'),
+        ('30\nx', '30'),
+        ('0\nx', '20'),
+        ('1\nx', '20'),
+        (None, '20'),
+    ],
+)
+@pytest.mark.parametrize('name', ['run/init_coupler.toml', 'run/case.toml', 'cfgs/case.toml'])
+def test_a_refused_config_keeps_the_status_of_a_finished_run(tmp_path, before, after, name):
+    """Post-processing reads the config of a finished run again. When the loader refuses it, the
+    status file of a completed run (codes 10 to 19 and 29) or of a failed one (20 to 28 and 30)
+    does not change, whatever the name of the config; a running state or no status file becomes
+    an error, 20. A grid keeps its configs in cfgs/, where a status file of another state
+    changes nothing."""
+    import tomllib
+
+    import tomlkit
+    from helpers import PROTEUS_ROOT
+
+    from proteus import Proteus
+
+    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
+    run = tmp_path / 'run'
+    raw['params']['out']['path'] = str(run)
+    raw['orbit']['obliqua'] = {'solid': {'bulk_l': 1e9}}
+    run.mkdir()
+    if before is not None:
+        (run / 'status').write_text(before + '\n')
+    kept = before is not None and before.split()[0] == after
+    config = tmp_path / name
+    if config.parent != run:
+        config.parent.mkdir()
+        (config.parent / 'status').write_text('1\nx' if kept else '10\nx')
+    config.write_text(tomlkit.dumps(raw))
+    with pytest.raises(ValueError, match='bulk_l'):
+        Proteus(config_path=config)
+    status = (run / 'status').read_text()
+    assert status.split()[0] == after
+    # A rewritten file has the comment of code 20 on its second line, so 20 also shows a rewrite.
+    assert (status == f'{before}\n') is kept
+
+
+def test_the_tool_and_the_loader_hold_the_same_retired_keys(monkeypatch):
+    """Every key the loader calls retired is one that the tool removes, and the reverse; none
+    of them is a key of the schema."""
+    from helpers import PROTEUS_ROOT
+
+    monkeypatch.syspath_prepend(str(PROTEUS_ROOT / 'tools'))
+    import migrate_config_v3 as mig
+
+    assert set(mig.RETIRED) == set(_RETIRED)
+    assert all(field_path_kind(key) == 'unknown' for key in _RETIRED)
+    assert set(orphans_module.RETIRED_KEYS) == set(_RETIRED)

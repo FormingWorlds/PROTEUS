@@ -25,7 +25,8 @@ Invariants asserted:
   vector equal the stored thickness and energy, and the hand-over time is the stored one.
 - The two edited copies resume their own edited top-cell entropy.
 
-Wall time: about 90 s locally (macOS, M-series) for the run and the 3 resumes to the setup.
+Wall time: about 90 s on a free Mac (M-series) and 214 s on a busy one, for the run and the 3
+resumes to the setup; a macOS runner of GitHub can need more than 900 s.
 
 See also:
 - docs/How-to/testing.md
@@ -45,7 +46,7 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.config._interior import default_rtol
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(900)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
 
 CONFIG = PROTEUS_ROOT / 'input' / 'dummy.toml'
 T_END = 2.0e3  # [yr] end of the short run; its last snapshot is the resume point
