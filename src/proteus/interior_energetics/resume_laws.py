@@ -327,7 +327,7 @@ def _cmb_law_changes(recorded, core) -> list[tuple[str, object, object]]:
         for field, unrecorded in UNRECORDED_CMB_LAWS.items()
         if layers or field != 'k_core'
     ]
-    # No law here is a switch, and true == 1.0 in Python.
+    # No CMB law is a boolean, and True == 1.0 in Python.
     return [c for c in changes if isinstance(c[1], bool) or c[1] != c[2]]
 
 
