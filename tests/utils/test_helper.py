@@ -918,6 +918,10 @@ def test_git_env_drops_the_variables_that_name_another_repository(monkeypatch):
         monkeypatch.setenv(name, f'/other/{name}')
     monkeypatch.setenv('GIT_AUTHOR_NAME', 'tester')
     env = git_env()
+    git_keys = set(env)
+    author = env['GIT_AUTHOR_NAME']
+    child_path = env['PATH']
+    del env
     assert GIT_REPO_ENV == (
         'GIT_DIR',
         'GIT_WORK_TREE',
@@ -925,10 +929,12 @@ def test_git_env_drops_the_variables_that_name_another_repository(monkeypatch):
         'GIT_COMMON_DIR',
         'GIT_NAMESPACE',
     )
-    assert not set(GIT_REPO_ENV) & set(env)
-    assert env['GIT_AUTHOR_NAME'] == 'tester'
-    assert env['PATH'] == os.environ['PATH']
-    assert os.environ['GIT_DIR'] == '/other/GIT_DIR'
+    assert not set(GIT_REPO_ENV) & git_keys
+    assert author == 'tester'
+    process_path = os.environ['PATH']
+    assert child_path == process_path
+    git_dir = os.environ['GIT_DIR']
+    assert git_dir == '/other/GIT_DIR'
 
 
 @pytest.mark.parametrize('kind', ['unset', 'missing', 'not-executable'])

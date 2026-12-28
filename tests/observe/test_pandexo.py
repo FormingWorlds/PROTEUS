@@ -237,7 +237,8 @@ def test_check_environment_names_each_missing_variable(monkeypatch, tmp_path):
 def test_check_environment_passes_with_all_folders(pandeia_env):
     """With the three data folders present the check returns without an error."""
     assert px.check_environment() is None
-    assert all(os.path.isdir(os.environ[v]) for v in px.PANDEIA_ENV)
+    all_folders_exist = all(os.path.isdir(os.environ[v]) for v in px.PANDEIA_ENV)
+    assert all_folders_exist
 
 
 @pytest.mark.parametrize('kind, unit', [('transit', 'rp^2/r*^2'), ('eclipse', 'fp/f*')])

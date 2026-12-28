@@ -189,12 +189,15 @@ def test_refractive_env_points_at_the_dataset_and_is_removed_without_aerosols(
 ):
     """Aerosols on set AGNI_DIR_refractive to the dataset; a later run without aerosols removes it."""
     agni_mod._point_agni_at_refractive(str(tmp_path), True)
-    assert os.environ[agni_mod.REFRACTIVE_ENV] == refractive_env
+    refractive_path = os.environ[agni_mod.REFRACTIVE_ENV]
+    assert refractive_path == refractive_env
 
     agni_mod._point_agni_at_refractive(str(tmp_path), False)
-    assert agni_mod.REFRACTIVE_ENV not in os.environ
+    has_refractive_path = agni_mod.REFRACTIVE_ENV in os.environ
+    assert not has_refractive_path
     agni_mod._point_agni_at_refractive(str(tmp_path), False)
-    assert agni_mod.REFRACTIVE_ENV not in os.environ
+    has_refractive_path = agni_mod.REFRACTIVE_ENV in os.environ
+    assert not has_refractive_path
 
 
 @pytest.mark.unit
@@ -204,11 +207,13 @@ def test_refractive_env_follows_the_data_root_of_each_run(refractive_env, tmp_pa
     agni_mod._point_agni_at_refractive(str(tmp_path), True)
     with caplog.at_level(logging.INFO):
         agni_mod._point_agni_at_refractive(str(tmp_path / 'b'), True)
-    assert os.environ[agni_mod.REFRACTIVE_ENV] == str(other)
+    refractive_path = os.environ[agni_mod.REFRACTIVE_ENV]
+    assert refractive_path == str(other)
     assert 'keeping' not in caplog.text
 
     agni_mod._point_agni_at_refractive(str(tmp_path), False)
-    assert agni_mod.REFRACTIVE_ENV not in os.environ
+    has_refractive_path = agni_mod.REFRACTIVE_ENV in os.environ
+    assert not has_refractive_path
 
 
 @pytest.mark.unit
@@ -219,7 +224,8 @@ def test_refractive_env_treats_a_blank_user_value_as_unset(
     """A blank override counts as unset, as in AGNI, so PROTEUS points AGNI at the dataset."""
     monkeypatch.setenv('AGNI_DIR_res', blank)
     agni_mod._point_agni_at_refractive(str(tmp_path), True)
-    assert os.environ[agni_mod.REFRACTIVE_ENV] == refractive_env
+    refractive_path = os.environ[agni_mod.REFRACTIVE_ENV]
+    assert refractive_path == refractive_env
 
 
 @pytest.mark.unit
@@ -229,13 +235,16 @@ def test_refractive_env_keeps_a_user_value(refractive_env, tmp_path, monkeypatch
     monkeypatch.setenv(var, '/user/nk')
     with caplog.at_level(logging.INFO):
         agni_mod._point_agni_at_refractive(str(tmp_path), True)
-    assert os.environ[var] == '/user/nk'
-    assert (var == agni_mod.REFRACTIVE_ENV) == (agni_mod.REFRACTIVE_ENV in os.environ)
+    override_path = os.environ[var]
+    assert override_path == '/user/nk'
+    has_refractive_path = agni_mod.REFRACTIVE_ENV in os.environ
+    assert (var == agni_mod.REFRACTIVE_ENV) == has_refractive_path
     assert f'keeping {var}=/user/nk' in caplog.text
     assert 'holds no refractive index file' in caplog.text
 
     agni_mod._point_agni_at_refractive(str(tmp_path), False)
-    assert os.environ[var] == '/user/nk'
+    override_path = os.environ[var]
+    assert override_path == '/user/nk'
 
 
 @pytest.mark.unit
@@ -245,7 +254,8 @@ def test_refractive_env_keeps_a_user_value_set_after_a_proteus_run(refractive_en
     os.environ[agni_mod.REFRACTIVE_ENV] = '/user/nk'
 
     agni_mod._point_agni_at_refractive(str(tmp_path), False)
-    assert os.environ[agni_mod.REFRACTIVE_ENV] == '/user/nk'
+    refractive_path = os.environ[agni_mod.REFRACTIVE_ENV]
+    assert refractive_path == '/user/nk'
     assert agni_mod._refractive_dir_set is None
 
 
@@ -270,7 +280,8 @@ def test_refractive_env_warns_when_the_dataset_is_missing(
         shutil.rmtree(refractive_env)
     with caplog.at_level(logging.WARNING):
         agni_mod._point_agni_at_refractive(str(tmp_path), True)
-    assert agni_mod.REFRACTIVE_ENV not in os.environ
+    has_refractive_path = agni_mod.REFRACTIVE_ENV in os.environ
+    assert not has_refractive_path
     reason = 'incomplete in' if fail is None else f'could not be resolved ({fail})'
     assert f'Refractive index data {reason}' in caplog.text
     assert 'empty unless its get_data.sh fetched' in caplog.text
@@ -286,7 +297,8 @@ def test_refractive_env_skips_an_incomplete_dataset(refractive_env, tmp_path, ca
         path.unlink()
     with caplog.at_level(logging.WARNING):
         agni_mod._point_agni_at_refractive(str(tmp_path), True)
-    assert agni_mod.REFRACTIVE_ENV not in os.environ
+    has_refractive_path = agni_mod.REFRACTIVE_ENV in os.environ
+    assert not has_refractive_path
     gone = [f.name for f in files[keep:]]
     listed = ', '.join(gone[:3]) + (f' and {len(gone) - 3} more' if len(gone) > 3 else '')
     assert f'incomplete in {refractive_env}, missing: {listed}. AGNI' in caplog.text

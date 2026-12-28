@@ -5039,7 +5039,8 @@ def test_timing_flag_is_read_from_the_environment_at_import(value, enabled, monk
     probe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)
     assert probe._IT_TIMING_ENABLED is enabled
-    assert probe._IT_TIMING_ENABLED is probe._timing_enabled(os.environ)
+    timing_enabled = probe._timing_enabled(os.environ)
+    assert probe._IT_TIMING_ENABLED is timing_enabled
 
 
 def test_timing_lines_absent_when_timing_is_off(tmp_path, monkeypatch, caplog):

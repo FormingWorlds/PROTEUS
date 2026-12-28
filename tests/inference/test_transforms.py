@@ -332,11 +332,13 @@ def test_set_child_timeout_stores_in_env(monkeypatch):
 
     monkeypatch.delenv(obj_mod._CHILD_TIMEOUT_ENV, raising=False)
     obj_mod.set_child_timeout(7200.0)
-    assert os.environ.get(obj_mod._CHILD_TIMEOUT_ENV) == '7200.0'
+    child_timeout = os.environ.get(obj_mod._CHILD_TIMEOUT_ENV)
+    assert child_timeout == '7200.0'
 
     # None selects DEFAULT_CHILD_TIMEOUT_S
     obj_mod.set_child_timeout(None)
-    assert os.environ.get(obj_mod._CHILD_TIMEOUT_ENV) == str(obj_mod.DEFAULT_CHILD_TIMEOUT_S)
+    child_timeout = os.environ.get(obj_mod._CHILD_TIMEOUT_ENV)
+    assert child_timeout == str(obj_mod.DEFAULT_CHILD_TIMEOUT_S)
 
 
 # --------------------------------------------------------------------------

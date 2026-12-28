@@ -2858,7 +2858,8 @@ def isolated_rad_dir():
         env.setenv('RAD_DIR', '')
         env.delenv('RAD_DIR')
         yield
-    assert os.environ.get('RAD_DIR') == original
+    restored = os.environ.get('RAD_DIR')
+    assert restored == original
 
 
 @pytest.mark.usefixtures('isolated_rad_dir')
@@ -2883,7 +2884,8 @@ def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path):
     assert cmd[0].endswith('get_socrates.sh')
     assert cmd[1] == os.path.abspath(os.path.join(str(tmp_path), 'socrates'))
     # RAD_DIR was set by the function
-    assert os.environ.get('RAD_DIR', '').endswith('socrates')
+    rad_dir = os.environ.get('RAD_DIR', '')
+    assert rad_dir.endswith('socrates')
 
 
 # ============================================================================

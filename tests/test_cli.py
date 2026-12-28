@@ -984,7 +984,8 @@ def test_deterministic_warning_when_sentinel_missing(tmp_path, monkeypatch):
         # an unrelated emit.
         import os as _os
 
-        assert cli._PROTEUS_DETERMINISTIC_SENTINEL not in _os.environ
+        has_sentinel = cli._PROTEUS_DETERMINISTIC_SENTINEL in _os.environ
+        assert not has_sentinel
 
 
 # ---------------------------
@@ -2046,7 +2047,8 @@ def test_env_with_proteus_julia_puts_the_bound_julia_first_on_path(monkeypatch, 
     assert env['PATH'].split(os.pathsep) == [str(link_dir), '/usr/bin', '/bin']
     assert os.listdir(link_dir) == ['julia']
     assert os.readlink(link_dir / 'julia') == str(exe)
-    assert os.environ['PATH'] == '/usr/bin:/bin'
+    process_path = os.environ['PATH']
+    assert process_path == '/usr/bin:/bin'
     assert env['PYTHON_JULIAPKG_EXE'] == str(exe)
     exe.chmod(0o644)
     assert cli._env_with_proteus_julia(root)['PATH'] == '/usr/bin:/bin'
@@ -2399,7 +2401,8 @@ def test_setup_scripts_use_the_own_depot_and_say_the_shell_stays(
     monkeypatch.setenv('JULIA_DEPOT_PATH', foreign)
     monkeypatch.delenv('PYTHON_JULIAPKG_EXE', raising=False)
     assert cli._env_with_proteus_julia(root).get('JULIA_DEPOT_PATH') == own
-    assert os.environ['JULIA_DEPOT_PATH'] == foreign
+    depot_path = os.environ['JULIA_DEPOT_PATH']
+    assert depot_path == foreign
     lines = [ln for ln in capsys.readouterr().out.splitlines() if foreign in ln]
     assert len(lines) == 1
     assert own in lines[0]
@@ -2470,7 +2473,8 @@ def test_setup_scripts_keep_a_depot_of_the_user(monkeypatch, tmp_path):
     monkeypatch.setenv('JULIA_DEPOT_PATH', f'{tmp_path}/depot:')
     monkeypatch.delenv('PYTHON_JULIAPKG_EXE', raising=False)
     assert cli._env_with_proteus_julia(root).get('JULIA_DEPOT_PATH') == f'{tmp_path}/depot:'
-    assert os.environ['JULIA_DEPOT_PATH'] == f'{tmp_path}/depot:'
+    depot_path = os.environ['JULIA_DEPOT_PATH']
+    assert depot_path == f'{tmp_path}/depot:'
 
 
 @pytest.mark.unit
@@ -2551,7 +2555,8 @@ def test_export_env_records_the_rad_dir_set_when_the_root_folder_has_no_build(
     assert lines == [f"export {name}='{value}'" for name, value in expected.items()]
     (call,) = [c for c in calls if c[0] == 'conda']
     assert [a for a in call if a.startswith('RAD_DIR=')] == [f'RAD_DIR={own}']
-    assert os.environ['RAD_DIR'] == str(own)
+    rad_dir = os.environ['RAD_DIR']
+    assert rad_dir == str(own)
     assert 'No SOCRATES build' not in res.output
 
 
@@ -2577,7 +2582,8 @@ def test_export_env_records_no_rad_dir_without_a_built_socrates(monkeypatch, tmp
         res.output.count(f'[!] No SOCRATES build (bin/radlib.a) in {tmp_path / "socrates"}')
         == 1
     )
-    assert os.environ['RAD_DIR'] == str(tmp_path / 'missing')
+    rad_dir = os.environ['RAD_DIR']
+    assert rad_dir == str(tmp_path / 'missing')
 
 
 @pytest.mark.unit
@@ -2753,7 +2759,8 @@ def test_agni_setup_runs_with_the_bound_julia_first_on_path(
     link_dir = tmp_path / '.proteus-julia'
     assert agni[0]['env']['PATH'].split(os.pathsep) == [str(link_dir), '/usr/bin', '/bin']
     assert os.readlink(link_dir / 'julia') == str(exe)
-    assert os.environ['PATH'] == '/usr/bin:/bin'
+    process_path = os.environ['PATH']
+    assert process_path == '/usr/bin:/bin'
 
 
 @pytest.mark.unit

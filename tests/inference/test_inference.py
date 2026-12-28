@@ -496,10 +496,12 @@ def test_run_inference_reports_the_spectral_cache_the_study_uses(
         assert (
             lines[0] == 'Spectral cache: off (spectral_cache = false in the inference config)'
         )
-        assert os.environ[SPECTRAL_CACHE_ENV] == '0'
+        spectral_cache_env = os.environ[SPECTRAL_CACHE_ENV]
+        assert spectral_cache_env == '0'
     else:
         assert lines[0].endswith(f'unit_inference/{SPECTRAL_CACHE_DIR}')
-        assert os.environ[SPECTRAL_CACHE_ENV] == '1'
+        spectral_cache_env = os.environ[SPECTRAL_CACHE_ENV]
+        assert spectral_cache_env == '1'
 
 
 def test_run_inference_copies_the_config_as_given(monkeypatch, tmp_path):
@@ -589,8 +591,10 @@ def test_run_inference_passes_abort_on_failure_to_the_workers(
 
     with pytest.raises(_StopAfterSetup):
         inference_mod.run_inference(config)
-    assert os.environ[ABORT_ON_FAILURE_ENV] == env
-    assert os.environ[SPECTRAL_CACHE_ENV] == '1'
+    abort_env = os.environ[ABORT_ON_FAILURE_ENV]
+    assert abort_env == env
+    spectral_cache_env = os.environ[SPECTRAL_CACHE_ENV]
+    assert spectral_cache_env == '1'
 
 
 def _raise(exc):

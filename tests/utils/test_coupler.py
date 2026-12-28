@@ -1949,7 +1949,8 @@ def test_get_socrates_version_raises_without_rad_dir():
         # Precondition: confirm RAD_DIR is actually absent in the clean
         # env so the missing-env branch is what gets exercised (rather
         # than a leaked outer-process value).
-        assert 'RAD_DIR' not in os.environ
+        has_rad_dir = 'RAD_DIR' in os.environ
+        assert not has_rad_dir
         with pytest.raises(EnvironmentError, match='RAD_DIR environment variable is not set'):
             _get_socrates_version()
 
@@ -2026,7 +2027,8 @@ def test_get_lavatmos_version_returns_unknown_without_lava_dir():
     from proteus.utils.coupler import _get_lavatmos_version
 
     with patch.dict(os.environ, {}, clear=True):
-        assert 'LAVA_DIR' not in os.environ
+        has_lava_dir = 'LAVA_DIR' in os.environ
+        assert not has_lava_dir
 
         version = _get_lavatmos_version()
 
@@ -7630,8 +7632,13 @@ def test_the_check_child_runs_without_hdf5_file_locking(
     monkeypatch.setenv('HDF5_USE_FILE_LOCKING', 'TRUE')
     monkeypatch.setenv('PROTEUS_TEST_MARKER', 'kept')
     assert _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc'))) is True
-    assert _snapshot_check_in_process.env == {**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'}
-    assert _snapshot_check_in_process.env['PROTEUS_TEST_MARKER'] == 'kept'
+    matches_child_env = _snapshot_check_in_process.env == {
+        **os.environ,
+        'HDF5_USE_FILE_LOCKING': 'FALSE',
+    }
+    assert matches_child_env
+    marker = _snapshot_check_in_process.env['PROTEUS_TEST_MARKER']
+    assert marker == 'kept'
 
 
 @pytest.mark.parametrize(

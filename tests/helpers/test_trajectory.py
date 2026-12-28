@@ -770,7 +770,8 @@ def test_run_trajectory_redirects_the_output_and_returns_the_trajectory(tmp_path
     assert not seen['scratch'].exists(), (
         'the scratch directory the run allocated was left behind'
     )
-    assert os.environ.get('TMPDIR') == before, (
+    scratch_path = os.environ.get('TMPDIR')
+    assert scratch_path == before, (
         'the redirected scratch location was left in the environment after the run'
     )
     pd.testing.assert_frame_equal(returned, frame)
@@ -799,7 +800,8 @@ def test_run_trajectory_leaves_an_unset_scratch_location_unset(tmp_path, monkeyp
 
     returned = run_trajectory(config, tmp_path / 'run')
 
-    assert 'TMPDIR' not in os.environ, (
+    has_tmpdir = 'TMPDIR' in os.environ
+    assert not has_tmpdir, (
         'the run left a scratch location behind in an environment that had none, '
         'pointing at a directory it has since removed'
     )
