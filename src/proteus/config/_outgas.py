@@ -572,10 +572,8 @@ class Outgas:
     )
 
     mass_thresh: float = field(default=1e16, validator=validators.gt(0.0))
-    # H2-silicate binodal partitioning. Not yet
-    # production ready: the H2 mass-fraction definition for multi-species
-    # inventories and the coupling to the structure side are unsettled,
-    # so enabling the flag is rejected at config load.
+    # H2-silicate binodal partitioning, rejected at config load: the H2 mass fraction
+    # of multi-species inventories and the coupling to the structure are unsettled.
     h2_binodal: bool = field(
         default=False,
         validator=_reject_enabled_binodal,
