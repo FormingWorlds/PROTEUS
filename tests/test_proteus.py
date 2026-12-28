@@ -1087,7 +1087,7 @@ def _make_hf_df():
 @pytest.mark.unit
 @pytest.mark.parametrize('structure', ['zalmoxis', 'dummy'])
 def test_proteus_resume_restores_the_mesh_of_the_structure(tmp_path, structure):
-    """start(resume=True) restores spider_mesh path from output directory."""
+    """A resume takes the mesh, and the earlier mesh that only Zalmoxis writes, from the output."""
     p = _make_proteus_instance(tmp_path, struct_module=structure)
 
     data_dir = tmp_path / 'data'
@@ -1095,12 +1095,14 @@ def test_proteus_resume_restores_the_mesh_of_the_structure(tmp_path, structure):
     mesh_file = data_dir / 'spider_mesh.dat'
     mesh_file.write_text('# 3 2\n6.371e6 0.0 3500.0 -9.81\n')
     prev_file = data_dir / 'spider_mesh.dat.prev'
-    prev_file.write_text('# 3 2\n6.371e6 0.0 3500.0 -9.81\n')
+    if structure == 'zalmoxis':
+        prev_file.write_text('# 3 2\n6.371e6 0.0 3500.0 -9.81\n')
 
     _resume_with_patches(p, _make_hf_df())
 
     assert p.directories.get('spider_mesh') == str(mesh_file)
-    assert p.directories.get('spider_mesh_prev') == str(prev_file)
+    expected_prev = str(prev_file) if structure == 'zalmoxis' else None
+    assert p.directories.get('spider_mesh_prev') == expected_prev
     assert p.directories.get('mesh_shift_active') is False
     assert p.directories.get('mesh_convergence_steps') == 0
 
