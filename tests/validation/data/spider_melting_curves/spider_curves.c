@@ -1,10 +1,6 @@
-/* Print P [Pa], S and T of the liquidus, S and T of the solidus, and the heat capacity halfway
- * between both entropies, in SI units, at the pressures [Pa] listed in the file $PFILE.
- * Copy this file to the SPIDER folder and link it like the solver, without main.o:
- *   include Makefile
- *   curves: spider_curves.o $(filter-out main.o,$(SRC_O))
- *           $(CLINKER) -o $@ $^ $(PETSC_TS_LIB)
- * Run it with the options that PROTEUS passes to SPIDER for the melting curve. */
+/* Print P, S and T of the liquidus, S and T of the solidus and the heat capacity halfway between both
+ * entropies (SI units) at the pressures [Pa] in the file $PFILE. Link it in the SPIDER folder with all
+ * objects of its Makefile variable SRC_O except main.o, and run it with the SPIDER options of a PROTEUS run. */
 #include "parameters.h"
 #include "eos_composite.h"
 int main(int argc, char **argv){
