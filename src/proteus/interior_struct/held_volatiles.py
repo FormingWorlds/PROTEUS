@@ -234,8 +234,8 @@ def expected_melt_share(
         with contextlib.suppress(ValueError):  # a line without 4 numbers
             levels = np.loadtxt(path, usecols=(0, 1, 2, 3), ndmin=2)
     r, P, rho, gravity = levels.T
-    complete = len(levels) > 1 and np.all(np.isfinite(levels))
-    if temperature is None or not complete or np.all(gravity == gravity[0]):
+    usable = len(np.unique(gravity)) > 1 and np.all(np.isfinite(levels))
+    if temperature is None or not usable:
         return row_phases(hf_row)[1]
     columns = (r, gravity * r**2 / const_G, np.maximum(P, surface_pressure), rho)
     return melt_share(columns, melting_curves, temperature, T_radii, density)

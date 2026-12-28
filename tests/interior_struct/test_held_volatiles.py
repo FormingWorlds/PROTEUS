@@ -452,6 +452,8 @@ def test_the_temperature_source_is_the_one_that_zalmoxis_takes():
     assert radii is arrays[0]
     T, radii = temperature_source(function, None, use_jax=True)
     assert T(r, P) == pytest.approx([4000.0, 3500.0, 4000.0], rel=1e-15) and len(radii) == 0
+    T, _ = temperature_source(lambda ri, Pi: 2000 if ri < 1.2 else 2500.5, None, use_jax=True)
+    assert T(r, P) == pytest.approx([2000.0, 2500.5, 2500.5], rel=1e-15)
     assert temperature_source(None, None, use_jax=True)[0] is None
     assert temperature_source(None, arrays, use_jax=False)[0] is None
 
@@ -742,7 +744,7 @@ def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(t
         '# header\n',
         '3.0e6 3e10 4e3 9.0 2e3\n',
         '3.0e6 3e10 4e3 9.0 2e3\n3.5e6 2e10\n',
-        '3.0e6 3e10 4e3 9.0 2e3\n3.5e6 nan 4e3 9.0 2e3\n',
+        '3.0e6 3e10 4e3 9.0 2e3\n3.5e6 nan 4e3 9.5 2e3\n',
         '3.0e6 3e10 4e3 9.0 2e3\n3.5e6 2e10 4e3 9.0 2e3\n',
     ],
     ids=['no_file', 'empty', 'header_only', 'one_level', 'cut_line', 'nan', 'one_gravity'],
