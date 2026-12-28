@@ -743,17 +743,9 @@ def test_nicholls2026_requires_raw_observables():
 
     target = {'C/O_atm': 1.0}
     simulated = loss_mod.observable_row({'C/O_atm': 1 / 35}, target)
-    with pytest.raises(ValueError, match='nicholls2026'):
+    assert ObservableObjective(target)(simulated).item() == pytest.approx(-1.10176424742602)
+    with pytest.raises(ValueError, match='nicholls2026 requires raw observables'):
         ObservableObjective(target, loss=loss_mod.NICHOLLS2026)(simulated)
-
-
-@pytest.mark.parametrize('name', ['C/O_atm', 'R_obs'])
-def test_nicholls2026_target_errors_do_not_suggest_an_incompatible_score(name):
-    """Invalid targets must not prompt a logarithmic ratio or the use of sigma."""
-    with pytest.raises(ValueError, match=name) as exc:
-        loss_mod.validate_sigma({name: 0.0}, None)
-    assert 'ln(' not in str(exc.value)
-    assert 'give a [sigma]' not in str(exc.value)
 
 
 def test_nicholls2026_regularises_the_transformed_target_away_from_zero():
@@ -854,8 +846,10 @@ def test_targets_without_sigma_must_allow_a_relative_difference(name):
     of an observable compared in log10; other linear targets are kept. The message names the
     observable."""
     log_space = name != 'R_obs'
-    with pytest.raises(ValueError, match=f"'{name}'.*(positive|\\[sigma\\])"):
+    with pytest.raises(ValueError, match=f"'{name}'.*(positive|\\[sigma\\])") as exc:
         loss_mod.validate_sigma({name: 0.0}, None)
+    assert 'ln(' not in str(exc.value)
+    assert 'default objective' in str(exc.value)
     if log_space:
         for bad in (-2.0, 1e-25):
             with pytest.raises(ValueError, match=f"'{name}'.*positive"):

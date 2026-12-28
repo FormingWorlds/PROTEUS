@@ -947,7 +947,7 @@ def test_nicholls2026_reaches_the_workers_and_the_log(monkeypatch, tmp_path, opt
     received = _worker_arguments(monkeypatch, config)
     assert received['loss'][0] == 'nicholls2026'
     assert received['sigma'] is None
-    assert 'Nicholls' in inference_mod.objective_label(config)
+    assert inference_mod.objective_label(config) == 'Nicholls et al. (2026), archived score'
 
 
 @pytest.mark.parametrize(
@@ -973,13 +973,19 @@ def test_nicholls2026_rejects_incompatible_options_before_cleanup(
         **{option: value},
     )
     original = previous.read_bytes()
-    monkeypatch.setattr(
-        inference_mod, 'apply_noise', lambda _: pytest.fail('noise before validation')
-    )
-    message = 'needs bo_per_observable = false' if option == 'bo_per_observable' else option
-    with pytest.raises(ValueError, match=message):
-        inference_mod.run_inference(config)
-    assert previous.read_bytes() == original
+    noise_calls = []
+    monkeypatch.setattr(inference_mod, 'apply_noise', noise_calls.append)
+    message = {
+        'sigma': r'cannot use \[sigma\]',
+        'upper_limits': 'cannot use upper_limits',
+        'bo_per_observable': 'needs bo_per_observable = false',
+    }.get(option, option)
+    try:
+        with pytest.raises(ValueError, match=message):
+            inference_mod.run_inference(config)
+    finally:
+        assert not noise_calls
+        assert previous.read_bytes() == original
 
 
 def test_validate_truth_returns_ordered_floats_and_rejects_bad_tables():
