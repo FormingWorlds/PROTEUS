@@ -19,6 +19,9 @@ without it ran with the cell means.
 ``'phase'`` comes from Aragog: a run resumed with fwl-aragog 26.12.14 or later takes the weight
 of that version from the resume row on, with no check.
 
+The heat law of the solid iron (``core_module.solid_creep`` and its ``solid_viscosity``) is a law
+of the same runs; a record without it ran without a solid layer.
+
 The core temperature law (``core_module.adiabat_mode``, and with ``'power_law'`` its exponent and
 pressure shift) is a law of every run with the Zalmoxis structure, because the core temperature
 table of the structure follows it. With ``core_bc = 'core_module'``, which needs
@@ -307,6 +310,14 @@ def check_resume_separation_laws(
         new = aragog.core_module.ra_crit_cmb
         if old != new:
             switch('core_module.ra_crit_cmb', RA_CRIT_KEY, old, new)
+        for field, new in (
+            ('solid_creep', aragog.core_module.solid_creep),
+            ('solid_viscosity', aragog.core_module.solid_viscosity),
+        ):
+            old = recorded_core.get(field, 'none')
+            old = None if field == 'solid_viscosity' and old == 'none' else old
+            if old != new:
+                switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     return _finish(switches, refusals, notes)
 
 

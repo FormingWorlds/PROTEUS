@@ -62,6 +62,26 @@ default `energy_balance` mode.
   `update_interval = 1e9` keeps the update triggers active, so a stratified
   core needs `update_interval = 0` written in the config.
 
+## Limit the heat flow of a frozen core
+
+A core can freeze completely while the mantle above it still convects. Solid iron moves by slow
+creep, so it brings heat to the CMB more slowly than liquid iron. The default ignores this: the
+mantle touches iron at the core temperature. Set a heat law for the solid iron to include it:
+
+```toml
+[interior_energetics.aragog.core_module]
+    solid_creep = "nishihara2023"   # dislocation creep of solid iron
+```
+
+`solid_creep = "constant"` with a `solid_viscosity` in Pa s takes 1 viscosity instead, for a test of
+how much the result depends on the creep law. Both laws act only where the core is frozen at the CMB,
+so the run is the same as without a law until then. In a frozen core, `T_cmb` stays the temperature of
+the core below the cold layer and `core_T_top` is the temperature of the iron surface; their difference
+is the contrast in the iron. The laws do not work with `stratification = true`.
+
+[Heat flow through a frozen core](https://proteus-framework.org/aragog/Explanations/core_solid_layer.html)
+in the Aragog documentation explains the equations and the limits of the law.
+
 ## What happens in a run
 
 ### At the start and at a resume
@@ -183,7 +203,8 @@ after an impact.
 | Column | Use |
 |---|---|
 | `T_cmb` | Core temperature: the state of the core that the solver evolves. |
-| `T_cmb_node` | Temperature of the base of the mantle at the CMB pressure; `T_cmb - T_cmb_node` is the contrast that sets `F_cmb`, and `core_T_top - T_cmb_node` with `stratification = true`. |
+| `T_cmb_node` | Temperature of the base of the mantle at the CMB pressure; `T_cmb - T_cmb_node` is the contrast that sets `F_cmb`, and `core_T_top - T_cmb_node` with `stratification = true` or a frozen core with a `solid_creep` law. |
+| `core_T_top` | Temperature at the top of the core: `T_cmb`, or the temperature of the iron surface in a frozen core with a `solid_creep` law. |
 | `core_r_icb`, `core_regime` | Radius of the inner core and the way the core freezes: 0 fully liquid, 1 from the centre outwards, 4 fully frozen. The codes 2 (from the top) and 3 (snow) do not appear: Aragog ends the run at such a state. |
 | `core_dynamo_margin`, `core_B_rms` | Entropy available for a dynamo and an estimate of the field strength. |
 | `E_core_residual_frac` | Closure of the core energy ledger: its residual against the summed magnitudes of the CMB heat and of the 3 booked terms. |

@@ -587,6 +587,8 @@ config_version = "3.4"
             q_radio                = 0.0       # core radiogenic power [W], constant over a run
             stratification         = false     # experimental: resolve the outer core as a shell in which a stable layer forms when the CMB heat flow is subadiabatic
             k_core                 = 130.0     # core thermal conductivity [W m-1 K-1] for conduction in the shell and the entropy and dynamo diagnostics
+            solid_creep            = "none"    # heat law of iron that is frozen at the CMB: none (no limit in the iron) | nishihara2023 (dislocation creep) | constant (solid_viscosity)
+            solid_viscosity        = "none"    # viscosity of the solid iron [Pa s] for solid_creep = "constant", else "none"
             layer_base_fraction    = 0.4       # shell base as a fraction of the CMB radius, in (0, 1)
             layer_k_mix            = 1.0e7     # eddy diffusivity of shell mixing [m2 s-1]
             layer_g_mix            = 1.0e-3    # reference superadiabatic gradient of shell mixing, fraction of the CMB adiabatic gradient

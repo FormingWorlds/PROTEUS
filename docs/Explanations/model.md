@@ -145,6 +145,8 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 **Where this is checked.** [Critical Rayleigh number by phase](https://proteus-framework.org/aragog/Validation/core.html#15-critical-rayleigh-number-by-phase) on the core Validation page of Aragog.
 
+Solid iron limits the heat flow of a core that is frozen at the core-mantle boundary, because it brings heat to the boundary by slow creep. The option `interior_energetics.aragog.core_module.solid_creep` adds this limit as a convecting layer of solid iron under the boundary layer of the mantle. The default `"none"` leaves it out. [Heat flow through a frozen core](https://proteus-framework.org/aragog/Explanations/core_solid_layer.html) in the Aragog documentation explains the law.
+
 ### The viscosity of the melt
 
 The setting `interior_energetics.melt_viscosity` selects the viscosity of the liquid part of the mantle.

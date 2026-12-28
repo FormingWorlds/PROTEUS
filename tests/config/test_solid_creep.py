@@ -6,12 +6,14 @@ import math
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
-from proteus.config import read_config_object
-from proteus.config._interior import AragogCoreModule
-from proteus.interior_energetics.aragog_core import config_core_params
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.config import read_config_object  # noqa: E402
+from proteus.config._interior import AragogCoreModule  # noqa: E402
+from proteus.interior_energetics.aragog_core import config_core_params  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 

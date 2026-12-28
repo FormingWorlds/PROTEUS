@@ -434,10 +434,17 @@ def check_core_module_requirements(instance, attribute, value):
     refuses the resolved shell of a stratified core on Radau. A stratified core cannot be
     carried across a structure update, because Aragog gives no heat content for a
     stratified budget, so it needs a structure that is solved once: no dynamic update and
-    no baseline re-solve after the start.
+    no baseline re-solve after the start. The heat law of the solid iron acts in the
+    core module only, so a law without it is refused.
     """
     interior = instance.interior_energetics
     if interior.module != 'aragog' or interior.aragog.core_bc != 'core_module':
+        if interior.aragog.core_module.solid_creep != 'none':
+            raise ValueError(
+                'interior_energetics.aragog.core_module.solid_creep = '
+                f"{interior.aragog.core_module.solid_creep!r} needs module = 'aragog' with "
+                "core_bc = 'core_module'; elsewhere it has no effect."
+            )
         return
     if instance.interior_struct.module != 'zalmoxis':
         raise ValueError(

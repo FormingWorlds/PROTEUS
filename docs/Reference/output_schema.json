@@ -1495,7 +1495,7 @@
     {
       "name": "T_cmb_node",
       "unit": "K",
-      "description": "mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification",
+      "description": "mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification or a solid iron layer",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [
@@ -2829,7 +2829,7 @@
     {
       "name": "core_T_top",
       "unit": "K",
-      "description": "temperature at the top of the core, the top shell cell with stratification, else T_cmb; computed only with core_bc = core_module, 0 otherwise",
+      "description": "temperature at the top of the core, the top shell cell with stratification, the iron surface above a solid layer (solid_creep), else T_cmb; computed only with core_bc = core_module, 0 otherwise",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [

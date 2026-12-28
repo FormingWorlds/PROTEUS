@@ -621,7 +621,7 @@ def test_core_module_requirements_are_checked_at_config_load(
             aragog=SimpleNamespace(
                 core_bc=core_bc,
                 solver_method=solver,
-                core_module=SimpleNamespace(stratification=stratified),
+                core_module=SimpleNamespace(stratification=stratified, solid_creep='none'),
             ),
         ),
     )

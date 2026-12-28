@@ -110,7 +110,8 @@ def start_core_temperature(solver, core_bc: str) -> float | None:
 
 def config_core_params(core) -> dict:
     """The settings of a ``core_module`` config section as Aragog's flat keys: without the
-    diagnostics-only keys, and without the power-law parameters unless the mode is ``'power_law'``."""
+    diagnostics-only keys, and without the parameters of a law that is off: the power law of the
+    adiabat and the heat law of the solid iron."""
     import attrs
 
     params = attrs.asdict(core)
@@ -119,6 +120,9 @@ def config_core_params(core) -> dict:
     if params['adiabat_mode'] != 'power_law':
         params.pop('adiabat_exponent')
         params.pop('adiabat_pressure_shift')
+    if params['solid_creep'] == 'none':
+        params.pop('solid_creep')
+        params.pop('solid_viscosity')
     return params
 
 
@@ -548,7 +552,10 @@ def write_core_diagnostics(runner, output: dict, dt_actual_yr: float = 0.0, out=
     output['core_strat_depth'] = (
         float(budget.profiles.r_cmb) - base if np.isfinite(base) else 0.0
     )
-    output['core_T_top'] = float(t_shell[-1]) if t_shell is not None else t_cmb
+    # The top of the core is the shell's top cell, or the iron surface of a solid layer (NaN
+    # without one).
+    surface = t_shell[-1] if t_shell is not None else getattr(out, 'core_T_top', np.nan)
+    output['core_T_top'] = float(surface) if np.isfinite(surface) else t_cmb
 
 
 def write_core_columns(runner, output: dict, out, interior_o) -> None:
