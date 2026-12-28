@@ -10,6 +10,10 @@ While the seal holds, the held volatiles reach the atmosphere only by a leak wit
 The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the pressure of the atmosphere.
 [Volatiles held under a closed crust](../Explanations/lid_seal.md) explains the rule.
 
+!!! note "Oxygen in the example results"
+    The chemistry conserves the oxygen of the planet, less the part that escapes, so the offset from the iron-wüstite buffer changes.
+    It is IW+1.51 when the seal closes and IW+0.90 at the end of the run without the seal.
+
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).
@@ -139,7 +143,7 @@ H2O in the melt without the seal: 6.901e+18 kg
 mantle melt fraction without the seal: 0.041
 ```
 
-At 140 kyr the atmosphere with the seal holds 0.82 % less water than the atmosphere without it. Less water is the expected sign of a slow leak: as the melt fraction falls, the open atmosphere gets the released water at once, while a crust with a leak time of 100 kyr still holds a part of it. A smaller effect works the other way: the held gas keeps the composition it had at closure, and the open gas does not. The open run solves the chemistry again at each step, and a little H$_2$O and CO turn into H$_2$ and CO$_2$. A replay with a leak time of 100 yr, which removes almost all of the delay, ends 0.19 % above the open run ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)). Use the full precision of the output rows to calculate the difference.
+At 140 kyr the atmosphere with the seal holds 0.82 % less water than the atmosphere without it. Less water is the expected sign of a slow leak: as the melt fraction falls, the open atmosphere gets the released water at once, while a crust with a leak time of 100 kyr still holds a part of it. A smaller effect works the other way: the seal stops the chemistry at closure, and each species then only leaks or escapes, while the open run solves the chemistry again at each step. The open atmosphere ends with $1.3\times10^{15}$ kg of H$_2$ against $1.2\times10^{13}$ kg with the seal. A replay with a leak time of 100 yr, which removes almost all of the delay, ends with 0.19 % more H$_2$O in the atmosphere than the open run ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)). Use the full precision of the output rows to calculate the difference.
 
 ### Plot the tutorial runs
 
