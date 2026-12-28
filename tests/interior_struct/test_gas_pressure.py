@@ -84,14 +84,16 @@ def test_the_mantle_follows_the_surface_pressure_of_a_solve_on_the_same_row(
 @pytest.mark.physics_invariant
 def test_a_planet_without_gas_does_not_get_its_start_gas_again():
     """A planet that started with 5,000 bar and lost all gas has bare rock at 1 atm. With the start
-    gas the mantle would be 5,000 bar too high. A pressure that is no number is not replaced, so
-    Aragog refuses it."""
+    gas the mantle would be 5,000 bar too high. A pressure that is missing, infinite or no number
+    is not replaced once the run has begun, so Aragog refuses it."""
     config = _config(start_gas=5000.0)
     lost = surface_pressure_now(config, {'P_surf': 0.0, 'Time': 1.0})
     assert lost == pytest.approx(101325.0, rel=1e-15)
     assert surface_pressure_now(config, {'P_surf': 0.0, 'Time': 0.0}) == pytest.approx(5.0e8)
-    assert np.isnan(surface_pressure_now(config, {'P_surf': np.nan, 'Time': 1.0}))
-    assert surface_pressure_now(config, {'P_surf': -1.0, 'Time': 1.0}) < 0.0
+    for bad in (np.nan, np.inf, -1.0):
+        now = surface_pressure_now(config, {'P_surf': bad, 'Time': 1.0})
+        np.testing.assert_equal(now, bad)
+    assert np.isnan(surface_pressure_now(config, {'Time': 1.0}))
 
 
 @pytest.mark.physics_invariant
@@ -198,13 +200,20 @@ def _rows(before, last, impacts=(0.0, 0.0)):
 def test_a_resume_starts_at_the_surface_pressure_of_the_last_step():
     """The interior step of the last row used the gas of the row before (4,000 bar, not the
     5,000 bar of its own outgassing), so the solver of a resume starts there; all other values of
-    the row stay, and the row itself does not change."""
+    the row stay, and the row itself does not change. A row before without gas at time 0 stands
+    for the start gas, and a later one for bare rock at 1 atm."""
     hf_all = _rows(4000.0, 5000.0)
     hf_row = {**hf_all.iloc[-1].to_dict(), 'R_int': 6.4e6}
     given_row = dict(hf_row)
     start = row_of_last_step(_config(resume=True), hf_row, hf_all)
-    assert start == {**given_row, 'P_surf': 4000.0}
+    assert start == {**given_row, 'P_surf': pytest.approx(4000.0, rel=1e-15)}
     assert hf_row == given_row
+
+    config = _config(resume=True, start_gas=3000.0)
+    for time, bar in ((0.0, 3000.0), (1.0, 1.01325)):
+        hf_all = _rows(0.0, 5000.0).assign(Time=[0.0, time, 2.0])
+        start = row_of_last_step(config, hf_all.iloc[-1].to_dict(), hf_all)
+        assert surface_pressure_now(config, start) == pytest.approx(bar * BAR, rel=1e-14)
 
 
 @pytest.mark.parametrize(

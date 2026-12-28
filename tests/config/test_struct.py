@@ -518,6 +518,24 @@ def test_a_mantle_that_follows_the_gas_needs_zalmoxis_and_aragog(struct, interio
         assert f"not '{struct}' and '{interior}'" in str(err.value)
 
 
+def test_a_mantle_that_follows_the_gas_needs_entropy_tables():
+    """With ``const_properties = true`` the temperature of the rock does not depend on the
+    pressure, so ``gas_pressure = 'follow'`` is refused and ``last_solve`` loads."""
+    import attrs
+
+    cfg = _config_with('last_solve')
+    constant = attrs.evolve(
+        cfg.interior_energetics,
+        const_properties=True,
+        aragog=attrs.evolve(cfg.interior_energetics.aragog, core_bc='energy_balance'),
+    )
+    cfg = attrs.evolve(cfg, interior_energetics=constant)
+    assert cfg.interior_energetics.const_properties is True
+    zalmoxis = attrs.evolve(cfg.interior_struct.zalmoxis, gas_pressure='follow')
+    with pytest.raises(ValueError, match='const_properties = false'):
+        attrs.evolve(cfg, interior_struct=attrs.evolve(cfg.interior_struct, zalmoxis=zalmoxis))
+
+
 def test_no_other_value_is_a_gas_pressure_rule():
     """A TOML boolean, a number, a list, another text or another case of the 2 names is refused
     at load, over the whole range of wrong values."""
