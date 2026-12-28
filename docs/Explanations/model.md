@@ -809,19 +809,19 @@ $$
 P(r) = P_\mathrm{solve}(r) + P_\mathrm{surf}^\mathrm{now} - P_\mathrm{surf}^\mathrm{solve}.
 $$
 
-Here $r$ is the radius, $P_\mathrm{solve}(r)$ the pressure that the last structure solve found, and $P_\mathrm{surf}$ the surface pressure (`P_surf`) of now and of that solve. The change is the same at every depth, because the pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2).
+Here $r$ is the radius, $P_\mathrm{solve}(r)$ the pressure that the last structure solve found, and $P_\mathrm{surf}$ the surface pressure (`P_surf`), the current one and that of the solve. No pressure falls below the current surface pressure. The change is the same at every depth, because the pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2).
 
 Rock that is pressed gets hotter, also when no heat flows into it. In a planet of 4.8 Earth masses under 52 to 69 kbar of gas, 1 kbar more warms the ground by 3.7 to 3.9 K. The planet radiates more from a hotter ground, so the time of the pressure change matters for the cooling time.
 
 What `"follow"` does with the rest of the planet:
 
-- **Heat.** The entropy of the rock stays, so no heat enters the mantle. The work of the gas on the rock is in the column `step_dE_compression_J`, which is not part of the energy budget.
+- **Heat.** The entropy of the rock stays, so no heat enters the mantle. The enthalpy that the pressure adds at this entropy is in the column `step_dE_compression_J`, which is not part of the energy budget.
 - **Structure.** The masses, the radii and the gravity stay those of the last solve. The real planet also shrinks a little under more gas and while it cools. The formula leaves this out until the next solve, so its error grows with depth.
 - **Core.** With `core_bc = "core_module"` the core keeps the pressure of the last solve, and moves at the next one. With `core_bc = "energy_balance"` the core has the temperature of the base of the mantle, so it warms with the base at once. This heat is in `step_dE_struct_core_J`, as at a structure solve.
 - **Loss of gas.** The same formula holds with the other sign: the rock cools when gas escapes. A planet that has lost all its gas gets 1 atm, the pressure of bare rock in PROTEUS.
 - **Restart.** The solve writes its surface pressure into the last line of `data/zalmoxis_output.dat`. A resumed run reads it there and goes on as a run without a stop. A run that started with an earlier PROTEUS has no such line: its mantle keeps the pressures of the last solve until the next one, and the log warns once.
 
-PROTEUS checks each step: the top of the mantle must be at the surface pressure within 5 bar, and the pressure at the core-mantle boundary must have moved by the change of the gas. Otherwise the run stops with an error. `"follow"` needs `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`.
+PROTEUS checks each step: the top of the mantle must be at the surface pressure within 5 bar, and the pressure at the core-mantle boundary must have moved by the change of the gas. Otherwise the run stops with an error. It also stops when a pressure leaves the range of the entropy tables. `"follow"` needs `interior_struct.module = "zalmoxis"`, `interior_energetics.module = "aragog"` and `interior_energetics.const_properties = false`.
 
 **Where this is checked.** [The pressure of the gas on the mantle](../Validation/interior_struct/gas_pressure.md).
 

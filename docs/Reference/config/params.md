@@ -222,7 +222,7 @@ Cross-field constraints enforced when the config file loads:
 - Reject accretion.remelt = 'computed' without a module that reports a melt fraction.
 - Reject accretion runs that also vapourise rock into the atmosphere.
 - Reject an Aragog core_module core that its structure or solver cannot serve.
-- Reject mantle pressures that follow the gas without the modules that do it: Zalmoxis writes the surface pressure of its solve, and Aragog adds the change to its mesh.
+- Reject mantle pressures that follow the gas without the modules that do it: Zalmoxis writes the surface pressure of its solve, and Aragog adds the change to its mesh. Constant properties give a temperature that does not depend on the pressure.
 - Check that required external packages are importable for the selected modules.
 - The maximum must exceed the minimum on the same section.
 - Reject giant impacts with the parameterized star-planet model.

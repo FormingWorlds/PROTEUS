@@ -278,7 +278,8 @@ class Zalmoxis:
         acts on it at the next solve. With ``'follow'`` each mantle pressure changes with the
         surface pressure at every step, ``P(r) = P_solve(r) + P_surf(now) - P_surf(solve)``; the
         masses, the radii and a ``core_module`` core keep the values of the solve. ``'follow'`` needs
-        ``interior_struct.module = 'zalmoxis'`` and ``interior_energetics.module = 'aragog'``.
+        ``interior_struct.module = 'zalmoxis'``, ``interior_energetics.module = 'aragog'`` and
+        ``interior_energetics.const_properties = false``.
     global_miscibility: bool
         Enable the H2-silicate binodal-aware radial structure. True is
         rejected at config load: it requires the binodal handoff on the

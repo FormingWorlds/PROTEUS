@@ -428,7 +428,8 @@ def check_accretion_core_stratification_compatibility(instance, attribute, value
 
 def check_gas_pressure_requirements(instance, attribute, value):
     """Reject mantle pressures that follow the gas without the modules that do it: Zalmoxis
-    writes the surface pressure of its solve, and Aragog adds the change to its mesh."""
+    writes the surface pressure of its solve, and Aragog adds the change to its mesh. Constant
+    properties give a temperature that does not depend on the pressure."""
     if instance.interior_struct.zalmoxis.gas_pressure != 'follow':
         return
     modules = (instance.interior_struct.module, instance.interior_energetics.module)
@@ -437,6 +438,12 @@ def check_gas_pressure_requirements(instance, attribute, value):
             "interior_struct.zalmoxis.gas_pressure = 'follow' needs interior_struct.module = "
             f"'zalmoxis' and interior_energetics.module = 'aragog', not '{modules[0]}' and "
             f"'{modules[1]}'."
+        )
+    if instance.interior_energetics.const_properties:
+        raise ValueError(
+            "interior_struct.zalmoxis.gas_pressure = 'follow' needs "
+            'interior_energetics.const_properties = false: the temperature of the rock follows '
+            'the pressure through the entropy tables.'
         )
 
 

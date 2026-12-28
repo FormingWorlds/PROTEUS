@@ -14,10 +14,11 @@ the temperature of the lowest mantle node and moves with it.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import pandas as pd
-from scipy.constants import atm
+from scipy.constants import atm, bar
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -33,16 +34,16 @@ def surface_pressure_line(pressure: float) -> str:
 
 def surface_pressure_now(config: Config, hf_row: dict) -> float | None:
     """Surface pressure [Pa] of ``hf_row`` that the mantle follows; None where it keeps the
-    pressures of the last solve. A solve on the same row uses the same value. Only a planet that
-    lost all its gas gets 1 atm, where a solve takes the gas of the start again."""
+    pressures of the last solve. A solve on the same row uses the same value, but takes the gas of
+    the start again where the planet lost all its gas; the mantle then gets 1 atm."""
     from proteus.interior_struct.zalmoxis import _get_target_surface_pressure
 
     if config.interior_struct.zalmoxis.gas_pressure != 'follow':
         return None
-    pressure = hf_row.get('P_surf', 0.0)
-    if hf_row.get('Time', 0.0) <= 0.0 or pressure > 0.0:
+    pressure = float(hf_row.get('P_surf', math.nan))
+    if hf_row.get('Time', 0.0) <= 0.0 or 0.0 < pressure < math.inf:
         return _get_target_surface_pressure(config, hf_row)
-    return atm if pressure == 0.0 else float(pressure)  # Aragog refuses NaN and values below 0
+    return atm if pressure == 0.0 else pressure  # Aragog refuses all but a finite number >= 0
 
 
 def row_of_last_step(config: Config, hf_row: dict, hf_all: pd.DataFrame | None) -> dict:
@@ -65,7 +66,7 @@ def row_of_last_step(config: Config, hf_row: dict, hf_all: pd.DataFrame | None) 
     before = hf_all.iloc[-2]
     if before.get('n_impacts_applied', 0.0) != hf_row.get('n_impacts_applied', 0.0):
         return hf_row
-    return {**hf_row, 'P_surf': float(before['P_surf'])}
+    return {**hf_row, 'P_surf': surface_pressure_now(config, before) / bar}
 
 
 def check_gas_pressure(config: Config, solver) -> None:
