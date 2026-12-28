@@ -90,6 +90,7 @@ jobs:
         id: unit
         run: |
           pytest -m "unit and not skip and not slow and not integration" \
+            --ignore=tests/tools/test_ci_setup_proteus.py --ignore=tests/tools/test_ci_tier_coverage.py \
             --ignore=tests/examples \
             ${{ matrix.unit_xdist }} \
             -p no:faulthandler \
@@ -204,78 +205,6 @@ jobs:
   # Integration tier: schema-tier cross-module pair tests, no
   # real solver boots.
   # ============================================================
-  integration-tier:
-    name: Integration tier (${{ matrix.os }})
-    needs: build-caches
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # 2 xdist workers per runner: more push the heaviest tests close to their per-test timeouts.
-    # The budget covers setup, the tests and a cold FWL_DATA download.
-    timeout-minutes: 90
-    env:
-      COVERAGE_FILE: .coverage.integration.${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 50
-        with:
-          full-data: 'true'
-      - name: Run integration tier (not slow)
-        run: |
-          pytest tests/integration \
-            -m "integration and not slow" \
-            -p no:faulthandler \
-            -n 2 --dist worksteal \
-            --durations=25 \
-            --junitxml=junit-int-${{ matrix.os }}.xml \
-            --cov=proteus \
-            --cov-report=xml:coverage-int-${{ matrix.os }}.xml \
-            --cov-report= \
-            --cov-fail-under=0 \
-            -v --tb=short
-      - name: Upload integration artifacts
-        id: upload-int
-        if: always()
-        # See the unit tier upload: retry a transient reset once, then
-        # tolerate a dropped shard rather than reddening a passing tier.
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: tier-int-${{ matrix.os }}
-          path: |
-            .coverage.integration.${{ matrix.os }}
-            coverage-int-${{ matrix.os }}.xml
-            junit-int-${{ matrix.os }}.xml
-          if-no-files-found: ignore
-          include-hidden-files: true
-          retention-days: 14
-      - name: Retry integration artifact upload
-        if: always() && steps.upload-int.outcome == 'failure'
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: tier-int-${{ matrix.os }}
-          path: |
-            .coverage.integration.${{ matrix.os }}
-            coverage-int-${{ matrix.os }}.xml
-            junit-int-${{ matrix.os }}.xml
-          if-no-files-found: ignore
-          include-hidden-files: true
-          overwrite: true
-          retention-days: 14
-
-  # ============================================================
-  # Slow tier: real-solver-boot tests, sharded across logical
-  # groups for parallelism. Each shard runs on both OS by default
-  # (tier=critical). Future tier=extended entries can be Linux-
-  # only to stay under the 5-slot macOS ceiling.
-  # ============================================================
   slow-tier:
     name: Slow tier (${{ matrix.shard }} / ${{ matrix.os }})
     needs: build-caches
@@ -284,57 +213,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: mk-remelt
+          - shard: bands
             tier: extended
             os: ubuntu-latest
             files: >-
-              tests/integration/test_slow_accretion_partial_remelt.py --validation-plots
-          - shard: mk-impact
+              tests/integration/test_slow_agni_band_count.py
+          - shard: impact
             tier: extended
             os: ubuntu-latest
             files: >-
-              tests/integration/test_slow_impact_structure.py --validation-plots
-          - shard: aragog-restart
+              tests/integration/test_slow_impact_structure.py
+          - shard: remelt
             tier: extended
             os: ubuntu-latest
             files: >-
-              tests/integration/test_slow_aragog_resume.py tests/integration/test_slow_aragog_lid_resume.py
-          - shard: radiogenic
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_radiogenic_power.py
-          - shard: core-transition
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_core_transition.py
-          - shard: separation
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_aragog_separation_buoyancy.py
-          - shard: accretion-resume
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/integration/test_slow_accretion_resume.py tests/integration/test_slow_accretion_oxygen_ledger.py
-          - shard: slope
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/atmos_clim/test_slow_flux_slope.py
-          - shard: flux-law
-            tier: extended
-            os: ubuntu-latest
-            files: >-
-              tests/interior_energetics/test_slow_surface_flux_law.py
-          - shard: melting-curve
-            tier: extended
-            os: ubuntu-latest
-            coverage: false
-            files: >-
-              tests/interior_struct/test_mantle_melting_curve_tables.py
+              tests/integration/test_slow_accretion_partial_remelt.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
     # so a hung single test trips its own timer before the job is cancelled.

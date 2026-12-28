@@ -20,7 +20,7 @@ If this part of the code (`src/proteus/interior_energetics/impact_structure.py`)
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/integration/test_slow_impact_structure.py::test_the_structure_after_an_impact_is_that_of_the_remelted_mantle` | Hydrostatic balance on a mass grid, solved by `tests/helpers/_mass_grid_structure.py`, with the EOS tables of the run | Slow tier. 3 impacts of 0.1 Earth masses each on a planet of 1 Earth mass with a cooled mantle, with $f$ = 0.1, 0.3 and 1, through the real `apply_impact`, Aragog and Zalmoxis. $R_\mathrm{int}$ and $R_\mathrm{core}$ agree within 0.1 % and $P_\mathrm{cmb}$ within 1 %. The pressure of each cell agrees within 1 % of $P_\mathrm{cmb}$, and the mean temperature within 0.5 %. | 2026-12-24 |
+| `tests/integration/test_slow_impact_structure.py::test_the_structure_after_an_impact_is_that_of_the_remelted_mantle` | Hydrostatic balance on a mass grid, solved by `tests/helpers/_mass_grid_structure.py`, with the EOS tables of the run | Slow tier. 3 impacts of 0.1 Earth masses each on a planet of 1 Earth mass with a cooled mantle, with $f$ = 0.1, 0.3 and 1, through the real `apply_impact`, Aragog and Zalmoxis. $R_\mathrm{int}$ and $R_\mathrm{core}$ agree within 0.1 % and $P_\mathrm{cmb}$ within 1 %. The pressure of each cell agrees within 1 % of $P_\mathrm{cmb}$, and the mean temperature within 0.5 %. | 2026-12-28 |
 
 ## The radius after an impact that melts part of the mantle
 
@@ -35,7 +35,7 @@ If this part of the code (`src/proteus/interior_energetics/impact_structure.py`)
 ![Radius and mantle temperature after an impact against the independent solution](../../assets/validation/accretion_impact_structure.svg#only-light){ width="100%" }
 ![Radius and mantle temperature after an impact against the independent solution](../../assets/validation/accretion_impact_structure_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Left: the radius after each impact minus the radius of the independent solution, as a percentage. The circles are PROTEUS, and the grey band is the tolerance of 0.1 %. The squares are a planet with a fully molten mantle, as the first solve of the impact assumes: it is 3.5 % too large after the impact with $f$ = 0.1. Right: the temperature in the mantle after the impact with $f$ = 0.1. The outer 10 % of the mantle mass is molten and hot, the mantle below it is colder. The circles are cells of PROTEUS (every second one) and the solid line is the independent solution. The test compares the mean difference of all cells with its tolerance of 0.5 %, not each circle.
+**How to read the plot.** Left: the radius after each impact minus the radius of the independent solution, as a percentage. The circles are PROTEUS, and the grey band is the tolerance of 0.1 %. The squares are a planet with a fully molten mantle, as the first solve of the impact assumes: it is 3.8 % too large after the impact with $f$ = 0.1. Right: the temperature in the mantle after the impact with $f$ = 0.1. The outer 10 % of the mantle mass is molten and hot, the mantle below it is colder. The circles are cells of PROTEUS (every second one) and the solid line is the independent solution. The test compares the mean difference of all cells with its tolerance of 0.5 %, not each circle.
 
 The plot draws stored values, because the solves differ a little between computers. The test compares its own values with them: within 0.01 % for the radius offsets, and within 0.1 % of the largest value for the temperatures and pressures.
 
