@@ -22,6 +22,19 @@ import pandas as pd
 from _runs import closing_row, read_run
 
 
+def _check_path(name: str, run: pd.DataFrame, seal: pd.DataFrame, active) -> None:
+    """Refuse a run whose seal is not ``active`` on the same rows, or whose path differs.
+
+    The estimate for a fast leak compares runs at equal times, melt mass, pressure per
+    atmospheric mass and temperature. Raises ``ValueError`` with the name of the column.
+    """
+    for x in ('Time', 'Phi_global', 'M_mantle', 'gravity', 'R_int', 'T_magma'):
+        if not np.array_equal(run[x], seal[x]):
+            raise ValueError(f'{name}: {x} differs from the seal run')
+    if not np.array_equal(run['seal_active'] > 0.5, active):
+        raise ValueError(f'{name}: seal_active is not that of this run type')
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('seal', type=Path)
@@ -35,6 +48,8 @@ def main(argv=None) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     seal, off, hold = read_run(a.seal), read_run(a.open), read_run(a.hold)
     k = closing_row(seal)
+    _check_path('open_atm', off, seal, np.zeros(len(seal), dtype=bool))
+    _check_path('hold_atm', hold, seal, seal['seal_active'] > 0.5)
     head = (
         '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), '
         f'PROTEUS commit {a.commit}, aragog {a.aragog}, zalmoxis {a.zalmoxis}, '
@@ -68,8 +83,6 @@ def main(argv=None) -> int:
         | {x: seal[x].values[idx] for x in cols}
     )
     for name, run in (('open_atm', off), ('hold_atm', hold)):
-        for x in ('Time', 'Phi_global', 'M_mantle', 'gravity', 'R_int'):  # one path for all
-            assert np.array_equal(run[x], seal[x]), f'{name}: {x} differs from the seal run'
         water[name] = run['H2O_kg_atm'].values[idx]
     for name, x in (
         ('open_liquid', 'H2O_kg_liquid'),
