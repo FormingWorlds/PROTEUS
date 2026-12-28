@@ -1183,7 +1183,8 @@ def _try_spider(
 
 class ImpossibleStateError(RuntimeError):
     """SPIDER ended with an entropy or a temperature that is not possible (`_entropy_refusal`,
-    `_cold_refusal`). The run stops, because a further row would keep the old interior."""
+    `_cold_refusal`, `_base_refusal`). The run stops, because a further row would keep the old
+    interior."""
 
 
 # What a snapshot that is cut or lacks a value raises when PROTEUS reads it
@@ -1370,6 +1371,26 @@ def _cold_refusal(state: dict, origin: dict | None, smooth_width: float) -> Runt
     )
 
 
+def _base_refusal(state: dict) -> RuntimeError | None:
+    """Name the lowest cell when it is too cold between 2 liquids, if that is so.
+
+    The heat of the lowest cell leaves upwards, and convection stops when the cell is colder than
+    the layer above it. Below the liquidus, melt that leaves a mush can cool the cell further. So
+    when the cell above and the core edge are both above the liquidus at the core, the lowest cell
+    must not end more than 100 J/kg/K below the lower of the 2. The lowest cells of good SPIDER
+    runs of the Earth and Moon tutorial ended at most 0.2 J/kg/K below it, false ones 180 or more.
+    """
+    S, S_core = _field(state, 'S_s'), _field(state, 'S_b')[-1]
+    liquidus = _positive(state, 'liquidus_b')[-1]
+    if min(S[-2], S_core) <= liquidus or S[-1] >= min(S[-2], S_core) - 100.0:
+        return None
+    return ImpossibleStateError(
+        f'SPIDER ended with an impossible entropy: the lowest cell has {S[-1]:.1f} J/kg/K, and '
+        f'the cell above it ({S[-2]:.1f}) and the core edge ({S_core:.1f}) are liquid. PROTEUS '
+        f'accepts 100 J/kg/K less than the lower of the 2 (liquidus: {liquidus:.1f}).'
+    )
+
+
 def _check_form(state: dict, origin: dict | None, num_levels: int) -> None:
     """Raise a ValueError when the state is not later than its origin, has other than
     ``num_levels`` basic nodes, or lacks a value that the next call needs."""
@@ -1403,8 +1424,8 @@ def _state_refusal(
     Returns
     -------
     RuntimeError or None
-        An `ImpossibleStateError` that names the node furthest outside the limits of
-        `_entropy_refusal` or `_cold_refusal`. A RuntimeError when the state is no later than the
+        An `ImpossibleStateError` that names the node outside the limits of `_entropy_refusal`,
+        `_cold_refusal` or `_base_refusal`. A RuntimeError when the state is no later than the
         start or has other levels than the run, or when the file is missing or lacks a value that
         the checks or the next call need. With ``interior_energetics.const_properties``, which has
         no tables and no solidus, only the fields of the entropy limits must be there.
@@ -1425,8 +1446,10 @@ def _state_refusal(
         origin = json.loads(start) if start else None
         refusal = None
         if not interior.const_properties:
-            refusal = _entropy_refusal(state, origin, tables) or _cold_refusal(
-                state, origin, interior.spider.matprop_smooth_width
+            refusal = (
+                _entropy_refusal(state, origin, tables)
+                or _cold_refusal(state, origin, interior.spider.matprop_smooth_width)
+                or _base_refusal(state)
             )
         if refusal is None:
             _check_form(state, origin, interior.num_levels)

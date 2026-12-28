@@ -202,11 +202,19 @@ A temperature of 0 K or below is always refused. It is the only limit of the tem
 starts from a new entropy, and when the start snapshot lacks its temperatures; PROTEUS then prints
 a warning.
 
+#### A cold base between liquids
+
+The heat of the lowest cell leaves upwards, by convection. Convection stops when the cell is colder
+than the layer above it, so a liquid base cannot cool far below this layer. SPIDER can still end a
+long step with such a base: in the Earth and Moon tutorial the lowest cell ended 180 to 1,091 J/kg/K
+below a liquid layer and a liquid core edge. The core then loses almost no heat for the rest of the
+run. A state is refused when the cell above the lowest cell and the core edge are both above the
+liquidus at the core, and the lowest cell is more than 100 J/kg/K below the lower of the 2.
+
 #### What the checks do not see
 
-- A false base that is not colder than the lowest of the 3 temperatures by more than the margin. At
-  the default width it can be 300 K below its solidus. Below a cold surface, or after a start with a
-  cold node, it can be much colder: when the surface is below 300 K, only 0 K is left as a limit.
+- A cold base of 2 or more cells, or a cold base when the cell above it or the core edge is below the
+  liquidus. There only the limits for a cell that is too cold act.
 - The cause, which is in SPIDER. From 1 start state and with 10 different tolerances, SPIDER gave 6
   good states, 2 failures and 2 impossible states. The checks only refuse the result.
 
