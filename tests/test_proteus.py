@@ -4475,6 +4475,7 @@ LID, SLOPE = {'lid_weight': 0.5, 'lid_conductance': 0.6}, {'F_atm_slope': 86.25}
         pytest.param(-1.0, LID, {'lid': 1.0}, True, id='live_lid_heats'),
         pytest.param(1262.0, {'T_magma': 1880.0}, SLOPE, False, id='hotter_magma'),
         pytest.param(1263.0, {'T_magma': 1880.0}, SLOPE, True, id='hotter_magma_too_fast'),
+        pytest.param(100.0, {'T_magma': 1872.0}, SLOPE, False, id='hotter_magma_loses_less'),
         pytest.param(400.0, {'T_magma': 1868.0}, SLOPE, False, id='colder_magma'),
         pytest.param(401.0, {'T_magma': 1868.0}, SLOPE, True, id='colder_magma_loses_more'),
         pytest.param(

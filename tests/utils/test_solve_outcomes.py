@@ -16,14 +16,14 @@ from __future__ import annotations
 
 import logging
 import math
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
-from proteus.atmos_clim.wrapper import _fluxes_from_rows
+from proteus.atmos_clim.wrapper import _fluxes_from_rows, own_flux_is_wrong
 from proteus.interior_energetics.common import Interior_t
 from proteus.utils import coupler, solve_outcomes
 from proteus.utils.helper import ReadStatus, UpdateStatusfile
@@ -362,13 +362,18 @@ def _atmosphere_rows(rows):
     )
 
 
-def _wrong_row(rows, dirs, first=0):
-    """Index of the row before which the run stops, None when it never stops. The last converged
-    solve comes from the rows before, as after a restart."""
-    config = SimpleNamespace(
+def _config():
+    """The settings that the record of the last converged solve reads."""
+    return SimpleNamespace(
         atmos_clim=SimpleNamespace(surf_state='fixed', surface_d=0.01),
         interior_energetics=SimpleNamespace(surface_flux_law='held'),
     )
+
+
+def _wrong_row(rows, dirs, first=0):
+    """Index of the row before which the run stops, None when it never stops. The last converged
+    solve comes from the rows before, as after a restart."""
+    config = _config()
     for i in range(first, len(rows)):
         before = rows.iloc[:i] if i else None
         atmos_o = SimpleNamespace(fluxes_converged=_fluxes_from_rows(before, config))
@@ -425,6 +430,7 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
         return
     code, text = (tmp_path / 'status').read_text().splitlines()[:2]
     assert (code, text) == ('32', 'Error (rejected atmosphere solve gives a wrong heat loss)')
+    assert table.exists()
     assert coupler.ReadHelpfileFromCSV(str(tmp_path))['Time'].tolist() == [
         10.0 * i for i in range(stop)
     ]
@@ -436,6 +442,33 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
         'T_magma 1873 K; 1873 K in the last converged solve',
     ):
         assert text in caplog.text
+
+
+def test_the_message_tells_the_rejected_solve_from_the_last_converged_one(tmp_path):
+    """Each solve has its own temperature, and the fluxes keep the digits that tell near values
+    apart."""
+    rows = _atmosphere_rows([(169.8123, 1.0, 0.0), (-2345.678, -1.0, 0.0)])
+    rows['T_magma'] = [1873.25, 1872.5]
+    atmos_o = SimpleNamespace(fluxes_converged=_fluxes_from_rows(rows[:1], _config()))
+    with pytest.raises(RuntimeError) as stop:
+        solve_outcomes.stop_on_wrong_flux(
+            {'output': str(tmp_path)}, rows.iloc[1].to_dict(), rows[:1], atmos_o
+        )
+    assert 'from 169.8123 to -2345.678 W m-2' in str(stop.value)
+    assert 'T_magma 1872.5 K; 1873.25 K in the last converged solve' in str(stop.value)
+
+
+def test_a_rejected_solve_before_the_first_table_row_ends_no_run(tmp_path):
+    """Without a table there is no row to go back to, also with a record of a converged solve."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    rows = _atmosphere_rows([(50.0, 1.0, 0.0), (-9.5e4, -1.0, 0.0)])
+    atmos_o = SimpleNamespace(fluxes_converged=_fluxes_from_rows(rows[:1], _config()))
+    assert own_flux_is_wrong(atmos_o.fluxes_converged, rows.iloc[1].to_dict())
+    with patch.object(coupler, 'WriteHelpfileToCSV') as write, suppress(RuntimeError):
+        solve_outcomes.stop_on_wrong_flux(dirs, rows.iloc[1].to_dict(), None, atmos_o)
+    assert ReadStatus(tmp_path) == 1
+    write.assert_not_called()
 
 
 @pytest.mark.physics_invariant
