@@ -5,16 +5,17 @@ atmosphere with ``surface_flux_law = 'follow'``. Its lowest mantle cell freezes,
 melt levels. A copy of the run is cut back to such a row and resumed.
 
 The row at a level holds the flux of the atmosphere, its slope and the temperature they belong to,
-and the end time of the cut step. The first step of the resumed run needs all of them.
+and the end time of the cut step, for the first step of the resumed run.
 
 Invariants asserted:
 
-- The restart row lies on a melt level, and its flux belongs to its own surface temperature.
+- The restart row lies on a melt level, and its flux has a positive slope and belongs to the
+  magma temperature of the row.
 - The resumed run starts from the level row, and its first step ends at the stored end of the
   cut step.
 - Every atmosphere solve from the level row on converges, in both runs.
-- The resumed run then has the rows of the uninterrupted run: times, melt fraction of the lowest
-  cell, temperatures, fluxes and slope, all finite, to 1e-5.
+- The resumed run then has the rows of the uninterrupted run, finite and equal to 1e-5: times,
+  melt fractions, temperatures, fluxes, slope and the heat ledger.
 
 See also:
 - docs/How-to/testing.md
@@ -46,7 +47,8 @@ pytestmark = [
 
 ROWS = 27  # iterations of the uninterrupted run; 1 cut step ends at its stored end after row 23
 COLUMNS = (
-    'Time phi_cmb T_cmb T_magma F_cmb F_int F_atm F_atm_slope F_atm_T_magma cmb_cut_step_end'
+    'Time phi_cmb Phi_global T_cmb T_magma T_surf F_cmb F_int F_atm F_atm_slope F_atm_T_magma '
+    'E_state_heat_cons_J cmb_cut_step_end'
 ).split()
 
 
@@ -104,6 +106,7 @@ def test_a_restart_from_a_level_row_repeats_the_run():
     for run in (full, resumed):
         assert (run['atm_converged'].iloc[seam:] == 1.0).all()
     assert resumed['Time'].iloc[seam + 1] == pytest.approx(end[seam], rel=1e-9)
+    assert np.isfinite(full[COLUMNS]).all(axis=None)
     for name in COLUMNS:
         np.testing.assert_allclose(
             resumed[name], full[name], rtol=1e-5, atol=1e-6, equal_nan=False, err_msg=name
