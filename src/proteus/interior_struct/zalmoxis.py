@@ -39,6 +39,7 @@ from proteus.interior_struct.core_temperature import (
     CoreTableRangeError,
     check_core_arrays,
 )
+from proteus.interior_struct.gas_pressure import surface_pressure_line
 from proteus.interior_struct.held_volatiles import (
     HELD_MAX_SOLVES,
     HELD_RTOL,
@@ -4276,6 +4277,7 @@ def zalmoxis_solver(
             f.write(
                 f'{mantle_radii[i]:.17e} {mantle_pressure[i]:.17e} {mantle_density[i]:.17e} {mantle_gravity_out[i]:.17e} {mantle_temperature[i]:.17e}\n'
             )
+        f.write(surface_pressure_line(config_params['target_surface_pressure']))
 
     # Schema check at the Zalmoxis -> Aragog file handover (a violation restores .prev and raises);
     # the mantle reference comes from the arrays of the M_int and M_core writes, so part (b)

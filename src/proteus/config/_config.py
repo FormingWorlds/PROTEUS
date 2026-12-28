@@ -426,6 +426,20 @@ def check_accretion_core_stratification_compatibility(instance, attribute, value
         )
 
 
+def check_gas_pressure_requirements(instance, attribute, value):
+    """Reject mantle pressures that follow the gas without the modules that do it: Zalmoxis
+    writes the surface pressure of its solve, and Aragog adds the change to its mesh."""
+    if instance.interior_struct.zalmoxis.gas_pressure != 'follow':
+        return
+    modules = (instance.interior_struct.module, instance.interior_energetics.module)
+    if modules != ('zalmoxis', 'aragog'):
+        raise ValueError(
+            "interior_struct.zalmoxis.gas_pressure = 'follow' needs interior_struct.module = "
+            f"'zalmoxis' and interior_energetics.module = 'aragog', not '{modules[0]}' and "
+            f"'{modules[1]}'."
+        )
+
+
 def check_core_module_requirements(instance, attribute, value):
     """Reject an Aragog core_module core that its structure or solver cannot serve.
 
@@ -1278,6 +1292,7 @@ class Config:
             check_accretion_vapourise_compatibility,
             check_accretion_core_stratification_compatibility,
             check_core_module_requirements,
+            check_gas_pressure_requirements,
             parameterized_excludes_accretion,
         ),
     )

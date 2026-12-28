@@ -293,7 +293,7 @@ def fitted_core_budget(solver, m_core: float, p_cen: float) -> tuple:
     from aragog.core import build_core_module_budget, fit_gaussian_core_profiles
 
     params = solver.parameters.boundary_conditions.core_module_params
-    r_cmb, p_cmb = float(solver._r_basic_flat[0]), float(solver._P_basic_flat[0])
+    r_cmb, p_cmb = float(solver._r_basic_flat[0]), solver.structure_pressure_cmb
     fit = fit_gaussian_core_profiles(
         m_core=m_core,
         p_cen=p_cen,
@@ -456,7 +456,7 @@ def carry_core_across_update(hf_row: dict, interior_o, solver, before: tuple) ->
     old, t_old = before
     if old is None or t_old is None:
         return
-    r_cmb, p_cmb = float(solver._r_basic_flat[0]), float(solver._P_basic_flat[0])
+    r_cmb, p_cmb = float(solver._r_basic_flat[0]), solver.structure_pressure_cmb
     if (r_cmb, p_cmb) == (old.profiles.r_cmb, old.profiles.p_cmb):
         return
     m_core = getattr(interior_o, '_frozen_core_m_core', None)

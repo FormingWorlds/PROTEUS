@@ -118,7 +118,7 @@ def refit_core_at_reset(hf_row: dict, interior_o, solver) -> None:
     if pending is None:
         return
     m_core, p_cen = float(hf_row['M_core']), float(hf_row['P_center'])
-    r_cmb, p_cmb = float(solver._r_basic_flat[0]), float(solver._P_basic_flat[0])
+    r_cmb, p_cmb = float(solver._r_basic_flat[0]), solver.structure_pressure_cmb
     new, refit = fitted_core_budget(solver, m_core, p_cen)
     t_pre, t_new = pending['t_pre'], pending['t_new']
     e_pre = new.heat_content(t_pre)

@@ -27,7 +27,7 @@ output/<run_name>/
         <year>.json         # SPIDER interior state (whole-year name)
         tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
         <time>_orbit.nc     # Tidal state and orbit substep (sp1d, ps1d and ps1d_evec)
-        zalmoxis_output.dat # Mantle profile of the Zalmoxis or dummy structure (latest): r [m], P [Pa], rho [kg/m3], g [m/s2], T [K]; Aragog builds its mesh on it
+        zalmoxis_output.dat # Mantle profile of the Zalmoxis or dummy structure (latest): r [m], P [Pa], rho [kg/m3], g [m/s2], T [K]; Aragog builds its mesh on it. Zalmoxis adds the surface pressure of its solve as the last line, "# surface_pressure_Pa = ..."
         <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
         ...
@@ -459,7 +459,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `M_accreted_rock` | `kg` | cumulative rock mass added by giant impacts | `accretion/wrapper.py` | always | accretion, interior_struct, main loop |
-| `n_impacts_applied` | `1` | count of giant impacts applied | `accretion/wrapper.py` | always | accretion, atmos_clim, interior_energetics, main loop |
+| `n_impacts_applied` | `1` | count of giant impacts applied | `accretion/wrapper.py` | always | accretion, atmos_clim, interior_energetics, interior_struct, main loop |
 | `f_remelt` | `1` | largest melt mass fraction a giant impact re-melted on this row, 0 without one | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, main loop |
 | `M_volatile_change` | `kg` | cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation | `accretion/wrapper.py`<br>`interior_struct/common.py` | giant impact; interior_struct.module = "zalmoxis" or "dummy" | accretion, interior_struct |
 | `C_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |

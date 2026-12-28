@@ -272,6 +272,13 @@ class Zalmoxis:
         stays inside the interior mass target and inside the mass that
         core_frac refers to. A wet mantle needs a mantle_eos of 1
         component, MgSiO3.
+    gas_pressure: str
+        Pressure of the mantle between two structure solves, with Aragog. With ``'last_solve'``
+        the mantle keeps the pressures of the last solve, so a surface pressure that changes
+        acts on it at the next solve. With ``'follow'`` each mantle pressure changes with the
+        surface pressure at every step, ``P(r) = P_solve(r) + P_surf(now) - P_surf(solve)``; the
+        masses, the radii and the core keep the values of the solve. ``'follow'`` needs
+        ``interior_struct.module = 'zalmoxis'`` and ``interior_energetics.module = 'aragog'``.
     global_miscibility: bool
         Enable the H2-silicate binodal-aware radial structure. True is
         rejected at config load: it requires the binodal handoff on the
@@ -326,6 +333,9 @@ class Zalmoxis:
     # A wet structure is solved again until it holds the dissolved mass of the outgassing within
     # 1 % (interior_struct/held_volatiles.py); a dry one uses the solid and liquid tables alone.
     dry_mantle: bool = field(default=True)
+
+    # Mantle pressure between two structure solves (interior_struct/gas_pressure.py)
+    gas_pressure: str = field(default='last_solve', validator=in_(('last_solve', 'follow')))
 
     # SPIDER P-S table resolution (generated from PALEOS)
     lookup_nP: int = field(default=1350, validator=ge(100))
@@ -551,6 +561,7 @@ DOC_GROUPS = {
                 'update_stale_ceiling',
                 'mesh_max_shift',
                 'mesh_convergence_interval',
+                'gas_pressure',
             ),
         ),
         (

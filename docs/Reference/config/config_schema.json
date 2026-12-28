@@ -5091,6 +5091,25 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_struct.zalmoxis.gas_pressure",
+      "toml_section": "interior_struct.zalmoxis",
+      "class": "Zalmoxis",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"last_solve\"",
+      "choices": [
+        "last_solve",
+        "follow"
+      ],
+      "bounds": null,
+      "description": "Pressure of the mantle between two structure solves, with Aragog. With ``'last_solve'`` the mantle keeps the pressures of the last solve, so a surface pressure that changes acts on it at the next solve. With ``'follow'`` each mantle pressure changes with the surface pressure at every step, ``P(r) = P_solve(r) + P_surf(now) - P_surf(solve)``; the masses, the radii and the core keep the values of the solve. ``'follow'`` needs ``interior_struct.module = 'zalmoxis'`` and ``interior_energetics.module = 'aragog'``.",
+      "doc_source": "attributes",
+      "group_order": 3,
+      "group_position": 8,
+      "group": "Structure update triggers",
+      "group_qualifier": null
+    },
+    {
       "path": "interior_struct.zalmoxis.lookup_nP",
       "toml_section": "interior_struct.zalmoxis",
       "class": "Zalmoxis",
@@ -14541,6 +14560,19 @@
         "planet.temperature_mode"
       ],
       "doc": "Reject an Aragog core_module core that its structure or solver cannot serve."
+    },
+    {
+      "validator": "check_gas_pressure_requirements",
+      "module": "_config.py",
+      "attached_to": [
+        "config_version"
+      ],
+      "touches": [
+        "interior_energetics.module",
+        "interior_struct.module",
+        "interior_struct.zalmoxis.gas_pressure"
+      ],
+      "doc": "Reject mantle pressures that follow the gas without the modules that do it: Zalmoxis writes the surface pressure of its solve, and Aragog adds the change to its mesh."
     },
     {
       "validator": "check_module_dependencies",

@@ -5054,6 +5054,7 @@
         "accretion",
         "atmos_clim",
         "interior_energetics",
+        "interior_struct",
         "main loop"
       ],
       "consumers_possible": []

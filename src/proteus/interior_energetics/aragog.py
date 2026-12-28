@@ -64,6 +64,11 @@ from proteus.interior_energetics.core_transition import (
 )
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.interior_energetics.surface_flux_law import check_step_heat, start_flux_law
+from proteus.interior_struct.gas_pressure import (
+    check_gas_pressure,
+    row_of_last_step,
+    surface_pressure_now,
+)
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
@@ -939,11 +944,14 @@ class AragogRunner:
             # the structure of the row follows once the snapshot state is restored.
             pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
             build_row = hf_row
+            if config.interior_energetics.aragog.core_bc in _REPLAY_CORE_BCS:
+                build_row = row_of_last_step(config, hf_row, hf_all)
+            replay = pending is not None or build_row is not hf_row
             if pending is None:
                 AragogRunner.setup_solver(config, build_row, interior_o, dirs['output'])
             else:
                 keys = aragog_resume.STRUCTURE_ROW_KEYS
-                build_row = {**hf_row, **{k: pending[0][k] for k in keys}}
+                build_row = {**build_row, **{k: pending[0][k] for k in keys}}
                 AragogRunner.setup_solver(
                     config, build_row, interior_o, dirs['output'], mesh_file=pending[1]
                 )
@@ -953,6 +961,7 @@ class AragogRunner:
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
+            check_gas_pressure(config, interior_o.aragog_solver)
             check_solver_buoyancy(config, solver=interior_o.aragog_solver)
             if config.interior_energetics.aragog.core_bc == 'core_module':
                 aragog_core.freeze_core_profile(interior_o)
@@ -1047,7 +1056,7 @@ class AragogRunner:
             if dt is None:  # on the mesh of the last step, as in a running loop
                 dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
                 interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
-            if pending is not None:
+            if replay:
                 AragogRunner._replay_structure_update(
                     config, hf_row, interior_o, dt, hf_all=hf_all
                 )
@@ -1116,6 +1125,7 @@ class AragogRunner:
             if remelted:
                 solver._solution = None
         interior_o.remelt_pending_reset = False
+        check_gas_pressure(config, solver)
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
@@ -1174,11 +1184,12 @@ class AragogRunner:
         dt: float,
         hf_all: pd.DataFrame | None = None,
     ):
-        """Apply the structure update that was pending when the resumed run stopped.
+        """Apply the update of the structure or the surface pressure that was pending when the
+        resumed run stopped.
 
-        The solver is on the structure of its snapshot, with the snapshot state as
-        its start vector. It moves to the structure of ``hf_row`` through the update
-        a running loop makes, which carries the entropy by mass parcel from the
+        The solver is on the structure and the surface pressure of its snapshot, with the
+        snapshot state as its start vector. It moves to those of ``hf_row`` through the
+        update a running loop makes, which carries the entropy by mass parcel from the
         earlier mesh. That update measures the compression work [J] only from a
         solution, so the start vector is handed to the solver as one for the length
         of the update. The private solver names used are ``_solution`` and ``_S0``,
@@ -1192,7 +1203,7 @@ class AragogRunner:
         finally:
             solver._solution = previous
         log.info(
-            'Resume: applied the structure update that was pending at the stop '
+            'Resume: applied the pressure or structure update that was pending at the stop '
             '(compression work %.6e J).',
             solver._last_compression_J,
         )
@@ -1339,6 +1350,7 @@ class AragogRunner:
         if config.interior_struct.module in ('zalmoxis', 'dummy'):
             mesh.eos_method = 2
             mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+            mesh.gas_pressure_now = surface_pressure_now(config, hf_row)
         elif config.interior_struct.module == 'spider' and os.path.isfile(spider_mesh):
             mesh.eos_method = 2
             mesh.eos_file = spider_mesh
@@ -2470,7 +2482,8 @@ class AragogRunner:
         """Refresh the Aragog mesh with current planet structure.
 
         Called at every coupling timestep to keep the mesh consistent with
-        the evolving planet radius, core radius, and surface gravity,
+        the evolving planet radius, core radius, and surface gravity, and with
+        the surface pressure where ``zalmoxis.gas_pressure = 'follow'``,
         matching SPIDER's behavior of re-reading R_int / R_core / gravity
         at each call. The profile file (zalmoxis_output.dat of a Zalmoxis or
         dummy structure, spider_mesh.dat of a SPIDER structure) is re-read inside
@@ -2513,6 +2526,7 @@ class AragogRunner:
                 solver.parameters.mesh.inner_radius = (
                     config.interior_struct.core_frac * hf_row['R_int']
                 )
+            solver.parameters.mesh.gas_pressure_now = surface_pressure_now(config, hf_row)
 
         # Echo-back: refresh core_density from the on-disk Zalmoxis mesh
         # plus the live hf_row['M_core'] so a Zalmoxis re-solve that

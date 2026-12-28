@@ -433,6 +433,10 @@ config_version = "3.4"
         # production outgassing chemistry; see the interior_struct docs).
         dry_mantle            = true         # false enables wet-mantle volatile mixing
 
+        # Mantle pressure between two structure solves, with Aragog. "follow" adds the
+        # change of the surface pressure since the last solve to every mantle pressure.
+        gas_pressure          = "last_solve" # last_solve | follow
+
         # P-S entropy lookup table resolution (derived from PALEOS EOS at
         # runtime, cached). These tables size the inputs consumed by the
         # interior energetics solvers (Aragog/SPIDER), not Zalmoxis itself.
