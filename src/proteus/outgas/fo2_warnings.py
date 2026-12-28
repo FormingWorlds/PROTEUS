@@ -5,8 +5,9 @@ Both checks read the helpfile after a row is appended and change nothing.
 - With ``planet.fO2_source = 'user_constant'`` or ``'from_mantle_redox'``, CALLIOPE and
   atmodeller derive the oxygen inventory from the fO2, and the Zalmoxis structure target
   does not keep it (``_structure_target_masses``): oxygen outside the structure leaves the
-  mantle mass of the next structure solve. A rise of ``O_kg_total`` since the first finite row above
-  ``O_RISE_WARN_FRAC`` of the mantle mass of that row warns once per crossing, when the
+  mantle mass of the next structure solve. A rise of ``O_kg_total`` less ``O_kg_from_silicate``
+  since the first finite row above ``O_RISE_WARN_FRAC`` of the mantle mass of that row warns
+  once per crossing, when the
   structure is solved again during the run (``zalmoxis.update_interval > 0``, or an impact),
   with ``zalmoxis.dry_mantle = true`` only. The baseline structure solve of a start other than
   ``liquidus_super`` runs at the first evolution step and takes the rise since the first row
@@ -71,10 +72,11 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
         return
     if not (struct.zalmoxis.update_interval > 0 or config.accretion.module):
         return
-    o, mantle = (
-        _column(hf_all.get('O_kg_total'), len(hf_all)),
-        _column(hf_all.get('M_mantle'), len(hf_all)),
-    )
+    n = len(hf_all)
+    o, mantle = _column(hf_all.get('O_kg_total'), n), _column(hf_all.get('M_mantle'), n)
+    # The rock mass still holds the O that the silicate gave up
+    if 'O_kg_from_silicate' in hf_all:
+        o -= _column(hf_all['O_kg_from_silicate'], n)
     base = np.isfinite(o).argmax()
     with np.errstate(all='ignore'):
         rise = (o - o[base]) / (mantle[base] if mantle[base] > 0 else np.nan)

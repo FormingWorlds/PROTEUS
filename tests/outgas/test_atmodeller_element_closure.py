@@ -142,12 +142,13 @@ def test_nitrogen_below_the_threshold_beside_trapped_nitrogen_closes(escape, rat
     config = _config(escape=escape, rate=rate)
     row = _row({'H': 1e21, 'N': 9e15}, trapped=0.0)
     row.update(N_kg_solid=2e15, N_kg_trapped=2e15, N_kg_total=1.1e16, trap_kg_returned=returned)
-    runner = SimpleNamespace(
+    runner = object.__new__(Proteus)
+    vars(runner).update(
         config=config, hf_row=row, loops={'total': 100, 'init_loops': 2}, crystallized=False,
         desiccated=False, lid_sealed=False, directories={}, atmos_o=None,
         interior_o=SimpleNamespace(dt=1.0), escape_energy_warned=False,
     )  # fmt: skip
-    Proteus._run_escape_step(runner)
+    runner._run_escape_step()
     left = row['N_kg_total'] - 2e15
     assert left == pytest.approx(9e15, rel=1e-3)  # the floor did not empty it
     _outgas(config, row, {'H': row['H_kg_total'], 'O': 2e21})

@@ -3,8 +3,9 @@
 Module under test: ``proteus.outgas.wrapper`` with the real CALLIOPE and atmodeller. Each state
 is row 0 of a run that starts at a fixed IW offset (1 and 5 Earth masses, IW-4, IW+0, IW+2),
 stored in ``tests/data/outgas/fo2_start_states.json``. The start mode seeds the O budget at
-the start state; the same O mass is then solved at each temperature of the sweep, with all else
-of the row fixed. Every bound comes from the seed state and the module's own constants.
+the start state; the same O budget is then solved at each temperature of the sweep, with all else
+of the row fixed. The budget is the O of the volatiles less the part that S and N of the melt
+freed from the silicate (CALLIOPE; the 5 Earth-mass states hold S and N). Every bound comes from the seed state and the module's own constants.
 See ``docs/Validation/outgas/fo2_start.md``.
 """
 
@@ -99,7 +100,7 @@ def _sweep(state, tmp_path):
     rows, guess = {}, config.outgas.fO2_shift_IW
     for T in T_SWEEP:
         row = row0 | {'T_magma': float(T), 'fO2_shift_IW_derived': guess}
-        row['O_kg_seed'] = seed['O_kg_seed']  # the seed stays, the solve conserves it
+        row |= {key: seed[key] for key in ('O_kg_seed', 'O_kg_seed_from_silicate')}
         calc_target_elemental_inventories(dirs, config, row)
         run_outgassing(dirs, config, row, initial=True)
         rows[float(T)] = row
@@ -108,11 +109,13 @@ def _sweep(state, tmp_path):
 
 
 def _o_at_iw_p12(state, tmp_path, T):
-    """O mass [kg] that a fixed-offset solve of the state holds at IW+12 and ``T`` [K]."""
+    """O budget [kg] that a fixed-offset solve of the state holds at IW+12 and ``T`` [K]."""
+    from proteus.outgas.melt_oxygen import oxygen_budget
+
     dirs, config, row = _case(state, tmp_path)
     config.outgas.fO2_shift_IW = 12.0
     top = _solve(dirs, config, row | {'T_magma': T}, 'user_constant')
-    return top['O_kg_total']
+    return oxygen_budget(top)
 
 
 def _regime_b_bound(seed, module):
@@ -152,6 +155,9 @@ def _regime_b_bound(seed, module):
 
 def _check(state, config, seed, rows):
     """Assert the bounds of one sweep; return its offsets and log10 fO2 for the plot."""
+    from proteus.outgas.fo2_start import closure_bound
+    from proteus.outgas.melt_oxygen import oxygen_budget
+
     module, name = config.outgas.module, state['name']
     iw, log10_k = _iw(), _log10_k(module)
     T0, start = seed['T_magma'], config.outgas.fO2_shift_IW
@@ -159,12 +165,16 @@ def _check(state, config, seed, rows):
     assert T.tolist() == T_SWEEP.tolist(), name
     shift = np.array([rows[t]['fO2_shift_IW_derived'] for t in T])
     lf = shift + np.array([iw(t) for t in T])
-    for t in T:  # every solve holds the seed O mass
-        limit = 10.0 * config.outgas.solver_rtol * seed['O_kg_seed']
-        assert abs(rows[t]['O_res']) <= limit, (name, t)
-        assert rows[t]['O_kg_total'] == rows[t]['O_kg_seed'] == seed['O_kg_seed'], (name, t)
+    budget = oxygen_budget(seed)
+    for t in T:  # every solve holds the seed O budget
+        assert abs(rows[t]['O_res']) <= closure_bound(config, rows[t]['O_kg_total']), (name, t)
+        assert oxygen_budget(rows[t]) == pytest.approx(budget, rel=1e-13), (name, t)
+        assert rows[t]['O_kg_seed'] == seed['O_kg_seed'], (name, t)
         held = sum(rows[t][f'O_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
-        assert held == pytest.approx(seed['O_kg_seed'], rel=1e-5), (name, t)
+        assert held - rows[t]['O_kg_from_silicate'] == pytest.approx(budget, rel=1e-5), (
+            name,
+            t,
+        )
     # the O2 pressure of the gas is the fO2 of the buffer plus the derived offset
     log_p = np.log10([rows[t]['O2_bar'] for t in T])
     assert log_p == pytest.approx(lf, abs=1e-6), (name, log_p - lf)
@@ -217,7 +227,7 @@ def test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed(
         config, seed, rows = _sweep(state, tmp_path / state['name'])
         if state['name'] == 'V_m1_call_A_IWp2':  # an O2 atmosphere leaves IW+12 on cooling
             assert rows[1500.0]['fO2_shift_IW_derived'] > 12.0
-            assert _o_at_iw_p12(state, tmp_path, 1500.0) < 0.9 * seed['O_kg_seed']
+            assert _o_at_iw_p12(state, tmp_path, 1500.0) < 0.9 * seed['O_kg_seed']  # no S or N
         outgas = config.outgas
         curves.append((outgas.module, outgas.fO2_shift_IW, *_check(state, config, seed, rows)))
     assert len(curves) == 6
@@ -272,7 +282,7 @@ def test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed(
 
 
 def _solve(dirs, config, row, source, O_kg=0.0, guess=None):
-    """Solve a copy of ``row``: buffered at the config offset, or from ``O_kg`` of O."""
+    """Solve a copy of ``row``: buffered at the config offset, or from an O budget of ``O_kg``."""
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     c, r = copy.deepcopy(config), row.copy()
@@ -364,30 +374,33 @@ def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(
     module, start = config.outgas.module, config.outgas.fO2_shift_IW
     T_ref = config.planet.elements.O_seed_T
     assert T_ref == SOSSI_T
+    from proteus.outgas.fo2_start import closure_bound
+    from proteus.outgas.melt_oxygen import oxygen_budget
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     row = row0.copy()
     calc_target_elemental_inventories(dirs, config, row)
     run_outgassing(dirs, config, row, initial=True)  # the start mode, seeded at T_ref
     assert row['T_O_seed'] == T_ref  # no fallback to the start state
-    seed = row['O_kg_seed']
+    seed = row['O_kg_seed'] - row['O_kg_seed_from_silicate']  # the budget of the run
     ref = copy.deepcopy(config)
     ref.outgas.atmodeller.include_condensates = False
     molten = row0 | {'T_magma': T_ref, 'Phi_global': 1.0}
-    assert seed == pytest.approx(
-        _solve(dirs, ref, molten, 'user_constant')['O_kg_total'], rel=1e-12
-    )
+    buffered = _solve(dirs, ref, molten, 'user_constant')
+    assert row['O_kg_seed'] == pytest.approx(buffered['O_kg_total'], rel=1e-12)
+    assert seed == pytest.approx(oxygen_budget(buffered), rel=1e-12)
     back = _solve(dirs, ref, molten, 'from_O_budget', seed, start)
     assert abs(back['fO2_shift_IW_derived'] - start) <= SOLVE_TOL[module]
     again = _solve(dirs, config, row0, 'from_O_budget', seed, row['fO2_shift_IW_derived'])
-    assert abs(row['O_res']) <= 10.0 * config.outgas.solver_rtol * seed
+    assert abs(row['O_res']) <= closure_bound(config, row['O_kg_total'])
     for key in ('fO2_shift_IW_derived', 'P_surf'):
         assert row[key] == pytest.approx(
             again[key], rel=SOLVE_TOL[module], abs=SOLVE_TOL[module]
         ), key
     if row0['Phi_global'] < 1.0:
         frozen = _solve(dirs, ref, row0 | {'T_magma': T_ref}, 'user_constant')
-        assert abs(frozen['O_kg_total'] / seed - 1.0) > 1e-3
+        assert abs(frozen['O_kg_total'] / row['O_kg_seed'] - 1.0) > 1e-3
+        assert abs(oxygen_budget(frozen) / seed - 1.0) > 10.0 * SOLVE_TOL[module]
 
     seed_points[state['name']] = (
         module,

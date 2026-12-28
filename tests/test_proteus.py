@@ -4699,6 +4699,7 @@ def _shell_planet(
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
     p.config.outgas.module, p.config.atmos_clim.module = 'calliope', 'agni'
+    p.config.outgas.calliope.melt_oxygen = 'none'
     p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
     p.config.interior_struct.zalmoxis.equilibrate_tol = start_tol
     p.config.star.age_ini = 0.1  # Gyr
@@ -5199,6 +5200,7 @@ def test_pass_starts_from_the_row_before_the_outgassing(converged):
     p = SimpleNamespace(
         hf_row=dict(row),
         lid_sealed=True,
+        desiccated=False,
         init_stage=True,
         config=SimpleNamespace(interior_struct=SimpleNamespace(module='spider')),
         atmos_o=SimpleNamespace(converged=True),
@@ -5353,6 +5355,7 @@ def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energ
     p = SimpleNamespace(
         hf_row={'atm_mass_factor': 1.6, 'atm_mass_factor_used': 1.2, 'atm_extended': 0.0},
         lid_sealed=False,
+        desiccated=False,
         init_stage=True,
         config=config,
         directories={'output': str(tmp_path)},

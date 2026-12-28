@@ -26,6 +26,7 @@ nav:
               - Initial thermal conditions: How-to/usage_initial_conditions.md
               - Core evolution: How-to/usage_core_evolution.md
               - Lid seal: How-to/usage_lid_seal.md
+              - Much sulfur or nitrogen: How-to/usage_sulfur_nitrogen.md
               - Parameter grids: How-to/usage_grids.md
               - Memory of a run: How-to/usage_memory.md
               - Postprocessing and chemistry: How-to/usage_postprocessing.md
@@ -57,6 +58,7 @@ nav:
       - Volatiles held under a closed crust: Tutorials/lid_seal.md
       - Start at a buffer offset and keep the oxygen: Tutorials/fo2_start.md
       - Dissolve hydrogen in the magma ocean: Tutorials/h2_melt.md
+      - Follow the oxygen of sulfur and nitrogen in the melt: Tutorials/melt_oxygen.md
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
       - Surface layer from convection: Tutorials/surface_layer.md
       - Long time steps without a swing: Tutorials/surface_heat_loss_steps.md
@@ -80,6 +82,7 @@ nav:
           - Mantle redox evolution: Explanations/redox.md
           - Start at a buffer offset and keep the oxygen: Explanations/fo2_start.md
           - Hydrogen dissolved in the melt: Explanations/h2_melt.md
+          - Oxygen from sulfur and nitrogen in the melt: Explanations/melt_oxygen.md
       - Software design:
           - Code architecture: Explanations/code_architecture.md
           - Coupling loop: Explanations/coupling_loop.md
@@ -159,6 +162,7 @@ nav:
           - Layer trapping step (layer_trapping.py): Validation/outgas/layer_trapping.md
           - Volatiles under a closed crust (lid_seal.py): Validation/outgas/lid_seal.md
           - fO2 start mode (fo2_start.py): Validation/outgas/fo2_start.md
+          - Oxygen from sulfur and nitrogen in the melt (melt_oxygen.py): Validation/outgas/melt_oxygen.md
       - Star:
           - Stellar luminosity and instellation (dummy.py): Validation/star/dummy.md
           - Stellar wrapper dispatch (wrapper.py): Validation/star/wrapper.md
@@ -218,6 +222,7 @@ nav:
               - Lid seal: Reference/api/outgas_lid_seal.md
               - fO2 start mode: Reference/api/outgas_fo2_start.md
               - Gas mass factor: Reference/api/outgas_mass_factor.md
+              - Oxygen from the silicate: Reference/api/outgas_melt_oxygen.md
           - Stellar spectrum: Reference/api/star_wrapper.md
 
   - Community:

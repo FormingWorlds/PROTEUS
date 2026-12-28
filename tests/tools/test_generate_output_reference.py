@@ -134,6 +134,10 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         "src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key f'{el}_kg_{r}'",
         'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key k',
         'src/proteus/outgas/common.py::solve_threshold:template <s>_bar',
+        # the trapping schemes carry the nitride in columns of its own beside the species
+        "src/proteus/outgas/layer_trapping.py::_check_record:dynamic key reservoir_key(sp, 'trapped')",
+        "src/proteus/outgas/layer_trapping.py::run_layer_trapping:dynamic key reservoir_key(sp, 'liquid')",
+        'src/proteus/outgas/trapping.py::released_mass:dynamic key key',
         'src/proteus/plot/cpl_global.py::plot_global:dynamic key k',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key ecc_col',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key sma_col',

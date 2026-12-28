@@ -318,6 +318,7 @@ def test_a_dropped_pass_leaves_the_carried_fluxes_of_the_next_rows_alone(tmp_pat
         hf_row=hf_row,
         atmos_o=atmos_o,
         lid_sealed=False,
+        desiccated=False,
         init_stage=False,
         config=None,
         _run_outgassing=outgassing,

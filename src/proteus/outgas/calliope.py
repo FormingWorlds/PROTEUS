@@ -24,6 +24,14 @@ from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys, solve_threshold
 from proteus.outgas.fo2_start import call_fO2_source
 from proteus.outgas.mass_factor import gas_gravity
+from proteus.outgas.melt_oxygen import (
+    ExchangeEnded,
+    OxygenShortfall,
+    check_oxygen_reach,
+    no_ocean_melt,
+    oxygen_budget,
+    oxygen_per_kg,
+)
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -61,6 +69,22 @@ def _h2_law(config: Config) -> str:
             f'not the installed {calliope.__version__}. Update with: '
             'pip install -U "fwl-calliope>=26.12.23"'
         )
+    return law
+
+
+def _melt_oxygen(config: Config) -> str:
+    """The setting ``melt_oxygen`` of a CALLIOPE run, 'none' for another outgassing module;
+    RuntimeError if the installed CALLIOPE does not have it and would ignore it."""
+    if config.outgas.module != 'calliope':
+        return 'none'
+    law = config.outgas.calliope.melt_oxygen
+    try:
+        oxygen_per_kg(config)
+    except ImportError as err:
+        raise RuntimeError(
+            f'outgas.calliope.melt_oxygen = {law!r} needs a newer fwl-calliope than the '
+            f'installed {calliope.__version__}. Update with: pip install -U fwl-calliope'
+        ) from err
     return law
 
 
@@ -103,7 +127,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
         CALLIOPE options.
     """
 
-    solvevol_inp = {'melt_oxygen': 'none'}
+    solvevol_inp = {}
 
     # Planet properties
     solvevol_inp['M_mantle'] = hf_row['M_mantle']
@@ -116,6 +140,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
     else:
         solvevol_inp['Phi_global'] = 0.0
     solvevol_inp['solubility_H2'] = _h2_law(config)
+    solvevol_inp['melt_oxygen'] = _melt_oxygen(config)
 
     # Surface properties; the target masses and the solve both use the floored temperature
     solvevol_inp['T_magma'] = max(hf_row['T_magma'], config.outgas.T_floor)
@@ -414,8 +439,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     Solves the gas-melt equilibrium for the element totals [kg] in ``hf_row``
     and copies the partial pressures [bar], mixing ratios and reservoir masses
     [kg] of ``expected_keys`` into the row. Under ``planet.fO2_source =
-    'from_O_budget'`` the O budget is a constraint and ``O_kg_total`` keeps its
-    input value, except at the seed call of the fO2 start mode
+    'from_O_budget'`` the :func:`~proteus.outgas.melt_oxygen.oxygen_budget` of the row is a
+    constraint and keeps its value, except at the seed call of the fO2 start mode
     (``proteus.outgas.fo2_start``); otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
     If the solver exhausts its guesses without a result, repeat the search
     once with seed 42 and ten times the limit. Keep any first result,
@@ -440,6 +465,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
         _partition(opts.copy(), config, hf_row, limit)
         return
     except RuntimeError as err:
+        _check_exchange(err, config, hf_row)
         if not _search_exhausted(err, limit, call_fO2_source(config, hf_row)):
             log.error('Outgassing calculation with CALLIOPE failed')
             UpdateStatusfile(dirs, 27)
@@ -458,6 +484,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     try:
         fallback = _partition(opts.copy(), config, hf_row, extended)
     except Exception as err:
+        _check_exchange(err, config, hf_row)
         context = f'guess limits {limit} and {extended}'
         log.error('Outgassing calculation with CALLIOPE failed (%s)', context)
         UpdateStatusfile(dirs, 27)
@@ -467,6 +494,22 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
         raise
     if fallback:
         log.warning('CALLIOPE returned a fallback with a limit of %d guesses.', extended)
+
+
+def _check_exchange(error: Exception, config: Config, row: dict) -> None:
+    """End exchange only for a layer without ocean melt and a known oxygen shortfall.
+
+    CALLIOPE distinguishes a search with no possible offset from a failed solve.
+    The lower bound on the oxygen budget [kg] gives the other proof.
+    """
+    no_offset = getattr(calliope.solve, 'NoOffsetHoldsO', ())
+    if (
+        isinstance(error, (OxygenShortfall, no_offset))
+        and no_ocean_melt(config, row)
+        and config.outgas.calliope.melt_oxygen != 'none'
+        and np.isfinite(oxygen_budget(row))
+    ):
+        raise ExchangeEnded(str(error)) from error
 
 
 def _search_exhausted(error: RuntimeError, limit: int, source: str) -> bool:
@@ -483,8 +526,8 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     """Copy a successful result into the row and report a fixed-offset fallback."""
     log.debug('Running CALLIOPE...')
 
-    # Under from_O_budget the O-conserving solve inverts O_kg_total (a user budget, or
-    # O_kg_seed in the start mode, less escape); the start-mode seed call is buffered.
+    # Under from_O_budget the O-conserving solve inverts the O budget (of the user, or of
+    # the seed in the start mode, less escape); the start-mode seed call is buffered.
     # CALLIOPE handles the volatile elements and the noble gases.
     fO2_source = call_fO2_source(config, hf_row)
     target_elements = vol_element_list + noble_gases
@@ -500,7 +543,8 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
                 'calc_target_elemental_inventories on a fresh run and must '
                 'be present in runtime_helpfile.csv on a resume.'
             )
-        target['O'] = hf_row['O_kg_total']
+        target['O'] = oxygen_budget(hf_row)
+        check_oxygen_reach(config, target, opts['M_mantle'] * opts['Phi_global'])
 
     # construct guess for CALLIOPE
     absent = absent_elements(hf_row, target, mass_threshold(config, hf_row))
@@ -559,6 +603,14 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     finally:
         np.random.set_state(state)
 
+    given = float(solvevol_result.get('O_kg_from_silicate', 0.0))
+    if fO2_source == 'from_O_budget' and target['O'] + given < 0.0:
+        raise OxygenShortfall(
+            f'With the melt of this solve the planet lacks {-given - target["O"]:.3e} kg of O. '
+            f'The solve accepts an error of outgas.solver_rtol times the {given:.3e} kg of O '
+            'from the silicate, more than the O of its volatiles. Set a lower solver_rtol.'
+        )
+
     # Get result
     for k in expected_keys():
         if k in solvevol_result:
@@ -566,16 +618,10 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     # CALLIOPE gives the flag only with the law that has a critical temperature
     hf_row['H2_miscible'] = float(solvevol_result.get('H2_miscible', 0))
 
-    # Invariant for the 'from_O_budget' source: the user-supplied O budget
-    # is the authoritative
-    # input, not an output for the solver to perturb. The solver's
-    # output O_kg_total is mass_atm['O'] + mass_int['O'] which equals
-    # target['O'] only up to the solver residual; letting that contaminate
-    # hf_row['O_kg_total'] would propagate a tiny non-conservation across
-    # iterations and into the escape pipeline that reads this column to
-    # compute the next debit. Restore the authoritative value.
-    if fO2_source == 'from_O_budget':
-        hf_row['O_kg_total'] = float(target['O'])
+    # CALLIOPE gives the budget, the row holds the O of the volatiles. A budget that is an
+    # input keeps its exact value, or the solver residual would build up over the steps.
+    budget = target['O'] if fO2_source == 'from_O_budget' else hf_row['O_kg_total']
+    hf_row['O_kg_total'] = float(budget) + given
 
     # Derived offset and O residual: solved for 'from_O_budget'; otherwise the offset
     # used as the constraint is echoed, and O is an output, so its residual is 0.

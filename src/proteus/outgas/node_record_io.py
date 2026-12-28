@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from proteus.outgas.node_record import RECORD_SPECIES, NodeRecord
+from proteus.outgas.node_record import RECORD_TRACERS, NodeRecord
 
 # Per-node arrays written to the interior snapshot, with their units.
 _RECORD_FIELDS = {
@@ -173,7 +173,7 @@ def read_record(path: str, n: int | None = None) -> NodeRecord | None:
             else:
                 arrays[f] = arrays['psi'].copy()
         stores = {store: {} for store in _STORES}
-        for species in RECORD_SPECIES:
+        for species in RECORD_TRACERS:
             for store in _STORES:
                 key = _snapshot_name(f'{store}_{species}')
                 if key in ds.variables:
@@ -182,7 +182,7 @@ def read_record(path: str, n: int | None = None) -> NodeRecord | None:
     if any(np.size(a) != n for a in stored):
         return None
     for store in _STORES:
-        for species in RECORD_SPECIES:
+        for species in RECORD_TRACERS:
             stores[store].setdefault(species, np.zeros(n))
     return NodeRecord(
         phase=np.rint(arrays['phase']).astype(int),

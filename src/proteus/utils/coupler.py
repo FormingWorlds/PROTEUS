@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.outgas.melt_oxygen import melt_silicate_oxygen
 from proteus.utils import archive, julia_env
 from proteus.utils.constants import (
     condensate_density,
@@ -736,7 +737,9 @@ def assert_mass_conservation(
         tightly than the solver does. The closure is therefore checked against
         ``max(atol_frac, closure_rtol)``; the main loop supplies
         ``config.outgas.solver_rtol``. ``atol_frac`` itself, and with it the
-        atmosphere-mass and species-sum invariants, is unchanged.
+        atmosphere-mass and species-sum invariants, is unchanged. For oxygen the
+        tolerance is relative to the total plus the O that the silicate melt gave
+        up (``outgas.calliope.melt_oxygen``), the scale on which the solver balances O.
     closure_atol_kg : float
         Absolute tolerance of the per-element closure and the condensed-mass bound
         [kg]: a mismatch is
@@ -872,7 +875,8 @@ def assert_mass_conservation(
         if not np.isfinite(parts):
             continue
         rel = abs(parts - total) / total
-        if abs(parts - total) > max(closure_atol_kg, closure_tol * total):
+        scale = total + (melt_silicate_oxygen(hf_row) if e == 'O' else 0.0)
+        if abs(parts - total) > max(closure_atol_kg, closure_tol * scale):
             raise RuntimeError(
                 f'Per-element reservoir closure failed for {e}: '
                 f'{e}_kg_total={total:.6e} kg but atm+liquid+solid+condensed+sealed='
@@ -1065,6 +1069,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'f_remelt',
         # zero is a planet with volatiles, which the next step checks
         'desiccated',
+        'gas_melt_exchange_ended',
         # outcomes of the solves: zero is no record
         'interior_converged',
         'outgas_converged',
@@ -1103,7 +1108,18 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
         'O_kg_seed',
+        'O_kg_seed_from_silicate',
         'T_O_seed',
+        # O from the silicate: a run without these columns has the setting 'none', where they are 0
+        'O_kg_from_silicate',
+        'O_kg_from_silicate_trapped',
+        'N_kg_nitride',
+        'N_kg_nitride_trapped',
+        'S_ppmw_melt',
+        'S_ppmw_limit',
+        'N_ppmw_melt',
+        'N_ppmw_limit',
+        'melt_overfull',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
@@ -1292,7 +1308,7 @@ def GetHelpfileKeys():
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
         'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]
-        'M_dissolved_target',  # dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
+        'M_dissolved_target',  # dissolved volatile and noble-gas element mass less O_kg_from_silicate inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
         'M_mantle_solid',   # dry mass of solid-phase mantle [kg]
         'M_mantle_liquid',  # dry mass of liquid-phase mantle [kg]
         'T_pot',            # characteristic mantle potential temperature [K]
@@ -1362,7 +1378,7 @@ def GetHelpfileKeys():
         'bond_albedo',      # OUTPUT calculated bond albedo from radtrans: SW_UP/SW_DN, zero if no scattering [1]
 
         # Atmospheric composition from outgassing
-        'M_ele',            # total mass of volatile and noble elements; rock vapour excluded [kg]
+        'M_ele',            # mass of the volatile and noble elements less the O from the silicate, so it can be below 0; rock vapour excluded [kg]
         'M_atm',            # total mass of atmosphere [kg]
         'P_surf',           # total surface pressure [bar]
         'P_vap',            # rock vapour surface pressure [bar]
@@ -1382,8 +1398,24 @@ def GetHelpfileKeys():
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [dex]
-        'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
+        'O_kg_seed',             # O of the volatiles at the start offset, fO2 start mode [kg]
+        'O_kg_seed_from_silicate',  # O that dissolved S and nitride N set free from the silicate at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
+
+        # O that dissolved sulfide and nitride replace in the silicate melt, and the S and N of the
+        # melt against their limits (outgas.calliope.melt_oxygen); 0 with another outgassing module.
+        # A closed planet conserves O_kg_total - O_kg_from_silicate.
+        'O_kg_from_silicate',    # O that the S and nitride N of the melt and the trapped melt set free from the silicate; above O_kg_total where the budget is below 0 [kg]
+        'O_kg_from_silicate_trapped',  # part of O_kg_from_silicate that belongs to the trapped S and nitride N [kg]
+        'N_kg_nitride',          # N of the melt that is nitride [kg]
+        'N_kg_nitride_trapped',  # N of the trapped N2 that is nitride [kg]
+        'S_ppmw_melt',           # S of the melt at the last CALLIOPE solve [ppmw]
+        'S_ppmw_limit',          # S at which that melt would form a separate sulfide [ppmw]
+        'N_ppmw_melt',           # N of the melt at the last CALLIOPE solve [ppmw]
+        'N_ppmw_limit',          # highest measured N of a melt at nitride saturation [ppmw]
+        'gas_melt_exchange_ended',  # 1 after the last ocean melt froze without a gas solution, until a layer step writes an ocean or an impact melts rock or changes the volatiles; the gas then exchanges no mass with the mantle [1]
+        'melt_overfull',         # 1 if the S or the N of the melt is above its limit, else 0 [1]
+
         'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
@@ -1405,7 +1437,7 @@ def GetHelpfileKeys():
         'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
         'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees, and with CALLIOPE while the melt holds sulfide and nitride whose O from the silicate is above the threshold [kg]
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
