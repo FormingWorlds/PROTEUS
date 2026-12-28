@@ -959,13 +959,13 @@ def _write_melting_tables(
     """Write melting curves in P [GPa] and S [J/(kg K)] and temperature tables in K.
 
     The defaults reduce Wolf_Bower+2018 to 4 pressures: the liquidus reaches ``S_end``,
-    the last entropy of the melt table, at 398 GPa. ``scale`` moves a factor of the
-    entropy column into the header.
+    the last entropy of the melt table, at 398 GPa. The solid table ends 100 J/(kg K)
+    lower. ``scale`` moves a factor of the entropy column into the header.
     """
     grid_P = np.arange(pressures[0], pressures[-1] + 1)
-    for phase, boundary, entropy, temperature in (
-        ('melt', 'liquidus', S_liquidus, T_liquidus),
-        ('solid', 'solidus', S_solidus, T_solidus),
+    for phase, boundary, entropy, temperature, end in (
+        ('melt', 'liquidus', S_liquidus, T_liquidus, S_end),
+        ('solid', 'solidus', S_solidus, T_solidus, S_end - 100),
     ):
         files = (
             Path(curve_dir) / f'{boundary}_P-S.dat',
@@ -979,7 +979,7 @@ def _write_melting_tables(
         )
         # Linear dependence on entropy with slope 1 K per J/(kg K).
         offset = np.interp(grid_P, pressures, np.subtract(temperature, entropy))
-        rows = [np.c_[grid_P, np.full(grid_P.size, s / scale), offset + s] for s in (0, S_end)]
+        rows = [np.c_[grid_P, np.full(grid_P.size, s / scale), offset + s] for s in (0, end)]
         np.savetxt(
             files[1],
             np.vstack(rows),
@@ -1260,8 +1260,9 @@ def test_melting_interval_needs_both_an_entropy_and_a_temperature_gap(tmp_path):
         assert got.tolist() == [expected] * 3, (S, T)
     # A solidus at or below 0 K fails although the heat capacity is positive.
     for T in (-100, 0):
-        cold = dict(flat, T_solidus=(T, T), S_liquidus=(2500, 2500), T_liquidus=(3000, 3000))
-        assert not _valid(tmp_path, [0], **cold)[0], T
+        cold = dict(flat, S_solidus=(0, 0), T_solidus=(T, T))
+        got = _valid(tmp_path, [0], S_liquidus=(2500, 2500), T_liquidus=(3000, 3000), **cold)
+        assert not got[0], T
     # The surface is above the first pressure of a table that starts at 1 GPa.
     late = dict(flat, pressures=(1, 2), S_liquidus=(2500, 2500), T_liquidus=(3500, 3500))
     assert _valid(tmp_path, [0], **late)[0]

@@ -99,15 +99,15 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 Up to which planet mass can SPIDER use a melting curve? About 4 to 9 Earth masses for a planet with an Earth-like core, depending on the curve. PROTEUS stops a run whose mantle reaches a higher pressure than the curve allows.
 
-The limit comes from the tables, not from the physics of melting. SPIDER looks up the temperature of the melt in a table of pressure and entropy, and this table ends at 3236 J kg$^{-1}$ K$^{-1}$. The entropy on the liquidus rises with pressure, and at the pressure in the table below it reaches this end. Deeper in the planet, SPIDER would use the last entropy of the table without an error. With the Monteux curves its liquidus is then too cold, for example by about 320 K for `Monteux+600` at 580 GPa, which is 41 GPa above the limit.
+The limit comes from the tables, not from the physics of melting. SPIDER looks up the temperature of the melt in a table of pressure and entropy, and this table ends at 3236 J kg$^{-1}$ K$^{-1}$. The entropy on the liquidus rises with pressure, and at the pressure in the table below it reaches this end. Deeper in the planet, SPIDER would use the last entropy of the table without an error. With the Monteux curves its liquidus is then too cold, for example by about 320 K for `Monteux+600` at 580 GPa, which is 41 GPa above the limit. The `Wolf_Bower+2018` liquidus itself follows the edge of the table from its limit on, so its temperature stays right there.
 
-The heat capacity $C_p$ [J kg$^{-1}$ K$^{-1}$] of the partly molten mantle is then wrong too, because SPIDER takes it from the 2 curves. Halfway between them it is
+The heat capacity $C_p$ [J kg$^{-1}$ K$^{-1}$] of the partly molten mantle is then wrong for all 3 curves, because SPIDER takes it from the entropies and temperatures of both curves. Halfway between them it is
 
 $$C_p = \frac{(S_l - S_s)\,(T_l + T_s)}{2\,(T_l - T_s)},$$
 
-with $S_l$ and $T_l$ the entropy and temperature on the liquidus and $S_s$ and $T_s$ those on the solidus. When $T_l$ is too low, it comes close to $T_s$ and $C_p$ becomes far too high. Still deeper $T_l$ falls below $T_s$, $C_p$ is negative, and the mantle would warm up as it loses heat.
+with $S_l$ and $T_l$ the entropy and temperature on the liquidus and $S_s$ and $T_s$ those on the solidus. With the entropy cut at the table end, $T_l$ comes close to $T_s$ and $C_p$ becomes far too high. Still deeper $T_l$ falls below $T_s$, $C_p$ is negative, and the mantle would warm up as it loses heat.
 
-PROTEUS therefore checks every mesh, the list of depths and pressures at which SPIDER solves the mantle. It does so before the first step and after each update of the structure. The run stops with an error that names the curve, the pressure at the mantle base and the highest pressure that the curve allows. The check does not run with `interior_energetics.const_properties = true`, because SPIDER then reads no melting curve.
+PROTEUS therefore checks the mesh, the list of depths and pressures at which SPIDER solves the mantle. It does so before each step in time, so at the start and after each update of the structure. The calls of SPIDER that only set up the initial state come before this check. The run stops with an error that names the curve, the pressure at the mantle base and the highest pressure that the curve allows. The check does not run with `interior_energetics.const_properties = true`, because SPIDER then reads no melting curve.
 
 The table gives the limit of each curve (`interior_struct.melting_dir`) on the Wolf & Bower (2018)[^cite-wolf2018] tables, and an estimate of the planet mass that reaches it:
 
@@ -117,7 +117,7 @@ The table gives the limit of each curve (`interior_struct.melting_dir`) on the W
 | `Monteux+600` | 539 GPa | 6.1 Earth masses |
 | `Monteux-600` | 714 GPa | 8.7 Earth masses |
 
-The masses are rounded down. They hold for the mantle mesh that SPIDER makes itself: a dry planet with an Adams-Williamson mantle at the default surface density and compression of the config, a core of 12000 kg m$^{-3}$ and the same gravity at every depth. A mesh from Zalmoxis or from the dummy structure has other pressures, so its limit in mass differs. The check always uses the pressure of the mesh, never the mass.
+The masses are rounded down. They hold for the mantle mesh that SPIDER makes itself: a dry planet with a core of 12000 kg m$^{-3}$ and the same gravity at every depth. The mantle density rises with the depth $z$ as $\rho = \rho_s\,e^{\beta z}$ (Adams-Williamson), with the default values $\rho_s = 4079$ kg m$^{-3}$ and $\beta = 1.11 \times 10^{-7}$ m$^{-1}$ of the config. A mesh from Zalmoxis or from the dummy structure has other pressures, so its limit in mass differs. The check always uses the pressure of the mesh, never the mass.
 
 For a larger planet, use a curve with a higher limit, or Aragog with the PALEOS tables (`interior_energetics.module = "aragog"`).
 

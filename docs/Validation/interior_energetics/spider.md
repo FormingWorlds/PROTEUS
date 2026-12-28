@@ -8,11 +8,11 @@ This page checks up to which pressure [SPIDER](../../Explanations/model.md#how-d
 
 **Why this check exists.** Deep in a large planet the liquidus needs an entropy that the melt table does not hold. SPIDER then uses the last entropy of the table and gives no error, so its liquidus is too cold. PROTEUS must stop such a run. A wrong unit, or a swap of the 2 curves, would move the limit or remove it.
 
-**What it tests.** The test makes the tables of a run for the curves `Wolf_Bower+2018`, `Monteux+600` and `Monteux-600`, at 117 pressures per curve from 0 to 990 GPa. It checks 3 things:
+**What it tests.** The test makes the tables of a run for the curves `Wolf_Bower+2018`, `Monteux+600` and `Monteux-600`. At 117 pressures per curve from 0 to 990 GPa it checks 3 things:
 
 - PROTEUS and SPIDER find the same entropy and the same temperature on both curves.
-- PROTEUS accepts a pressure only below the limit in the table. The highest accepted pressure and the first refused one are 0.01 GPa apart.
-- Below the limit, the liquidus temperature of SPIDER equals the published curve.
+- PROTEUS accepts a pressure only below the limit in the table. The test tries the limit itself and the pressure 0.01 GPa below it.
+- Below the limit, the liquidus temperature of SPIDER equals the published curve. The solidus equals it at every tested pressure.
 
 | Melting curve | First refused pressure |
 |---|---|
@@ -35,9 +35,9 @@ This page checks up to which pressure [SPIDER](../../Explanations/model.md#how-d
 
 ??? info "Test details"
     - Reference 1: `EOSGetPhaseBoundary` and `EOSEval` of SPIDER 26.07.13 (commit `7c120115`), stored in `tests/validation/data/spider_melting_curves/spider_7c120115.csv`. The program `spider_curves.c` in the same folder prints them.
-    - Reference 2: the liquidus file of each melting curve, temperature against pressure at every 1 GPa, for the curves of Wolf & Bower (2018)[^cite-wolf2018] and Monteux et al. (2016)[^cite-monteux2016].
+    - Reference 2: the solidus and liquidus files of each melting curve, temperature against pressure with a point at every 1 GPa, for the curves of Wolf & Bower (2018)[^cite-wolf2018] and Monteux et al. (2016)[^cite-monteux2016].
     - Last compared: 2026-12-28.
-    - Tolerance: entropy and temperature against SPIDER to a relative $10^{-8}$. Liquidus against its file to 0.01 K, and to 6 K in the last 1 GPa below the limit, where the table ends between 2 points of the file.
+    - Tolerance: entropy and temperature against SPIDER to a relative $10^{-8}$. Solidus and liquidus against their files to 0.01 K, and the liquidus to 6 K in the last 1 GPa below the limit, where the table ends between 2 points of the file. These tolerances hold at the points of the file. Between them SPIDER interpolates the entropy and the file is linear in temperature, so the 2 differ by up to 1.3 K below 2 GPa and up to 1 K deeper.
     - Test id: `tests/interior_energetics/test_spider_melting_curves.py::test_spider_follows_a_melting_curve_until_the_melt_table_ends`
     - Command: `pytest tests/interior_energetics/test_spider_melting_curves.py --validation-plots` (slow tier; about 15 s when the tables are on disk)
 

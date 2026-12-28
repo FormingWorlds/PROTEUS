@@ -48,11 +48,12 @@ def _figure(curves):
 
     fig, axes = plt.subplots(2, 1, figsize=(6.4, 5.6), sharex=True)
     for (curve, (P, lines, P_ref, points)), marker in zip(curves.items(), 'os^'):
-        used = P <= TABLE_END_GPA[curve]
+        end = TABLE_END_GPA[curve]
+        used, refused = P <= end, P >= end  # both line styles meet at the limit
         for ax, line, point in zip(axes, lines, points):
             (drawn,) = ax.plot(P[used], line[used], label=curve)
             style = dict(color=drawn.get_color(), marker=marker, ms=5, mfc='none')
-            ax.plot(P[~used], line[~used], ':', color=drawn.get_color())
+            ax.plot(P[refused], line[refused], ':', color=drawn.get_color())
             ax.plot(P_ref, point, ls='none', **style)
     axes[0].set_ylabel('Liquidus error\n[K]', fontsize=11)
     axes[1].set_ylabel('Heat capacity\n[kJ/(kg K)]', fontsize=11)
@@ -100,7 +101,10 @@ def test_spider_follows_a_melting_curve_until_the_melt_table_ends(tables, valida
         with pytest.raises(InitialConditionError, match=f'down to {end - 0.01:.2f} GPa'):
             spider._check_melting_interval(np.array([0.0, end]) * 1e9, *paths, curve)
 
-        _, liquidus = resolve_melting_curve_files(curve)
+        solidus, liquidus = resolve_melting_curve_files(curve)
+        np.testing.assert_allclose(
+            rows['T_solidus'], np.interp(P * 1e9, *np.loadtxt(solidus).T), rtol=0, atol=0.01
+        )
         file = np.loadtxt(liquidus).T
         error = rows['T_liquidus'] - np.interp(P * 1e9, *file)
         # The file has a node at each GPa; the table ends inside the last interval below ``end``.
@@ -110,11 +114,11 @@ def test_spider_follows_a_melting_curve_until_the_melt_table_ends(tables, valida
         if curve != 'Wolf_Bower+2018':  # this file lies on the edge of the melt table
             assert error[P > end + 40].max() < -150
 
-        fine = np.unique(np.r_[np.arange(0, 999, 20.0), end])
+        fine = np.unique(np.r_[np.arange(0, 999, 20.0), 470, 610, end])
         (Sl, Tl, _), (Ss, Ts, _) = spider._phase_boundary_states(fine * 1e9, *paths)
         with np.errstate(divide='ignore'):
             cp = (Sl - Ss) * (Ts + Tl) / 2 / (Tl - Ts)
-        cp[(cp <= 0) | (cp > 2e5)] = np.nan
+        cp[(cp <= 0) | (cp > 3e5)] = np.nan
         shown = np.isclose(P % 150, 0)
         positive = np.where(
             np.abs(rows['cp_midpoint'] - 5e4) < 5e4, rows['cp_midpoint'], np.nan
