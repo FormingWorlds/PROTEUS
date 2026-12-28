@@ -41,7 +41,6 @@ from proteus.config import read_config_object  # noqa: E402
 from proteus.interior_energetics.aragog import AragogRunner  # noqa: E402
 from proteus.interior_energetics.aragog_jax import AragogJAXRunner  # noqa: E402
 from proteus.interior_energetics.aragog_phase import (  # noqa: E402
-    _JAX_BOTTOM_UP_GRAV_SEP,
     _JAX_PHASE_SMOOTHING_WIDTH,
     _phase_params_from_config,
     build_jax_phase_params,
@@ -423,11 +422,10 @@ def test_jax_only_fields_carry_configured_values():
     'tanh'), so a dropped field falls back to a value that mismatches the
     assertion. The transport switches are configured False, False, True, so
     the stored flags read 0.0, 0.0, 1.0; the smoothing is 'cubic_hermite', so
-    ``phase_smoothing_tanh`` reads 0.0. ``bottom_up_grav_sep`` and
-    ``phase_smoothing_width`` are hardcoded builder constants that happen to
-    equal the aragog library defaults, so a value check on the returned
-    object would pass even with the keyword dropped from the constructor
-    call. A spy on ``PhaseParams`` itself captures the exact keyword
+    ``phase_smoothing_tanh`` reads 0.0. ``phase_smoothing_width`` is a
+    hardcoded builder constant that happens to equal the aragog library
+    default, so a value check on the returned object would pass even with the
+    keyword dropped from the constructor call. A spy on ``PhaseParams`` itself captures the exact keyword
     arguments the builder passes in, so a dropped keyword surfaces as a
     missing dict key rather than a coincidentally matching default.
     """
@@ -459,8 +457,8 @@ def test_jax_only_fields_carry_configured_values():
 
     assert captured_kwargs, 'PhaseParams was not constructed by the builder'
     call_kwargs = captured_kwargs[0]
-    assert call_kwargs['bottom_up_grav_sep'] == _JAX_BOTTOM_UP_GRAV_SEP
     assert call_kwargs['phase_smoothing_width'] == pytest.approx(_JAX_PHASE_SMOOTHING_WIDTH)
+    assert 'bottom_up_grav_sep' not in call_kwargs  # Aragog decides
 
 
 def test_numpy_only_fields_carry_configured_values():
