@@ -477,7 +477,7 @@ with open(os.path.join(out, 'zalmoxis_wet.toml'), 'w') as file:
 proteus start --offline -c output/tutorial_remelt/zalmoxis_wet.toml > output/tutorial_remelt/zalmoxis_wet.txt 2>&1
 ```
 
-The run took 36 minutes on one core of a cluster node.
+The run took 2.5 hours on one core of a cluster node.
 Every structure solve writes one line that compares the dissolved mass in the solved mantle with the booked mass; `0.01` means 1 %.
 The booked mass is what the last outgassing solve dissolved, adjusted to the melt fraction of the present step.
 The solve runs before the outgassing of its step, so the booked mass can differ from the `H2O_kg_liquid` that the output table lists for that step.
@@ -501,28 +501,28 @@ print(
 On our run this printed:
 
 ```text
-Dissolved volatiles in the structure: 0.059 off the booked mass at a melt share of 1.0000 (0.9442 expected)
-Dissolved volatiles in the structure: 2.7e-07 off the booked mass at a melt share of 1.0000 (1.0000 expected)
+Dissolved volatiles in the structure: 0.067 off the booked mass at a melt share of 1.0000 (0.9368 expected)
+Dissolved volatiles in the structure: 4.9e-08 off the booked mass at a melt share of 1.0000 (1.0000 expected)
 Dissolved volatiles in the structure: 1.9e-07 off the booked mass at a melt share of 1.0000 (1.0000 expected)
-Dissolved volatiles in the structure: 0.0082 off the booked mass at a melt share of 0.9328 (0.9405 expected)
-structure after the impact, solve 1: temperature differs from the re-melted planet by 0.0099 in the mantle (mean) and 0.0019 in the core
-Dissolved volatiles in the structure: 4.1e-05 off the booked mass at a melt share of 0.9386 (0.9386 expected)
-structure after the impact, solve 2: temperature differs from the re-melted planet by 0.00099 in the mantle (mean) and 0.00012 in the core
-Dissolved volatiles in the structure: 0.0012 off the booked mass at a melt share of 0.9378 (0.9389 expected)
-Dissolved volatiles in the structure: 0.0014 off the booked mass at a melt share of 0.9375 (0.9389 expected)
-Dissolved volatiles in the structure: 0.001 off the booked mass at a melt share of 0.9375 (0.9384 expected)
-Dissolved volatiles in the structure: 0.0018 off the booked mass at a melt share of 0.9355 (0.9372 expected)
+Dissolved volatiles in the structure: 0.0087 off the booked mass at a melt share of 0.9259 (0.9340 expected)
+structure after the impact, solve 1: temperature differs from the re-melted planet by 0.01 in the mantle (mean) and 0.0019 in the core
+Dissolved volatiles in the structure: 1e-06 off the booked mass at a melt share of 0.9315 (0.9315 expected)
+structure after the impact, solve 2: temperature differs from the re-melted planet by 0.001 in the mantle (mean) and 0.00011 in the core
+Dissolved volatiles in the structure: 0.0011 off the booked mass at a melt share of 0.9309 (0.9318 expected)
+Dissolved volatiles in the structure: 0.0011 off the booked mass at a melt share of 0.9308 (0.9318 expected)
+Dissolved volatiles in the structure: 0.0012 off the booked mass at a melt share of 0.9305 (0.9316 expected)
+Dissolved volatiles in the structure: 0.0018 off the booked mass at a melt share of 0.9284 (0.9301 expected)
       Time       M_int       R_int  H2O_kg_liquid  Phi_global
-30 997.735 5.95761e+24 6.72643e+06    3.47489e+22    0.944449
-31    1000 6.55451e+24 6.92717e+06    3.49271e+22     0.93976
-32    1010 6.55002e+24 6.92717e+06    3.49248e+22    0.940093
+30 997.735 5.95774e+24 6.72509e+06    3.47323e+22    0.937123
+31    1000 6.55449e+24 6.92547e+06    3.49127e+22    0.932173
+32    1010 6.55015e+24 6.92547e+06    3.49105e+22      0.9325
 ```
 
 The first 3 lines belong to the impact itself, whose solves take a fully molten mantle.
 Before a solve, PROTEUS estimates the molten share of the mantle.
 Where it hands a temperature to the solve, the estimate comes from this temperature and the last structure.
-The first solve of the impact computes its own temperature, so the estimate is the melt fraction of the planet just before the impact: 0.9442.
-The solve had a molten share of 1, so its mantle held 1/0.9442 = 1.06 times the booked mass, and the limit is 1 %.
+The first solve of the impact computes its own temperature, so the estimate is the melt fraction of the planet just before the impact: 0.9368.
+The solve had a molten share of 1, so its mantle held 1/0.9368 = 1.07 times the booked mass, and the limit is 1 %.
 PROTEUS then solved again with the molten share of that solve, and the difference is only a rounding error.
 All later solves, with the temperature of the re-melted mantle, agree within 1 % at once: the 2 after the impact and the 4 updates while the planet cools.
 
