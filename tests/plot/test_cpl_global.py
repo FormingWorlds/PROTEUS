@@ -254,6 +254,7 @@ def test_each_legend_inside_a_panel_moves(draw_real, tmp_path, monkeypatch, n_ga
     (fig,) = draw_real(
         global_mod.plot_global, _full_helpfile(n_gases=n_gases), str(tmp_path), config
     )
+    assert len(fig.axes[5].get_legend().get_texts()) == n_gases
     assert moved == [(fig.axes['abcdef'.index(panel)], 0.05) for panel in panels]
 
 
