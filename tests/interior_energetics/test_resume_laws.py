@@ -1260,19 +1260,27 @@ def test_a_run_that_follows_the_gas_cannot_drop_the_rule_with_its_structure_modu
     config.interior_struct.module = 'dummy'
     with pytest.raises(ResumeSeparationLawError, match="gas_pressure is 'last_solve'"):
         check_resume_separation_laws(config, path, out)
+    config.interior_energetics.aragog.allow_resume_law_change = True
+    changes = check_resume_separation_laws(config, path, out)
+    assert changes == [('gas_pressure', 'follow', 'last_solve')]
 
 
 @pytest.mark.parametrize('stored, new', [('follow', 'follow'), (None, 'last_solve')])
-def test_a_resume_under_the_same_rule_of_the_mantle_pressure_goes_on(tmp_path, stored, new):
-    """The same rule, also as the default of a run that did not record it, changes no law."""
+def test_a_resume_under_the_same_rule_of_the_mantle_pressure_goes_on(
+    tmp_path, caplog, stored, new
+):
+    """The same rule, also as the default of a run that did not record it, changes no law and
+    gives no warning."""
     config, path, out = _pressure_case(tmp_path, stored, new)
     assert check_resume_separation_laws(config, path, out) == []
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 @pytest.mark.parametrize('name', ['interior_struct', 'interior_struct.zalmoxis'])
 def test_a_table_of_the_structure_that_is_no_table_is_refused(tmp_path, name):
     """A damaged record stops the resume with the name of the table."""
     config, path, out = _pressure_case(tmp_path, 'follow', 'follow')
+    assert check_resume_separation_laws(config, path, out) == []
     record = tomlkit.parse((out / 'init_coupler.toml').read_text())
     if name == 'interior_struct':
         record['interior_struct'] = 'zalmoxis'

@@ -25,6 +25,7 @@ from scipy.optimize import brentq
 
 from proteus.config import read_config_object
 from proteus.interior_energetics.aragog import AragogRunner
+from proteus.interior_energetics.wrapper import evaluate_molten_state
 from proteus.interior_struct import table_options as opts
 from proteus.interior_struct import zalmoxis as zmod
 from proteus.interior_struct.gas_pressure import TOP_TOLERANCE, surface_pressure_line
@@ -88,8 +89,9 @@ def _at(eos, name, pressure, entropy=ENTROPY):
 @pytest.fixture(scope='module')
 def solves(config, eos, tmp_path_factory):
     """``zalmoxis_output.dat`` of a structure solve at each surface pressure, by its change
-    [kbar]. The mantle has ``ENTROPY`` at every pressure and the core one temperature."""
-    pressure = np.geomspace(1.0e9, 6.0e11, 4000)
+    [kbar]. The planet has the temperature of ``ENTROPY`` at every pressure up to the end of the
+    tables, which lies in the core, and one temperature deeper in."""
+    pressure = np.geomspace(1.0e9, eos.P_end, 6000)
     temperature = _at(eos, 'temperature', pressure)
 
     def adiabat(radius, p):
@@ -132,7 +134,7 @@ def _solver(eos, file, entropy=ENTROPY):
 
 def _next_row(config, solver, p_surf):
     """Move ``solver`` to the surface pressure ``p_surf`` [Pa] as the loop does between solves;
-    returns the enthalpy [J] of the pressure that it books."""
+    returns the output row that PROTEUS writes for this state."""
     n = solver._n_stag
     row = dict(Time=0.0, P_surf=p_surf / 1.0e5, F_atm=1.0e5, T_eqm=255.0, M_core=8.0e24)
     mesh = solver.parameters.mesh
@@ -145,7 +147,7 @@ def _next_row(config, solver, p_surf):
     settings.interior_energetics.aragog.core_bc = 'energy_balance'
     with patch.object(AragogRunner, '_refresh_entropy_eos'):
         AragogRunner._replay_structure_update(settings, row, interior_o, 1.0)
-    return solver._last_compression_J
+    return AragogRunner._build_helpfile_output(evaluate_molten_state(solver, row), row)
 
 
 @pytest.mark.reference_pinned
@@ -226,7 +228,7 @@ def test_the_rock_takes_the_enthalpy_and_the_temperature_of_the_table(
     for change in (10.0, -5.0):
         solver = _solver(eos, solves[0.0])
         mass, old, before = np.ravel(solver._mass_flat), solver._P_stag_flat, cells(solver)
-        added = _next_row(config, solver, P_SURF + change * KBAR)
+        added = _next_row(config, solver, P_SURF + change * KBAR)['step_dE_compression_J']
         np.testing.assert_allclose(solver._P_stag_flat - old, change * KBAR, rtol=1e-9)
         temperature, start = cells(solver), _at(eos, 'temperature', old)
         expected = _at(eos, 'temperature', old + change * KBAR)
@@ -264,8 +266,11 @@ def test_the_ground_jumps_of_a_coupled_run_are_those_of_the_followed_pressure(
 ):
     """5 jumps of the ground temperature in the first row after a structure solve of a coupled
     run with ``last_solve``, 95 to 74 percent melt: 3.7 to 3.9 K per 1,000 bar. The followed
-    pressure gives each within 2.5 percent from the state before it. With the surface pressure
-    one row after the solve as the reference it misses each by more than 5 percent."""
+    pressure gives ``T_magma`` each jump within 2.5 percent from the state before it. A mantle
+    that held the gas of the row after the solve would jump by more than 5 percent less.
+
+    A file that names the gas of that later row as the gas of its solve leaves the ground as it
+    is, since no pressure falls below the gas; its error of 300 to 700 bar is in the deep mantle."""
     with open(JUMPS) as f:
         rows = list(csv.DictReader(line for line in f if not line.startswith('#')))
     assert len(rows) == 5
@@ -275,33 +280,38 @@ def test_the_ground_jumps_of_a_coupled_run_are_those_of_the_followed_pressure(
             float(row[k]) for k in ('P_solve', 'P_now', 'P_solve_late', 'T_before', 'T_after')
         )
 
-        def rise(reference):
-            """Temperature rise [K] of the ground with a file that gives ``reference`` [bar]."""
+        def step(held, named):
+            """Rise of the ground [K] and of the pressure at the base [bar] for a mantle solved
+            under ``held`` [bar] of gas, whose file names ``named`` [bar]."""
             file = tmp_path / 'structure.dat'
             table = columns.copy()
-            table[:, 1] += reference * 1.0e5 - columns[-1, 1]
-            footer = surface_pressure_line(reference * 1.0e5).rstrip()
+            table[:, 1] += held * 1.0e5 - columns[-1, 1]
+            footer = surface_pressure_line(named * 1.0e5).rstrip()
             np.savetxt(file, table, fmt='%.17e', footer=footer, comments='')
 
             def excess(s):
-                return _at(eos, 'temperature', [reference * 1.0e5], s)[0] - before
+                return _at(eos, 'temperature', [held * 1.0e5], s)[0] - before
 
-            entropy = brentq(excess, 4000.0, 4600.0, xtol=1e-9)
-            solver = _solver(eos, file, entropy)
-            _next_row(config, solver, p_now * 1.0e5)
-            return _at(eos, 'temperature', solver._P_basic_flat[-1:], entropy)[0] - before
+            solver = _solver(eos, file, brentq(excess, 4000.0, 4600.0, xtol=1e-9))
+            ground = _next_row(config, solver, p_now * 1.0e5)['T_magma']
+            return ground - before, (solver._P_basic_flat[0] - table[0, 1]) / 1.0e5
 
-        jump, followed, one_row_late = after - before, rise(p_ref), rise(late)
+        jump = after - before
+        (followed, base), (other_mantle, _) = step(p_ref, p_ref), step(late, late)
         assert followed == pytest.approx(jump, rel=0.025)
-        assert abs(one_row_late / jump - 1.0) > 0.05
-        shown.append((100.0 * float(row['melt']), jump, followed, one_row_late))
+        assert base == pytest.approx(p_now - p_ref, abs=0.01)
+        assert other_mantle < 0.95 * jump
+        ground, base = step(p_ref, late)
+        assert ground == pytest.approx(followed, abs=1e-6)
+        assert p_now - p_ref - base > 300.0
+        shown.append((100.0 * float(row['melt']), jump, followed, other_mantle))
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 4.4))
         melt, *jumps = np.round(np.transpose(shown), 3)
-        labels = ('coupled run', 'follow', 'reference 1 row late')
+        labels = ('coupled run', 'follow', 'mantle 1 row later')
         for y, marker, size, label in zip(jumps, 'oxv', (10, 7, 7), labels):
             ax.plot(melt, y, marker, ms=size, mfc='none', label=label)
         ax.invert_xaxis()
@@ -314,10 +324,10 @@ def test_the_ground_jumps_of_a_coupled_run_are_those_of_the_followed_pressure(
 
 
 @pytest.mark.physics_invariant
-def test_each_solve_has_the_planet_mass_and_its_surface_pressure(solves):
+def test_each_solve_has_the_planet_mass_and_its_surface_pressure(eos, solves):
     """The gravity of the top level gives the 4.8 Earth masses of the planet in all solves within
-    1e-4, and the top level and the last line of each file hold the surface pressure that the
-    solve was asked for."""
+    1e-4, the top level and the last line of each file hold the surface pressure that the solve
+    was asked for, and each level has the temperature of ``ENTROPY`` at its pressure."""
     top = {change: np.loadtxt(file)[-1] for change, file in solves.items()}
     mass = [level[3] * level[0] ** 2 / G for level in top.values()]
     np.testing.assert_allclose(mass, 4.8 * M_earth, rtol=1e-4)
@@ -327,3 +337,6 @@ def test_each_solve_has_the_planet_mass_and_its_surface_pressure(solves):
         assert name == '# surface_pressure_Pa'
         assert float(value) == pytest.approx(asked, rel=1e-12)
         assert top[change][1] == pytest.approx(asked, abs=TOP_TOLERANCE)
+        pressure, temperature = np.loadtxt(file, usecols=(1, 4), unpack=True)
+        assert pressure.max() < eos.P_end
+        np.testing.assert_allclose(temperature, _at(eos, 'temperature', pressure), rtol=1e-4)

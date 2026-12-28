@@ -22,6 +22,7 @@ import pytest
 from scipy.interpolate import PchipInterpolator
 
 from proteus.interior_energetics.aragog import AragogRunner
+from proteus.interior_energetics.wrapper import evaluate_molten_state
 from proteus.interior_struct.gas_pressure import row_of_last_step, surface_pressure_line
 from tests.interior_energetics.test_aragog_core_balance_smoke import _EOS_DIR, _parameters
 from tests.interior_energetics.test_aragog_core_balance_smoke import eos as eos
@@ -101,24 +102,31 @@ def test_a_restart_equals_the_run_without_a_stop(tmp_path, eos, solve_waits):
 
     restart, late = resumed(start), resumed(P_SURF[2])
     solved = P_SURF[1] if solve_waits else P_SURF[0]
-    at_solve = PchipInterpolator(*np.loadtxt(live, usecols=(0, 1), unpack=True))
+    first, at_solve = (
+        PchipInterpolator(*np.loadtxt(file, usecols=(0, 1), unpack=True))
+        for file in (before, live)
+    )
     S, core_heat = state[:n], []
-    for solver, update in (
-        (running, AragogRunner._apply_structure_update),
-        (restart, AragogRunner._replay_structure_update),
-        (late, AragogRunner._replay_structure_update),
+    for solver, update, gas in (
+        (running, AragogRunner._apply_structure_update, P_SURF[1]),
+        (restart, AragogRunner._replay_structure_update, P_SURF[1]),
+        (late, AragogRunner._replay_structure_update, P_SURF[2]),
     ):
         interior_o = SimpleNamespace(aragog_solver=solver, ic=2, tides=np.zeros(n))
         interior_o._last_entropy = state[:n].copy()
-        mass, h_old = solver._mass_flat.copy(), eos.specific_enthalpy(solver._P_stag_flat, S)
+        P_old, mass = first(solver._r_stag_flat) + (gas - P_SURF[0]) * 1.0e5, solver._mass_flat
+        np.testing.assert_allclose(solver._P_stag_flat, P_old, rtol=1e-12)
         with patch.object(AragogRunner, '_refresh_entropy_eos'):
             update(config, dict(row), interior_o, 50.0)
         assert solver._r_basic_flat[-1] == pytest.approx(radius, rel=1e-12)
         assert solver._P_basic_flat[-1] == pytest.approx(P_SURF[2] * 1.0e5, abs=1.0)
         P_new = at_solve(solver._r_stag_flat) + (P_SURF[2] - solved) * 1.0e5
         np.testing.assert_allclose(solver._P_stag_flat, P_new, rtol=1e-12)
-        want = np.sum(mass * (eos.specific_enthalpy(P_new, S) - h_old))
-        assert solver._last_compression_J == pytest.approx(want, rel=1e-9, abs=1e18)
+        want = np.sum(
+            mass * (eos.specific_enthalpy(P_new, S) - eos.specific_enthalpy(P_old, S))
+        )
+        out = AragogRunner._build_helpfile_output(evaluate_molten_state(solver, row), row)
+        assert out['step_dE_compression_J'] == pytest.approx(want, rel=1e-9, abs=1e18)
         core_heat.append(interior_o._core_struct_booked)
 
     assert core_heat[1] == pytest.approx(core_heat[0], rel=1e-9)
