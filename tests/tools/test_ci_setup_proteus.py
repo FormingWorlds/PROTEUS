@@ -7,6 +7,7 @@ Every mamba or conda solve step of .github/actions/setup-proteus/action.yml sets
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -271,6 +272,49 @@ def test_agni_checkout_requires_the_pinned_commit(tmp_path):
         else:
             assert result.returncode != 0
             assert not (work / 'AGNI/.git/FETCH_HEAD').exists()
+
+
+def test_agni_build_uses_the_stored_julia_manifest(tmp_path):
+    """The build of one AGNI commit resolves the same Julia packages in every run."""
+    steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
+    path = 'AGNI/Manifest.toml'
+    stored = [s for s in steps if (s.get('with') or {}).get('path') == path]
+    assert [s['uses'] for s in stored] == ['actions/cache/restore@v5', 'actions/cache/save@v5']
+    restore, save = stored
+    assert restore['with'] == {
+        'path': path,
+        'key': 'agni-manifest-${{ runner.os }}-${{ runner.arch }}-${{ inputs.julia-version }}'
+        '-${{ steps.pins.outputs.agni_ref }}',
+    }
+    assert 'if' not in restore
+    assert save['if'] == f"steps.{restore['id']}.outputs.cache-hit != 'true'"
+    assert save['with']['key'] == f'${{{{ steps.{restore["id"]}.outputs.cache-primary-key }}}}'
+
+    (build,) = (s for s in steps if 'Pkg.instantiate()' in s.get('run', ''))
+    (clone,) = (s for s in steps if 'git -C AGNI checkout' in s.get('run', ''))
+    (depot,) = (s for s in steps if s.get('id') == 'cache-julia')
+    order = [steps.index(s) for s in (clone, restore, depot, build, save)]
+    assert order == sorted(order)
+
+    julia = tmp_path / 'bin/julia'
+    julia.parent.mkdir()
+    # Like Pkg, the stub writes a new manifest only if the project has none.
+    julia.write_text('#!/bin/sh\ntest -f Manifest.toml || echo resolved > Manifest.toml\n')
+    julia.chmod(0o755)
+    (tmp_path / 'AGNI').mkdir()
+    env = dict(
+        os.environ,
+        GITHUB_WORKSPACE=str(tmp_path),
+        PATH=f'{julia.parent}:{os.environ["PATH"]}',
+    )
+    for content in ('resolved\n', 'stored\n'):
+        if content == 'stored\n':
+            (tmp_path / path).write_text(content)
+        log = subprocess.check_output(
+            ['bash', '-c', build['run']], cwd=tmp_path, env=env, text=True
+        )
+        assert (tmp_path / path).read_text() == content
+        assert hashlib.sha256(content.encode()).hexdigest() in log
 
 
 def test_agni_source_and_inputs_have_separate_lifetimes():
