@@ -210,7 +210,7 @@ The density rises in 2 smooth steps: around $p_s/1000$ from 1 to $1 + \tfrac{2}{
 - **Limits.** The value must be from 1 to 20. A column whose end pressures differ by less than about 2 % keeps the even levels. JANUS and the dummy module have no such levels, so PROTEUS refuses another value than 1 with them.
 - **Resume.** A resumed run takes the levels from the config. It puts the stored temperature profile on them by interpolation, so keep `num_levels` and `surf_level_density` of the run. For a run whose atmosphere gets thin late, you can change both at a resume; 1 coupled run was continued this way from 50 even to 72 dense levels.
 
-**Where this is checked.** [Levels at the surface](../Validation/atmos_clim/agni.md#levels-at-the-surface) compares the heat loss of 1 column on 6 grids.
+**Where this is checked.** [Levels at the surface](../Validation/atmos_clim/agni.md#levels-at-the-surface) compares the heat loss of 1 column on 6 grids. The [tutorial](../Tutorials/surface_levels.md) shows the effect in a run.
 
 ### The spectral file
 
