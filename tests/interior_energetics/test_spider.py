@@ -1171,8 +1171,10 @@ def test_internal_mesh_spans_the_core_to_the_solvus(tmp_path):
     depth = np.linspace(0, R_solvus - 0.55 * R_int, 10001)
     gravity = 20 * (R_solvus / R_int) ** 2
     base = np.trapezoid(rhos * gravity * np.exp(beta * depth), depth) / 1e9
-    with pytest.raises(InitialConditionError, match=f'mantle base is at {base:.2f} GPa'):
+    with pytest.raises(InitialConditionError) as error:
         _step_internal_mesh(tmp_path, R_int, R_solvus=R_solvus)
+    assert f'mantle base is at {base:.2f} GPa' in str(error.value)
+    assert 'valid down to 474.05 GPa' in str(error.value)
 
 
 @pytest.mark.unit
