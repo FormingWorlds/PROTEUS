@@ -17,8 +17,8 @@ The first output row can differ from the set offset, because the default seed is
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-The numbers on this page come from runs with the PALEOS v2 tables, Aragog 26.12.22, Zalmoxis 26.12.28 and CALLIOPE 26.12.28.
-The two runs took 22 minutes each on an Apple M1 Ultra. A run stops after 3 hours of wall time (`params.stop.clock.maximum`); raise this limit on a slow machine.
+The numbers on this page come from runs with the PALEOS v2 tables, Aragog 26.12.28, Zalmoxis 26.12.28 and CALLIOPE 26.12.28.
+The two runs took 24 and 29 minutes on an Apple M1 Ultra. A run stops after 3 hours of wall time (`params.stop.clock.maximum`); raise this limit on a slow machine.
 
 ## Step 1: the configuration
 
@@ -114,16 +114,16 @@ The run printed:
 
 ```text
  melt fraction   time [yr]   start mode   fixed offset   P_surf start / fixed [bar]
-          0.90        3758        -1.92          -2.00          2.9 / 3.1
-          0.50       14773        -1.02          -2.00          4.4 / 8.1
-          0.20       28785        +0.48          -2.00         11.2 / 20.1
-          0.05      123801        +2.57          -2.00         58.2 / 27.3
-end: t = 237479 yr, melt fraction 0.010; IW+3.57 against IW-2.00
+          0.90        3668        -1.92          -2.00          2.9 / 3.1
+          0.50       13888        -1.02          -2.00          4.4 / 8.1
+          0.20       26842        +0.48          -2.00         11.2 / 20.1
+          0.05      115597        +2.60          -2.00         58.1 / 27.2
+end: t = 217690 yr, melt fraction 0.010; IW+3.60 against IW-2.00
 ```
 
 Each line is the first output row whose melt fraction is at or below the value in the first column. The time column is the time of the start-mode run.
 As the melt freezes, the dissolved water leaves it, and its O goes to the atmosphere.
-Over the start-mode run the atmosphere gains a factor of 103 in O and a factor of 17 in H, so the gas becomes more oxidised relative to the buffer: the offset rises by 5.6 dex.
+Over the start-mode run the atmosphere gains a factor of 103 in O and a factor of 17 in H, so the gas becomes more oxidised relative to the buffer: the offset rises by 5.7 dex.
 The fO$_2$ itself falls on cooling, from about $10^{-3}$ to $10^{-25}$ bar, but the buffer falls more. Both ends lie outside the temperatures of the buffer fit, so these 2 values are extrapolations.
 At the fixed offset the solver removes or adds O at each solve to keep the fO$_2$ 2 dex below the buffer, so the offset stays at IW$-$2.
 
@@ -139,14 +139,14 @@ print(f"fixed offset: O_kg_total from {fixed['O_kg_total'].iloc[0]:.4e} kg to {f
 The run printed:
 
 ```text
-start mode: O budget / seed from 1.000000 to 0.999681
-start mode: largest |O_res| / O_kg_seed = 5.5e-10
-fixed offset: O_kg_total from 1.1892e+21 kg to 6.1699e+19 kg
+start mode: O budget / seed from 1.000000 to 0.999708
+start mode: largest |O_res| / O_kg_seed = 9.2e-10
+fixed offset: O_kg_total from 1.1892e+21 kg to 6.0795e+19 kg
 ```
 
 In the start mode the O budget falls by 0.03 %, the O that escapes.
 `O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $10^{-3}$ of the O budget, more than 1 million times the largest residual.
-At the fixed offset the O total falls to 5.2 % of its start value: the solver removed almost all of that O to hold the offset, and no reservoir received it. Less than 0.1 % of the loss is escape.
+At the fixed offset the O total falls to 5.1 % of its start value: the solver removed almost all of that O to hold the offset, and no reservoir received it. Less than 0.1 % of the loss is escape.
 
 The block plots the offset and the O total of both runs against the melt fraction:
 
