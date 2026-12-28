@@ -27,6 +27,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 import proteus.inference.loss as loss_mod  # noqa: E402
 from proteus.inference.correlation import CorrelationWhitener  # noqa: E402
+from proteus.inference.inference import validate_objective  # noqa: E402
 from proteus.inference.objective import BAD_OBJ_VALUE  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -716,6 +717,33 @@ def test_the_score_without_sigma_is_the_chi_squared_with_the_target_as_sigma():
     assert chi2 == pytest.approx(1.255725 + 4.679967 + 0.09 + 2.25, rel=1e-6)
 
 
+@given(st.one_of(st.booleans(), st.integers(), st.floats(), st.lists(st.text(), max_size=2)))
+def test_an_objective_name_must_be_text(value):
+    """Reject non-string TOML values even when Python treats them as numbers."""
+    with pytest.raises(ValueError, match='objective must be one of') as error:
+        validate_objective(value, {}, None)
+    assert 'nicholls2026' in str(error.value)
+
+
+def test_nicholls2026_compares_element_ratios_in_linear_space():
+    """A C/O ratio 35 times too low has a relative error below one in Eq. 1."""
+    loss = validate_objective('nicholls2026', {}, None)
+    sim, target = {'C/O_atm': 1 / 35}, {'C/O_atm': 1.0}
+    assert loss_mod.eval_obj(sim, target, loss=loss).item() == pytest.approx(0.02517825456746)
+    assert loss_mod.eval_obj(sim, target).item() == pytest.approx(-1.10176424742602)
+    with pytest.raises(ValueError, match='sigma'):
+        loss_mod.eval_obj(sim, target, sigma={'C/O_atm': 0.1}, loss=loss)
+
+
+def test_nicholls2026_regularises_the_transformed_target_away_from_zero():
+    """At 0.1 bar the log target is negative. At 1 bar the offset alone sets the scale."""
+    loss = validate_objective('nicholls2026', {}, None)
+    below = loss_mod.eval_obj({'P_surf': 0.01}, {'P_surf': 0.1}, loss=loss)
+    absent = loss_mod.eval_obj({'P_surf': 0.0}, {'P_surf': 1.0}, loss=loss)
+    assert below.item() == pytest.approx(1.30288355370625e-10, abs=1e-15)
+    assert absent.item() == pytest.approx(-22.6020599913323, abs=1e-12)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_published_runs_scored_again(validation_plot):
@@ -734,16 +762,17 @@ def test_the_published_runs_scored_again(validation_plot):
         )  # the first row has the targets
         runs, stored, sim = (rows[c].to_numpy() for c in ('run', 'J', names))
         assert len(runs) == 103
-        sq = sum(
-            _ratio_of_logs(np.maximum(s, 1e-20), t) ** 2
-            if k == 'atm_kg_per_mol'
-            else (1.0 - s / t) ** 2
-            for (k, t), s in zip(tru.items(), sim.T, strict=True)
+        loss = validate_objective('nicholls2026', {}, None)
+        published = np.array(
+            [
+                loss_mod.eval_obj(dict(zip(names, row, strict=True)), tru, loss=loss).item()
+                for row in sim
+            ]
         )
-        assert -np.log10(sq + 1e-10) == pytest.approx(stored, abs=1e-8)
+        assert published == pytest.approx(stored, abs=1e-8)
         new = -np.log10(_summed_square(sim, tru))
-        ranks[study] = [np.argsort(np.argsort(-J)) + 1 for J in (stored, new)]
-        top[study] = (runs[np.argmax(stored)], runs[np.argmax(new)])
+        ranks[study] = [np.argsort(np.argsort(-J)) + 1 for J in (published, new)]
+        top[study] = (runs[np.argmax(published)], runs[np.argmax(new)])
     assert top == {
         'sub-neptune': ('w_4/i_19', 'w_4/i_19'),
         'super-earth': ('w_0/i_14', 'w_3/i_19'),

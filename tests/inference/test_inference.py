@@ -938,6 +938,46 @@ def test_run_inference_passes_robust_loss_and_correlation_together(
     assert received['loss'][0] == objective
 
 
+@pytest.mark.parametrize('options', [{}, {'bo_per_observable': False}])
+def test_nicholls2026_reaches_the_workers_and_the_log(monkeypatch, tmp_path, options):
+    """A study without uncertainties can select the published score for all workers."""
+    config, _ = _validation_study(
+        monkeypatch, tmp_path, observables={'C/O_atm': 1.0}, objective='nicholls2026', **options
+    )
+    received = _worker_arguments(monkeypatch, config)
+    assert received['loss'][0] == 'nicholls2026'
+    assert received['sigma'] is None
+    assert 'Nicholls' in inference_mod.objective_label(config)
+
+
+@pytest.mark.parametrize(
+    'option, value',
+    [
+        ('sigma', {'T_obs': 3.0}),
+        ('upper_limits', ['T_obs']),
+        ('upper_limits', []),
+        ('bo_per_observable', True),
+        ('huber_k', 1.0),
+        ('student_t_dof', 4.0),
+    ],
+)
+def test_nicholls2026_rejects_incompatible_options_before_cleanup(
+    monkeypatch, tmp_path, option, value
+):
+    """An incompatible study must leave the existing initial sample intact."""
+    config, previous = _validation_study(
+        monkeypatch,
+        tmp_path,
+        observables={'T_obs': 300.0},
+        objective='nicholls2026',
+        **{option: value},
+    )
+    original = previous.read_bytes()
+    with pytest.raises(ValueError, match=option):
+        inference_mod.run_inference(config)
+    assert previous.read_bytes() == original
+
+
 def test_validate_truth_returns_ordered_floats_and_rejects_bad_tables():
     """A complete ``[truth]`` table comes back as floats in parameter order;
     a missing, unknown, non-finite, boolean or non-positive log-scaled entry
