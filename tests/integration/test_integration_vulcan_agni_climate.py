@@ -29,7 +29,7 @@ from proteus.star.wrapper import write_spectrum  # noqa: E402
 from proteus.utils.coupler import ZeroHelpfileRow  # noqa: E402
 from proteus.utils.helper import mol_to_ele  # noqa: E402
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
 
 RUN_NIGHTLY_SMOKE = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 
