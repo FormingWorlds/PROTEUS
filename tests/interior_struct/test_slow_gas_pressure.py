@@ -40,7 +40,9 @@ pytestmark = [
 ]
 
 ROOT = Path(__file__).parents[2]
-JUMPS = ROOT / 'tests' / 'validation' / 'data' / 'gas_pressure' / 'ground_jumps.csv'
+DATA = ROOT / 'tests' / 'validation' / 'data' / 'gas_pressure'
+JUMPS, STORED = DATA / 'ground_jumps.csv', DATA / 'new_solves.csv'
+SAME = 2.0e-3  # distance of a solve from its stored curve, in units of the change
 KBAR = 1.0e8  # [Pa]
 P_SURF = 57.0 * KBAR  # surface pressure of the first solve [Pa]
 ENTROPY = 4311.6  # of the molten mantle [J kg-1 K-1], that of the coupled run of JUMPS
@@ -160,11 +162,16 @@ def test_the_followed_pressure_is_that_of_a_new_structure_solve(
     at every depth, less the contraction of the planet. Against a new Zalmoxis solve the followed
     pressure is off by less than 5 percent of the change at 100 kbar below the surface and 20
     percent at 320 kbar, with the sign and, within a tenth, the size of 4 int eps dP, eps the
-    fractional fall of the radius. A shift added twice or missing is off by 100 percent."""
+    fractional fall of the radius. A shift added twice or missing is off by 100 percent.
+
+    The plot comes from stored curves, because the last digits of a solve differ between Linux
+    and macOS; each solve lies within ``SAME`` of its curve."""
     r, p, above = _structure(solves[0.0])
     depth = np.array([100.0, 320.0])  # pressure below the surface [kbar]
-    shown = {}
-    for change in CHANGES:
+    table = np.loadtxt(STORED, delimiter=',', skiprows=5)
+    assert table.shape == (4 * 21, 4) and np.isfinite(table).all()
+    stored = {change: table[table[:, 0] == change, 1:].T for change in CHANGES}
+    for change, (levels, *curves) in stored.items():
         solver = _solver(eos, solves[0.0])
         _next_row(config, solver, P_SURF + change * KBAR)
         mesh = solver.evaluator.mesh
@@ -183,21 +190,19 @@ def test_the_followed_pressure_is_that_of_a_new_structure_solve(
         assert np.all(at[0] > 0.0), (change, at)
         assert at[0][0] < 0.05 and at[0][1] < 0.20, (change, at)
         np.testing.assert_allclose(at[0], at[1], rtol=0.1)
-        shown[change] = below, gain, 1.0 + law
+        found = [np.interp(levels, below[::-1], y[::-1]) for y in (gain, 1.0 + law)]
+        np.testing.assert_allclose(found, curves, rtol=0.0, atol=SAME, err_msg=STORED.name)
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 4.6))
         ax.axvline(1.0, color=plt.rcParams['text.color'], alpha=0.5, ls='--', label='follow')
-        for i, (change, (below, gain, law)) in enumerate(shown.items()):
-            levels = np.linspace(0.0, below[0], 20)[i::4]  # no mark lies on another
-            some = np.unique(np.searchsorted(-below, -levels))
+        for i, (change, (below, gain, law)) in enumerate(stored.items()):
+            some = slice(i, None, 4)  # no mark lies on another
             label = f'{change:+.0f} kbar'
-            ax.plot(
-                gain[some].round(4), below[some].round(1), 'osD^'[i], color=f'C{i}', label=label
-            )
-            ax.plot(law[::4].round(4), below[::4].round(1), color=f'C{i}', lw=1)
+            ax.plot(gain[some], below[some], 'osD^'[i], color=f'C{i}', label=label)
+            ax.plot(law, below, color=f'C{i}', lw=1)
         ax.set(xlabel='change of the pressure / change of the surface pressure')
         ax.set(ylabel='pressure below the surface [kbar]')
         ax.invert_yaxis()
