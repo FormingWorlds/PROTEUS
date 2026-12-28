@@ -6360,7 +6360,7 @@
         "constant"
       ],
       "bounds": null,
-      "description": "Heat law of an iron core that is frozen at the core-mantle boundary (CMB). With 'none' (the default) the mantle touches iron at the core temperature also when it is frozen, so the solid iron carries every heat flux. The other laws put a convecting boundary layer of solid iron between the core and the CMB, which limits the CMB heat flux: 'nishihara2023' takes the dislocation creep of Nishihara et al. (2023)[^cite-nishihara2023], 'constant' the viscosity solid_viscosity. The layer appears over the 0.01 K above the melting temperature at the CMB, and a core that is liquid at the CMB is the same with every law. Used with core_bc = 'core_module', without stratification.",
+      "description": "Heat law of an iron core that is frozen at the core-mantle boundary (CMB). With 'none' (the default) the mantle touches iron at the core temperature also when it is frozen, so the solid iron carries every heat flux. The other laws put a convecting boundary layer of solid iron between the core and the CMB, which limits the CMB heat flux: 'nishihara2023' takes the dislocation creep of Nishihara et al. (2023)[^cite-nishihara2023], 'constant' the viscosity solid_viscosity. The layer appears over the 0.01 K above the melting temperature at the CMB; a core that is warmer there has no layer. Used with core_bc = 'core_module', without stratification.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

@@ -460,9 +460,8 @@ class AragogCoreModule:
         layer of solid iron between the core and the CMB, which limits the CMB heat flux:
         'nishihara2023' takes the dislocation creep of Nishihara et al.
         (2023)[^cite-nishihara2023], 'constant' the viscosity solid_viscosity. The layer
-        appears over the 0.01 K above the melting temperature at the CMB, and a core that is
-        liquid at the CMB is the same with every law. Used with
-        core_bc = 'core_module', without stratification.
+        appears over the 0.01 K above the melting temperature at the CMB; a core that is
+        warmer there has no layer. Used with core_bc = 'core_module', without stratification.
     solid_viscosity: float | str | None
         Dynamic viscosity of the solid iron [Pa s], finite and positive. Needed with
         solid_creep = 'constant'; 'none' (the default) with the other laws, where a viscosity

@@ -74,8 +74,8 @@ mantle touches iron at the core temperature. Set a heat law for the solid iron t
 ```
 
 `solid_creep = "constant"` with a `solid_viscosity` in Pa s takes 1 viscosity instead, for a test of
-how much the result depends on the creep law. Both laws act only where the core is frozen at the CMB,
-so the run is the same as without a law until then. In a frozen core, `T_cmb` stays the temperature of
+how much the result depends on the creep law. Both laws act only where the core is frozen at the CMB.
+Until then the run follows the run without a law to the tolerance of the solver. In a frozen core, `T_cmb` stays the temperature of
 the core below the cold layer and `core_T_top` is the temperature of the iron surface; their difference
 is the contrast in the iron. The laws do not work with `stratification = true`.
 
