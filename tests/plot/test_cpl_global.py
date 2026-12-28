@@ -450,6 +450,23 @@ def test_the_legend_moves_into_the_gap_between_curves(levels, best):
         plt.close(fig)
 
 
+def test_a_legend_in_the_valley_of_a_curve_is_free():
+    """The only free place lies between the 2 walls of a curve. The area that the curve encloses
+    does not count as covered, so the legend goes there and not onto the zigzag at the left."""
+    fig, ax = plt.subplots(figsize=(4, 3))
+    try:
+        ax.plot([0.4, 0.4, 0.98, 0.98], [0.99, 0.02, 0.02, 0.99], label='valley')
+        ax.plot(np.tile([0.0, 0.38], 10), np.linspace(0.0, 1.0, 20), label='zigzag')
+        ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.0))
+        legend = ax.legend(loc='center left')
+        global_mod.move_legend_off_curves(ax)
+        box = legend.get_window_extent().transformed(ax.transData.inverted())
+        assert 0.4 < box.x0 < box.x1 < 0.98
+        assert 0.02 < box.y0 < box.y1 <= 1.0
+    finally:
+        plt.close(fig)
+
+
 @pytest.mark.parametrize('backend', ['agg', 'pdf', 'svg'])
 def test_the_legend_moves_the_same_way_on_each_canvas(backend):
     """A vector canvas has no renderer of its own; the legend still leaves the curve, in pixels of
