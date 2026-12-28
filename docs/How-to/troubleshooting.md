@@ -204,17 +204,23 @@ a warning.
 
 #### A cold base between liquids
 
-The heat of the lowest cell leaves upwards, by convection. Convection stops when the cell is colder
-than the layer above it, so a liquid base cannot cool far below this layer. SPIDER can still end a
-long step with such a base: in the Earth and Moon tutorial the lowest cell ended 180 to 1,091 J/kg/K
-below a liquid layer and a liquid core edge. The core then loses almost no heat for the rest of the
-run. A state is refused when the cell above the lowest cell and the core edge are both above the
-liquidus at the core, and the lowest cell is more than 100 J/kg/K below the lower of the 2.
+Convection and conduction do not cool the lowest cell far below its own entropy at the start of the
+call, that of the cell above it, or that of the core edge. SPIDER can still end a long step with
+such a base: in the Earth and Moon tutorial the lowest cell ended up to 1,091 J/kg/K below a liquid
+layer and a liquid core edge. The core then loses almost no heat for the rest of the run. A state is
+refused when the lowest cell is more than 100 J/kg/K below the lowest of these 3 entropies, while all
+3 are above the liquidus at the core. The cell itself can then be liquid or partly molten. A base
+that was partly molten at the start is not judged, because melt that leaves it can cool it.
 
 #### What the checks do not see
 
-- A cold base of 2 or more cells, or a cold base when the cell above it or the core edge is below the
-  liquidus. There only the limits for a cell that is too cold act.
+- A cold cell that is not colder than the lowest of the 3 temperatures by more than the margin. At the
+  default width it can be 300 K below its solidus. Below a cold surface, or after a start with a cold
+  node, it can be much colder: when the surface is below 300 K, only 0 K is left as a limit.
+- A cold base that the start of the call already has. A run from before this check can hold one: the
+  helpfile then has `F_cmb` below 10 W/m² and a constant `T_cmb_node` while the mantle is liquid.
+  Start such a run again from the beginning.
+- A cold base of 2 or more cells, and a base that cools in many calls by less than 100 J/kg/K each.
 - The cause, which is in SPIDER. From 1 start state and with 10 different tolerances, SPIDER gave 6
   good states, 2 failures and 2 impossible states. The checks only refuse the result.
 

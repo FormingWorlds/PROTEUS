@@ -1371,23 +1371,29 @@ def _cold_refusal(state: dict, origin: dict | None, smooth_width: float) -> Runt
     )
 
 
-def _base_refusal(state: dict) -> RuntimeError | None:
-    """Name the lowest cell when it is too cold between 2 liquids, if that is so.
+def _base_refusal(state: dict, origin: dict | None) -> RuntimeError | None:
+    """Name the lowest cell when it lost more heat than a liquid base can lose, if that is so.
 
-    The heat of the lowest cell leaves upwards, and convection stops when the cell is colder than
-    the layer above it. Below the liquidus, melt that leaves a mush can cool the cell further. So
-    when the cell above and the core edge are both above the liquidus at the core, the lowest cell
-    must not end more than 100 J/kg/K below the lower of the 2. The lowest cells of good SPIDER
-    runs of the Earth and Moon tutorial ended at most 0.2 J/kg/K below it, false ones 180 or more.
+    Convection and conduction do not cool the lowest cell far below its entropy at the start, that
+    of the cell above it or that of the core edge. Melt that leaves a mush can, but no crystals
+    form in the cell while all 3 are above the liquidus at the core. It must then not end more than
+    100 J/kg/K below the lowest of the 3. In SPIDER runs of the Earth and Moon tutorial, good
+    states ended at most 0.2 J/kg/K below it and false ones 136 or more. Without an ``origin``, the
+    start snapshot, the cell above and the core edge count.
     """
-    S, S_core = _field(state, 'S_s'), _field(state, 'S_b')[-1]
-    liquidus = _positive(state, 'liquidus_b')[-1]
-    if min(S[-2], S_core) <= liquidus or S[-1] >= min(S[-2], S_core) - 100.0:
+    S, liquidus = _field(state, 'S_s'), _positive(state, 'liquidus_b')[-1]
+    around = [S[-2], _field(state, 'S_b')[-1]]
+    if origin:
+        around.append(_field(origin, 'S_s')[-1])
+    if min(around) <= liquidus or S[-1] >= min(around) - 100.0:
         return None
+    pressure = _field(state, 'pressure_s')[-1]
     return ImpossibleStateError(
-        f'SPIDER ended with an impossible entropy: the lowest cell has {S[-1]:.1f} J/kg/K, and '
-        f'the cell above it ({S[-2]:.1f}) and the core edge ({S_core:.1f}) are liquid. PROTEUS '
-        f'accepts 100 J/kg/K less than the lower of the 2 (liquidus: {liquidus:.1f}).'
+        f'SPIDER ended with an impossible entropy: staggered node {S.size - 1} at '
+        f'{pressure:.3e} Pa has {S[-1]:.1f} J/kg/K, below {min(around) - 100.0:.1f}. The cell above '
+        f'it, the core edge and the node at the start of the call have '
+        f'{", ".join(f"{value:.1f}" for value in around)} J/kg/K, above the liquidus of '
+        f'{liquidus:.1f}.'
     )
 
 
@@ -1449,7 +1455,7 @@ def _state_refusal(
             refusal = (
                 _entropy_refusal(state, origin, tables)
                 or _cold_refusal(state, origin, interior.spider.matprop_smooth_width)
-                or _base_refusal(state)
+                or _base_refusal(state, origin)
             )
         if refusal is None:
             _check_form(state, origin, interior.num_levels)
