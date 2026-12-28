@@ -5,14 +5,16 @@ A number passes in one of 3 ways:
 - it stands in a fragment of ``_page_rules.py``, and equals the value that this tool computes from
   the stored rows (``tests/data/lid_seal/``), the tutorial config or the code, to the last digit
   that the page prints;
-- it stands in a code block of the tutorial, whose printed output equals the text on the page;
+- it stands in an output block of the tutorial that equals the output of the code above it; the
+  numbers of the code are an ordered list in ``_page_rules.py``;
 - it stands on the Validation page, in the ordered list of its section in ``_page_rules.py``, and
   is a number in the code of the tests that the section names. This shows that the test uses the
   number, not that the sentence gives it the right role.
 
 A number that passes in none of these ways fails, and so does a fragment that is on no page. The
-other digits of a fragment, for example ``the 2 atmospheres``, are only held to its text. Not
-checked: dates, equation and table numbers, links and references.
+other digits of a fragment, for example ``the 2 atmospheres``, are only held to its text. A digit
+in a formula or a unit must belong to a name of ``NAMES``. Not checked: dates, equation and table
+numbers, links and references.
 
 Usage::
 
@@ -28,6 +30,7 @@ import ast
 import contextlib
 import functools
 import io
+import itertools
 import math
 import re
 import sys
@@ -40,7 +43,14 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 
-from _page_rules import RULES, TABLE, TEST_NUMBERS  # noqa: E402
+from _page_rules import (  # noqa: E402
+    CODE_NUMBERS,
+    NAMES,
+    RULES,
+    TABLE,
+    TABLE_POWERS,
+    TEST_NUMBERS,
+)
 
 DATA = ROOT / 'tests' / 'data' / 'lid_seal'
 CONFIG = ROOT / 'input' / 'tutorials' / 'tutorial_lid_seal.toml'
@@ -48,13 +58,22 @@ TUTORIAL, VALIDATION = 'Tutorials/lid_seal.md', 'Validation/outgas/lid_seal.md'
 
 NUMBER = re.compile(
     r'(?<![\w.^])-?(?:(?P<m>\d+(?:\.\d+)?) ?\\times ?)?10\^\{?(?P<e>-?\d+)\}?'
-    r'|(?<![\w.^])(?:(?<![^\s$(\[`])-)?\d+(?:\.\d+)*(?:e[-+]?\d+)?'
+    r'|(?<![\w.^])(?:(?<![^\s$(\[`])-)?\.?\d+(?:\.\d+)*(?:e[-+]?\d+)?|(?<=PALEOS v)\d+'
 )
 NUMBER_TEXT = r'-?(?:\d+(?:\.\d+)? ?\\times ?)?10\^\{?-?\d+\}?|-?\d+(?:\.\d+)*(?:e[-+]?\d+)?'
 FIELD = re.compile(r'<(below:)?([a-z]\w*)>')
+NO_TABLE = {name: None for _, name in FIELD.findall(' '.join(TABLE))}
+# A formula or a unit with a digit, in text or code form.
+NAME = re.compile(
+    r'[A-Z][A-Za-z]*\$_\d+\$[A-Z]?|[A-Za-z]*[A-Z]\d+[A-Z]?|\b(?:W|m|K)-\d+'
+    r'|[\w}]+(?<!10)\$?\^\{?-?\d+\}?|\bM_\d|\blog\d+'
+)
 # Text that holds digits but no quoted number: links, references, dates, indices, units.
+COMMENT = re.compile(r'(?s)<!--.*?-->')
+LINK_TEXT = r'^\[\^.*$|\]\([^)\s]*\)|\[\^[^\]]*\]|\{ width.*?\}|https?://\S+'
+LINK = re.compile(LINK_TEXT, re.M)
 MASKED = re.compile(
-    r'^\[\^.*$|\]\([^)\s]*\)|\[\^[^\]]*\]|\\\[1\\\]|\{ width.*?\}|https?://\S+|\b\d{4}-\d\d-\d\d\b'
+    LINK_TEXT + r'|\\\[1\\\]|\b\d{4}-\d\d-\d\d\b'
     r'|\((?:19|20)\d\d\)|\bEq\. \d+|\bTable \d+|_\{[^}]*\}|_\w+|(?<!10)\^\{?[-\d]+\}?'
     r'|\b(?:W|m|K)-\d',
     re.M,
@@ -71,8 +90,9 @@ def parse(text: str) -> tuple[float, float]:
     m = NUMBER.fullmatch(text)
     if m and m['e']:
         if not m['m']:
-            return 10.0 ** int(m['e']), 0.45 * 10.0 ** int(m['e'])
-        mantissa, exponent = m['m'], int(m['e'])
+            power = 10.0 ** int(m['e'])
+            return -power if text[0] == '-' else power, 0.45 * power
+        mantissa, exponent = text[: m.end('m')], int(m['e'])
     else:
         mantissa, _, exponent = text.partition('e')
         exponent = int(exponent or 0)
@@ -83,21 +103,25 @@ def parse(text: str) -> tuple[float, float]:
 def agrees(text: str, value, limit: bool = False) -> bool:
     """Whether the printed number is ``value``, or its closest upper limit at the last digit.
 
-    ``None`` stands for a value that was not computed, and agrees with any number.
+    All values of an array must agree. ``None`` stands for a value that was not computed, and agrees with any number.
     """
     if value is None or isinstance(value, str):
         return value is None or text == value
     printed, half = parse(text)
     if limit:
         return value < printed <= value + 2.0 * half
-    return abs(printed - value) <= half * (1.0 + 1e-6)
+    return bool(np.all(np.abs(printed - value) <= half * (1.0 + 1e-6)))
+
+
+def _blank(m: re.Match) -> str:
+    """Spaces in place of a match, so that the positions on the page stay."""
+    return re.sub(r'[^\n]', ' ', m[0])
 
 
 def numbers(page: str) -> list[re.Match]:
     """Every number of a page outside its python and text blocks and its masked parts."""
-    blank = lambda m: re.sub(r'[^\n]', ' ', m[0])  # noqa: E731
-    page = re.sub(r'(?s)```(?:python|text)\n.*?```', blank, page)
-    return list(NUMBER.finditer(MASKED.sub(blank, page)))
+    page = re.sub(r'(?s)```(?:python|text)\n.*?```', _blank, page)
+    return list(NUMBER.finditer(MASKED.sub(_blank, page)))
 
 
 def _read(name: str) -> pd.DataFrame:
@@ -110,13 +134,13 @@ def stored_helpfiles() -> dict[str, pd.DataFrame]:
     ends = _read('tutorial_end_rows.csv')
     names = {'seal_atm': 'H2O_kg_atm', 'seal_held': 'H2O_kg_sealed', 'seal_eq': 'H2O_kg_eq'}
     on = water.rename(columns=names).merge(close[['Time', 'CO2_kg_sealed']], how='left')
-    off = water[['Time', 'Phi_global']].assign(H2O_kg_atm=water['open_atm'])
-    end_columns = ends.columns.drop('run')
-    runs = {}
-    for run, table in (('seal', on), ('open', off)):
-        rows = ends.loc[ends['run'] == run, end_columns]
-        runs[run] = table.merge(rows, on='Time', how='left')
-    return runs
+    off = water[['Time']].assign(H2O_kg_atm=water['open_atm'])
+    ends_on = ends[ends['run'] == 'seal'].drop(columns=['run', 'Phi_global'])
+    ends_off = ends[ends['run'] == 'open'].drop(columns='run')
+    return {
+        'seal': on.merge(ends_on, on='Time', how='left'),
+        'open': off.merge(ends_off, on='Time', how='left'),
+    }
 
 
 def run_blocks(page: str) -> tuple[list[tuple[str, str]], dict]:
@@ -124,20 +148,24 @@ def run_blocks(page: str) -> tuple[list[tuple[str, str]], dict]:
 
     Returns the pairs (output, text on the page) and the variables of the blocks.
     """
-    env, output, pairs = {}, None, []
+    env, output, pairs, runs = {}, '', [], stored_helpfiles()
     with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         for run, folder in (('seal', 'tutorial_lid_seal'), ('open', 'tutorial_lid_seal_off')):
             path = Path('output', folder, 'runtime_helpfile.csv')
             path.parent.mkdir(parents=True)
-            stored_helpfiles()[run].to_csv(path, sep=' ', index=False, na_rep='nan')
+            runs[run].to_csv(path, sep=' ', index=False, na_rep='nan')
         for kind, body in re.findall(r'(?s)```(python|text)\n(.*?)```', page):
             if kind == 'text':
                 pairs.append((output, body))
-            elif 'savefig' not in body and 'tomlkit' not in body:
+                output = ''
+                continue
+            pairs += [(output, '')] if output else []  # printed, but no block on the page
+            output = ''
+            if 'savefig' not in body and 'tomlkit' not in body:
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     exec(body, env)
                 output = out.getvalue()
-    return pairs, env
+    return pairs + ([(output, '')] if output else []), env
 
 
 @functools.cache
@@ -153,6 +181,31 @@ def fast_replay() -> np.ndarray:
     return tut._replay(tut._config(solubility=True, tau_leak=TAU_FAST), held).T
 
 
+def lid_values(block_env: dict) -> dict:
+    """Values of the rows that the tutorial builds by hand.
+
+    Times [yr], temperatures [K], fluxes [W m-2] and slopes [W m-2 K-1].
+    """
+    from proteus.atmos_clim.common import LID_RESID_WARN, LID_SLOPE_DT_MIN
+
+    lid, row = block_env['lid'], block_env['row']
+    skin = lid['boundary_layer_conductivity'] / lid['boundary_layer_thickness']
+    f_skin = skin * (lid['lid_T_node'] - row['T_surf'])
+    w, f_lid = lid['lid_weight'], block_env['fields']['open_lid_flux']
+    return {
+        'dt_surf': row['T_surf'] - block_env['T_other'],
+        'dt_surf_min': LID_SLOPE_DT_MIN,
+        'secant': block_env['slope'],
+        'rows_back': block_env['rows_back'],
+        'grey': block_env['grey'],
+        'f_skin': f_skin,
+        'f_open': (row['F_atm'] - w * f_lid) / (1.0 - w),
+        'f_resid': row['F_atm'] - (w * f_lid + (1.0 - w) * f_skin),
+        'resid_warn': LID_RESID_WARN,
+        **{f'row_{x}': t for x, t in zip('abcde', block_env['run']['Time'])},
+    }
+
+
 def page_values(block_env: dict) -> dict:
     """The values of the names in ``_page_rules.py``; ``block_env`` holds the tutorial blocks."""
     from aragog.surface_lid import LID_WEIGHT_FLOOR
@@ -160,7 +213,6 @@ def page_values(block_env: dict) -> dict:
     from tests.outgas import test_lid_seal_convergence as conv
     from tests.outgas import test_lid_seal_tutorial as tut
 
-    from proteus.atmos_clim.common import LID_RESID_WARN, LID_SLOPE_DT_MIN
     from proteus.config import read_config_object
     from proteus.outgas import lid_seal
 
@@ -170,23 +222,19 @@ def page_values(block_env: dict) -> dict:
     first, last, second = held.iloc[0], held.iloc[-1], held.iloc[1]
     ends = _read('tutorial_end_rows.csv')
     close, end_on, end_off = (ends.iloc[i] for i in range(3))
-    gap = 100.0 * (held['seal_atm'] / held['open_atm'] - 1.0)
+    gap = 100.0 * (water['seal_atm'] / water['open_atm'] - 1.0)
+    hold_ratio = last['seal_atm'] / last['hold_atm']
     kept, floor, atm = fast_replay()
     fast = 100.0 * (atm / held['open_atm'].values[1:] - 1.0)
     steps, carbon = np.diff(held['Time']), ('CO_kg_atm', 'CO2_kg_atm')
     ens = _read('tutorial_ensemble.csv')
     spread = lambda c: 100.0 * np.ptp(ens[c]) / ens[c].mean()  # noqa: E731
 
-    row, _ = tut._closing_row()
+    row, closing_rows = tut._closing_row()
     per_kg = {'H2O': row['H2O_mol_atm'] / row['H2O_kg_atm']}
     floor_of = lid_seal._floor_model(config, row, per_kg)
     d_floor = (floor_of({'H2O': 1e9}, 'H2O') - floor_of({}, 'H2O')) / 1e9
 
-    lid = block_env['lid']
-    skin = lid['boundary_layer_conductivity'] / lid['boundary_layer_thickness']
-    t_surf, f_atm = block_env['row']['T_surf'], block_env['row']['F_atm']
-    f_skin = skin * (lid['lid_T_node'] - t_surf)
-    w, f_lid = lid['lid_weight'], block_env['fields']['open_lid_flux']
     header = (DATA / 'tutorial_water.csv').read_text().split('\n', 1)[0]
     old_header = (DATA / 'tutorial_ensemble.csv').read_text().split('\n', 1)[0]
     calliope = r'CALLIOPE (\d+\.\d+\.\d+)'
@@ -220,16 +268,17 @@ def page_values(block_env: dict) -> dict:
         'h2_open': end_off['H2_kg_atm'],
         'h2_seal': end_on['H2_kg_atm'],
         'less': -gap.iloc[-1],
-        'less_max': -gap.min(),
+        'less_max': gap.abs().max(),
+        'hold_bound': 10.0 if hold_ratio >= 10.0 else hold_ratio,
         'fast_more': fast[-1],
         'fast_max': np.abs(fast).max(),
         'fast_floor': np.abs(kept / floor - 1.0).max(),
         'carbon_gap': 100.0 * max(abs(end_on[c] / end_off[c] - 1.0) for c in carbon),
-        'rows_after': len(_read('tutorial_closing_rows.csv')) - 1,
+        'rows_after': len(closing_rows) - 1,
         'above_floor': 100.0 * (last['seal_held'] / last['seal_eq'] - 1.0),
         'floor_per_kg': round(d_floor, -2),
         # Older runs of the 6 starts
-        'old_more': 100.0 * (ens['seal_atm'] / ens['open_atm'] - 1.0).mean(),
+        'old_more': 100.0 * (ens['seal_atm'] / ens['open_atm'] - 1.0).values,
         'old_close_span': np.ptp(ens['t_close']),
         'old_dt': ens['dT'].max(),
         'old_seal_span': spread('seal_atm'),
@@ -243,17 +292,7 @@ def page_values(block_env: dict) -> dict:
         'sweep_tol': lid_seal.SWEEP_TOL,
         's2_cutoff': lid_seal.S2_CUTOFF,
         'scan_points': lid_seal.SCAN_POINTS,
-        # Rows built by hand in the tutorial
-        'dt_surf': t_surf - block_env['T_other'],
-        'dt_surf_min': LID_SLOPE_DT_MIN,
-        'secant': block_env['slope'],
-        'rows_back': block_env['rows_back'],
-        'grey': block_env['grey'],
-        'f_skin': f_skin,
-        'f_open': (f_atm - w * f_lid) / (1.0 - w),
-        'f_resid': f_atm - (w * f_lid + (1.0 - w) * f_skin),
-        'resid_warn': LID_RESID_WARN,
-        **{f'row_{x}': t for x, t in zip('abcde', block_env['run']['Time'])},
+        **lid_values(block_env),
         # Convergence section
         'euler_miss': 100.0 * (1.0 - 0.9**10 * math.e),
         'conv_step': conv.SPAN / conv.STEPS,
@@ -269,17 +308,22 @@ def table_values() -> dict:
     """The errors of the convergence section, from the functions of its test."""
     from tests.outgas import test_lid_seal_convergence as conv
 
-    v, start = {}, np.array(list(conv.ATM0.values()))
-    for power in range(2, 8):
-        ref = conv._reference(10.0**power)
+    v, start, names = {}, np.array(list(conv.ATM0.values())), list(conv.ATM0)
+    h2o, co2, n2 = (names.index(x) for x in ('H2O', 'CO2', 'N2'))
+    held_gas = []
+    for power in TABLE_POWERS:
+        ref = conv._reference(10.0**power)  # masses in the atmosphere, then held [kg]
         err = {n: np.abs(conv._code(10.0**power, n) - ref) for n in (120, 480)}
-        share = {n: (e / np.tile(ref[:3] + ref[3:], 2)).max() for n, e in err.items()}
-        v[f'coarse{power}'], v[f'fine{power}'] = share[120], share[480]
-        v[f'cut{power}'], v[f'mass{power}'] = share[120] / share[480], (err[120] / ref).max()
-        v[f'moved{power}'] = 100.0 * (err[120][:3] / (ref[:3] - start)).max()
-    v['coarse_max'] = max(v[f'coarse{p}'] for p in range(2, 8))
-    v['mass_max'] = max(v[f'mass{p}'] for p in range(2, 8))
-    v['moved_max'] = max(v[f'moved{p}'] for p in range(2, 8))
+        inventory = np.tile(ref[:3] + ref[3:], 2)
+        coarse, fine = ((err[n] / inventory).max() for n in (120, 480))
+        v[f'coarse{power}'], v[f'fine{power}'], v[f'cut{power}'] = coarse, fine, coarse / fine
+        v[f'mass{power}'] = (err[120] / ref).max()
+        held_gas += list((err[120] / ref)[[3 + co2, 3 + n2]])
+    v['coarse_max'] = max(v[f'coarse{p}'] for p in TABLE_POWERS)
+    v['held_gas_max'] = max(held_gas)
+    # At the last relaxation time, 10 Myr
+    v['water_slow'] = (err[120] / ref)[h2o]
+    v['co2_moved'] = 100.0 * err[120][co2] / (ref[co2] - start[co2])
     return v
 
 
@@ -289,36 +333,36 @@ def numbers_of_tests(section: str) -> set[float]:
     Follows the names that a test uses to the functions and constants of its file, and to
     ``test_lid_seal.py`` for the names that a file imports from it.
     """
-    found, seen = set(), set()
+    found = set()
     base = _definitions('tests/outgas/test_lid_seal.py')
 
-    def visit(name, scope):
+    def visit(name, scope, seen):
         if name in seen or name not in scope:
             return
         seen.add(name)
-        for node in scope[name]:
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Constant) and type(sub.value) in (int, float):
-                    found.add(float(sub.value))
-                elif isinstance(sub, ast.Name):
-                    visit(sub.id, scope)
+        for sub in ast.walk(scope[name]):
+            if isinstance(sub, ast.Constant) and type(sub.value) in (int, float):
+                found.add(float(sub.value))
+            elif isinstance(sub, ast.Name):
+                visit(sub.id, scope, seen)
 
-    for path, name in set(re.findall(r'`(tests/\S+?\.py)::(\w+)`', section)):
-        visit(name, base | _definitions(path))
+    for path, name in re.findall(r'`(tests/\S+?\.py)::(\w+)`', section):
+        visit(name, base | _definitions(path), set())
     return found
 
 
-def _definitions(path: str) -> dict[str, list]:
+@functools.cache
+def _definitions(path: str) -> dict[str, ast.AST]:
     """Code of each function and constant at the top level of a file."""
     out = {}
     for node in ast.parse((ROOT / path).read_text()).body:
         if isinstance(node, ast.FunctionDef):
-            out[node.name] = [node]
+            out[node.name] = node
         elif isinstance(node, ast.Assign):
             for target in node.targets:
                 for name in ast.walk(target):
                     if isinstance(name, ast.Name):
-                        out[name.id] = [node.value]
+                        out[name.id] = node.value
     return out
 
 
@@ -327,7 +371,7 @@ def in_tests(page: str, m: re.Match, known: set[float]) -> bool:
     if m[0].count('.') > 1:  # a version
         return False
     value, _ = parse(m[0])
-    factors = [1.0] + [f for unit, f in UNITS.items() if page[m.end() :].startswith(unit)]
+    factors = [1.0] + [f for unit, f in UNITS.items() if page.startswith(unit, m.end())]
     return any(math.isclose(value * f, k, rel_tol=1e-9) for f in factors for k in known)
 
 
@@ -335,9 +379,9 @@ def apply_rules(page: str, fragments: list[str], values: dict) -> tuple[list[str
     """Faults of the fragments on a page, and the spans of the page that they cover."""
     faults, spans = [], []
     for fragment in fragments:
-        pieces = FIELD.split(fragment)  # text, limit, name, text, ...
-        names, parts = list(zip(pieces[1::3], pieces[2::3])), map(re.escape, pieces[::3])
-        found = list(re.finditer(f'({NUMBER_TEXT})'.join(parts), page))
+        names = FIELD.findall(fragment)
+        pattern = FIELD.sub(lambda _: f'({NUMBER_TEXT})', re.escape(fragment))
+        found = list(re.finditer(pattern, page))
         if not found:
             faults.append(f'not on the page: {fragment!r}')
         for m in found:
@@ -352,30 +396,43 @@ def page_faults(name: str, page: str, values: dict) -> tuple[list[str], int]:
     """Faults of the numbers of one page outside its blocks, and the count of numbers."""
     faults, spans = apply_rules(page, RULES[name], values)
     heads = [0, *(m.start() for m in re.finditer(r'(?m)^## ', page)), len(page)]
-    found = numbers(page)
-    for start, end in zip(heads, heads[1:]):
+    found, titles = numbers(page), []
+    for start, end in itertools.pairwise(heads):
+        section = page[start:end]
         rest = [m for m in found if start <= m.start() < end]
         rest = [m for m in rest if not any(a <= m.start() and m.end() <= b for a, b in spans)]
-        title = page[start:end].split('\n', 1)[0].strip('# ')
-        listed = TEST_NUMBERS.get(title, '') if name == VALIDATION else ''
+        titles.append(section.split('\n', 1)[0].strip('# '))
+        listed = TEST_NUMBERS.get(titles[-1], '') if name == VALIDATION else ''
         printed = ' '.join(m[0] for m in rest)
         if printed != listed:
-            faults.append(f'{title}: numbers {printed!r}, listed {listed!r}')
-        known = numbers_of_tests(page[start:end]) if name == VALIDATION else set()
+            faults.append(f'{titles[-1]}: numbers {printed!r}, listed {listed!r}')
+        known = numbers_of_tests(section) if name == VALIDATION else set()
         for m in rest:
             if not in_tests(page, m, known):
                 around = page[max(m.start() - 40, 0) : m.end() + 25]
-                faults.append(f'{title}: no check for {m[0]} in {around!r}')
+                faults.append(f'{titles[-1]}: no check for {m[0]} in {around!r}')
+    if name == VALIDATION:
+        faults += [f'no section {title!r}' for title in TEST_NUMBERS if title not in titles]
+    unknown = {m[0] for m in NAME.finditer(LINK.sub(_blank, page))} - NAMES
+    faults += [f'no formula or unit of NAMES: {x!r}' for x in sorted(unknown)]
     return [f'{name}: {fault}' for fault in faults], len(found)
+
+
+def code_faults(page: str) -> list[str]:
+    """Faults of the numbers in the python blocks of the tutorial, against ``CODE_NUMBERS``."""
+    blocks = re.findall(r'(?s)```python\n(.*?)```', page)
+    printed = [' '.join(m[0] for m in NUMBER.finditer(block)) for block in blocks]
+    pairs = itertools.zip_longest(printed, CODE_NUMBERS)
+    return [f'{TUTORIAL}: code numbers {a!r}, listed {b!r}' for a, b in pairs if a != b]
 
 
 def check(docs: Path, table: bool = True) -> tuple[list[str], int]:
     """All faults of the pages under ``docs``, and the count of numbers and printed blocks."""
-    pages = {name: (docs / name).read_text() for name in RULES}
+    pages = {name: COMMENT.sub('', (docs / name).read_text()) for name in RULES}
     pairs, env = run_blocks(pages[TUTORIAL])
     faults = [f'{TUTORIAL}: block prints {a!r}, page {b!r}' for a, b in pairs if a != b]
-    not_computed = {field[1]: None for field in FIELD.findall(' '.join(TABLE))}
-    values = not_computed | page_values(env) | (table_values() if table else {})
+    faults += code_faults(pages[TUTORIAL])
+    values = NO_TABLE | page_values(env) | (table_values() if table else {})
     count = len(pairs)
     for name, page in pages.items():
         bad, n = page_faults(name, page, values)

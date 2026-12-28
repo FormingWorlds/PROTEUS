@@ -22,9 +22,9 @@ import numpy as np
 import pandas as pd
 from _runs import closing_row, read_run
 
-# Columns of tutorial_end_rows.csv: [yr], [m], [1], [bar], [log10], then 4 masses [kg].
-END_COLUMNS = ['Time', 'seal_delta', 'seal_phi_top', 'P_surf', 'fO2_shift_IW_derived']
-END_COLUMNS += ['H2O_kg_liquid', 'H2_kg_atm', 'CO_kg_atm', 'CO2_kg_atm']
+# Columns of tutorial_end_rows.csv: [yr], [1], [m], [1], [bar], [log10], then 4 masses [kg].
+END_COLUMNS = ['Time', 'Phi_global', 'seal_delta', 'seal_phi_top', 'P_surf']
+END_COLUMNS += ['fO2_shift_IW_derived', 'H2O_kg_liquid', 'H2_kg_atm', 'CO_kg_atm', 'CO2_kg_atm']
 
 
 def main(argv=None) -> int:

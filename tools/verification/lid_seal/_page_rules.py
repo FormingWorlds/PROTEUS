@@ -12,7 +12,11 @@ TUTORIAL = [
     'the 2 atmospheres',
     '`crust_rate` is above 0',
     'It is IW+<iw_close> when the seal closes and IW+<iw_open> at the end of the run without',
-    'in steps 4 to 6 use',
+    'in steps 4 to 6 use the PALEOS v2 tables',
+    'with the PALEOS v2 tables and the other',
+    'commands use PALEOS v2 with',
+    'The PALEOS v2 runs give',
+    'Use the PALEOS v2 runs from step 6',
     'laws of CALLIOPE <calliope>.',
     *(f'## Step {i}: ' for i in range(1, 8)),
     'at 1 AU',
@@ -28,7 +32,6 @@ TUTORIAL = [
     'a leak time of <tau_kyr> kyr',
     'a leak time of <tau_fast> yr',
     'ends <fast_more> % above the open run',
-    'from step 6',
     '`tau_leak` to `1e2`',
     'water at <end_kyr> kyr',
     '`crust_rate` above 0',
@@ -110,7 +113,13 @@ EXPLANATION = [
 ]
 
 VALIDATION = [
-    'over 6 starts uses older runs',
+    'over 6 starts uses older runs with PALEOS v1',
+    'in log10 units',
+    'at IW-2 and IW+2',
+    'Stored PALEOS v1 data',
+    'front trapping with PALEOS v2',
+    'with the PALEOS v2 tables',
+    'runs with PALEOS v1',
     'and CALLIOPE <calliope_old>',
     'the laws of CALLIOPE <calliope>;',
     'The end state of 120 and 480 steps',
@@ -144,8 +153,8 @@ VALIDATION = [
     'the next <rows_after> rows',
     'all 4 species',
     'The 3 stored runs',
-    'at the end at 10 times it or more',
-    'at least 10 times that of the run',
+    'at the end at <hold_bound> times it or more',
+    'at least <hold_bound> times that of the run',
     'and end <less> % below it',
     'must stay within <below:fast_max> % of the open run',
     'end <fast_more> % above it',
@@ -183,21 +192,22 @@ VALIDATION = [
 ]
 
 # The convergence table, whose values take about 20 s: one row per relaxation time 10^# yr.
+TABLE_POWERS = range(2, 8)
 TABLE_ROW = '| $10^#$ | $<coarse#>$ | $<fine#>$ | <cut#> | $<mass#>$ |'
 TABLE = [
-    'the $<mass_max>$ entries are',
-    'At 120 steps of <conv_step> yr it reaches $<mass_max>$ of the held CO$_2$ and N$_2$',
-    'It reaches $<mass7>$ of the atmospheric water',
-    'it reaches <moved_max> % (CO$_2$',
+    'the $<held_gas_max>$ entries are the held CO$_2$ and N$_2$',
+    'At 120 steps of <conv_step> yr it reaches $<held_gas_max>$ of the held CO$_2$ and N$_2$',
+    'It reaches $<water_slow>$ of the atmospheric water',
+    'it reaches <co2_moved> % (CO$_2$',
     'over the inventory is at most $<coarse_max>$',
-    *(TABLE_ROW.replace('#', str(power)) for power in range(2, 8)),
+    *(TABLE_ROW.replace('#', str(power)) for power in TABLE_POWERS),
 ]
 
 # The other numbers of each section of the Validation page, in order: settings and tolerances of
 # the tests that the section names.
 TEST_NUMBERS = {
     'What this page checks': '1 1 10 100 100 10 2 6',
-    'The floor uses the dissolved fractions of the chemistry solve': '1 3 2 2 1e-12',
+    'The floor uses the dissolved fractions of the chemistry solve': '1 3 1e-12',
     'At a constant floor the held mass relaxes as the exponential, for any step length': (
         '10 100 1 1 5 0.4 1 1 10 100 1 1 100 100 0 3 3 3 1e-12 1e-12 1e-12 1 100 5'
     ),
@@ -225,6 +235,26 @@ TEST_NUMBERS = {
     'The tutorial atmosphere lies between the held run and the open run': (
         '100 100 10^{15} 100 100 100 1e-12 2 0.005 100 0.0005 0.00005 0.05'
     ),
+}
+
+# The numbers in each python block of the tutorial, in order.
+CODE_NUMBERS = [
+    '',
+    '0.5 0 .0 1e3 .1 .1 .3 .3 .3',
+    '1 1 .6 0 0 .0 .5 0 .6',
+    '-1 -1 140 .3 .3 .3 .3 .3 .3 .3 .3',
+    '2 1 7.5 6 1e3 1e3 1.02 1.0 0 1e3 1 0.0 1 150',
+    '10.0 20.0 30.0 40.0 1150.0 1160.0 1170.0 1170.005 14000.0 14400.0 14800.0 14801.0 2 0.4 '
+    '21.9 2 1 1440.0 1500.0 0.01 2.0 1 1 -1 2 2 1 .1 2 1 -1 .1 2 1',
+    '22 10.2 .1 2 .1 2',
+    '0 20 30 0 40 1 3 50 50.0 1180.0 15200.0 0 0 0 0 3 3',
+]
+
+# Every formula, unit, power and symbol with a digit on the pages.
+NAMES = {
+    *('CH$_4$', 'CO$_2$', 'H$_2$', 'H$_2$O', 'H$_2$S', 'N$_2$', 'NH$_3$', 'O$_2$', 'S$_2$'),
+    *('SO$_2$', 'CO2', 'H2O', 'fO2', 'K$^{-1}', 'm$^{-2}', 'yr$^{-1}', 'K-1', 'm-1', 'm-2'),
+    *('R^2', 'surf}^3', 'M_0', 'log10'),
 }
 
 RULES = {
