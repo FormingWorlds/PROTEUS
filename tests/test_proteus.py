@@ -6168,6 +6168,54 @@ def test_step_bound_after_a_resumed_step_writes_the_accepted_row(tmp_path):
     assert pd.read_csv(path, sep='\t').Time.tolist() == [0, 100, 200, 300, 400, 500]
 
 
+@pytest.mark.parametrize('entropy', [-4911.0, float('nan')])
+def test_an_impossible_spider_state_ends_the_run_without_a_further_row(tmp_path, entropy):
+    """8 SPIDER attempts with an impossible entropy end the run with status 21 in that call:
+    the helpfile keeps the accepted rows, and the start snapshot stays the newest state."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.coupler import WriteHelpfileToCSV
+    from tests.interior_energetics.test_spider import (
+        _entropy_refusal_env,
+        _write_entropy_snapshot,
+    )
+
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='spider')
+    p.config.interior_energetics.heat_tidal = False
+    p.config.interior_energetics.const_properties = False
+    tables, _ = _entropy_refusal_env(tmp_path / 'spider')
+    frame, path = _make_resume_checkpoint_df(), tmp_path / 'runtime_helpfile.csv'
+
+    def attempt(*args, **kwargs):
+        _write_entropy_snapshot(
+            Path(tables['output/data'], '120.json'), [2800.0] * 10 + [entropy]
+        )
+        return True
+
+    def advance(dirs, config, history, row, interior, **kwargs):
+        """Accept one step without a snapshot; SPIDER gives an impossible state in the next."""
+        if len(history) == 5:
+            return
+        interior.spider_fail_count, interior.ic = 0, 2
+        dirs = dirs | {k: tables[k] for k in ('output/data', 'spider', 'spider_eos_dir')}
+        with patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV):
+            run_interior(dirs, config, history, row, interior, **kwargs)
+
+    with (
+        patch('proteus.proteus.is_write_snapshot', return_value=False),
+        patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt) as tries,
+        patch('proteus.interior_energetics.timestep.next_step', return_value=100.0),
+        patch('proteus.utils.coupler.UpdatePlots'),
+        pytest.raises(RuntimeError, match='impossible entropy: basic node 10'),
+    ):
+        _run_resumed_loop_until_stop(
+            p, frame, advance, lambda *args, **kwargs: None, terminate_after=2
+        )
+    assert tries.call_count == 8
+    assert (tmp_path / 'status').read_text().startswith('21\n')
+    assert pd.read_csv(path, sep='\t').Time.tolist() == [0, 100, 200, 300, 400, 500]
+    assert [f.name for f in Path(tables['output/data']).iterdir()] == ['100.json']
+
+
 @pytest.mark.parametrize('status', [0, 1])
 def test_resume_without_cvode_marks_interrupted_run_as_failed(tmp_path, cvode_missing, status):
     """An interrupted run keeps its history but loses the running status on setup failure."""

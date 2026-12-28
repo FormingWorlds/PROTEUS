@@ -5070,6 +5070,52 @@ def test_run_interior_spider_fallback_aborts_after_max_consecutive():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('rows', ['none', 'on disk', 'to save'])
+def test_run_interior_stops_at_once_on_an_impossible_spider_state(tmp_path, rows):
+    """An impossible SPIDER state ends the run in the first failed call: the row keeps its
+    values, no step is planned with the old interior, and only the accepted rows are saved.
+    The first step of a resumed run does not write over the rows on disk."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.spider import ImpossibleStateError
+    from proteus.interior_energetics.wrapper import run_interior
+
+    config = _make_run_interior_config(prevent_warming=False, module='spider')
+    hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
+    before = dict(hf_row)
+    interior_o = MagicMock(spec=Interior_t)
+    interior_o.ic, interior_o.spider_fail_count = 2, 0
+    interior_o._spider_cumulative_time = 100.0
+    error = ImpossibleStateError('impossible entropy at basic node 10')
+
+    with (
+        _patch('proteus.interior_energetics.spider.RunSPIDER', side_effect=error),
+        _patch('proteus.interior_energetics.timestep.next_step') as next_step,
+        _patch('proteus.utils.coupler.WriteHelpfileToCSV') as write,
+        pytest.raises(ImpossibleStateError) as caught,
+    ):
+        run_interior(
+            {'spider': '/tmp/spider', 'output': str(tmp_path)},
+            config,
+            None if rows == 'none' else hf_all,
+            hf_row,
+            interior_o,
+            verbose=False,
+            save_history_on_error=rows != 'on disk',
+        )
+
+    assert caught.value is error
+    assert hf_row == before
+    assert interior_o.spider_fail_count == 0
+    assert interior_o._spider_cumulative_time == pytest.approx(100.0, rel=1e-15)
+    next_step.assert_not_called()
+    if rows == 'to save':
+        write.assert_called_once_with(str(tmp_path), hf_all)
+    else:
+        write.assert_not_called()
+
+
+@pytest.mark.unit
 def test_run_interior_spider_initial_condition_error_is_not_retried(caplog):
     """A liquidus_super initial condition that does not exist raises on the
     first SPIDER call: it is not counted as a CVode failure and not retried,

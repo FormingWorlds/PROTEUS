@@ -2224,7 +2224,7 @@ def test_run_spider_retries_a_state_outside_the_entropy_tables(
 
 
 def test_run_spider_retries_a_failed_attempt_from_the_start_state(tmp_path):
-    """A failed SPIDER call leaves no file, and its error does not repeat an earlier refusal."""
+    """Each attempt starts from the start state, and a failed call leaves no file."""
     dirs, config = _entropy_refusal_env(tmp_path)
     data_dir = Path(dirs['output/data'])
     _write_entropy_snapshot(data_dir / '90.json', [2700.0] * 11)
@@ -2242,7 +2242,49 @@ def test_run_spider_retries_a_failed_attempt_from_the_start_state(tmp_path):
     assert {f.name: f.read_text() for f in data_dir.iterdir()} == content
     assert set(content) == {'90.json', '100.json'}
     assert 'made 8 attempts' in str(error)
-    assert 'entropy' not in str(error)
+
+
+@pytest.mark.parametrize('ic', [1, 2])
+@pytest.mark.parametrize('position', [0, 3, 7])
+def test_run_spider_reports_an_impossible_state_among_crashes(tmp_path, position, ic):
+    """1 impossible state in 8 failed attempts gives the error that stops the run, and the
+    status file names the node, although SPIDER itself failed in the other attempts."""
+    from proteus.interior_energetics.spider import ImpossibleStateError
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    states = [('110.json', None, None, False)] * 8
+    states[position] = ('120.json', [2800.0] * 10 + [-4911.0], None)
+
+    error, found = _run_spider_with_states(dirs, config, states, ic=ic)
+
+    assert isinstance(error, ImpossibleStateError)
+    assert len(found) == 8
+    status = (tmp_path / 'status').read_text().splitlines()
+    assert status[0] == '21'
+    for text in ('made 8 attempts', 'basic node 10', '-4911.0 J/kg/K', '500.0 to 5000.0'):
+        assert text in str(error)
+        assert text in status[1]
+
+
+@pytest.mark.parametrize('state', ['crash', 'cut'])
+def test_run_spider_without_an_impossible_state_raises_no_stop_error(tmp_path, state):
+    """8 crashes or 8 cut snapshots are failed attempts, not an impossible state."""
+    from proteus.interior_energetics.spider import ImpossibleStateError, RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+
+    def attempt(*args, **kwargs):
+        Path(dirs['output/data'], '120.json').write_text('{"data": ')
+        return state == 'cut'
+
+    with (
+        patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt) as calls,
+        pytest.raises(RuntimeError, match='made 8 attempts') as caught,
+    ):
+        RunSPIDER(dirs, config, None, {}, MagicMock(ic=2))
+    assert calls.call_count == 8
+    assert not isinstance(caught.value, ImpossibleStateError)
+    assert ('incomplete snapshot' in str(caught.value)) == (state == 'cut')
 
 
 def test_run_spider_keeps_a_json_file_that_is_not_a_snapshot(tmp_path):
