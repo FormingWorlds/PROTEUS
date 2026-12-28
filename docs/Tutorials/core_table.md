@@ -14,11 +14,9 @@ The solve at the start (the rows at 0 yr) uses the deepest mantle temperature in
 A hotter core is less dense, so it is larger and the central pressure is lower.
 [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve) explains the rule.
 
-!!! note "Oxygen in the example results"
-    The numbers below are from runs with the oxygen fugacity held at IW+2 (2 log10 units above the iron-wüstite buffer).
-    The tutorial configuration uses the oxygen budget, so the offset can change.
-    To compare numbers, set `planet.fO2_source = "user_constant"` in the configuration before Step 2; the copies in the later steps keep it.
-    The results are from Aragog 26.12.22 and the PALEOS v2 tables.
+!!! note "Settings of the example results"
+    The numbers below are from the configurations of the steps as they are, so the oxygen fugacity follows from the oxygen budget (`planet.fO2_source = "from_O_budget"`, the default).
+    The runs used Aragog, Zalmoxis and CALLIOPE 26.12.28 and the PALEOS v2 tables.
 
 ## Prerequisites
 
@@ -27,7 +25,7 @@ A hotter core is less dense, so it is larger and the central pressure is lower.
 - `tomlkit` and `pandas`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-Each run took 6 to 8 minutes on a workstation.
+Each run took 5 to 6 minutes on a workstation.
 
 ## Step 1: the configuration
 
@@ -95,25 +93,25 @@ for name in ('tutorial_core_table', 'tutorial_core_table_cm'):
 ```text
 tutorial_core_table
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5890.0       4012.2          440.10     1  0.0000
-     102     5706.8       4007.1          442.32     1  0.0064
-     220     5539.6       4001.8          444.66     1  0.0067
-     347     5382.6       3996.6          447.07     1  0.0069
-     450     5363.3       3995.1          448.02     1  0.0027
+       0     5882.6       4012.7          439.34     1  0.0000
+     102     5701.3       4007.6          441.53     1  0.0063
+     220     5535.7       4002.4          443.85     1  0.0066
+     347     5380.1       3997.2          446.23     1  0.0068
+     450     5357.1       3995.6          447.23     1  0.0028
 tutorial_core_table_cm
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5891.3       4012.2          440.10     1  0.0000
-     102     5888.9       4011.8          440.60     1  0.0014
-     220     5882.8       4010.8          441.35     1  0.0022
-     338     5871.2       4009.3          442.39     1  0.0030
-     450     5861.2       4008.2          443.15     1  0.0022
+       0     5884.0       4012.7          439.34     1  0.0000
+     102     5881.6       4012.3          439.83     1  0.0014
+     220     5875.5       4011.3          440.58     1  0.0021
+     338     5864.0       4009.8          441.63     1  0.0030
+     450     5854.1       4008.7          442.33     1  0.0020
 ```
 
 ## Step 5: compare the 2 cores
 
-Every solve used the table, and the core nodes lie at most 0.0069 of its pressure range past it; PROTEUS stops a solve above 0.1.
+Every solve used the table, and the core nodes lie at most 0.0068 of its pressure range past it; PROTEUS stops a solve above 0.1.
 
-The core with its own energy budget cools slowly: after 450 yr it is 498 K hotter than the core in the mantle energy balance (5861.2 against 5363.3 K).
+The core with its own energy budget cools slowly: after 450 yr it is 497 K hotter than the core in the mantle energy balance (5854.1 against 5357.1 K).
 The hotter core is less dense, so its radius is 13.1 km larger and its central pressure 4.9 GPa lower.
 With `"energy_balance"` the core cools with the base of the mantle, and the core shrinks by 17.1 km over the 4 updates.
 
@@ -141,7 +139,7 @@ proteus start --offline -c input/tutorials/tutorial_core_table_power.toml
 ```
 
 The exponent and the shift in the block are the defaults, a fit to pure liquid iron.
-The local exponent $d\ln T/d\ln P$, the slope of temperature against pressure on log scales, rises from 0.30 at the CMB of this planet (91 GPa) to 0.35 at its centre (435 GPa).
+The local exponent $d\ln T/d\ln P$, the slope of temperature against pressure on log scales, rises from 0.30 at the CMB of this planet (90 GPa) to 0.35 at its centre (434 GPa).
 Because `core_bc = "core_module"`, the law sets both the structure table and the core energy budget ([temperature law](../Explanations/model.md#how-pressure-sets-the-core-temperature)).
 
 To read the run, replace the names in the first line of the loop of Step 4 by `('tutorial_core_table_power',)`:
@@ -149,19 +147,19 @@ To read the run, replace the names in the first line of the loop of Step 4 by `(
 ```text
 tutorial_core_table_power
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5880.9       4024.1          435.05     1  0.0000
-     102     5878.7       4023.8          435.53     1  0.0014
-     220     5877.3       4022.7          436.29     1  0.0022
-     338     5870.8       4021.3          437.32     1  0.0030
-     450     5866.9       4020.2          438.07     1  0.0022
+       0     5873.5       4024.7          434.23     1  0.0000
+     102     5871.2       4024.4          434.71     1  0.0014
+     220     5870.0       4023.3          435.46     1  0.0022
+     338     5863.4       4021.9          436.50     1  0.0030
+     450     5859.7       4020.8          437.22     1  0.0021
 ```
 
 Compare this with `tutorial_core_table_cm` in Step 4.
 
 | Quantity | `"exact"` | `"power_law"` |
 |---|---|---|
-| Core radius at 0 yr [km] | 4012.2 | 4024.1 |
-| Central pressure at 0 yr [GPa] | 440.10 | 435.05 |
+| Core radius at 0 yr [km] | 4012.7 | 4024.7 |
+| Central pressure at 0 yr [GPa] | 439.34 | 434.23 |
 | Cooling of the core from 0 to 450 yr [K] | 30 | 14 |
 | Heating at the first 3 structure updates, sum [K] | 15 | 29 |
 
