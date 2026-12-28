@@ -265,6 +265,7 @@ The cell-by-cell check below explains why.
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 5.4 % of the heat it takes in the full re-melt.
     The outer 16 cells account for 29.9 % of the mantle mass and 25.6 % of the heat in the full re-melt. They absorb 1.97 MJ/kg, compared with 2.44 MJ/kg deeper down. Their entropy rises more (482 against 456 J/kg/K), but at a lower mean temperature along the path (4086 against 5357 K).
+    All 17 heated cells are fully molten ($\phi = 1$) just before the impact and after it.
 
 ```python
 import matplotlib
@@ -310,7 +311,7 @@ Phi_global at the impact: f = 0.3 0.982708, f = 0 0.982708
 ```
 
 The 2 values are equal, although the top is 744 K hotter at $f = 0.3$ (`T_magma` 4000 K against 3256 K) and the re-melt added $2.1 \times 10^{30}$ J.
-In this planet the re-melted outer 30 % of the mantle mass is already fully molten just before the impact.
+In this planet the re-melted outer 30 % of the mantle mass is already fully molten just before the impact ([cell-by-cell check](#step-4-read-the-impact-row)).
 The re-melt adds heat there but no melt, and the mass of each cell does not change with its temperature.
 So the mean liquid fraction stays the same.
 We expect a rise of `Phi_global` when the outer mantle is partly solid at the impact, because the re-melt then adds melt.
@@ -372,7 +373,7 @@ accretion.module = 'timeline' cannot run with interior_energetics.module = 'boun
 
 - Set `accretion.remelt = "computed"` and give each impact an `f_melt` between 0 and 1, or use `"full"` for a whole-mantle re-melt.
 - On the impact row, `f_remelt` gives the melt fraction applied and, on Aragog, `step_dE_impact_J` the heat the re-melt added (0 on the dummy interior).
-- A partial re-melt leaves `Phi_global` unchanged when the re-melted top was already molten; read the temperature and the heat as well.
+- A partial re-melt leaves `Phi_global` unchanged when the re-melted top was already fully molten; read the temperature and the heat as well.
 - Accretion runs need the Aragog or the dummy interior, and a structure module other than SPIDER.
 
 The validation cases of the rule are on the [re-melt validation page](../Validation/interior_energetics/remelt.md).

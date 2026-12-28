@@ -1378,10 +1378,9 @@ In the standard Aragog solver this is the density of its structure mesh. It does
 With an active [lid](../Explanations/lid_coupling.md), Aragog counts the fluid part of the top cell plus the lid mass in both powers.
 The radius of that mesh can differ from `R_int` if a structure update follows the step, including during initialisation.
 
-The experimental direct JAX runner (`AragogJAXRunner`) reports both powers with shell masses from the density at the current entropy.
+The experimental direct JAX runner (`AragogJAXRunner`) reports both powers with the shell masses of the structure mesh, as its solver uses them.
 It holds the radiogenic heating rate constant at its value at the start of each step.
-It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`.
-Its solver takes the shell masses from the density of the structure mesh, so the reported power differs from the power that heats the mantle.
+It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`, so the reported radiogenic power can differ from the power that heats the mantle.
 The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also uses this final radiogenic rate.
 
 #### Heat fluxes on resume

@@ -302,6 +302,7 @@ def _solver_mantle(runner, outdir, num_levels=None, core_frac=None):
     from proteus.interior_energetics.aragog import AragogRunner
     from proteus.interior_struct.dummy import solve_dummy_structure
 
+    assert (num_levels is None) == (core_frac is None)
     config = copy.deepcopy(runner.config)
     row = dict(runner.hf_all.iloc[-1])
     mass = row['M_int_struct']

@@ -140,7 +140,7 @@ def _refuse_another_level_count(config: Config, time: float, outdir: str) -> Non
         try:
             levels = np.loadtxt(path, ndmin=2).shape[0]
             if levels < 2:
-                raise ValueError('it holds no full level')
+                raise ValueError('it holds fewer than 2 levels')
         except ValueError as err:
             raise RuntimeError(
                 f'Resume refused: {path} cannot be read ({err}), and no interior snapshot '

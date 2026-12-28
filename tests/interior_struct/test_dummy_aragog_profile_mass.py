@@ -310,7 +310,7 @@ def test_a_profile_cut_in_a_row_is_refused_without_a_snapshot(tmp_path):
     ['# Radius [m], Pressure [Pa]\n', '', '# Radius [m], Pressure [Pa]\n3.4e6 1.2e1'],
     ids=['header_only', 'empty', 'cut_in_the_first_row'],
 )
-def test_a_profile_without_a_full_level_is_refused_without_a_snapshot(tmp_path, text):
+def test_a_profile_with_fewer_than_2_levels_is_refused_without_a_snapshot(tmp_path, text):
     """A profile that an interrupted write cut in or before its first level refuses the resume as
     one that cannot be read. The message does not ask for num_levels = 0 or 1, and every file
     stays."""
