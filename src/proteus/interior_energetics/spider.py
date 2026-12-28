@@ -217,14 +217,9 @@ def _load_phase_boundary(curve_file, temperature_file, _modified):
     return P, S, RegularGridInterpolator((P_grid, S_grid), T, bounds_error=False)
 
 
-def _melting_interval_is_valid(P, liquidus_ps, solidus_ps, eos_dir):
-    """Test, at each pressure ``P`` [Pa], the interval between the melting curves.
-
-    The liquidus entropy must exceed the solidus entropy by more than 8 rounding
-    units, and SPIDER's heat capacity at the midpoint [J kg-1 K-1],
-    (Sl - Ss) (Ts + Tl) / 2 / (Tl - Ts), must be finite and positive.
-    """
-    edges = []
+def _phase_boundary_states(P, liquidus_ps, solidus_ps, eos_dir):
+    """Return S [J kg-1 K-1] and T [K] of the liquidus, then of the solidus, at ``P`` [Pa]."""
+    states = []
     for curve, phase in ((liquidus_ps, 'melt'), (solidus_ps, 'solid')):
         files = (curve, os.path.join(eos_dir, f'temperature_{phase}.dat'))
         P_curve, S_curve, T = _load_phase_boundary(
@@ -232,29 +227,40 @@ def _melting_interval_is_valid(P, liquidus_ps, solidus_ps, eos_dir):
         )
         S = np.interp(P, P_curve, S_curve)
         # As in SPIDER, a lookup stops at the edge of the table.
-        edges += [S, T(tuple(np.clip(x, a[0], a[-1]) for x, a in zip((P, S), T.grid)))]
-    Sl, Tl, Ss, Ts = edges
-    with np.errstate(divide='ignore', invalid='ignore'):
-        cp = (Sl - Ss) * (Ts + Tl) / 2 / (Tl - Ts)
+        states += [S, T(tuple(np.clip(x, a[0], a[-1]) for x, a in zip((P, S), T.grid)))]
+    return states
+
+
+def _melting_interval_is_valid(P, liquidus_ps, solidus_ps, eos_dir):
+    """Test, at each pressure ``P`` [Pa], the interval between the melting curves.
+
+    SPIDER's heat capacity in the mush is proportional to (Sl - Ss) / (Tl - Ts).
+    It is finite and positive when the liquidus is above the solidus in
+    temperature and, by more than 8 rounding units, in entropy.
+    """
+    Sl, Tl, Ss, Ts = _phase_boundary_states(P, liquidus_ps, solidus_ps, eos_dir)
     margin = 8 * np.finfo(float).eps * np.maximum(np.abs(Sl), np.abs(Ss))
-    finite = np.isfinite(P) & np.isfinite(cp)
-    return finite & (Sl - Ss > margin) & (np.minimum(Ts, Tl) > 0) & (cp > 0)
+    return np.isfinite(P) & (Sl - Ss > margin) & (Ts > 0) & (Tl > Ts)
 
 
 def _check_melting_interval(P_mesh, liquidus_ps, solidus_ps, eos_dir, curve_name):
-    """Raise InitialConditionError if the melting curves cross on the mesh."""
+    """Raise InitialConditionError if SPIDER has no valid melting interval on the mesh."""
     tables = (liquidus_ps, solidus_ps, eos_dir)
-    if np.all(_melting_interval_is_valid(P_mesh, *tables)):
+    invalid = ~_melting_interval_is_valid(P_mesh, *tables)
+    if not invalid.any():
         return
-    P_scan = np.arange(0.0, 1e12, 1e7)
-    invalid = np.flatnonzero(~_melting_interval_is_valid(P_scan, *tables))
-    P_safe = P_scan[max(invalid[0] - 1, 0)] if invalid.size else P_scan[-1]
+    P_bad = np.min(P_mesh[invalid])
+    P_scan = np.arange(0.0, np.nan_to_num(P_bad), 1e7)
+    n_safe = int(np.logical_and.accumulate(_melting_interval_is_valid(P_scan, *tables)).sum())
+    P_safe = P_scan[:n_safe].max(initial=0.0)
+    safe = f' From the surface they are valid down to {P_safe / 1e9:.2f} GPa.'
+    name = f' (interior_struct.melting_dir = {curve_name!r})'
     raise InitialConditionError(
-        f'The mantle base is at {np.max(P_mesh) / 1e9:.2f} GPa, but SPIDER can use the '
-        f'melting curve {curve_name} with the tables in {eos_dir} only up to '
-        f'{P_safe / 1e9:.2f} GPa: above that the solidus and the liquidus cross. Choose '
-        'a curve that reaches the mantle base (interior_struct.melting_dir), or Aragog '
-        "with PALEOS tables (interior_energetics.module = 'aragog')."
+        f'SPIDER cannot use the melting curves in {os.path.dirname(liquidus_ps)}'
+        f'{name if curve_name else ""} at {P_bad / 1e9:.2f} GPa: the liquidus is not above '
+        f'the solidus in the tables. The mantle base is at {np.max(P_mesh) / 1e9:.2f} GPa.'
+        f'{safe if n_safe else ""} Choose melting curves that reach the mantle base, or '
+        "Aragog with PALEOS tables (interior_energetics.module = 'aragog')."
     )
 
 

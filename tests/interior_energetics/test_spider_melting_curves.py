@@ -91,19 +91,10 @@ def test_melting_curves_cross_where_the_heat_capacity_of_spider_turns_negative(
         rows = ref[ref['curve'] == curve]
         P = rows['pressure_GPa'] * 1e9
         fine = np.r_[0:20:5, 20:1000:20] * 1e9
-        lookup = {}
-        for path, phase, name in (
-            (paths[0], 'melt', 'liquidus'),
-            (paths[1], 'solid', 'solidus'),
-        ):
-            P_curve, S_curve, T = spider._load_phase_boundary(
-                path, f'{paths[2]}/temperature_{phase}.dat', curve
-            )
-            for key, p in (('ref', P), ('fine', fine)):
-                S = np.interp(p, P_curve, S_curve)
-                lookup[name, key] = S, T((p, np.clip(S, T.grid[1][0], T.grid[1][-1])))
-            np.testing.assert_allclose(lookup[name, 'ref'][0], rows[f'S_{name}'], rtol=1e-8)
-            np.testing.assert_allclose(lookup[name, 'ref'][1], rows[f'T_{name}'], rtol=1e-8)
+        names = 'S_liquidus', 'T_liquidus', 'S_solidus', 'T_solidus'
+        states = spider._phase_boundary_states(P, *paths)
+        for state, name in zip(states, names):
+            np.testing.assert_allclose(state, rows[name], rtol=1e-8, err_msg=name)
 
         valid = spider._melting_interval_is_valid(P, *paths)
         np.testing.assert_array_equal(valid, rows['cp_midpoint'] > 0)
@@ -111,23 +102,24 @@ def test_melting_curves_cross_where_the_heat_capacity_of_spider_turns_negative(
         assert P[~valid].min() / 1e9 == pytest.approx(highest + 0.01, abs=1e-6)
 
         spider._check_melting_interval(np.array([0.0, highest * 1e9]), *paths, curve)
-        with pytest.raises(InitialConditionError, match=f'only up to {highest:.2f} GPa'):
+        with pytest.raises(InitialConditionError, match=f'valid down to {highest:.2f} GPa'):
             spider._check_melting_interval(
                 np.array([0.0, (highest + 0.01) * 1e9]), *paths, curve
             )
 
-        gap = {
-            k: np.subtract(lookup['liquidus', k], lookup['solidus', k]) for k in ('ref', 'fine')
-        }
+        gap, gap_fine = (
+            np.subtract(x[:2], x[2:])
+            for x in (states, spider._phase_boundary_states(fine, *paths))
+        )
         # The entropy gap alone does not show the crossing.
         first = np.flatnonzero(~valid)[0]
-        assert gap['ref'][0][first] > 1000 and gap['ref'][1][first] < 0
+        assert gap[0][first] > 1000 and gap[1][first] < 0
         shown = np.isclose(P % 200e9, 0)
         gaps[curve] = (
             fine / 1e9,
-            *gap['fine'],
+            *gap_fine,
             P[shown] / 1e9,
-            *(g[shown] for g in gap['ref']),
+            *(g[shown] for g in gap),
         )
 
     validation_plot(lambda: _figure(gaps), 'interior_energetics_spider_melting_curves')

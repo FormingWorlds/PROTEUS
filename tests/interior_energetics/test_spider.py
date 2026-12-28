@@ -1104,20 +1104,35 @@ def test_spider_refuses_a_melt_curve_crossing_at_the_last_basic_node(tmp_path, u
             run.assert_called_once()
             run.reset_mock()
         run.side_effect = pytest.fail.Exception('SPIDER started with a 475 GPa mantle base')
-        with pytest.raises(InitialConditionError, match=r'475(?:\.0+)? GPa') as error:
+        with pytest.raises(InitialConditionError) as error:
             step(475)
         run.assert_not_called()
-        assert 'Wolf_Bower+2018' in str(error.value)
-        assert 'PALEOS' in str(error.value)
+        # The temperatures cross at 474 + 0.67 / 11.2 GPa.
+        for part in (
+            f'melting curves in {tmp_path}',
+            "melting_dir = 'Wolf_Bower+2018') at 475.00 GPa",
+            'mantle base is at 475.00 GPa',
+            'valid down to 474.05 GPa',
+            'PALEOS',
+        ):
+            assert part in str(error.value), part
 
 
-def _step_internal_mesh(tmp_path, R_int, *, ic=2, const_properties=False):
-    """Call _try_spider on the internal mesh and return the mock of the launch."""
+def _step_internal_mesh(
+    tmp_path, R_int, *, ic=2, const_properties=False, R_solvus=None, launch=None
+):
+    """Call RunSPIDER on the internal mesh and return the mock of the launch.
+
+    ``launch`` is an exception that a launch of SPIDER raises.
+    """
     from proteus.interior_energetics import spider
 
     dirs, config, row, eos_base, curves, _ = _setup_spider_env(tmp_path)
     config.interior_energetics.const_properties = const_properties
     row.update(R_int=R_int, gravity=20.0)
+    if R_solvus:
+        config.interior_struct.zalmoxis.global_miscibility = True
+        row['R_solvus'] = R_solvus
     _make_spider_json(Path(dirs['output/data']) / '0.json')
     with (
         patch.object(spider, 'EOS_DYNAMIC_DIR', eos_base),
@@ -1127,6 +1142,7 @@ def _step_internal_mesh(tmp_path, R_int, *, ic=2, const_properties=False):
         patch.object(spider.sp, 'run') as run,
     ):
         run.return_value.returncode = 0
+        run.side_effect = launch
         interior = MagicMock(ic=ic)
         interior.tides = np.zeros(1)
         spider.RunSPIDER(dirs, config, None, row, interior)
@@ -1141,16 +1157,29 @@ def test_internal_mesh_beyond_the_curve_stops_without_a_retry(tmp_path):
     (tmp_path / 'inside').mkdir()
     _step_internal_mesh(tmp_path / 'inside', 1.4 * 6.371e6).assert_called_once()
     (tmp_path / 'beyond').mkdir()
-    # Any launch would return success, so an error shows that no attempt ran.
-    with pytest.raises(InitialConditionError, match='only up to 474'):
-        _step_internal_mesh(tmp_path / 'beyond', 1.6 * 6.371e6)
+    launch = pytest.fail.Exception('SPIDER started beyond the melting curves')
+    with pytest.raises(InitialConditionError, match='valid down to 474.05 GPa'):
+        _step_internal_mesh(tmp_path / 'beyond', 1.6 * 6.371e6, launch=launch)
+
+
+@pytest.mark.physics_invariant
+def test_internal_mesh_spans_the_core_to_the_solvus(tmp_path):
+    """The base pressure is the integral of rho g from the solvus down to the core."""
+    from proteus.interior_energetics.common import InitialConditionError
+
+    R_int, R_solvus, rhos, beta = 2.4 * 6.371e6, 2.2 * 6.371e6, 4078.95095544, 1.1115348931e-07
+    depth = np.linspace(0, R_solvus - 0.55 * R_int, 10001)
+    gravity = 20 * (R_solvus / R_int) ** 2
+    base = np.trapezoid(rhos * gravity * np.exp(beta * depth), depth) / 1e9
+    with pytest.raises(InitialConditionError, match=f'mantle base is at {base:.2f} GPa'):
+        _step_internal_mesh(tmp_path, R_int, R_solvus=R_solvus)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'options', [{'ic': 1}, {'const_properties': True}], ids=['trial-radius', 'constant']
 )
-def test_spider_accepts_a_deep_mesh_that_needs_no_melting_curve(tmp_path, options):
+def test_spider_starts_on_a_deep_mesh_that_the_check_skips(tmp_path, options):
     """A trial radius of the structure search and a constant-property run start SPIDER."""
     run = _step_internal_mesh(tmp_path, 1.6 * 6.371e6, **options)
     run.assert_called_once()
@@ -1222,10 +1251,38 @@ def test_entropy_gap_must_exceed_eight_rounding_units(tmp_path):
     assert _valid(tmp_path, [0], S_liquidus=(2048.5,) * 2, T_liquidus=(3500, 3500), **fixed)[0]
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'P_mesh, bad, safe',
+    [([0, 1, 4], '1.00', '0.83'), ([2, 4], '4.00', '0.83'), ([0, np.nan], 'nan', None)],
+    ids=['two-bad-nodes', 'dip-between-nodes', 'nan'],
+)
+def test_error_names_the_first_pressure_that_fails(tmp_path, P_mesh, bad, safe):
+    """The curves cross at 5/6 GPa, return at 2 GPa and cross again before 4 GPa."""
+    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.spider import _check_melting_interval
+
+    _write_melting_tables(
+        tmp_path,
+        tmp_path,
+        pressures=(0, 1, 2, 3, 4),
+        S_solidus=(2000,) * 5,
+        S_liquidus=(2500,) * 5,
+        T_solidus=(3000,) * 5,
+        T_liquidus=(3500, 2900, 3500, 3500, 2900),
+    )
+    tables = [str(tmp_path / f'{name}_P-S.dat') for name in ('liquidus', 'solidus')]
+    with pytest.raises(InitialConditionError, match=f'at {bad} GPa: ') as error:
+        _check_melting_interval(np.array(P_mesh) * 1e9, *tables, str(tmp_path), None)
+    assert 'melting_dir' not in str(error.value)
+    assert (f'valid down to {safe} GPa' in str(error.value)) == bool(safe)
+    assert ('valid down to' in str(error.value)) == bool(safe)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('scale', [1.0, 4824266.84604467])
 def test_melting_interval_finds_an_interior_reversal(tmp_path, scale):
-    """Only the pressures around 2 GPa fail, with the entropy scale in either place, and the pressures that are not finite."""
+    """Pressures around 2 GPa fail for either entropy scale, and so do NaN and infinity."""
     got = _valid(
         tmp_path,
         [0, 1, 2, 3, 4, np.nan, np.inf],
