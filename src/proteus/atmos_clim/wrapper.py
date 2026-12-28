@@ -65,6 +65,10 @@ ATMOS_REJECTED_CARRY_MAX = 3
 ATMOS_REJECTED_NEAR_MAX = 30
 ATMOS_REJECTED_NEAR_DT = 1.0
 
+# Change of a small heat loss that a rejected solve can make with its own flux [W m-2]: 10 times
+# the default absolute tolerance of the AGNI solver.
+ATMOS_REJECTED_CHANGE_MIN = 5.0
+
 # Number of consecutive iterations on carried levels after which the run says so
 # at error level. Long enough that a solver which stumbles for an iteration or
 # two passes unremarked, short enough to appear while a run is still worth
@@ -288,6 +292,44 @@ def rejected_row_carries(
     )
     carried = hf_all['atm_fluxes_carried'].tail(rejected - 1) == 1.0
     return bool(rejected <= ATMOS_REJECTED_NEAR_MAX and near and carried.all())
+
+
+def own_flux_is_wrong(record: dict, hf_row: dict, config: Config) -> bool:
+    """Whether the own flux of a rejected solve cannot be the heat loss of the planet.
+
+    The flux of the last converged solve is the reference. The own flux is wrong with the other
+    sign. In the same `_flux_regime` it is also wrong when it changes by more than the size of the
+    reference (at least ``ATMOS_REJECTED_CHANGE_MIN``) plus the change that the slope of the
+    reference gives for the change of ``T_magma``. Under a live lid the flux can change by orders of
+    magnitude in 1 step, so only the sign counts.
+
+    Parameters
+    ----------
+    record : dict
+        ``Atmos_t.fluxes_converged``: fluxes [W m-2], slope [W m-2 K-1], ``T_magma`` [K] and
+        `_flux_regime` of the last converged solve; or {}.
+    hf_row : dict
+        Row of the rejected solve, with its own ``F_atm`` [W m-2].
+    config : Config
+        Selects the kind of the skin.
+
+    Returns
+    -------
+    bool
+        False without a converged solve since the last impact and with the same starlight.
+    """
+    now = _flux_regime(hf_row, config)
+    if any(record.get(key) != now[key] for key in ('n_impacts', 'bol_scale')):
+        return False
+    good, flux = record['F_atm'], hf_row['F_atm']
+    if min(good, flux) < 0 < max(good, flux):
+        return True
+    if lid_acts(hf_row) or not now.items() <= record.items():
+        return False
+    slope = record.get('F_atm_slope', 0.0)
+    limit = max(ATMOS_REJECTED_CHANGE_MIN, abs(good))
+    limit += abs(slope * (hf_row['T_magma'] - record['T_magma']))
+    return not abs(flux - good) <= limit  # NaN is wrong
 
 
 def _fluxes_from_rows(hf_all, config: Config) -> dict:

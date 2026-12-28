@@ -1510,13 +1510,13 @@ def test_the_carry_counts_the_short_rows_of_a_freezing_core_boundary(tmp_path, d
         rows = pd.DataFrame(atmos_o.committed[:-1])
         assert hf_row['atm_fluxes_carried'] == int(n <= last)
         if n <= last:
-            stop_on_wrong_flux({'output': str(tmp_path)}, hf_row, rows)
+            stop_on_wrong_flux({'output': str(tmp_path)}, _config(), hf_row, rows, atmos_o)
             assert hf_row['F_atm'] == pytest.approx(200.0, rel=1e-12)
     with (
         patch('proteus.utils.coupler.WriteHelpfileToCSV'),
-        pytest.raises(RuntimeError, match='from 200 to -9.5e'),
+        pytest.raises(RuntimeError, match='from 200 to -95000 W'),
     ):
-        stop_on_wrong_flux({'output': str(tmp_path)}, hf_row, rows)
+        stop_on_wrong_flux({'output': str(tmp_path)}, _config(), hf_row, rows, atmos_o)
 
 
 @pytest.mark.physics_invariant

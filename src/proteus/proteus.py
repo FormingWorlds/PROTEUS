@@ -2015,7 +2015,9 @@ class Proteus:
                 )
 
             self._check_atmosphere_deadlock()
-            stop_on_wrong_flux(self.directories, self.hf_row, self.hf_all)
+            stop_on_wrong_flux(
+                self.directories, self.config, self.hf_row, self.hf_all, self.atmos_o
+            )
 
             # Issue #677: once, compare an O budget of the input with the O_kg_total that the
             # chemistry of row 0 derives, and stop above 50 % divergence.

@@ -25,6 +25,7 @@ from proteus.utils.helper import UpdateStatusfile
 if TYPE_CHECKING:
     import pandas as pd
 
+    from proteus.atmos_clim.common import Atmos_t
     from proteus.config import Config
     from proteus.interior_energetics.common import Interior_t
 
@@ -44,10 +45,6 @@ _LOWEST = {'interior_converged': -1, 'struct_converged': -2, 'outgas_converged':
 # With the follow law, a run ends when this many of the last CLIP_WINDOW rows are limited.
 CLIP_LIMIT = 3
 CLIP_WINDOW = 5
-
-# Change of a small heat loss that a rejected solve of the same sign can make [W m-2]: 10 times
-# the default absolute tolerance of the AGNI solver.
-FLUX_CHANGE_MIN = 5.0
 
 
 def reset_outcomes(hf_row: dict) -> None:
@@ -156,46 +153,46 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
     raise RuntimeError(message)
 
 
-def stop_on_wrong_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None) -> None:
+def stop_on_wrong_flux(
+    dirs: dict, config: Config, hf_row: dict, hf_all: pd.DataFrame | None, atmos_o: Atmos_t
+) -> None:
     """End a run before it takes a wrong heat loss from a rejected atmosphere solve.
 
     A row with ``atm_converged`` = -1 takes the flux of the last converged solve or keeps its own.
-    Its own flux ends the run, before the row is in the table, when it has the other sign or is
-    further from the last converged flux than the size of that flux (at least
-    ``FLUX_CHANGE_MIN``). A solve from before a giant impact is no reference.
+    `proteus.atmos_clim.wrapper.own_flux_is_wrong` judges its own flux. The run then ends before the
+    row is in the table.
 
     Parameters
     ----------
     dirs : dict
         Directories of the run; status 32 and the table go to ``dirs['output']``.
+    config : Config
+        Configuration of the run.
     hf_row : dict
         The present row, after the atmosphere step; fluxes in W m-2.
     hf_all : pandas.DataFrame or None
         The rows before it, None on the first row.
+    atmos_o : Atmos_t
+        Atmosphere struct, with the record of the last converged solve.
 
     Raises
     ------
     RuntimeError
-        When the rejected solve gives such a flux.
+        When the flux is wrong.
     """
-    if hf_all is None or hf_row['atm_converged'] != -1:
+    if hf_all is None or hf_row['atm_converged'] != -1 or hf_row['atm_fluxes_carried'] == 1:
         return
-    same_planet = hf_all['n_impacts_applied'] == hf_row['n_impacts_applied']
-    converged = hf_all[(hf_all['atm_converged'] == 1) & same_planet]
-    if converged.empty:
-        return
-    good, flux = converged.iloc[-1], hf_row['F_atm']
-    reversed_flux = min(good['F_atm'], flux) < 0 < max(good['F_atm'], flux)
-    limit = max(FLUX_CHANGE_MIN, abs(good['F_atm']))
-    if not reversed_flux and abs(flux - good['F_atm']) <= limit:  # NaN stops the run
-        return
+    from proteus.atmos_clim.wrapper import own_flux_is_wrong
     from proteus.utils.coupler import WriteHelpfileToCSV
 
+    record = atmos_o.fluxes_converged
+    if not own_flux_is_wrong(record, hf_row, config):
+        return
     message = (
-        f'A rejected atmosphere solve changes F_atm from {good["F_atm"]:.4g} to {flux:.4g} W m-2 '
-        f'at {hf_row["Time"]:.6e} yr (melt fraction {hf_row["Phi_global"]:.4g}, '
-        f'P_surf {hf_row["P_surf"]:.4g} bar, T_magma {hf_row["T_magma"]:.6g} K). '
-        f'Last converged solve: row {converged.index[-1]} at {good["Time"]:.6e} yr'
+        f'A rejected atmosphere solve changes F_atm from {record["F_atm"]:.6g} to '
+        f'{hf_row["F_atm"]:.6g} W m-2 at {hf_row["Time"]:.6e} yr '
+        f'(melt fraction {hf_row["Phi_global"]:.4g}, P_surf {hf_row["P_surf"]:.4g} bar, '
+        f'T_magma {hf_row["T_magma"]:.6g} K; {record["T_magma"]:.6g} K in the last converged solve)'
     )
     log.error(message)
     UpdateStatusfile(dirs, 32)  # before the table, whose write can fail

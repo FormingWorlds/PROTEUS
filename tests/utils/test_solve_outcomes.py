@@ -8,8 +8,8 @@ Invariants checked:
 - The summary counts rows, and it is a warning only when a solve failed.
 - With the follow law a run stops on the row that makes 3 limited rises of T_magma in 5 rows, also
   across a restart. With the held law it never stops, and its status text gives the count.
-- No row of a run holds the heat loss of a rejected atmosphere solve with the other sign than the
-  last converged row: the run stops before that row, also after a restart.
+- No row of a run holds a heat loss of a rejected atmosphere solve that has the other sign than
+  the last converged one or is far from it: the run stops before that row, also after a restart.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+from proteus.atmos_clim.wrapper import _fluxes_from_rows
 from proteus.interior_energetics.common import Interior_t
 from proteus.utils import coupler, solve_outcomes
 from proteus.utils.helper import ReadStatus, UpdateStatusfile
@@ -354,6 +355,7 @@ def test_the_status_of_a_run_without_a_limited_rise_stays(tmp_path):
 def _atmosphere_rows(rows):
     """Helpfile with all columns, one row per 10 yr, from (F_atm, atm_converged, carried)."""
     zero = coupler.ZeroHelpfileRow() | {'P_surf': 11.0, 'Phi_global': 0.013, 'T_magma': 1873.0}
+    zero |= {'T_surf': 1870.0, 'F_olr': 3.0e5, 'bol_scale': 1.0}
     keys = ('F_atm', 'atm_converged', 'atm_fluxes_carried')
     return pd.DataFrame(
         [zero | {'Time': 10.0 * i} | dict(zip(keys, row)) for i, row in enumerate(rows)]
@@ -361,11 +363,19 @@ def _atmosphere_rows(rows):
 
 
 def _wrong_row(rows, dirs, first=0):
-    """Index of the row before which the run stops, None when it never stops."""
+    """Index of the row before which the run stops, None when it never stops. The last converged
+    solve comes from the rows before, as after a restart."""
+    config = SimpleNamespace(
+        atmos_clim=SimpleNamespace(surf_state='fixed', surface_d=0.01),
+        interior_energetics=SimpleNamespace(surface_flux_law='held'),
+    )
     for i in range(first, len(rows)):
         before = rows.iloc[:i] if i else None
+        atmos_o = SimpleNamespace(fluxes_converged=_fluxes_from_rows(before, config))
         try:
-            solve_outcomes.stop_on_wrong_flux(dirs, rows.iloc[i].to_dict(), before)
+            solve_outcomes.stop_on_wrong_flux(
+                dirs, config, rows.iloc[i].to_dict(), before, atmos_o
+            )
         except RuntimeError:
             return i
     return None
@@ -381,6 +391,8 @@ GOOD, HELD = (200.0, 1.0, 0.0), (200.0, -1.0, 1.0)
         ([GOOD, HELD, (-9.5e4, -1.0, 0.0)], 2),
         ([GOOD, HELD, (390.0, -1.0, 0.0), (-1e-3, -1.0, 0.0)], 3),
         ([(-50.0, 1.0, 0.0), (50.0, -1.0, 0.0)], 1),
+        ([(0.3, 1.0, 0.0), (-2.0, -1.0, 0.0)], 1),
+        ([(-0.3, 1.0, 0.0), (2.0, -1.0, 0.0)], 1),
         ([GOOD, (-9.5e4, 1.0, 0.0), (-9.0e4, -1.0, 0.0)], None),
         ([GOOD, HELD, (0.0, -1.0, 0.0)], None),
         ([(0.0, 1.0, 0.0), (-4.0, -1.0, 0.0)], None),
@@ -391,6 +403,8 @@ GOOD, HELD = (200.0, 1.0, 0.0), (200.0, -1.0, 1.0)
         'cooling_then_heating',
         'same_sign_first',
         'heating_then_cooling',
+        'small_cooling_then_heating',
+        'small_heating_then_cooling',
         'converged_heating',
         'zero',
         'zero_reference',
@@ -400,7 +414,7 @@ GOOD, HELD = (200.0, 1.0, 0.0), (200.0, -1.0, 1.0)
 )
 def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, stop, caplog):
     """A converged solve can change the sign; a rejected one with its own flux ends the run. The
-    table keeps the rows before it, and the message names the state and the last converged row."""
+    table keeps the rows before it, and the message names the state and the last converged solve."""
     dirs = {'output': str(tmp_path)}
     UpdateStatusfile(dirs, 1)
     with caplog.at_level(logging.ERROR, logger='fwl'):
@@ -418,10 +432,10 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
     ]
     good = max(i for i in range(stop) if rows[i][1] == 1)
     for text in (
-        f'from {rows[good][0]:.4g} to {rows[stop][0]:.4g} W m-2 at {10.0 * stop:.6e} yr',
+        f'from {rows[good][0]:.6g} to {rows[stop][0]:.6g} W m-2 at {10.0 * stop:.6e} yr',
         'melt fraction 0.013',
         'P_surf 11 bar',
-        f'row {good} at {10.0 * good:.6e} yr',
+        'T_magma 1873 K; 1873 K in the last converged solve',
     ):
         assert text in caplog.text
 
@@ -434,13 +448,15 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
         (181.9, 11599.0, True),
         (271.3, 113.7, False),
         (5.944, 5.813, False),
-        (200.0, 399.9, False),
+        (200.0, 400.0, False),
         (200.0, 400.1, True),
-        (-200.0, -399.9, False),
+        (-200.0, -400.0, False),
         (-200.0, -400.1, True),
         (1e-8, 4.9, False),
         (1e-8, 5.1, True),
-        (3.0, 7.9, False),
+        (3.0, 8.0, False),
+        (3.0, 8.1, True),
+        (-3.0, -8.0, False),
         (0.3, -2.0, True),
         (200.0, 1e-8, False),
         (200.0, math.nan, True),

@@ -4463,8 +4463,8 @@ def test_the_loop_stops_a_run_whose_rise_of_t_magma_is_limited_again_and_again(t
         (1488.0, {'bol_scale': 0.65}, {}, False),
         (-1.0, {'bol_scale': 1.2}, {}, False),
         (1488.0, {'lid_weight': 0.5, 'lid_conductance': 0.6}, {}, False),
-        (1000.0, {'T_magma': 1880.0}, {'F_atm_slope': 86.25}, False),
-        (1100.0, {'T_magma': 1880.0}, {'F_atm_slope': 86.25}, True),
+        (1262.0, {'T_magma': 1880.0}, {'F_atm_slope': 86.25}, False),
+        (1263.0, {'T_magma': 1880.0}, {'F_atm_slope': 86.25}, True),
         (-1.0, {'T_magma': 1860.0}, {'F_atm_slope': 86.25}, True),
     ],
     ids=[
@@ -4798,6 +4798,7 @@ def _shell_planet(
         atmos_o.converged = len(columns) not in np.atleast_1d(fails_at)
         # AGNI solves its struct in place
         vars(atmos_o).setdefault('_atm', SimpleNamespace()).column = len(columns)
+        atmos_o.fluxes_converged = {}  # no record, so no judgement of the flux
         p.hf_row |= {'T_surf': float(len(columns)), 'p_xuv': 1.0}
         if atmos_o.converged:
             p.hf_row['atm_mass_factor'] = factor(p) if callable(factor) else factor
