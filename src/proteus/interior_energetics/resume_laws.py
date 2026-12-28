@@ -1,4 +1,4 @@
-"""Keep the laws of a resumed run: the Aragog laws, the mixing length and the core temperature law.
+"""Keep the laws of a resumed run: Aragog, mixing length, core temperature and mantle pressure.
 
 ``init_coupler.toml`` in the run directory records the config the run last started
 with as loaded, with ``RECORD_OVERRIDES`` applied. ``Proteus.start()`` writes it again on every
@@ -23,6 +23,10 @@ The core temperature law (``core_module.adiabat_mode``, and with ``'power_law'``
 pressure shift) is a law of every run with the Zalmoxis structure, because the core temperature
 table of the structure follows it. With ``core_bc = 'core_module'``, which needs
 that structure, it also sets the heat content of the core. A record without it ran under ``'exact'``.
+
+``interior_struct.zalmoxis.gas_pressure`` is a law of every run with the Zalmoxis structure: with
+another rule the mantle would take up or lose the gas since the last solve at the resume row. A
+record without it ran under ``'last_solve'``.
 
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
 either module or of no named module holds it, one of a module without convection does not.
@@ -52,6 +56,7 @@ SUBCELL_KEY = 'interior_energetics.aragog.separation_subcell'
 SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MELT_VISCOSITY_KEY = 'interior_energetics.melt_viscosity'
+GAS_KEY = 'interior_struct.zalmoxis.gas_pressure'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
 RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
@@ -68,8 +73,8 @@ class ResumeSeparationLawError(RuntimeError):
     """A resume would change a separation law the run was written with."""
 
 
-def _interior_table(path) -> dict:
-    """Return the ``interior_energetics`` table of the TOML file at ``path``.
+def _interior_table(path, name='interior_energetics') -> dict:
+    """Return the table ``name`` of the TOML file at ``path``.
 
     An absent file or table gives {}. A file that cannot be read or parsed, or an entry that
     is not a table, raises ResumeSeparationLawError.
@@ -81,16 +86,17 @@ def _interior_table(path) -> dict:
         return {}
     except (OSError, ValueError) as error:
         raise ResumeSeparationLawError(f'Cannot read {path}: {error}') from error
-    interior = raw.get('interior_energetics', {})
-    if not isinstance(interior, dict):
-        raise ResumeSeparationLawError(f'Invalid interior_energetics table in {path}')
-    return interior
+    table = raw.get(name, {})
+    if not isinstance(table, dict):
+        raise ResumeSeparationLawError(f'Invalid {name} table in {path}')
+    return table
 
 
 def _sets(path, key: str) -> bool:
-    """Whether the config file at ``path`` sets the dotted ``interior_energetics`` key."""
-    table = {'interior_energetics': _interior_table(path)}
-    for part in key.split('.'):
+    """Whether the config file at ``path`` sets the dotted ``key``."""
+    name, *parts = key.split('.')
+    table = _interior_table(path, name)
+    for part in parts:
         if not isinstance(table, dict) or part not in table:
             return False
         table = table[part]
@@ -183,7 +189,7 @@ def check_resume_separation_laws(
     list of tuple
         ``(field, recorded value, new value)`` for each law the resume changes; empty
         when the laws stay. Every resume compares the melt viscosity law, and with the Zalmoxis
-        structure the core temperature law. A SPIDER resume compares besides them only the
+        structure the core temperature law and the rule of the mantle pressure. A SPIDER resume compares besides them only the
         mixing length, and a dummy or boundary resume nothing else.
 
     Raises
@@ -233,9 +239,15 @@ def check_resume_separation_laws(
     if config.interior_struct.module == 'zalmoxis':
         if blank_record:
             note_unrecorded(f'{CORE_KEY}.adiabat_mode', aragog.core_module.adiabat_mode)
+            note_unrecorded(GAS_KEY, config.interior_struct.zalmoxis.gas_pressure)
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
+            recorded = _interior_table(stored_path, 'interior_struct').get('zalmoxis')
+            recorded = recorded if isinstance(recorded, dict) else {}
+            old = recorded.get('gas_pressure', 'last_solve')
+            if old != (new := config.interior_struct.zalmoxis.gas_pressure):
+                switch('gas_pressure', GAS_KEY, old, new, f' ({stored_path})')
     new = config.interior_energetics.melt_viscosity
     if not table:
         note_unrecorded(MELT_VISCOSITY_KEY, new)

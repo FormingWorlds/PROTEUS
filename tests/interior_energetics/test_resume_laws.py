@@ -1234,6 +1234,8 @@ def test_a_resume_under_the_same_rule_of_the_mantle_pressure_goes_on(tmp_path, s
 def test_a_table_of_the_structure_that_is_no_table_is_refused(tmp_path):
     """A damaged record stops the resume with the name of the table."""
     config, path, out = _pressure_case(tmp_path, 'follow', 'follow')
-    (out / 'init_coupler.toml').write_text("interior_struct = 'zalmoxis'\n")
+    record = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    record['interior_struct'] = 'zalmoxis'
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(record))
     with pytest.raises(ResumeSeparationLawError, match='Invalid interior_struct table'):
         check_resume_separation_laws(config, path, out)

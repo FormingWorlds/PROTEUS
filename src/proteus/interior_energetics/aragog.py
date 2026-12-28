@@ -961,7 +961,7 @@ class AragogRunner:
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
-            check_gas_pressure(config, interior_o.aragog_solver)
+            check_gas_pressure(config, build_row, interior_o.aragog_solver)
             check_solver_buoyancy(config, solver=interior_o.aragog_solver)
             if config.interior_energetics.aragog.core_bc == 'core_module':
                 aragog_core.freeze_core_profile(interior_o)
@@ -980,7 +980,7 @@ class AragogRunner:
                 )
             S_last = getattr(interior_o, '_last_entropy', None)
             n_stag = getattr(interior_o.aragog_solver, '_n_stag', None)
-            if pending is not None and (S_last is None or len(S_last) != n_stag):
+            if replay and (S_last is None or len(S_last) != n_stag):
                 raise RuntimeError(
                     'Resume: the solver is on the structure of the interior snapshot, and the '
                     f'snapshot entropy ({None if S_last is None else len(S_last)} values) does '
@@ -1125,7 +1125,7 @@ class AragogRunner:
             if remelted:
                 solver._solution = None
         interior_o.remelt_pending_reset = False
-        check_gas_pressure(config, solver)
+        check_gas_pressure(config, hf_row, solver)
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:

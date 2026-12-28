@@ -312,6 +312,8 @@ The same check keeps the solid rheology (`interior_energetics.aragog.rheology.en
 
 The same check, with the same allow switch, keeps the core temperature law of every run with the Zalmoxis structure: `adiabat_mode` in `[interior_energetics.aragog.core_module]`, and with `'power_law'` its exponent and pressure shift. A record that names its interior module or holds an Aragog table, and lacks `adiabat_mode`, counts as `'exact'`. A missing record, or one with neither, leaves the law unchecked, with a note in the log.
 
+The same check, with the same allow switch, keeps the [pressure rule of the mantle](../Explanations/model.md#the-gas-between-2-structure-solves) (`interior_struct.zalmoxis.gas_pressure`) of every run with the Zalmoxis structure. A record without it counts as `'last_solve'`. When you switch the rule at the resume, the first `step_dE_compression_J` counts from the gas pressure of the row before, and not from that of the last structure solve; the pressures and the temperatures are right.
+
 The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20:
 
 ```console

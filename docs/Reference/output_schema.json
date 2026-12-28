@@ -1495,7 +1495,7 @@
     {
       "name": "T_cmb_node",
       "unit": "K",
-      "description": "mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification",
+      "description": "mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at the pressure of that node (P_cmb, moved by the gas since the structure solve with interior_struct.zalmoxis.gas_pressure = follow), so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [

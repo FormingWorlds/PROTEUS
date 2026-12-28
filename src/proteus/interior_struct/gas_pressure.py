@@ -17,14 +17,16 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pandas as pd
 from scipy.constants import atm, bar
+from scipy.interpolate import PchipInterpolator
 
 if TYPE_CHECKING:
     from proteus.config import Config
 
 TOP_TOLERANCE = 5.0e5  # largest error of the pressure of the top node [Pa]
-SUM_TOLERANCE = 1.0e-9  # largest error of the change at the core, relative to its pressure [1]
+NODE_TOLERANCE = 1.0e3  # largest error of the shifted pressure of the file in a node [Pa]
 
 
 def surface_pressure_line(pressure: float) -> str:
@@ -47,17 +49,11 @@ def surface_pressure_now(config: Config, hf_row: dict) -> float | None:
 
 
 def row_of_last_step(config: Config, hf_row: dict, hf_all: pd.DataFrame | None) -> dict:
-    """``hf_row`` with the surface pressure ``P_surf`` [bar] that its interior step used.
+    """Return the row with the surface pressure [bar] used by its interior step.
 
-    The step takes the pressure of the row before, as the outgassing comes after it. A resume
-    builds the solver at this pressure and then moves it to that of ``hf_row``, so its first step
-    books the same compression work as a run without a stop.
-
-    Returns
-    -------
-    dict
-        ``hf_row`` itself where the mantle does not follow the gas, where no row comes before, and
-        after a giant impact in the last row, whose structure update is not repeated either.
+    Outgassing follows the step, so replay starts at the previous row's pressure.
+    Return the original object when there is no gas update to replay, including
+    after an impact. The caller uses object identity to decide whether to replay.
     """
     if config.interior_struct.zalmoxis.gas_pressure != 'follow' or not config.params.resume:
         return hf_row
@@ -69,28 +65,34 @@ def row_of_last_step(config: Config, hf_row: dict, hf_all: pd.DataFrame | None) 
     return {**hf_row, 'P_surf': surface_pressure_now(config, before) / bar}
 
 
-def check_gas_pressure(config: Config, solver) -> None:
-    """Check that the mantle of ``solver`` holds the change of the surface pressure once.
+def check_gas_pressure(config: Config, hf_row: dict, solver) -> None:
+    """Check that each node and cell of the mantle holds the change of the surface pressure once.
 
-    The top node must be at the surface pressure of now, and the core-mantle boundary must be above
-    the pressure of the solve by the change. Without a change the pressures are those of the file.
+    Each must be at ``max(P_solve(r) + P_surf(now) - P_surf(solve), P_surf(now))`` [Pa], with
+    ``P_solve(r)`` of the structure file and ``P_surf(now)`` of ``hf_row``, and the top node at
+    ``P_surf(now)``. Without a change, or in a file that does not name the surface pressure of its
+    solve, the pressures are those of the file and are not checked.
 
     Raises
     ------
     RuntimeError
-        When one of the 2 pressures is wrong or not finite.
+        When a pressure is wrong or not finite.
     """
-    if config.interior_struct.zalmoxis.gas_pressure != 'follow':
+    now = surface_pressure_now(config, hf_row)
+    if now is None:
         return
-    mesh, pressure = solver.parameters.mesh, solver._P_basic_flat
-    now, solved = mesh.gas_pressure_now, mesh.eos_surface_pressure
+    mesh = solver.parameters.mesh
+    solved = mesh.eos_surface_pressure
     if solved is None or now == solved:
         return
-    top = float(pressure[-1]) - now
-    base = float(pressure[0]) - solver.structure_pressure_cmb - (now - solved)
-    if not (abs(top) <= TOP_TOLERANCE and abs(base) <= SUM_TOLERANCE * float(pressure[0])):
+    radii = np.append(solver._r_basic_flat, solver._r_stag_flat)
+    pressure = np.append(solver._P_basic_flat, solver._P_stag_flat)
+    at_solve = PchipInterpolator(mesh.eos_radius, mesh.eos_pressure)(radii)
+    error = np.max(np.abs(pressure - np.maximum(at_solve + now - solved, now)))
+    top = solver._P_basic_flat[-1] - now
+    if not (error <= NODE_TOLERANCE and abs(top) <= TOP_TOLERANCE):
         raise RuntimeError(
             f'The surface pressure went from {solved:.6e} Pa at the structure solve to '
-            f'{now:.6e} Pa, but the pressure of the mantle is wrong by {top:.3e} Pa at the top '
-            f'and by {base:.3e} Pa at the core-mantle boundary.'
+            f'{now:.6e} Pa, but the pressure of the mantle is wrong by up to {error:.3e} Pa, '
+            f'and by {top:.3e} Pa at the top.'
         )
