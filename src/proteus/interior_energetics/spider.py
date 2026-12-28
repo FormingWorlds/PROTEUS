@@ -218,7 +218,10 @@ def _load_phase_boundary(curve_file, temperature_file, _modified):
 
 
 def _phase_boundary_states(P, liquidus_ps, solidus_ps, eos_dir):
-    """Return S [J kg-1 K-1] and T [K] of the liquidus, then of the solidus, at ``P`` [Pa]."""
+    """Return S [J kg-1 K-1] and T [K] at ``P`` [Pa] and the last entropy of the phase table.
+
+    The first tuple belongs to the liquidus, the second to the solidus.
+    """
     states = []
     for curve, phase in ((liquidus_ps, 'melt'), (solidus_ps, 'solid')):
         files = (curve, os.path.join(eos_dir, f'temperature_{phase}.dat'))
@@ -227,24 +230,27 @@ def _phase_boundary_states(P, liquidus_ps, solidus_ps, eos_dir):
         )
         S = np.interp(P, P_curve, S_curve)
         # As in SPIDER, a lookup stops at the edge of the table.
-        states += [S, T(tuple(np.clip(x, a[0], a[-1]) for x, a in zip((P, S), T.grid)))]
+        point = tuple(np.clip(x, a[0], a[-1]) for x, a in zip((P, S), T.grid))
+        states.append((S, T(point), T.grid[1][-1]))
     return states
 
 
 def _melting_interval_is_valid(P, liquidus_ps, solidus_ps, eos_dir):
-    """Test, at each pressure ``P`` [Pa], the interval between the melting curves.
+    """Test, at each pressure ``P`` [Pa], if SPIDER can use both melting curves.
 
-    SPIDER's heat capacity in the mush is proportional to (Sl - Ss) / (Tl - Ts).
-    It is finite and positive when the liquidus is above the solidus in
-    temperature and, by more than 8 rounding units, in entropy.
+    A liquidus at the last entropy of the melt table is cut off there, so it is
+    colder than the melting curve. SPIDER's heat capacity in the mush is
+    proportional to (Sl - Ss) / (Tl - Ts), so the liquidus must be above the
+    solidus. Both entropy tests keep a margin of 8 rounding units.
     """
-    Sl, Tl, Ss, Ts = _phase_boundary_states(P, liquidus_ps, solidus_ps, eos_dir)
-    margin = 8 * np.finfo(float).eps * np.maximum(np.abs(Sl), np.abs(Ss))
-    return np.isfinite(P) & (Sl - Ss > margin) & (Ts > 0) & (Tl > Ts)
+    (Sl, Tl, S_end), (Ss, Ts, _) = _phase_boundary_states(P, liquidus_ps, solidus_ps, eos_dir)
+    margin = 8 * np.finfo(float).eps * S_end
+    in_table = S_end - Sl > margin
+    return np.isfinite(P) & in_table & (Sl - Ss > margin) & (Ts > 0) & (Tl > Ts)
 
 
 def _check_melting_interval(P_mesh, liquidus_ps, solidus_ps, eos_dir, curve_name):
-    """Raise InitialConditionError if SPIDER has no valid melting interval on the mesh."""
+    """Raise InitialConditionError if SPIDER cannot use the melting curves on the mesh."""
     tables = (liquidus_ps, solidus_ps, eos_dir)
     invalid = ~_melting_interval_is_valid(P_mesh, *tables)
     if not invalid.any():
@@ -257,8 +263,9 @@ def _check_melting_interval(P_mesh, liquidus_ps, solidus_ps, eos_dir, curve_name
     name = f' (interior_struct.melting_dir = {curve_name!r})'
     raise InitialConditionError(
         f'SPIDER cannot use the melting curves in {os.path.dirname(liquidus_ps)}'
-        f'{name if curve_name else ""} at {P_bad / 1e9:.2f} GPa: the liquidus is not above '
-        f'the solidus in the tables. The mantle base is at {np.max(P_mesh) / 1e9:.2f} GPa.'
+        f'{name if curve_name else ""} at {P_bad / 1e9:.2f} GPa: the liquidus reaches '
+        'the last entropy of the melt table or is not above the solidus. '
+        f'The mantle base is at {np.max(P_mesh) / 1e9:.2f} GPa.'
         f'{safe if n_safe else ""} Choose melting curves that reach the mantle base, or '
         "Aragog with PALEOS tables (interior_energetics.module = 'aragog')."
     )

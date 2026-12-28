@@ -1242,10 +1242,10 @@ def test_melting_interval_needs_both_an_entropy_and_a_temperature_gap(tmp_path):
 
 @pytest.mark.physics_invariant
 def test_entropy_gap_must_exceed_eight_rounding_units(tmp_path):
-    """Between 2048 and 4096 J/(kg K) the margin is just above 8 binary spacings."""
+    """Eight rounding units of the table end 3236.04 J/(kg K) are 12.6 binary spacings here."""
     base = 2048.0
     fixed = dict(pressures=(0, 1), S_solidus=(base, base), T_solidus=(3000, 3000))
-    for spacings, expected in ((0, False), (1, False), (8, False), (9, True)):
+    for spacings, expected in ((0, False), (1, False), (12, False), (13, True)):
         top = base + spacings * np.spacing(base)
         got = _valid(tmp_path, [0], S_liquidus=(top, top), T_liquidus=(3500, 3500), **fixed)
         assert got.tolist() == [expected], spacings
