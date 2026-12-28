@@ -63,6 +63,15 @@ from proteus.utils.constants import (
     secs_per_year,
 )
 
+try:
+    from hypothesis import settings
+except ImportError:  # a developer package
+    pass
+else:
+    # On a busy machine a correct example can take longer than the default limit of 200 ms
+    settings.register_profile('no_deadline', parent=settings.default, deadline=None)
+    settings.load_profile('no_deadline')
+
 
 def _undo_logger_setup():
     """Undo the logger setup that Proteus.start() leaves behind for later tests."""
