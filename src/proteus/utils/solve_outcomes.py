@@ -154,7 +154,7 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
 
 
 def stop_on_wrong_flux(
-    dirs: dict, config: Config, hf_row: dict, hf_all: pd.DataFrame | None, atmos_o: Atmos_t
+    dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None, atmos_o: Atmos_t
 ) -> None:
     """End a run before it takes a wrong heat loss from a rejected atmosphere solve.
 
@@ -166,8 +166,6 @@ def stop_on_wrong_flux(
     ----------
     dirs : dict
         Directories of the run; status 32 and the table go to ``dirs['output']``.
-    config : Config
-        Configuration of the run.
     hf_row : dict
         The present row, after the atmosphere step; fluxes in W m-2.
     hf_all : pandas.DataFrame or None
@@ -180,17 +178,17 @@ def stop_on_wrong_flux(
     RuntimeError
         When the flux is wrong.
     """
-    if hf_all is None or hf_row['atm_converged'] != -1 or hf_row['atm_fluxes_carried'] == 1:
+    if hf_all is None or hf_row['atm_converged'] != -1:
         return
     from proteus.atmos_clim.wrapper import own_flux_is_wrong
     from proteus.utils.coupler import WriteHelpfileToCSV
 
     record = atmos_o.fluxes_converged
-    if not own_flux_is_wrong(record, hf_row, config):
+    if not own_flux_is_wrong(record, hf_row):
         return
     message = (
-        f'A rejected atmosphere solve changes F_atm from {record["F_atm"]:.6g} to '
-        f'{hf_row["F_atm"]:.6g} W m-2 at {hf_row["Time"]:.6e} yr '
+        f'A rejected atmosphere solve changes F_atm from {record["F_atm"]:.10g} to '
+        f'{hf_row["F_atm"]:.10g} W m-2 at {hf_row["Time"]:.6e} yr '
         f'(melt fraction {hf_row["Phi_global"]:.4g}, P_surf {hf_row["P_surf"]:.4g} bar, '
         f'T_magma {hf_row["T_magma"]:.6g} K; {record["T_magma"]:.6g} K in the last converged solve)'
     )

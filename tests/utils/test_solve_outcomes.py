@@ -373,9 +373,7 @@ def _wrong_row(rows, dirs, first=0):
         before = rows.iloc[:i] if i else None
         atmos_o = SimpleNamespace(fluxes_converged=_fluxes_from_rows(before, config))
         try:
-            solve_outcomes.stop_on_wrong_flux(
-                dirs, config, rows.iloc[i].to_dict(), before, atmos_o
-            )
+            solve_outcomes.stop_on_wrong_flux(dirs, rows.iloc[i].to_dict(), before, atmos_o)
         except RuntimeError:
             return i
     return None
@@ -432,7 +430,7 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
     ]
     good = max(i for i in range(stop) if rows[i][1] == 1)
     for text in (
-        f'from {rows[good][0]:.6g} to {rows[stop][0]:.6g} W m-2 at {10.0 * stop:.6e} yr',
+        f'from {rows[good][0]:.10g} to {rows[stop][0]:.10g} W m-2 at {10.0 * stop:.6e} yr',
         'melt fraction 0.013',
         'P_surf 11 bar',
         'T_magma 1873 K; 1873 K in the last converged solve',

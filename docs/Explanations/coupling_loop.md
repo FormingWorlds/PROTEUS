@@ -661,14 +661,15 @@ was 170 W m$^{-2}$ and a rejected solve gave 1488 W m$^{-2}$: the run stops ther
 
 The heat loss can also change for a real reason:
 
-- With `surface_flux_law = "follow"`, the limit grows by the slope of the last converged heat loss
-  times the change of $T_\mathrm{magma}$ since then.
-- Under a live lid, or when the lid or the saturation skin has changed, only the sign counts.
+- With `surface_flux_law = "follow"`, the slope of the last converged heat loss times the change of
+  $T_\mathrm{magma}$ since then moves 1 of the 2 limits: the upper one for a hotter magma, the lower one
+  for a colder magma.
+- Under a live lid, and when a lid comes or goes, only the sign counts.
 - The rule does not apply before the first converged solve of a run, of a planet after a giant
   impact, or of another scaling of the star (`star.bol_scale`).
 
 A converged solve can change the flux by any amount. A heat loss that really more than doubles while
-AGNI rejects all solves can stop the run. With `planet.prevent_warming = true` a heating flux is
+AGNI rejects all solves can stop the run, for example when a saturation skin gets much thinner. With `planet.prevent_warming = true` a heating flux is
 stored as 10$^{-8}$ W m$^{-2}$, so a rejected solve that heats the planet does not stop the run: the
 planet loses no heat in that row.
 
