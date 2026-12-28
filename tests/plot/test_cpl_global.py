@@ -213,18 +213,9 @@ def test_plot_global_takes_its_neutral_colours_from_the_style(draw_real, tmp_pat
     assert to_rgb(panel['(c)'].lines[0].get_color()) == pytest.approx(to_rgb('#ff7f0e'))
 
 
-def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path, monkeypatch):
+def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path):
     """The legend of 13 gases is taller than a panel, so it hangs below the panel at its right
-    edge, while the legends of the fluxes and the mantle move off the curves inside
-    their panels, after the final spacing of the panels is set."""
-    place, moved = global_mod.move_legend_off_curves, []
-
-    def move(ax):
-        """Note the panel and the column spacing at the call, then place the legend."""
-        moved.append((ax, ax.figure.subplotpars.wspace))
-        place(ax)
-
-    monkeypatch.setattr(global_mod, 'move_legend_off_curves', move)
+    edge, while the legends of the fluxes and the mantle stay inside their panels."""
     (tmp_path / 'plots').mkdir()
     config = _make_config()
     config.interior_struct.core_frac = 0.325
@@ -238,11 +229,32 @@ def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path,
     assert (len(gas.get_legend().get_texts()), gas.get_legend()._ncols) == (13, 3)
     assert box.y1 < gas.bbox.y0
     assert box.x1 == pytest.approx(gas.bbox.x1, abs=10)
-    assert moved == [(flux, 0.05), (mantle, 0.05)]
     for ax in (flux, mantle):
         inside = ax.get_legend().get_window_extent(renderer)
         assert ax.bbox.x0 <= inside.x0 < inside.x1 <= ax.bbox.x1
         assert ax.bbox.y0 <= inside.y0 < inside.y1 <= ax.bbox.y1
+
+
+@pytest.mark.parametrize(('n_gases', 'panels'), [(1, 'aef'), (12, 'aef'), (13, 'ae')])
+def test_each_legend_inside_a_panel_moves(draw_real, tmp_path, monkeypatch, n_gases, panels):
+    """The legends of the fluxes (a), the mantle (e) and up to 12 gases (f) move off the curves,
+    after the final spacing of the panels is set. The legend of 13 gases stays below its panel."""
+    place, moved = global_mod.move_legend_off_curves, []
+
+    def move(ax):
+        """Note the panel and the column spacing at the call, then place the legend."""
+        moved.append((ax, ax.figure.subplotpars.wspace))
+        place(ax)
+
+    monkeypatch.setattr(global_mod, 'move_legend_off_curves', move)
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    config.params.out.plot_fmt = 'png'
+    (fig,) = draw_real(
+        global_mod.plot_global, _full_helpfile(n_gases=n_gases), str(tmp_path), config
+    )
+    assert moved == [(fig.axes['abcdef'.index(panel)], 0.05) for panel in panels]
 
 
 # Font sizes of a presentation style, larger than the matplotlib defaults.
