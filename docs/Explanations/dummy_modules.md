@@ -110,7 +110,7 @@ Aragog therefore takes the melting curves and the mantle properties near the cor
 
 #### When the outgassing sets the oxygen
 
-Which module choice moves `M_planet` off its target? With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) each time the chemistry is solved. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
+Which module choice moves `M_planet` off its target? With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) each time the chemistry is solved. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.534 % below `planet.mass_tot`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md). With the SPIDER and the boundary energetics only unit tests check the rule.
 

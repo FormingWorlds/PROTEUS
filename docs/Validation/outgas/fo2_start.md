@@ -18,11 +18,11 @@ Each case explains why the check exists, what it tests, how we know the right an
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/outgas/test_fo2_start_smoke.py::test_the_conserving_solve_gives_back_the_start_offset` | One O budget at one state has one fO$_2$ | The derived offset after the seed, at the state of the seed, for start offsets from IW$-$4 to IW$+$4. | 2026-12-24 |
-| `tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere` | Mass balance: no melt holds no dissolved O | The atmospheric O at melt fractions from 1 to 0, at IW$-$4 and IW$+$2. | 2026-12-24 |
-| `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed` | Slope limits of the gas equilibria; O$_2$ uptake of the reduced species | One O budget from 1500 to 4500 K for 12 stored start states, both modules. | 2026-12-24 |
-| `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref` | An independent fixed-offset solve at $T_\mathrm{ref}$ | The seed, its check at $T_\mathrm{ref}$ and row 0 for 13 start states, both modules. | 2026-12-13 |
-| `tests/integration/test_slow_start_oxygen.py::test_a_started_planet_holds_the_oxygen_of_its_start_offset` | An independent fixed-offset solve on the mantle of row 0 | The O of row 0 after a real start of 5 planets, with Zalmoxis and CALLIOPE. | 2026-12-26 |
+| `tests/outgas/test_fo2_start_smoke.py::test_the_conserving_solve_gives_back_the_start_offset` | One O budget at one state has one fO$_2$ | The derived offset after the seed, at the state of the seed, for start offsets from IW$-$4 to IW$+$4. | 2026-12-26 |
+| `tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere` | Mass balance: no melt holds no dissolved O | The atmospheric O at melt fractions from 1 to 0, at IW$-$4 and IW$+$2. | 2026-12-26 |
+| `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed` | Slope limits of the gas equilibria; O$_2$ uptake of the reduced species | One O budget from 1500 to 4500 K for 12 stored start states, both modules. | 2026-12-26 |
+| `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref` | An independent fixed-offset solve at $T_\mathrm{ref}$ | The seed, its check at $T_\mathrm{ref}$ and row 0 for 13 start states, both modules. | 2026-12-26 |
+| `tests/integration/test_slow_start_oxygen.py::test_a_started_planet_holds_the_oxygen_of_its_start_offset` | An independent fixed-offset solve on the mantle of row 0 | The O of row 0 after a real start of 5 planets, with Zalmoxis and CALLIOPE. | 2026-12-28 |
 
 The first 2 cases run CALLIOPE only, on one state, so they check the seed solve at that state whatever `O_seed_at` is. The next 2 cases run both CALLIOPE and atmodeller on stored states. The last case starts the planets itself, with CALLIOPE.
 
@@ -220,17 +220,17 @@ Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each
 
 **How we know the right answer.** The start offset defines it: the O of one fixed-offset solve at $T_\mathrm{ref}$ on the planet that the run has. The test makes this solve itself, apart from the run.
 
-The miss of the first seed also follows by hand. At a fixed temperature and melt mass, nearly all of the extra O goes into O$_2$. With the relative excess $\epsilon$ of the O, and the share $x$ of the O that is in O$_2$ at the start offset, the O$_2$ mass grows by the factor $1 + \epsilon / x$, and the offset rises by $\log_{10}(1 + \epsilon / x)$ dex. Planet A has $\epsilon = 0.29$ and $x = 2.7 \times 10^{-6}$, which gives 5.0 dex.
+The miss of the first seed also follows by hand. At a fixed temperature and melt mass, nearly all of the extra O goes into O$_2$. With the relative excess $\epsilon$ of the O, and the share $x$ of the O that is in O$_2$ at the start offset, the O$_2$ mass grows by the factor $1 + \epsilon / x$, and the offset rises by $\log_{10}(1 + \epsilon / x)$ dex. Planet A has $\epsilon = 0.29$ and $x = 2.6 \times 10^{-6}$, which gives 5.0 dex.
 
 **Why it matters.** The O budget of the start sets the fO$_2$ of the whole evolution. O$_2$ also absorbs infrared light and adds to the surface pressure, so an excess of O changes how fast a planet cools. The dummy atmosphere of this test does not show that part.
 
 | Planet | Mass [M$_\oplus$] | Core mass fraction | H, C, N, S [ppmw] | Start offset | First seed: excess of O | First seed: offset at $T_\mathrm{ref}$ | Offset by hand |
 |---|---|---|---|---|---|---|---|
-| A | 0.8 | 0.15 | 35,000, 20, 8,000, 8,000 | IW+5.50 | 28.7 % | IW+10.59 | IW+10.53 |
-| B | 0.8 | 0.60 | 35,000, 1,200, 400, 2,000 | IW+3.80 | 12.8 % | IW+10.02 | IW+10.02 |
-| C | 4.5 | 0.55 | 25,000, 50, 3,500, 300 | IW+4.00 | 10.2 % | IW+10.49 | IW+10.43 |
-| D | 9 | 0.15 | 35,000, 8,000, 20, 20 | IW+5.50 | 29.2 % | IW+11.60 | IW+11.53 |
-| E | 9 | 0.65 | 35,000, 8,000, 8,000, 8,000 | IW+5.50 | 12.8 % | IW+11.12 | IW+11.10 |
+| A | 0.8 | 0.15 | 35,000, 20, 8,000, 8,000 | IW+5.50 | 28.7 % | IW+10.61 | IW+10.54 |
+| B | 0.8 | 0.60 | 35,000, 1,200, 400, 2,000 | IW+3.80 | 12.8 % | IW+10.04 | IW+10.02 |
+| C | 4.5 | 0.55 | 25,000, 50, 3,500, 300 | IW+4.00 | 10.2 % | IW+10.51 | IW+10.44 |
+| D | 9 | 0.15 | 35,000, 8,000, 20, 20 | IW+5.50 | 29.2 % | IW+11.61 | IW+11.56 |
+| E | 9 | 0.65 | 35,000, 8,000, 8,000, 8,000 | IW+5.50 | 12.8 % | IW+11.15 | IW+11.14 |
 
 The run itself misses the O per H of the independent solve by less than a relative $10^{-6}$ for each planet.
 

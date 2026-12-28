@@ -57,6 +57,7 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tight
 
 - At 2 states 64 bands give a flux outside the 10 % threshold: 12.9 % too low in state 1, with 46 % O$_2$ above a magma ocean at 4168 K, and 13.2 % too low in state 9, at 8,663 bar. The largest error at the 9 states is 9.2 % with 128 bands and 4.8 % with 256 bands.
 - In state 8, 270 bar of 90 % steam, 64 bands give 5.6 % too much flux, and 128 and 256 bands give 2.3 % and 1.4 % too little. The error changes its sign between 64 and 128 bands, so the size of the error at 1 band count does not give its direction at another.
+- For 60 to 98 % steam at 270 bar, 64 bands give 3 to 8 % too much heat loss. These numbers come from calculations on fixed columns: AGNI solves the column with 64 bands, and the radiation of this column is then calculated again with 2048 bands. They are not stored in the test, which holds only the 90 % steam of state 8.
 - The case checks convergence in the band count, not the line data: both files use the same opacities, so an error in those is not seen.
 - The CH$_4$ and NH$_3$ opacities come from DACE, whose data stop at 10$^3$ bar, at 2500 K for CH$_4$ and at 1900 K for NH$_3$. Beyond these limits the files use the nearest point for these 2 gases ([SOCRATES spectral file reference, Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)). State 9, at 8,663 bar, is beyond the pressure limit in both files, so the case does not see the error of that limit.
 - The columns of all 9 states end at 10$^{-6}$ bar, below the top of a run with the default `p_top` of 10$^{-10}$ bar. The band-count error of the added, very thin layers is not tested.
@@ -103,7 +104,7 @@ The surface temperature runs from 400 K to 1500 K in steps of 25 K (45 values). 
     - Test id: `tests/integration/test_integration_agni_runaway_limit.py::test_default_spectral_file_reproduces_the_runaway_radiation_limit`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_runaway_limit.py --validation-plots`
 
-Last verified: 2026-12-18
+Last verified: 2026-12-28
 
 [^cite-goldblatt2013]: C. Goldblatt, T. D. Robinson, K. J. Zahnle, D. Crisp, *[Low simulated radiation limit for runaway greenhouse climates](https://doi.org/10.1038/ngeo1892)*, Nature Geoscience, 6, 661-667, 2013.
 
