@@ -2062,7 +2062,8 @@
       "consumers": [
         "atmos_clim",
         "interior_energetics",
-        "main loop"
+        "main loop",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -4946,8 +4947,7 @@
         "accretion",
         "atmos_clim",
         "interior_energetics",
-        "main loop",
-        "utils"
+        "main loop"
       ],
       "consumers_possible": []
     },
