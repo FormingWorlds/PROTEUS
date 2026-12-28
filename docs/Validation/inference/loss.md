@@ -56,9 +56,9 @@ The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Her
 
 **Why this check exists.** A change in how one kind of observable is scored can move which simulation of a study is the best. For example, the plain ratio for the element ratios gives the super-Earth study another best run.
 
-**What it tests.** Nicholls et al. (2026)[^cite-nicholls2026] ran 3 studies with 103 simulations each. Their Eq. 1 uses $r=1-s/t$, with $\log_{10}$ values of $s$ and $t$ for logarithmic quantities. Of the observables of these studies only the molecular weight is one; C/O, S/O and O/H take the plain ratio. The test scores the final state of all 309 simulations again and compares the best simulation of each study.
+**What it tests.** Nicholls et al. (2026)[^cite-nicholls2026] ran 3 studies with 103 simulations each. The test scores all 309 final states with [`objective = "nicholls2026"`](../../How-to/inference.md#reproduce-the-published-score) and with the default. Of the 7 observables, only the mean molecular weight enters Eq. 1 as a logarithm. The default also compares C/O, S/O and O/H in logarithms.
 
-**How we know the right answer.** The archive of the paper ([Zenodo](https://doi.org/10.5281/zenodo.24947951)) stores the Eq. 1 score of each simulation. The test computes Eq. 1 from the stored observables and must find these scores, which shows that the data are read correctly. No outside source gives the best runs with $\ln(s/t)$. They are a regression check: a change of the code must not move them by accident.
+**How we know the right answer.** The [archive](https://doi.org/10.5281/zenodo.24947951) gives the score of each simulation. The test compares these values with the scores from the published option. For the default, the names of the best runs below serve as a regression check.
 
 **Why it matters.** It shows how much the choice of the score changes a study.
 

@@ -93,7 +93,7 @@ With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the r
 | `child_timeout_s` | `21600` | Wall-clock limit of one simulation in s; 0 or below turns it off |
 | `spectral_cache` | `true` | Share prepared spectral files between workers |
 | `dispatch`, `runner_max_jobs` | `"subprocess"`, `0` | See [Reusing one PROTEUS process per worker](#reusing-one-proteus-process-per-worker) |
-| `objective` | `"chi-2"` | `"chi-2"`, `"student-t"` or `"huber"`; the last two need `[sigma]` |
+| `objective` | `"chi-2"` | `"chi-2"` by default, [`"nicholls2026"`](#reproduce-the-published-score) without `[sigma]`, or `"student-t"` and `"huber"` with `[sigma]` |
 | `student_t_dof`, `huber_k` | `4`, `1.345` | Parameter of the Student-t or Huber objective |
 | `upper_limits` | none | Observables given as upper limits; needs `[sigma]`, see [Upper limits](#upper-limits) |
 | `correlate_ratios` | `false` | Derive `[correlation]` for element ratios |
@@ -123,7 +123,7 @@ optimisation. This process must stay open in order to manage the workers.
 
 ### Objective Function
 
-The study looks for the parameters with the largest score `J`. This section gives the score without a `[sigma]` table. For each observable, `r` measures how far the simulated value `sim` is from its target `true`. The smaller the sum of the squares of `r` over the observables, the larger is `J`:
+The study looks for the parameters with the largest score `J`. This section gives the default score without a `[sigma]` table. For each observable, `r` measures how far the simulated value `sim` is from its target `true`. The smaller the sum of the squares of `r` over the observables, the larger is `J`:
 
 ```
 J = -log10( sum( r^2 ) + 1e-10 )
@@ -164,12 +164,22 @@ A simulated value of 0 enters the logarithm as 1e-20, in the unit of the PROTEUS
 
 The study stops at start, with a message, for a target that allows no relative difference: a target below 1e-20 for a quantity compared in logarithms, and a target of 0 (or below 1e-20 in size) for any other observable. To fit a target of 0 for an observable of the second group, give a `[sigma]`.
 
-#### Difference from the published score
+#### Reproduce the published score
 
-Nicholls et al. (2026)[^cite-nicholls2026] define the score in their Eq. 1 with `r = 1 - sim / true`, where `sim` and `true` are the log10 values for logarithmic quantities. PROTEUS uses the logarithm of the ratio, also for element ratios. So a score from PROTEUS and a score from Eq. 1 cannot be compared. The page [Score of the parameter inference](../Validation/inference/loss.md) shows both forms side by side and scores the published runs again.
+For a new study without measured uncertainties, keep the default. It gives the same penalty to an element ratio that is too high or too low by the same factor.
+
+To reproduce Eq. 1 of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. Omit `[sigma]` and `upper_limits`, and leave `bo_per_observable` at `false`.
+
+```toml
+objective = "nicholls2026"
+```
+
+The published code uses `r = 1 - sim / d`. For the [logarithmic quantities](#observables-compared-in-logarithms) except element ratios, it first takes the log10 of both values, with a lower bound of 1e-20. Use the units of the original study because a change of unit changes the ratio of logarithms. The denominator `d` is the target in this comparison space plus 1e-10 for a non-negative target and minus 1e-10 for a negative target.
+
+For example, take only the atmospheric C/O mass ratio, with a target of 1 and a simulated value of 1/35. The default gives `r = ln(1/35)` and `J = -1.101764`. The published score uses the linear ratio, so `r` is about 0.9714 and `J = 0.025178`. The [validation example](../Validation/inference/loss.md#the-published-runs-scored-again) shows how the choice changes the rank of the simulations.
 
 !!! warning "Do not compare `J` between objectives"
-    The relative, chi-squared, Student-t and Huber objectives are on different scales, so compare `J` only between inference runs that use the same one. The objective in use is reported at start-up.
+    Compare scores only for studies with the same objective and targets. The study log names the objective at start-up.
 
 ### Observable uncertainties
 
@@ -249,7 +259,7 @@ When posterior samples, e.g. from a retrieval, exist, their correlation matrix i
 
 ### Student-t and Huber errors
 
-`objective` selects the error model: `"chi-2"` (the default, Gaussian errors), `"student-t"` or `"huber"`. Both alternatives need `[sigma]`, and both limit how strongly one bad observable distorts the fit.
+With `[sigma]`, `objective` selects the error model. The default `"chi-2"` assumes Gaussian errors. Both `"student-t"` and `"huber"` limit how strongly one bad observable distorts the fit.
 
 With `objective = "student-t"`, each squared residual `u^2` is replaced by
 

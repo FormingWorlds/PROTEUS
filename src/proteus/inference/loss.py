@@ -9,6 +9,7 @@ import logging
 import math
 import sys
 
+import numpy as np
 import torch
 
 from proteus.inference.correlation import is_element_ratio
@@ -16,6 +17,7 @@ from proteus.utils.coupler import variable_is_logarithmic
 
 dtype = torch.double
 EPS_CLIP = 1e-10
+NICHOLLS2026 = ('nicholls2026', EPS_CLIP)
 LOG_CLIP = 1e-20
 # Lowest value, in dex below the target, at which the observable GPs fit an observable compared in log10
 LOG_FLOOR_DEX = 3.0
@@ -126,6 +128,28 @@ def squared_distance(diff, names, whitener=None, loss=None, upper=None):
     return terms.sum(dim=1, keepdim=True)
 
 
+def _nicholls2026(sim_dict, tru_dict):
+    """Score one simulation with Eq. 1 of Nicholls et al. (2026).
+
+    Both mappings use the same units per observable. The published code takes
+    NumPy log10 values before the ratio, except for linear quantities such as
+    element ratios. Its offset moves the denominator away from zero even when
+    the target in log space is negative.
+    """
+    simulated, targets = [], []
+    for name, value in sim_dict.items():
+        target = tru_dict[name]
+        if variable_is_logarithmic(name):
+            value = np.log10(max(value, LOG_CLIP))
+            target = np.log10(max(target, LOG_CLIP))
+        simulated.append(value)
+        targets.append(target)
+    sim = torch.tensor(simulated, dtype=dtype).reshape(1, -1)
+    tru = torch.tensor(targets, dtype=dtype)
+    denom = torch.where(tru >= 0, tru + EPS_CLIP, tru - EPS_CLIP)
+    return log_warp(((1.0 - sim / denom) ** 2).sum(dim=1, keepdim=True))
+
+
 def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     """Evaluate objective value from simulated and target observables.
 
@@ -135,7 +159,8 @@ def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     With `whitener`, the sum of squares becomes the correlated chi-squared
     u^T R^-1 u; R applies unchanged to log-space observables.
 
-    With `loss`, the objective function can be changed to a robust loss function.
+    `NICHOLLS2026` selects the published relative score without uncertainties.
+    Student-t and Huber losses require uncertainties.
     With `loss` and `whitener` together, the loss applies to the whitened residuals
     R^(-1/2) u, which is minus twice the log-likelihood of correlated robust errors.
 
@@ -149,6 +174,7 @@ def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     - whitener (CorrelationWhitener, optional): Observable correlations; needs `sigma`.
     - loss (tuple[str, float], optional): Loss function to use. If None, the
       squared-error loss is used. Supported options are:
+        - NICHOLLS2026: Eq. 1 of Nicholls et al. (2026), without sigma.
         - ('student-t', nu): Student-t loss with degrees of freedom nu.
         - ('huber', delta): Huber loss with threshold delta.
 
@@ -156,6 +182,11 @@ def eval_obj(sim_dict, tru_dict, sigma=None, whitener=None, loss=None):
     ----------
     - torch.Tensor: Objective tensor of shape (1, 1).
     """
+
+    if loss == NICHOLLS2026:
+        if sigma is not None or whitener is not None:
+            raise ValueError('nicholls2026 takes neither sigma nor correlation')
+        return _nicholls2026(sim_dict, tru_dict)
 
     # Looked up by name, so the order of `sigma` does not have to match `sim_dict`
     if sigma is not None:

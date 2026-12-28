@@ -42,7 +42,7 @@ from proteus.inference.correlation import (
 )
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV, summarise_failures
 from proteus.inference.gen_D_init import create_init, init_sample_count
-from proteus.inference.loss import validate_sigma
+from proteus.inference.loss import NICHOLLS2026, validate_sigma
 from proteus.inference.noise import apply_noise
 from proteus.inference.objective import (
     SPECTRAL_CACHE_ENV,
@@ -208,8 +208,8 @@ def validate_patience(patience) -> int:
     return patience
 
 
-OBJECTIVES = ('chi-2', 'student-t', 'huber')
-# Config key and default of the parameter of each objective other than chi-2;
+OBJECTIVES = ('chi-2', 'student-t', 'huber', 'nicholls2026')
+# Config key and default for each robust loss.
 # k = 1.345 keeps 95% of the least-squares efficiency for Gaussian errors
 LOSS_PARAMS = {
     'huber': ('huber_k', 1.345),
@@ -222,6 +222,7 @@ def validate_objective(
 ) -> tuple[str, float] | None:
     """Check `objective` and its parameter in `params`; returns (name, parameter), or None for chi-2.
 
+    The published score requires a single objective without uncertainties.
     Student-t and Huber combine with `[correlation]` and `correlate_ratios`: the loss then
     applies to the whitened residuals (`CorrelationWhitener.whiten`). An upper limit in
     `correlation` takes chi-2 only, the one objective with an exact censored form.
@@ -234,6 +235,14 @@ def validate_objective(
             raise ValueError(f'{key} needs objective = "{name}"')
     if objective == 'chi-2':
         return None
+    if objective == 'nicholls2026':
+        if sigma is not None:
+            raise ValueError('objective "nicholls2026" cannot use [sigma]')
+        if params.get('upper_limits') is not None:
+            raise ValueError('objective "nicholls2026" cannot use upper_limits')
+        if params.get('bo_per_observable') is True:
+            raise ValueError('objective "nicholls2026" needs bo_per_observable = false')
+        return NICHOLLS2026
     key, default = LOSS_PARAMS[objective]
     value = default if params.get(key) is None else params[key]
     if (
@@ -459,13 +468,12 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
         config['observables'], config['sigma'], observable_correlation(config)
     )
 
-    # Optional Gaussian noise on the observables, as in real data
-    apply_noise(config)
-
-    # Chi-squared or, with `objective`, Student-t or Huber errors
     config['loss'] = validate_objective(
         config.get('objective'), config, config['sigma'], config['correlation']
     )
+
+    # Optional Gaussian noise on the observables, as in real data
+    apply_noise(config)
 
     # Optional true value of each parameter, for studies of a known simulation
     config['truth'] = validate_truth(config['parameters'], config.get('truth'))
@@ -497,6 +505,8 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
 
 def objective_label(config: dict) -> str:
     """Name of the objective of a validated config, as the study log reports it."""
+    if config['loss'] == NICHOLLS2026:
+        return 'Nicholls et al. (2026), Eq. 1'
     if config['loss'] is not None:
         name, param = config['loss']
         return {
