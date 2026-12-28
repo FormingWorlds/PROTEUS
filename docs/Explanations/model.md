@@ -168,6 +168,17 @@ Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagr
 
 **At the limit, a loss that took 1 to 2 years takes decades.** For example, the first loss step of a planet of 0.76 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 6.1 × 10$^{12}$ kg s$^{-1}$ with it. At these rates the 1.21 × 10$^{22}$ kg of gas that this planet loses is gone after 1.5 and 63 years.
 
+**Which runs does the default change?** Only those that lose gas faster than the power at hand allows:
+
+| What sets the escape rate | Change with the limit on |
+|---|---|
+| Another module than ZEPHYRUS, or `scheme = "el"` | none |
+| The XUV wind or the slow loss from the exobase | none |
+| Boil-off or Roche-lobe overflow with a rate below the limit | none |
+| Boil-off or Roche-lobe overflow with a rate above the limit | The rate falls to the limit, and the gas stays longer. In a [coupled run](../Validation/escape/energy.md#a-coupled-run-loses-its-gas-over-decades) of the planet above, the first rate is 43 times lower, and the gas lasts 67 years instead of 11. If the limited rate is below the one of the XUV wind, the wind sets the rate. |
+
+`escape.zephyrus.power_limit = false` gives the rates of the gas alone.
+
 #### How does the power limit work?
 
 The rate is at most the power at hand over the energy that 1 kg of gas needs:
