@@ -291,8 +291,20 @@ def test_a_printed_number_agrees_at_its_own_precision():
     assert tool.agrees('1.730', np.array([1.7297, 1.7302]))
     assert not tool.agrees('1.730', np.array([1.7290, 1.7310]))  # the mean alone agrees
     assert not tool.agrees('-10^{-20}', 1e-20) and tool.agrees('.75', 0.75)
-    assert tool.agrees('3', 2.6, limit=True)
+    assert not tool.agrees('0.57', 0.57502)  # just past the rounding midpoint
+    assert tool.agrees('3', 2.6, limit=True) and not tool.agrees('3', 3.0, limit=True)
     assert not tool.agrees('4', 2.6, limit=True) and not tool.agrees('2', 2.6, limit=True)
     assert tool.agrees('10^{-5}', 4.4e-6, limit=True)
     assert not tool.agrees('10^{-4}', 4.4e-6, limit=True)
     assert tool.agrees('26.12.28', '26.12.28') and not tool.agrees('26.12.2', '26.12.28')
+
+
+def test_a_number_of_the_page_is_a_number_of_the_tests_only_when_it_is_equal():
+    """Units are converted, a near value or a version does not pass."""
+    tool = _load('check_numbers')
+    page = 'within 0.005 percentage points, 100 kyr, 0.201 and CALLIOPE 1.2.3'
+    points, time, near, version = tool.numbers(page)
+    assert tool.in_tests(page, points, {5e-5}) and not tool.in_tests(page, points, {5.01e-5})
+    assert tool.in_tests(page, time, {1e5}) and tool.in_tests(page, time, {100.0})
+    assert not tool.in_tests(page, near, {0.2})
+    assert not tool.in_tests(page, version, {1.2, 1.0})
