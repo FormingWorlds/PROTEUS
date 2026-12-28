@@ -8,6 +8,7 @@ archive intact in the cache so the same check covers all its members.
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,6 +44,8 @@ def _fetch(path: Path, record: str, file_id: str, digest: str) -> None:
         f'https://dataverse.nl/api/access/datafile/{file_id}',
         f'https://zenodo.org/records/{record}/files/{path.name}',
     )
+    if os.environ.get('DATAVERSE_FIRST') == 'false':
+        urls = urls[::-1]
     seconds = {'.zip': 600, '.sf_k': 120}.get(path.suffix, 30)
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as temp:

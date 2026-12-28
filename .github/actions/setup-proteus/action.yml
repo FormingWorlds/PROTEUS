@@ -421,7 +421,21 @@ runs:
         key: agni-data-${{ hashFiles('tools/ci_agni_data.txt') }}
         restore-keys: agni-data-
 
+    - name: Check the DataverseNL file store
+      id: dataverse
+      shell: bash -el {0}
+      run: |
+        # dataverse.nl sends each download to this file store, which some runners cannot reach.
+        if python -c "import socket; socket.create_connection(('objectstore.surf.nl', 443), timeout=5)"; then
+          echo "first=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "The DataverseNL file store does not answer: Zenodo stays first"
+          echo "first=false" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Check and install AGNI inputs
+      env:
+        DATAVERSE_FIRST: ${{ steps.dataverse.outputs.first }}
       shell: bash -el {0}
       run: python tools/ci_agni_data.py
 
@@ -619,13 +633,9 @@ runs:
     # ------------------------------------------------------------------
 
     - name: Ask DataverseNL before Zenodo for the reference data
+      if: steps.dataverse.outputs.first == 'true'
       shell: bash -el {0}
       run: |
-        # dataverse.nl sends each download to this file store, which some runners cannot reach.
-        if ! python -c "import socket; socket.create_connection(('objectstore.surf.nl', 443), timeout=5)"; then
-          echo "The DataverseNL file store does not answer: Zenodo stays first"
-          exit 0
-        fi
         python - <<'PY'
         import fwl_io.fetch as f
         text = open(f.__file__).read()
