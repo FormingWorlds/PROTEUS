@@ -2198,6 +2198,8 @@ def _write_entropy_snapshot(
     for name, values in fields.items():
         data['data'][name] = {'scaling': 2.0, 'values': [v / 2.0 for v in values]}
     data['data'].setdefault('solidus_temp_b', {'scaling': 2.0, 'values': [1000.0] * 11})
+    # At 5000 J/kg/K the base is below its liquidus, so the check of a liquid base does not act
+    data['data'].setdefault('liquidus_b', {'scaling': 2.0, 'values': [2500.0] * 11})
     for field in data['data'].values():  # SPIDER writes each number of a field as text
         field.update(scaling=str(field['scaling']), values=[str(v) for v in field['values']])
     path.write_text(json.dumps(data))
@@ -2888,6 +2890,67 @@ def test_run_spider_accepts_a_cell_at_the_temperature_limit(tmp_path, width, mar
     assert 'impossible temperature: staggered node 6' in str(error)
 
 
+def _run_spider_with_base(dirs, config, above, base, edge, liquidus):
+    """Run RunSPIDER with an end state of these entropies [J/kg/K]: ``base`` in the lowest cell,
+    ``edge`` at the core, ``above`` elsewhere, and this liquidus at the core."""
+    attempt = _snapshot_attempt(
+        Path(dirs['output/data'], '120.json'),
+        S_b=[above] * 10 + [edge],
+        S_s=[above] * 9 + [base],
+        liquidus_b=[1000.0] * 10 + [liquidus],
+    )
+    return _run_attempts(dirs, config, 2, attempt)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('above', 'base', 'edge', 'accepted'),
+    [
+        (3323.60, 3143.88, 3520.35, False),
+        (3231.37, 2140.05, 3539.04, False),
+        (3323.60, 3323.44, 3517.27, True),
+    ],
+    ids=['false-base-liquid', 'false-base-mush', 'good-base'],
+)
+def test_run_spider_refuses_a_cold_cell_between_liquids(tmp_path, above, base, edge, accepted):
+    """3 states that SPIDER gave for the Earth and Moon tutorial after its first long step. The
+    lowest cell cannot lose heat to a hotter liquid above it and a hotter core below it."""
+    from proteus.interior_energetics.spider import ImpossibleStateError
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    before = _files(dirs)
+    result, attempts = _run_spider_with_base(dirs, config, above, base, edge, 2625.06)
+    if accepted:
+        assert (result, attempts) == (True, 1)
+    else:
+        assert attempts == 8
+        assert isinstance(result, ImpossibleStateError)
+        for text in (f'has {base:.1f} J/kg/K', f'{above:.1f}', f'{edge:.1f}', '2625.1'):
+            assert text in str(result)
+        assert _files(dirs) == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('above', 'edge', 'liquidus'),
+    [(3000.0, 2900.0, 2600.0), (2900.0, 3000.0, 2600.0)],
+    ids=['core-lower', 'mantle-lower'],
+)
+def test_run_spider_accepts_a_base_that_crystals_can_cool(tmp_path, above, edge, liquidus):
+    """The limit is 100 J/kg/K below the lower of the 2 neighbours. It acts only while both are
+    above the liquidus: melt that leaves a mush can cool the lowest cell further."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+
+    def accepted(base, liquidus):
+        Path(dirs['output/data'], '120.json').unlink(missing_ok=True)
+        return _run_spider_with_base(dirs, config, above, base, edge, liquidus)[0] is True
+
+    assert accepted(2800.0, liquidus)
+    assert not accepted(np.nextafter(2800.0, 0.0), liquidus)
+    assert not accepted(1500.0, np.nextafter(2900.0, 0.0))
+    assert accepted(1500.0, 2900.0)
+
+
 def _run_spider_with_field(dirs, config, name, change, ic):
     """Run RunSPIDER with an end state in which ``change`` maps the values [SI] of field ``name``,
     or removes the field when it is None. Returns the result, or the error, and the attempts."""
@@ -2915,7 +2978,7 @@ def _last(value):
 TOO_LARGE = pytest.param(10**400, id='too-large')
 CHECKED_FIELDS = (
     *('S_b', 'S_s', 'pressure_b', 'pressure_s', 'Etot_b', 'capacitance_s'),
-    *('temp_b', 'temp_s', 'solidus_temp_b'),
+    *('temp_b', 'temp_s', 'solidus_temp_b', 'liquidus_b'),
 )
 WRONG_SIZES = (lambda v: [], lambda v: v[:-1], lambda v: [*v, v[-1]], lambda v: v[:1])
 
@@ -2925,11 +2988,11 @@ WRONG_SIZES = (lambda v: [], lambda v: v[:-1], lambda v: [*v, v[-1]], lambda v: 
 @pytest.mark.parametrize(
     ('name', 'change'),
     [
-        *((name, None) for name in ('solidus_temp_b', 'temp_s', 'temp_b')),
+        *((name, None) for name in ('solidus_temp_b', 'temp_s', 'temp_b', 'liquidus_b')),
         *((name, change) for name in CHECKED_FIELDS for change in WRONG_SIZES),
         *(
             (name, _last(value))
-            for name in ('solidus_temp_b', 'capacitance_s')
+            for name in ('solidus_temp_b', 'liquidus_b', 'capacitance_s')
             for value in (math.nan, math.inf, 0.0, -10.0, 'text')
         ),
         *(
