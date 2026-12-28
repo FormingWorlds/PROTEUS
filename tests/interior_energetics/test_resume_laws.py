@@ -1051,6 +1051,18 @@ def test_the_conductivity_without_a_layer_is_no_law(tmp_path, run, resume):
     assert names == ([] if run == '' and 'creep' not in resume else ['core_module.solid_creep'])
 
 
+def test_a_recorded_conductivity_of_true_is_not_one(tmp_path):
+    """``true`` in the record is no conductivity, so a resume with 1.0 W/m/K does not match it."""
+    out = _core_run(tmp_path, law=CREEP + '    k_core = 1.0\n')
+    record = out / 'init_coupler.toml'
+    assert _core_resume(tmp_path, out, CREEP + '    k_core = 1.0\n') == []
+    text = record.read_text()
+    assert text.count('k_core = 1.0\n') == 1
+    record.write_text(text.replace('k_core = 1.0\n', 'k_core = true\n'))
+    with pytest.raises(ResumeSeparationLawError, match='k_core is 1.0 .* written with True'):
+        _core_resume(tmp_path, out, CREEP + '    k_core = 1.0\n')
+
+
 @pytest.mark.physics_invariant
 def test_a_run_without_a_recorded_heat_law_ran_without_a_layer(tmp_path):
     """A record that does not name the law belongs to a run without the solid layer."""
