@@ -1,7 +1,7 @@
 # Final observables of the 309 runs of the 3 main studies of Nicholls et al. (2026), arXiv:2607.25845
 # Source: Zenodo, DOI 10.5281/zenodo.24947951, Apache-2.0: last row of runtime_helpfile.csv of each run; J from the row of data.csv with the parameters of the run
 # Rows "target" hold [observables] of the study. R_obs in m, T_obs in K, g_obs in m s-2, atm_kg_per_mol in kg mol-1, ratios by mass
-# J_reference is the double precision score from PROTEUS main for the archived observables (NumPy 2.5.5, PyTorch 2.15.0, Linux x86_64).
+# J_reference is the double precision score from the PROTEUS 26.12.17 score function for the archived observables (NumPy 2.5.5, PyTorch 2.15.0, Linux x86_64).
 study,run,J,J_reference,R_obs,T_obs,g_obs,atm_kg_per_mol,C/O_atm,S/O_atm,O/H_atm
 sub-neptune,target,,,12227601.049,313.06404106,8.0918693165,0.0040917808871,3.1927819502,1.067698397,0.16218905121
 sub-neptune,w_-1/i_0,-1.2839905939,-1.2839905938954765,8956547.7664,315.9305747,14.97706818,0.014579097582,15.577377242,3.0175978528,0.1636658006
