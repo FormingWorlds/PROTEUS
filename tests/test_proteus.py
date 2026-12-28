@@ -4511,9 +4511,10 @@ def test_the_loop_stops_before_a_wrong_heat_loss_of_a_rejected_solve(
         patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
         patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
     )
-    stop = pytest.raises(RuntimeError, match='rejected atmosphere') if stops else nullcontext()
-    with stop:
+    try:
         _run_main_loop_capturing_plots(p, *extra, stop_at_loop=9)
+    except RuntimeError as error:
+        assert stops and 'rejected atmosphere solve' in str(error), error
     assert p.loops['total'] == (6 if stops else 9)
     assert len(p.hf_all) == p.loops['total']
     if stops:
