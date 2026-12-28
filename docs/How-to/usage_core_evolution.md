@@ -91,7 +91,10 @@ the heat content of the core at the resume; a change of `alpha` does so with `"e
 
 ### At a structure update
 
-A structure update moves the CMB radius and pressure. It gives
+A structure update moves the CMB radius and pressure. Between 2 updates the core keeps
+both, also when the mantle follows the weight of the gas
+([the gas between 2 structure solves](../Explanations/model.md#the-gas-between-2-structure-solves)).
+The update gives
 the core nodes of the Zalmoxis structure the temperatures of the Aragog core
 adiabat, which goes through the core temperature at the CMB
 ([the core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve)).

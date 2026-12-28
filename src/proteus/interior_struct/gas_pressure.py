@@ -8,7 +8,8 @@ of the last Zalmoxis solve plus the change of the surface pressure since this so
 because in hydrostatic balance the gas adds its weight equally at every depth at fixed masses and
 radii (Seager et al. 2007, Eqs. 1 and 2, doi:10.1086/521346). The solve writes its surface pressure
 as the last line of ``zalmoxis_output.dat``, and Aragog adds the change when it reads the file. The
-core keeps the pressure of the solve.
+core of ``core_bc = 'core_module'`` keeps the pressure of the solve; the ``energy_balance`` core has
+the temperature of the lowest mantle node and moves with it.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pandas as pd
+from scipy.constants import atm
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -31,12 +33,16 @@ def surface_pressure_line(pressure: float) -> str:
 
 def surface_pressure_now(config: Config, hf_row: dict) -> float | None:
     """Surface pressure [Pa] of ``hf_row`` that the mantle follows; None where it keeps the
-    pressures of the last solve. A solve on the same row uses the same value."""
+    pressures of the last solve. A solve on the same row uses the same value. Only a planet that
+    lost all its gas gets 1 atm, where a solve takes the gas of the start again."""
     from proteus.interior_struct.zalmoxis import _get_target_surface_pressure
 
     if config.interior_struct.zalmoxis.gas_pressure != 'follow':
         return None
-    return _get_target_surface_pressure(config, hf_row)
+    pressure = hf_row.get('P_surf', 0.0)
+    if hf_row.get('Time', 0.0) <= 0.0 or pressure > 0.0:
+        return _get_target_surface_pressure(config, hf_row)
+    return atm if pressure == 0.0 else float(pressure)  # Aragog refuses NaN and values below 0
 
 
 def row_of_last_step(config: Config, hf_row: dict, hf_all: pd.DataFrame | None) -> dict:

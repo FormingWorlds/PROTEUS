@@ -798,6 +798,37 @@ Structure updates are governed by a hybrid trigger that combines physics-based c
 
 Setting `update_interval = 0` disables dynamic updates entirely; the structure is computed only at initialisation.
 
+### The gas between 2 structure solves
+
+A magma ocean releases gas while it freezes, and the weight of the gas presses the mantle. When does the mantle notice the new gas? The option `interior_struct.zalmoxis.gas_pressure` decides it for Aragog:
+
+- `"last_solve"` (default): at the next structure solve. Until then the mantle keeps the pressures of the last solve. The temperature of the ground then jumps up at each solve.
+- `"follow"`: at every time step. Each pressure of the mantle moves by the change of the surface pressure since the last solve,
+
+$$
+P(r) = P_\mathrm{solve}(r) + P_\mathrm{surf}^\mathrm{now} - P_\mathrm{surf}^\mathrm{solve}.
+$$
+
+Here $r$ is the radius, $P_\mathrm{solve}(r)$ the pressure that the last structure solve found, and $P_\mathrm{surf}$ the surface pressure (`P_surf`) of now and of that solve. The change is the same at every depth, because the pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2).
+
+Rock that is pressed gets hotter, also when no heat flows into it. In a planet of 4.8 Earth masses under 52 to 69 kbar of gas, 1 kbar more warms the ground by 3.7 to 3.9 K. The planet radiates more from a hotter ground, so the time of the pressure change matters for the cooling time.
+
+What `"follow"` does with the rest of the planet:
+
+- **Heat.** The entropy of the rock stays, so no heat enters the mantle. The work of the gas on the rock is in the column `step_dE_compression_J`, which is not part of the energy budget.
+- **Structure.** The masses, the radii and the gravity stay those of the last solve. The real planet also shrinks a little under more gas and while it cools. The formula leaves this out until the next solve, so its error grows with depth.
+- **Core.** With `core_bc = "core_module"` the core keeps the pressure of the last solve, and moves at the next one. With `core_bc = "energy_balance"` the core has the temperature of the base of the mantle, so it warms with the base at once. This heat is in `step_dE_struct_core_J`, as at a structure solve.
+- **Loss of gas.** The same formula holds with the other sign: the rock cools when gas escapes. A planet that has lost all its gas gets 1 atm, the pressure of bare rock in PROTEUS.
+- **Restart.** The solve writes its surface pressure into the last line of `data/zalmoxis_output.dat`. A resumed run reads it there and goes on as a run without a stop. A run that started with an earlier PROTEUS has no such line: its mantle keeps the pressures of the last solve until the next one, and the log warns once.
+
+PROTEUS checks each step: the top of the mantle must be at the surface pressure within 5 bar, and the pressure at the core-mantle boundary must have moved by the change of the gas. Otherwise the run stops with an error. `"follow"` needs `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`.
+
+**Where this is checked.** [The pressure of the gas on the mantle](../Validation/interior_struct/gas_pressure.md).
+
+**Try it.** [A mantle that feels the new gas at once](../Tutorials/gas_pressure.md) runs a planet with both settings.
+
+---
+
 ## The core temperature in the structure solve
 
 Which temperature does Zalmoxis give the core when it solves the structure? The core follows an adiabat through the core-mantle boundary (CMB) temperature. A hotter core is less dense, so this temperature sets part of the core radius and the central pressure.
@@ -923,3 +954,4 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 [^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
 [^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-pressure melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94, 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
 [^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).
+[^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).

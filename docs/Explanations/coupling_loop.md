@@ -76,8 +76,10 @@ upstream modules.
 3. **Structure update** (`update_structure_from_interior`): If Zalmoxis is
    active and a structure update is triggered (by elapsed time, melt fraction
    change, or temperature change exceeding configured thresholds), recomputes
-   the hydrostatic density profile and planet radius. In every iteration the
-   loop then checks that `gravity` follows `M_int` and `R_int` (see
+   the hydrostatic density profile and planet radius. Between 2 solves the
+   mantle keeps its pressures or follows the weight of the gas
+   ([the gas between 2 structure solves](model.md#the-gas-between-2-structure-solves)).
+   In every iteration the loop then checks that `gravity` follows `M_int` and `R_int` (see
    [Surface gravity follows the interior mass](#surface-gravity-follows-the-interior-mass)).
 
 4. **Volatile trapping** (`run_trapping`): With `outgas.trap_mode = "front"`,

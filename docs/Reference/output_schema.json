@@ -3092,7 +3092,7 @@
     {
       "name": "step_dE_compression_J",
       "unit": "J",
-      "description": "per-call structure-re-solve compression work (diagnostic)",
+      "description": "compression work of a structure solve or of the gas (gas_pressure 'follow')",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
