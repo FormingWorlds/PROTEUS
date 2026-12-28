@@ -149,6 +149,8 @@ def run_blocks(page: str) -> tuple[list[tuple[str, str]], dict]:
 
     Returns the pairs (output, text on the page) and the variables of the blocks.
     """
+    import proteus  # noqa: F401  the Julia set-up can print here, outside a block
+
     env, output, pairs, runs = {}, '', [], stored_helpfiles()
     with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         for run, folder in (('seal', 'tutorial_lid_seal'), ('open', 'tutorial_lid_seal_off')):
@@ -270,7 +272,7 @@ def page_values(block_env: dict) -> dict:
         'h2_seal': end_on['H2_kg_atm'],
         'less': -gap.iloc[-1],
         'less_max': gap.abs().max(),
-        'hold_bound': '10' if hold_ratio >= 10.0 else f'{hold_ratio:.3f}',
+        'hold_bound': '10' if hold_ratio >= 10.0 else f'{hold_ratio}, below 10',
         'fast_more': fast[-1],
         'fast_max': np.abs(fast).max(),
         'fast_floor': np.abs(kept / floor - 1.0).max(),
@@ -309,7 +311,7 @@ def table_values() -> dict:
     """The errors of the convergence section, from the functions of its test."""
     from tests.outgas import test_lid_seal_convergence as conv
 
-    v, names, held_gas = {}, list(conv.ATM0), []
+    v, names, held_errors = {}, list(conv.ATM0), []
     h2o, co2, n2 = (names.index(x) for x in ('H2O', 'CO2', 'N2'))
     for power in TABLE_POWERS:
         tau = 10.0**power  # [yr]
@@ -320,9 +322,9 @@ def table_values() -> dict:
         v[f'coarse{power}'], v[f'fine{power}'], v[f'cut{power}'] = coarse, fine, coarse / fine
         relative = err[120] / ref
         v[f'mass{power}'] = relative.max()
-        held_gas.append(relative[[3 + co2, 3 + n2]])
+        held_errors.append(relative[[3 + co2, 3 + n2]])
     v['coarse_max'] = max(v[f'coarse{p}'] for p in TABLE_POWERS)
-    v['held_gas_max'] = np.max(held_gas, axis=0)
+    v['held_gas_max'] = np.max(held_errors, axis=0)
     # At the last relaxation time, 10 Myr
     v['water_slow'] = relative[h2o]
     v['co2_moved'] = 100.0 * err[120][co2] / (ref[co2] - conv.ATM0['CO2'])
