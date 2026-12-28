@@ -1045,7 +1045,9 @@ def test_the_conductivity_without_a_layer_is_no_law(tmp_path, run, resume):
     """Without a solid layer in both parts of the run ``k_core`` sets no heat flux that the run
     and the resume share, so a resume can change it; only the law itself is reported."""
     out = _core_run(tmp_path, law=run)
-    names = [name for name, _, _ in _core_resume(tmp_path, out, resume, allow=True)]
+    config, path = _core_config(tmp_path, law=resume, allow=True)
+    names = [name for name, _, _ in check_resume_separation_laws(config, path, out)]
+    assert config.interior_energetics.aragog.core_module.k_core == pytest.approx(40.0)
     assert names == ([] if run == '' and 'creep' not in resume else ['core_module.solid_creep'])
 
 
