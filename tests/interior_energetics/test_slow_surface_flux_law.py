@@ -27,7 +27,7 @@ END, LATE = 2.0e4, 1.0e4  # [yr] end of the run, and the time after which rows a
 T_LIMIT = 5.0  # [K] distance of T_magma from the reference
 HEAT_RTOL = 0.01  # distance of the heat lost from the reference
 T_SAME = 0.05  # [K] distance of T_magma from the stored row of the same run
-SAME_RTOL = 1e-3  # distance of the time and of the heat lost from that row
+SAME_RTOL = 1e-3  # distance of the time and of the heat loss from that row
 
 
 def _heat(rows):
@@ -106,5 +106,5 @@ def test_long_steps_with_the_law_follow_the_planet_with_short_steps(request, val
     same, left = stored['follow'], f'the run left the rows of follow in {STORED.name}'
     np.testing.assert_allclose(rows['Time'], same['Time'], rtol=SAME_RTOL, err_msg=left)
     np.testing.assert_allclose(rows['T_magma'], same['T_magma'], 0.0, T_SAME, err_msg=left)
-    np.testing.assert_allclose(_heat(rows), _heat(same), rtol=SAME_RTOL, err_msg=left)
+    np.testing.assert_allclose(rows['F_int'], same['F_int'], rtol=SAME_RTOL, err_msg=left)
     validation_plot(lambda: _draw(stored), 'interior_energetics_surface_flux_law')
