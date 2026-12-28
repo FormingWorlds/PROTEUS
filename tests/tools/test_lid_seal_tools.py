@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -206,6 +207,19 @@ def test_a_code_block_that_prints_needs_its_output_on_the_page(number_check):
     assert tool.run_blocks('```text\nx\n```\n')[0] == [('', 'x\n')]
 
 
+def test_a_message_at_the_import_of_proteus_is_no_output_of_a_block(
+    number_check, monkeypatch, tmp_path, capsys
+):
+    """The Julia set-up can print while PROTEUS loads, for example when it waits for a lock."""
+    tool, _ = number_check
+    (tmp_path / 'proteus.py').write_text("print('Waiting for lock')\n")
+    monkeypatch.syspath_prepend(tmp_path)
+    monkeypatch.delitem(sys.modules, 'proteus')
+    page = "```python\nimport proteus\nprint('b')\n```\n```text\nb\n```\n"
+    assert tool.run_blocks(page)[0] == [('b\n', 'b\n')]
+    assert 'Waiting for lock' in capsys.readouterr().out  # the stand-in was loaded
+
+
 def test_the_stored_helpfiles_take_the_last_row_of_each_run_from_its_own_row(number_check):
     """The open run has its own melt fraction, and the seal run keeps it on every row."""
     tool, _ = number_check
@@ -213,8 +227,7 @@ def test_the_stored_helpfiles_take_the_last_row_of_each_run_from_its_own_row(num
     ends = pd.read_csv(tool.DATA / csv, comment='#')
     ends.loc[ends['run'] == 'open', 'Phi_global'] = 0.1234
     read = tool._read
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(tool, '_read', lambda name: ends if name == csv else read(name))
+    with patch.object(tool, '_read', lambda name: ends if name == csv else read(name)):
         runs = tool.stored_helpfiles()
     assert runs['open']['Phi_global'].iloc[-1] == pytest.approx(0.1234)
     assert runs['seal']['Phi_global'].iloc[-1] == pytest.approx(0.0503, abs=1e-4)
@@ -229,18 +242,19 @@ def test_the_bound_of_the_held_run_is_a_lower_limit_and_no_rounded_value(number_
     read = tool._read
     water = read('tutorial_water.csv')
     water.loc[water.index[-1], 'hold_atm'] = water['seal_atm'].iloc[-1] / 9.6
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(tool, '_read', lambda name: water if 'water' in name else read(name))
+    with patch.object(tool, '_read', lambda name: water if 'water' in name else read(name)):
         changed = tool.page_values(env)
     assert values['hold_bound'] == '10'
     faults, _ = tool.page_faults(tool.VALIDATION, page, tool.NO_TABLE | changed)
-    assert len(faults) == 2 and all('hold_bound is 9.6' in f for f in faults)
+    assert len(faults) == 2 and all('below 10' in f for f in faults)
+    # The ratio itself is no value that a page can print
+    assert not tool.agrees('9.6', changed['hold_bound'])
 
 
 def test_a_block_on_a_page_without_run_code_is_read_as_text(number_check):
     """Only the tutorial runs its blocks; on the other pages their numbers need a check too."""
     tool, values = number_check
-    for name in list(tool.RULES)[1:]:
+    for name in ('Explanations/lid_seal.md', tool.VALIDATION):
         text = (DOCS / name).read_text() + '\n```text\nheld: 42 kg in CO$_{5}$\n```\n'
         faults, _ = tool.page_faults(name, text, values)
         assert sum('no check for 42' in f for f in faults) == 1
@@ -263,8 +277,7 @@ def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
     assert v['cut7'] == pytest.approx(4.0)
     assert v['mass7'] == pytest.approx(0.2)  # held H2O, not divided by the inventory
     assert v['water_slow'] == pytest.approx(0.12)
-    # The held CO2 and the held N2, each with its own error, not the held H2O
-    assert v['held_gas_max'] == pytest.approx([0.5 / 3.0, 0.1])
+    assert v['held_gas_max'] == pytest.approx([0.5 / 3.0, 0.1])  # held CO2, N2
     assert v['co2_moved'] == pytest.approx(100.0 * 0.2 / 4.0)  # 0.2 of the 4 that moved
     assert v['coarse_max'] == v['coarse7']
     assert v['mass6'] == pytest.approx(0.02)
