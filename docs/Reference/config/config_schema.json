@@ -11981,7 +11981,7 @@
           "value": 0
         }
       ],
-      "description": "Photospheric level of the dispatcher [bar]: the radius of the energy-limited rate and the boil-off launch level.",
+      "description": "Photospheric level of the dispatcher [bar]: the launch level of boil-off and of the L1 overflow, and the upper bound of the disc that takes up the starlight for the power limit.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

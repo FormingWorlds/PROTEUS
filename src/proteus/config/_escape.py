@@ -90,8 +90,9 @@ class Zephyrus:
         to the top level, or "extend" the profile above it with the Bates upper
         structure of the hydrostatic branch.
     P_photo: float
-        Photospheric level of the dispatcher [bar]: the radius of the
-        energy-limited rate and the boil-off launch level.
+        Photospheric level of the dispatcher [bar]: the launch level of boil-off
+        and of the L1 overflow, and the upper bound of the disc that takes up the
+        starlight for the power limit.
     kappa_photo: float
         Grey photospheric opacity [m2 kg-1]; the boil-off rate scales as its
         inverse.

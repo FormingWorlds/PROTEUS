@@ -7,7 +7,7 @@ record carries from one step to the next.
 
 Invariants checked: the per-element rates sum to the bulk rate; the rate of a
 state the dispatcher labels energy-limited equals the energy-limited formula
-at the photospheric radius; pressures reach ZEPHYRUS in Pa.
+at the wind base; pressures reach ZEPHYRUS in Pa.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from proteus.escape.dispatcher import (
     run_dispatcher,
     store_result,
 )
-from proteus.utils.constants import M_sun, element_list, gas_list
+from proteus.utils.constants import M_sun, const_G, element_list, gas_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -93,6 +93,23 @@ def _atmos(row, current=True):
     return SimpleNamespace(escape_profile=column, escape_profile_current=current)
 
 
+def _wind_base(row, col):
+    """Radius [m] of the wind base of a column with 1 composition, and of its 20 mbar level.
+
+    Lopez (2017): the pressure m g / sigma at which 1 scale height absorbs the XUV,
+    with the gravity at the base itself.
+    """
+    from zephyrus.composition import atomize
+    from zephyrus.profiles import lopez_base_pressure
+
+    ln_p, r = np.log(col['p'][::-1]), col['r'][::-1]
+    per_gravity = lopez_base_pressure(atomize({g: x[0] for g, x in col['vmr'].items()}), 1.0)
+    excess = ln_p - np.log(per_gravity * const_G * row['M_planet'] / r**2)
+    assert excess[0] < 0.0 < excess[-1]  # the base lies inside the column
+    at_base = np.interp(0.0, excess, ln_p)
+    return np.interp([at_base, np.log(2000.0)], ln_p, r)
+
+
 def test_settings_reach_zephyrus_in_pa_with_the_tidal_default_resolved():
     """Pressures are configured in bar and passed in Pa; an unset tidal flag is on.
 
@@ -136,11 +153,11 @@ def test_energy_limited_state_matches_the_energy_limited_formula(validation_plot
     isothermal 800 K H2-He envelope at 0.1 au, with the photon and
     recombination limits off so that the wind rate is the energy-limited one.
     Reference: the released ``zephyrus.escape.EL_escape`` with ``scaling = 2``,
-    epsilon pi R_xuv^2 F_xuv R_p / (G M_p), at the radius of the 0.02 bar
-    level of the column (Erkaev et al. 2007, without the tidal factor). The
-    per-element rates must sum to the bulk rate, and the rate must scale
-    linearly with the XUV flux. Discrimination: the R_xuv^3 form, which uses
-    the XUV radius in place of R_p, sits above it by R_xuv / R_p.
+    epsilon pi R_xuv^2 F_xuv R_p / (G M_p), at the wind base of the column
+    (Erkaev et al. 2007, without the tidal factor). The per-element rates must
+    sum to the bulk rate, and the rate must scale linearly with the XUV flux.
+    Discrimination: the R_xuv^3 form, which uses the XUV radius in place of
+    R_p, sits above it by R_xuv / R_p, and the area at 20 mbar is too small.
     """
     from zephyrus.escape import EL_escape
 
@@ -151,12 +168,13 @@ def test_energy_limited_state_matches_the_energy_limited_formula(validation_plot
         row = _row(F_xuv=F)
         atmos = _atmos(row)
         mdot = run_dispatcher(config, row, atmos_o=atmos, dt=1.0e3)
-        col = atmos.escape_profile
-        r_xuv = np.interp(np.log(2000.0), np.log(col['p'][::-1]), col['r'][::-1])
+        r_xuv, r_photo = _wind_base(row, atmos.escape_profile)
         ref = EL_escape(False, row['semimajorax'], 0.0, row['M_planet'], M_sun, 0.1,
                         row['R_int'], r_xuv, F, scaling=2)  # fmt: skip
         assert row['esc_regime'] == REGIME_CODES['hydrodynamic:EL']
-        assert mdot == pytest.approx(ref, rel=1e-12)
+        assert mdot == pytest.approx(ref, rel=1e-6)
+        assert mdot > 1.05 * ref * (r_photo / r_xuv) ** 2
+        assert row['R_xuv'] == pytest.approx(r_xuv, rel=1e-6)
         assert row['esc_rate_total'] == pytest.approx(mdot, rel=1e-15)
         total = sum(row[f'esc_rate_{e}'] for e in element_list)
         assert total == pytest.approx(mdot, rel=1e-12)
@@ -471,14 +489,13 @@ def test_tidal_eccentric_state_matches_the_tidal_energy_limited_formula():
     row = dict(_row(F_xuv=10.0), eccentricity=0.3)
     atmos = _atmos(row)
     mdot = run_dispatcher(config, row, atmos_o=atmos, dt=1.0e3)
-    col = atmos.escape_profile
-    r_xuv = np.interp(np.log(2000.0), np.log(col['p'][::-1]), col['r'][::-1])
+    r_xuv, _ = _wind_base(row, atmos.escape_profile)
     tidal = EL_escape(True, row['semimajorax'], 0.3, row['M_planet'], M_sun, 0.1,
                       row['R_int'], r_xuv, 10.0, scaling=2)  # fmt: skip
     plain = EL_escape(False, row['semimajorax'], 0.3, row['M_planet'], M_sun, 0.1,
                       row['R_int'], r_xuv, 10.0, scaling=2)  # fmt: skip
     assert row['esc_regime'] == REGIME_CODES['hydrodynamic:EL']
-    assert mdot == pytest.approx(tidal, rel=1e-9)
+    assert mdot == pytest.approx(tidal, rel=1e-6)
     assert tidal / plain > 1.03
 
 
