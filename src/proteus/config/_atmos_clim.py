@@ -128,7 +128,19 @@ def check_overlap(instance, attribute, value):
         raise ValueError('Overlap type must be one of ' + str(_overlaps))
 
 
-def _check_agni_pressure_grid(top: float, levels: int, limit: float):
+def valid_surf_level_density(instance, attribute, value):
+    """surf_level_density is a finite number from 1 to 20, and 1 with JANUS or the dummy module."""
+    _finite_number(instance, attribute, value)
+    if not 1 <= value <= 20:
+        raise ValueError(f'`{attribute.name}` must be from 1 to 20, got {value:g}')
+    if value != 1 and instance.module != 'agni':
+        raise ValueError(
+            f"`{attribute.name} = {value:g}` needs module = 'agni'; '{instance.module}' has no "
+            'such setting. Remove it.'
+        )
+
+
+def _check_agni_pressure_grid(top: float, levels: int, limit: float, density: float = 1.0):
     """Check that the AGNI grid fits between p_top and psurf_thresh.
 
     Parameters
@@ -139,6 +151,8 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
         ``num_levels``, number of layers
     limit : float
         ``agni.psurf_thresh``, lowest surface pressure of a full column [bar]
+    density : float
+        ``surf_level_density``, density of the levels at the surface relative to the top
 
     Raises
     ------
@@ -152,7 +166,8 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
         raise ValueError('AGNI needs a finite positive p_top and at least 15 levels')
     if limit <= 0:
         raise ValueError(f'AGNI needs agni.psurf_thresh above 0 bar and p_top, got {limit:g}')
-    log_top, log_gap = math.log10(top), math.log10(1.0001)
+    # A layer at the surface can be thinner than the mean one by the density.
+    log_top, log_gap = math.log10(top), density * math.log10(1.0001)
     # generate_pgrid! compresses the bottom two cells in log10(P / Pa).
     span = 10 * log_gap * (levels - 2) / (1 - 0.4 / (levels - 1))
     min_from_first_centre = (log_top + 5 + span) / 0.9999 - 5
@@ -176,7 +191,15 @@ def valid_agni(instance, attribute, value):
     if instance.module != 'agni':
         return
 
-    _check_agni_pressure_grid(instance.p_top, instance.num_levels, instance.agni.psurf_thresh)
+    # attrs checks this field after `agni`, but the grid needs it here
+    density = instance.surf_level_density
+    valid_surf_level_density(instance, fields(AtmosClim).surf_level_density, density)
+    _check_agni_pressure_grid(
+        instance.p_top,
+        instance.num_levels,
+        instance.agni.psurf_thresh,
+        density,
+    )
 
     # ensure p_obs is greater than p_top
     if instance.p_obs is not None and instance.p_top > instance.p_obs:
@@ -524,6 +547,8 @@ class AtmosClim:
         a stellar spectrum. None disables the cache and every run builds its own.
     num_levels: int
         Number of vertical atmosphere levels.
+    surf_level_density: float
+        Number of AGNI levels per decade of pressure at the surface, relative to the top, 1 to 20. 1 spaces the levels evenly. For a surface pressure below about 100 bar, 5.5 with `num_levels = 72` resolves the gas just above the surface.
     p_top: float
         Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the
         XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen,
@@ -586,6 +611,7 @@ class AtmosClim:
     spectral_bands: str = field(default='64')
     spectral_cache: str | None = field(default=None, converter=none_if_none)
     num_levels: int = field(default=50, validator=ge(15))
+    surf_level_density: float = field(default=1.0, validator=valid_surf_level_density)
     p_top: float = field(default=1e-10, validator=gt(0))
     p_obs: Union[float, Literal['none']] = field(
         default=20e-3, validator=valid_p_obs, converter=none_if_none
@@ -634,6 +660,7 @@ DOC_GROUPS = {
                 'spectral_bands',
                 'spectral_cache',
                 'num_levels',
+                'surf_level_density',
                 'p_top',
                 'p_obs',
                 'overlap_method',

@@ -27,6 +27,7 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | `spectral_bands` | str | `"64"` | Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names. |
 | `spectral_cache` | str or none | `none` | Folder in which to reuse prepared spectral files across runs that share a stellar spectrum. None disables the cache and every run builds its own. |
 | `num_levels` | int | `50` | Number of vertical atmosphere levels. Must be >= 15. |
+| `surf_level_density` | float | `1.0` | Number of AGNI levels per decade of pressure at the surface, relative to the top, 1 to 20. 1 spaces the levels evenly. For a surface pressure below about 100 bar, 5.5 with `num_levels = 72` resolves the gas just above the surface. |
 | `p_top` | float | `1e-10` | Top-of-atmosphere pressure \[bar\]. The default, 1e-10 bar, keeps the XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen, inside the column. Must be > 0. |
 | `p_obs` | float or Literal or none | `0.02` | Observation pressure level \[bar\] (transit radius). Set to 'none' (-> None) to instead let AGNI determine this pressure level self-consistently from the optical depth (see `agni.tau_obs`, `agni.wl_obs`); AGNI only. |
 | `overlap_method` | str | `"ee"` | Gas overlap method. Choices: 'ro', 'rorr', 'ee'. |
@@ -280,6 +281,7 @@ Cross-field constraints enforced when the config file loads:
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
 - Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.
+- surf_level_density is a finite number from 1 to 20, and 1 with JANUS or the dummy module.
 - surface_d and surface_k are each a positive number, or both 'saturation'; surface_d can also be 'convection'.
 - Reject enabling this option when the dummy atmos_clim module is selected.
 <!-- END GENERATED: config-constraints atmosphere -->

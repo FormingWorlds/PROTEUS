@@ -865,6 +865,7 @@ def init_agni_atmos(
     # Build the AGNI setup! kwargs.
     setup_kwargs = dict(
         IO_DIR=io_dir,
+        surf_level_density=config.atmos_clim.surf_level_density,
         # radtrans
         flag_rayleigh=config.atmos_clim.rayleigh,
         flag_gcontinuum=config.atmos_clim.continua,

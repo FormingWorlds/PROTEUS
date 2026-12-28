@@ -11068,6 +11068,22 @@
       "group_qualifier": null
     },
     {
+      "path": "atmos_clim.surf_level_density",
+      "toml_section": "atmos_clim",
+      "class": "AtmosClim",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Number of AGNI levels per decade of pressure at the surface, relative to the top, 1 to 20. 1 spaces the levels evenly. For a surface pressure below about 100 bar, 5.5 with `num_levels = 72` resolves the gas just above the surface.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 5,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "atmos_clim.p_top",
       "toml_section": "atmos_clim",
       "class": "AtmosClim",
@@ -11084,7 +11100,7 @@
       "description": "Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen, inside the column.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 5,
+      "group_position": 6,
       "group": null,
       "group_qualifier": null
     },
@@ -11100,7 +11116,7 @@
       "description": "Observation pressure level [bar] (transit radius). Set to 'none' (-> None) to instead let AGNI determine this pressure level self-consistently from the optical depth (see `agni.tau_obs`, `agni.wl_obs`); AGNI only.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 6,
+      "group_position": 7,
       "group": null,
       "group_qualifier": null
     },
@@ -11116,7 +11132,7 @@
       "description": "Gas overlap method. Choices: 'ro', 'rorr', 'ee'.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 7,
+      "group_position": 8,
       "group": null,
       "group_qualifier": null
     },
@@ -14373,6 +14389,7 @@
         "p_top",
         "spectral_bands",
         "spectral_group",
+        "surf_level_density",
         "surf_state"
       ],
       "doc": "Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."
@@ -14425,6 +14442,17 @@
         "module"
       ],
       "doc": "Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode."
+    },
+    {
+      "validator": "valid_surf_level_density",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.surf_level_density"
+      ],
+      "touches": [
+        "module"
+      ],
+      "doc": "surf_level_density is a finite number from 1 to 20, and 1 with JANUS or the dummy module."
     },
     {
       "validator": "valid_surface_skin",
