@@ -2209,6 +2209,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=0.2,  # Greater than psurf_thresh,
@@ -2244,6 +2245,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=2.0,  # Greater than p_obs,
@@ -2277,6 +2279,7 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2311,6 +2314,7 @@ def test_atmos_clim_agni_latent_heat_requires_rainout():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2346,6 +2350,7 @@ def test_atmos_clim_agni_spectral_group_required():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group=None,
         spectral_bands='16',
         p_top=1e-5,
@@ -2379,6 +2384,7 @@ def test_atmos_clim_agni_spectral_bands_required():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands=None,
         p_top=1e-5,
@@ -2411,6 +2417,7 @@ def test_atmos_clim_agni_valid_complete_config():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
