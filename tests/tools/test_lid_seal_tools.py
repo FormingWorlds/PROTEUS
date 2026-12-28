@@ -209,17 +209,42 @@ def test_a_code_block_that_prints_needs_its_output_on_the_page(number_check):
 def test_the_stored_helpfiles_take_the_last_row_of_each_run_from_its_own_row(number_check):
     """The open run has its own melt fraction, and the seal run keeps it on every row."""
     tool, _ = number_check
-    ends = pd.read_csv(tool.DATA / 'tutorial_end_rows.csv', comment='#')
+    csv = 'tutorial_end_rows.csv'
+    ends = pd.read_csv(tool.DATA / csv, comment='#')
     ends.loc[ends['run'] == 'open', 'Phi_global'] = 0.1234
     read = tool._read
-    tool._read = lambda name: ends if name == 'tutorial_end_rows.csv' else read(name)
-    try:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tool, '_read', lambda name: ends if name == csv else read(name))
         runs = tool.stored_helpfiles()
-    finally:
-        tool._read = read
     assert runs['open']['Phi_global'].iloc[-1] == pytest.approx(0.1234)
     assert runs['seal']['Phi_global'].iloc[-1] == pytest.approx(0.0503, abs=1e-4)
     assert runs['seal']['Phi_global'].notna().all()
+
+
+def test_the_bound_of_the_held_run_is_a_lower_limit_and_no_rounded_value(number_check):
+    """A ratio of 9.6 to the run that keeps its gas does not pass as 'at least 10 times'."""
+    tool, values = number_check
+    env = tool.run_blocks((DOCS / tool.TUTORIAL).read_text())[1]
+    page = (DOCS / tool.VALIDATION).read_text()
+    read = tool._read
+    water = read('tutorial_water.csv')
+    water.loc[water.index[-1], 'hold_atm'] = water['seal_atm'].iloc[-1] / 9.6
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tool, '_read', lambda name: water if 'water' in name else read(name))
+        changed = tool.page_values(env)
+    assert values['hold_bound'] == '10'
+    faults, _ = tool.page_faults(tool.VALIDATION, page, tool.NO_TABLE | changed)
+    assert len(faults) == 2 and all('hold_bound is 9.6' in f for f in faults)
+
+
+def test_a_block_on_a_page_without_run_code_is_read_as_text(number_check):
+    """Only the tutorial runs its blocks; on the other pages their numbers need a check too."""
+    tool, values = number_check
+    for name in list(tool.RULES)[1:]:
+        text = (DOCS / name).read_text() + '\n```text\nheld: 42 kg in CO$_{5}$\n```\n'
+        faults, _ = tool.page_faults(name, text, values)
+        assert sum('no check for 42' in f for f in faults) == 1
+        assert sum('no check for 5' in f for f in faults) == 1
 
 
 def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
@@ -238,7 +263,8 @@ def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
     assert v['cut7'] == pytest.approx(4.0)
     assert v['mass7'] == pytest.approx(0.2)  # held H2O, not divided by the inventory
     assert v['water_slow'] == pytest.approx(0.12)
-    assert v['held_gas_max'] == pytest.approx(0.5 / 3.0)  # the held CO2, not the held H2O
+    # The held CO2 and the held N2, each with its own error, not the held H2O
+    assert v['held_gas_max'] == pytest.approx([0.5 / 3.0, 0.1])
     assert v['co2_moved'] == pytest.approx(100.0 * 0.2 / 4.0)  # 0.2 of the 4 that moved
     assert v['coarse_max'] == v['coarse7']
     assert v['mass6'] == pytest.approx(0.02)
