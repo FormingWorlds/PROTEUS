@@ -10,6 +10,10 @@ While the seal holds, the held volatiles reach the atmosphere only by a leak wit
 The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the pressure of the atmosphere.
 [Volatiles held under a closed crust](../Explanations/lid_seal.md) explains the rule.
 
+!!! note "Oxygen in the example results"
+    The chemistry conserves the oxygen of the planet, less the part that escapes, so the offset from the iron-wüstite buffer changes.
+    It is IW+1.50 when the seal closes and IW+0.89 at the end of the run without the seal.
+
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).
@@ -17,10 +21,10 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 - `tomlkit` and `matplotlib`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-Use the same tables and settings for both runs, so that only the seal changes.
+The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
 
-The numbers in Steps 4 to 6 come from runs with the PALEOS v2 tables and Zalmoxis 26.12.28. Your times and masses can differ, so use your own closing row and the first decrease in each sealed mass.
-The [validation cases](../Validation/outgas/lid_seal.md) use other, stored runs (PALEOS v1 and CALLIOPE 26.11.8).
+The examples in steps 4 to 6 use the PALEOS v2 tables and the solubility laws of CALLIOPE 26.12.28. The [validation cases](../Validation/outgas/lid_seal.md) use rows of these runs.
+Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration
 
@@ -36,7 +40,7 @@ Its seal section is:
 
 The seal closes when the crust is at least `delta_close` thick (default 10 km) and the top mesh cell holds less than `phi_close` of melt (default 0.3).
 Here no sub-grid lid runs, so the crust is the top run of solid mesh cells.
-The run stops at 140 kyr. The configuration also stops a run at a melt fraction of 0.03 (`params.stop.solid.phi_crit`), which these runs do not reach before 140 kyr.
+The run stops at 140 kyr.
 
 ## Step 2: run the planet with the seal
 
@@ -81,12 +85,12 @@ print(f"held: H2O {close['H2O_kg_sealed']:.3e} kg, CO2 {close['CO2_kg_sealed']:.
 The PALEOS v2 runs give the following output.
 
 ```text
-closed at 26446 yr, crust 65.6 km, top-cell melt fraction 0.0e+00, mantle melt fraction 0.212
-held: H2O 6.925e+18 kg, CO2 3.364e+17 kg
+closed at 29310 yr, crust 65.6 km, top-cell melt fraction 0.0e+00, mantle melt fraction 0.220
+held: H2O 6.925e+18 kg, CO2 3.237e+17 kg
 ```
 
 The seal closes when the top mesh cell freezes.
-The top cell of this mesh is 65.6 km thick, so the crust jumps from 0 to 65.6 km in one step, and any `delta_close` up to 65.6 km closes the seal at the same step.
+The top cell of this mesh is 65.6 km thick, so the crust jumps from 0 to 65.6 km in one step, and any `delta_close` up to 65.5 km closes the seal at the same step.
 About a fifth of the mantle is still molten, and its dissolved water and CO$_2$ are now held under the crust.
 
 ## Step 5: when does each volatile start to leak?
@@ -109,14 +113,14 @@ print(f"held / floor of water on the rows where it leaks: at least {(held['H2O_k
 The PALEOS v2 runs give the following output.
 
 ```text
-floor / held water on the first held step: 0.999380
-CO2 first leaks at 26523 yr, Phi = 0.21170
-H2O first leaks at 26523 yr, Phi = 0.21170
-held / floor of water on the rows where it leaks: at least 1.000505
+floor / held water on the first held step: 0.999636
+CO2 first leaks at 29388 yr, Phi = 0.21942
+H2O first leaks at 29388 yr, Phi = 0.21942
+held / floor of water on the rows where it leaks: at least 1.000248
 ```
 
-On the first held step $\Phi$ falls from 0.21229 to 0.21170, and water and CO$_2$ leak from that step on.
-From then on the held water follows its floor down and stays above it.
+On the first held step $\Phi$ falls from 0.21999 to 0.21942, and water and CO$_2$ leak from that step on.
+From then on the floor falls overall as the mantle freezes, and the held water follows it down and stays above it.
 
 ## Step 6: compare the 2 atmospheres
 
@@ -132,20 +136,14 @@ print(f"mantle melt fraction without the seal: {end_off['Phi_global']:.3f}")
 The PALEOS v2 runs give the following output.
 
 ```text
-H2O in the atmosphere at 140 kyr: seal 1.972e+16 kg, no seal 1.994e+16 kg
-surface pressure: seal 1.249 bar, no seal 1.275 bar
-held H2O: 6.905e+18 kg, floor 6.857e+18 kg
-H2O in the melt without the seal: 6.889e+18 kg
-mantle melt fraction without the seal: 0.041
+H2O in the atmosphere at 140 kyr: seal 8.299e+15 kg, no seal 8.346e+15 kg
+surface pressure: seal 1.215 bar, no seal 1.245 bar
+held H2O: 6.917e+18 kg, floor 6.897e+18 kg
+H2O in the melt without the seal: 6.909e+18 kg
+mantle melt fraction without the seal: 0.050
 ```
 
-At 140 kyr the atmosphere with the seal holds 1.1 % less water than the atmosphere without it. To get this number, compute `100 * (end_on['H2O_kg_atm'] / end_off['H2O_kg_atm'] - 1)`.
-The difference in hydrogen is larger. The total hydrogen of the 2 runs agrees to 0.002 %, but the atmosphere with the seal has 44 % less hydrogen (`H_kg_atm`), because the seal keeps about that much more hydrogen below the crust as water.
-Most of the missing hydrogen is H$_2$: 1.6e13 kg with the seal and 1.75e15 kg without it (`H2_kg_atm`).
-The melt dissolves no H$_2$ in this chemistry solve, so the seal holds none, and after closure the H$_2$ of the atmosphere changes only by escape.
-Without the seal the chemistry continues, the oxygen fugacity relative to the iron-wüstite buffer (`fO2_shift_IW_derived`, in log10 units) falls from 1.63 at closure to 1.05, and the share of H$_2$ in the gas rises.
-The atmosphere with the seal also holds 2.5 % less CO$_2$, mostly because its melt keeps more: 1.96e17 kg (`CO2_kg_sealed`) against 6.6e16 kg without the seal (`CO2_kg_liquid`). The 2 atmospheres hold the same CO to 0.2 %.
-[Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak) explains why the held gas keeps its species.
+At 140 kyr the atmosphere with the seal holds 0.57 % less water than the atmosphere without it. Less water is the expected sign of a slow leak: as the melt fraction falls, the open atmosphere gets the released water at once, while a crust with a leak time of 100 kyr still holds a part of it. The open run also turns a little water into H$_2$, which the held gas does not, and this works the other way: a replay with a leak time of 100 yr ends 0.12 % above the open run ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)). Use the full precision of the output rows to calculate the difference.
 
 ### Plot the tutorial runs
 

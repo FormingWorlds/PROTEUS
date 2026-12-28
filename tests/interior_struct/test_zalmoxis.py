@@ -5398,7 +5398,7 @@ def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(modul
     assert temperature[-2] == pytest.approx(2950.0, rel=1e-15)
 
 
-# Rows at 15.336 and 15.474 Myr of a GJ 9827 d run (CALLIOPE, Sossi et al. 2023 water law): the
+# Rows at 15.336 and 15.474 Myr of a GJ 9827 d run with CALLIOPE before 26.12.28 (524 ppm): the
 # structure solve at the second row reads the water that the first row dissolved.
 _LATE_MUSH = {
     'M_mantle': 1.3691234576135883e25,
@@ -5420,7 +5420,7 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
     """At the end of the mush the melt fraction falls 3.5 times in one step, and the water
     fraction stays at the solubility of the outgassing solve that dissolved it.
 
-    The reference is 524 ppm (p / bar)^0.5 for peridotite melt (Sossi et al. 2023,
+    The reference is the law of the run, 524 ppm (p / bar)^0.5 (Sossi et al. 2023,
     https://doi.org/10.1016/j.epsl.2022.117894), 0.0918 here. Dividing by the melt of the
     new row gives 0.325.
     """
