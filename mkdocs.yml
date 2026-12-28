@@ -61,6 +61,7 @@ nav:
       - Surface layer from convection: Tutorials/surface_layer.md
       - Long time steps without a swing: Tutorials/surface_heat_loss_steps.md
       - The core temperature of the structure solve: Tutorials/core_table.md
+      - A mantle that feels the new gas at once: Tutorials/gas_pressure.md
       - Two melting curves of the mantle: Tutorials/melting_curve.md
       - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
       - A young star and its planet: Tutorials/young_star.md
@@ -134,6 +135,7 @@ nav:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
           - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
           - Dissolved water of a wet structure (held_volatiles.py): Validation/interior_struct/held_volatiles.md
+          - Pressure of the gas on the mantle (gas_pressure.py): Validation/interior_struct/gas_pressure.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
           - Bridgmanite entropy of the tables (table_options.py): Validation/interior_struct/brg_entropy.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
@@ -186,6 +188,7 @@ nav:
           - Rayleigh scattering: Reference/api/atmos_clim_rayleigh.md
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
           - Dissolved volatiles in the structure: Reference/api/interior_struct_held_volatiles.md
+          - Pressure of the gas on the mantle: Reference/api/interior_struct_gas_pressure.md
           - Interior structure (table options): Reference/api/interior_struct_table_options.md
           - Interior structure (melting curve check): Reference/api/interior_struct_melting_curve_check.md
           - Interior structure config: Reference/api/config_struct.md
