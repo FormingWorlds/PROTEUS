@@ -28,7 +28,23 @@ bash tools/get_spider.sh
     DataverseNL mirror), checks its SHA-256, builds it and configures
     `PETSC_DIR` and `PETSC_ARCH` automatically.
 
-    !!! note "Fedora / RHEL"
+    !!! note "Fedora / RHEL / Rocky"
+        PETSc needs a BLAS and LAPACK library with its development files. Without
+        one, `get_petsc.sh` stops with `Could not find a functional BLAS`. Install
+        `lapack-devel` with `dnf`, or, without root rights, install the libraries and
+        a C compiler that finds them into your conda environment:
+
+        ```console
+        conda install -c conda-forge gcc openblas liblapack libblas
+        ```
+
+        If no `mpicc` is on your `PATH`, `get_petsc.sh` builds MPICH inside `petsc/`.
+        Add it to your `PATH` before you run `get_spider.sh`:
+
+        ```console
+        export PATH="$PWD/petsc/arch-linux-c-opt/bin:$PATH"
+        ```
+
         If you encounter errors moving libraries, see
         [Troubleshooting: PETSc on Fedora/RHEL](troubleshooting.md#cannot-compile-petsc-error-moving-libraries-fedorarhel).
 
