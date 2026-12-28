@@ -873,6 +873,14 @@ def test_surface_level_density_domain(value):
                 other(surf_level_density=value)
 
 
+def test_surface_level_density_message_names_the_exact_value():
+    """A value just outside the range is not rounded to an accepted one in the message."""
+    with pytest.raises(ValueError, match=r'from 1 to 20, got 20\.000001'):
+        AtmosClim(module='agni', surf_level_density=20.000001)
+    with pytest.raises(ValueError, match=r'surf_level_density = 1\.0000001`'):
+        AtmosClim(module='janus', surf_level_density=1.0000001)
+
+
 def test_surface_level_density_reads_from_toml(tmp_path):
     """The key loads from a file; without it the levels stay evenly spaced."""
     from proteus.config import read_config_object
@@ -887,7 +895,7 @@ def test_surface_level_density_reads_from_toml(tmp_path):
         return read_config_object(tmp_path / 'case.toml').atmos_clim
 
     for value in ('true', '"5.5"'):
-        with pytest.raises(Exception, match='surf_level_density'):
+        with pytest.raises(ValueError, match='surf_level_density'):
             load(f'surf_level_density = {value}')
     for line, expected in (
         ('', 1.0),
@@ -896,13 +904,27 @@ def test_surface_level_density_reads_from_toml(tmp_path):
     ):
         clim = load(line)
         assert clim.surf_level_density == pytest.approx(expected, rel=1e-15)
+        assert type(clim.surf_level_density) is float
         assert clim.num_levels == 50
+
+
+def test_surface_levels_tutorial_config():
+    """The tutorial loads with the settings that its page describes."""
+    from proteus.config import read_config_object
+
+    root = Path(__file__).resolve().parents[2]
+    config = read_config_object(root / 'input' / 'tutorials' / 'tutorial_surface_levels.toml')
+    clim, stop = config.atmos_clim, config.params.stop
+    assert (clim.module, clim.surf_state, clim.num_levels) == ('agni', 'fixed', 72)
+    assert clim.surf_level_density == pytest.approx(5.5, rel=1e-15)
+    assert stop.iters.maximum == 2
+    assert stop.time.minimum == pytest.approx(1000, rel=1e-12)
 
 
 @pytest.mark.parametrize('density', [1.0, 5.5, 20.0])
 def test_dense_levels_keep_a_gap_in_the_thinnest_column(density):
-    """At the smallest accepted surface pressure the thinnest layer, 0.4 of a layer that is
-    `density` times thinner than the mean one, still holds 2 pressure ratios of 1.0001."""
+    """The message names a surface pressure that the check accepts, and there 0.4 of a layer
+    `density` times thinner than the mean one holds 3.9 pressure ratios of 1.0001."""
 
     def column(limit):
         """Set the lowest surface pressure of a full column [bar]."""
@@ -919,11 +941,9 @@ def test_dense_levels_keep_a_gap_in_the_thinnest_column(density):
     assert f'surf_level_density = {density:g}' in str(error.value)
     limit = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
     thinnest = 0.4 * math.log10(limit / 1e-4) / (72 * density)
-    assert thinnest > 2 * math.log10(1.0001)
-    assert thinnest / math.log10(1.0001) == pytest.approx(
-        3.92, abs=0.02
-    )  # 10 * 0.4, less the ends
-    assert column(limit * (1 + 1e-6)).num_levels == 72
+    # 0.4 of the 10 ratios per layer in the check, less its end terms
+    assert thinnest / math.log10(1.0001) == pytest.approx(3.92, abs=0.02)
+    assert column(limit).num_levels == 72
     with pytest.raises(ValueError, match='psurf_thresh'):
         column(limit * (1 - 1e-6))
 
@@ -942,6 +962,8 @@ def test_agni_grid_rejects_an_unrepresentable_pressure():
         AtmosClim(module='agni', p_top=1e305)
     with pytest.raises(ValueError, match='pressure grid'):
         AtmosClim(module='agni', num_levels=1000000)
+    with pytest.raises(ValueError, match='surf_level_density'):
+        AtmosClim(module='agni', num_levels=38000, p_top=1e-22, surf_level_density=20)
 
 
 @hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats(), st.just(0.0)))

@@ -158,18 +158,23 @@ def test_levels_at_the_surface_give_the_heat_loss_of_the_finest_grid(validation_
         assert len(pl) == grid[0] + 1
         assert np.all(np.diff(pl) > 0)
         assert pl[-1] == pytest.approx(STATE['P_surf'] * 1e5, rel=1e-6)
-        assert pl[0] == pytest.approx(1e-5, rel=1e-9)
+        assert pl[0] == pytest.approx(1e-5, rel=1e-9, abs=0)
         # The gas at the ground is within 1 K of it
         assert results[grid]['tmpl'][-1] == pytest.approx(STATE['T_surf'], abs=1.0)
     # Levels in the lowest 10 % of the pressure, with the one at the surface
     count = [int(np.sum(results[g]['pl'] > 0.9 * STATE['P_surf'] * 1e5)) for g in grids]
     assert count == [2, 3, 5]
 
-    # The plot and the numbers of the docs page come from the stored solves
-    stored = {
-        (r['levels'], r['density']): r['F_atm_W_m2'] for r in json.loads(STORED.read_text())
-    }
-    assert [even, dense, finest] == pytest.approx([stored[g] for g in grids], abs=10)
+    # The plot draws the stored solves, so they must be those of this code
+    stored = {(r['levels'], r['density']): r for r in json.loads(STORED.read_text())}
+    for grid in grids:
+        solve, row = results[grid], stored[grid]
+        assert solve['F_atm'] == pytest.approx(row['F_atm_W_m2'], abs=10)
+        low = solve['pl'] > 0.3 * STATE['P_surf'] * 1e5
+        assert solve['pl'][low] / solve['pl'][-1] == pytest.approx(
+            row['p_over_p_surf'], abs=1e-3
+        )
+        assert solve['tmpl'][low] == pytest.approx(row['T_K'], abs=1.0)
     validation_plot(_figure, 'atmos_clim_agni_surface_levels')
     assert_legend_clear(_figure())
 
