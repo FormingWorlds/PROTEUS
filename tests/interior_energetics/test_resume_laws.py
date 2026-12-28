@@ -1027,7 +1027,7 @@ def _assert_refused_until_allowed(folder, out, run, resume, changes):
         (
             CREEP,
             EVEN,
-            [('solid_creep', 'nishihara2023', 'constant'), ('solid_viscosity', None, 1e16)],
+            [('solid_creep', 'nishihara2023', 'constant'), ('solid_viscosity', 'none', 1e16)],
         ),
     ],
     ids=['law on', 'law off', 'viscosity', 'other law'],

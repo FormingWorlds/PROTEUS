@@ -57,9 +57,8 @@ MIXING_KEY = 'interior_energetics.mixing_length'
 MELT_VISCOSITY_KEY = 'interior_energetics.melt_viscosity'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
-RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
-# The critical Rayleigh number a core_module record without the setting ran under.
-UNRECORDED_RA_CRIT = 450.0
+# The laws of the CMB heat flux a core_module record without the setting ran under.
+UNRECORDED_CMB_LAWS = {'ra_crit_cmb': 450.0, 'solid_creep': 'none', 'solid_viscosity': 'none'}
 CORE_KEY = 'interior_energetics.aragog.core_module'
 # The slope a record without the field ran under.
 UNRECORDED_SLOPE = 1.0
@@ -306,16 +305,9 @@ def check_resume_separation_laws(
                 'rheology.mlt_bottom_slope', SLOPE_KEY, old, aragog.rheology.mlt_bottom_slope
             )
     if aragog.core_bc == 'core_module' and stored.get('core_bc') == 'core_module':
-        old = recorded_core.get('ra_crit_cmb', UNRECORDED_RA_CRIT)
-        new = aragog.core_module.ra_crit_cmb
-        if old != new:
-            switch('core_module.ra_crit_cmb', RA_CRIT_KEY, old, new)
-        for field, new in (
-            ('solid_creep', aragog.core_module.solid_creep),
-            ('solid_viscosity', aragog.core_module.solid_viscosity),
-        ):
-            old = recorded_core.get(field, 'none')
-            old = None if field == 'solid_viscosity' and old == 'none' else old
+        for field, unrecorded in UNRECORDED_CMB_LAWS.items():
+            old, new = recorded_core.get(field, unrecorded), getattr(aragog.core_module, field)
+            new = 'none' if new is None else new
             if old != new:
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     return _finish(switches, refusals, notes)
