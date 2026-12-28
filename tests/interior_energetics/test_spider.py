@@ -2045,8 +2045,15 @@ def test_run_spider_success_first_attempt(tmp_path):
 
     config = MagicMock()
     config.interior_energetics.heat_tidal = False
+    config.interior_energetics.num_levels = 11
 
-    with patch('proteus.interior_energetics.spider._try_spider', return_value=True) as mock_try:
+    def attempt(*args, **kwargs):
+        _write_entropy_snapshot(tmp_path / '100.json')
+        return True
+
+    with patch(
+        'proteus.interior_energetics.spider._try_spider', side_effect=attempt
+    ) as mock_try:
         result = RunSPIDER(
             dirs={'output': '/tmp', 'output/data': str(tmp_path), 'spider': '/tmp'},
             config=config,
@@ -2076,12 +2083,14 @@ def test_run_spider_retry_then_success(tmp_path):
 
     config = MagicMock()
     config.interior_energetics.heat_tidal = False
+    config.interior_energetics.num_levels = 11
 
     # Fail first attempt, succeed second
     def attempt(*args, **kwargs):
-        if mock_try.call_count == 2:
+        success = mock_try.call_count == 2
+        if success:
             _write_entropy_snapshot(tmp_path / '120.json')
-        return mock_try.call_count == 2
+        return success
 
     with patch(
         'proteus.interior_energetics.spider._try_spider', side_effect=attempt
@@ -2122,7 +2131,6 @@ def test_run_spider_all_attempts_fail(tmp_path):
             hf_row={'F_atm': 100.0, 'T_eqm': 255.0},
             interior_o=interior_o,
         )
-    # The loop makes all 8 attempts and does not stop at the first False
     assert mock_try.call_count == 8
     # The status file update must fire on the failure path so the
     # operator sees the SPIDER failure recorded. A regression that
@@ -2155,6 +2163,7 @@ def _entropy_refusal_env(
     }
     config = MagicMock()
     config.interior_energetics.const_properties = False
+    config.interior_energetics.num_levels = 11
     config.interior_energetics.spider.matprop_smooth_width = 0.01
     return dirs, config
 
@@ -2471,11 +2480,14 @@ def test_run_spider_retries_after_a_snapshot_that_is_not_complete(
 
     with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
         assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=ic)) is True
-    assert found == [['100.json']] * 2
-    assert sorted(f.name for f in data_dir.iterdir()) == ['100.json', '106.json']
+    # With ic 1 SPIDER does not start from the old snapshot, which is out of the way then
+    old = ['100.json'] if ic == 2 else []
+    assert found == [old] * 2
+    assert sorted(f.name for f in data_dir.iterdir()) == [*old, '106.json']
     assert '120.json' in caplog.text
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'spoil',
     [
@@ -2483,13 +2495,17 @@ def test_run_spider_retries_after_a_snapshot_that_is_not_complete(
         _without_values('capacitance_s'),
         lambda text: re.sub(r'("capacitance_s".*?"values": \[)[^,]*', r'\1 NaN', text),
         lambda text: re.sub(r'("capacitance_s".*?"values": \[)[^,]*', r'\1 0.0', text),
+        *(
+            lambda text, S=S: re.sub(r'("S_s".*?"values": \[)[^,]*', rf'\1 {S}', text)
+            for S in ('NaN', 'Infinity', '-Infinity')
+        ),
     ],
-    ids=['missing', 'no-values', 'nan', 'zero'],
+    ids=['missing', 'no-values', 'nan', 'zero', 'S-nan', 'S-inf', 'S-minus-inf'],
 )
-def test_run_spider_uses_the_table_limits_after_a_start_without_capacity(
+def test_run_spider_uses_the_table_limits_after_a_start_that_gives_no_limit(
     tmp_path, caplog, spoil
 ):
-    """A start snapshot without the capacity gives no fall, so only the tables set the limits."""
+    """A start snapshot without a usable capacity or entropy moves no limit of the tables."""
     dirs, config = _entropy_refusal_env(tmp_path)
     start = Path(dirs['output/data'], '100.json')
     _write_entropy_snapshot(start, None, [-2900.0] + [2800.0] * 9)
@@ -2501,7 +2517,7 @@ def test_run_spider_uses_the_table_limits_after_a_start_without_capacity(
         dirs, config, [('1000100.json', [499.0] + [2800.0] * 10, None)]
     )
     assert 'has 499.0 J/kg/K. PROTEUS accepts 500.0 to 5000.0' in str(error)
-    assert 'The start snapshot of SPIDER gives no entropy limit' in caplog.text
+    assert 'gives no entropy limit' in caplog.text
     result, found = _run_spider_with_states(
         dirs, config, [('1000100.json', [501.0] + [2800.0] * 10, None)]
     )
@@ -2840,18 +2856,21 @@ def test_run_spider_tells_a_cold_layer_from_a_false_base(
 @pytest.mark.parametrize(('width', 'margin'), [(0.01, 300.0), (0.02, 600.0)])
 def test_run_spider_accepts_a_cell_at_the_temperature_limit(tmp_path, width, margin):
     """A cell exactly at the limit passes, and the next lower temperature does not."""
+    from proteus.interior_energetics.spider import ImpossibleStateError
+
     dirs, config = _entropy_refusal_env(tmp_path)
     config.interior_energetics.spider.matprop_smooth_width = width
-    start = {'T_s': 4500.0, 'T_b': 4500.0}
-    ends = []
-    for T in (3000.0 - margin, np.nextafter(3000.0 - margin, 0.0)):
-        end = {'T_s': _at(6, T), 'solidus': 3000.0}
-        ends.append(_run_spider_with_temperatures(dirs, config, start, end))
-    assert ends[0] == (True, 1)
-    assert 'impossible temperature: staggered node 6' in str(ends[1][0])
+    start, limit = {'T_s': 4500.0, 'T_b': 4500.0}, 3000.0 - margin
+    end = {'T_s': _at(6, limit), 'solidus': 3000.0}
+    assert _run_spider_with_temperatures(dirs, config, start, end) == (True, 1)
+    end['T_s'] = _at(6, np.nextafter(limit, 0.0))
+    error, attempts = _run_spider_with_temperatures(dirs, config, start, end)
+    assert attempts == 8
+    assert isinstance(error, ImpossibleStateError)
+    assert 'impossible temperature: staggered node 6' in str(error)
 
 
-def _run_spider_with_field(dirs, config, name, change, ic=2):
+def _run_spider_with_field(dirs, config, name, change, ic):
     """Run RunSPIDER with an end state in which ``change`` maps the values [SI] of field ``name``,
     or removes the field when it is None. Returns the result, or the error, and the attempts."""
     end = Path(dirs['output/data'], '120.json')
@@ -2861,8 +2880,8 @@ def _run_spider_with_field(dirs, config, name, change, ic=2):
         data = json.loads(end.read_text())
         field = data['data'].pop(name)
         if change is not None:
-            values = [float(field['scaling']) * float(value) for value in field['values']]
-            data['data'][name] = {'scaling': 1.0, 'values': list(change(values))}
+            values = [field['scaling'] * float(value) for value in field['values']]
+            data['data'][name] = {'scaling': 1.0, 'values': change(values)}
         end.write_text(json.dumps(data))
         return True
 
@@ -2874,31 +2893,33 @@ def _last(value):
     return lambda values: [*values[:-1], value]
 
 
+# JSON can hold an integer that no float can
+TOO_LARGE = pytest.param(10**400, id='too-large')
+CHECKED_FIELDS = (
+    *('S_b', 'S_s', 'pressure_b', 'pressure_s', 'Etot_b', 'capacitance_s'),
+    *('temp_b', 'temp_s', 'solidus_temp_b'),
+)
+WRONG_SIZES = (lambda v: [], lambda v: v[:-1], lambda v: [*v, v[-1]], lambda v: v[:1])
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('ic', [1, 2])
 @pytest.mark.parametrize(
     ('name', 'change'),
     [
         *((name, None) for name in ('solidus_temp_b', 'temp_s', 'temp_b')),
-        *(
-            (name, change)
-            for name in (
-                *('S_b', 'S_s', 'pressure_b', 'pressure_s', 'Etot_b', 'capacitance_s'),
-                *('temp_b', 'temp_s', 'solidus_temp_b'),
-            )
-            for change in (
-                lambda v: [],
-                lambda v: v[:-1],
-                lambda v: [*v, v[-1]],
-                lambda v: v[:1],
-            )
-        ),
+        *((name, change) for name in CHECKED_FIELDS for change in WRONG_SIZES),
         *(
             (name, _last(value))
             for name in ('solidus_temp_b', 'capacitance_s')
             for value in (math.nan, math.inf, 0.0, -10.0, 'text')
         ),
-        *(('pressure_b', _last(value)) for value in (math.nan, -math.inf, 0.0, 144e9)),
-        *(('pressure_s', _last(value)) for value in (math.nan, -2e8, 2e9, 151e9)),
+        *(
+            ('pressure_b', _last(value))
+            for value in (math.nan, math.inf, -math.inf, 0.0, 144e9)
+        ),
+        *(('pressure_s', _last(value)) for value in (math.nan, math.inf, -2e8, 2e9, 151e9)),
+        *(('pressure_b', lambda v, p=p: [p, *v[1:]]) for p in (math.nan, -math.inf, -1e9)),
         ('pressure_b', lambda v: v[::-1]),
     ],
 )
@@ -2909,11 +2930,148 @@ def test_run_spider_refuses_a_state_that_the_checks_cannot_use(tmp_path, name, c
     from proteus.interior_energetics.spider import ImpossibleStateError
 
     dirs, config = _entropy_refusal_env(tmp_path)
+    assert _run_spider_with_field(dirs, config, name, list, 2) == (True, 1)
+    Path(dirs['output/data'], '120.json').unlink()
     error, attempts = _run_spider_with_field(dirs, config, name, change, ic)
     assert attempts == 8
     assert 'incomplete snapshot' in str(error)
+    assert name in str(error) or "'text'" in str(error)
     assert not isinstance(error, ImpossibleStateError)
     assert [f.name for f in Path(dirs['output/data']).iterdir()] == ['100.json']
+
+
+@pytest.mark.physics_invariant
+def test_run_spider_refuses_a_cell_without_thickness(tmp_path):
+    """The solidus of a cell needs 2 different pressures, also when the cell is between them."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    pressure_b = 15e9 * np.minimum(np.arange(11), 9)
+    pressure_s = 15e9 * np.minimum(np.arange(10) + CELL_FRACTION, 9)
+
+    def attempt(*args, **kwargs):
+        end = Path(dirs['output/data'], '120.json')
+        _write_entropy_snapshot(end, pressure_b=pressure_b, pressure_s=pressure_s)
+        return True
+
+    error, attempts = _run_attempts(dirs, config, 2, attempt)
+    assert attempts == 8
+    assert 'pressure_b' in str(error)
+
+
+@pytest.mark.parametrize('num_levels', [10, 12])
+@pytest.mark.parametrize('const_properties', [False, True])
+def test_run_spider_refuses_a_state_with_other_levels(tmp_path, num_levels, const_properties):
+    """The fields agree with each other, but not with the number of levels of the run."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    config.interior_energetics.const_properties = const_properties
+    states = [('120.json', None, None)]
+    assert _run_spider_with_states(dirs, config, states)[0] is True
+    Path(dirs['output/data'], '120.json').unlink()
+    config.interior_energetics.num_levels = num_levels
+    error, found = _run_spider_with_states(dirs, config, states)
+    assert len(found) == 8
+    assert f'11 levels and not {num_levels}' in str(error)
+
+
+def test_run_spider_does_not_retry_after_a_broken_table(tmp_path):
+    """No other time step repairs a table, so its error is no failed attempt."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    table = Path(dirs['spider_eos_dir'], 'density_melt.dat')
+    table.write_text(table.read_text().replace('# 5 2 3', '# 5 two 3'))
+    calls = []
+
+    def attempt(*args, **kwargs):
+        calls.append(1)
+        _write_entropy_snapshot(Path(dirs['output/data'], '120.json'))
+        return True
+
+    with pytest.raises(ValueError, match="'two'") as caught:
+        _run_attempts(dirs, config, 2, attempt)
+    assert calls == [1]
+    assert 'snapshot' not in str(caught.value)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('ic', [1, 2])
+@pytest.mark.parametrize(
+    ('name', 'change'),
+    [
+        ('solidus_temp_b', _last(0.0)),
+        ('pressure_b', _last(math.inf)),
+        ('capacitance_s', None),
+        ('time_years', None),
+    ],
+)
+def test_run_spider_stops_at_0_K_beside_another_fault(tmp_path, name, change, ic):
+    """A second fault in the file does not turn an impossible state into a failed attempt."""
+    from proteus.interior_energetics.spider import ImpossibleStateError
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    end = Path(dirs['output/data'], '120.json')
+
+    def attempt(*args, **kwargs):
+        # The time does not advance in the case of 'time_years'
+        years = 100.0 if name == 'time_years' else 120.0
+        cells = {'temp_s': _at(6, 0.0)}
+        if change is not None:
+            cells[name] = change([1e9 * i for i in range(11)])
+        _write_entropy_snapshot(end, years=years, **cells)
+        if name == 'capacitance_s':
+            end.write_text(end.read_text().replace(name, 'other'))
+        return True
+
+    error, attempts = _run_attempts(dirs, config, ic, attempt)
+    assert attempts == 8
+    assert isinstance(error, ImpossibleStateError)
+    assert 'staggered node 6 at ' in str(error)
+    assert 'has 0.0 K' in str(error)
+
+
+@pytest.mark.parametrize('impossible', [False, True])
+def test_run_spider_does_not_accept_the_state_of_an_earlier_first_call(tmp_path, impossible):
+    """The search for the radius calls SPIDER with ic 1 again and again. A call that writes
+    nothing must not pass with the state of the call before it, which stays after the failure."""
+    from proteus.interior_energetics.spider import ImpossibleStateError
+
+    dirs, config = _entropy_refusal_env(tmp_path, start='0.json')
+    old = Path(dirs['output/data'], '0.json')
+    content, made = old.read_text(), []
+
+    def attempt(*args, **kwargs):
+        made.append(1)
+        if impossible and len(made) == 1:
+            _write_temperature_snapshot(old, T_s=_at(6, 0.0))
+        return True
+
+    error, attempts = _run_attempts(dirs, config, 1, attempt)
+    assert attempts == 8
+    assert isinstance(error, RuntimeError)
+    assert isinstance(error, ImpossibleStateError) == impossible
+    assert ('has 0.0 K' if impossible else 'wrote no snapshot') in str(error)
+    assert old.read_text() == content
+
+
+@pytest.mark.parametrize('years', [math.nan, math.inf, -math.inf, TOO_LARGE])
+def test_run_spider_refuses_a_first_state_without_a_time(tmp_path, years):
+    """A first call has no start time to compare with, but its state needs a finite time."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+
+    def attempt(*args, **kwargs):
+        _write_entropy_snapshot(Path(dirs['output/data'], '120.json'), years=years)
+        return True
+
+    error, attempts = _run_attempts(dirs, config, 1, attempt)
+    assert attempts == 8
+    assert 'incomplete snapshot' in str(error)
+    assert [f.name for f in Path(dirs['output/data']).iterdir()] == ['100.json']
+
+
+def test_run_spider_says_that_the_start_has_no_time(tmp_path):
+    """The error does not blame the end state for a time that the start snapshot lacks."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json')
+    start.write_text(start.read_text().replace('"time_years"', '"other"'))
+    error, _ = _run_spider_with_states(dirs, config, [('120.json', None, None)])
+    assert 'from nan to 120.5 yr' in str(error)
 
 
 @pytest.mark.physics_invariant
@@ -2934,6 +3092,7 @@ def test_run_spider_stops_at_a_temperature_that_cannot_be(tmp_path, name, node, 
     assert f'has {value:.1f} K' in str(error)
 
 
+@pytest.mark.physics_invariant
 def test_run_spider_stops_at_a_state_that_is_not_finite(tmp_path):
     """When the solver itself gives NaN, each field that follows from the entropy is NaN: the
     entropy names the fault, and the heat capacity does not make it an incomplete file."""
@@ -2953,7 +3112,7 @@ def test_run_spider_stops_at_a_state_that_is_not_finite(tmp_path):
     assert 'impossible entropy: basic node 0 at ' in str(error)
 
 
-@pytest.mark.parametrize('years', [None, 100.0, 99.0, math.nan])
+@pytest.mark.parametrize('years', [None, 100.0, 99.0, math.nan, math.inf, TOO_LARGE])
 @pytest.mark.parametrize('impossible', [False, True])
 def test_run_spider_does_not_accept_the_start_state_again(tmp_path, years, impossible):
     """SPIDER can end without an error and without a later state. The start state is then no
@@ -2982,8 +3141,8 @@ def test_run_spider_does_not_accept_the_start_state_again(tmp_path, years, impos
 @pytest.mark.parametrize('spoil', ['missing', 'nan'])
 def test_run_spider_warns_when_the_start_has_no_temperature(tmp_path, caplog, spoil):
     """A start without temperatures gives no limit: a retry would find the same start, so the
-    state passes with a warning, and the entropy limits stay."""
-    from proteus.interior_energetics.spider import RunSPIDER
+    state passes with a warning. The limit of 0 K and the entropy limits stay."""
+    from proteus.interior_energetics.spider import ImpossibleStateError, RunSPIDER
 
     dirs, config = _entropy_refusal_env(tmp_path)
     start = Path(dirs['output/data'], '100.json')
@@ -3003,6 +3162,10 @@ def test_run_spider_warns_when_the_start_has_no_temperature(tmp_path, caplog, sp
     assert calls.call_count == 1
     assert 'gives no temperature limit' in caplog.text
     start.with_name('120.json').unlink()
+    error, attempts = _run_spider_with_field(dirs, config, 'temp_s', _last(0.0), 2)
+    assert isinstance(error, ImpossibleStateError)
+    assert attempts == 8
+    assert 'staggered node 9' in str(error)
     error, found = _run_spider_with_states(dirs, config, [('130.json', [-4911.0] * 11, None)])
     assert 'impossible entropy' in str(error)
     assert found == [{'100.json': json.dumps(data)}] * 8

@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from proteus.interior_energetics.spider import _state_refusal
+from proteus.interior_energetics.spider import ImpossibleStateError, _state_refusal
 from tests.interior_energetics.test_spider import (
     CELL_FRACTION,
     _entropy_refusal_env,
@@ -27,6 +27,7 @@ from hypothesis import strategies as st  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
+@pytest.mark.physics_invariant
 @settings(max_examples=60, deadline=None)
 @given(
     S_min=st.floats(-1e3, 1e3),
@@ -145,17 +146,41 @@ def test_entropy_refusal_accepts_the_start_entropy_on_each_new_mesh(S_s, shift, 
     assert 'staggered node 0 ' in str(too_low)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('power', [np.nan, np.inf, -np.inf])
 @pytest.mark.parametrize('new_entropy', [False, True])
 def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power, new_entropy):
-    """Without a finite heat there is no limit, so the state is refused and not accepted."""
+    """A heat flow that is not finite stops the run under its own name. An entropy that is
+    impossible too is named first."""
     dirs, config = _entropy_refusal_env(tmp_path)
     start = None if new_entropy else Path(dirs['output/data'], '100.json').read_bytes()
     end = Path(dirs['output/data'], '120.json')
     _write_entropy_snapshot(end)
     assert _state_refusal(dirs, config, start) is None
     _write_entropy_snapshot(end, power=power)
-    assert 'impossible entropy' in str(_state_refusal(dirs, config, start))
+    refusal = _state_refusal(dirs, config, start)
+    assert isinstance(refusal, ImpossibleStateError)
+    assert f'impossible heat flow of {power} W' in str(refusal)
+    _write_entropy_snapshot(end, *_entropies(13, -5000.0), power)
+    refusal = _state_refusal(dirs, config, start)
+    assert isinstance(refusal, ImpossibleStateError)
+    assert 'staggered node 2 ' in str(refusal)
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@given(power=st.floats(1e290, 1e307), S=st.floats(-1e300, 499.0))
+def test_entropy_refusal_keeps_the_table_limits_when_the_heat_overflows(power, S):
+    """A finite heat flow can give a heat above the largest float. It explains no fall then."""
+    with tempfile.TemporaryDirectory() as folder:
+        dirs, config = _entropy_refusal_env(Path(folder))
+        start, end = (Path(dirs['output/data'], f'{year}.json') for year in (100, 10**7))
+        _write_entropy_snapshot(start, capacity=1e-10)
+        _write_entropy_snapshot(end, *_entropies(0, S), power)
+        refusal = _state_refusal(dirs, config, start.read_bytes())
+    assert isinstance(refusal, ImpossibleStateError)
+    assert 'basic node 0 ' in str(refusal)
+    assert 'PROTEUS accepts 500.0 to 5000.0' in str(refusal)
 
 
 def _temperatures(size):
@@ -179,9 +204,8 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
     end, solidus = np.broadcast_to(end, 10), np.broadcast_to(solidus, 11)
     margin = 300.0 if width <= 0.01 else 30000.0 * width
     coldest = min(np.min(start), np.min(interfaces), end[0])
-    limits = []
-    for i, x in enumerate(CELL_FRACTION):
-        limits.append(min(coldest, (1 - x) * solidus[i] + x * solidus[i + 1]) - margin)
+    cell_solidus = (1 - CELL_FRACTION) * solidus[:-1] + CELL_FRACTION * solidus[1:]
+    limits = np.minimum(coldest, cell_solidus) - margin
     depth = np.maximum(limits, 0.0) - end
     deepest = depth.max()
     assume(abs(deepest) > 1e-6)
@@ -201,7 +225,7 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=100, deadline=None)
 @given(
     value=st.one_of(
         st.floats(max_value=0.0), st.sampled_from([np.nan, np.inf, 'text', None, [1.0]])
@@ -210,7 +234,8 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
     name=st.sampled_from(['temp_s', 'temp_b', 'solidus_temp_b']),
 )
 def test_cold_refusal_never_passes_a_state_with_a_wrong_temperature(value, node, name):
-    """A temperature that is no number, not finite or not above 0 K refuses the state."""
+    """A temperature that is not finite or not above 0 K is an impossible state, at each node. A
+    value that is no number, and a wrong solidus, make the snapshot incomplete."""
     with tempfile.TemporaryDirectory() as folder:
         dirs, config = _entropy_refusal_env(Path(folder))
         before, after = (Path(dirs['output/data'], f'{year}.json') for year in (100, 120))
@@ -221,4 +246,12 @@ def test_cold_refusal_never_passes_a_state_with_a_wrong_temperature(value, node,
         data['data'][name]['values'][node] = value
         after.write_text(json.dumps(data))
         refusal = _state_refusal(dirs, config, before.read_bytes())
-    assert isinstance(refusal, RuntimeError)
+    # None becomes NaN when the values become an array of floats
+    number = value is None or isinstance(value, float)
+    if number and name != 'solidus_temp_b':
+        assert isinstance(refusal, ImpossibleStateError)
+        grid = 'basic' if name == 'temp_b' else 'staggered'
+        assert f'{grid} node {node} ' in str(refusal)
+    else:
+        assert 'incomplete snapshot' in str(refusal)
+        assert not isinstance(refusal, ImpossibleStateError)
