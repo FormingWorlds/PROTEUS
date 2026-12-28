@@ -36,15 +36,15 @@ def check_requests(script: Path, manifest: Path = INPUTS) -> None:
         )
 
 
-def _fetch(path: Path, record: str, file_id: str, digest: str) -> None:
-    """Replace a missing or corrupt file only after a complete download."""
+def _fetch(path: Path, record: str, file_id: str, digest: str, dataverse_first: bool) -> bool:
+    """Cache a verified file and return whether to try DataverseNL first for the next file."""
     if path.is_file() and _sha256(path) == digest:
-        return
+        return dataverse_first
     urls = (
         f'https://dataverse.nl/api/access/datafile/{file_id}',
         f'https://zenodo.org/records/{record}/files/{path.name}',
     )
-    if os.environ.get('DATAVERSE_FIRST') == 'false':
+    if not dataverse_first:
         urls = urls[::-1]
     seconds = {'.zip': 600, '.sf_k': 120}.get(path.suffix, 30)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -57,23 +57,27 @@ def _fetch(path: Path, record: str, file_id: str, digest: str) -> None:
                     check=True,
                     timeout=seconds,
                 )
-            except subprocess.SubprocessError as exc:
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+                # curl reports a connection timeout with exit code 28.
+                if isinstance(exc, subprocess.TimeoutExpired) or exc.returncode == 28:
+                    dataverse_first = not dataverse_first
                 print(f'{url} failed with {exc}', flush=True)
                 continue
             if _sha256(target) == digest:
                 target.replace(path)
-                return
+                return dataverse_first
             print(f'Wrong checksum for {url}', flush=True)
     raise RuntimeError(f'Neither source supplied a valid {path.name}')
 
 
 def install(cache: Path, resources: Path, manifest: Path) -> None:
     """Check all input files and install only the listed paths in AGNI."""
+    dataverse_first = os.environ.get('DATAVERSE_FIRST') != 'false'
     for line in manifest.read_text().splitlines():
         relative, record, file_id, digest = line.split()
         path = cache / relative
         target = resources / relative
-        _fetch(path, record, file_id, digest)
+        dataverse_first = _fetch(path, record, file_id, digest, dataverse_first)
         target.parent.mkdir(parents=True, exist_ok=True)
         if path.name == 'gases.zip':
             with ZipFile(path) as archive:
