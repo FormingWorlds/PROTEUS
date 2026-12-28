@@ -149,19 +149,22 @@ def test_entropy_refusal_accepts_the_start_entropy_on_each_new_mesh(S_s, shift, 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('power', [np.nan, np.inf, -np.inf])
 @pytest.mark.parametrize('new_entropy', [False, True])
-def test_entropy_refusal_needs_a_finite_surface_heat(tmp_path, power, new_entropy):
-    """A heat flow that is not finite stops the run under its own name. An entropy that is
-    impossible too is named first."""
+@pytest.mark.parametrize('node', [0, 5, 10])
+def test_entropy_refusal_needs_a_finite_heat_flow(tmp_path, power, new_entropy, node):
+    """A heat flow that is not finite stops the run under its own name, at the surface, inside
+    the mantle and at the core. An entropy that is impossible too is named first."""
     dirs, config = _entropy_refusal_env(tmp_path)
     start = None if new_entropy else Path(dirs['output/data'], '100.json').read_bytes()
     end = Path(dirs['output/data'], '120.json')
     _write_entropy_snapshot(end)
     assert _state_refusal(dirs, config, start) is None
-    _write_entropy_snapshot(end, power=power)
+    flow = [1e17] * 11
+    flow[node] = power
+    _write_entropy_snapshot(end, Etot_b=flow)
     refusal = _state_refusal(dirs, config, start)
     assert isinstance(refusal, ImpossibleStateError)
-    assert f'impossible heat flow of {power} W' in str(refusal)
-    _write_entropy_snapshot(end, *_entropies(13, -5000.0), power)
+    assert f'impossible heat flow of {power} W at basic node {node}.' in str(refusal)
+    _write_entropy_snapshot(end, *_entropies(13, -5000.0), Etot_b=flow)
     refusal = _state_refusal(dirs, config, start)
     assert isinstance(refusal, ImpossibleStateError)
     assert 'staggered node 2 ' in str(refusal)
@@ -197,10 +200,14 @@ def _temperatures(size):
     end=_temperatures(10),
     solidus=_temperatures(11),
     width=st.floats(0.0, 0.1, exclude_min=True),
+    steps=st.lists(st.floats(1e8, 40e9), min_size=11, max_size=11),
 )
-def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, solidus, width):
+def test_cold_refusal_needs_a_cell_below_every_limit(
+    start, interfaces, end, solidus, width, steps
+):
     """A state is refused exactly when a cell lies more than the margin below the coldest start
-    node, the uppermost cell and its own solidus, and the error names the cell furthest below."""
+    node, the uppermost cell and its own solidus, and the error names the cell furthest below. The
+    pressure rises by another step [Pa] in each cell, as in a mesh with equal steps in radius."""
     end, solidus = np.broadcast_to(end, 10), np.broadcast_to(solidus, 11)
     margin = 300.0 if width <= 0.01 else 30000.0 * width
     coldest = min(np.min(start), np.min(interfaces), end[0])
@@ -214,7 +221,10 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
         config.interior_energetics.spider.matprop_smooth_width = width
         before, after = (Path(dirs['output/data'], f'{year}.json') for year in (100, 120))
         _write_temperature_snapshot(before, start, interfaces)
-        _write_temperature_snapshot(after, end, 4000.0, solidus)
+        pressure_b = np.cumsum(steps)
+        pressure_s = pressure_b[:-1] + CELL_FRACTION * np.diff(pressure_b)
+        mesh = {'pressure_b': pressure_b, 'pressure_s': pressure_s}
+        _write_temperature_snapshot(after, end, 4000.0, solidus, **mesh)
         refusal = _state_refusal(dirs, config, before.read_bytes())
 
     if deepest < 0:
