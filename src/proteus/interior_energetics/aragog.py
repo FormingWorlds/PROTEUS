@@ -981,7 +981,7 @@ class AragogRunner:
             S_last = getattr(interior_o, '_last_entropy', None)
             n_stag = getattr(interior_o.aragog_solver, '_n_stag', None)
             finite = 0 if S_last is None else np.count_nonzero(np.isfinite(S_last))
-            if replay and not np.shape(S_last) == (n_stag,) == (finite,):
+            if replay and (np.shape(S_last) != (n_stag,) or finite != n_stag):
                 raise RuntimeError(
                     'Resume: the solver is on the structure of the interior snapshot, and the '
                     f'snapshot entropy ({finite} finite values) does not fit its {n_stag} cells. '

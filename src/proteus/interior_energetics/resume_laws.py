@@ -74,7 +74,7 @@ class ResumeSeparationLawError(RuntimeError):
 
 
 def _interior_table(path, name='interior_energetics') -> dict:
-    """Return the table with the dotted ``name`` of the TOML file at ``path``.
+    """Return the table ``name`` of the TOML file at ``path``.
 
     An absent file or table gives {}. A file that cannot be read or parsed, or an entry that
     is not a table, raises ResumeSeparationLawError.
@@ -86,20 +86,10 @@ def _interior_table(path, name='interior_energetics') -> dict:
         return {}
     except (OSError, ValueError) as error:
         raise ResumeSeparationLawError(f'Cannot read {path}: {error}') from error
-    table = raw
-    for part in name.split('.'):
-        table = table.get(part, {})
-        if not isinstance(table, dict):
-            raise ResumeSeparationLawError(f'Invalid {name} table in {path}')
+    table = raw.get(name, {})
+    if not isinstance(table, dict):
+        raise ResumeSeparationLawError(f'Invalid {name} table in {path}')
     return table
-
-
-def _recorded_gas_pressure(path) -> str | None:
-    """Rule of the mantle pressure in the record at ``path``: ``'last_solve'`` for a record of
-    the structure or of the interior without it, None without such a record."""
-    if not (_interior_table(path, 'interior_struct') or _interior_table(path)):
-        return None
-    return _interior_table(path, 'interior_struct.zalmoxis').get('gas_pressure', 'last_solve')
 
 
 def _sets(path, key: str) -> bool:
@@ -253,10 +243,16 @@ def check_resume_separation_laws(
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
-    old, new = _recorded_gas_pressure(stored_path), config.interior_struct.zalmoxis.gas_pressure
-    if old is None:
+    structure = _interior_table(stored_path, 'interior_struct')
+    zalmoxis = structure.get('zalmoxis', {})
+    if not isinstance(zalmoxis, dict):
+        raise ResumeSeparationLawError(
+            f'Invalid interior_struct.zalmoxis table in {stored_path}'
+        )
+    new = config.interior_struct.zalmoxis.gas_pressure
+    if not (structure or table):
         note_unrecorded(GAS_KEY, new)
-    elif old != new:
+    elif (old := zalmoxis.get('gas_pressure', 'last_solve')) != new:
         switch('gas_pressure', GAS_KEY, old, new, f' ({stored_path})')
     new = config.interior_energetics.melt_viscosity
     if not table:

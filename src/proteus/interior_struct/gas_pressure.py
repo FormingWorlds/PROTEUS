@@ -6,7 +6,7 @@ of the last Zalmoxis solve plus the change of the surface pressure since this so
     P(r) = P_solve(r) + P_surf(now) - P_surf(solve),
 
 because in hydrostatic balance the gas adds its weight equally at every depth at fixed masses and
-radii (Seager et al. 2007, Eqs. 1 and 2, doi:10.1086/521346). The solve writes its surface pressure
+radii: Seager et al. (2007, doi:10.1086/521346), Eqs. 1 and 2. The solve writes its surface pressure
 as the last line of ``zalmoxis_output.dat``, and Aragog adds the change when it reads the file. The
 core of ``core_bc = 'core_module'`` keeps the pressure of the solve; the ``energy_balance`` core has
 the temperature of the lowest mantle node and moves with it.
