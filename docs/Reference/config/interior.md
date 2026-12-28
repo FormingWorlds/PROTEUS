@@ -451,6 +451,7 @@ A difference stops the run unless `allow_resume_law_change = true`. That option 
 | Rheology on, no `mlt_bottom_slope` | Compare with 1.0. |
 | `core_bc = "core_module"`, no `ra_crit_cmb` | Compare with 450. |
 | `core_bc = "core_module"`, no `solid_creep` | Compare with `none`. |
+| `solid_creep` law, no `k_core` | Compare with 130 W m$^{-1}$ K$^{-1}$. |
 
 ### Solid rheology `[interior_energetics.aragog.rheology]`
 
@@ -513,8 +514,9 @@ columns `core_r_icb`, `core_C_eff`, `core_dynamo_margin`, `core_B_rms`,
 `core_regime`, `core_strat_depth` and `core_T_top`, driven by the step-averaged CMB heat
 flow. With `stratification = true`, `core_strat_depth` is the depth of the stable layer
 in the resolved shell below the CMB and `core_T_top` the temperature of its top cell. With a
-`solid_creep` law and a core that is frozen at the CMB, `core_T_top` is the temperature of the iron
-surface, which is below `T_cmb` while heat flows from the core into the mantle. The
+`solid_creep` law and a core within 0.01 K of its melting temperature at the CMB, or colder,
+`core_T_top` is the temperature of the iron surface, which is below `T_cmb` while heat flows from the
+core into the mantle. The
 shell temperatures are stored in each interior snapshot, so a resume restarts the layer. Every other `core_bc` mode leaves them at zero; note that zero is also
 a reachable physical value for most of them while the mode is active (no
 inner core yet, no stratified layer, subadiabatic field estimate), so key any
