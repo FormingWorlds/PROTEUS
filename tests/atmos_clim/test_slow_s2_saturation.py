@@ -560,6 +560,7 @@ def test_the_fade_check_refuses_a_fault_in_1_start(fault):
     """2 complete starts do not hide a wrong number or another error in the third."""
     store = json.loads(STORE.read_text())
     whole = _stored_fade(store)
+    assert _check_fade([whole] * 3, store) == []
     with pytest.raises(AssertionError):
         _check_fade([whole, fault(whole), whole], store)
 

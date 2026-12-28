@@ -108,6 +108,7 @@ def test_an_invalid_column_is_refused(tool, fault):
     s2.result = SOLVED | fault
     with pytest.raises(ValueError, match='Invalid end column at 1500.0 K'):
         script._generate(script.STORE)
+    assert s2.solves == [('end', 1500.0)]
     assert s2.freed == 1
 
 
