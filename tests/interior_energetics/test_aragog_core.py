@@ -98,6 +98,13 @@ def test_write_core_diagnostics_wiring():
         assert kwargs['gravitational_upper'] == pytest.approx(r_cmb - 250.0e3)
         assert entropy.entropy_margin.call_args.kwargs['t_shell'] is t_shell
 
+        # A solid iron layer: the top of the core is the iron surface that Aragog reports; NaN
+        # there means no layer.
+        for surface, expected in ((4310.5, 4310.5), (float('nan'), 4864.0)):
+            frozen = SimpleNamespace(core_T_shell=None, core_T_top=surface)
+            write_core_diagnostics(runner, output, out=frozen)
+            assert output['core_T_top'] == pytest.approx(expected)
+
         assert mock_ent_cls.call_args.args[0] is budget
 
     # Guard return: a solver without the budget (mode mismatch after a

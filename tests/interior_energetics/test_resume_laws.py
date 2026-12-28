@@ -999,6 +999,59 @@ def test_the_critical_rayleigh_number_is_a_law_of_core_module_runs_only(
     assert config.interior_energetics.aragog.core_module.ra_crit_cmb == 'phase'
 
 
+CREEP = "    solid_creep = 'nishihara2023'\n"
+EVEN = "    solid_creep = 'constant'\n    solid_viscosity = 1.0e16\n"
+SOFT = "    solid_creep = 'constant'\n    solid_viscosity = 1.0e14\n"
+
+
+def _assert_refused_until_allowed(folder, out, run, resume, changes):
+    """The law ``resume`` is refused on the run ``out``, the law ``run`` passes, and the allow
+    switch returns ``changes``, one (setting, old, new) per setting that differs."""
+    config, path = _core_config(folder, law=resume)
+    with pytest.raises(ResumeSeparationLawError, match='solid_creep|solid_viscosity'):
+        check_resume_separation_laws(config, path, out)
+    same, same_path = _core_config(folder, law=run, name='same.toml')
+    assert check_resume_separation_laws(same, same_path, out) == []
+    config, path = _core_config(folder, law=resume, allow=True)
+    switches = check_resume_separation_laws(config, path, out)
+    assert switches == [(f'core_module.{name}', old, new) for name, old, new in changes]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('run', 'resume', 'changes'),
+    [
+        ('', CREEP, [('solid_creep', 'none', 'nishihara2023')]),
+        (CREEP, '', [('solid_creep', 'nishihara2023', 'none')]),
+        (SOFT, EVEN, [('solid_viscosity', 1e14, 1e16)]),
+        (
+            CREEP,
+            EVEN,
+            [('solid_creep', 'nishihara2023', 'constant'), ('solid_viscosity', None, 1e16)],
+        ),
+    ],
+    ids=['law on', 'law off', 'viscosity', 'other law'],
+)
+def test_a_resume_keeps_the_heat_law_of_the_solid_core(tmp_path, run, resume, changes):
+    """Another law of the solid iron changes the CMB heat flow of a frozen core, so a resume
+    refuses it unless the allow switch is set."""
+    out = _core_run(tmp_path, law=run)
+    assert (out / 'init_coupler.toml').is_file()
+    _assert_refused_until_allowed(tmp_path, out, run, resume, changes)
+
+
+def test_a_run_without_a_recorded_heat_law_ran_without_a_layer(tmp_path):
+    """A record that does not name the law belongs to a run without the solid layer."""
+    out = _core_run(tmp_path)
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    core = doc['interior_energetics']['aragog']['core_module']
+    del core['solid_creep'], core['solid_viscosity']
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    assert 'solid_creep' not in (out / 'init_coupler.toml').read_text()
+    changes = [('solid_creep', 'none', 'nishihara2023')]
+    _assert_refused_until_allowed(tmp_path, out, '', CREEP, changes)
+
+
 POWER = "    adiabat_mode = 'power_law'\n"
 
 
