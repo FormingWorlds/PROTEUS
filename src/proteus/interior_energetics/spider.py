@@ -256,8 +256,8 @@ def _check_melting_interval(P_mesh, liquidus_ps, solidus_ps, eos_dir, curve_name
     if not invalid.any():
         return
     P_bad = np.min(P_mesh[invalid])
-    # Steps of 0.01 GPa up to 5 TPa, above every table; no scan for a pressure that is not finite.
-    P_scan = np.arange(0.0, np.clip(np.nan_to_num(P_bad, posinf=0.0), 0.0, 5e12), 1e7)
+    # Steps of 0.01 GPa up to 10 TPa, where the largest tables end; no scan if P_bad is not finite.
+    P_scan = np.arange(0.0, np.clip(np.nan_to_num(P_bad, posinf=0.0), 0.0, 1e13), 1e7)
     n_safe = int(np.logical_and.accumulate(_melting_interval_is_valid(P_scan, *tables)).sum())
     safe = ''
     if n_safe:
