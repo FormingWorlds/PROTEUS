@@ -94,6 +94,7 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     assert list(ends['run']) == ['seal', 'seal', 'open']
     assert list(ends['Time']) == [1200.0, 2900.0, 2900.0]
     assert ends['P_surf'].tolist() == pytest.approx([1.12, 1.29, 1.29])
+    assert list(ends.columns[1:3]) == ['Time', 'Phi_global']
 
 
 def test_the_ensemble_writes_the_superheat_offset_and_refuses_unpaired_starts(tmp_path):
@@ -132,8 +133,7 @@ def number_check():
     """The number check and the values of its page fragments, without the convergence table."""
     tool = _load('check_numbers')
     env = tool.run_blocks((DOCS / tool.TUTORIAL).read_text())[1]
-    table = {field[1]: None for field in tool.FIELD.findall(' '.join(tool.TABLE))}
-    return tool, table | tool.page_values(env)
+    return tool, tool.NO_TABLE | tool.page_values(env)
 
 
 def test_every_number_of_the_lid_seal_pages_has_a_check_that_passes(number_check):
@@ -155,8 +155,13 @@ def test_every_number_of_the_lid_seal_pages_has_a_check_that_passes(number_check
         ('Validation/outgas/lid_seal.md', 'span 2.5 yr', 'span 2.6 yr', 'old_close_span is'),
         ('Validation/outgas/lid_seal.md', 'relative 1e-9 for', 'relative 1e-7 for', 'no check for 1e-7'),
         ('Validation/outgas/lid_seal.md', '$\\Phi$ = 0.2 and', '$\\Phi$ = 0.4 and', 'listed'),
+        ('Validation/outgas/lid_seal.md', 'at least 10 times', 'at least 20 times', '20: hold_'),
+        ('Validation/outgas/lid_seal.md', 'the PALEOS v2 tables', 'the PALEOS v3 tables', 'for 3'),
+        ('Explanations/lid_seal.md', '$8.8\\times', '$-8.8\\times', '-8.8\\times10^{14}: h2_open'),
+        ('Explanations/lid_seal.md', 'CO$_2$ masses', 'CO$_3$ masses', "NAMES: 'CO$_3$'"),
     ],
-    ids=['run', 'hand', 'power', 'limit', 'count', 'spread', 'tolerance', 'setting'],
+    ids=['run', 'hand', 'power', 'limit', 'count', 'spread', 'tolerance', 'setting']
+    + ['bound', 'version', 'sign', 'formula'],
 )  # fmt: skip
 def test_one_wrong_digit_on_a_page_is_a_fault(number_check, page, right, wrong, fault):
     """One changed digit gives a fault that names the number, and the page has none before it."""
@@ -177,11 +182,44 @@ def test_a_wrong_digit_in_a_printed_block_and_an_unlisted_number_are_faults(
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         text = (DOCS / name).read_text()
         text = text.replace('closed at 29310 yr', 'closed at 29311 yr')
-        (tmp_path / name).write_text(text + '\nA new sentence with 77 rows.\n')
+        text = text.replace("on['Time'] / 1e3, on", "on['Time'] / 1e2, on")  # code of a plot
+        text = text.replace('at 1 AU', '<!-- at 1 AU -->')
+        text = text.replace('## The leak stops at the floor of the end state', '')
+        (tmp_path / name).write_text(text + '\nA new sentence with 77 rows and .75 kg.\n')
     faults, _ = tool.check(tmp_path, table=False)
+    assert sum('code numbers' in f and '7.5 6 1e2 1e3' in f for f in faults) == 1
+    assert sum("not on the page: 'at 1 AU'" in f for f in faults) == 1
+    assert sum("no section 'The leak stops at the floor" in f for f in faults) == 1
+    assert sum('no check for .75' in f for f in faults) == len(tool.RULES)
     assert sum('block prints' in f and '29311' in f for f in faults) == 1
     assert sum('no check for 77' in f for f in faults) == len(tool.RULES)
     assert tool.main(['--docs', str(tmp_path), '--no-table']) == 1
+
+
+def test_a_code_block_that_prints_needs_its_output_on_the_page(number_check):
+    """The output of each block has its own text block; one that is missing is a pair with ''."""
+    tool, _ = number_check
+    code = "```python\nprint('{}')\n```\n"
+    page = code.format('a') + code.format('b') + '```text\nb\n```\n' + code.format('c')
+    pairs, _ = tool.run_blocks(page)
+    assert pairs == [('a\n', ''), ('b\n', 'b\n'), ('c\n', '')]
+    assert tool.run_blocks('```text\nx\n```\n')[0] == [('', 'x\n')]
+
+
+def test_the_stored_helpfiles_take_the_last_row_of_each_run_from_its_own_row(number_check):
+    """The open run has its own melt fraction, and the seal run keeps it on every row."""
+    tool, _ = number_check
+    ends = pd.read_csv(tool.DATA / 'tutorial_end_rows.csv', comment='#')
+    ends.loc[ends['run'] == 'open', 'Phi_global'] = 0.1234
+    read = tool._read
+    tool._read = lambda name: ends if name == 'tutorial_end_rows.csv' else read(name)
+    try:
+        runs = tool.stored_helpfiles()
+    finally:
+        tool._read = read
+    assert runs['open']['Phi_global'].iloc[-1] == pytest.approx(0.1234)
+    assert runs['seal']['Phi_global'].iloc[-1] == pytest.approx(0.0503, abs=1e-4)
+    assert runs['seal']['Phi_global'].notna().all()
 
 
 def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
@@ -190,18 +228,20 @@ def test_the_table_values_are_the_errors_of_the_convergence_test(monkeypatch):
 
     tool = _load('check_numbers')
     ref = np.array([3.0, 5.0, 2.0, 1.0, 3.0, 6.0])  # 3 masses in the atmosphere, 3 held
-    err = np.array([0.4, 0.0, 0.0, 0.0, 0.8, 0.6])  # at 120 steps, first order
+    err = np.array([0.36, 0.2, 0.0, 0.2, 0.5, 0.6])  # at 120 steps, first order
     monkeypatch.setattr(conv, 'ATM0', {'H2O': 1.0, 'CO2': 1.0, 'N2': 1.0})
     monkeypatch.setattr(conv, '_reference', lambda tau: ref)
     monkeypatch.setattr(conv, '_code', lambda tau, n: ref + err * 120 / n * (tau / 1e7))
     v = tool.table_values()
-    assert v['coarse7'] == pytest.approx(0.1)  # 0.4 / (3 + 1), 0.8 / (5 + 3), 0.6 / (2 + 6)
-    assert v['fine7'] == pytest.approx(0.025)
+    assert v['coarse7'] == pytest.approx(0.09)  # atmospheric H2O: 0.36 / (3 + 1)
+    assert v['fine7'] == pytest.approx(0.0225)
     assert v['cut7'] == pytest.approx(4.0)
-    assert v['mass7'] == pytest.approx(0.8 / 3.0)  # not divided by the inventory
-    assert v['moved7'] == pytest.approx(20.0)  # 0.4 of the 2 that moved
-    assert (v['coarse_max'], v['mass_max']) == (v['coarse7'], v['mass7'])
-    assert v['moved6'] == pytest.approx(2.0)
+    assert v['mass7'] == pytest.approx(0.2)  # held H2O, not divided by the inventory
+    assert v['water_slow'] == pytest.approx(0.12)
+    assert v['held_gas_max'] == pytest.approx(0.5 / 3.0)  # the held CO2, not the held H2O
+    assert v['co2_moved'] == pytest.approx(100.0 * 0.2 / 4.0)  # 0.2 of the 4 that moved
+    assert v['coarse_max'] == v['coarse7']
+    assert v['mass6'] == pytest.approx(0.02)
 
 
 def test_a_printed_number_agrees_at_its_own_precision():
@@ -209,6 +249,9 @@ def test_a_printed_number_agrees_at_its_own_precision():
     tool = _load('check_numbers')
     assert tool.agrees('0.57', 0.5671) and not tool.agrees('0.57', 0.5751)
     assert tool.agrees('8.8\\times10^{14}', 8.846e14) and not tool.agrees('8.8', 8.86)
+    assert tool.agrees('1.730', np.array([1.7297, 1.7302]))
+    assert not tool.agrees('1.730', np.array([1.7290, 1.7310]))  # the mean alone agrees
+    assert not tool.agrees('-10^{-20}', 1e-20) and tool.agrees('.75', 0.75)
     assert tool.agrees('3', 2.6, limit=True)
     assert not tool.agrees('4', 2.6, limit=True) and not tool.agrees('2', 2.6, limit=True)
     assert tool.agrees('10^{-5}', 4.4e-6, limit=True)
