@@ -14,6 +14,7 @@ import pytest
 
 from proteus.interior_energetics.spider import _entropy_refusal
 from tests.interior_energetics.test_spider import (
+    CELL_FRACTION,
     _entropy_refusal_env,
     _write_entropy_snapshot,
     _write_temperature_snapshot,
@@ -72,7 +73,7 @@ def _entropies(node, S):
     capacity=st.floats(1e24, 1e28),
     lightest=st.integers(0, 9),
     power=st.floats(-1e20, 1e20),
-    years=st.integers(0, 10**7),
+    years=st.integers(1, 10**7),
     share=st.one_of(st.floats(0.0, 1.5), st.floats(2.01, 10.0)),
 )
 def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
@@ -179,13 +180,13 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
 
     end, solidus = np.broadcast_to(end, 10), np.broadcast_to(solidus, 11)
     margin = 300.0 if width <= 0.01 else 30000.0 * width
-    # A cell lies halfway between 2 basic nodes in pressure
-    limits = [
-        min(np.min(start), np.min(interfaces), end[0], 0.5 * (solidus[i] + solidus[i + 1]))
-        for i in range(10)
-    ]
-    depth = np.array(limits) - margin - end
-    assume(abs(depth.max()) > 1e-6)
+    coldest = min(np.min(start), np.min(interfaces), end[0])
+    limits = []
+    for i, x in enumerate(CELL_FRACTION):
+        limits.append(min(coldest, (1 - x) * solidus[i] + x * solidus[i + 1]) - margin)
+    depth = np.maximum(limits, 0.0) - end
+    deepest = depth.max()
+    assume(abs(deepest) > 1e-6)
     with tempfile.TemporaryDirectory() as folder:
         dirs, config = _entropy_refusal_env(Path(folder))
         config.interior_energetics.spider.matprop_smooth_width = width
@@ -194,13 +195,14 @@ def test_cold_refusal_needs_a_cell_below_every_limit(start, interfaces, end, sol
         _write_temperature_snapshot(after, end, 4000.0, solidus)
         refusal = _cold_refusal(dirs, config, before.read_bytes())
 
-    if depth.max() < 0:
+    if deepest < 0:
         assert refusal is None
     else:
-        named = int(str(refusal).split('cell ')[1].split()[0])
-        assert depth[named] == pytest.approx(depth.max(), abs=1e-6)
+        named = int(str(refusal).split('staggered node ')[1].split()[0])
+        assert depth[named] == pytest.approx(deepest, abs=1e-6)
 
 
+@pytest.mark.physics_invariant
 @settings(max_examples=60, deadline=None)
 @given(
     value=st.one_of(
@@ -223,4 +225,4 @@ def test_cold_refusal_never_passes_a_state_with_a_wrong_temperature(value, node,
         data['data'][name]['values'][node] = value
         after.write_text(json.dumps(data))
         refusal = _cold_refusal(dirs, config, before.read_bytes())
-    assert 'incomplete snapshot' in str(refusal)
+    assert isinstance(refusal, RuntimeError)
