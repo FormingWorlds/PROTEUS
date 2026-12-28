@@ -1499,7 +1499,7 @@ def test_the_carry_counts_the_short_rows_of_a_freezing_core_boundary(tmp_path, d
     model time between 2 rejected solves changes from 100 yr to 1 yr. The limits count
     rows: 3 at 1.5 K from the last converged solve and 30 at 0.9 K, not 4 and not 31. The next
     rejected row, with the other sign, ends the run."""
-    from proteus.utils.solve_outcomes import stop_on_reversed_flux
+    from proteus.utils.solve_outcomes import stop_on_wrong_flux
 
     atmos_o, hf_row = _atmos(), _row() | {'Phi_global': 0.013, 'n_impacts_applied': 0.0}
     _run(atmos_o, hf_row, _solve(200.0), tmp_path)
@@ -1510,13 +1510,13 @@ def test_the_carry_counts_the_short_rows_of_a_freezing_core_boundary(tmp_path, d
         rows = pd.DataFrame(atmos_o.committed[:-1])
         assert hf_row['atm_fluxes_carried'] == int(n <= last)
         if n <= last:
-            stop_on_reversed_flux({'output': str(tmp_path)}, hf_row, rows)
+            stop_on_wrong_flux({'output': str(tmp_path)}, hf_row, rows)
             assert hf_row['F_atm'] == pytest.approx(200.0, rel=1e-12)
     with (
         patch('proteus.utils.coupler.WriteHelpfileToCSV'),
         pytest.raises(RuntimeError, match='from 200 to -9.5e'),
     ):
-        stop_on_reversed_flux({'output': str(tmp_path)}, hf_row, rows)
+        stop_on_wrong_flux({'output': str(tmp_path)}, hf_row, rows)
 
 
 @pytest.mark.physics_invariant

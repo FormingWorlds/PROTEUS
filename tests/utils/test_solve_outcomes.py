@@ -15,6 +15,7 @@ Invariants checked:
 from __future__ import annotations
 
 import logging
+import math
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -359,12 +360,12 @@ def _atmosphere_rows(rows):
     )
 
 
-def _reversed_row(rows, dirs, first=0):
+def _wrong_row(rows, dirs, first=0):
     """Index of the row before which the run stops, None when it never stops."""
     for i in range(first, len(rows)):
         before = rows.iloc[:i] if i else None
         try:
-            solve_outcomes.stop_on_reversed_flux(dirs, rows.iloc[i].to_dict(), before)
+            solve_outcomes.stop_on_wrong_flux(dirs, rows.iloc[i].to_dict(), before)
         except RuntimeError:
             return i
     return None
@@ -378,11 +379,11 @@ GOOD, HELD = (200.0, 1.0, 0.0), (200.0, -1.0, 1.0)
     ('rows', 'stop'),
     [
         ([GOOD, HELD, (-9.5e4, -1.0, 0.0)], 2),
-        ([GOOD, HELD, (9.5e4, -1.0, 0.0), (-1e-3, -1.0, 0.0)], 3),
+        ([GOOD, HELD, (390.0, -1.0, 0.0), (-1e-3, -1.0, 0.0)], 3),
         ([(-50.0, 1.0, 0.0), (50.0, -1.0, 0.0)], 1),
         ([GOOD, (-9.5e4, 1.0, 0.0), (-9.0e4, -1.0, 0.0)], None),
         ([GOOD, HELD, (0.0, -1.0, 0.0)], None),
-        ([(0.0, 1.0, 0.0), (-50.0, -1.0, 0.0)], None),
+        ([(0.0, 1.0, 0.0), (-4.0, -1.0, 0.0)], None),
         ([(-50.0, -1.0, 0.0), (50.0, -1.0, 0.0)], None),
         ([(-50.0, 1.0, 0.0), (-50.0, -1.0, 1.0), GOOD], None),
     ],
@@ -403,7 +404,7 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
     dirs = {'output': str(tmp_path)}
     UpdateStatusfile(dirs, 1)
     with caplog.at_level(logging.ERROR, logger='fwl'):
-        assert _reversed_row(_atmosphere_rows(rows), dirs) == stop
+        assert _wrong_row(_atmosphere_rows(rows), dirs) == stop
     table = tmp_path / 'runtime_helpfile.csv'
     if stop is None:
         assert ReadStatus(tmp_path) == 1
@@ -411,7 +412,7 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
         assert not caplog.records
         return
     code, text = (tmp_path / 'status').read_text().splitlines()[:2]
-    assert (code, text) == ('32', 'Error (rejected atmosphere solve reverses the heat loss)')
+    assert (code, text) == ('32', 'Error (rejected atmosphere solve gives a wrong heat loss)')
     assert coupler.ReadHelpfileFromCSV(str(tmp_path))['Time'].tolist() == [
         10.0 * i for i in range(stop)
     ]
@@ -426,13 +427,45 @@ def test_a_rejected_solve_never_turns_the_sign_of_the_heat_loss(tmp_path, rows, 
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('good', 'own', 'stops'),
+    [
+        (169.8, 1488.0, True),
+        (181.9, 11599.0, True),
+        (271.3, 113.7, False),
+        (5.944, 5.813, False),
+        (200.0, 399.9, False),
+        (200.0, 400.1, True),
+        (-200.0, -399.9, False),
+        (-200.0, -400.1, True),
+        (1e-8, 4.9, False),
+        (1e-8, 5.1, True),
+        (3.0, 7.9, False),
+        (0.3, -2.0, True),
+        (200.0, 1e-8, False),
+        (200.0, math.nan, True),
+        (200.0, math.inf, True),
+    ],
+)
+def test_a_rejected_flux_stays_near_the_last_converged_one(tmp_path, good, own, stops):
+    """The first 4 cases are rows of stored runs. A rejected flux can change the heat loss by its
+    own size and no more, or by 5 W m-2 when it is small. The reference of 1e-8 W m-2 is a
+    planet that gains heat with prevent_warming."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    rows = _atmosphere_rows([(good, 1.0, 0.0), (good, -1.0, 1.0), (own, -1.0, 0.0)])
+    assert _wrong_row(rows, dirs) == (2 if stops else None)
+    assert ReadStatus(tmp_path) == (32 if stops else 1)
+
+
+@pytest.mark.physics_invariant
 def test_the_flux_before_a_giant_impact_is_no_reference(tmp_path):
     """A planet that gains heat from its star is melted by an impact. A rejected solve then gives a
     heat loss, which is no reversal. After a converged solve the rule applies again."""
     dirs = {'output': str(tmp_path)}
     rows = _atmosphere_rows([(-5.0, 1, 0), (5e4, -1, 0), (4e4, 1, 0), (-1e3, -1, 0)])
     rows['n_impacts_applied'] = [0.0, 1.0, 1.0, 1.0]
-    assert _reversed_row(rows, dirs) == 3
+    assert _wrong_row(rows, dirs) == 3
     assert ReadStatus(tmp_path) == 32
 
 
@@ -441,41 +474,45 @@ def test_the_flux_before_a_giant_impact_is_no_reference(tmp_path):
 @given(
     st.lists(
         st.tuples(
-            st.floats(-1e6, 1e6), st.sampled_from([(1.0, 0.0), (-1.0, 0.0), (-1.0, 1.0)])
+            st.one_of(st.integers(-(10**6), 10**6), st.integers(-60, 60)).map(lambda n: n / 4),
+            st.sampled_from([(1.0, 0.0), (-1.0, 0.0), (-1.0, 1.0)]),
         ),
         min_size=1,
         max_size=10,
     ),
     st.data(),
 )
-def test_the_stop_on_a_reversed_flux_survives_a_restart(tmp_path_factory, solves, data):
+def test_the_stop_on_a_wrong_flux_survives_a_restart(tmp_path_factory, solves, data):
     """For any sequence of converged, carried and rejected rows, the run stops before the first
-    rejected row whose own flux has the other sign than the last converged one, also when it is
-    restarted from its table at any row."""
+    rejected row whose own flux has the other sign than the last converged one, or differs from it
+    by more than its size and by more than 5 W m-2, also when it is restarted from its table at
+    any row. Quarters of 1 W m-2 make a flux exactly at the limit likely."""
     folder = tmp_path_factory.mktemp('run')
     dirs = {'output': str(folder)}
-    rows, good, expected = [], 0.0, None
+    rows, good, expected = [], None, None
     for i, (flux, (converged, carried)) in enumerate(solves):
-        rows.append((good if carried else flux, converged, carried))
+        rows.append(((good or 0.0) if carried else flux, converged, carried))
         if converged > 0:
             good = flux
-        elif expected is None and not carried and (flux > 0 > good or flux < 0 < good):
-            expected = i
+        elif expected is None and not carried and good is not None:
+            close = min(good - 5.0, 0.0, 2 * good) <= flux <= max(good + 5.0, 0.0, 2 * good)
+            if flux > 0 > good or flux < 0 < good or not close:
+                expected = i
     table = _atmosphere_rows(rows)
-    assert _reversed_row(table, dirs) == expected
+    assert _wrong_row(table, dirs) == expected
     kept = data.draw(st.integers(0, len(rows) if expected is None else expected))
     if kept:
         coupler.WriteHelpfileToCSV(str(folder), table.iloc[:kept])
         read = coupler.ReadHelpfileFromCSV(str(folder))
         table = pd.concat([read, table.iloc[kept:]], ignore_index=True)
-    assert _reversed_row(table, dirs, first=kept) == expected
+    assert _wrong_row(table, dirs, first=kept) == expected
 
 
-def test_a_failed_write_keeps_the_status_of_the_reversed_flux(tmp_path):
+def test_a_failed_write_keeps_the_status_of_the_wrong_flux(tmp_path):
     """The disk is full when the run stops: the status still names the cause."""
     dirs = {'output': str(tmp_path)}
     UpdateStatusfile(dirs, 1)
     full = patch.object(coupler, 'WriteHelpfileToCSV', side_effect=OSError(28, 'disk full'))
     with full, pytest.raises(OSError, match='disk full'):
-        _reversed_row(_atmosphere_rows([GOOD, (-9.5e4, -1.0, 0.0)]), dirs)
+        _wrong_row(_atmosphere_rows([GOOD, (-9.5e4, -1.0, 0.0)]), dirs)
     assert ReadStatus(tmp_path) == 32

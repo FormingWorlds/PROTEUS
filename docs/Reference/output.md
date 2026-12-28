@@ -140,7 +140,7 @@ The codes are:
 | 29 | Completed: planet evaporated |
 | 30 | Error: killed for memory (written by the Slurm job script) |
 | 31 | Error: the rise of `T_magma` was [limited again and again](../Explanations/coupling_loop.md#convergence-and-termination) (with `surface_flux_law = "follow"`) |
-| 32 | Error: a rejected atmosphere solve [reverses the heat loss](../Explanations/coupling_loop.md#stop-on-a-reversed-heat-loss) |
+| 32 | Error: a rejected atmosphere solve [gives a wrong heat loss](../Explanations/coupling_loop.md#stop-on-a-wrong-heat-loss) |
 
 ## Helpfile columns
 

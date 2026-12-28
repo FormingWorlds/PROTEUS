@@ -10,7 +10,7 @@ solves, the baseline and the update, so ``struct_converged`` is -2 when both fai
 ``T_magma_clipped`` is 1 in a row whose rise of ``T_magma`` the interior step limited. With
 ``surface_flux_law = 'follow'`` such rises, again and again, end the run.
 
-A rejected atmosphere solve that turns the sign of the heat loss ends the run before its row.
+A rejected atmosphere solve with a wrong flux of its own ends the run before its row.
 """
 
 from __future__ import annotations
@@ -44,6 +44,10 @@ _LOWEST = {'interior_converged': -1, 'struct_converged': -2, 'outgas_converged':
 # With the follow law, a run ends when this many of the last CLIP_WINDOW rows are limited.
 CLIP_LIMIT = 3
 CLIP_WINDOW = 5
+
+# Change of a small heat loss that a rejected solve of the same sign can make [W m-2]: 10 times
+# the default absolute tolerance of the AGNI solver.
+FLUX_CHANGE_MIN = 5.0
 
 
 def reset_outcomes(hf_row: dict) -> None:
@@ -152,26 +156,27 @@ def stop_on_clipped_rises(dirs: dict, config: Config, hf_all: pd.DataFrame) -> N
     raise RuntimeError(message)
 
 
-def stop_on_reversed_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None) -> None:
-    """End a run when a rejected atmosphere solve turns the sign of the heat loss.
+def stop_on_wrong_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None) -> None:
+    """End a run before it takes a wrong heat loss from a rejected atmosphere solve.
 
     A row with ``atm_converged`` = -1 takes the flux of the last converged solve or keeps its own.
-    A flux with the other sign heats a planet that cools, or the reverse. The run ends before this
-    row is in the table. A solve from before a giant impact is no reference.
+    Its own flux ends the run, before the row is in the table, when it has the other sign or is
+    further from the last converged flux than the size of that flux (at least
+    ``FLUX_CHANGE_MIN``). A solve from before a giant impact is no reference.
 
     Parameters
     ----------
     dirs : dict
         Directories of the run; status 32 and the table go to ``dirs['output']``.
     hf_row : dict
-        The present row, after the atmosphere step.
+        The present row, after the atmosphere step; fluxes in W m-2.
     hf_all : pandas.DataFrame or None
         The rows before it, None on the first row.
 
     Raises
     ------
     RuntimeError
-        When ``F_atm`` [W m-2] of the rejected solve and of the last converged one differ in sign.
+        When the rejected solve gives such a flux.
     """
     if hf_all is None or hf_row['atm_converged'] != -1:
         return
@@ -180,7 +185,9 @@ def stop_on_reversed_flux(dirs: dict, hf_row: dict, hf_all: pd.DataFrame | None)
     if converged.empty:
         return
     good, flux = converged.iloc[-1], hf_row['F_atm']
-    if not min(good['F_atm'], flux) < 0 < max(good['F_atm'], flux):
+    reversed_flux = min(good['F_atm'], flux) < 0 < max(good['F_atm'], flux)
+    limit = max(FLUX_CHANGE_MIN, abs(good['F_atm']))
+    if not reversed_flux and abs(flux - good['F_atm']) <= limit:  # NaN stops the run
         return
     from proteus.utils.coupler import WriteHelpfileToCSV
 
