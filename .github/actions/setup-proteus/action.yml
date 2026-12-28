@@ -709,6 +709,10 @@ runs:
         assert _CVODE_AVAILABLE, 'aragog reports CVODE unavailable (scipy Radau fallback)'
         print('aragog CVODE available:', _CVODE_AVAILABLE, '|', cvode.__file__)
         PY
+        for name in aragog Zalmoxis; do
+          if [ -d "$name/.git" ]; then echo "$name $(git -C "$name" describe --tags --long) $(git -C "$name" rev-parse HEAD)"; fi
+        done
+        python -m pip list | grep -i '^fwl-'
 
     # BOREAS is an optional dependency: users opt in via
     # tools/get_boreas.sh. CI installs it explicitly (at the ref pinned
