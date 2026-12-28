@@ -22,6 +22,7 @@ Functions tested:
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -34,10 +35,16 @@ import numpy as np
 import pytest
 
 from proteus.config import read_config_object
+from proteus.interior_energetics import spider
+from proteus.interior_energetics.common import InitialConditionError
 from proteus.interior_energetics.spider import (
     RADIUS0,
+    _adams_williamson_pressures,
     _check_eos_table_range,
+    _check_melting_interval,
     _coresize_from_mesh,
+    _melting_interval_is_valid,
+    _phase_boundary_states,
     _read_mesh_file,
     _rewrite_json_solution,
     _write_mesh_file,
@@ -934,6 +941,10 @@ _EOS_FILE_NAMES = [
 ]
 
 
+# Modification times [s] of the written tables, so that no file system clock merges 2 of them.
+_TABLE_TIMES = itertools.count(1_000_000_000)
+
+
 def _write_melting_tables(
     curve_dir,
     eos_dir,
@@ -951,13 +962,17 @@ def _write_melting_tables(
     the last entropy of the melt table, at 398 GPa. ``scale`` moves a factor of the
     entropy column into the header.
     """
-    grid_P = np.arange(pressures[-1] + 1)
+    grid_P = np.arange(pressures[0], pressures[-1] + 1)
     for phase, boundary, entropy, temperature in (
         ('melt', 'liquidus', S_liquidus, T_liquidus),
         ('solid', 'solidus', S_solidus, T_solidus),
     ):
-        np.savetxt(
+        files = (
             Path(curve_dir) / f'{boundary}_P-S.dat',
+            Path(eos_dir) / f'temperature_{phase}.dat',
+        )
+        np.savetxt(
+            files[0],
             np.c_[pressures, np.divide(entropy, scale)],
             fmt='%.17g',
             header=f'5 {len(pressures)}\nP S\nSI\nscales\n1e9 {scale}',
@@ -966,11 +981,13 @@ def _write_melting_tables(
         offset = np.interp(grid_P, pressures, np.subtract(temperature, entropy))
         rows = [np.c_[grid_P, np.full(grid_P.size, s / scale), offset + s] for s in (0, S_end)]
         np.savetxt(
-            Path(eos_dir) / f'temperature_{phase}.dat',
+            files[1],
             np.vstack(rows),
             fmt='%.17g',
             header=f'5 {grid_P.size} 2\nP S T\nSI\nscales\n1e9 {scale} 1',
         )
+        for file in files:
+            os.utime(file, (next(_TABLE_TIMES),) * 2)
 
 
 def _setup_spider_env(tmp_path, *, with_mesh=False):
@@ -1072,50 +1089,69 @@ def _setup_spider_env(tmp_path, *, with_mesh=False):
     return dirs, config, hf_row, str(eos_base), str(mc_base), mesh_path
 
 
+def _external_mesh_step(tmp_path, **tables):
+    """Write melting tables and return a function that requests a positive step on a mesh."""
+    dirs, config, row, _, _, mesh = _setup_spider_env(tmp_path, with_mesh=True)
+    _make_spider_json(Path(dirs['output/data']) / '0.json', num_stag=49, num_basic=50)
+    dirs['spider_eos_dir'] = str(tmp_path)
+    _write_melting_tables(tmp_path, tmp_path, **tables)
+    for boundary in ('liquidus', 'solidus'):
+        dirs[f'spider_{boundary}_ps'] = str(tmp_path / f'{boundary}_P-S.dat')
+    radii = np.linspace(row['R_int'], 0.55 * row['R_int'], 50)
+
+    def step(p_gpa):
+        """Replace the mesh by one with 50 basic nodes at ``p_gpa``; return success and launches."""
+        p = np.asarray(p_gpa) * 1e9
+        centres = [(x[1:] + x[:-1]) / 2 for x in (radii, p)]
+        _make_mesh_file(mesh, radii, centres[0], P_b=p, P_s=centres[1])
+        with (
+            patch.object(spider, 'next_step', return_value=1),
+            patch.object(spider.sp, 'run') as run,
+        ):
+            run.return_value.returncode = 0
+            try:
+                spider._try_spider(dirs, config, 2, None, row, 1, 1, mesh_file=mesh)
+            except InitialConditionError as error:
+                return str(error), run.call_count
+            return None, run.call_count
+
+    return step
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('updated', [False, True], ids=['first-step', 'new-mesh'])
 def test_spider_refuses_a_liquidus_at_the_table_end_at_the_last_basic_node(tmp_path, updated):
     """Stop before a positive step even when the curves are valid at all cell centres."""
-    from proteus.interior_energetics import spider
-    from proteus.interior_energetics.common import InitialConditionError
-
-    dirs, config, row, _, _, mesh = _setup_spider_env(tmp_path, with_mesh=True)
-    _make_spider_json(Path(dirs['output/data']) / '0.json', num_stag=49, num_basic=50)
-    dirs['spider_eos_dir'] = str(tmp_path)
-    _write_melting_tables(tmp_path, tmp_path)
-    for boundary in ('liquidus', 'solidus'):
-        dirs[f'spider_{boundary}_ps'] = str(tmp_path / f'{boundary}_P-S.dat')
-
-    radii = np.linspace(row['R_int'], 0.55 * row['R_int'], 50)
-    centres = (radii[1:] + radii[:-1]) / 2
-
-    def step(base_gpa):
-        """Replace the mesh at the same path and request a positive step."""
-        p = np.linspace(0, base_gpa * 1e9, len(radii))
-        _make_mesh_file(mesh, radii, centres, P_b=p, P_s=(p[1:] + p[:-1]) / 2)
-        return spider._try_spider(dirs, config, 2, None, row, 1, 1, mesh_file=mesh)
-
-    with (
-        patch.object(spider, 'next_step', return_value=1),
-        patch.object(spider.sp, 'run') as run,
+    step = _external_mesh_step(tmp_path)
+    if updated:
+        assert step(np.linspace(0, 397, 50)) == (None, 1)
+    error, launches = step(np.linspace(0, 398, 50))
+    assert launches == 0
+    for part in (
+        f'melting curves in {tmp_path}',
+        "melting_dir = 'Wolf_Bower+2018') at 398.00 GPa",
+        'mantle base is at 398.00 GPa',
+        'valid down to 397.99 GPa',
+        'PALEOS',
     ):
-        run.return_value.returncode = 0
-        if updated:
-            assert step(397)
-            run.assert_called_once()
-            run.reset_mock()
-        run.side_effect = pytest.fail.Exception('SPIDER started with a 398 GPa mantle base')
-        with pytest.raises(InitialConditionError) as error:
-            step(398)
-        run.assert_not_called()
-        for part in (
-            f'melting curves in {tmp_path}',
-            "melting_dir = 'Wolf_Bower+2018') at 398.00 GPa",
-            'mantle base is at 398.00 GPa',
-            'valid down to 397.99 GPa',
-            'PALEOS',
-        ):
-            assert part in str(error.value), part
+        assert part in error, part
+
+
+@pytest.mark.physics_invariant
+def test_spider_refuses_curves_that_cross_only_at_a_cell_centre(tmp_path):
+    """The curves cross between 1.83 and 2.17 GPa, and only one cell centre is there."""
+    step = _external_mesh_step(
+        tmp_path,
+        pressures=(0, 1, 2, 3, 4),
+        S_solidus=(2000,) * 5,
+        S_liquidus=(2500,) * 5,
+        T_solidus=(3000,) * 5,
+        T_liquidus=(3500, 3500, 2900, 3500, 3500),
+    )
+    error, launches = step(np.r_[np.linspace(0, 1, 25), np.linspace(3, 4, 25)])
+    assert launches == 0
+    assert 'at 2.00 GPa' in error and 'mantle base is at 4.00 GPa' in error
+    assert step(np.r_[np.linspace(0, 1, 25), np.linspace(3.5, 4, 25)]) == (None, 1)
 
 
 def _step_internal_mesh(
@@ -1125,8 +1161,6 @@ def _step_internal_mesh(
 
     ``launch`` is an exception that a launch of SPIDER raises.
     """
-    from proteus.interior_energetics import spider
-
     dirs, config, row, eos_base, curves, _ = _setup_spider_env(tmp_path)
     config.interior_energetics.const_properties = const_properties
     row.update(R_int=R_int, gravity=20.0)
@@ -1152,8 +1186,6 @@ def _step_internal_mesh(
 @pytest.mark.physics_invariant
 def test_internal_mesh_beyond_the_curve_stops_without_a_retry(tmp_path):
     """The base pressures are 377 GPa at 1.3 Earth radii and 413 GPa at 1.4."""
-    from proteus.interior_energetics.common import InitialConditionError
-
     (tmp_path / 'inside').mkdir()
     _step_internal_mesh(tmp_path / 'inside', 1.3 * 6.371e6).assert_called_once()
     (tmp_path / 'beyond').mkdir()
@@ -1165,8 +1197,6 @@ def test_internal_mesh_beyond_the_curve_stops_without_a_retry(tmp_path):
 @pytest.mark.physics_invariant
 def test_internal_mesh_spans_the_core_to_the_solvus(tmp_path):
     """The base pressure is the integral of rho g from the solvus down to the core."""
-    from proteus.interior_energetics.common import InitialConditionError
-
     R_int, R_solvus, rhos, beta = 2.4 * 6.371e6, 2.2 * 6.371e6, 4078.95095544, 1.1115348931e-07
     depth = np.linspace(0, R_solvus - 0.55 * R_int, 10001)
     gravity = 20 * (R_solvus / R_int) ** 2
@@ -1177,7 +1207,6 @@ def test_internal_mesh_spans_the_core_to_the_solvus(tmp_path):
     assert 'valid down to 397.99 GPa' in str(error.value)
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize(
     'options', [{'ic': 1}, {'const_properties': True}], ids=['trial-radius', 'constant']
 )
@@ -1191,8 +1220,6 @@ def test_spider_starts_on_a_deep_mesh_that_the_check_skips(tmp_path, options):
 @pytest.mark.physics_invariant
 def test_adams_williamson_pressures_match_the_mesh_of_spider():
     """Compare with pressure_b and pressure_s that SPIDER c9a3fd43 wrote for 60 nodes."""
-    from proteus.interior_energetics.spider import _adams_williamson_pressures
-
     P = _adams_williamson_pressures(6.371e6, 9.81, 0.35, 4078.95095544, 1.1115348931e-07, 60)
     basic, centres = P[::-2], P[-2::-2]
     assert (basic.size, centres.size) == (60, 59)
@@ -1211,8 +1238,6 @@ def test_adams_williamson_pressures_match_the_mesh_of_spider():
 
 def _valid(folder, P_gpa, **tables):
     """Write the tables and evaluate the interval between the melting curves."""
-    from proteus.interior_energetics.spider import _melting_interval_is_valid
-
     _write_melting_tables(folder, folder, **tables)
     curves = [str(folder / f'{name}_P-S.dat') for name in ('liquidus', 'solidus')]
     return _melting_interval_is_valid(
@@ -1233,11 +1258,13 @@ def test_melting_interval_needs_both_an_entropy_and_a_temperature_gap(tmp_path):
     ):
         got = _valid(tmp_path, [0, 0.5, 1], S_liquidus=(S, S), T_liquidus=(T, T), **flat)
         assert got.tolist() == [expected] * 3, (S, T)
-    # A solidus below 0 K fails although the heat capacity is positive.
-    cold = dict(flat, T_solidus=(-100, -100))
-    assert not _valid(tmp_path, [0], S_liquidus=(2500, 2500), T_liquidus=(3000, 3000), **cold)[
-        0
-    ]
+    # A solidus at or below 0 K fails although the heat capacity is positive.
+    for T in (-100, 0):
+        cold = dict(flat, T_solidus=(T, T), S_liquidus=(2500, 2500), T_liquidus=(3000, 3000))
+        assert not _valid(tmp_path, [0], **cold)[0], T
+    # The surface is above the first pressure of a table that starts at 1 GPa.
+    late = dict(flat, pressures=(1, 2), S_liquidus=(2500, 2500), T_liquidus=(3500, 3500))
+    assert _valid(tmp_path, [0], **late)[0]
 
 
 @pytest.mark.physics_invariant
@@ -1265,19 +1292,24 @@ def test_liquidus_must_stay_eight_rounding_units_below_the_table_end(tmp_path, S
             tmp_path, [0], S_liquidus=(S, S), T_liquidus=(9000, 9000), S_end=S_end, **fixed
         )
         assert got.tolist() == [expected], gap
+    # The liquidus that the shorter table refuses is valid on a longer one.
+    at_end = dict(S_liquidus=(S_end, S_end), T_liquidus=(9000, 9000), S_end=S_end + 10)
+    assert _valid(tmp_path, [0], **at_end, **fixed)[0]
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize(
     'P_mesh, bad, safe',
-    [([0, 1, 4], '1.00', '0.83'), ([2, 4], '4.00', '0.83'), ([0, np.nan], 'nan', None)],
-    ids=['two-bad-nodes', 'dip-between-nodes', 'nan'],
+    [
+        ([0, 1, 4], '1.00', '0.83'),
+        ([2, 4], '4.00', '0.83'),
+        ([0, np.nan], 'nan', None),
+        ([0, np.inf], 'inf', '0.83'),
+        ([-np.inf, 0], '-inf', None),
+    ],
+    ids=['two-bad-nodes', 'dip-between-nodes', 'nan', 'infinite', 'minus-infinite'],
 )
 def test_error_names_the_first_pressure_that_fails(tmp_path, P_mesh, bad, safe):
     """The curves cross at 5/6 GPa, return at 2 GPa and cross again before 4 GPa."""
-    from proteus.interior_energetics.common import InitialConditionError
-    from proteus.interior_energetics.spider import _check_melting_interval
-
     _write_melting_tables(
         tmp_path,
         tmp_path,
@@ -1311,6 +1343,9 @@ def test_melting_interval_finds_an_interior_reversal(tmp_path, scale):
     )
     assert got[:5].tolist() == [True, True, False, True, True]
     assert not got[5:].any()
+    curves = [str(tmp_path / f'{name}_P-S.dat') for name in ('liquidus', 'solidus')]
+    (Sl, _, S_end), (Ss, _, _) = _phase_boundary_states(np.zeros(1), *curves, str(tmp_path))
+    np.testing.assert_allclose([Sl[0], Ss[0], S_end], [2500, 2000, 3236.04], rtol=1e-12)
 
 
 @pytest.mark.unit
