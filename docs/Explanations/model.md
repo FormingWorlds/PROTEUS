@@ -133,7 +133,7 @@ The masses are rounded down. They hold for the mantle mesh that SPIDER makes its
 
 For a larger planet, use a curve with a higher limit, or Aragog with the PALEOS tables (`interior_energetics.module = "aragog"`).
 
-**Where this is checked.** [Validation: the melting curves in SPIDER](../Validation/interior_energetics/spider.md).
+**Where this is checked.** [The pressure limit of the melting curves in SPIDER](../Validation/interior_energetics/spider.md#the-liquidus-is-right-until-it-reaches-the-end-of-the-melt-table).
 
 ## Atmosphere climate: AGNI, JANUS
 

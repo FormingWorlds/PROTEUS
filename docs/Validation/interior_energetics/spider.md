@@ -2,12 +2,12 @@
 
 ## What this page checks
 
-This page checks 2 things that PROTEUS calculates for runs with [SPIDER](../../Explanations/model.md#interior-energetics-aragog-spider-boundary) (`src/proteus/interior_energetics/spider.py`):
+In runs with [SPIDER](../../Explanations/model.md#interior-energetics-aragog-spider-boundary), the melting curves set where the mantle starts to freeze, and the viscosity of the mantle layers tells Obliqua and LovePy where the tides deposit heat. This page checks 2 calculations of PROTEUS for these runs (`src/proteus/interior_energetics/spider.py`):
 
-- **The melting curves.** SPIDER needs the solidus (where the mantle starts to melt) and the liquidus (where it is fully molten) at every depth. It looks both up in tables that end at a highest entropy. PROTEUS must refuse a planet whose mantle reaches [pressures above this end](../../Explanations/model.md#how-deep-the-melting-curves-reach-in-spider).
-- **The viscosity of each mantle layer.** Obliqua and LovePy need it to calculate where the tides deposit heat. A wrong viscosity puts this heat in the wrong layers. SPIDER writes the viscosity only at the edges between the layers, so PROTEUS applies the [viscosity law of SPIDER](../../Explanations/model.md#which-viscosity-do-the-tidal-modules-use) to each layer.
+- **The pressure limit of the melting curves.** SPIDER looks up the solidus (where the mantle starts to melt) and the liquidus (where it is fully molten) at every depth. PROTEUS must stop a run whose mantle reaches the [pressure at which the liquidus arrives at the highest entropy of the melt table](../../Explanations/model.md#how-deep-the-melting-curves-reach-in-spider).
+- **The viscosity of each mantle layer.** SPIDER writes the viscosity only at the edges between the layers, so PROTEUS applies the [viscosity law of SPIDER](../../Explanations/model.md#which-viscosity-do-the-tidal-modules-use) to each layer.
 
-Validation means that a test compares the result with a known right answer within a stated tolerance. Here the right answers are the values of SPIDER itself and the published melting curves. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+Validation means that a test compares the result with a known right answer within a stated tolerance. Here the right answers are the values of SPIDER itself and the published melting curves. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
 ## The liquidus is right until it reaches the end of the melt table
 
