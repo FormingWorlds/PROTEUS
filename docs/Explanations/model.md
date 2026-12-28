@@ -71,7 +71,9 @@ The interior energetics module evolves the mantle temperature and melt fraction 
 
 By default the core below the Aragog mantle is a heat reservoir of fixed heat capacity. With `interior_energetics.aragog.core_bc = "core_module"` the core has its own energy budget instead: secular cooling along the core adiabat, the latent heat of a growing inner core, the gravitational energy of the light elements it rejects, and radiogenic heat. The core temperature is then a state of the solver, and the heat flux through the core-mantle boundary follows from the temperature contrast between the core and the base of the mantle across a boundary layer. See [Core evolution](../How-to/usage_core_evolution.md).
 
-**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) uses the temperature-entropy (T-S) formulation of Bower et al. (2018)[^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER provides an independent cross-check on Aragog for the same physical problem formulated in a different thermodynamic variable. It requires PETSc and is an optional installation component.
+**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) uses the temperature-entropy (T-S) formulation of Bower et al. (2018)[^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER provides an independent cross-check on Aragog for the same physical problem formulated in a different thermodynamic variable. It requires PETSc and is an optional installation component. Its melting curves limit the size of the planet, see [below](#how-deep-the-melting-curves-reach-in-spider).
+
+Aragog and SPIDER can both correct for the thin thermal boundary layer at the surface of a magma ocean, which their grids do not resolve. With `interior_energetics.param_utbl = true`, the mantle below this layer is hotter than the surface by $b\,T_\mathrm{surf}^3$, with $b$ the constant `interior_energetics.param_utbl_const` (default $10^{-7}$ K$^{-2}$). The constant does not follow the viscosity of the melt.
 
 **Boundary** solves a simplified single-node energy balance ODE for the mantle surface temperature, treating the mantle as a single thermal reservoir with Arrhenius or aggregate viscosity. It is useful for rapid exploration of parameter space and for configurations where the full radial resolution of Aragog or SPIDER is not needed.
 
@@ -92,6 +94,34 @@ Creep experiments give $\eta \propto \exp(-\alpha\phi_v)$, with $\alpha$ a const
 The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer above the core-mantle boundary sets its thickness: the layer is as thick as a layer whose Rayleigh number equals $\mathrm{Ra}_\mathrm{crit}$. So the core heat flux at a given temperature contrast scales as $\mathrm{Ra}_\mathrm{crit}^{-1/3}$. With `interior_energetics.aragog.core_bc = "core_module"` and `ra_crit_cmb = "phase"` (the default), Aragog blends a liquid and a solid $\mathrm{Ra}_\mathrm{crit}$ with the melt weight $w$ of the bottom cell.
 
 **Where this is checked.** [Critical Rayleigh number by phase](https://proteus-framework.org/aragog/Validation/core.html#15-critical-rayleigh-number-by-phase) on the core Validation page of Aragog.
+
+### How deep the melting curves reach in SPIDER
+
+Up to which planet mass can SPIDER use a melting curve? About 4 to 9 Earth masses for a planet with an Earth-like core, depending on the curve. PROTEUS stops a run whose mantle reaches a higher pressure than the curve allows.
+
+The limit comes from the tables, not from the physics of melting. SPIDER looks up the temperature of the melt in a table of pressure and entropy, and this table ends at 3236 J kg$^{-1}$ K$^{-1}$. The entropy on the liquidus rises with pressure, and at the pressure in the table below it reaches this end. Deeper in the planet, SPIDER would use the last entropy of the table without an error. With the Monteux curves its liquidus is then too cold, for example by about 320 K for `Monteux+600` at 580 GPa, which is 41 GPa above the limit. The published `Wolf_Bower+2018` liquidus itself follows the edge of the table from 398 GPa on, so SPIDER still agrees with it there. From there this curve rises more slowly than the solidus and meets it at 474 GPa.
+
+The heat capacity $C_p$ [J kg$^{-1}$ K$^{-1}$] of the partly molten mantle then fails for all 3 curves, because SPIDER takes it from the entropies and temperatures of the liquidus and the solidus. Halfway between them it is
+
+$$C_p = \frac{(S_l - S_s)\,(T_l + T_s)}{2\,(T_l - T_s)},$$
+
+with $S_l$ and $T_l$ the entropy and temperature on the liquidus and $S_s$ and $T_s$ those on the solidus. Along the edge of the table $T_l$ rises more slowly than $T_s$, so the 2 come close and $C_p$ becomes far too high. Still deeper $T_l$ falls below $T_s$, $C_p$ is negative, and the mantle would warm up as it loses heat.
+
+PROTEUS therefore checks the mesh, the list of depths and pressures at which SPIDER solves the mantle. It does so before each step in time, so at the start and after each update of the structure. The calls of SPIDER that only set up the initial state come before this check. The run stops with an error that names the curve, the pressure at the mantle base and the highest pressure that the curve allows. The check does not run with `interior_energetics.const_properties = true`, because SPIDER then reads no melting curve.
+
+The table gives the limit of each curve (`interior_struct.melting_dir`) on the Wolf & Bower (2018)[^cite-wolf2018] tables, and an estimate of the planet mass that reaches it:
+
+| Melting curve | Liquidus reaches the table end | Mass, core radius fraction 0.55 (core mass fraction about 0.32) |
+|---|---|---|
+| `Wolf_Bower+2018` | 398 GPa | 4.1 Earth masses |
+| `Monteux+600` | 539 GPa | 6.1 Earth masses |
+| `Monteux-600` | 714 GPa | 8.7 Earth masses |
+
+The masses are rounded down. They hold for the mantle mesh that SPIDER makes itself: a dry planet with a core of 12000 kg m$^{-3}$ and the same gravity at every depth. The mantle density rises with the depth $z$ as $\rho = \rho_s\,e^{\beta z}$ (Adams-Williamson), with the default values $\rho_s = 4079$ kg m$^{-3}$ and $\beta = 1.11 \times 10^{-7}$ m$^{-1}$ of the config. A mesh from Zalmoxis or from the dummy structure has other pressures, so its limit in mass differs. The check always uses the pressure of the mesh, never the mass.
+
+For a larger planet, use a curve with a higher limit, or Aragog with the PALEOS tables (`interior_energetics.module = "aragog"`).
+
+**Where this is checked.** [Validation: the melting curves in SPIDER](../Validation/interior_energetics/spider.md).
 
 ## Atmosphere climate: AGNI, JANUS
 

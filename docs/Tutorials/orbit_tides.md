@@ -31,6 +31,10 @@ bash tools/get_petsc.sh
 bash tools/get_spider.sh
 ```
 
+SPIDER can only model a planet whose mantle base stays below the pressure at
+which the melting curve leaves the melt table; see [How deep the melting curves reach in SPIDER](../Explanations/model.md#how-deep-the-melting-curves-reach-in-spider)
+before you raise the planet mass.
+
 The installer sets up Obliqua. When `proteus doctor` reports Obliqua as not
 installed, run `bash tools/get_obliqua.sh` from the PROTEUS folder.
 
