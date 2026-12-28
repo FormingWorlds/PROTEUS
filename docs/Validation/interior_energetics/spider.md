@@ -2,38 +2,45 @@
 
 ## What this page checks
 
-This page checks up to which pressure [SPIDER](../../Explanations/model.md#how-deep-the-melting-curves-reach-in-spider) can use each melting curve. SPIDER needs the solidus (where the mantle starts to melt) and the liquidus (where it is fully molten) at every depth. Validation means here that PROTEUS and SPIDER look up the same tables with separate codes, and that both must give the same answer. If the limit is wrong, a run of a large planet either starts with a negative heat capacity in its partly molten mantle, or stops although it is valid. The case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends the case.
+This page checks up to which pressure [SPIDER](../../Explanations/model.md#how-deep-the-melting-curves-reach-in-spider) can use each melting curve. SPIDER needs the solidus (where the mantle starts to melt) and the liquidus (where it is fully molten) at every depth. It looks both up in tables that end at a highest entropy. Validation means here that SPIDER gives back the published curve at every pressure that PROTEUS accepts, and that PROTEUS refuses every pressure above. The case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends the case.
 
-## The melting curves cross where the heat capacity of SPIDER turns negative
+## The liquidus is right until it reaches the end of the melt table
 
-**Why this check exists.** PROTEUS stops a SPIDER run when the solidus and the liquidus cross on the mesh of the planet. It decides this from its own lookup of the tables. A wrong unit, a swap of the 2 curves or a check of the entropies alone would move the limit or remove it, and SPIDER would then start with a negative heat capacity.
+**Why this check exists.** Deep in a large planet the liquidus needs an entropy that the melt table does not hold. SPIDER then uses the last entropy of the table and gives no error, so its liquidus is too cold. PROTEUS must stop such a run. A wrong unit, or a swap of the 2 curves, would move the limit or remove it.
 
-**What it tests.** The test makes the tables of a run for the curves `Wolf_Bower+2018`, `Monteux+600` and `Monteux-600`. At 117 pressures per curve from 0 to 990 GPa it compares the entropy and the temperature on both curves with the values from SPIDER. It also compares the accepted pressures with the sign of the heat capacity that SPIDER computes halfway between the 2 entropies. The highest accepted pressure and the first refused one must be 0.01 GPa apart:
+**What it tests.** The test makes the tables of a run for the curves `Wolf_Bower+2018`, `Monteux+600` and `Monteux-600`, at 117 pressures per curve from 0 to 990 GPa. It checks 3 things:
 
-| Melting curve | Highest accepted | First refused |
-|---|---|---|
-| `Wolf_Bower+2018` | 474.05 GPa | 474.06 GPa |
-| `Monteux+600` | 616.86 GPa | 616.87 GPa |
-| `Monteux-600` | 862.07 GPa | 862.08 GPa |
+- PROTEUS and SPIDER find the same entropy and the same temperature on both curves.
+- PROTEUS accepts a pressure only below the limit in the table. The highest accepted pressure and the first refused one are 0.01 GPa apart.
+- Below the limit, the liquidus temperature of SPIDER equals the published curve.
 
-**How we know the right answer.** The reference values come from the C functions of SPIDER that a run uses, called on the same tables. PROTEUS does its own lookup in Python, so the 2 codes share the tables but not the lookup. The comparison does not test the tables or the melting curves against experiments.
+| Melting curve | First refused pressure |
+|---|---|
+| `Wolf_Bower+2018` | 398 GPa |
+| `Monteux+600` | 539 GPa |
+| `Monteux-600` | 714 GPa |
 
-**Why it matters.** The limit decides which planets SPIDER can model with a given curve. Between the curves, the heat capacity sets how much heat the mantle releases as it freezes.
+**How we know the right answer.** There are 2 references. The first is SPIDER itself: a small program calls its C functions on the tables of the test, while PROTEUS does its own lookup in Python. The second is the file of each published curve, which gives temperature against pressure and does not use the entropy tables. The test does not compare the curves with experiments.
 
-![Entropy and temperature gap between the liquidus and the solidus against pressure](../../assets/validation/interior_energetics_spider_melting_curves.svg#only-light)
-![Entropy and temperature gap between the liquidus and the solidus against pressure](../../assets/validation/interior_energetics_spider_melting_curves_dark.svg#only-dark)
+**Why it matters.** The liquidus sets the depth at which the magma ocean starts to freeze. It also sets the heat capacity of the partly molten mantle, and so how much heat the mantle releases as it freezes.
 
-*Liquidus minus solidus in entropy (top) and in temperature (bottom) against pressure, for 3 melting curves.*
+![Error of the liquidus temperature and heat capacity of the partly molten mantle against pressure](../../assets/validation/interior_energetics_spider_melting_curves.svg#only-light)
+![Error of the liquidus temperature and heat capacity of the partly molten mantle against pressure](../../assets/validation/interior_energetics_spider_melting_curves_dark.svg#only-dark)
 
-**How to read the plot.** The x axis is the pressure. The top panel shows the liquidus entropy minus the solidus entropy, the bottom panel the same difference in temperature. Lines are the lookup of PROTEUS and circles are the values from SPIDER; the test asserts the match at all 117 pressures, and the plot shows every 200 GPa. The melting curves cross where a line in the bottom panel passes through zero. The entropy difference stays positive there, so the entropies alone do not show the crossing.
+*Liquidus temperature of SPIDER minus the published curve (top), and heat capacity halfway between the solidus and the liquidus (bottom), for 3 melting curves.*
 
-**Known limit.** The test covers these 3 curves on the Wolf & Bower (2018)[^cite-wolf2018] tables. The PALEOS tables have no crossing up to 998 GPa, but this test does not include them.
+**How to read the plot.** The x axis is the pressure in both panels. A line is solid where PROTEUS accepts the curve and dotted where it refuses it. Lines are the lookup of PROTEUS and open symbols are the values from SPIDER, shown every 150 GPa. In the top panel, a line at zero means that SPIDER uses the published liquidus. The 2 Monteux curves leave zero where they become dotted. In the bottom panel, the heat capacity rises steeply after the same pressure, because the liquidus comes too close to the solidus. The panel ends at 100 kJ kg$^{-1}$ K$^{-1}$.
+
+**Known limit.** The published `Wolf_Bower+2018` liquidus itself follows the edge of the melt table from 398 GPa on, so its error stays zero above the limit. PROTEUS refuses it there by the same rule, because its entropy is cut at the table end. The test does not cover the PALEOS tables.
 
 ??? info "Test details"
-    - Reference: `EOSGetPhaseBoundary` and `EOSEval` of SPIDER 26.07.13 (commit `7c120115`), stored in `tests/validation/data/spider_melting_curves/spider_7c120115.csv`.
-    - Last compared: 2026-12-27.
-    - Tolerance: entropy and temperature to a relative $10^{-8}$; the same accepted and refused pressures; the limit on a grid of 0.01 GPa.
-    - Test id: `tests/interior_energetics/test_spider_melting_curves.py::test_melting_curves_cross_where_the_heat_capacity_of_spider_turns_negative`
+    - Reference 1: `EOSGetPhaseBoundary` and `EOSEval` of SPIDER 26.07.13 (commit `7c120115`), stored in `tests/validation/data/spider_melting_curves/spider_7c120115.csv`. The program `spider_curves.c` in the same folder prints them.
+    - Reference 2: the liquidus file of each melting curve, temperature against pressure at every 1 GPa, for the curves of Wolf & Bower (2018)[^cite-wolf2018] and Monteux et al. (2016)[^cite-monteux2016].
+    - Last compared: 2026-12-28.
+    - Tolerance: entropy and temperature against SPIDER to a relative $10^{-8}$. Liquidus against its file to 0.01 K, and to 6 K in the last 1 GPa below the limit, where the table ends between 2 points of the file.
+    - Test id: `tests/interior_energetics/test_spider_melting_curves.py::test_spider_follows_a_melting_curve_until_the_melt_table_ends`
     - Command: `pytest tests/interior_energetics/test_spider_melting_curves.py --validation-plots` (slow tier; about 15 s when the tables are on disk)
 
 [^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+
+[^cite-monteux2016]: J. Monteux, D. Andrault, H. Samuel, *[On the cooling of a deep terrestrial magma ocean](https://doi.org/10.1016/j.epsl.2016.05.010)*, Earth and Planetary Science Letters, 448, 140-149, 2016. [SciX](https://scixplorer.org/abs/2016E%26PSL.448..140M/abstract).
