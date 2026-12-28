@@ -1506,7 +1506,7 @@ def test_the_carry_counts_the_short_rows_of_a_freezing_core_boundary(tmp_path, d
     hf_row['T_magma'] -= dT
     for n in range(1, last + 2):
         hf_row['Time'] += 1.0 if n % 3 else 100.0
-        _run(atmos_o, hf_row, _solve(-9.5e4, converged=False), tmp_path)
+        _run(atmos_o, hf_row, _solve(-9.5e4, converged=False, F_olr=3.0e5), tmp_path)
         rows = pd.DataFrame(atmos_o.committed[:-1])
         assert hf_row['atm_fluxes_carried'] == int(n <= last)
         if n <= last:
