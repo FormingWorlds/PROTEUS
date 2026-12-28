@@ -173,7 +173,7 @@ VPLanet [@barnes20] is open source and similarly modular, but it describes the m
 
 # Software design
 
-PROTEUS keeps the coupling between components separate from their physics, and each module resides in its own repository with its own tests and documentation. The framework itself contains the coupling loop, the configuration schema, the input and output layer, and tools for exploring parameter grids on computer clusters (\autoref{fig:schematic}).
+PROTEUS keeps the coupling between components separate from their physics, and each module resides in its own repository with its own tests and documentation. The framework itself contains the coupling loop, the configuration schema, the input and output layers, and tools for exploring parameter grids on computer clusters (\autoref{fig:schematic}).
 
 In each iteration, the mantle module returns the temperature profile and melt fraction for the current atmospheric boundary condition, and the structure module updates radius and gravity. The accretion, tides, and star modules then update planet mass, tidal heating, and irradiation, and escape removes mass under the stellar spectrum. The outgassing module partitions volatiles between melt and atmosphere at the current melt mass and oxygen fugacity. Finally, the atmosphere module solves for radiative-convective equilibrium with the new composition. The time step adapts to the most rapidly changing quantity.
 
@@ -189,7 +189,7 @@ Each pull request to PROTEUS or a module runs a fast set of unit tests with the 
 
 PROTEUS opened evolutionary models to geochemistries far from the oxidised mantles usually assumed for Earth, Venus, and Mars [@lichtenberg21a; @nicholls24]. Its simulations have since revealed phenomena that arise only when planetary subsystems are coupled, with consequences for Solar System science, exoplanet astronomy, and astrobiology.
 
-In Solar System science, PROTEUS connects the magma ocean epoch of the terrestrial planets to their geological record. On the Hadean Earth, a feedback between the tides of the young Moon and greenhouse forcing may have set the onset of habitable surface conditions [@vandijk26].
+In Solar System science, PROTEUS connects the magma ocean epoch of the terrestrial planets to their geological record. On the Hadean Earth, feedback between the tides of the young Moon and greenhouse forcing may have set the onset of habitable surface conditions [@vandijk26].
 
 In exoplanet astronomy, the simulations indicate that the interiors of many low-mass planets stay molten. A self-limiting feedback between radiative cooling, tidal heating, and mantle rheology prolongs magma ocean epochs [@nicholls25c]. Above a magma ocean, convection can shut down and leave deep radiative layers in the atmosphere [@nicholls25a]. Most rocky sub-Neptunes are expected to retain molten interiors [@calder26], whereas the interior of a super-Earth contracts as it crystallises [@lichtenberg26]. PROTEUS provides predictions for the JWST lava-planet survey of @sastre26b. The simulations also offer an evolutionary interpretation of JWST observations of TOI-561 b [@postolec26b] and L 98-59 d [@nicholls26b], consistent with a present-day magma ocean on both planets.
 
