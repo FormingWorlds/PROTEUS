@@ -42,7 +42,7 @@ pytestmark = [
 ROOT = Path(__file__).parents[2]
 DATA = ROOT / 'tests' / 'validation' / 'data' / 'gas_pressure'
 JUMPS, STORED = DATA / 'ground_jumps.csv', DATA / 'new_solves.csv'
-SAME = 2.0e-3  # distance of a solve from its stored curve, in units of the change
+SAME = 0.1  # distance of a solve from its stored curve [kbar]
 KBAR = 1.0e8  # [Pa]
 P_SURF = 57.0 * KBAR  # surface pressure of the first solve [Pa]
 ENTROPY = 4311.6  # of the molten mantle [J kg-1 K-1], that of the coupled run of JUMPS
@@ -164,8 +164,8 @@ def test_the_followed_pressure_is_that_of_a_new_structure_solve(
     percent at 320 kbar, with the sign and, within a tenth, the size of 4 int eps dP, eps the
     fractional fall of the radius. A shift added twice or missing is off by 100 percent.
 
-    The plot comes from stored curves, because the last digits of a solve differ between Linux
-    and macOS; each solve lies within ``SAME`` of its curve."""
+    The plot comes from stored curves, because solves on Linux and macOS differ by up to 0.035
+    kbar at the base; each solve lies within ``SAME`` of its curve."""
     r, p, above = _structure(solves[0.0])
     depth = np.array([100.0, 320.0])  # pressure below the surface [kbar]
     table = np.loadtxt(STORED, delimiter=',', skiprows=5)
@@ -191,7 +191,7 @@ def test_the_followed_pressure_is_that_of_a_new_structure_solve(
         assert at[0][0] < 0.05 and at[0][1] < 0.20, (change, at)
         np.testing.assert_allclose(at[0], at[1], rtol=0.1)
         found = [np.interp(levels, below[::-1], y[::-1]) for y in (gain, 1.0 + law)]
-        np.testing.assert_allclose(found, curves, rtol=0.0, atol=SAME, err_msg=STORED.name)
+        np.testing.assert_allclose(found, curves, 0.0, SAME / abs(change), err_msg=STORED.name)
 
     def figure():
         import matplotlib.pyplot as plt
