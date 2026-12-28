@@ -755,6 +755,11 @@ runs:
     - name: Ask DataverseNL before Zenodo for the reference data
       shell: bash -el {0}
       run: |
+        # dataverse.nl sends each download to this file store, which some runners cannot reach.
+        if ! python -c "import socket; socket.create_connection(('objectstore.surf.nl', 443), timeout=10)"; then
+          echo "The DataverseNL file store does not answer: Zenodo stays first"
+          exit 0
+        fi
         python - <<'PY'
         import fwl_io.fetch as f
         text = open(f.__file__).read()
