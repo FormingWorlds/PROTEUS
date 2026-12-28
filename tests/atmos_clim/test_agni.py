@@ -2856,6 +2856,32 @@ def test_run_agni_returns_the_skin_balance_of_the_solver_that_ran(
     assert output['agni_converged'] is not transparent
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('prevent_warming', [False, True])
+def test_run_agni_returns_the_distance_of_the_fluxes_from_the_one_at_the_top(
+    monkeypatch, tmp_path, prevent_warming
+):
+    """In a steady column the total flux is the same at each level. The output holds the largest
+    distance from the flux at the top, 700 W m-2, not the largest step between 2 levels (400) or
+    the range of all levels (900), and it comes before the limit of prevent_warming."""
+    flux = [-300.0, -500.0, -200.0, 100.0, 400.0, 350.0]  # W m-2, top to bottom
+
+    def solve(atmos, *args, **kwargs):
+        atmos.flux_tot = flux
+        return atmos, False
+
+    monkeypatch.setattr(agni_mod, '_solve_energy', solve)
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config(prevent_warming=prevent_warming)
+    dirs = {'output': str(tmp_path), 'output/plots': str(tmp_path)}
+    atmos = _make_run_agni_atmos(transparent=False)
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, _clip_test_hf_row(), write_data=False)
+    assert output['agni_converged'] is False
+    assert output['F_atm'] == (1e-8 if prevent_warming else -300.0)
+    assert output.get('flux_spread') == pytest.approx(700.0, rel=1e-12)
+
+
 @pytest.mark.parametrize('law', ['held', 'follow'])
 def test_run_agni_returns_the_law_of_the_flux(monkeypatch, tmp_path, law):
     """With 'follow' the output holds the slope of the solved column and the T_magma of the
