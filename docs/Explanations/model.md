@@ -192,6 +192,26 @@ Instead, setting both `surface_d` and `surface_k` to `'saturation'` derives the 
 
 With `surf_state = 'skin'`, every level of the AGNI column carries the skin flux in equilibrium. AGNI stops before exact equilibrium: it accepts a profile when the 4-norm (the 4th root of the sum of the 4th powers) of its flux residuals (the flux change across each layer, and the gap between the bottom flux and the skin flux) is below `agni.solution_atol` plus `agni.solution_rtol` times $c_\mathrm{max}$, the largest absolute net flux of the 4 deepest levels. At the defaults (0.5 W m$^{-2}$ and 3e-3) and 50 layers, so 51 residuals, a level flux can then differ from the skin flux by up to $51^{3/4}$ times this threshold, $0.057\,c_\mathrm{max}$ plus 9.5 W m$^{-2}$. Below $c_\mathrm{max}$ of about 167 W m$^{-2}$ (atol/rtol), as in late columns near equilibrium with the interior, the atol term is the larger one, so there `solution_rtol` changes little. `F_atm`, the flux of the top level, is the heat loss that the interior module takes for the next step, so this balance sets the cooling of the interior. [Energy balance of a hot, thick column](../Validation/atmos_clim/agni.md#energy-balance-of-a-hot-thick-column) derives this bound and checks it on 1 column.
 
+### Where AGNI puts its levels
+
+How many levels does AGNI need above a hot surface? The number matters less than their place. In a thin atmosphere above magma, 50 evenly spaced levels can miss most of the net heat loss, and 72 levels with more of them at the surface find it within a few percent.
+
+By default the levels of the column have an even spacing in the logarithm of pressure, from `p_top` to the surface. With 50 levels and the default `p_top`, 1 layer covers a factor of 1.7 in pressure. The opacity of a gas rises with pressure, so a warm surface below less than about 100 bar cools the gas mostly within the last factor of 2 to 3 in pressure. Even levels resolve this step with 1 or 2 layers.
+
+`atmos_clim.surf_level_density` is the number of levels per decade of pressure at the surface, relative to that at the top. With $x = \log_{10}(p/p_s) \le 0$, the distance to the surface pressure $p_s$ in decades, and the density $D$, the levels per decade follow
+
+$$n(x) = 1 + (D-1)\left[\tfrac{2}{9}\,S(x+3) + \tfrac{7}{9}\,S(x+0.6)\right], \qquad S(y) = \tfrac{1}{2}\left[1 + \tanh(y/0.2)\right].$$
+
+So the density is 1 above $p_s/1000$, rises to $1 + \tfrac{2}{9}(D-1)$ below it, and to $D$ within a factor of 4 of the surface pressure. The edges between the zones are smooth, and the zones move with the surface pressure. The pressures at the top and at the surface stay the same. The [AGNI documentation](https://www.h-nicholls.space/AGNI/) gives the details.
+
+- **Default, 1.** The levels have an even spacing.
+- **Recommended for a surface pressure below about 100 bar:** `surf_level_density = 5.5` with `num_levels = 72`. The dense zones take levels from the upper atmosphere, and 22 more levels give them back: at 10 bar an upper layer keeps the thickness that it has with 50 even levels. With 50 levels and this density, the upper atmosphere is up to 22 K wrong.
+- **Thick atmospheres.** Above 1000 bar, 50 even levels gave a heat loss within 9 % of that of 200 even levels in the columns compared so far. The solver can need many more steps on the dense levels there, so keep the default.
+- **Limits.** The value must be from 1 to 20. JANUS and the dummy module have no such levels, so PROTEUS refuses another value than 1 with them.
+- **Resume.** A resumed run takes the levels from the config. It puts the stored temperature profile on them by interpolation, so keep `num_levels` and `surf_level_density` of the run.
+
+**Where this is checked.** [Levels at the surface](../Validation/atmos_clim/agni.md#levels-at-the-surface) compares the heat loss of 1 column on 6 grids.
+
 ### The spectral file
 
 Which spectral file should a run use? The default, Proudspire with 64 bands, gives the net upward flux within 10 % of Proudspire with 2048 bands at 7 of 9 tested atmosphere states. A run that needs the flux to a few percent, or that starts from a hot, O$_2$-rich atmosphere, can set 256 bands. With JANUS, 256 bands are the recommended minimum: for an atmosphere with 46 % O$_2$ and the surface temperature fixed at 3242 K the JANUS flux is 64 % too low with 64 bands and 18 % too low with 256 bands.
