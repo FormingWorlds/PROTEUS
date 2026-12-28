@@ -3070,7 +3070,8 @@ def test_run_spider_says_that_the_start_has_no_time(tmp_path):
     dirs, config = _entropy_refusal_env(tmp_path)
     start = Path(dirs['output/data'], '100.json')
     start.write_text(start.read_text().replace('"time_years"', '"other"'))
-    error, _ = _run_spider_with_states(dirs, config, [('120.json', None, None)])
+    error, found = _run_spider_with_states(dirs, config, [('120.json', None, None)])
+    assert len(found) == 8
     assert 'from nan to 120.5 yr' in str(error)
 
 
