@@ -25,7 +25,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 FO2 = 2.0  # [log10] IW offset of the closing solve, as in _eq_row
 ATM0 = {'H2O': 1.0e17, 'CO2': 5.0e16, 'N2': 1.0e16}  # [kg]
 PHI0, PHI1, SPAN, STEPS = 0.19, 0.135, 4.3e4, 120  # melt fraction path over SPAN [yr]
-# Error over each atmospheric mass at STEPS: largest 1.15e-3 (H2O, tau 1e7), bound with a
+# Error over each atmospheric mass at STEPS: largest 1.17e-3 (H2O, tau 1e7), bound with a
 # 30 % margin; a floor taken at the start of the step gives 2.4e-3 (tau 1e7) to 0.046.
 ATM_TOL = 1.5e-3
 
@@ -33,14 +33,15 @@ ATM_TOL = 1.5e-3
 def _x_eq(p, p_tot):
     """Dissolved mass fractions [1] at partial pressures p and total p_tot [bar].
 
-    Sossi et al. (2023) for H2O, Dixon et al. (1995) for CO2 and Dasgupta et al.
-    (2022) for N2, with the melt composition of CALLIOPE.
+    Sossi et al. (2023) with the absorption coefficient of Bondar et al. (2026) for
+    H2O, Dixon et al. (1995) for CO2 and Dasgupta et al. (2022) for N2, with the
+    melt composition of CALLIOPE.
     """
     w = 3.8e-7 * p['CO2'] * np.exp(-23.0 * (p['CO2'] - 1.0) / (83.15 * T_SEAL))
     n2, tot = p['N2'] * 1e-4, max(p_tot * 1e-4, 1e-15)
     das = np.exp(4.67 + 7.11 * 0.56 - 13.06 * 0.11 - 120.67 * 0.01)
     return {
-        'H2O': 524e-6 * np.sqrt(p['H2O']),
+        'H2O': 663e-6 * np.sqrt(p['H2O']),
         'CO2': 1e-2 * 4400.0 * w / (36.6 - 44.0 * w),
         'N2': 1e-6 * (n2**0.5 * np.exp(5908.0 * tot**0.5 / T_SEAL - 1.6 * FO2) + n2 * das),
     }
@@ -100,7 +101,8 @@ def test_leak_step_converges_to_the_continuous_law(tau):
     inventory = np.tile(ref[:3] + ref[3:], 2)
     code = {n: _code(tau, n) for n in (STEPS, 4 * STEPS)}
     err = {n: np.abs(code[n] - ref) / inventory for n in code}
-    assert err[STEPS].max() < 1e-4
-    assert (np.abs(code[STEPS][:3] - ref[:3]) / ref[:3]).max() < ATM_TOL
+    for n, end in code.items():
+        assert err[n].max() < 1e-4, n
+        assert (np.abs(end[:3] - ref[:3]) / ref[:3]).max() < ATM_TOL, n
     if SPAN / STEPS / tau < 0.1:
         assert err[STEPS].max() / err[4 * STEPS].max() > 3.5

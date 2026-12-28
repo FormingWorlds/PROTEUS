@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -22,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / '.github/actions/setup-proteus/action.yml'
 CALL = './.github/actions/setup-proteus'
 # A full-data setup can download FWL_DATA inside the action, so it gets more time.
-SETUP_MINUTES = {'false': 30, 'true': 50}
+SETUP_MINUTES = {'false': 90, 'true': 110}
 _SOLVE = re.compile(
     r'(?<![\w-])(?:mamba|micromamba|conda)\s+(?:env\s+)?(?:install|create|update)\b'
 )
@@ -289,3 +291,51 @@ def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path)
         out = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
         assert out.returncode == code, branch
         assert out.stdout.split()[1:] == found
+
+
+def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(tmp_path):
+    """The step that asks DataverseNL first runs after the last install and before the data steps.
+    On the installed fwl-io it moves Zenodo to the end of the mirrors, where it stays the fallback;
+    on a copy without the loop that it replaces it stops the setup."""
+    import fwl_io
+
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    names = [s.get('name') for s in steps]
+    ask = names.index('Ask DataverseNL before Zenodo for the reference data')
+    assert ask < names.index('Read the shared, MORS and PROTEUS data pins')
+    assert ask < names.index('Download smoke data')
+    assert not any('pip install' in s.get('run', '') for s in steps[ask:])
+    ((old, new),) = re.findall(r"old = '(.*)'\nassert .*\nnew = \"(.*)\"", steps[ask]['run'])
+
+    shutil.copytree(Path(fwl_io.__file__).parent, tmp_path / 'fwl_io')
+    fetch = tmp_path / 'fwl_io/fetch.py'
+    # A runner has run the step on the installed package, so put the released loop back.
+    fetch.write_text(fetch.read_text().replace(new, old))
+    python = Path(sys.executable).parent
+    env = dict(os.environ, PYTHONPATH=str(tmp_path), PATH=f'{python}:{os.environ["PATH"]}')
+
+    def run(*command):
+        return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+
+    asked = """
+from fwl_io.fetch import DownloadError, Fetcher
+import fwl_io.fetch
+fwl_io.fetch._RETRY_BACKOFF_S = ()
+calls = []
+class Probe:
+    mirrors = ['doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/']
+    def _retrieve_once(self, mirror, *args):
+        calls.append(mirror)
+        raise ValueError('absent')
+try:
+    Fetcher._retrieve_from_mirrors(Probe(), 'f', 'md5:0', None)
+except DownloadError:
+    print(*calls)
+"""
+    zenodo, dataverse = 'doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/'
+    assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
+    first = run('bash', '-e', '-c', steps[ask]['run'])
+    assert first.returncode == 0, first.stderr
+    assert first.stdout.strip() == str(fetch)
+    assert run(sys.executable, '-c', asked).stdout.split() == [dataverse, zenodo]
+    assert run('bash', '-e', '-c', steps[ask]['run']).returncode != 0

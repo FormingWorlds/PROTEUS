@@ -21,6 +21,7 @@ import pytest
 pytest.importorskip('calliope')
 
 from proteus.escape.common import mass_threshold
+from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.outgas.common import RETURN_FACTOR
 from proteus.utils.constants import element_list, noble_gases, vol_list
@@ -157,13 +158,19 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
 
 
 @pytest.mark.physics_invariant
-def test_seeded_low_h_cold_start_returns_the_physical_root(monkeypatch, tmp_path):
-    """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root without
-    a random start and whatever the default buffer of CALLIOPE is: positive H2O and H2,
-    and each element closes within the solver's mass gate."""
-    import calliope.solve as solve
-
-    monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', 'fischer')
+@pytest.mark.parametrize('buffer, p_surf', [(IW_BUFFER, 24.0992), ('fischer', 22.7382)])
+def test_seeded_low_h_cold_start_returns_the_physical_root(
+    buffer, p_surf, monkeypatch, tmp_path
+):
+    """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root without a
+    random start: positive H2O and H2, and each element closes within the relative
+    tolerance of a converged solve. The pinned surface pressures [bar] tell the 2 IW
+    buffers apart: that of PROTEUS, also when CALLIOPE has another default, and one that
+    replaces it."""
+    if buffer == IW_BUFFER:  # the solve must not fall back on the default of CALLIOPE
+        monkeypatch.setattr('calliope.solve.DEFAULT_FO2_MODEL', 'fischer')
+    else:
+        monkeypatch.setattr('proteus.outgas.calliope.IW_BUFFER', buffer)
     config = _cold_start_config()
     config.outgas.fO2_shift_IW = 2.0
     hf_row = _surface_pressure_hf_row()
@@ -174,12 +181,11 @@ def test_seeded_low_h_cold_start_returns_the_physical_root(monkeypatch, tmp_path
     assert draws == []
     assert hf_row['H2O_bar'] > 0.0
     assert hf_row['H2_bar'] > 0.0
-    # P_surf [bar]; sastre27 is the Hirschmann (2021) fit at 1 bar.
-    assert hf_row['P_surf'] == pytest.approx(25.0959, rel=1e-4)
-    gate = max(budgets.values()) * config.outgas.solver_rtol + config.outgas.mass_thresh
+    assert hf_row['P_surf'] == pytest.approx(p_surf, rel=1e-4)
+    assert hf_row['outgas_converged'] == 1
     for e, m in budgets.items():
         held = sum(hf_row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
-        assert abs(held - m) <= gate, e
+        assert held == pytest.approx(m, rel=config.outgas.solver_rtol), e
 
 
 def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
@@ -193,11 +199,11 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     row = _surface_pressure_hf_row()
     before = row.copy()
     limits = _trace_o_budget_limits(monkeypatch)
-    with pytest.raises(RuntimeError, match='authoritative-O mode') as error:
+    with pytest.raises(RuntimeError, match=r'\bguess limits 3 and 30\b') as error:
         calc_surface_pressures({'output': str(tmp_path)}, cfg, row)
     assert limits == [3, 30]
+    assert 'authoritative-O mode' in str(error.value)
     assert 'Final attempt:' in str(error.value)
-    assert 'guess limits 3 and 30' in str(error.value)
     assert row == before
 
 
@@ -205,8 +211,9 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
 @pytest.mark.physics_invariant
 def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_solve(tmp_path):
     """Between a CALLIOPE solve and the next structure solve the melt fraction falls 4 times:
-    the water fraction of the structure stays at the peridotite law of Sossi et al. (2023),
-    524 ppm (p / bar)^0.5, https://doi.org/10.1016/j.epsl.2022.117894."""
+    the water fraction of the structure stays at the peridotite law 663 ppm (p / bar)^0.5 of
+    Sossi et al. (2023), https://doi.org/10.1016/j.epsl.2022.117894, with the absorption
+    coefficient of Bondar et al. (2026), https://doi.org/10.1016/j.chemgeo.2026.123668."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
     from proteus.outgas.wrapper import run_outgassing
     from proteus.utils.constants import gas_list
@@ -218,7 +225,7 @@ def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_so
     hf_row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
     hf_row |= _surface_pressure_hf_row() | {'Phi_global': 0.2}
     run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
-    law = 524e-6 * hf_row['H2O_bar'] ** 0.5
+    law = 663e-6 * hf_row['H2O_bar'] ** 0.5
 
     def water_fraction(phi):
         row = hf_row | {'_Phi_global_prev': 0.2, 'Phi_global': phi}
@@ -347,14 +354,15 @@ def test_an_empty_planet_is_refilled_with_h2_beside_its_steam():
 
 @pytest.mark.physics_invariant
 def test_sulfur_near_the_moving_threshold_does_not_alternate():
-    """SO2 from 1.725e15 kg of S raises the atmosphere mass, and with it the mass threshold, by
-    0.18 %, to above the S mass. At constant element totals SO2 then stays out of the solve; it
-    comes back once S is above ``RETURN_FACTOR`` times the threshold, and stays."""
+    """The mass threshold is 1e-3 of the atmosphere mass. The S mass is set 0.09 % above the
+    threshold of the atmosphere without sulfur; its own SO2 raises the threshold by 0.18 %, to
+    above the S mass. At constant element totals SO2 then stays out of the solve; it comes back
+    once S is above ``RETURN_FACTOR`` times the threshold, and stays."""
     config = _cold_start_config()
     config.params.stop.escape.p_stop = 1.0e-3
     row = dict(_surface_pressure_hf_row(), R_int=6.284777e6, gravity=10.09, Phi_global=0.3)
-    row.update({f'{e}_kg_total': 0.0 for e in element_list}, T_magma=2100.0, M_atm=1.7248e18)
-    row.update({f'{e}_kg_total': 4.0e17 for e in 'HCN'}, S_kg_total=1.724972714534139e15)
+    row.update({f'{e}_kg_total': 0.0 for e in element_list}, T_magma=2100.0, M_atm=1.7e18)
+    row.update({f'{e}_kg_total': 4.0e17 for e in 'HCN'})
     row |= {f'{s}_bar': 1.0e-3 for s in vol_list} | {'Time': 1.0e4}
 
     def steps(n):
@@ -365,10 +373,13 @@ def test_sulfur_near_the_moving_threshold_does_not_alternate():
             bars.append(row['SO2_bar'])
         return bars
 
+    assert steps(1) == [0.0]
+    threshold = 1.0e-3 * row['M_atm']
+    row.update(S_kg_total=1.0009 * threshold, SO2_bar=1.0e-3)
     first, *later = steps(5)
     assert first > 1.0e-4
     assert later == [0.0] * 4
-    threshold = 1.0e-3 * row['M_atm']
+    assert 1.0e-3 * row['M_atm'] == pytest.approx(threshold, rel=1e-4)
     row['S_kg_total'] = 0.999 * RETURN_FACTOR * threshold
     assert steps(1) == [0.0]
     row['S_kg_total'] = 1.001 * RETURN_FACTOR * threshold

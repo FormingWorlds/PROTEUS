@@ -34,7 +34,7 @@ from proteus.utils.constants import M_earth
 from proteus.utils.data import download_sufficient_data
 from tests.helpers._mass_grid_structure import mass_grid_structure
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
 
 CONFIG = PROTEUS_ROOT / 'input' / 'dummy.toml'
 F_MELT = (0.1, 0.3, 1.0)

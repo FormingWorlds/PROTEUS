@@ -18,7 +18,7 @@ Run the commands from the PROTEUS folder. Run the Python blocks in one Python se
 
 ## Step 1: the configuration
 
-`input/tutorials/tutorial_heat_loss.toml` holds an Earth-mass planet at 0.3 AU with a partly molten mantle. It loses its heat fast, freezes at the surface, and then cools slowly in steps of up to 3200 yr. PROTEUS limits a step to `params.dt.maximum` plus `params.dt.maximum_rel` (1 by default) times the model time. So a step can be longer than `maximum`. These settings matter here:
+`input/tutorials/tutorial_heat_loss.toml` holds an Earth-mass planet at 0.3 AU with a partly molten mantle. It loses its heat fast, freezes at the surface, and then cools slowly in steps of up to 2400 yr. PROTEUS limits a step to `params.dt.maximum` plus `params.dt.maximum_rel` (1 by default) times the model time. So a step can be longer than `maximum`. These settings matter here:
 
 ```toml
 [params.dt]
@@ -74,8 +74,8 @@ for label, run in {'follow': follow, 'held': held}.items():
 ```
 
 ```text
-follow 58 rows,  0 turns, largest rise  -1.5 K
-held   58 rows, 19 turns, largest rise  43.9 K
+follow 58 rows,  0 turns, largest rise  -1.1 K
+held   58 rows, 19 turns, largest rise  43.5 K
 ```
 
 A negative rise means that the magma cooled in each step.
@@ -95,9 +95,9 @@ print(f"AGNI at the end of the step: {new['F_atm']:.0f} W m-2")
 ```
 
 ```text
-step of 2537 yr, T_magma falls by 5.4 K
-start 2687, mean 2638, end 2591 W m-2
-AGNI at the end of the step: 2591 W m-2
+step of 1982 yr, T_magma falls by 5.1 K
+start 2903, mean 2854, end 2809 W m-2
+AGNI at the end of the step: 2810 W m-2
 ```
 
 The mean lies between the start and the end of the law. AGNI then solves the atmosphere for the new magma temperature, and its flux is close to the end value of the law.
@@ -123,9 +123,9 @@ print(f'largest gap after 10 kyr: {abs(gap).max():.0f} K')
 ```text
   5 kyr: T_magma 1693 and 1684 K, heat 3.85e+15 and 3.93e+15 J m-2
  10 kyr: T_magma 1250 and 1231 K, heat 5.43e+15 and 5.45e+15 J m-2
- 20 kyr: T_magma 1163 and 1157 K, heat 6.81e+15 and 6.81e+15 J m-2
- 30 kyr: T_magma 1128 and 1102 K, heat 7.81e+15 and 7.77e+15 J m-2
-largest gap after 10 kyr: 87 K
+ 20 kyr: T_magma 1163 and 1162 K, heat 6.81e+15 and 6.81e+15 J m-2
+ 30 kyr: T_magma 1128 and 1122 K, heat 7.81e+15 and 7.82e+15 J m-2
+largest gap after 10 kyr: 76 K
 ```
 
 The heat agrees within about 2 %. The largest gap in magma temperature lies between the printed times, because the rows of the held run swing. Here the swings cancel in the mean, because a step that cools too much is followed by one that cools too little. This is not a rule: near the radiative balance a swing can [cool the planet much too fast](../Explanations/surface_heat_loss.md#why-can-the-heat-loss-stay-near-zero-for-a-long-time).

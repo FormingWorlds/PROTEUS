@@ -49,13 +49,13 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: true
     # A cold FWL_DATA download takes about 30 min on top of the builds.
-    timeout-minutes: 75
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 50
+        timeout-minutes: 110
         with:
           full-data: 'true'
 
@@ -76,8 +76,8 @@ jobs:
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # On Linux the setup takes about 11 min, the unit tests 30 min and the smoke tests 13 min.
     # A cancel fails the nightly status. A rerun of failed jobs then repeats every later tier.
-    # The limit is about 1.4x those 54 min.
-    timeout-minutes: 75
+    # The limit is about 1.4x those 54 min, plus 60 min for a setup without a stored build.
+    timeout-minutes: 135
     env:
       COVERAGE_FILE: .coverage.unit.${{ matrix.os }}
       EOS_SHA256: e3842bc494969571428d7f978d8f70972d40a3bc5d6ac2c09f6a96808f4079fb
@@ -86,7 +86,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 30
+        timeout-minutes: 90
         with:
           # The core balance smoke tests use the Aragog release tables below.
           full-data: 'false'
@@ -219,7 +219,7 @@ jobs:
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # 2 xdist workers per runner: more push the heaviest tests close to their per-test timeouts.
     # The budget covers setup, the tests and a cold FWL_DATA download.
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       COVERAGE_FILE: .coverage.integration.${{ matrix.os }}
     steps:
@@ -227,7 +227,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 50
+        timeout-minutes: 110
         with:
           full-data: 'true'
       - name: Run integration tier (not slow)
@@ -322,7 +322,7 @@ jobs:
           - shard: aragog
             tier: critical
             os: macos-latest
-            job_minutes: 270
+            job_minutes: 330
             files: >-
               tests/integration/test_slow_aragog_calliope.py
               tests/integration/test_slow_aragog_atmodeller.py
@@ -468,10 +468,10 @@ jobs:
               tests/interior_struct/test_mantle_melting_curve_tables.py
               tests/interior_energetics/test_cold_solid_mantle.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
+    # Job cap defaults to 270 min, kept above each shard's per-test pytest-timeout
     # so a hung single test trips its own timer before the job is cancelled.
     # Shards with longer tests raise the cap via matrix.job_minutes.
-    timeout-minutes: ${{ matrix.job_minutes || 210 }}
+    timeout-minutes: ${{ matrix.job_minutes || 270 }}
     env:
       COVERAGE_FILE: .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
     steps:
@@ -479,7 +479,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
-        timeout-minutes: 50
+        timeout-minutes: 110
         with:
           full-data: 'true'
       - name: Run slow shard

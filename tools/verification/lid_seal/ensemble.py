@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     head = header(runs, a.commit, a.aragog, a.calliope) + (
         '# The printed run and 5 starts whose planet.delta_T_super differs by dT [K]; '
         'each with the seal on and off.\n'
-        '# Closing time [yr] of the seal run, H2O in the atmosphere at 140 kyr [kg] '
+        '# Closing time [yr] of the seal run, H2O in the atmosphere at the end [kg] '
         'of the seal and the open run.\n'
         'run,dT,t_close,seal_atm,open_atm\n'
     )

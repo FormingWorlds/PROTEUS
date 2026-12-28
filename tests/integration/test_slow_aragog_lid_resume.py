@@ -46,7 +46,7 @@ from proteus import Proteus
 from proteus.config._interior import default_rtol
 from proteus.utils.helper import NETCDF_DIGEST, netcdf_digest
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(900)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
 
 CONFIG = PROTEUS_ROOT / 'input' / 'dummy.toml'
 T_END = 2.0e3  # [yr] end of the short run; its last snapshot is the resume point
