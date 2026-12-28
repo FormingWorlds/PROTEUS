@@ -318,7 +318,7 @@ def own_flux_is_wrong(record: dict, hf_row: dict) -> bool:
     """
     if not record or record['n_impacts'] != hf_row['n_impacts_applied']:
         return False
-    if not np.isclose(record['bol_scale'], hf_row['bol_scale'], rtol=1e-6, atol=0.0):
+    if not np.isclose(record['bol_scale'], hf_row['bol_scale'], rtol=1e-9, atol=0.0):
         return False
     good, flux = record['F_atm'], hf_row['F_atm']
     if min(good, flux) < 0 < max(good, flux):
