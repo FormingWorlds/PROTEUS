@@ -199,6 +199,20 @@ def test_activation_wrong_toml_value(tmp_path, key, value):
         _config(tmp_path, {**valid, key: value})
 
 
+def test_activation_decay_pressure_infinity_is_unquoted(tmp_path):
+    """Distinguish TOML infinity from the string with the same spelling."""
+    from tests.interior_energetics.test_aragog_top_slope import _config
+
+    key = 'activation_volume_decay_pressure'
+    settings = {'enabled': 'true', 'activation_energy': 300000}
+    config = _config(tmp_path, {**settings, key: 'inf'})
+    assert config.interior_energetics.aragog.rheology.activation_volume_decay_pressure == float(
+        'inf'
+    )
+    with pytest.raises(ValueError, match=key + '.*unquoted inf'):
+        _config(tmp_path, {**settings, key: '"inf"'})
+
+
 @pytest.mark.parametrize(
     'key,value',
     [

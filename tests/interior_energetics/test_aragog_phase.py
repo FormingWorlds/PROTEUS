@@ -964,6 +964,8 @@ def _activation_plot(pressure, fractions, viscosity, expected):
         x = pressure[use] / 1e9
         (line,) = ax.semilogy(x, np.asarray(expected)[use], label=f'{fraction:g} × solidus')
         ax.plot(x, viscosity[use], 'o', color=line.get_color())
+    # Straight segments between samples misrepresent the pressure dependence.
+    assert all(series.get_linestyle() == 'None' for series in ax.lines)
     ax.set_xlabel('Pressure (GPa)')
     ax.set_ylabel('Diffusion viscosity (Pa s)')
     legend = ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), frameon=False)
