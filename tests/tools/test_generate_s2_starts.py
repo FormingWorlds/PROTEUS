@@ -138,7 +138,8 @@ def test_another_agni_source_is_refused(run, monkeypatch):
 
 
 def test_the_output_is_a_new_file(run, monkeypatch, tmp_path, capsys):
-    """A run writes the whole store and its checksum; a second run stops before the first solve."""
+    """A run writes the whole store and its checksum. An existing file, an empty path, and a folder
+    that is missing or read-only stop the next run before its first solve."""
     output = tmp_path / 'new.json'
     monkeypatch.setattr(sys, 'argv', ['generate', str(output)])
     script.main()
@@ -147,19 +148,25 @@ def test_the_output_is_a_new_file(run, monkeypatch, tmp_path, capsys):
     assert data.count(b'\n') == s2.STORE.read_bytes().count(b'\n')
     assert hashlib.sha256(data).hexdigest() in capsys.readouterr().err
     run.solves.clear()
-    for path in (output, tmp_path / 'missing' / 'new.json'):
+    closed = tmp_path / 'closed'
+    closed.mkdir(mode=0o500)
+    for path in (output, '', tmp_path / 'missing' / 'new.json', closed / 'new.json'):
         monkeypatch.setattr(sys, 'argv', ['generate', str(path)])
-        with pytest.raises(OSError):
+        with pytest.raises(SystemExit):
             script.main()
+        assert 'must be a new file' in capsys.readouterr().err
     assert run.solves == []
     assert output.read_bytes() == data
 
 
 def test_a_failed_run_leaves_no_file(run, monkeypatch, tmp_path):
-    """After a failed solve the output path is free for the next run."""
+    """No file exists during the solves, so a run that fails or is killed leaves its path free."""
     output = tmp_path / 'new.json'
     monkeypatch.setattr(sys, 'argv', ['generate', str(output)])
+    seen = []
+    monkeypatch.setattr(s2, 'converged', lambda solve: seen.append(output.exists()) or True)
     run.result = SOLVED | {'p': np.ones(50)}
     with pytest.raises(ValueError, match='Invalid end column'):
         script.main()
+    assert seen == [False]
     assert not output.exists()

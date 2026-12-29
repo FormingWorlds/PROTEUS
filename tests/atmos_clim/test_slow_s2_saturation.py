@@ -420,7 +420,7 @@ def test_layer_loses_its_sulfur_gradually_in_the_fade(
     store = json.loads(STORE.read_text())
     series = [_cooling(setup, 'fade', seed) for seed in FADE_SEEDS]
     solved = {
-        seed or 'stored': sum(solve['ok'] for solve in solves)
+        'stored' if seed is None else seed: sum(solve['ok'] for solve in solves)
         for seed, solves in zip(FADE_SEEDS, series)
     }
     record_property('fade_solved', str(solved))
@@ -428,8 +428,8 @@ def test_layer_loses_its_sulfur_gradually_in_the_fade(
         print(f'\nFade: solutions per start, of 11 surfaces: {solved}')
     stalled = check_fade_series(series, store)
     assert len(stalled) < len(series)
-    layers = {b''.join(solve['tmp'].tobytes() for solve in solves) for solves in series}
-    assert len(layers) == len(series), 'a change of the start has no effect on any solve'
+    profiles = {b''.join(solve['tmp'].tobytes() for solve in solves) for solves in series}
+    assert len(profiles) == len(series), 'a change of the start has no effect on any solve'
     validation_plot(_fade_figure, 'atmos_clim_agni_s2_fade')
 
 

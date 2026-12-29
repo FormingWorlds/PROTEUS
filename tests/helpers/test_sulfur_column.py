@@ -57,8 +57,8 @@ def _series():
 
 
 def _stall(solves):
-    """The series with its last solve at the iteration limit in all 3 attempts."""
-    return solves[:-1] + [solves[-1] | STALL]
+    """The series with its last solve at the iteration limit in all 3 attempts, 5 W m-2 off."""
+    return solves[:-1] + [solves[-1] | STALL | {'flux': solves[-1]['flux'] + 5.0}]
 
 
 def test_the_starts_of_the_series_differ_by_round_off():
@@ -148,8 +148,8 @@ def _rise(solves):
         (_change('flux', 1.1), 'flux'),
         (_change('tmp', -0.6), 'temperature'),
         (_change('x_S2', 0.011, first=1), 'S2 share'),
-        (_change('x_S2', 0.001, layer=2), 'gas below'),
-        (_change('x_S2', 0.001, first=0), 'first S2 share'),
+        (_change('x_S2', 1e-6, layer=2), 'gas below'),
+        (_change('x_S2', 1e-6, first=0), 'first S2 share'),
         (_steep, 'slope of the heat loss'),
         (_rise, 'slope of the heat loss'),
     ],
@@ -211,7 +211,22 @@ def test_the_starts_are_compared_at_each_surface_with_a_solution():
         check_fade_series([stall, low, high], STORE)
 
 
-def test_the_far_start_differs_from_the_series_as_the_page_says():
+def test_a_start_that_stalls_is_checked_up_to_its_stall():
+    """Its solutions must agree with the stored values, and with those of the other starts."""
+    whole, stall = _series(), _stall(_series()[:8])
+    for solve in whole:
+        solve['flux'] += 0.55
+    assert check_fade_series([whole, _series()], STORE) == []
+    for solve in stall:
+        solve['flux'] -= 0.55
+    with pytest.raises(AssertionError, match='heat loss of the starts at solve 1$'):
+        check_fade_series([whole, stall], STORE)
+    stall[3]['x_S2'][2] += 0.001
+    with pytest.raises(AssertionError, match='gas below'):
+        check_fade_series([whole, stall], STORE)
+
+
+def test_the_far_start_differs_from_the_series_in_the_top_layers():
     """Below 5 Pa it is between 17 K colder and 44 K hotter; elsewhere it differs by under 4 K."""
     far, end = (np.array(STORE[f'{case}_column']['tmp_K']) for case in ('far', 'end'))
     top = np.array(STORE['far_column']['p_Pa']) < 5

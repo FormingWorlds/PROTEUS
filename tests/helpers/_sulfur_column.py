@@ -103,7 +103,7 @@ def check_fade(solves, store):
 def check_fade_series(series, store):
     """Check the fade series of all starts and return the indices of those that stall."""
     stalled = stalled_starts(series, store['fade_T_surf'])
-    solved = [solves[:-1] if n in stalled else solves for n, solves in enumerate(series)]
+    solved = [[solve for solve in solves if solve['ok']] for solves in series]
     for solves in solved:
         check_fade(solves, store)
     for step in range(len(store['fade_T_surf'])):

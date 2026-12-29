@@ -12,7 +12,8 @@ can keep a part of the start.
 
 The test module sets the solver: 50 layers, 64 Proudspire bands, real gas, no Rayleigh
 scattering, perturb_all, dx_max = 15 K and 70 steps per attempt at loop 5. For another
-AGNI, change AGNI and SOURCE_SHA256 here and 'provenance' in the data file.
+AGNI, change AGNI and SOURCE_SHA256 here, 'provenance' in the data file, and the AGNI commit and
+the far start on docs/Validation/atmos_clim/sulfur_condensation.md.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -82,13 +84,11 @@ def main():
     )
     parser.add_argument('output', type=Path)
     output = parser.parse_args().output
+    if output.exists() or not os.access(output.parent, os.W_OK):
+        parser.error(f'{output} must be a new file in a folder that you can write to')
     sys.path[:0] = [str(ROOT / 'tests/helpers'), str(ROOT), str(ROOT / 'src')]
+    text = _generate()
     with output.open('x') as f:
-        try:
-            text = _generate()
-        except BaseException:
-            output.unlink()
-            raise
         f.write(text)
     print('SHA256', hashlib.sha256(text.encode()).hexdigest(), file=sys.stderr)
 
