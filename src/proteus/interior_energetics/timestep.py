@@ -628,10 +628,8 @@ def next_step(
         dtminimum += config.params.dt.minimum_rel * hf_row['Time']  # allow small steps
         dtswitch = max(dtswitch, dtminimum)
 
-    # Do not let the step repeat an escape overshoot at the same size. The limit
-    # is the step that would have put the previous escape rate at the cap, so it
-    # shrinks in proportion to how far over the request went. Applied to every
-    # branch, because escape can be running during the static and initial ones.
+    # Keep the loss of the next step within the escape cap. Applied to every branch,
+    # because escape can be running during the static and initial ones.
     esc_dt_limit = (
         getattr(interior_o, 'escape_dt_limit', float('inf'))
         if interior_o is not None
@@ -645,10 +643,11 @@ def next_step(
         allowed = max(esc_dt_limit, esc_floor)
         if allowed < dtswitch:
             log.info(
-                'Time-stepping: escape hit the per-step cap, limiting dt to %.2e yr '
-                'instead of %.2e yr',
+                'Time-stepping: escape limits dt to %.2e yr instead of %.2e yr; the last rate '
+                'removes the per-step cap in %.2e yr',
                 allowed,
                 dtswitch,
+                esc_dt_limit,
             )
             dtswitch = allowed
         if esc_dt_limit < esc_floor:

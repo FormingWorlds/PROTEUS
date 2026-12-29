@@ -17,12 +17,20 @@ Testing standards:
 
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
 
-from proteus.outgas.common import expected_keys, set_element_ratios
-from proteus.utils.constants import element_list, gas_list, noble_gases
+from proteus.escape.common import mass_threshold
+from proteus.outgas.common import (
+    RETURN_FACTOR,
+    VOLATILE_ELEMENT_STOICH,
+    expected_keys,
+    set_element_ratios,
+    solve_threshold,
+)
+from proteus.utils.constants import element_list, element_mmw, gas_list, noble_gases
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -259,3 +267,94 @@ def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget():
         assert got == (module == 'atmodeller' and source == 'from_O_budget')
 
     check()
+
+
+@pytest.mark.parametrize('element', 'HCNSO')
+def test_an_element_returns_above_a_higher_threshold_than_it_leaves(element):
+    """An element with any gas in the last row leaves at the threshold itself; without one it
+    returns above ``RETURN_FACTOR`` times the threshold. A gas of another element does not
+    count, nor does a gas that the caller names as no sign of the element."""
+    gases = [s for s, atoms in VOLATILE_ELEMENT_STOICH.items() if element in atoms]
+    row = {f'{s}_bar': 0.0 if s in gases else 10.0 for s in VOLATILE_ELEMENT_STOICH}
+    limit = 1.0e15  # [kg]
+    assert solve_threshold(row, element, limit) == RETURN_FACTOR * limit
+    assert solve_threshold({}, element, limit) == RETURN_FACTOR * limit
+    for s in gases:
+        for bar in (1.0e-300, 5.0, float('nan')):  # an unreadable pressure is no absence
+            assert solve_threshold(row | {f'{s}_bar': bar}, element, limit) == limit
+        assert solve_threshold(row | {f'{s}_bar': 5.0}, element, limit, skip=(s,)) > limit
+
+
+@pytest.mark.parametrize('element', 'HCNSO')
+def test_the_higher_threshold_needs_an_atmosphere_above_the_threshold(element):
+    """Without a gas of it in the last row, an element returns above the threshold itself up to
+    an atmosphere of that mass, and above ``RETURN_FACTOR`` times it beside a heavier one or an
+    unreadable mass."""
+    limit = 1.0e15  # [kg]
+    for m_atm in (0.0, 10.0, limit):
+        assert solve_threshold({'M_atm': m_atm}, element, limit) == limit
+    for m_atm in (math.nextafter(limit, math.inf), 1.0e18, math.nan):
+        assert solve_threshold({'M_atm': m_atm}, element, limit) == RETURN_FACTOR * limit
+
+
+@pytest.mark.physics_invariant
+def test_an_element_beside_a_fixed_gas_mass_does_not_alternate():
+    """At constant masses, an element that adds up to 23.8 kg of gas per kg is in every solve or in
+    none, from both start states. Beside other gas of at most the threshold it is in the solve
+    exactly when it is above the threshold, as the desiccation check counts it."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=500, deadline=None)
+    @given(
+        other=st.one_of(st.just(0.0), st.floats(1.0, 1.0e20)),
+        share=st.one_of(st.floats(0.9, 1.1), st.floats(0.01, 1.0e4)),
+        r=st.floats(0.0, 23.8),
+        p_stop=st.sampled_from([1.0e-3, 0.1, 3.0]),
+        inside=st.booleans(),
+    )
+    @example(other=2.361518e18, share=1.0005, r=1.0, p_stop=1.0e-3, inside=False)
+    @example(other=10.0, share=1.0125, r=8.94, p_stop=1.0e-3, inside=False)
+    @example(other=4.9e15, share=1.0001, r=23.8, p_stop=1.0e-3, inside=False)
+    def check(other, share, r, p_stop, inside):
+        stop = SimpleNamespace(enabled=True, p_stop=p_stop)
+        config = SimpleNamespace(
+            outgas=SimpleNamespace(mass_thresh=1.0e16),
+            params=SimpleNamespace(stop=SimpleNamespace(escape=stop)),
+        )
+        planet = {'R_int': 6.284777e6, 'gravity': 10.091238}
+        alone = mass_threshold(config, planet | {'M_atm': other})
+        mass, states = share * alone, []
+        for _ in range(6):
+            row = planet | {'M_atm': other + mass * r * inside, 'SO2_bar': float(inside)}
+            inside = mass > solve_threshold(row, 'S', mass_threshold(config, row))
+            states.append(inside)
+        assert len(set(states)) == 1, states
+        if other <= alone:
+            assert states[0] == (mass > alone)
+
+    check()
+
+
+@pytest.mark.physics_invariant
+def test_the_return_factor_covers_the_gas_that_a_returning_element_adds():
+    """An element of 1e-3 F of the atmosphere returns in the gas that holds the most mass per kg
+    of it, with every other atom of that gas from the melt. F must exceed the rise of the
+    threshold: for the worst element, H in H2S, and for H, C, N and S that return together."""
+    from proteus.escape.common import THIN_THRESHOLD_FRAC
+
+    def gas_per_kg(element):
+        return max(
+            sum(n * element_mmw[e] for e, n in atoms.items())
+            / (atoms[element] * element_mmw[element])
+            for atoms in VOLATILE_ELEMENT_STOICH.values()
+            if element in atoms
+        )
+
+    worst = {e: gas_per_kg(e) for e in 'HCNS'}
+    assert max(worst, key=worst.get) == 'H'
+    assert worst['H'] == pytest.approx(16.9, abs=0.05)  # H2S
+    for share in (worst['H'], sum(worst.values())):
+        assert RETURN_FACTOR > 1.0 + THIN_THRESHOLD_FRAC * RETURN_FACTOR * share
+    assert RETURN_FACTOR < 1.05  # an element is not held back for long

@@ -1050,6 +1050,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # zero is a planet with volatiles, which the next step checks
+        'desiccated',
         # outcomes of the solves: zero is no record
         'interior_converged',
         'outgas_converged',
@@ -1145,7 +1147,7 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
-        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
+        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero after a step without a loss [yr]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]
@@ -1372,7 +1374,7 @@ def GetHelpfileKeys():
         'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
         'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees [kg]
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
@@ -1460,6 +1462,7 @@ def GetHelpfileKeys():
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
     # Outgassing call of the step
+    keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; a resumed run starts from it [1]
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
     keys.append('outgas_converged')  # outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record [1]
 

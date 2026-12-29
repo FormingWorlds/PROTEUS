@@ -31,6 +31,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Atmosphere climate | `config/_atmos_clim.py` | [Spectral resolution of the default spectral file](atmos_clim/spectral_file.md) | [band-count error](atmos_clim/spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands) |
 | Atmosphere climate | `atmos_clim/wrapper.py` | [Column that cannot set the energy balance](atmos_clim/wrapper.md) | [steam column at the fill value](atmos_clim/wrapper.md#a-failed-steam-column-at-the-fill-value-takes-the-last-converged-fluxes) |
 | Escape | `escape/dispatcher.py` | [Coupling to the ZEPHYRUS dispatcher](escape/dispatcher.md) | [energy-limited rate](escape/dispatcher.md#an-energy-limited-state-escapes-at-the-energy-limited-rate) |
+| Escape | `escape/wrapper.py` | [Loss of a thin atmosphere](escape/wrapper.md) | [loss law](escape/wrapper.md#the-surface-pressure-of-a-planet-that-loses-its-atmosphere) |
 | Inference | `inference/loss.py` | [Score of the parameter inference](inference/loss.md) | [two targets](inference/loss.md#one-pressure-with-two-targets-gives-their-geometric-mean), [miss of 1 %](inference/loss.md#a-miss-of-1-percent-counts-the-same-for-every-target), [published runs](inference/loss.md#the-published-runs-scored-again) |
 | Interior energetics | `interior_energetics/adiabat.py` | [Mantle adiabat and melt fraction](interior_energetics/adiabat.md) | |
 | Interior energetics | `interior_energetics/boundary.py` | [Boundary backend on a mantle adiabat](interior_energetics/boundary.md) | |
