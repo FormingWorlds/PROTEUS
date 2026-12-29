@@ -17,11 +17,6 @@ The principle purpose of PROTEUS is to generate data to make scientific conclusi
 2. appropriate credit is provided in the Acknowledgements section of the paper,
 3. the Maintainers are made aware of when PROTEUS results are used in a scientific paper.
 
-For PROTEUS, cite Lichtenberg et al. (2026)[^cite-lichtenberg2026] in the *[Journal of Open Source Software](https://joss.theoj.org/papers/10.21105/joss.09917)*. Use the [bibliography](docs/Reference/bibliography.md) to find and cite the papers for the modules you used. Select your release from [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
-
-A suggested acknowledgement is:
-> We thank the people who have contributed to PROTEUS and its broader ecosystem for their support and enabling the scientific outputs of this paper. PROTEUS (version XX.XX.XX) may be found online at https://github.com/FormingWorlds and archived on Zenodo, where each release carries its own DOI (all versions: https://doi.org/10.5281/zenodo.21358380)
-
 <b>
 In summary:
 
@@ -33,6 +28,14 @@ In summary:
 PROTEUS would not exist without the efforts of the wider community. Contributions from research scientists, software developers, students, and many others have made development of the current framework possible. Thank you for your interest in contributing to PROTEUS, and the immense task of simulating the lifetimes of entire planets and stars.
 
 "Alone we can do do so little; together we can do so much." - Helen Keller
+
+### How to cite PROTEUS
+
+For PROTEUS, cite the [JOSS paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026]. Cite the papers for the modules you used (see the [bibliography](docs/Reference/bibliography.md)). Find the release you used under [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
+
+Suggested acknowledgement
+
+> We thank the contributors to PROTEUS and its modules for their support. We used [PROTEUS](https://github.com/FormingWorlds/PROTEUS) version XX.XX.XX, archived on Zenodo under DOI [insert release DOI].
 
 ## How do I contribute?
 

@@ -98,9 +98,7 @@ Need the full picture? See the [get started guide](getting_started.md).
 
 ## Citation and credit
 
-For PROTEUS, cite Lichtenberg et al. (2026)[^cite-lichtenberg2026] in the *[Journal of Open Source Software](https://joss.theoj.org/papers/10.21105/joss.09917)*. Use the [bibliography](Reference/bibliography.md) to find and cite the papers for the modules you used. Select your release from [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
-
-[Suggested acknowledgement](Community/CONTRIBUTING.md#licensing-and-credit)
+For PROTEUS, cite the [JOSS paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026] and include an [acknowledgement](Community/CONTRIBUTING.md#how-to-cite-proteus). Cite the papers for the modules you used (see the [bibliography](Reference/bibliography.md)). Find the release you used under [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
 
 ## License
 

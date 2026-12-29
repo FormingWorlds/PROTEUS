@@ -1,11 +1,12 @@
 # Bibliography
 
-For PROTEUS, cite [Lichtenberg et al. (2026)](https://doi.org/10.21105/joss.09917), *Journal of Open Source Software*, 11(128), 9917 ([PDF](https://joss.theoj.org/papers/10.21105/joss.09917.pdf)). See the [module overview](../Explanations/model.md#module-overview) and the references below for the papers on the modules you used. Select your release from [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
+For PROTEUS, cite the JOSS paper by [Lichtenberg et al. (2026)](https://doi.org/10.21105/joss.09917). For the modules you used, check the websites and repositories in the [module overview](../Explanations/model.md#module-overview) for the papers to cite. Find the release you used under [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
 
 For a full list of papers that use PROTEUS, see the [PROTEUS bibliography on SciX](https://scixplorer.org/public-libraries/EVAJ1UgWTCy2Z7TRoSmjtQ).
 
 **Works describing and further developing PROTEUS**
 
+* Lichtenberg et al. (2026, _Journal of Open Source Software_, 11(128), 9917) | [doi:10.21105/joss.09917](https://doi.org/10.21105/joss.09917) | [PDF](https://joss.theoj.org/papers/10.21105/joss.09917.pdf)
 * Nicholls et al. (2025a, _Monthly Notices of the Royal Astronomical Society_) | [doi:10.1093/mnras/stae2772](https://doi.org/10.1093/mnras/stae2772) | [arXiv PDF](https://arxiv.org/pdf/2412.11987)
 * Nicholls et al. (2024, _Journal of Geophysical Research: Planets_) | [doi:10.1029/2024JE008576](https://doi.org/10.1029/2024JE008576) | [arXiv PDF](https://arxiv.org/pdf/2411.19137)
 * Lichtenberg et al. (2021, _Journal of Geophysical Research: Planets_) | [doi:10.1029/2020JE006711](https://doi.org/10.1029/2020JE006711) | [arXiv PDF](https://arxiv.org/pdf/2101.10991)
