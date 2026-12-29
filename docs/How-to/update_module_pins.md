@@ -181,12 +181,16 @@ proteus doctor          # the AGNI commit-drift warning clears
 CI installs the AGNI input data from the list in `tools/ci_agni_data.txt` and stops
 if `src/get_data.sh` differs from the version that the list was made for. If the
 new commit changes that script, compare its `basic` request with the list and
-correct the list where they differ. Then set the digests in
-`tools/ci_agni_data.py`: `SCRIPT_SHA256` for the script and, if the list changed,
-`INPUTS_SHA256` for the list. This command prints them:
+correct the list where they differ. Each row holds the path under `AGNI/res`, the
+Zenodo record, the DataverseNL file ID and the SHA-256 of the file, without a header
+or comments. Then set the digests in `tools/ci_agni_data.py`: `SCRIPT_SHA256` for the
+script and, if the list changed, `INPUTS_SHA256` for the list. The first command
+prints them. The second one checks the list; a new path or record also needs a change
+of the expected records in that test file:
 
-```bash
+```console
 shasum -a 256 AGNI/src/get_data.sh tools/ci_agni_data.txt
+pytest tests/tools/test_ci_agni_data.py
 ```
 
 Before the re-sync, `proteus doctor` reports the drift explicitly, for example

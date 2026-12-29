@@ -48,12 +48,12 @@ def test_basic_inputs_cover_the_spectral_pairs_and_both_aerosol_registries():
     assert len(rows) == len(expected)
     assert {path: record for path, record, _, _ in rows} == expected
     assert len({file_id for _, _, file_id, _ in rows}) == len(rows)
-    for _, _, file_id, digest in rows:
-        assert int(file_id) > 0 and len(bytes.fromhex(digest)) == 32
+    for _, _, file_id, sha256 in rows:
+        assert int(file_id) > 0 and len(bytes.fromhex(sha256)) == 32
 
 
 def test_new_basic_request_requires_a_check_of_the_list(tmp_path, monkeypatch):
-    """Fail before any download if the AGNI script changes its requests."""
+    """A changed AGNI script or list stops before any download and prints the new digest."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('HOME', str(tmp_path))
     script = tmp_path / 'AGNI/src/get_data.sh'
@@ -177,24 +177,30 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
 
 
 @pytest.mark.parametrize('dataverse_first', [True, False])
-@pytest.mark.parametrize('code', [7, 18, 22, 56])
 @pytest.mark.parametrize(
-    'results,servers',
+    'results,servers,code',
     [
-        # Each letter is one request: t times out, e ends with the curl error, . succeeds.
-        ('te..', 'abbb'),
-        ('et..', 'abaa'),
-        ('ee..', 'abaa'),
-        ('eee..', 'ababa'),
-        ('eet..', 'ababb'),
-        ('tee', 'abb'),
-        ('eeee', 'abab'),
+        # One letter per request: t and c time out (process, curl code 28), e ends with
+        # the curl error code, w delivers a wrong file and . succeeds.
+        ('te..', 'abbb', 18),
+        ('ce..', 'abbb', 18),
+        ('we..', 'abba', 18),
+        ('et..', 'abaa', 18),
+        ('eee..', 'ababa', 18),
+        ('eet..', 'ababb', 18),
+        ('eec..', 'ababb', 18),
+        ('tee', 'abb', 18),
+        ('cee', 'abb', 18),
+        ('eeee', 'abab', 18),
+        ('tt', 'ab', 18),
+        ('cw', 'ab', 18),
+        *(('ee..', 'abaa', code) for code in (7, 18, 22, 56)),
     ],
 )
 def test_transport_errors_get_one_retry_after_one_wait(
     tmp_path, monkeypatch, results, servers, code, dataverse_first
 ):
-    """Repeat only interrupted requests, and let the next file start with a server that answers."""
+    """Wait once, then repeat each transport error once. Only a timeout changes the order."""
     monkeypatch.setenv('DATAVERSE_FIRST', str(dataverse_first).lower())
     manifest = tmp_path / 'inputs.txt'
     spectrum = hashlib.sha256(b'spectrum').hexdigest()
@@ -211,11 +217,11 @@ def test_transport_errors_get_one_retry_after_one_wait(
         Path(command[-2]).write_bytes(b'spectrum' if result == '.' else b'partial')
         if result == 't':
             raise subprocess.TimeoutExpired(command, timeout)
-        if result == 'e':
-            raise subprocess.CalledProcessError(code, command)
+        if result in 'ec':
+            raise subprocess.CalledProcessError(code if result == 'e' else 28, command)
 
     monkeypatch.setattr(subprocess, 'run', download)
-    monkeypatch.setattr(time, 'sleep', waits.append)
+    monkeypatch.setattr(time, 'sleep', lambda seconds: waits.append((len(calls), seconds)))
     install = runpy.run_path(str(SCRIPT))['install']
     cache, res = tmp_path / 'cache', tmp_path / 'res'
     if results.endswith('.'):
@@ -227,7 +233,7 @@ def test_transport_errors_get_one_retry_after_one_wait(
         assert not (cache / 'a.sf_k').exists()
         assert not res.exists()
     assert calls == [names[server] for server in servers]
-    assert waits == [10]
+    assert waits == ([(2, 10)] if 'e' in results[:2] else [])
 
 
 def test_gas_archive_requires_water_before_extraction(tmp_path):
@@ -236,7 +242,7 @@ def test_gas_archive_requires_water_before_extraction(tmp_path):
     with ZipFile(archive, 'w') as stream:
         stream.writestr('CO2.nc', b'carbon dioxide')
     manifest = tmp_path / 'list.txt'
-    manifest.write_text(f'gases.zip 2 22 {hashlib.sha256(archive.read_bytes()).hexdigest()}\n')
+    manifest.write_text(f'gases.zip 2 22 {digest(archive)}\n')
     with pytest.raises(KeyError, match='H2O.nc'):
         runpy.run_path(str(SCRIPT))['install'](tmp_path, tmp_path / 'res', manifest)
     assert not (tmp_path / 'res/CO2.nc').exists()
