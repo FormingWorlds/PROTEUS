@@ -41,6 +41,19 @@ from proteus.config import read_config_object
 from proteus.star.wrapper import write_spectrum
 from proteus.utils.coupler import ZeroHelpfileRow, set_directories
 from proteus.utils.data import download_spectral_file
+from tests.helpers._sulfur_column import (
+    FLUX_TOL,
+    LIMIT,
+    T_CRIT,
+    T_FADE,
+    T_STALL,
+    TMP_TOL,
+    check_fade,
+    converged,
+    passed_layer,
+    shake,
+    stalled_starts,
+)
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
@@ -55,12 +68,6 @@ MEASURED = TESTS / 'validation' / 'data' / 's2_saturation' / 's2_over_liquid_sul
 
 LOOP = 5  # a later row of a run: the solver settings of the config from attempt 1 on
 T_DATA = 717.15  # [K] end of the S2 curve in the gas data
-T_FADE = 1263.0  # [K] the fade begins; S2 rain evaporates only in colder layers
-T_CRIT = 1313.0  # [K] critical temperature of sulfur, Rau et al. (1973)
-FLUX_TOL = 1.0  # [W m-2] 2 solves accepted at solution_atol = 0.5 W m-2
-TMP_TOL = 0.5  # [K] the same for the temperature of a layer
-ROUND_OFF = 1e-12  # largest relative change of a start temperature
-T_STALL = 1418.0  # [K] surface at which the fade series can end without a solution
 FADE_SEEDS = (None, 1, 2)  # the stored start of the fade series, and 2 that differ by round-off
 
 
@@ -174,26 +181,22 @@ def _load_s2(setup):
     return agni_mod.jl.AGNI.species.load_gas(folder, 'S2', True, True)
 
 
-def _passage(setup):
-    """Solve the passage of 717 K there and back; return the 2 lists of solves in the same order."""
-    store = json.loads(STORE.read_text())
+def passage_rows(store):
+    """Helpfile rows of the passage of 717 K, 1 for each of the stored steps."""
     base, change, steps = (store[f'passage_{k}'] for k in ('row', 'change', 'steps'))
-    rows = [
+    return [
         _row('passage_row', **{k: base[k] + n * dk for k, dk in change.items()}) for n in steps
     ]
+
+
+def _passage(setup):
+    """Solve the passage of 717 K there and back; return the 2 lists of solves in the same order."""
+    rows = passage_rows(json.loads(STORE.read_text()))
     atmos = _column(setup, rows[0], 'passage')
     there = [_solve(setup, atmos, row) for row in rows]
     back = [_solve(setup, atmos, row) for row in reversed(rows[:-1])]
     agni_mod.deallocate_atmos(atmos)
     return there, back[::-1] + there[-1:]
-
-
-def _shake(atmos, seed):
-    """Change each start temperature by a random share of at most ROUND_OFF; None changes nothing."""
-    if seed is not None:
-        change = np.random.default_rng(seed).uniform(-ROUND_OFF, ROUND_OFF, len(atmos.tmp))
-        for i, share in enumerate(change):
-            atmos.tmp[i] *= 1 + share
 
 
 def _cooling(setup, case, seed=None):
@@ -203,7 +206,7 @@ def _cooling(setup, case, seed=None):
     surfaces = json.loads(STORE.read_text())[f'{case}_T_surf']
     rows = [_row('end_row', T_surf=T, T_magma=T) for T in surfaces]
     atmos = _column(setup, rows[0], case)
-    _shake(atmos, seed)
+    shake(atmos.tmp, seed)
     solves = []
     for row in rows:
         solves.append(_solve(setup, atmos, row))
@@ -218,18 +221,10 @@ def _first_solve(setup, case, seed=None):
     A `seed` changes each start temperature by a random share of at most ROUND_OFF."""
     row = _row('end_row')
     atmos = _column(setup, row, case)
-    _shake(atmos, seed)
+    shake(atmos.tmp, seed)
     solve = _solve(setup, atmos, row)
     agni_mod.deallocate_atmos(atmos)
     return solve
-
-
-def _layer(solves, T):
-    """Index of the 1 layer that passes the temperature T [K] between the first and last solve."""
-    side = [solve['tmp'] > T for solve in (solves[0], solves[-1])]
-    passed = np.flatnonzero(side[0] != side[1])
-    assert len(passed) == 1, passed
-    return passed[0]
 
 
 @nightly
@@ -272,7 +267,7 @@ def test_layer_passes_the_end_of_the_s2_data_there_and_back(setup, validation_pl
         assert solve['ok']
         assert solve['attempts'] == ['succeeded']
 
-    i = _layer(there, T_DATA)
+    i = passed_layer(there, T_DATA)
     assert there[0]['tmp'][i] < T_DATA < there[-1]['tmp'][i]
     gas = _load_s2(setup)
     deep = (
@@ -340,14 +335,14 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
     The first step gives the same column from 5 starts that differ by round-off. A solve can use
     all its steps and try again, but no attempt ends for another reason."""
     solves = _cooling(setup, 'end')
-    assert all(_converged(solve) for solve in solves)
+    assert all(converged(solve) for solve in solves)
     assert len(solves) == 7
     starts = solves[:1]
     for seed in range(1, 5):
         start = _first_solve(setup, 'end', seed)
-        assert _converged(start)
+        assert converged(start)
         starts.append(start)
-    i = _layer(solves, T_CRIT)
+    i = passed_layer(solves, T_CRIT)
     assert solves[0]['p'][i] * solves[0]['x_S2'][i] / 1e5 > 95
     flux = np.array([solve['flux'] for solve in solves])
     assert np.all(np.abs(np.diff(flux)) < 1)
@@ -364,20 +359,6 @@ def test_layer_passes_the_critical_temperature_of_sulfur(setup, validation_plot)
     validation_plot(_end_figure, 'atmos_clim_agni_s2_end')
 
 
-def _converged(solve):
-    """Check a solve. Return False only if all 3 attempts reach the iteration limit."""
-    assert np.isfinite(solve['flux'])
-    assert np.all(np.isfinite(solve['tmp'])) and np.all(solve['tmp'] > 0)
-    attempts = solve['attempts']
-    if not solve['ok']:
-        assert attempts == ['max_iterations'] * 3
-        return False
-    assert len(attempts) <= 3
-    assert attempts == ['max_iterations'] * (len(attempts) - 1) + ['succeeded']
-    return True
-
-
-LIMIT = 'max_iterations'
 INVALID = {
     'error before success': {'ok': True, 'attempts': ['unparsed', 'succeeded']},
     'success without an attempt': {'ok': True, 'attempts': []},
@@ -395,11 +376,11 @@ INVALID = {
 def test_the_column_check_separates_a_stall_from_an_error(invalid):
     """Only 3 attempts at the iteration limit, with a finite state, count as a stall."""
     stall = {'ok': False, 'attempts': [LIMIT] * 3, 'tmp': np.array([T_CRIT]), 'flux': 22.6}
-    assert not _converged(stall)
+    assert not converged(stall)
     for limits in range(3):
-        assert _converged(stall | {'ok': True, 'attempts': [LIMIT] * limits + ['succeeded']})
+        assert converged(stall | {'ok': True, 'attempts': [LIMIT] * limits + ['succeeded']})
     with pytest.raises(AssertionError):
-        _converged(stall | invalid)
+        converged(stall | invalid)
 
 
 def test_an_exception_after_the_iteration_limit_is_an_error(monkeypatch):
@@ -417,7 +398,7 @@ def test_an_exception_after_the_iteration_limit_is_an_error(monkeypatch):
     assert solver.solve_energy_b.call_count == 3
     assert solve['attempts'].count(LIMIT) == 3
     with pytest.raises(AssertionError):
-        _converged(solve)
+        converged(solve)
 
 
 @nightly
@@ -431,7 +412,7 @@ def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setu
     converges, compare the net flux and every layer.
     """
     right = _first_solve(setup, 'end')
-    assert _converged(right)
+    assert converged(right)
     stored = json.loads(STORE.read_text())['end_result']
     assert abs(right['flux'] - stored['flux'][0]) <= FLUX_TOL
     i = np.argmin(np.abs(right['p'] - 661e5))  # the layer that passes 1313 K
@@ -439,130 +420,41 @@ def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setu
 
     monkeypatch.setattr(setup[0].atmos_clim.agni, 'max_steps', 200)
     far = _first_solve(setup, 'far')
-    if not _converged(far):
+    if not converged(far):
         pytest.xfail('all 3 attempts of 200 steps ended without convergence')
     assert abs(far['flux'] - right['flux']) < FLUX_TOL
     assert np.max(np.abs(far['tmp'] - right['tmp'])) < TMP_TOL
 
 
-def _check_fade(series, store):
-    """Check the fade series of all starts and return the indices of those that stall.
-
-    A series can stall only at a surface of T_STALL, after 3 attempts at the iteration limit. The
-    solves before the stall must pass the same checks as a complete series.
-    """
-    surfaces, stored = np.array(store['fade_T_surf']), store['fade_result']
-    stalled = []
-    for start, solves in enumerate(series):
-        done = [_converged(solve) for solve in solves]
-        if not done[-1]:
-            assert surfaces[len(solves) - 1] == T_STALL
-            stalled.append(start)
-            solves, done = solves[:-1], done[:-1]
-        assert all(done)
-        n = len(solves)
-        i = np.argmin(np.abs(solves[0]['p'] - 661e5))
-        if start not in stalled:
-            assert n == len(surfaces)
-            assert i == _layer(solves, T_FADE)
-        tmp, share = (np.array([solve[k][i] for solve in solves]) for k in ('tmp', 'x_S2'))
-        below = np.array([solve['x_S2'][i + 1] for solve in solves])
-        np.testing.assert_allclose(below, store['end_row']['S2_vmr'], rtol=1e-6)
-        np.testing.assert_allclose(share[0], below[0], rtol=1e-6)
-
-        cloud = (tmp > T_FADE) & (tmp < T_CRIT) & (share < 0.99 * below)
-        assert cloud.sum() >= 5
-        assert np.all(np.diff(share[cloud]) < 0)
-        assert share[cloud][-1] < 0.5 * below[0]
-
-        flux = np.array([solve['flux'] for solve in solves])
-        slope = np.diff(flux) / np.diff(surfaces[:n])
-        assert np.all((slope > 0) & (slope < 0.25))
-        np.testing.assert_allclose(flux, stored['flux'][:n], rtol=0, atol=FLUX_TOL)
-        np.testing.assert_allclose(tmp, stored['layer_tmp'][:n], rtol=0, atol=TMP_TOL)
-        np.testing.assert_allclose(share, stored['layer_S2'][:n], rtol=0, atol=0.01)
-    return stalled
-
-
 @nightly
-@pytest.mark.timeout(7200)
+@pytest.mark.timeout(7200)  # 3 series; a stall adds up to 25 min to one
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_layer_loses_its_sulfur_gradually_in_the_fade(setup, validation_plot, capsys):
+def test_layer_loses_its_sulfur_gradually_in_the_fade(
+    setup, validation_plot, capsys, record_property
+):
     """The layer at 661 bar cools from 1277 K to below 1263 K, while the surface goes from 1446 to
     1406 K in steps of 4 K. It begins to condense S2 near 1274 K, inside the fade, and holds
     about a third of the S2 of the gas below at 1263 K. The heat loss changes by less than
     0.25 W m-2 per K of the surface. Without the fade the layer keeps all its S2 down to 1263 K.
 
     The solver can stall at a surface of 1418 K, and round-off of the start decides if it does.
-    The test solves the series from 3 starts, prints which ones stall, and needs 1 without."""
+    The test solves the series from 3 starts, prints which ones stall, and needs at least 1
+    complete series. The solves before a stall must pass the same checks."""
+    store = json.loads(STORE.read_text())
     series = [_cooling(setup, 'fade', seed) for seed in FADE_SEEDS]
-    stalled = _check_fade(series, json.loads(STORE.read_text()))
-    names = [f'seed {FADE_SEEDS[start]}' for start in stalled]
+    ends = {seed or 'stored': len(solves) for seed, solves in zip(FADE_SEEDS, series)}
+    record_property('fade_solves', str(ends))
     with capsys.disabled():
-        print(
-            f'\nFade: {len(stalled)} of {len(series)} starts stall at {T_STALL:.0f} K: {names}'
-        )
-    assert len(stalled) < len(series), 'every start stalls'
+        print(f'\nFade: solves per start {ends}; less than 11 is a stall at {T_STALL:.0f} K')
+    assert len({solves[0]['tmp'].tobytes() for solves in series}) == len(series)
+    stalled = stalled_starts(series, store['fade_T_surf'])
+    for start, solves in enumerate(series):
+        check_fade(solves[:-1] if start in stalled else solves, store)
+    common = min(map(len, series)) - bool(stalled)
+    flux = [[solve['flux'] for solve in solves[:common]] for solves in series]
+    assert np.max(np.ptp(flux, axis=0)) < FLUX_TOL
     validation_plot(_fade_figure, 'atmos_clim_agni_s2_fade')
-
-
-def _stored_fade(store, solves=11):
-    """Fade series with the stored results, cut after a number of `solves`, on 3 layers."""
-    rec, deep = store['fade_result'], store['end_row']['S2_vmr']
-    return [
-        {
-            'ok': True,
-            'attempts': ['succeeded'],
-            'flux': rec['flux'][n],
-            'p': np.array([300e5, 661e5, 1265e5]),
-            'tmp': np.array([1000.0, rec['layer_tmp'][n], 1400.0]),
-            'x_S2': np.array([0.01, deep if n == 0 else rec['layer_S2'][n], deep]),
-        }
-        for n in range(solves)
-    ]
-
-
-def _stall(solves):
-    """The series with its last solve at the iteration limit in all 3 attempts."""
-    return solves[:-1] + [solves[-1] | {'ok': False, 'attempts': [LIMIT] * 3}]
-
-
-def test_the_fade_check_names_each_start_that_stalls():
-    """A stall at 1418 K, the 8th surface, is counted for its start; the other starts pass."""
-    store = json.loads(STORE.read_text())
-    whole, stall = _stored_fade(store), _stall(_stored_fade(store, 8))
-    assert _check_fade([whole] * 3, store) == []
-    assert _check_fade([whole, stall, whole], store) == [1]
-    assert _check_fade([stall] * 3, store) == [0, 1, 2]
-
-
-FADE_FAULTS = {
-    'stall at another surface': lambda solves: _stall(solves[:7]),
-    'exception at 1418 K': lambda solves: (
-        solves[:7] + [solves[7] | {'ok': False, 'attempts': ['exception'] * 3}]
-    ),
-    'end before the last surface': lambda solves: solves[:8],
-    'wrong heat loss before a stall': lambda solves: _stall(
-        [solve | {'flux': solve['flux'] + 1.1} for solve in solves[:8]]
-    ),
-    'wrong temperature before a stall': lambda solves: _stall(
-        [solve | {'tmp': solve['tmp'] + 0.6} for solve in solves[:8]]
-    ),
-    'no condensation before a stall': lambda solves: _stall(
-        [solve | {'x_S2': np.full(3, solves[0]['x_S2'][2])} for solve in solves[:8]]
-    ),
-}
-
-
-@pytest.mark.parametrize('fault', FADE_FAULTS.values(), ids=FADE_FAULTS)
-def test_the_fade_check_refuses_a_fault_in_1_start(fault):
-    """2 complete starts do not hide a wrong number or another error in the third."""
-    store = json.loads(STORE.read_text())
-    whole = _stored_fade(store)
-    assert _check_fade([whole] * 3, store) == []
-    with pytest.raises(AssertionError):
-        _check_fade([whole, fault(whole), whole], store)
 
 
 def _legend_below(fig, ncol):
@@ -693,7 +585,7 @@ def _write_results():
     assert all(solve['ok'] for solve in there + back + end + fade)
     surface = store['passage_row']['T_surf']
     dT = store['passage_change']['T_surf']
-    i, j, m = _layer(there, T_DATA), _layer(end, T_CRIT), _layer(fade, T_FADE)
+    i, j, m = passed_layer(there, T_DATA), passed_layer(end, T_CRIT), passed_layer(fade, T_FADE)
     fluxes = lambda solves: [round(s['flux'], 3) for s in solves]  # noqa: E731
     layer = lambda solves, k: [round(float(s['tmp'][k]), 3) for s in solves]  # noqa: E731
     store['passage_result'] = {
