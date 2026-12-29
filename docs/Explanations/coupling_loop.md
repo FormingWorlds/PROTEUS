@@ -317,7 +317,9 @@ The clip on warming limits the rise of `T_surf` to 20 K plus 2 % of the last `T_
 
 At 0.5 au with the dummy atmosphere, the clip never acts and `Phi_global` is 0.744 at 1000 yr. The largest drop is 1.08 times the allowance in the top cell and 1.44 times the allowance at the surface. These maxima occur in different steps.
 
-The same formula applies with `atmos_clim.surf_state = "skin"`, the default. The allowance then uses the temperature at the top of the skin.
+With AGNI in place of the dummy atmosphere at 0.5 au, `T_surf` cools by at most 0.90 and warms by at most 0.91 times the allowance with the cap. Without the cap the largest drop is 6.5 times the allowance. Aragog retries some steps at a shorter time step because the trial state lies outside the equation-of-state tables.
+
+The same formula applies with `atmos_clim.surf_state = "skin"`, the default. The allowance then uses the temperature at the top of the skin. With AGNI and a skin at 0.5 au, the largest drop in top-cell temperature is 0.59 times the allowance with the cap and 5.3 times without it.
 
 ### Why does the top cell melt again?
 
