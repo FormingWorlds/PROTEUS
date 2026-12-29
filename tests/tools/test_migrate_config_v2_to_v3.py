@@ -59,6 +59,9 @@ _DROP_PREFIXES = (
 # appear here or in OVERRIDES for test_new_field_classified to pass.
 _REVIEWED_NEUTRAL = frozenset(
     {
+        # Density of the AGNI levels at the surface. The default 1 keeps the even spacing
+        # that a 2.0 run has.
+        'atmos_clim.surf_level_density',
         # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
         # and bulk moduli from the Kervazo et al. (2021) fits, as 2.0 always did.
         'interior_energetics.rheology_elastic_prf',
