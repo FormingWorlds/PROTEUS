@@ -785,10 +785,17 @@ class Aragog:
     """Limit the step to the top-cell drain time tau_drain, down to
     params.dt.minimum * escape.step_dt_floor_frac. Skip the warming clip when
     tau_drain is finite and the step does not exceed tau_drain. The floor or
-    an impact can make the step longer. The first step after an impact skips
-    the clip regardless. The separate planet.prevent_warming rule still applies
-    to F_int on this step. Incompatible with surface_bc_mode = 'grey_body'.
-    For a trial drop above dT_allow, use the smaller heat capacity
+    an impact can make the step longer than tau_drain. The first step after an
+    impact skips the clip regardless. On ordinary evolution steps, even with
+    this limit, planet.prevent_warming prevents increases in T_magma, T_surf, Phi_global and F_int.
+    On the first step after an impact only the F_int floor applies.
+    Incompatible with surface_bc_mode = 'grey_body'.
+    For a target temperature drop dT_allow [K], estimate the trial entropy as
+    S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) [J/kg/K].
+    S_top and T_top are the top-cell entropy [J/kg/K] and temperature [K].
+    S_min is the lowest tabulated entropy and cp_eff the effective specific
+    heat capacity [J/kg/K] before the trial. Read T_trial [K] at S_trial and
+    the top-cell pressure. If T_top - T_trial exceeds dT_allow, use
     cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form.
     dT_allow is a target and not a strict limit, and T_surf can change by more in a step.
     See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
@@ -916,7 +923,9 @@ class InteriorBoundary:
         `solid_log10visc` to `melt_log10visc`, centred on `rfront_loc` with the width
         `phase_transition_width`. With the defaults it is 1e12 Pa s at 40% melt.
         Model 3 uses an Arrhenius law below `rfront_loc` and a Vogel-Fulcher-Tammann
-        law above it. At exactly `rfront_loc` the crystal correction divides by zero.
+        law at and above it. The factor for suspended crystals increases the
+        liquid viscosity without bound as the melt fraction approaches
+        `rfront_loc` from above. At equality the denominator is zero.
         The keys named here are in `[interior_energetics]`.
     dynamic_viscosity: float
         Reference dynamic viscosity [Pa s] for Arrhenius solid mantle model.

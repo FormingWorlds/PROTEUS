@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 from proteus.utils.coupler import helpfile_path, read_helpfile_table
 from proteus.utils.plot import FADE_MID_GREY, style_neutral
@@ -22,8 +23,11 @@ def make_figure(run_dirs: list[Path], out_path: Path) -> None:
 
     Raises
     ------
+    KeyError
+        If a required helpfile column is absent.
     ValueError
-        If the folders do not describe the three cases at one common impact time.
+        If a plotted value is non-finite or the runs do not describe the three
+        cases at one common impact time.
     """
     from plot_chili_comparison import _legend_below
 
@@ -35,6 +39,8 @@ def make_figure(run_dirs: list[Path], out_path: Path) -> None:
     t_impact = None
     for folder, label in zip(run_dirs, labels, strict=True):
         table = read_helpfile_table(helpfile_path(str(folder)), min_rows=1)
+        if not np.isfinite(table[['Time', 'T_magma', 'Phi_global']].to_numpy()).all():
+            raise ValueError(f'{folder}: non-finite time, temperature or liquid fraction')
         # With no re-melt, f_remelt stays zero even on the impact row.
         count = table['n_impacts_applied']
         if not count.is_monotonic_increasing or set(count) != {0, 1}:

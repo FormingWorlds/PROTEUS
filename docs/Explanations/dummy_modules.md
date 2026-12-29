@@ -153,9 +153,10 @@ $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 #### How the surface temperature is set
 
 `atmos_clim.surf_state` sets how the code finds the surface temperature
-$T_\mathrm{surf}$ (K). The dummy atmosphere accepts the 2 values below. The third
-value, `"mixed_layer"`, needs a previous atmosphere row. With the dummy interior
-a new run lacks this row, even in fixed-flux mode.
+$T_\mathrm{surf}$ (K). Use one of the 2 values below.
+With `"mixed_layer"`, a new run stops because the atmosphere needs a previous row, even in fixed-flux mode.
+The boundary interior requires `"fixed"` at configuration time.
+Even with a previous row, the grey-body dummy atmosphere rejects `"mixed_layer"`. A fixed flux sets `T_surf` to `T_magma` and discards the mixed-layer temperature.
 
 - `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
   finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,
@@ -167,10 +168,10 @@ a new run lacks this row, even in fixed-flux mode.
   `interior_energetics.module = "boundary"` it is the surface temperature of that
   module.
 
-**Skin from condensates.** Use `surf_state = "skin"` with `outgas.module = "atmodeller"`
-and `outgas.atmodeller.include_condensates = true` to form condensates.
-With `surface_d = "saturation"` and
-`surface_k = "saturation"`, $k$ and $d$ come from the layers of condensate, for example
+**Skin from condensates.** Use `outgas.module = "atmodeller"` with
+`outgas.atmodeller.include_condensates = true` to allow condensates to form.
+To use the condensates as the skin, set `surf_state = "skin"`, `surface_d = "saturation"` and
+`surface_k = "saturation"`. Then $k$ and $d$ come from the layers of condensate, for example
 graphite, that float on the melt. While no such layer exists, or its resistance $d/k$ is
 below $10^{-5}$ m$^2$ K W$^{-1}$, the surface counts as `"fixed"`.
 

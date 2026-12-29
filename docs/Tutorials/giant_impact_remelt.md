@@ -29,15 +29,18 @@ Four names on this page belong to the same quantity:
 - `tomlkit` for Step 2; it comes with `pip install -e ".[develop]"`.
 
 Run the Python blocks from the PROTEUS folder in one Python session, in the order of the steps.
-Steps 4 and 6 use `out`, `t_impact`, `runs` and `write_config` from Steps 1 and 2, and Steps 5 and 6 use `tables` from Step 4, so keep the session open during Step 3.
+Keep the session open during Step 3. Steps 4 to 6 use `t_impact` from Step 1.
+Step 4 also uses `out` and `runs`, and Step 6 uses `write_config`. Steps 5 and 6 read `tables` from Step 4.
 Run the commands of Step 3 in a second terminal, with the same environment and from the PROTEUS folder.
-The time for the 4 runs depends on whether they share entropy tables (Step 3).
+Allow about 23 minutes for the 4 runs on a single core with the initial entropy tables in the cache (Step 3).
+An empty cache takes extra time.
 
 ## Step 1: write an impact timeline with a melt fraction
 
 The `timeline` accretion module reads its impacts from a file with one row per impact.
 At 4100 yr an impactor of 0.1 Earth masses hits a planet of 1 Earth mass.
-By 4100 yr some of the outer 30 % of the mantle has frozen, so the 3 re-melt choices give different mantle melt fractions (Step 5).
+The partial re-melt targets the outer 30 % of the mantle by mass ($f = 0.3$).
+We choose 4100 yr because some of this rock has frozen by then, so the 3 choices give different liquid fractions (Step 5).
 The columns are, in order:
 
 | Column | Meaning | Unit |
@@ -131,13 +134,13 @@ Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the m
 
 **The structure and the tables.** The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
-Even with a dummy structure, set the mantle EOS in `[interior_struct.zalmoxis]`.
+Even with a dummy structure, Aragog uses `interior_struct.zalmoxis.mantle_eos`. We keep its default, `"PALEOS:MgSiO3"`.
 Here `lookup_nP` and `lookup_nS` give Aragog a grid of 150 pressures and 60 entropies to keep the runs short.
 The solid table gets [more entropy points](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis) below 300 K.
 
 **The melting curves.** The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set.
-The dummy structure generates none, so set the folder here.
-Aragog warns that it reads the melting curves from the PALEOS table instead. This is expected.
+The dummy structure generates none, so the block sets `melting_dir = "Monteux-600"`.
+PROTEUS warns that this choice of folder has no effect. Aragog reads the melting curves from the PALEOS table.
 
 **The mesh.** Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; [Next steps](#next-steps) compares the two.
 
@@ -193,20 +196,22 @@ Download the interior data once; the command reads `f03.toml` from Step 2:
 proteus get interiordata --config-path output/tutorial_remelt/f03.toml
 ```
 
-Then run the 4 configurations one after the other in the second terminal.
+In the second terminal, set a shared folder for the pressure and entropy tables and run the 4 configurations in sequence.
+With an empty cache, `f00` builds the tables for the initial planet and for the larger planet after the impact.
 Each run writes its output table `runtime_helpfile.csv` (the helpfile) into its output folder, and the last command shows how each run ended.
 
 ```console
-proteus start --offline -c output/tutorial_remelt/full.toml
-proteus start --offline -c output/tutorial_remelt/f03.toml
+export PROTEUS_PS_CACHE_DIR="$PWD/output/tutorial_remelt/tables"
 proteus start --offline -c output/tutorial_remelt/f00.toml
+proteus start --offline -c output/tutorial_remelt/f03.toml
+proteus start --offline -c output/tutorial_remelt/full.toml
 proteus start --offline -c output/tutorial_remelt/dummy_f03.toml
 cat output/tutorial_remelt/*/status
 ```
 
 Our 4 runs took 23 minutes in total on 1 core of a Linux cluster, including startup.
 The full re-melt took 7 minutes, the partial re-melt 6 minutes, the run without re-melt 7 minutes and the dummy run 3 minutes.
-The Aragog runs shared a cache of entropy tables. All 3 reused the initial tables.
+This total excludes a separate run that built the initial entropy tables. All 3 Aragog runs reused them.
 We ran `f00` first to build the tables for the larger planet. Both `full` and `f03` reused those tables.
 Allow more time if each run builds its own tables.
 
@@ -295,12 +300,19 @@ The 2 shares differ because a kilogram near the surface and a kilogram deeper do
 ![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs.avif#only-light){ width="100%" }
 ![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs_dark.avif#only-dark){ width="100%" }
 
-**How to read the plot.** Both panels show time in years on the horizontal axis.
+**How to read the plot.** Both panels show time (yr) on the horizontal axis. Panel (a) shows temperature (K) and panel (b) shows the liquid mass fraction of the mantle.
 The solid, dashed and dash-dotted lines show full, partial and no re-melt, respectively.
 The curves coincide until the impact at 4100 yr (dotted line).
 In panel (a), the temperature at the top of the mantle returns to 4000 K for both the full and the partial re-melt.
-Panel (b) shows the liquid mass fraction of the mantle. Only the full re-melt makes the whole mantle liquid.
+Only the full re-melt makes the whole mantle liquid.
 Without re-melt, the planet continues to cool.
+
+To draw both versions of this figure from your runs, use the second terminal from Step 3.
+The command needs the `develop` extra and writes the images under `output/docs/assets/tutorials/`.
+
+```console
+python tools/make_docs_figures.py --runs output --only remelt_runs --out output
+```
 
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell from its mass and from its entropy before and after the re-melt; its script is not part of PROTEUS. The sum over the cells agrees with `step_dE_impact_J`.
@@ -311,13 +323,6 @@ Without re-melt, the planet continues to cool.
     |---|---|---|---|---|---|
     | 16 outermost cells | 29.9 % | 27.0 % | 4.06 | 1126 | 3604 |
     | Deeper mantle | 70.1 % | 73.0 % | 4.69 | 923 | 5082 |
-
-To draw both versions of this figure from your runs, use the second terminal from Step 3.
-The command needs the `develop` extra and writes the images under `output/docs/assets/tutorials/`.
-
-```console
-python tools/make_docs_figures.py --runs output --only remelt_runs --out output
-```
 
 ## Step 5: how much solid turns to liquid?
 
@@ -416,7 +421,7 @@ The validation cases of the rule are on the [re-melt validation page](../Validat
 
 - Compare the uniform mesh with the default mesh, which has a 3000 m cell at the core-mantle boundary.
 
-    In a copy of `f03.toml`, remove `cmb_cell_thickness` and set `params.out.path` to `"output/tutorial_remelt/mesh_f03"`.
+    In a copy of `f03.toml`, remove `cmb_cell_thickness` and replace the final `f03` in the absolute path `params.out.path` with `mesh_f03`.
     Save the copy as `output/tutorial_remelt/mesh_f03.toml` and run it as in Step 3.
     This keeps the uniform mesh results for Steps 4 to 6.
 

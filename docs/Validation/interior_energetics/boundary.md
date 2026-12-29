@@ -4,7 +4,7 @@
 
 This page checks the boundary interior model in `src/proteus/interior_energetics/boundary.py` (`interior_energetics.module = "boundary"`),
 which follows the energy balance of Schaefer et al. (2016)[^cite-schaefer2016].
-It represents the mantle with a single potential temperature.
+It represents the mantle with a single potential temperature $T_p$ (K).
 Each test runs the code on a case with a known answer, from an analytical limit or a second calculation.
 The checks cover the heat capacity, the heat of melting, the viscosity for the tides, the melt fraction at the top of the mantle, the tidal heating and the structure re-solve.
 A fault in one of them can change how fast the mantle cools in a run.
@@ -16,10 +16,10 @@ covers radioactive decay and the position of the solidification front.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/interior_energetics/test_boundary.py::test_adiabat_isothermal_limit_reproduces_the_linear_cooling_rate` | Cross-implementation: the solidification-front energy balance of Schaefer et al. (2016), ApJ 829, 63, section 2, as implemented by the linear melt model with `sensible_heat = "whole"` | With no adiabatic gradient, pressure-independent melting curves and a uniform density, the adiabat melt model's heat capacity must equal `M (c_p + L / (T_liq - T_sol))` and its cooling rate must equal the linear model's. Guards against charging only the molten part's sensible heat, dropping the latent term, and a scale or sign slip. | 2026-11-13 |
+| `tests/interior_energetics/test_boundary.py::test_adiabat_isothermal_limit_reproduces_the_linear_cooling_rate` | Cross-implementation: the solidification-front energy balance of Schaefer et al. (2016), section 2, as implemented by the linear melt model with `sensible_heat = "whole"` | With no adiabatic gradient, pressure-independent melting curves and a uniform density, the adiabat melt model's heat capacity must equal `M (c_p + L / (T_liq - T_sol))` and its cooling rate must equal the linear model's. Guards against charging only the molten part's sensible heat, dropping the latent term, and a scale or sign slip. | 2026-11-13 |
 | `tests/interior_energetics/test_boundary.py::test_core_heat_capacity_is_added_only_when_requested` | Closed form: core heat capacity `core_heatcap * M_core` lumped with the mantle, as in the dummy backend | With `include_core_heat_capacity` the heat capacity gains 450 J kg-1 K-1 x 2e24 kg = 9.0e26 J/K whatever the melt state, so a wholly molten mantle holds 5.7e27 J/K; the reported `Cp_eff` stays the mantle's own. On an isothermal mantle T_cmb follows T_p one to one. | 2026-11-13 |
 | `tests/interior_energetics/test_boundary.py::test_sensible_heat_whole_cools_the_whole_partly_molten_mantle` | Closed form: `c_p M + L M / (T_liq - T_sol)` against `c_p phi M + L M / (T_liq - T_sol)` | Pins 7.46667e27 J/K (`"whole"`) and 6.10987e27 J/K (`"molten"`) on the linear model at 1850.4 K, equal outside the mushy zone, and no jump in sensible heat at the solidus with `"whole"`. The adiabat model gives 7.46667e27 J/K with either setting. | 2026-11-13 |
-| `tests/interior_energetics/test_boundary.py::test_tidal_viscosity_kervazo_hands_the_tides_the_dummy_rheology` | Kervazo et al. (2021)[^cite-kervazo2021], A&A 650, A72: melt-fraction rheology, as `eval_rheoparam` evaluates it | With `tidal_viscosity = "kervazo"` a wholly solid mantle is handed 9.9798e18 Pa s per shell (critical melt fraction 1 - 0.569 of their Table 3) and a wholly molten one 1.0 Pa s, either side of the 1e9 Pa s viscous-block threshold of LovePy; the convective viscosity is unchanged. | 2026-11-10 |
+| `tests/interior_energetics/test_boundary.py::test_tidal_viscosity_kervazo_hands_the_tides_the_dummy_rheology` | Kervazo et al. (2021)[^cite-kervazo2021]: melt-fraction rheology, as `eval_rheoparam` evaluates it | With `tidal_viscosity = "kervazo"` a wholly solid mantle is handed 9.9798e18 Pa s per shell (critical melt fraction 1 - 0.569 of their Table 3) and a wholly molten one 1.0 Pa s, either side of the 1e9 Pa s viscous-block threshold of LovePy; the convective viscosity is unchanged. | 2026-11-10 |
 | `tests/interior_energetics/test_boundary.py::test_top_melt_fraction_is_the_top_level_of_the_adiabat` | Cross-implementation: the top level of the full adiabat integration, `AdiabatMeltModel.state(T_p).phi[-1]` | The closed form `(T_p - T_sol,top) / (T_liq,top - T_sol,top)` used with `viscosity_phi = "top"` matches the integrated adiabat and exceeds the mass average, because the mantle freezes from the bottom up. | 2026-11-10 |
 
 ## Energy balance
@@ -43,9 +43,25 @@ Its default, `interior_energetics.latent_heat_of_fusion`, is $4 \times 10^6$ J/k
 Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13.
 Their value is close to our estimate of $T\Delta s$ at 1 bar.
 
+**Heat released in the linear model.** With `sensible_heat = "molten"`, only the molten part of the mantle loses sensible heat.
+The liquid mass fraction falls linearly from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$.
+Its mean is 1/2, but the latent heat applies to every kilogram that freezes.
+For a specific heat capacity $c_p$ (J kg$^{-1}$ K$^{-1}$), the total heat released per kilogram is therefore $L + c_p (T_\mathrm{liq} - T_\mathrm{sol})/2$.
+The effective heat capacity varies linearly over this interval, so its midpoint value gives its exact mean.
+Counting sensible heat for the whole mantle would double the second term.
+A smaller $L$ lets the mantle freeze faster at a given rate of heat loss.
+
+??? info "Unit test of the linear energy balance"
+
+    - Reference: the linear melt fraction in the energy balance above, with the boundary model default $L = 4 \times 10^6$ J/kg.
+    - Tolerance: the default must match exactly. The relative tolerance on released heat is $10^{-12}$.
+    - Test id: `tests/interior_energetics/test_boundary.py::test_default_heat_of_melting_in_the_linear_mantle`.
+    - Command: `pytest tests/interior_energetics/test_boundary.py -k test_default_heat_of_melting_in_the_linear_mantle`.
+
 ### How much heat does the mantle release as it freezes?
 
-The result depends on the temperature at which we compare the phases.
+Aragog integrates $T\,\mathrm{d}s$ through the melting interval. This gives a mantle mean of 5.45 MJ/kg, including sensible heat.
+To estimate the latent heat alone, we can compare the liquid and solid at one temperature.
 We use the PALEOS tables for MgSiO$_3$ in Zalmoxis 26.12.28.
 At each pressure we compare liquid and solid at the same temperature $T$, halfway between the solidus and liquidus.
 Here $\Delta s$ and $\Delta h$ are the specific entropy and specific enthalpy of the liquid minus those of the solid.
@@ -59,7 +75,7 @@ The difference $\Delta h - T\Delta s$ is the specific Gibbs energy difference.
 It vanishes where the phases coexist in equilibrium on the melting curve.
 Our calculation compares separate phase tables at prescribed temperatures.
 It does not impose equality of Gibbs energy, even at the tabulated liquidus.
-The midpoint choice alone cannot establish the cause of the gap.
+The choice of midpoint alone cannot explain why the two estimates differ.
 
 Aragog 26.12.28 evolves specific entropy $s$.
 In a cell of mass $m$, the net heating power is $mT\,\mathrm{d}s/\mathrm{d}t$.
@@ -80,26 +96,6 @@ The total time to freeze also depends on the sensible heat and the evolution of 
 
     We weighted 500 spherical shells by mass, with a surface radius of 6371 km and constant gravity of 9.9 m s$^{-2}$.
     We used the solid density at the solidus to convert pressure increments to shell thicknesses.
-
-## Heat released by the linear melt model
-
-**Why this check exists.** As the mantle freezes, less molten rock remains to lose sensible heat.
-The latent heat still applies to every kilogram that freezes.
-
-**What it tests.** With `sensible_heat = "molten"`, the test compares the heat released per kilogram over the melting interval with the sum of these two contributions.
-
-**How we know the right answer.** The molten mass fraction falls linearly from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$.
-Its mean is 1/2, so the heat per kilogram is $L + c_p (T_\mathrm{liq} - T_\mathrm{sol})/2$.
-The heat capacity is linear inside this interval, so its midpoint value gives its exact mean.
-
-**Why it matters.** A smaller $L$ lets the mantle freeze faster at a given rate of heat loss.
-
-??? info "Test details"
-
-    - Reference: the linear melt fraction in the energy balance above, with the boundary model default $L = 4 \times 10^6$ J/kg.
-    - Tolerance: the default must match exactly. The relative tolerance on released heat is $10^{-12}$.
-    - Test id: `tests/interior_energetics/test_boundary.py::test_default_heat_of_melting_in_the_linear_mantle`.
-    - Command: `pytest tests/interior_energetics/test_boundary.py -k test_default_heat_of_melting_in_the_linear_mantle`.
 
 ## Heat capacity on an adiabat
 
