@@ -20,7 +20,6 @@ from helpers import PROTEUS_ROOT
 from tests.helpers._sulfur_column import (
     LIMIT,
     P_LAYER,
-    ROUND_OFF,
     T_CRIT,
     check_fade,
     check_fade_series,
@@ -70,7 +69,7 @@ def test_the_starts_of_the_series_differ_by_round_off():
     np.testing.assert_array_equal(starts[0], stored)
     for start in starts[1:]:
         change = np.abs(start / stored - 1)
-        assert 0.5 * ROUND_OFF < change.max() <= ROUND_OFF * 1.001
+        assert 5e-13 < change.max() <= 1.001e-12
     assert np.any(starts[1] != starts[2])
 
 
@@ -148,8 +147,8 @@ def _rise(solves):
         (_change('flux', 1.1), 'flux'),
         (_change('tmp', -0.6), 'temperature'),
         (_change('x_S2', 0.011, first=1), 'S2 share'),
-        (_change('x_S2', 1e-6, layer=2), 'gas below'),
-        (_change('x_S2', 1e-6, first=0), 'first S2 share'),
+        (_change('x_S2', 5e-7, layer=2), 'gas below'),
+        (_change('x_S2', 5e-7, first=0), 'first S2 share'),
         (_steep, 'slope of the heat loss'),
         (_rise, 'slope of the heat loss'),
     ],
