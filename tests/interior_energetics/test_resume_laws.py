@@ -1304,14 +1304,17 @@ def test_resume_compares_the_constant_melt_used_by_the_surface(tmp_path, caplog,
             assert 'melt_log10visc' in caplog.text
 
 
+@pytest.mark.parametrize('constant', [False, True])
 @pytest.mark.parametrize('module', ['boundary', 'dummy'])
-def test_other_mantles_do_not_acquire_a_phase_law_on_resume(tmp_path, caplog, module):
+def test_other_mantles_do_not_acquire_a_phase_law_on_resume(tmp_path, caplog, module, constant):
     """The dummy interior logs unused values. The boundary module has a separate law."""
     config, path = _user_config(tmp_path)
     ie = config.interior_energetics
     ie.module = module
-    config.write(tmp_path / 'init_coupler.toml')
-    ie.const_properties = True
+    config.write(
+        tmp_path / 'init_coupler.toml', {'interior_energetics.const_properties': not constant}
+    )
+    ie.const_properties = constant
     ie.const_log10visc = 4.0
     ie.solid_log10visc = 17.0
     ie.melt_log10visc = -1.0
@@ -1414,7 +1417,7 @@ def test_resume_cannot_enable_constant_properties_silently(tmp_path, module):
 
 @pytest.mark.parametrize('stored_module', ['dummy', 'boundary'])
 def test_resume_cannot_infer_a_mantle_law_from_another_model(tmp_path, caplog, stored_module):
-    """A record without a mixing-length mantle gives no reference for its solid viscosity."""
+    """A record without a mixing-length mantle gives no reference for the phase tables."""
     config, path = _user_config(
         tmp_path,
         mixing_length='constant',
@@ -1426,11 +1429,12 @@ def test_resume_cannot_infer_a_mantle_law_from_another_model(tmp_path, caplog, s
         {
             'interior_energetics.module': stored_module,
             'interior_energetics.solid_log10visc': 18.0,
+            'interior_energetics.melt_log10visc': -2.0,
         },
     )
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, tmp_path) == []
-    assert 'the mantle and surface laws of the run did not use it' in caplog.text
+    assert caplog.text.count('the mantle and surface laws of the run did not use it') == 2
 
 
 @pytest.mark.parametrize('stored_module, refused', [('dummy', True), ('boundary', False)])
