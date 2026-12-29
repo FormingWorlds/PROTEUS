@@ -746,6 +746,12 @@ runs:
     # 9. FWL_DATA cache + smoke / full data download
     # ------------------------------------------------------------------
 
+    - name: Install the fwl-io commit under test
+      shell: bash -el {0}
+      run: |
+        pip install --no-deps "fwl-io @ git+https://github.com/FormingWorlds/fwl-io@77b4822bb5dcb879fe6e57fd5ad4a60ee5a9eb5a"
+        python -c "import fwl_io, fwl_io.fetch as f; print(fwl_io.__version__, f._no_connection)"
+
     - name: Read the shared, MORS and PROTEUS data pins
       id: data-key
       shell: bash -el {0}
