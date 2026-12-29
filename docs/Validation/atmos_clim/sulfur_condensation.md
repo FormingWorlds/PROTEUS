@@ -131,7 +131,8 @@ The heat loss also depends on how the air near the ground takes up heat: another
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`
     - Start far from the solution: a second test starts the solve at 1498 K from another upper atmosphere. At pressures below 0.05 mbar, its layers start between 17 K colder and 44 K hotter than in the series. The other layers differ by less than 4 K.
         - First, the solution from the normal start must match its stored net flux and layer temperature at 661 bar.
-        - The far solve then has 3 attempts of 200 steps. If it converges, the 2 net fluxes must differ by less than 1 W m$^{-2}$, and each layer temperature by less than 0.5 K.
+        - The far solve then has 3 attempts of 200 steps. If it converges, the 2 net fluxes must differ by less than 1 W m$^{-2}$, and the temperature of each layer at 10 Pa or more by less than 0.5 K.
+        - A thinner layer can be in balance at more than 1 temperature, and the solver accepts each of them. A change of 5 K in 1 of these layers changes the net flux by less than 0.02 %. The test therefore compares what these layers do. Together they must take up or give off less than 0.1 % of the net flux. The radius of each layer must agree to 0.03 %, which is 0.1 % of an escape rate that grows with the third power of the radius.
         - The test reports an expected failure only if all 3 attempts end without convergence.
     - Command for the far start: `PROTEUS_CI_NIGHTLY=1 pytest -rx tests/atmos_clim/test_slow_s2_saturation.py::test_far_start_converges_to_the_same_column_or_reports_that_it_does_not`
 

@@ -49,6 +49,7 @@ from tests.helpers._sulfur_column import (
     T_FADE,
     TMP_TOL,
     check_fade_series,
+    check_same_column,
     converged,
     passed_layer,
     shake,
@@ -143,8 +144,8 @@ def _solve(setup, atmos, row):
     """Solve a column for a row from the profile on the struct.
 
     Return whether it converged (`ok`), the end of each of its `attempts`, the net flux at the
-    top `flux` [W m-2], and per layer the pressure `p` [Pa], the temperature `tmp` [K] and the S2
-    mixing ratio `x_S2`.
+    top `flux` [W m-2], and per layer the pressure `p` [Pa], the radius `r` [m], the temperature
+    `tmp` [K], the heat it takes up or gives off `flux_dif` [W m-2] and the S2 mixing ratio `x_S2`.
     """
     cfg, dirs = setup
     agni_mod.update_agni_atmos(atmos, row, dirs, cfg)
@@ -162,7 +163,9 @@ def _solve(setup, atmos, row):
         'attempts': attempts.ends,
         'flux': float(atmos.flux_tot[0]),
         'p': np.array(atmos.p, copy=True),
+        'r': np.array(atmos.r, copy=True),
         'tmp': np.array(atmos.tmp, copy=True),
+        'flux_dif': np.array(atmos.flux_dif, copy=True),
         'x_S2': np.array(atmos.gas_vmr['S2'], copy=True),
     }
 
@@ -385,7 +388,8 @@ def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setu
     The far start differs from that of the series by up to 44 K in the layers at less than 5 Pa,
     and by less than 4 K in the others. Its solve has the default 200 steps per attempt. It is an
     expected failure only if all 3 attempts reach that limit with a finite state. If it
-    converges, compare the net flux and every layer.
+    converges, `check_same_column` compares the net flux, the temperature of each layer at 10 Pa
+    or more, the heat of the thinner layers and the height of all layers.
     """
     right = _first_solve(setup, 'end')
     assert converged(right)
@@ -398,8 +402,7 @@ def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setu
     far = _first_solve(setup, 'far')
     if not converged(far):
         pytest.xfail('all 3 attempts of 200 steps ended without convergence')
-    assert abs(far['flux'] - right['flux']) < FLUX_TOL
-    assert np.max(np.abs(far['tmp'] - right['tmp'])) < TMP_TOL
+    check_same_column(right, far)
 
 
 @nightly

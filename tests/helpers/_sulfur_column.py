@@ -2,8 +2,9 @@
 
 A solve is a dict of `_solve` in `tests/atmos_clim/test_slow_s2_saturation.py`: whether it
 converged (`ok`), the end of each of its `attempts`, the net flux at the top `flux` [W m-2], and
-per layer the pressure `p` [Pa], the temperature `tmp` [K] and the S2 mixing ratio `x_S2`. A
-series is a list of solves, each of which starts from the solution before it.
+per layer the pressure `p` [Pa], the radius `r` [m], the temperature `tmp` [K], the heat that it
+takes up or gives off `flux_dif` [W m-2] and the S2 mixing ratio `x_S2`. A series is a list of
+solves, each of which starts from the solution before it.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ T_STALL = 1418.0  # [K] surface at which the fade series can end without a solut
 P_LAYER = 661e5  # [Pa] the layer of the planet of 'end_row' that passes 1313 K and the fade
 FLUX_TOL = 1.0  # [W m-2] 2 solves accepted at solution_atol = 0.5 W m-2
 TMP_TOL = 0.5  # [K] the same for the temperature of a layer
+P_THIN = 10.0  # [Pa] 5 K in 1 layer at a lower pressure change the heat loss by < 0.02 %
+THIN_HEAT = 1e-3  # largest share of the net flux that these layers exchange together
+HEIGHT_TOL = 3e-4  # relative radius of a layer: 0.1 % of an escape rate that goes with r^3
 ROUND_OFF = 1e-12  # largest relative change of a start temperature
 LIMIT = 'max_iterations'
 
@@ -39,6 +43,24 @@ def converged(solve):
     assert len(attempts) <= 3
     assert attempts == [LIMIT] * (len(attempts) - 1) + ['succeeded']
     return True
+
+
+def check_same_column(solve, other):
+    """Compare 2 solves of 1 planet from different starts, each layer by what it does.
+
+    The layers at P_THIN or more carry the heat, so each must have the same temperature. A
+    thinner layer can be in balance at more than 1 temperature, and AGNI accepts each of them.
+    These layers act through the heat they exchange and the height of the gas that escapes.
+    """
+    assert abs(other['flux'] - solve['flux']) < FLUX_TOL, 'heat loss'
+    np.testing.assert_allclose(other['p'], solve['p'], rtol=1e-6, err_msg='pressure')
+    thin = solve['p'] < P_THIN
+    change = np.abs(other['tmp'] - solve['tmp'])
+    assert np.max(change[~thin]) < TMP_TOL, 'temperature of a layer that carries heat'
+    for column in (solve, other):
+        heat = np.sum(np.abs(column['flux_dif'][thin]))
+        assert heat < THIN_HEAT * abs(column['flux']), 'heat of the thin layers'
+    assert np.max(np.abs(other['r'] / solve['r'] - 1)) < HEIGHT_TOL, 'height of a layer'
 
 
 def passed_layer(solves, T):

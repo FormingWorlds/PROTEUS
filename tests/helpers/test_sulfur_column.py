@@ -23,6 +23,7 @@ from tests.helpers._sulfur_column import (
     T_CRIT,
     check_fade,
     check_fade_series,
+    check_same_column,
     converged,
     shake,
     stalled_starts,
@@ -234,6 +235,55 @@ def test_the_far_start_differs_from_the_series_in_the_top_layers():
     )
     assert np.round([(far - end)[top].min(), (far - end)[top].max()]).tolist() == [-17, 44]
     assert np.abs(far - end)[~top].max() < 4
+
+
+def _column(change=0.0):
+    """A solve with the stored profile of 'end_column', and with `change` [K] in each layer."""
+    p, tmp = (np.array(STORE['end_column'][key]) for key in ('p_Pa', 'tmp_K'))
+    tmp = tmp + change
+    row = STORE['end_row']
+    scale = 8.314 * tmp[1:] / (0.022 * row['gravity'])  # [m] scale height of 22 g/mol
+    height = np.append(np.cumsum((scale * np.diff(np.log(p)))[::-1])[::-1], 0.0)
+    return {
+        'flux': STORE['end_result']['flux'][0],
+        'p': p,
+        'r': row['R_int'] + height,
+        'tmp': tmp,
+        'flux_dif': np.zeros(len(p)),
+    }
+
+
+def test_each_layer_that_carries_heat_must_have_the_same_temperature():
+    """5 K, or 0.6 K, in any single layer at 10 Pa or more is refused, and 0.4 K passes."""
+    base = _column()
+    deep = np.flatnonzero(base['p'] >= 10)
+    assert len(deep) == 29
+    for i in deep:
+        for change in (5.0, -5.0, 0.6):
+            with pytest.raises(AssertionError, match='layer that carries heat'):
+                check_same_column(base, _column(change * (np.arange(50) == i)))
+        check_same_column(base, _column(0.4 * (np.arange(50) == i)))
+
+
+def test_a_thin_layer_can_be_in_balance_at_another_temperature():
+    """31 K in the layer at 0.03 Pa pass while the thin layers exchange no heat. More than 0.1 %
+    of the net flux in either solve, another heat loss, or 31 K in all thin layers is refused."""
+    base = _column()
+    i = np.argmin(np.abs(base['p'] - 0.033))
+    other = _column(-31.2 * (np.arange(50) == i))
+    other['flux_dif'][i] = 5e-4
+    check_same_column(base, other)
+
+    for heat in (0.03, -0.03, np.nan):
+        leak = _column()
+        leak['flux_dif'][i] = heat
+        for pair in ((base, leak), (leak, base)):
+            with pytest.raises(AssertionError, match='heat of the thin layers'):
+                check_same_column(*pair)
+    with pytest.raises(AssertionError, match='height of a layer'):
+        check_same_column(base, _column(-31.2 * (base['p'] < 10)))
+    with pytest.raises(AssertionError, match='heat loss'):
+        check_same_column(base, base | {'flux': base['flux'] + 1.01})
 
 
 def test_the_layer_is_found_by_its_pressure():
