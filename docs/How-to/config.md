@@ -143,6 +143,7 @@ For omitted settings it writes the defaults of the input version, except for the
 For example, a 3.1 file can receive both spectral settings, `planet.fO2_source = "user_constant"`, `atmos_clim.agni.psurf_thresh = 0.1` and `outgas.spherical_mass = false`.
 A 3.3 file receives only the last 2 of these if absent.
 To use the new default, delete the corresponding line from the translated file.
+If a file from before 3.4 seals the lid and omits `outgas.calliope.melt_oxygen`, the tool prints that PROTEUS refuses the new file. Then set the key to `"none"`, as [the lid seal](usage_lid_seal.md) needs.
 
 The tool updates `config_version` and removes the keys that PROTEUS no longer reads: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.

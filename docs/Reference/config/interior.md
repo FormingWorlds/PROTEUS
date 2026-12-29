@@ -440,14 +440,14 @@ A resume compares the config with the interior table of `init_coupler.toml` in t
 | `aragog.rheology.mlt_bottom_slope`, `aragog.rheology.g_homologous`, `aragog.rheology.t_sol_0`, `aragog.rheology.arrhenius_t_ref` | Aragog with the rheology on in both parts of the run |
 | `aragog.core_module.ra_crit_cmb` | Aragog with `core_bc = "core_module"` in both parts of the run |
 
-Aragog and SPIDER use phase tables when `const_properties = false`. A parameter that neither the resumed mantle law nor the surface layer uses can change with a log entry. This check does not cover tides or melt drainage.
+Aragog and SPIDER use phase tables when `const_properties = false`. A viscosity value counts when the mantle or the surface layer uses it both in the run and in the resume. A change of any other viscosity value only appears in the log. This check does not cover tides or melt drainage.
 The boundary module has its own viscosity models, so only the choice of `melt_viscosity` is compared for its viscosity.
 
 A difference in an active law stops the run unless `allow_resume_law_change = true`. That option permits a change of a known law and records a warning for each change. It does not permit a change of the mesh. The following rules apply to missing settings.
 
 | Record | Rule for a resume |
 |---|---|
-| No recorded `const_properties`, `const_log10visc`, `solid_log10visc`, `melt_log10visc`, `rfront_loc`, `rfront_wid` or `spider.matprop_smooth_width`, or a record of another interior module that did not use the value | Log the requested value of each missing parameter that the mantle or surface law uses. |
+| No recorded `const_properties`, `const_log10visc`, `solid_log10visc`, `melt_log10visc`, `rfront_loc`, `rfront_wid` or `spider.matprop_smooth_width` | Log the requested value of each missing parameter that the mantle or surface law uses. |
 | Interior table with entries but no `melt_viscosity` | Compare the requested law with `constant`, even if the table names no module. |
 | Absent file or absent or empty interior table | The melt viscosity is unknown. The log names the requested law. |
 | Unreadable file or invalid TOML, or a `spider` entry that is not a table while phase tables are in use | Stop even if a change of law is allowed. |
