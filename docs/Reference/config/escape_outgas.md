@@ -280,8 +280,8 @@ Only the mass of each species above equilibrium with the atmosphere can leak out
 Relaxation acts on the time scale `tau_leak`. Volcanism also releases gas at a rate
 that depends on the crust production rate `crust_rate`, the degassing efficiency
 `chi_d` and the mass of the reservoir. With front trapping, the reservoir includes
-the melt, the crystals weighted by the partition coefficient and the melt trapped
-in those crystals.
+the current melt. It also includes only the crystals formed since closure,
+weighted by the partition coefficient, and the melt trapped in those crystals.
 
 The seal needs:
 
@@ -307,10 +307,10 @@ See [Volatiles held under a closed crust](../../Explanations/lid_seal.md).
 | `phi_close` | float | `0.3` | Melt fraction \[1\] of the top mesh cell below which the seal can close. |
 | `delta_open` | float or none | `none` | Crust thickness \[m\] below which a closed seal opens; `none` means `0.5 delta_close`. |
 | `phi_open` | float or none | `none` | Top-cell melt fraction \[1\] at or above which a closed seal opens; `none` means `phi_close + 0.05`. |
-| `tau_leak` | float | `inf` | Relaxation time \[yr\] towards equilibrium with the atmosphere. With inf, only volcanism can release gas through the seal. |
+| `tau_leak` | float | `inf` | Positive relaxation time \[yr\] towards equilibrium with the atmosphere. Its reciprocal must be finite. With inf, only volcanism can release gas through the seal. |
 | `chi_d` | float | `0.02` | Degassing efficiency \[1\] of the melt that reaches the crust (Schaefer & Sasselov (2015)[^cite-schaefer2015], Table 3). |
 | `crust_rate` | float | `0.0` | Mass of melt that reaches the crust per year \[kg yr-1\]. |
-| `phi_solid` | float | `0.001` | Melt fraction \[1\]. An open seal uses the thickness of the active sub-grid lid. Without that lid, it counts consecutive cells from the surface with melt fractions below this value as crust. A closed seal that reads the mesh uses ``phi_open`` instead. No new crust forms below this global melt fraction. |
+| `phi_solid` | float | `0.001` | Melt fraction \[1\]. An open seal uses the thickness of the active sub-grid lid. Without that lid, it counts consecutive cells from the surface with melt fractions below this value as crust. A closed seal that reads the mesh uses ``phi_open`` instead. No new crust forms when the global melt fraction is below ``phi_solid``. |
 <!-- END GENERATED: config-table [outgas.lid_seal] -->
 
 ---

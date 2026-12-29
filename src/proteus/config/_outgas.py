@@ -401,7 +401,8 @@ class LidSeal:
         Top-cell melt fraction [1] at or above which a closed seal opens; `none`
         means `phi_close + 0.05`.
     tau_leak: float
-        Relaxation time [yr] towards equilibrium with the atmosphere.
+        Positive relaxation time [yr] towards equilibrium with the atmosphere.
+        Its reciprocal must be finite.
         With inf, only volcanism can release gas through the seal.
     chi_d: float
         Degassing efficiency [1] of the melt that reaches the crust (Schaefer &
@@ -413,7 +414,7 @@ class LidSeal:
         sub-grid lid. Without that lid, it counts consecutive cells from
         the surface with melt fractions below this value as crust.
         A closed seal that reads the mesh uses ``phi_open`` instead.
-        No new crust forms below this global melt fraction.
+        No new crust forms when the global melt fraction is below ``phi_solid``.
     """
 
     enabled: bool = field(default=False)
