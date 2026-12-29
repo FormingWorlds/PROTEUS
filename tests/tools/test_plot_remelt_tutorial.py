@@ -39,13 +39,21 @@ def histories(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('style', ['light', 'dark'])
-def test_each_run_keeps_its_time_grid(tmp_path, histories, style):
+def test_each_run_keeps_its_time_grid(tmp_path, histories, style, monkeypatch):
     """The full run samples 9 yr and the partial run samples 24 yr around the impact at 17 yr."""
     import _figure_geometry
     from plot_remelt_tutorial import make_figure
 
     from proteus.utils.plot import FADE_MID_GREY, style_neutral
 
+    savefig = plt.Figure.savefig
+
+    def save_with_curves(fig, *args, **kwargs):
+        """Check both panels before the image leaves Matplotlib."""
+        assert [len(ax.lines) for ax in fig.axes] == [4, 4]
+        return savefig(fig, *args, **kwargs)
+
+    monkeypatch.setattr(plt.Figure, 'savefig', save_with_curves)
     runs, expected = histories
     with plt.rc_context():
         proteus_mpl.use(style)
@@ -86,6 +94,7 @@ def test_each_run_keeps_its_time_grid(tmp_path, histories, style):
         ('short', 'Expected three runs'),
         ('extra', 'Expected three runs'),
         ('swapped', 'f00: f_remelt=.*does not match Full'),
+        ('partial instead of full', 'f03: f_remelt=.*does not match Full'),
         ('no impact', 'f00: expected one impact'),
         ('second impact', 'f00: expected one impact'),
         ('decreasing count', 'f00: expected one impact'),
@@ -131,6 +140,8 @@ def test_incompatible_histories(tmp_path, histories, case, message):
         runs.append(runs[0])
     elif case == 'swapped':
         runs.reverse()
+    elif case == 'partial instead of full':
+        runs[0] = runs[1]
 
     output = tmp_path / 'impact.png'
     before = plt.get_fignums()
@@ -138,3 +149,17 @@ def test_incompatible_histories(tmp_path, histories, case, message):
         make_figure(runs, output)
     assert not output.exists()
     assert plt.get_fignums() == before
+
+
+def test_missing_fraction_column(tmp_path, histories):
+    """A missing fraction column cannot identify the run without re-melt."""
+    from plot_remelt_tutorial import make_figure
+
+    runs, tables = histories
+    tables[2].drop(columns='f_remelt').to_csv(
+        runs[2] / 'runtime_helpfile.csv', sep='\t', index=False
+    )
+    output = tmp_path / 'impact.png'
+    with pytest.raises(KeyError, match='f_remelt'):
+        make_figure(runs, output)
+    assert not output.exists()
