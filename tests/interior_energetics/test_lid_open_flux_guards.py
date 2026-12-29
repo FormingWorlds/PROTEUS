@@ -11,7 +11,6 @@ import pandas as pd
 import pytest
 
 from proteus.atmos_clim.common import (
-    LID_SLOPE_GUARD_GREY,
     LID_SLOPE_GUARD_SIZE,
     lid_flux_secant,
     lid_open_slope,
@@ -120,17 +119,15 @@ def test_update_solver_cuts_the_slope_with_the_end_of_its_own_secant():
     )
 
 
-def test_a_live_lid_without_any_usable_slope_takes_the_grey_tangent():
-    """A live lid in a run without a usable secant takes the grey tangent 4 sigma T_surf^3 as
-    its open slope, with guard code 4, not the slope 0 of a pure flux boundary."""
+def test_a_live_lid_without_any_usable_slope_holds_the_atmosphere_flux():
+    """The first call uses a constant atmosphere flux when no temperature pair exists."""
     bc, interior_o = _runner_bc()
     row = _row(0.4, G=21.9, T_b=1440.0, T_surf=727.3, F_atm=7000.0, lid_F_open=165000.0)
     row.update(Time=30000.0, T_eqm=255.0)
     AragogRunner.update_solver(25.0, row, interior_o, hf_all=None)
-    grey = 4.0 * const_sigma * 727.3**3
-    assert bc.open_surface_slope == pytest.approx(lid_open_slope(row, grey)[0], rel=1e-12)
-    assert bc.open_surface_slope > 0.0
-    assert row['lid_slope_guard'] == LID_SLOPE_GUARD_GREY
+    assert bc.open_surface_slope == 0.0
+    assert bc.outer_boundary_value == row['F_atm']
+    assert row['lid_slope_guard'] == 6
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 Under a live lid an unusable secant (a surface step below ``LID_SLOPE_DT_MIN``, a slope of 0
 or below, or one that is not finite) is replaced by the newest usable secant of 2 consecutive
-earlier rows, or by the grey tangent ``4 sigma T_surf^3`` where the run has none.
+earlier rows, or by zero with a warning if no such secant exists.
 """
 
 from __future__ import annotations
@@ -72,11 +72,21 @@ def test_a_live_lid_takes_the_newest_usable_secant(T_last, F_last, caplog):
     [([1170.0], [14800.0]), ([1170.0, 1170.0, 1170.001], [14800.0, 14700.0, 14600.0])],
     ids=['first row', 'no usable secant'],
 )
-def test_a_live_lid_without_a_usable_secant_takes_the_grey_tangent(T, F):
-    """Without any usable secant in the run the cap takes 4 sigma T_surf^3, guard code 4."""
-    bc, row = _update(T, F)
-    assert bc.lid_surface_flux_slope == pytest.approx(4.0 * const_sigma * T[-1] ** 3, rel=1e-12)
-    assert row['lid_slope_guard'] == 4
+def test_a_live_lid_without_a_usable_secant_holds_the_flux(T, F, caplog):
+    """Without a measured slope, both parts use zero and the run warns of the constant flux."""
+    with caplog.at_level(logging.WARNING):
+        bc, row = _update(T, F)
+    assert bc.lid_surface_flux_slope == bc.open_surface_slope == 0.0
+    assert row['lid_slope_guard'] == 6
+    assert sum('no usable secant' in item.getMessage() for item in caplog.records) == 1
+
+
+@pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf, 0.0, -1.0])
+def test_bad_secants_cannot_supply_a_positive_response(bad):
+    """A missing response stays zero even if a grey surface would have a large derivative."""
+    bc, row = _update([1160.0, 1170.0, 1170.0], [0.0, bad, 20.0])
+    assert bc.open_surface_slope == bc.lid_surface_flux_slope == 0.0
+    assert row['lid_slope_guard'] == 6
 
 
 def test_a_usable_secant_is_kept():
@@ -103,14 +113,14 @@ def test_without_a_live_lid_no_fallback_acts():
 )
 def test_the_fallback_is_the_newest_usable_secant_of_any_age(T, F, tiny):
     """For any history whose last step is short, the cap takes the newest usable secant of 2
-    consecutive earlier rows, or the grey tangent of the current surface where none exists."""
+    consecutive earlier rows, or zero when none exists."""
     T = [*T, T[-1] + tiny]
     F = F[: len(T)]
     bc, row = _update(T, F)
     want = _newest_usable(T, F)
     if want is None:
-        assert bc.lid_surface_flux_slope == pytest.approx(4.0 * const_sigma * T[-1] ** 3)
-        assert row['lid_slope_guard'] == 4
+        assert bc.lid_surface_flux_slope == bc.open_surface_slope == 0.0
+        assert row['lid_slope_guard'] == 6
     else:
         # the cap and the open part take the fallback cut at the grey tangent of the surface
         grey = 4.0 * const_sigma * T[-1] ** 3
