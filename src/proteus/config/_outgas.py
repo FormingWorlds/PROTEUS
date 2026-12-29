@@ -410,8 +410,9 @@ class LidSeal:
     crust_rate: float
         Mass of melt that reaches the crust per year [kg yr-1].
     phi_solid: float
-        Melt fraction [1] below which a mesh cell counts as crust, and below which
-        the mantle makes no crust.
+        Melt fraction [1] below which a mesh cell counts as crust while the seal is
+        open (``phi_open`` for a seal that a mesh crust closed), and global melt
+        fraction below which the mantle makes no crust.
     """
 
     enabled: bool = field(default=False)

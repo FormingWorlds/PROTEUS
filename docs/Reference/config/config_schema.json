@@ -9622,7 +9622,7 @@
       "default": "0.001",
       "choices": null,
       "bounds": null,
-      "description": "Melt fraction [1] below which a mesh cell counts as crust, and below which the mantle makes no crust.",
+      "description": "Melt fraction [1] below which a mesh cell counts as crust while the seal is open (``phi_open`` for a seal that a mesh crust closed), and global melt fraction below which the mantle makes no crust.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -12002,7 +12002,7 @@
           "value": 0
         }
       ],
-      "description": "Grey photospheric opacity [m2 kg-1]; the boil-off rate scales as its inverse.",
+      "description": "Grey photospheric opacity [m2 kg-1]. The Parker rate of boil-off scales as its inverse; a smaller Bondi or luminosity limit does not depend on it.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -12202,7 +12202,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Split the bulk rate over the elements with the multi-species diffusion closure; off splits by the abundance at the wind base.",
+      "description": "Split the rate of the hydrodynamic wind over the elements with the multi-species diffusion closure; off splits it by the element masses of the atmosphere.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
