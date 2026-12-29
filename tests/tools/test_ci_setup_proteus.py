@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -74,6 +72,15 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
         'Set up miniforge + proteus env',
         'Install conda dependencies (macOS)',
     } <= names, names
+
+
+def test_setup_runs_installed_packages_as_released():
+    """No step of setup-proteus finds a module by __file__ and writes: a release breaks the edit."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    readers = [s for s in steps if '__file__' in s.get('run', '')]
+    assert readers, 'the checks of the CVODE and VULCAN modules print __file__'
+    write = re.compile(r'\.write(?:_text|_bytes|lines)?\(|sed -i')
+    assert [s.get('name') for s in readers if write.search(s['run'])] == []
 
 
 def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
@@ -291,63 +298,3 @@ def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path)
         out = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
         assert out.returncode == code, branch
         assert out.stdout.split()[1:] == found
-
-
-def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(tmp_path):
-    """The step that asks DataverseNL first runs after the last install and before the data steps.
-    When the file store of DataverseNL does not answer, it changes nothing. Else it moves Zenodo to
-    the end of the mirrors of the installed fwl-io, where it stays the fallback; on a copy without
-    the loop that it replaces it stops the setup."""
-    import fwl_io
-
-    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
-    names = [s.get('name') for s in steps]
-    ask = names.index('Ask DataverseNL before Zenodo for the reference data')
-    assert ask < names.index('Read the shared, MORS and PROTEUS data pins')
-    assert ask < names.index('Download smoke data')
-    assert not any('pip install' in s.get('run', '') for s in steps[ask:])
-    ((old, new),) = re.findall(r"old = '(.*)'\nassert .*\nnew = \"(.*)\"", steps[ask]['run'])
-
-    shutil.copytree(Path(fwl_io.__file__).parent, tmp_path / 'fwl_io')
-    fetch = tmp_path / 'fwl_io/fetch.py'
-    # A runner has run the step on the installed package, so put the released loop back.
-    fetch.write_text(fetch.read_text().replace(new, old))
-    python = Path(sys.executable).parent
-    env = dict(os.environ, PYTHONPATH=str(tmp_path), PATH=f'{python}:{os.environ["PATH"]}')
-    # Each Python process of the step reads this file at its start: no test opens a connection.
-    connect = 'import socket\ndef connect(address, timeout):\n    print(*address)\n    {}\n'
-    connect += 'socket.create_connection = connect\n'
-    site = tmp_path / 'sitecustomize.py'
-
-    def run(*command):
-        return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
-
-    asked = """
-from fwl_io.fetch import DownloadError, Fetcher
-import fwl_io.fetch
-fwl_io.fetch._RETRY_BACKOFF_S = ()
-calls = []
-class Probe:
-    mirrors = ['doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/']
-    def _retrieve_once(self, mirror, *args):
-        calls.append(mirror)
-        raise ValueError('absent')
-try:
-    Fetcher._retrieve_from_mirrors(Probe(), 'f', 'md5:0', None)
-except DownloadError:
-    print(*calls)
-"""
-    zenodo, dataverse = 'doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/'
-    assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
-    site.write_text(connect.format("raise OSError('Network is unreachable')"))
-    away = run('bash', '-e', '-c', steps[ask]['run'])
-    assert away.returncode == 0, away.stderr
-    assert away.stdout.splitlines()[0] == 'objectstore.surf.nl 443'
-    assert 'Zenodo stays first' in away.stdout
-    assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
-    site.write_text(connect.format('return None'))
-    first = run('bash', '-e', '-c', steps[ask]['run'])
-    assert first.returncode == 0, first.stderr
-    assert first.stdout.split() == ['objectstore.surf.nl', '443', str(fetch)]
-    assert run(sys.executable, '-c', asked).stdout.split() == [dataverse, zenodo]
-    assert run('bash', '-e', '-c', steps[ask]['run']).returncode != 0
