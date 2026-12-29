@@ -184,3 +184,20 @@ def test_no_fallback_is_recorded_for_a_slope_that_no_field_takes(caplog):
     bc, row = _update(T, F)
     assert bc.open_surface_slope == 0.0
     assert row['lid_slope_guard'] == 6
+
+
+@pytest.mark.parametrize('weight', [0.0, 0.4])
+def test_one_warning_per_age_when_the_boundary_is_set_twice(weight, caplog):
+    """A restart can set the flux on the snapshot mesh and again on the updated mesh."""
+    bc, interior = _runner_bc()
+    row = _row(weight, G=21.9, T_b=1440.0, T_surf=1439.99, F_atm=2.2)
+    row.update(T_eqm=255.0, lid_slope_guard=6)
+    with caplog.at_level(logging.WARNING):
+        for age in (100.0, 100.0, 125.0):
+            row['Time'] = age
+            bc.open_surface_slope = None
+            AragogRunner.update_solver(25.0, row, interior, hf_all=None)
+            assert bc.open_surface_slope == 0.0
+            assert row['lid_slope_guard'] == 6
+            count = sum('no usable secant' in item.getMessage() for item in caplog.records)
+            assert count == (1 if age < 125.0 else 2)
