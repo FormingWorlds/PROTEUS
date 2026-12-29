@@ -286,7 +286,7 @@ def _check_aragog_lid(interior) -> None:
     ``lid_mush_base`` needs the Aragog module, the solid rheology, the flux surface mode, a
     diffusivity floor ``kappah_floor > 0`` and the EOS tables, and refuses the ``gradient``
     and ``bower2018`` core boundaries and ``param_utbl``. Aragog refuses an onset thickness at
-    or above 0.7 of the top-cell width at setup; the atmosphere-side rules are in
+    or above 0.8 of the top-cell width at setup; the atmosphere-side rules are in
     ``lid_requires_the_skin_atmosphere``.
     """
     aragog = interior.aragog
