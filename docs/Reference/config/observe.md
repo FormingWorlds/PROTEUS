@@ -62,8 +62,10 @@ The spectrum product set is controlled by `observe.spectrum_type`:
 
 The eclipse depth and the JWST noise use the latest `data/<time>.sflux` file of
 the run. Past the longest wavelength of the file, they continue it with
-`observe.stellar_spectrum` or a Planck curve. The eclipse depth rescales the spectrum
-to the current instellation. PandExo scales it to the magnitude
+`observe.stellar_spectrum` or a Planck curve. For the eclipse depth, PROTEUS rescales
+the spectrum to the current instellation if `F_ins` and `bol_scale` are positive
+both now and at the time of the spectrum. Otherwise it logs a warning and keeps
+the original flux. PandExo scales it to the magnitude
 `observe.pandexo.star_mag`. The
 [synthetic observations page](../../How-to/usage_observations.md#the-stellar-spectrum)
 explains when this matters and how to prepare a spectrum file.
