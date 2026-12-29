@@ -364,7 +364,8 @@ proteus get spectral -n Proudspire -b 2048
 Running `proteus get spectral` without arguments downloads every
 spectral file group (~7.5 GB).
 
-For additional datasets (MUSCLES spectra, reference data), use:
+`proteus get stellar` already requests the MUSCLES spectra.
+Use the first command below for MUSCLES alone and the second for the reference data.
 
 ```console
 proteus get muscles --all

@@ -61,13 +61,14 @@ node fills beyond the melt the solver gives it. Drainage lowers the pore melt
 below ``phi``, and cooling does not crystallise that drained node until
 ``phi`` falls to its pore melt: the pore melt is held at ``min(psi, phi)``.
 
-Warming and cooling are symmetric about ``phi``. When ``phi`` rises by ``d``
+When ``phi`` rises by ``d``
 the crystals melt ``d`` into the pore melt, up to ``phi``, and the node
 records that melt as its remelt, ``psi_remelt``. When ``phi`` falls by ``d``
-the remelt crystallises first, up to ``d``, and only then the bound acts. So a
-node that only cools follows ``min(psi, phi)``, and a cycle of ``phi`` with no
-net change leaves the pore melt where it was, drained or not. Drainage takes
-the remelt with the rest of the pore melt, in proportion.
+the remelt crystallises first, up to ``d``, and only then the bound acts. If a
+partly drained pore holds no remelt and its melt still fits, a fall in
+``phi`` leaves the pore melt unchanged. A rise back to the initial ``phi``
+can then refill part of the pore. Drainage takes the remelt with the rest
+of the pore melt, in proportion.
 
 The crystals that grow keep ``D`` times the concentration of the melt they
 grow from, with ``D`` the crystal/melt partition coefficient of each species;

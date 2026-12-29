@@ -46,7 +46,7 @@ parameter:
 | `liquidus_super` (default) | a fully molten adiabat, superheated above the liquidus | `delta_T_super` |
 | `adiabatic_from_cmb` | an adiabat anchored at a fixed CMB temperature | `tcmb_init` |
 | `adiabatic` | an adiabat anchored at the surface | `tsurf_init` |
-| `isothermal` | a uniform temperature | `tsurf_init` |
+| `isothermal` | a uniform temperature. With SPIDER and a `WolfBower2018:MgSiO3` or `RTPress100TPa:MgSiO3` mantle, the first Zalmoxis solve uses the `adiabatic` mode. | `tsurf_init` |
 | `linear` | a surface-to-centre gradient | `tsurf_init`, `tcenter_init` |
 | `accretion` | accretion energetics | `f_accretion`, `f_differentiation` |
 | `isentropic` | the specific entropy directly | `ini_entropy`, `ini_dsdr` |
@@ -63,8 +63,8 @@ defaults to 500 K:
 
 ```toml
 [planet]
-    temperature_mode = "liquidus_super"   # the default; shown here for clarity
-    delta_T_super    = 500.0              # [K] above the liquidus at the core-mantle boundary
+    temperature_mode = "liquidus_super"   # default
+    delta_T_super    = 500.0              # [K] target minimum excess above the liquidus across the mantle
 ```
 
 !!! note "Accretion mode: which temperature starts the interior"
@@ -196,11 +196,11 @@ liquidus at the binding depth.
     structure. In other cases no later step solves the anchor again, so a
     failed anchor stops the run there. A resumed run that restores the
     entropy snapshot solves neither the anchor nor the initial entropy
-    again. When Aragog cannot restore the snapshot (no snapshot, or a
-    snapshot length that does not match the mesh), it sets a fresh initial
-    entropy, which solves the anchor again at the current core-mantle
-    boundary pressure and can raise. When
-    the anchor clamps at the PALEOS table below `delta_T_super`, the initial
+    again. If a snapshot is missing, PROTEUS tries an earlier eligible row and stops if none is usable.
+    A mesh mismatch can also stop the restart.
+    If the snapshot passes the mesh checks but its entropy array has the wrong length,
+    Aragog sets a fresh initial entropy. The anchor solve at the current core-mantle boundary pressure can then fail.
+    When the anchor clamps at the PALEOS table below `delta_T_super`, the initial
     entropy is capped at the anchor entropy, and
     a warning names the superheat the anchor reached. The generated P-S tables
     fill cells where PALEOS has no valid state, so on their own they can

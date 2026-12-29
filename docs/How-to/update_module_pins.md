@@ -250,8 +250,9 @@ script. For an editable module clone that a setup script makes, it only shows
 the commands that move the clone to its release tag or replace it, which you
 run by hand. When several components move at once (for example
 after a large merge), `proteus update-all` refreshes the PROTEUS install,
-SOCRATES, AGNI and the reference data, and runs no git command in the module
-clones. Both commands are documented in [Diagnose and update](doctor.md).
+SOCRATES, AGNI and the reference data, and can change the AGNI checkout.
+For example, it leaves AGNI in place if tracked files have local changes or if a commit reachable from `HEAD` is absent from all remote-tracking branches and tags.
+Both commands are documented in [Diagnose and update](doctor.md).
 
 ---
 
