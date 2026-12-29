@@ -46,12 +46,12 @@ class OutputParams:
     plot_fmt: str
         Plotting output file format. Choices: "png", "pdf".
     write_mod: int
-        Write data every n iterations. 0 switches off this trigger; ``dt_write_rel`` and the
-        write at the end of the run still act.
+        Write data every n iterations. 0 switches off this trigger; ``dt_write_rel``, the
+        target times of ``atmos_chem.times`` and the write at the end of the run still act.
     dt_write_rel: float
         Write data when the time since the last write reaches this fraction of the current
-        simulation time (of 1 yr while the simulation time is below 1 yr). 0 switches off
-        this trigger.
+        simulation time. While the simulation time is below 1 yr, the fraction is of 1 yr.
+        0 switches off this trigger.
     plot_mod: int | None
         Plotting frequency. 0: wait until completion. n: every n iterations. None: never plot.
     archive_mod: int | None
@@ -112,8 +112,8 @@ class TimeStepParams:
         Scale factor to grow time-step on a successful adaptive step
         [dimensionless, must be >1].
     scale_decr: float
-        Factor on the next adaptive step when the change of F_atm or of
-        Phi_global reaches its tolerance [dimensionless, in (0, 1)].
+        The adaptive method multiplies the step by this factor when the change of
+        F_atm or of Phi_global reaches its tolerance [dimensionless, in (0, 1)].
     window: int
         Number of previous steps to consider for adaptive-method comparison
         [dimensionless].
@@ -155,13 +155,14 @@ class TimeStepParams:
         cap.
     mushy_upper: float
         Upper bound of the mushy regime [dimensionless melt
-        fraction]. With ``mushy_maximum`` above 0, that cap acts
+        fraction]. A ``mushy_maximum`` above 0 caps the time step
         while ``stop.solid.phi_crit < Phi_global < mushy_upper``.
     evection_maximum: float | str
         Ceiling on the time-step size [yr] while the planet-satellite
         system is inside, or approaching, the evection resonance band.
-        Must be > 0 when set. Default ``'none'`` (no ceiling;
-        ``evection_growth_factor`` can still limit the step).
+        Default ``'none'`` switches off this ceiling and the limit of
+        ``evection_target_rel_de``; ``evection_growth_factor`` can still
+        limit the step.
     evection_target_rel_de: float
         Target maximum fractional change in ``eccentricity_sat`` per
         macro-step while inside/approaching the evection band. Obliqua's
@@ -292,9 +293,10 @@ class StopIters:
     enabled: bool
         Enable criteria if True
     minimum: int
-        The run can stop only after more iterations than this.
+        With ``enabled`` True, no criterion stops the run before it has done
+        more iterations than this.
     maximum: int
-        Model will terminate after more iterations than this.
+        The run stops once it has done more iterations than this.
     """
 
     enabled: bool = field(default=True)
@@ -387,7 +389,8 @@ class StopDisint:
     Attributes
     ----------
     enabled: bool
-        Enable all planet disintegration criteria if True
+        Use the planet disintegration criteria that ``roche_enabled`` and
+        ``spin_enabled`` select, if True.
     roche_enabled: bool
         Check the Roche limit, if ``enabled`` is True.
     offset_roche: float
@@ -414,7 +417,8 @@ class StopDisintSat:
     Attributes
     ----------
     enabled: bool
-        Enable all satellite disintegration criteria if True
+        Use the satellite disintegration criteria that ``roche_enabled`` and
+        ``spin_enabled`` select, if True.
     roche_enabled: bool
         Check the Roche limit, if ``enabled`` is True.
     offset_roche: float
@@ -459,8 +463,8 @@ class StopClock:
     enabled: bool
         Enable criteria if True
     maximum: float
-        Model will terminate when runtime reaches this value [s], but not before
-        the minimum time and the minimum number of iterations.
+        The criterion is met when the runtime reaches this value [s]. The ``minimum``
+        of ``stop.time`` and of ``stop.iters`` still applies while they are enabled.
     """
 
     enabled: bool = field(default=True)
@@ -544,12 +548,13 @@ class Params:
         Parameters for stopping criteria.
     resume: bool
         Resume the simulation from the last archived state in the output
-        folder, instead of starting from scratch. A value in the file has no effect: `proteus start` sets it to
-        true with `--resume` and to false without.
+        folder, instead of starting from scratch. `proteus start` ignores the value in
+        the file: it sets true with `--resume` and false without.
     offline: bool
         Run without network access; never download reference data, and fail
-        if a required file is missing locally. A value in the file has no effect: `proteus start` sets it to
-        true with `--offline` and to false without.
+        if a required file is missing locally. `proteus start` ignores the value in the
+        file: it sets true with `--offline` and false without. `proteus install-all` and
+        `proteus update-all` read it from the file of `--config-path`.
     """
 
     out: OutputParams = field(factory=OutputParams)

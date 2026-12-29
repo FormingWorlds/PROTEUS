@@ -70,7 +70,7 @@
           "value": 0
         }
       ],
-      "description": "Write data every n iterations. 0 switches off this trigger; ``dt_write_rel`` and the write at the end of the run still act.",
+      "description": "Write data every n iterations. 0 switches off this trigger; ``dt_write_rel``, the target times of ``atmos_chem.times`` and the write at the end of the run still act.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -91,7 +91,7 @@
           "value": 0
         }
       ],
-      "description": "Write data when the time since the last write reaches this fraction of the current simulation time (of 1 yr while the simulation time is below 1 yr). 0 switches off this trigger.",
+      "description": "Write data when the time since the last write reaches this fraction of the current simulation time. While the simulation time is below 1 yr, the fraction is of 1 yr. 0 switches off this trigger.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -310,7 +310,7 @@
           "value": 1
         }
       ],
-      "description": "Factor on the next adaptive step when the change of F_atm or of Phi_global reaches its tolerance [dimensionless, in (0, 1)].",
+      "description": "The adaptive method multiplies the step by this factor when the change of F_atm or of Phi_global reaches its tolerance [dimensionless, in (0, 1)].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -482,7 +482,7 @@
           "value": 1
         }
       ],
-      "description": "Upper bound of the mushy regime [dimensionless melt fraction]. With ``mushy_maximum`` above 0, that cap acts while ``stop.solid.phi_crit < Phi_global < mushy_upper``.",
+      "description": "Upper bound of the mushy regime [dimensionless melt fraction]. A ``mushy_maximum`` above 0 caps the time step while ``stop.solid.phi_crit < Phi_global < mushy_upper``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -503,7 +503,7 @@
           "value": 0
         }
       ],
-      "description": "Ceiling on the time-step size [yr] while the planet-satellite system is inside, or approaching, the evection resonance band. Must be > 0 when set. Default ``'none'`` (no ceiling; ``evection_growth_factor`` can still limit the step).",
+      "description": "Ceiling on the time-step size [yr] while the planet-satellite system is inside, or approaching, the evection resonance band. Default ``'none'`` switches off this ceiling and the limit of ``evection_target_rel_de``; ``evection_growth_factor`` can still limit the step.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -750,7 +750,7 @@
           "value": 0
         }
       ],
-      "description": "The run can stop only after more iterations than this.",
+      "description": "With ``enabled`` True, no criterion stops the run before it has done more iterations than this.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -766,7 +766,7 @@
       "default": "9000",
       "choices": null,
       "bounds": null,
-      "description": "Model will terminate after more iterations than this.",
+      "description": "The run stops once it has done more iterations than this.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -991,7 +991,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable all planet disintegration criteria if True",
+      "description": "Use the planet disintegration criteria that ``roche_enabled`` and ``spin_enabled`` select, if True.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1071,7 +1071,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable all satellite disintegration criteria if True",
+      "description": "Use the satellite disintegration criteria that ``roche_enabled`` and ``spin_enabled`` select, if True.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1204,7 +1204,7 @@
           "value": 0
         }
       ],
-      "description": "Model will terminate when runtime reaches this value [s], but not before the minimum time and the minimum number of iterations.",
+      "description": "The criterion is met when the runtime reaches this value [s]. The ``minimum`` of ``stop.time`` and of ``stop.iters`` still applies while they are enabled.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1273,7 +1273,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Resume the simulation from the last archived state in the output folder, instead of starting from scratch. A value in the file has no effect: `proteus start` sets it to true with `--resume` and to false without.",
+      "description": "Resume the simulation from the last archived state in the output folder, instead of starting from scratch. `proteus start` ignores the value in the file: it sets true with `--resume` and false without.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1289,7 +1289,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Run without network access; never download reference data, and fail if a required file is missing locally. A value in the file has no effect: `proteus start` sets it to true with `--offline` and to false without.",
+      "description": "Run without network access; never download reference data, and fail if a required file is missing locally. `proteus start` ignores the value in the file: it sets true with `--offline` and false without. `proteus install-all` and `proteus update-all` read it from the file of `--config-path`.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
