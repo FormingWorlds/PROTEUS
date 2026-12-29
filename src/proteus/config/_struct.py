@@ -187,10 +187,12 @@ class Zalmoxis:
         Re-solve the structure when T_magma changes by this fraction.
     update_dw_comp_abs: float
         Re-solve when the relative dissolved-volatile (H2O or H2) mantle
-        mass fraction changes by this amount.
+        mass fraction changes by this amount. A species counts only when its mass
+        fraction at the last update was above 1e-6.
     update_interval: float
-        Maximum time between structure updates [yr]; effectively disabled
-        at the default.
+        Maximum time between structure updates [yr]. 0 switches off every
+        routine update, also those that a change of melt fraction, temperature
+        or composition triggers.
     update_min_interval: float
         Minimum time between structure updates [yr]; prevents thrashing.
         Every trigger waits for it, the recovery of `update_stale_ceiling`
@@ -363,8 +365,8 @@ class Struct:
         module = 'dummy' the core density follows from M_core and R_core, a
         numeric value is not applied, and the Aragog solver takes the same value.
     core_heatcap: float or str
-        Specific heat capacity of the planet's core [J kg-1 K-1]. Set to 'self'
-        for self-consistent calculation by Zalmoxis (requires module = 'zalmoxis').
+        Specific heat capacity of the planet's core [J kg-1 K-1]. 'self' takes
+        450 J kg-1 K-1 (not available with module = 'spider').
     melting_dir: str
         Melting curve name in FWL_DATA. Required for the SPIDER structure
         module and for any run without a PALEOS table set; not read with

@@ -4752,7 +4752,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum time between structure updates [yr]; effectively disabled at the default.",
+      "description": "Maximum time between structure updates [yr]. 0 switches off every routine update, also those that a change of melt fraction, temperature or composition triggers.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 3,
@@ -4848,7 +4848,7 @@
           "value": 1
         }
       ],
-      "description": "Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount.",
+      "description": "Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount. A species counts only when its mass fraction at the last update was above 1e-6.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 2,
@@ -5256,7 +5256,7 @@
       "default": "\"self\"",
       "choices": null,
       "bounds": null,
-      "description": "Specific heat capacity of the planet's core [J kg-1 K-1]. Set to 'self' for self-consistent calculation by Zalmoxis (requires module = 'zalmoxis').",
+      "description": "Specific heat capacity of the planet's core [J kg-1 K-1]. 'self' takes 450 J kg-1 K-1 (not available with module = 'spider').",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5560,7 +5560,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute mass tolerance [kg] for the interior-radius secant solver.",
+      "description": "Absolute tolerance [m] on the interior radius in the secant solve for the planet mass. Used only with interior_struct.module = 'spider'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5592,7 +5592,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Whether to use mass coordinates in the model. Default is True. Uses uniform spacing in mass coordinate space, giving larger cells at the surface where density is lower, matching SPIDER's mesh.",
+      "description": "Whether to use mass coordinates in the model. Default is True. The base mesh has uniform spacing in mass coordinate space, giving larger cells at the surface where density is lower, like SPIDER's mesh. The thin cells set by `cmb_cell_thickness` and `surface_cell_thickness` change the spacing near the 2 boundaries.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5664,7 +5664,7 @@
           "value": 0
         }
       ],
-      "description": "Effective temperature-scale absolute tolerance [K] for Aragog's ODE integrator. Default 1e-8 matches SPIDER's atol=rtol=1e-8 setting; this tight tolerance avoids a marginal-stability bifurcation at the first dt jump after equilibration.",
+      "description": "Effective temperature-scale absolute tolerance [K] for Aragog's ODE integrator. The tight default avoids a marginal-stability bifurcation at the first dt jump after equilibration.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -6450,7 +6450,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute mass tolerance [kg] for the secant solver in determine_interior_radius. Default 100 kg; pairs with Spider's matching field so both backends drive the same outer-loop convergence criterion.",
+      "description": "Absolute tolerance [m] on the interior radius in the secant solve for the planet mass. Used only with interior_struct.module = 'spider'.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -7618,7 +7618,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum change in T_magma allowed when tides are active [K].",
+      "description": "SPIDER only: maximum change in T_magma per call [K] while tides heat a layer by more than 1e-10 W/kg. The limit from tmagma_atol and tmagma_rtol applies when it is smaller.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 2,
@@ -7737,7 +7737,7 @@
           "value": 0
         }
       ],
-      "description": "Adams-Williamson density gradient [1/m]. Matches SPIDER -adams_williamson_beta. Aragog derives its own via bulk modulus, so this value applies to SPIDER only.",
+      "description": "Adams-Williamson density gradient [1/m]. Matches SPIDER -adams_williamson_beta. SPIDER and Aragog use it for the density profile with interior_struct.module = 'spider' and no external mesh file.",
       "doc_source": "field_docstring",
       "group_order": 6,
       "group_position": 1,
@@ -7758,7 +7758,7 @@
           "value": 0
         }
       ],
-      "description": "Adiabatic bulk modulus [Pa] used by Aragog's Adams-Williamson EOS (_MeshParameters.adiabatic_bulk_modulus). SPIDER derives its own.",
+      "description": "Adiabatic bulk modulus [Pa] passed to Aragog. It has no effect on a run: Aragog needs it only without a positive adams_williamson_beta, and PROTEUS always passes one.",
       "doc_source": "field_docstring",
       "group_order": 6,
       "group_position": 2,
@@ -8038,7 +8038,7 @@
           "value": 0
         }
       ],
-      "description": "Latent heat of fusion of silicate [J/kg]. Aragog uses this as a scalar in _PhaseMixedParameters. SPIDER derives it per-(P,S) from dS * T_fus via the EOS tables; the SPIDER derivation is more physically correct but this scalar is good to ~10% at Earth-mantle conditions. TODO: switch Aragog to SPIDER's derivation once the EntropyEOS exposes a dS_fus(P) method.",
+      "description": "Latent heat of fusion of silicate [J/kg] in the 'boundary' interior. It has no effect with Aragog and SPIDER: both derive the latent heat at each pressure from the entropies of the solidus and the liquidus in their EOS tables.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 6,
