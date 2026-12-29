@@ -186,7 +186,7 @@ def _viscosities_in_use(module, const_properties, rheology, melt_law, skin) -> d
     const_properties : bool
         Whether the mantle has constant properties instead of the phase tables.
     rheology : bool
-        ``aragog.rheology.enabled``, which only Aragog reads.
+        ``aragog.rheology.enabled``. The config refuses it for any module but Aragog.
     melt_law : str
         ``melt_viscosity``: ``'constant'`` reads ``melt_log10visc``.
     skin : bool
@@ -194,12 +194,11 @@ def _viscosities_in_use(module, const_properties, rheology, melt_law, skin) -> d
     """
     mantle = module in MLT_MODULES
     phase_tables = mantle and not const_properties
-    solid_rheology = module == 'aragog' and rheology
     convective_skin = skin and module != 'boundary'
     return {
         'const_properties': mantle,
-        'const_log10visc': mantle and const_properties and not solid_rheology,
-        'solid_log10visc': phase_tables or solid_rheology,
+        'const_log10visc': mantle and const_properties and not rheology,
+        'solid_log10visc': phase_tables or rheology,
         'melt_log10visc': melt_law == 'constant' and (phase_tables or convective_skin),
         'rfront_loc': phase_tables,
         'rfront_wid': phase_tables,
