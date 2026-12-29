@@ -108,19 +108,13 @@ def test_my_function_returns_expected_value():
 
 ### Mocking
 
-Unit tests mock external calls (SOCRATES, AGNI, SPIDER, file I/O):
+Unit tests can replace calls to external solvers. For example, `run_atmosphere` imports `run_agni` inside the function.
+In [the atmosphere tests](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/atmos_clim/test_wrapper.py), the mock for `proteus.atmos_clim.agni.update_agni_atmos` returns the input atmosphere.
+The mock for `proteus.atmos_clim.agni.run_agni` returns the atmosphere and the output dictionary as a pair.
+Run this test to check which radii the escape calculation receives after an atmosphere solve fails.
 
-```python
-from unittest.mock import patch, MagicMock
-
-
-@pytest.mark.unit
-def test_run_atmosphere_dispatches_to_agni():
-    """Verify the atmosphere wrapper calls AGNI when module='agni'."""
-    with patch('proteus.atmos_clim.wrapper.run_agni') as mock_agni:
-        mock_agni.return_value = None
-        run_atmosphere(config_with_agni, hf_row)
-        mock_agni.assert_called_once()
+```console
+pytest tests/atmos_clim/test_wrapper.py::test_run_atmosphere_carries_levels_into_the_row_escape_reads
 ```
 
 Mock at the narrowest scope (a specific function, not a whole module).
@@ -315,4 +309,4 @@ ruff format src/ tests/                 # Format
 bash tools/validate_test_structure.sh   # Structure
 ```
 
-The pre-commit hook runs `ruff check` and `ruff format` automatically.
+The pre-commit hook runs `ruff check --fix`. Run `ruff format` on the files you change before you commit.
