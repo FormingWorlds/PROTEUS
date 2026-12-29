@@ -439,6 +439,41 @@ def test_step_heat_with_a_variable_surface_flux(
     assert _surface_flux_of_step(out, row, 'flux', row['Time'], follows) == row['F_atm']
 
 
+@pytest.mark.parametrize(
+    ('weight', 'mean', 'residual'),
+    [(0.0, 1000, 0), (0.37, 900, -100)],
+    ids=['no-layer', 'partial-cover'],
+)
+@pytest.mark.physics_invariant
+def test_run_solver_uses_the_heat_of_the_completed_interval(weight, mean, residual):
+    """The solver stops after 25 of 50 yr. Only the lid case uses the heat integral."""
+    out = _lid_out_row(lid_weight=weight, F_step=900.0, dt=25.0)
+    out.dt_actual = 25.0
+    out.T_magma = 1600.0
+    out.jconv_b = out.jcond_b = np.zeros(4)
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._use_jax = False
+    runner._config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(
+            surface_bc_mode='flux',
+            surface_flux_law='held',
+            aragog=SimpleNamespace(core_bc='bower2018'),
+        )
+    )
+    runner._solve_with_retry = lambda *args: out
+    solver = SimpleNamespace(
+        _S0=np.zeros(3), parameters=SimpleNamespace(solver=SimpleNamespace(end_time=150.0))
+    )
+    interior = SimpleNamespace(aragog_solver=solver)
+    row = {'Time': 100.0, 'F_atm': 1000.0, 'boundary_layer_thickness': 0.01, 'R_int': 6.6e6}
+
+    time, result = runner.run_solver(row, interior, {}, write_data=False)
+
+    assert time == pytest.approx(125.0, rel=1e-14)
+    assert result['F_int'] == pytest.approx(mean, rel=1e-12)
+    assert result['lid_F_diff'] == pytest.approx(residual, abs=1e-9)
+
+
 def test_helpfile_carries_each_lid_column_from_its_field():
     """Each lid column of the helpfile comes from its own solver field, F_int is the flux of the
     step integral under a live lid, and lid_F_diff is F_int less the F_atm of the row."""
