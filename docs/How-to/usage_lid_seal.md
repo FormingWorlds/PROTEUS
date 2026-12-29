@@ -23,8 +23,9 @@ tau_leak = 1e5        # relaxation time of the held volatiles [yr]
 The seal also requires the following settings.
 
 - `outgas.module = "calliope"`.
-- Unfractionated escape from `"outgas"` or `"bulk"`. If your file sets `escape.reservoir = "pxuv"`, change it to `"outgas"` or `"bulk"`.
-  With `scheme = "el"`, ZEPHYRUS needs MORS with Spada tracks. The default reservoir for this scheme is `"outgas"`, so elements escape in proportion to their mass in the atmosphere.
+- Unfractionated escape from `"outgas"` or `"bulk"`. With ZEPHYRUS, set `escape.zephyrus.scheme = "el"` and use MORS with Spada tracks.
+  If your file sets `escape.reservoir = "pxuv"`, remove that line or change the value to `"outgas"` or `"bulk"`.
+  The default for `"el"` is `"outgas"`, so elements escape in proportion to their mass in the atmosphere.
 - With the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
 
 It cannot be combined with `params.stop.solid.freeze_volatiles = true`, which also freezes the melt inventory, with `outgas.vapourise = true`, or with layer trapping (`outgas.trap_mode = "layers"`).

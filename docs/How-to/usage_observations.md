@@ -60,7 +60,9 @@ Choose the composition with `observe.source`.
 
 For `offchem`, PROTEUS needs both the atmosphere snapshot and the chemistry result at the last time in the helpfile.
 Select a chemistry module and set `atmos_chem.mode = "offline"` to run chemistry at the end of the simulation, or run `proteus offchem` before `proteus observe`.
-The default `atmos_chem.times = "end"` selects the final time. If you specify times, include the final time.
+The default `atmos_chem.times = "end"` selects the final time.
+To include other times, use a [table of chemistry targets](usage_postprocessing.md#states-of-the-evolution-a-table-of-helpfile-columns) with `end = true`, for example `times = {Time = [10, 1e4], end = true}` under `[atmos_chem]`.
+This selects the last step even if the run stops before the last requested time.
 
 If the chemistry result is absent, PROTEUS logs a warning and writes no `offchem` spectrum.
 Without a chemistry module, `all` omits `offchem` and a request for `offchem` alone raises an error.
