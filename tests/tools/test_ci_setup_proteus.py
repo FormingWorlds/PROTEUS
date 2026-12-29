@@ -74,11 +74,12 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
 
 
 def test_setup_runs_installed_packages_as_released():
-    """No step rewrites the source of an installed package: a new release would break the edit."""
+    """No step of setup-proteus finds a module by __file__ and writes: a release breaks the edit."""
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
-    rewrite = re.compile(r"""open\([^)]*__file__[^)]*,\s*['"][wa]""")
-    assert rewrite.search("open(f.__file__, 'w').write(text)")
-    assert [s['name'] for s in steps if rewrite.search(s.get('run', ''))] == []
+    readers = [s for s in steps if '__file__' in s.get('run', '')]
+    assert readers, 'the checks of the CVODE and VULCAN modules print __file__'
+    write = re.compile(r'\.write(?:_text|_bytes|lines)?\(|sed -i')
+    assert [s.get('name') for s in readers if write.search(s['run'])] == []
 
 
 def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
