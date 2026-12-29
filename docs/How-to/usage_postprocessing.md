@@ -192,7 +192,7 @@ julia tools/multiprofile_postprocess.jl output/[outputdir] 0,36,45,89
 ```
 
 The second argument lists zenith angles in degrees, separated by commas. Change the values and the length of the list to suit the calculation.
-The script writes `..._atm_z{angle}.nc` in the run's `data/` folder.
+The script reads the latest `*_atm.nc` snapshot and writes `..._atm_z{angle}.nc` in the run's `data/` folder.
 Choose angles that round to distinct whole degrees. For example, 36.1° and 36.2° both give the suffix `_atm_z36.nc`, so the second result can overwrite the first.
 
 ---

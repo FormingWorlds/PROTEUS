@@ -243,7 +243,7 @@ A simulation can generate a large number of files, which becomes a problem when 
 
 On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size, modification time and contents.
 
-Archiving makes the files inaccessible for analysis or plotting. Use the saved configuration of the run to extract the archives.
+Extract the archives before you analyse or plot the files. Use the saved configuration because `params.out.path = "auto"` in the input file selects a new folder. Replace `run_example` with the name of your run folder.
 
 ```console
 proteus extract-archives -c output/run_example/init_coupler.toml

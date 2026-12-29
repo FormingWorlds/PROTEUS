@@ -58,7 +58,12 @@ Choose the composition with `observe.source`.
 | `profile` | Full T(p) + VMR profile from the atmosphere NetCDF | Resolved atmosphere |
 | `offchem` | Mixing ratios from the atmospheric chemistry calculation | A chemistry result at the time of the spectrum |
 
-Include this time in `atmos_chem.times` for `offchem`. Without a chemistry module, `all` omits `offchem`. A request for `offchem` alone raises an error.
+For `offchem`, PROTEUS needs both the atmosphere snapshot and the chemistry result at the last time in the helpfile.
+Select a chemistry module and set `atmos_chem.mode = "offline"` to run chemistry at the end of the simulation, or run `proteus offchem` before `proteus observe`.
+The default `atmos_chem.times = "end"` selects the final time. If you specify times, include the final time.
+
+If the chemistry result is absent, PROTEUS logs a warning and writes no `offchem` spectrum.
+Without a chemistry module, `all` omits `offchem` and a request for `offchem` alone raises an error.
 
 When the climate model keeps the outgassed composition at every height, as
 it does without offline chemistry by default, `outgas` and `profile` give the

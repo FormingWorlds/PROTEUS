@@ -109,10 +109,9 @@ def test_my_function_returns_expected_value():
 ### Mocking
 
 Unit tests can replace calls to external solvers. For example, `run_atmosphere` imports `run_agni` inside the function.
-In the example below, the mock for `proteus.atmos_clim.agni.update_agni_atmos` returns the input atmosphere.
+In [the atmosphere tests](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/atmos_clim/test_wrapper.py), the mock for `proteus.atmos_clim.agni.update_agni_atmos` returns the input atmosphere.
 The mock for `proteus.atmos_clim.agni.run_agni` returns the atmosphere and the output dictionary as a pair.
-For a complete example, see [the atmosphere tests](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/atmos_clim/test_wrapper.py).
-The test below checks which radii the escape calculation receives after an atmosphere solve fails.
+Run this test to check which radii the escape calculation receives after an atmosphere solve fails.
 
 ```console
 pytest tests/atmos_clim/test_wrapper.py::test_run_atmosphere_carries_levels_into_the_row_escape_reads

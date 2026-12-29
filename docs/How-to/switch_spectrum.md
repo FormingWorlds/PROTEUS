@@ -22,14 +22,13 @@ parameters and is downloaded automatically.
 
 With `spectrum_source = "none"`, PROTEUS looks up `star_name` in MUSCLES, then
 solar, then the named-star spectra (for example `toi561`).
-If you need a specific solar file, select `"solar"` and check that the file is present. If the file is missing, PROTEUS can use an available MUSCLES spectrum of the same name and issue a warning.
 
 ---
 
 ## Option 1: Solar spectrum
 
 The default spectrum source is `"phoenix"`. For a solar spectrum, select `"solar"` and give a `star_name`.
-Set `age_now` in Gyr to the age of the Sun at the time of the spectrum. PROTEUS reads the stellar track at this age.
+PROTEUS reads the stellar track at `age_now` in Gyr. The modern Sun example uses the default of 4.567 Gyr. For another epoch, set `age_now` to the age of the Sun at that epoch.
 
 ```toml
 [star.mors]
@@ -70,6 +69,9 @@ pre-download manually with the CLI:
 ```bash
 proteus get solar
 ```
+
+If a listed solar spectrum is absent after the data check, the run stops and the error message names this command.
+If you give the name of a MUSCLES star with `spectrum_source = "solar"` and only its MUSCLES file is present, PROTEUS warns you and uses that file.
 
 ---
 

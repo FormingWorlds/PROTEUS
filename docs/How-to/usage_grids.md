@@ -91,7 +91,7 @@ Each axis declares a `method` that controls how its values are generated:
 | `direct` | `values = [...]` | Exactly the listed values, all of one type (the TOML parser refuses an array that mixes types, so write `[1.0, 2.5]`, not `[1, 2.5]`). Duplicates are removed at their first occurrence. Lists of numbers or booleans are then sorted; string lists keep their written order. |
 | `arange` | `start`, `stop`, `step` | Step from `start` towards `stop`. The axis includes `stop`, so the last interval can be shorter than `step`. |
 | `linspace` | `start`, `stop`, `count` | `count` evenly spaced values. A count of 1 gives only `start`. Use at least 2 for both endpoints. |
-| `logspace` | `start`, `stop`, `count` | Give positive endpoint values for `start` and `stop`. The spacing is uniform in their logarithms. A count of 1 gives only the start value. Use at least 2 for both endpoints. |
+| `logspace` | `start`, `stop`, `count` | Give the positive values of `start` and `stop`. Do not enter base-10 exponents. The spacing is uniform in their logarithms. A count of 1 gives only `start`. Use at least 2 for both endpoints. |
 
 The following example sweeps planet mass and hydrogen inventory:
 
@@ -159,9 +159,19 @@ Each Slurm job gets `cores_per_job` cores and `cores_per_job * max_mem` GiB of m
 
 Each case runs as its own job step of one core and `max_mem` GiB, named after the case, so `sacct -j <jobid> --format=JobName,Elapsed,MaxRSS,State` shows the time, peak memory and state of each case. Its output goes to `logs/case_NNNNNN.log`, and its temporary files go to its own folder `$TMPDIR/<job ID>_case_NNNNNN`, which is removed when the case ends.
 
+#### Failed cases
+
 A case fails when it exits with an error code or ends with an error status from 20 to 28 (of these, PROTEUS writes 20 to 23 and 25 to 28). A case that fails does not stop the other cases of its job. The job then ends as failed, and the status file of each case tells which one. A case that was killed before PROTEUS could write a final status gets status 30 when srun reports in its log that the kernel killed it for memory, and status 25 otherwise. Both count as failed.
 
-Slurm sends the job SIGTERM 15 minutes before the walltime (a tenth of it for jobs shorter than 150 minutes). The job script then logs the time of the signal in UTC, by the clock of the compute node, and the seconds since the job started, in `logs/proteus-<jobid>_<task>.log`, starts no further case, and sends SIGTERM on to its running cases, which write status 25. A `scancel` of the job logs its time the same way. Slurm then sends SIGTERM to the cases itself, so the log also shows the error `Invalid job id specified` from the forward. Slurm may send the early signal up to a minute early. Without a signal, the job still starts no further case from a minute before the signal is due (for jobs shorter than 10 minutes, from one signal lead before it). Cases that the job didn't start stay not started. Slurm does not requeue the job because this would restart all its cases.
+#### Before the time limit
+
+Slurm sends the job SIGTERM 15 minutes before the walltime (a tenth of it for jobs shorter than 150 minutes). The job script then logs the time of the signal in UTC, by the clock of the compute node, and the seconds since the job started, in `logs/proteus-<jobid>_<task>.log`, starts no further case, and sends SIGTERM on to its running cases, which write status 25.
+
+A `scancel` of the job logs its time the same way. Slurm then sends SIGTERM to the cases itself, so the log also shows the error `Invalid job id specified` from the forward.
+
+Slurm can send the warning signal up to a minute before it is due. Without a signal, the job still starts no further case from a minute before the signal is due (for jobs shorter than 10 minutes, from one signal lead before it). Cases that the job didn't start stay not started. Slurm does not requeue the job because this would restart all its cases.
+
+#### Resource use and monitoring
 
 Clusters that charge whole cores or whole node fractions waste their allocation on one-core jobs. On Snellius, for example, the smallest job on the `rome` partition is 16 cores and 28 GiB, charged whether used or not, so set `cores_per_job = 16` (or 128 for a whole node) and choose the partition with `sbatch -p rome`. A job is charged for the larger of its core share and its memory share, so a `max_mem` above 1.75 GiB per case on `rome` raises the charge. Set `max_mem` close to the measured peak memory of a case. A case still running at the early SIGTERM is stopped and gets status 25, so set `max_days` to cover the longest case.
 

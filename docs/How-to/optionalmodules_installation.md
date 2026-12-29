@@ -25,7 +25,7 @@ bash tools/get_spider.sh
 The PETSc script downloads the PETSc 3.19.0 source archive from Zenodo (or its
 DataverseNL mirror), checks its SHA-256 and builds PETSc.
 The script sets `PETSC_DIR` and `PETSC_ARCH` for the build.
-Use the conda command it prints to save them in your environment.
+The SPIDER script sets both variables itself. If you rebuild SPIDER by hand, use the conda command that the PETSc script prints to save them in your environment.
 
 === "Linux"
 

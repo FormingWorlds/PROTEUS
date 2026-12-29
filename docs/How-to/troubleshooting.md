@@ -53,9 +53,12 @@ step-by-step guide or the advice below,
 ### Numerically fragile coupled runs {#numerically-fragile-coupled-runs}
 
 A coupled run can stop with `proteus.interior_energetics.aragog.RetryLadderExhaustedError: Aragog retry ladder exhausted`.
-Even if Aragog reports `status=0`, PROTEUS can reject a step because the core temperature changes too much.
-PROTEUS checks the jump only when the initial temperature at the core-mantle boundary is positive.
-The limit in K is `max(3000, 1500 * planet.mass_tot)`, with the planet mass in Earth masses.
+PROTEUS checks the core temperature after a successful solve (`status=0`) or an event that advances time (`status=1`).
+It rejects the step if the final temperature or the reported maximum change is non-finite.
+
+If the temperature at the core-mantle boundary was positive at the start of the step, PROTEUS also limits the change during that step.
+It uses the largest change that Aragog reports during the solve, or the absolute difference between the endpoints if Aragog supplies no maximum.
+PROTEUS rejects a change above `max(3000, 1500 * planet.mass_tot)` K, with the planet mass in Earth masses.
 
 Check the last rejected step in the log. Exhaustion of the retries alone does not identify the cause.
 If identical launches give different results, try `--deterministic` to reduce sensitivity to the order of floating-point operations.
@@ -159,17 +162,18 @@ Report the failed interval and step count with these files so the solver call ca
 `proteus start --resume` stops with a message naming columns the run's `runtime_helpfile.csv` does not carry:
 
 ```text
-Helpfile 'output/<run>/runtime_helpfile.csv' was written before 3 column(s)
-of the current output schema existed: R_xuv, T_xuv, g_xuv.
+Helpfile 'output/<run>/runtime_helpfile.csv' was written before 1 column(s)
+of the current output schema existed that carry physical state and cannot
+be reconstructed: R_xuv.
 Run this configuration again from t=0, or read this run with the PROTEUS
 version that wrote it.
 ```
 
-PROTEUS searches backwards for the latest eligible row with readable snapshots for the active modules.
 A missing required column stops the restart unless the reader defines a default.
 The reader fills missing diagnostic columns, selected restart fields and columns for solid trapping, the lid seal and condensates with zero.
+For a cumulative field, such as `esc_kg_cumulative` or the total mass trapped in solids, a zero discards the history before the restart.
 Some missing escape diagnostics, such as `esc_efficiency` and `esc_kn_sonic`, take the value `-1` to indicate that the model did not evaluate them.
-For a cumulative field, such as `esc_kg_cumulative` or the total mass trapped in solids, this discards the history before the restart.
+Once it can read the table, PROTEUS searches backwards for the latest eligible row with readable snapshots for the active modules.
 
 Either run the configuration again from `t = 0`, or check out the PROTEUS version the run was launched with and read it under that version. Do not invent values for the missing required columns, because several modules decide what to do by testing whether a quantity is present at all: CALLIOPE refuses a run whose oxygen budget is missing, the dummy interior falls back to a configured core size where the boundary interior requires the core radius from the structure, and the atmosphere lower boundary moves to the solvus only when a solvus radius exists. Supplying a placeholder satisfies each of those tests and passes the placeholder to the solver behind it, which produces a result that looks ordinary and is wrong.
 
