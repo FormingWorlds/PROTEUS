@@ -1133,3 +1133,51 @@ def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivit
     config, path = _core_config(tmp_path, name='other.toml', law=POWER, **core)
     with pytest.raises(ResumeSeparationLawError, match="written with 'exact'"):
         check_resume_separation_laws(config, path, out)
+
+
+@pytest.mark.parametrize(
+    'field,value',
+    [
+        ('activation_energy', 300000),
+        ('activation_volume', 4.5e-6),
+        ('activation_volume_decay_pressure', 50e9),
+    ],
+)
+@pytest.mark.parametrize('reverse', [False, True])
+def test_activation_change_on_resume(tmp_path, field, value, reverse):
+    """A change in either direction requires explicit permission, including an absent energy."""
+    from tests.interior_energetics.test_aragog_top_slope import _config
+
+    base = {'enabled': 'true'}
+    if field != 'activation_energy':
+        base['activation_energy'] = 300000
+    changed = {**base, field: value}
+    stored, new = (changed, base) if reverse else (base, changed)
+    record = tmp_path / 'init_coupler.toml'
+    previous = _config(tmp_path, stored)
+    previous.write(record)
+    assert check_resume_separation_laws(read_config_object(record), record, tmp_path) == []
+    config = _config(tmp_path, new)
+    path = tmp_path / 'user.toml'
+    with pytest.raises(ResumeSeparationLawError, match=field):
+        check_resume_separation_laws(config, path, tmp_path)
+    config.interior_energetics.aragog.allow_resume_law_change = True
+    old_value = getattr(previous.interior_energetics.aragog.rheology, field)
+    new_value = getattr(config.interior_energetics.aragog.rheology, field)
+    assert check_resume_separation_laws(config, path, tmp_path) == [
+        (f'rheology.{field}', old_value, new_value)
+    ]
+
+
+@settings(max_examples=10, deadline=None)
+@given(energy=st.floats(min_value=5e-324, allow_infinity=False))
+def test_activation_energy_missing_from_record(energy):
+    """An omitted energy selects homologous viscosity. A positive energy changes that law."""
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as folder:
+        config, path, out = _rheology_case(folder, 'activation_energy', None, None)
+        assert check_resume_separation_laws(config, path, out) == []
+        config.interior_energetics.aragog.rheology.activation_energy = energy
+        with pytest.raises(ResumeSeparationLawError, match='activation_energy'):
+            check_resume_separation_laws(config, path, out)

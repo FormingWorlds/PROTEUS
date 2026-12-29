@@ -119,3 +119,76 @@ def test_mixing_length_and_core_boundary_reject_unknown_values():
                 Aragog(core_bc=value)
 
     check()
+
+
+@pytest.mark.parametrize(
+    'key', ['activation_energy', 'activation_volume', 'activation_volume_decay_pressure']
+)
+def test_activation_domain(key):
+    """The volume can be zero. Only the decay pressure can be infinite."""
+    import math
+
+    from proteus.config._interior import Rheology
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.given(
+        value=st.floats() | st.integers(-10000, 10000) | st.booleans() | st.text()
+    )
+    @hypothesis.example(value=0)
+    @hypothesis.example(value=math.inf)
+    @hypothesis.example(value=-math.inf)
+    @hypothesis.example(value=math.nan)
+    @hypothesis.example(value=5e-324)
+    @hypothesis.example(value='300000')
+    @hypothesis.example(value=False)
+    def check(value):
+        """Check the input before any solver call."""
+        kwargs = {'activation_energy': 300000, key: value}
+        if key == 'activation_energy' and value == 'none':
+            assert Rheology(enabled=True, **kwargs).activation_energy is None
+            return
+        number = type(value) in (float, int)
+        valid = number and (value >= 0 if key == 'activation_volume' else value > 0)
+        if valid and (math.isfinite(value) or key == 'activation_volume_decay_pressure'):
+            assert getattr(Rheology(enabled=True, **kwargs), key) == value
+        else:
+            with pytest.raises((TypeError, ValueError), match=key):
+                Rheology(enabled=True, **kwargs)
+
+    check()
+
+
+@pytest.mark.parametrize(
+    'key,value', [('activation_volume', 5e-6), ('activation_volume_decay_pressure', 50e9)]
+)
+def test_activation_volume_requires_energy_at_load(tmp_path, key, value):
+    """A pressure law without an energy has no effect on homologous viscosity."""
+    from tests.interior_energetics.test_aragog_top_slope import _config
+
+    with pytest.raises(ValueError, match=key + '.*activation_energy'):
+        _config(tmp_path, {'enabled': 'true', key: value})
+
+
+def test_activation_energy_requires_enabled_rheology(tmp_path):
+    """A constant viscosity cannot use the activation energy."""
+    from tests.interior_energetics.test_aragog_top_slope import _config
+
+    with pytest.raises(ValueError, match='activation_energy.*enabled'):
+        _config(tmp_path, {'activation_energy': 300000})
+
+
+@pytest.mark.parametrize(
+    'key', ['activation_energy', 'activation_volume', 'activation_volume_decay_pressure']
+)
+@pytest.mark.parametrize('value', ['true', 'false', '"300000"', '[1]', 'nan', '-inf'])
+def test_activation_wrong_toml_value(tmp_path, key, value):
+    """Refuse a nonnumeric or invalid TOML value and name the field."""
+    from tests.interior_energetics.test_aragog_top_slope import _config
+
+    valid = {'enabled': 'true', 'activation_energy': 300000, key: 1}
+    config = _config(tmp_path, valid)
+    assert getattr(config.interior_energetics.aragog.rheology, key) == 1
+    with pytest.raises(ValueError, match=key):
+        _config(tmp_path, {**valid, key: value})

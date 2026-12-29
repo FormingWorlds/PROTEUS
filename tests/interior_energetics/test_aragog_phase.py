@@ -843,3 +843,86 @@ def test_cvode_factory_builds_the_lid_parameters_at_each_call(tmp_path, lid):
     got = [c.kwargs['lid_params'] for c in build.call_args_list[-2:]]
     assert got == (['lid call 1', 'lid call 2'] if lid else [None, None])
     assert solver.jax_lid_params.call_count == (2 if lid else 0)
+
+
+@pytest.mark.parametrize('backend', ['numpy', 'jax'])
+@pytest.mark.parametrize('explicit', [False, True])
+def test_activation_parameters_in_solver(tmp_path, backend, explicit):
+    """Read the three values at the NumPy evaluator and at the JAX callback for CVODE."""
+    from tests.interior_energetics.test_aragog_top_slope import _config, _solver, _unit_scales
+
+    values = dict(
+        activation_energy=320e3, activation_volume=4.5e-6, activation_volume_decay_pressure=75e9
+    )
+    config = _config(tmp_path, {'enabled': 'true', **(values if explicit else {})}, backend)
+    solver = _solver(tmp_path, config)
+    if backend == 'jax':
+        rhs, _ = solver._jax_cvode_factory(_unit_scales(), 'energy_balance')
+        params = rhs.rheology
+    else:
+        params = solver.state.phase_basic._rheology
+    expected = list(values.values()) if explicit else [None, 0.0, np.inf]
+    configured = config.interior_energetics.aragog.rheology
+    assert [getattr(configured, key) for key in values] == expected
+    assert [getattr(params, key) for key in values] == expected
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('backend', ['numpy', 'jax'])
+@pytest.mark.parametrize('volume,decay', [(0.0, np.inf), (1e-6, np.inf), (1e-6, 50e9)])
+def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, decay):
+    """Integrate V(P) in m^3/mol over pressure in Pa to obtain the work in J/mol.
+
+    Use the Monteux-600 solidus in K at 0, 25 and 100 GPa (r15728138, solidus.dat).
+    The test EOS gives T = (1464.8 K + P * 15 K/GPa) S / S_SOL. Its inverse
+    sets the entropy at each target temperature, independently of the viscosity law.
+    """
+    import math
+
+    from aragog.rheology import R_GAS
+
+    from tests.interior_energetics.test_aragog_top_slope import S_SOL, _config, _solver
+
+    config = _config(
+        tmp_path,
+        dict(
+            enabled='true',
+            activation_energy=300000,
+            activation_volume=volume,
+            activation_volume_decay_pressure=decay,
+        ),
+        backend,
+    )
+    solver = _solver(tmp_path, config)
+    p = np.tile([0.0, 25e9, 100e9], 3)
+    solidus = np.array([1382.1, 2094.2408605431806, 3589.7802965600686])
+    t = np.concatenate([fraction * solidus for fraction in (1, 0.8, 0.5)])
+    entropy = S_SOL * t / (1464.8 + 1.5e-8 * p)
+    if backend == 'numpy':
+        phase = solver.state.phase_basic
+        phase.set_pressure(p)
+        phase.set_entropy(entropy)
+        phase.update()
+        temperature, eta = phase.temperature(), phase.eta_diff()
+    else:
+        import jax.numpy as jnp
+        from aragog.jax.eos import EntropyEOS_JAX
+        from aragog.jax.phase import evaluate_phase
+
+        phase = evaluate_phase(
+            EntropyEOS_JAX(str(tmp_path / 'tables')),
+            build_jax_phase_params(config),
+            jnp.asarray(p),
+            jnp.asarray(entropy),
+        )
+        temperature, eta = phase.temperature, phase.eta_diff
+    np.testing.assert_allclose(temperature, t, rtol=1e-13)
+    expected = []
+    for pressure, temp in zip(p, t, strict=True):
+        work = volume * (
+            pressure if math.isinf(decay) else -decay * math.expm1(-pressure / decay)
+        )
+        expected.append(1e18 * math.exp(((300000 + work) / temp - 300000 / 1600) / R_GAS))
+    assert max(expected) < 1e38  # Below the smooth ceiling at 10^40 Pa s.
+    np.testing.assert_allclose(eta, expected, rtol=1e-12, atol=1e-30)
+    assert not np.allclose(eta, 1e18, rtol=1e-12, atol=1e-30)
