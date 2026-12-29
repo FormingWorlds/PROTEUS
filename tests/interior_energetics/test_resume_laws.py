@@ -678,8 +678,17 @@ def test_a_run_without_a_usable_record_warns_about_the_end_cells(tmp_path, caplo
         assert len([m for m in noted if key in m and 'not recorded' in m]) == 1
 
 
-def _slope_case(folder, stored, new, allow=False):
-    """A rheology-on run recording slope ``stored`` (None: no slope field) and its resume."""
+# Per law field of the rheology table: the value a record without it ran under, another value.
+RHEOLOGY_LAWS = {
+    'mlt_bottom_slope': (1.0, 0.82),
+    'g_homologous': (25.0, 13.18),
+    't_sol_0': (1400.0, 1464.8),
+    'arrhenius_t_ref': (1600.0, 1464.8),
+}
+
+
+def _rheology_case(folder, field, stored, new, allow=False):
+    """A rheology-on run recording ``field = stored`` (None: no such field) and its resume."""
     out = Path(folder) / 'run'
     out.mkdir()
     config, _ = _user_config(out)
@@ -687,37 +696,62 @@ def _slope_case(folder, stored, new, allow=False):
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     rheology = {'enabled': True}
     if stored is not None:
-        rheology['mlt_bottom_slope'] = stored
+        rheology[field] = stored
     doc['interior_energetics']['aragog']['rheology'] = rheology
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
     text = MINIMAL.read_text() + (
         f'\n[interior_energetics.aragog]\n    allow_resume_law_change = {str(allow).lower()}\n'
-        f'[interior_energetics.aragog.rheology]\n    enabled = true\n    mlt_bottom_slope = {new}\n'
+        f'[interior_energetics.aragog.rheology]\n    enabled = true\n    {field} = {new}\n'
     )
     path = Path(folder) / 'user.toml'
     path.write_text(text)
     return read_config_object(path), path, out
 
 
-@pytest.mark.parametrize('stored, new', [(0.82, 1.0), (1.0, 0.82), (None, 0.82)])
-def test_a_changed_slope_refuses_the_resume(tmp_path, stored, new):
-    """The slope sets the viscous mixing length at the CMB; a resume that changes it is
-    refused. A record without the slope ran under 1.0."""
-    config, path, out = _slope_case(tmp_path, stored, new)
-    with pytest.raises(ResumeSeparationLawError, match='mlt_bottom_slope') as err:
+@pytest.mark.parametrize('field', RHEOLOGY_LAWS)
+@pytest.mark.parametrize('case', ['other_to_default', 'default_to_other', 'unrecorded'])
+def test_a_changed_rheology_law_refuses_the_resume(tmp_path, field, case):
+    """The slope sets the viscous mixing length at the CMB and the other 3 fields the solid
+    viscosity; a resume that changes one is refused with its key. A record without the field
+    ran under the default."""
+    default, other = RHEOLOGY_LAWS[field]
+    stored, new = {
+        'other_to_default': (other, default),
+        'default_to_other': (default, other),
+        'unrecorded': (None, other),
+    }[case]
+    config, path, out = _rheology_case(tmp_path, field, stored, new)
+    with pytest.raises(ResumeSeparationLawError) as err:
         check_resume_separation_laws(config, path, out)
-    assert f'written with {1.0 if stored is None else stored!r}' in str(err.value)
+    assert f'interior_energetics.aragog.rheology.{field}' in str(err.value)
+    assert f'written with {default if stored is None else stored!r}' in str(err.value)
 
 
-def test_the_allow_switch_lets_the_slope_change_and_reports_it(tmp_path, caplog):
-    """With allow_resume_law_change the slope switches with one warning naming both values."""
-    config, path, out = _slope_case(tmp_path, 1.0, 0.82, allow=True)
+@pytest.mark.parametrize('field', RHEOLOGY_LAWS)
+@pytest.mark.parametrize('recorded', [True, False])
+def test_an_unchanged_rheology_law_resumes(tmp_path, field, recorded):
+    """The value of the run resumes with no switch: the recorded value, or the default over a
+    record without the field, which is the Aragog default."""
+    from proteus.config._interior import Rheology
+
+    default, other = RHEOLOGY_LAWS[field]
+    assert default == getattr(Rheology(), field)
+    stored, new = (other, other) if recorded else (None, default)
+    config, path, out = _rheology_case(tmp_path, field, stored, new)
+    assert check_resume_separation_laws(config, path, out) == []
+
+
+@pytest.mark.parametrize('field', RHEOLOGY_LAWS)
+def test_the_allow_switch_lets_a_rheology_law_change_and_reports_it(tmp_path, caplog, field):
+    """With allow_resume_law_change the field switches with one warning naming both values."""
+    default, other = RHEOLOGY_LAWS[field]
+    config, path, out = _rheology_case(tmp_path, field, default, other, allow=True)
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == [
-            ('rheology.mlt_bottom_slope', 1.0, 0.82)
+            (f'rheology.{field}', default, other)
         ]
     warned = [r.getMessage() for r in caplog.records if r.name == LOGGER]
-    assert len(warned) == 1 and '1.0' in warned[0] and '0.82' in warned[0]
+    assert len(warned) == 1 and str(default) in warned[0] and str(other) in warned[0]
 
 
 def test_the_slope_is_not_compared_with_the_rheology_off(tmp_path):
