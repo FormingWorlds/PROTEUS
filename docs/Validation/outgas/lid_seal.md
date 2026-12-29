@@ -254,7 +254,7 @@ This case has no plot: it checks one end state.
 
 **Why it matters.** This is the simple limit of a full run, and the band holds for this one-species state only: in a full run the held gas keeps its species and the open run does not, and the tutorial case below shows a run whose seal leaves more water in the atmosphere than the open run.
 
-This case has no plot: the next case shows the same band on the tutorial run.
+The [tutorial comparison](#the-tutorial-atmosphere-lies-above-the-held-run-and-the-open-run) shows how the atmosphere can exceed that band in a coupled run.
 
 ??? info "Test details"
     - Reference: the open equilibrium on the melt alone and the held state, both solved in the test.

@@ -148,7 +148,8 @@ def failed_load_status(config_path: Path | str):
     Only a caller that starts a run uses this: a command that reads a run leaves its status
     alone. The output folder comes from the TOML text, because the config object is what
     failed. A file that is not TOML, or that names no folder of its own, records nothing.
-    The error of the block goes on in every case.
+    A run that ended in completion or error keeps its status and reason if a key is
+    unknown or retired. The caller receives the original exception in every case.
 
     Parameters
     ----------
@@ -157,13 +158,17 @@ def failed_load_status(config_path: Path | str):
     """
     try:
         yield
-    except Exception:
+    except Exception as exc:
+        from proteus.grid.summarise import status_category
         from proteus.utils.coupler import get_proteus_directories
 
         with contextlib.suppress(Exception):
             outdir = str(read_config(config_path)['params']['out']['path'])
             if outdir.strip() and outdir != 'auto':  # as `set_directories` reads it
-                UpdateStatusfile(get_proteus_directories(outdir), 20)
+                dirs = get_proteus_directories(outdir)
+                final = status_category(ReadStatus(dirs['output'])) in ('Completed', 'Error')
+                if not (final and isinstance(exc, UnknownConfigKeyError)):
+                    UpdateStatusfile(dirs, 20)
         raise
 
 

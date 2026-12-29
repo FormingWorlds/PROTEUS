@@ -4661,22 +4661,68 @@ def test_a_command_that_reads_a_run_keeps_its_status(
     assert (tmp_path / 'run' / 'status').stat().st_ino == file  # a write makes a new file
 
 
+@pytest.mark.parametrize('resume', [[], ['-r']], ids=['fresh', 'resume'])
+@pytest.mark.parametrize('before', [None, 0, 1, 10, 19, 20, 21, 22, 25, 28, 29, 30, 31, 32])
+@pytest.mark.parametrize('retired', [False, True], ids=['unknown', 'retired'])
+def test_a_refused_key_preserves_the_final_status_of_the_run(
+    monkeypatch, tmp_path, caplog, resume, before, retired
+):
+    """A refused start records 20 only if the run has no final status.
+
+    A grid keeps the config in cfgs/. The status beside it belongs to another run.
+    """
+    import tomlkit
+
+    from proteus.utils.helper import ReadStatus
+
+    monkeypatch.setenv('FWL_DATA', str(tmp_path / 'fwl'))
+    planet = {} if retired else {'mass_totl': 1.0}
+    config = _run_config(tmp_path, f'{before}\nReason from the run\n', **planet)
+    status = tmp_path / 'run' / 'status'
+    if before is None:
+        status.unlink()
+    else:
+        previous = status.read_bytes()
+    if retired:
+        raw = tomlkit.parse(config.read_text())
+        raw['orbit']['obliqua'] = {'solid': {'bulk_l': 1e9}}
+        key = 'orbit.obliqua.solid.bulk_l'
+        config = tmp_path / 'cfgs' / 'case.toml'
+        config.parent.mkdir()
+        other = config.parent / 'status'
+        other.write_bytes(b'10\nOther run\n' if before in (None, 0, 1) else b'1\nRunning\n')
+        original = other.read_bytes()
+        config.write_text(tomlkit.dumps(raw))
+    else:
+        key = 'planet.mass_totl'
+    helpfile = status.parent / 'runtime_helpfile.csv'
+    helpfile.write_text('Time\n0.0\n')
+
+    result = runner.invoke(cli.cli, ['start', '--offline', *resume, '-c', str(config)])
+    assert result.exit_code == 1
+    assert key in f'{result.exception} {result.output} {caplog.text}'
+    if before in (None, 0, 1):
+        assert ReadStatus(status.parent) == 20
+    else:
+        assert status.read_bytes() == previous
+    assert helpfile.read_text() == 'Time\n0.0\n'
+    if retired:
+        assert other.read_bytes() == original
+
+
 @pytest.mark.parametrize('resume', [[], ['--resume']], ids=['fresh', 'resume'])
 @pytest.mark.parametrize(
     ('planet', 'unset', 'message'),
     [
         ({'mass_tot': -5.0}, None, 'planet.mass_tot'),
-        ({'mass_totl': 1.0}, None, 'planet.mass_totl'),
         ({}, 'FWL_DATA', 'FWL_DATA'),
     ],
-    ids=['refused-value', 'unknown-key', 'no-fwl-data'],
+    ids=['refused-value', 'no-fwl-data'],
 )
 def test_a_start_whose_config_does_not_load_records_status_20(
     monkeypatch, tmp_path, caplog, planet, unset, message, resume
 ):
-    """`proteus start` on the folder of a completed run replaces the status by 20 (error) when
-    its config does not load, so the failed start does not count as done. The earlier output
-    stays."""
+    """An invalid value or a missing data directory records code 20 and keeps the helpfile."""
     from proteus.utils.helper import ReadStatus
 
     cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n', **planet)

@@ -447,7 +447,7 @@ jobs:
               tests/star/test_slow_star_light.py
           # std-config runs one test via matrix.select (-k); Linux-only because it boots AGNI,
           # whose macOS arm64 path is not yet validated.
-          # ---- std-config-multi (3 coupled timesteps; ~180 min measured) ----
+          # ---- std-config-multi (3 coupled timesteps; 15 to 28 min measured) ----
           - shard: std-config-multi
             tier: extended
             os: ubuntu-latest

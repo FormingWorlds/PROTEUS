@@ -107,6 +107,7 @@ nav:
           - Slope of the heat loss (flux_slope.py): Validation/atmos_clim/flux_slope.md
           - Surface layer from convection (surface_skin.py): Validation/atmos_clim/surface_layer.md
           - Gas mass of an extended atmosphere (gas_shell.py): Validation/atmos_clim/gas_shell.md
+          - Starlight that the surface keeps (dummy.py): Validation/atmos_clim/dummy.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:

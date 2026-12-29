@@ -954,7 +954,7 @@ def test_the_dummy_atmosphere_balances_the_skin_within_its_own_limit(
     ('F_ins', 'T_magma', 'melt_log10visc', 'gamma', 'albedo'),
     [
         (2.0e6, 4000.0, 20.0, 1.0, 0.1),
-        (2.0e6, 300.0, 30.0, 0.0, 0.5),
+        (2.0e6, 300.0, 30.0, 0.0, 1.0),  # full reflection, zero absorbed light
         (3.80015099e7, 1448.36177, 18.6282946, 1.0, 0.0),
         (1.19968612e6, 5112.08525, 26.6886665, 1.0, 0.0),
     ],

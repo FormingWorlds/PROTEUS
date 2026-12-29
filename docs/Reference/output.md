@@ -107,10 +107,11 @@ or a worker of an [inference](../How-to/inference.md). When a grid case ends wit
 final code, `proteus grid` or its Slurm job script writes 25 or 30 for it. Commands that
 read a run, such as `proteus plot` and `proteus offchem`, leave the file as it is.
 
-When the configuration of a `proteus start` does not load, the run gets code 20, also in
-the output folder of a completed run. The other files of that folder stay as they are. A
-configuration file that is not valid TOML, or that has `params.out.path = "auto"`, names no
-folder, so no status is written.
+If `proteus start` or `proteus start -r` cannot load the configuration, it writes code 20
+in the named output folder. If an unknown or retired key prevents the start, a run that
+ended in completion or error keeps its status and the reason in the file. The other files
+stay as they are. Invalid TOML and `params.out.path = "auto"` name no output folder,
+so neither writes a status file.
 
 The codes are:
 

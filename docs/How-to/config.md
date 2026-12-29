@@ -33,9 +33,8 @@ structure is solved once at the start. Every other parameter is left at its
 default.
 [`minimal_quick.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/minimal_quick.toml)
 runs the same modules with a grey atmosphere in place of AGNI. It takes about
-45 min of CPU time and reaches its stop at about 3.55 Myr, after 122 output
-rows. The wall time of both runs is shorter on a machine with several free
-cores.
+7 min on 1 thread and reaches its stop at about 1.28 Myr, after 122 output
+rows. Both runs are faster on a machine with several free cores.
 Both examples use a [reference solve](../Explanations/fo2_start.md) at IW+2 to set the initial
 oxygen budget, then conserve oxygen apart from losses to space.
 
@@ -146,6 +145,7 @@ To use the new default, delete the corresponding line from the translated file.
 
 The tool updates `config_version` and removes the keys that PROTEUS no longer reads: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
+The tool refuses a grid that varies a retired key. Remove that dimension before you migrate the grid.
 
 !!! warning "Transparent pressure limit in version 3.4"
     The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and gives the smallest limit that loads. It prints the same notice with the reason for a stated limit that is not a valid pressure.

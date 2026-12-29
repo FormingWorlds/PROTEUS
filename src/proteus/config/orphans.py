@@ -284,7 +284,8 @@ def format_orphan_message(
         blocks.append(
             f'Retired configuration key{plural} in {path}:\n{reasons}\n'
             f'  Remove retired keys with `{command}`, which '
-            'writes a new file, and use that file, also to resume a run.'
+            'writes a new file. Use the new file to start, resume or plot a run. '
+            'If a grid reads the file by name from cfgs/, replace the file there.'
         )
 
     if mistyped:

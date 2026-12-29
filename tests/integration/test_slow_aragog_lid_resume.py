@@ -25,7 +25,8 @@ Invariants asserted:
   vector equal the stored thickness and energy, and the hand-over time is the stored one.
 - The two edited copies resume their own edited top-cell entropy.
 
-Wall time: about 90 s locally (macOS, M-series) for the run and the 3 resumes to the setup.
+Wall time: about 90 s on a free Mac (M-series) and 214 s on a busy one, for the run and the 3
+resumes to the setup; a macOS runner of GitHub can need more than 900 s.
 
 See also:
 - docs/How-to/testing.md

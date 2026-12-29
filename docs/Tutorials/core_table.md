@@ -95,27 +95,27 @@ for name in ('tutorial_core_table', 'tutorial_core_table_cm'):
 ```text
 tutorial_core_table
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5848.8       4061.4          447.43     1  0.0000
-     102     5665.7       4056.2          449.70     1  0.0063
-     220     5498.3       4050.8          452.09     1  0.0066
-     347     5341.3       4045.5          454.53     1  0.0067
-     450     5324.3       4044.0          455.47     1  0.0026
+       0     5890.0       4012.2          440.10     1  0.0000
+     102     5706.8       4007.1          442.32     1  0.0064
+     220     5539.6       4001.8          444.66     1  0.0067
+     347     5382.6       3996.6          447.07     1  0.0069
+     450     5363.3       3995.1          448.02     1  0.0027
 tutorial_core_table_cm
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5850.1       4061.4          447.43     1  0.0000
-     102     5847.7       4061.0          447.94     1  0.0014
-     220     5841.4       4059.9          448.71     1  0.0022
-     338     5830.1       4058.4          449.72     1  0.0028
-     450     5820.1       4057.3          450.44     1  0.0020
+       0     5891.3       4012.2          440.10     1  0.0000
+     102     5888.9       4011.8          440.60     1  0.0014
+     220     5882.8       4010.8          441.35     1  0.0022
+     338     5871.2       4009.3          442.39     1  0.0030
+     450     5861.2       4008.2          443.15     1  0.0022
 ```
 
 ## Step 5: compare the 2 cores
 
-Every solve used the table, and the core nodes lie at most 0.0067 of its pressure range past it; PROTEUS stops a solve above 0.1.
+Every solve used the table, and the core nodes lie at most 0.0069 of its pressure range past it; PROTEUS stops a solve above 0.1.
 
-The core with its own energy budget cools slowly: after 450 yr it is 496 K hotter than the core in the mantle energy balance (5820.1 against 5324.3 K).
-The hotter core is less dense, so its radius is 13.3 km larger and its central pressure 5.0 GPa lower.
-With `"energy_balance"` the core cools with the base of the mantle, and the core shrinks by 17.4 km over the 4 updates.
+The core with its own energy budget cools slowly: after 450 yr it is 498 K hotter than the core in the mantle energy balance (5861.2 against 5363.3 K).
+The hotter core is less dense, so its radius is 13.1 km larger and its central pressure 4.9 GPa lower.
+With `"energy_balance"` the core cools with the base of the mantle, and the core shrinks by 17.1 km over the 4 updates.
 
 The rows between updates keep the structure of the last update, so `R_core` and `P_center` change only at the update rows.
 
@@ -141,7 +141,7 @@ proteus start --offline -c input/tutorials/tutorial_core_table_power.toml
 ```
 
 The exponent and the shift in the block are the defaults, a fit to pure liquid iron.
-The local exponent $d\ln T/d\ln P$, the slope of temperature against pressure on log scales, rises from 0.30 at the CMB of this planet (88 GPa) to 0.35 at its centre (442 GPa).
+The local exponent $d\ln T/d\ln P$, the slope of temperature against pressure on log scales, rises from 0.30 at the CMB of this planet (91 GPa) to 0.35 at its centre (435 GPa).
 Because `core_bc = "core_module"`, the law sets both the structure table and the core energy budget ([temperature law](../Explanations/model.md#how-pressure-sets-the-core-temperature)).
 
 To read the run, replace the names in the first line of the loop of Step 4 by `('tutorial_core_table_power',)`:
@@ -149,21 +149,21 @@ To read the run, replace the names in the first line of the loop of Step 4 by `(
 ```text
 tutorial_core_table_power
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5839.1       4074.1          442.03     1  0.0000
-     102     5836.9       4073.7          442.51     1  0.0014
-     220     5835.5       4072.7          443.27     1  0.0022
-     338     5829.3       4071.2          444.30     1  0.0029
-     450     5825.5       4070.1          445.00     1  0.0020
+       0     5880.9       4024.1          435.05     1  0.0000
+     102     5878.7       4023.8          435.53     1  0.0014
+     220     5877.3       4022.7          436.29     1  0.0022
+     338     5870.8       4021.3          437.32     1  0.0030
+     450     5866.9       4020.2          438.07     1  0.0022
 ```
 
 Compare this with `tutorial_core_table_cm` in Step 4.
 
 | Quantity | `"exact"` | `"power_law"` |
 |---|---|---|
-| Core radius at 0 yr [km] | 4061.4 | 4074.1 |
-| Central pressure at 0 yr [GPa] | 447.43 | 442.03 |
+| Core radius at 0 yr [km] | 4012.2 | 4024.1 |
+| Central pressure at 0 yr [GPa] | 440.10 | 435.05 |
 | Cooling of the core from 0 to 450 yr [K] | 30 | 14 |
-| Heating at the first 3 structure updates, sum [K] | 14 | 29 |
+| Heating at the first 3 structure updates, sum [K] | 15 | 29 |
 
 The pressure law gives a hotter centre for the same CMB temperature, so the core is less dense: its radius is larger and its central pressure lower.
 

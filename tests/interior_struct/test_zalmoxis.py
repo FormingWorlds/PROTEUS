@@ -4648,23 +4648,36 @@ def test_ps_cache_key_separates_table_generators():
     assert '/' not in key_default and ':' not in key_default
 
 
-def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch):
-    """The generator identity changes when the table generator source changes,
-    even at a fixed version string (an editable install keeps the version from
-    install time), and falls back to the version when a source file is missing.
+@pytest.mark.parametrize(
+    'module',
+    [
+        'eos_export',
+        'melting_curves',
+        'eos.paleos_overlay',
+        'eos.melt_overlay',
+        'eos.mantle_melting_curve',
+    ],
+)
+def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch, module):
+    """The generator identity changes when the source of the table generator or of a correction
+    of its tables changes, even at a fixed version string (an editable install keeps the version
+    from install time), also behind the first 100 kB of a file, and falls back to the version
+    when a source file is missing or cannot be read.
     """
-    import zalmoxis.eos_export
+    import importlib
+
     import zalmoxis.melting_curves
 
     from proteus.interior_struct import zalmoxis as zmod
 
-    src = tmp_path / 'eos_export.py'
-    src.write_text('# generator A\n')
-    monkeypatch.setattr(zalmoxis.eos_export, '__file__', str(src))
+    src = tmp_path / 'source.py'
+    start = '# line\n' * 15000
+    src.write_text(start + '# generator A\n')
+    monkeypatch.setattr(importlib.import_module(f'zalmoxis.{module}'), '__file__', str(src))
     zmod._ps_generator_identity.cache_clear()
     try:
         ident_a = zmod._ps_generator_identity()
-        src.write_text('# generator B\n')
+        src.write_text(start + '# generator B\n')
         zmod._ps_generator_identity.cache_clear()
         ident_b = zmod._ps_generator_identity()
         version = str(zalmoxis.__version__)
@@ -4674,6 +4687,13 @@ def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatc
         monkeypatch.setattr(zalmoxis.melting_curves, '__file__', str(tmp_path / 'missing.py'))
         zmod._ps_generator_identity.cache_clear()
         assert zmod._ps_generator_identity() == version
+        monkeypatch.setattr(zalmoxis.melting_curves, '__file__', str(tmp_path))  # no file
+        zmod._ps_generator_identity.cache_clear()
+        try:
+            ident = zmod._ps_generator_identity()
+        except OSError as error:
+            ident = error
+        assert ident == version
     finally:
         monkeypatch.undo()
         zmod._ps_generator_identity.cache_clear()
@@ -5336,6 +5356,7 @@ def _generate_tables_stubbed(
     mass_tot=1.0,
     unwritten=(),
     phases=(None, None),
+    eos_name='eos.dat',
     config=None,
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
@@ -5343,7 +5364,8 @@ def _generate_tables_stubbed(
     current code builds (the result is None when ``run`` is False).
 
     ``entry`` replaces the registry entry at run time (None removes it), ``phases`` gives the
-    paths of the solid and liquid tables, ``melt_calls`` records melting-curve setup calls,
+    paths of the solid and liquid tables, and ``eos_name`` names the unified table.
+    ``melt_calls`` records the setup of the melting curves,
     ``on_build`` is called when the phase-boundary build starts, ``unwritten`` names files that
     the generators leave out, and ``config`` takes the settings in place of a new mock."""
 
@@ -5352,7 +5374,7 @@ def _generate_tables_stubbed(
 
     from proteus.interior_struct import zalmoxis as zmod
 
-    eos = tmp_path / 'eos.dat'
+    eos = tmp_path / eos_name
     eos.write_text('table')
     unified = {'format': 'paleos_unified', 'eos_file': str(eos)}
     current = unified if entry is _UNIFIED else entry
@@ -5419,6 +5441,44 @@ def _seed_tables(eos_dir, marker):
     (eos_dir / '.cache_info.txt').write_text(marker)
     for name in _PS_FILES:
         (eos_dir / name).write_text('OLD')
+
+
+def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplog):
+    """With a unified mantle, both writers take the unified table as ``eos_file`` and its solid
+    and liquid companions in their own arguments. Another file for any of the 3 builds the tables
+    again, the same 3 files do not, and the log names the unified layout. Both writers take the
+    pressure range of 1 Earth mass in Pa."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    for name in ('solid', 'solid2', 'liquid', 'liquid2'):
+        (tmp_path / name).write_text(name)
+    (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
+    markers = []
+    for names in (
+        ('eos.dat', 'solid', 'liquid'),
+        ('eos.dat', 'solid', 'liquid2'),
+        ('eos.dat', 'solid2', 'liquid2'),
+        ('eos2.dat', 'solid2', 'liquid2'),
+        ('eos2.dat', 'solid2', 'liquid2'),
+    ):
+        eos, solid, liquid = (str(tmp_path / name) for name in names)
+        with caplog.at_level('INFO', logger='fwl.proteus.interior_struct.zalmoxis'):
+            out, *writers, _ = _generate_tables_stubbed(
+                tmp_path, monkeypatch, resume=False, phases=(solid, liquid), eos_name=names[0]
+            )
+        marker = (Path(out['eos_dir']) / '.cache_info.txt').read_text()
+        for writer in writers:
+            assert writer.call_count == (marker not in markers)
+            if writer.call_count:
+                given = writer.call_args.kwargs
+                assert given['eos_file'] == eos
+                assert given['solid_eos_file'] == solid
+                assert given['liquid_eos_file'] == liquid
+                assert given['P_range'] == (1e5, pytest.approx(3.5e11, rel=1e-12))  # Pa
+        markers.append(marker)
+    assert len(set(markers)) == 4
+    assert markers[-1] == markers[-2]
+    assert 'PALEOS unified phase boundaries' in caplog.text
+    assert 'PALEOS-2phase phase boundaries' not in caplog.text
 
 
 def _resume_stubbed(
@@ -5837,7 +5897,8 @@ def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, mon
     )
     for mock, signature in ((bounds, bounds_signature), (tables, tables_signature)):
         call = mock.call_args
-        passed = signature.bind(*call.args, **call.kwargs).arguments
+        assert not call.args
+        passed = signature.bind(**call.kwargs).arguments
         assert (passed['solid_eos_file'], passed['liquid_eos_file']) == phases
         assert passed['n_P'] == 8
         if mock is tables:

@@ -188,8 +188,8 @@ def test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run(
         fig, (ax, ax2) = plt.subplots(2, 1, figsize=(6.5, 7), sharex=True)
         t = w['Time'] / 1e3
         ax.plot(t, w['open_atm'] / 1e15, label='open run')
-        ax.plot(t, w['seal_atm'] / 1e15, label=r'seal, $\tau$ = 100 kyr')
-        ax.plot(t, w['hold_atm'] / 1e15, '--', label=r'seal, $\tau$ infinite')
+        ax.plot(t, w['seal_atm'] / 1e15, '--', label=r'seal, $\tau$ = 100 kyr')
+        ax.plot(t, w['hold_atm'] / 1e15, ':', label=r'seal, $\tau$ infinite')
         ax.set_ylabel('H$_2$O in the atmosphere\n[$10^{15}$ kg]')
         ax.legend(loc='upper left')
         on = held[held['seal_eq'] > 0.0]
