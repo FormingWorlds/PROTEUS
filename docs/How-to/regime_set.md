@@ -131,6 +131,7 @@ missing files. Fetch them and submit again. The check looks for the
 interior tables, spectral files, stellar tracks and the star spectrum.
 PROTEUS itself selects the interior tables, with the same function that
 stops a run without them.
+If a file name occurs in both the solar and MUSCLES directories, the check uses only the directory selected by `spectrum_source`.
 For the stellar tracks and a PHOENIX spectrum it needs at least one file
 of the grid, but does not check every file. Each job repeats the check
 when it starts.
