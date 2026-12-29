@@ -34,9 +34,9 @@ PROTEUS runs on Macs with Apple Silicon only. Intel Macs, and an x86_64 Python u
     ```
 
     !!! note "Apple Silicon (M1/M2/M3/Ultra)"
-        The `gcc` and `open-mpi` packages are required for compiling PETSc
-        on Apple Silicon Macs. If you skip these, you may encounter
-        compilation errors during the PETSc installation step. See the
+        This route uses Homebrew `gcc` and `open-mpi`.
+        The PETSc script can use another MPI installation on your path.
+        Without `mpicc` it requests MPICH, which can fail on Apple Silicon. See the
         [Troubleshooting](troubleshooting.md#petsc-compilation-fails-on-apple-silicon)
         page for details.
 

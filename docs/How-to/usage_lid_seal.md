@@ -16,11 +16,14 @@ delta_close = 1e4     # crust thickness at which the seal closes [m]
 tau_leak = 1e5        # relaxation time of the held volatiles [yr]
 ```
 
-The seal also needs:
+The seal also requires the following settings.
 
-- `outgas.module = "calliope"`;
-- `escape.reservoir = "outgas"` (the default) or `"bulk"`;
-- with the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
+- `outgas.module = "calliope"`.
+- Unfractionated escape, with `escape.reservoir = "outgas"` or `"bulk"`.
+  The default ZEPHYRUS dispatcher uses `"pxuv"`, which the seal rejects.
+  To use ZEPHYRUS with the seal, set `escape.zephyrus.scheme = "el"` with MORS and Spada tracks.
+  This selects the energy-limited escape law, which defaults to `"outgas"`.
+- With the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
 
 It cannot be combined with `params.stop.solid.freeze_volatiles = true`, which also freezes the melt inventory, with `outgas.vapourise = true`, or with layer trapping (`outgas.trap_mode = "layers"`).
 

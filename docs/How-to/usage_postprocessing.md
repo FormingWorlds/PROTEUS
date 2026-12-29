@@ -188,7 +188,8 @@ Access this functionality via the CLI, from within the PROTEUS directory:
 julia tools/multiprofile_postprocess.jl output/[outputdir] 0,36,45,89
 ```
 
-This example computes results for four zenith angles (`0, 36, 45, 89`), but the script works for any number of zenith angles and creates a new `..._atm_z{angle}.nc` file in the `data/` directory of the output folder for each angle.
+The script writes `..._atm_z{angle}.nc` in the run's `data/` folder.
+Choose angles that round to distinct whole degrees. For example, 36.1° and 36.2° both give the suffix `_atm_z36.nc`, so the second result can overwrite the first.
 
 ---
 

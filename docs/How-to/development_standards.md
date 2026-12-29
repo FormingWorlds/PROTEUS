@@ -112,13 +112,15 @@ without `set -euo pipefail`, because the scripts differ on that.
 PROTEUS is scientific simulation software where incorrect results are worse
 than crashes. Every code change must satisfy:
 
-- **Conservation**: mass and energy budgets must close. The runtime invariant
-  `assert_mass_conservation` checks this on every iteration. Its
-  $M_\mathrm{atm} \leq M_\mathrm{planet}$ half is deliberately not applied when `outgas.vapourise = true`.
+- **Conservation**. Check mass and energy separately. `assert_mass_conservation` checks mass after outgassing.
+  It checks the sum of volatile species even with `outgas.vapourise = true`.
+  The atmospheric mass must stay below or equal to `M_planet * (1 + atol_frac)`.
+  With `outgas.vapourise = true` and `M_vaps > 0`, the code permits a larger atmosphere.
+  It warns if `M_atm - M_planet > M_vaps + M_planet * atol_frac`.
 - **Positivity**: temperatures must be positive (Kelvin), pressures must be
   positive, mass fractions must be in \[0, 1].
-- **Unit consistency**: config values use "human" units (M$_\oplus$, bar, Gyr);
-  internal values use SI (kg, Pa, yr). Verify units at every boundary.
+- **Units**. Check the units at every module boundary. The helpfile uses years for time,
+  bar for atmospheric pressure and Pa for interior pressure.
 - **Float comparison**: never use `==` for floating-point values. Use
   `pytest.approx` or `np.testing.assert_allclose` with stated tolerances.
 
@@ -149,9 +151,10 @@ discrimination guard).
 
 ## Configuration immutability
 
-The `Config` attrs object must not be mutated at runtime. Use local variables
-instead of setting `config.X.Y = value` inside module code. Config mutations
-outside of initialisation are a known source of subtle coupling bugs.
+Use local variables for calculations and restore temporary overrides in a `finally` block.
+At start-up, PROTEUS sets the resume and offline flags.
+A giant impact updates the planet mass, semimajor axis and eccentricity in `Config`.
+A restart restores these changes.
 
 ## Commit messages
 

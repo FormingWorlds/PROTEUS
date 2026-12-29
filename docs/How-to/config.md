@@ -290,9 +290,8 @@ See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/inpu
        Add the new variable to the [config submodule](https://github.com/FormingWorlds/PROTEUS/tree/main/src/proteus/config/_star.py).
     2. Add the type for your variable, *e.g.* [`float`](https://docs.python.org/3/library/functions.html#float), [`int`](https://docs.python.org/3/library/functions.html#int), [`str`](https://docs.python.org/3/library/stdtypes.html#str).
        You can also add complex types, please check the [code](https://github.com/FormingWorlds/PROTEUS/tree/main/src/proteus/config) for inspiration.
-    3. Add a [validator](https://www.attrs.org/en/stable/api.html#module-attrs.validators)!
-       If your variable has a maximum value (*e.g.* 10), you can add a validator to make sure
-       that any values above 10 are rejected: `my_star_var: float = field(validator=attrs.validators.le(10))`
+    3. Import `le` from `attrs.validators` to [check the upper limit](https://www.attrs.org/en/stable/api.html#module-attrs.validators).
+       Give the field a default because it follows fields with defaults in `Star`.
     4. Add a description for your new variable under `Attributes` in the docstring.
        The documentation uses the description to generate this documentation.
     5. Update the example [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input).
@@ -300,16 +299,20 @@ See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/inpu
     6. Use your parameter in your code, *i.e.*: `config.star.my_star_var`
 
     ```python title="src/proteus/config/_star.py"
+    from attrs import define, field
+    from attrs.validators import le
+
+    @define
     class Star:
         """Stellar parameters.
 
         Attributes
         ----------
         my_star_var: float
-            Star variable, must be 10 or lower!
+            Stellar parameter with an upper limit of 10.
         """
 
-        my_star_var: float = field(validator=attrs.validators.le(10))
+        my_star_var: float = field(default=1.0, validator=le(10))
     ```
 
     Proteus uses [attrs](https://www.attrs.org) for its

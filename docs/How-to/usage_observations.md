@@ -31,32 +31,34 @@ range up to 14 μm is included.
 ## Make the noise-free spectra
 
 Set `observe.module = "petitRADTRANS"` and PROTEUS computes the spectra at the
-end of a simulation, from its last state. To compute them for a run that has
-already finished, run
+end of a simulation, from its last state. For a completed run, copy its `init_coupler.toml` to `observe.toml` and set the observation options there.
+Keep the resolved `params.out.path`. The original `"auto"` setting selects a new folder.
 
 ```console
-proteus observe -c [cfgfile]
+proteus observe -c observe.toml
 ```
 
-with the configuration file of that run. This writes into the `observe/`
-folder of the run, so to keep the original run unchanged, copy its folder and
-point `params.out.path` of the copied configuration at the copy.
+The command writes to `observe/` inside the run folder.
+To preserve the original run, copy its folder and set `params.out.path` in `observe.toml` to the copy.
 
 For a planet with a thick atmosphere the step took about 15 minutes on one
 core, with the leave-one-out spectra (see below) included.
 
 ### Composition sources
 
-Spectra are computed from composition sources controlled by `observe.source`:
+Synthetic observations require a resolved atmosphere. The configuration rejects `atmos_clim.module = "dummy"` for every source.
+Choose the composition with `observe.source`.
 
 - `all` (default): run all available sources below
 - `outgas`, `profile`, or `offchem`: run only that source
 
-| Source | Description | Skipped when |
-|--------|-------------|--------------|
-| `outgas` | Constant-with-height VMR from the outgassing module | Never |
-| `profile` | Full T(p) + VMR profile from the atmosphere NetCDF | `atmos_clim.module = "dummy"` |
-| `offchem` | Photochemical mixing ratios from VULCAN | `atmos_chem.module` is `none` |
+| Source | Description | Requirement |
+|--------|-------------|-------------|
+| `outgas` | Constant-with-height VMR from the outgassing module | Resolved atmosphere |
+| `profile` | Full T(p) + VMR profile from the atmosphere NetCDF | Resolved atmosphere |
+| `offchem` | Photochemical mixing ratios from VULCAN | VULCAN chemistry |
+
+Without chemistry, `all` omits `offchem`. A request for `offchem` alone raises an error.
 
 When the climate model keeps the outgassed composition at every height, as
 it does without offline chemistry by default, `outgas` and `profile` give the

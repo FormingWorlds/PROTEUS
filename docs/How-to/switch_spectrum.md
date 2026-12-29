@@ -49,7 +49,7 @@ Available `star_name` values for the solar source (case-insensitive):
 
 | `star_name` | Description |
 |---|---|
-| `sun` | Modern NREL spectrum (default) |
+| `sun` | Modern NREL spectrum. Set `star_name = "sun"` explicitly for this solar spectrum. |
 | `SunModern` | Alternative modern solar spectrum |
 | `Sun0.6Ga` | 0.6 Gyr ago, age ~ 4.0 Gyr |
 | `Sun1.8Ga` | 1.8 Gyr ago, age ~ 2.8 Gyr |
@@ -133,9 +133,8 @@ solar. To override any of these:
 ```
 
 !!! info "Defaults"
-    Any `phoenix_*` parameter set to `"none"` is derived from the MORS
-    stellar evolution tracks using the configured stellar `mass`.
-    `phoenix_FeH` and `phoenix_alpha` default to `0.0` (solar) when unset.
+    Set `phoenix_Teff`, `phoenix_log_g` or `phoenix_radius` to `"none"` to derive that quantity from the stellar track.
+    `phoenix_FeH` and `phoenix_alpha` require numbers. Both default to `0.0` (solar).
 
 !!! warning "Stellar mass limits"
     The MORS tracks used to derive PHOENIX parameters cover a limited mass

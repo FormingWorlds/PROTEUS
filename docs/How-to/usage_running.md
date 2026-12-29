@@ -33,6 +33,7 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
     A coupled simulation can run for hours. Detach it from the terminal so it survives disconnects, for example with `nohup`:
 
     ```console
+    mkdir -p output
     nohup proteus start --offline -c input/all_options.toml > output/launch.log 2>&1 &
     ```
 
@@ -187,7 +188,7 @@ run_<timestamp>_xxxx/
  ├─data/
  │ ├─files ending in _atm.nc    <---- atmosphere data
  │ ├─files ending in _chem.nc   <---- atmospheric chemistry results (VULCAN)
- │ ├─files ending in .json      <---- interior data
+ │ ├─files ending in _int.nc    <---- Aragog interior data (.json for SPIDER)
  │ └─data.tar                   <---- atmosphere & interior data archive
  ├─observe/
  │ └─files ending in .csv       <---- synthetic/simulated observations of the planet
@@ -203,16 +204,19 @@ run_<timestamp>_xxxx/
 
 The full column layout of `runtime_helpfile.csv` and the data-file formats are documented in the [output format reference](../Reference/output.md).
 
-To make plots manually, use `proteus plot`. For example, to plot the atmosphere temperature profiles:
+Use the completed run's `init_coupler.toml` for `proteus plot`.
+The original file with `params.out.path = "auto"` selects a new folder.
+Replace `run_example` with the name of your run folder.
+Use `atmosphere` to plot atmospheric temperature profiles.
 
 ```console
-proteus plot -c input/all_options.toml atmosphere
+proteus plot -c output/run_example/init_coupler.toml atmosphere
 ```
 
 To make every available plot:
 
 ```console
-proteus plot -c input/all_options.toml all
+proteus plot -c output/run_example/init_coupler.toml all
 ```
 
 ## Relocating the output root
@@ -235,7 +239,7 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
 
-On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
+On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size, modification time and contents.
 
 Archiving makes the files inaccessible for analysis or plotting. Extract the archives from a run using:
 

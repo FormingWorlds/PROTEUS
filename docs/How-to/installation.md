@@ -217,7 +217,9 @@ The installer runs through the following phases automatically:
 2. Julia check: the installer uses the Julia 1.13 that it finds, and stops with the commands to run when it finds none
 3. Environment variables (`FWL_DATA`, `PYTHON_JULIAPKG_EXE`, and in phases 4 and 5 `RAD_DIR` and, for a built FastChem, `FC_DIR`): the installer writes each to `.proteus-env.sh` in the PROTEUS folder as it sets it, and sets them all in the active conda environment in one step at the end of phase 6, after the check that PROTEUS imports and before the further modules of phase 7; a value that holds a single quote stays in `.proteus-env.sh` only. It edits no shell start file
 4. SOCRATES compilation and `RAD_DIR` setup
-5. AGNI and FastChem setup (Julia atmosphere model + equilibrium chemistry); an AGNI folder that is there already stays, and when its Julia manifest names another minor Julia version (1.12 against 1.13, for example) than the one PROTEUS uses, the installer warns and names `proteus update-all`, which instantiates AGNI again. As Julia does, the installer reads the first of `JuliaManifest-v1.13.toml`, `Manifest-v1.13.toml`, `JuliaManifest.toml` and `Manifest.toml` that exists
+5. The installer sets up AGNI and FastChem. It reuses an AGNI folder if it finds a Julia manifest there.
+   If the manifest names a different minor Julia version, the installer warns you.
+   Run `proteus update-all` to instantiate AGNI again. The installer reads the first of `JuliaManifest-v1.13.toml`, `Manifest-v1.13.toml`, `JuliaManifest.toml` and `Manifest.toml` that exists.
 6. Python packages, including Aragog, its SUNDIALS CVODE binding and an editable install of PROTEUS
 7. Further modules (Morrigan, VULCAN, atmodeller and Obliqua): a failed module prints a warning with the command to repeat and the installer goes on; after the four steps the installer checks again that PROTEUS imports, and stops when it does not
 8. Reference data downloads (by default the essential set: the default-config and tutorial k-tables, stellar spectra and tracks, the PHOENIX grid of the default star, and the interior tables)
@@ -296,8 +298,8 @@ phases.
 
 | Flag | Effect |
 |---|---|
-| `--all-data` | Download all reference data (~10-20 GB) instead of the essential set (~3 GB) |
-| `--no-data` | Skip data downloads entirely (download later with `proteus get`) |
+| `--all-data` | Download all spectral groups, stellar spectra, the solar composition PHOENIX grid, reference data and interior data |
+| `--no-data` | Skip downloads. Later, name the data set you need, for example `proteus get spectral -n Proudspire -b 64` |
 | `-i` / `--interactive` | Interactive mode (prompt for choices; default is non-interactive, except that an existing environment `proteus`, with no environment active, brings 1 question in a terminal, which `--conda-env proteus` answers in advance) |
 | `--verbose` | Show the full build output on the terminal as well as in the log file |
 | `--conda-env <name>` | The conda environment to use, or to make, when no environment or only `base` is active (default: `proteus`) |

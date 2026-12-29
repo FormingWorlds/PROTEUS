@@ -89,7 +89,6 @@ The main directories and files are used as follows:
 - `stylesheets/`: contains custom CSS used by the documentation site.
 - `javascripts/`: contains JavaScript files used for additional frontend behaviour.
 - `overrides/`: contains theme or template overrides used by the site.
-- `paper/`: contains material related to the PROTEUS JOSS paper.
 - `Validation/`: per-source-file scientific validation pages, recording the
   published benchmarks, analytical limits, and cross-implementation checks
   that pin each physics module's behavior. They form the top-level `Validation` tab, after Explanations and before Reference; the plots of their cases are in `assets/validation/` (see [Scientific validation](../Validation/index.md)).
@@ -97,6 +96,8 @@ The main directories and files are used as follows:
 - `getting_started.md`: a page to get the user started, just below Home.
 - `funding.md`: contains our sponsors.
 - `submodules.md`: introduces the documentation of all PROTEUS' submodules.
+
+The JOSS paper is in `paper/` at the repository root, outside `docs/`.
 
 ## Adding a new page
 

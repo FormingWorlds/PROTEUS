@@ -121,15 +121,19 @@ optimisation. This process must stay open in order to manage the workers.
 
 ### Objective Function
 
-The system maximises an objective function that measures how well simulated observables match target values:
+Without `[sigma]`, PROTEUS compares the simulation (`sim`) with the target (`true`) after any log transformation.
+For each target it offsets the denominator away from zero.
 
 ```
-J = -log10( ||1 - sim/true||² + 1e-10 )
+d = true + 1e-10  if true >= 0
+d = true - 1e-10  if true < 0
+S = sum((1 - sim/d)^2)
+J = -log10(S + 1e-10)
 ```
 
-Where `sim` are the simulated observables and `true` are the target values.
-A perfect match gives the largest possible value, J = 10. J is 0 when the squared relative
-errors sum to 1, and negative for worse fits.
+PROTEUS maximises `J`. The maximum is 10 when `sim = d` for every observable.
+Near zero the offset matters. For a single target of zero, an exact match scores about 0 and a prediction of `1e-10` scores 10.
+If you know the uncertainties, use `[sigma]` to scale the residuals.
 
 !!! warning "Do not compare `J` between objectives"
     The relative, chi-squared, Student-t and Huber objectives are on different scales, so compare `J` only between inference runs that use the same one. The objective in use is reported at start-up.
@@ -252,7 +256,7 @@ The observables of a simulation are noiseless, so the truth sits at the peak of 
 
 ### Posterior samples
 
-With `[sigma]`, every objective is `-2 ln L` up to a constant, where `L` is the likelihood, so the study can sample the posterior of the parameters. At the end of the study it fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
+With `[sigma]`, the loss `S` equals `-2 ln L` up to a constant, where `L` is the likelihood. The optimiser maximises `J = -log10(S + 1e-10)`. At the end of the study it fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
 
 The posterior is an approximation, and is only as good as the GPs near the best fit: check that the study converged (`perf_bestval.png`) before using it.
 
@@ -339,7 +343,7 @@ Those prefixed with `perf_` show the performance of the optimisation.
 - `perf_BO_timehist.png`: Distribution of BO computation times  
 - `perf_eval_timehist.png`: Distribution of PROTEUS evaluation times
 - `perf_fit_timehist.png`: Distribution of GP fitting times
-- `perf_ac_timehist.png`: Distribution of acquisition optimization times
+- `perf_acquisition_timehist.png`: Distribution of acquisition optimisation times
 - `perf_distance_iters.png`: Distance between queries and busy locations
 - `perf_regret.png`: Convergence plots (regret vs time/iterations)
 - `perf_bestval.png`: Best objective value evolution

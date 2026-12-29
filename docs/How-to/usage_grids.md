@@ -52,7 +52,7 @@ The top-level settings are:
 | `symlink` | Absolute path used to redirect the output to alternative storage (for example a scratch disk); set to `""` to disable. The grid empties this folder, so it may not lie inside the PROTEUS folder or inside `output/`, also where `output/` links to (for example `/scratch/$USER/proteus_output`); it may not lie inside the run output root that `PROTEUS_OUTPUT_PATH` names; it may not be your home folder, the PROTEUS folder, `output/` (or its link target) or the run output root, or a folder above one of them; it may not hold the grid file or the base config, also through a link inside it, and it may not itself be a link or a file. A sibling such as `/scratch/$USER/mygrid` is fine. On a file system that ignores letter case (macOS), a path in another case is the same folder. |
 | `use_slurm` | Whether to dispatch through Slurm (see below). |
 | `max_jobs` | Maximum number of cases that run at the same time (not Slurm jobs; see the warning after this table). |
-| `max_days`, `max_mem` | Walltime (days) and memory (GB) per case. Only the Slurm dispatch uses them. |
+| `max_days`, `max_mem` | Walltime (days) and memory (GiB) per case. Only the Slurm dispatch uses them. |
 | `cores_per_job` | CPU cores per Slurm job; each core runs one case at a time. Default 1. Only the Slurm dispatch uses it. |
 | `jax_cache` | Share a JAX compilation cache across Slurm array tasks (see below). Default `false`; only affects Slurm dispatch. |
 | `config_version` | Config format version, for example `"3.4"`. Accepted so that a grid file can state it; the grid manager does not read it. |
@@ -68,15 +68,29 @@ The top-level settings are:
     - `cores_per_job` is the number of cores of one Slurm job, and so the number of cases that one job runs at the same time. Without Slurm, it has no effect.
     - `symlink` is the folder that holds the output, not the link. PROTEUS makes the output folder in `output/` a link to it.
 
-Each parameter axis is a TOML table whose **name is the dotted path of the config field to vary**. For example, `["planet.mass_tot"]` sweeps `config.planet.mass_tot`, and `["outgas.fO2_shift_IW"]` sweeps the mantle redox offset. Any field documented in `input/all_options.toml` (or the [configuration reference](config.md)) can serve as an axis. Every top-level key must be accounted for: it is either one of the settings above or the path of one configuration field, given as a table with one of the methods below and the keys that method requires. Any other key, a path that names a whole section, an unquoted dotted header such as `[planet.mass_tot]` (TOML reads it as the section `planet`), an axis table with an unknown method or a missing required key, or a `direct` axis whose `values` is not a non-empty list of numbers and booleans or of strings (an empty list, a NaN, a single value without brackets, a nested array or table) stops the grid at load, before an earlier output folder is removed, with an error that names the key and the grid file. The grid manager then builds every case config and reads it back with the config loader before it removes an earlier output folder of the same name; a value the configuration refuses (an unknown module, a value out of its range, a quoted boolean) stops the grid there with the case index, the key and the value. This check runs in a hidden folder `output/.grid-check-*` that the grid removes when the check ends; a check that is killed (for example at a time limit) can leave that folder behind, and it is safe to remove.
+Each parameter axis is a TOML table whose **name is the dotted path of the config field to vary**. For example, `["planet.mass_tot"]` sweeps `config.planet.mass_tot`, and `["outgas.fO2_shift_IW"]` sweeps the mantle redox offset. Choose fields from `input/all_options.toml` or the [configuration reference](config.md).
+Leave `params.out.path` to the grid manager. An axis on that field can send different cases to the same folder.
+Use `output` or `symlink` to select the grid folder.
+
+Each top-level key must be a grid setting or an axis for a single configuration field.
+Quote dotted paths. TOML reads `[planet.mass_tot]` as a table named `planet`, which is a whole section.
+The grid manager rejects unknown keys, whole sections, unknown methods and missing method arguments.
+For a `direct` axis, supply a non-empty list of numbers and booleans or a non-empty list of strings.
+A NaN, a scalar, a nested array or a table fails this check. The error names the key and grid file.
+
+Before it removes an existing output folder, the manager writes each case and reads it back with the configuration loader.
+A value such as an unknown module, a number outside its range or a quoted boolean stops the grid.
+The error names the case index, key and value.
+The manager removes the temporary folder `output/.grid-check-*` after the check.
+If a time limit interrupts the check, you can remove the folder it leaves behind.
 
 Each axis declares a `method` that controls how its values are generated:
 
 | `method` | Required keys | Values produced |
 |---|---|---|
 | `direct` | `values = [...]` | Exactly the listed values, all of one type (the TOML parser refuses an array that mixes types, so write `[1.0, 2.5]`, not `[1, 2.5]`). Duplicates are removed at their first occurrence. Lists of numbers or booleans are then sorted; string lists keep their written order. |
-| `arange` | `start`, `stop`, `step` | Evenly stepped values from `start` to `stop`, **including** the `stop` endpoint. |
-| `linspace` | `start`, `stop`, `count` | `count` values evenly spaced between `start` and `stop` (both endpoints included). |
+| `arange` | `start`, `stop`, `step` | Step from `start` towards `stop`. The axis includes `stop`, so the last interval can be shorter than `step`. |
+| `linspace` | `start`, `stop`, `count` | `count` evenly spaced values. A count of 1 gives only `start`. Use at least 2 for both endpoints. |
 | `logspace` | `start`, `stop`, `count` | `count` values logarithmically spaced between `start` and `stop`. Here `start` and `stop` are the actual endpoint values, not their base-10 exponents. |
 
 The following example sweeps planet mass and hydrogen inventory:
@@ -248,7 +262,11 @@ output/<grid name>/
 └── ...
 ```
 
-Each `case_NNNNNN/` folder is a complete PROTEUS run directory, numbered in the same order as the grid points listed in `manager.log`. Because the reference config and grid definition are copied into the output folder, an ensemble can be regenerated or extended from its output directory alone. To run a grid again from these copies, copy them out of the output folder first: a grid whose output folder or symlink folder holds its grid file or base config, also through a link, stops before anything is removed. The per-case output files are described on the [Running and output](usage_running.md#output-and-results) page.
+Each `case_NNNNNN/` folder is a complete PROTEUS run directory, numbered in the same order as the grid points listed in `manager.log`. To repeat or extend a grid, copy `copy.grid.toml` and `ref_config.toml` outside the output and symlink folders.
+Set `ref_config` in the copied grid file to the absolute path of the copied base file.
+Choose a new `output` and, if applicable, a new `symlink` destination to preserve the original results.
+The manager rejects a destination that contains either input, even through a link.
+The per-case output files are described on the [Running and output](usage_running.md#output-and-results) page.
 
 ## Viewing grid status
 
