@@ -458,8 +458,7 @@ class Planet:
         molten adiabat. The entropy gradient ini_dsdr can raise the initial
         temperature at depth and lower the usable entropy limit.
         If even the hottest usable molten adiabat falls short of the target,
-        the solver uses the highest usable entropy and logs the shortfall
-        (a warning for the table limit, information for the P-T anchor).
+        the solver uses the highest usable entropy and logs a warning.
         If no fully molten adiabat is possible, the solver raises
         a RuntimeError. The dummy structure
         adds delta_T_super to the liquidus at the core-mantle boundary.

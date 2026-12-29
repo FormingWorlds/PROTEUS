@@ -22,7 +22,7 @@ Symbols used here:
 
 A node that enters the mush from above drains from its entry time, interpolated within the step on its melt fraction (`drain_step` in `outgas/node_entry.py`). Its bound runs linear in time from the transition at its entry to this step's porosity.
 
-Each entry time splits the step. In each interval, the new and existing mush nodes drain together in contiguous layers. The top of a layer is open at the surface or if the node above it was liquid at the start of the step. Otherwise the layer is sealed. A node with dense melt blocks drainage at that node and below it. A node entering below a mush node of an earlier step drains up through it from its entry time.
+Each entry time splits the step. In each interval, the new and existing mush nodes drain together in contiguous layers. The top of a layer is open at the surface or if the node above it was liquid at the start of the step. Otherwise the layer is sealed. A node with dense melt blocks drainage at that node and at the nodes below it in the same mush layer. A node entering below a mush node of an earlier step drains up through it from its entry time.
 
 The volatiles the entering nodes bury are carried as tracers of their own and scaled by the burial cap of the step afterwards, which is exact since drainage is linear in them. A mush node of an earlier step that becomes liquid by the end of the step returns the share of this burial that drained into it with all it holds, as remelting; one that reaches the porosity floor locks the share in its pore melt in its crystal store, as it does its own pore melt.
 

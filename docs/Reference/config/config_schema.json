@@ -3527,7 +3527,7 @@
           "value": 0
         }
       ],
-      "description": "Requested minimum superheat [K] above the liquidus in liquidus_super mode. Aragog and SPIDER seek the lowest uniform entropy that meets the target throughout the mantle. A target of 0 requires a fully molten adiabat. The entropy gradient ini_dsdr can raise the initial temperature at depth and lower the usable entropy limit. If even the hottest usable molten adiabat falls short of the target, the solver uses the highest usable entropy and logs the shortfall (a warning for the table limit, information for the P-T anchor). If no fully molten adiabat is possible, the solver raises a RuntimeError. The dummy structure adds delta_T_super to the liquidus at the core-mantle boundary.",
+      "description": "Requested minimum superheat [K] above the liquidus in liquidus_super mode. Aragog and SPIDER seek the lowest uniform entropy that meets the target throughout the mantle. A target of 0 requires a fully molten adiabat. The entropy gradient ini_dsdr can raise the initial temperature at depth and lower the usable entropy limit. If even the hottest usable molten adiabat falls short of the target, the solver uses the highest usable entropy and logs a warning. If no fully molten adiabat is possible, the solver raises a RuntimeError. The dummy structure adds delta_T_super to the liquidus at the core-mantle boundary.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
