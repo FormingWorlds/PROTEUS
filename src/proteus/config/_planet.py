@@ -414,22 +414,11 @@ class Planet:
             ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the
             CHILI intercomparison protocol). The interior solver maps the
             entropy IC to T(P) via its own EOS table.
-        'liquidus_super' (default): start the mantle on the coolest single
-            adiabat that is fully molten everywhere, with at least
-            delta_T_super Kelvin of superheat above the configured liquidus.
-            The surface temperature (hence the uniform initial entropy) is
-            solved so the minimum superheat over the whole mantle equals
-            delta_T_super, evaluated against the solidus/liquidus actually in
-            use. This controls the molten margin without the user picking a
-            surface temperature or entropy. If the requested superheat cannot
-            be reached before the deep adiabat exhausts the EOS table, the
-            solve clamps to the largest achievable superheat and emits a
-            warning that reports it. If even the hottest adiabat the table
-            supports stays below the liquidus somewhere in the mantle, no fully
-            molten initial condition exists and the solve raises a
-            RuntimeError. The liquidus is the one in the interior P-S tables,
-            which the interior solver also uses for its melt fraction, for
-            every structure module.
+        'liquidus_super' (default): Aragog and SPIDER use their pressure-entropy
+            tables to find a fully molten adiabat with the requested minimum
+            superheat (see delta_T_super). Dummy and boundary energetics
+            start at tsurf_init. The dummy structure estimates its own
+            temperature profile from the core-mantle boundary.
     tsurf_init: float
         Initial surface temperature [K]. In every mode it is the initial magma
         temperature of the dummy and boundary energetics, the floor of their full
@@ -463,18 +452,14 @@ class Planet:
         -4.698e-6 (small numerical perturbation needed for SPIDER's BDF
         stability on a uniform IC).
     delta_T_super: float
-        Minimum superheat [K] above the liquidus for the liquidus_super
-        initial condition (liquidus_super mode only). The initial adiabat is
-        solved so that, at its most-constraining depth, the temperature is at
-        least delta_T_super above the liquidus of the interior P-S tables;
-        this fixes the whole isentropic profile. Whether the default 500 K is
-        reachable depends on the tables and the planet mass (see the
-        initial-conditions guide). delta_T_super = 0 makes the mantle marginally
-        molten (just touching the liquidus at the binding depth). If the
-        requested superheat cannot be reached within the EOS table, the solve
-        clamps to the largest achievable superheat and emits a warning that
-        reports it; if no fully molten adiabat exists within the table at
-        all, it raises a RuntimeError.
+        Requested minimum superheat [K] above the liquidus in liquidus_super
+        mode. Aragog and SPIDER seek the lowest uniform entropy that meets
+        the target throughout the mantle. A target of 0 requires a fully
+        molten adiabat. The entropy gradient ini_dsdr can raise the initial
+        temperature at depth. If the table limits the superheat, the solver
+        reports the largest value it can use. If no fully molten adiabat
+        fits the table, the solver raises a RuntimeError. The dummy structure
+        adds delta_T_super to the liquidus at the core-mantle boundary.
     volatile_mode: str
         How to set the initial volatile inventory: 'elements' or 'gas_prs'.
     volatile_reservoir: str
@@ -521,9 +506,10 @@ class Planet:
         Options of the melt-redox tracker (``interior_chem/redox.py``), read
         only when ``fO2_source = 'from_mantle_redox'``.
     prevent_warming: bool
-        When True, the interior step cannot raise T_magma and T_surf, except in the
-        step of a giant impact, and F_atm stays positive. The atmosphere step can
-        still raise T_surf. Refused with the
+        When enabled at positive model time, the interior limits T_magma
+        and T_surf to their previous values. The first interior call after
+        impact-induced melting skips this limit. F_atm stays positive.
+        The atmosphere can still raise T_surf. Refused with the
         sub-grid lid (interior_energetics.aragog.lid_mush_base = true).
     R_int_override: float
         Bypass the radius root finder and force a fixed interior radius [m];
