@@ -71,7 +71,13 @@ Each interior snapshot (`data/<time>_int.nc`) of a run with the lid stores:
 
 A run with the lid off writes none of them. A non-finite value is not written, with a warning.
 
-On `proteus start -r -c <config.toml>`, PROTEUS restores the lid of the snapshot first and then its entropy profile (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A new solver without a set lid would otherwise start the phantom lid, which refuses a top cell below the full floor gap or in the heat-jump band. If the snapshot entropy does not fit the cells of the resumed mesh, the resume stops with an error. The exception is a snapshot without the node radii `radius_b`, with no structure update pending at the stop: PROTEUS then logs an error, restarts from the initial entropy profile, and the lid starts as the phantom lid. When the entropy fits:
+On `proteus start -r -c <config.toml>`, Aragog checks the snapshot before it restores the lid.
+
+- If Aragog must replay a structure update, missing entropy or an entropy profile of the wrong length stops the resume.
+- For a stored entropy profile, the mesh check uses the snapshot node radii `radius_b` when present. If the mesh fails this check, the resume stops.
+- Without a pending update, if the mesh check permits the resume but the entropy profile has the wrong length, PROTEUS logs an error and uses the initial entropy profile.
+
+When the entropy fits, PROTEUS restores the lid before it sets the entropy (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A phantom lid can fail to start if the top cell is below the full floor gap or in the heat-jump band.
 
 - A solver without the lid takes nothing.
 - If the lid thickness or the lid energy is absent or not finite, PROTEUS logs a warning that names the status of both. The lid then restarts as the phantom lid of Aragog at `lid_delta_lo`; by the Aragog default that is half of `lid_delta_on`, 0.01 m for the default skin.
