@@ -1,9 +1,4 @@
-"""Slope of the lid cap and the open response when the secant of the last 2 rows is unusable.
-
-Under a live lid an unusable secant (a surface step below ``LID_SLOPE_DT_MIN``, a slope of 0
-or below, or one that is not finite) is replaced by the newest usable secant of 2 consecutive
-earlier rows, or by zero with a warning if no such secant exists.
-"""
+"""Response of the lid to a solved atmosphere column and to incomplete rows."""
 
 from __future__ import annotations
 
@@ -18,7 +13,6 @@ pytest.importorskip('hypothesis')
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
-from proteus.atmos_clim.common import LID_SLOPE_DT_MIN  # noqa: E402
 from proteus.interior_energetics.aragog import AragogRunner  # noqa: E402
 from proteus.utils.constants import const_sigma  # noqa: E402
 from tests.atmos_clim.test_common import _row  # noqa: E402
@@ -27,7 +21,7 @@ from tests.interior_energetics.test_lid_open_flux_guards import _runner_bc  # no
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
-def _update(T, F, w=1.0, mush=True):
+def _update(T, F, w=1.0, mush=True, **column):
     """Run update_solver on a history with surfaces ``T`` and fluxes ``F``, the last entry being
     the current row; return the boundary parameters and the row. ``mush`` False: no open part."""
     bc, interior_o = _runner_bc()
@@ -36,35 +30,86 @@ def _update(T, F, w=1.0, mush=True):
         {'Time': [10.0 * (i + 1) for i in range(len(T))], 'T_surf': T, 'F_atm': F}
     )
     row = _row(w, G=21.9, T_b=1440.0, T_surf=float(T[-1]), F_atm=float(F[-1]))
-    row.update(Time=float(hf_all['Time'].iloc[-1]), T_eqm=255.0, lid_F_open=float(F[-1]))
+    row.update(
+        **column, Time=float(hf_all['Time'].iloc[-1]), T_eqm=255.0, lid_F_open=float(F[-1])
+    )
     AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
     return bc, row
 
 
-def _newest_usable(T, F):
-    """Newest usable secant of 2 consecutive rows before the current one, or None."""
-    for i in range(len(T) - 2, 0, -1):
-        dT = T[i] - T[i - 1]
-        if abs(dT) >= LID_SLOPE_DT_MIN:
-            s = (F[i] - F[i - 1]) / dT
-            if math.isfinite(s) and s > 0.0:
-                return s, len(T) - 1 - i
-    return None
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('restart', [False, True])
+def test_first_lid_loss_with_a_stationary_surface(restart):
+    """The flux changes by 10 % while the surface warms by 0.04 K.
+
+    A closed lid of conductance g loses g times the drop across it. The atmosphere
+    at 1440 K loses F + p (1440 - T_s). The two conductances g and p act in series.
+    An older table has no column derivative and includes a larger step before the jump.
+    """
+    t, f, g, p = 1439.98, 2.2, 3.0, 0.04
+    temperatures = [t - 5.04, t - 0.04, t]
+    fluxes = [1.0, 2.0, f]
+    share = 21.9 / (21.9 + p)
+    column = (
+        {} if restart else dict(atm_converged=1, F_atm_slope=p * share, lid_surface_share=share)
+    )
+    bc, row = _update(temperatures, fluxes, **column)
+    expected = g * (f + p * (1440.0 - t)) / (g + p)
+    slope = bc.open_surface_slope
+    loss = (
+        g * (bc.outer_boundary_value + slope * (1440.0 - bc.surface_temperature)) / (g + slope)
+    )
+    wrong = g * (f + 5.0 * (1440.0 - t)) / (g + 5.0)
+    assert abs(wrong / expected - 1.0) > 0.02
+    assert loss == pytest.approx(expected, rel=0.02)
+    assert bc.lid_surface_flux_slope == slope
+    assert slope == pytest.approx(0.0 if restart else p)
+    assert row['lid_slope_guard'] == (6 if restart else 0)
+
+
+@pytest.mark.parametrize('w', [0.0, 0.5, 1.0])
+@pytest.mark.parametrize('p', [0.0, 0.2, 10.0, 1000.0])
+def test_column_takes_precedence_over_a_usable_secant(w, p):
+    """The lid takes the surface derivative even when the column has a flat response."""
+    g = (1.0 - w) * 200.0 + w * 21.9
+    share = g / (g + p)
+    bc, row = _update(
+        [1150.0, 1170.0],
+        [100.0, 800.0],
+        w=w,
+        atm_converged=1.0,
+        lid_surface_share=share,
+        F_atm_slope=p * share,
+    )
+    grey = 4.0 * const_sigma * 1170.0**3
+    assert bc.open_surface_slope == pytest.approx(min(p, grey))
+    assert row['lid_slope_guard'] == (2 if p > grey else 1 if p == 0 else 0)
+    if w:
+        assert bc.open_surface_slope == bc.lid_surface_flux_slope
+    else:
+        assert bc.lid_surface_flux_slope is None
 
 
 @pytest.mark.parametrize(
-    'T_last, F_last',
-    [(1170.005, 14801.0), (1171.0, 14790.0)],
-    ids=['short step', 'slope below 0'],
+    'overrides',
+    [
+        {'atm_converged': -1.0},
+        {'atm_fluxes_carried': 1.0},
+        {'lid_surface_share': 0.0},
+        {'lid_surface_share': math.nan},
+        {'lid_surface_share': 1.1},
+        {'lid_surface_share': -0.5},
+        {'F_atm_slope': -1.0},
+        {'F_atm_slope': math.inf},
+        {'F_atm_slope': math.nan},
+    ],
 )
-def test_a_live_lid_takes_the_newest_usable_secant(T_last, F_last, caplog):
-    """A short step or a slope below 0 under a live lid takes the secant of the 2 rows before
-    (40 W m-2 K-1, 1 row back) for the cap, with guard code 3 and the age in the log."""
-    with caplog.at_level(logging.INFO):
-        bc, row = _update([1150.0, 1160.0, 1170.0, T_last], [14000.0, 14400.0, 14800.0, F_last])
-    assert bc.lid_surface_flux_slope == pytest.approx(40.0, rel=1e-12)
-    assert row['lid_slope_guard'] == 3
-    assert any('1 row' in r.getMessage() and 'secant' in r.getMessage() for r in caplog.records)
+def test_invalid_or_carried_columns_do_not_set_the_derivative(overrides):
+    """The last temperature interval of exactly 1 K provides a usable fallback."""
+    column = dict(atm_converged=1.0, lid_surface_share=0.5, F_atm_slope=10.95)
+    column.update(overrides)
+    bc, _ = _update([1169.0, 1170.0], [100.0, 102.0], **column)
+    assert bc.open_surface_slope == pytest.approx(2.0)
 
 
 @pytest.mark.parametrize(
@@ -96,82 +141,23 @@ def test_a_usable_secant_is_kept():
     assert row['lid_slope_guard'] == 0
 
 
-def test_a_bare_surface_can_close_within_the_step():
-    """A missing last secant still gives the open skin the latest usable slope."""
-    bc, row = _update(
-        [1150.0, 1160.0, 1170.0, 1170.005], [1.4e4, 1.44e4, 1.48e4, 1.48e4], w=0.0
-    )
-    assert bc.lid_surface_flux_slope is None
-    assert bc.open_surface_slope == pytest.approx(40.0)
-    assert row['lid_slope_guard'] == 3
-
-
 @settings(max_examples=120, deadline=None)
 @given(
-    T=st.lists(st.floats(1000.0, 1430.0), min_size=2, max_size=8),  # below the lid base 1440 K
+    T=st.lists(st.floats(1000.0, 1430.0), min_size=2, max_size=8),
     F=st.lists(st.floats(1.0e3, 3.0e4), min_size=9, max_size=9),
-    tiny=st.floats(0.0, 0.009),
+    short=st.floats(-0.99999, 0.99999),
+    w=st.sampled_from([0.0, 0.4, 1.0]),
 )
-def test_the_fallback_is_the_newest_usable_secant_of_any_age(T, F, tiny):
-    """For any history whose last step is short, the cap takes the newest usable secant of 2
-    consecutive earlier rows, or zero when none exists."""
-    T = [*T, T[-1] + tiny]
-    F = F[: len(T)]
-    bc, row = _update(T, F)
-    want = _newest_usable(T, F)
-    if want is None:
-        assert bc.lid_surface_flux_slope == bc.open_surface_slope == 0.0
-        assert row['lid_slope_guard'] == 6
-    else:
-        # the cap and the open part take the fallback cut at the grey tangent of the surface
-        grey = 4.0 * const_sigma * T[-1] ** 3
-        assert bc.open_surface_slope == pytest.approx(min(want[0], grey), rel=1e-12)
-        assert bc.lid_surface_flux_slope == bc.open_surface_slope
-        assert row['lid_slope_guard'] == (5 if want[0] > grey else 3)
+def test_a_short_step_never_reuses_an_older_secant(T, F, short, w):
+    """A step below 1 K has no slope from the rows even if the lid starts on bare melt."""
+    T = [*T, T[-1] + short]
+    bc, row = _update(T, F[: len(T)], w=w)
+    assert bc.open_surface_slope == 0.0
+    assert row['lid_slope_guard'] == 6
+    if w:
+        assert bc.lid_surface_flux_slope == 0.0
 
 
-def test_the_fallback_passes_over_an_earlier_pair_with_a_short_step(caplog):
-    """An earlier pair whose surface step is below LID_SLOPE_DT_MIN is not usable either: the
-    fallback goes on to the pair before it (40 W m-2 K-1, 2 rows back)."""
-    T = [1150.0, 1160.0, 1160.005, 1160.008]
-    F = [14000.0, 14400.0, 15400.0, 15400.5]
-    with caplog.at_level(logging.INFO):
-        bc, row = _update(T, F)
-    assert bc.lid_surface_flux_slope == pytest.approx(40.0, rel=1e-12)
-    assert row['lid_slope_guard'] == 3
-    assert any('2 rows back' in r.getMessage() for r in caplog.records)
-
-
-def test_a_fallback_above_the_grey_tangent_is_cut_with_its_own_code():
-    """A fallback secant above the grey tangent of the current surface is cut to the tangent
-    for the cap and the open part; the column records code 5, not the code 2 of a cut last
-    secant."""
-    T = [1150.0, 1160.0, 1170.0, 1170.004]
-    F = [14000.0, 14400.0, 24400.0, 24400.5]  # earlier secant 1000 W m-2 K-1
-    bc, row = _update(T, F)
-    grey = 4.0 * const_sigma * T[-1] ** 3
-    assert grey < 1000.0
-    assert bc.lid_surface_flux_slope == pytest.approx(grey, rel=1e-12)
-    assert bc.open_surface_slope == pytest.approx(grey, rel=1e-12)
-    assert row['lid_slope_guard'] == 5
-
-
-def test_the_fallback_is_cut_at_the_grey_tangent_not_at_the_last_secant():
-    """After a fallback the open part cuts at the grey tangent of the current surface: a slope
-    between the grey secant of the last 2 rows and that tangent stays as it is (code 3)."""
-    T0, T1 = 1170.0, 1171.0
-    g_sec = const_sigma * (T0**2 + T1**2) * (T0 + T1)
-    g_tan = 4.0 * const_sigma * T1**3
-    s = 0.5 * (g_sec + g_tan)
-    F = [14000.0, 14400.0, 14400.0 + 10.0 * s, 14390.0 + 10.0 * s]  # last secant below 0
-    bc, row = _update([1150.0, 1160.0, T0, T1], F)
-    assert g_sec < s < g_tan
-    assert bc.lid_surface_flux_slope == pytest.approx(s, rel=1e-12)
-    assert bc.open_surface_slope == pytest.approx(s, rel=1e-12)
-    assert row['lid_slope_guard'] == 3
-
-
-@pytest.mark.physics_invariant
 def test_a_cut_last_secant_is_the_slope_of_the_cap_and_the_open_part():
     """A last secant of 1000 W m-2 K-1, above the grey secant over the same 2 rows, is cut to
     that grey secant for the cap and for the open part (code 2): both take one slope."""
@@ -186,10 +172,8 @@ def test_a_cut_last_secant_is_the_slope_of_the_cap_and_the_open_part():
 
 @pytest.mark.physics_invariant
 def test_no_fallback_is_recorded_for_a_slope_that_no_field_takes(caplog):
-    """Without the open part (no mush base) a live lid has no cap and no field takes the slope,
-    so no fallback is logged and the column records 0. With the open part the same rows take
-    the fallback (code 3)."""
-    T = [1440.0, 1450.0, 1450.005]  # above the lid base 1440 K
+    """Only a live model warns when the last step has no usable slope."""
+    T = [1440.0, 1450.0, 1450.005]
     F = [14000.0, 14400.0, 14400.0]
     with caplog.at_level(logging.INFO):
         bc, row = _update(T, F, mush=False)
@@ -197,7 +181,5 @@ def test_no_fallback_is_recorded_for_a_slope_that_no_field_takes(caplog):
     assert row['lid_slope_guard'] == 0
     assert not any('Lid slope' in r.getMessage() for r in caplog.records)
     bc, row = _update(T, F)
-    assert bc.open_surface_slope == pytest.approx(40.0, rel=1e-12)
-    assert row['lid_slope_guard'] == 3
-    # the wrong slopes: the unusable last secant (0) and the grey tangent at the last row
-    assert (F[2] - F[1]) / (T[2] - T[1]) == 0.0 and 4.0 * const_sigma * T[2] ** 3 > 2.0 * 40.0
+    assert bc.open_surface_slope == 0.0
+    assert row['lid_slope_guard'] == 6
