@@ -854,6 +854,7 @@ def test_targets_without_sigma_must_allow_a_relative_difference(name):
     assert 'ln(' not in str(exc.value)
     if log_space:
         assert 'default objective' not in str(exc.value)
+        assert '[sigma]' not in str(exc.value)
         with pytest.raises(ValueError, match='positive when a sigma is given'):
             loss_mod.validate_sigma({name: 0.0}, {name: 1.0})
         for bad in (-2.0, 1e-25):

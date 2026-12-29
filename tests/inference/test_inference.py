@@ -938,7 +938,15 @@ def test_run_inference_passes_robust_loss_and_correlation_together(
     assert received['loss'][0] == objective
 
 
-@pytest.mark.parametrize('options', [{}, {'bo_per_observable': False}])
+@pytest.mark.parametrize(
+    'options',
+    [
+        {},
+        dict.fromkeys(('bo_per_observable', 'correlate_ratios', 'noise'), False)
+        | {'posterior_samples': 0, 'posterior_per_observable': False},
+    ],
+    ids=['omitted', 'off'],
+)
 def test_nicholls2026_reaches_the_workers_and_the_log(monkeypatch, tmp_path, options):
     """A study without uncertainties can select the published score for all workers."""
     config, _ = _validation_study(
@@ -951,41 +959,38 @@ def test_nicholls2026_reaches_the_workers_and_the_log(monkeypatch, tmp_path, opt
 
 
 @pytest.mark.parametrize(
-    'option, value',
+    'option, value, message',
     [
-        ('sigma', {'T_obs': 3.0}),
-        ('upper_limits', ['T_obs']),
-        ('upper_limits', []),
-        ('bo_per_observable', True),
-        ('huber_k', 1.0),
-        ('student_t_dof', 4.0),
+        ('sigma', {'T_obs': 3.0}, 'cannot use sigma'),
+        ('upper_limits', ['T_obs'], 'cannot use upper_limits'),
+        ('upper_limits', [], 'cannot use upper_limits'),
+        ('correlation', {'T_obs,P_surf': 0.5}, 'cannot use correlation'),
+        ('correlate_ratios', True, 'cannot use correlate_ratios'),
+        ('noise', True, 'cannot use noise'),
+        ('posterior_samples', 100, 'cannot use posterior_samples'),
+        ('posterior_per_observable', True, 'cannot use posterior_per_observable'),
+        ('bo_per_observable', True, 'cannot use bo_per_observable'),
+        ('huber_k', 1.0, 'huber_k needs objective = "huber"'),
+        ('student_t_dof', 4.0, 'student_t_dof needs objective = "student-t"'),
     ],
 )
 def test_nicholls2026_rejects_incompatible_options_before_cleanup(
-    monkeypatch, tmp_path, option, value
+    monkeypatch, tmp_path, option, value, message
 ):
-    """An incompatible study must leave the existing initial sample intact."""
+    """An incompatible study must leave the existing initial sample intact, and the message must
+    not ask for the [sigma] that this score refuses."""
     config, previous = _validation_study(
         monkeypatch,
         tmp_path,
-        observables={'T_obs': 300.0},
+        observables={'T_obs': 300.0, 'P_surf': 10.0},
         objective='nicholls2026',
         **{option: value},
     )
     original = previous.read_bytes()
-    noise_calls = []
-    monkeypatch.setattr(inference_mod, 'apply_noise', noise_calls.append)
-    message = {
-        'sigma': r'cannot use \[sigma\]',
-        'upper_limits': 'cannot use upper_limits',
-        'bo_per_observable': 'needs bo_per_observable = false',
-    }.get(option, option)
-    try:
-        with pytest.raises(ValueError, match=message):
-            inference_mod.run_inference(config)
-    finally:
-        assert not noise_calls
-        assert previous.read_bytes() == original
+    with pytest.raises(ValueError, match=message) as error:
+        inference_mod.run_inference(config)
+    assert 'needs [sigma]' not in str(error.value)
+    assert previous.read_bytes() == original
 
 
 def test_validate_truth_returns_ordered_floats_and_rejects_bad_tables():
