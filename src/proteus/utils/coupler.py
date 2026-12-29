@@ -1046,6 +1046,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_esc_plasma',
         'esc_T_exo',
         'esc_T_wind',
+        'F_atm_slope',
         'f_remelt',
         # outcomes of the solves: zero is no record
         'interior_converged',
@@ -1068,6 +1069,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_F_open',
         'lid_F_resid',
         'lid_slope_guard',
+        'lid_surface_share',
         'lid_T_base',
         'lid_T_node',
         'lid_T_surface',
@@ -1217,7 +1219,8 @@ def GetHelpfileKeys():
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
         'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
-        'lid_slope_guard',  # lid slope for the step that ends at this row (0 no guard, 2 cut at the grey secant, 3 newest usable earlier secant, 4 grey tangent, 5 earlier secant cut at the grey tangent, 6 zero slope without a usable secant). A repeat with a new cap records its own code [1]
+        'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
+        'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
         'T_cmb',           # core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 [K]
         'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification [K]
@@ -1234,6 +1237,7 @@ def GetHelpfileKeys():
         # Planet energy fluxes
         'F_int',            # flux from top of interior [W m-2]
         'F_atm',            # flux from top of atmosphere [W m-2]
+        'F_atm_slope',      # change of F_atm per kelvin below the mixed skin in the AGNI solve for a lid, 0 without a derivative [W m-2 K-1]
         'F_net',            # flux difference F_int-F_atm [W m-2]
         'F_olr',            # outgoing longwave radiation [W m-2]
         'F_sct',            # outgoing shortwave radiation [W m-2]

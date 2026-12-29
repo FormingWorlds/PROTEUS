@@ -22,27 +22,25 @@ Every lid branch acts only for $w > 0$. With $w = 0$:
 
 - In the atmosphere call, `lid_boundary` caps $G_\mathrm{lid}$ at $G_\mathrm{skin}$, so a lid never conducts more than the open surface. The open part reads its melt at $T_m \ge T_b$, so with $T_\mathrm{surf} \le T_m$ the lid part never loses more than the open part would at the same surface temperature.
 - `lid_flux_cap` computes $C$ from the row after the atmosphere step. `_set_lid_surface` passes it to Aragog as `lid_surface_flux_cap`. The held surface is the `surface_temperature` of the solver boundary, the `T_surf` of the row. Without a lid, or for a surface at or above $T_b$ ($C \le 0$), no cap is set.
-- `update_solver` passes $F'$ with the cap as `lid_surface_flux_slope`. It is the slope of the open part: the slope after the replacement of an unusable secant and after the cut at the grey secant, so the cap and the open part take one slope ([Slope guard codes](#slope-guard-codes)).
-- After the step, where the lid surface ends above the held one, `_correct_lid_cap` takes the secant of the atmosphere flux between the held and the end surface, $(F_\mathrm{atm}(T_\mathrm{end}) - F_\mathrm{atm}) / (T_\mathrm{end} - T_\mathrm{surf})$, at least 0. A secant of 0 (the flux at the end surface not above the held flux, or not finite) keeps the first solve, with its slope and guard code, and the log names it. Otherwise `_correct_lid_cap` cuts that secant at the grey secant from the held to the end surface and runs the step again from its start, once, with the result as $F'$ for the cap and the open part. A cut secant whose difference from $F'$ is at most $10^{-3}$ of the larger of the two changes nothing, so that re-solve is skipped. The log names each re-solve with its wall time and the running total. The flux at $T_\mathrm{end}$ comes from the atmosphere module: the dummy without `fixed_flux` has it as a formula; the other modules have no corrector and take the slope of the rows alone.
+- `update_solver` passes the same $F'$ to the cap and the exposed melt after the [slope guard](#slope-guard-codes).
+- After the step, where the lid surface ends above the held one, `_correct_lid_cap` takes the secant of the atmosphere flux between the held and the end surface, $(F_\mathrm{atm}(T_\mathrm{end}) - F_\mathrm{atm}) / (T_\mathrm{end} - T_\mathrm{surf})$, at least 0. A secant of 0 (the flux at the end surface not above the held flux, or not finite) keeps the first solve, with its slope and guard code, and the log names it. Otherwise `_correct_lid_cap` cuts that secant at the grey secant from the held to the end surface and runs the step again from its start, once, with the result as $F'$ for the cap and the open part. A cut secant whose difference from $F'$ is at most $10^{-3}$ of the larger of the two changes nothing, so that re-solve is skipped. The log names each re-solve with its wall time and the running total. The flux at $T_\mathrm{end}$ comes from the atmosphere module: the dummy without `fixed_flux` has it as a formula; AGNI uses the derivative from the [column](#the-slope-with-agni) without this correction.
 
 **When the cap acts.** With $G_\mathrm{lid} \le G_\mathrm{skin}$ the cap is close to the flux of the held lid at the start of the step, so it acts where the held lid would conduct more than at that start. The two are not equal. $C$ takes $G_\mathrm{lid}$ from the profile shape at the end surface of the last step, and the held lid has another shape at the new `T_surf`. In the first dummy row under a flux ceiling, the held lid conducted 24 % less than $C$. The held lid conducts $k f_s'(0) (T_b - T_\mathrm{surf}) / \delta$, and $f_s'(0)$ rises with the shape parameter $s$ of the profile, so the cap acts while the lid thins and while $s$ rises. Near the onset, where $G_\mathrm{lid} > G_\mathrm{skin}$, the cap lies below the flux of the held lid and can act from the start of the step.
 
 ## Slope guard codes
 
-`lid_flux_secant` gives $F'$ from the last 2 rows. The secant is unusable for a surface step below 0.01 K (`LID_SLOPE_DT_MIN`), for a slope of 0 or below, or for one that is not finite; it is then 0. Under a live lid, `lid_fallback_slope` replaces it. `lid_open_slope` then cuts the slope at the slope of a bare grey surface of emissivity 1, and the cap and the open part take the result. The column `lid_slope_guard` records the code on the row where the step ends, not on the row it starts from. The first row ends no step and carries code 0. If the first step starts with a live lid and no earlier temperature, its end row carries code 6.
+The lid and the exposed melt use the same derivative $F'$ of the net atmosphere flux with respect to surface temperature. The units are W m$^{-2}$ K$^{-1}$. The row where a step ends records the code in `lid_slope_guard`. The initial row has code 0.
 
-| Code | When | Slope of the cap and the open part |
+| Code | Condition | Slope |
 |---|---|---|
-| 0 | the secant of the last 2 rows is usable and at or below the cut, or no lid is live | the secant |
-| 2 | the slope lies above the cut | the cut |
-| 3 | the last secant is unusable; a live lid took the newest usable secant of 2 consecutive earlier rows | that secant, at most the grey tangent |
-| 4 | reserved for a grey surface response | the grey tangent |
-| 5 | the earlier secant exceeds the grey tangent | the grey tangent |
-| 6 | no usable secant in the run | zero (constant atmosphere flux) |
+| 0 | At or below the limit, or the model is off | Unchanged |
+| 1 | Non-positive response | Zero |
+| 2 | Above the grey limit | Grey limit |
+| 6 | Neither a column derivative nor a usable secant | Zero with a warning |
 
-Here $\sigma$ is the Stefan-Boltzmann constant. The cut is the grey secant $\sigma (T_1^4 - T_\mathrm{surf}^4)/(T_1 - T_\mathrm{surf})$ over the same 2 rows, with $T_1$ the surface of the row before. The same cut applies after a cooling and after a warming step. After a cooling step this secant lies above the tangent $4 \sigma T_\mathrm{surf}^3$, so the cut is looser than the slope of a grey surface at $T_\mathrm{surf}$ itself. A slope from an earlier pair of rows has no other end at the current row, so its cut is the grey tangent; a code 3 slope above it records code 5. In a re-solve of Rule 3 the cut is the grey secant from the held surface to the end surface of the step, and `lid_slope_guard` records the code of that secant.
+The [AGNI column](#the-slope-with-agni) supplies the derivative for a skin in thermal balance. Without that derivative, `lid_flux_secant` uses only the last two rows. The secant must be finite and positive. The absolute change in `T_surf` must reach 1 K (`LID_SLOPE_DT_MIN`). Otherwise the atmosphere flux stays constant during the step. The log reports that the lid has no column derivative and no usable secant.
 
-The log line `Lid slope: last secant unusable, ...` names the slope taken and, for codes 3 and 5, its age in rows. Without a live lid no slope goes to Aragog. Without a usable secant the solver logs a warning and takes zero for both slopes. No row of the stored coupled runs on the Validation page needs a fallback.
+For a column derivative the grey limit is $4\sigma T_\mathrm{surf}^3$, with $\sigma$ the Stefan-Boltzmann constant. For a secant the limit is $\sigma (T_1^4-T_\mathrm{surf}^4)/(T_1-T_\mathrm{surf})$ over the same interval. Here $T_1$ is the other surface temperature in K. The dummy atmosphere can also supply a secant during one step. A repeat with this secant records its own code.
 
 ## The open-part diagnostic
 
@@ -127,6 +125,18 @@ After a kick of $-5$ K on the held surface, the row slope (87.4 W m$^{-2}$ K$^{-
 The lid stops growing at 0.8 of the top-cell width. The lid stays near 0.18 m in the dummy runs of this page and below 0.06 m in the two AGNI onset runs. In a coupled run on a top cell of 100 m the crust passes the stop ([validation](../Validation/interior_energetics/aragog.md#a-crust-that-grows-past-the-top-cell-in-a-coupled-run)).
 
 ### The slope with AGNI
+
+A change in temperature below the skin reaches the radiating surface only in part. Let $G$ denote the effective conductance of the mixed skin in W m$^{-2}$ K$^{-1}$. Let $T_m$ denote the temperature below that skin in K. At fixed gas composition, only the last energy residual, $F-G(T_m-T_\mathrm{surf})$, contains $T_m$. Here $F$ is the net atmosphere flux in W m$^{-2}$. The last unknown is $T_\mathrm{surf}$. For the Jacobian $J$ of these residuals, the last diagonal entry of its inverse gives the surface response
+
+$$
+q = \frac{dT_\mathrm{surf}}{dT_m} = G(J^{-1})_{nn}.
+$$
+
+The row stores $q$ in `lid_surface_share` and $G(1-q)$ in `F_atm_slope`. The lid divides the latter by $q$ to obtain $F'$. It uses the conductance of the atmosphere solve even if the mesh changes before the next interior step. For a transparent column the surface derivative is $4F_\mathrm{olr}/T_\mathrm{surf}$, with $F_\mathrm{olr}$ the outgoing thermal flux in W m$^{-2}$.
+
+- A share above one gives a negative response. The code limits the share to one and uses a zero slope.
+- A zero share in the table means no usable derivative. A rejected column and a table without this field both use the [secant rule](#slope-guard-codes).
+- A share of one is a measured or limited zero slope. It takes precedence over a secant.
 
 A secant from AGNI needs a second solve at a fixed surface temperature. That solve differs from the flux of the row by up to about $2\times10^{-3}$ at `solution_rtol` 0.01 and $2.5\times10^{-3}$ at 0.15. In one AGNI onset passage at `solution_rtol` 0.01, with steps of 12 to 25 K, a secant from the row flux at the held end and a second solve at the end surface was off by 2.5 to 3.6 %. That is as much as the correction itself (0.3 to 3.4 %).
 

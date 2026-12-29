@@ -36,10 +36,7 @@ from proteus.config._config import skin_lid_onset
 from proteus.atmos_clim.common import (
     lid_flux_cap,
     LID_SLOPE_GUARD_CONSTANT,
-    LID_SLOPE_GUARD_FALLBACK,
-    LID_SLOPE_GUARD_FALLBACK_CUT,
-    LID_SLOPE_GUARD_SIZE,
-    lid_fallback_slope,
+    lid_column_slope,
     lid_flux_secant,
     lid_open_fields,
     lid_open_slope,
@@ -2299,9 +2296,12 @@ class AragogRunner:
         output_dir: str = None,
         hf_all: pd.DataFrame | None = None,
     ):
-        """Update solver for next coupling step (entropy formulation); ``hf_all`` gives the
-        slope of the lid cap and the open part: the secant of the last 2 rows, or a fallback
-        from earlier rows, cut at the grey slope. Without a usable secant the slope is zero."""
+        """Set the flux and its surface derivative for the next entropy step.
+
+        Without a derivative from the column, use the last two rows of ``hf_all``
+        if the surface changes by at least 1 K and the secant is positive.
+        Otherwise hold the flux constant.
+        """
         solver = interior_o.aragog_solver
         solver.parameters.solver.start_time = hf_row['Time']
         solver.parameters.solver.end_time = hf_row['Time'] + dt
@@ -2366,30 +2366,21 @@ class AragogRunner:
             and bc.lid_mush_base
             and bc.surface_temperature is not None
         )
-        slope, T_other = lid_flux_secant(hf_all, hf_row)
-        fallback = 0
-        if open_part and slope == 0.0:
-            slope, rows_back, fallback = lid_fallback_slope(hf_all, hf_row)
-            T_other = None
-            if fallback == LID_SLOPE_GUARD_CONSTANT:
+        slope = lid_column_slope(hf_row) if open_part else None
+        T_other = None
+        constant = False
+        if slope is None:
+            slope, T_other = lid_flux_secant(hf_all, hf_row)
+            constant = open_part and slope == 0.0
+            if constant:
                 log.warning(
-                    'Lid slope has no usable secant. Hold the atmosphere flux constant.'
-                )
-            else:
-                log.info(
-                    'Lid slope: last secant unusable, secant %.4g W m-2 K-1 (%d row%s back)',
-                    slope,
-                    rows_back,
-                    '' if rows_back == 1 else 's',
+                    'Lid slope has no column derivative and no usable secant. Hold the atmosphere flux constant.'
                 )
         fields, code = lid_open_fields(hf_row, slope, T_other) if open_part else ({}, 0)
         for name in OPEN_PART_FIELDS:
             setattr(bc, name, fields.get(name))
-        _set_lid_surface(bc, hf_row, fields.get('open_surface_slope', slope))  # one cut slope
-        if fallback == LID_SLOPE_GUARD_FALLBACK and code == LID_SLOPE_GUARD_SIZE:
-            hf_row['lid_slope_guard'] = LID_SLOPE_GUARD_FALLBACK_CUT
-        else:
-            hf_row['lid_slope_guard'] = fallback or code
+        _set_lid_surface(bc, hf_row, fields.get('open_surface_slope', slope))
+        hf_row['lid_slope_guard'] = LID_SLOPE_GUARD_CONSTANT if constant else code
 
         # Update equilibrium temperature (tracks stellar luminosity evolution).
         # SPIDER receives fresh T_eqm at every call via -teqm (spider.py:748).

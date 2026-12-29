@@ -1414,7 +1414,7 @@
     {
       "name": "lid_slope_guard",
       "unit": "1",
-      "description": "lid slope for the step that ends at this row (0 no guard, 2 cut at the grey secant, 3 newest usable earlier secant, 4 grey tangent, 5 earlier secant cut at the grey tangent, 6 zero slope without a usable secant). A repeat with a new cap records its own code",
+      "description": "surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope)",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [
@@ -1424,6 +1424,23 @@
         }
       ],
       "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_surface_share",
+      "unit": "1",
+      "description": "change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
+      ],
       "consumers_possible": []
     },
     {
@@ -1725,6 +1742,23 @@
       "consumers_possible": []
     },
     {
+      "name": "F_atm_slope",
+      "unit": "W m-2 K-1",
+      "description": "change of F_atm per kelvin below the mixed skin in the AGNI solve for a lid, 0 without a derivative",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "F_net",
       "unit": "W m-2",
       "description": "flux difference F_int-F_atm",
@@ -2020,6 +2054,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "interior_energetics"
       ],
       "consumers_possible": []

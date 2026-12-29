@@ -544,7 +544,7 @@ def lid_boundary(hf_row: dict) -> tuple[float, float, float]:
 
 
 # smallest surface step [K] of the 2 rows that give the slope of the lid cap
-LID_SLOPE_DT_MIN = 0.01
+LID_SLOPE_DT_MIN = 1.0
 
 
 def _earlier_rows(hf_all, hf_row: dict):
@@ -593,33 +593,24 @@ def lid_flux_secant(hf_all, hf_row: dict) -> tuple[float, float | None]:
     return _usable_secant(T_other, float(hf_row['T_surf']), F_prev, F_now), T_other
 
 
-def lid_fallback_slope(hf_all, hf_row: dict) -> tuple[float, int, int]:
-    """Slope ``F'`` [W m-2 K-1] for a live lid whose last secant is unusable.
+def lid_column_slope(hf_row: dict) -> float | None:
+    """Return dF/dT_surf [W m-2 K-1] at fixed composition or None without a column.
 
     Parameters
     ----------
-    hf_all : pandas.DataFrame or None
-        Helpfile rows, with or without the current row as the last one.
     hf_row : dict
-        Current helpfile row, with ``Time`` and ``T_surf``.
-
-    Returns
-    -------
-    tuple
-        ``(slope, rows_back, code)``: the newest usable secant of 2 consecutive earlier rows
-        (the rules of :func:`lid_flux_secant`), the number of rows from its later row to the
-        current one, and ``LID_SLOPE_GUARD_FALLBACK``. Without a usable secant the slope
-        and row count are zero and the code is ``LID_SLOPE_GUARD_CONSTANT``.
+        The atmosphere solve stores dF/dT_melt [W m-2 K-1] and the surface share
+        dT_surf/dT_melt [1] of the same column. Their ratio removes the resistance
+        of the mixed skin, also when the next interior step changes the mesh.
     """
-    rows = _earlier_rows(hf_all, hf_row)
-    if rows is not None and len(rows) >= 2:
-        T = rows['T_surf'].to_numpy(dtype=float)
-        F = rows['F_atm'].to_numpy(dtype=float)
-        for i in range(len(T) - 1, 0, -1):
-            slope = _usable_secant(T[i - 1], T[i], F[i - 1], F[i])
-            if slope > 0.0:
-                return slope, len(T) - i, LID_SLOPE_GUARD_FALLBACK
-    return 0.0, 0, LID_SLOPE_GUARD_CONSTANT
+    if hf_row.get('atm_converged') != 1.0 or hf_row.get('atm_fluxes_carried', 0.0) != 0.0:
+        return None
+    share = hf_row.get('lid_surface_share', 0.0)
+    slope = hf_row.get('F_atm_slope', math.nan)
+    if not (0.0 < share <= 1.0 and 0.0 <= slope < math.inf):
+        return None
+    value = float(slope) / float(share)
+    return value if math.isfinite(value) else None
 
 
 def lid_flux_cap(hf_row: dict) -> float | None:
@@ -760,8 +751,6 @@ def lid_open_residual(hf_row: dict) -> float:
 # Code 1 belongs to lid_open_slope alone. The output reserves code 4 for a grey tangent.
 LID_SLOPE_GUARD_SIGN = 1
 LID_SLOPE_GUARD_SIZE = 2
-LID_SLOPE_GUARD_FALLBACK = 3
-LID_SLOPE_GUARD_FALLBACK_CUT = 5
 LID_SLOPE_GUARD_CONSTANT = 6
 
 
