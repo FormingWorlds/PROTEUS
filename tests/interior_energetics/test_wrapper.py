@@ -2049,6 +2049,23 @@ def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
     interior_o.zalmoxis_fail_count = 0  # cleanup
 
 
+def test_restore_spider_mesh_copies_only_an_existing_mesh(tmp_path):
+    """A refused solve restores the accepted mesh only if the saved file exists."""
+    saved = tmp_path / 'accepted.dat'
+    mesh = tmp_path / 'spider_mesh.dat'
+    mesh.write_text('trial')
+    dirs = {'spider_mesh_prev': str(saved), 'spider_mesh': str(mesh)}
+
+    with patch('proteus.interior_struct.zalmoxis.copy_zalmoxis_output') as copy_mesh:
+        wrapper._restore_spider_mesh(dirs)
+        copy_mesh.assert_not_called()
+    assert mesh.read_text() == 'trial'
+
+    saved.write_text('accepted')
+    wrapper._restore_spider_mesh(dirs)
+    assert mesh.read_text() == 'accepted'
+
+
 @pytest.mark.parametrize('path', ['raise', 'mass_anchor'])
 def test_a_refused_structure_update_leaves_no_refused_structure(tmp_path, path):
     """A solve that writes its files and is then refused (an error after the write, a missed
