@@ -191,7 +191,7 @@ class Zalmoxis:
         fraction at the last update was above 1e-6.
     update_interval: float
         Maximum time between structure updates [yr]. 0 switches off every
-        routine update, also those that a change of melt fraction, temperature
+        routine update, including those that a change of melt fraction, temperature
         or composition triggers.
     update_min_interval: float
         Minimum time between structure updates [yr]; prevents thrashing.

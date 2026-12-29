@@ -4752,7 +4752,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum time between structure updates [yr]. 0 switches off every routine update, also those that a change of melt fraction, temperature or composition triggers.",
+      "description": "Maximum time between structure updates [yr]. 0 switches off every routine update, including those that a change of melt fraction, temperature or composition triggers.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 3,
@@ -5560,7 +5560,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance [m] on the interior radius in the secant solve for the planet mass. Used only with interior_struct.module = 'spider'.",
+      "description": "Absolute tolerance [m] on the interior radius. A secant search finds the radius that gives the planet mass, to this tolerance. Used only with interior_struct.module = 'spider'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5592,7 +5592,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Whether to use mass coordinates in the model. Default is True. The base mesh has uniform spacing in mass coordinate space, giving larger cells at the surface where density is lower, like SPIDER's mesh. The thin cells set by `cmb_cell_thickness` and `surface_cell_thickness` change the spacing near the 2 boundaries.",
+      "description": "Whether to use mass coordinates in the model. With True, the mesh starts from uniform spacing in mass coordinate. This gives larger cells at the surface, where density is lower, like SPIDER's mesh. The thin cells set by `cmb_cell_thickness` and `surface_cell_thickness` then change the spacing near the 2 boundaries.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6450,7 +6450,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance [m] on the interior radius in the secant solve for the planet mass. Used only with interior_struct.module = 'spider'.",
+      "description": "Absolute tolerance [m] on the interior radius. A secant search finds the radius that gives the planet mass, to this tolerance. Used only with interior_struct.module = 'spider'.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -7618,7 +7618,7 @@
           "value": 0
         }
       ],
-      "description": "SPIDER only: maximum change in T_magma per call [K] while tides heat a layer by more than 1e-10 W/kg. The limit from tmagma_atol and tmagma_rtol applies when it is smaller.",
+      "description": "SPIDER only: maximum change in T_magma per call [K] while tides heat a layer by more than 1e-10 W/kg. The smaller of this limit and the limit from tmagma_atol and tmagma_rtol applies.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 2,
@@ -7737,7 +7737,7 @@
           "value": 0
         }
       ],
-      "description": "Adams-Williamson density gradient [1/m]. Matches SPIDER -adams_williamson_beta. SPIDER and Aragog use it for the density profile with interior_struct.module = 'spider' and no external mesh file.",
+      "description": "Adams-Williamson density gradient [1/m]. Matches SPIDER -adams_williamson_beta. It sets the density profile of SPIDER and Aragog when interior_struct.module = 'spider' and no external mesh file is set, and of Aragog also when interior_struct.module = 'dummy'.",
       "doc_source": "field_docstring",
       "group_order": 6,
       "group_position": 1,
@@ -7758,7 +7758,7 @@
           "value": 0
         }
       ],
-      "description": "Adiabatic bulk modulus [Pa] passed to Aragog. It has no effect on a run: Aragog needs it only without a positive adams_williamson_beta, and PROTEUS always passes one.",
+      "description": "Adiabatic bulk modulus [Pa] passed to Aragog. It has no effect on a run: Aragog uses it only if adams_williamson_beta is not positive, and PROTEUS always passes a positive value.",
       "doc_source": "field_docstring",
       "group_order": 6,
       "group_position": 2,

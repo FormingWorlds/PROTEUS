@@ -223,8 +223,9 @@ class Spider:
         ``-matprop_smooth_width`` and to Aragog via
         ``_PhaseMixedParameters``.
     tolerance_struct: float
-        Absolute tolerance [m] on the interior radius in the secant solve for the
-        planet mass. Used only with interior_struct.module = 'spider'.
+        Absolute tolerance [m] on the interior radius. A secant search finds the radius
+        that gives the planet mass, to this tolerance. Used only with
+        interior_struct.module = 'spider'.
     log_output: bool
         Write SPIDER solver log output.
     """
@@ -544,11 +545,10 @@ class Aragog:
     Attributes
     ----------
     mass_coordinates: bool
-        Whether to use mass coordinates in the model. Default is True.
-        The base mesh has uniform spacing in mass coordinate space, giving larger
-        cells at the surface where density is lower, like SPIDER's mesh. The thin
-        cells set by `cmb_cell_thickness` and `surface_cell_thickness` change the
-        spacing near the 2 boundaries.
+        Whether to use mass coordinates in the model. With True, the mesh starts from
+        uniform spacing in mass coordinate. This gives larger cells at the surface, where
+        density is lower, like SPIDER's mesh. The thin cells set by `cmb_cell_thickness`
+        and `surface_cell_thickness` then change the spacing near the 2 boundaries.
     backend: str
         ODE backend selector. Default 'jax'.
           - 'jax'   : CVODE with JAX-derived RHS and JAX analytic Jacobian
@@ -778,8 +778,9 @@ class Aragog:
     1e-7."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
-    """Absolute tolerance [m] on the interior radius in the secant solve for the
-    planet mass. Used only with interior_struct.module = 'spider'."""
+    """Absolute tolerance [m] on the interior radius. A secant search finds the radius
+    that gives the planet mass, to this tolerance. Used only with
+    interior_struct.module = 'spider'."""
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
     """Limit the coupling time step by the top-cell radiative drain time tau_drain
@@ -1193,8 +1194,8 @@ class Interior:
         tau_drain is finite, and the step does not exceed tau_drain.
     tmagma_tides_step: float
         SPIDER only: maximum change in T_magma per call [K] while tides heat a layer
-        by more than 1e-10 W/kg. The limit from tmagma_atol and tmagma_rtol applies
-        when it is smaller.
+        by more than 1e-10 W/kg. The smaller of this limit and the limit from
+        tmagma_atol and tmagma_rtol applies.
     param_utbl: bool
         Enable the ultra-thin boundary layer parameterisation.
     param_utbl_const: float
@@ -1355,16 +1356,17 @@ class Interior:
         validator=gt(0),
     )
     """Adams-Williamson density gradient [1/m]. Matches SPIDER
-    -adams_williamson_beta. SPIDER and Aragog use it for the density profile
-    with interior_struct.module = 'spider' and no external mesh file."""
+    -adams_williamson_beta. It sets the density profile of SPIDER and Aragog when
+    interior_struct.module = 'spider' and no external mesh file is set, and of Aragog
+    also when interior_struct.module = 'dummy'."""
 
     adiabatic_bulk_modulus: float = field(
         default=260e9,
         validator=gt(0),
     )
     """Adiabatic bulk modulus [Pa] passed to Aragog. It has no effect on a run:
-    Aragog needs it only without a positive adams_williamson_beta, and PROTEUS always
-    passes one."""
+    Aragog uses it only if adams_williamson_beta is not positive, and PROTEUS always
+    passes a positive value."""
 
     # Phase viscosities (log10 Pa s).
     melt_log10visc: float = field(default=2.0)
