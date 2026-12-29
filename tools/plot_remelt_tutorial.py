@@ -19,22 +19,44 @@ def make_figure(run_dirs: list[Path], out_path: Path) -> None:
         Run folders for full, partial and no re-melt, in that order.
     out_path : Path
         Image of magma temperature (K) and liquid mass fraction against time (yr).
+
+    Raises
+    ------
+    ValueError
+        If the folders do not describe the three cases at one common impact time.
     """
     from plot_chili_comparison import _legend_below
 
-    runs = [read_helpfile_table(helpfile_path(str(folder)), min_rows=1) for folder in run_dirs]
-    full = runs[0]
-    impact = full.loc[full['f_remelt'] == 1, 'Time'].item()
+    labels = ('Full', 'Partial', 'None')
+    if len(run_dirs) != len(labels):
+        raise ValueError('Expected three runs in order of full, partial and no re-melt')
+
+    runs = []
+    t_impact = None
+    for folder, label in zip(run_dirs, labels, strict=True):
+        table = read_helpfile_table(helpfile_path(str(folder)), min_rows=1)
+        # With no re-melt, f_remelt stays zero even on the impact row.
+        count = table['n_impacts_applied']
+        if not count.is_monotonic_increasing or set(count) != {0, 1}:
+            raise ValueError(f'{folder}: expected one impact after the initial state')
+        row = table.loc[count.idxmax()]
+        fraction = row['f_remelt']
+        matches = {'Full': fraction == 1, 'Partial': 0 < fraction < 1, 'None': fraction == 0}
+        if not matches[label]:
+            raise ValueError(f'{folder}: f_remelt={fraction} does not match {label}')
+        if t_impact is not None and row['Time'] != t_impact:
+            raise ValueError(f'{folder}: expected the impact at {t_impact} yr')
+        t_impact = row['Time']
+        runs.append(table)
+
     fig, (temp, melt) = plt.subplots(1, 2, figsize=(10, 4.5), layout='constrained')
-    for table, label, style in zip(
-        runs, ('Full', 'Partial', 'None'), ('-', '--', '-.'), strict=True
-    ):
+    for table, label, style in zip(runs, labels, ('-', '--', '-.'), strict=True):
         temp.plot(table['Time'], table['T_magma'], ls=style, label=label)
         melt.plot(table['Time'], table['Phi_global'], ls=style)
     temp.set(title='(a) Top of the mantle', ylabel='Temperature (K)')
     melt.set(title='(b) Whole mantle', ylabel='Liquid fraction')
     for ax in (temp, melt):
-        ax.axvline(impact, ls=':', color=style_neutral(FADE_MID_GREY), zorder=1)
+        ax.axvline(t_impact, ls=':', color=style_neutral(FADE_MID_GREY), zorder=1)
         ax.set_xlabel('Time (yr)')
     _legend_below(fig, temp)
     fig.savefig(out_path)
