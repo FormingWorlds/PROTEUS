@@ -19,9 +19,9 @@ def histories(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'tools'))
     runs, expected = [], []
     for name, fraction, rows in (
-        ('full', 1, [(17, 4000, 1), (39, 3900, 1)]),
+        ('full', 1, [(9, 2600, 0.8), (17, 4000, 1), (39, 3900, 1)]),
         ('f03', 0.3, [(17, 4000, 0.8), (24, 3800, 0.77), (39, 3400, 0.72)]),
-        ('f00', 0, [(17, 2300, 0.7), (39, 2200, 0.65)]),
+        ('f00', 0.0, [(17, 2300, 0.7), (39, 2200, 0.65)]),
     ):
         folder = tmp_path / name
         folder.mkdir()
@@ -40,7 +40,7 @@ def histories(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('style', ['light', 'dark'])
 def test_each_run_keeps_its_time_grid(tmp_path, histories, style):
-    """The partial run takes an extra step after the impact at 17 yr."""
+    """The full run samples 9 yr and the partial run samples 24 yr around the impact at 17 yr."""
     import _figure_geometry
     from plot_remelt_tutorial import make_figure
 
@@ -55,11 +55,10 @@ def test_each_run_keeps_its_time_grid(tmp_path, histories, style):
             assert (tmp_path / 'impact.png').is_file()
             assert (tmp_path / 'impact.png').read_bytes().startswith(b'\x89PNG')
             temp, melt = fig.axes
-            assert (
-                temp.get_title(loc=plt.rcParams['axes.titlelocation'])
-                == '(a) Top of the mantle'
-            )
-            assert melt.get_title(loc=plt.rcParams['axes.titlelocation']) == '(b) Whole mantle'
+            loc = plt.rcParams['axes.titlelocation']
+            assert temp.get_title(loc=loc) == '(a) Top of the mantle'
+            assert melt.get_title(loc=loc) == '(b) Whole mantle'
+            assert len({line.get_color() for line in temp.lines[:-1]}) == 3
             assert [line.get_color() for line in temp.lines] == [
                 line.get_color() for line in melt.lines
             ]
@@ -84,34 +83,54 @@ def test_each_run_keeps_its_time_grid(tmp_path, histories, style):
 @pytest.mark.parametrize(
     'case, message',
     [
-        ('short', 'three'),
-        ('swapped', 'f00'),
-        ('no impact', 'f00'),
-        ('second impact', 'f00'),
-        ('later impact', 'f00'),
-        ('full instead of partial', 'f03'),
+        ('short', 'Expected three runs'),
+        ('extra', 'Expected three runs'),
+        ('swapped', 'f00: f_remelt=.*does not match Full'),
+        ('no impact', 'f00: expected one impact'),
+        ('second impact', 'f00: expected one impact'),
+        ('decreasing count', 'f00: expected one impact'),
+        ('later impact', 'f00: expected the impact at 17'),
+        ('full instead of partial', 'f03: f_remelt=.*does not match Partial'),
+        ('none instead of partial', 'f03: f_remelt=.*does not match Partial'),
+        ('partial instead of none', 'f00: f_remelt=.*does not match None'),
+        ('missing temperature', 'f00: non-finite'),
+        ('infinite melt fraction', 'f00: non-finite'),
+        ('missing time', 'f00: non-finite'),
     ],
 )
 def test_incompatible_histories(tmp_path, histories, case, message):
-    """Reject runs that cannot share the labels or the impact marker before drawing."""
+    """Reject invalid histories before opening a figure or writing a file."""
     from plot_remelt_tutorial import make_figure
 
     runs, (_, partial, none) = histories
+    if case == 'full instead of partial':
+        partial.loc[1, 'f_remelt'] = 1
+    elif case == 'none instead of partial':
+        partial.loc[1, 'f_remelt'] = 0
+    elif case == 'partial instead of none':
+        none.loc[1, 'f_remelt'] = 0.3
+    elif case == 'later impact':
+        none.loc[1, 'Time'] = 18
+    elif case == 'no impact':
+        none['n_impacts_applied'] = 0
+    elif case == 'second impact':
+        none.loc[2, 'n_impacts_applied'] = 2
+    elif case == 'decreasing count':
+        none.loc[2, 'n_impacts_applied'] = 0
+    elif case == 'missing temperature':
+        none.loc[2, 'T_magma'] = np.nan
+    elif case == 'infinite melt fraction':
+        none.loc[2, 'Phi_global'] = np.inf
+    elif case == 'missing time':
+        none.loc[2, 'Time'] = np.nan
+    for folder, table in zip(runs[1:], (partial, none), strict=True):
+        table.to_csv(folder / 'runtime_helpfile.csv', sep='\t', index=False)
     if case == 'short':
         runs.pop()
+    elif case == 'extra':
+        runs.append(runs[0])
     elif case == 'swapped':
         runs.reverse()
-    elif case == 'full instead of partial':
-        partial.loc[1, 'f_remelt'] = 1
-        partial.to_csv(runs[1] / 'runtime_helpfile.csv', sep='\t', index=False)
-    else:
-        if case == 'later impact':
-            none.loc[1, 'Time'] = 18
-        elif case == 'no impact':
-            none['n_impacts_applied'] = 0
-        else:
-            none.loc[2, 'n_impacts_applied'] = 2
-        none.to_csv(runs[2] / 'runtime_helpfile.csv', sep='\t', index=False)
 
     output = tmp_path / 'impact.png'
     before = plt.get_fignums()

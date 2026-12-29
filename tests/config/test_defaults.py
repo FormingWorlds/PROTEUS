@@ -849,6 +849,9 @@ def test_aragog_top_cell_dt_limit_defaults_and_validators():
         for name in ('top_cell_dt_limit', 'top_cell_dt_rel_dT')
     )
     assert 'and the step does not exceed tau_drain' in limit_row
+    assert 'S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300)' in limit_row
+    assert 'planet.prevent_warming' in limit_row
+    assert 'T_magma, T_surf, Phi_global and F_int' in limit_row
     target = (
         'dT_allow is a target and not a strict limit, and T_surf can change by more in a step'
     )
