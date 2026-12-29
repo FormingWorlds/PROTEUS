@@ -223,9 +223,9 @@ class Spider:
         ``-matprop_smooth_width`` and to Aragog via
         ``_PhaseMixedParameters``.
     tolerance_struct: float
-        Absolute tolerance [m] on the interior radius. A secant search finds the radius
-        that gives the planet mass, to this tolerance. Used only with
-        interior_struct.module = 'spider'.
+        Absolute tolerance [m] on the change between successive radius estimates
+        in the secant search. The search also uses interior_energetics.rtol.
+        Used only with interior_struct.module = 'spider'.
     log_output: bool
         Write SPIDER solver log output.
     """
@@ -778,9 +778,9 @@ class Aragog:
     1e-7."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
-    """Absolute tolerance [m] on the interior radius. A secant search finds the radius
-    that gives the planet mass, to this tolerance. Used only with
-    interior_struct.module = 'spider'."""
+    """Absolute tolerance [m] on the change between successive radius estimates
+    in the secant search. The search also uses interior_energetics.rtol.
+    Used only with interior_struct.module = 'spider'."""
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
     """Limit the coupling time step by the top-cell radiative drain time tau_drain

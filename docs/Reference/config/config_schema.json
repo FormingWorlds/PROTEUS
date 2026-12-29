@@ -5560,7 +5560,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance [m] on the interior radius. A secant search finds the radius that gives the planet mass, to this tolerance. Used only with interior_struct.module = 'spider'.",
+      "description": "Absolute tolerance [m] on the change between successive radius estimates in the secant search. The search also uses interior_energetics.rtol. Used only with interior_struct.module = 'spider'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6450,7 +6450,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance [m] on the interior radius. A secant search finds the radius that gives the planet mass, to this tolerance. Used only with interior_struct.module = 'spider'.",
+      "description": "Absolute tolerance [m] on the change between successive radius estimates in the secant search. The search also uses interior_energetics.rtol. Used only with interior_struct.module = 'spider'.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
