@@ -217,10 +217,18 @@ def check_resume_separation_laws(
             where = f'in {config_path}'
             if not _sets(config_path, key):
                 where = f'(the default; {config_path} does not set it)'
-            hint = str(old).lower() if isinstance(old, bool) else repr(old)
+            if key == RHEOLOGY_KEY:
+                table = '[interior_energetics.aragog.rheology]'
+                if isinstance(stored.get('rheology'), dict):
+                    hint = f'restore the complete {table} table from {stored_path} in {config_path}'
+                else:
+                    hint = f'omit {table} from {config_path}'
+            else:
+                old_toml = str(old).lower() if isinstance(old, bool) else repr(old)
+                hint = f'set it to {old_toml}'
             refusals.append(
                 f'{key} is {new!r} {where}, but the run was written with {old!r}{source}; '
-                f'set it to {hint} to keep the law, or set interior_energetics.aragog.'
+                f'{hint} to keep the law, or set interior_energetics.aragog.'
                 'allow_resume_law_change = true to switch it at the resume'
             )
 
