@@ -167,14 +167,19 @@ def test_activation_volume_requires_energy_at_load(tmp_path, key, value):
     """A pressure law without an energy has no effect on homologous viscosity."""
     from tests.interior_energetics.test_aragog_top_slope import _config
 
+    settings = {'enabled': 'true', key: value}
+    valid = _config(tmp_path, {**settings, 'activation_energy': 300000})
+    assert getattr(valid.interior_energetics.aragog.rheology, key) == value
     with pytest.raises(ValueError, match=key + '.*activation_energy'):
-        _config(tmp_path, {'enabled': 'true', key: value})
+        _config(tmp_path, settings)
 
 
 def test_activation_energy_requires_enabled_rheology(tmp_path):
     """A constant viscosity cannot use the activation energy."""
     from tests.interior_energetics.test_aragog_top_slope import _config
 
+    valid = _config(tmp_path, {'enabled': 'true', 'activation_energy': 300000})
+    assert valid.interior_energetics.aragog.rheology.activation_energy == 300000
     with pytest.raises(ValueError, match='activation_energy.*enabled'):
         _config(tmp_path, {'activation_energy': 300000})
 
