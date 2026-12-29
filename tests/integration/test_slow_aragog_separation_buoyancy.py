@@ -16,6 +16,7 @@ Invariants asserted:
   at their melt fractions x, in each mode, with the velocity v that the check above compares.
   The melt is the lighter phase and x rises upward here, so the smallest value between the cells
   lies at 1 of them (Buerger et al. 2012, Eq. 9). The value at the node misses the flux.
+- The separation flux is 0 at the core-mantle boundary and at the surface.
 - Without aragog's ratio: 1 / (1 - phi) on the Blake-Kozeny-Carman nodes and on the
   Rumpf-Gupte nodes with 0.3 < phi < 0.5, and 1 within 1e-2 on the Stokes nodes above 0.91.
 - The JAX separation velocity from the parameters that the installed JAX factory of each solver
@@ -129,6 +130,7 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
         below = _separation_heat_flux(built, np.r_[x[0], x])[1:-1]
         above = _separation_heat_flux(built, np.r_[x, x[-1]])[1:-1]
         np.testing.assert_allclose(state.jgrav_b[1:-1], np.minimum(below, above), rtol=1e-9)
+        np.testing.assert_array_equal(state.jgrav_b[[0, -1]], 0.0)  # no melt leaves the mantle
         at_node = _separation_heat_flux(built, state.phi_basic)[1:-1]
         assert np.max(np.abs(at_node / state.jgrav_b[1:-1] - 1.0)) > 0.01
     flux = np.zeros(por.size, dtype=bool)

@@ -14,11 +14,9 @@ The solve at the start (the rows at 0 yr) uses the deepest mantle temperature in
 A hotter core is less dense, so it is larger and the central pressure is lower.
 [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve) explains the rule.
 
-!!! note "Oxygen in the example results"
-    The numbers below are from runs with the oxygen fugacity held at IW+2 (2 log10 units above the iron-wüstite buffer).
-    The tutorial configuration uses the oxygen budget, so the offset can change.
-    To compare numbers, set `planet.fO2_source = "user_constant"` in the configuration before Step 2; the copies in the later steps keep it.
-    The results are from Aragog 26.12.22 and the PALEOS v2 tables.
+!!! note "Settings of the example results"
+    The numbers below are from the configurations of the steps as they are, so the oxygen fugacity follows from the oxygen budget (`planet.fO2_source = "from_O_budget"`, the default).
+    The runs used Aragog, Zalmoxis and CALLIOPE 26.12.28 and the PALEOS v2 tables.
 
 ## Prerequisites
 
@@ -27,14 +25,22 @@ A hotter core is less dense, so it is larger and the central pressure is lower.
 - `tomlkit` and `pandas`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-Each run took 6 to 8 minutes on a workstation.
+Allow several minutes per run on a workstation.
 
 ## Step 1: the configuration
 
 The configuration is `input/tutorials/tutorial_core_table.toml`.
 An Earth-mass planet starts fully molten, on the coolest adiabat above the liquidus (`temperature_mode = "liquidus_super"`).
-Zalmoxis solves the structure with a PALEOS mantle and an iron core, Aragog evolves the interior, and CALLIOPE the outgassing; the star, orbit, atmosphere, escape and chemistry are dummy modules.
-The run stops at 450 yr. `update_interval = 100.0` is the ceiling of the structure update triggers ([Structure-interior coupling](../Explanations/model.md#structure-interior-coupling)). The configuration sets the other triggers (`update_dphi_abs`, `update_dtmagma_frac`, `update_dw_comp_abs`) to 0.999, so in this run only the ceiling starts an update. PROTEUS checks the triggers once per time step, so an update falls at the first step that ends 100 yr or more after the last structure update, or after a failed or rejected re-solve: in this run at 102, 220, 347 and 450 yr (Step 4).
+Zalmoxis computes the structure of a PALEOS mantle and an iron core.
+The core accounts for 32.5 % of the dry interior mass (`core_frac = 0.325`, `core_frac_mode = "mass"`).
+Aragog evolves the interior and CALLIOPE computes the outgassing.
+The star, orbit, atmosphere, escape and chemistry use dummy modules.
+The run stops at 450 yr.
+At 102 yr the adaptive step limit (`dt.maximum + dt.maximum_rel * Time`) is 152 yr, so the 80 yr step to 182 yr is allowed.
+With `update_interval = 100.0`, PROTEUS checks at the end of each time step whether at least 100 yr have passed since the last structure update or failed attempt.
+The other triggers (`update_dphi_abs`, `update_dtmagma_frac`, `update_dw_comp_abs`) are set to 0.999 and do not start an update here.
+In the first run Zalmoxis updates the structure at 102, 246 and 371 yr ([Structure-interior coupling](../Explanations/model.md#structure-interior-coupling)).
+The last row in Step 4 gives the temperature at 450 yr but the radius and pressure at the last update.
 
 ```toml
 [interior_struct.zalmoxis]
@@ -95,29 +101,33 @@ for name in ('tutorial_core_table', 'tutorial_core_table_cm'):
 ```text
 tutorial_core_table
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5890.0       4012.2          440.10     1  0.0000
-     102     5706.8       4007.1          442.32     1  0.0064
-     220     5539.6       4001.8          444.66     1  0.0067
-     347     5382.6       3996.6          447.07     1  0.0069
-     450     5363.3       3995.1          448.02     1  0.0027
+       0     6247.1       3356.5          344.48     1  0.0000
+     102     6064.0       3352.6          346.19     1  0.0074
+     246     5866.7       3347.3          348.51     1  0.0101
+     371     5725.0       3343.1          350.58     1  0.0090
+     450     5717.2       3343.1          350.58     1  0.0090
 tutorial_core_table_cm
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5891.3       4012.2          440.10     1  0.0000
-     102     5888.9       4011.8          440.60     1  0.0014
-     220     5882.8       4010.8          441.35     1  0.0022
-     338     5871.2       4009.3          442.39     1  0.0030
-     450     5861.2       4008.2          443.15     1  0.0022
+       0     6248.1       3356.5          344.48     1  0.0000
+     102     6245.6       3356.3          345.04     1  0.0024
+     220     6240.8       3355.2          345.91     1  0.0038
+     347     6228.2       3353.5          347.20     1  0.0057
+     450     6219.4       3352.4          348.07     1  0.0038
 ```
 
 ## Step 5: compare the 2 cores
 
-Every solve used the table, and the core nodes lie at most 0.0069 of its pressure range past it; PROTEUS stops a solve above 0.1.
+Every recorded structure uses the core temperature table.
+On the saved rows, the largest pressure excess is 0.0101 of the table range.
+The initial iterations can give larger excesses in the log. PROTEUS stops a solve above 0.1.
 
-The core with its own energy budget cools slowly: after 450 yr it is 498 K hotter than the core in the mantle energy balance (5861.2 against 5363.3 K).
-The hotter core is less dense, so its radius is 13.1 km larger and its central pressure 4.9 GPa lower.
-With `"energy_balance"` the core cools with the base of the mantle, and the core shrinks by 17.1 km over the 4 updates.
+At 450 yr the CMB is 502 K hotter with a separate core energy budget (6219.4 against 5717.2 K).
+With `"energy_balance"` the core cools with the base of the mantle and shrinks by 13.3 km over the 3 updates.
 
-The rows between updates keep the structure of the last update, so `R_core` and `P_center` change only at the update rows.
+The unrounded final rows give the hotter core a radius 9.2 km larger and a central pressure 2.5 GPa lower.
+These differences also reflect the times of the last structure updates.
+The run with a separate core budget updates the structure at 450 yr.
+The first run still uses the structure at 371 yr.
 
 ## The pressure law for pure iron
 
@@ -141,7 +151,7 @@ proteus start --offline -c input/tutorials/tutorial_core_table_power.toml
 ```
 
 The exponent and the shift in the block are the defaults, a fit to pure liquid iron.
-The local exponent $d\ln T/d\ln P$, the slope of temperature against pressure on log scales, rises from 0.30 at the CMB of this planet (91 GPa) to 0.35 at its centre (435 GPa).
+The local exponent $d\ln T/d\ln P$, the slope of temperature against pressure on log scales, rises from 0.31 at the CMB of this planet (115 GPa) to 0.35 at its centre (342 GPa).
 Because `core_bc = "core_module"`, the law sets both the structure table and the core energy budget ([temperature law](../Explanations/model.md#how-pressure-sets-the-core-temperature)).
 
 To read the run, replace the names in the first line of the loop of Step 4 by `('tutorial_core_table_power',)`:
@@ -149,21 +159,21 @@ To read the run, replace the names in the first line of the loop of Step 4 by `(
 ```text
 tutorial_core_table_power
   t [yr]  T_cmb [K]  R_core [km]  P_center [GPa]  used  excess
-       0     5880.9       4024.1          435.05     1  0.0000
-     102     5878.7       4023.8          435.53     1  0.0014
-     220     5877.3       4022.7          436.29     1  0.0022
-     338     5870.8       4021.3          437.32     1  0.0030
-     450     5866.9       4020.2          438.07     1  0.0022
+       0     6242.8       3362.3          342.15     1  0.0000
+     102     6240.4       3362.2          342.68     1  0.0024
+     220     6239.9       3361.2          343.55     1  0.0038
+     347     6231.9       3359.5          344.84     1  0.0057
+     450     6229.3       3358.4          345.70     1  0.0038
 ```
 
 Compare this with `tutorial_core_table_cm` in Step 4.
 
 | Quantity | `"exact"` | `"power_law"` |
 |---|---|---|
-| Core radius at 0 yr [km] | 4012.2 | 4024.1 |
-| Central pressure at 0 yr [GPa] | 440.10 | 435.05 |
-| Cooling of the core from 0 to 450 yr [K] | 30 | 14 |
-| Heating at the first 3 structure updates, sum [K] | 15 | 29 |
+| Core radius at 0 yr [km] | 3356.5 | 3362.3 |
+| Central pressure at 0 yr [GPa] | 344.48 | 342.15 |
+| Cooling of the core from 0 to 450 yr [K] | 29 | 14 |
+| Heating at the first 3 structure updates, sum [K] | 20 | 35 |
 
 The pressure law gives a hotter centre for the same CMB temperature, so the core is less dense: its radius is larger and its central pressure lower.
 

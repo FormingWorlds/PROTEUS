@@ -12,6 +12,7 @@ Testing standards:
 
 from __future__ import annotations
 
+import importlib
 from unittest.mock import MagicMock
 
 import matplotlib as mpl
@@ -20,6 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.colors import to_rgb
+from matplotlib.figure import Figure
 
 import proteus.plot.cpl_global as global_mod
 
@@ -211,6 +213,51 @@ def test_plot_global_takes_its_neutral_colours_from_the_style(draw_real, tmp_pat
     assert to_rgb(panel['(c)'].lines[0].get_color()) == pytest.approx(to_rgb('#ff7f0e'))
 
 
+def test_plot_global_keeps_a_big_gas_legend_below_its_panel(draw_real, tmp_path):
+    """The legend of 13 gases is taller than a panel, so it hangs below the panel at its right
+    edge, while the legends of the fluxes and the mantle stay inside their panels."""
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    config.params.out.plot_fmt = 'png'
+    (fig,) = draw_real(
+        global_mod.plot_global, _full_helpfile(n_gases=13), str(tmp_path), config
+    )
+    renderer = fig.canvas.get_renderer()
+    flux, mantle, gas = (fig.axes[i] for i in (0, 4, 5))
+    box = gas.get_legend().get_window_extent(renderer)
+    assert (len(gas.get_legend().get_texts()), gas.get_legend()._ncols) == (13, 3)
+    assert box.y1 < gas.bbox.y0
+    assert box.x1 == pytest.approx(gas.bbox.x1, abs=10)
+    for ax in (flux, mantle):
+        inside = ax.get_legend().get_window_extent(renderer)
+        assert ax.bbox.x0 <= inside.x0 < inside.x1 <= ax.bbox.x1
+        assert ax.bbox.y0 <= inside.y0 < inside.y1 <= ax.bbox.y1
+
+
+@pytest.mark.parametrize(('n_gases', 'panels'), [(1, 'aef'), (12, 'aef'), (13, 'ae')])
+def test_each_legend_inside_a_panel_moves(draw_real, tmp_path, monkeypatch, n_gases, panels):
+    """The legends of the fluxes (a), the mantle (e) and up to 12 gases (f) move off the curves,
+    after the final spacing of the panels is set. The legend of 13 gases stays below its panel."""
+    place, moved = global_mod.move_legend_off_curves, []
+
+    def move(ax):
+        """Note the panel and the column spacing at the call, then place the legend."""
+        moved.append((ax, ax.figure.subplotpars.wspace))
+        place(ax)
+
+    monkeypatch.setattr(global_mod, 'move_legend_off_curves', move)
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    config.params.out.plot_fmt = 'png'
+    (fig,) = draw_real(
+        global_mod.plot_global, _full_helpfile(n_gases=n_gases), str(tmp_path), config
+    )
+    assert len(fig.axes[5].get_legend().get_texts()) == n_gases
+    assert moved == [(fig.axes['abcdef'.index(panel)], 0.05) for panel in panels]
+
+
 # Font sizes of a presentation style, larger than the matplotlib defaults.
 _LARGE_FONTS = {'font.size': 14.5, 'axes.labelsize': 18, 'legend.fontsize': 14.5}
 
@@ -270,9 +317,9 @@ def test_plot_global_text_boxes_do_not_collide(draw_real, tmp_path, logt, rc, n_
         )
         for ax in (fig.axes[0], fig.axes[4], fig.axes[5])
     ]
-    # Curves under each legend at its best place in this helpfile, as measured: lines
-    # that cross the whole panel leave the mantle and the one-column gas legend no free place.
-    bounds = (0, (1 if logt else 0) + (1 if rc else 0), {1: 0, 6: 2, 7: 0}[n_gases])
+    # Curves under each legend at its best place: in log time the curves of the mantle leave no
+    # free place, and 1 of the 6 horizontal gas curves stays under the 1-column gas legend.
+    bounds = (0, 1 if logt else 0, 1 if n_gases == 6 else 0)
     # Alignment of every x tick label in view of the bottom row, left to right.
     aligned = [
         [
@@ -340,6 +387,104 @@ def test_plot_global_text_boxes_do_not_collide(draw_real, tmp_path, logt, rc, n_
         'top y label taller than its panel': False,
         'legends on more curves than their best place needs': [],
     }
+
+
+@pytest.mark.parametrize('level', [0.2, 0.5, 0.8], ids=['low', 'middle', 'high'])
+def test_the_legend_leaves_a_line_that_crosses_the_panel(level):
+    """A legend that lies on a horizontal line of 2 points and on a curve with a step moves to a
+    place inside the panel that is at least 5 pixels from both."""
+    fig, ax = plt.subplots(figsize=(4, 3))
+    try:
+        ax.plot([0.0, 1.0], [level, level], label='boundary')
+        ax.plot([0.0, 0.45, 0.45, 1.0], [0.97, 0.97, 0.03, 0.03], label='front')
+        ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.0))
+        legend = ax.legend(loc='best')
+        renderer = fig.canvas.get_renderer()
+
+        def covered(margin=0):
+            box = legend.get_window_extent(renderer).padded(margin)
+            return sum(
+                line.get_transform().transform_path(line.get_path()).intersects_bbox(box, False)
+                for line in ax.lines
+            )
+
+        legend.set_loc('center')
+        legend.set_bbox_to_anchor((0.5, level), transform=ax.transAxes)
+        assert covered() == 2
+        global_mod.move_legend_off_curves(ax)
+        box, panel = legend.get_window_extent(renderer), ax.get_window_extent()
+        assert covered(margin=5) == 0
+        assert panel.x0 <= box.x0 < box.x1 <= panel.x1
+        assert panel.y0 <= box.y0 < box.y1 <= panel.y1
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    ('levels', 'best'),
+    [((0.1, 0.5, 0.9), 1), ((0.29, 0.65, 0.85), 0), ((0.13, 0.36, 0.64, 0.87), 2)],
+    ids=['wide_gaps', 'uneven_gaps', 'narrow_gaps'],
+)
+def test_the_legend_moves_into_the_gap_between_curves(levels, best):
+    """The legend goes to a gap between level curves with at least 5 pixels on each side.
+    The default placement of matplotlib leaves it on ``best`` curves. With 4 curves no gap is high
+    enough, and the legend lies on 1 curve."""
+    fig, ax = plt.subplots(figsize=(4, 3))
+    try:
+        for level in levels:
+            ax.plot(np.linspace(0, 1, 400), np.full(400, level), label=f'{level:.2f}')
+        ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.0))
+        legend = ax.legend(loc='best')
+
+        def covered(margin=0):
+            box = legend.get_window_extent().padded(margin)
+            heights = [ax.transData.transform((0.0, level))[1] for level in levels]
+            return sum(box.y0 <= y <= box.y1 for y in heights)
+
+        assert covered() == best
+        global_mod.move_legend_off_curves(ax)
+        box, panel = legend.get_window_extent(), ax.get_window_extent()
+        assert covered(margin=5) == (1 if len(levels) == 4 else 0)
+        assert panel.x0 <= box.x0 < box.x1 <= panel.x1
+        assert panel.y0 <= box.y0 < box.y1 <= panel.y1
+    finally:
+        plt.close(fig)
+
+
+def test_a_legend_in_the_valley_of_a_curve_is_free():
+    """The only free place lies between the 2 walls of a curve. The area that the curve encloses
+    does not count as covered, so the legend goes there and not onto the zigzag at the left."""
+    fig, ax = plt.subplots(figsize=(4, 3))
+    try:
+        ax.plot([0.4, 0.4, 0.98, 0.98], [0.99, 0.02, 0.02, 0.99], label='valley')
+        ax.plot(np.tile([0.0, 0.38], 10), np.linspace(0.0, 1.0, 20), label='zigzag')
+        ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.0))
+        legend = ax.legend(loc='center left')
+        global_mod.move_legend_off_curves(ax)
+        box = legend.get_window_extent().transformed(ax.transData.inverted())
+        assert 0.4 < box.x0 < box.x1 < 0.98
+        assert 0.02 < box.y0 < box.y1 <= 1.0
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize('backend', ['agg', 'pdf', 'svg'])
+def test_the_legend_moves_the_same_way_on_each_canvas(backend):
+    """A vector canvas has no renderer of its own; the legend still leaves the curve, in pixels of
+    the figure and inside the panel."""
+    fig = Figure(figsize=(4, 3), dpi=72)
+    importlib.import_module(f'matplotlib.backends.backend_{backend}').FigureCanvas(fig)
+    ax = fig.subplots()
+    ax.plot([0.0, 1.0], [0.9, 0.9], label='boundary')
+    ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.0))
+    legend = ax.legend(loc='upper center')
+    y_line = ax.transData.transform((0.0, 0.9))[1]
+    before = legend.get_window_extent()
+    assert before.y0 < y_line < before.y1
+    global_mod.move_legend_off_curves(ax)
+    box, panel = legend.get_window_extent(), ax.get_window_extent()
+    assert box.y1 < y_line - 5 or box.y0 > y_line + 5
+    assert panel.y0 <= box.y0 < box.y1 <= panel.y1
 
 
 @pytest.mark.parametrize('style', ['default', 'dark_background'], ids=['light', 'dark'])

@@ -352,8 +352,11 @@ def validate_module_versions(dirs: dict, config: Config):
 
             valid &= _valid_ver(aragog_version, _get_expver('fwl-aragog'), 'Aragog')
 
-    # Struct module
-    if config.interior_struct.module == 'zalmoxis':
+    # Struct module; the dummy structure imports the Zalmoxis coupling for the P-S tables
+    struct = config.interior_struct.module
+    if struct == 'zalmoxis' or (
+        struct == 'dummy' and config.interior_energetics.module in ('aragog', 'spider')
+    ):
         from zalmoxis import __version__ as zalmoxis_version
 
         valid &= _valid_ver(zalmoxis_version, _get_expver('fwl-zalmoxis'), 'Zalmoxis')

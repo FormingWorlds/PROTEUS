@@ -4222,7 +4222,14 @@ def test_ps_cache_key_separates_table_generators():
 
 
 @pytest.mark.parametrize(
-    'module', ['eos_export', 'melting_curves', 'eos.paleos_overlay', 'eos.melt_overlay']
+    'module',
+    [
+        'eos_export',
+        'melting_curves',
+        'eos.interpolation',
+        'eos.paleos_overlay',
+        'eos.melt_overlay',
+    ],
 )
 def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch, module):
     """The generator identity changes when the source of the table generator or of a correction
