@@ -1949,7 +1949,7 @@ print_next_steps() { :; }
 python3() { if [ -n "$FLOOR" ]; then echo "below-floor: $FLOOR"; fi; }
 proteus() {
     printf 'CALL proteus %s\n' "$*"
-    if [[ $1 == get && ( $2 == "$FAULT" || $FAULT == all ) ]]; then return 17; fi
+    if [[ $1 == get && ( $2 == "$FAULT" || "$*" == "get $FAULT" || $FAULT == all ) ]]; then return 17; fi
 }
 """
     )
@@ -1975,7 +1975,9 @@ _ALL_DATA = [
 
 
 @pytest.mark.parametrize('mode, requests', [('essential', _ESSENTIAL), ('all', _ALL_DATA)])
-@pytest.mark.parametrize('failure', ['', 'interiordata', 'spectral', 'phoenix', 'all'])
+@pytest.mark.parametrize(
+    'failure', ['', 'interiordata', 'spectral', _ESSENTIAL[0], 'phoenix', 'all']
+)
 def test_download_summary(mode, requests, failure):
     """Continue after a failed request and give exact retry commands in both summaries."""
     result = _run_downloads(mode, failure)
@@ -1983,7 +1985,7 @@ def test_download_summary(mode, requests, failure):
     data, closing = result.stdout.split('Installation complete!')
     calls = re.findall(r'^CALL proteus get (.+)$', data, re.MULTILINE)
     assert calls == requests
-    failed = [cmd for cmd in requests if failure in ('all', cmd.split()[0])]
+    failed = [cmd for cmd in requests if failure in ('all', cmd, cmd.split()[0])]
     assert data.count('download had issues') == len(failed)
     if failure == 'phoenix':
         assert 'PHOENIX download had issues' in data
@@ -4578,7 +4580,7 @@ _BUILD_TARGETS = {
     'tools/get_cvode.sh',
     'pip install -e',
 }
-_TERMINAL_WORDS = {'proteus', 'read', 'read_with_default', 'juliaup', 'curl'}
+_TERMINAL_WORDS = {'download_data', 'proteus', 'read', 'read_with_default', 'juliaup', 'curl'}
 _SEPARATORS = {'||', '&&', ';', ';;', '|', '&', '(', ')'}
 _KEYWORDS = {'if', 'elif', 'then', 'else', 'do', 'while', 'until', '!'}
 
@@ -4663,14 +4665,15 @@ class TestRunLoggedCalls:
         # the install of PROTEUS itself; the module scripts install their own clones
         assert sum(1 for _, t in builds if t == 'pip install -e') == 1
         assert [w for w in terminal if w[0] == 'run_logged'] == []
-        assert len([w for w in terminal if w[:2] == ['proteus', 'get']]) == 11
+        downloads = [w for w in terminal if w[:3] == ['download_data', 'proteus', 'get']]
+        assert len(downloads) == 11
         assert [w[:2] for w in terminal if w[:2] == ['proteus', 'doctor']] == [
             ['proteus', 'doctor']
         ]
 
         control = (
             'bash tools/get_socrates.sh\n'
-            'run_logged "Spectra" proteus get spectral 2>&1 || warn "x"\n'
+            'run_logged "Spectra" download_data proteus get spectral 2>&1 || warn "x"\n'
             'warn "re-run bash tools/get_cvode.sh"\n'
         )
         c_builds, c_terminal = _logged_and_terminal_calls(control)
