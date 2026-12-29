@@ -36,6 +36,7 @@ The core accounts for 32.5 % of the dry interior mass (`core_frac = 0.325`, `cor
 Aragog evolves the interior and CALLIOPE computes the outgassing.
 The star, orbit, atmosphere, escape and chemistry use dummy modules.
 The run stops at 450 yr.
+At 102 yr the adaptive step limit (`dt.maximum + dt.maximum_rel * Time`) is 152 yr, so the 80 yr step to 182 yr is allowed.
 With `update_interval = 100.0`, PROTEUS checks at the end of each time step whether at least 100 yr have passed since the last structure update or failed attempt.
 The other triggers (`update_dphi_abs`, `update_dtmagma_frac`, `update_dw_comp_abs`) are set to 0.999 and do not start an update here.
 In the first run Zalmoxis updates the structure at 102, 246 and 371 yr ([Structure-interior coupling](../Explanations/model.md#structure-interior-coupling)).
