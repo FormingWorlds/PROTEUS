@@ -570,3 +570,45 @@ def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, 
         assert config.outgas.module == 'dummy'
     else:
         assert config.planet.volatile_mode == 'gas_prs'
+
+
+@pytest.mark.parametrize(
+    'version, seal, oxygen, warn',
+    [
+        ('3.3', True, None, True),
+        ('3.3', True, 'none', False),
+        ('3.3', False, None, False),
+        (mig.NEW_VERSION, True, None, False),
+    ],
+)
+def test_migration_reports_the_oxygen_choice_for_a_sealed_lid(
+    tmp_path, capsys, version, seal, oxygen, warn
+):
+    """The loader needs an explicit oxygen choice under a seal. Migration cannot choose it."""
+    tutorial = _TOOLS.parent / 'input/tutorials/tutorial_lid_seal.toml'
+    doc = tomlkit.parse(tutorial.read_text())
+    doc['config_version'] = version
+    doc['outgas']['lid_seal']['enabled'] = seal
+    if oxygen is None:
+        del doc['outgas']['calliope']['melt_oxygen']
+    src = _write(tmp_path, tomlkit.dumps(doc))
+    dst = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(dst)]) == 0
+    message = capsys.readouterr().out
+    assert ('outgas.calliope.melt_oxygen = "none"' in message) is warn
+    assert tomlkit.parse(dst.read_text())['outgas']['calliope'].get('melt_oxygen') == oxygen
+    if seal and oxygen is None:
+        with pytest.raises(ValueError, match='outgas.calliope.melt_oxygen'):
+            read_config_object(dst)
+    else:
+        assert read_config_object(dst).outgas.lid_seal.enabled is seal
+
+
+@pytest.mark.parametrize('bad', ['lid_seal', 'calliope'])
+def test_migration_rejects_a_scalar_in_place_of_a_lid_table(tmp_path, capsys, bad):
+    """Malformed tables give a named error before the tool writes a file."""
+    path = _write(tmp_path, f'config_version = "3.3"\n[outgas]\n{bad} = true\n')
+    dst = tmp_path / 'new.toml'
+    assert mig.main([str(path), '-o', str(dst)]) == 1
+    assert f'outgas.{bad} must be a [section]' in capsys.readouterr().err
+    assert not dst.exists()

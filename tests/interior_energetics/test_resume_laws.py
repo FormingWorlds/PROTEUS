@@ -1217,3 +1217,119 @@ def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content
     with pytest.raises(ResumeSeparationLawError, match='init_coupler.toml'):
         check_resume_separation_laws(config, path, out)
     assert record.read_text() == content
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+@pytest.mark.parametrize('constant', [False, True])
+def test_resume_compares_the_viscosities_of_the_mantle(tmp_path, caplog, module, constant):
+    """A change to the phase blend matters only when the mantle uses the phase tables."""
+    config, path = _user_config(tmp_path)
+    ie = config.interior_energetics
+    ie.module = module
+    ie.const_properties = constant
+    record = tmp_path / 'init_coupler.toml'
+    phase = {
+        'solid_log10visc': 18.0,
+        'melt_log10visc': -1.0,
+        'rfront_loc': 0.3,
+        'rfront_wid': 0.1,
+        'spider.matprop_smooth_width': 0.02,
+    }
+    uniform = {'const_log10visc': 3.0}
+    active, inactive = (uniform, phase) if constant else (phase, uniform)
+    prefix = 'interior_energetics.'
+    config.write(record, {prefix + k: v for k, v in inactive.items()})
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    for field in inactive:
+        assert prefix + field in caplog.text
+
+    config.write(record, {prefix + k: v for k, v in active.items()})
+    with pytest.raises(ResumeSeparationLawError) as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    for field, old in active.items():
+        new = (
+            ie.spider.matprop_smooth_width
+            if field.startswith('spider.')
+            else getattr(ie, field)
+        )
+        assert f'{prefix}{field} is {new!r}' in str(err.value)
+        assert f'written with {old!r}' in str(err.value)
+
+
+@pytest.mark.physics_invariant
+def test_constant_properties_with_solid_rheology_keeps_the_solid_reference(tmp_path, caplog):
+    """The solid law uses its reference even at constant density and heat capacity."""
+    config, path = _user_config(tmp_path)
+    ie = config.interior_energetics
+    ie.const_properties = True
+    ie.aragog.rheology.enabled = True
+    config.write(tmp_path / 'init_coupler.toml')
+    ie.solid_log10visc = 18.0
+    ie.const_log10visc = 4.0
+    with pytest.raises(ResumeSeparationLawError, match='solid_log10visc') as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    assert 'const_log10visc' not in str(err.value)
+    ie.aragog.allow_resume_law_change = True
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == [
+            ('solid_log10visc', 22.0, 18.0)
+        ]
+    assert 'solid_log10visc from 22.0 to 18.0' in caplog.text
+    assert 'const_log10visc' in caplog.text
+
+
+@pytest.mark.parametrize('module', ['aragog', 'dummy'])
+def test_resume_compares_the_constant_melt_used_by_the_surface(tmp_path, caplog, module):
+    """A convective skin reads the constant melt viscosity even above a dummy mantle."""
+    config, path = _user_config(tmp_path)
+    ie = config.interior_energetics
+    ie.module = module
+    config.atmos_clim.surf_state = 'skin'
+    config.atmos_clim.surface_d = 'convection'
+    record = tmp_path / 'init_coupler.toml'
+    for law in ('constant', 'mgsio3'):
+        ie.melt_viscosity = law
+        config.write(record, {'interior_energetics.melt_log10visc': -2.0})
+        if law == 'constant':
+            with pytest.raises(ResumeSeparationLawError, match='melt_log10visc') as err:
+                check_resume_separation_laws(config, path, tmp_path)
+            assert 'written with -2.0' in str(err.value)
+        else:
+            with caplog.at_level(logging.INFO, logger=LOGGER):
+                assert check_resume_separation_laws(config, path, tmp_path) == []
+            assert 'melt_log10visc' in caplog.text
+
+
+@pytest.mark.parametrize('module', ['boundary', 'dummy'])
+def test_other_mantles_do_not_acquire_a_phase_law_on_resume(tmp_path, module):
+    """The shared mantle settings do not constrain the boundary and dummy interiors."""
+    config, path = _user_config(tmp_path)
+    config.interior_energetics.module = module
+    config.write(tmp_path / 'init_coupler.toml')
+    config.interior_energetics.solid_log10visc = 17.0
+    config.interior_energetics.melt_log10visc = -1.0
+    assert check_resume_separation_laws(config, path, tmp_path) == []
+    assert config.interior_energetics.module == module
+
+
+@settings(
+    max_examples=15, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(
+    old=st.one_of(
+        st.booleans(), st.floats(), st.sampled_from([0, 1, 'false', float('nan'), float('inf')])
+    )
+)
+def test_resume_distinguishes_the_constant_property_switch_from_numbers(tmp_path, old):
+    """Only the boolean false matches the default, even though zero compares equal to false."""
+    config, path = _user_config(tmp_path)
+    key = 'interior_energetics.const_properties'
+    config.write(tmp_path / 'init_coupler.toml', {key: old})
+    assert config.interior_energetics.const_properties is False
+    if old is False:
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    else:
+        with pytest.raises(ResumeSeparationLawError, match=key):
+            check_resume_separation_laws(config, path, tmp_path)
