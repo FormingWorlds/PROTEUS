@@ -1227,6 +1227,28 @@ def test_compute_manifest(tmp_path, monkeypatch):
     }
 
 
+def test_phoenix_composition(tmp_path, monkeypatch):
+    """Only a spectrum at the composition of the star satisfies the data check."""
+    from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
+
+    monkeypatch.setenv('FWL_DATA', str(tmp_path))
+    monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', tmp_path)
+    monkeypatch.setattr('mors.data.FWL_DATA_DIR', tmp_path)
+    cfg = read_config_object(CASES[3])
+    cfg.star.mors.phoenix_FeH = -0.5
+    cfg.star.mors.phoenix_alpha = 0.2
+    root = dataset_dir(STELLAR_SPECTRA_PHOENIX)
+    solar = root / 'FeH-0.0_alpha+0.0'
+    solar.mkdir(parents=True)
+    (solar / 'LTE.txt').touch()
+    target = root / 'FeH-0.5_alpha+0.2'
+    missing = set(suite.missing_data(cfg))
+    assert str(target) in missing
+    target.mkdir()
+    (target / 'LTE.txt').touch()
+    assert set(suite.missing_data(cfg)) == missing - {str(target)}
+
+
 def test_missing_data(tmp_path, monkeypatch, capsys):
     """Name the tables, tracks and spectra that PROTEUS reads but the data directory lacks."""
     from proteus.data import _fetcher
