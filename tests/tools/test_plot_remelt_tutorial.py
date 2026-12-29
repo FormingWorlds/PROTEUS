@@ -13,13 +13,10 @@ import pytest
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
-@pytest.mark.parametrize('style', ['light', 'dark'])
-def test_each_run_keeps_its_time_grid(tmp_path, monkeypatch, style):
-    """The partial run takes an extra step after the impact at 17 yr."""
+@pytest.fixture
+def histories(tmp_path, monkeypatch):
+    """Write three histories with a common impact and different time grids."""
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'tools'))
-    import _figure_geometry
-    from plot_remelt_tutorial import make_figure
-
     runs, expected = [], []
     for name, fraction, rows in (
         ('full', 1, [(17, 4000, 1), (39, 3900, 1)]),
@@ -29,20 +26,46 @@ def test_each_run_keeps_its_time_grid(tmp_path, monkeypatch, style):
         folder = tmp_path / name
         folder.mkdir()
         table = pd.DataFrame([(0, 3000, 0.9), *rows], columns=['Time', 'T_magma', 'Phi_global'])
+        table['n_impacts_applied'] = (table.Time >= 17).astype(int)
         table['f_remelt'] = np.where(table.Time == 17, fraction, 0)
         if name == 'f03':
+            # A blank field must not shift the temperature and melt columns.
             table.insert(1, 'T_surf', [3000, 4000, np.nan, 3400])
         table.to_csv(folder / 'runtime_helpfile.csv', sep='\t', index=False)
         runs.append(folder)
         expected.append(table)
 
+    return runs, expected
+
+
+@pytest.mark.parametrize('style', ['light', 'dark'])
+def test_each_run_keeps_its_time_grid(tmp_path, histories, style):
+    """The partial run takes an extra step after the impact at 17 yr."""
+    import _figure_geometry
+    from plot_remelt_tutorial import make_figure
+
+    from proteus.utils.plot import FADE_MID_GREY, style_neutral
+
+    runs, expected = histories
     with plt.rc_context():
         proteus_mpl.use(style)
         make_figure(runs, tmp_path / 'impact.png')
         fig = plt.gcf()
         try:
+            assert (tmp_path / 'impact.png').is_file()
+            assert (tmp_path / 'impact.png').read_bytes().startswith(b'\x89PNG')
             temp, melt = fig.axes
+            assert (
+                temp.get_title(loc=plt.rcParams['axes.titlelocation'])
+                == '(a) Top of the mantle'
+            )
+            assert melt.get_title(loc=plt.rcParams['axes.titlelocation']) == '(b) Whole mantle'
+            assert [line.get_color() for line in temp.lines] == [
+                line.get_color() for line in melt.lines
+            ]
             for ax, key in ((temp, 'T_magma'), (melt, 'Phi_global')):
+                assert [line.get_linestyle() for line in ax.lines] == ['-', '--', '-.', ':']
+                assert ax.lines[-1].get_color() == style_neutral(FADE_MID_GREY)
                 assert ax.get_xlabel() == 'Time (yr)'
                 for line, table in zip(ax.lines[:-1], expected, strict=True):
                     np.testing.assert_array_equal(line.get_xdata(), table['Time'])
@@ -56,3 +79,43 @@ def test_each_run_keeps_its_time_grid(tmp_path, monkeypatch, style):
             assert fig.legends[0].get_window_extent().y1 < min(ax.bbox.y0 for ax in fig.axes)
         finally:
             plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    'case, message',
+    [
+        ('short', 'three'),
+        ('swapped', 'f00'),
+        ('no impact', 'f00'),
+        ('second impact', 'f00'),
+        ('later impact', 'f00'),
+        ('full instead of partial', 'f03'),
+    ],
+)
+def test_incompatible_histories(tmp_path, histories, case, message):
+    """Reject runs that cannot share the labels or the impact marker before drawing."""
+    from plot_remelt_tutorial import make_figure
+
+    runs, (_, partial, none) = histories
+    if case == 'short':
+        runs.pop()
+    elif case == 'swapped':
+        runs.reverse()
+    elif case == 'full instead of partial':
+        partial.loc[1, 'f_remelt'] = 1
+        partial.to_csv(runs[1] / 'runtime_helpfile.csv', sep='\t', index=False)
+    else:
+        if case == 'later impact':
+            none.loc[1, 'Time'] = 18
+        elif case == 'no impact':
+            none['n_impacts_applied'] = 0
+        else:
+            none.loc[2, 'n_impacts_applied'] = 2
+        none.to_csv(runs[2] / 'runtime_helpfile.csv', sep='\t', index=False)
+
+    output = tmp_path / 'impact.png'
+    before = plt.get_fignums()
+    with pytest.raises(ValueError, match=message):
+        make_figure(runs, output)
+    assert not output.exists()
+    assert plt.get_fignums() == before
