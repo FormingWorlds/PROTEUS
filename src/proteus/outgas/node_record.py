@@ -73,9 +73,10 @@ crystals and returns that share of its crystal store to the ocean, so a liquid
 node that reaches ``x = 1`` holds nothing. A mush node melts the rise of its
 solver porosity into its pore melt and records it as ``psi_remelt``; its
 crystals give that melt what their growth would take from it, and cooling
-crystallises the remelt back first (:mod:`~proteus.outgas.layer_drainage`), so
-a cycle of the melt fraction with no net change leaves the node as it was. A
-solid node that re-enters the mush from below makes its new pore melt from its
+crystallises the remelt first (:mod:`~proteus.outgas.layer_drainage`).
+A partly drained pore can hold more melt after porosity falls and returns
+to its initial value.
+A solid node that re-enters the mush from below makes its new pore melt from its
 own locked material, the share ``(x - x0) / (1 - x0)`` of its crystal store,
 so it buries nothing new from the ocean. The record is kept per species, so a
 release returns exactly the species that went in.

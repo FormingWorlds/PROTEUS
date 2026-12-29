@@ -223,7 +223,10 @@ class Spider:
         ``-matprop_smooth_width`` and to Aragog via
         ``_PhaseMixedParameters``.
     tolerance_struct: float
-        Absolute mass tolerance [kg] for the interior-radius secant solver.
+        Absolute tolerance [m] on the change between successive radius estimates
+        in the secant search. The relative tolerance is interior_energetics.rtol.
+        Only interior_struct.module = 'spider' uses this search, and a positive
+        planet.R_int_override bypasses it.
     log_output: bool
         Write SPIDER solver log output.
     """
@@ -543,9 +546,10 @@ class Aragog:
     Attributes
     ----------
     mass_coordinates: bool
-        Whether to use mass coordinates in the model. Default is True.
-        Uses uniform spacing in mass coordinate space, giving larger cells
-        at the surface where density is lower, matching SPIDER's mesh.
+        Whether to use mass coordinates in the model. With True, the mesh starts from
+        uniform spacing in mass coordinate. This gives larger cells at the surface, where
+        density is lower, like SPIDER's mesh. The thin cells set by `cmb_cell_thickness`
+        and `surface_cell_thickness` then change the spacing near the 2 boundaries.
     backend: str
         ODE backend selector. Default 'jax'.
           - 'jax'   : CVODE with JAX-derived RHS and JAX analytic Jacobian
@@ -562,7 +566,7 @@ class Aragog:
         CVODE integrator. Aragog's state variable is entropy (J/kg/K),
         but users think in Kelvin, so this is exposed as a temperature
         equivalent that Aragog converts internally via Cp/T. Default is
-        1e-8 K, matching SPIDER's atol=rtol=1e-8 setting; this tight
+        1e-8 K; this tight
         tolerance eliminates the CVODE marginal-stability bifurcation
         at the first dt jump after equilibration.
     core_bc: str
@@ -602,8 +606,7 @@ class Aragog:
     backend: str = field(default='jax', validator=in_(('numpy', 'jax')))
     atol_temperature_equivalent: float = field(default=1.0e-8, validator=gt(0))
     """Effective temperature-scale absolute tolerance [K] for Aragog's ODE integrator.
-    Default 1e-8 matches SPIDER's atol=rtol=1e-8 setting; this tight tolerance
-    avoids a marginal-stability bifurcation at the first dt jump after
+    The tight default avoids a marginal-stability bifurcation at the first dt jump after
     equilibration."""
     core_bc: str = field(
         default='energy_balance',
@@ -776,10 +779,10 @@ class Aragog:
     1e-7."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
-    """Absolute mass tolerance [kg] for the secant solver in
-    determine_interior_radius. Default 100 kg; pairs with Spider's
-    matching field so both backends drive the same outer-loop convergence
-    criterion."""
+    """Absolute tolerance [m] on the change between successive radius estimates
+    in the secant search. The relative tolerance is interior_energetics.rtol.
+    Only interior_struct.module = 'spider' uses this search, and a positive
+    planet.R_int_override bypasses it."""
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
     """Limit the step to the top-cell drain time tau_drain, down to
@@ -1192,7 +1195,9 @@ class Interior:
         steps where interior_energetics.aragog.top_cell_dt_limit is true,
         tau_drain is finite, and the step does not exceed tau_drain.
     tmagma_tides_step: float
-        Maximum change in T_magma allowed when tides are active [K].
+        SPIDER only: maximum change in T_magma per call [K] while tides heat a layer
+        by more than 1e-10 W/kg. The smaller of this limit and the limit from
+        tmagma_atol and tmagma_rtol applies.
     param_utbl: bool
         Enable the ultra-thin boundary layer parameterisation.
     param_utbl_const: float
@@ -1353,15 +1358,17 @@ class Interior:
         validator=gt(0),
     )
     """Adams-Williamson density gradient [1/m]. Matches SPIDER
-    -adams_williamson_beta. Aragog derives its own via bulk modulus, so
-    this value applies to SPIDER only."""
+    -adams_williamson_beta. It sets the density profile of SPIDER and Aragog when
+    interior_struct.module = 'spider' and no external mesh file is set, and of Aragog
+    also when interior_struct.module = 'dummy'."""
 
     adiabatic_bulk_modulus: float = field(
         default=260e9,
         validator=gt(0),
     )
-    """Adiabatic bulk modulus [Pa] used by Aragog's Adams-Williamson EOS
-    (_MeshParameters.adiabatic_bulk_modulus). SPIDER derives its own."""
+    """Adiabatic bulk modulus [Pa] passed to Aragog. It has no effect on a run:
+    Aragog uses it only if adams_williamson_beta is not positive, and PROTEUS always
+    passes a positive value."""
 
     # Phase viscosities (log10 Pa s).
     melt_log10visc: float = field(default=2.0)
@@ -1426,9 +1433,10 @@ class Interior:
 
     # Phase transition thermodynamics.
     latent_heat_of_fusion: float = field(default=4e6, validator=gt(0))
-    """Heat of melting per unit mass [J/kg], a mean over the mantle in the boundary
-    model. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in Eq. 13. Aragog
-    and SPIDER use their entropy tables for the heat of melting. See
+    """Latent heat of fusion of silicate [J/kg], averaged over the mantle in the
+    boundary model. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in
+    Eq. 13. Aragog and SPIDER use the solidus and liquidus entropies at each
+    pressure in their EOS tables and ignore this scalar. See
     docs/Validation/interior_energetics/boundary.md for a comparison of the
     default with the PALEOS tables."""
 
