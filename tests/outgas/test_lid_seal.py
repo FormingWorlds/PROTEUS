@@ -1062,7 +1062,7 @@ def test_a_trace_of_melt_under_the_lid_does_not_open_a_closed_seal(
     holds less melt than phi_solid (1e-3), and the lid alone, 2.4 km, from there on."""
     row = _capped_lid_row()
     sealed, _ = _step(row, _thin_mesh(4), False)
-    assert sealed is True and row['seal_path'] == 2.0
+    assert sealed is True and row['seal_path'] == 2
     interior = _thin_mesh(4)
     interior.phi[-1] = phi_top
     sealed, _ = _step(row, interior, sealed)

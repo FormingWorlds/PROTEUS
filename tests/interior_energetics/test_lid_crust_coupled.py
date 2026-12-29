@@ -82,7 +82,7 @@ def test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell(validation_p
         assert np.sum(change > 0.0) <= 1
     d = STAYS['lid_delta']
     assert np.all(np.diff(d) >= -1e-3) and d[-1] == pytest.approx(0.8 * TOP_CELL, rel=1e-3)
-    assert np.all(STAYS['lid_weight'] == 1.0)
+    np.testing.assert_array_equal(STAYS['lid_weight'], 1.0)
     assert np.max(np.abs(STAYS['E_residual_cons_frac'])) < RESIDUAL_LIMIT
     k = _jump()
     assert OVER['lid_delta'][k - 2] > 0.65 * TOP_CELL
