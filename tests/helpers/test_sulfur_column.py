@@ -316,6 +316,10 @@ def test_the_heat_loss_and_the_pressure_of_the_layers_must_agree():
 def test_the_escape_rate_is_that_of_a_wind(monkeypatch):
     """The planet loses more than 1e5 kg s-1 at 100 W m-2 and has no wind at 0.1 W m-2."""
     assert 1e5 < escape_rate(_solved()) < 1e9
+    folded = _solved()
+    folded['r'][3] = folded['r'][4]
+    with pytest.raises(AssertionError, match='a layer that escape cannot read'):
+        escape_rate(folded)
     monkeypatch.setattr('tests.helpers._sulfur_column.XUV', 0.1)
     with pytest.raises(AssertionError, match='no wind'):
         escape_rate(_solved())

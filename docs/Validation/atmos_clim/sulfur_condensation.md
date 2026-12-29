@@ -133,7 +133,7 @@ The heat loss also depends on how the air near the ground takes up heat: another
         - First, the solution from the normal start must match its stored net flux and layer temperature at 661 bar.
         - The far solve then has 3 attempts of 200 steps. If it converges, the 2 net fluxes must differ by less than 1 W m$^{-2}$, and the temperature of each layer at 10 Pa or more by less than 0.5 K.
         - The solver does not fix the temperature of a thinner layer. A change of 5 K in 1 of these layers changes the net flux by less than 0.02 %, far below the solver tolerance. The test therefore compares what these layers do: together they must take up or give off less than 0.1 % of the net flux.
-        - Escape reads the pressure, height, temperature and gases of the thin layers. The test gives both columns to the escape step of PROTEUS at an XUV flux of 100 W m$^{-2}$, which drives a wind. The 2 escape rates must agree to 1 %.
+        - Escape reads the height, temperature and gases of the thin layers where the wind starts. The test gives both columns to the escape step of PROTEUS at an XUV flux of 100 W m$^{-2}$, which drives a wind. The 2 escape rates must agree to 1 %. The test does not compare the layers above the start of the wind: only a planet without a wind depends on them, and this one then loses less than 0.001 kg s$^{-1}$.
         - The test reports an expected failure only if all 3 attempts end without convergence.
     - Command for the far start: `PROTEUS_CI_NIGHTLY=1 pytest -rx tests/atmos_clim/test_slow_s2_saturation.py::test_far_start_converges_to_the_same_column_or_reports_that_it_does_not`
 
