@@ -94,7 +94,8 @@ class Zephyrus:
         energy-limited rate and the boil-off launch level.
     kappa_photo: float
         Grey photospheric opacity [m2 kg-1]. The Parker rate of boil-off scales
-        as its inverse; a smaller Bondi or luminosity limit does not depend on it.
+        as the inverse of this value. Where the smaller Bondi or luminosity limit
+        sets the rate, this value has no effect.
     kn_crit: float
         Sonic-point Knudsen number above which the wind is rarefied and the
         hydrostatic branch applies.
@@ -119,9 +120,9 @@ class Zephyrus:
     cool_recombination: bool
         Recombination cooling in the wind thermostat.
     fractionate: bool
-        Split the rate of the hydrodynamic wind over the elements with the
-        multi-species diffusion closure; off splits it by the element masses
-        of the atmosphere.
+        If True, the multi-species diffusion closure splits the rate of the
+        hydrodynamic wind over the elements. If False, the rate is split in
+        proportion to the element masses of the atmosphere.
     nozzle_temperature: str
         Temperature of the L1 overflow rate: "photospheric" or "wind".
     residual_mode: str
