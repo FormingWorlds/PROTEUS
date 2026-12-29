@@ -46,9 +46,12 @@ class OutputParams:
     plot_fmt: str
         Plotting output file format. Choices: "png", "pdf".
     write_mod: int
-        Write data iteration-interval trigger. 0: wait until completion. n: every n iterations.
+        Write data every n iterations. 0 switches off this trigger; ``dt_write_rel`` and the
+        write at the end of the run still act.
     dt_write_rel: float
-        Write data time-interval trigger. Expressed as a fraction of the current simulation time. Set to 0 to disable.
+        Write data when the time since the last write reaches this fraction of the current
+        simulation time (of 1 yr while the simulation time is below 1 yr). 0 switches off
+        this trigger.
     plot_mod: int | None
         Plotting frequency. 0: wait until completion. n: every n iterations. None: never plot.
     archive_mod: int | None
@@ -99,15 +102,18 @@ class TimeStepParams:
     propconst: float
         Proportionality constant (proportional method).
     atol: float
-        Absolute tolerance on time-step size (adaptive method) [yr].
+        Absolute tolerance (adaptive method) on the change of F_atm [W m-2]
+        and of Phi_global [1] over the last steps; the step grows while both
+        changes are smaller than ``rtol * abs(value) + atol``. With ``atol`` above 1,
+        the melt fraction never limits the step.
     rtol: float
-        Relative tolerance on time-step size (adaptive method) [dimensionless].
+        Relative tolerance on the same 2 changes (adaptive method) [dimensionless].
     scale_incr: float
         Scale factor to grow time-step on a successful adaptive step
         [dimensionless, must be >1].
     scale_decr: float
-        Scale factor to shrink time-step on a rejected adaptive step
-        [dimensionless, in (0, 1)].
+        Factor on the next adaptive step when the change of F_atm or of
+        Phi_global reaches its tolerance [dimensionless, in (0, 1)].
     window: int
         Number of previous steps to consider for adaptive-method comparison
         [dimensionless].
@@ -149,15 +155,13 @@ class TimeStepParams:
         cap.
     mushy_upper: float
         Upper bound of the mushy regime [dimensionless melt
-        fraction]. When ``Phi_global < mushy_upper`` AND
-        ``Phi_global > stop.solid.phi_crit``, ``mushy_maximum``
-        takes over from ``maximum``. Default 0.99 so the cap kicks
-        in as soon as the first cell crystallises.
+        fraction]. With ``mushy_maximum`` above 0, that cap acts
+        while ``stop.solid.phi_crit < Phi_global < mushy_upper``.
     evection_maximum: float | str
         Ceiling on the time-step size [yr] while the planet-satellite
         system is inside, or approaching, the evection resonance band.
-        Must be > 0 when set. Default ``'none'`` (disables the whole
-        mechanism).
+        Must be > 0 when set. Default ``'none'`` (no ceiling;
+        ``evection_growth_factor`` can still limit the step).
     evection_target_rel_de: float
         Target maximum fractional change in ``eccentricity_sat`` per
         macro-step while inside/approaching the evection band. Obliqua's
@@ -288,9 +292,9 @@ class StopIters:
     enabled: bool
         Enable criteria if True
     minimum: int
-        Minimum number of iterations.
+        The run can stop only after more iterations than this.
     maximum: int
-        Maximum number of iterations.
+        Model will terminate after more iterations than this.
     """
 
     enabled: bool = field(default=True)
@@ -327,13 +331,13 @@ class StopSolid:
         Enable termination at solidification if True.
     phi_crit: float
         Model will terminate (if enabled) or freeze volatiles (if
-        freeze_volatiles) when global melt fraction drops below this value.
+        freeze_volatiles) when global melt fraction is at or below this value.
     freeze_volatiles: bool
-        When True, outgassing stops at crystallization (Phi_global < phi_crit)
-        but the simulation continues. Dissolved volatiles are trapped in the
-        solid mantle and preserved in the helpfile. The atmosphere retains
-        its current composition. When False, outgassing continues regardless
-        of melt fraction.
+        When True, outgassing stops at crystallization (Phi_global <= phi_crit)
+        and escape still removes gas. Dissolved volatiles are trapped in the
+        solid mantle and preserved in the helpfile. Set ``enabled = false`` to continue
+        after that: the stop uses the same ``phi_crit``.
+        When False, outgassing continues regardless of melt fraction.
     """
 
     phi_crit: float = field(default=0.01, validator=(gt(0), lt(1)))
@@ -385,11 +389,11 @@ class StopDisint:
     enabled: bool
         Enable all planet disintegration criteria if True
     roche_enabled: bool
-        Disable Roche limit criterion
+        Check the Roche limit, if ``enabled`` is True.
     offset_roche: float
         Absolute correction (+/-) to (increase/decrease) calculated Roche limit [m].
     spin_enabled: bool
-        Disable Breakup period criterion
+        Check the breakup period, if ``enabled`` is True.
     offset_spin: float
         Absolute correction (+/-) to (increase/decrease) calculated Breakup period [s].
     """
@@ -410,13 +414,13 @@ class StopDisintSat:
     Attributes
     ----------
     enabled: bool
-        Enable all planet disintegration criteria if True
+        Enable all satellite disintegration criteria if True
     roche_enabled: bool
-        Disable Roche limit criterion
+        Check the Roche limit, if ``enabled`` is True.
     offset_roche: float
         Absolute correction (+/-) to (increase/decrease) calculated Roche limit [m].
     spin_enabled: bool
-        Disable Breakup period criterion
+        Check the breakup period, if ``enabled`` is True.
     offset_spin: float
         Absolute correction (+/-) to (increase/decrease) calculated Breakup period [s].
     """
@@ -455,7 +459,8 @@ class StopClock:
     enabled: bool
         Enable criteria if True
     maximum: float
-        Model will terminate when runtime exceeds this value [s].
+        Model will terminate when runtime reaches this value [s], but not before
+        the minimum time and the minimum number of iterations.
     """
 
     enabled: bool = field(default=True)
@@ -539,10 +544,12 @@ class Params:
         Parameters for stopping criteria.
     resume: bool
         Resume the simulation from the last archived state in the output
-        folder, instead of starting from scratch.
+        folder, instead of starting from scratch. A value in the file has no effect: `proteus start` sets it to
+        true with `--resume` and to false without.
     offline: bool
         Run without network access; never download reference data, and fail
-        if a required file is missing locally.
+        if a required file is missing locally. A value in the file has no effect: `proteus start` sets it to
+        true with `--offline` and to false without.
     """
 
     out: OutputParams = field(factory=OutputParams)

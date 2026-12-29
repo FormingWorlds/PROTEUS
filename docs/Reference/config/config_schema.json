@@ -70,7 +70,7 @@
           "value": 0
         }
       ],
-      "description": "Write data iteration-interval trigger. 0: wait until completion. n: every n iterations.",
+      "description": "Write data every n iterations. 0 switches off this trigger; ``dt_write_rel`` and the write at the end of the run still act.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -91,7 +91,7 @@
           "value": 0
         }
       ],
-      "description": "Write data time-interval trigger. Expressed as a fraction of the current simulation time. Set to 0 to disable.",
+      "description": "Write data when the time since the last write reaches this fraction of the current simulation time (of 1 yr while the simulation time is below 1 yr). 0 switches off this trigger.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -243,7 +243,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance on time-step size (adaptive method) [yr].",
+      "description": "Absolute tolerance (adaptive method) on the change of F_atm [W m-2] and of Phi_global [1] over the last steps; the step grows while both changes are smaller than ``rtol * abs(value) + atol``. With ``atol`` above 1, the melt fraction never limits the step.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -264,7 +264,7 @@
           "value": 0
         }
       ],
-      "description": "Relative tolerance on time-step size (adaptive method) [dimensionless].",
+      "description": "Relative tolerance on the same 2 changes (adaptive method) [dimensionless].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -310,7 +310,7 @@
           "value": 1
         }
       ],
-      "description": "Scale factor to shrink time-step on a rejected adaptive step [dimensionless, in (0, 1)].",
+      "description": "Factor on the next adaptive step when the change of F_atm or of Phi_global reaches its tolerance [dimensionless, in (0, 1)].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -482,7 +482,7 @@
           "value": 1
         }
       ],
-      "description": "Upper bound of the mushy regime [dimensionless melt fraction]. When ``Phi_global < mushy_upper`` AND ``Phi_global > stop.solid.phi_crit``, ``mushy_maximum`` takes over from ``maximum``. Default 0.99 so the cap kicks in as soon as the first cell crystallises.",
+      "description": "Upper bound of the mushy regime [dimensionless melt fraction]. With ``mushy_maximum`` above 0, that cap acts while ``stop.solid.phi_crit < Phi_global < mushy_upper``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -503,7 +503,7 @@
           "value": 0
         }
       ],
-      "description": "Ceiling on the time-step size [yr] while the planet-satellite system is inside, or approaching, the evection resonance band. Must be > 0 when set. Default ``'none'`` (disables the whole mechanism).",
+      "description": "Ceiling on the time-step size [yr] while the planet-satellite system is inside, or approaching, the evection resonance band. Must be > 0 when set. Default ``'none'`` (no ceiling; ``evection_growth_factor`` can still limit the step).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -750,7 +750,7 @@
           "value": 0
         }
       ],
-      "description": "Minimum number of iterations.",
+      "description": "The run can stop only after more iterations than this.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -766,7 +766,7 @@
       "default": "9000",
       "choices": null,
       "bounds": null,
-      "description": "Maximum number of iterations.",
+      "description": "Model will terminate after more iterations than this.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -844,7 +844,7 @@
           "value": 1
         }
       ],
-      "description": "Model will terminate (if enabled) or freeze volatiles (if freeze_volatiles) when global melt fraction drops below this value.",
+      "description": "Model will terminate (if enabled) or freeze volatiles (if freeze_volatiles) when global melt fraction is at or below this value.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -876,7 +876,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "When True, outgassing stops at crystallization (Phi_global < phi_crit) but the simulation continues. Dissolved volatiles are trapped in the solid mantle and preserved in the helpfile. The atmosphere retains its current composition. When False, outgassing continues regardless of melt fraction.",
+      "description": "When True, outgassing stops at crystallization (Phi_global <= phi_crit) and escape still removes gas. Dissolved volatiles are trapped in the solid mantle and preserved in the helpfile. Set ``enabled = false`` to continue after that: the stop uses the same ``phi_crit``. When False, outgassing continues regardless of melt fraction.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1007,7 +1007,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Disable Roche limit criterion",
+      "description": "Check the Roche limit, if ``enabled`` is True.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1039,7 +1039,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Disable Breakup period criterion",
+      "description": "Check the breakup period, if ``enabled`` is True.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1071,7 +1071,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable all planet disintegration criteria if True",
+      "description": "Enable all satellite disintegration criteria if True",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1087,7 +1087,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Disable Roche limit criterion",
+      "description": "Check the Roche limit, if ``enabled`` is True.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1119,7 +1119,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Disable Breakup period criterion",
+      "description": "Check the breakup period, if ``enabled`` is True.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1204,7 +1204,7 @@
           "value": 0
         }
       ],
-      "description": "Model will terminate when runtime exceeds this value [s].",
+      "description": "Model will terminate when runtime reaches this value [s], but not before the minimum time and the minimum number of iterations.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1273,7 +1273,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Resume the simulation from the last archived state in the output folder, instead of starting from scratch.",
+      "description": "Resume the simulation from the last archived state in the output folder, instead of starting from scratch. A value in the file has no effect: `proteus start` sets it to true with `--resume` and to false without.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1289,7 +1289,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Run without network access; never download reference data, and fail if a required file is missing locally.",
+      "description": "Run without network access; never download reference data, and fail if a required file is missing locally. A value in the file has no effect: `proteus start` sets it to true with `--offline` and to false without.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -13977,7 +13977,7 @@
       "default": "\"3.4\"",
       "choices": null,
       "bounds": null,
-      "description": "Version of the configuration file format.",
+      "description": "Version of the configuration file format. Set it in every file: a file without it counts as version 3.0 and does not load.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

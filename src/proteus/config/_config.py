@@ -1052,7 +1052,8 @@ class Config:
     Attributes
     ----------
     config_version: str
-        Version of the configuration file format.
+        Version of the configuration file format. Set it in every file: a file without it
+        counts as version 3.0 and does not load.
     params: Params
         Parameters for code execution, output files, time-stepping, convergence.
     star: Star
