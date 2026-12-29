@@ -260,7 +260,9 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.separation_buoyancy',
         'interior_energetics.aragog.rheology.enabled',
         # Read only with the rheology on, which a migrated config keeps off.
+        'interior_energetics.aragog.rheology.c_theta',
         'interior_energetics.aragog.rheology.mlt_bottom_slope',
+        'interior_energetics.aragog.rheology.s_top_inf',
         'interior_energetics.aragog.separation_viscosity',
         'interior_energetics.aragog.solver_method',
         'interior_energetics.aragog.temperature_step_cap',

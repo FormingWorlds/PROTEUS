@@ -41,7 +41,7 @@ from aragog.solver.entropy_solver import EntropySolver
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from proteus.config._interior import Spider
+from proteus.config._interior import Rheology, Spider
 from proteus.interior_energetics.aragog import InteriorStalledError, RetryLadderExhaustedError
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -836,7 +836,8 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = 0.13, 0.07
     ie.kappah_floor = 1.0e-6
     ie.aragog.phase_smoothing = 'cubic_hermite'
-    ie.aragog.rheology.enabled, ie.aragog.rheology.mlt_bottom_slope = True, 0.42
+    law = dict(mlt_bottom_slope=0.42, s_top_inf=0.31, c_theta=0.47)
+    ie.aragog.rheology = Rheology(enabled=True, **law)
     kw, jax_params = _numpy_and_jax_params(tmp_path, config)
     energy, solid, liquid, mixed = (
         kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
@@ -871,12 +872,13 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
             0.07,
         ),
         'kappah_floor': (energy.kappah_floor, jax_params.kappah_floor, 1.0e-6),
-        'rheology.mlt_bottom_slope': (
-            solid.rheology.mlt_bottom_slope,
-            jax_params.rheology.mlt_bottom_slope,
-            0.42,
-        ),
     }
+    for name, value in law.items():
+        pairs[f'rheology.{name}'] = (
+            getattr(solid.rheology, name),
+            getattr(jax_params.rheology, name),
+            value,
+        )
     wrong = {
         name: (float(n), float(j))
         for name, (n, j, want) in pairs.items()
@@ -3728,8 +3730,7 @@ def test_setup_solver_passes_the_rheology_to_the_solid_phase(tmp_path, enabled):
     config = _make_aragog_config(struct_module='zalmoxis', mantle_eos='PALEOS:MgSiO3')
     config.interior_struct.eos_dir = None
     config.planet.mass_tot = 1.0
-    config.interior_energetics.aragog.rheology.enabled = enabled
-    config.interior_energetics.aragog.rheology.mlt_bottom_slope = 0.5
+    config.interior_energetics.aragog.rheology = Rheology(enabled=enabled, mlt_bottom_slope=0.5)
     solid, liquid = tmp_path / 'solid.dat', tmp_path / 'liquid.dat'
     solid.write_text('dummy')
     liquid.write_text('dummy')

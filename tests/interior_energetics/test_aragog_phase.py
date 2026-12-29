@@ -748,11 +748,10 @@ def test_numpy_setup_solver_site_delegates_to_the_shared_builder():
 
 
 def _rheology_config(enabled):
-    """A config namespace holding the rheology switch and the PROTEUS default slope."""
+    """A config namespace holding the rheology switch and the PROTEUS defaults of the rest."""
     from proteus.config._interior import Rheology
 
-    slope = Rheology().mlt_bottom_slope
-    aragog = SimpleNamespace(rheology=SimpleNamespace(enabled=enabled, mlt_bottom_slope=slope))
+    aragog = SimpleNamespace(rheology=Rheology(enabled=enabled))
     return SimpleNamespace(interior_energetics=SimpleNamespace(aragog=aragog))
 
 
@@ -794,18 +793,16 @@ def test_jax_phase_params_carry_the_rheology_switch():
     """The JAX site passes the switch: on reaches PhaseParams, off leaves the default."""
     from aragog.rheology import SolidRheologyParams
 
+    from proteus.config._interior import Rheology
+
     if not hasattr(__import__('aragog.solver').solver.EntropySolver, '_rheology_enabled'):
         pytest.skip('the installed aragog solver does not read the rheology')
     config = _make_full_config()
-    config.interior_energetics.aragog.rheology = SimpleNamespace(
-        enabled=True, mlt_bottom_slope=0.5
-    )
+    config.interior_energetics.aragog.rheology = Rheology(enabled=True, mlt_bottom_slope=0.5)
     assert build_jax_phase_params(config).rheology == SolidRheologyParams(
         enabled=True, mlt_bottom_slope=0.5
     )
-    config.interior_energetics.aragog.rheology = SimpleNamespace(
-        enabled=False, mlt_bottom_slope=0.5
-    )
+    config.interior_energetics.aragog.rheology = Rheology(enabled=False, mlt_bottom_slope=0.5)
     assert build_jax_phase_params(config).rheology.enabled is False
 
 
