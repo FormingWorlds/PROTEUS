@@ -942,9 +942,12 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
     assert not np.isclose(eta[0], eta[2], rtol=1e-12, atol=1e-30)
 
     if np.isfinite(decay):
-        secant = 300000 + p * volume * np.exp(-p / decay)
-        wrong = 1e18 * np.exp((secant / t - 300000 / 1600) / R_GAS)
-        assert not np.any(np.isclose(eta[p > 0], wrong[p > 0], rtol=1e-12, atol=1e-30))
+        # E + P V(P) uses the final volume over the whole pressure interval.
+        wrong_enthalpy = 300000 + p * volume * np.exp(-p / decay)
+        wrong_viscosity = 1e18 * np.exp((wrong_enthalpy / t - 300000 / 1600) / R_GAS)
+        assert not np.any(
+            np.isclose(eta[p > 0], wrong_viscosity[p > 0], rtol=1e-12, atol=1e-30)
+        )
 
     if backend == 'numpy' and np.isfinite(decay):
         validation_plot = request.getfixturevalue('validation_plot')
@@ -962,8 +965,16 @@ def _activation_plot(pressure, fractions, viscosity, expected):
     for fraction in np.unique(fractions):
         use = fractions == fraction
         x = pressure[use] / 1e9
-        (line,) = ax.semilogy(x, np.asarray(expected)[use], label=f'{fraction:g} × solidus')
-        ax.plot(x, viscosity[use], 'o', color=line.get_color())
+        (line,) = ax.semilogy(
+            x,
+            np.asarray(expected)[use],
+            'o',
+            markerfacecolor='none',
+            markersize=9,
+            label=f'{fraction:g} × solidus',
+        )
+        ax.plot(x, viscosity[use], '+', color=line.get_color())
+    ax.set_xticks(np.unique(pressure) / 1e9)
     # Straight segments between samples misrepresent the pressure dependence.
     assert all(series.get_linestyle() == 'None' for series in ax.lines)
     ax.set_xlabel('Pressure (GPa)')

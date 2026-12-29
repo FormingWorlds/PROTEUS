@@ -1174,9 +1174,8 @@ def test_activation_change_on_resume(tmp_path, caplog, field, value, reverse):
             (f'rheology.{field}', old_value, new_value)
         ]
     (warning,) = [r.getMessage() for r in caplog.records if r.name == LOGGER]
-    old = 'none' if old_value is None else old_value
-    new = 'none' if new_value is None else new_value
-    assert f'rheology.{field} from {old!r} to {new!r}' in warning
+    old_text, new_text = (repr('none' if v is None else v) for v in (old_value, new_value))
+    assert f'rheology.{field} from {old_text} to {new_text}' in warning
 
 
 @settings(max_examples=10, deadline=None)

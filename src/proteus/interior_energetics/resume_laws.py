@@ -204,8 +204,8 @@ def check_resume_separation_laws(
         """Record a changed law: a switch with a warning when allowed, else a refusal."""
         switches.append((field, old, new))
         if field == 'rheology.activation_energy':
-            old = 'none' if old is None else old
-            new = 'none' if new is None else new
+            # TOML has no null value. This field uses the string 'none'.
+            old, new = ('none' if value is None else value for value in (old, new))
         if aragog.allow_resume_law_change:
             notes.append(
                 (
@@ -217,9 +217,10 @@ def check_resume_separation_laws(
             where = f'in {config_path}'
             if not _sets(config_path, key):
                 where = f'(the default; {config_path} does not set it)'
+            hint = str(old).lower() if isinstance(old, bool) else repr(old)
             refusals.append(
                 f'{key} is {new!r} {where}, but the run was written with {old!r}{source}; '
-                f'set it to {old!r} to keep the law, or set interior_energetics.aragog.'
+                f'set it to {hint} to keep the law, or set interior_energetics.aragog.'
                 'allow_resume_law_change = true to switch it at the resume'
             )
 

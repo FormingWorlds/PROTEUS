@@ -62,9 +62,12 @@ def _number_as_float(value):
 
 
 def _finite_or_inf(instance, attribute, value):
-    """Allow positive infinity as the limit of constant activation volume."""
-    if not (isinstance(value, float) and value == math.inf):
-        _finite_number(instance, attribute, value)
+    """Allow finite numbers and the constant-volume limit at positive infinity."""
+    if isinstance(value, float) and (math.isfinite(value) or value == math.inf):
+        return
+    raise ValueError(
+        f'`{attribute.name}` must be a positive pressure in Pa or unquoted inf, got {value!r}'
+    )
 
 
 def _gt0_or_unset(instance, attribute, value):
@@ -543,20 +546,21 @@ class Rheology:
         closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every
         parameter that is not a field here. False uses the constant ``solid_log10visc``.
     activation_energy : float or none
-        Energy E for diffusion creep at zero pressure [J/mol]. A finite positive E requires
-        ``enabled = true``. The reference viscosity is ``10**solid_log10visc`` Pa s at zero
-        pressure and the Aragog reference temperature (default 1600 K). With rheology
-        enabled and E set to ``"none"``, viscosity depends on the ratio of the local solidus
-        temperature to the rock temperature.
+        Energy barrier E for diffusion creep at zero pressure [J/mol]. A finite positive E
+        requires ``enabled = true``. With E set, ``10**solid_log10visc`` Pa s is the reference
+        viscosity at zero pressure and the Aragog reference temperature (default 1600 K),
+        before the smooth upper limit of 10^40 Pa s. With rheology enabled and E set to
+        ``"none"``, viscosity depends on the ratio of the local solidus temperature to the
+        rock temperature.
     activation_volume : float
-        Finite, non-negative activation volume V0 at zero pressure [m^3/mol]. Values above zero
-        require
-        ``activation_energy``. Zero gives a pressure-independent activation enthalpy.
+        Finite, non-negative activation volume V0 at zero pressure [m^3/mol]. A positive V0
+        requires ``activation_energy``. At V0 = 0 the activation enthalpy is independent of pressure.
     activation_volume_decay_pressure : float
-        Positive pressure scale Pd [Pa] for V(P) = V0 exp(-P/Pd). A finite Pd requires
-        ``activation_energy``. Integration gives H(P) = E + V0 Pd (1 - exp(-P/Pd)) [J/mol].
-        Refit parameters derived for E + P V(P) before use. With ``inf``, H(P) = E + V0 P.
-        Pd has no effect when V0 is zero.
+        Positive pressure scale Pd [Pa] for the activation volume V(P) = V0 exp(-P/Pd)
+        at pressure P [Pa]. A finite Pd requires ``activation_energy``. The activation enthalpy
+        H(P) = E + V0 Pd (1 - exp(-P/Pd)) [J/mol] includes the work over the full pressure
+        interval. Refit parameters derived for E + P V(P) before use. With unquoted ``inf``,
+        H(P) = E + V0 P. Pd has no effect on viscosity when V0 is zero.
     mlt_bottom_slope : float
         Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in
         (0, 1]. ``s_top_inf``, ``c_theta`` and the default 1.0 are model defaults of Aragog.
