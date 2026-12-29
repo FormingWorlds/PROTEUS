@@ -231,7 +231,7 @@ class InteriorChem:
     metal_saturation: bool
         Whether the melt-redox tracker reacts a supersaturated melt to
         Fe-metal equilibrium (3FeO = 2FeO1.5 + Fe; ``interior_chem/redox.py``,
-        Step 9, Schaefer et al. 2024 Section 2.7). Default False. When False
+        Step 9, Schaefer et al. (2024) Section 2.7). Default False. When False
         no metal forms and Fe3+/FeT follows crystallization alone, so the
         melt can be left supersaturated in metal without this being
         detected; a_Fe is not evaluated (``a_fe_max_mantle`` = 0,
@@ -240,7 +240,7 @@ class InteriorChem:
         is inactive, crystallization uses the solver melt fraction
         as is, without the PHI_SOLID = 0.15 solid threshold, and the
         radial fO2 profiles are pressure-free (Eq 13 without int(dV dP),
-        Delta-IW against Hirschmann 2021 at 1 bar) unless
+        Delta-IW against Hirschmann (2021)[^cite-hirschmann2021] at 1 bar) unless
         ``fO2_pressure_term`` is True. Read only when
         ``planet.fO2_source = 'from_mantle_redox'``.
     partition_coefficients: str
@@ -285,7 +285,7 @@ class InteriorChem:
         ``metal_saturation`` or ``fO2_pressure_term`` is True.
     feo_volume: str
         Liquid FeO volume in the pressure term of the Fe-disproportionation
-        equilibrium (Schaefer et al. 2024 Eqs 11-12, ``interior_chem/eos_deng.py``):
+        equilibrium (Schaefer et al. (2024) Eqs 11-12, ``interior_chem/eos_deng.py``):
         'komabayashi2014' (default), as the paper text states;
         'lange_carmichael', the Lange & Carmichael (1987)[^cite-lange1987] volume with a Murnaghan
         compression used in Schaefer et al.'s archived code
@@ -310,10 +310,10 @@ class InteriorChem:
         kappa_h / l of the interior solver. Needs the Aragog interior, the only
         one that provides kappa_h. Read only with ``metal_saturation`` True.
     fO2_pressure_term: bool
-        Whether the radial fO2 profile (Schaefer et al. 2024 Eq 13 at each melt
+        Whether the radial fO2 profile (Schaefer et al. (2024) Eq 13 at each melt
         cell's T and P, ``interior_chem/redox.py`` Step 10a) carries the
         pressure term int(dV dP) of FeO + 1/4 O2 = FeO1.5 from ``redox_dV_eos``,
-        and its Delta-IW the Hirschmann (2021)[^cite-hirschmann2021] IW buffer at the cell pressure.
+        and its Delta-IW the Hirschmann (2021) IW buffer at the cell pressure.
         Default True; False evaluates the profile at 1 bar. With
         ``metal_saturation`` True the term is always included and this option
         has no effect. The profile is a diagnostic: it
@@ -456,9 +456,12 @@ class Planet:
         mode. Aragog and SPIDER seek the lowest uniform entropy that meets
         the target throughout the mantle. A target of 0 requires a fully
         molten adiabat. The entropy gradient ini_dsdr can raise the initial
-        temperature at depth. If the table limits the superheat, the solver
-        reports the largest value it can use. If no fully molten adiabat
-        fits the table, the solver raises a RuntimeError. The dummy structure
+        temperature at depth and lower the usable entropy limit.
+        If even the hottest usable molten adiabat falls short of the target,
+        the solver uses the highest usable entropy and logs the shortfall
+        (a warning for the table limit, information for the P-T anchor).
+        If no fully molten adiabat is possible, the solver raises
+        a RuntimeError. The dummy structure
         adds delta_T_super to the liquidus at the core-mantle boundary.
     volatile_mode: str
         How to set the initial volatile inventory: 'elements' or 'gas_prs'.
@@ -506,10 +509,13 @@ class Planet:
         Options of the melt-redox tracker (``interior_chem/redox.py``), read
         only when ``fO2_source = 'from_mantle_redox'``.
     prevent_warming: bool
-        When enabled at positive model time, the interior limits T_magma
-        and T_surf to their previous values. The first interior call after
-        impact-induced melting skips this limit. F_atm stays positive.
-        The atmosphere can still raise T_surf. Refused with the
+        When enabled at positive model time, the interior caps T_magma,
+        T_surf, Phi_global and F_int at their previous values. The first
+        interior call after impact-induced melting skips these limits.
+        F_atm stays positive. The atmosphere can still raise T_surf.
+        With this option and a skin at positive model time, JANUS caps
+        T_surf at the previous value if it exists and exceeds minT.
+        PROTEUS rejects this option with the
         sub-grid lid (interior_energetics.aragog.lid_mush_base = true).
     R_int_override: float
         Bypass the radius root finder and force a fixed interior radius [m];
