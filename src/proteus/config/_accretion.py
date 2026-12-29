@@ -54,7 +54,7 @@ def _as_finite_float(val: object) -> float | None:
 
 
 def valid_morrigan(instance, attribute, value):
-    """The Morrigan module takes one positive mass per embryo in `masses`, or `mass_equal` for all with an empty list, and needs a valid selector value when the selector is a semi-major axis or planet id.
+    """The Morrigan module needs one positive mass per embryo in `masses`; with an empty list, every embryo starts at `mass_equal`. A selector by semi-major axis or planet id also needs a valid selector value.
 
     Validate Morrigan configuration and check selector constraints.
     """
@@ -266,8 +266,9 @@ class AccretionDummy:
         Time of the final impact [yr]. Impacts are spaced evenly from
         ``time_last / num_impacts`` up to this time.
     eccentricity: float
-        Encounter eccentricity [1], setting both the approach velocity that
-        adds to the mutual escape velocity and the impactor's orbit.
+        Eccentricity of the orbit of every impactor [1]. With the eccentricity of the
+        target it sets the encounter velocity, which adds in quadrature to the mutual
+        escape velocity.
     impact_parameter: float
         Impact parameter of every collision [1], the sine of the impact angle.
         Zero is head-on, one is grazing.
