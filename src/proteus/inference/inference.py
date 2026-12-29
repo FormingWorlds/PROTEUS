@@ -217,12 +217,28 @@ LOSS_PARAMS = {
 }
 
 
+def refuse_options_of_other_scores(config: dict) -> None:
+    """Raise ValueError if a study with the published score sets an option that needs [sigma] or
+    one score per observable; false, 0 and an omitted key are off."""
+    for key in (
+        'sigma',
+        'upper_limits',
+        'correlation',
+        'correlate_ratios',
+        'noise',
+        'posterior_samples',
+        'posterior_per_observable',
+        'bo_per_observable',
+    ):
+        if config.get(key) not in (None, False, 0):
+            raise ValueError(f'objective "nicholls2026" cannot use {key}')
+
+
 def validate_objective(
     objective, params: dict, sigma: dict | None, correlation: dict | None = None
 ) -> tuple[str, float] | None:
     """Check `objective` and its parameter in `params`; returns (name, parameter), or None for chi-2.
 
-    The published score requires a single objective without uncertainties.
     Student-t and Huber combine with `[correlation]` and `correlate_ratios`: the loss then
     applies to the whitened residuals (`CorrelationWhitener.whiten`). An upper limit in
     `correlation` takes chi-2 only, the one objective with an exact censored form.
@@ -236,12 +252,6 @@ def validate_objective(
     if objective == 'chi-2':
         return None
     if objective == 'nicholls2026':
-        if sigma is not None:
-            raise ValueError('objective "nicholls2026" cannot use [sigma]')
-        if params.get('upper_limits') is not None:
-            raise ValueError('objective "nicholls2026" cannot use upper_limits')
-        if params.get('bo_per_observable') is True:
-            raise ValueError('objective "nicholls2026" needs bo_per_observable = false')
         return NICHOLLS2026
     key, default = LOSS_PARAMS[objective]
     value = default if params.get(key) is None else params[key]
@@ -458,10 +468,9 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
 
     validate_reference_config(config['ref_config'], config['parameters'], spectral_cache)
 
-    # Checked before [sigma], because validate_sigma would ask for one that this score refuses
-    published = config.get('objective') == 'nicholls2026'
-    if published:
-        config['loss'] = validate_objective('nicholls2026', config, config.get('sigma'))
+    # Before validate_sigma, which would ask for the [sigma] that this score refuses
+    if config.get('objective') == 'nicholls2026':
+        refuse_options_of_other_scores(config)
 
     # Optional uncertainty of each observable, in the observable's own units
     config['sigma'] = validate_sigma(
@@ -473,10 +482,9 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
         config['observables'], config['sigma'], observable_correlation(config)
     )
 
-    if not published:
-        config['loss'] = validate_objective(
-            config.get('objective'), config, config['sigma'], config['correlation']
-        )
+    config['loss'] = validate_objective(
+        config.get('objective'), config, config['sigma'], config['correlation']
+    )
 
     # Optional Gaussian noise on the observables, as in real data
     apply_noise(config)

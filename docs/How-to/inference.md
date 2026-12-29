@@ -162,13 +162,13 @@ The mass or the number of moles of a gas, such as `H2O_kg_atm`, is not in this l
 
 A simulated value of 0 enters the logarithm as 1e-20, in the unit of the PROTEUS output. For a target of 1 bar, a planet that lost its atmosphere has `r` = -46 for the pressure, so J is -3.3 or lower. A failed simulation gets -20. An output that is not a number (NaN) gives a score of NaN and a warning, and the Gaussian processes leave the run out.
 
-The study stops at start, with a message, for a target that allows no relative difference: a target below 1e-20 for a quantity compared in logarithms, and a target of 0 (or below 1e-20 in size) for any other observable. To fit a target of 0 for an observable of the second group, give a `[sigma]`.
+The study stops at start, with a message, for a target that allows no relative difference: a target below 1e-20 for a quantity compared in logarithms, and a target of 0 (or below 1e-20 in size) for any other observable. To fit a target of 0 for an observable of the second group, use the default objective with a `[sigma]`.
 
 #### Reproduce the published score
 
 For a new study without measured uncertainties, keep the default. It gives the same penalty to an element ratio that is too high or too low by the same factor.
 
-To reproduce the scores in the archive of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. Omit `[sigma]` and `upper_limits`, and leave `bo_per_observable` at `false`.
+To reproduce the scores in the archive of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. This score takes no uncertainties and uses one Gaussian process. Omit `[sigma]`, `[correlation]` and `upper_limits`, and leave `correlate_ratios`, `noise`, `posterior_samples`, `posterior_per_observable` and `bo_per_observable` out or off.
 
 ```toml
 objective = "nicholls2026"
@@ -176,7 +176,7 @@ objective = "nicholls2026"
 
 The published code uses `r = 1 - sim / d`. For the [logarithmic quantities](#observables-compared-in-logarithms) except element ratios, it first takes the log10 of both values, with a lower bound of 1e-20. Eq. 1 in the paper adds 1e-10 to the target in this comparison space. The archived code adds it for a non-negative target and subtracts it for a negative target. This option follows the code.
 
-Give targets in the [units of the output columns](../Reference/output.md). The ratio of logarithms depends on the unit. At a target of 1 bar the logarithm is zero, so the offset alone sets the denominator. An exact match then scores close to 0. The score reaches its maximum of 10 when the simulated log pressure equals the offset. A simulated pressure of 1.01 bar gives `J = -15.27` for that pressure alone. The offset also matters for small linear targets. For a C/O target of 1e-12, a value of 1.01e-10 scores higher than an exact match.
+Give targets in the [units of the output columns](../Reference/output.md). The ratio of logarithms depends on the unit. At a target of 1 bar the logarithm is zero, so the offset alone sets the denominator. An exact match then scores close to 0. The score reaches its maximum of 10 when the simulated log pressure equals the offset. A simulated pressure of 1.01 bar gives `J = -15.27` for that pressure alone. The offset also matters for small targets that this score compares linearly, such as C/O. For a C/O target of 1e-12, a value of 1.01e-10 scores higher than an exact match.
 
 Both objectives without `[sigma]` use the same [target limits](#zero-values-and-refused-targets), including the lower bound of 1e-20 for element ratios.
 
