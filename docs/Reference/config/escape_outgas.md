@@ -52,7 +52,7 @@ efficiency.
 | `cool_co2_band` | bool | `true` | CO2 15 micron band cooling in the wind thermostat. |
 | `cool_o_finestructure` | bool | `true` | Atomic oxygen fine-structure cooling in the wind thermostat. |
 | `cool_recombination` | bool | `true` | Recombination cooling in the wind thermostat. |
-| `fractionate` | bool | `true` | Split the bulk rate over the elements with the multi-species diffusion closure; off splits by the abundance at the wind base. |
+| `fractionate` | bool | `true` | Use the multi-species diffusion closure for a hydrodynamic wind. With fractionation off, the dispatcher divides the mass loss in proportion to the atmospheric mass of each element. It uses the mass fractions at the wind base only if the atmosphere has no recorded element mass. |
 | `nozzle_temperature` | str | `"photospheric"` | Temperature of the L1 overflow rate: "photospheric" or "wind". Choices: `"photospheric"`, `"wind"`. |
 | `residual_mode` | str | `"off"` | "off" keeps the interior-luminosity-capped bolometric rate out of the comparison past the boil-off threshold; "luminosity_capped" admits it. Choices: `"off"`, `"luminosity_capped"`. |
 | `photon_limit` | bool | `true` | Cap the XUV wind at one escaping ion per absorbed photon. |

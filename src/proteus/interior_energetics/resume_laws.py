@@ -168,6 +168,46 @@ def _check_mesh(aragog, stored, stored_path, config_path, refusals, notes) -> No
         )
 
 
+def _viscosity_changes(config, table):
+    """Compare recorded settings with the viscosity law of the resumed interior and skin.
+
+    Yields
+    ------
+    tuple
+        Field, recorded value, requested value and whether the law uses the field.
+        Viscosities are log10 of the value in Pa s. The other fields are dimensionless.
+    """
+    ie = config.interior_energetics
+    mantle = ie.module in MLT_MODULES
+    phases = mantle and not ie.const_properties
+    solid = ie.module == 'aragog' and ie.aragog.rheology.enabled
+    skin = config.atmos_clim.surface_d == 'convection'
+    active = {
+        'const_properties': mantle,
+        'const_log10visc': mantle and ie.const_properties and not solid,
+        'solid_log10visc': phases or solid,
+        'melt_log10visc': ie.melt_viscosity == 'constant' and (phases or skin),
+        'rfront_loc': phases,
+        'rfront_wid': phases,
+    }
+    for field, used in active.items():
+        if field not in table:
+            continue
+        old, new = table[field], getattr(ie, field)
+        # TOML booleans and numbers are distinct even when Python equates False and 0.
+        if old != new or isinstance(old, bool) != isinstance(new, bool):
+            yield field, old, new, used
+
+    spider = table.get('spider', {})
+    if not isinstance(spider, dict):
+        raise ResumeSeparationLawError(
+            'Invalid interior_energetics.spider table in init_coupler.toml'
+        )
+    width = ie.spider.matprop_smooth_width
+    if 'matprop_smooth_width' in spider and spider['matprop_smooth_width'] != width:
+        yield 'spider.matprop_smooth_width', spider['matprop_smooth_width'], width, phases
+
+
 def check_resume_separation_laws(
     config, config_path, output_dir
 ) -> list[tuple[str, object, object]]:
@@ -187,8 +227,9 @@ def check_resume_separation_laws(
     list of tuple
         ``(field, recorded value, new value)`` for each law the resume changes; empty
         when the laws stay. Every resume compares the melt viscosity law, and with the Zalmoxis
-        structure the core temperature law. A SPIDER resume compares besides them only the
-        mixing length, and a dummy or boundary resume nothing else.
+        structure the core temperature law. Aragog and SPIDER also compare the mixing length and active
+        viscosity settings. A convective skin can use the constant melt viscosity
+        even above a dummy interior.
 
     Raises
     ------
@@ -245,6 +286,19 @@ def check_resume_separation_laws(
         note_unrecorded(MELT_VISCOSITY_KEY, new)
     elif (old := table.get('melt_viscosity', 'constant')) != new:
         switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')
+    if config.interior_energetics.module != 'boundary':
+        for field, old, new, active in _viscosity_changes(config, table):
+            key = f'interior_energetics.{field}'
+            if active:
+                switch(field, key, old, new, f' ({stored_path})')
+            else:
+                notes.append(
+                    (
+                        logging.INFO,
+                        f'{key} changes from {old!r} to {new!r}. '
+                        'The active viscosity law does not use it.',
+                    )
+                )
     if config.interior_energetics.module not in MLT_MODULES:
         return _finish(switches, refusals, notes)
 

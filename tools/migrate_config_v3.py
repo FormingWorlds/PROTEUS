@@ -127,7 +127,12 @@ def migrate(doc) -> list[str]:
 
 def wrong_type(doc) -> str | None:
     """Return which key that this tool reads has the wrong type, or None."""
-    for path in (*pins_from(OLDEST_VERSION), *RETIRED):
+    for path in (
+        *pins_from(OLDEST_VERSION),
+        *RETIRED,
+        'outgas.lid_seal.enabled',
+        'outgas.calliope.melt_oxygen',
+    ):
         *parents, _ = path.split('.')
         node = doc
         for depth, key in enumerate(parents, 1):
@@ -260,6 +265,16 @@ def main(argv: list[str] | None = None) -> int:
             'New files use planet.fO2_source = "from_O_budget" by default. '
             'For element budgets with CALLIOPE or atmodeller, the default chemistry solve sets the initial oxygen inventory. '
             'This file keeps the fixed offset with planet.fO2_source = "user_constant".'
+        )
+    if (
+        version != NEW_VERSION
+        and 'ref_config' not in doc
+        and doc.get('outgas', {}).get('lid_seal', {}).get('enabled') is True
+        and not _has(doc, 'outgas.calliope.melt_oxygen')
+    ):
+        print(
+            'PROTEUS refuses the new file. A sealed lid (outgas.lid_seal.enabled = true) '
+            'requires outgas.calliope.melt_oxygen = "none".'
         )
     if problem := limit_problem(doc):
         print(f'PROTEUS refuses the new file: {problem}')

@@ -106,7 +106,12 @@ upstream modules.
    spectral file from the `.sflux` file of that update, and the run updates at
    the same rows as a run that goes through in one go.
 
-7. **Atmospheric escape** (`run_escape`): Computes mass loss rates for each element (H, C, N, S, O) based on the XUV flux, planet mass, and current atmospheric composition. Under the default ZEPHYRUS dispatcher the rates come from the atmosphere column of the last converged climate solve, so escape at step $n$ reads the structure solved at step $n - 1$. Updates element inventories by debiting the escaped mass. Only active after the initialisation stage.
+7. **Atmospheric escape** (`run_escape`): Computes mass loss rates for each element (H, C, N, S, O) based on the XUV flux, planet mass, and current atmospheric composition. Under the default ZEPHYRUS dispatcher the rates come from the atmosphere column of the last converged climate solve, so escape can use an atmospheric profile from an earlier step. Updates element inventories by debiting the escaped mass. Only active after the initialisation stage.
+
+   After a Zalmoxis update, escape reads the new radius with the planet mass from before the update and the interior flux on the Aragog mesh.
+   In 246 stored steps with a change of radius, the inferred interior power differed from the step integral divided by its duration by up to 1.008%.
+   On the 3 energy-limited steps, use of the updated mass at fixed radii changed the calculated rate by up to 0.051%.
+   None of the 246 steps selected boil-off or overflow.
 
 8. **Outgassing** (`run_outgassing_and_vapourisation`): Given the updated
    element inventories, mantle temperature, and melt fraction, computes the thermodynamic

@@ -716,7 +716,8 @@ class Aragog:
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Allow a change of a recorded law on resume and log each change. False stops the
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
-    mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
+    mixing_length and active viscosity settings for Aragog and SPIDER, the constant
+    melt viscosity of a convective surface layer, and separation_viscosity, separation_buoyancy,
     separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
     the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb
     with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the

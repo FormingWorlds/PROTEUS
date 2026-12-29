@@ -1333,3 +1333,35 @@ def test_resume_distinguishes_the_constant_property_switch_from_numbers(tmp_path
     else:
         with pytest.raises(ResumeSeparationLawError, match=key):
             check_resume_separation_laws(config, path, tmp_path)
+
+
+def test_a_damaged_spider_record_cannot_hide_the_blend_width(tmp_path):
+    """Aragog needs the smoothing width from the SPIDER table even if changes are allowed."""
+    config, path = _user_config(tmp_path, allow_resume_law_change=True)
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record)
+    doc = tomlkit.parse(record.read_text())
+    assert 'matprop_smooth_width' in doc['interior_energetics']['spider']
+    doc['interior_energetics']['spider'] = False
+    record.write_text(tomlkit.dumps(doc))
+    assert tomlkit.parse(record.read_text())['interior_energetics']['spider'] is False
+    before = record.read_bytes()
+    with pytest.raises(ResumeSeparationLawError, match='interior_energetics.spider'):
+        check_resume_separation_laws(config, path, tmp_path)
+    assert record.read_bytes() == before
+
+
+@pytest.mark.parametrize('old', [False, True, 0, '0', float('nan'), float('inf'), -6, 30])
+def test_constant_melt_compares_numbers_without_coercion(tmp_path, old):
+    """Zero log viscosity means 1 Pa s. A boolean false cannot stand for this value."""
+    config, path = _user_config(tmp_path)
+    config.interior_energetics.melt_log10visc = 0.0
+    key = 'interior_energetics.melt_log10visc'
+    config.write(tmp_path / 'init_coupler.toml', {key: old})
+    if type(old) is int and old == 0:
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+        assert config.interior_energetics.melt_log10visc == 0
+    else:
+        with pytest.raises(ResumeSeparationLawError, match=key) as err:
+            check_resume_separation_laws(config, path, tmp_path)
+        assert f'written with {old!r}' in str(err.value)

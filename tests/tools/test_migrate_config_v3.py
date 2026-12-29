@@ -612,3 +612,16 @@ def test_migration_rejects_a_scalar_in_place_of_a_lid_table(tmp_path, capsys, ba
     assert mig.main([str(path), '-o', str(dst)]) == 1
     assert f'outgas.{bad} must be a [section]' in capsys.readouterr().err
     assert not dst.exists()
+
+
+def test_grid_leaves_the_lid_choice_to_the_reference_config(tmp_path, capsys):
+    """A grid can refer to a file that sets the melt oxygen choice."""
+    src = _write(
+        tmp_path,
+        'config_version = "3.3"\nref_config = "planet.toml"\n'
+        '[outgas.lid_seal]\nenabled = true\n',
+    )
+    dst = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(dst)]) == 0
+    assert 'melt_oxygen' not in capsys.readouterr().out
+    assert tomlkit.parse(dst.read_text())['ref_config'] == 'planet.toml'
