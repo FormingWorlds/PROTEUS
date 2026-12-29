@@ -1935,6 +1935,82 @@ class TestCloneAndInstallCalls:
             assert floor.stdout.strip()[0].isdigit()
 
 
+def _run_downloads(mode, failure='', below_floor=''):
+    """Run the installer from reference data to the end with local command stubs."""
+    text = INSTALL_SH.read_text()
+    script = (
+        _install_sh_blocks('die()')
+        + r"""
+exec 2>&1
+LOGFILE= SCRIPT_DIR="$PWD" FAILED_MODULES=
+collect_env_info() { :; }
+note_old_shell_exports() { :; }
+print_next_steps() { :; }
+python3() { if [ -n "$FLOOR" ]; then echo "below-floor: $FLOOR"; fi; }
+proteus() {
+    printf 'CALL proteus %s\n' "$*"
+    if [ "$1" = get ] && [ "$2" = "$FAULT" ]; then return 17; fi
+}
+"""
+    )
+    script += text[text.index('CURRENT_PHASE=8\n') :]
+    return _run_with_helpers(script, DATA_MODE=mode, FAULT=failure, FLOOR=below_floor)
+
+
+_ESSENTIAL = [
+    'spectral -n Proudspire -b 64',
+    'spectral -n Dayspring -b 48',
+    'stellar',
+    'phoenix --feh +0.0 --alpha +0.0',
+    'interiordata',
+]
+_ALL_DATA = [
+    'spectral',
+    'stellar',
+    'muscles --all',
+    'phoenix --feh 0.0 --alpha 0.0',
+    'reference',
+    'interiordata',
+]
+
+
+@pytest.mark.parametrize('mode, requests', [('essential', _ESSENTIAL), ('all', _ALL_DATA)])
+@pytest.mark.parametrize('failure', ['', 'interiordata', 'spectral', 'phoenix'])
+def test_download_summary(mode, requests, failure):
+    """Continue after a failed request and give exact retry commands in both summaries."""
+    result = _run_downloads(mode, failure)
+    assert result.returncode == 0, result.stdout
+    data, closing = result.stdout.split('Installation complete!')
+    calls = re.findall(r'^CALL proteus get (.+)$', data, re.MULTILINE)
+    assert calls == requests
+    failed = [cmd for cmd in requests if cmd.split()[0] == failure]
+    assert data.count('download had issues') == len(failed)
+    if failure == 'phoenix':
+        assert 'PHOENIX download had issues' in data
+    success = f'{mode.title()} data downloaded'
+    assert (success in data) == (not failed)
+    for section in (data.split('Phase 9:')[0], closing):
+        retries = re.findall(r'^\s*proteus get (.+)$', section, re.MULTILINE)
+        assert retries == failed
+        assert ('Missing reference data' in section) == bool(failed)
+
+
+def test_skipped_downloads_and_version_failure():
+    """Skipping data leaves no retry list. A module below its version floor still stops."""
+    skipped = _run_downloads('none')
+    assert skipped.returncode == 0
+    assert 'Skipping data downloads' in skipped.stdout
+    assert 'CALL proteus get' not in skipped.stdout
+    assert 'Missing reference data' not in skipped.stdout
+    assert 'data downloaded' not in skipped.stdout
+
+    stopped = _run_downloads('all', 'interiordata', below_floor='example module')
+    assert stopped.returncode == 1
+    assert 'Below its minimum version: example module' in stopped.stdout
+    assert 'Installation complete!' not in stopped.stdout
+    assert '  proteus get interiordata' in stopped.stdout
+
+
 def _essential_data_lines() -> list[str]:
     """The lines of the ``essential)`` branch of install.sh's data-mode case, to its ``;;``."""
     lines = INSTALL_SH.read_text().splitlines()
