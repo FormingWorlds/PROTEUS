@@ -154,9 +154,6 @@ $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 
 `atmos_clim.surf_state` sets how the code finds the surface temperature
 $T_\mathrm{surf}$ (K). Use one of the 2 values below.
-With `"mixed_layer"`, a new run stops because the atmosphere needs a previous row, even in fixed-flux mode.
-The boundary interior requires `"fixed"` at configuration time.
-Even with a previous row, the grey-body dummy atmosphere rejects `"mixed_layer"`. A fixed flux sets `T_surf` to `T_magma` and discards the mixed-layer temperature.
 
 - `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
   finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,
@@ -167,6 +164,12 @@ Even with a previous row, the grey-body dummy atmosphere rejects `"mixed_layer"`
 - `"fixed"`: $T_\mathrm{surf}$ is the magma temperature. With
   `interior_energetics.module = "boundary"` it is the surface temperature of that
   module.
+
+**Why `"mixed_layer"` fails here.** A new run stops because the atmosphere needs a previous row, even in fixed-flux mode.
+Even with a previous row, the grey-body dummy atmosphere rejects `"mixed_layer"`.
+With a previous row and a fixed flux, the code sets `T_surf` to `T_magma` and discards the mixed-layer temperature.
+
+The boundary interior requires `"fixed"` at configuration time.
 
 **Skin from condensates.** Use `outgas.module = "atmodeller"` with
 `outgas.atmodeller.include_condensates = true` to allow condensates to form.

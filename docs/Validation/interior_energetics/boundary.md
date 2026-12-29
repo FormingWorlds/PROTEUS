@@ -43,25 +43,11 @@ Its default, `interior_energetics.latent_heat_of_fusion`, is $4 \times 10^6$ J/k
 Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13.
 Their value is close to our estimate of $T\Delta s$ at 1 bar.
 
-**Heat released in the linear model.** With `sensible_heat = "molten"`, only the molten part of the mantle loses sensible heat.
-The liquid mass fraction falls linearly from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$.
-Its mean is 1/2, but the latent heat applies to every kilogram that freezes.
-For a specific heat capacity $c_p$ (J kg$^{-1}$ K$^{-1}$), the total heat released per kilogram is therefore $L + c_p (T_\mathrm{liq} - T_\mathrm{sol})/2$.
-The effective heat capacity varies linearly over this interval, so its midpoint value gives its exact mean.
-Counting sensible heat for the whole mantle would double the second term.
-A smaller $L$ lets the mantle freeze faster at a given rate of heat loss.
-
-??? info "Unit test of the linear energy balance"
-
-    - Reference: the linear melt fraction in the energy balance above, with the boundary model default $L = 4 \times 10^6$ J/kg.
-    - Tolerance: the default must match exactly. The relative tolerance on released heat is $10^{-12}$.
-    - Test id: `tests/interior_energetics/test_boundary.py::test_default_heat_of_melting_in_the_linear_mantle`.
-    - Command: `pytest tests/interior_energetics/test_boundary.py -k test_default_heat_of_melting_in_the_linear_mantle`.
-
 ### How much heat does the mantle release as it freezes?
 
-Aragog integrates $T\,\mathrm{d}s$ through the melting interval. This gives a mantle mean of 5.45 MJ/kg, including sensible heat.
-To estimate the latent heat alone, we can compare the liquid and solid at one temperature.
+The boundary model default of 4 MJ/kg lies between our two estimates of the mean latent heat of the mantle, 3.83 and 5.26 MJ/kg.
+
+**Latent heat.** To estimate the latent heat alone, we can compare the liquid and solid at one temperature.
 We use the PALEOS tables for MgSiO$_3$ in Zalmoxis 26.12.28.
 At each pressure we compare liquid and solid at the same temperature $T$, halfway between the solidus and liquidus.
 Here $\Delta s$ and $\Delta h$ are the specific entropy and specific enthalpy of the liquid minus those of the solid.
@@ -75,13 +61,13 @@ The difference $\Delta h - T\Delta s$ is the specific Gibbs energy difference.
 It vanishes where the phases coexist in equilibrium on the melting curve.
 Our calculation compares separate phase tables at prescribed temperatures.
 It does not impose equality of Gibbs energy, even at the tabulated liquidus.
-The choice of midpoint alone cannot explain why the two estimates differ.
+This comparison does not establish the cause of the difference.
 
-Aragog 26.12.28 evolves specific entropy $s$.
+**Latent and sensible heat.** Aragog 26.12.28 evolves specific entropy $s$.
 In a cell of mass $m$, the net heating power is $mT\,\mathrm{d}s/\mathrm{d}t$.
-The solver uses the local temperature at each evaluation (`_dSdt_mantle` in `aragog/solver/entropy_solver.py`, lines 4813 to 4832).
-For a drop from $s_1$ to $s_2$ at fixed pressure $P$, its energy diagnostic sums $m\int_{s_2}^{s_1}T(P,s)\,\mathrm{d}s$ over cells (`_step_heat_content`, lines 7615 to 7631).
-From liquidus to solidus this gives 5.45 MJ/kg for the mantle mean, including sensible heat.
+The solver uses the local temperature at each evaluation.
+For a drop from $s_1$ to $s_2$ at fixed pressure $P$, its energy diagnostic sums $m\int_{s_2}^{s_1}T(P,s)\,\mathrm{d}s$ over cells.
+We applied this diagnostic from liquidus to solidus and obtained a mantle mean of 5.45 MJ/kg, including sensible heat.
 At constant net heat loss, the latent heat alone takes 27 % less time to escape for 3.83 MJ/kg than for 5.26 MJ/kg.
 The total time to freeze also depends on the sensible heat and the evolution of the surface flux.
 
@@ -94,8 +80,37 @@ The total time to freeze also depends on the sensible heat and the evolution of 
     Where the liquid table did not reach this temperature, we used its nearest endpoint.
     We then brought the liquid to $T$ at constant pressure with its specific heat capacity held constant.
 
+    In Aragog 26.12.28, `_dSdt_mantle` evaluates the entropy equation (`aragog/solver/entropy_solver.py`, lines 4813 to 4832).
+    For the heat diagnostic we used `_step_heat_content` (lines 7615 to 7631).
+    At each pressure we integrated temperature over entropy with the trapezoidal rule and 512 equally spaced points.
+
     We weighted 500 spherical shells by mass, with a surface radius of 6371 km and constant gravity of 9.9 m s$^{-2}$.
     We used the solid density at the solidus to convert pressure increments to shell thicknesses.
+
+## Heat released by the linear melt model
+
+**Why this check exists.** As the mantle freezes, less molten rock remains to lose sensible heat.
+The latent heat still applies to every kilogram that freezes.
+
+**What it tests.** With `sensible_heat = "molten"`, only the molten part of the mantle loses sensible heat.
+The test checks the default heat of melting and the heat released per kilogram from the liquidus to the solidus.
+
+**How we know the right answer.** The liquid mass fraction falls linearly from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$.
+Its mean is 1/2.
+For a specific heat capacity $c_p$ (J kg$^{-1}$ K$^{-1}$), the heat released per kilogram is therefore $L + c_p (T_\mathrm{liq} - T_\mathrm{sol})/2$.
+The effective heat capacity varies linearly over this interval, so its midpoint value gives its exact mean.
+Counting sensible heat for the whole mantle would double the second term.
+
+**Why it matters.** A smaller $L$ lets the mantle freeze faster at a given rate of heat loss.
+
+There is no plot because the test checks an exact identity for the heat released over one interval.
+
+??? info "Test details"
+
+    - Reference: the linear melt fraction in the energy balance above, with the boundary model default $L = 4 \times 10^6$ J/kg.
+    - Tolerance: the default must match exactly. The relative tolerance on released heat is $10^{-12}$.
+    - Test id: `tests/interior_energetics/test_boundary.py::test_default_heat_of_melting_in_the_linear_mantle`.
+    - Command: `pytest tests/interior_energetics/test_boundary.py -k test_default_heat_of_melting_in_the_linear_mantle`.
 
 ## Heat capacity on an adiabat
 

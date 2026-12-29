@@ -32,8 +32,8 @@ Run the Python blocks from the PROTEUS folder in one Python session, in the orde
 Keep the session open during Step 3. Steps 4 to 6 use `t_impact` from Step 1.
 Step 4 also uses `out` and `runs`, and Step 6 uses `write_config`. Steps 5 and 6 read `tables` from Step 4.
 Run the commands of Step 3 in a second terminal, with the same environment and from the PROTEUS folder.
-Allow about 23 minutes for the 4 runs on a single core with the initial entropy tables in the cache (Step 3).
-An empty cache takes extra time.
+Our 4 runs took 23 minutes on a single core with the initial pressure and entropy tables in the cache (Step 3).
+Allow extra time on the first run with an empty cache.
 
 ## Step 1: write an impact timeline with a melt fraction
 
@@ -138,9 +138,10 @@ Even with a dummy structure, Aragog uses `interior_struct.zalmoxis.mantle_eos`. 
 Here `lookup_nP` and `lookup_nS` give Aragog a grid of 150 pressures and 60 entropies to keep the runs short.
 The solid table gets [more entropy points](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis) below 300 K.
 
-**The melting curves.** The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set.
-The dummy structure generates none, so the block sets `melting_dir = "Monteux-600"`.
-PROTEUS warns that this choice of folder has no effect. Aragog reads the melting curves from the PALEOS table.
+**The melting curves.** With the `dummy` structure, the configuration check requires `interior_struct.melting_dir` for Aragog.
+The block therefore sets `melting_dir = "Monteux-600"`.
+PROTEUS warns that the choice of folder has no effect.
+For this mantle composition, the dummy structure builds the PALEOS tables and Aragog reads the melting curves from them.
 
 **The mesh.** Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; [Next steps](#next-steps) compares the two.
 
@@ -211,7 +212,8 @@ cat output/tutorial_remelt/*/status
 
 Our 4 runs took 23 minutes in total on 1 core of a Linux cluster, including startup.
 The full re-melt took 7 minutes, the partial re-melt 6 minutes, the run without re-melt 7 minutes and the dummy run 3 minutes.
-This total excludes a separate run that built the initial entropy tables. All 3 Aragog runs reused them.
+This total excludes a separate run that built the initial pressure and entropy tables. All 3 Aragog runs reused them.
+With the empty folder above, your first run must build them.
 We ran `f00` first to build the tables for the larger planet. Both `full` and `f03` reused those tables.
 Allow more time if each run builds its own tables.
 
@@ -288,6 +290,8 @@ We used Aragog and Zalmoxis 26.12.28. CALLIOPE 26.12.28 was installed, but these
 | `f03` | outer 30 % by mass | 0.7566 | 4000 | 5501 | $4.66 \times 10^{30}$ |
 | `f00` | none | 0.7032 | 2312 | 5501 | 0 |
 
+### What the impact changes
+
 `T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs, because the deeper mantle keeps its entropy.
 In the next step, `T_cmb` rises by 60 K over 13.8 yr with $f = 0.3$ and by 57 K over 27.6 yr with $f = 0$.
 The impact row uses the mantle mesh from before the impact.
@@ -297,10 +301,12 @@ These runs do not separate that effect from heat transport.
 The partial re-melt targets 30 % of the mantle mass before the impact and adds 27 % of the heat of the full re-melt.
 The 2 shares differ because a kilogram near the surface and a kilogram deeper down do not take the same heat. The cell-by-cell check gives the numbers.
 
+### Plot the three runs
+
 ![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs.avif#only-light){ width="100%" }
 ![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs_dark.avif#only-dark){ width="100%" }
 
-**How to read the plot.** Both panels show time (yr) on the horizontal axis. Panel (a) shows temperature (K) and panel (b) shows the liquid mass fraction of the mantle.
+**How to read the plot.** Both panels show time (yr) on the horizontal axis. Panel (a) shows the temperature at the top of the mantle, `T_magma` (K). Panel (b) shows the liquid mass fraction of the mantle.
 The solid, dashed and dash-dotted lines show full, partial and no re-melt, respectively.
 The curves coincide until the impact at 4100 yr (dotted line).
 In panel (a), the temperature at the top of the mantle returns to 4000 K for both the full and the partial re-melt.

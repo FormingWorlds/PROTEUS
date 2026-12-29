@@ -786,8 +786,10 @@ class Aragog:
     params.dt.minimum * escape.step_dt_floor_frac. Skip the warming clip when
     tau_drain is finite and the step does not exceed tau_drain. The floor or
     an impact can make the step longer than tau_drain. The first step after an
-    impact skips the clip regardless. On ordinary evolution steps, even with
-    this limit, planet.prevent_warming prevents increases in T_magma, T_surf, Phi_global and F_int.
+    impact skips the clip regardless. On ordinary evolution steps,
+    planet.prevent_warming limits the interior result even with the drain cap.
+    It prevents increases in T_magma, T_surf, Phi_global and F_int during the
+    interior step. The atmosphere can then raise T_surf with a skin.
     On the first step after an impact only the F_int floor applies.
     Incompatible with surface_bc_mode = 'grey_body'.
     For a target temperature drop dT_allow [K], estimate the trial entropy as
