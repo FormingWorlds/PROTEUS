@@ -22,6 +22,7 @@ parameters and is downloaded automatically.
 
 With `spectrum_source = "none"`, PROTEUS looks up `star_name` in MUSCLES, then
 solar, then the named-star spectra (for example `toi561`).
+If you need a specific solar file, select `"solar"` and check that the file is present. If the file is missing, PROTEUS can use an available MUSCLES spectrum of the same name and issue a warning.
 
 ---
 

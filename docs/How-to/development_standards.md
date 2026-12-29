@@ -154,7 +154,7 @@ discrimination guard).
 
 Keep `Config` unchanged during a run except in the cases below.
 Use local variables for calculations and restore temporary overrides in a `finally` block.
-At start-up, PROTEUS sets the resume and offline flags.
+At start-up, PROTEUS sets the resume and offline flags and replaces `params.out.path = "auto"` with the run folder name.
 A giant impact updates the planet mass, semimajor axis and eccentricity in `Config`.
 A restart restores these changes.
 

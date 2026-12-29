@@ -11,7 +11,7 @@ step-by-step guide or the advice below,
 
 | Error / symptom | Section |
 |---|---|
-| `Aragog retry ladder exhausted` / T_core jumps >1500 K on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
+| `Aragog retry ladder exhausted` / a rejected T_core jump on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
 | `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
@@ -52,7 +52,10 @@ step-by-step guide or the advice below,
 
 ### Numerically fragile coupled runs {#numerically-fragile-coupled-runs}
 
-Some coupled atmosphere-interior-outgassing configurations occasionally fail with messages such as `proteus.interior_energetics.aragog.RetryLadderExhaustedError: Aragog retry ladder exhausted` or with warnings about T_core jumping >1500 K despite Aragog reporting `status=0`. The same config may succeed on one launch and fail on the next.
+A coupled run can stop with `proteus.interior_energetics.aragog.RetryLadderExhaustedError: Aragog retry ladder exhausted`.
+Even if Aragog reports `status=0`, PROTEUS can reject a step because the core temperature changes too much.
+PROTEUS checks the jump only when the initial temperature at the core-mantle boundary is positive.
+The limit in K is `max(3000, 1500 * planet.mass_tot)`, with the planet mass in Earth masses.
 
 Check the last rejected step in the log. Exhaustion of the retries alone does not identify the cause.
 If identical launches give different results, try `--deterministic` to reduce sensitivity to the order of floating-point operations.
@@ -164,7 +167,8 @@ version that wrote it.
 
 PROTEUS searches backwards for the latest eligible row with readable snapshots for the active modules.
 A missing required column stops the restart unless the reader defines a default.
-The reader fills missing diagnostic columns, selected restart fields and solid trapping columns with zero.
+The reader fills missing diagnostic columns, selected restart fields and columns for solid trapping, the lid seal and condensates with zero.
+Some missing escape diagnostics, such as `esc_efficiency` and `esc_kn_sonic`, take the value `-1` to indicate that the model did not evaluate them.
 For a cumulative field, such as `esc_kg_cumulative` or the total mass trapped in solids, this discards the history before the restart.
 
 Either run the configuration again from `t = 0`, or check out the PROTEUS version the run was launched with and read it under that version. Do not invent values for the missing required columns, because several modules decide what to do by testing whether a quantity is present at all: CALLIOPE refuses a run whose oxygen budget is missing, the dummy interior falls back to a configured core size where the boundary interior requires the core radius from the structure, and the atmosphere lower boundary moves to the solvus only when a solvus radius exists. Supplying a placeholder satisfies each of those tests and passes the placeholder to the solver behind it, which produces a result that looks ordinary and is wrong.

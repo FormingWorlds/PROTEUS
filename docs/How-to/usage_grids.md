@@ -91,7 +91,7 @@ Each axis declares a `method` that controls how its values are generated:
 | `direct` | `values = [...]` | Exactly the listed values, all of one type (the TOML parser refuses an array that mixes types, so write `[1.0, 2.5]`, not `[1, 2.5]`). Duplicates are removed at their first occurrence. Lists of numbers or booleans are then sorted; string lists keep their written order. |
 | `arange` | `start`, `stop`, `step` | Step from `start` towards `stop`. The axis includes `stop`, so the last interval can be shorter than `step`. |
 | `linspace` | `start`, `stop`, `count` | `count` evenly spaced values. A count of 1 gives only `start`. Use at least 2 for both endpoints. |
-| `logspace` | `start`, `stop`, `count` | `count` values logarithmically spaced between `start` and `stop`. Here `start` and `stop` are the actual endpoint values, not their base-10 exponents. |
+| `logspace` | `start`, `stop`, `count` | Give positive endpoint values for `start` and `stop`. The spacing is uniform in their logarithms. A count of 1 gives only the start value. Use at least 2 for both endpoints. |
 
 The following example sweeps planet mass and hydrogen inventory:
 

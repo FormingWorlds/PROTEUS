@@ -298,7 +298,7 @@ phases.
 
 | Flag | Effect |
 |---|---|
-| `--all-data` | Download all spectral groups, stellar spectra, the solar composition PHOENIX grid, reference data and interior data. The installer estimates 10 to 20 GB. |
+| `--all-data` | Download all spectral groups, stellar spectra, the solar composition PHOENIX grid, reference data and interior data. The installer estimates 10 to 20 GB. Request other PHOENIX compositions, surface data, scattering data and refractive indices separately. |
 | `--no-data` | Skip downloads. Later, name the data set you need, for example `proteus get spectral -n Proudspire -b 64` |
 | `-i` / `--interactive` | Interactive mode (prompt for choices; default is non-interactive, except that an existing environment `proteus`, with no environment active, brings 1 question in a terminal, which `--conda-env proteus` answers in advance) |
 | `--verbose` | Show the full build output on the terminal as well as in the log file |
