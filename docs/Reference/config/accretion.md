@@ -33,8 +33,8 @@ One loss fraction governs both bodies at each impact: the target loses that
 fraction of its atmosphere, and a volatile-bearing impactor loses the same
 fraction of its atmospheric part and delivers the remainder. PROTEUS ships no
 impact-loss physics of its own; the `"zephyrus"` module evaluates either the
-Roche et al. (2026) [^cite-roche2026] scaling law (the default, `atmloss_law = "roche2026"`)
-or the Kegerreis et al. (2020) [^cite-kegerreis2020] scaling law (`atmloss_law = "kegerreis2020"`).
+Roche et al. (2026)[^cite-roche2026] scaling law (the default, `atmloss_law = "roche2026"`)
+or the Kegerreis et al. (2020)[^cite-kegerreis2020] scaling law (`atmloss_law = "kegerreis2020"`).
 
 The mantle re-melt after an impact is a thermodynamic reset rather than an
 energy deposition: it raises the melted share of the mantle (all of it under
@@ -59,7 +59,7 @@ budgets that are tracked, and the two accountings are not reconciled.
 ### Morrigan `[accretion.morrigan]`
 
 Evolves a system of embryos after disk dispersal with the semi-analytical Monte
-Carlo model of Kimura et al. (2025) [^cite-kimura2025] and reports the impacts
+Carlo model of Kimura et al. (2025)[^cite-kimura2025] and reports the impacts
 experienced by one selected survivor. The host star mass is taken from
 `star.mass`, so the dynamical model and the rest of PROTEUS cannot disagree
 about it.
