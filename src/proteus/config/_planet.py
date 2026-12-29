@@ -450,9 +450,9 @@ class Planet:
     tcenter_init: float
         Center temperature [K] (linear only).
     f_accretion: float
-        Accretion heat retention [0-1] (accretion mode, White & Li (2025)[^cite-white2025]).
+        Accretion heat retention [0-1] (accretion mode with the Zalmoxis structure, White & Li (2025)[^cite-white2025]).
     f_differentiation: float
-        Differentiation heat retention [0-1] (accretion mode).
+        Differentiation heat retention [0-1] (accretion mode with the Zalmoxis structure).
     ini_entropy: float
         Initial specific entropy at the surface [J/kg/K] (isentropic mode).
         CHILI Earth-SPIDER reference: 3900.0.
@@ -521,8 +521,9 @@ class Planet:
         Options of the melt-redox tracker (``interior_chem/redox.py``), read
         only when ``fO2_source = 'from_mantle_redox'``.
     prevent_warming: bool
-        When True, T_magma and T_surf cannot rise from one step to the next, except
-        in the step of a giant impact, and F_atm stays positive. Refused with the
+        When True, the interior step cannot raise T_magma and T_surf, except in the
+        step of a giant impact, and F_atm stays positive. The atmosphere step can
+        still raise T_surf. Refused with the
         sub-grid lid (interior_energetics.aragog.lid_mush_base = true).
     R_int_override: float
         Bypass the radius root finder and force a fixed interior radius [m];

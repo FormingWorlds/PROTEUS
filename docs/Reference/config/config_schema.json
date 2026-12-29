@@ -3448,7 +3448,7 @@
           "value": 0
         }
       ],
-      "description": "Accretion heat retention [0-1] (accretion mode, White & Li (2025)[^cite-white2025]).",
+      "description": "Accretion heat retention [0-1] (accretion mode with the Zalmoxis structure, White & Li (2025)[^cite-white2025]).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3469,7 +3469,7 @@
           "value": 0
         }
       ],
-      "description": "Differentiation heat retention [0-1] (accretion mode).",
+      "description": "Differentiation heat retention [0-1] (accretion mode with the Zalmoxis structure).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4468,7 +4468,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "When True, T_magma and T_surf cannot rise from one step to the next, except in the step of a giant impact, and F_atm stays positive. Refused with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true).",
+      "description": "When True, the interior step cannot raise T_magma and T_surf, except in the step of a giant impact, and F_atm stays positive. The atmosphere step can still raise T_surf. Refused with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
