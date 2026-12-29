@@ -8203,7 +8203,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025]. Not available yet: `true` is rejected when the config loads.",
+      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility curve of the installed Zalmoxis. Not available yet: `true` is rejected when the config loads.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

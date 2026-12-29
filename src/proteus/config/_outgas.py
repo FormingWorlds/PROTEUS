@@ -83,8 +83,8 @@ def _reject_enabled_binodal(instance, attribute, value):
     if value:
         raise ValueError(
             '`outgas.h2_binodal = true` is not yet supported: the H2-silicate '
-            'binodal partitioning (Rogers et al. 2025) is not production '
-            'ready. Keep `h2_binodal = false`.'
+            'binodal partitioning is not production ready. Keep '
+            '`h2_binodal = false`.'
         )
 
 
@@ -476,7 +476,7 @@ class Outgas:
         CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
-        magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025].
+        magma ocean with the H2-MgSiO3 miscibility curve of the installed Zalmoxis.
         Not available yet: `true` is rejected when the config loads.
     T_floor: float
         Temperature floor [K]. The outgassing temperature is clamped to
@@ -586,10 +586,8 @@ class Outgas:
     iw_buffer: str = field(default='sastre27', validator=validators.in_(IW_BUFFERS))
 
     mass_thresh: float = field(default=1e16, validator=validators.gt(0.0))
-    # H2-silicate binodal partitioning (Rogers et al. 2025). Not yet
-    # production ready: the H2 mass-fraction definition for multi-species
-    # inventories and the coupling to the structure side are unsettled,
-    # so enabling the flag is rejected at config load.
+    # H2-silicate binodal partitioning, rejected at config load: the H2 mass fraction
+    # of multi-species inventories and the coupling to the structure are unsettled.
     h2_binodal: bool = field(
         default=False,
         validator=_reject_enabled_binodal,

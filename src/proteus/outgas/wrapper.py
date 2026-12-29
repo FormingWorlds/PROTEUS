@@ -430,7 +430,7 @@ def _solve_chemistry(dirs: dict, config: Config, hf_row: dict, *, initial: bool)
 
     # Binodal H2 partitioning: with global_miscibility Zalmoxis has already set it
     # radially during the structure update; otherwise, with h2_binodal on, apply
-    # the bulk binodal override of Rogers+2025.
+    # the bulk binodal override.
     if config.interior_struct.zalmoxis.global_miscibility:
         log.debug('Skipping apply_binodal_h2: handled by Zalmoxis (global_miscibility)')
     elif config.outgas.h2_binodal:
