@@ -293,10 +293,11 @@ class StopIters:
     enabled: bool
         Enable criteria if True
     minimum: int
-        With ``enabled`` True, no criterion stops the run before it has done
-        more iterations than this.
+        When enabled, the iteration count must exceed this value for the
+        regular stop checks to end the run.
     maximum: int
-        The run stops once it has done more iterations than this.
+        When enabled, this criterion is met once the iteration count exceeds
+        this value. The minimum time and strict mode can delay the stop.
     """
 
     enabled: bool = field(default=True)
@@ -313,9 +314,11 @@ class StopTime:
     enabled: bool
         Enable criteria if True
     minimum: float
-        Model will absolutely not terminate until at least this time is reached [yr].
+        When enabled, the model time must reach this value [yr] for the
+        regular stop checks to end the run.
     maximum: float
-        Model will terminate when this time is reached [yr].
+        When enabled, this criterion is met when the model time reaches or
+        exceeds this value [yr].
     """
 
     enabled: bool = field(default=True)
@@ -551,10 +554,12 @@ class Params:
         folder, instead of starting from scratch. `proteus start` ignores the value in
         the file: it sets true with `--resume` and false without.
     offline: bool
-        Run without network access; never download reference data, and fail
-        if a required file is missing locally. `proteus start` ignores the value in the
-        file: it sets true with `--offline` and false without. `proteus install-all` and
-        `proteus update-all` read it from the file of `--config-path`.
+        Skip the reference data download for this configuration. `proteus start`
+        takes this setting from `--offline` alone. Without the flag it
+        ignores a true value in the file. `proteus install-all` and
+        `proteus update-all` read the setting from `--config-path` for
+        this download only. They can still use the network for other tasks,
+        including module installation.
     """
 
     out: OutputParams = field(factory=OutputParams)
