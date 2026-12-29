@@ -280,12 +280,13 @@ def test_the_limits_of_the_two_fields_differ_at_0_and_above_1(tmp_path):
 
 @pytest.mark.parametrize('name', FIELDS)
 def test_a_value_with_the_rheology_off_is_refused(tmp_path, name):
-    """With the rheology off the solver does not read the slope, so another value than the
+    """With the rheology off the solver does not read the slope, so a value above or below the
     default stops the load, and the message names the field and the switch. The default, which
     the record of every run holds, loads."""
-    with pytest.raises(ValueError, match=rf'rheology\.{name} = {PAIR[name]} needs') as err:
-        _config(tmp_path, {name: PAIR[name]})
-    assert 'enabled = true' in str(err.value)
+    for value in (PAIR[name], 0.1):
+        with pytest.raises(ValueError, match=rf'rheology\.{name} = {value} needs') as err:
+            _config(tmp_path, {name: value})
+        assert 'enabled = true' in str(err.value)
     with pytest.raises(ValueError, match=f'{name} must be'):  # the limits come first
         Rheology(enabled=False, **{name: -0.5})
     default = getattr(SolidRheologyParams(), name)

@@ -664,22 +664,23 @@ RHEOLOGY_LAWS = {
 }
 
 
-def _rheology_case(folder, field, stored, new, allow=False):
-    """A rheology-on run recording ``field = stored`` and its resume with ``field = new`` (None:
-    no such field)."""
+def _rheology_case(folder, field, stored, new, allow=False, enabled=(True, True)):
+    """A run recording ``field = stored`` and its resume with ``field = new`` (None: no such
+    field), with the rheology ``enabled`` in the run and in the resume."""
     out = Path(folder) / 'run'
     out.mkdir()
     config, _ = _user_config(out)
     config.write(out / 'init_coupler.toml')
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
-    rheology = {'enabled': True}
+    rheology = {'enabled': enabled[0]}
     if stored is not None:
         rheology[field] = stored
     doc['interior_energetics']['aragog']['rheology'] = rheology
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
     text = MINIMAL.read_text() + (
         f'\n[interior_energetics.aragog]\n    allow_resume_law_change = {str(allow).lower()}\n'
-        '[interior_energetics.aragog.rheology]\n    enabled = true\n'
+        '[interior_energetics.aragog.rheology]\n'
+        f'    enabled = {str(enabled[1]).lower()}\n'
     )
     if new is not None:
         text += f'    {field} = {new}\n'
@@ -742,6 +743,17 @@ def test_the_allow_switch_lets_a_rheology_law_change_and_reports_it(tmp_path, ca
         ]
     warned = [r.getMessage() for r in caplog.records if r.name == LOGGER]
     assert len(warned) == 1 and str(default) in warned[0] and str(other) in warned[0]
+
+
+@pytest.mark.parametrize('field', RHEOLOGY_LAWS)
+@pytest.mark.parametrize('enabled', [(True, False), (False, True)])
+def test_a_rheology_law_is_not_compared_unless_both_sides_read_it(tmp_path, field, enabled):
+    """The allow switch turns the rheology on or off at a resume. One side then does not read
+    the field, so the change of the rheology is the only switch, although the values differ."""
+    default, other = RHEOLOGY_LAWS[field]
+    config, path, out = _rheology_case(tmp_path, field, other, None, True, enabled)
+    assert getattr(config.interior_energetics.aragog.rheology, field) == default
+    assert check_resume_separation_laws(config, path, out) == [('rheology.enabled', *enabled)]
 
 
 def test_the_slope_is_not_compared_with_the_rheology_off(tmp_path):
