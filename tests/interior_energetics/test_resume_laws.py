@@ -1181,3 +1181,16 @@ def test_activation_energy_missing_from_record(energy):
         config.interior_energetics.aragog.rheology.activation_energy = energy
         with pytest.raises(ResumeSeparationLawError, match='activation_energy'):
             check_resume_separation_laws(config, path, out)
+
+
+@pytest.mark.parametrize('stored', [None, 'none', 400000])
+def test_resume_energy_hint_restores_the_recorded_law(tmp_path, stored):
+    """The suggested TOML value must restore the law even for an omitted energy."""
+    config, path, out = _rheology_case(tmp_path, 'activation_energy', stored, 300000)
+    with pytest.raises(ResumeSeparationLawError, match='activation_energy') as exc:
+        check_resume_separation_laws(config, path, out)
+    hint = str(exc.value).split('set it to ')[1].split(' to keep')[0]
+    line = 'activation_energy = 300000'
+    assert path.read_text().count(line) == 1
+    path.write_text(path.read_text().replace(line, f'activation_energy = {hint}'))
+    assert check_resume_separation_laws(read_config_object(path), path, out) == []

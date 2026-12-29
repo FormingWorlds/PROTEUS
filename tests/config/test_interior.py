@@ -197,3 +197,40 @@ def test_activation_wrong_toml_value(tmp_path, key, value):
     assert getattr(config.interior_energetics.aragog.rheology, key) == 1
     with pytest.raises(ValueError, match=key):
         _config(tmp_path, {**valid, key: value})
+
+
+@pytest.mark.parametrize(
+    'key,value',
+    [
+        ('activation_volume', -1),
+        ('activation_volume_decay_pressure', 0),
+        ('activation_volume_decay_pressure', float('nan')),
+        ('activation_volume_decay_pressure', 10**400),
+    ],
+)
+def test_activation_assignment_rejects_invalid_values(key, value):
+    """An invalid grid value must leave the rheology unchanged."""
+    from proteus.config._interior import Rheology
+
+    params = Rheology(enabled=True, activation_energy=300000)
+    initial = getattr(params, key)
+    with pytest.raises(ValueError, match=key):
+        setattr(params, key, value)
+    assert getattr(params, key) == initial
+
+
+def test_activation_energy_from_grid_round_trips(tmp_path):
+    """An integer energy from a NumPy grid must survive the TOML snapshot."""
+    import numpy as np
+
+    from proteus.config import read_config_object
+    from tests.interior_energetics.test_aragog_top_slope import _config
+
+    config = _config(tmp_path, {'enabled': 'true'})
+    rheology = config.interior_energetics.aragog.rheology
+    rheology.activation_energy = np.int64(300000)
+    path = tmp_path / 'init_coupler.toml'
+    config.write(path)
+    restored = read_config_object(path).interior_energetics.aragog.rheology
+    assert restored.activation_energy == 300000
+    assert type(rheology.activation_energy) is float
