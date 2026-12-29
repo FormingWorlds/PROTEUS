@@ -10,13 +10,19 @@ implementation. A physics module's behavior is considered validated when
 every source file with a public physical API has at least one pinned
 test inventoried here.
 
-A case with a plot shows the tested values against their reference in a light and a dark version. The test writes the plot with the same numbers it asserts, through `validation_plot`, a pytest fixture of the proteus-mpl package that draws and checks the plot of a test. This command writes all plots to `docs/assets/validation/`:
+A case with a plot shows the tested values against their reference in a light and a dark version. The test writes the plot with the same numbers it asserts, through `validation_plot`, a pytest fixture of the proteus-mpl package that draws and checks the plot of a test. This command writes the reference plots to `docs/assets/validation/`:
 
 ```console
 PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests --validation-plots
 ```
 
-Without `--validation-plots` the tests write nothing, but each plot test compares the data of its plot with the committed pair and fails when that pair is missing or stale. The command makes every plot again; commit only the pair of the case you changed, because the bytes match only for the same matplotlib and Pillow versions. The physics inside a coupled module, such as Zalmoxis, is validated in the documentation of that module.
+Without `--validation-plots` the tests write nothing, but each plot test compares the data of its plot with the committed pair and fails when that pair is missing or stale. Commit only the pair of the case you changed, because the bytes match only for the same matplotlib and Pillow versions. The physics inside a coupled module, such as Zalmoxis, is validated in the documentation of that module.
+
+The [cooling time comparison](interior_struct/gas_pressure.md#the-cooling-time-with-large-and-small-steps) checks the output tables of 8 coupled runs. Its test runs no solver and has no `reference_pinned` marker. Use this separate command to check the tables and draw the plots.
+
+```console
+pytest tests/interior_struct/test_gas_pressure_runs.py --validation-plots
+```
 
 ## Pages by process
 
@@ -58,7 +64,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Interior energetics | `utils/melt_viscosity.py` | [Melt viscosity in the coupled planet](interior_energetics/melt_viscosity.md) | [surface layer](interior_energetics/melt_viscosity.md#surface-layer-over-mgsio3-melt), [constant](interior_energetics/melt_viscosity.md#the-constant-changes-no-output), [Earth-mass planet](interior_energetics/melt_viscosity.md#an-earth-mass-planet-with-the-law) |
 | Interior structure | `interior_struct/common.py` | [Gravity with dissolved volatiles](interior_struct/dissolved_volatiles.md) | [first-order law](interior_struct/dissolved_volatiles.md#the-error-of-the-dry-gravity-follows-the-first-order-law), [density of dissolved water](interior_struct/dissolved_volatiles.md#two-sources-agree-on-the-density-of-dissolved-water) |
 | Interior structure | `interior_struct/held_volatiles.py` | [Dissolved water of a wet structure](interior_struct/held_volatiles.md) | [booked water](interior_struct/held_volatiles.md#the-structure-of-a-planet-that-grew-holds-the-booked-water), [melt share of a thin layer](interior_struct/held_volatiles.md#with-a-thin-melt-layer-the-structure-finds-the-melt-share-of-the-interior-solver), [booked water with a thin layer](interior_struct/held_volatiles.md#a-structure-with-a-thin-melt-layer-holds-the-booked-water), [melt share of a thin front](interior_struct/held_volatiles.md#the-melt-share-of-a-thin-melting-front-is-that-of-a-separate-integration) |
-| Interior structure | `interior_struct/gas_pressure.py` | [Pressure of the gas on the mantle](interior_struct/gas_pressure.md) | [new structure solve](interior_struct/gas_pressure.md#the-pressure-of-a-new-structure-solve), [pressed rock](interior_struct/gas_pressure.md#the-temperature-and-the-enthalpy-of-the-pressed-rock), [ground jumps](interior_struct/gas_pressure.md#the-jumps-of-the-ground-temperature-in-a-coupled-run), [cooling time](interior_struct/gas_pressure.md#the-cooling-time-with-large-and-small-steps) |
+| Interior structure | `interior_struct/gas_pressure.py` | [Pressure of the gas on the mantle](interior_struct/gas_pressure.md) | [new structure solve](interior_struct/gas_pressure.md#the-pressure-of-a-new-structure-solve), [pressed rock](interior_struct/gas_pressure.md#the-temperature-and-the-enthalpy-of-the-pressed-rock), [ground jumps](interior_struct/gas_pressure.md#the-jumps-of-the-ground-temperature-in-a-coupled-run), [cooling time from stored histories](interior_struct/gas_pressure.md#the-cooling-time-with-large-and-small-steps) |
 | Interior structure | `interior_struct/core_temperature.py` | [Core temperature in the structure solve](interior_struct/core_temperature.md) | [2 independent paths](interior_struct/core_temperature.md#the-core-table-gives-the-structure-of-2-independent-paths), [pressure law](interior_struct/core_temperature.md#the-core-table-follows-the-pressure-law) |
 | Interior structure | `interior_struct/dummy.py` | [Planet mass of the dummy structure](interior_struct/dummy_mass.md) | [mass and budget closure](interior_struct/dummy_mass.md#the-planet-mass-and-the-ppmw-budget-close-on-every-row), [secant solve](interior_struct/dummy_mass.md#the-interior-mass-converges-in-a-few-structure-solves), [Aragog mass and escape](interior_struct/dummy_mass.md#with-aragog-the-planet-mass-closes-and-falls-by-the-escaped-mass), [Aragog mesh mass](interior_struct/dummy_mass.md#aragog-integrates-the-dummy-mantle-profile-to-the-trapezoid-error) |
 | Interior structure | `interior_struct/zalmoxis.py` | [Liquidus-super IC anchor](interior_struct/zalmoxis.md) | [MgSiO3 liquidus](interior_struct/zalmoxis.md#mgsio3-liquidus-at-135-gpa), [liquidus that Aragog reads](interior_struct/zalmoxis.md#liquidus-that-aragog-reads), [one melting curve in the run](interior_struct/zalmoxis.md#one-melting-curve-in-the-whole-run) |

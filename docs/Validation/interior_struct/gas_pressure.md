@@ -2,9 +2,9 @@
 
 ## What this page checks
 
-A magma ocean releases gas while it freezes, and the weight of the gas presses the mantle. Zalmoxis computes the pressures of the mantle only at a structure solve. With `interior_struct.zalmoxis.gas_pressure = "follow"`, Aragog moves them between 2 solves by the change of the surface pressure ([The gas between 2 structure solves](../../Explanations/model.md#the-gas-between-2-structure-solves)). This page checks that these pressures and the temperature of the rock are right. A wrong pressure gives a wrong temperature of the ground (the top of the mantle, column `T_magma`), and the planet then cools too fast or too slowly.
+A magma ocean releases gas as it freezes. The extra weight raises the mantle pressure and changes the temperature at the top of the mantle, the ground temperature (`T_magma`). With `interior_struct.zalmoxis.gas_pressure = "last_solve"` (default), the mantle keeps the pressures from the last calculation by the Zalmoxis structure solver. With [`"follow"`](../../Explanations/model.md#the-gas-between-2-structure-solves), the Aragog interior solver adds the change in surface pressure between structure solves.
 
-Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. Here the right answers are a new structure solve, the tables of the rock and a stored coupled run. The first check of the formula, with a rock of constant properties, is on the [Aragog page](https://proteus-framework.org/aragog/Validation/gas_pressure.html).
+Validation checks whether a result agrees with a known answer to a stated tolerance. The first 3 tests use new structure solves, rock tables and a stored run.
 
 ## Source under test
 
@@ -17,7 +17,8 @@ Validation means that a test runs the code on a case with a known right answer a
 | `test_slow_gas_pressure::test_the_followed_pressure_is_that_of_a_new_structure_solve` | Hydrostatic balance, Seager et al. (2007)[^cite-seager2007] | Pressures for +1, +5, +10 and -5 kbar against 4 new Zalmoxis solves: 5 % of the change at 100 kbar below the surface, 20 % at 320 kbar |
 | `test_slow_gas_pressure::test_the_rock_takes_the_enthalpy_and_the_temperature_of_the_table` | PALEOS tables of pressure and entropy | Temperature of the top cell within 10$^{-6}$ K, warming of each cell within 1 %, enthalpy that the pressure adds within 0.3 % |
 | `test_slow_gas_pressure::test_the_ground_jumps_of_a_coupled_run_are_those_of_the_followed_pressure` | A stored coupled run with `"last_solve"` | 5 jumps of the ground temperature within 2.5 %, change of the pressure at the base of the mantle within 10 mbar |
-| `test_gas_pressure_runs::test_the_cooling_time_does_not_depend_on_the_melt_step` | Coupled runs with a melt step of 0.01 | With `follow`, mean age differences below 0.5 % and net core heat differences below 1 % at step 0.02 |
+
+The [Aragog test](https://proteus-framework.org/aragog/Validation/gas_pressure.html) uses rock with constant properties. The separate [cooling time comparison](#the-cooling-time-with-large-and-small-steps) reads stored output tables. It runs no solver and has no `reference_pinned` marker.
 
 ## The pressure of a new structure solve
 
@@ -95,37 +96,61 @@ from the surface down to the layer, with the pressure $P$ before the change. The
 
 ## The cooling time with large and small steps
 
-**Why this check exists.** As gas collects above a magma ocean, its weight increases the pressure in the mantle. With `"last_solve"`, the mantle feels that change only at the next structure solve. If that interval grows, the delay in cooling can grow too.
+**Why this check exists.** Gas released as the mantle freezes adds weight at the surface. With `"last_solve"`, the mantle feels that extra weight only at the next structure solve. The test measures the effect of this delay on the cooling time. This comparison uses 8 stored histories. It runs no solver, so it cannot detect a change in the current pressure calculation.
 
-**What it tests.** The 8 stored runs cover 2 planets. On the larger planet, with 4.8 Earth masses, the surface pressure ranges from about 69 to 126 kbar. On the smaller planet, with 0.7 Earth masses, it ranges from 2.3 to 3.4 kbar.
+**What it tests.** The step in the table is the threshold for a structure solve, `interior_struct.zalmoxis.update_dphi_abs`. A value of 0.02 means a change of 2 percentage points in the mantle melt fraction. A time step can carry the melt fraction past that threshold. Other conditions can trigger a solve sooner.
 
-The code solves the structure each time the melt fraction changes by `update_dphi_abs`. A step of 0.02 means a change of 2 percentage points. Both comparisons start at 60 % melt. With the thick atmosphere, the runs end at 28 % melt. With the thin atmosphere, they end at 15 %.
+- Thick atmosphere, 4.8 Earth masses, surface pressure about 69 to 127 kbar between 60 % and 28 % melt.
+- Thin atmosphere, 0.7 Earth masses, surface pressure about 2.2 to 3.4 kbar between 60 % and 15 % melt.
 
-**How we know the right answer.** For each planet, the reference run uses `"follow"` with a step of 0.01. The test compares the age at which the melt fraction first falls to each target. It averages the relative age differences at 5 targets spaced 0.005 apart. Each window spans 0.02 in melt fraction. For the net heat that leaves the core, the test integrates the heat flux times the core surface area over the full interval.
+The test compares the ages at which the melt fraction first falls to each target, from 60 % downwards in intervals of 0.5 percentage points. Age starts at the beginning of each run, so the difference includes any delay before 60 % melt. For each target the test divides the age difference by the reference age. It takes the mean of these signed percentages over 5 consecutive targets, a window of 2 percentage points in melt fraction.
+
+The heat interval starts at 60 % melt and ends at the final target. Heat is positive from the core into the mantle. The heat difference is $100(Q/Q_{\rm ref}-1)$ in percent, where $Q$ is the signed heat through the core-mantle boundary in joules. A positive difference means that more heat left the core.
+
+With `"follow"`, the absolute mean age difference must stay below 0.5 % in every window. At step 0.02, the absolute difference in heat through the boundary must also stay below 1 %.
+
+**How we know the right answer.** For each planet, the reference is the run with `"follow"` at the smallest available threshold, 0.01. This measures sensitivity to the threshold. The comparison with `"last_solve"` changes the pressure rule as well. The reference itself has a finite time step.
 
 **Why it matters.** A delay in cooling changes how long the planet can lose gas while its mantle stays molten.
 
-![Age differences for two planets and two melt steps](../../assets/validation/interior_struct_gas_pressure_runs.svg#only-light)
-![Age differences for two planets and two melt steps](../../assets/validation/interior_struct_gas_pressure_runs_dark.svg#only-dark)
+![Age differences for two planets and two melt thresholds](../../assets/validation/interior_struct_gas_pressure_runs.svg#only-light)
+![Age differences for two planets and two melt thresholds](../../assets/validation/interior_struct_gas_pressure_runs_dark.svg#only-dark)
 
-**How to read the plot.** From left to right, the melt fraction decreases. Each point marks the lower end of a window. Positive values mean later cooling. The solid line shows `"follow"`, the dashed line shows `"last_solve"` and the band gives the 0.5 % limit for `"follow"`.
+**How to read the plot.** Melt decreases from left to right. Each point lies at the lower end of its window. The first 2 panels show the thick atmosphere at thresholds of 2 and 5 percentage points. The third shows the thin atmosphere at 2 points. The vertical axis, `Age error`, gives the mean age difference in percent. Positive values mean later cooling. The solid line (`"follow"`) must stay in the band from -0.5 % to +0.5 %. The test also checks the largest absolute differences on the dashed line (`"last_solve"`).
 
-| Atmosphere | Step | Largest mean age difference with `"follow"`, absolute | Net core heat difference with `"follow"` |
-|---|---:|---:|---:|
-| Thick | 0.02 | 0.0351 % | -0.3096 % |
-| Thick | 0.05 | 0.0380 % | -0.8894 % |
-| Thin | 0.02 | 0.2705 % | -0.0166 % |
+The table gives the largest absolute mean age difference over the windows and the signed heat difference at the final target.
 
-With the thick atmosphere and `"last_solve"`, the mean delay reaches 0.804 % at a step of 0.02. **The delay still grows at 28 % melt.** In the last 2 windows, the delay rises from 0.793 % to 0.804 %. At a step of 0.05, the delay reaches 1.638 %.
+| Atmosphere | Step | Age, `"follow"` | Age, `"last_solve"` | Heat, `"follow"` | Heat, `"last_solve"` |
+|---|---:|---:|---:|---:|---:|
+| Thick | 0.02 | 0.0351 % | 0.8040 % | -0.3097 % | +1.0668 % |
+| Thick | 0.05 | 0.0380 % | 1.6380 % | -0.8878 % | +1.9956 % |
+| Thin | 0.02 | 0.2705 % | 0.1732 % | -0.0671 % | -0.6117 % |
 
-**Known limit.** The stored runs use the PALEOS mantle melting curve, a flat liquidus and `rheology.enabled = false`. The comparison measures sensitivity to the structure step for these settings. It cannot establish the delay below 28 % melt for the thick atmosphere or predict the delay with another melting curve.
+With the thin atmosphere, `"follow"` gives a larger age difference and a smaller absolute heat difference than `"last_solve"`. With the thick atmosphere and `"last_solve"`, **the delay still grows at 28 % melt**. At step 0.02 the mean delay rises from 0.793 % to 0.804 % in the last 2 windows.
+
+**Change in core heat content.** The core also changes its heat content when a structure solve compresses or expands it at constant entropy. In the thick reference run, $3.069 \times 10^{29}$ J leave through the boundary and structure updates add $3.269 \times 10^{29}$ J. The change in core heat content after subtraction of internal sources is only $1.998 \times 10^{28}$ J. A small change in either large term can therefore give a large percentage change in the difference.
+
+At 0.02 the structure term increases by 2.71 % with `"follow"` and 3.62 % with `"last_solve"`. The corresponding increases in the net change of core heat content are 49.17 % and 42.91 %. At 0.05 they reach 243.09 % and 209.47 %. Both rules show sensitivity to the interval between structure solves. The 1 % limit applies only to heat through the boundary.
+
+With the thick atmosphere at 0.02, the top of the core is 4.9 K (`"follow"`) or 5.5 K (`"last_solve"`) cooler than the 0.01 reference at 60 % melt and 2.5 K or 2.8 K cooler on the final row (all below 0.07 %), while the final difference for the thin atmosphere is below 0.5 K.
+
+**Known limits.** The histories use the PALEOS mantle melting curve, a flat liquidus, `interior_energetics.aragog.rheology.enabled = false` and `outgas.calliope.melt_oxygen = "none"`. The comparison cannot establish the delay below 28 % melt for the thick atmosphere or predict the delay with another melting curve.
+
+In the thin atmosphere the mean drop in melt fraction between successful solves is 1.41 percentage points in the reference run and 2.42 points for both rules at 0.02. Only 65 rows of the reference lie between the targets at 60 % and 15 %. A single time step can span 2.35 points in that run and 2.63 points in the other 2 runs. Several targets can fall in one time step. The digits in the table specify the result of linear interpolation. They give no estimate of the physical accuracy.
 
 ??? info "Test details"
-    - Reference: the runs with `update_dphi_abs = 0.01` and `"follow"` in `tests/validation/data/gas_pressure/coupled_runs.csv`.
-    - Tolerance: with `"follow"`, less than 0.5 % in mean age difference for every window and less than 1 % in net core heat difference at step 0.02. The test checks the tabulated age differences to half the last decimal place.
-    - With the thick atmosphere and `"last_solve"`, the maximum mean delay must match 0.804 % within 0.0005 percentage points at step 0.02. It must exceed 1 % at step 0.05.
-    - The test reads the stored histories. Repeat the coupled runs after changes to the structure solve, the mantle pressures or the gas pressure rule.
-    - Test id: `tests/interior_struct/test_gas_pressure_runs.py::test_the_cooling_time_does_not_depend_on_the_melt_step`
-    - Command: `pytest -m reference_pinned tests/interior_struct/test_gas_pressure_runs.py --validation-plots`
+    - Reference: the `"follow"` histories at threshold 0.01 in `tests/validation/data/gas_pressure/coupled_steps.npz`.
+    - Tolerance: with `"follow"`, less than 0.5 % for the absolute mean age difference in every window and less than 1 % for the absolute heat difference at 0.02. The tolerance for each entry in the table is 0.00005 percentage points.
+    - With the thick atmosphere and `"last_solve"` at 0.02 the penultimate delay must be 0.793 % to a tolerance of 0.0005 percentage points. The last window must have the largest delay and exceed the preceding one. At 0.05 the peak must exceed 1 %.
+    - Test id: `tests/interior_struct/test_gas_pressure_runs.py::test_cooling_time_and_core_heat_against_the_finer_melt_step`
+    - Command: `pytest tests/interior_struct/test_gas_pressure_runs.py --validation-plots`
+
+    **How to repeat the comparison.**
+
+    1. Use `thick_atmosphere.toml` and `thin_atmosphere.toml` beside the archive. Compare runs within each set because the example inputs are rounded to 2 significant digits and a repeat can give different ages from the stored histories calculated with unrounded inputs. Set `interior_struct.zalmoxis.gas_pressure` and `interior_struct.zalmoxis.update_dphi_abs` as in the table. Give each run its own output path. Repeat the coupled runs after changes to the structure or the pressure rule.
+    2. The file `coupled_sources.json` lists the revisions, package versions, numerical settings, column units and SHA-256 digests of the rounded examples and raw histories. Each array in `coupled_steps.npz` holds the positive-age rows of one `runtime_helpfile.csv`. The name gives the atmosphere, pressure rule and threshold in percentage points.
+    3. Require increasing `Time` in years and an initial `Phi_global` above 0.60. For each target, find the first row at or below it. Interpolate the age linearly between that row and the row immediately before it, even if the melt fraction later rises.
+    4. Sum `step_dE_F_cmb_J` cumulatively in joules. Interpolate the sum at each target age and subtract its value at 60 % melt. This assumes constant mean power during each time step. The test compares every age and heat with `coupled_runs.csv`.
+    5. For the core budget, subtract `step_dE_struct_core_J` from `step_dE_core_J` before interpolation. Add each structure term in full if its solve falls inside the interval. The solve occurs at the start of the step, on the preceding row.
 
 [^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).

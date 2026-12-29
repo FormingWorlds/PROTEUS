@@ -1339,7 +1339,7 @@ def GetHelpfileKeys():
         'step_dE_Q_radio_cons_J',  # equal to step_dE_Q_radio_J [J] (diagnostic)
         'step_dE_Q_tidal_cons_J',  # equal to step_dE_Q_tidal_J [J] (diagnostic)
         'step_solver_residual_J',  # per-call entropy-ODE LHS-RHS [J]
-        'step_dE_compression_J',  # compression work [J] of a structure solve or of the gas (gas_pressure 'follow')
+        'step_dE_compression_J',  # mantle enthalpy change [J] at fixed entropy from a structure solve or, with gas_pressure = 'follow', a change in gas pressure (diagnostic). A skipped interior step records zero with no later entry for that change, and a restart without replay can omit the enthalpy of a pending structure or gas pressure change.
         'step_dE_state_heat_J',  # per-call entropy-transported heat content change [J]
         'step_dE_impact_J',  # giant-impact re-melt heat injection [J] (both residual sides)
         'step_dE_impact_core_J',  # giant-impact core heat on the first kept row after the impact: with core_bc = core_module the T_core lift under the refitted profile; with core_bc = energy_balance the change of core_C_eff * T_cmb_node from the end of the landing step to the start of the next call, the structure update of that call included; 0 otherwise [J]

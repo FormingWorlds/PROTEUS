@@ -856,7 +856,7 @@ What `"follow"` does with the rest of the planet:
 - **Structure.** The masses, the radii and the gravity stay those of the last solve. The real planet also shrinks a little under more gas and while it cools. The formula leaves this out until the next solve, so its error grows with depth.
 - **Core.** With `core_bc = "core_module"` the core keeps the pressure of the last solve, and moves at the next one. With `core_bc = "energy_balance"` the core has the temperature of the base of the mantle, so it warms with the base at once. This heat is in `step_dE_struct_core_J`, as at a structure solve.
 - **Loss of gas.** The same formula holds with the other sign: the rock cools when gas escapes. A planet that has lost all its gas gets 1 atm, the pressure of bare rock in PROTEUS.
-- **Restart.** The solve writes its surface pressure into the last line of `data/zalmoxis_output.dat`. A resumed run reads it there and goes on as a run without a stop. A resume with another value of `gas_pressure` [stops](../How-to/troubleshooting.md#the-pressure-rule-of-the-mantle), unless `interior_energetics.aragog.allow_resume_law_change = true`.
+- **Restart.** The solve writes its surface pressure into the last line of `data/zalmoxis_output.dat`. A resumed run reads the pressure there. If the restart does not repeat the pending structure or pressure change, the mantle still receives the new pressure but the diagnostic `step_dE_compression_J` omits its enthalpy. See [the restart conditions](../How-to/troubleshooting.md#the-pressure-rule-of-the-mantle). A resume with another value of `gas_pressure` [stops](../How-to/troubleshooting.md#the-pressure-rule-of-the-mantle), unless `interior_energetics.aragog.allow_resume_law_change = true`.
 
 ---
 
