@@ -121,13 +121,15 @@ from proteus.outgas.layer_drainage import (
 )
 from proteus.outgas.layer_mixing import face_conductance, mix_layer_totals, ocean_factor
 from proteus.outgas.node_entry import EntryDrainage, drain_record, entry_fractions
-from proteus.outgas.trap_bookkeeping import melt_concentration
+from proteus.outgas.trap_bookkeeping import NITRIDE, melt_concentration
 from proteus.utils.constants import noble_gases, secs_per_year, vol_list
 
 log = logging.getLogger('fwl.' + __name__)
 
 # Species the per-node record carries: the volatiles and the noble gases.
 RECORD_SPECIES = tuple(vol_list) + tuple(noble_gases)
+# What each node stores: the species, and the nitride N as a tracer that is a part of N2.
+RECORD_TRACERS = (*RECORD_SPECIES, NITRIDE)
 
 
 @dataclass
@@ -211,8 +213,8 @@ class NodeRecord:
             t_matrix=np.zeros(n),
             t_held=np.zeros(n),
             psi_carried=psi.copy(),
-            crystal={s: np.zeros(n) for s in RECORD_SPECIES},
-            pore={s: np.zeros(n) for s in RECORD_SPECIES},
+            crystal={s: np.zeros(n) for s in RECORD_TRACERS},
+            pore={s: np.zeros(n) for s in RECORD_TRACERS},
         )
 
 
@@ -270,6 +272,17 @@ class LayerStep:
     remelt_kg: dict[str, float] = field(default_factory=dict)  # of it, by remelting [kg]
     mixed_kg: dict[str, float] = field(default_factory=dict)  # net mixed in from the ocean [kg]
     capped: list[str] = field(default_factory=list)  # species limited by the melt
+
+    def take(self, tracer: str) -> float:
+        """Remove a tracer from the species masses and return its net move [kg].
+
+        A tracer is a part of a species, so a sum over the species leaves it out.
+        """
+        moves = (self.buried_kg, self.released_kg, self.remelt_kg, self.mixed_kg)
+        for moved in moves:
+            moved.pop(tracer, None)
+        self.capped = [name for name in self.capped if name != tracer]
+        return self.moved_kg.pop(tracer, 0.0)
 
 
 @dataclass
@@ -534,7 +547,8 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
     and moves to the crystal store unscaled. Of the entering nodes' burial,
     what ends the step at a node that became liquid returns with that node,
     counted as remelting, and what ends it in the pore melt of a node that
-    reached the floor is locked in its crystal store.
+    reached the floor is locked in its crystal store. Nitride is a part of the N2, so the
+    step buries it with the N2, at its share of all N2 in the ocean after the returns.
     """
     held_melt = mass_fraction_of_volume(np.nan_to_num(new.psi), mesh.rho_l, mesh.rho_s)
     held_melt = held_melt * mesh.mass
@@ -545,14 +559,21 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
     if moves.entry is not None:
         # Entering nodes bury the melt of the transition, drained since entry.
         held_melt = np.where(moves.burying, transition_melt, held_melt)
+
+    def pool(sp):
+        return max(float(liquid.get(sp, 0.0)), 0.0) + float(moves.release.get(sp, 0.0))
+
     for sp in species:
-        c = conc.get(sp, 0.0)
-        d = part.get(sp, 0.0)
+        source, share = sp, 1.0
+        if sp == NITRIDE:
+            source, share = 'N2', pool(NITRIDE) / pool('N2') if pool('N2') > 0.0 else 0.0
+        c = share * conc.get(source, 0.0)
+        d = part.get(source, 0.0)
         bury = np.where(moves.burying, c * held_melt, 0.0)
         into_crystal = np.where(moves.bound, c * transition_melt, 0.0) + d * c * grown
         release = float(moves.release.get(sp, 0.0))
         wanted = float(np.sum(bury) + np.sum(into_crystal))
-        available = max(float(liquid.get(sp, 0.0)), 0.0) + release
+        available = share * pool(source)
         scale = 1.0
         if wanted > available:
             scale = available / wanted
@@ -561,8 +582,8 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
         if moves.entry is not None:
             # Draining is linear in the burial, so its outcome scales with it.
             # Melt passing up carries it into the mush above the entering nodes too.
-            entered, kept = moves.entry.pore[sp], moves.entry.kept[sp]
-            left = moves.entry.left[sp]
+            entered, kept = share * moves.entry.pore[source], share * moves.entry.kept[source]
+            left = share * moves.entry.left[source]
             # _freeze_and_remelt emptied the nodes that became liquid and froze
             # those at the floor; their share of the burial goes the same way.
             back = float(np.sum((entered + kept)[moves.turned]))
@@ -776,10 +797,10 @@ def advance_record(
                 record.size,
                 mesh.n,
             )
-        species = list(RECORD_SPECIES)
+        species = list(RECORD_TRACERS)
         new, step, moves = _first_sight(mesh, time_now, bury_found_mush)
     else:
-        species = sorted(set(RECORD_SPECIES) | set(record.pore) | set(record.crystal))
+        species = sorted(set(RECORD_TRACERS) | set(record.pore) | set(record.crystal))
         new, step, moves = _evolve(
             record, mesh, species, (float(time_prev), float(time_now)), params, part, conc
         )

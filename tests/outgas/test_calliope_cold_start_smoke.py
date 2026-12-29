@@ -204,6 +204,9 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     assert limits == [3, 30]
     assert 'authoritative-O mode' in str(error.value)
     assert 'Final attempt:' in str(error.value)
+    # An error class of CALLIOPE keeps its type and takes the limits as a note
+    text = [str(error.value), *getattr(error.value, '__notes__', ())]
+    assert sum('guess limits 3 and 30' in part for part in text) == 1
     assert row == before
 
 

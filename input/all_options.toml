@@ -564,6 +564,10 @@ config_version = "3.4"
         cmb_transition_levels         = 32       # rows while the lowest mantle cell freezes, one per 1/n of its melting interval; 2 to 200, or 0 for none
         rheology.enabled              = false    # temperature- and pressure-dependent solid viscosity; Aragog only
         rheology.mlt_bottom_slope     = 1.0      # viscous mixing length above the CMB, l = slope (r - r_cmb); in (0, 1]
+        # solid viscosity 10^solid_log10visc * exp(g (T_sol(P)/T - t_sol_0/arrhenius_t_ref)); all 3 values need rheology.enabled
+        rheology.g_homologous         = 25.0     # slope g of the viscosity law [1]
+        rheology.t_sol_0              = 1400.0   # solidus of the reference state [K]
+        rheology.arrhenius_t_ref      = 1600.0   # temperature [K] with viscosity 10^solid_log10visc where the solidus is t_sol_0; equal to t_sol_0: viscosity at the local solidus
         lid_mush_base                 = false    # sub-grid lid with its base at the solidus; needs rheology.enabled and the skin surface of AGNI or the dummy (not fixed_flux), not with prevent_warming
         lid_delta_on                  = "none"   # lid onset thickness [m]; none = solid_cond * surface_d / surface_k (0.02 m for the default skin)
         top_cell_dt_limit             = false    # bound dt by tau_drain (down to dt.minimum * escape.step_dt_floor_frac) and keep T_magma unclipped by tmagma_atol/tmagma_rtol when tau_drain is finite and the step does not exceed tau_drain
@@ -705,6 +709,7 @@ config_version = "3.4"
         # Solver
         solubility            = true         # melt-gas partitioning (false = all in atmosphere)
         solubility_H2         = "none"       # H2 in the melt: none | basalt_chaudhari25 | basalt_gilmore26
+        melt_oxygen           = "sulfide_nitride"  # O set free by S and N in the melt: none | sulfide | sulfide_nitride
         nguess                = 1000         # initial guesses, retried once at 10 times the limit on exhaustion
         nsolve                = 3000         # max function evaluations per fsolve call
         p_guess_max           = 1e5          # upper bound [bar] for each random partial pressure guess

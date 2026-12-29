@@ -21,6 +21,7 @@ from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
 from proteus.outgas.lid_seal import clear_seal, sealed_mass
+from proteus.outgas.melt_oxygen import oxygen_budget, oxygen_per_kg
 from proteus.outgas.trap_bookkeeping import set_species_totals
 from proteus.outgas.trapping import (
     escapable_inventory,
@@ -121,6 +122,7 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
     # zero by default, in case not included
     for e in element_list:
         hf_row[e + '_kg_total'] = 0.0
+    hf_row['O_kg_from_silicate'] = 0.0
 
     # Calculate target elemental inventories from delivery config.
     # CALLIOPE's calc_target_masses computes element budgets (H, C, N, S)
@@ -148,13 +150,15 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
         hf_row['O_kg_user_ic'] = -1.0  # sentinel: no user budget supplied
         if fo2_start.seeds_o_budget(config):
             hf_row['O_kg_total'] = float(hf_row.get('O_kg_seed', 0.0))
+            given = float(hf_row.get('O_kg_seed_from_silicate', 0.0))
+            hf_row['O_kg_from_silicate'] = given if hf_row['O_kg_total'] > 0.0 else 0.0
 
-    # Update total mass of tracked volatiles+noble gases. This includes oxygen and
-    # therefore reflects the atmospheric+dissolved O mass that CALLIOPE
-    # produces from the fO2 buffer. Does not include rock vapours.
+    # Total mass of volatiles and noble gases, with the O of the gas and the melt but without
+    # rock vapour. The O that the silicate gave up is in the rock mass, so it is taken off here.
     hf_row['M_ele'] = 0.0
     for e in vol_element_list + noble_gases:
         hf_row['M_ele'] += float(hf_row.get(e + '_kg_total', 0.0))
+    hf_row['M_ele'] -= hf_row['O_kg_from_silicate']
 
 
 def check_ic_oxygen_budget(
@@ -221,12 +225,12 @@ def check_ic_oxygen_budget(
         # Sentinel: O_mode == 'ic_chemistry' or check already fired.
         return
 
-    chem_O = float(hf_row.get('O_kg_total', 0.0))
-    if chem_O <= 0.0:
+    chem_O = oxygen_budget(hf_row)
+    if not np.isfinite(chem_O) or chem_O == 0.0:
         # Degenerate state; nothing to compare against. Skip.
         return
 
-    rel_div = abs(user_O - chem_O) / chem_O
+    rel_div = abs(user_O - chem_O) / abs(chem_O)
     log.info(
         'IC oxygen budget check: user=%.3e kg, CALLIOPE-equilibrium=%.3e kg, '
         'relative divergence=%.1f%% (threshold %.0f%%)',
@@ -338,7 +342,7 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
         m_init = float(m_init_raw) if m_init_raw is not None else 0.0
     except (TypeError, ValueError):
         m_init = 0.0
-    if not np.isfinite(m_init) or m_init <= 0.0:
+    if not np.isfinite(m_init) or m_init == 0.0:
         # No baseline -> fall back to old threshold-only behaviour.
         return True
 
@@ -576,12 +580,14 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             raise ValueError(
                 f'withheld O exceeds O_kg_total ({o_total:.3e} kg) by {-o_kg:.3e} kg'
             )
+        o_kg = oxygen_budget(hf_row)
         if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
             status = ReadStatus(dirs['output']) if dirs else STATUS_MISSING
             o_kg = fo2_start.seed_call(
                 config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
             )
-            if hf_row['O_kg_seed'] <= config.outgas.mass_thresh:
+            held = max(hf_row['O_kg_seed'], hf_row['O_kg_seed_from_silicate'])
+            if held <= config.outgas.mass_thresh:
                 log.warning(
                     'The initial oxygen budget (%.3e kg) is at or below outgas.mass_thresh '
                     '(%.3e kg). It is too small to hold the configured offset of IW%+.3f. '
@@ -799,6 +805,25 @@ def _kept_column(value: float, name: str, reservoir: str) -> float:
     return max(value, 0.0)
 
 
+def _keep_silicate_oxygen(config: Config, hf_row: dict, before: dict) -> None:
+    """Set the O from the silicate to that of the S and N that desiccation keeps.
+
+    The nitride share of the melt N stays as in the row ``before`` the masses changed.
+    """
+    n_before, n_now = (float(row.get('N2_kg_liquid', 0.0)) for row in (before, hf_row))
+    share = n_now / n_before if n_before > 0.0 else 0.0
+    nitride = _kept_column(float(before.get('N_kg_nitride', 0.0)), 'N_nitride', 'melt')
+    hf_row['N_kg_nitride'] = share * nitride
+    if not float(before.get('O_kg_from_silicate', 0.0)) > 0.0:
+        return
+    per_s, per_n = oxygen_per_kg(config)
+    hf_row['O_kg_from_silicate'] = (
+        float(hf_row.get('O_kg_from_silicate_trapped', 0.0))
+        + per_s * float(hf_row.get('S2_kg_liquid', 0.0))
+        + per_n * hf_row['N_kg_nitride']
+    )
+
+
 def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
     """
     Handle desiccation of the planet. This substitutes for run_outgassing when the planet
@@ -812,9 +837,10 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
 
     The kept share is the sum of the kept columns limited to [0, total before the
     call], each column scaled alike; a non-finite column keeps nothing and is
-    logged. The kept columns, kg and mol, are set to their share. No total rises,
-    so the mass removed is not negative and a row that passed
-    ``check_desiccation`` passes it again. A non-finite total stays as it is, with
+    logged. The kept columns, kg and mol, are set to their share. No total rises, so
+    a row that passed ``check_desiccation`` passes it again. The silicate takes its O
+    back from the melt that is emptied, so the mass removed can be below 0 where that
+    melt holds nitride. A non-finite total stays as it is, with
     its mol total set to NaN. A non-finite ``M_desiccated`` reads as 0, as in the
     check.
 
@@ -840,7 +866,7 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
         n: float(hf_row.get(f'{n}_kg_total', 0.0))
         for n in dict.fromkeys(element_list + gas_list)
     }
-    removed = readable_total(hf_row)
+    removed, before = readable_total(hf_row), dict(hf_row)
     for k in expected_keys():
         if k not in EMPTY_ATMOSPHERE_KEPT_KEYS and not k.endswith(held):
             hf_row[k] = 0.0
@@ -880,6 +906,7 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
                 hf_row[f'{n}_mol_liquid'] = _kept_column(mol_melt, n, 'melt')
                 mol += hf_row[f'{n}_mol_liquid']
             hf_row[f'{n}_mol_total'] = mol
+    _keep_silicate_oxygen(config, hf_row, before)
     removed -= readable_total(hf_row)
     booked = float(hf_row.get('M_desiccated', 0.0))
     hf_row['M_desiccated'] = (booked if np.isfinite(booked) else 0.0) + removed

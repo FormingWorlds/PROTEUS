@@ -318,6 +318,7 @@ def test_a_dropped_pass_leaves_the_carried_fluxes_of_the_next_rows_alone(tmp_pat
         hf_row=hf_row,
         atmos_o=atmos_o,
         lid_sealed=False,
+        desiccated=False,
         init_stage=False,
         config=None,
         _run_outgassing=outgassing,
@@ -1555,6 +1556,36 @@ def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory, surface
                 )
 
     check()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('dT', 'last'), [(1.5, 3), (0.9, 30)], ids=['far', 'near'])
+def test_the_carry_counts_the_short_rows_of_a_freezing_core_boundary(tmp_path, dT, last):
+    """An interior step that ends where the lowest cell passes a melt level writes a row, so the
+    model time between 2 rejected solves changes from 100 yr to 1 yr. The limits count
+    rows: 3 at 1.5 K from the last converged solve and 30 at 0.9 K, not 4 and not 31. The next
+    rejected row, with the other sign, ends the run."""
+    from proteus.utils.solve_outcomes import stop_on_wrong_flux
+
+    atmos_o, hf_row = (
+        _atmos(),
+        _row() | {'Phi_global': 0.013, 'n_impacts_applied': 0.0, 'bol_scale': 1.0},
+    )
+    _run(atmos_o, hf_row, _solve(200.0), tmp_path)
+    hf_row['T_magma'] -= dT
+    for n in range(1, last + 2):
+        hf_row['Time'] += 1.0 if n % 3 else 100.0
+        _run(atmos_o, hf_row, _solve(-9.5e4, converged=False, F_olr=3.0e5), tmp_path)
+        rows = pd.DataFrame(atmos_o.committed[:-1])
+        assert hf_row['atm_fluxes_carried'] == int(n <= last)
+        if n <= last:
+            stop_on_wrong_flux({'output': str(tmp_path)}, hf_row, rows, atmos_o)
+            assert hf_row['F_atm'] == pytest.approx(200.0, rel=1e-12)
+    with (
+        patch('proteus.utils.coupler.WriteHelpfileToCSV'),
+        pytest.raises(RuntimeError, match='from 200 to -95000 W'),
+    ):
+        stop_on_wrong_flux({'output': str(tmp_path)}, hf_row, rows, atmos_o)
 
 
 @pytest.mark.physics_invariant

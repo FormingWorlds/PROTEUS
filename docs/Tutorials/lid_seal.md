@@ -30,9 +30,12 @@ An Earth-mass planet at 1 AU cools from a magma ocean under a grey (dummy) atmos
 Its seal section is:
 
 ```toml
-[outgas.lid_seal]
-    enabled = true
-    tau_leak = 1.0e5             # [yr]; delta_close stays at its default, 10 km
+[outgas]
+    [outgas.calliope]
+        melt_oxygen = "none"     # the seal needs it; this planet has no S and no N
+    [outgas.lid_seal]
+        enabled = true
+        tau_leak = 1.0e5         # [yr]; delta_close stays at its default, 10 km
 ```
 
 The seal closes when the crust is at least `delta_close` thick (default 10 km) and the top mesh cell holds less than `phi_close` of melt (default 0.3).

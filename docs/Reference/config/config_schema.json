@@ -5888,7 +5888,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Allow a change of a recorded law on resume and log each change. False stops the resume if a law differs. The comparison covers melt_viscosity and interior_struct.zalmoxis.gas_pressure for all interiors, mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy, separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty interior table without melt_viscosity means 'constant', an Aragog table without separation_subcell means false. An absent or empty table leaves these laws unchecked. An unreadable or malformed init_coupler.toml stops the resume. The run records false in init_coupler.toml.",
+      "description": "Allow a change of a recorded law on resume and log each change. False stops the resume if a law differs. The comparison covers melt_viscosity and interior_struct.zalmoxis.gas_pressure for all interiors, mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy, separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty interior table without melt_viscosity means 'constant', an Aragog table without separation_subcell means false. An absent or empty table leaves these laws unchecked. An unreadable or malformed init_coupler.toml stops the resume. The run records false in init_coupler.toml.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -5956,7 +5956,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every other parameter but ``mlt_bottom_slope``. False uses the constant ``solid_log10visc``.",
+      "description": "Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every parameter that is not a field here. False uses the constant ``solid_log10visc``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5982,6 +5982,69 @@
         }
       ],
       "description": "Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in (0, 1]. The default 1.0 is the slope with which aragog's top slope ``s_top_inf`` was calibrated. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1 is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.rheology.g_homologous",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "float",
+      "accepts_none": false,
+      "default": "25.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Slope g [1] of the solid viscosity eta = 10**solid_log10visc * exp(g (T_sol(P) / T - t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. Another value than the default needs ``enabled``.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.rheology.t_sol_0",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1400.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Solidus temperature of the reference state of that law [K]. Another value than the default needs ``enabled``.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.rheology.arrhenius_t_ref",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1600.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Temperature [K] at which rock with a solidus of ``t_sol_0`` has the viscosity 10**solid_log10visc. A value equal to ``t_sol_0`` gives that viscosity at the local solidus at every pressure. Another value than the default needs ``enabled``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -9107,6 +9170,26 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.calliope.melt_oxygen",
+      "toml_section": "outgas.calliope",
+      "class": "Calliope",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"sulfide_nitride\"",
+      "choices": [
+        "none",
+        "sulfide",
+        "sulfide_nitride"
+      ],
+      "bounds": null,
+      "description": "O that sulfur and nitrogen set free when they dissolve in the melt. 'sulfide_nitride' counts 1 O per sulfide S and 1.5 O per nitride N, 'sulfide' the first alone, and 'none' neither. This O joins the volatiles, so the O budget of a run and its fO2 follow it. A resumed run keeps the setting it started with. outgas.lid_seal.enabled = true needs 'none'.",
+      "doc_source": "attributes",
+      "group_order": 1,
+      "group_position": 2,
+      "group": "Solver",
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.calliope.nguess",
       "toml_section": "outgas.calliope",
       "class": "Calliope",
@@ -9123,7 +9206,7 @@
       "description": "Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -9144,7 +9227,7 @@
       "description": "Limit on function evaluations per root search with fsolve.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -9169,7 +9252,7 @@
       "description": "Upper bound [bar] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 4,
+      "group_position": 5,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -14725,6 +14808,7 @@
         "interior_energetics.module",
         "interior_struct.module",
         "interior_struct.zalmoxis.dry_mantle",
+        "outgas.calliope.melt_oxygen",
         "outgas.calliope.solubility_H2",
         "outgas.module",
         "outgas.vapourise",

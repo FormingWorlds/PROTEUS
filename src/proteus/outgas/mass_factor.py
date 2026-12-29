@@ -134,7 +134,9 @@ def update_mass_factor(
         )
     hf_row['atm_mass_factor_used'] = new
     if initial and new != old:
-        hf_row['O_kg_seed'] = 0.0
+        from proteus.outgas.fo2_start import drop_seed
+
+        drop_seed(hf_row)
     ratio = old / new
     if not flat and hf_row.get('P_surf', 0.0) > 0.0 and hf_row.get('M_atm', 0.0) > 0.0:
         ratio = _pressure_of_the_gas(hf_row) / hf_row['P_surf']

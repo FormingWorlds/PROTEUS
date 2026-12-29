@@ -97,6 +97,7 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
     1 Earth mass without and with an H2 law, and the mantle gains the volatile mass that leaves
     the gas. The density holds the dissolved water and never the H2. Reference: mass balance."""
     from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.outgas.fo2_start import SEED_COLUMNS
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
     from proteus.utils.constants import M_earth, element_list
     from proteus.utils.data import download_zalmoxis_eos_for_config
@@ -112,7 +113,7 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
         rows[law] = row = start | {'Time': 0.0} | seed
         calc_target_elemental_inventories(dirs, config, row)
         run_outgassing(dirs, config, row, initial=True)
-        seed = {key: row[key] for key in ('O_kg_seed', 'T_O_seed')}
+        seed = {key: row[key] for key in SEED_COLUMNS}
         row['Time'] = start['Time']  # after the start the structure keeps the core mass
         profile, mass = _structure(config, state, row, tmp_path / law, monkeypatch)
         # the booked water over the melt of the solved mantle; both masses are solved to MASS_REL
@@ -123,6 +124,7 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
         assert row['M_core'] == pytest.approx(start['M_core_target'], abs=MASS_REL * M_earth)
         for part in ('atm', 'liquid'):
             row[part] = sum(row[f'{e}_kg_{part}'] for e in element_list)
+        row['liquid'] -= row['O_kg_from_silicate']  # the O that left the rock for S and N
         assert row['M_int'] + row['atm'] == pytest.approx(M_earth, rel=MASS_REL)
         update_planet_mass(row)
         assert row['M_planet'] == pytest.approx(M_earth, rel=MASS_REL)

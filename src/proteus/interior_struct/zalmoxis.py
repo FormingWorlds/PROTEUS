@@ -51,6 +51,7 @@ from proteus.interior_struct.held_volatiles import (
     melt_share,
     row_phases,
     spread,
+    temperature_source,
 )
 from proteus.interior_struct.melting_curve_check import check_melting_curve
 from proteus.interior_struct.table_options import (
@@ -1297,7 +1298,10 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
     held fO2, rock vapour) is not kept, so the core base keeps it while the structure target
     leaves out its volatile part. The dissolved mass is ``<e>_kg_total -
     <e>_kg_atm`` over the elements that ``update_planet_mass`` sums into ``M_ele``, not
-    below 0, and 0 with ``dry_mantle``. Element columns absent from the row count as 0.
+    below 0, less the O that S and N of the melt freed from the silicate
+    (``O_kg_from_silicate``), so nitride alone makes it negative; it is 0 with ``dry_mantle``.
+    A dry structure is the rock with that O, which is taken off the volatiles instead.
+    Element columns absent from the row count as 0.
     """
     from proteus.interior_struct.common import volatile_mass_change
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
@@ -1320,8 +1324,12 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
             M_kept += mass
         if not dry_mantle and e in summed:
             M_dissolved += total - atm
+    given = float(hf_row.get('O_kg_from_silicate', 0.0))
+    if dry_mantle:
+        kept_given = given if 'O' in kept else 0.0
+        return total_planet_mass, M_volatiles - given, M_kept - kept_given, 0.0
     # With no melt left, the outgassing solve can put an atmosphere a round-off above its total.
-    return total_planet_mass, M_volatiles, M_kept, max(M_dissolved, 0.0)
+    return total_planet_mass, M_volatiles, M_kept, max(M_dissolved, 0.0) - given
 
 
 def restore_dissolved_target(config: Config, hf_all) -> None:
@@ -1336,10 +1344,10 @@ def restore_dissolved_target(config: Config, hf_all) -> None:
     if struct.module != 'zalmoxis' or struct.zalmoxis.dry_mantle or len(hf_all) == 0:
         return
     row = hf_all.iloc[-1].to_dict()
-    if float(row.get('M_dissolved_target') or 0.0) > 0.0:
+    if float(row.get('M_dissolved_target') or 0.0) != 0.0:
         return
     dissolved = _structure_target_masses(config, row)[3]
-    if dissolved <= 0.0:
+    if dissolved == 0.0:
         return
     hf_all.loc[hf_all.index[-1], 'M_dissolved_target'] = dissolved
     log.warning(
@@ -1583,9 +1591,8 @@ def _zalmoxis_jax_structure_viable(mat_dicts: dict, core_eos: str, mantle_eos: s
     before the JAX dispatch checks it.
 
     When a precondition fails, the Zalmoxis dispatch raises inside
-    the JAX wrapper and falls back to the numpy ODE, which consumes
-    ``temperature_function`` rather than ``temperature_arrays``; the
-    caller must therefore keep the temperature callable in play.
+    the JAX wrapper and falls back to the numpy ODE. The caller keeps
+    the temperature callable in play for it.
 
     Parameters
     ----------
@@ -1645,9 +1652,8 @@ def _volatile_profile_jax_viable(
     place).
 
     When any check fails, the Zalmoxis dispatch raises inside the JAX
-    wrapper and falls back to the numpy ODE, which consumes
-    ``temperature_function`` rather than ``temperature_arrays``; the
-    caller must therefore keep the temperature callable in play.
+    wrapper and falls back to the numpy ODE. The caller keeps the
+    temperature callable in play for it.
 
     Parameters
     ----------
@@ -1896,6 +1902,32 @@ def load_zalmoxis_material_dictionaries():
 #: EOS names whose density blend applies a configured mushy_zone_factor.
 #: Imported from Zalmoxis so both sides read the same list.
 _UNIFIED_PALEOS_MATERIALS = _PALEOS_UNIFIED_NAMES
+
+
+def _wet_mantle_density(config_params, mat_dicts, melting_curves, volatile_profile):
+    """Density [kg/m^3] of the mantle mixture from arrays of pressure [Pa] and temperature [K].
+
+    It is the density of the structure solve, with the mass fractions that ``volatile_profile``
+    has at the time of the call.
+    """
+    from zalmoxis.mixing import calculate_mixed_density_batch, parse_layer_components
+
+    mixture = parse_layer_components(config_params['layer_eos_config']['mantle'])
+    curves, cache = melting_curves or (None, None), {}
+
+    def density(pressure, temperature):
+        return calculate_mixed_density_batch(
+            pressure,
+            temperature,
+            mixture,
+            mat_dicts,
+            *curves,
+            cache,
+            mushy_zone_factors=config_params.get('mushy_zone_factors'),
+            volatile_profile=volatile_profile,
+        )
+
+    return density
 
 
 def _build_mushy_zone_factors(layer_eos_config: dict, mzf: float) -> dict:
@@ -3380,8 +3412,8 @@ def zalmoxis_solver(
         external callable is withheld so the inner Picard converges on
         Zalmoxis' internal linear-T profile while the JAX RHS integrates
         against the arrays. For any other configuration the solve
-        runs on the numpy path, which consumes ``temperature_function``,
-        and the callable is therefore passed through. See Zalmoxis'
+        runs on the numpy path and the callable is passed through; with
+        ``use_jax`` Zalmoxis still takes the arrays there. See Zalmoxis'
         ``solve_structure_via_jax`` docstring for why both kwargs can be
         passed together.
     temperature_mode_override : str or None, optional
@@ -3520,23 +3552,9 @@ def zalmoxis_solver(
     melt_funcs = load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
     input_data_dir = os.path.join(outdir, 'data')
 
-    # Temperature-source dispatch for this call. temperature_arrays can be
-    # consumed only by the Zalmoxis JAX inner path, which requires a
-    # JAX-capable EOS layout (a unified or 2-phase PALEOS mantle plus a
-    # unified PALEOS core) and, on wet solves, a VolatileProfile inside
-    # the Zalmoxis JAX wet envelope (exactly one paleos_unified volatile
-    # blended into the mantle; see _volatile_profile_jax_viable). Only in
-    # that case is the external callable withheld: the JAX RHS integrates
-    # against the arrays while the numpy Picard helper converges quickly
-    # on Zalmoxis' internal linear-T profile (passing the callable there
-    # lands Picard near PALEOS phase-boundary clamps and costs roughly
-    # two orders of magnitude more wall time at the same JAX arrays). For
-    # every other EOS configuration, and for wet solves whose profile
-    # falls outside the envelope, the JAX dispatch declines and the numpy
-    # ODE runs; that path consumes only the callable, so it must pass
-    # through for the solve to follow the evolved T(r) instead of
-    # rebuilding the internal temperature_mode profile from the hot
-    # initial anchor.
+    # The JAX path takes the arrays, and the callable is withheld: with it the numpy Picard
+    # helper is about 100 times slower. Else the callable passes through, and the numpy path
+    # takes the arrays with use_jax and the callable without.
     _use_jax_active = bool(config_params.get('use_jax'))
     _jax_viable = _zalmoxis_jax_structure_viable(
         mat_dicts, config.interior_struct.zalmoxis.core_eos, mantle_eos
@@ -3550,7 +3568,7 @@ def zalmoxis_solver(
     if _use_jax_active and _jax_viable and volatile_profile is not None and not _wet_jax_viable:
         log.debug(
             'VolatileProfile falls outside the Zalmoxis JAX wet envelope; '
-            'the structure solve stays on the numpy path with the callable.'
+            'the structure solve stays on the numpy path.'
         )
     _drop_callable = (
         _use_jax_active and temperature_arrays is not None and _jax_viable and _wet_jax_viable
@@ -3563,8 +3581,10 @@ def zalmoxis_solver(
         )
     elif temperature_function is not None:
         log.debug(
-            'Structure-solve T source: external temperature_function '
-            '(consumed by the numpy path).'
+            'Structure-solve T source: %s on the numpy path.',
+            'temperature_arrays'
+            if _use_jax_active and temperature_arrays is not None
+            else 'temperature_function',
         )
     else:
         log.debug(
@@ -3576,11 +3596,16 @@ def zalmoxis_solver(
     booked = None
     if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
         booked = booked_masses(hf_row, h2_in_density)
+        T_source = temperature_source(temperature_function, temperature_arrays, _use_jax_active)
+        wet_density = _wet_mantle_density(
+            config_params, mat_dicts, melt_funcs, volatile_profile
+        )
+        P_surf = config_params['target_surface_pressure']
         if found_phases is None:
-            source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
             mantle = config_params['planet_mass'] - config_params['core_mass_target']
-            P_surf = config_params['target_surface_pressure']
-            share = expected_melt_share(outdir, hf_row, melt_funcs, *source, P_surf)
+            share = expected_melt_share(
+                outdir, hf_row, melt_funcs, *T_source, wet_density, P_surf
+            )
             found_phases = (mantle, share)
         spread(volatile_profile, booked, *found_phases)
 
@@ -3964,13 +3989,17 @@ def zalmoxis_solver(
     if booked is not None:
         # A padded node past the surface stop has P = 0
         levels = (
+            _from_cmb(radii, cmb_radius),
             _from_cmb(mass_enclosed, cmb_mass),
-            np.maximum(
-                _from_cmb(pressure, cmb_pressure), config_params['target_surface_pressure']
-            ),
-            _from_cmb(temperature),
+            np.maximum(_from_cmb(pressure, cmb_pressure), P_surf),
+            _from_cmb(density),
         )
-        phases = (mass_enclosed[-1] - cmb_mass, melt_share(*levels, melt_funcs))
+        solved_T = (levels[0], _from_cmb(temperature))
+        if not np.all(np.isfinite(solved_T[1])):
+            raise RuntimeError('a mantle temperature of the structure is not finite')
+        source = T_source if T_source[0] else temperature_source(None, solved_T, use_jax=True)
+        share = melt_share(levels, melt_funcs, *source, wet_density)
+        phases = (mass_enclosed[-1] - cmb_mass, share)
         miss = held_error(volatile_profile, booked, *phases)
         log.info(
             'Dissolved volatiles in the structure: %.2g off the booked mass at a melt share of '

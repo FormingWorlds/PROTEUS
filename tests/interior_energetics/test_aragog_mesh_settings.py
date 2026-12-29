@@ -238,8 +238,7 @@ def test_setup_solver_passes_the_mixing_length_profile(tmp_path, mixing_length, 
 
 
 def _rheology_config(enabled, slope):
-    rheology = SimpleNamespace(enabled=enabled, mlt_bottom_slope=slope)
-    aragog = SimpleNamespace(rheology=rheology)
+    aragog = SimpleNamespace(rheology=Rheology(enabled=enabled, mlt_bottom_slope=slope))
     return SimpleNamespace(interior_energetics=SimpleNamespace(aragog=aragog))
 
 

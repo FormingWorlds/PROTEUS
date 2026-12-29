@@ -89,8 +89,8 @@ _NOBLE = TemplateOverride(('noble_gases',))
 # Templated access sites whose loop domain cannot be recovered statically.
 # Values name domain lists; downstream code trims them against the schema.
 TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
-    ('accretion/wrapper.py', '_partition_impactor_content', '<?>_kg_atm'): _ELEMENTS,
-    ('accretion/wrapper.py', '_partition_impactor_content', '<?>_kg_total'): _ELEMENTS,
+    ('accretion/wrapper.py', '_atmosphere_fraction', '<?>_kg_atm'): _ELEMENTS,
+    ('accretion/wrapper.py', '_atmosphere_fraction', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_apply_volatile_consequences', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_restore_volatile_budgets', '<?>_kg_total'): _ELEMENTS,
     ('atmos_chem/common.py', 'escape_atom_fluxes', 'esc_rate_<?>'): _VOL_ELEMENTS,
@@ -130,12 +130,9 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_vmr'): _VAPS,
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_kg_atm'): _ELEMENTS,
     ('outgas/trap_bookkeeping.py', 'trapped_kg', '<?>_kg_trapped'): _TRAPPED,
-    ('outgas/layer_trapping.py', 'run_layer_trapping', '<?>_kg_liquid'): _TRAPPED_SPECIES,
     ('outgas/layer_trapping.py', '_fallback', '<?>_kg_liquid'): _TRAPPED_SPECIES,
     ('outgas/layer_trapping.py', '_check_record', '<?>_kg_total'): _TRAPPED_SPECIES,
-    ('outgas/layer_trapping.py', '_check_record', '<?>_kg_trapped'): _TRAPPED_SPECIES,
     ('outgas/trap_bookkeeping.py', 'species_carried', '<?>_kg_total'): _TRAPPED_ELEMENTS,
-    ('outgas/trapping.py', 'released_mass', '<?>_kg_trapped'): _TRAPPED,
     ('outgas/trapping.py', 'escapable_inventory', '<?>_kg_total'): _ELEMENTS,
     ('outgas/trapping.py', 'locked_condensed_mass', '<?>_kg_condensed'): _VOL_ELEMENTS,
     ('outgas/wrapper.py', 'condensed_mass_withheld', '<?>_cd_kg'): _CONDENSATES,
@@ -148,7 +145,7 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_kg_trapped'): _TRAPPED,
     ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_mol_liquid'): _TRAPPED_SPECIES,
     ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_mol_solid'): _TRAPPED_SPECIES,
-    ('outgas/trapping.py', 'run_trapping', '<?>_kg_liquid'): _TRAPPED_SPECIES,
+    ('outgas/trapping.py', '_bury', '<?>_kg_liquid'): _TRAPPED_SPECIES,
     ('outgas/lid_seal.py', 'close_seal', '<?>_kg_liquid'): _TRAPPED,
     ('outgas/lid_seal.py', 'close_seal', '<?>_kg_sealed'): _TRAPPED,
     ('outgas/lid_seal.py', 'close_seal', '<?>_mol_liquid'): _TRAPPED_SPECIES,

@@ -140,6 +140,7 @@ The codes are:
 | 29 | Completed: planet evaporated |
 | 30 | Error: killed for memory (written by the Slurm job script) |
 | 31 | Error: the rise of `T_magma` was [limited again and again](../Explanations/coupling_loop.md#convergence-and-termination) (with `surface_flux_law = "follow"`) |
+| 32 | Error: a rejected atmosphere solve [gives a wrong heat loss](../Explanations/coupling_loop.md#stop-on-a-wrong-heat-loss) |
 
 ## Helpfile columns
 
@@ -311,7 +312,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_core_target` | `kg` | core mass target of the Zalmoxis structure; 0 with another structure module | `accretion/wrapper.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "zalmoxis" | accretion, interior_struct |
 | `M_core_solve` | `kg` | core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics |
 | `M_int_struct` | `kg` | interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module | `interior_struct/dummy.py` | interior_struct.module = "dummy" | accretion, interior_energetics, interior_struct, main loop |
-| `M_dissolved_target` | `kg` | dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics, interior_struct |
+| `M_dissolved_target` | `kg` | dissolved volatile and noble-gas element mass less O_kg_from_silicate inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics, interior_struct |
 | `M_mantle_solid` | `kg` | dry mass of solid-phase mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "dummy" | interior_energetics, interior_struct |
 | `M_mantle_liquid` | `kg` | dry mass of liquid-phase mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "dummy" | interior_energetics, interior_struct |
 | `T_pot` | `K` | characteristic mantle potential temperature | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
@@ -389,7 +390,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `M_ele` | `kg` | total mass of volatile and noble elements; rock vapour excluded | `interior_energetics/wrapper.py`<br>`outgas/wrapper.py` | always | interior_energetics, outgas |
+| `M_ele` | `kg` | mass of the volatile and noble elements less the O from the silicate, so it can be below 0; rock vapour excluded | `interior_energetics/wrapper.py`<br>`outgas/wrapper.py` | always | interior_energetics, outgas |
 | `M_atm` | `kg` | total mass of atmosphere | `accretion/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_energetics, outgas, plot, utils |
 | `P_surf` | `bar` | total surface pressure | `outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/mass_factor.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, outgas, plot, utils |
 | `P_vap` | `bar` | rock vapour surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lavatmos.py`<br>`outgas/mass_factor.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
@@ -405,11 +406,22 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `fO2_shift_uncertainty` | `dex` | derived IW offset change inside the solver tolerance, 0 if not computed | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `fO2_vapourise_derived` | `log10 bar` | rock-vapour fO2 | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `fO2_vapourise_shift_IW_derived` | `dex` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
-| `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `interior_energetics/wrapper.py`<br>`outgas/fo2_start.py`<br>`outgas/mass_factor.py`<br>`proteus.py` | always | outgas |
+| `O_kg_seed` | `kg` | O of the volatiles at the start offset, fO2 start mode | `outgas/fo2_start.py` | always | outgas |
+| `O_kg_seed_from_silicate` | `kg` | O that dissolved S and nitride N set free from the silicate at the start offset, fO2 start mode | `outgas/fo2_start.py` | always | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
+| `O_kg_from_silicate` | `kg` | O that the S and nitride N of the melt and the trapped melt set free from the silicate; above O_kg_total where the budget is below 0 | `accretion/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fo2_start.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas |
+| `O_kg_from_silicate_trapped` | `kg` | part of O_kg_from_silicate that belongs to the trapped S and nitride N | `outgas/trap_bookkeeping.py` | always | outgas |
+| `N_kg_nitride` | `kg` | N of the melt that is nitride | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trap_bookkeeping.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, outgas |
+| `N_kg_nitride_trapped` | `kg` | N of the trapped N2 that is nitride | `outgas/trap_bookkeeping.py` | always | accretion, outgas |
+| `S_ppmw_melt` | `ppmw` | S of the melt at the last CALLIOPE solve | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `S_ppmw_limit` | `ppmw` | S at which that melt would form a separate sulfide | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `N_ppmw_melt` | `ppmw` | N of the melt at the last CALLIOPE solve | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `N_ppmw_limit` | `ppmw` | highest measured N of a melt at nitride saturation | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
+| `gas_melt_exchange_ended` | `1` | 1 after the last ocean melt froze without a gas solution, until a layer step writes an ocean or an impact melts rock or changes the volatiles; the gas then exchanges no mass with the mantle | `accretion/wrapper.py`<br>`proteus.py` | always | main loop, outgas |
+| `melt_overfull` | `1` | 1 if the S or the N of the melt is above its limit, else 0 | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `H2_miscible` | `1` | 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
-| `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `interior_energetics/wrapper.py`<br>`outgas/fo2_start.py` | always | outgas |
+| `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always | outgas |
 | `a_fe_max_mantle` | `1` | Fe-metal activity of the tested cell (base or largest) | `interior_chem/redox.py` | always | interior_energetics |
 | `a_fe_max_cell_mantle` | `1` | index of the tested cell (-1: none tested) | `interior_chem/redox.py` | always |   |
 | `fO2_shift_IW_mantle` | `dex` | tracked-melt-redox surface Delta-IW | `interior_chem/redox.py` | always | interior_chem, outgas |
@@ -422,7 +434,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_kg_cumulative` | `kg` | cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
 | `H_kg_floor_deleted` | `kg` | cumulative H the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
-| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees | `escape/wrapper.py` | always | escape |
+| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees, and with CALLIOPE while the melt holds sulfide and nitride whose O from the silicate is above the threshold | `escape/wrapper.py` | always | escape |
 | `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
@@ -1006,7 +1018,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `desiccated` | `1` | 1 if the planet was desiccated in the step, else 0; a resumed run starts from it | `proteus.py` | always | main loop |
 | `outgas_called` | `1` | 1 if an outgassing solve ran in the step, else 0 | `outgas/atmodeller.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller" | outgas |
-| `outgas_converged` | `1` | outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/wrapper.py`<br>`utils/solve_outcomes.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope" | utils |
+| `outgas_converged` | `1` | outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/wrapper.py`<br>`proteus.py`<br>`utils/solve_outcomes.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope" | utils |
 
 ### Lid seal
 
@@ -1402,6 +1414,9 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/outgas/common.py::solve_threshold`: `template <s>_bar`
+- `src/proteus/outgas/layer_trapping.py::_check_record`: `dynamic key reservoir_key(sp, 'trapped')`
+- `src/proteus/outgas/layer_trapping.py::run_layer_trapping`: `dynamic key reservoir_key(sp, 'liquid')`
+- `src/proteus/outgas/trapping.py::released_mass`: `dynamic key key`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)

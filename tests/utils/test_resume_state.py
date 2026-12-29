@@ -29,6 +29,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 SETTLED = {
     'Proteus': """
+        _escape_start _frozen_escape
         _shell_start_checked agni_deadlock_max atmos_o atmos_stall_enabled atmos_stall_max
         config_path desiccated dry_gravity_warned escape_energy_warned finished_both hf_all hf_row
         impact_chain impact_events init_stage interior_o lid_sealed lockfile loops

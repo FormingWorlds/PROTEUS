@@ -392,7 +392,7 @@ Choose your own criterion, as in the [tutorial](../Tutorials/core_transition.md)
 
 After initialisation, PROTEUS checks the enabled stop criteria at each iteration.
 With `params.stop.strict = true`, a criterion must be met on each of 2 consecutive
-iterations. Otherwise, 1 iteration suffices. The errors in the last 3 rows
+iterations. Otherwise, 1 iteration suffices. The errors in the last 4 rows
 of the table stop the run immediately, even during initialisation or before the minimum time.
 
 | Criterion | Config section | Condition |
@@ -406,6 +406,7 @@ of the table stop the run immediately, even during initialisation or before the 
 | Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
 | Repeated limited rise of `T_magma` | none, always active with `surface_flux_law = "follow"` | `T_magma_clipped` = 1 in the present row and in at least 3 of the last 5 rows (status 31) |
+| Wrong heat loss | none, always active | the own `F_atm` of a rejected solve has the other sign than that of the last converged solve, or is too far from it ([status 32](#stop-on-a-wrong-heat-loss)) |
 
 With Aragog, a limited row has a `T_magma` that does not match the state of the interior. One such
 row can follow from a long step. Several close together are a sign that the heat loss and the
@@ -690,6 +691,49 @@ shows how much the flux changes within them. The carried flux does not make AGNI
 solve converges in 30 rows, the next row keeps its own flux. A row with an unusable column is the
 exception: it takes the stored fluxes at any length of the gap, until the third such column stops
 the run.
+
+### Stop on a wrong heat loss
+
+A rejected solve that keeps its own flux can be wrong by much more than the heat loss itself. Close to
+a hot star the planet absorbs and emits, for example, 300,000 W m$^{-2}$ and loses 200 W m$^{-2}$ to
+space. An error of 0.1 % in the emission then turns the cooling into heating, and the next interior
+step melts the mantle again. An error with the same sign cools the mantle too fast.
+
+So the run stops with [status 32](../Reference/output.md#status-codes) when a rejected solve keeps its
+own flux and one of these conditions holds:
+
+- its `F_atm` has the other sign than that of the last converged solve;
+- its `F_atm` differs from that of the last converged solve by more than a limit. The limit is the size
+  of the last converged `F_atm`, and at least 5 W m$^{-2}$ (`ATMOS_REJECTED_CHANGE_MIN`).
+
+So after a heat loss of 200 W m$^{-2}$ a rejected solve can give 0 to 400 W m$^{-2}$, and after
+1 W m$^{-2}$ it can give 0 to 6 W m$^{-2}$. In a stored run, for example, the last converged heat loss
+was 170 W m$^{-2}$ and a rejected solve gave 1488 W m$^{-2}$: the run stops there. In another,
+114 W m$^{-2}$ came after 271 W m$^{-2}$, and that row stays in the table. The factor and the
+5 W m$^{-2}$ are choices. The latter is 10 times the default `atmos_clim.agni.solution_atol`.
+
+The heat loss can also change for a real reason:
+
+- With `surface_flux_law = "follow"`, the slope of the last converged heat loss times the change of
+  $T_\mathrm{magma}$ since then moves 1 of the 2 limits: the upper one for a hotter magma, the lower one
+  for a colder magma.
+- Under a live lid, and when a lid comes or goes, only the sign counts.
+- The rule does not apply before the first converged solve of a run, of a planet after a giant
+  impact, or of another scaling of the star (`star.bol_scale`).
+
+A converged solve can change the flux by any amount. A heat loss that really more than doubles while
+AGNI rejects all solves can stop the run, for example when a saturation skin gets much thinner.
+With `planet.prevent_warming = true` a heating flux is stored as 10$^{-8}$ W m$^{-2}$, so a rejected
+solve that heats the planet does not stop the run: the planet loses no heat in that row.
+
+The message in the run log names the melt fraction, the surface pressure, $T_\mathrm{magma}$ and
+the one of the last converged solve. The rejected row is not in the table. A resumed run starts from
+the last row that has its snapshots, and it can meet the same rejected solve again. So look for the
+cause first, for example in the number of steps that `atmos_clim.agni.max_steps` allows.
+
+A rejected flux that meets neither condition stays in the table. The stop compares it with an older
+solve and does not check its energy balance, so it can still be wrong. Check the rows with
+`atm_converged` = -1 and `atm_fluxes_carried` = 0 before you use them.
 
 ### Time step on a carried row
 

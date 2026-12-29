@@ -125,6 +125,32 @@ def test_oxygen_threshold_is_strict_at_the_exact_value(caplog):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'given, n', [((0.0, 3.0), 0), ((3.0, 0.0), 1)], ids=['melts', 'freezes']
+)
+def test_oxygen_from_the_silicate_does_not_leave_the_structure(caplog, given, n):
+    """The rock still counts the O that it gave to S and N, so the structure loses only the rest:
+    nothing where both masses rise alike, and all that the rock takes back at a held O."""
+    step = O_RISE_WARN_FRAC * M_MANTLE
+    rows = _rows([0.0, (given[1] - given[0]) * O_RISE_WARN_FRAC if n == 0 else 0.0])
+    rows['O_kg_from_silicate'] = [g * step for g in given]
+    assert _run(_config(), rows, caplog)[0] == n
+    # without the column the whole O counts
+    assert _run(_config(), rows.drop(columns='O_kg_from_silicate'), caplog)[0] == 1 - n
+
+
+@pytest.mark.parametrize('bad', [math.nan, math.inf, 'text'])
+def test_an_unreadable_oxygen_of_the_silicate_never_warns(caplog, bad):
+    """Read as 0, the last row would show a rise by all O that the silicate gave before."""
+    step = O_RISE_WARN_FRAC * M_MANTLE
+    rows = _rows([0.0, 0.0, 0.0])
+    rows['O_kg_from_silicate'] = pd.Series([3.0 * step, 3.0 * step, bad], dtype=object)
+    assert _run(_config(), rows, caplog)[0] == 0
+    rows['O_kg_from_silicate'] = [3.0 * step, 3.0 * step, 0.0]
+    assert _run(_config(), rows, caplog)[0] == 1
+
+
+@pytest.mark.physics_invariant
 def test_oxygen_warning_once_per_crossing(caplog):
     """Rows above warn once; a fall below and a new rise warn again."""
     f = O_RISE_WARN_FRAC
