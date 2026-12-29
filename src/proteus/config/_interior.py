@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 import numbers
-import sys
 import warnings
 
 from attrs import define, field, fields
@@ -170,13 +169,6 @@ def _valid_lid_delta_on(instance, attribute, value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f'`{attribute.name}` must be None or a number, got {value!r}')
     if not math.isfinite(value) or value <= 0.0:
-        raise ValueError(f'`{attribute.name}` must be finite and above 0, got {value}')
-
-
-def _valid_positive_finite(instance, attribute, value):
-    """Require a finite number above 0; refuse NaN and an int that no float holds."""
-    _valid_number(instance, attribute, value)
-    if not 0 < value <= sys.float_info.max:
         raise ValueError(f'`{attribute.name}` must be finite and above 0, got {value}')
 
 
@@ -568,26 +560,36 @@ class Rheology:
         is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``.
     g_homologous : float
         Slope g [1] of the solid viscosity eta = 10**solid_log10visc * exp(g (T_sol(P) / T -
-        t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. This and
-        the next 2 fields are finite and above 0. Another value than the default needs ``enabled``.
+        t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. Another
+        value than the default needs ``enabled``.
     t_sol_0 : float
-        Solidus temperature at zero pressure in the reference state of that law [K].
+        Solidus temperature of the reference state of that law [K]. Another value than the
+        default needs ``enabled``.
     arrhenius_t_ref : float
-        Temperature [K] at which rock at zero pressure has the viscosity 10**solid_log10visc. A
-        value equal to ``t_sol_0`` gives that viscosity at the local solidus at every pressure.
+        Temperature [K] at which rock with a solidus of ``t_sol_0`` has the viscosity
+        10**solid_log10visc. A value equal to ``t_sol_0`` gives that viscosity at the local
+        solidus at every pressure. Another value than the default needs ``enabled``.
     """
 
     enabled: bool = field(default=False, validator=_valid_bool)
     mlt_bottom_slope: float | int = field(default=1.0, validator=(_valid_number, gt(0), le(1)))
-    g_homologous: float | int = field(default=25.0, validator=_valid_positive_finite)
-    t_sol_0: float | int = field(default=1400.0, validator=_valid_positive_finite)
-    arrhenius_t_ref: float | int = field(default=1600.0, validator=_valid_positive_finite)
+    g_homologous: float = field(
+        default=25.0, validator=(_finite_number, gt(0)), converter=_number_as_float
+    )
+    t_sol_0: float = field(
+        default=1400.0, validator=(_finite_number, gt(0)), converter=_number_as_float
+    )
+    arrhenius_t_ref: float = field(
+        default=1600.0, validator=(_finite_number, gt(0)), converter=_number_as_float
+    )
 
     def __attrs_post_init__(self):
+        if self.enabled:
+            return
         own = fields(Rheology)
         for setting in (own.g_homologous, own.t_sol_0, own.arrhenius_t_ref):
             value = getattr(self, setting.name)
-            if not self.enabled and value != setting.default:
+            if value != setting.default:
                 raise ValueError(
                     f'interior_energetics.aragog.rheology.{setting.name} = {value} needs '
                     'interior_energetics.aragog.rheology.enabled = true; without it the solid '

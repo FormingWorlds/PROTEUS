@@ -562,8 +562,8 @@ config_version = "3.4"
         rheology.mlt_bottom_slope     = 1.0      # viscous mixing length above the CMB, l = slope (r - r_cmb); in (0, 1]
         # solid viscosity 10^solid_log10visc * exp(g (T_sol(P)/T - t_sol_0/arrhenius_t_ref)); all 3 values need rheology.enabled
         rheology.g_homologous         = 25.0     # slope g of the viscosity law [1]
-        rheology.t_sol_0              = 1400.0   # solidus at zero pressure in the reference state [K]
-        rheology.arrhenius_t_ref      = 1600.0   # temperature with viscosity 10^solid_log10visc at zero pressure [K]; equal to t_sol_0: viscosity at the solidus
+        rheology.t_sol_0              = 1400.0   # solidus of the reference state [K]
+        rheology.arrhenius_t_ref      = 1600.0   # temperature [K] with viscosity 10^solid_log10visc where the solidus is t_sol_0; equal to t_sol_0: viscosity at the local solidus
         lid_mush_base                 = false    # sub-grid lid with its base at the solidus; needs rheology.enabled and the skin surface of AGNI or the dummy (not fixed_flux), not with prevent_warming
         lid_delta_on                  = "none"   # lid onset thickness [m]; none = solid_cond * surface_d / surface_k (0.02 m for the default skin)
         top_cell_dt_limit             = false    # bound dt by tau_drain (down to dt.minimum * escape.step_dt_floor_frac) and keep T_magma unclipped by tmagma_atol/tmagma_rtol when tau_drain is finite and the step does not exceed tau_drain

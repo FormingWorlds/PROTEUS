@@ -5973,12 +5973,17 @@
       "path": "interior_energetics.aragog.rheology.g_homologous",
       "toml_section": "interior_energetics.aragog.rheology",
       "class": "Rheology",
-      "type": "float or int",
+      "type": "float",
       "accepts_none": false,
       "default": "25.0",
       "choices": null,
-      "bounds": null,
-      "description": "Slope g [1] of the solid viscosity eta = 10**solid_log10visc * exp(g (T_sol(P) / T - t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. This and the next 2 fields are finite and above 0. Another value than the default needs ``enabled``.",
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Slope g [1] of the solid viscosity eta = 10**solid_log10visc * exp(g (T_sol(P) / T - t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. Another value than the default needs ``enabled``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5989,12 +5994,17 @@
       "path": "interior_energetics.aragog.rheology.t_sol_0",
       "toml_section": "interior_energetics.aragog.rheology",
       "class": "Rheology",
-      "type": "float or int",
+      "type": "float",
       "accepts_none": false,
       "default": "1400.0",
       "choices": null,
-      "bounds": null,
-      "description": "Solidus temperature at zero pressure in the reference state of that law [K].",
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Solidus temperature of the reference state of that law [K]. Another value than the default needs ``enabled``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6005,12 +6015,17 @@
       "path": "interior_energetics.aragog.rheology.arrhenius_t_ref",
       "toml_section": "interior_energetics.aragog.rheology",
       "class": "Rheology",
-      "type": "float or int",
+      "type": "float",
       "accepts_none": false,
       "default": "1600.0",
       "choices": null,
-      "bounds": null,
-      "description": "Temperature [K] at which rock at zero pressure has the viscosity 10**solid_log10visc. A value equal to ``t_sol_0`` gives that viscosity at the local solidus at every pressure.",
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Temperature [K] at which rock with a solidus of ``t_sol_0`` has the viscosity 10**solid_log10visc. A value equal to ``t_sol_0`` gives that viscosity at the local solidus at every pressure. Another value than the default needs ``enabled``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
