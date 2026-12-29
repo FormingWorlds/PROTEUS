@@ -49,6 +49,19 @@ def test_flux_mode_without_a_lid_books_the_flux_of_the_atmosphere():
     assert _surface_flux_of_step(_out(0.0), hf, 'flux', 110.0) == pytest.approx(42.0, rel=1e-15)
 
 
+@pytest.mark.physics_invariant
+def test_the_exposed_surface_books_the_heat_of_the_step():
+    """The skin and atmosphere conductances act in series at zero cover."""
+    slope, skin, rise = 0.06, 200.0, 0.1
+    row = {'F_atm': 2.2, 'Time': 100.0, 'lid_weight': 0.0}
+    loss = row['F_atm'] + rise / (1.0 / slope + 1.0 / skin)
+    out = _lid_out_row(lid_weight=0.0, F_step=loss)
+    out.lid_delta, out.lid_weight_max = 0.01, 0.0
+    got = _surface_flux_of_step(out, row, 'flux', 125.0)
+    assert got == pytest.approx(loss, rel=1e-12)
+    assert got != pytest.approx(row['F_atm'])
+
+
 def test_an_output_without_lid_fields_reads_as_no_lid():
     """An Aragog without the sub-grid lid has no lid fields: its step books ``F_atm``."""
     out = SimpleNamespace(step_dE_F_int_J=-1.0e24, r_basic=np.array([3.0e6, 6.4e6]))
@@ -459,6 +472,7 @@ def test_a_step_that_starts_with_a_lid_books_its_integral_when_the_lid_ends(end_
     row = {'F_atm': 15000.0, 'Time': 30000.0, 'lid_weight': 1.0}
     got = _surface_flux_of_step(out, row, 'flux', 30025.0)
     assert got == pytest.approx(15500.0, rel=1e-12)
+    out.lid_delta = out.lid_weight_max = 0.0
     no_lid = {'F_atm': 15000.0, 'Time': 30000.0, 'lid_weight': 0.0}
     assert _surface_flux_of_step(out, no_lid, 'flux', 30025.0) == pytest.approx(
         15000.0, rel=1e-15
