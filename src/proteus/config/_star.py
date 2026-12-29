@@ -49,7 +49,7 @@ class Mors:
     rot_pcntle: float
         Rotation, as percentile of stellar population.
     rot_period: float
-        Rotation rate [days].
+        Rotation period [days] at age_now. To use it, set rot_pcntle = 'none'. Only the Spada tracks read these 2 settings.
     tracks: str
         Stellar evolution track to be used. Choices: 'spada', 'baraffe'.
     age_now: float
@@ -57,7 +57,7 @@ class Mors:
     star_name: str
         Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).
     star_path: str
-        Path to custom stellar spectra. If 'none', star_name will be used to find spectra in default locations.
+        Path to a custom stellar spectrum file. If 'none', spectrum_source decides: 'phoenix' makes a synthetic spectrum, 'solar' and 'muscles' look for the file of star_name (required for both, also with a custom path).
     spectrum_source: str
         Source of stellar spectra. Choices: 'solar', 'muscles', 'phoenix', 'none'.
     phoenix_FeH: float
@@ -172,9 +172,10 @@ class Star:
     bol_scale_duration: float
         Duration for which bol_scale is applied [Gyr].
     mass: float
-        Stellar mass [M_sun]. Note that for Mors,
-        it should be between 0.1 and 1.25 solar masses.
-        Values outside of the valid range will be clipped.
+        Stellar mass [M_sun]. The MORS tracks cover 0.1 to 1.25 (Spada) or 0.01 to 1.40
+        (Baraffe) solar masses. Outside this range the track takes the nearest limit and the
+        orbit keeps the configured mass; a PHOENIX spectrum then stops the run,
+        unless phoenix_log_g is set.
     age_ini: float
         Stellar age at model initialisation, relative to stellar birthline [Gyr].
     module: str | None

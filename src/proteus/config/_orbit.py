@@ -31,7 +31,7 @@ class Dummy:
     Attributes
     ----------
     H_tide: float
-        Fixed global heating rate from tides [W kg-1].
+        Largest tidal heating rate of a layer [W kg-1]. Where the melt fraction phi satisfies Phi_tide, the rate is H_tide * (1 - phi / q) for '<q' and H_tide * (phi - q) / (1 - q) for '>q'; elsewhere it is 0.
     Phi_tide: str
         Inequality which, if locally true, determines in which regions tides are applied.
     Imk2: float
@@ -328,7 +328,7 @@ class Satellite:
     evection_angle: float
         Satellite evection angle [deg].
     c_factor_sat: float
-        Satellite tidal dissipation factor (<= 0.4) [dimensionless].
+        Moment of inertia factor of the satellite, C / (M R^2) [dimensionless]: 0.4 for a uniform sphere, less with a dense core.
     love_number_sat: str | None
         Satellite love number spectrum, provide absolute path to netCDF file containing forcing
         frequencies and complex Lovenumbers, and corresponding tidal degree in nmk format.
@@ -389,7 +389,7 @@ class OrbitSolver:
         Floor on the eccentricity-change-ratio denominator, so a small
         starting eccentricity does not make the ratio spuriously huge.
     max_substeps: int
-        Maximum number of substeps attempted per call.
+        Maximum number of accepted substeps per call.
     resonance_margin_enter: float
         Evection-band entry margin (ps1d_evec only).
     resonance_margin_exit: float

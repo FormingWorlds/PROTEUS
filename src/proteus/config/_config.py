@@ -139,9 +139,9 @@ def sp0d_obliqua_degree_mismatch(instance, attribute, value):
 def orbit_requires_tides(instance, attribute, value):
     """sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua
     tidal-response module: all three read the full per-mode spectrum in
-    ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the
-    scalar ``Imk2`` instead (which ``dummy`` does provide), so they are
-    unrestricted here; see "Compatibility between orbit models and tidal
+    ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads the scalar
+    ``Imk2`` and ``ps0d`` the tidal power ``F_tidal`` instead (``dummy`` provides
+    both), so they are unrestricted here; see "Compatibility between orbit models and tidal
     modules" in docs/Explanations/orbit.md.
     """
     needs_full_spectrum = instance.orbit.star_planet_model == 'sp1d' or (
