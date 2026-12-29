@@ -102,18 +102,17 @@ conditions make `da/dt` continuous there too. A discontinuous orbit
 would hand the atmosphere a discontinuous instellation, and a kinked
 one would hand it a discontinuous heating rate.
 
-The clamp is not cosmetic. Continued past its window the cubic runs
-away: `S(2) = -4` puts the orbit at 6.8 AU and `S(-1) = 5` puts it at
--4.0 AU, so an unclamped evaluation at any time outside the window
-returns an unphysical orbit.
+Outside the migration window the code holds the orbit at the nearer
+endpoint. If continued, the cubic can reverse the migration even while
+the distance stays positive. For example, `S(2) = -4` gives 6.8 AU.
+It can also give a negative distance, as at `S(-1) = 5` (−4.0 AU).
 
 Here `tau` is the length of the migration window, not an exponential
 decay constant. It has that second meaning in the high-eccentricity
 law below, so the two regimes read the same configuration key
 differently.
 
-The `rel=1e-12` tolerance is machine precision: the expression is
-closed-form algebra with no solver or lookup in the path.
+The relative tolerance on the three values of the cubic is 1e-12.
 
 ### High-eccentricity migration
 
@@ -135,41 +134,32 @@ for every `t >= t_mig`. Since the specific orbital angular momentum is
 `h = sqrt(G M a (1 - e^2))`, holding `a (1 - e^2)` fixed is exactly
 conservation of `h`.
 
-Read carefully, though, that equality is weaker than it looks as a test.
-The source computes `e` **from** `a` via `e = sqrt(1 - a_f/a)`, so
-`a (1 - e^2) = a_f` follows algebraically for *any* `a(t)` whatsoever,
-including a wrong one. It verifies that `e(t)` inverts `a(t)` exactly; it
-cannot see an error in the time dependence. The test therefore also pins
-`a(t)` directly against the closed form above, written out independently,
-and that pin is the real anchor. A reader treating the semi-latus-rectum
-equality as an emergent conservation law would overstate what is checked.
+The code computes `e` from `a` with the same relation. A wrong time
+dependence of `a` can therefore conserve the semi-latus rectum.
+To check the rate of migration, the test compares the eccentricity
+at 500 times with the exponential below.
 
 At `t = t_mig` the decay factor is 1, so
 `a = a_f / (1 - e_mig^2) = a_0` and `e = e_mig`: the orbit is still at its
 starting semi-major axis with the eccentricity excited to the value that
 places it on the final angular momentum.
 
-Substituting `a(t)` into `1 - e^2 = a_f / a` collapses the eccentricity
-to a pure exponential with half the decay rate of the semi-major axis:
+Substituting `a(t)` into `1 - e^2 = a_f / a` gives
 
 ```
 e(t) = e_mig exp(-(t - t_mig) / tau)
 ```
 
-so `e` e-folds in exactly one `tau`. That is the form the test pins,
-because the source never evaluates it: it recovers `e` from `a`, so an
-error in the time dependence cannot show up in the semi-latus rectum.
-Checked at the half decay point, `sqrt(0.6) exp(-0.5 ln 2) = 0.547723`,
-which is `sqrt(0.3)`.
+The decay time is `tau` for `e` and `tau / 2` for its square. The
+semi-major axis has no single exponential decay time.
+When the square of the eccentricity halves, `e = sqrt(0.3)`.
 
-The same route costs precision at late times. Recovering `e` as
-`sqrt(1 - a_f / a)` subtracts two numbers that approach each other, and
-the quantity under the root is `e^2`, so it drops below double precision
-once `e` falls near 1e-8 and the returned eccentricity floors to exactly
-zero. The exponential is therefore pinned over the first five migration
-widths, and the floor is asserted separately as a boundedness property:
-the value reaches zero without passing through a negative intermediate,
-which would have produced a nan.
+As `a` approaches `a_f`, the subtraction in `sqrt(1 - a_f / a)` loses
+precision. The result can round to zero when `e` is near 1e-8.
+The test compares the exponential over the first five decay times.
+At late times the code clips the argument of the square root at zero.
+The test checks that the returned eccentricity stays finite and
+non-negative and reaches zero.
 
 The pericentre `a (1 - e)` is **not** conserved: with the test endpoints it
 rises from 0.45 AU to 0.80 AU over the circularisation. This distinguishes

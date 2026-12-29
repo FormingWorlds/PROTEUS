@@ -17,9 +17,10 @@ listed on the [common helpers page](common.md).
 
 ## Energy balance
 
-While the mantle is partially molten, Schaefer et al. (2016) charge sensible
-heat only to the magma ocean above the solidification radius $r_s$, and add the
-latent heat the front releases as it moves:
+In Eq. 13 of Schaefer et al. (2016), only the magma ocean above the
+solidification radius $r_s$ contributes sensible heat during partial melting.
+The equation includes latent heat from the moving front and radiogenic heat.
+PROTEUS adds the tidal heat source $Q_\mathrm{tidal}$ to this balance.
 
 $$\left\lbrack \tfrac{4}{3}\pi\rho c_p\,(R^3 - r_s^3)
 - 4\pi r_s^2 \rho L \frac{\mathrm{d}r_s}{\mathrm{d}T_p}\right\rbrack \frac{\mathrm{d}T_p}{\mathrm{d}t}

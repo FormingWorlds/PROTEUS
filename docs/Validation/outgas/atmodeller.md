@@ -240,13 +240,13 @@ The terms of this case:
 - the budget crosses `outgas.mass_thresh` on the first row after 2310.5 yr (at 2327.7 yr, IW$-$20.12 and 0.107 bar), and the step of the surface pressure there ($-$4.51 %) lies inside the range of the 10 steps before it ($-$5.46 to $-$3.95 %);
 - from the crossing to 3000 yr the offset falls by less than 3.4 units per factor of 10 in oxygen (2.62), and by 3.4 to 4 units (3.89) once 2 units per factor of 10 in H$_2$ pressure are added back; the H$_2$ pressure falls by a factor of 79.4;
 - after 3000 yr the oxygen falls only on the rows whose atmosphere starts above `outgas.mass_thresh` (9 rows), and the escape step cap acts on more than 95 % of the rows from the crossing to 3000 yr (307 of 311);
-- the control start equals the run on each row to 2641 yr, and each kicked start differs from the control in oxygen from its first row on, but by less than `outgas.solver_rtol` (10$^{-4}$) in the oxygen budget, the surface pressure (relative) and the offset (IW units).
+- the control start matches the run on their common rows before the final step. Each kick changes the oxygen budget at the first resumed step. From that step up to but excluding the last row, the relative differences in oxygen budget and surface pressure and the absolute difference in IW offset stay below `outgas.solver_rtol` ($10^{-4}$).
 
 **How we know the right answer.**
 
 - Mass balance: trapping, rock vapour and accretion are off in this run, so only escape removes oxygen. The escape step logs the drop it writes, so a step other than escape that changes the oxygen budget breaks the equality.
 - The H$_2$O law of the case above: the dissolved oxygen scales as $f_\mathrm{H_2O}^{1/2}$ and $f_\mathrm{H_2O}$ as $p_\mathrm{H_2}\,$fO$_2^{1/2}$, so at a fixed dissolved oxygen the offset rises by 2 units per factor of 10 that $p_\mathrm{H_2}$ falls. With that term added back the rate must lie in the 3.4 to 4 of the fixed atmosphere.
-- The control start repeats the run bit for bit, so a difference between a kicked start and the control comes from the kick. The starts stay within the solver tolerance of the control. The kicks grow to at most a relative 7.0 $\times$ 10$^{-7}$ in the oxygen budget, 2.5 $\times$ 10$^{-6}$ units in the offset and a relative 2.8 $\times$ 10$^{-5}$ in the surface pressure; the spread is not proportional to $k$. It appears at the first row whose step size differs from the control, and the rows are compared by index while their times differ by up to a relative 1.0 $\times$ 10$^{-7}$.
+- The control reproduces the common rows before the final step, so a difference between a kicked start and the control comes from the kick. The starts stay within the solver tolerance of the control. The kicks grow to at most a relative 7.0 $\times$ 10$^{-7}$ in the oxygen budget, 2.5 $\times$ 10$^{-6}$ units in the offset and a relative 2.8 $\times$ 10$^{-5}$ in the surface pressure; the spread is not proportional to $k$. It appears at the first row whose step size differs from the control, and the rows are compared by index while their times differ by up to a relative 1.0 $\times$ 10$^{-7}$.
 
 **Why it matters.** In the 672 yr from the crossing to 3000 yr the offset falls by 7.8 IW units. A step that lost oxygen outside escape would break the mass balance, and a solve that let a small change grow would break the bound on the starts.
 
@@ -269,9 +269,10 @@ The terms of this case:
     - Test ids: `tests/outgas/test_trace_oxygen_run_validation.py::test_only_escape_removes_oxygen_in_the_run_and_in_each_start` (with the plot), `::test_the_offset_falls_at_the_fixed_atmosphere_rate_once_the_h2_term_is_taken_out`, `::test_escape_is_capped_on_the_trace_rows_and_stops_below_the_threshold`, `::test_the_resumed_starts_repeat_the_run_and_stay_within_the_solver_tolerance`
     - Data: `tests/data/trace_oxygen/earth_mass_run.npz`, written by `tools/verification/trace_oxygen/store_run.py`; the file names the commit of each run. To make the data again:
         1. Run `proteus start --offline -c tools/verification/trace_oxygen/earth_mass_run.toml`. The config runs AGNI with `chemistry = "eq"`, so FastChem and `FC_DIR` must be present.
-        2. Copy the run up to row 133 into the 6 start folders `s0` to `s5` under one folder, multiply `O_kg_total` of that row by 1 + $k$ 10$^{-12}$ for start `s`$k$, and resume each with `proteus start --offline -r`.
-        3. Run `python tools/verification/trace_oxygen/store_run.py RUN_DIR STARTS_DIR NPZ`.
-    - Command: `pytest -m reference_pinned tests/outgas/test_trace_oxygen_run_validation.py --validation-plots`
+        2. Copy the run through row 133 (count from 0) into each of the folders `s0` to `s5` under one directory. Include the restart files for that row. In folder $s_k$, multiply `O_kg_total` on that row by $1 + k \times 10^{-12}$.
+        3. Make a copy of the config for each start. Set `params.out.path` to its folder and `params.stop.time.maximum` to 2640 yr. For the control, save the config as `s0.toml` and run `proteus start --offline -r -c s0.toml`. Repeat with the corresponding config for each of the other starts.
+        4. Run `python tools/verification/trace_oxygen/store_run.py RUN_DIR STARTS_DIR NPZ`.
+    - Command: `pytest tests/outgas/test_trace_oxygen_run_validation.py --validation-plots`
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 

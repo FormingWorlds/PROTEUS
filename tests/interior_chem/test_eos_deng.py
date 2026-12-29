@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from helpers import assert_legend_clear
 
 from proteus.interior_chem import eos_deng
 from proteus.interior_chem.eos_deng import (
@@ -395,7 +396,7 @@ def test_liquid_iron_volume_is_the_reference_volume_at_zero_pressure():
 
 
 def _pressure_term(I, T):
-    """int dV dP / (R T ln10), the log10 units of the fO2 pressure term."""
+    """Return I/(RT ln 10), subtracted in log10(Fe3+/Fe2+), for I in J/mol and T in K."""
     from scipy.constants import R
 
     return np.asarray(I) / (R * np.asarray(T) * np.log(10.0))
@@ -425,7 +426,7 @@ def test_keane_table_matches_deng_inside_the_fpmd_coverage(T, P):
 
 
 # Deepest FPMD pressure [GPa] of the Fe3+ melt on each Deng et al. (2020) Fig. 1
-# isotherm [K], and the agreement asserted along it in log10 units.
+# isotherm [K], and the tolerance on I/(RT ln 10).
 _FPMD_ISOTHERMS = {2000.0: (16.989, 0.25), 3000.0: (73.616, 0.15), 4000.0: (94.277, 0.15)}
 
 
@@ -435,8 +436,8 @@ _FPMD_ISOTHERMS = {2000.0: (16.989, 0.25), 3000.0: (73.616, 0.15), 4000.0: (94.2
 def test_keane_table_follows_deng_along_the_fpmd_isotherms(validation_plot):
     """Along each Deng et al. (2020) Fig. 1 isotherm, from 1 GPa to its deepest
     FPMD point, the keane_table oxidation integral stays within 0.15 (3000 and
-    4000 K) or 0.25 (2000 K, the shortest isotherm) in log10 units of the
-    deng2020 one: both fit the same FPMD points. Guard: the doubled table value,
+    4000 K) or 0.25 (2000 K, the shortest isotherm) in I/(RT ln 10) of
+    the deng2020 value: both fit the same FPMD points. Guard: the doubled table value,
     per formula unit of Fe2O3 instead of per Fe, misses by more than 1 at the
     deepest point of the 3000 and 4000 K isotherms. The plot continues both
     models to 136 GPa, where keane_table is an extrapolation."""
@@ -468,11 +469,12 @@ def test_keane_table_follows_deng_along_the_fpmd_isotherms(validation_plot):
             ax.plot(P_all, keane, '--', color=line.get_color(), label=f'keane_table, {T:.0f} K')
             ax.axvline(p_max, color=line.get_color(), lw=0.8, ls=':')
         ax.set_xlabel('Pressure [GPa]')
-        ax.set_ylabel(r'$\int\Delta V\,dP\,/\,(R T \ln 10)$')
-        ax.legend(fontsize=7, ncol=2, loc='lower right')
+        ax.set_ylabel(r'Pressure term in $\log_{10}(\mathrm{Fe}^{3+}/\mathrm{Fe}^{2+})$')
+        ax.legend(ncol=3, loc='lower center', bbox_to_anchor=(0.5, 1.0), fontsize=9)
         fig.tight_layout()
         return fig
 
+    assert_legend_clear(figure())
     validation_plot(figure, 'eos_deng_keane_table_fpmd_isotherms')
 
 

@@ -27,7 +27,7 @@ This page checks how `proteus.outgas.binodal` splits H$_2$ between the reservoir
 
 ??? info "Test details"
     - Reference: Rogers et al. (2025), MNRAS, 544, 3496; mole conversion with `scipy.constants.Avogadro` and M(H2) = 2.016e-3 kg/mol.
-    - Tolerance: relative 1e-12 on the mole total and on both closures.
+    - Tolerance: relative 1e-12 on the mass sum. For the mole total and the sum over reservoirs, the absolute tolerance of 1e-12 allows a relative error of about 2.43e-9.
     - Test id: `tests/outgas/test_binodal.py::test_h2_mole_total_uses_h2_molecular_mass_per_rogers2025`
     - Command: `pytest -m reference_pinned tests/outgas/test_binodal.py --validation-plots`
 

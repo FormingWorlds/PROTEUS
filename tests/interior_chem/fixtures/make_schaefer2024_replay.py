@@ -1,17 +1,15 @@
 """Write the Schaefer et al. (2024) replay fixture used by test_redox.py.
 
-Reads ``output.mat`` of the archived Earth code of Schaefer, Pahlevan and
-Elkins-Tanton (2024, JGR Planets), Stanford Digital Repository (Schaefer
-2023), which holds 1000 Monte Carlo fractional-crystallisation runs of a
-1000 km magma ocean with initial Fe3+/FeT = 0.1 (``frac_xtl_start = 2``).
+The committed replay requires the original Earth model output of Schaefer,
+Pahlevan and Elkins-Tanton (2024, JGR Planets). This file holds 1000 draws
+for a 1000 km magma ocean with initial Fe3+/FeT = 0.1 (``frac_xtl_start = 2``).
+The public Earth example has 10 draws and cannot supply the default index 570.
 For one run it writes, per crystallisation step, the pressure, the
 crystallised mass fraction of the magma ocean, the bulk solid/melt D of
 FeO and FeO1.5 (mass concentration ratios over the layer mineralogy) and
 the molar Fe3+/FeT of the residual liquid.
 
-The default run, 570, is the run whose final Fe3+/FeT is the median of the
-runs whose mass balance closes to 1e-9 at every step; in the other runs the
-MATLAB solver left some steps unconverged.
+The selected run must close mass balance to 1e-9 at every step.
 
 Usage::
 

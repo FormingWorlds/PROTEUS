@@ -9,7 +9,7 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 | `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass` | Korenaga (2023)[^cite-korenaga2023] Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma & Wisdom (1994)[^cite-touma1994]) | Pins the spin-plus-orbital decomposition on the present-day Earth-Moon configuration. Asserts sign and the 1e34-1e35 kg m^2 / s order of magnitude expected from Korenaga's Eq. 60. |
 | `tests/orbit/test_satellite.py::test_elastic_tide_precession_follows_the_closed_form` | Ragozzine & Wolf (2009)[^cite-ragozzine2009] Eqs. 6 and 7 | Compares the tidal precession that `ps1d_evec` integrates with the closed form for a Love number that does not depend on frequency, for eccentricities from 1e-6 to 0.3. |
 | `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window` | Rufu & Canup (2020)[^cite-rufu2020] Figure 3 evection-resonance capture case (capture at t~2.4e4 yr) | Drives the real `evolve_orbit_satellite(model='ps1d_evec')` under a Mignard constant-time-lag tidal spectrum from the paper's Figure-3-calibrated initial conditions; asserts eccentricity crosses 0.1 within t between `2e4` and `4e4` yr. Compared against a real run reaching t=2.58e4 yr, e=0.108. |
-| `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location` | Same source as above (peak e~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr) | Same driver; asserts the eccentricity peak reaches >= 0.6 at a' between `10` and `13` R_earth. Compared against the run recorded in the test file, with its peak at e=0.743, a'=12.32 R_earth, t=5.18e4 yr; the peak a' is about 4% above the reference. The post-peak contraction phase (a' declining to ~10.2 R_earth by t=1e5 yr in the reference) was not reached in that run and is not asserted here. |
+| `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location` | Reference notebook for the Figure 3 case of Rufu & Canup (2020). The notebook gives a peak near e = 0.72 at 11.89 Earth radii. | The run must reach a peak eccentricity of at least 0.6 between 10 and 13 Earth radii. The test file reports e = 0.743 at 12.32 Earth radii and 5.18e4 yr. The test stops before the later contraction. |
 
 ## Angular momentum of the Earth-Moon system
 
@@ -88,19 +88,19 @@ with $n$ the mean motion, $k_2$ the Love number and $a$ the semi-major axis. The
 
 **What it tests.** With the same run as above, which stops at 5.2e4 yr, the highest eccentricity up to that time must reach at least 0.6, at a satellite distance $a'$ between 10 and 13 Earth radii.
 
-**How we know the right answer.** The test file gives the values of Rufu & Canup (2020), Figure 3: a peak at e of about 0.72 to 0.724 at $a'$ of about 11.89 Earth radii, at about 5.2e4 yr. The run recorded in the test file peaked at e = 0.743 at $a'$ = 12.32 Earth radii and 5.18e4 yr, about 4 % above the reference in $a'$. The bounds $e \ge 0.6$ and $a'$ from 10 to 13 Earth radii are a regression envelope around that run, wide enough for the run-to-run changes of the Radau solver, not a tolerance from the paper.
+**How we know the right answer.** Rufu & Canup (2020), Figure 3, gives the physical case. The reference notebook gives a peak near $e = 0.72$ at 11.89 Earth radii. The test file reports a peak of $e = 0.743$ at 12.32 Earth radii and 5.18e4 yr. That distance exceeds the notebook value by about 4 %. The test allows for variation between runs of the Radau solver.
 
 **Why it matters.** The peak eccentricity and its distance set how far the resonance moves the satellite orbit in a run with `ps1d_evec`.
 
-**Known limit.** The contraction after the peak ($a'$ falling to about 10.2 Earth radii by 1e5 yr in the reference) is not asserted.
+**Known limit.** The test stops before the later contraction of the orbit.
 
 ![Peak eccentricity and its satellite distance against the asserted region](../../assets/validation/orbit_evection_peak_eccentricity.svg#only-light){ width="80%" }
 ![Peak eccentricity and its satellite distance against the asserted region](../../assets/validation/orbit_evection_peak_eccentricity_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the satellite distance $a'$ in Earth radii $R_\oplus$, and the y-axis the eccentricity $e$. The circle is the asserted peak of the run, shown to 3 significant digits in $a'$ and 2 in $e$ against round-off between platforms. The grey region is the asserted condition: $e \ge 0.6$ at $a'$ between 10 and 13 $R_\oplus$. The hollow square is the peak of Rufu & Canup (2020), Figure 3, as the test file gives it: $e \approx 0.72$ at $a' \approx 11.89\,R_\oplus$ (context). As in the case above, only the asserted peak is drawn. A pass means that the circle lies in the grey region.
+**How to read the plot.** The x-axis is the satellite distance $a'$ in Earth radii $R_\oplus$, and the y-axis the eccentricity $e$. The circle is the asserted peak of the run, shown to 3 significant digits in $a'$ and 2 in $e$ against round-off between platforms. The grey region is the asserted condition: $e \ge 0.6$ at $a'$ between 10 and 13 $R_\oplus$. The hollow square is the reference peak from the notebook, $e \approx 0.72$ at $a' \approx 11.89\,R_\oplus$ (context). As in the case above, only the asserted peak is drawn. A pass means that the circle lies in the grey region.
 
 ??? info "Test details"
-    - Reference: Rufu & Canup (2020), Figure 3 (peak e about 0.72 to 0.724 at a' about 11.89 R_earth, t about 5.2e4 yr).
+    - Reference: Rufu & Canup (2020), Figure 3 for the physical case. The square marks the peak from the reference notebook.
     - Tolerance: peak e of at least 0.6 at a' between 10 and 13 R_earth.
     - Test id: `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location`
     - Command: `pytest -m reference_pinned tests/integration/test_slow_orbit_evection_ctl.py --validation-plots` (slow tier)

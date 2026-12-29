@@ -17,12 +17,15 @@ temperature many times per step, too often to integrate an adiabat each time.
 `MeltCurve` integrates the adiabat once per node of a uniform 1 K grid in the
 anchor temperature, keeps every node it has computed for as long as the
 structure mesh is unchanged, and interpolates linearly in between. The
-response it reports is the slope of the segment the temperature falls in, so
+response is the slope of the local segment, with negative slopes set to zero.
+When the melt fraction increases or stays constant as temperature rises, the
+integral of the response from $T_b$ to $T_a$ gives the change in melt fraction.
 
 $$\int_{T_b}^{T_a} \frac{\mathrm{d}\phi}{\mathrm{d}T}\,\mathrm{d}T = \phi(T_a) - \phi(T_b)$$
 
-holds exactly for any path, and the latent heat a solver draws while the mantle
-cools from $T_a$ to $T_b$ is $L M_\mathrm{mantle}$ times the melt that froze.
+In this case, cooling from $T_a$ to $T_b$ releases latent heat equal to
+$L M_\mathrm{mantle}$ times the fraction that froze. If a segment has a
+negative slope, the integrated response omits that decrease.
 `test_melt_curve_latent_heat_closes_on_the_change_in_melt_fraction` checks this
 closure across 37 node boundaries on a sloped adiabat, and that the interpolant
 stays within 1e-4 of the exact adiabat melt fraction there.

@@ -28,7 +28,7 @@ This page checks `src/proteus/outgas/fractionated_debit.py`, which removes escap
 ![Water and O2 masses after the loss of a share of the hydrogen](../../assets/validation/outgas_fractionated_debit_water.svg#only-light){ width="80%" }
 ![Water and O2 masses after the loss of a share of the hydrogen](../../assets/validation/outgas_fractionated_debit_water_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the share of the hydrogen removed. The y-axis is a gas mass divided by the initial water mass. The solid line is the analytical water mass, the dashed line the analytical O2 mass. The circles and the hollow squares are the water and O2 masses of the debit. The dotted line is the atmosphere mass after a uniform debit of the same hydrogen mass, which keeps no O2. A pass means that the circles lie on the solid line and the squares on the dashed line.
+**How to read the plot.** The x-axis is the share of the hydrogen removed. The y-axis is a gas mass divided by the initial water mass. The solid line is the analytical water mass, the dashed line the analytical O2 mass. The circles and the hollow squares are the water and O2 masses of the debit. The dotted line shows the mass left if the same total mass escapes as water. Some oxygen then escapes with the hydrogen and no free O2 remains. A pass means that the circles lie on the solid line and the squares on the dashed line.
 
 ??? info "Test details"
     - Reference: analytical stoichiometry of the hydrogen loss from water.

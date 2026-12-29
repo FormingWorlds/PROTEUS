@@ -37,5 +37,6 @@ This page checks the burial ledger, `proteus.outgas.burial_ledger`. When the mag
 - Returned plus still held equals buried, after every remelt.
 - Freezing and remelting the same interval cancel. In `tests/outgas/test_trapping.py`
   a closed melt cycled a hundred times between `Phi = 0.41` and 0.40 keeps its
-  trapped water to `1e-12`, where releasing the mean of the solid raises it by
-  4.4% a cycle.
+  trapped water constant to a relative tolerance of 1e-12. With release at the
+  mean composition of the solid, trapped water rises by 4.4% on the first
+  cycle and reaches 3.10 times its initial mass after 100 cycles.

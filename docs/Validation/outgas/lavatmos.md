@@ -18,7 +18,7 @@ This page checks the molar masses of the species in the LavAtmos rock-vapour cou
 
 **Why it matters.** `species_lib` sets the molar masses with which the coupling converts every vapour species.
 
-**Known limit.** The test sums the same `element_mmw` table that the code uses, and compares the electron with the code's own `electron_molar_mass`. So a wrong table value fails only the 1 to 1000 g/mol window, and a wrong electron mass only the 0 to 1e-3 g/mol window.
+**Known limit.** The test and the code share the atomic masses in `element_mmw` and the electron mass in `electron_molar_mass`. A wrong value can pass both calculations. The test also checks the ranges and order of the masses and the difference between SiO and SiO$_2$.
 
 ![Molar masses in species_lib against sums over the element table](../../assets/validation/outgas_lavatmos_molar_masses.svg#only-light){ width="80%" }
 ![Molar masses in species_lib against sums over the element table](../../assets/validation/outgas_lavatmos_molar_masses_dark.svg#only-dark){ width="80%" }
@@ -27,7 +27,7 @@ This page checks the molar masses of the species in the LavAtmos rock-vapour cou
 
 ??? info "Test details"
     - Reference: IUPAC atomic weights, as tabulated in `proteus.utils.constants.element_mmw` (source: https://iupac.qmul.ac.uk/AtWt/).
-    - Tolerance: relative 1e-12 for the 4 molar masses; SiO misses SiO$_2$ by more than 1 g/mol; windows 1 to 1000 g/mol and 0 to 1e-3 g/mol.
+    - Tolerance: relative 1e-12 for water, silica and iron. For the electron the absolute tolerance of 1e-12 g/mol allows a relative error of about 1.82e-9. SiO misses SiO$_2$ by more than 1 g/mol; windows 1 to 1000 g/mol and 0 to 1e-3 g/mol.
     - Test id: `tests/outgas/test_lavatmos_run_lavatmos.py::test_molecular_weights_match_iupac_atomic_weight_table`
     - Command: `pytest -m reference_pinned tests/outgas/test_lavatmos_run_lavatmos.py --validation-plots`
 
@@ -46,7 +46,7 @@ LavAtmos expect. Free electrons cannot be decomposed into elements, so the
 library injects `electron_molar_mass` for the `e-` entry directly rather than
 routing it through the formula sum.
 
-The test also asserts the order `e- < H2O < Fe < SiO2`. The 1e-12 pins imply it.
+The order `e- < H2O < Fe < SiO2` is a separate check. An erroneous atomic mass can change the order even when the code and the test agree.
 
 ## Known limits of this page
 

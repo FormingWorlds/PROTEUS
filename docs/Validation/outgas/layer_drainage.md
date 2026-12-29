@@ -23,7 +23,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 ## One node drains as the front scheme's parcel
 
-**Why this check exists.** The layer scheme and the front scheme use the same drainage law, so on the same node they must drain the same melt. A wrong percolation speed, area or buoyancy factor in the layer scheme would make it drain faster or slower than the front scheme, and the test fails.
+**Why this check exists.** For a single node the layer scheme must reproduce the drainage integral of the front scheme. This checks how the layer scheme integrates the flow. Both calculations use the same percolation speed, so a shared error in that speed can escape detection.
 
 **What it tests.** One node 60 km thick holds a melt of 1 Pa s at $\psi_0 = 0.3$. Its matrix time is set to zero, so the permeability alone limits the flow. The node drains for 5 percolation times $L/w_D(\psi_0)$, under each setting of `interior_energetics.aragog.separation_buoyancy`: `"mixture"` and `"solid"`. At 10 times, its pore melt must equal what the front scheme's integral gives, $d\psi/dt = -\psi w_D / L$.
 
@@ -36,7 +36,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 **How to read the plot.** The left panel shows $\psi/\psi_0$ against time in units of the node's percolation time under each buoyancy setting. Lines are the front scheme, circles the layer scheme. The right panel shows their relative difference; the shaded band is the tolerance. A pass means that every circle lies on its line and every difference lies in the band. The largest difference is 3.3e-3, the error of the second-order sub-steps.
 
-**Known limit.** This case covers the percolation branch only. On the matrix branch a single node does not match the front: its matrix time uses the depth of its centre, $L/2$, so it is twice the front's. The next case checks the matrix branch against its own analytical solution.
+**Known limit.** This case covers the percolation branch only. The matrix time of the layer uses the depth of the node centre, 30 km. The front uses $L = V/A$, about 59.3 km for this spherical shell. At equal viscosity the matrix time of the layer is about 1.98 times that of the front. The next case checks the matrix branch against its own analytical solution.
 
 ??? info "Test details"
     - Reference: `proteus.outgas.compaction.drainage_integral`, the front scheme's LSODA integral at `rtol=1e-8`.
@@ -148,10 +148,12 @@ The drainage tests also check these rules, which have no published reference:
 
 ## The drainage equation
 
-The melt volume flux out of the top of node $k$ of a mush layer, counted from its base, is
+Before the limit on inflow, the melt volume flux out of the top of node $k$, counted from the base of the layer, is
 
 $$
 q_k = \min\left(A_k\,\psi_k\,w_D(\psi_k),\; q_{k-1} + \frac{\psi_k V_k}{\tau_{s,k}}\right), \qquad q_\mathrm{base} = 0 .
 $$
+
+The code then limits inflow from the top of the layer downwards. Each node can receive at most its own outflow plus its free pore volume divided by the duration of the sub-step.
 
 For a single node with $\tau_s = 0$ the second term never limits the flow, and the equation is $d(\psi V)/dt = -\psi A w_D$, the front scheme's percolation equation with $L = V/A$. That is the first cross-check. A uniform column with $w_D = K\psi^2$ and $\tau_s = 0$ is the scalar conservation law of the third case.

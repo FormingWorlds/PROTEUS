@@ -26,7 +26,7 @@ Zalmoxis builds its structure adiabat by stepping
 $$\frac{\mathrm{d}T}{\mathrm{d}P} = \nabla_\mathrm{ad}(P,T)\,\frac{T}{P}$$
 
 down the pressure profile, with the dimensionless gradient
-$\nabla_\mathrm{ad}$ looked up from the equation-of-state tables: column 8 of
+$\nabla_\mathrm{ad}$ looked up from the equation-of-state tables: column 9 (Python index 8) of
 the PALEOS tables, or the tabulated `dT/dP` of the Wolf and Bower (2018)[^cite-wolf2018] and
 RTPress sets converted as $\nabla_\mathrm{ad} = (\mathrm{d}T/\mathrm{d}P)\,P/T$.
 The boundary interior module takes the same gradient through
@@ -34,9 +34,10 @@ The boundary interior module takes the same gradient through
 two cannot drift apart when an equation of state is added or its lookup
 changed.
 
-The stepping here reproduces the surface-anchored branch of
-`zalmoxis/eos/temperature.py::compute_adiabatic_temperature`, including its
-skip below one bar and its clamp of each level to 100 K to 100000 K.
+The boundary module takes an Euler step in pressure. It skips a step that
+starts below 1 bar and limits the updated temperature to 100 to 100000 K.
+Zalmoxis uses the same gradient in `compute_adiabatic_temperature` but takes
+midpoint steps in log pressure from 1 bar or above.
 
 ## Melting curves
 
@@ -53,12 +54,13 @@ configuration logs a warning saying so.
 
 With any other structure module the curves are the two-column
 pressure-temperature files selected by `interior_struct.melting_dir`,
-defaulting to `Wolf_Bower+2018`. They are located by
-`proteus.utils.data.resolve_melting_curve_files`, as for the Aragog backend and
-the Zalmoxis structure: a curve set served through the data manifest
-(`Wolf_Bower+2018`, `Monteux+600`, `Monteux-600`) is read from its
-checksum-verified dataset directory, and any other name from
-`FWL_DATA/interior_lookup_tables/Melting_curves/<melting_dir>`. They are read
+defaulting to `Wolf_Bower+2018`. For a curve set in the data manifest
+(`Wolf_Bower+2018`, `Monteux+600` or `Monteux-600`),
+`proteus.utils.data.resolve_melting_curve_files` first checks the dataset directory.
+If the pair is missing or the name is outside the manifest, it looks for
+`solidus_P-T.dat` and `liquidus_P-T.dat` in
+`FWL_DATA/interior_lookup_tables/Melting_curves/<melting_dir>`.
+They are read
 through the same `proteus.utils.data.load_melting_curve` reader.
 `tests/interior_energetics/test_adiabat.py::test_load_melting_curves_reads_the_default_curves_from_their_dataset`
 checks that the default curves load from the dataset directory alone.
@@ -67,8 +69,9 @@ checks that the default curves load from the dataset directory alone.
 pins the PALEOS liquidus against the Fei et al. (2021) value of 6000 K at
 140 GPa and the Belonoshko et al. (2005) value of 1831 K at zero pressure.
 
-The Wolf and Bower (2018) liquidus rises from 1980 K at the surface to about
-4760 K at 140 GPa; the corresponding solidus runs from 1420 K to about 4340 K.
+In the Wolf and Bower (2018) tables of [record 15728072](https://doi.org/10.5281/zenodo.15728072),
+the liquidus rises from 1980 K at 0 GPa to 4731 K at 140 GPa.
+The solidus rises from 1381 K to 4312 K over the same pressure range.
 A level whose adiabat lies above the local liquidus is wholly molten, one below
 the local solidus wholly solid, and the melt fraction is linear in temperature
 between them.
@@ -77,12 +80,12 @@ between them.
 
 `Phi_global_vol` is the shell-volume integral of the local melt fraction and
 `Phi_global` its density-weighted counterpart, both taken over the density
-profile the structure module produced. Because the deep mantle is both denser
-and closer to its liquidus, the two differ during crystallisation, with
-`Phi_global < Phi_global_vol`. They coincide only for a mantle of uniform
-density, which is the case
+profile the structure module produced. When the denser shells contain less melt,
+`Phi_global` is smaller than `Phi_global_vol`. The two means agree if the
+local melt fraction is uniform or if the density is uniform.
+The test
 `tests/interior_energetics/test_adiabat.py::test_melt_fractions_agree_on_a_uniform_mantle`
-pins against the closed-form shell integral.
+checks the uniform density case against the closed-form shell integral.
 
 `RF_depth` is the depth of the adiabat-liquidus crossing as a fraction of the
 planet radius, $1 - r_\mathrm{liq}/R_\mathrm{int}$, matching the convention the
