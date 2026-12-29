@@ -142,6 +142,7 @@ fO2_shift_IW = -2.174972
 trap_mode    = "none"
 
 [outgas.calliope]
+melt_oxygen = "sulfide_nitride"
 include_He = true
 include_Ne = true
 include_Ar = true
