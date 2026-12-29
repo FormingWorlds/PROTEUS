@@ -36,9 +36,9 @@ from proteus.config._config import skin_lid_onset
 from proteus.atmos_clim.common import (
     lid_acts,
     lid_flux_cap,
+    LID_SLOPE_GUARD_CONSTANT,
     LID_SLOPE_GUARD_FALLBACK,
     LID_SLOPE_GUARD_FALLBACK_CUT,
-    LID_SLOPE_GUARD_GREY,
     LID_SLOPE_GUARD_SIZE,
     lid_fallback_slope,
     lid_flux_secant,
@@ -2302,7 +2302,7 @@ class AragogRunner:
     ):
         """Update solver for next coupling step (entropy formulation); ``hf_all`` gives the
         slope of the lid cap and the open part: the secant of the last 2 rows, or a fallback
-        from earlier rows, cut at the grey slope."""
+        from earlier rows, cut at the grey slope. Without a usable secant the slope is zero."""
         solver = interior_o.aragog_solver
         solver.parameters.solver.start_time = hf_row['Time']
         solver.parameters.solver.end_time = hf_row['Time'] + dt
@@ -2369,21 +2369,23 @@ class AragogRunner:
         slope, T_other = lid_flux_secant(hf_all, hf_row)
         fallback = 0
         if open_part and slope == 0.0:
-            # an unusable secant would leave the held lid a pure flux cap
             slope, rows_back, fallback = lid_fallback_slope(hf_all, hf_row)
             T_other = None
-            log.info(
-                'Lid slope: last secant unusable, %s %.4g W m-2 K-1 (%d row%s back)',
-                'grey tangent' if fallback == LID_SLOPE_GUARD_GREY else 'secant',
-                slope,
-                rows_back,
-                '' if rows_back == 1 else 's',
-            )
+            if fallback == LID_SLOPE_GUARD_CONSTANT:
+                log.warning(
+                    'Lid slope has no usable secant. Hold the atmosphere flux constant.'
+                )
+            else:
+                log.info(
+                    'Lid slope: last secant unusable, secant %.4g W m-2 K-1 (%d row%s back)',
+                    slope,
+                    rows_back,
+                    '' if rows_back == 1 else 's',
+                )
         fields, code = lid_open_fields(hf_row, slope, T_other) if open_part else ({}, 0)
         for name in OPEN_PART_FIELDS:  # None without a live lid
             setattr(bc, name, fields.get(name))
         _set_lid_surface(bc, hf_row, fields.get('open_surface_slope', slope))  # one cut slope
-        # a cut fallback keeps its source in its own code; the grey tangent is the cut itself
         if fallback == LID_SLOPE_GUARD_FALLBACK and code == LID_SLOPE_GUARD_SIZE:
             hf_row['lid_slope_guard'] = LID_SLOPE_GUARD_FALLBACK_CUT
         else:
@@ -2644,7 +2646,6 @@ class AragogRunner:
             return out
         tangent = float(bc.lid_surface_flux_slope or 0.0)
         secant = lid_cap_secant(T_held, T_end, float(hf_row['F_atm']), float(flux_at(T_end)))
-        # an unusable secant keeps the first solve: a live lid never runs as a pure flux cap
         if secant == 0.0:
             log.info(
                 'Lid cap re-solve skipped: no usable secant from the held surface %.3f K to the '

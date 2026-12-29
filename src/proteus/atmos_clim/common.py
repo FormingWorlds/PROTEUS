@@ -608,8 +608,8 @@ def lid_fallback_slope(hf_all, hf_row: dict) -> tuple[float, int, int]:
     tuple
         ``(slope, rows_back, code)``: the newest usable secant of 2 consecutive earlier rows
         (the rules of :func:`lid_flux_secant`), the number of rows from its later row to the
-        current one, and ``LID_SLOPE_GUARD_FALLBACK``; without one in the run, the grey tangent
-        ``4 sigma T_surf^3``, 0 and ``LID_SLOPE_GUARD_GREY``.
+        current one, and ``LID_SLOPE_GUARD_FALLBACK``. Without a usable secant the slope
+        and row count are zero and the code is ``LID_SLOPE_GUARD_CONSTANT``.
     """
     rows = _earlier_rows(hf_all, hf_row)
     if rows is not None and len(rows) >= 2:
@@ -619,7 +619,7 @@ def lid_fallback_slope(hf_all, hf_row: dict) -> tuple[float, int, int]:
             slope = _usable_secant(T[i - 1], T[i], F[i - 1], F[i])
             if slope > 0.0:
                 return slope, len(T) - i, LID_SLOPE_GUARD_FALLBACK
-    return 4.0 * const_sigma * float(hf_row['T_surf']) ** 3, 0, LID_SLOPE_GUARD_GREY
+    return 0.0, 0, LID_SLOPE_GUARD_CONSTANT
 
 
 def lid_flux_cap(hf_row: dict) -> float | None:
@@ -757,14 +757,12 @@ def lid_open_residual(hf_row: dict) -> float:
     return float(hf_row['F_atm']) - k / d * (T_melt - float(hf_row['T_surf']))
 
 
-# guard codes: 1 is the return code of lid_open_slope for an unusable slope, which a run does not
-# record; lid_slope_guard records a cut (2), the newest usable earlier secant (3), the grey
-# tangent without one (4), or that earlier secant cut to the grey tangent (5)
+# Code 1 belongs to lid_open_slope alone. The output reserves code 4 for a grey tangent.
 LID_SLOPE_GUARD_SIGN = 1
 LID_SLOPE_GUARD_SIZE = 2
 LID_SLOPE_GUARD_FALLBACK = 3
-LID_SLOPE_GUARD_GREY = 4
 LID_SLOPE_GUARD_FALLBACK_CUT = 5
+LID_SLOPE_GUARD_CONSTANT = 6
 
 
 def lid_open_slope(

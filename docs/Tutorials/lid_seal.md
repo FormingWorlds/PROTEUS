@@ -214,8 +214,8 @@ slope, T_other = lid_flux_secant(hf_all, row)
 print(f'secant of the last 2 rows: {slope} W m-2 K-1 (T_surf before {T_other} K)')
 slope, rows_back, code = lid_fallback_slope(hf_all, row)
 print(f'fallback: {slope:.1f} W m-2 K-1, {rows_back} row back, code {code}')
-grey, _, grey_code = lid_fallback_slope(hf_all.iloc[-1:], row)
-print(f'without a usable secant in the run: {grey:.1f} W m-2 K-1, code {grey_code}')
+constant, _, constant_code = lid_fallback_slope(hf_all.iloc[-1:], row)
+print(f'without a usable secant in the run: {constant:.1f} W m-2 K-1, code {constant_code}')
 ```
 
 The block printed:
@@ -223,12 +223,12 @@ The block printed:
 ```text
 secant of the last 2 rows: 0.0 W m-2 K-1 (T_surf before 1170.0 K)
 fallback: 40.0 W m-2 K-1, 1 row back, code 3
-without a usable secant in the run: 363.3 W m-2 K-1, code 4
+without a usable secant in the run: 0.0 W m-2 K-1, code 6
 ```
 
 `lid_fallback_slope` takes the newest usable secant of 2 consecutive earlier rows: 40 W m$^{-2}$ K$^{-1}$ from the rows at 20 and 30 yr, 1 row back (code 3).
 A run logs it as `Lid slope: last secant unusable, secant 40 W m-2 K-1 (1 row back)`.
-A run with no usable secant takes the grey tangent $4 \sigma T_\mathrm{surf}^3$ (code 4), with $\sigma$ the Stefan-Boltzmann constant.
+Without a usable secant the solver warns and holds the atmosphere flux constant for this call (code 6).
 `lid_open_fields` then gives the 4 terms, and `lid_open_flux` the diagnostic `lid_F_open`:
 
 ```python
@@ -262,15 +262,14 @@ The block writes these rows and 1 more in that format, with the same lid columns
 ```python
 import os
 
-# a row records the code of the step that ends at it: the step from the first
-# row has no slope (code 0), the steps from 20 and 30 yr take their secant as it
-# is (code 0), the step from 40 yr the secant 1 row back (code 3, on the row at 50 yr)
+# The first step starts with a live lid and no earlier row (code 6).
+# The step from 40 yr uses the secant one row back (code 3).
 steps = pd.concat([hf_all, pd.DataFrame({'Time': [50.0], 'T_surf': [1180.0], 'F_atm': [15200.0]})])
 steps = steps.reset_index(drop=True)
 rows = [{**steps.iloc[i].to_dict(), **lid} for i in range(len(steps))]
 hf = steps.assign(
     lid_weight=lid['lid_weight'],
-    lid_slope_guard=[0, 0, 0, 0, 3],
+    lid_slope_guard=[0, constant_code, 0, 0, code],
     lid_F_open=[lid_open_flux(r) for r in rows],
 )
 os.makedirs('output/tutorial_lid_slope', exist_ok=True)
@@ -286,14 +285,14 @@ The block printed:
 ```text
  Time   T_surf  lid_weight  lid_slope_guard   lid_F_open
  10.0 1150.000         0.4                0 19099.333333
- 20.0 1160.000         0.4                0 19912.000000
+ 20.0 1160.000         0.4                6 19912.000000
  30.0 1170.000         0.4                0 20724.666667
  40.0 1170.005         0.4                0 20726.406333
  50.0 1180.000         0.4                3 21537.333333
-rows with a fallback slope: [4]
+rows with a fallback slope: [1, 4]
 ```
 
 The code on a row belongs to the step that ends at that row: the fallback of the step from 40 yr is on the row at 50 yr.
-The first row ends no step, and the first step of a new run starts without a slope, so the rows at 10 and 20 yr have code 0; code 0 also means that the secant of the last 2 rows was used as it is.
+The first row ends no step (code 0). The first step here starts with a live lid and no earlier temperature, so its end row at 20 yr has code 6. The next 2 steps use the measured secant directly (code 0).
 A code 3 slope above the grey tangent is cut for the cap and the open part and records code 5.
-[Slope guard codes](../Reference/lid_coupling.md#slope-guard-codes) lists all 5 codes, and [What the interior takes](../Explanations/lid_coupling.md#what-the-interior-takes) explains why the open part starts from $F_\mathrm{atm} - w L$.
+[Slope guard codes](../Reference/lid_coupling.md#slope-guard-codes) lists all codes, and [What the interior takes](../Explanations/lid_coupling.md#what-the-interior-takes) explains why the open part starts from $F_\mathrm{atm} - w L$.

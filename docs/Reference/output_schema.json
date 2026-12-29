@@ -1414,7 +1414,7 @@
     {
       "name": "lid_slope_guard",
       "unit": "1",
-      "description": "slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant",
+      "description": "lid slope for the step that ends at this row (0 no guard, 2 cut at the grey secant, 3 newest usable earlier secant, 4 grey tangent, 5 earlier secant cut at the grey tangent, 6 zero slope without a usable secant). A repeat with a new cap records its own code",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [

@@ -29,19 +29,20 @@ Every lid branch acts only for $w > 0$. With $w = 0$:
 
 ## Slope guard codes
 
-`lid_flux_secant` gives $F'$ from the last 2 rows. The secant is unusable for a surface step below 0.01 K (`LID_SLOPE_DT_MIN`), for a slope of 0 or below, or for one that is not finite; it is then 0. Under a live lid, `lid_fallback_slope` replaces it. `lid_open_slope` then cuts the slope at the slope of a bare grey surface of emissivity 1, and the cap and the open part take the result. The column `lid_slope_guard` records the code on the row where the step ends, not on the row it starts from. The first step of a new run starts without a slope, so the row where it ends has code 0:
+`lid_flux_secant` gives $F'$ from the last 2 rows. The secant is unusable for a surface step below 0.01 K (`LID_SLOPE_DT_MIN`), for a slope of 0 or below, or for one that is not finite; it is then 0. Under a live lid, `lid_fallback_slope` replaces it. `lid_open_slope` then cuts the slope at the slope of a bare grey surface of emissivity 1, and the cap and the open part take the result. The column `lid_slope_guard` records the code on the row where the step ends, not on the row it starts from. The first row ends no step and carries code 0. If the first step starts with a live lid and no earlier temperature, its end row carries code 6.
 
 | Code | When | Slope of the cap and the open part |
 |---|---|---|
 | 0 | the secant of the last 2 rows is usable and at or below the cut, or no lid is live | the secant |
 | 2 | the slope lies above the cut | the cut |
 | 3 | the last secant is unusable; a live lid took the newest usable secant of 2 consecutive earlier rows | that secant, at most the grey tangent |
-| 4 | the last secant is unusable and the run has no usable secant; a live lid took the grey tangent $4 \sigma T_\mathrm{surf}^3$ | the grey tangent |
-| 5 | as code 3, with that secant above the grey tangent | the grey tangent |
+| 4 | reserved for a grey surface response | the grey tangent |
+| 5 | the earlier secant exceeds the grey tangent | the grey tangent |
+| 6 | no usable secant in the run | zero (constant atmosphere flux) |
 
 Here $\sigma$ is the Stefan-Boltzmann constant. The cut is the grey secant $\sigma (T_1^4 - T_\mathrm{surf}^4)/(T_1 - T_\mathrm{surf})$ over the same 2 rows, with $T_1$ the surface of the row before. The same cut applies after a cooling and after a warming step. After a cooling step this secant lies above the tangent $4 \sigma T_\mathrm{surf}^3$, so the cut is looser than the slope of a grey surface at $T_\mathrm{surf}$ itself. A slope from an earlier pair of rows has no other end at the current row, so its cut is the grey tangent; a code 3 slope above it records code 5. In a re-solve of Rule 3 the cut is the grey secant from the held surface to the end surface of the step, and `lid_slope_guard` records the code of that secant.
 
-The log line `Lid slope: last secant unusable, ...` names the slope taken and, for codes 3 and 5, its age in rows. Without a live lid no slope goes to Aragog. The grey tangent acts only where the run has no usable secant at all; no row of the stored coupled runs of the Validation page needs a fallback.
+The log line `Lid slope: last secant unusable, ...` names the slope taken and, for codes 3 and 5, its age in rows. Without a live lid no slope goes to Aragog. Without a usable secant the solver logs a warning and takes zero for both slopes. No row of the stored coupled runs on the Validation page needs a fallback.
 
 ## The open-part diagnostic
 
