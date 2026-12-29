@@ -82,13 +82,15 @@ def main():
     )
     parser.add_argument('output', type=Path)
     output = parser.parse_args().output
-    if output.exists() or not output.parent.is_dir():
-        parser.error(f'{output} must be a new file in an existing folder')
     sys.path[:0] = [str(ROOT / 'tests/helpers'), str(ROOT), str(ROOT / 'src')]
-    text = _generate()
-    print('SHA256', hashlib.sha256(text.encode()).hexdigest(), file=sys.stderr)
     with output.open('x') as f:
+        try:
+            text = _generate()
+        except BaseException:
+            output.unlink()
+            raise
         f.write(text)
+    print('SHA256', hashlib.sha256(text.encode()).hexdigest(), file=sys.stderr)
 
 
 if __name__ == '__main__':

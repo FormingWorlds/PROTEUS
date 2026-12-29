@@ -75,26 +75,38 @@ def check_fade(solves, store):
     """
     n, surfaces, stored = len(solves), store['fade_T_surf'], store['fade_result']
     i = np.argmin(np.abs(solves[0]['p'] - P_LAYER))
-    tmp, share, below = (
-        np.array([solve[k][j] for solve in solves])
-        for k, j in (('tmp', i), ('x_S2', i), ('x_S2', i + 1))
-    )
+    tmp = np.array([solve['tmp'][i] for solve in solves])
+    share = np.array([solve['x_S2'][i] for solve in solves])
+    below = np.array([solve['x_S2'][i + 1] for solve in solves])
     flux = np.array([solve['flux'] for solve in solves])
+    deep = store['end_row']['S2_vmr']
     for values, wanted, atol, name in (
         (flux, stored['flux'][:n], FLUX_TOL, 'flux'),
         (tmp, stored['layer_tmp'][:n], TMP_TOL, 'temperature'),
         (share, stored['layer_S2'][:n], 0.01, 'S2 share'),
-        (below, store['end_row']['S2_vmr'], 3e-7, 'gas below'),
-        (share[0], below[0], 3e-7, 'first S2 share'),
+        (below, deep, 1e-6 * deep, 'gas below'),
+        (share[0], below[0], 1e-6 * deep, 'first S2 share'),
     ):
         np.testing.assert_allclose(values, wanted, rtol=0, atol=atol, err_msg=name)
 
     cloud = (tmp > T_FADE) & (tmp < T_CRIT) & (share < 0.99 * below)
     assert cloud.sum() >= 5, 'cloud in the fade'
     assert np.all(np.diff(share[cloud]) < 0), 'falling S2 share'
-    slope = np.diff(flux) / np.diff(surfaces[:n])
+    slope = np.diff(flux) / np.diff(surfaces[:n])  # [W m-2 K-1], per K of the surface
     assert np.all((slope > 0) & (slope < 0.25)), 'slope of the heat loss'
     if n == len(surfaces):
         assert i == passed_layer(solves, T_FADE), 'layer that passes the fade'
         assert share[cloud][-1] < 0.5 * below[0], 'last S2 share in the fade'
     return i
+
+
+def check_fade_series(series, store):
+    """Check the fade series of all starts and return the indices of those that stall."""
+    stalled = stalled_starts(series, store['fade_T_surf'])
+    solved = [solves[:-1] if n in stalled else solves for n, solves in enumerate(series)]
+    for solves in solved:
+        check_fade(solves, store)
+    for step in range(len(store['fade_T_surf'])):
+        flux = [solves[step]['flux'] for solves in solved if step < len(solves)]
+        assert np.ptp(flux) < FLUX_TOL, f'heat loss of the starts at solve {step + 1}'
+    return stalled

@@ -10,7 +10,7 @@ We compare the pressures with published tables and measurements. For the solver,
 
 The S$_2$ data that AGNI holds after it loads them (`species.jl`), its condensation and rain (`chemistry.jl`), and the way PROTEUS sets up and solves a column (`init_agni_atmos`, `update_agni_atmos` and `_solve_energy` in `src/proteus/atmos_clim/agni.py`).
 
-The stored values in the plots come from earlier versions of AGNI. A run with the AGNI commit in `pyproject.toml` must repeat them within the tolerances. The script `tools/generate_s2_starts.py` solves 2 start columns for this commit: one at a surface of 1500 K for the case of 1313 K, and one for both cases of 717 K.
+The stored values in the plots come from earlier versions of AGNI. The tests must repeat them within the tolerances, except the controls, which are the crosses in the last 2 cases. The script `tools/generate_s2_starts.py` solves 2 start columns with AGNI 784e425d: one at a surface of 1500 K for the case of 1313 K, and one for both cases of 717 K.
 
 ## Reference-pinned tests
 
@@ -62,7 +62,7 @@ All tests are in `tests/atmos_clim/test_slow_s2_saturation.py`.
 
 **How to read the plot.** The x-axis is the surface temperature, which falls from left to right. Left: the net flux at the top in W m$^{-2}$. Right: the temperature of the layer at 0.09 bar, with a dotted line at 717.15 K, the end of the gas data. The circles are the way there, and the crosses the way back. A pass means that each cross lies on its circle, to 1 W m$^{-2}$ and 0.5 K. The largest differences are 0.38 W m$^{-2}$ and 0.02 K. The plot draws stored values, which each test run must repeat within 1 W m$^{-2}$ and 0.5 K.
 
-**Known limit.** AGNI accepts a solution when the energy flux through the layers is right. The thin top layers have little effect on this flux, so they can keep a part of the temperature at which the solver starts. With a start column from an earlier version of AGNI, the top layer was 3.1 K hotter on the way there than on the way back. For this reason the start column comes from 5 steps forward and back along the same passage.
+**Known limit.** AGNI accepts a solution when the energy flux through the layers is right. The thin top layers have little effect on this flux, so they can keep a part of the temperature at which the solver starts. With a start column from an earlier version of AGNI, the top layer was 3.1 K hotter on the way there than on the way back. For this reason the start column comes from 5 steps forward and back along the same passage. The test therefore shows that both ways agree from this start, not that the top layers agree from every start.
 
 The heat loss also depends on how the air near the ground takes up heat. AGNI uses the exchange coefficient $(k/\ln(h/z_0))^2$ of a neutral surface layer, with the von Kármán constant $k = 0.4$, the height $h$ of the centre of the lowest layer (19 m here) and the roughness length $z_0$ = 1 mm. With $k^2/\ln(h/z_0)$, which is 10 times larger here, this column loses 13.39 instead of 13.53 W m$^{-2}$, a change of 1.07 %.
 
@@ -142,7 +142,7 @@ The rain of the sulfur cloud can evaporate only in layers [colder than 1263 K](.
 ??? info "Test details"
     - Reference: a smooth change of the column with the surface temperature (a consistency check).
     - Tolerance: net flux changes by less than 0.25 W m$^{-2}$ per K; each value within 1 W m$^{-2}$, 0.5 K and 0.01 in the S$_2$ share of its stored value.
-    - Stops: the test prints how many solves each of the 3 starts completes. It accepts a stop only at 1418 K, and only when all 3 attempts reach the maximum number of steps. The solutions before the stop must pass the same checks. At least 1 start must complete all 11 solves.
+    - Stops: the test prints the number of solutions from each of the 3 starts. It accepts a stop only at 1418 K, and only when all 3 attempts reach the maximum number of steps. The solutions before the stop must agree with the stored values, and have the cloud and the slope as above. At least 1 start must complete all 11 solves. At each surface, the net fluxes from the starts agree to 1 W m$^{-2}$.
     - Control: with condensation up to 1263 K only, the layer keeps its full S$_2$ share of 0.322 above 1263 K, so the test fails.
     - Test id: `tests/atmos_clim/test_slow_s2_saturation.py::test_layer_loses_its_sulfur_gradually_in_the_fade`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`

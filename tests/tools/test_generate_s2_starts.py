@@ -149,7 +149,17 @@ def test_the_output_is_a_new_file(run, monkeypatch, tmp_path, capsys):
     run.solves.clear()
     for path in (output, tmp_path / 'missing' / 'new.json'):
         monkeypatch.setattr(sys, 'argv', ['generate', str(path)])
-        with pytest.raises(SystemExit):
+        with pytest.raises(OSError):
             script.main()
     assert run.solves == []
     assert output.read_bytes() == data
+
+
+def test_a_failed_run_leaves_no_file(run, monkeypatch, tmp_path):
+    """After a failed solve the output path is free for the next run."""
+    output = tmp_path / 'new.json'
+    monkeypatch.setattr(sys, 'argv', ['generate', str(output)])
+    run.result = SOLVED | {'p': np.ones(50)}
+    with pytest.raises(ValueError, match='Invalid end column'):
+        script.main()
+    assert not output.exists()
