@@ -135,7 +135,7 @@ def valid_surf_level_density(instance, attribute, value):
         raise ValueError(f'`{attribute.name}` must be from 1 to 20, got {value}')
     if value != 1 and instance.module != 'agni':
         raise ValueError(
-            f"`{attribute.name} = {value:g}` needs module = 'agni'; '{instance.module}' has no "
+            f"`{attribute.name} = {value}` needs module = 'agni'; '{instance.module}' has no "
             'such setting. Remove it.'
         )
 
@@ -175,14 +175,16 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float, density: fl
     minimum = max(min_from_first_centre, min_from_spacing)
     if minimum > math.log10(sys.float_info.max) - 5:
         raise ValueError(
-            'AGNI pressure grid exceeds the range in Pa. Lower p_top or num_levels.'
+            'AGNI pressure grid exceeds the range in Pa. Lower p_top, num_levels or '
+            'surf_level_density.'
         )
     if math.log10(limit) < minimum:
         raise ValueError(
             'Must set `p_top` to be less than `agni.psurf_thresh`. '
             f'For p_top = {top:g} bar, {levels} levels and surf_level_density = {density:g}, '
-            f'{limit:g} bar leaves too little room for the pressure grid. Lower one of the 3 '
-            f'or set agni.psurf_thresh above {10**minimum:.8g} bar.'
+            f'{limit:g} bar leaves too little room for the pressure grid. Lower p_top, '
+            'num_levels or surf_level_density, or set agni.psurf_thresh above '
+            f'{10**minimum * (1 + 1e-7):.8g} bar.'  # rounded up, so the check accepts it
         )
 
 
