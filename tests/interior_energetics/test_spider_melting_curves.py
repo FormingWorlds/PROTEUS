@@ -20,8 +20,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 REFERENCE = PROTEUS_ROOT / 'tests/validation/data/spider_melting_curves/spider_7c120115.csv'
 # Pressure [GPa] at which the liquidus reaches the last entropy of the melt table.
 TABLE_END_GPA = {'Wolf_Bower+2018': 398, 'Monteux+600': 539, 'Monteux-600': 714}
-# Part of the temperature below which a difference is rounding: the reference holds 10 digits.
-ROUNDING = 1e-9
+# Relative limit [1] of interpolation and rounding errors in the temperature lookup of PROTEUS.
+ROUNDING = 1e-10
 
 
 @pytest.fixture(scope='module')
@@ -42,11 +42,6 @@ def tables(tmp_path_factory):
         return dirs['spider_liquidus_ps'], dirs['spider_solidus_ps'], dirs['spider_eos_dir']
 
     return provide
-
-
-def _without_rounding(error, T):
-    """Return ``error`` [K] with 0 in place of rounding, which differs per platform."""
-    return np.where(np.abs(error) < ROUNDING * T, 0.0, error)
 
 
 def _figure(curves):
@@ -126,15 +121,21 @@ def test_spider_follows_a_melting_curve_until_the_melt_table_ends(tables, valida
         with np.errstate(divide='ignore'):
             cp = (Sl - Ss) * (Ts + Tl) / 2 / (Tl - Ts)
         cp[(cp <= 0) | (cp > 3e5)] = np.nan
+        published = np.interp(fine * 1e9, *file)
+        used = fine < end
+        np.testing.assert_allclose(Tl[used], published[used], rtol=ROUNDING, atol=0)
+        # Rounding differs per platform, so the plot shows it as 0.
+        same = np.isclose(Tl, published, rtol=ROUNDING, atol=0)
+        line = np.where(same, 0.0, Tl - published)
         shown = np.isclose(P % 150, 0)
         positive = np.where(
             np.abs(rows['cp_midpoint'] - 5e4) < 5e4, rows['cp_midpoint'], np.nan
         )
         curves[curve] = (
             fine,
-            (_without_rounding(Tl - np.interp(fine * 1e9, *file), Tl), cp / 1e3),
+            (line, cp / 1e3),
             P[shown],
-            (_without_rounding(error, rows['T_liquidus'])[shown], positive[shown] / 1e3),
+            (error[shown], positive[shown] / 1e3),
         )
 
     validation_plot(lambda: _figure(curves), 'interior_energetics_spider_melting_curves')
