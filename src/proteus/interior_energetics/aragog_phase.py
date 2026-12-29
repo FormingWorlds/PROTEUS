@@ -34,6 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import attrs
 from aragog.parser import _PhaseMixedParameters
 
 if TYPE_CHECKING:
@@ -247,8 +248,8 @@ def solid_rheology_kwargs(config: Config) -> dict:
     -------
     dict
         Empty when the rheology is off, so that the aragog defaults apply; otherwise
-        ``{'rheology': SolidRheologyParams(enabled=True, mlt_bottom_slope=...)}`` with the
-        configured slope and the aragog defaults for the rest.
+        ``{'rheology': SolidRheologyParams(...)}`` with every field of the config table and the
+        aragog defaults for the rest.
 
     Raises
     ------
@@ -266,12 +267,8 @@ def solid_rheology_kwargs(config: Config) -> dict:
             'interior_energetics.aragog.rheology.enabled = true needs an aragog whose entropy '
             'solver reads the rheology; the installed aragog does not'
         )
-    rheology = config.interior_energetics.aragog.rheology
-    return {
-        'rheology': SolidRheologyParams(
-            enabled=True, mlt_bottom_slope=rheology.mlt_bottom_slope
-        )
-    }
+    rheology = attrs.asdict(config.interior_energetics.aragog.rheology)
+    return {'rheology': SolidRheologyParams(**rheology)}
 
 
 def build_jax_phase_params(config: Config) -> PhaseParams:

@@ -96,6 +96,14 @@ def _valid_number(instance, attribute, value):
         raise TypeError(f'`{attribute.name}` must be a number, got {value!r}')
 
 
+def _in_aragog_rheology_limits(instance, attribute, value):
+    """Check a value with aragog's own limits; the default passes without the import of aragog."""
+    if value != attribute.default:
+        from aragog.rheology import SolidRheologyParams
+
+        SolidRheologyParams(**{attribute.name: value})
+
+
 RA_CRIT_EQ16 = 'eq16'
 RA_CRIT_PHASE = 'phase'
 
@@ -523,17 +531,50 @@ class Rheology:
     enabled : bool
         Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid
         closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every
-        other parameter but ``mlt_bottom_slope``. False uses the constant ``solid_log10visc``.
+        parameter that is not a field here. False uses the constant ``solid_log10visc``.
     mlt_bottom_slope : float
         Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in
-        (0, 1]. The default 1.0 is the slope with which aragog's top slope ``s_top_inf`` was
-        calibrated. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of
+        (0, 1]. The default 1.0 is the slope with which ``s_top_inf`` and ``c_theta`` were
+        fitted. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of
         Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1
         is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``.
+    s_top_inf : float
+        End value of the slope of the viscous-branch mixing length below the surface, l = s_top
+        (r_surf - r), in (0, 1], with s_top = s_top_inf + (1 - s_top_inf) exp(-c_theta theta).
+        Here theta >= 0 is the temperature drop across the lid over the rheological temperature
+        scale, close to the natural logarithm of the viscosity contrast. Another value than the
+        default needs ``enabled``.
+    c_theta : float
+        Decay of that slope with theta, 0 or more. With 0 the slope is 1 at every contrast, not
+        ``s_top_inf``; a slope of ``s_top_inf`` at every contrast above 0 needs a large value.
+        Another value than the default needs ``enabled``.
     """
 
     enabled: bool = field(default=False, validator=_valid_bool)
     mlt_bottom_slope: float | int = field(default=1.0, validator=(_valid_number, gt(0), le(1)))
+    s_top_inf: float = field(
+        default=0.22,
+        validator=(_finite_number, _in_aragog_rheology_limits),
+        converter=_number_as_float,
+    )
+    c_theta: float = field(
+        default=0.15,
+        validator=(_finite_number, _in_aragog_rheology_limits),
+        converter=_number_as_float,
+    )
+
+    def __attrs_post_init__(self):
+        if self.enabled:
+            return
+        own = fields(Rheology)
+        for setting in (own.s_top_inf, own.c_theta):
+            value = getattr(self, setting.name)
+            if value != setting.default:
+                raise ValueError(
+                    f'interior_energetics.aragog.rheology.{setting.name} = {value} needs '
+                    'interior_energetics.aragog.rheology.enabled = true; without it the solver '
+                    'does not read the setting.'
+                )
 
 
 @define
@@ -648,7 +689,7 @@ class Aragog:
     Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5;
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
-    """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
+    """Let a resume change separation_viscosity, separation_buoyancy, the rheology table,
     lid_mush_base, interior_energetics.mixing_length or the core temperature law
     (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
     values in the run's init_coupler.toml, with one warning per switched law in the log. False

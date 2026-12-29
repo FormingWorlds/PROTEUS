@@ -10,8 +10,9 @@ would switch the melt drainage law at the resume row; the resume stops unless
 The mesh end cells (``cmb_cell_thickness``, ``surface_cell_thickness``) must stay: the
 snapshot entropy is put back node by node, so other end cells would move every node. The
 allow switch does not cover them. A record without a cell field does not tell the mesh of
-the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the snapshot. ``rheology.mlt_bottom_slope`` is a law like the two above
-when the rheology is on in the run and in the resume.
+the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the snapshot. The
+fields of ``UNRECORDED_RHEOLOGY`` are laws like the two above when the rheology is on in the run
+and in the resume.
 
 ``interior_energetics.aragog.core_module.ra_crit_cmb`` is a law of a run with
 ``core_bc = 'core_module'`` on both sides; a record without it ran under 450. The weight of
@@ -27,7 +28,7 @@ that structure, it also sets the heat content of the core. A record without it r
 either module or of no named module holds it, one of a module without convection does not.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
-aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no
+aragog's ``'melt'``, one with the rheology on and without a field of ``UNRECORDED_RHEOLOGY`` as the value there. A record of another interior module holds no
 Aragog law but the core temperature law, which a Zalmoxis structure reads for every interior module.
 Any other separation law, or a mixing length, that the record does not hold must be set in the
 config file of the resume; the allow switch does not stand in for a missing record.
@@ -45,7 +46,6 @@ LAW_FIELDS = ('separation_viscosity', 'separation_buoyancy')
 UNRECORDED_VISCOSITY = 'melt'  # aragog's default, which a record without the field ran under
 RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
-SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
@@ -53,8 +53,12 @@ RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
 # The critical Rayleigh number a core_module record without the setting ran under.
 UNRECORDED_RA_CRIT = 450.0
 CORE_KEY = 'interior_energetics.aragog.core_module'
-# The slope a record without the field ran under.
-UNRECORDED_SLOPE = 1.0
+# The rheology values a record without the field ran under.
+UNRECORDED_RHEOLOGY = {
+    'mlt_bottom_slope': 1.0,
+    's_top_inf': 0.22,
+    'c_theta': 0.15,
+}
 # The permission to switch a separation law holds for one resume, so the record keeps it off.
 RECORD_OVERRIDES = {'interior_energetics.aragog.allow_resume_law_change': False}
 
@@ -278,11 +282,11 @@ def check_resume_separation_laws(
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):
-        old = rheology.get('mlt_bottom_slope', UNRECORDED_SLOPE)
-        if old != aragog.rheology.mlt_bottom_slope:
-            switch(
-                'rheology.mlt_bottom_slope', SLOPE_KEY, old, aragog.rheology.mlt_bottom_slope
-            )
+        for field, unrecorded in UNRECORDED_RHEOLOGY.items():
+            old, new = rheology.get(field, unrecorded), getattr(aragog.rheology, field)
+            if old != new:
+                key = f'interior_energetics.aragog.rheology.{field}'
+                switch(f'rheology.{field}', key, old, new)
     if aragog.core_bc == 'core_module' and stored.get('core_bc') == 'core_module':
         old = recorded_core.get('ra_crit_cmb', UNRECORDED_RA_CRIT)
         new = aragog.core_module.ra_crit_cmb
