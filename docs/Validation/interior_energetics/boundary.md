@@ -66,8 +66,10 @@ This comparison does not establish the cause of the difference.
 **Latent and sensible heat.** Aragog 26.12.28 evolves specific entropy $s$.
 In a cell of mass $m$, the net heating power is $mT\,\mathrm{d}s/\mathrm{d}t$.
 The solver uses the local temperature at each evaluation.
-For a drop from $s_1$ to $s_2$ at fixed pressure $P$, its energy diagnostic sums $m\int_{s_2}^{s_1}T(P,s)\,\mathrm{d}s$ over cells.
-We applied this diagnostic from liquidus to solidus and obtained a mantle mean of 5.45 MJ/kg, including sensible heat.
+For a drop from $s_1$ to $s_2$ at fixed pressure $P$, the change in heat content of each cell is $m\int_{s_1}^{s_2}T(P,s)\,\mathrm{d}s$.
+Aragog sums these negative changes over the cells.
+To find the heat released, we reverse the sign of the sum.
+From liquidus to solidus the mantle releases a mean of 5.45 MJ/kg, including sensible heat.
 At constant net heat loss, the latent heat alone takes 27 % less time to escape for 3.83 MJ/kg than for 5.26 MJ/kg.
 The total time to freeze also depends on the sensible heat and the evolution of the surface flux.
 
@@ -80,8 +82,8 @@ The total time to freeze also depends on the sensible heat and the evolution of 
     Where the liquid table did not reach this temperature, we used its nearest endpoint.
     We then brought the liquid to $T$ at constant pressure with its specific heat capacity held constant.
 
-    In Aragog 26.12.28, `_dSdt_mantle` evaluates the entropy equation (`aragog/solver/entropy_solver.py`, lines 4813 to 4832).
-    For the heat diagnostic we used `_step_heat_content` (lines 7615 to 7631).
+    In Aragog 26.12.28, `_dSdt_mantle` evaluates the entropy equation (`aragog/solver/entropy_solver.py`, lines 4813 to 4831).
+    For the heat diagnostic we called `_step_heat_content` (lines 7615 to 7631) with `n_quad = 512`.
     At each pressure we integrated temperature over entropy with the trapezoidal rule and 512 equally spaced points.
 
     We weighted 500 spherical shells by mass, with a surface radius of 6371 km and constant gravity of 9.9 m s$^{-2}$.

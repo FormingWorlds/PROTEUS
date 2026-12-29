@@ -140,8 +140,9 @@ The solid table gets [more entropy points](../Reference/config/interior.md#zalmo
 
 **The melting curves.** With the `dummy` structure, the configuration check requires `interior_struct.melting_dir` for Aragog.
 The block therefore sets `melting_dir = "Monteux-600"`.
-PROTEUS warns that the choice of folder has no effect.
-For this mantle composition, the dummy structure builds the PALEOS tables and Aragog reads the melting curves from them.
+PROTEUS passes the paths of the solidus and liquidus files in this folder to Aragog but warns that the choice of folder does not change the solution.
+For this mantle composition, PROTEUS calls the Zalmoxis table generator to build the PALEOS tables.
+Aragog uses the melting curves from those tables.
 
 **The mesh.** Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; [Next steps](#next-steps) compares the two.
 

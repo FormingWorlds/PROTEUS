@@ -789,8 +789,10 @@ class Aragog:
     impact skips the clip regardless. On ordinary evolution steps,
     planet.prevent_warming limits the interior result even with the drain cap.
     It prevents increases in T_magma, T_surf, Phi_global and F_int during the
-    interior step. The atmosphere can then raise T_surf with a skin.
-    On the first step after an impact only the F_int floor applies.
+    interior step. On the first interior step after an impact, only the F_int floor applies.
+    With a skin, AGNI and the dummy atmosphere can then raise T_surf.
+    At positive times, JANUS caps T_surf at the previous value if that value
+    exceeds the minimum temperature of the atmosphere model.
     Incompatible with surface_bc_mode = 'grey_body'.
     For a target temperature drop dT_allow [K], estimate the trial entropy as
     S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) [J/kg/K].
