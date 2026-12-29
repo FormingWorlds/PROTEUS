@@ -96,13 +96,14 @@ def test_a_usable_secant_is_kept():
     assert row['lid_slope_guard'] == 0
 
 
-def test_without_a_live_lid_no_fallback_acts():
-    """Without a live lid the cap is off and the open part has no response, as before."""
+def test_a_bare_surface_can_close_within_the_step():
+    """A missing last secant still gives the open skin the latest usable slope."""
     bc, row = _update(
         [1150.0, 1160.0, 1170.0, 1170.005], [1.4e4, 1.44e4, 1.48e4, 1.48e4], w=0.0
     )
     assert bc.lid_surface_flux_slope is None
-    assert row['lid_slope_guard'] == 0
+    assert bc.open_surface_slope == pytest.approx(40.0)
+    assert row['lid_slope_guard'] == 3
 
 
 @settings(max_examples=120, deadline=None)

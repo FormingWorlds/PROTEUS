@@ -59,12 +59,17 @@ def test_update_solver_passes_the_open_conductance_of_a_live_lid(w, lid):
     AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
     assert not hasattr(bc, 'lid_surface_temperature')
     assert bc.surface_temperature == row['T_surf']
-    if w > 0.0 and lid:
+    if lid:
         F_p, code = lid_open_slope(row, lid_flux_secant(hf_all, row)[0])
         assert bc.open_surface_slope == F_p
         assert F_p > 0.0
         assert row['lid_slope_guard'] == code
-        assert bc.lid_surface_flux_cap == pytest.approx(21.9 * (1440.0 - 727.3), rel=1e-14)
+        assert bc.open_skin_conductance == pytest.approx(200.0)
+        if w > 0:
+            assert bc.lid_surface_flux_cap == pytest.approx(21.9 * (1440.0 - 727.3), rel=1e-14)
+        else:
+            assert bc.lid_surface_flux_cap is None
+            assert bc.open_lid_flux == bc.open_lid_conductance == 0.0
     else:
         assert bc.open_surface_slope is None
         assert row['lid_slope_guard'] == 0
@@ -386,3 +391,12 @@ def test_only_a_flux_lid_with_the_mush_base_gets_an_open_response(obc, mush):
     else:
         assert bc.open_surface_slope is None
         assert row['lid_slope_guard'] == 0
+
+
+@pytest.mark.parametrize('covered', [False, True])
+def test_a_lid_step_needs_a_skin_even_when_it_starts_bare(covered):
+    """The skin supplies heat to the open part at every interior evaluation."""
+    _, interior = _runner_bc()
+    row = _row(float(covered), d=0.0, Time=1.0, T_surf=1200.0, F_atm=2.0, T_eqm=255.0)
+    with pytest.raises(ValueError, match='needs a skin'):
+        AragogRunner.update_solver(1.0, row, interior, hf_all=None)
