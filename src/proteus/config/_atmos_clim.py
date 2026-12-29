@@ -275,8 +275,9 @@ class Agni:
     dx_max_ini: float
         Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops.
     max_steps: int
-        Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is
-        200, and for a transparent atmosphere 120. No time limit acts.
+        Maximum number of AGNI iterations per attempt. The first 3 PROTEUS iterations use
+        200 and the solve of a transparent atmosphere always uses 120, whatever this value.
+        AGNI has no time limit.
     perturb_all: bool
         Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled.
     mlt_criterion: str

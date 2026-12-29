@@ -10071,7 +10071,7 @@
           "value": 2
         }
       ],
-      "description": "Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is 200, and for a transparent atmosphere 120. No time limit acts.",
+      "description": "Maximum number of AGNI iterations per attempt. The first 3 PROTEUS iterations use 200 and the solve of a transparent atmosphere always uses 120, whatever this value. AGNI has no time limit.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 5,
@@ -11148,7 +11148,7 @@
       "default": "1e-10",
       "choices": null,
       "bounds": null,
-      "description": "Smallest surface VMR of a gas in the initial mixture (`ini_mix = 'outgas'`) and in the fixed surface composition (`fix_surf = true`). The chemical network keeps every species.",
+      "description": "A gas enters the initial mixture (`ini_mix = 'outgas'`) and the fixed surface composition (`fix_surf = true`) only if its surface volume mixing ratio (VMR) is above this value. The chemical network keeps every species.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

@@ -141,7 +141,7 @@ class Vulcan:
     clip_fl : float
         VULCAN gets only the wavelengths where the flux at the stellar surface is above this value [ergs cm-2 s-1 nm-1].
     clip_vmr : float
-        Smallest surface VMR of a gas in the initial mixture (`ini_mix = 'outgas'`) and in the fixed surface composition (`fix_surf = true`). The chemical network keeps every species.
+        A gas enters the initial mixture (`ini_mix = 'outgas'`) and the fixed surface composition (`fix_surf = true`) only if its surface volume mixing ratio (VMR) is above this value. The chemical network keeps every species.
     make_funs : bool
         Make functions from chemical network.
     ini_mix : str
