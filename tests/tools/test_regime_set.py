@@ -13,6 +13,12 @@ import pandas as pd
 import pytest
 
 from proteus.config import read_config_object
+from proteus.data import (
+    STELLAR_SPECTRA_MUSCLES,
+    STELLAR_SPECTRA_PHOENIX,
+    STELLAR_SPECTRA_SOLAR,
+    dataset_dir,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 _ROOT = Path(__file__).resolve().parents[2]
@@ -1227,8 +1233,13 @@ def test_compute_manifest(tmp_path, monkeypatch):
     }
 
 
-@pytest.mark.parametrize(('case', 'filename'), [(1, 'sun.txt'), (7, 'trappist-1.txt')])
-def test_observed_spectrum_without_phoenix_helper(tmp_path, monkeypatch, case, filename):
+@pytest.mark.parametrize(
+    ('case', 'dataset', 'filename'),
+    [(1, STELLAR_SPECTRA_SOLAR, 'sun.txt'), (7, STELLAR_SPECTRA_MUSCLES, 'trappist-1.txt')],
+)
+def test_observed_spectrum_without_phoenix_helper(
+    tmp_path, monkeypatch, case, dataset, filename
+):
     """Check the observed spectrum even when MORS lacks the PHOENIX path helper."""
     monkeypatch.setenv('FWL_DATA', str(tmp_path))
     monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', tmp_path)
@@ -1236,17 +1247,16 @@ def test_observed_spectrum_without_phoenix_helper(tmp_path, monkeypatch, case, f
     monkeypatch.delattr('mors.data.phoenix_composition', raising=False)
     cfg = read_config_object(CASES[case])
     missing = set(suite.missing_data(cfg))
-    (spectrum,) = [Path(p) for p in missing if Path(p).name == filename]
+    spectrum = dataset_dir(dataset) / filename
+    assert str(spectrum) in missing
     assert spectrum.is_relative_to(tmp_path)
-    spectrum.parent.mkdir(parents=True)
+    spectrum.parent.mkdir(parents=True, exist_ok=True)
     spectrum.touch()
     assert set(suite.missing_data(cfg)) == missing - {str(spectrum)}
 
 
 def test_phoenix_composition(tmp_path, monkeypatch):
     """Only a spectrum at the composition of the star satisfies the data check."""
-    from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
-
     monkeypatch.setenv('FWL_DATA', str(tmp_path))
     monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', tmp_path)
     monkeypatch.setattr('mors.data.FWL_DATA_DIR', tmp_path)
@@ -1256,12 +1266,12 @@ def test_phoenix_composition(tmp_path, monkeypatch):
     root = dataset_dir(STELLAR_SPECTRA_PHOENIX)
     solar = root / 'FeH-0.0_alpha+0.0'
     solar.mkdir(parents=True)
-    (solar / 'LTE_T05000_g4.5.txt').touch()
+    (solar / f'LTE_T05000_logg4.50_{solar.name}_phoenixMedRes_R05000.txt').touch()
     target = root / 'FeH-0.5_alpha+0.2'
     missing = set(suite.missing_data(cfg))
     assert str(target) in missing
     target.mkdir()
-    (target / 'LTE_T05000_g4.5.txt').touch()
+    (target / f'LTE_T05000_logg4.50_{target.name}_phoenixMedRes_R05000.txt').touch()
     assert set(suite.missing_data(cfg)) == missing - {str(target)}
 
 
