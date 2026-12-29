@@ -80,6 +80,14 @@ tolerance of the solver. While the law acts and heat flows out of the core, `T_c
 temperature of the core below the cold layer and `core_T_top` is the temperature of the iron surface;
 their difference is the contrast in the iron. The laws do not work with `stratification = true`.
 
+When the core is only $10^{-5}$ K hotter than the base of the mantle, the derivative of the heat
+flux with respect to mantle temperature can have the wrong sign in the Newton matrix even though
+heat flows out of the core.
+In a 15-year test with constant viscosity that starts 1.99 K below the melting point of iron,
+the energy imbalance of the core reaches $2.6 \times 10^{-5}$ of the heat that crosses the CMB.
+To allow for the spacing of floating-point numbers, the root solver adds $10^{-14}$ times the
+core temperature to its tolerance on the temperature contrast across the iron layer.
+
 [Heat flow through a frozen core](https://proteus-framework.org/aragog/Explanations/core_solid_layer.html)
 in the Aragog documentation explains the equations and the limits of the law.
 
