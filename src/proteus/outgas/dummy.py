@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.outgas.common import expected_keys
+from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys
 from proteus.utils.constants import element_list, gas_list
 from proteus.utils.helper import eval_gas_mmw
 
@@ -78,9 +78,10 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
     for element in element_list:
         saved_element_kg[element] = float(hf_row.get(f'{element}_kg_total', 0.0))
 
-    # Initialize all expected keys to zero (M_atm is set by wrapper)
+    # Initialize all expected keys to zero (M_atm is set by wrapper). An atmosphere that
+    # stays empty keeps its last composition, as in run_desiccated.
     for key in expected_keys():
-        if key != 'M_atm':
+        if key != 'M_atm' and key not in EMPTY_ATMOSPHERE_KEPT_KEYS:
             hf_row[key] = 0.0
 
     # Partition coefficient: fraction in atmosphere vs dissolved in melt.
@@ -125,20 +126,10 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
 
     hf_row['P_surf'] = P_total
 
-    # VMRs from partial pressures
-    for s in gas_list:
-        if P_total > 0:
-            hf_row[f'{s}_vmr'] = float(hf_row.get(f'{s}_bar', 0.0)) / P_total
-        else:
-            hf_row[f'{s}_vmr'] = 0.0
-
-    # Mean molecular weight. An empty atmosphere (no volatile inventory)
-    # has no meaningful MMW; store zero and let consumers check P_surf.
     if P_total > 0:
-        mmw_sum = sum(hf_row.get(f'{s}_vmr', 0.0) * eval_gas_mmw(s) for s in gas_list)
-        hf_row['atm_kg_per_mol'] = mmw_sum
-    else:
-        hf_row['atm_kg_per_mol'] = 0.0
+        for s in gas_list:
+            hf_row[f'{s}_vmr'] = hf_row[f'{s}_bar'] / P_total
+        hf_row['atm_kg_per_mol'] = sum(hf_row[f'{s}_vmr'] * eval_gas_mmw(s) for s in gas_list)
 
     # Element reservoir masses (from species)
     _species_elements = {

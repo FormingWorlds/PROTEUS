@@ -2,10 +2,59 @@
 from __future__ import annotations
 
 import logging
+import math
 
 from proteus.utils.constants import element_list
 
 log = logging.getLogger('fwl.' + __name__)
+
+# Largest mass of one element that counts as absent, as a share of a thin atmosphere [1].
+THIN_THRESHOLD_FRAC = 1.0e-3
+
+# ``outgas.mass_thresh`` applies as it is where the atmosphere at the stop pressure weighs
+# at least this many times more; it is then at most 1 % of that atmosphere.
+THIN_STOP_FACTOR = 100.0
+
+
+def mass_threshold(config, hf_row: dict) -> float:
+    """Mass below which an element counts as absent [kg].
+
+    Escape deletes H, C, N, S and O below it, the desiccation check and the chemistry solve
+    leave them out, and escape stops when its whole reservoir is below it. It is
+    ``outgas.mass_thresh``, unless the run stops at a pressure ``p_stop`` whose atmosphere is
+    lighter than ``THIN_STOP_FACTOR`` times ``mass_thresh``. Then it is
+    ``min(mass_thresh, THIN_THRESHOLD_FRAC * max(M_atm, m_stop))``, so that it cannot halt
+    escape above ``p_stop`` and 5 elements deleted together are at most 0.5 % of the
+    atmosphere (5 % where ``mass_thresh`` applies as it is).
+
+    ``m_stop = 4 pi R_int^2 p_stop / gravity`` is the hydrostatic mass of a thin atmosphere:
+    4.9e15 kg at 0.001 bar for 1 Earth mass.
+
+    Parameters
+    ----------
+    config : Config
+        Read for ``outgas.mass_thresh`` [kg] and ``params.stop.escape`` (``p_stop`` in bar).
+    hf_row : dict
+        Read for ``M_atm`` [kg], ``R_int`` [m] and ``gravity`` [m s-2]. A row where one of
+        them is missing, or not positive and finite, gives ``mass_thresh``; ``M_atm`` can be 0.
+
+    Returns
+    -------
+    float
+        The threshold [kg], in (0, ``outgas.mass_thresh``].
+    """
+    thresh = config.outgas.mass_thresh
+    gravity, r = float(hf_row.get('gravity', 0.0)), float(hf_row.get('R_int', 0.0))
+    if not (gravity > 0.0 and r > 0.0 and config.params.stop.escape.enabled):
+        return thresh
+    p_stop = config.params.stop.escape.p_stop * 1.0e5  # Pa
+    m_stop = 4.0 * math.pi * r * r * p_stop / gravity
+    if not 0.0 < m_stop < THIN_STOP_FACTOR * thresh:
+        return thresh
+    m_atm = float(hf_row.get('M_atm', math.nan))
+    if not 0.0 <= m_atm < math.inf:
+        return thresh
+    return min(thresh, THIN_THRESHOLD_FRAC * max(m_atm, m_stop))
 
 
 def calc_unfract_fluxes(hf_row: dict, reservoir: str, min_thresh: float):
@@ -21,13 +70,13 @@ def calc_unfract_fluxes(hf_row: dict, reservoir: str, min_thresh: float):
 
     Parameters
     ----------
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only
-        reservoir: str
-            Element reservoir representing the escaping composition (bulk, outgas)
-        min_thresh: float
-            Minimum threshold for element mass [kg]. Below this reservoir total no
-            per-element escape rates are computed.
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only
+    reservoir: str
+        Element reservoir representing the escaping composition (bulk, outgas)
+    min_thresh: float
+        The :func:`mass_threshold` [kg]. Below this reservoir total no
+        per-element escape rates are computed.
     """
 
     # which composition sets bulk escape?

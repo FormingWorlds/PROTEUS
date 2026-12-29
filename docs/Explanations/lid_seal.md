@@ -160,7 +160,7 @@ The seal needs the Aragog interior solver, because it reads the melt fraction an
 ## What the seal changes elsewhere
 
 - Escape takes mass from the atmosphere only, as on a mantle frozen with `freeze_volatiles`.
-- The escape step does not count the held mass; the desiccation check does, so a planet that holds volatiles under its crust is not desiccated. If the planet desiccates, a held rest below `outgas.mass_thresh` leaves with the atmosphere.
+- The escape step does not count the held mass; the desiccation check does, so a planet that holds volatiles under its crust is not desiccated. If the planet desiccates, a held rest below the [mass threshold](outgas.md#terms-used-on-this-page) leaves with the atmosphere.
 - The per-element mass closure includes the held mass: atmosphere + melt + solid + condensed + held = total.
 
 **Where this is checked.** [Volatiles under a closed crust](../Validation/outgas/lid_seal.md).
