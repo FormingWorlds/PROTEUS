@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import pandas as pd
 
+from proteus.utils.coupler import helpfile_path, read_helpfile_table
 from proteus.utils.plot import FADE_MID_GREY, style_neutral
 
 
@@ -22,7 +22,7 @@ def make_figure(run_dirs: list[Path], out_path: Path) -> None:
     """
     from plot_chili_comparison import _legend_below
 
-    runs = [pd.read_csv(folder / 'runtime_helpfile.csv', sep=r'\s+') for folder in run_dirs]
+    runs = [read_helpfile_table(helpfile_path(str(folder)), min_rows=1) for folder in run_dirs]
     full = runs[0]
     impact = full.loc[full['f_remelt'] == 1, 'Time'].item()
     fig, (temp, melt) = plt.subplots(1, 2, figsize=(10, 4.5), layout='constrained')
