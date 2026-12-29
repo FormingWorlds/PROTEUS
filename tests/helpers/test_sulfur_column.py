@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
 from scipy.constants import R
+from scipy.integrate import cumulative_trapezoid
 
 from proteus.utils.helper import eval_gas_mmw
 from tests.helpers._sulfur_column import (
@@ -250,11 +251,11 @@ def _solved(change=0.0, layers=slice(None), **values):
     row = STORE['end_row']
     vmr = {key[:-4]: np.full(len(p), x) for key, x in row.items() if key.endswith('_vmr')}
     vmr['S2'][p < 10] = 0.0
-    molar_mass = sum(x * eval_gas_mmw(gas) for gas, x in vmr.items()) / sum(vmr.values())
-    scale = R * tmp / (molar_mass * row['gravity'])  # [m]
-    depth = np.append(
-        0.0, np.cumsum((scale[1:] + scale[:-1]) / 2 * np.diff(np.log(p)))
-    )  # [m] below the top layer
+    total = sum(vmr.values())
+    vmr = {gas: x / total for gas, x in vmr.items()}
+    molar_mass = sum(x * eval_gas_mmw(gas) for gas, x in vmr.items())
+    scale_height = R * tmp / (molar_mass * row['gravity'])  # [m]
+    depth = cumulative_trapezoid(scale_height, np.log(p), initial=0.0)  # [m] from the top
     solve = {'p': p, 'r': row['R_int'] + depth[-1] - depth, 'tmp': tmp, 'vmr': vmr}
     return solve | {'flux': 22.6, 'flux_dif': np.zeros(len(p))} | values
 
@@ -272,16 +273,19 @@ def test_each_layer_that_carries_heat_must_have_the_same_temperature():
 
 
 def test_a_thin_layer_can_have_another_temperature_while_heat_and_escape_agree():
-    """31 K in the layer at 0.03 Pa pass, and so do 3 K in all layers below 10 Pa. There 80 K
-    less, also with the heights of the first solve, or S2 that did not rain out change the escape
-    rate by more than 1 %."""
+    """Changes of 31.2 K at 0.03 Pa, or of 3 K or 10 km in all layers below 10 Pa, pass. Thin
+    layers 80 K colder, also at the same radii, or 15 km higher, or with S2 that did not rain out,
+    change the escape rate by more than 1 %."""
     base = _solved()
     thin = base['p'] < 10
     assert np.sum(thin) == 21
     for change, layers in ((31.2, 12), (-31.2, 12), (3.0, thin), (-3.0, thin)):
         check_same_column(base, _solved(change, layers))
-    wet = base['vmr'] | {'S2': np.full(50, STORE['end_row']['S2_vmr'])}
-    for other in (_solved(-80.0, thin), _solved(-80.0, thin, r=base['r']), _solved(vmr=wet)):
+    check_same_column(base, _solved(r=base['r'] + 10e3 * thin))
+    wet = {gas: np.full(50, x[-1]) for gas, x in base['vmr'].items()}
+    cold = _solved(-80.0, thin)
+    high = _solved(r=base['r'] + 15e3 * thin)
+    for other in (cold, cold | {'r': base['r']}, base | {'vmr': wet}, high):
         with pytest.raises(AssertionError, match='escape rate'):
             check_same_column(base, other)
         with pytest.raises(AssertionError, match='escape rate'):
@@ -309,8 +313,10 @@ def test_the_heat_loss_and_the_pressure_of_the_layers_must_agree():
         check_same_column(base, _solved(flux=22.6 + 0.9 * change))
         with pytest.raises(AssertionError, match='heat loss'):
             check_same_column(base, _solved(flux=22.6 + 1.1 * change))
+    other = _solved()
+    other['p'][30] *= 1 + 2e-6
     with pytest.raises(AssertionError, match='pressure'):
-        check_same_column(base, _solved(p=base['p'] * (1 + 1e-3 * np.eye(50)[30])))
+        check_same_column(base, other)
 
 
 def test_the_escape_rate_is_that_of_a_wind(monkeypatch):
