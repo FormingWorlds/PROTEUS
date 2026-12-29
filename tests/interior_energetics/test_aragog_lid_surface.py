@@ -444,16 +444,17 @@ def test_step_heat_with_a_variable_surface_flux(
 
 
 @pytest.mark.parametrize(
-    ('weight', 'mean', 'residual'),
-    [(0.0, 1000, 0), (0.37, 900, -100)],
-    ids=['no-layer', 'partial-cover'],
+    ('weight', 'depth', 'mean', 'residual'),
+    [(0.0, 0.0, 1000, 0), (0.0, 0.01, 900, -100), (0.37, 0.18, 900, -100)],
+    ids=['no-layer', 'bare-layer', 'partial-cover'],
 )
 @pytest.mark.physics_invariant
-def test_run_solver_uses_the_heat_of_the_completed_interval(weight, mean, residual):
-    """The solver stops after 25 of 50 yr. Only the lid case uses the heat integral."""
+def test_run_solver_uses_the_heat_of_the_completed_interval(weight, depth, mean, residual):
+    """After 25 of 50 yr even a layer with zero cover uses the heat integral."""
     from proteus.config._interior import Aragog, Interior
 
     out = _lid_out_row(lid_weight=weight, F_step=900.0, dt=25.0)
+    out.lid_delta = depth
     out.dt_actual = 25.0
     out.cmb_melt_level = float('nan')
     runner = AragogRunner.__new__(AragogRunner)
@@ -475,6 +476,7 @@ def test_run_solver_uses_the_heat_of_the_completed_interval(weight, mean, residu
     assert time == pytest.approx(125.0, rel=1e-14)
     assert result['F_int'] == pytest.approx(mean, rel=1e-12)
     assert result['lid_F_diff'] == pytest.approx(residual, abs=1e-9)
+    assert all(isinstance(value, (float, int, np.number)) for value in result.values())
 
 
 def test_helpfile_carries_each_lid_column_from_its_field():
