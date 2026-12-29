@@ -181,10 +181,10 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float, density: fl
     if math.log10(limit) < minimum:
         raise ValueError(
             'Must set `p_top` to be less than `agni.psurf_thresh`. '
-            f'For p_top = {top:g} bar, {levels} levels and surf_level_density = {density:g}, '
-            f'{limit:g} bar leaves too little room for the pressure grid. Lower p_top, '
+            f'For p_top = {top} bar, {levels} levels and surf_level_density = {density}, '
+            f'{limit} bar leaves too little room for the pressure grid. Lower p_top, '
             'num_levels or surf_level_density, or set agni.psurf_thresh above '
-            f'{10**minimum * (1 + 1e-7):.8g} bar.'  # rounded up, so the check accepts it
+            f'{10**minimum * (1 + 1e-7):.8g} bar.'  # 1e-7 exceeds the rounding of 8 digits
         )
 
 
