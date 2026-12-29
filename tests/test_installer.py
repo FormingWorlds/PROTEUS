@@ -1974,27 +1974,57 @@ _ALL_DATA = [
 ]
 
 
-@pytest.mark.parametrize('mode, requests', [('essential', _ESSENTIAL), ('all', _ALL_DATA)])
+_DOWNLOAD_LABELS = {
+    'spectral': 'Spectral data',
+    'stellar': 'Stellar data',
+    'muscles': 'MUSCLES',
+    'phoenix': 'PHOENIX',
+    'reference': 'Reference data',
+    'interiordata': 'Interior data',
+}
+
+
 @pytest.mark.parametrize(
-    'failure', ['', 'interiordata', 'spectral', _ESSENTIAL[0], 'phoenix', 'all']
+    'mode, requests, failure',
+    [('essential', _ESSENTIAL, fault) for fault in ['', *_ESSENTIAL, 'spectral', 'all']]
+    + [('all', _ALL_DATA, fault) for fault in ['', *_ALL_DATA, 'all']],
 )
 def test_download_summary(mode, requests, failure):
     """Continue after a failed request and give exact retry commands in both summaries."""
     result = _run_downloads(mode, failure)
     assert result.returncode == 0, result.stdout
     data, closing = result.stdout.split('Installation complete!')
-    calls = re.findall(r'^CALL proteus get (.+)$', data, re.MULTILINE)
-    assert calls == requests
+    downloads, verification = data.split('Phase 9:')
+    assert 'CALL proteus doctor' in verification
+    assert 'CALL proteus get' not in verification
+    assert re.findall(r'^CALL proteus get (.+)$', downloads, re.MULTILINE) == requests
     failed = [cmd for cmd in requests if failure in ('all', cmd, cmd.split()[0])]
+    assert bool(failed) == bool(failure)
     assert data.count('download had issues') == len(failed)
-    if failure == 'phoenix':
-        assert 'PHOENIX download had issues' in data
-    success = f'{mode.title()} data downloaded'
-    assert (success in data) == (not failed)
-    for section in (data.split('Phase 9:')[0], closing):
-        retries = re.findall(r'^\s*proteus get (.+)$', section, re.MULTILINE)
-        assert retries == failed
-        assert ('Missing reference data' in section) == bool(failed)
+    labels = re.findall(r' +([\w ]+) download had issues$', downloads, re.MULTILINE)
+    assert labels == [_DOWNLOAD_LABELS[cmd.split()[0]] for cmd in failed]
+    assert result.stdout.count('data downloaded') == int(not failed)
+    assert (f'{mode.title()} data downloaded' in downloads) == (not failed)
+    for section in (downloads, closing):
+        before, header, after = section.partition('Missing reference data')
+        assert bool(header) == bool(failed)
+        assert 'Missing reference data' not in after
+        assert 'CALL proteus get' not in after
+        assert 'download had issues' not in after
+        assert not re.search(r'^\s*proteus get ', before, re.MULTILINE)
+        assert re.findall(r'^\s*proteus get (.+)$', after, re.MULTILINE) == failed
+
+
+def test_retry_commands_go_to_stderr():
+    """Keep the retry commands on the same stream as the warning."""
+    result = _run_with_helpers(
+        _install_sh_function('report_missing_data')
+        + 'FAILED_DATA=("proteus get stellar")\nreport_missing_data\n'
+    )
+    assert result.returncode == 0
+    assert result.stdout == ''
+    assert 'Missing reference data' in result.stderr
+    assert result.stderr.splitlines()[-1].strip() == 'proteus get stellar'
 
 
 def test_skipped_downloads_and_version_failure():
@@ -2005,6 +2035,13 @@ def test_skipped_downloads_and_version_failure():
     assert 'CALL proteus get' not in skipped.stdout
     assert 'Missing reference data' not in skipped.stdout
     assert 'data downloaded' not in skipped.stdout
+    assert 'CALL proteus doctor' in skipped.stdout
+    assert 'Installation complete!' in skipped.stdout
+
+    below_floor = _run_downloads('none', below_floor='example module')
+    assert below_floor.returncode == 1
+    assert 'Below its minimum version: example module' in below_floor.stdout
+    assert 'Installation complete!' not in below_floor.stdout
 
     stopped = _run_downloads('all', 'interiordata', below_floor='example module')
     assert stopped.returncode == 1
@@ -4667,6 +4704,8 @@ class TestRunLoggedCalls:
         assert [w for w in terminal if w[0] == 'run_logged'] == []
         downloads = [w for w in terminal if w[:3] == ['download_data', 'proteus', 'get']]
         assert len(downloads) == 11
+        assert all(words[-3:] == ['2', '>&', '1'] for words in downloads)
+        assert 'run_logged' not in _install_sh_function('download_data')
         assert [w[:2] for w in terminal if w[:2] == ['proteus', 'doctor']] == [
             ['proteus', 'doctor']
         ]
