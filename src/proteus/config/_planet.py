@@ -521,14 +521,13 @@ class Planet:
         Options of the melt-redox tracker (``interior_chem/redox.py``), read
         only when ``fO2_source = 'from_mantle_redox'``.
     prevent_warming: bool
-        When True, require the planet to monotonically cool over time.
-        Enforced in all atmosphere modules and termination checks. Refused with the
+        When True, T_magma and T_surf cannot rise from one step to the next, except
+        in the step of a giant impact, and F_atm stays positive. Refused with the
         sub-grid lid (interior_energetics.aragog.lid_mush_base = true).
     R_int_override: float
         Bypass the radius root finder and force a fixed interior radius [m];
-        'none' (default) uses the root finder. Used for SPIDER/Aragog parity
-        runs where the two energetics modules have different
-        Adams-Williamson density implementations.
+        'none' (default) uses the root finder. Applies only with
+        interior_struct.module = 'spider'; the other structure modules ignore it.
     """
 
     mass_tot: float = field(default=1.0, validator=gt(0))

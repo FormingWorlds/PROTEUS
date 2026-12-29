@@ -4452,7 +4452,7 @@
           "value": 0
         }
       ],
-      "description": "Bypass the radius root finder and force a fixed interior radius [m]; 'none' (default) uses the root finder. Used for SPIDER/Aragog parity runs where the two energetics modules have different Adams-Williamson density implementations.",
+      "description": "Bypass the radius root finder and force a fixed interior radius [m]; 'none' (default) uses the root finder. Applies only with interior_struct.module = 'spider'; the other structure modules ignore it.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4468,7 +4468,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "When True, require the planet to monotonically cool over time. Enforced in all atmosphere modules and termination checks. Refused with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true).",
+      "description": "When True, T_magma and T_surf cannot rise from one step to the next, except in the step of a giant impact, and F_atm stays positive. Refused with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

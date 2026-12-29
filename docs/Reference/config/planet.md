@@ -23,8 +23,8 @@ for the coupled evolution.
 | `volatile_mode` | str | `"elements"` | How to set the initial volatile inventory: 'elements' or 'gas_prs'. Choices: `"elements"`, `"gas_prs"`. |
 | `volatile_reservoir` | str | `"mantle"` | Interior mass reference for ppmw calculations. 'mantle': M_mantle = M_int - M_core (default). 'mantle+core': M_int = M_mantle + M_core (total dry interior). Choices: `"mantle"`, `"mantle+core"`. |
 | `fO2_source` | str | `"from_O_budget"` | How the chemistry solver treats atmospheric fO2. 'user_constant': fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget' (default): the free O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed IW offset. With ``O_mode = 'ic_chemistry'`` the first outgassing call solves at ``outgas.fO2_shift_IW`` and its free O \[kg\] is the budget from then on (``O_kg_seed``); the fO2 then follows that budget less the escaped O. With atmodeller, escape can take the O budget below ``outgas.mass_thresh``; O then stays a trace mass constraint while H, C, N or S is above ``outgas.mass_thresh``, and the run stops with status 19 when the O the solve sees is at or below min(mass_thresh, 1e6 kg). The fall rate of fO2 and the steps without a solve are in [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. (2024)[^cite-schaefer2024]; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator). Choices: `"user_constant"`, `"from_O_budget"`, `"from_mantle_redox"`. |
-| `R_int_override` | float or none | `none` | Bypass the radius root finder and force a fixed interior radius \[m\]; 'none' (default) uses the root finder. Used for SPIDER/Aragog parity runs where the two energetics modules have different Adams-Williamson density implementations. Must be > 0. |
-| `prevent_warming` | bool | `false` | When True, require the planet to monotonically cool over time. Enforced in all atmosphere modules and termination checks. Refused with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true). |
+| `R_int_override` | float or none | `none` | Bypass the radius root finder and force a fixed interior radius \[m\]; 'none' (default) uses the root finder. Applies only with interior_struct.module = 'spider'; the other structure modules ignore it. Must be > 0. |
+| `prevent_warming` | bool | `false` | When True, T_magma and T_surf cannot rise from one step to the next, except in the step of a giant impact, and F_atm stays positive. Refused with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true). |
 <!-- END GENERATED: config-table [planet] -->
 
 ### Initial temperature profile
@@ -39,8 +39,8 @@ reference points.
 | `linear` | `tsurf_init`, `tcenter_init` | Linear gradient from center to surface |
 | `adiabatic` | `tsurf_init` | Adiabat anchored at the surface, integrated downward |
 | `adiabatic_from_cmb` | `tcmb_init` | Adiabat anchored at the CMB at a fixed temperature, integrated upward |
-| `liquidus_super` | `delta_T_super` | Solves for the coolest fully molten adiabat with at least $\Delta T_\mathrm{super}$ of superheat above the configured liquidus (default: Fei et al. 2021[^cite-fei2021] MgSiO$_3$) at its most-constraining depth. Mass-robust and independent of the liquidus parameterisation; clamps to the largest achievable superheat and warns if the superheat cannot be reached within the EOS table, and raises if no fully molten adiabat exists within the table. $\Delta T_\mathrm{super} = 0$ makes the mantle marginally molten. |
-| `accretion` | `f_accretion`, `f_differentiation` | Temperature from gravitational accretion and core-mantle differentiation energy retention (White and Li, 2025) |
+| `liquidus_super` | `delta_T_super` | Solves for the coolest fully molten adiabat with at least $\Delta T_\mathrm{super}$ of superheat above the configured liquidus (default: MgSiO$_3$, from Belonoshko et al. 2005[^cite-belonoshko2005] below 2.55 GPa and Fei et al. 2021[^cite-fei2021] above) at its most-constraining depth. Mass-robust and independent of the liquidus parameterisation; clamps to the largest achievable superheat and warns if the superheat cannot be reached within the EOS table, and raises if no fully molten adiabat exists within the table. $\Delta T_\mathrm{super} = 0$ makes the mantle marginally molten. |
+| `accretion` | `f_accretion`, `f_differentiation` | Temperature from gravitational accretion and core-mantle differentiation energy retention (White and Li, 2025) with `interior_struct.module = "zalmoxis"`. The dummy structure ignores both parameters and starts from the melting temperature at the core-mantle boundary |
 | `isentropic` | `ini_entropy`, `ini_dsdr` | Entropy-based IC; the interior solver maps $S \to T(P)$ via its EOS table |
 
 ### Redox state
@@ -140,8 +140,10 @@ protosolar noble gas complement.
 
 ### Partial pressures `[planet.gas_prs]`
 
-Used when `volatile_mode = "gas_prs"`. Sets the initial atmosphere directly
-by surface partial pressure for each gas species, in bar.
+Used when `volatile_mode = "gas_prs"`. Sets the volatile inventory by the initial
+surface partial pressure of each gas species, in bar. CALLIOPE turns these pressures
+into element budgets. This mode needs `planet.fO2_source = "user_constant"` or
+`"from_mantle_redox"`; the default `"from_O_budget"` does not load with it.
 
 <!-- BEGIN GENERATED: config-table [planet.gas_prs] -->
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
@@ -177,6 +179,8 @@ Cross-field constraints enforced when the config file loads:
 **See also:** [Model description](../../Explanations/model.md) | [Earth analogue tutorial](../../Tutorials/earth_analogue.md)
 
 [^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).
+
+[^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-pressure melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94(19), 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
 
 [^cite-white2025]: N. I. White, J. Li, *[Initial thermal states of super-Earth exoplanets and implications for early dynamos](https://doi.org/10.1029/2024JE008550)*, Journal of Geophysical Research: Planets, 130, e2024JE008550, 2025. [SciX](https://scixplorer.org/abs/2025JGRE..13008550W/abstract).
 
