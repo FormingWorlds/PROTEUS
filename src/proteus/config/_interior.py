@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import numbers
+import sys
 import warnings
 
 from attrs import define, field, fields
@@ -169,6 +170,13 @@ def _valid_lid_delta_on(instance, attribute, value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f'`{attribute.name}` must be None or a number, got {value!r}')
     if not math.isfinite(value) or value <= 0.0:
+        raise ValueError(f'`{attribute.name}` must be finite and above 0, got {value}')
+
+
+def _valid_positive_finite(instance, attribute, value):
+    """Require a finite number above 0; refuse NaN and an int that no float holds."""
+    _valid_number(instance, attribute, value)
+    if not 0 < value <= sys.float_info.max:
         raise ValueError(f'`{attribute.name}` must be finite and above 0, got {value}')
 
 
@@ -551,17 +559,40 @@ class Rheology:
     enabled : bool
         Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid
         closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every
-        other parameter but ``mlt_bottom_slope``. False uses the constant ``solid_log10visc``.
+        parameter that is not a field here. False uses the constant ``solid_log10visc``.
     mlt_bottom_slope : float
         Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in
         (0, 1]. The default 1.0 is the slope with which aragog's top slope ``s_top_inf`` was
         calibrated. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of
         Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1
         is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``.
+    g_homologous : float
+        Slope g [1] of the solid viscosity eta = 10**solid_log10visc * exp(g (T_sol(P) / T -
+        t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. This and
+        the next 2 fields are finite and above 0. Another value than the default needs ``enabled``.
+    t_sol_0 : float
+        Solidus temperature at zero pressure in the reference state of that law [K].
+    arrhenius_t_ref : float
+        Temperature [K] at which rock at zero pressure has the viscosity 10**solid_log10visc. A
+        value equal to ``t_sol_0`` gives that viscosity at the local solidus at every pressure.
     """
 
     enabled: bool = field(default=False, validator=_valid_bool)
     mlt_bottom_slope: float | int = field(default=1.0, validator=(_valid_number, gt(0), le(1)))
+    g_homologous: float | int = field(default=25.0, validator=_valid_positive_finite)
+    t_sol_0: float | int = field(default=1400.0, validator=_valid_positive_finite)
+    arrhenius_t_ref: float | int = field(default=1600.0, validator=_valid_positive_finite)
+
+    def __attrs_post_init__(self):
+        own = fields(Rheology)
+        for setting in (own.g_homologous, own.t_sol_0, own.arrhenius_t_ref):
+            value = getattr(self, setting.name)
+            if not self.enabled and value != setting.default:
+                raise ValueError(
+                    f'interior_energetics.aragog.rheology.{setting.name} = {value} needs '
+                    'interior_energetics.aragog.rheology.enabled = true; without it the solid '
+                    'viscosity is the constant solid_log10visc.'
+                )
 
 
 @define
@@ -685,7 +716,7 @@ class Aragog:
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
     mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
     separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
-    rheology.mlt_bottom_slope with the rheology on in both runs, and core_module.ra_crit_cmb
+    the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb
     with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
     exponent and pressure shift of a power law. A nonempty interior table without
     melt_viscosity means 'constant', an Aragog table without separation_subcell means false.
