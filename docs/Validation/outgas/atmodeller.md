@@ -269,7 +269,7 @@ The terms of this case:
     - Test ids: `tests/outgas/test_trace_oxygen_run_validation.py::test_only_escape_removes_oxygen_in_the_run_and_in_each_start` (with the plot), `::test_the_offset_falls_at_the_fixed_atmosphere_rate_once_the_h2_term_is_taken_out`, `::test_escape_is_capped_on_the_trace_rows_and_stops_below_the_threshold`, `::test_the_resumed_starts_repeat_the_run_and_stay_within_the_solver_tolerance`
     - Data: `tests/data/trace_oxygen/earth_mass_run.npz`, written by `tools/verification/trace_oxygen/store_run.py`; the file names the commit of each run. To make the data again:
         1. Run `proteus start --offline -c tools/verification/trace_oxygen/earth_mass_run.toml`. The config runs AGNI with `chemistry = "eq"`, so FastChem and `FC_DIR` must be present.
-        2. Copy the run through row 133 (count from 0) into each of the folders `s0` to `s5` under one directory. Include the restart files for that row. In folder $s_k$, multiply `O_kg_total` on that row by $1 + k \times 10^{-12}$.
+        2. Copy the run through row 133 (count from 0) into each of the folders `s0` to `s5` under one directory. Include the restart files for that row. For each folder, let $k$ be the digit after `s`. In that folder, multiply `O_kg_total` on that row by $1 + k \times 10^{-12}$.
         3. Make a copy of the config for each start. Set `params.out.path` to its folder and `params.stop.time.maximum` to 2640 yr. For the control, save the config as `s0.toml` and run `proteus start --offline -r -c s0.toml`. Repeat with the corresponding config for each of the other starts.
         4. Run `python tools/verification/trace_oxygen/store_run.py RUN_DIR STARTS_DIR NPZ`.
     - Command: `pytest tests/outgas/test_trace_oxygen_run_validation.py --validation-plots`

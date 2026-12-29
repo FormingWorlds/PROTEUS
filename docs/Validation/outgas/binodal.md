@@ -6,7 +6,7 @@ This page checks how `proteus.outgas.binodal` splits H$_2$ between the reservoir
 
 | Test id | Reference | Scope |
 |---|---|---|
-| `tests/outgas/test_binodal.py::test_h2_mole_total_uses_h2_molecular_mass_per_rogers2025` | Rogers et al. (2025), MNRAS, 544, 3496 | Pins the molar mass in the conversion the binodal partition applies to every H2 reservoir, against the same division with `scipy.constants.Avogadro` and `M(H2) = 2.016e-3` kg/mol. The stored mole values are moles divided by the Avogadro constant; the test does not check this unit. The kg-closure `atm + liquid + solid = total` is structurally trivial for the `sigma * T + (1 - sigma) * T + 0` assignment, so the discriminating assertion is the molar-mass pin (`rel=1e-12`): a regression mistaking `M(H2)` for the atomic mass `M(H) = 1.008e-3` kg/mol would inflate the mole total by a factor of two and be caught. |
+| `tests/outgas/test_binodal.py::test_h2_mole_total_uses_h2_molecular_mass_per_rogers2025` | Rogers et al. (2025), MNRAS, 544, 3496 | Pins the molar mass in the conversion the binodal partition applies to every H2 reservoir, against the same division with `scipy.constants.Avogadro` and `M(H2) = 2.016e-3` kg/mol. The stored mole values are moles divided by the Avogadro constant; the test does not check this unit. The kg-closure `atm + liquid + solid = total` is structurally trivial for the `sigma * T + (1 - sigma) * T + 0` assignment, so the discriminating assertion is the molar-mass check (absolute tolerance 1e-12, equivalent to a relative tolerance of about 2.43e-9): a regression mistaking `M(H2)` for the atomic mass `M(H) = 1.008e-3` kg/mol would inflate the mole total by a factor of two and be caught. |
 
 ## Moles of H2 from the molecular mass
 

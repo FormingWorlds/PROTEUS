@@ -1,17 +1,18 @@
 # Validation: `src/proteus/interior_chem/redox.py`
 
-This page tracks the `@pytest.mark.reference_pinned` tests that anchor the
-melt Fe3+/Fe2+ tracker against Schaefer et al. (2024)[^cite-schaefer2024],
-the committed replay and the code archived in Schaefer & Elkins-Tanton
-(2025)[^cite-schaefer2025], and independent calibrations. The marker
-is registered in `pyproject.toml`. Last comparison: 2026-10-22.
+## What this page checks
+
+As a magma ocean freezes, the growing crystals take up ferrous and ferric iron in different proportions.
+These tests check how the iron ratio in the melt changes and how the model converts that ratio to oxygen fugacity.
+They use a crystallisation sequence from Schaefer et al. (2024)[^cite-schaefer2024], the code archived by Schaefer & Elkins-Tanton (2025)[^cite-schaefer2025] and independent calibrations.
+Last comparison on 2026-10-22.
 
 | Test id | Reference | Source page | Scope |
 |---|---|---|---|
 | `tests/interior_chem/test_redox.py::test_crystallisation_step_replays_the_schaefer_2024_run` | Committed replay of the Schaefer et al. (2024) Earth model, 1000 km, initial Fe3+/FeT = 0.1, run 570 | Section 2.5, Table 3, Table S2; fixture `tests/interior_chem/fixtures/schaefer2024_1000km_replay.csv` | Feeds the bulk solid/melt D of FeO and FeO1.5 and the solid fraction of each of the 96 steps of that run to `_fe_into_new_solid` and checks that the liquid Fe3+/FeT matches at every step to 1e-10 (8e-14 observed), and that the fixture is Schaefer's equilibrium mass balance (to 1e-10). Guards: D times the melt concentration before the step misses by 1.7e-3, Rayleigh fractionation over each step by 8e-4, and a constant D(Fe2+) = 0.85, or the two D swapped, by more than 0.05. |
 | `tests/interior_chem/test_redox.py::test_bridgmanite_coefficients_follow_schaefer_2024_in_the_lower_mantle` | Same run | Section 3.1, p. 11 (Fe3+/FeT flat to decreasing across the lower mantle and transition zone) | The tracker's own bridgmanite coefficients on Schaefer's crystallisation sequence: at P >= 22 GPa Fe3+/FeT falls monotonically, by 60-100 % of the drop in their run (74 %), within 5e-3 of it. Guard: D(Fe2+) = 0.85 makes it rise instead. |
 | `tests/interior_chem/test_redox.py::test_pyroxene_coefficients_give_the_shallow_rise_of_schaefer_2024` | Same run | Section 3.1, p. 11 (Fe3+/FeT increases below 15 GPa) | The tracker's pyroxene coefficients make Fe3+/FeT rise monotonically from 15 to 2.5 GPa, by 1-3 times the rise in their run (2.3 times); the minimum lies between their 15 GPa and the 22 GPa cutoff. Guard: the pyroxene D(FeO) of their model run (0.345) gives a fall. |
-| `tests/interior_chem/test_redox.py::test_surface_fo2_reproduces_schaefer_fo2lowp_h22_on_their_melt` | Schaefer et al. (2024) archived code, `fO2lowP_H22.m`, `IW_H21.m`, `makefigures_Earth.m`; `output.mat` of the 1000 km model (Monte Carlo mean) | Eq 13, which is Eq 21 of Hirschmann (2022)[^cite-hirschmann2022], at 1 bar; Hirschmann (2021)[^cite-hirschmann2021] IW | Surface log10 fO2 and Delta-IW at steps 0, 50 and 90 of that run (2448, 1951, 1390 K; their melt composition and Fe3+/Fe2+) within 1e-6 of a numpy port of the archived functions. Guard: the fixed BSE composition of the tracker misses their evolving melt by more than 0.3 log units at step 90. Last compared 2026-10-26. |
+| `tests/interior_chem/test_redox.py::test_surface_fo2_reproduces_schaefer_fo2lowp_h22_on_their_melt` | Schaefer et al. (2024) archived code, `fO2lowP_H22.m`, `IW_H21.m`, `makefigures_Earth.m`; mean values for the 1000 km model stored in the test at three steps | Eq 13, which is Eq 21 of Hirschmann (2022)[^cite-hirschmann2022], at 1 bar; Hirschmann (2021)[^cite-hirschmann2021] IW | Surface log10 fO2 and Delta-IW at steps 0, 50 and 90 of that run (2448, 1951, 1390 K; their melt composition and Fe3+/Fe2+) within 1e-6 of a numpy port of the archived functions. Guard: the fixed BSE composition of the tracker misses their evolving melt by more than 0.3 log units at step 90. Last compared 2026-10-26. |
 | `tests/interior_chem/test_redox.py::test_bulk_prescription_follows_the_schaefer_2024_run` | Committed replay | Section 3.1 | With `planet.interior_chem.partition_coefficients = "bulk_BSE"` the tracker differs from run 570 by less than 0.01 at each step and turns at 12-18 GPa as their run does. Guard: the `mgsio3` coefficients miss by more than 0.02 and turn at 22 GPa. |
 | `tests/interior_chem/test_redox.py::test_the_pressure_term_moves_metal_formation_away_from_the_coolest_cell` | Schaefer et al. (2024) | Section 3.1.1 | The pressure term moves the maximum iron activity from the coolest cell to a deeper cell. This test does not require metal saturation. |
 | `tests/interior_chem/test_redox.py::test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope` | Hirschmann (2021) against O'Neill & Eggins (2002)[^cite-oneill2002] | Table 6 (p. 163), reaction Fe(s) + 0.5 O2 = FeO(liq), of O'Neill & Eggins (2002) | The IW buffer at 1 bar and its pressure slope from the solid molar volumes. |
@@ -96,7 +97,7 @@ of that run (a fall, then a rise) but differs from it by:
 
 | Pressure | Largest difference | Cause |
 |---|---|---|
-| >= 22 GPa | +0.0034 (drop 74 % of theirs) | their bulk D(Fe3+) averages truncated random draws (0.87 against 0.75) and their layer holds 5 % magnesiowuestite |
+| >= 22 GPa | +0.0034 (drop 74 % of theirs) | the bulk D(Fe3+) in run 570 is 0.87, compared with 0.75 for bridgmanite in `mgsio3`. The layer in run 570 also contains 5 % magnesiowuestite |
 | 15-22 GPa | +0.030 | wadsleyite, ringwoodite and majorite have D(Fe3+) = 1.2-1.6; here the pyroxenes already raise Fe3+/FeT, so the minimum moves from 15 to 22 GPa |
 | 2.5-15 GPa | +0.042 | the rise is 2.3 times theirs and starts from a higher value |
 | < 2.5 GPa | +0.041 at 2.34 GPa, +0.028 at the last step | the mineral model omits the spinel layer |
@@ -121,7 +122,7 @@ by `s**2 D (1 - D) / (1 - s + s D)` per step; in run 570, where s grows from
 0.008 to 0.16 as the magma ocean shrinks, that puts Fe3+/FeT off by up to
 1.7e-3, and it goes negative for `s > 1 / D`.
 
-## Regenerating the fixture
+## Where the replay data come from
 
 The original file of 1000 draws for this replay is not public.
 The Earth example `code/Earth/output.mat` in [version 1 of the archive](https://purl.stanford.edu/yg376bh0915/version/1)

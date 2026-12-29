@@ -46,7 +46,7 @@ Both errors must be at most 1e-9.
 
 **Why this check exists.** Each init loop finds the interior mass with the secant method, a root finder that draws a straight line through the last 2 trial masses. Each step of the method solves the structure, the budgets and the outgassing again. A fault in the update step gives a method that does not converge, or that needs many more solves. A stop at a wrong mass shows in the first case above.
 
-**What it tests.** At each step in both runs, the solver subtracts the inventory mass and the interior mass from the target planet mass. It divides the result by the target planet mass. In the first init loop the absolute value of this residual must fall from above 1e-10 to 1e-10 or less in at most 6 solves. Each later init loop must start converged and take 1 solve.
+**What it tests.** At each solve in both runs, the solver subtracts the inventory mass and the interior mass from the target planet mass. It divides the result by the target planet mass. In the first init loop the absolute value of this residual must fall from above 1e-10 to 1e-10 or less in at most 6 solves. Each later init loop must start converged and take 1 solve.
 
 **How we know the right answer.** The residual is 0 when the interior and the inventory add up to the planet mass, by the definition of `planet.mass_tot`. Near the root the secant method converges faster than linearly, so a few solves are enough; the test asserts at most 6.
 

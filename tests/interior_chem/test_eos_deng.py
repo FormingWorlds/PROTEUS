@@ -450,7 +450,7 @@ def test_keane_table_follows_deng_along_the_fpmd_isotherms(validation_plot):
         assert np.max(np.abs(_pressure_term(keane - deng, T))) < tol
         if T >= 3000.0:
             assert abs(float(_pressure_term(2.0 * keane[-1] - deng[-1], T))) > 1.0
-        P_all = np.linspace(0.5, P_EXERCISED, 40)
+        P_all = np.geomspace(0.5, P_EXERCISED, 100)
         curves[T] = (
             P_all,
             _pressure_term(int_dV_dP_oxidation(np.full_like(P_all, T), P_all)[0], T),
@@ -469,7 +469,7 @@ def test_keane_table_follows_deng_along_the_fpmd_isotherms(validation_plot):
             ax.plot(P_all, keane, '--', color=line.get_color(), label=f'keane_table, {T:.0f} K')
             ax.axvline(p_max, color=line.get_color(), lw=0.8, ls=':')
         ax.set_xlabel('Pressure [GPa]')
-        ax.set_ylabel(r'Pressure term in $\log_{10}(\mathrm{Fe}^{3+}/\mathrm{Fe}^{2+})$')
+        ax.set_ylabel(r'$I/(RT\,\ln 10)$')
         ax.legend(ncol=3, loc='lower center', bbox_to_anchor=(0.5, 1.0), fontsize=9)
         fig.tight_layout()
         fig.canvas.draw()

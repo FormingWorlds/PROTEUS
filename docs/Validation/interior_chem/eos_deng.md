@@ -1,11 +1,11 @@
 # Validation: `src/proteus/interior_chem/eos_deng.py`
 
-This page tracks the `@pytest.mark.reference_pinned` tests of the pressure term of the Fe3+/Fe2+ equilibria:
-the integral of the FeO -> FeO1.5 volume change of the melt, for the Deng et al. (2020)[^cite-deng2020] fourth-order
-Birch-Murnaghan model (`model = 'deng2020'`) and for the Keane + Deng-thermal lookup table
-(`model = 'keane_table'`, the default of `planet.interior_chem.redox_dV_eos`). The marker is registered in `pyproject.toml`. Last
-comparison of the `keane_table` and Komabayashi tests: 2026-10-23; the comparison dates of the two `deng2020` tests were not
-recorded when they were added.
+## What this page checks
+
+Oxidation changes the volume of molten rock. The change in volume determines how pressure affects the iron ratio at a given oxygen fugacity.
+The tests compare two equations of state for the melt with data from Deng et al. (2020)[^cite-deng2020] and check the pressure integral for metallic iron.
+The default for `planet.interior_chem.redox_dV_eos` is `keane_table`. The alternative is `deng2020`.
+The comparison date for the Keane and Komabayashi tests is 2026-10-23 unless the table gives a separate date.
 
 | Test id | Reference | Source page | Scope |
 |---|---|---|---|
@@ -14,7 +14,7 @@ recorded when they were added.
 | `tests/interior_chem/test_eos_deng.py::test_lange_carmichael_feo_reproduces_the_archived_disproportionation_integral` | Schaefer et al. (2024) archived code, `deltaGFeOFeO15_Deng.m` | `VdPFeO_LC` (Lange & Carmichael (1987)[^cite-lange1987] volume, Murnaghan K0 = 30.33 GPa, K' = 4) | With `feo_volume = 'lange_carmichael'` the disproportionation integral at 5-130 GPa, 2000-4500 K within 2e-4 of a numpy port of the archived function (observed 6e-5, the liquid-Fe trapezoid). Guard: the Komabayashi FeO volume misses by more than 4 kJ/mol beyond 5 GPa (log10 K differs by +0.28 at 40 GPa, +2.11 at 100 GPa). Last compared 2026-10-26. |
 | `tests/interior_chem/test_eos_deng.py::test_liquid_volumes_reproduce_komabayashi_2014_table3` | Komabayashi (2014)[^cite-komabayashi2014], JGR Solid Earth 119, 4164 | Table 2 (Vinet + Anderson-Gruneisen parameters), Table 3 (end-member columns X_Fe = 1 and 0) | Liquid Fe and FeO volumes at 136 GPa, 4000 K and 330 GPa, 5000 K within 0.2 % of Table 3 (observed: 0.1 % at most). Guards: the Lange & Carmichael FeO volume of Schaefer's archived code is 14 % and 37 % too large there, and the volume without thermal expansion more than 1 % off. |
 | `tests/interior_chem/test_eos_deng.py::test_keane_table_matches_deng_inside_the_fpmd_coverage` | Deng et al. (2020), Nat. Commun. 11, 2007, Fig. 1 (FPMD points) | Cross-implementation: `keane_table` against `deng2020` | Inside the FPMD coverage of the 12.5 mol% Fe3+ melt (3000 K to 74 GPa, 4000 K to 94 GPa), at 5-80 GPa, the two models differ by less than 0.15 in int dV dP / (R T ln10) (0.113 at most observed). Guard: doubling the table value misses by more than 1 at 50 GPa and above. |
-| `tests/interior_chem/test_eos_deng.py::test_keane_table_follows_deng_along_the_fpmd_isotherms` | Deng et al. (2020), Nat. Commun. 11, 2007, Fig. 1 (FPMD points) | Cross-implementation: `keane_table` against `deng2020` along the 2000, 3000 and 4000 K isotherms | From 1 GPa to the deepest FPMD point of each isotherm (17, 74, 94 GPa) the two models differ by less than 0.25 (2000 K) and 0.15 (3000, 4000 K) in $I/(RT\ln 10)$. Doubling the table value gives a difference above 1. |
+| `tests/interior_chem/test_eos_deng.py::test_keane_table_follows_deng_along_the_fpmd_isotherms` | Deng et al. (2020), Nat. Commun. 11, 2007, Fig. 1 (FPMD points) | Cross-implementation: `keane_table` against `deng2020` along the 2000, 3000 and 4000 K isotherms | From 1 GPa to the deepest FPMD point of each isotherm (17, 74, 94 GPa) the two models differ by less than 0.25 (2000 K) and 0.15 (3000, 4000 K) in $I/(RT\ln 10)$. Doubling the table value gives a difference above 1 at the deepest point of the 3000 and 4000 K isotherms. Last compared 2026-12-29. |
 
 ## `keane_table` against `deng2020` on the FPMD isotherms
 
@@ -44,7 +44,7 @@ The surface calculation at 1 bar omits this term. Metal formation can still chan
 
 **How to read the plot.** The horizontal axis gives pressure in GPa and the vertical axis gives $I/(RT\ln 10)$.
 Each colour shows one temperature, with a solid line for `deng2020` and a dashed line for `keane_table`.
-The dotted line marks the upper pressure of the comparison. The curves beyond it show extrapolation.
+For each colour, the dotted line marks the highest pressure in the comparison. The curves to its right extrapolate beyond that pressure.
 The test uses logarithmically spaced pressures, so its sample points differ from the points drawn on the curves.
 
 **Known limit.** Agreement between two fits to the same data cannot establish the accuracy of either integral.
@@ -63,6 +63,7 @@ P(V, T) = P_Keane(V) + (a - b x + c x^2)/1000 (T - 3000 K), x = V/V0, for the 12
 Mg14Fe2Si16O48 and Mg14Fe2Si16O49, on a grid uniform in log10 P (1 bar - 4 TPa) and log10 T
 (1000 - 20000 K), 100 points per decade. The Keane cold curve (Attia et al. (2026)[^cite-attia2026], A&A 713, A225, Eq. 12) and the
 Deng thermal term describe the pressure of each melt as a function of volume and temperature.
+The fit uses the pressure and volume data for the two melts in Deng et al. (2020), Fig. 1. Its residuals do not bound the error outside that range.
 
 The test `tests/interior_chem/test_keane_table.py::test_bilinear_table_matches_direct_evaluation_off_the_grid` compares bilinear interpolation in log pressure and log temperature with direct integration.
 At 40 points drawn with seed 1, the largest difference in $I/(RT\ln 10)$ is 0.000899, equivalent to 0.00465 in $\log_{10} f_{\mathrm{O}_2}$.
@@ -70,12 +71,12 @@ The test requires the maximum to stay below 0.01 and the median below 0.001 in t
 
 Beyond the FPMD coverage the table is an extrapolation.
 Above about 4206 K the fit has no liquid at 1 bar.
-At each pressure on the integration path, the code finds the highest grid temperature at which both melts have liquid solutions.
+At each pressure on the integration path, the code finds the highest temperature on a separate search grid at which both melts have liquid solutions.
 It evaluates $\Delta V$ at the lower of the requested temperature and this limit minus 10 K.
 
 ## The FeO and Fe terms of the disproportionation integral
 
-`int_dV_dP` (3FeO = 2FeO1.5 + Fe) is 2 int dV_melt dP - int V_FeO dP + int V_Fe dP (Schaefer et al. 2024 Eqs 11-12).
+`int_dV_dP` (3FeO = 2FeO1.5 + Fe) is 2 int dV_melt dP - int V_FeO dP + int V_Fe dP (Schaefer et al. (2024), Eqs. 11 and 12).
 Both liquids follow Komabayashi (2014): Vinet at 298 K (Eq. 3) with the Anderson-Gruneisen thermal expansivity
 (Eq. 5) evaluated at the 298 K volume, Table 2 parameters (kappa = 0.56 for liquid Fe, 1.4 for liquid FeO), integrated
 from 1 bar on 400 nodes. Liquid FeO replaces the Lange & Carmichael (1987) volume of Schaefer's archived code

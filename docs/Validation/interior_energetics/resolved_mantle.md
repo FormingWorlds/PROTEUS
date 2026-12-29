@@ -1,9 +1,9 @@
 # Validation: `src/proteus/interior_energetics/resolved_mantle.py`
 
-This page tracks the `@pytest.mark.reference_pinned` tests that anchor the
-pieces the boundary backend uses once it resolves the mantle on an adiabat: the melt curve an ODE right-hand side reads the melt fraction from, and
-the radial shells handed to the tides modules. The marker is registered in
-`pyproject.toml`.
+## What this page checks
+
+A change in mantle temperature can freeze part of the melt and release latent heat.
+The tests check how the boundary model reads the melt fraction and its slope from a table. They also check the radial shells that the tidal models receive.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
@@ -18,6 +18,7 @@ temperature many times per step, too often to integrate an adiabat each time.
 anchor temperature, keeps every node it has computed for as long as the
 structure mesh is unchanged, and interpolates linearly in between. The
 response is the slope of the local segment, with negative slopes set to zero.
+Let $T_a$ be the higher temperature and $T_b$ the lower one.
 When the melt fraction increases or stays constant as temperature rises, the
 integral of the response from $T_b$ to $T_a$ gives the change in melt fraction.
 

@@ -23,7 +23,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 ## One node drains as the front scheme's parcel
 
-**Why this check exists.** For a single node the layer scheme must reproduce the drainage integral of the front scheme. This checks how the layer scheme integrates the flow. Both calculations use the same percolation speed, so a shared error in that speed can escape detection.
+**Why this check exists.** For a single node the layer scheme must reproduce the drainage integral of the front scheme. An error in the time integral changes the melt left in the node even if the speed is right. Both calculations use the same percolation speed, so a shared error in that speed can escape detection.
 
 **What it tests.** One node 60 km thick holds a melt of 1 Pa s at $\psi_0 = 0.3$. Its matrix time is set to zero, so the permeability alone limits the flow. The node drains for 5 percolation times $L/w_D(\psi_0)$, under each setting of `interior_energetics.aragog.separation_buoyancy`: `"mixture"` and `"solid"`. At 10 times, its pore melt must equal what the front scheme's integral gives, $d\psi/dt = -\psi w_D / L$.
 

@@ -88,7 +88,7 @@ with $n$ the mean motion, $k_2$ the Love number and $a$ the semi-major axis. The
 
 **What it tests.** With the same run as above, which stops at 5.2e4 yr, the highest eccentricity up to that time must reach at least 0.6, at a satellite distance $a'$ between 10 and 13 Earth radii.
 
-**How we know the right answer.** Rufu & Canup (2020), Figure 3, gives the physical case. The reference notebook gives a peak near $e = 0.72$ at 11.89 Earth radii. The test file reports a peak of $e = 0.743$ at 12.32 Earth radii and 5.18e4 yr. That distance exceeds the notebook value by about 4 %. The test allows for variation between runs of the Radau solver.
+**How we know the right answer.** Rufu & Canup (2020), Figure 3, gives the physical case. The reference notebook gives a peak near $e = 0.72$ at 11.89 Earth radii. The test file reports a peak of $e = 0.743$ at 12.32 Earth radii and 5.18e4 yr. That distance exceeds the notebook value by about 4 %. The test accepts a peak with $e \ge 0.6$ at a distance of 10 to 13 Earth radii to allow for variation between runs of the Radau solver.
 
 **Why it matters.** The peak eccentricity and its distance set how far the resonance moves the satellite orbit in a run with `ps1d_evec`.
 

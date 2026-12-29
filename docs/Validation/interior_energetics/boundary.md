@@ -1,11 +1,10 @@
 # Validation: `src/proteus/interior_energetics/boundary.py`
 
-This page tracks the `@pytest.mark.reference_pinned` tests that anchor the
-boundary interior backend, the zero-dimensional energy balance of Schaefer et
-al. (2016)[^cite-schaefer2016], against an analytical limit or a cross-implementation comparison.
-The marker is registered in `pyproject.toml`. The pins on the radiogenic decay
-and the solidification front this backend takes from the shared helpers are
-listed on the [common helpers page](common.md).
+## What this page checks
+
+The boundary model balances heat lost at the surface against heat production, cooling and solidification in the mantle.
+The tests compare its energy balance with Schaefer et al. (2016)[^cite-schaefer2016] and check the limits in the table.
+The [common helpers page](common.md) covers radioactive decay and the solidification front.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
@@ -25,6 +24,10 @@ PROTEUS adds the tidal heat source $Q_\mathrm{tidal}$ to this balance.
 $$\left\lbrack \tfrac{4}{3}\pi\rho c_p\,(R^3 - r_s^3)
 - 4\pi r_s^2 \rho L \frac{\mathrm{d}r_s}{\mathrm{d}T_p}\right\rbrack \frac{\mathrm{d}T_p}{\mathrm{d}t}
 = -4\pi R^2 q_m + M_\mathrm{mantle}\,(Q_\mathrm{radio} + Q_\mathrm{tidal}).$$
+
+Here $T_p$ is mantle potential temperature in K and $t$ is time in s. The planet radius $R$ and the solidification radius $r_s$ are in m.
+The mantle has mass $M_\mathrm{mantle}$ in kg, density $\rho$ in kg/m³, specific heat $c_p$ in J/(kg K) and latent heat $L$ in J/kg.
+The outward heat flux $q_m$ is in W/m². The radiogenic and tidal heat sources are in W/kg.
 
 The linear melt model (`boundary.melt_model = "linear"`, the default) keeps
 this form with `sensible_heat = "molten"`, and charges the whole mantle,

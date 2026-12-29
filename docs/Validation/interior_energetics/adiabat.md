@@ -1,23 +1,15 @@
 # Validation: `src/proteus/interior_energetics/adiabat.py`
 
-This page tracks the `@pytest.mark.reference_pinned` tests that anchor the
-depth-resolved melt state of the boundary interior module against an analytical
-limit or a cross-implementation comparison. The marker is registered in
-`pyproject.toml`.
+## What this page checks
 
-The module turns the magma temperature into a melt fraction by integrating a
-mantle adiabat down the radial profile the interior structure module produced,
-and comparing it with the tabulated solidus and liquidus at each level's own
-pressure. Three ingredients come from outside PROTEUS, and each is pinned
-below: the adiabatic gradient from the Zalmoxis equation of state, the melting
-curves from the interior lookup tables, and the closed-form isentrope that the
-explicit stepping approximates.
+The mantle temperature changes with depth. A change in that temperature profile can move the base of the magma ocean.
+These tests check the adiabatic gradient, the melting curves and the melt fraction that the boundary model uses at each depth.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
 | `tests/interior_energetics/test_adiabat.py::test_integrate_adiabat_recovers_the_constant_gradient_isentrope` | Analytical limit of the isentrope `dT/dP = nabla_ad T / P` | Pins the power-law solution `T = T_top (P/P_top)^nabla_ad` over a pressure ratio of 140. Guards against an exponent that has picked up a factor of two, an adiabat that cools with depth, and a pressure-unit slip. | 2026-11-10 |
 | `tests/interior_energetics/test_adiabat.py::test_zalmoxis_gradient_is_in_the_silicate_range` | Cross-implementation: the adiabatic gradient Zalmoxis reads for its own structure adiabat, from the equation of state named by `interior_struct.zalmoxis.mantle_eos` | Confirms the gradient reaching the boundary backend is the one Zalmoxis uses, in the range silicate melt occupies (a few to a few tens of kelvin per gigapascal), falling with depth as the bulk modulus stiffens. Also confirms the solidus lies below the liquidus at every level of the tabulated curves and that both rise with depth. | 2026-11-10 |
-| `tests/interior_energetics/test_adiabat.py::test_paleos_melting_curves_follow_the_published_liquidus` | Published benchmark: Fei et al. (2021, Nat. Commun. 12, 876)[^cite-fei2021] MgSiO3 liquidus of 6000 K at 140 GPa, and the Belonoshko et al. (2005)[^cite-belonoshko2005] zero-pressure intercept of 1831 K | With the Zalmoxis structure module the melt model takes the PALEOS curves rather than a tabulated folder. Pins the liquidus at both anchors and the solidus at `mushy_zone_factor` times the liquidus. Guards against the tabulated Wolf and Bower (2018) curves leaking back in (4760 K at 140 GPa), a Pa-versus-GPa slip, and a solidus scaled by the wrong factor. | 2026-11-10 |
+| `tests/interior_energetics/test_adiabat.py::test_paleos_melting_curves_follow_the_published_liquidus` | Published benchmark: Fei et al. (2021)[^cite-fei2021] MgSiO3 liquidus of 6000 K at 140 GPa, and the Belonoshko et al. (2005)[^cite-belonoshko2005] zero-pressure intercept of 1831 K | With the Zalmoxis structure module the melt model takes the PALEOS curves rather than a tabulated folder. Pins the liquidus at both anchors and the solidus at `mushy_zone_factor` times the liquidus. The test uses 4760 K at 140 GPa as an approximate value to distinguish the Wolf & Bower (2018) liquidus from the PALEOS curve. It also checks pressure units and the solidus scale factor. | 2026-11-10 |
 
 ## Adiabatic gradient
 
@@ -27,7 +19,7 @@ $$\frac{\mathrm{d}T}{\mathrm{d}P} = \nabla_\mathrm{ad}(P,T)\,\frac{T}{P}$$
 
 down the pressure profile, with the dimensionless gradient
 $\nabla_\mathrm{ad}$ looked up from the equation-of-state tables: column 9 (Python index 8) of
-the PALEOS tables, or the tabulated `dT/dP` of the Wolf and Bower (2018)[^cite-wolf2018] and
+the PALEOS tables, or the tabulated `dT/dP` of the Wolf & Bower (2018)[^cite-wolf2018] and
 RTPress sets converted as $\nabla_\mathrm{ad} = (\mathrm{d}T/\mathrm{d}P)\,P/T$.
 The boundary interior module takes the same gradient through
 `zalmoxis.mixing.get_mixed_nabla_ad`, rather than re-reading the tables, so the
@@ -41,9 +33,9 @@ midpoint steps in log pressure from 1 bar or above.
 
 ## Melting curves
 
-With the Zalmoxis structure module the solidus and liquidus are always the
-PALEOS MgSiO3 curves: the Zalmoxis `PALEOS-liquidus`, Belonoshko et al. (2005)
-below 2.55 GPa and Fei et al. (2021) above, and a solidus of
+With Zalmoxis the base liquidus is `PALEOS-liquidus` for MgSiO3. It uses Belonoshko et al. (2005)
+below 2.55 GPa and Fei et al. (2021) above. The adiabat calculation multiplies this curve by
+`interior_energetics.paleos_melt_scale` before it derives the solidus. The solidus is
 `interior_struct.zalmoxis.mushy_zone_factor` times that liquidus (0.8 by
 default, the Stixrude (2014)[^cite-stixrude2014] cryoscopic ratio). These are the curves Zalmoxis
 uses for a PALEOS mantle, the curves Aragog is given for a PALEOS mantle, and
@@ -60,8 +52,8 @@ defaulting to `Wolf_Bower+2018`. For a curve set in the data manifest
 If the pair is missing or the name is outside the manifest, it looks for
 `solidus_P-T.dat` and `liquidus_P-T.dat` in
 `FWL_DATA/interior_lookup_tables/Melting_curves/<melting_dir>`.
-They are read
-through the same `proteus.utils.data.load_melting_curve` reader.
+For a name outside the manifest, it also accepts `solidus.dat` and `liquidus.dat` in that folder.
+The function `proteus.utils.data.load_melting_curve` reads either pair.
 `tests/interior_energetics/test_adiabat.py::test_load_melting_curves_reads_the_default_curves_from_their_dataset`
 checks that the default curves load from the dataset directory alone.
 
@@ -69,7 +61,7 @@ checks that the default curves load from the dataset directory alone.
 pins the PALEOS liquidus against the Fei et al. (2021) value of 6000 K at
 140 GPa and the Belonoshko et al. (2005) value of 1831 K at zero pressure.
 
-In the Wolf and Bower (2018) tables of [record 15728072](https://doi.org/10.5281/zenodo.15728072),
+In the Wolf & Bower (2018) tables of [record 15728072](https://doi.org/10.5281/zenodo.15728072),
 the liquidus rises from 1980 K at 0 GPa to 4731 K at 140 GPa.
 The solidus rises from 1381 K to 4312 K over the same pressure range.
 A level whose adiabat lies above the local liquidus is wholly molten, one below

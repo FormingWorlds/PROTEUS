@@ -26,9 +26,13 @@ Each case has the layout of every Validation page: why the check exists, what it
 
 **Why this check exists.** The record carries a node's pore melt from step to step and locks what is left when the node freezes. An error in how the record hands the pore melt from one step to the next, or in the depth that sets the matrix time, would change what the node locks. Using the depth of the node's base in place of its centre halves $\tau_s$ and locks $\Phi_c e^{-6}$, and the test fails. A forward-Euler step at the same sub-steps ends 8 % low, and the test requires more than 5 %.
 
-**What it tests.** The top node of a mantle of 6 nodes enters the mush at $\Phi_c = 0.5$. Its melt fraction is then held just below $\Phi_c$, so it stays in the mush, and the crystal framework alone drains it, with a 1 cm grain, a melt of 0.1 Pa s and a mush of $10^{22}$ Pa s. After 3 matrix times, over 52 coupling steps, the node freezes. Just before freezing, the remaining melt accounts for $\Phi_c e^{-3}$ of the node mass $m$. The node traps a fraction $e^{-3}$ of the water present on entry, $C\,\Phi_c\,m$.
+**What it tests.** The top node of a mantle of 6 nodes enters the mush at $\Phi_c = 0.5$. Its melt fraction is then held just below $\Phi_c$, so it stays in the mush, and the crystal framework alone drains it, with a 1 cm grain, a melt of 0.1 Pa s and a mush of $10^{22}$ Pa s. After 3 matrix times, over 52 coupling steps, the node freezes. The test checks the trapped fraction that the code records at freezing, $\Phi_c e^{-3}$.
+It checks the water from the pores separately. Of the initial pore water $C\,\Phi_c\,m$, a fraction $e^{-3}$ remains.
+The crystals already held $D C (1-\Phi_c)m$ of water on entry. The test subtracts that mass before it compares the result with the drainage law.
 
-**How we know the right answer.** With a constant matrix time the pore melt follows $d\psi/dt = -\psi/\tau_s$, so the node keeps $e^{-t/\tau_s}$ of its pore melt, which is $\Phi_c e^{-t/\tau_s}$ of its mass. The front scheme pins the same branch on [Melt drainage across the freezing front](compaction.md#analytic-limit-checked-alongside).
+**How we know the right answer.** With a constant matrix time the pore melt follows $d\psi/dt = -\psi/\tau_s$, where $\psi$ is the pore melt volume fraction.
+The record multiplies the melt mass fraction at entry, $\Phi_c$, by the volume ratio $\psi/\psi_\mathrm{entry}=e^{-t/\tau_s}$.
+This quantity differs from the mass fraction obtained by converting the final pore volume with the two densities. The front scheme pins the same branch on [Melt drainage across the freezing front](compaction.md#analytic-limit-checked-alongside).
 
 **Why it matters.** A real node spends many coupling steps in the mush. This case shows that the record loses no melt and no water between steps, and that what a node locks follows from the drainage law.
 

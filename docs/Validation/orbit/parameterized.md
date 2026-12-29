@@ -104,7 +104,7 @@ one would hand it a discontinuous heating rate.
 
 Outside the migration window the code holds the orbit at the nearer
 endpoint. If continued, the cubic can reverse the migration even while
-the distance stays positive. For example, `S(2) = -4` gives 6.8 AU.
+the distance stays positive. For the test orbit from 2.0 to 0.8 AU, `S(2) = -4` gives 6.8 AU.
 It can also give a negative distance, as at `S(-1) = 5` (−4.0 AU).
 
 Here `tau` is the length of the migration window, not an exponential
@@ -116,7 +116,7 @@ The relative tolerance on the three values of the cubic is 1e-12.
 
 ### High-eccentricity migration
 
-The law (Postolec et al. 2026, Sect. 2.2, Eqs. 1-4) is
+The law (Postolec et al. (2026), Sect. 2.2, Eqs. 1-4) is
 
 ```
 e_mig = sqrt(1 - a_f / a_0)
@@ -152,7 +152,7 @@ e(t) = e_mig exp(-(t - t_mig) / tau)
 
 The decay time is `tau` for `e` and `tau / 2` for its square. The
 semi-major axis has no single exponential decay time.
-When the square of the eccentricity halves, `e = sqrt(0.3)`.
+For the test inputs, `e_mig^2 = 0.6`. When the square of the eccentricity halves, `e = sqrt(0.3)`.
 
 As `a` approaches `a_f`, the subtraction in `sqrt(1 - a_f / a)` loses
 precision. The result can round to zero when `e` is near 1e-8.
