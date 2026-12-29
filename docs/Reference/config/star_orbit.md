@@ -36,8 +36,8 @@ See also [Model description](../../Explanations/model.md#stellar-evolution-mors)
 
 The MORS module interpolates stellar radius, effective temperature,
 luminosity, and XUV flux from pre-computed evolutionary tracks as a function
-of stellar age. Two track families are available: Spada [^cite-spada2013] (solar-type) and
-Baraffe [^cite-baraffe2015] (low-mass M-dwarfs). The `phoenix_*` parameters
+of stellar age. Two track families are available: Spada et al. (2013)[^cite-spada2013] (solar-type) and
+Baraffe et al. (2015)[^cite-baraffe2015] (low-mass M-dwarfs). The `phoenix_*` parameters
 are used when `spectrum_source = "phoenix"`: PHOENIX provides synthetic
 spectra on a grid of metallicity, alpha enhancement, and (optionally)
 effective temperature.
@@ -187,7 +187,8 @@ solid, mushy, and fluid layers, each handled by a dedicated sub-model. The orbit
 models `sp1d`, `ps1d` and `ps1d_evec` use it at eccentricities from 0 to 0.95 and
 stop the run above 0.95. Above 0.9, if the tidal response lacks a required
 harmonic, the model recalculates the response at the last accepted orbit
-with the widest supported harmonic range. It retries the step once and
+with the harmonics required at eccentricity 0.95. It retains any wider
+integer bounds in `k_min` and `k_max`, retries the step once and
 stops if the response still lacks a required harmonic.
 
 <!-- BEGIN GENERATED: config-table [orbit.obliqua] -->
