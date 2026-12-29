@@ -50,7 +50,6 @@ belong to the experimental binodal-aware mode.
 | `mantle_eos` | str | `"PALEOS:MgSiO3"` | EOS for the mantle layer. Format: "<source>:<material>". Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3", "Seager2007:MgSiO3", "WolfBower2018:MgSiO3". Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc. |
 | `ice_layer_eos` | str or none | `none` | EOS for the ice/water layer (3-layer model). 'none' for 2-layer model (core + mantle only). Tabulated: "PALEOS:H2O", "Seager2007:H2O". Analytic: "Analytic:H2O". |
 | `mushy_zone_factor` | float | `0.8` | Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014] for MgSiO3, applied here to the PALEOS liquidus. Must be in \[0.7, 1.0\]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus). Must be >= 0.7 and <= 1.0. |
-| `lowt_extension` | bool | `false` | Extend the solid P-S entropy tables below 300 K, where the Zalmoxis generator starts them, with the PALEOS phase potentials evaluated down to about 50 K on the rows below 12 GPa (file ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid table). PALEOS values are used wherever the solid table has them. Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs interior_energetics.module = 'aragog' and interior_struct.module 'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is PALEOS-API or -highres is refused when the config loads, and a mantle without PALEOS tables ignores the switch with a warning. A resumed run keeps the tables it started with, so the switch acts on a fresh table build. The standard data set does not hold the extension file: write it with Zalmoxis's tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and --out with the file name above in the folder of the solid table; see the Zalmoxis coupling page). A missing extension file, or a Zalmoxis whose table generator has no solid_lowt_file, stops the run at start-up (with the dummy structure, at the first table build). The Zalmoxis coupling page gives the range of the extended tables, the accuracy of their lowest entropy interval per planet mass and the entropy zero of each PALEOS phase. Aragog's entropy solver reads its thermodynamic properties from the P-S tables only; the phase P-T tables written for it are not read, so they need no extension. With the switch on, Aragog logs its minimum heat capacity warning at each coupling iteration. |
 | `mantle_mass_fraction` | float | `0` | Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers. Must be >= 0 and < 1. |
 | `dry_mantle` | bool | `true` | Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. |
 
@@ -102,7 +101,7 @@ belong to the experimental binodal-aware mode.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `lookup_nP` | int | `1350` | Number of pressure points in SPIDER P-S tables generated from PALEOS. Must be >= 100. |
-| `lookup_nS` | int | `280` | Number of entropy points in SPIDER P-S tables generated from PALEOS. Must be >= 50. |
+| `lookup_nS` | int | `280` | Number of entropy points in SPIDER P-S tables generated from PALEOS. In the solid table these points cover temperatures from 300 K up. Below them it has as many more points, at the same entropy step, as fit above the lowest temperature of the PALEOS solid table: 100 K in the PALEOS file, 300 K (no more points) with a PALEOS-API mantle. Must be >= 50. |
 
 **Miscibility** (experimental, not production-ready)
 
@@ -212,23 +211,28 @@ across runs: tables are stored in a subdirectory keyed by pressure ceiling,
 resolution, mushy zone factor, table layout, the resolved mantle-EOS identity,
 and the Zalmoxis table generator, so a run reuses the cache only when every one
 of those matches and different equations of state never collide. The generator
-identity is the Zalmoxis version plus a digest of two source files,
-`zalmoxis/eos_export.py` and `zalmoxis/melting_curves.py`; a new version or an
-edit to either file starts a new subdirectory. The digest does not cover other
-Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
+identity is the Zalmoxis version plus a digest of four source files,
+`zalmoxis/eos_export.py`, `zalmoxis/melting_curves.py`,
+`zalmoxis/eos/paleos_overlay.py` and `zalmoxis/eos/melt_overlay.py`; a new
+version or an edit to one of these files starts a new subdirectory. The digest
+does not cover other Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
 the EOS data files, which enter the key only through their resolved paths. A
 resumed run (`proteus start -r`) keeps the energetics P-S tables it already
 uses, in its own `data/` directory or in the shared cache, whatever differs from
 the current settings, including a changed mantle EOS or a new table generator,
 unless they were built for another planet mass (another `P_max`, after an impact
 or on a walk-back past one); those are replaced by the tables of the current mass.
-The first time a process reads them, it logs one warning that names the
-difference, or the reason the current key is not checked (for example a
-PALEOS-API mantle EOS, which is not resolved on resume, or a mantle EOS that is
-no longer PALEOS). The structure solve uses the current melting curves. A
-resumed run with no kept tables (no completion marker with both phase-boundary
-files) logs a warning and continues on the tables of the current key, which it
-builds if they are absent. Sharing tables is the mitigation for the
+PROTEUS compares the kept tables with the current settings at 2 places: at the
+start of a resume with an accretion module, and after a structure solve that a
+change of the dissolved water or hydrogen started. The first comparison logs one
+warning that names the difference, or the reason the current key is not checked
+(for example a PALEOS-API mantle EOS, which is not resolved on resume, or a
+mantle EOS that is no longer PALEOS). A resume that reaches neither place logs no
+warning. The structure solve uses the current melting curves. If the table folder
+is incomplete (no completion marker with both phase-boundary files), PROTEUS logs
+a warning at the same 2 places and continues on the tables of the current key,
+which it builds if they are absent. A resumed Aragog run that finds no table
+folder, neither its own nor the shared one, stops in its first interior step. Sharing tables is the mitigation for the
 per-run disk duplication that a grid or batch of same-EOS runs would
 otherwise incur, since all such runs then read one shared copy. The cache
 directory is not size-limited or auto-pruned; it grows with the number of
@@ -610,8 +614,6 @@ Cross-field constraints enforced when the config file loads:
 - Boundary backend assumes a fixed surface state coupling.
 - Check the mantle EOS that the dummy structure hands to SPIDER or Aragog.
 - Require a PALEOS or temperature-dependent energetics key for SPIDER or Aragog.
-- The low-temperature solid extension is run only with the Aragog interior.
-- The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy structures build from the standard PALEOS solid table.
 - The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
 - Refuse the SPIDER structure with an interior that takes its mass from the structure.
 - Interior tidal heating requires an tides module to be enabled.
