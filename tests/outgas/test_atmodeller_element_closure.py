@@ -23,7 +23,6 @@ from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
 from proteus.config import read_config_object
-from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import RETURN_FACTOR
 from proteus.outgas.trapping import derived_total_elements, trapping_active
 from proteus.outgas.wrapper import check_desiccation, run_outgassing_and_vapourisation
@@ -89,9 +88,9 @@ def _shares(element, phi):
     return {'gas': 1.0 - melt - graphite, 'silicate_melt': melt, 'C_cd': graphite}
 
 
-def _split_solve(mass, phi):
+def _split_solve(mass, phi, iw_buffer):
     """A solve that divides the element masses [kg] by ``_shares`` between its phases."""
-    log10_fO2 = OxygenFugacity(IW_BUFFER)(T_MAGMA, 0.0)
+    log10_fO2 = OxygenFugacity(iw_buffer)(T_MAGMA, 0.0)
     noble = {g: mass[g] for g in noble_gases if g in mass}
     gas = {_ATMODELLER_NAME.get(s, s): (0.0, noble.get(s, 0.0)) for s in _GASES}
     gas['O2'] = (10.0**log10_fO2, 0.0)
@@ -110,7 +109,7 @@ def _outgas(config, row, mass):
 
     The wrapper must give the solve these masses, except O that the fO2 sets."""
     _MODEL_CACHE.clear()  # one model per call: a property test draws many in one test
-    model = _split_solve(mass, row['Phi_global'])
+    model = _split_solve(mass, row['Phi_global'], config.outgas.iw_buffer)
     with (
         patch('atmodeller.EquilibriumModel', new=model),
         patch('atmodeller.Parameters', side_effect=atmodeller.Parameters) as spy,
