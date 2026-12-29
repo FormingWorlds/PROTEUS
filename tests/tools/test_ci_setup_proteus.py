@@ -310,7 +310,7 @@ def test_mirror_step_runs_before_the_downloads(mirror_step):
     assert ask < names.index('Read the shared, MORS and PROTEUS data pins')
     assert ask < names.index('Download smoke data')
     assert ask < names.index('Download full integration data')
-    for step in steps[ask + 1 :]:
+    for step in steps[ask:]:
         run = step.get('run', '')
         assert 'pip install' not in run and 'tools/get_' not in run
 
@@ -470,7 +470,10 @@ def test_dataversenl_store_closes_between_files(patched_fetch, succeed, expected
 def test_retry_keeps_the_order_of_the_first_round(
     patched_fetch, tmp_path, sources, store_open, expected, probes
 ):
-    """Both files try direct URLs first. Only the DOI pair needs a probe, once per file until failure."""
+    """Try direct URLs first if present and reuse the order on retry.
+
+    Only the DOI pair needs a probe, once per file until the first failed probe.
+    """
     module = _load_fetch(patched_fetch)
     module._RETRY_BACKOFF_S = (0.0,)
     files = {'first': 'md5:0', 'second': 'md5:0'}
