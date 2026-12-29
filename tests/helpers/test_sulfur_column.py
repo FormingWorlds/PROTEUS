@@ -23,6 +23,7 @@ from tests.helpers._sulfur_column import (
     LIMIT,
     P_LAYER,
     T_CRIT,
+    THIN_HEAT,
     check_fade,
     check_fade_series,
     check_same_column,
@@ -269,16 +270,19 @@ def test_a_thin_layer_can_have_another_temperature_while_heat_and_escape_agree()
     """31 K in the layer at 0.03 Pa pass. In all layers below 10 Pa they change the height of the
     gas that escapes, and so the escape rate, by more than 1 %."""
     base = _solved()
+    thin = base['p'] < 10
+    assert np.sum(thin) == 21
     for change in (31.2, -31.2):
         check_same_column(base, _solved(change, 12))
         with pytest.raises(AssertionError, match='escape rate'):
-            check_same_column(base, _solved(change, base['p'] < 10))
+            check_same_column(base, _solved(change, thin))
 
 
 def test_the_thin_layers_must_not_exchange_heat():
     """The limit is 0.1 % of the net flux, 0.0226 W m-2, for the sum over the thin layers without
     regard to the sign, in each of the 2 solves. A deeper layer does not count."""
     base, layer = _solved(), np.eye(50)
+    assert THIN_HEAT * base['flux'] == pytest.approx(0.0226)
     for heat in (0.011 * (layer[12] - layer[20]), 0.1 * layer[21]):
         check_same_column(base, _solved(flux_dif=heat))
     for heat in (0.012 * (layer[12] - layer[20]), -0.023 * layer[0], np.nan * layer[5]):
