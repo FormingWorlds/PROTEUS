@@ -6,7 +6,7 @@ The tutorial cases here use rows of the [tutorial](../../Tutorials/lid_seal.md) 
 
 This page checks the lid seal (`proteus.outgas.lid_seal`). It is the part of the model that holds the volatiles dissolved in the magma ocean once a crust closes over it. While the seal holds, the volatiles reach the atmosphere only by a slow leak. The leak stops at a floor: the mass that the melt holds in equilibrium with the atmosphere; with front trapping the floor also counts the solid formed since closure, as trapping buries it. [Volatiles held under a closed crust](../../Explanations/lid_seal.md) explains the model.
 
-Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the atmosphere gets the held volatiles too early, too late or in the wrong amount, or more than the melt would release, and the mass of an element is not conserved.
+Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. A wrong leak rate can give the wrong atmospheric mass even when each element is conserved.
 
 Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, and a box "Test details". Symbols used on this page:
 
@@ -312,7 +312,7 @@ The tests in `tests/outgas/test_lid_seal.py` and the code itself also check, wit
 
 - closing and opening the seal moves every species, element and mole column between the melt and the held reservoir without loss, and a row that cannot be read is refused before any mass moves;
 - with the defaults (`tau_leak` infinite, `crust_rate = 0`) no floor is computed and every column stays the same to the last bit, with solubility on or off;
-- after every step that leaks, the code checks that each species ends at or above its floor, at $e^{-\lambda_i \Delta t}$ of its starting distance; a step that ignores the floor or leaks too little stops the run;
+- for each species that leaks, the code checks that the final mass lies above or at the floor. The gap must equal $e^{-\lambda_i \Delta t}$ times the initial gap to that same floor. A species below its floor releases nothing and can remain below it.
 - a negative or non-finite floor, a leak that is not finite, a closing temperature that is not finite and above 0 K, a non-finite IW offset, and sweeps over the species that do not settle stop the run with an error;
 - the code scans each step for a second solution. For each species with held mass and a leak rate, it samples the step residual (a trial leak minus the leak that the step law gives at the end state of that trial) at 17 leaks over the bracket, with the other species at their final leaks:
     - a residual that changes sign more than once stops the run with an error; 3 made-up floors pin this: 3 roots, a narrow fold, and roots beyond the bracket that must not stop it;

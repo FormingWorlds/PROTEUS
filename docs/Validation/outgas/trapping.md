@@ -41,12 +41,12 @@ This page checks the trapping step, `proteus.outgas.trapping`. As the magma ocea
 
 The trapping tests in `tests/outgas/test_trapping.py` also assert, without a published reference:
 
-- the mass of each element equals the sum of its atmosphere, melt and solid parts after every step, also after a re-melt;
+- the atmospheric, melt and solid masses of H, O and C sum to the same totals before and after burial or full re-melting. After 100 cycles of freezing and re-melting, the tests compare the final H and O sums with their initial totals.
 - a re-melt returns the most recently buried mass first, so freezing and re-melting the same layer cancel (see the [burial ledger](burial_ledger.md));
 - a mantle that freezes and then melts again gets back every buried kilogram;
 - dissolved noble gases are buried only with the trapped melt;
 - nothing is buried for an element that the run does not track;
 - the drained fraction depends on the speed of the front, not on the length of the step;
-- desiccation and escape keep each element mass closed while volatiles are trapped.
+- escape cannot reduce the hydrogen inventory below the mass of trapped hydrogen. A planet can still meet the desiccation criterion if all its hydrogen is trapped.
 
 [^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024je008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).
