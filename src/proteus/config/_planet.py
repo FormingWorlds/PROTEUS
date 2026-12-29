@@ -396,24 +396,24 @@ class Planet:
     mass_tot: float
         Total planet mass (interior + atmosphere) in Earth masses [M_earth].
     temperature_mode: str
-        How to set the initial mantle thermal state.
-        'isothermal': T = tsurf_init everywhere.
-        'linear': T from tsurf_init (surface) to tcenter_init (center).
-        'adiabatic': integrate dT/dP|_S downward from tsurf_init.
-        'adiabatic_from_cmb': anchor the adiabat at the core-mantle
-            boundary (T = tcmb_init at P_cmb) and integrate upward to the
-            surface. Use this when the surface-anchored adiabat under the
-            current EOS would put the mantle into the mushy zone at IC
-            and you want to force a fully molten initial state by pinning
-            the CMB temperature instead. PROTEUS converts the (P_cmb,
-            tcmb_init) anchor into a target entropy via PALEOS-2phase
-            lookup, then hands that S to the interior solver as if it
-            were the isentropic IC.
-        'accretion': White & Li (2025)[^cite-white2025] parameterization.
-        'isentropic': set the initial specific entropy directly via
-            ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the
-            CHILI intercomparison protocol). The interior solver maps the
-            entropy IC to T(P) via its own EOS table.
+        Initial thermal state of the mantle. For 'adiabatic', 'isothermal'
+        and 'linear', Aragog and SPIDER start from the same adiabat at a
+        given tsurf_init. The modes differ in the first structure solve.
+        'adiabatic' follows an adiabat from the surface. 'isothermal'
+        sets a uniform temperature, except that SPIDER with a WolfBower2018
+        or RTPress100TPa mantle in Zalmoxis uses 'adiabatic' for this solve.
+        'linear' varies the temperature linearly with radius from tsurf_init
+        at the surface to tcenter_init at the centre (at the core boundary
+        for the dummy structure). The boundary module starts both its mantle
+        potential temperature and its surface temperature at tsurf_init.
+        'adiabatic_from_cmb' sets the entropy of the adiabat from tcmb_init
+        at the core-mantle boundary pressure. The mantle starts fully molten
+        only if the resulting temperatures reach the liquidus at every depth.
+        'accretion' uses the surface temperature from the energy retained
+        during accretion and core formation, White & Li (2025)[^cite-white2025].
+        'isentropic' sets the specific entropy at the surface directly with
+        ini_entropy. In every mode, Aragog and SPIDER add the radial entropy
+        gradient ini_dsdr to the initial adiabat.
         'liquidus_super' (default): start the mantle on the coolest single
             adiabat that is fully molten everywhere, with at least
             delta_T_super Kelvin of superheat above the configured liquidus.
@@ -448,7 +448,8 @@ class Planet:
         run until the next anchor solve), and on a P-T anchor failure that a
         later step re-solves (a PALEOS mantle with spider or aragog energetics).
     tcenter_init: float
-        Center temperature [K] (linear only).
+        Temperature [K] at the centre for the linear Zalmoxis profile,
+        or at the core boundary for the linear dummy structure.
     f_accretion: float
         Accretion heat retention [0-1] (accretion mode, White & Li (2025)[^cite-white2025]).
     f_differentiation: float
