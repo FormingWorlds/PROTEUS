@@ -218,11 +218,13 @@ def check_resume_separation_laws(
             if not _sets(config_path, key):
                 where = f'(the default; {config_path} does not set it)'
             if key == RHEOLOGY_KEY:
-                table = '[interior_energetics.aragog.rheology]'
                 if isinstance(stored.get('rheology'), dict):
-                    hint = f'restore the complete {table} table from {stored_path} in {config_path}'
+                    hint = (
+                        f'replace all rheology settings in {config_path}, including dotted keys, '
+                        f'with the [interior_energetics.aragog.rheology] table from {stored_path}'
+                    )
                 else:
-                    hint = f'omit {table} from {config_path}'
+                    hint = f'remove all rheology settings from {config_path}, including dotted keys'
             else:
                 old_toml = str(old).lower() if isinstance(old, bool) else repr(old)
                 hint = f'set it to {old_toml}'
