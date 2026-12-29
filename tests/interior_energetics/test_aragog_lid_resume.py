@@ -74,8 +74,8 @@ class _LidSolver:
     def _n_core_state(self):
         return self._n_stag
 
-    def set_initial_lid(self, delta, E_lid=None, handover_time=float('nan')):
-        self._real(self, delta, E_lid, handover_time)
+    def set_initial_lid(self, delta, E_lid=None, handover_time=float('nan'), *, cover=0.0):
+        self._real(self, delta, E_lid, handover_time, cover=cover)
         self.seen.append((self._lid_init, self._lid_handover_time))
         self.calls.append('lid')
 
@@ -136,7 +136,9 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
     def _setup(config, hf_row, interior_o, outdir, **kw):
         interior_o.aragog_solver = solver
 
-    rows = object()  # the run table, handed on to update_solver for the row slope
+    cover = 0.97 if kind == 'live' else 0.0
+    row = {'Time': T_SNAP, 'lid_weight': cover, 'lid_weight_max': 1.0}
+    rows = object()
     got_rows = []
 
     def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None):
@@ -156,9 +158,10 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
         caplog.at_level('WARNING'),
     ):
         AragogRunner.setup_or_update_solver(
-            config, {'Time': T_SNAP}, interior_o, 100.0, {'output': out}, hf_all=rows
+            config, row, interior_o, 100.0, {'output': out}, hf_all=rows
         )
     assert got_rows == [rows]
+    assert solver._lid_start_cover == cover
     delta, E, t_ho = LIDS[kind]
     assert len(solver.seen) == 1
     assert solver.seen[0][0] == (delta, E)
