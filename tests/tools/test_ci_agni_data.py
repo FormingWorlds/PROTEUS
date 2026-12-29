@@ -13,14 +13,15 @@ from zipfile import ZipFile
 
 import pytest
 
-pytest.importorskip('hypothesis')
-from hypothesis import given, settings  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
-
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'tools/ci_agni_data.py'
 MANIFEST = SCRIPT.with_suffix('.txt')
+
+
+def digest(path):
+    """Return the SHA-256 of a file as the pins hold it."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def test_basic_inputs_cover_the_spectral_pairs_and_both_aerosol_registries():
@@ -65,11 +66,15 @@ def test_new_basic_request_requires_a_check_of_the_list(tmp_path, monkeypatch):
         pytest.fail('A changed request must stop before the first download')
 
     monkeypatch.setattr(subprocess, 'run', unexpected_download)
-    with pytest.raises(ValueError, match='^Compare get_data'):
+    with pytest.raises(
+        ValueError, match=f'^Compare get_data.* SCRIPT_SHA256 .*{digest(script)}$'
+    ):
         runpy.run_path(str(SCRIPT), run_name='__main__')
     truncated = tmp_path / 'inputs.txt'
     truncated.write_text(''.join(MANIFEST.read_text().splitlines(keepends=True)[:-1]))
-    with pytest.raises(ValueError, match='^Check ci_agni_data'):
+    with pytest.raises(
+        ValueError, match=f'^Check ci_agni.* INPUTS_SHA256 .*{digest(truncated)}$'
+    ):
         check(script, truncated)
     assert not (tmp_path / 'AGNI/res').exists()
 
@@ -83,9 +88,7 @@ def test_the_checked_request_installs_into_the_agni_checkout(tmp_path, monkeypat
     script.write_text('basic request\n')
     main = runpy.run_path(str(SCRIPT))['main']
     installs = []
-    monkeypatch.setitem(
-        main.__globals__, 'SCRIPT_SHA256', hashlib.sha256(script.read_bytes()).hexdigest()
-    )
+    monkeypatch.setitem(main.__globals__, 'SCRIPT_SHA256', digest(script))
     monkeypatch.setitem(main.__globals__, 'install', lambda *paths: installs.append(paths))
     main()
     assert installs == [(tmp_path / '.cache/proteus-agni', Path('AGNI/res'), MANIFEST)]
@@ -174,46 +177,56 @@ def test_restore_repairs_only_bad_files_and_checks_before_extraction(
 
 
 @pytest.mark.parametrize('dataverse_first', [True, False])
-@pytest.mark.parametrize('recover', [True, False])
-def test_one_retry_for_a_transient_error_with_the_other_server_down(
-    tmp_path, monkeypatch, dataverse_first, recover
+@pytest.mark.parametrize('code', [7, 18, 22, 56])
+@pytest.mark.parametrize(
+    'results,servers',
+    [
+        # Each letter is one request: t times out, e ends with the curl error, . succeeds.
+        ('te..', 'abbb'),
+        ('et..', 'abaa'),
+        ('ee..', 'abaa'),
+        ('eee..', 'ababa'),
+        ('eet..', 'ababb'),
+        ('tee', 'abb'),
+        ('eeee', 'abab'),
+    ],
+)
+def test_transport_errors_get_one_retry_after_one_wait(
+    tmp_path, monkeypatch, results, servers, code, dataverse_first
 ):
-    """Retry a failed request once, and never install partial data."""
+    """Repeat only interrupted requests, and let the next file start with a server that answers."""
     monkeypatch.setenv('DATAVERSE_FIRST', str(dataverse_first).lower())
     manifest = tmp_path / 'inputs.txt'
-    digest = hashlib.sha256(b'spectrum').hexdigest()
-    manifest.write_text(f'a.sf_k 1 11 {digest}\nb.sf_k 2 22 {digest}\n')
+    spectrum = hashlib.sha256(b'spectrum').hexdigest()
+    manifest.write_text(f'a.sf_k 1 11 {spectrum}\nb.sf_k 2 22 {spectrum}\n')
     hosts = ['dataverse.nl', 'zenodo.org']
-    slow, other = hosts if dataverse_first else reversed(hosts)
+    names = dict(zip('ab', hosts if dataverse_first else reversed(hosts), strict=True))
     calls, waits = [], []
 
     def download(command, *, check, timeout):
-        """The first server stalls and the second interrupts a transfer."""
+        """Leave partial data unless the request succeeds."""
         assert check and timeout == 120
-        host = urlparse(command[-1]).hostname
-        calls.append(host)
-        target = Path(command[-2])
-        target.write_bytes(b'partial')
-        if host == slow:
+        result = results[len(calls)]
+        calls.append(urlparse(command[-1]).hostname)
+        Path(command[-2]).write_bytes(b'spectrum' if result == '.' else b'partial')
+        if result == 't':
             raise subprocess.TimeoutExpired(command, timeout)
-        if not recover or calls.count(other) == 1:
-            raise subprocess.CalledProcessError(22, command)
-        target.write_bytes(b'spectrum')
+        if result == 'e':
+            raise subprocess.CalledProcessError(code, command)
 
     monkeypatch.setattr(subprocess, 'run', download)
     monkeypatch.setattr(time, 'sleep', waits.append)
     install = runpy.run_path(str(SCRIPT))['install']
     cache, res = tmp_path / 'cache', tmp_path / 'res'
-    if recover:
+    if results.endswith('.'):
         install(cache, res, manifest)
-        assert calls == [slow, other, other, other]
         assert (res / 'b.sf_k').read_bytes() == b'spectrum'
     else:
         with pytest.raises(RuntimeError, match='a.sf_k'):
             install(cache, res, manifest)
-        assert calls == [slow, other, other]
         assert not (cache / 'a.sf_k').exists()
         assert not res.exists()
+    assert calls == [names[server] for server in servers]
     assert waits == [10]
 
 
@@ -231,10 +244,14 @@ def test_gas_archive_requires_water_before_extraction(tmp_path):
 
 def test_mirror_order_follows_timeouts_only_within_one_install(monkeypatch, tmp_path):
     """Keep the other mirror available and start each install in the configured order."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
     install = runpy.run_path(str(SCRIPT))['install']
     manifest = tmp_path / 'inputs.txt'
-    digest = hashlib.sha256(b'sun').hexdigest()
-    manifest.write_text(''.join(f'{i}.txt 1 {i} {digest}\n' for i in range(5)))
+    sun = hashlib.sha256(b'sun').hexdigest()
+    manifest.write_text(''.join(f'{i}.txt 1 {i} {sun}\n' for i in range(5)))
 
     @settings(max_examples=20, deadline=None)
     @given(st.booleans(), st.lists(st.booleans(), min_size=3, max_size=3))

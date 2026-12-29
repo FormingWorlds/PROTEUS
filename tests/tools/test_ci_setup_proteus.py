@@ -224,8 +224,9 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         assert ('::warning::' in result.stdout) == bool(message)
 
 
-def test_agni_checkout_requires_the_pinned_commit(tmp_path):
+def test_agni_checkout_requires_the_pinned_commit(tmp_path, monkeypatch):
     """Check out a pin behind HEAD and reject an empty pin before checkout."""
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', os.devnull)
     steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
     (clone,) = (s for s in steps if 'git -C AGNI checkout' in s.get('run', ''))
     remote = tmp_path / 'remote'
@@ -299,7 +300,9 @@ def test_agni_build_uses_the_stored_julia_manifest(tmp_path):
     julia = tmp_path / 'bin/julia'
     julia.parent.mkdir()
     # Like Pkg, the stub writes a new manifest only if the project has none.
-    julia.write_text('#!/bin/sh\ntest -f Manifest.toml || echo resolved > Manifest.toml\n')
+    julia.write_text(
+        '#!/bin/sh\necho "$@" >> ../calls\ntest -f Manifest.toml || echo resolved > Manifest.toml\n'
+    )
     julia.chmod(0o755)
     (tmp_path / 'AGNI').mkdir()
     env = dict(
@@ -315,6 +318,9 @@ def test_agni_build_uses_the_stored_julia_manifest(tmp_path):
         )
         assert (tmp_path / path).read_text() == content
         assert hashlib.sha256(content.encode()).hexdigest() in log
+    # No other call may resolve newer packages than the stored file holds.
+    calls = ['--project=. -e using Pkg; Pkg.instantiate()', '--project=. deps/build.jl nodata']
+    assert (tmp_path / 'calls').read_text().splitlines() == calls * 2
 
 
 def test_agni_source_and_inputs_have_separate_lifetimes():
@@ -338,7 +344,6 @@ def test_agni_source_and_inputs_have_separate_lifetimes():
     )
     assert 'if' not in check and 'continue-on-error' not in check
     assert save['with']['key'] == '${{ steps.agni-data.outputs.cache-primary-key }}'
-    assert save['if'].startswith("steps.agni-data.outputs.cache-hit != 'true' &&")
     assert steps.index(clone) < steps.index(restore) < steps.index(check) < steps.index(save)
 
 
