@@ -13,7 +13,7 @@ Symbols used here:
 
 At $w=0$, `lid_boundary` leaves the skin and `T_magma` unchanged for the atmosphere call. `lid_open_flux` gives `lid_F_open = F_atm`. Both functions are in `atmos_clim/common.py`.
 
-In flux mode, `AragogRunner.update_solver` in `interior_energetics/aragog.py` passes four fields when the sub-grid lid and mush base are active and `T_surf` is finite and positive. At zero cover it sets `open_lid_flux` and `open_lid_conductance` to zero. It still passes `open_surface_slope` and `open_skin_conductance`.
+The shared surface requires an Aragog build with `aragog.lid_balance`. In flux mode, `AragogRunner.update_solver` in `interior_energetics/aragog.py` passes four fields when the sub-grid lid and mush base are active and `T_surf` is finite and positive. At $w=0$ it sets `open_lid_flux` and `open_lid_conductance` to zero. It still passes `open_surface_slope` and `open_skin_conductance`.
 
 For a positive step in flux mode, `_surface_flux_of_step` takes the [mean loss](../Explanations/lid_coupling.md#rule-2-the-lid-ledger) if any of these values is positive.
 
@@ -22,20 +22,20 @@ For a positive step in flux mode, `_surface_flux_of_step` takes the [mean loss](
 - `lid_weight` on the initial row
 - `lid_weight` at the end of the step
 
-The mean uses the outer radius `out.r_basic[-1]` in m and the interval from `Time` to `t_end` in years, converted to seconds. A flux that follows the melt without a lid also uses this mean. A held flux without a lid or a state without a step takes the initial `F_atm`. In grey-body mode `F_int` comes from the outer flux node.
+The mean uses the outer radius `out.r_basic[-1]` in m and the interval from `Time` to `t_end` in years, converted to seconds. A held flux without a lid or a state without a step takes the initial `F_atm`. In grey-body mode `F_int` comes from the outer flux node.
 
-Only a lid step in flux mode has a lid residual. Compare `F_int` with the initial `F_atm` to recover `lid_F_diff`, in W m$^{-2}$. The atmosphere solve at the end of the step can give a different `F_atm`.
+For a lid step in flux mode, `lid_F_diff` is `F_int` minus `F_atm` at the **start** of the step in W m$^{-2}$, even at zero cover. Otherwise it is 0. The output row gives `F_atm` at the **end** of the step. The atmosphere residual `lid_F_resid` measures the difference between the atmosphere flux and the skin balance of that call.
 
 ## Code that keeps Rule 3
 
 [Rule 3](../Explanations/lid_coupling.md#rule-3-one-surface-temperature) uses a common temperature for the lid and the melt. The cap $C$ describes the lid contribution per lid area at the reference temperature.
 
 - In the atmosphere call, `lid_boundary` caps $G_\mathrm{lid}$ at $G_\mathrm{skin}$, so a lid never conducts more than the open surface. The open part reads its melt at $T_m \ge T_b$, so with $T_\mathrm{surf} \le T_m$ the lid part never loses more than the open part would at the same surface temperature.
-- `lid_flux_cap` computes $C$ from the row after the atmosphere step. `_set_lid_surface` passes it to Aragog as `lid_surface_flux_cap`. The boundary value `surface_temperature` is `T_surf` of the row. The [common surface balance](../Explanations/lid_coupling.md#the-open-part-within-a-step) uses it as the reference temperature. The cap sets a separate limit only in the held-surface calculation. Without a lid, or for a surface at or above $T_b$ ($C \le 0$), no cap is set.
-- `update_solver` passes the same $F'$ to the cap and the exposed melt after the [slope guard](#slope-guard-codes).
-- After the step, where the lid surface ends above the held one, `_correct_lid_cap` takes the secant of the atmosphere flux between the held and the end surface, $(F_\mathrm{atm}(T_\mathrm{end}) - F_\mathrm{atm}) / (T_\mathrm{end} - T_\mathrm{surf})$, at least 0. A secant of 0 (the flux at the end surface not above the held flux, or not finite) keeps the first solve, with its slope and guard code, and the log names it. Otherwise `_correct_lid_cap` cuts that secant at the grey secant from the held to the end surface and runs the step again from its start, once, with the result as $F'$ for the cap and the open part. A cut secant whose difference from $F'$ is at most $10^{-3}$ of the larger of the two changes nothing, so that re-solve is skipped. The log names each re-solve with its wall time and the running total. The flux at $T_\mathrm{end}$ comes from the atmosphere module: the dummy without `fixed_flux` has it as a formula; AGNI uses the derivative from the [column](#the-slope-with-agni) without this correction.
+- `update_solver` passes the four [boundary fields](../Explanations/lid_coupling.md#what-the-interior-takes) and the reference temperature `T_surf`. Aragog solves the [common surface balance](../Explanations/lid_coupling.md#the-open-part-within-a-step). Only the conductance limit applies directly to the lid in this balance.
+- `_set_lid_surface` also sets `lid_surface_flux_cap` from `lid_flux_cap` and uses the same $F'$ after the [slope guard](#slope-guard-codes). There is no cap at zero cover, without positive lid conductance or at a surface temperature at or above $T_b$. Without a cap, `_correct_lid_cap` skips the repeat.
+- With a cap, the dummy atmosphere without `fixed_flux` can repeat the step once if the final surface is warmer than the reference. It evaluates a secant between those temperatures. A non-positive or non-finite secant keeps the first result. A positive secant is subject to the grey limit. A repeat requires a surface rise above `LID_CAP_DT_ACT` and a change in slope larger than $10^{-3}$ times the larger slope. AGNI uses the [column derivative](#the-slope-with-agni) without this repeat.
 
-**Cap in the held-surface calculation.** With $G_\mathrm{lid} \le G_\mathrm{skin}$ the cap is close to the flux of the held lid at the start of the step, so it acts where the held lid would conduct more than at that start. The two are not equal. $C$ takes $G_\mathrm{lid}$ from the profile shape at the end surface of the last step, and the held lid has another shape at the new `T_surf`. In the first dummy row under a flux ceiling, the held lid conducted 24 % less than $C$. The held lid conducts $k f_s'(0) (T_b - T_\mathrm{surf}) / \delta$, and $f_s'(0)$ rises with the shape parameter $s$ of the profile, so the cap acts while the lid thins and while $s$ rises. Near the onset, where $G_\mathrm{lid} > G_\mathrm{skin}$, the cap lies below the flux of the held lid and can act from the start of the step.
+**Prescribed surface temperature.** Aragog can also calculate the lid flux at a prescribed temperature when the four boundary fields are unset. Only this calculation applies $C$ as a separate limit on the flux. The held profile can have a different shape from the profile that gave $C$. Its surface flux $k f_s'(0)(T_b-T_\mathrm{surf})/\delta$ can reach the limit as the lid thins or the shape parameter $s$ increases.
 
 ## Slope guard codes
 
@@ -112,17 +112,19 @@ At setup PROTEUS logs the value it passes, `Aragog sub-grid lid onset thickness 
 
 ## Run numbers
 
-These numbers come from coupled runs of 1 Earth-mass planets. They show how the rules act in practice; they are not test bounds.
+The coupled examples below use planets of 1 Earth mass. The runs with a prescribed lid surface temperature illustrate the effect of that boundary condition. Their fluxes do not predict the loss from the common surface balance. The section on AGNI gives the derivative used in that balance.
 
 ### The first lid rows
 
-In two AGNI runs, one at the coupling step that the top-cell drain cap sets ([coupling loop](../Explanations/coupling_loop.md)) and one at half of it, the first lid row had $w = 3.0 \times 10^{-10}$ and $3.6 \times 10^{-10}$, with the held surface 13.7 and 15.3 K below $T_b$. That step therefore booked the full `F_atm` it started from. The first rows with $w$ above 0.5 came 284 and 267 yr later, with the surface 77 and 79 K below $T_b$.
+In two AGNI runs, one at the coupling step that the top-cell drain cap sets ([coupling loop](../Explanations/coupling_loop.md)) and one at half of it, the first lid row had $w = 3.0 \times 10^{-10}$ and $3.6 \times 10^{-10}$, with the held surface 13.7 and 15.3 K below $T_b$. The first rows with $w$ above 0.5 came 284 and 267 yr later, with the surface 77 and 79 K below $T_b$.
 
 The [Validation page](../Validation/atmos_clim/common.md) stores 2 segments of coupled runs through the lid onset, each run with and without the in-step response of the open part. In the step that switches the lid on, the lid weight rose from 0 to 0.97 in the first segment and to 0.70 in the second; in that step the weight of the second segment reached 0.79 at the largest (column `lid_weight_max`). In the next step it fell back to 0 in all 4 runs; in the first segment with the response the AGNI solve of that row did not converge, so PROTEUS kept the atmosphere levels of the last committed row. The lid first acts there through the floor weight $g$: at the start of that step the held surface lay 13.2 and 31.8 K above $T_b$, so $w_\mathrm{s}$ was 0, and at its end the top node lay 5.8 and 10.6 K below $T_b$. In the first segment with the response, the weight rose again 2 rows later, to 0.89, with the top node 5.4 K below $T_b$; in the run of that segment without the response it stayed 0 on that row.
 
 ### Several balances at the onset
 
-The atmosphere call uses the lid weight of the last interior row, so each call has one surface temperature. One row therefore maps the held surface to the next one: the interior step sets $w$ from the held surface, and the atmosphere balance at that $w$ sets the next surface. Where the weight changes fast with the surface, this map can have 3 fixed points. Two are stable: a nearly full lid with a cold surface, and a small weight with a hot surface. The third, between them, is unstable. On such a state the rows move monotonically to the stable branch on the side of the previous row and do not alternate between branches. A jump is still possible where one branch ends (a fold): the rows then move to the other branch, in one direction, over several rows.
+**Common surface.** Aragog uses the initial cover to select a stable branch of the balance. A fold is the point where this branch ends. The solver stops when the signed margin of the branch reaches zero and restarts on the other branch at the same entropy and lid thickness.
+
+**Prescribed surface.** In the comparison runs the interior calculates $w$ at the prescribed temperature. The atmosphere then sets the temperature for the next row at that $w$. This map between rows can have two stable fixed points, a nearly full lid with a cold surface and a small lid fraction with a hot surface. A third, unstable point separates them.
 
 On the state of the Aragog test `test_rows_follow_the_branch_of_the_previous_row` (in the Aragog repository; grey atmosphere, top cells 67 J kg$^{-1}$ K$^{-1}$ above the solidus) the stable branches have $w$ = 0.967 and 0.100 and the unstable one $w$ = 0.71. Whether a coupled run meets a state with 3 fixed points is not known. In a coupled dummy run through the onset, the row-to-row changes of $w$ and $T_\mathrm{surf}$ kept their sign; in two AGNI runs with the same weight, those of $w$ and `F_atm` did.
 
@@ -152,7 +154,7 @@ A secant from AGNI needs a second solve at a fixed surface temperature. That sol
 
 ### Lid onset within a step
 
-Two runs, not stored in the repository, start from one state at 50828.99 yr: one at the normal coupling step and one at half that step. The band of a coupling step is the range between `F_atm` at its start and at its end. A step lies outside the band where its `F_int` is below the smaller or above the larger of the two. The relative gap is that distance divided by the `F_atm` at the start of the step.
+These two runs prescribe the lid surface temperature. Their rows are outside the repository. Both start from the same state at 50828.99 yr, one at the normal coupling step and one at half that step. The band of a coupling step is the range between `F_atm` at its start and at its end. A step lies outside the band where its `F_int` is below the smaller or above the larger of the two. The relative gap is that distance divided by the `F_atm` at the start of the step.
 
 | Start of step (yr) | $w$ at start | `F_atm` start (W m$^{-2}$) | `F_atm` end (W m$^{-2}$) | `F_int` (W m$^{-2}$) | Relative gap |
 |---|---|---|---|---|---|
@@ -164,15 +166,30 @@ Two runs, not stored in the repository, start from one state at 50828.99 yr: one
 | 51071.9 | 0.999995 | 16646 | 15424 | 14745 | 4.1 % |
 | 51107.3 | 0.999998 | 15424 | 14557 | 14007 | 3.6 % |
 
-The table is the run at the normal step. In every step of the table `F_int` lies below the band. The step from 50943.8 yr also takes the compression work of a structure update of the interior ($-7.74 \times 10^{29}$ J); the other 6 steps lie 3.6 to 11.5 % below the band. Over the steps that start from 50890 to 51300 yr, `F_int` lies below the band in 10 steps: the 7 steps of the table, the step from 51144.4 yr (6.3 %), which takes the compression work of a second structure update ($-1.73 \times 10^{29}$ J), and the 2 steps after it (0.8 and 0.1 %). The gap integral of a run is the sum, over the steps that start from 50890 to 51300 yr, of the signed distance of `F_int` to the band times the length of the step; a step above the band counts positive. In the run of the table, the gap integral is $-1.30 \times 10^{13}$ J m$^{-2}$ at the normal step (mean step 35.6 yr). The time integral of `F_atm` over the same steps, by the trapezoid rule, is $2.11 \times 10^{14}$ J m$^{-2}$, so the gap is 6.2 % of it. At half the step (mean step 17.8 yr) the two integrals are $-6.38 \times 10^{12}$ and $2.15 \times 10^{14}$ J m$^{-2}$, so the gap is 3.0 % of the `F_atm` integral; 2 of its steps lie above the band and add $+7.5 \times 10^{10}$ J m$^{-2}$, and none of the run of the table does. In the half-step run the largest relative gap of a step was 11.1 %, against 14.3 % in the run of the table.
+#### Mean flux over the step
 
-**The start gap in the held-surface runs.** These runs prescribe the lid surface separately. Their start gap does not apply to the [common surface balance](../Explanations/lid_coupling.md#the-open-part-within-a-step). At the start of a step in these runs the surface loses $F_\mathrm{top} = F_\mathrm{atm} + w\,(F_{s,0} - L)$ per total area. Here $F_\mathrm{top}$ is the heat flux that Aragog takes out at its top node, and $F_{s,0}$ is the loss of the held lid at the start state. A positive start gap means that the interior loses more than `F_atm` at the start of the step. $F_{s,0}$ differs from $L$ for 4 reasons:
+The table gives the run at the normal step. The step from 50943.8 yr includes the compression work of a structure update ($-7.74 \times 10^{29}$ J). The other 6 steps lie 3.6 to 11.5 % below the band. The step from 51144.4 yr includes another structure update ($-1.73 \times 10^{29}$ J). That step and the next two lie 6.3, 0.8 and 0.1 % below the band.
+
+For steps that start from 50890 to 51300 yr, multiply the signed distance of `F_int` from the band by the step length and sum. A step above the band counts positive. The integral of `F_atm` uses the trapezoid rule.
+
+| Mean step (yr) | Gap integral (J m$^{-2}$) | Atmosphere integral (J m$^{-2}$) | Absolute ratio | Largest relative gap |
+| ---: | ---: | ---: | ---: | ---: |
+| 35.6 | $-1.30 \times 10^{13}$ | $2.11 \times 10^{14}$ | 6.2 % | 14.3 % |
+| 17.8 | $-6.38 \times 10^{12}$ | $2.15 \times 10^{14}$ | 3.0 % | 11.1 % |
+
+At half the step, 2 steps above the band contribute $+7.5 \times 10^{10}$ J m$^{-2}$. At the normal step none lies above it.
+
+#### Instantaneous flux at the start of the step
+
+These runs prescribe the lid surface separately. Their start gap does not apply to the [common surface balance](../Explanations/lid_coupling.md#the-open-part-within-a-step). At the start of a step in these runs the surface loses $F_\mathrm{top} = F_\mathrm{atm} + w\,(F_{s,0} - L)$ per total area. Here $F_\mathrm{top}$ is the heat flux that Aragog takes out at its top node, and $F_{s,0}$ is the loss of the held lid at the start state. A positive start gap means that the interior loses more than `F_atm` at the start of the step. $F_{s,0}$ differs from $L$ for 4 reasons:
 
 - Aragog holds the lid surface at least 1 K below $T_b$.
 - $L$ takes the smaller of $G_\mathrm{lid}$ and $G_\mathrm{skin}$.
 - Aragog solves the lid profile again at the held surface.
 - Above the cap, the lid surface carries $F_s$ of the held-surface law, $F_s=C+F'(T_s-T_\mathrm{surf})$, where $T_s$ is the lid surface temperature in K.
 
-No helpfile column records this instantaneous gap. The column `lid_F_diff` compares the step mean with the initial `F_atm`. The numbers below come from the run of the table, a 1 Earth-mass run with AGNI and the Aragog lid. For each step the start gap is the top flux that Aragog takes at the first evaluation of the step, $F_\mathrm{atm} + w\,(F_{s,0} - L)$ with $w$, $F_{s,0}$ and $L$ of the start state, less `F_atm`. The distinction matters for both signs of $L$. In the stored rows the held surface lies 0.14 and 0.005 K above $T_b$. The profile uses a drop of 1 K, even though $L$ is negative.
+No helpfile column records this instantaneous gap. The column `lid_F_diff` compares the step mean with the initial `F_atm`. For the AGNI run in the table the start gap is $w(F_{s,0}-L)$ with all three quantities evaluated at the start of the step.
 
-In the run of the table, take the start gap of each step times the length of that step. This sum holds the start value over the whole step: it gives the size of the term, not the energy that the step lost by it. Over the steps that start from 50890 to 51300 yr, this sums to $+9.63 \times 10^{12}$ J m$^{-2}$: 4.6 % of the time integral of `F_atm` over those steps. Over all 24 steps from 50828.99 to 51700.0 yr it sums to $+9.66 \times 10^{12}$ J m$^{-2}$: 2.0 % of the time integral of `F_atm` over those 24 steps by the trapezoid rule, $4.74 \times 10^{14}$ J m$^{-2}$. The start gap is positive, while the gap of `F_int` to the band, defined at the top of this section, is negative over the steps from 50890 to 51300 yr ($-1.30 \times 10^{13}$ J m$^{-2}$).
+Multiplication by the step length gives the energy per unit area that this gap would imply if it persisted throughout the step. The sum from 50890 to 51300 yr is $+9.63 \times 10^{12}$ J m$^{-2}$, or 4.6 % of the atmosphere integral. The [mean flux](#mean-flux-over-the-step) gives a negative gap over this interval.
+
+Over all 24 steps from 50828.99 to 51700.0 yr the sum from the start values is $+9.66 \times 10^{12}$ J m$^{-2}$. This is 2.0 % of the atmosphere integral of $4.74 \times 10^{14}$ J m$^{-2}$.

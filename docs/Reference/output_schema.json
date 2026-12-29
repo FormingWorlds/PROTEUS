@@ -1378,7 +1378,7 @@
     {
       "name": "lid_F_diff",
       "unit": "W m-2",
-      "description": "F_int minus the initial F_atm for a lid step, zero otherwise",
+      "description": "F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [

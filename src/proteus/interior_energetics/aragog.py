@@ -715,9 +715,9 @@ def _surface_flux_of_step(
     Returns
     -------
     float
-        For a lid or a flux that follows the surface, the mean outward flux
+        For a lid or a flux that follows the melt, the mean outward flux
         ``-step_dE_F_int_J / (A dt)``. A layer can have zero cover and still
-        exchange heat through exposed melt. A held flux or a state without a step
+        exchange heat through exposed melt. A held flux or a non-positive interval
         gives ``F_atm`` in flux mode.
     """
     if surface_bc_mode == 'grey_body':
@@ -3216,10 +3216,8 @@ class AragogRunner:
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
-            In ``'flux'`` mode, ``F_int`` gives the mean loss [W/m²] for a lid
-            or a flux that follows the melt. A held flux or a state without
-            a step gives ``F_atm``.
-            In ``'grey_body'`` mode it gives the outer heat flux node [W/m²].
+            See :func:`_surface_flux_of_step` for ``F_int`` [W/m²].
+            Only flux mode can give a non-zero ``lid_F_diff``.
         t_end : float, optional
             End of the step [yr]. Omit for a state without a step.
         follows : bool, optional

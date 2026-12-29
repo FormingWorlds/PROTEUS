@@ -2,7 +2,7 @@
 
 How does a thin solid crust on the magma ocean change the heat that the interior loses to the atmosphere?
 
-**Short answer.** The solid crust and the exposed melt share a surface temperature. The lid weight $w$ gives the fraction of the surface that conducts through the crust. The rest conducts through a thin skin over the melt. Even at zero cover, the exposed melt can change temperature during a step and change the heat loss.
+**Short answer.** The solid crust and the exposed melt share a surface temperature. The lid weight $w$ gives the fraction of the surface that conducts through the crust. The rest conducts through a thin skin over the melt. Even at zero cover, the exposed melt can change temperature during a step and change the heat loss. At fixed temperatures, a lid with lower conductance than the skin reduces the heat loss when the lid base is cooler than the melt and hotter than the surface.
 
 In the [coupling loop](coupling_loop.md), the interior takes the flux `F_atm` and temperature `T_surf` from the last atmosphere call. The atmosphere then solves for a new temperature. The lid requires `interior_energetics.module = "aragog"` and `interior_energetics.surface_bc_mode = "flux"`.
 
@@ -33,7 +33,7 @@ Set `interior_energetics.aragog.lid_mush_base = true` to run the lid. PROTEUS th
 [![Schematic of the top of the column with the sub-grid lid: the atmosphere above one surface temperature, a lid part of weight w with a solid lid over melt, an open part of weight 1 - w with a thin skin over melt, and the temperature with depth in both parts](../assets/lid_coupling_schematic.svg#only-light){ width="100%" }](../assets/lid_coupling_schematic.svg)
 [![Schematic of the top of the column with the sub-grid lid: the atmosphere above one surface temperature, a lid part of weight w with a solid lid over melt, an open part of weight 1 - w with a thin skin over melt, and the temperature with depth in both parts](../assets/lid_coupling_schematic_dark.svg#only-dark){ width="100%" }](../assets/lid_coupling_schematic_dark.svg)
 
-**How to read the figure.** On the left, the lid covers a fraction $w$ of the surface. The rest conducts heat from the melt through the skin. Both parts meet the atmosphere at one temperature.
+**How to read the figure.** On the left, the lid covers a fraction $w$ of the surface. The rest conducts heat from the melt through the skin. Both parts meet the atmosphere at one temperature. The figure labels the surface temperature $T_\mathrm{surf}$, the lid base temperature $T_b$ and the temperature at the top node of the mesh $T_\mathrm{node}$. All three are in K.
 
 The atmosphere carries away $F_\mathrm{atm}$. Heat enters the lid from the melt at $F_\mathrm{melt}$ and leaves its surface at $F_\mathrm{surf}$ ([Rule 2](#rule-2-the-lid-ledger)). The [open part](#the-open-part-within-a-step) loses $F_\mathrm{open}$ per open area and $A_\mathrm{open}$ per total area.
 
@@ -49,7 +49,7 @@ The lid must not create or lose energy at the surface. Three rules state this.
 
 **Rule.** With the lid model off, a held flux gives $F_\mathrm{int}=F_\mathrm{atm}$ of the last atmosphere call.
 
-**How the code keeps it.** At zero cover the atmosphere sees the ordinary skin. The interior also needs to know whether a layer exists. A thin layer can have positive thickness with all the melt exposed. The exposed melt still exchanges heat through the skin, and a lid can form within the step.
+**How the code keeps it.** At $w=0$ the atmosphere sees the ordinary skin. Aragog retains a thin layer at its minimum thickness, the phantom lid. It has no covered area. The exposed melt still exchanges heat through the skin, and a lid can form within the step.
 
 Use [Rule 2](#rule-2-the-lid-ledger) for such a layer. [Lid coupling details](../Reference/lid_coupling.md#code-that-keeps-rule-1) gives the checks on the row and solver output.
 
@@ -61,10 +61,7 @@ $$F_\mathrm{melt} = F_\mathrm{surf} + \frac{dE_\mathrm{lid}}{dt},$$
 
 with $F_\mathrm{melt}$ the heat the melt passes to the lid, $F_\mathrm{surf}$ the heat that leaves the lid surface, and $E_\mathrm{lid}$ in J m$^{-2}$.
 
-**How the code keeps it.** Aragog includes the lid energy in the mantle budget. PROTEUS records the mean surface flux if either condition holds.
-
-- The layer has positive thickness at the end of the step.
-- The cover is positive at the start, at the end or at any accepted state in between.
+**How the code keeps it.** Aragog includes the lid energy in the mantle budget. PROTEUS records the mean surface flux if the lid has positive thickness at the end of the step or positive cover at the start, at the end or at any accepted state in between.
 
 The surface energy integral $\Delta E_\mathrm{surf}$ (`step_dE_F_int_J`) is in J and negative for a loss. The mean outward flux in W m$^{-2}$ is
 
@@ -76,7 +73,7 @@ Use $A = 4\pi r^2$ in m$^2$ at the top of the solver mesh and the elapsed time $
 
 ### Rule 3: one surface temperature
 
-**Rule.** The heat flux through the lid and the melt must balance the atmosphere flux. The atmosphere calculation sets a reference temperature $T_\mathrm{surf}$ in K and a flux $F_\mathrm{atm}$. Its local slope $F'$ is in W m$^{-2}$ K$^{-1}$.
+**Rule.** The lid and the melt must supply heat to the atmosphere at one surface temperature. The atmosphere calculation sets a reference temperature $T_\mathrm{surf}$ in K and a flux $F_\mathrm{atm}$. Its local slope $F'$ in W m$^{-2}$ K$^{-1}$ gives the change in heat loss per kelvin of surface temperature change.
 
 **How the code keeps it.** For a surface at $T_s$ in K, Aragog balances both paths against $F_\mathrm{atm}+F'(T_s-T_\mathrm{surf})$. The balance uses $G_\mathrm{lid}'=\min(G_\mathrm{lid},G_\mathrm{skin})$ for the lid. With full cover only the lid supplies heat. With zero cover only the melt does.
 
@@ -121,9 +118,9 @@ For a finite, positive `T_surf` in flux mode with the mush base, `lid_open_field
 
 At zero cover, `open_lid_flux` and `open_lid_conductance` are zero. The slope and skin conductance still describe the exposed melt. With the lid model off, the four fields are unset.
 
-**Inside the step.** The lid flux and conductance of the row describe the atmosphere call. Aragog calculates the current conductance from the lid profile and solves for the surface temperature on the current mesh. The profile uses a minimum temperature drop of 1 K. The surface flux uses the drop from the balance, which can be smaller.
+**Inside the step.** The slope and skin conductance enter the surface balance. The other two fields describe the lid at the atmosphere call. Aragog calculates the current lid conductance from its profile and solves for the surface temperature on the current mesh. The profile uses a minimum temperature drop of 1 K. The surface flux uses the drop from the balance, which can be smaller. The [cap](../Reference/lid_coupling.md#code-that-keeps-rule-3) on the flux of a lid at a prescribed temperature does not limit this balance.
 
-**A diagnostic column.** `lid_F_open` is the start value of the open part per open area; Aragog does not read it. [The open-part diagnostic](../Reference/lid_coupling.md#the-open-part-diagnostic) gives its formula and limits.
+**A diagnostic column.** `lid_F_open` assigns the remaining flux $F_\mathrm{atm}-wL$ to the open area when its fraction exceeds $10^{-9}$. Aragog calculates the open flux from the common temperature without division by $1-w$. See [The open-part diagnostic](../Reference/lid_coupling.md#the-open-part-diagnostic) for the formula and limits.
 
 **Where this is checked.** [The two parts of the surface sum to the atmosphere flux](../Validation/atmos_clim/common.md#the-two-parts-of-the-surface-sum-to-the-atmosphere-flux) checks the sum of the two parts at the weight of the row against its closed form.
 
@@ -149,7 +146,7 @@ At zero cover this gives the response of the skin and atmosphere in series.
 
 Without the column derivative, the lid uses the last two rows only if the surface temperature changes by at least 1 K. The ratio must be finite and positive. Otherwise the flux stays constant and the solver warns. The response cannot exceed that of a grey surface of emissivity 1. See [Slope guard codes](../Reference/lid_coupling.md#slope-guard-codes) for the limits and the output fields.
 
-**Where this is checked.** [The open part follows the melt within the interior step](../Validation/atmos_clim/common.md#the-open-part-follows-the-melt-within-the-interior-step) checks $G_\mathrm{eff}$ against the derivative of the surface balance and gives it in numbers for a stored lid-onset row, and [Coupled runs through the lid onset](../Validation/atmos_clim/common.md#coupled-runs-through-the-lid-onset) the surface temperature of 2 stored run segments.
+**Where this is checked.** [The response of the shared surface](../Validation/atmos_clim/common.md#the-response-of-the-shared-surface-to-the-melt-temperature) checks the flux changes through both parts and their sum. [Coupled runs through the lid onset](../Validation/atmos_clim/common.md#coupled-runs-through-the-lid-onset) compares the surface temperature in two stored run segments.
 
 ## The onset thickness
 
@@ -158,6 +155,8 @@ Aragog switches the lid on through its weight $w = 1 - g\,(1 - w_\mathrm{s})$, w
 $$\delta_\mathrm{on} = \frac{k_\mathrm{lid}\, d}{k}.$$
 
 For the defaults ($k_\mathrm{lid} = 4$ W m$^{-1}$ K$^{-1}$, $d = 0.01$ m, $k = 2$ W m$^{-1}$ K$^{-1}$) this gives $\delta_\mathrm{on} = 0.02$ m. At this thickness a straight lid has $k_\mathrm{lid}/\delta_\mathrm{on} = k/d = G_\mathrm{skin}$, so it conducts like the skin it replaces. The lid enters, however, at the phantom thickness $\delta_\mathrm{lo} = \delta_\mathrm{on}/2$ (see [Resume](#resume)), so its conductance at the onset is $2 f'(0)\,G_\mathrm{skin}$. A growing lid has $f'(0) \ge 1$, so this is at least twice $G_\mathrm{skin}$ ([Lid coupling details](../Reference/lid_coupling.md#the-lid-conductance-at-the-onset)). The atmosphere call caps $G_\mathrm{lid}$ at $G_\mathrm{skin}$ (Rule 3), so it does not see that step while $G_\mathrm{lid} > G_\mathrm{skin}$.
+
+More than one stable temperature can satisfy the balance near the onset. See [Several balances at the onset](../Reference/lid_coupling.md#several-balances-at-the-onset) for the choice of branch and what happens when it ends.
 
 **Setting it.** `interior_energetics.aragog.lid_delta_on` \[m\] defaults to the skin value above. A finite number above 0 is used as given; any other value is refused at config load. [Setting the onset thickness](../Reference/lid_coupling.md#setting-the-onset-thickness) gives the warning band, the log line and the column.
 
@@ -169,14 +168,14 @@ A resume that changes `lid_mush_base` from the value in the run's `init_coupler.
 
 ## Helpfile columns
 
-The atmosphere wrapper writes `lid_F_open` and `lid_F_resid`. The interior writes the lid thickness and weight. With the lid off the columns read 0, except `lid_T_node` (the top basic node of the Aragog mesh) and `lid_F_open` (`F_atm`). With the lid on and $w = 0$, `lid_delta` holds the thin phantom lid, so read it with `lid_weight`. The columns `lid_weight`, `lid_conductance`, `lid_delta`, `lid_delta_on`, `lid_T_base` and `lid_T_node` hold $w$, $G_\mathrm{lid}$, $\delta$, $\delta_\mathrm{on}$, $T_b$ and $T_\mathrm{node}$. [Output format](../Reference/output.md) gives the unit and meaning of every lid column.
+The atmosphere wrapper writes `lid_F_open`, `lid_F_resid` and `lid_surface_share`. The interior writes the other lid columns. With the lid off the columns read 0, except `lid_T_node` (the top basic node of the Aragog mesh) and `lid_F_open` (`F_atm`). With the lid on and $w = 0$, `lid_delta` holds the thin phantom lid, so read it with `lid_weight`. The columns `lid_weight`, `lid_conductance`, `lid_delta`, `lid_delta_on`, `lid_T_base` and `lid_T_node` hold $w$, $G_\mathrm{lid}$, $\delta$, $\delta_\mathrm{on}$, $T_b$ and $T_\mathrm{node}$. [Output format](../Reference/output.md) gives the unit and meaning of every lid column.
 
 ## Limits
 
 - **Settings.** [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) lists incompatible options and conditions that stop a run.
 - **One column.** The model gives a weight for the crust. It does not predict where the crust lies.
-- **The melt temperature.** The coupling uses $T_m=\max(T_\mathrm{node},T_b)$ even at zero cover. The mesh retains its own temperature. [The first lid rows](../Reference/lid_coupling.md#the-first-lid-rows) gives an example.
-- **The slope with AGNI.** A tangent can overestimate the heat loss when the atmosphere flux levels off. Only the dummy atmosphere can repeat the step with a new secant. See [The slope with AGNI](../Reference/lid_coupling.md#the-slope-with-agni).
-- **Step length.** A mean flux need not lie between the atmosphere fluxes of the two end states. [Lid onset within a step](../Reference/lid_coupling.md#lid-onset-within-a-step) compares two step lengths.
+- **The melt temperature.** The coupling uses $T_m=\max(T_\mathrm{node},T_b)$ even at zero cover. The mesh retains its own temperature. See [What the atmosphere call sees](#what-the-atmosphere-call-sees).
+- **The slope with AGNI.** A tangent can overestimate the heat loss when the atmosphere flux levels off. Only the dummy atmosphere without `fixed_flux` can repeat the step with a new secant, and only with a positive lid flux cap. See [The slope with AGNI](../Reference/lid_coupling.md#the-slope-with-agni).
+- **Step length.** A mean flux need not lie between the atmosphere fluxes of the two end states. [Lid onset within a step](../Reference/lid_coupling.md#lid-onset-within-a-step) compares two step lengths in runs with a prescribed lid surface temperature.
 
 For the config keys, see [Aragog](../Reference/config/interior.md#aragog-interior_energeticsaragog) and [Atmosphere climate](../Reference/config/atmosphere.md#atmosphere-climate-atmos_clim).
