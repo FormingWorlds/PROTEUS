@@ -15,7 +15,7 @@ import numpy as np
 
 from proteus.atmos_clim.escape_profile import column_from_arrays
 from proteus.config._escape import Escape
-from proteus.escape.dispatcher import run_dispatcher
+from proteus.escape.dispatcher import REGIME_LABELS, run_dispatcher
 from proteus.utils.constants import AU
 from proteus.utils.coupler import ZeroHelpfileRow
 
@@ -27,7 +27,7 @@ FLUX_TOL = 1.0  # [W m-2] 2 solves accepted at solution_atol = 0.5 W m-2
 TMP_TOL = 0.5  # [K] the same for the temperature of a layer
 P_THIN = 10.0  # [Pa] 5 K in 1 layer at a lower pressure change the heat loss by < 0.02 %
 THIN_HEAT = 1e-3  # largest share of the net flux that these layers exchange together
-XUV = 100.0  # [W m-2] young star at 0.1 au; the planet of 'end_row' has a wind from about 25 W m-2
+XUV = 100.0  # [W m-2] young star at 0.1 au; the planet of 'end_row' has a wind from 2 W m-2
 RATE_TOL = 0.01  # relative difference of the escape rate
 ROUND_OFF = 1e-12  # largest relative change of a start temperature
 LIMIT = 'max_iterations'
@@ -55,23 +55,25 @@ def converged(solve):
 
 
 def escape_rate(solve):
-    """Escape rate [kg s-1] of a solve of 'end_row' at the XUV flux of a young star, from the
+    """Escape rate [kg s-1] of the wind from a solve of 'end_row' near a young star, from the
     pressure, radius, temperature and gases of every layer, as the escape step computes it."""
     row = ZeroHelpfileRow() | {
         'M_planet': 1.05e25,  # [kg]
         'R_int': solve['r'][-1],
         'semimajorax': 0.1 * AU,
-        'T_eqm': 302.0,  # [K]
-        'T_surf': solve['tmp'][-1],
+        'T_eqm': 302.0,  # [K] (0.9 F_ins / sigma)^0.25, for the albedo of 0.1
         'F_ins': 525.0,  # [W m-2]
         'F_int': solve['flux'],
         'F_xuv': XUV,
         'age_star': 1e8,  # [yr]
     }
-    config = SimpleNamespace(escape=Escape(module='zephyrus'), star=SimpleNamespace(mass=0.3))
+    star = SimpleNamespace(mass=0.3)  # [M_sun]
+    config = SimpleNamespace(escape=Escape(module='zephyrus'), star=star)
     column = column_from_arrays(solve['p'], solve['r'], solve['tmp'], solve['vmr'])
     atmos = SimpleNamespace(escape_profile=column, escape_profile_current=True)
-    return run_dispatcher(config, row, atmos, dt=1e3)
+    rate = run_dispatcher(config, row, atmos)
+    assert REGIME_LABELS[int(row['esc_regime'])].startswith('hydrodynamic'), 'no wind'
+    return rate
 
 
 def check_same_column(solve, other):

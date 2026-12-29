@@ -16,9 +16,9 @@ import json
 import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
-from scipy.constants import N_A, R
+from scipy.constants import R
 
-from proteus.escape.dispatcher import _mean_particle_mass
+from proteus.utils.helper import eval_gas_mmw
 from tests.helpers._sulfur_column import (
     LIMIT,
     P_LAYER,
@@ -28,6 +28,7 @@ from tests.helpers._sulfur_column import (
     check_fade_series,
     check_same_column,
     converged,
+    escape_rate,
     shake,
     stalled_starts,
 )
@@ -242,14 +243,18 @@ def test_the_far_start_differs_from_the_series_in_the_top_layers():
 
 def _solved(change=0.0, layers=slice(None), **values):
     """A solve with the stored profile of 'end_column': `change` [K] on top in `layers`, heights
-    in hydrostatic balance, no heat exchange in a layer, and `values` in place of its own."""
+    in hydrostatic balance, S2 only where `p` >= 10 Pa, no heat exchange in a layer, and `values`
+    in place of its own."""
     p, tmp = (np.array(STORE['end_column'][key]) for key in ('p_Pa', 'tmp_K'))
     tmp[layers] += change
     row = STORE['end_row']
     vmr = {key[:-4]: np.full(len(p), x) for key, x in row.items() if key.endswith('_vmr')}
-    molar_mass = _mean_particle_mass(vmr, len(p))[0] * N_A  # [kg mol-1]
-    scale = R * (tmp[1:] + tmp[:-1]) / 2 / (molar_mass * row['gravity'])  # [m]
-    depth = np.append(0.0, np.cumsum(scale * np.diff(np.log(p))))  # [m] below the top layer
+    vmr['S2'][p < 10] = 0.0
+    molar_mass = sum(x * eval_gas_mmw(gas) for gas, x in vmr.items()) / sum(vmr.values())
+    scale = R * tmp / (molar_mass * row['gravity'])  # [m]
+    depth = np.append(
+        0.0, np.cumsum((scale[1:] + scale[:-1]) / 2 * np.diff(np.log(p)))
+    )  # [m] below the top layer
     solve = {'p': p, 'r': row['R_int'] + depth[-1] - depth, 'tmp': tmp, 'vmr': vmr}
     return solve | {'flux': 22.6, 'flux_dif': np.zeros(len(p))} | values
 
@@ -259,47 +264,61 @@ def test_each_layer_that_carries_heat_must_have_the_same_temperature():
     base = _solved()
     deep = np.flatnonzero(base['p'] >= 10)
     assert len(deep) == 29
-    for i in deep:
-        for change in (5.0, -5.0, 0.6):
+    for change in (5.0, -5.0, 0.6):
+        for i in deep:
             with pytest.raises(AssertionError, match='layer that carries heat'):
                 check_same_column(base, _solved(change, i))
-        check_same_column(base, _solved(0.4, i))
+    check_same_column(base, _solved(0.4, deep))
 
 
 def test_a_thin_layer_can_have_another_temperature_while_heat_and_escape_agree():
-    """31 K in the layer at 0.03 Pa pass. In all layers below 10 Pa they change the height of the
-    gas that escapes, and so the escape rate, by more than 1 %."""
+    """31 K in the layer at 0.03 Pa pass, and so do 3 K in all layers below 10 Pa. There 80 K
+    less, also with the heights of the first solve, or S2 that did not rain out change the escape
+    rate by more than 1 %."""
     base = _solved()
     thin = base['p'] < 10
     assert np.sum(thin) == 21
-    for change in (31.2, -31.2):
-        check_same_column(base, _solved(change, 12))
+    for change, layers in ((31.2, 12), (-31.2, 12), (3.0, thin), (-3.0, thin)):
+        check_same_column(base, _solved(change, layers))
+    wet = base['vmr'] | {'S2': np.full(50, STORE['end_row']['S2_vmr'])}
+    for other in (_solved(-80.0, thin), _solved(-80.0, thin, r=base['r']), _solved(vmr=wet)):
         with pytest.raises(AssertionError, match='escape rate'):
-            check_same_column(base, _solved(change, thin))
+            check_same_column(base, other)
+        with pytest.raises(AssertionError, match='escape rate'):
+            check_same_column(other, base)
 
 
-def test_the_thin_layers_must_not_exchange_heat():
-    """The limit is 0.1 % of the net flux, 0.0226 W m-2, for the sum over the thin layers without
-    regard to the sign, in each of the 2 solves. A deeper layer does not count."""
+def test_the_thin_layers_exchange_less_than_0_1_percent_of_the_heat_loss():
+    """The limit is 0.0226 W m-2 for the sum over the thin layers without regard to the sign, in
+    each of the 2 solves. A deeper layer does not count."""
     base, layer = _solved(), np.eye(50)
     assert THIN_HEAT * base['flux'] == pytest.approx(0.0226)
-    for heat in (0.011 * (layer[12] - layer[20]), 0.1 * layer[21]):
+    for heat in (0.011 * (layer[13] - layer[20]), 0.1 * layer[21]):
         check_same_column(base, _solved(flux_dif=heat))
-    for heat in (0.012 * (layer[12] - layer[20]), -0.023 * layer[0], np.nan * layer[5]):
+    unknown = np.where(layer[5], np.nan, 0.0)
+    for heat in (0.012 * (layer[13] - layer[20]), -0.023 * layer[0], unknown):
         for pair in ((base, _solved(flux_dif=heat)), (_solved(flux_dif=heat), base)):
             with pytest.raises(AssertionError, match='heat of the thin layers'):
                 check_same_column(*pair)
 
 
 def test_the_heat_loss_and_the_pressure_of_the_layers_must_agree():
-    """Net fluxes 0.9 W m-2 apart pass, 1.1 W m-2 is refused, and so is another pressure grid."""
+    """Net fluxes 0.9 W m-2 apart pass. 1.1 W m-2, or 1 layer at another pressure, is refused."""
     base = _solved()
     for change in (1.0, -1.0):
         check_same_column(base, _solved(flux=22.6 + 0.9 * change))
         with pytest.raises(AssertionError, match='heat loss'):
             check_same_column(base, _solved(flux=22.6 + 1.1 * change))
     with pytest.raises(AssertionError, match='pressure'):
-        check_same_column(base, _solved(p=1.001 * base['p']))
+        check_same_column(base, _solved(p=base['p'] * (1 + 1e-3 * np.eye(50)[30])))
+
+
+def test_the_escape_rate_is_that_of_a_wind(monkeypatch):
+    """The planet loses more than 1e5 kg s-1 at 100 W m-2 and has no wind at 0.1 W m-2."""
+    assert 1e5 < escape_rate(_solved()) < 1e9
+    monkeypatch.setattr('tests.helpers._sulfur_column.XUV', 0.1)
+    with pytest.raises(AssertionError, match='no wind'):
+        escape_rate(_solved())
 
 
 def test_the_layer_is_found_by_its_pressure():
