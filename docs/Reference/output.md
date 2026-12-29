@@ -1430,14 +1430,15 @@ included:
 
 - `<SPECIES>_removed/ppm` for each leave-one-out run
 
-The files of the telescope noise (`observe.noise = "pandexo"`) contain `Wavelength/um`,
+The telescope noise files (`observe.noise = "pandexo"`) contain `Wavelength/um`,
 `Depth/ppm`, `Error/ppm` and `Noisy/ppm`.
 
 ## Synthetic observation output files
 
 When `observe.module = "petitRADTRANS"`, PROTEUS writes CSV files to
-`observe/` for each composition source in `observe.source` (`outgas`, `profile`,
-`offchem`) that has a composition.
+`observe/` for each composition source that `observe.source` selects (`all` selects
+`outgas`, `profile` and `offchem`). A source needs a composition and the atmosphere
+snapshot of the same time, or it gets no file.
 Files are named `transit_<source>_synthesis.csv` and
 `eclipse_<source>_synthesis.csv`.
 
@@ -1457,13 +1458,13 @@ always the wavelength grid; subsequent columns are depth values in ppm:
 | `<SPECIES>_removed/ppm` | Depth \[ppm\] without the opacity of `<SPECIES>` (one column per gas in the mixture, with at least 2 gases) |
 
 The number of `*_removed` columns varies with the gases that reach the
-`clip_vmr` threshold at the time of the calculation. A gas without a line table in
+`observe.clip_vmr` threshold at the time of the calculation. A gas without a line table in
 `$FWL_DATA/prt/input_data` has a column too.
 
 The `plot_spectra` diagnostic has 3 panels. The upper one shows the transit depth and
 the middle one the eclipse depth, both for the baseline (`None/ppm`). The lower one
-shows for each gas the baseline minus the depth without that gas, for the transit or,
-without a transit spectrum, for the eclipse.
+shows, for each gas, the baseline depth minus the depth without that gas. It uses the
+transit spectrum, or the eclipse spectrum if there is no transit spectrum.
 
 <figure markdown="span">
   ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum.avif#only-light)
