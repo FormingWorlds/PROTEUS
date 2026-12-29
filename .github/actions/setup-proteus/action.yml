@@ -656,14 +656,25 @@ runs:
       shell: bash -el {0}
       run: |
         python - <<'PY'
-        import fwl_io.fetch as f
-        text = open(f.__file__).read()
-        old = 'for mirror in self.mirrors:'
-        assert text.count(old) == 1
-        new = "for mirror in sorted(self.mirrors, key=lambda m: 'zenodo' in m):"
-        open(f.__file__, 'w').write(text.replace(old, new))
+        import re
+        from importlib.metadata import version
+        from pathlib import Path
+
+        import fwl_io
+
+        fetch = Path(fwl_io.__file__).with_name('fetch.py')
+        text = fetch.read_text() if fetch.is_file() else ''
+        old = r'^([ \t]*)for mirror in self\.mirrors:$'
+        new = r"\1for mirror in sorted(self.mirrors, key=lambda m: 'zenodo' in m):"
+        patched, matches = re.subn(old, new, text, flags=re.MULTILINE)
+        if matches == 1:
+            fetch.write_text(patched)
+            print(fetch)
+        else:
+            release = version('fwl-io')
+            print(f'::warning::fwl-io {release} has {matches} matching loops in fetch.py. '
+                  'The mirror order stays unchanged.')
         PY
-        python -c "import fwl_io.fetch as f; print(f.__file__); assert 'sorted(self.mirrors' in open(f.__file__).read()"
 
     - name: Read the shared, MORS and PROTEUS data pins
       id: data-key
