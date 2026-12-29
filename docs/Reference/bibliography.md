@@ -1,5 +1,7 @@
 # Bibliography
 
+For PROTEUS, cite [Lichtenberg et al. (2026)](https://doi.org/10.21105/joss.09917), *Journal of Open Source Software*, 11(128), 9917 ([PDF](https://joss.theoj.org/papers/10.21105/joss.09917.pdf)). See the [module overview](../Explanations/model.md#module-overview) and the references below for the papers on the modules you used. Select your release from [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
+
 For a full list of papers that use PROTEUS, see the [PROTEUS bibliography on SciX](https://scixplorer.org/public-libraries/EVAJ1UgWTCy2Z7TRoSmjtQ).
 
 **Works describing and further developing PROTEUS**
@@ -10,6 +12,17 @@ For a full list of papers that use PROTEUS, see the [PROTEUS bibliography on Sci
 
 
 ```bibtex
+@article{Lichtenberg2026,
+  doi = {10.21105/joss.09917},
+  year = {2026},
+  volume = {11},
+  number = {128},
+  pages = {9917},
+  author = {Lichtenberg, Tim and Nicholls, Harrison and Attia, Mara and Soucasse, Laurent and Bos, Patrick and Sastre, Mariana and Bower, Dan J. and Calder, Robb and Cesario, Lorenzo and Decocq, Emeline and van Dijk, Marijn R. and Farhat, Mohammad and Hammond, Mark and Janssen, Leoni and Kimura, Tadahiro and Kisv{\'{a}}rdai, Imre and Miguel, Yamila and Panagiotou, Ioannis and Pascal, Flavia C. and Pierrehumbert, Raymond T. and Postolec, Emma and Riegler, Ben and Seager, Sara and Shorttle, Oliver and Smeets, Stef and Spreeuw, Hanno and Stuitje, Karen and Tsai, Shang-Min and Ulses, Anna Grace},
+  title = {{PROTEUS}: simulating the coupled interior-atmosphere evolution of rocky planets through deep time},
+  journal = {Journal of Open Source Software}
+}
+
 @ARTICLE{Nicholls_2025_MNRAS,
        author = {{Nicholls}, Harrison and {Pierrehumbert}, Raymond T. and {Lichtenberg}, Tim and {Soucasse}, Laurent and {Smeets}, Stef},
         title = "{Convective shutdown in the atmospheres of lava worlds}",

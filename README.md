@@ -47,4 +47,8 @@ Full documentation: **[proteus-framework.org/PROTEUS](https://proteus-framework.
 
 ## Community and citation
 
-Ask questions on the [discussions page](https://github.com/orgs/FormingWorlds/discussions) or [contact the developers](https://proteus-framework.org/PROTEUS/Community/contact.html). If you use PROTEUS, cite the papers in the [bibliography](https://proteus-framework.org/PROTEUS/Reference/bibliography.html). To cite the software, use the Zenodo concept DOI [10.5281/zenodo.21358380](https://doi.org/10.5281/zenodo.21358380), which resolves to the latest archived release.
+Ask questions on the [discussions page](https://github.com/orgs/FormingWorlds/discussions) or [contact the developers](https://proteus-framework.org/PROTEUS/Community/contact.html).
+
+For PROTEUS, cite Lichtenberg et al. (2026)[^cite-lichtenberg2026] in the *[Journal of Open Source Software](https://joss.theoj.org/papers/10.21105/joss.09917)*. Use the [bibliography](https://proteus-framework.org/PROTEUS/Reference/bibliography.html) to find and cite the papers for the modules you used. Select your release from [all versions on Zenodo](https://doi.org/10.5281/zenodo.21358380) and cite its version number and DOI.
+
+[^cite-lichtenberg2026]: T. Lichtenberg, H. Nicholls, M. Attia, L. Soucasse, P. Bos, M. Sastre, D. J. Bower, R. Calder, L. Cesario, E. Decocq, M. R. van Dijk, M. Farhat, M. Hammond, L. Janssen, T. Kimura, I. Kisvárdai, Y. Miguel, I. Panagiotou, F. C. Pascal, R. T. Pierrehumbert, E. Postolec, B. Riegler, S. Seager, O. Shorttle, S. Smeets, H. Spreeuw, K. Stuitje, S.-M. Tsai, A. G. Ulses, *[PROTEUS: simulating the coupled interior-atmosphere evolution of rocky planets through deep time](https://doi.org/10.21105/joss.09917)*, Journal of Open Source Software, 11(128), 9917, 2026.
