@@ -98,7 +98,7 @@ Need the full picture? See the [get started guide](getting_started.md).
 
 ## Citation and credit
 
-For PROTEUS, cite the [JOSS paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026] and include an [acknowledgement](Community/CONTRIBUTING.md#how-to-cite-proteus). For the modules you used, cite any papers their authors recommend (see the [guidance in the bibliography](Reference/bibliography.md)). State the PROTEUS version you used and, if [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists it, cite the DOI for that specific release.
+For PROTEUS, cite the [Journal of Open Source Software (JOSS) paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026] and include an [acknowledgement](Community/CONTRIBUTING.md#how-to-cite-proteus). For each module you used, cite the papers its authors recommend (see the [bibliography](Reference/bibliography.md)). State your PROTEUS version (`proteus --version`). If [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists that version, cite its DOI. The link opens the latest archived release.
 
 ## License
 

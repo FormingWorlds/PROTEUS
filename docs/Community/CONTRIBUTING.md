@@ -31,7 +31,7 @@ PROTEUS would not exist without the efforts of the wider community. Contribution
 
 ### How to cite PROTEUS
 
-For PROTEUS, cite the [JOSS paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026]. For the modules you used, cite any papers their authors recommend (see the [guidance in the bibliography](../Reference/bibliography.md)). State the PROTEUS version you used and, if [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists it, cite the DOI for that specific release.
+For PROTEUS, cite the [Journal of Open Source Software (JOSS) paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026]. For each module you used, cite the papers its authors recommend (see the [bibliography](../Reference/bibliography.md)). State your PROTEUS version (`proteus --version`). If [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists that version, cite its DOI. The link opens the latest archived release.
 
 **Suggested acknowledgement**
 

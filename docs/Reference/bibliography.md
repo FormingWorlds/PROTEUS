@@ -1,6 +1,6 @@
 # Bibliography
 
-For PROTEUS, cite the JOSS paper by [Lichtenberg et al. (2026)](https://doi.org/10.21105/joss.09917). Check the documentation of each module you used for recommended papers to cite (the [module overview](../Explanations/model.md#module-overview) links to several projects). State the PROTEUS version you used and, if [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists it, cite the DOI for that specific release.
+For PROTEUS, cite the [Journal of Open Source Software (JOSS) paper](https://joss.theoj.org/papers/10.21105/joss.09917) by [Lichtenberg et al. (2026)](https://doi.org/10.21105/joss.09917). For each module you used, open its site from the [module overview](../Explanations/model.md#module-overview) and cite the papers it recommends. State your PROTEUS version (`proteus --version`). If [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists that version, cite its DOI. The link opens the latest archived release.
 
 For a full list of papers that use PROTEUS, see the [PROTEUS bibliography on SciX](https://scixplorer.org/public-libraries/EVAJ1UgWTCy2Z7TRoSmjtQ).
 
