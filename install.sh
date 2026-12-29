@@ -1526,7 +1526,7 @@ download_data() {
 }
 
 report_missing_data() {
-    warn "Missing reference data. Retry the failed downloads with these commands:"
+    warn "Missing reference data. Retry the failed downloads from $SCRIPT_DIR with these commands:"
     printf '  %s\n' "${FAILED_DATA[@]}" >&2
 }
 
