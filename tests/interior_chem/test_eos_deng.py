@@ -472,6 +472,10 @@ def test_keane_table_follows_deng_along_the_fpmd_isotherms(validation_plot):
         ax.set_ylabel(r'Pressure term in $\log_{10}(\mathrm{Fe}^{3+}/\mathrm{Fe}^{2+})$')
         ax.legend(ncol=3, loc='lower center', bbox_to_anchor=(0.5, 1.0), fontsize=9)
         fig.tight_layout()
+        fig.canvas.draw()
+        label = ax.yaxis.label.get_window_extent()
+        assert label.y0 >= 0 and label.y1 <= fig.bbox.y1
+        assert not label.overlaps(ax.get_legend().get_window_extent())
         return fig
 
     assert_legend_clear(figure())
