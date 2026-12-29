@@ -30,6 +30,8 @@ def test_each_run_keeps_its_time_grid(tmp_path, monkeypatch, style):
         folder.mkdir()
         table = pd.DataFrame([(0, 3000, 0.9), *rows], columns=['Time', 'T_magma', 'Phi_global'])
         table['f_remelt'] = np.where(table.Time == 17, fraction, 0)
+        if name == 'f03':
+            table.insert(1, 'T_surf', [3000, 4000, np.nan, 3400])
         table.to_csv(folder / 'runtime_helpfile.csv', sep='\t', index=False)
         runs.append(folder)
         expected.append(table)
