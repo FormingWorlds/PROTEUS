@@ -246,16 +246,17 @@ def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(
     # Only without a mush, where the entropy tables give a density 0.4 % below that of the structure
     assert np.sum(case['mass']) == pytest.approx(row['M_mantle'], rel=2e-3)
 
-    # The plot draws stored values, as the solves differ between platforms in the 5th digit
+    # Compare before a plot refresh can replace the reference.
     drawn = _drawn(impacts)
-    if request.config.getoption('validation_plots') is not None:
-        body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in drawn.items())
-        STORE.write_text('{\n' + body + '\n}\n')
     stored = json.loads(STORE.read_text())
     assert stored.keys() == drawn.keys()
     for key, values in drawn.items():
         atol = 0.01 if key.startswith('offset') else 1e-3 * max(stored[key])
         np.testing.assert_allclose(values, stored[key], rtol=0.0, atol=atol, err_msg=key)
+    if request.config.getoption('validation_plots') is not None:
+        body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in drawn.items())
+        STORE.write_text('{\n' + body + '\n}\n')
+        stored = drawn
     validation_plot(lambda: _figure(stored), 'accretion_impact_structure')
 
 
@@ -266,7 +267,8 @@ def test_bad_radius_offset_preserves_the_reference(
     """Reject a radius offset error of 0.1 percentage points before any reference update."""
     path = tmp_path / STORE.name
     values = _drawn(impacts)
-    values['offset_row'][0] += 0.1
+    offset = values['offset_row'][0]
+    values['offset_row'][0] = offset + 0.1
     original = json.dumps(values)
     path.write_text(original)
     monkeypatch.setattr(request.module, 'STORE', path)
@@ -278,3 +280,10 @@ def test_bad_radius_offset_preserves_the_reference(
             impacts, lambda *_: None, request
         )
     assert path.read_text() == original
+
+    values['offset_row'][0] = offset + 0.005
+    path.write_text(json.dumps(values))
+    test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(
+        impacts, lambda *_: None, request
+    )
+    assert json.loads(path.read_text()) == (_drawn(impacts) if refresh else values)
