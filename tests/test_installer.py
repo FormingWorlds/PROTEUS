@@ -1949,7 +1949,7 @@ print_next_steps() { :; }
 python3() { if [ -n "$FLOOR" ]; then echo "below-floor: $FLOOR"; fi; }
 proteus() {
     printf 'CALL proteus %s\n' "$*"
-    if [ "$1" = get ] && [ "$2" = "$FAULT" ]; then return 17; fi
+    if [[ $1 == get && ( $2 == "$FAULT" || $FAULT == all ) ]]; then return 17; fi
 }
 """
     )
@@ -1975,7 +1975,7 @@ _ALL_DATA = [
 
 
 @pytest.mark.parametrize('mode, requests', [('essential', _ESSENTIAL), ('all', _ALL_DATA)])
-@pytest.mark.parametrize('failure', ['', 'interiordata', 'spectral', 'phoenix'])
+@pytest.mark.parametrize('failure', ['', 'interiordata', 'spectral', 'phoenix', 'all'])
 def test_download_summary(mode, requests, failure):
     """Continue after a failed request and give exact retry commands in both summaries."""
     result = _run_downloads(mode, failure)
@@ -1983,7 +1983,7 @@ def test_download_summary(mode, requests, failure):
     data, closing = result.stdout.split('Installation complete!')
     calls = re.findall(r'^CALL proteus get (.+)$', data, re.MULTILINE)
     assert calls == requests
-    failed = [cmd for cmd in requests if cmd.split()[0] == failure]
+    failed = [cmd for cmd in requests if failure in ('all', cmd.split()[0])]
     assert data.count('download had issues') == len(failed)
     if failure == 'phoenix':
         assert 'PHOENIX download had issues' in data
@@ -2011,14 +2011,6 @@ def test_skipped_downloads_and_version_failure():
     assert '  proteus get interiordata' in stopped.stdout
 
 
-def _essential_data_lines() -> list[str]:
-    """The lines of the ``essential)`` branch of install.sh's data-mode case, to its ``;;``."""
-    lines = INSTALL_SH.read_text().splitlines()
-    start = lines.index('    essential)')
-    end = lines.index('        ;;', start)
-    return [line.strip() for line in lines[start + 1 : end]]
-
-
 def _default_star():
     """The star of a config that sets no ``[star]`` section."""
     import attrs
@@ -2040,13 +2032,10 @@ class TestEssentialData:
         star = _default_star()
         assert star.module == 'mors'
         assert star.mors.spectrum_source == 'phoenix'
-        phoenix = [line for line in _essential_data_lines() if 'proteus get phoenix' in line]
-        assert len(phoenix) == 1
-        command, fallback = phoenix[0].split(' || ', 1)
-        assert fallback == 'warn "PHOENIX download had issues"'
+        result = _run_downloads('essential')
+        assert result.returncode == 0, result.stdout
+        (command,) = re.findall(r'^CALL (proteus get phoenix .+)$', result.stdout, re.MULTILINE)
         words = shlex.split(command)
-        assert words[:3] == ['proteus', 'get', 'phoenix']
-        assert words[-1] == '2>&1'
         feh = float(words[words.index('--feh') + 1])
         alpha = float(words[words.index('--alpha') + 1])
         assert (feh, alpha) == (star.mors.phoenix_FeH, star.mors.phoenix_alpha)
@@ -2054,25 +2043,6 @@ class TestEssentialData:
         assert phoenix_to_grid(FeH=feh, alpha=alpha) == phoenix_to_grid(
             FeH=star.mors.phoenix_FeH, alpha=star.mors.phoenix_alpha
         )
-
-    def test_essential_set_keeps_its_other_downloads(self):
-        """The PHOENIX line joins the 4 other downloads, each with a warn fall-back,
-        and the --all-data branch keeps its own PHOENIX line."""
-        gets = [line for line in _essential_data_lines() if line.startswith('proteus get ')]
-        assert [shlex.split(line.split(' || ')[0])[2] for line in gets] == [
-            'spectral',
-            'spectral',
-            'stellar',
-            'phoenix',
-            'interiordata',
-        ]
-        assert all(' 2>&1 || warn "' in line for line in gets)
-        commands = [
-            line
-            for line in INSTALL_SH.read_text().splitlines()
-            if line.strip().startswith('proteus get phoenix ')
-        ]
-        assert len(commands) == 2
 
 
 _JULIA_FUNCTIONS = (

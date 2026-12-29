@@ -1517,36 +1517,56 @@ fi
 CURRENT_PHASE=8
 phase 8 "Reference data"
 
+FAILED_DATA=()
+download_data() {
+    local label=$1
+    shift
+    if ! proteus get "$@" 2>&1; then
+        warn "$label download had issues"
+        FAILED_DATA+=("proteus get $*")
+    fi
+}
+
+report_missing_data() {
+    warn "Missing reference data. Retry the failed downloads with these commands:"
+    printf '  %s\n' "${FAILED_DATA[@]}" >&2
+}
+
 case "$DATA_MODE" in
     essential)
         info "Downloading essential reference data (~3 GB)..."
         # Default-config and tutorial k-tables only (a bare `proteus get spectral` takes ~7.5 GB):
         # Proudspire/64 for the config default (src/proteus/config/_atmos_clim.py) and Dayspring/48
         # for the configs that keep it. Update these lines when those change.
-        proteus get spectral -n Proudspire -b 64 2>&1 || warn "Spectral data download had issues"
-        proteus get spectral -n Dayspring -b 48 2>&1 || warn "Spectral data download had issues"
-        proteus get stellar 2>&1 || warn "Stellar data download had issues"
+        download_data "Spectral data" spectral -n Proudspire -b 64
+        download_data "Spectral data" spectral -n Dayspring -b 48
+        download_data "Stellar data" stellar
         # The default star (src/proteus/config/_star.py) reads this PHOENIX grid (~1 GB on disk).
-        proteus get phoenix --feh +0.0 --alpha +0.0 2>&1 || warn "PHOENIX download had issues"
+        download_data "PHOENIX" phoenix --feh +0.0 --alpha +0.0
         # Interior lookup tables, melting curves, and the structure-solver
         # EOS tables that the default and tutorial configs require.
-        proteus get interiordata 2>&1 || warn "Interior data download had issues"
-        info "Essential data downloaded"
+        download_data "Interior data" interiordata
+        data_set=Essential
         ;;
     all)
         info "Downloading all reference data (~10-20 GB, this may take a while)..."
-        proteus get spectral 2>&1 || warn "Spectral data download had issues"
-        proteus get stellar 2>&1 || warn "Stellar data download had issues"
-        proteus get muscles --all 2>&1 || warn "MUSCLES download had issues"
-        proteus get phoenix --feh 0.0 --alpha 0.0 2>&1 || warn "PHOENIX download had issues"
-        proteus get reference 2>&1 || warn "Reference data download had issues"
-        proteus get interiordata 2>&1 || warn "Interior data download had issues"
-        info "All data downloaded"
+        download_data "Spectral data" spectral
+        download_data "Stellar data" stellar
+        download_data "MUSCLES" muscles --all
+        download_data "PHOENIX" phoenix --feh 0.0 --alpha 0.0
+        download_data "Reference data" reference
+        download_data "Interior data" interiordata
+        data_set=All
         ;;
     none)
         info "Skipping data downloads (use 'proteus get' to download later)"
         ;;
 esac
+if [ "${#FAILED_DATA[@]}" -gt 0 ]; then
+    report_missing_data
+elif [ "$DATA_MODE" != none ]; then
+    info "$data_set data downloaded"
+fi
 
 # ===================================================================
 # Phase 9: Verification
@@ -1581,6 +1601,10 @@ if [ -n "$FAILED_MODULES" ]; then
         "$SCRIPT_DIR; proteus doctor lists what is missing."
 fi
 echo ""
+if [ "${#FAILED_DATA[@]}" -gt 0 ]; then
+    report_missing_data
+    echo ""
+fi
 echo "For SPIDER (legacy interior module), run separately:"
 echo "  bash tools/get_petsc.sh && bash tools/get_spider.sh"
 echo ""
