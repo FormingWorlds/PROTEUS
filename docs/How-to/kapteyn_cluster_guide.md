@@ -58,7 +58,7 @@ Follow the instructions at [VS Code Instructions Kapteyn Cluster](https://docs.g
     ulimit -Hn
     ```
 
-    The soft limit cannot exceed the hard limit. Ask the cluster administrators if you need a higher hard limit.
+    If a job runs out of file descriptors, raise the soft limit in the job shell with `ulimit -Sn` followed by the required number. The soft limit cannot exceed the hard limit. Ask the cluster administrators if you need a higher hard limit.
 
 5. Install conda, by following step 3 of the [installation steps](installation.md),
    and stop before you clone PROTEUS. Since your home folder is capped at 9GB, install

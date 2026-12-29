@@ -110,8 +110,8 @@ def test_my_function_returns_expected_value():
 
 Unit tests can replace calls to external solvers. For example, `run_atmosphere` imports `run_agni` inside the function.
 Patch `proteus.atmos_clim.agni.run_agni` and return a pair containing the atmosphere and the output dictionary.
-The following test supplies the atmosphere, configuration, directories, loop counters, wavelengths, fluxes, spectrum update flag, run history and current row.
-It checks which radii the escape calculation receives after an atmosphere solve fails.
+For a complete example, see [the atmosphere tests](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/atmos_clim/test_wrapper.py).
+The test below checks which radii the escape calculation receives after an atmosphere solve fails.
 
 ```console
 pytest tests/atmos_clim/test_wrapper.py::test_run_atmosphere_carries_levels_into_the_row_escape_reads

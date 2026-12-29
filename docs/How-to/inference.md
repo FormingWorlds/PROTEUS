@@ -256,7 +256,7 @@ The observables of a simulation are noiseless, so the truth sits at the peak of 
 
 ### Posterior samples
 
-With `[sigma]`, the loss `S` equals `-2 ln L` up to a constant, where `L` is the likelihood. The optimiser maximises `J = -log10(S + 1e-10)`. At the end of the study it fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
+With `[sigma]`, let `S` be the sum of the loss terms for all observables. It equals `-2 ln L` up to a constant, where `L` is the likelihood. The optimiser maximises `J = -log10(S + 1e-10)`. At the end of the study PROTEUS fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
 
 The posterior is an approximation, and is only as good as the GPs near the best fit: check that the study converged (`perf_bestval.png`) before using it.
 

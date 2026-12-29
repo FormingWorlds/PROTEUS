@@ -251,7 +251,7 @@ the commands that move the clone to its release tag or replace it, which you
 run by hand. When several components move at once (for example
 after a large merge), `proteus update-all` refreshes the PROTEUS install,
 SOCRATES, AGNI and the reference data, and can change the AGNI checkout.
-It checks the clone first and reports why it leaves an unsafe checkout in place.
+For example, it leaves AGNI in place if tracked files have local changes or if a commit reachable from `HEAD` is absent from all remote-tracking branches and tags.
 Both commands are documented in [Diagnose and update](doctor.md).
 
 ---

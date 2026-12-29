@@ -165,7 +165,7 @@ version that wrote it.
 PROTEUS searches backwards for the latest eligible row with readable snapshots for the active modules.
 A missing required column stops the restart unless the reader defines a default.
 The reader fills missing diagnostic columns, selected restart fields and solid trapping columns with zero.
-A cumulative trapping column then loses its earlier history.
+For a cumulative field, such as `esc_kg_cumulative` or the total mass trapped in solids, this discards the history before the restart.
 
 Either run the configuration again from `t = 0`, or check out the PROTEUS version the run was launched with and read it under that version. Do not invent values for the missing required columns, because several modules decide what to do by testing whether a quantity is present at all: CALLIOPE refuses a run whose oxygen budget is missing, the dummy interior falls back to a configured core size where the boundary interior requires the core radius from the structure, and the atmosphere lower boundary moves to the solvus only when a solvus radius exists. Supplying a placeholder satisfies each of those tests and passes the placeholder to the solver behind it, which produces a result that looks ordinary and is wrong.
 

@@ -70,7 +70,6 @@ The current `docs/` folder structure is shown below:
 ├── index.md
 ├── javascripts
 ├── overrides
-├── paper
 ├── Reference
 ├── stylesheets
 ├── submodules.md

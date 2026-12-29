@@ -119,7 +119,8 @@ than crashes. Every code change must satisfy:
   It warns if `M_atm - M_planet > M_vaps + M_planet * atol_frac`.
 - **Positivity**: temperatures must be positive (Kelvin), pressures must be
   positive, mass fractions must be in \[0, 1].
-- **Units**. Check the units at every module boundary. The helpfile uses years for time,
+- **Units**. Check the units at every module boundary. The configuration uses Earth masses for `planet.mass_tot`, bar for partial pressures and Gyr for `star.mors.age_now`.
+  The helpfile uses years for time,
   bar for atmospheric pressure and Pa for interior pressure.
 - **Float comparison**: never use `==` for floating-point values. Use
   `pytest.approx` or `np.testing.assert_allclose` with stated tolerances.
@@ -151,6 +152,7 @@ discrimination guard).
 
 ## Configuration immutability
 
+Keep `Config` unchanged during a run except in the cases below.
 Use local variables for calculations and restore temporary overrides in a `finally` block.
 At start-up, PROTEUS sets the resume and offline flags.
 A giant impact updates the planet mass, semimajor axis and eccentricity in `Config`.

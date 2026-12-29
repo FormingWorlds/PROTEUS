@@ -4,11 +4,15 @@ A crust that closes over the magma ocean can hold the volatiles dissolved in the
 
 ## Switch it on
 
-The seal needs the Aragog interior solver, because it reads the melt fraction and the radius of each mesh cell:
+The seal needs the Aragog interior solver, because it reads the melt fraction and the radius of each mesh cell.
+This example uses energy-limited escape so that all elements escape in proportion to their abundance.
 
 ```toml
 [interior_energetics]
 module = "aragog"
+
+[escape.zephyrus]
+scheme = "el"
 
 [outgas.lid_seal]
 enabled = true

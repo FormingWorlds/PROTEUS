@@ -20,6 +20,9 @@ PROTEUS can run the [VULCAN](https://github.com/FormingWorlds/VULCAN) chemical k
 proteus offchem -c [cfgfile]
 ```
 
+For `[cfgfile]`, use a copy of the completed run's `init_coupler.toml`.
+Set the chemistry options in that copy. Keep the resolved `params.out.path` so that PROTEUS reads the existing run.
+
 ### Which snapshots: `atmos_chem.times`
 
 | `atmos_chem.times` | Snapshots processed | Number of chemistry runs |
@@ -188,6 +191,7 @@ Access this functionality via the CLI, from within the PROTEUS directory:
 julia tools/multiprofile_postprocess.jl output/[outputdir] 0,36,45,89
 ```
 
+The second argument lists zenith angles in degrees, separated by commas. Change the values and the length of the list to suit the calculation.
 The script writes `..._atm_z{angle}.nc` in the run's `data/` folder.
 Choose angles that round to distinct whole degrees. For example, 36.1° and 36.2° both give the suffix `_atm_z36.nc`, so the second result can overwrite the first.
 

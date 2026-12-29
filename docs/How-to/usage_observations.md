@@ -56,9 +56,9 @@ Choose the composition with `observe.source`.
 |--------|-------------|-------------|
 | `outgas` | Constant-with-height VMR from the outgassing module | Resolved atmosphere |
 | `profile` | Full T(p) + VMR profile from the atmosphere NetCDF | Resolved atmosphere |
-| `offchem` | Photochemical mixing ratios from VULCAN | VULCAN chemistry |
+| `offchem` | Mixing ratios from the atmospheric chemistry calculation | A chemistry result at the time of the spectrum |
 
-Without chemistry, `all` omits `offchem`. A request for `offchem` alone raises an error.
+Include this time in `atmos_chem.times` for `offchem`. Without a chemistry module, `all` omits `offchem`. A request for `offchem` alone raises an error.
 
 When the climate model keeps the outgassed composition at every height, as
 it does without offline chemistry by default, `outgas` and `profile` give the

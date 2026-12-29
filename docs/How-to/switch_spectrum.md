@@ -27,7 +27,8 @@ solar, then the named-star spectra (for example `toi561`).
 
 ## Option 1: Solar spectrum
 
-Use this when your host star is the Sun (modern or at a past/future age).
+The default spectrum source is `"phoenix"`. For a solar spectrum, select `"solar"` and give a `star_name`.
+Set `age_now` in Gyr to the age of the Sun at the time of the spectrum. PROTEUS reads the stellar track at this age.
 
 ```toml
 [star.mors]
@@ -42,6 +43,7 @@ by Claire et al. (2012)[^cite-claire2012]:
 ```toml
 [star.mors]
     spectrum_source = "solar"
+    age_now         = 0.8         # [Gyr] approximate age of the Sun at this epoch
     star_name       = "Sun3.8Ga"  # Sun as it was 3.8 Gyr ago (age ~ 800 Myr)
 ```
 
@@ -49,7 +51,7 @@ Available `star_name` values for the solar source (case-insensitive):
 
 | `star_name` | Description |
 |---|---|
-| `sun` | Modern NREL spectrum. Set `star_name = "sun"` explicitly for this solar spectrum. |
+| `sun` | Modern NREL spectrum |
 | `SunModern` | Alternative modern solar spectrum |
 | `Sun0.6Ga` | 0.6 Gyr ago, age ~ 4.0 Gyr |
 | `Sun1.8Ga` | 1.8 Gyr ago, age ~ 2.8 Gyr |

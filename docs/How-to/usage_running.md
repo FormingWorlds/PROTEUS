@@ -42,8 +42,10 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 ## Resuming a stopped run
 
 ```console
-proteus start --resume -c <config.toml>
+proteus start --resume -c output/run_example/init_coupler.toml
 ```
+
+Replace `run_example` with the folder of the stopped run. With `params.out.path = "auto"`, the original configuration selects a new folder.
 
 PROTEUS selects the last helpfile row with readable interior and atmosphere snapshots.
 The dummy and boundary interiors need no interior snapshot.
@@ -241,16 +243,16 @@ A simulation can generate a large number of files, which becomes a problem when 
 
 On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size, modification time and contents.
 
-Archiving makes the files inaccessible for analysis or plotting. Extract the archives from a run using:
+Archiving makes the files inaccessible for analysis or plotting. Use the saved configuration of the run to extract the archives.
 
 ```console
-proteus extract-archives -c [cfgfile]
+proteus extract-archives -c output/run_example/init_coupler.toml
 ```
 
-This is reversible. To pack the data files back into `.tar` archives:
+Use the same file to pack the data into `.tar` archives again.
 
 ```console
-proteus create-archives -c [cfgfile]
+proteus create-archives -c output/run_example/init_coupler.toml
 ```
 
 ---

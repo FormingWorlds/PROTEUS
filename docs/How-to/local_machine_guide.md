@@ -35,7 +35,7 @@ PROTEUS runs on Macs with Apple Silicon only. Intel Macs, and an x86_64 Python u
 
     !!! note "Apple Silicon (M1/M2/M3/Ultra)"
         This route uses Homebrew `gcc` and `open-mpi`.
-        The PETSc script can use another MPI installation on your path.
+        If you install SPIDER, the PETSc script can use another MPI installation on your path.
         Without `mpicc` it requests MPICH, which can fail on Apple Silicon. See the
         [Troubleshooting](troubleshooting.md#petsc-compilation-fails-on-apple-silicon)
         page for details.
