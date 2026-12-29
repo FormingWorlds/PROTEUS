@@ -1935,14 +1935,14 @@ class TestCloneAndInstallCalls:
             assert floor.stdout.strip()[0].isdigit()
 
 
-def _run_downloads(mode, failure='', below_floor=''):
+def _run_downloads(mode, failure='', below_floor='', modules=''):
     """Run the installer from reference data to the end with local command stubs."""
     text = INSTALL_SH.read_text()
     script = (
         _install_sh_blocks('die()')
         + r"""
 exec 2>&1
-LOGFILE= SCRIPT_DIR="$PWD" FAILED_MODULES=
+LOGFILE= SCRIPT_DIR="$PWD"
 collect_env_info() { :; }
 note_old_shell_exports() { :; }
 print_next_steps() { :; }
@@ -1954,7 +1954,9 @@ proteus() {
 """
     )
     script += text[text.index('CURRENT_PHASE=8\n') :]
-    return _run_with_helpers(script, DATA_MODE=mode, FAULT=failure, FLOOR=below_floor)
+    return _run_with_helpers(
+        script, DATA_MODE=mode, FAULT=failure, FLOOR=below_floor, FAILED_MODULES=modules
+    )
 
 
 _ESSENTIAL = [
@@ -1991,9 +1993,12 @@ _DOWNLOAD_LABELS = {
 )
 def test_download_summary(mode, requests, failure):
     """Continue after a failed request and give exact retry commands in both summaries."""
-    result = _run_downloads(mode, failure)
+    modules = 'Morrigan (bash tools/get_morrigan.sh)' if failure == 'interiordata' else ''
+    result = _run_downloads(mode, failure, modules=modules)
     assert result.returncode == 0, result.stdout
     data, closing = result.stdout.split('Installation complete!')
+    if modules:
+        assert f'Not installed: {modules}' in closing
     downloads, verification = data.split('Phase 9:')
     assert 'CALL proteus doctor' in verification
     assert 'CALL proteus get' not in verification
@@ -2019,11 +2024,13 @@ def test_retry_commands_go_to_stderr():
     """Keep the retry commands on the same stream as the warning."""
     result = _run_with_helpers(
         _install_sh_function('report_missing_data')
-        + 'FAILED_DATA=("proteus get stellar")\nreport_missing_data\n'
+        + 'FAILED_DATA=("proteus get stellar")\nreport_missing_data\n',
+        SCRIPT_DIR='/tmp/PROTEUS checkout',
     )
     assert result.returncode == 0
     assert result.stdout == ''
     assert 'Missing reference data' in result.stderr
+    assert 'from /tmp/PROTEUS checkout' in result.stderr
     assert result.stderr.splitlines()[-1].strip() == 'proteus get stellar'
 
 
