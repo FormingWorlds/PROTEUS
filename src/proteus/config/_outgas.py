@@ -401,19 +401,19 @@ class LidSeal:
         Top-cell melt fraction [1] at or above which a closed seal opens; `none`
         means `phi_close + 0.05`.
     tau_leak: float
-        Relaxation time [yr] of the sealed inventory toward its dissolved
-        equilibrium with the atmosphere, > 0 with a finite rate 1/tau_leak; inf
-        holds it.
+        Relaxation time [yr] towards equilibrium with the atmosphere.
+        With inf, only volcanism can release gas through the seal.
     chi_d: float
         Degassing efficiency [1] of the melt that reaches the crust (Schaefer &
         Sasselov (2015)[^cite-schaefer2015], Table 3).
     crust_rate: float
         Mass of melt that reaches the crust per year [kg yr-1].
     phi_solid: float
-        Melt fraction [1] with 2 uses. While the seal is open, the mesh cells from the
-        surface down count as crust as long as their melt fraction is below this value;
-        a closed seal that reads the mesh takes ``phi_open`` instead. The mantle makes
-        no new crust while the global melt fraction is below this value.
+        Melt fraction [1]. An open seal uses the thickness of the active
+        sub-grid lid. Without that lid, it counts consecutive cells from
+        the surface with melt fractions below this value as crust.
+        A closed seal that reads the mesh uses ``phi_open`` instead.
+        No new crust forms below this global melt fraction.
     """
 
     enabled: bool = field(default=False)
