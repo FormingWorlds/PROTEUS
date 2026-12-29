@@ -174,12 +174,15 @@ def test_activation_volume_requires_energy_at_load(tmp_path, key, value):
         _config(tmp_path, settings)
 
 
-def test_activation_energy_requires_enabled_rheology(tmp_path):
-    """A constant viscosity cannot use the activation energy."""
+def test_activation_energy_requires_enabled_rheology(tmp_path, monkeypatch):
+    """Reject energy for constant viscosity before the solver validates its parameters."""
+    import sys
+
     from tests.interior_energetics.test_aragog_top_slope import _config
 
     valid = _config(tmp_path, {'enabled': 'true', 'activation_energy': 300000})
     assert valid.interior_energetics.aragog.rheology.activation_energy == 300000
+    monkeypatch.setitem(sys.modules, 'aragog.rheology', None)
     with pytest.raises(ValueError, match='activation_energy.*enabled'):
         _config(tmp_path, {'activation_energy': 300000})
 
@@ -195,7 +198,7 @@ def test_activation_wrong_toml_value(tmp_path, key, value):
     valid = {'enabled': 'true', 'activation_energy': 300000, key: 1}
     config = _config(tmp_path, valid)
     assert getattr(config.interior_energetics.aragog.rheology, key) == 1
-    with pytest.raises(ValueError, match=key):
+    with pytest.raises(ValueError, match=rf'aragog\.rheology\.{key}: '):
         _config(tmp_path, {**valid, key: value})
 
 
