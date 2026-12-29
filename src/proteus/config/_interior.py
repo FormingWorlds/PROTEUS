@@ -714,17 +714,11 @@ class Aragog:
     profile inside the cells, with the height of a freezing front in its cell. It needs an
     Aragog with this setting; the run stops at setup without it."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
-    """Allow a change of a recorded law on resume and log each change. False stops the
-    resume if a law differs. The comparison covers melt_viscosity for all interiors,
-    mixing_length and active viscosity settings for Aragog and SPIDER, the constant
-    melt viscosity of a convective surface layer, and separation_viscosity, separation_buoyancy,
-    separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
-    the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb
-    with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
-    exponent and pressure shift of a power law. A nonempty interior table without
-    melt_viscosity means 'constant', an Aragog table without separation_subcell means false.
-    An absent or empty table leaves these laws unchecked. An unreadable or malformed
-    init_coupler.toml stops the resume. The run records false in init_coupler.toml."""
+    """Allow a change of a recorded law on resume and log each change. False stops
+    the resume if an active law differs from its record in init_coupler.toml.
+    This permission does not cover the mesh or an unreadable file. It applies
+    to one resume because the run records false. The config reference lists
+    the laws and the rules for missing values under "Which laws can change on resume?"."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),

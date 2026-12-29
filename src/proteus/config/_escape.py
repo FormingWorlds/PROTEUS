@@ -119,10 +119,11 @@ class Zephyrus:
     cool_recombination: bool
         Recombination cooling in the wind thermostat.
     fractionate: bool
-        Use the multi-species diffusion closure for a hydrodynamic wind.
-        With fractionation off, the dispatcher divides the mass loss in proportion
-        to the atmospheric mass of each element. It uses the mass fractions at the
-        wind base only if the atmosphere has no recorded element mass.
+        Split a hydrodynamic wind by multi-species diffusion. With this setting off,
+        the share of each element is proportional to its atmospheric mass. If the
+        atmosphere has no recorded element mass, the wind uses the mass fractions
+        at its base. Boil-off and nozzle flow always use this proportional split.
+        Hydrostatic escape has its own rate for each element.
     nozzle_temperature: str
         Temperature of the L1 overflow rate: "photospheric" or "wind".
     residual_mode: str
