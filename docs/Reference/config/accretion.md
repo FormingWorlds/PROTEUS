@@ -171,7 +171,7 @@ Cross-field constraints enforced when the config file loads:
 - The timeline accretion module requires a path to an impact timeline file.
 - Refuse a volatile budget that exceeds the impactor's own mass.
 - Refuse ppmw budgets that the selected content mode would ignore.
-- The Morrigan module needs one positive mass per embryo in `masses`; with an empty list, every embryo starts at `mass_equal`. A selector by semi-major axis or planet id also needs a valid selector value.
+- For Morrigan, supply one mass per embryo in `masses` or leave the list empty to use `mass_equal` for all embryos. The loader rejects zero and negative entries. A selector by semi-major axis or planet id also needs a valid selector value.
 <!-- END GENERATED: config-constraints accretion -->
 
 [^cite-kimura2025]: T. Kimura, H. Hoshino, E. Kokubo, Y. Matsumoto, M. Ikoma, *[Semi-analytical Model for the Dynamical Evolution of Planetary Systems via Giant Impacts](https://doi.org/10.3847/1538-4357/ade992)*, The Astrophysical Journal, 989, 109, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...989..109K/abstract).
