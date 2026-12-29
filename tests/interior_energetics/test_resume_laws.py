@@ -1144,7 +1144,7 @@ def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivit
     ],
 )
 @pytest.mark.parametrize('reverse', [False, True])
-def test_activation_change_on_resume(tmp_path, field, value, reverse):
+def test_activation_change_on_resume(tmp_path, caplog, field, value, reverse):
     """A change in either direction requires explicit permission, including an absent energy."""
     from tests.interior_energetics.test_aragog_top_slope import _config
 
@@ -1164,9 +1164,14 @@ def test_activation_change_on_resume(tmp_path, field, value, reverse):
     config.interior_energetics.aragog.allow_resume_law_change = True
     old_value = getattr(previous.interior_energetics.aragog.rheology, field)
     new_value = getattr(config.interior_energetics.aragog.rheology, field)
-    assert check_resume_separation_laws(config, path, tmp_path) == [
-        (f'rheology.{field}', old_value, new_value)
-    ]
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == [
+            (f'rheology.{field}', old_value, new_value)
+        ]
+    (warning,) = [r.getMessage() for r in caplog.records if r.name == LOGGER]
+    old = 'none' if old_value is None else old_value
+    new = 'none' if new_value is None else new_value
+    assert f'rheology.{field} from {old!r} to {new!r}' in warning
 
 
 @settings(max_examples=10, deadline=None)

@@ -203,6 +203,9 @@ def check_resume_separation_laws(
     def switch(field, key, old, new, source=''):
         """Record a changed law: a switch with a warning when allowed, else a refusal."""
         switches.append((field, old, new))
+        if field == 'rheology.activation_energy':
+            old = 'none' if old is None else old
+            new = 'none' if new is None else new
         if aragog.allow_resume_law_change:
             notes.append(
                 (

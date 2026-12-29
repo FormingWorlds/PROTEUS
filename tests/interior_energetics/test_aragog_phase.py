@@ -871,8 +871,8 @@ def test_activation_parameters_in_solver(tmp_path, backend, explicit):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('backend', ['numpy', 'jax'])
 @pytest.mark.parametrize('volume,decay', [(0.0, np.inf), (1e-6, np.inf), (1e-6, 50e9)])
-def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, decay):
-    """Integrate V(P) in m^3/mol over pressure in Pa to obtain the work in J/mol.
+def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, decay, request):
+    """Integrate V(P) = V0 exp(-P/Pd) in m^3/mol over pressure in Pa to obtain the work in J/mol.
 
     Use the Monteux-600 solidus in K at 0, 25 and 100 GPa (r15728138, solidus.dat).
     The table samples the solidus every 25 GPa. In the solid, T / T_sol = S / S_SOL.
@@ -894,27 +894,13 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
         ),
         backend,
     )
-    solidus = np.array(
-        [
-            1382.1,
-            2094.2408605431806,
-            2657.4283752203214,
-            3148.17089165555,
-            3589.7802965600686,
-            3995.16490102647,
-            4372.373976909417,
-            4726.834248521885,
-            5062.413154014183,
-            5381.983989935707,
-            5687.751768153573,
-            5981.453177438459,
-            6264.485495420319,
-            6537.993097286677,
-            6802.927473987182,
-            7060.090058045517,
-            7310.163525144327,
-        ]
-    )
+    solidus = np.array([
+        1382.1, 2094.2408605431806, 2657.4283752203214, 3148.17089165555,
+        3589.7802965600686, 3995.16490102647, 4372.373976909417, 4726.834248521885,
+        5062.413154014183, 5381.983989935707, 5687.751768153573, 5981.453177438459,
+        6264.485495420319, 6537.993097286677, 6802.927473987182, 7060.090058045517,
+        7310.163525144327,
+    ])  # fmt: skip
     solver = _solver(tmp_path, config, solidus)
     p = np.tile([0.0, 25e9, 100e9], 3)
     t_sol = np.tile(solidus[[0, 1, 4]], 3)
@@ -927,6 +913,7 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
         phase.set_entropy(entropy)
         phase.update()
         temperature, eta = phase.temperature(), phase.eta_diff()
+        actual_solidus = phase.solidus_temperature()
     else:
         import jax.numpy as jnp
         from aragog.jax.eos import EntropyEOS_JAX
@@ -939,9 +926,7 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
             jnp.asarray(entropy),
         )
         temperature, eta = phase.temperature, phase.eta_diff
-    actual_solidus = phase.solidus_temperature
-    if backend == 'numpy':
-        actual_solidus = actual_solidus()
+        actual_solidus = phase.solidus_temperature
     np.testing.assert_allclose(actual_solidus, t_sol, rtol=1e-13)
     np.testing.assert_allclose(temperature, t, rtol=1e-13)
     expected = []
@@ -955,3 +940,36 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
     # The homologous law gives one viscosity at all three solidus points.
     assert eta[0] > eta[1] > eta[2] > 0
     assert not np.isclose(eta[0], eta[2], rtol=1e-12, atol=1e-30)
+
+    if np.isfinite(decay):
+        secant = 300000 + p * volume * np.exp(-p / decay)
+        wrong = 1e18 * np.exp((secant / t - 300000 / 1600) / R_GAS)
+        assert not np.any(np.isclose(eta[p > 0], wrong[p > 0], rtol=1e-12, atol=1e-30))
+
+    if backend == 'numpy' and np.isfinite(decay):
+        validation_plot = request.getfixturevalue('validation_plot')
+        validation_plot(
+            lambda: _activation_plot(p, fractions, eta, expected),
+            'interior_energetics_activation_viscosity',
+        )
+
+
+def _activation_plot(pressure, fractions, viscosity, expected):
+    """Compare diffusion viscosities [Pa s] at fractions of the solidus and pressures [Pa]."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.5, 3.6))
+    for fraction in np.unique(fractions):
+        use = fractions == fraction
+        x = pressure[use] / 1e9
+        (line,) = ax.semilogy(x, np.asarray(expected)[use], label=f'{fraction:g} × solidus')
+        ax.plot(x, viscosity[use], 'o', color=line.get_color())
+    ax.set_xlabel('Pressure (GPa)')
+    ax.set_ylabel('Diffusion viscosity (Pa s)')
+    legend = ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), frameon=False)
+    fig.tight_layout()
+    fig.canvas.draw()
+    assert legend.get_window_extent().x0 > ax.get_window_extent().x1
+    for label in (ax.xaxis.label, ax.yaxis.label):
+        assert not label.get_window_extent().overlaps(ax.get_window_extent())
+    return fig

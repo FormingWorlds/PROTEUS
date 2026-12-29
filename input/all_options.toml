@@ -550,9 +550,9 @@ config_version = "3.4"
         phase_boundary_entropy_margin = 200.0    # phase-boundary max_step band [J/kg/K]
         phase_boundary_cap            = "rate"     # phase-boundary max_step policy: "rate" (default) | "fixed"
         rheology.enabled              = false    # temperature- and pressure-dependent solid viscosity; Aragog only
-        rheology.activation_energy    = "none"   # diffusion creep [J/mol], positive or "none" for homologous viscosity
+        rheology.activation_energy    = "none"   # diffusion creep [J/mol], positive or "none" for the solidus law
         rheology.activation_volume    = 0.0      # volume at zero pressure [m^3/mol], non-negative
-        rheology.activation_volume_decay_pressure = inf  # positive decay scale [Pa], inf for constant volume
+        rheology.activation_volume_decay_pressure = inf  # decay scale [Pa] for the integral of V(P), inf keeps V constant
         rheology.mlt_bottom_slope     = 1.0      # viscous mixing length above the CMB, l = slope (r - r_cmb); in (0, 1]
         rheology.s_top_inf            = 0.22     # end value of the slope below the surface under a stiff lid; in (0, 1]
         rheology.c_theta              = 0.15     # decay of that slope from 1 with the temperature drop below the surface; >= 0, 0 keeps it at 1

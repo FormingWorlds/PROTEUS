@@ -4,7 +4,8 @@ import math
 import numbers
 import warnings
 
-from attrs import define, field, fields
+from attrs import asdict, define, field, fields
+from attrs.converters import pipe
 from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
@@ -58,6 +59,12 @@ def _number_as_float(value):
         except OverflowError:
             return value
     return value
+
+
+def _finite_or_inf(instance, attribute, value):
+    """Allow positive infinity as the limit of constant activation volume."""
+    if not (isinstance(value, float) and value == math.inf):
+        _finite_number(instance, attribute, value)
 
 
 def _gt0_or_unset(instance, attribute, value):
@@ -536,16 +543,20 @@ class Rheology:
         closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every
         parameter that is not a field here. False uses the constant ``solid_log10visc``.
     activation_energy : float or none
-        Activation energy for diffusion creep at zero pressure [J/mol]. A finite positive
-        value selects the activation energy law and requires ``enabled = true``. With
-        ``"none"`` the viscosity depends on the ratio of the local solidus to temperature.
+        Energy E for diffusion creep at zero pressure [J/mol]. A finite positive E requires
+        ``enabled = true``. The reference viscosity is ``10**solid_log10visc`` Pa s at zero
+        pressure and the Aragog reference temperature (default 1600 K). With rheology
+        enabled and E set to ``"none"``, viscosity depends on the ratio of the local solidus
+        temperature to the rock temperature.
     activation_volume : float
-        Activation volume for diffusion creep at zero pressure [m^3/mol]. It must be
-        finite and non-negative. A positive volume requires ``activation_energy``.
+        Finite, non-negative activation volume V0 at zero pressure [m^3/mol]. Values above zero
+        require
+        ``activation_energy``. Zero gives a pressure-independent activation enthalpy.
     activation_volume_decay_pressure : float
-        Characteristic pressure scale [Pa] for exponential decay of activation volume.
-        A finite value must be positive and requires ``activation_energy``. With ``inf``
-        the volume is constant.
+        Positive pressure scale Pd [Pa] for V(P) = V0 exp(-P/Pd). A finite Pd requires
+        ``activation_energy``. Integration gives H(P) = E + V0 Pd (1 - exp(-P/Pd)) [J/mol].
+        Refit parameters derived for E + P V(P) before use. With ``inf``, H(P) = E + V0 P.
+        Pd has no effect when V0 is zero.
     mlt_bottom_slope : float
         Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in
         (0, 1]. ``s_top_inf``, ``c_theta`` and the default 1.0 are model defaults of Aragog.
@@ -568,13 +579,15 @@ class Rheology:
 
     enabled: bool = field(default=False, validator=_valid_bool)
     activation_energy: float | str | None = field(
-        default=None, converter=none_if_none, validator=optional((_finite_number, gt(0)))
+        default=None,
+        converter=pipe(none_if_none, _number_as_float),
+        validator=optional((_finite_number, gt(0))),
     )
     activation_volume: float = field(
-        default=0.0, converter=_number_as_float, validator=_finite_number
+        default=0.0, converter=_number_as_float, validator=(_finite_number, ge(0))
     )
     activation_volume_decay_pressure: float = field(
-        default=math.inf, converter=_number_as_float, validator=_valid_number
+        default=math.inf, converter=_number_as_float, validator=(_finite_or_inf, gt(0))
     )
     mlt_bottom_slope: float | int = field(default=1.0, validator=(_valid_number, gt(0), le(1)))
     s_top_inf: float = field(
@@ -596,14 +609,12 @@ class Rheology:
         ):
             from aragog.rheology import SolidRheologyParams
 
-            SolidRheologyParams(
-                enabled=self.enabled,
-                activation_energy=self.activation_energy,
-                activation_volume=self.activation_volume,
-                activation_volume_decay_pressure=self.activation_volume_decay_pressure,
-            )
             if not self.enabled:
-                raise ValueError('activation_energy requires aragog.rheology.enabled = true')
+                raise ValueError(
+                    'activation_energy and its volume parameters require '
+                    'interior_energetics.aragog.rheology.enabled = true'
+                )
+            SolidRheologyParams(**asdict(self))
         if self.enabled:
             return
         own = fields(Rheology)
