@@ -914,11 +914,18 @@ def test_surface_levels_tutorial_config():
 
     root = Path(__file__).resolve().parents[2]
     config = read_config_object(root / 'input' / 'tutorials' / 'tutorial_surface_levels.toml')
-    clim, stop = config.atmos_clim, config.params.stop
+    clim, out, stop = config.atmos_clim, config.params.out, config.params.stop
     assert (clim.module, clim.surf_state, clim.num_levels) == ('agni', 'fixed', 72)
     assert clim.surf_level_density == pytest.approx(5.5, rel=1e-15)
-    assert stop.iters.maximum == 2
+    assert (stop.strict, stop.iters.enabled, stop.iters.maximum) == (False, True, 2)
+    assert stop.time.enabled
     assert stop.time.minimum == pytest.approx(1000, rel=1e-12)
+    # Step 4 reads the first atmosphere from this folder
+    assert (out.path, out.write_mod) == ('tutorial_surface_levels', 1)
+    planet = (config.planet.mass_tot, config.planet.tsurf_init, config.orbit.semimajoraxis)
+    assert planet == pytest.approx((1.0, 2640.0, 0.03), rel=1e-12)
+    parts = (config.interior_struct, config.interior_energetics, config.outgas)
+    assert {part.module for part in parts} == {'dummy'}
 
 
 @pytest.mark.parametrize('density', [1.0, 5.5, 20.0])
@@ -958,12 +965,26 @@ def test_agni_top_requires_a_finite_pressure(top):
 
 def test_agni_grid_rejects_an_unrepresentable_pressure():
     """The error message must remain available when a pressure overflows in Pa."""
-    with pytest.raises(ValueError, match='pressure grid'):
-        AtmosClim(module='agni', p_top=1e305)
-    with pytest.raises(ValueError, match='pressure grid'):
-        AtmosClim(module='agni', num_levels=1000000)
-    with pytest.raises(ValueError, match='surf_level_density'):
-        AtmosClim(module='agni', num_levels=38000, p_top=1e-22, surf_level_density=20)
+    grid = partial(AtmosClim, module='agni')
+    message = 'exceeds the range in Pa.*surf_level_density'
+    with pytest.raises(ValueError, match=message):
+        grid(p_top=1e305)
+    with pytest.raises(ValueError, match=message):
+        grid(num_levels=1000000)
+    with pytest.raises(ValueError, match=message):
+        grid(num_levels=38000, p_top=1e-22, surf_level_density=20)
+    assert grid(num_levels=38000, p_top=1e-22).num_levels == 38000
+
+
+def test_agni_grid_message_names_the_exact_inputs():
+    """A limit just below the smallest one is not rounded up to it in the message."""
+    with pytest.raises(ValueError, match=r'density = 1\.0000001, 1\.0495877e-05 bar leaves'):
+        AtmosClim(
+            module='agni',
+            p_top=1e-5,
+            surf_level_density=1.0000001,
+            agni=Agni(psurf_thresh=1.0495877e-05),
+        )
 
 
 @hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats(), st.just(0.0)))
