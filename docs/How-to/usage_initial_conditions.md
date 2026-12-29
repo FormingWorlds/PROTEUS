@@ -55,7 +55,8 @@ Both solvers then add the radial entropy gradient `ini_dsdr` in **every** mode.
 
 ### Why three modes share a curve
 
-At a given `tsurf_init`, `isothermal` and `linear` change the temperature profile that Zalmoxis uses to set the initial structure, including during equilibration.
+At a given `tsurf_init`, `isothermal` and `linear` change the temperature profile that Zalmoxis uses to calculate the structure.
+Zalmoxis uses this profile at the start, during equilibration and after a giant impact.
 Aragog and SPIDER start from the same surface adiabat as in `adiabatic`.
 The temperature rises with pressure even when the structure solver starts with a uniform temperature.
 For an example, see the [giant impact tutorial](../Tutorials/giant_impact_remelt.md#step-2-write-the-configurations).
@@ -153,9 +154,9 @@ is negative. Its other uses depend on the mode:
 
 | Mode | Structure solve | Spider and Aragog energetics |
 |------|-----------------|------------------------------|
-| `isothermal`, `linear`, `adiabatic` | surface temperature of the Zalmoxis solve and of the dummy structure | initial magma surface temperature; the Aragog re-melt after an impact takes it again in the melted share of the mantle |
+| `isothermal`, `linear`, `adiabatic` | Zalmoxis uses this surface temperature at the start, during equilibration and after a giant impact. The dummy structure also uses it at the surface. | initial magma surface temperature; the Aragog re-melt after an impact takes it again in the melted share of the mantle |
 | `isentropic` | surface temperature of the Zalmoxis solve and of the dummy structure | not used (except the Aragog cross-check below); they start from `ini_entropy` |
-| `accretion` | surface temperature for the initial Zalmoxis solve. The dummy structure ignores it. The SPIDER structure rejects this mode. | the surface temperature from the Zalmoxis accretion state, or `tsurf_init` with the dummy structure |
+| `accretion` | Zalmoxis uses this surface temperature at the start, during equilibration and after a giant impact. The dummy structure ignores it. The SPIDER structure rejects this mode. | the surface temperature from the Zalmoxis accretion state, or `tsurf_init` with the dummy structure |
 | `adiabatic_from_cmb` | Zalmoxis: surface end of the first-guess profile, temperature of zero-pressure nodes, and temperature of the structure nodes below the CMB; not used by the dummy structure | not used (except the Aragog cross-check below); the entropy comes from `tcmb_init` at the CMB |
 | `liquidus_super` | Zalmoxis takes the surface and CMB temperatures of the solved super-liquidus adiabat in the `adiabatic_from_cmb` roles, see below for `tsurf_init`; not used by the dummy structure | not used; they start on the solved adiabat |
 
