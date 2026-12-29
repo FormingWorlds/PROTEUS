@@ -3,6 +3,7 @@
 Every mamba or conda solve step of .github/actions/setup-proteus/action.yml sets
 ``MAMBA_USE_SHARDED_REPODATA`` to ``'false'``, and every workflow step that calls the action sets
 ``timeout-minutes`` for its ``full-data`` input (a step inside a composite action has none).
+The mirror patch selects the first DOI mirror once per file and preserves direct URLs.
 """
 
 from __future__ import annotations
@@ -294,30 +295,87 @@ def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path)
 
 
 @pytest.fixture(scope='module')
-def patched_fetch(tmp_path_factory):
-    """Run the data step on a private copy and return the path of the patched module."""
-    import fwl_io.fetch
-
+def mirror_step():
+    """Locate the mirror patch in the setup action."""
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
     names = [s.get('name') for s in steps]
     ask = names.index('Ask DataverseNL before Zenodo for the reference data')
+    return steps, ask
+
+
+def test_mirror_step_runs_before_the_downloads(mirror_step):
+    """The patch must follow package installs and precede data access."""
+    steps, ask = mirror_step
+    names = [s.get('name') for s in steps]
     assert ask < names.index('Read the shared, MORS and PROTEUS data pins')
     assert ask < names.index('Download smoke data')
-    assert not any('pip install' in s.get('run', '') for s in steps[ask:])
+    assert ask < names.index('Download full integration data')
+    for step in steps[ask + 1 :]:
+        run = step.get('run', '')
+        assert 'pip install' not in run and 'tools/get_' not in run
 
+
+@pytest.fixture(scope='module')
+def mirror_script(mirror_step):
+    """Extract the Python script that patches the mirror loop."""
+    steps, ask = mirror_step
     (script,) = re.findall(r"<<'PY'[^\n]*\n(.*?)^PY$", steps[ask]['run'], re.S | re.M)
-    fetch = tmp_path_factory.mktemp('mirrors') / 'fetch.py'
+    return script
+
+
+@pytest.fixture(scope='module')
+def released_fetch():
+    """Read the fetch module without the action's mirror patch."""
+    import fwl_io.fetch
+
     # CI runs the action before pytest. Restore the released loop in the copy.
     text = Path(fwl_io.fetch.__file__).read_text().partition('\n_ci_zenodo_first = False')[0]
     text = text.replace('        mirrors = _ci_mirrors(self.mirrors)\n', '')
-    fetch.write_text(text.replace('for mirror in mirrors:', 'for mirror in self.mirrors:'))
-    assert fetch.read_text().count('for mirror in self.mirrors:') == 1
+    text = text.replace('for mirror in mirrors:', 'for mirror in self.mirrors:')
+    assert '_ci_mirrors' not in text and '_ci_zenodo_first' not in text
+    return text
 
+
+@pytest.fixture(scope='module')
+def patched_fetch(tmp_path_factory, mirror_script, released_fetch):
+    """Run the data step on a private copy and return the path of the patched module."""
+    import fwl_io.fetch
+
+    fetch = tmp_path_factory.mktemp('mirrors') / 'fetch.py'
+    fetch.write_text(released_fetch)
     with patch.object(fwl_io.fetch, '__file__', str(fetch)):
-        exec(script, {})
-        with pytest.raises(AssertionError):
-            exec(script, {})
+        exec(mirror_script, {})
     return fetch
+
+
+@pytest.mark.parametrize(
+    'case', ['already-patched', 'changed-rounds', 'duplicate-loop', 'duplicate-rounds']
+)
+def test_mirror_patch_refuses_an_unexpected_loop(
+    tmp_path, patched_fetch, released_fetch, mirror_script, case
+):
+    """A change to either loop must stop the patch before it writes the file."""
+    import fwl_io.fetch
+
+    loop = 'for mirror in self.mirrors:'
+    rounds = '        rounds = (0.0, *_RETRY_BACKOFF_S)'
+    assert released_fetch.count(loop) == released_fetch.count(rounds) == 1
+    source = {
+        'already-patched': patched_fetch.read_text(),
+        'changed-rounds': released_fetch.replace(rounds, rounds.replace('0.0', '0.')),
+        'duplicate-loop': released_fetch.replace(
+            loop, f'{loop}\n                pass\n            {loop}'
+        ),
+        'duplicate-rounds': released_fetch.replace(rounds, f'{rounds}\n{rounds}'),
+    }[case].encode()
+    assert source != released_fetch.encode()
+    compile(source, 'fetch.py', 'exec')
+    copy = tmp_path / 'fetch.py'
+    copy.write_bytes(source)
+    with patch.object(fwl_io.fetch, '__file__', str(copy)):
+        with pytest.raises(AssertionError, match='Unexpected mirror loop'):
+            exec(mirror_script, {})
+    assert copy.read_bytes() == source
 
 
 def _load_fetch(path):
@@ -328,17 +386,21 @@ def _load_fetch(path):
     return module
 
 
+DIRECT = 'https://example.org/data/'
+DOIS = {'zenodo': '10.5281/zenodo.1', 'dataverse': '10.34894/ABCDEF'}
 ZENODO = 'doi:10.5281/zenodo.1/'
 DATAVERSE = 'doi:10.34894/ABCDEF/'
 
 
-def _mirror_order(module, connect, files):
-    """Record both attempts for each file, with a new fetcher for the last file."""
+def _mirror_order(module, connect, files, *, succeed=False):
+    """Record the attempts for each file, with a new fetcher for the last file."""
     calls = []
 
-    def retrieve(self, mirror, *args):
-        """Force a fallback so the test observes the order of both mirrors."""
+    def retrieve(self, mirror, fname, *args):
+        """Serve the file immediately or force a fallback to the other mirror."""
         calls.append(mirror)
+        if succeed:
+            return fname
         raise ValueError('absent')
 
     with (
@@ -350,16 +412,27 @@ def _mirror_order(module, connect, files):
                 fetcher = module.Fetcher(
                     'data',
                     {str(i): 'md5:0' for i in range(files)},
-                    zenodo='10.5281/zenodo.1',
-                    dataverse='10.34894/ABCDEF',
                     data_root=Path(module.__file__).parent,
+                    **DOIS,
                 )
-            with pytest.raises(module.DownloadError):
-                fetcher._retrieve_from_mirrors(str(index), 'md5:0', None)
+            if succeed:
+                result = fetcher._retrieve_from_mirrors(str(index), 'md5:0', None)
+                assert result == (str(index), calls[-1])
+            else:
+                with pytest.raises(module.DownloadError):
+                    fetcher._retrieve_from_mirrors(str(index), 'md5:0', None)
     return calls
 
 
-def test_dataversenl_store_closes_between_files(patched_fetch):
+@pytest.mark.parametrize(
+    'succeed, expected',
+    [
+        (True, [DATAVERSE, ZENODO, ZENODO]),
+        (False, [DATAVERSE, ZENODO, ZENODO, DATAVERSE, ZENODO, DATAVERSE]),
+    ],
+    ids=['first-mirror-serves', 'both-mirrors-fail'],
+)
+def test_dataversenl_store_closes_between_files(patched_fetch, succeed, expected):
     """A closed port puts Zenodo first for this file and the next fetcher."""
     connect = socket.create_connection
     probes = []
@@ -378,9 +451,45 @@ def test_dataversenl_store_closes_between_files(patched_fetch):
                 return client
             return connect(endpoint, timeout)
 
-        calls = _mirror_order(_load_fetch(patched_fetch), probe, 3)
-    assert calls == [DATAVERSE, ZENODO, ZENODO, DATAVERSE, ZENODO, DATAVERSE]
+        calls = _mirror_order(_load_fetch(patched_fetch), probe, 3, succeed=succeed)
+    assert calls == expected
     assert probes == [(('objectstore.surf.nl', 443), 3)] * 2
+
+
+@pytest.mark.parametrize(
+    'sources, store_open, expected, probes',
+    [
+        ({'zenodo': DOIS['zenodo']}, None, [ZENODO], 0),
+        ({'base_urls': [DIRECT], 'dataverse': DOIS['dataverse']}, None, [DIRECT, DATAVERSE], 0),
+        ({'base_urls': [DIRECT], 'zenodo': DOIS['zenodo']}, None, [DIRECT, ZENODO], 0),
+        ({'base_urls': [DIRECT], **DOIS}, True, [DIRECT, DATAVERSE, ZENODO], 2),
+        ({'base_urls': [DIRECT], **DOIS}, False, [DIRECT, ZENODO, DATAVERSE], 1),
+    ],
+    ids=['zenodo-only', 'no-zenodo', 'direct-and-zenodo', 'direct-before-dois', 'store-closed'],
+)
+def test_retry_keeps_the_order_of_the_first_round(
+    patched_fetch, tmp_path, sources, store_open, expected, probes
+):
+    """Both files try direct URLs first. Only the DOI pair needs a probe, once per file until failure."""
+    module = _load_fetch(patched_fetch)
+    module._RETRY_BACKOFF_S = (0.0,)
+    files = {'first': 'md5:0', 'second': 'md5:0'}
+    fetcher = module.Fetcher('data', files, data_root=tmp_path, **sources)
+    with (
+        patch.object(
+            socket,
+            'create_connection',
+            side_effect=TimeoutError if store_open is False else None,
+        ) as probe,
+        patch.object(fetcher, '_retrieve_once', side_effect=TimeoutError) as attempt,
+    ):
+        for name in files:
+            with pytest.raises(module.DownloadError):
+                fetcher._retrieve_from_mirrors(name, files[name], None)
+            assert [call.args[0] for call in attempt.call_args_list] == expected * 2
+            attempt.reset_mock()
+    assert probe.call_count == probes
+    assert probe.return_value.close.call_count == (probes if store_open else 0)
 
 
 def test_first_failed_probe_decides_the_rest_of_the_process(patched_fetch):
