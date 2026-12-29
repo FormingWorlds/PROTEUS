@@ -27,6 +27,14 @@ runs = ["tutorial_earth"]
 maker = "proteus:global"
 args = { logt = true, tmin = 1e3 }
 
+# The three Aragog runs in Step 3 of the giant impact tutorial.
+[[figure]]
+id = "remelt_runs"
+page = "giant_impact_remelt.md"
+asset = "docs/assets/tutorials/remelt_runs"
+runs = ["tutorial_remelt/full", "tutorial_remelt/f03", "tutorial_remelt/f00"]
+maker = "tools/plot_remelt_tutorial.py:make_figure"
+
 # Grid of input/tutorials/tutorial_grid.toml (`proteus grid`).
 [[figure]]
 id = "grid_tracks"

@@ -37,7 +37,8 @@ The 4 runs took 23 minutes in total on 1 core of a Linux cluster.
 
 The `timeline` accretion module reads its impacts from a file with one row per impact.
 At 4100 yr an impactor of 0.1 Earth masses hits a planet of 1 Earth mass.
-We choose 4100 yr because the outer 30 % of the mantle mass contains some solid then but is entirely liquid at 1000 yr.
+At 1000 yr the outer 30 % of the mantle mass is entirely liquid.
+We choose 4100 yr because a partial re-melt then melts some solid, so all 3 runs give different mantle melt fractions.
 The columns are, in order:
 
 | Column | Meaning | Unit |
@@ -271,8 +272,8 @@ We used Aragog and Zalmoxis 26.12.28. CALLIOPE 26.12.28 was installed, but these
 
 | Run | Mantle that rises to the initial condition | `Phi_global` | `T_magma` (K) | `T_cmb` (K) | Heat added (J) |
 |---|---|---|---|---|---|
-| `full` | all of it | 1.0000 | 4000 | 7013 | $1.7 \times 10^{31}$ |
-| `f03` | outer 30 % by mass | 0.7566 | 4000 | 5501 | $4.7 \times 10^{30}$ |
+| `full` | all of it | 1.0000 | 4000 | 7013 | $1.72 \times 10^{31}$ |
+| `f03` | outer 30 % by mass | 0.7566 | 4000 | 5501 | $4.66 \times 10^{30}$ |
 | `f00` | none | 0.7032 | 2312 | 5501 | 0 |
 
 `T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs, because the deeper mantle keeps its entropy.
@@ -291,30 +292,20 @@ The 2 shares differ because a kilogram near the surface and a kilogram deeper do
     | 16 outermost cells | 29.9 % | 27.0 % | 4.06 | 1126 | 3604 |
     | Deeper mantle | 70.1 % | 73.0 % | 4.69 | 923 | 5082 |
 
-```python
-import matplotlib
+![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs.avif#only-light){ width="100%" }
+![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs_dark.avif#only-dark){ width="100%" }
 
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
+**How to read the plot.** The curves coincide until the impact at 4100 yr (dotted line).
+In panel (a), the temperature at the top of the mantle returns to 4000 K for both the full and the partial re-melt.
+Panel (b) distinguishes the two cases. Only the full re-melt makes the whole mantle liquid.
+Without re-melt, the planet continues to cool.
 
-fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-for name, label in (('full', 'full'), ('f03', 'computed, f = 0.3'), ('f00', 'computed, f = 0')):
-    t = tables[name]
-    axes[0].plot(t['Time'], t['T_magma'], label=label)
-    axes[1].plot(t['Time'], t['Phi_global'], label=label)
-for ax, ylabel in zip(axes, ('T_magma [K]', 'Phi_global')):
-    ax.axvline(t_impact, ls=':', color='grey')
-    ax.set_xlabel('Time [yr]')
-    ax.set_ylabel(ylabel)
-axes[0].legend()
-fig.tight_layout()
-fig.savefig(os.path.join(out, 'remelt_runs.png'))
+To draw both versions of this figure from your runs, use the second terminal from Step 3.
+The command needs the `develop` extra and writes the images under `output/docs/assets/tutorials/`.
+
+```console
+python tools/make_docs_figures.py --runs output --only remelt_runs --out output
 ```
-
-The block saves the plot in `output/tutorial_remelt/remelt_runs.png`.
-In the plot, the left panel shows `T_magma` and the right panel `Phi_global` against time, one line per run, and the dotted line marks the impact.
-The 3 curves coincide before the impact.
-At the impact `T_magma` rises to 4000 K for both the full and the partial re-melt. `Phi_global` rises to 1 in the full run and by a smaller amount in the $f = 0.3$ run. The run with $f = 0$ continues to cool.
 
 ## Step 5: how much solid turns to liquid?
 
@@ -412,6 +403,5 @@ The validation cases of the rule are on the [re-melt validation page](../Validat
 
 - Move the impact to 1000 yr: set `t_impact = 1000.0` in Step 1 and repeat Steps 1 to 5. The $f = 0.3$ and $f = 0$ runs then give the same `Phi_global` on the impact row (Step 5).
 - Repeat the run with $f = 0.3$ on the default mesh, with its 3000 m cell at the core-mantle boundary. Do this after Step 6, because Steps 4 to 6 read the output of the uniform mesh: remove the line with `cmb_cell_thickness` from Step 2, run the block again to write the configurations, and repeat the run of `f03.toml`. With $f = 0.3$, the default mesh gave `Phi_global` 0.747 at 4600 yr (0.745 on the uniform mesh) and a `T_cmb` that is 9 K higher.
-- Compare the times with $f = 0$. The default mesh took 453 s and the uniform mesh took 403 s on the same core. The uniform run built the entropy tables for the higher pressure after the impact. The default run reused them, so the times do not isolate the cost of the mesh.
 - Run an accretion case with the Morrigan module, which reports $f$ for each merger, instead of a timeline file.
 - Use `planet.temperature_mode = "liquidus_super"`, so that the re-melted cells are fully molten for any mantle.
