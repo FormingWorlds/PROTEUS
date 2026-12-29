@@ -64,7 +64,7 @@ def _fetch(path: Path, record: str, file_id: str, digest: str, dataverse_first: 
     with TemporaryDirectory(dir=path.parent) as temp:
         target = Path(temp) / path.name
         for number, url in enumerate(attempts):
-            if number >= len(urls):
+            if number == len(urls):
                 time.sleep(RETRY_WAIT_S)
             try:
                 subprocess.run(
