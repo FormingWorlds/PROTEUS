@@ -12,10 +12,8 @@ fields gives the parameters and the viscosity of the Aragog defaults, bit for bi
 
 from __future__ import annotations
 
-import dataclasses
 import math
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -37,21 +35,23 @@ from proteus.interior_energetics.aragog_phase import (  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
 
 MINIMAL = Path(__file__).parents[2] / 'input' / 'minimal.toml'
+CONFIG = read_config_object(MINIMAL)
 LAW = {'g_homologous': 13.18, 't_sol_0': 1464.8, 'arrhenius_t_ref': 1464.8}
 FIELDS = tuple(LAW)
+FRACTIONS = (1.0, 0.9, 0.8)  # temperature over the local solidus
 S_SOL, S_LIQ = 2000.0, 3000.0  # entropy of the test solidus and liquidus [J/kg/K]
 
 
-def _config(folder, rheology, log10visc=18.0):
+def _config(folder, rheology):
     """Load a config file with the ``rheology`` table and the SPIDER structure (no mesh file)."""
     lines = '\n'.join(f'    {key} = {value}' for key, value in rheology.items())
-    path = Path(folder) / 'user.toml'
+    path = folder / 'user.toml'
     path.write_text(
         MINIMAL.read_text()
         + "\n[interior_struct]\n    module = 'spider'\n    core_frac_mode = 'radius'\n"
         '    core_density = 10738.0\n    core_heatcap = 880.0\n'
         "    melting_dir = 'Monteux-600'\n    eos_dir = 'WolfBower2018_MgSiO3'\n"
-        f'[interior_energetics]\n    solid_log10visc = {log10visc}\n'
+        '[interior_energetics]\n    solid_log10visc = 18.0\n'
         f'[interior_energetics.aragog.rheology]\n{lines}\n'
     )
     return read_config_object(path)
@@ -84,8 +84,8 @@ def _write_tables(folder):
         np.savetxt(folder / f'{name}_P-S.dat', rows, header=header, fmt='%.17g')
 
 
-def _viscosities(folder, config, fractions=(1.0, 0.9, 0.8)):
-    """Solid viscosity [Pa s] at T = fraction * T_sol(P), per fraction and mesh node.
+def _viscosities(folder, config):
+    """Solid viscosity [Pa s] at T = f * T_sol(P), per f in FRACTIONS and per mesh node.
 
     ``AragogRunner.setup_solver`` builds the real Aragog solver from ``config``; its phase
     evaluator gives the NumPy values and ``evaluate_phase`` with the built PhaseParams the JAX
@@ -97,16 +97,16 @@ def _viscosities(folder, config, fractions=(1.0, 0.9, 0.8)):
     from proteus.interior_energetics.aragog import AragogRunner
     from tests.interior_energetics.test_aragog import _seed_lookup_tables
 
-    tables = Path(folder) / 'tables'
+    tables = folder / 'tables'
     _write_tables(tables)
-    _seed_lookup_tables(Path(folder))
+    _seed_lookup_tables(folder)
     hf_row = {
         'R_int': 6.371e6, 'R_core': 3.48e6, 'M_core': 1.9e24, 'gravity': 9.81,
         'T_magma': 3000.0, 'T_eqm': 255.0, 'F_atm': 100.0,
     }  # fmt: skip
     interior_o = MagicMock(tides=np.zeros(config.interior_energetics.num_levels - 1))
     interior_o._spider_eos_dir = str(tables)
-    with patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', Path(folder)):
+    with patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', folder):
         AragogRunner.setup_solver(config, hf_row, interior_o, str(folder))
     solver = interior_o.aragog_solver
     solver.initialize()
@@ -115,7 +115,7 @@ def _viscosities(folder, config, fractions=(1.0, 0.9, 0.8)):
     assert pressure.min() >= 0.0 and pressure.max() > 1.0e11  # the mesh spans a mantle
     eos, params = EntropyEOS_JAX(tables), build_jax_phase_params(config)
     numpy_path, jax_path = [], []
-    for fraction in fractions:
+    for fraction in FRACTIONS:
         entropy = np.full(pressure.size, fraction * S_SOL)
         node.set_entropy(entropy)
         node.update()
@@ -143,24 +143,32 @@ def test_the_config_law_gives_its_viscosity_at_the_solidus_and_below(tmp_path):
 
 
 @pytest.mark.physics_invariant
+def test_the_two_reference_temperatures_keep_their_places(tmp_path):
+    """With t_sol_0 = 1500 K and T_ref = 1600 K the viscosity at each node is that of the formula
+    on both paths. The formula with the 2 temperatures swapped is off by a factor above 5."""
+    g, t_sol_0, t_ref = 13.18, 1500.0, 1600.0
+    law = {'g_homologous': g, 't_sol_0': t_sol_0, 'arrhenius_t_ref': t_ref}
+    config = _config(tmp_path, {'enabled': 'true', **law})
+    want = 1.0e18 * np.exp(g * (1.0 / np.array(FRACTIONS) - t_sol_0 / t_ref))
+    for path in _viscosities(tmp_path, config):
+        np.testing.assert_allclose(path, np.outer(want, np.ones(path.shape[1])), rtol=1e-9)
+    assert math.exp(g * (t_ref / t_sol_0 - t_sol_0 / t_ref)) > 5.0
+
+
+@pytest.mark.physics_invariant
 def test_a_config_without_the_fields_keeps_the_aragog_law_bit_for_bit(tmp_path):
     """With the rheology on and no other field set, the parameters are the Aragog defaults and
     the viscosity of both paths is that of a solver which gets ``SolidRheologyParams()``."""
+    from proteus.interior_energetics import aragog, aragog_phase
+
     config = _config(tmp_path, {'enabled': 'true'})
-    default = SolidRheologyParams(enabled=True)
-    assert solid_rheology_kwargs(config) == {'rheology': default}
-    assert build_jax_phase_params(config).rheology == default
+    default = {'rheology': SolidRheologyParams(enabled=True)}
+    assert solid_rheology_kwargs(config) == default
     from_config = _viscosities(tmp_path, config)
     (tmp_path / 'direct').mkdir()
     with (
-        patch(
-            'proteus.interior_energetics.aragog.solid_rheology_kwargs',
-            return_value={'rheology': default},
-        ),
-        patch(
-            'proteus.interior_energetics.aragog_phase.solid_rheology_kwargs',
-            return_value={'rheology': default},
-        ),
+        patch.object(aragog, 'solid_rheology_kwargs', return_value=default),
+        patch.object(aragog_phase, 'solid_rheology_kwargs', return_value=default),
     ):
         direct = _viscosities(tmp_path / 'direct', config)
     for got, want in zip(from_config, direct, strict=True):
@@ -170,10 +178,10 @@ def test_a_config_without_the_fields_keeps_the_aragog_law_bit_for_bit(tmp_path):
 
 def test_the_proteus_defaults_are_the_aragog_defaults():
     """Every field of the config table that Aragog has too holds the Aragog default."""
-    aragog = {f.name: f.default for f in dataclasses.fields(SolidRheologyParams)}
-    config = {name: getattr(Rheology(), name) for name in (*FIELDS, 'mlt_bottom_slope')}
-    assert config == {name: aragog[name] for name in config}
-    assert [config[name] for name in FIELDS] == pytest.approx([25.0, 1400.0, 1600.0])
+    config, aragog = Rheology(), SolidRheologyParams()
+    for name in (*FIELDS, 'mlt_bottom_slope'):
+        assert getattr(config, name) == getattr(aragog, name)
+    assert [getattr(config, name) for name in FIELDS] == pytest.approx([25.0, 1400.0, 1600.0])
 
 
 @pytest.mark.parametrize('name', FIELDS)
@@ -181,15 +189,26 @@ def test_the_proteus_defaults_are_the_aragog_defaults():
 @example(value=5e-324)
 @example(value=1.7976931348623157e308)
 @example(value=10**400)
+@example(value=math.nan)
 def test_a_law_field_is_a_positive_finite_number(name, value):
-    """A field is kept exactly when it is above 0 and finite; NaN and an int that no float
-    holds are refused too."""
-    try:
-        kept = getattr(Rheology(enabled=True, **{name: value}), name) == value
-    except (TypeError, ValueError):
-        kept = False
-    assert kept is bool(0 < value <= 1.7976931348623157e308)
-    assert getattr(Rheology(enabled=True, **{name: 1500}), name) == 1500  # an int is a number
+    """A number above 0 and finite is kept, an int as a float; 0, a negative number, NaN, the
+    infinities and an int that no float holds raise an error with the name of the field."""
+    if 0 < value <= 1.7976931348623157e308:
+        kept = getattr(Rheology(enabled=True, **{name: value}), name)
+        assert kept == value and type(kept) is float
+    else:
+        with pytest.raises(ValueError, match=name):
+            Rheology(enabled=True, **{name: value})
+
+
+@pytest.mark.parametrize('name', FIELDS)
+@pytest.mark.parametrize('value', [True, False, None, '1500.0', [1500.0]])
+def test_a_law_field_that_is_not_a_number_is_refused(name, value):
+    """A bool, which Python counts as an int, None, a string and a list raise an error with the
+    name of the field, also without a config file."""
+    with pytest.raises((TypeError, ValueError), match=name):
+        Rheology(enabled=True, **{name: value})
+    assert getattr(Rheology(enabled=True, **{name: 1500}), name) == 1500
 
 
 @pytest.mark.parametrize('name', FIELDS)
@@ -197,7 +216,7 @@ def test_a_law_field_is_a_positive_finite_number(name, value):
 def test_a_config_file_refuses_a_bad_law_field(tmp_path, name, value):
     """A TOML bool, string, array, NaN, infinity, 0 or a negative number stops the load with
     the name of the field; the same file with a number loads."""
-    with pytest.raises(ValueError, match=name):
+    with pytest.raises(ValueError, match=rf'aragog\.rheology\.{name}: '):
         _config(tmp_path, {'enabled': 'true', name: value})
     config = _config(tmp_path, {'enabled': 'true', name: 1500})
     assert getattr(config.interior_energetics.aragog.rheology, name) == 1500
@@ -223,19 +242,10 @@ def test_a_law_field_with_the_rheology_off_is_refused(tmp_path, name):
     slope=st.floats(1e-6, 1.0),
 )
 def test_every_law_reaches_both_paths_unchanged(g, t_sol_0, t_ref, slope):
-    """All 4 configured values reach the parameters of the NumPy and of the JAX path bit for
-    bit, each in its own place, and the rest keep the Aragog defaults."""
-    law = Rheology(
-        enabled=True, g_homologous=g, t_sol_0=t_sol_0, arrhenius_t_ref=t_ref,
-        mlt_bottom_slope=slope,
-    )  # fmt: skip
-    config = SimpleNamespace(
-        interior_energetics=SimpleNamespace(aragog=SimpleNamespace(rheology=law))
-    )
-    got = dataclasses.asdict(solid_rheology_kwargs(config)['rheology'])
-    want = dataclasses.asdict(SolidRheologyParams(enabled=True))
-    want |= {
-        'g_homologous': g, 't_sol_0': t_sol_0, 'arrhenius_t_ref': t_ref, 'mlt_bottom_slope': slope,
-    }  # fmt: skip
-    assert got == want
-    assert got['enabled'] is True
+    """All 4 configured values reach the keyword of the NumPy solid phase and the JAX
+    PhaseParams bit for bit, each in its own place, and the rest keep the Aragog defaults."""
+    law = dict(g_homologous=g, t_sol_0=t_sol_0, arrhenius_t_ref=t_ref, mlt_bottom_slope=slope)
+    CONFIG.interior_energetics.aragog.rheology = Rheology(enabled=True, **law)
+    want = SolidRheologyParams(enabled=True, **law)
+    assert solid_rheology_kwargs(CONFIG)['rheology'] == want
+    assert build_jax_phase_params(CONFIG).rheology == want
