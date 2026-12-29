@@ -2372,7 +2372,8 @@ class AragogRunner:
         if slope is None:
             slope, T_other = lid_flux_secant(hf_all, hf_row)
             constant = open_part and slope == 0.0
-            if constant:
+            if constant and getattr(interior_o, '_lid_warning_age', None) != hf_row['Time']:
+                interior_o._lid_warning_age = hf_row['Time']
                 log.warning(
                     'Lid slope has no column derivative and no usable secant. Hold the atmosphere flux constant.'
                 )
