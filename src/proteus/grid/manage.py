@@ -28,6 +28,7 @@ from proteus.config import (
     read_config_object,
 )
 from proteus.config._interior import _TOL_UNSET, default_rtol, rtol_is_set
+from proteus.config.orphans import RETIRED_KEYS
 from proteus.grid.analyse_options import check_post_processing_table
 from proteus.grid.dimensions import (
     DIMENSION_METHODS,
@@ -847,7 +848,7 @@ GRID_SETTINGS = frozenset(
 
 def _dimension_kind(key: str, value) -> str:
     """Classify a non-setting grid key; ``'field'`` means a complete dimension table."""
-    kind = field_path_kind(key)
+    kind = 'retired' if key in RETIRED_KEYS else field_path_kind(key)
     if kind != 'field':
         return kind
     if not (isinstance(value, dict) and 'method' in value):
@@ -889,6 +890,7 @@ def grid_dimension_keys(config: dict, config_fpath: str) -> list[str]:
     kinds = {key: _dimension_kind(key, config[key]) for key in dims}
     reasons = {
         'unknown': 'not a grid setting or a configuration field',
+        'retired': 'a retired key; delete it, no run reads it',
         'section': 'a configuration section, not a single field (quote a dotted table '
         'header, as in ["planet.mass_tot"])',
         'value': 'a configuration field without a dimension table holding a method',
