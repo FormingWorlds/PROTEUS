@@ -5423,34 +5423,20 @@ def test_core_module_resumed_solver_matches_continuous_frozen_profile(tmp_path):
     assert bc_res.core_module_params['length_scale'] == pytest.approx(6281400.0)
 
 
-class _MeshCarrier:
-    """A stand-in on one mesh that runs Aragog's own ``reset`` and
-    ``set_initial_entropy``, with the capture of the earlier state, the work
-    formula and the mass-parcel carry.
+class _MeshCarrier(EntropySolver):
+    """Run the solver's mesh reset and entropy transfer on two prescribed meshes.
 
-    Its enthalpy ``h = T0 * S + P / rho0 + c * S * P`` [J/kg] has a pressure part
-    that depends on the entropy, so a work taken at another entropy differs.
+    The enthalpy in J/kg depends on both pressure and entropy. Compression work
+    therefore distinguishes the carried entropy from the initial profile.
     """
 
-    reset = EntropySolver.reset
-    set_initial_entropy = EntropySolver.set_initial_entropy
-    solution = EntropySolver.solution
-    get_current_dSdr_cmb = EntropySolver.get_current_dSdr_cmb
-    _final_extra_state = EntropySolver._final_extra_state
-    _n_shell = EntropySolver._n_shell
-    _core_shell = EntropySolver._core_shell
-    _resolve_dSdr_cmb_init = EntropySolver._resolve_dSdr_cmb_init
-    entropy_staggered = EntropySolver.entropy_staggered
-    staggered_mass_coordinates = EntropySolver.staggered_mass_coordinates
-    _snapshot_for_compression = EntropySolver._snapshot_for_compression
-    _compute_compression_work = EntropySolver._compute_compression_work
-    _remap_entropy_to_current_mesh = EntropySolver._remap_entropy_to_current_mesh
     _core_bc = 'energy_balance'
-    _state_is_extended = True
+    _lid_on = False
     _solution = None
     _last_compression_J = 0.0
 
     def __init__(self, S, dSdr_cmb):
+        """Set the entropy [J/kg/K] and its radial gradient at the core [J/kg/K/m]."""
         self._n_stag = len(S)
         self._S0 = np.array([*S, dSdr_cmb], dtype=float)
         self._dSdr_cmb_init = dSdr_cmb  # the override a resume sets from its snapshot
