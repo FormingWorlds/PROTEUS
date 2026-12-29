@@ -41,7 +41,7 @@ Every lid branch acts only for $w > 0$. With $w = 0$:
 
 Here $\sigma$ is the Stefan-Boltzmann constant. The cut is the grey secant $\sigma (T_1^4 - T_\mathrm{surf}^4)/(T_1 - T_\mathrm{surf})$ over the same 2 rows, with $T_1$ the surface of the row before. The same cut applies after a cooling and after a warming step. After a cooling step this secant lies above the tangent $4 \sigma T_\mathrm{surf}^3$, so the cut is looser than the slope of a grey surface at $T_\mathrm{surf}$ itself. A slope from an earlier pair of rows has no other end at the current row, so its cut is the grey tangent; a code 3 slope above it records code 5. In a re-solve of Rule 3 the cut is the grey secant from the held surface to the end surface of the step, and `lid_slope_guard` records the code of that secant.
 
-The log line `Lid slope: last secant unusable, ...` names the slope taken and, for codes 3 and 5, its age in rows. Without a live lid no slope goes to Aragog. The grey tangent replaces the slope where the run has no usable secant at all (code 4), and it limits an older secant (code 5); no row of the stored coupled runs of the Validation page needs a fallback.
+The log line `Lid slope: last secant unusable, ...` names the slope that replaces the secant and, for codes 3 and 5, its age in rows. With code 5 this is the older secant before the cut. Without a live lid no slope goes to Aragog. The grey tangent replaces the slope where the run has no usable secant at all (code 4). It also limits an older secant (code 5). No row of the stored coupled runs of the [Validation page](../Validation/atmos_clim/common.md) needs a fallback.
 
 ## The open-part diagnostic
 
@@ -71,7 +71,7 @@ Each interior snapshot (`data/<time>_int.nc`) of a run with the lid stores:
 
 A run with the lid off writes none of them. A non-finite value is not written, with a warning.
 
-On `proteus start -r -c <config.toml>`, PROTEUS restores the lid of the snapshot first and then its entropy profile (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A new solver without a set lid would otherwise start the phantom lid, which refuses a top cell below the full floor gap or in the heat-jump band. If the snapshot entropy does not fit the cells of the resumed mesh, the resume stops with an error when a structure update was pending at the stop. Otherwise PROTEUS logs an error, restarts from the initial entropy profile, and the lid starts as the phantom lid. When the entropy fits:
+On `proteus start -r -c <config.toml>`, PROTEUS restores the lid of the snapshot first and then its entropy profile (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A new solver without a set lid would otherwise start the phantom lid, which refuses a top cell below the full floor gap or in the heat-jump band. If the snapshot entropy does not fit the cells of the resumed mesh, the resume stops with an error. The exception is a snapshot without the node radii `radius_b`, with no structure update pending at the stop: PROTEUS then logs an error, restarts from the initial entropy profile, and the lid starts as the phantom lid. When the entropy fits:
 
 - A solver without the lid takes nothing.
 - If the lid thickness or the lid energy is absent or not finite, PROTEUS logs a warning that names the status of both. The lid then restarts as the phantom lid of Aragog at `lid_delta_lo`; by the Aragog default that is half of `lid_delta_on`, 0.01 m for the default skin.
@@ -89,7 +89,7 @@ A helpfile written without the lid columns resumes with them read as zero, which
 
 ## The lid conductance at the onset
 
-The lid enters at the phantom thickness $\delta_\mathrm{lo} = \delta_\mathrm{on}/2$, so its conductance at the onset is $2 k_\mathrm{lid} f'(0) / \delta_\mathrm{on}$. With the default $\delta_\mathrm{on} = k_\mathrm{lid}\,d/k$ this is $2 f'(0)\,G_\mathrm{skin}$. For the profile family of the Aragog lid, $f'(0) = 2\sqrt{s}/(\sqrt{\pi}\,\mathrm{erf}\sqrt{s})$ for a growing lid of shape $s > 0$: 1.03 at $s = 0.1$ and 1.34 at $s = 1$; a thinning lid ($s < 0$) has $f'(0) < 1$.
+The lid enters at the phantom thickness $\delta_\mathrm{lo} = \delta_\mathrm{on}/2$, so its conductance at the onset is $2 k_\mathrm{lid} f'(0) / \delta_\mathrm{on}$. Here $k_\mathrm{lid}$ is the lid conductivity `interior_energetics.solid_cond`, and $f'(0)$ is the slope of the scaled lid temperature profile at the surface. With the default $\delta_\mathrm{on} = k_\mathrm{lid}\,d/k$ this is $2 f'(0)\,G_\mathrm{skin}$. For the profile family of the Aragog lid, $f'(0) = 2\sqrt{s}/(\sqrt{\pi}\,\mathrm{erf}\sqrt{s})$ for a growing lid of shape $s > 0$: 1.03 at $s = 0.1$ and 1.34 at $s = 1$; a thinning lid ($s < 0$) has $f'(0) < 1$.
 
 ## Setting the onset thickness
 
@@ -107,7 +107,7 @@ These numbers come from coupled runs of 1 Earth-mass planets. They show how the 
 
 ### The first lid rows
 
-In two AGNI runs, one at the coupling step that the top-cell drain cap sets ([coupling loop](../Explanations/coupling_loop.md)) and one at half of it, the first lid row had $w = 3.0 \times 10^{-10}$ and $3.6 \times 10^{-10}$, with the held surface 13.7 and 15.3 K below $T_b$. That step therefore started from the full `F_atm`, and its row books as `F_int` the heat lost in the step, divided by the area and the duration. The first rows with $w$ above 0.5 came 284 and 267 yr later, with the surface 77 and 79 K below $T_b$.
+In two AGNI runs, one at the coupling step that the top-cell drain cap sets ([coupling loop](../Explanations/coupling_loop.md)) and one at half of it, the first lid row had $w = 3.0 \times 10^{-10}$ and $3.6 \times 10^{-10}$, with the held surface 13.7 and 15.3 K below $T_b$. That step therefore started from the full `F_atm`. In its row, `F_int` is the heat lost in the step, divided by the area and the duration. The first rows with $w$ above 0.5 came 284 and 267 yr later, with the surface 77 and 79 K below $T_b$.
 
 The [Validation page](../Validation/atmos_clim/common.md) stores 2 segments of coupled runs through the lid onset, each run with and without the in-step response of the open part. In the step that switches the lid on, the lid weight rose from 0 to 0.97 in the first segment and to 0.70 in the second; in that step the weight of the second segment reached 0.79 at the largest (column `lid_weight_max`). In the next step it fell back to 0 in all 4 runs; in the first segment with the response the AGNI solve of that row did not converge, so PROTEUS kept the atmosphere levels of the last committed row. The lid first acts there through the floor weight $g$: at the start of that step the held surface lay 13.2 and 31.8 K above $T_b$, so $w_\mathrm{s}$ was 0, and at its end the top node lay 5.8 and 10.6 K below $T_b$. In the first segment with the response, the weight rose again 2 rows later, to 0.89, with the top node 5.4 K below $T_b$; in the run of that segment without the response it stayed 0 on that row.
 
