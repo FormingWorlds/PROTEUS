@@ -110,6 +110,7 @@ def test_invalid_or_carried_columns_do_not_set_the_derivative(overrides):
     column.update(overrides)
     bc, _ = _update([1169.0, 1170.0], [100.0, 102.0], **column)
     assert bc.open_surface_slope == pytest.approx(2.0)
+    assert bc.lid_surface_flux_slope == bc.open_surface_slope
 
 
 @pytest.mark.parametrize(
