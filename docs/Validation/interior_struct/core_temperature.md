@@ -138,7 +138,7 @@ The table below gives the size of the difference in 2 examples: the core of the 
 
 | Planet mass [Earth masses] | CMB temperature [K] | Pressure from the CMB to the centre [GPa] | Centre with `"exact"` against the isentrope | Centre with `"power_law"` against the isentrope |
 |---|---|---|---|---|
-| 1 | 5884 | 91 to 439 | 18 % colder | 13 % colder |
+| 1 | 6248 | 116 to 344 | 14 % colder | 10 % colder |
 | 4 | 9725 | 536 to 935 | 14 % hotter | 7 % colder |
 
 The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
