@@ -75,7 +75,7 @@ Use `output` or `symlink` to select the grid folder.
 Each top-level key must be a grid setting or an axis for a single configuration field.
 Quote dotted paths. TOML reads `[planet.mass_tot]` as a table named `planet`, which is a whole section.
 The grid manager rejects unknown keys, whole sections, unknown methods and missing method arguments.
-For a `direct` axis, supply a non-empty list of numbers and booleans or a non-empty list of strings.
+For a `direct` axis, supply a non-empty list whose values all have the same type: integers, floats, booleans or strings.
 A NaN, a scalar, a nested array or a table fails this check. The error names the key and grid file.
 
 Before it removes an existing output folder, the manager writes each case and reads it back with the configuration loader.

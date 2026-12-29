@@ -46,7 +46,7 @@ parameter:
 | `liquidus_super` (default) | a fully molten adiabat, superheated above the liquidus | `delta_T_super` |
 | `adiabatic_from_cmb` | an adiabat anchored at a fixed CMB temperature | `tcmb_init` |
 | `adiabatic` | an adiabat anchored at the surface | `tsurf_init` |
-| `isothermal` | a uniform temperature. With SPIDER and a temperature-dependent mantle equation of state, the Zalmoxis structure calculation uses an adiabat. | `tsurf_init` |
+| `isothermal` | a uniform temperature. With SPIDER and a `WolfBower2018:MgSiO3` or `RTPress100TPa:MgSiO3` mantle, the first Zalmoxis solve uses the `adiabatic` mode. | `tsurf_init` |
 | `linear` | a surface-to-centre gradient | `tsurf_init`, `tcenter_init` |
 | `accretion` | accretion energetics | `f_accretion`, `f_differentiation` |
 | `isentropic` | the specific entropy directly | `ini_entropy`, `ini_dsdr` |

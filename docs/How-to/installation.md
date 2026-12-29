@@ -299,7 +299,7 @@ phases.
 | Flag | Effect |
 |---|---|
 | `--all-data` | Download all spectral groups, stellar spectra, the solar composition PHOENIX grid, reference data and the interior data for `input/all_options.toml`. For another interior model, run `proteus get interiordata --config-path <config.toml>` with your configuration file. The installer estimates 10 to 20 GB. Request other PHOENIX compositions, surface data, scattering data and refractive indices separately. |
-| `--no-data` | Skip downloads. Later, name the data set you need, for example `proteus get spectral -n Proudspire -b 64` |
+| `--no-data` | Skip the data downloads. The installer still downloads code and packages. Later, name the data set you need, for example `proteus get spectral -n Proudspire -b 64` |
 | `-i` / `--interactive` | Interactive mode (prompt for choices; default is non-interactive, except that an existing environment `proteus`, with no environment active, brings 1 question in a terminal, which `--conda-env proteus` answers in advance) |
 | `--verbose` | Show the full build output on the terminal as well as in the log file |
 | `--conda-env <name>` | The conda environment to use, or to make, when no environment or only `base` is active (default: `proteus`) |
