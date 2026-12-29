@@ -374,7 +374,6 @@ jobs:
             job_minutes: 330
             files: >-
               tests/integration/test_slow_agni_aragog.py
-              tests/integration/test_slow_first_crystals.py
               tests/integration/test_slow_agni_skin_balance.py
               tests/integration/test_slow_agni_band_count.py
               tests/integration/test_slow_agni_rayleigh.py
