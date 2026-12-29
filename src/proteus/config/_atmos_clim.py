@@ -253,7 +253,7 @@ class Agni:
     oceans: bool
         Enable volatile ocean formation at the surface.
     latent_heat: bool
-        Account for latent heat from condense/evap when solving temperature profile. Requires `condensation=true`.
+        Account for latent heat from condense/evap when solving temperature profile. Requires `rainout=true`.
     convection: bool
         Account for convective heat transport, using MLT.
     conduction: bool
@@ -276,7 +276,7 @@ class Agni:
         Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops.
     max_steps: int
         Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is
-        200. No time limit acts.
+        200, and for a transparent atmosphere 120. No time limit acts.
     perturb_all: bool
         Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled.
     mlt_criterion: str
