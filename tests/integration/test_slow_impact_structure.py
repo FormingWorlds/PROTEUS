@@ -257,3 +257,24 @@ def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(
         atol = 0.01 if key.startswith('offset') else 1e-3 * max(stored[key])
         np.testing.assert_allclose(values, stored[key], rtol=0.0, atol=atol, err_msg=key)
     validation_plot(lambda: _figure(stored), 'accretion_impact_structure')
+
+
+@pytest.mark.parametrize('refresh', [False, True])
+def test_bad_radius_offset_preserves_the_reference(
+    impacts, tmp_path, monkeypatch, request, refresh
+):
+    """Reject a radius offset error of 0.1 percentage points before any reference update."""
+    path = tmp_path / STORE.name
+    values = _drawn(impacts)
+    values['offset_row'][0] += 0.1
+    original = json.dumps(values)
+    path.write_text(original)
+    monkeypatch.setattr(request.module, 'STORE', path)
+    monkeypatch.setattr(
+        request.config.option, 'validation_plots', tmp_path if refresh else None
+    )
+    with pytest.raises(AssertionError, match='offset_row'):
+        test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(
+            impacts, lambda *_: None, request
+        )
+    assert path.read_text() == original
