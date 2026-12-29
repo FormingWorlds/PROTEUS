@@ -127,6 +127,8 @@ def _make_proteus_instance(
 
 # All the lazy imports inside start() that must be mocked to reach the resume path.
 _START_PATCHES = [
+    'proteus.proteus.restore_fail_counts',
+    'proteus.proteus.summarise_outcomes',
     'proteus.atmos_chem.wrapper.run_chemistry',
     'proteus.atmos_clim.run_atmosphere',
     'proteus.atmos_clim.common.Atmos_t',
@@ -3993,6 +3995,8 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
+        # The fake helpfile has no columns to count failed solves in.
+        stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(
             patch('proteus.utils.coupler.UpdatePlots', side_effect=_record_plot)
         )
@@ -5198,6 +5202,8 @@ def _run_main_loop_recording_mass(
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
+        # The fake helpfile has no columns to count failed solves in.
+        stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(patch('proteus.utils.coupler.UpdatePlots'))
         stack.enter_context(
             patch('proteus.utils.coupler.assert_mass_conservation', side_effect=_spy_guard)
@@ -5707,6 +5713,32 @@ def test_resume_first_atmosphere_call_uses_interior_t_magma(tmp_path, interior_m
     # from the interior value.
     assert abs(interior_t_magma - checkpoint_t_surf) > 100.0
     assert captured['T_magma'] == pytest.approx(interior_t_magma, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_each_step_keeps_the_melt_fraction_of_the_row_before(tmp_path, monkeypatch):
+    """The structure solve of a step finds the melt fraction of the last completed row next to
+    that of the interior step: on the first step of a resume that of the stored row."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    stored = _make_resume_checkpoint_df().assign(Phi_global=0.7)
+    phis, seen = iter([0.4, 0.3, 0.6]), []
+
+    def _fake_run_interior(*args, **kwargs):
+        args[3]['Phi_global'] = next(phis)
+
+    def _structure(self):
+        seen.append((self.hf_row.get('_Phi_global_prev'), self.hf_row['Phi_global']))
+
+    monkeypatch.setattr(type(p), '_solve_structure_baseline_if_needed', _structure)
+
+    def _stop_on_third(*args, **kwargs):
+        if len(seen) == 3:
+            raise _StopAfterAtmosphereCall
+
+    _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
+    assert seen == [(0.7, 0.4), (0.4, 0.3), (0.3, 0.6)]
+    # The value lives for one step only: the helpfile does not store it.
+    assert '_Phi_global_prev' not in p.hf_all.columns
 
 
 def _run_resumed_loop_until_stop(

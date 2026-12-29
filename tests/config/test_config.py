@@ -40,6 +40,7 @@ from proteus.config._outgas import Calliope
 from proteus.config._params import max_bigger_than_min, valid_mod, valid_path
 from proteus.config._planet import GasPrs, Planet
 from proteus.config._struct import Zalmoxis
+from proteus.config.orphans import RETIRED_KEYS, find_key_problems
 from tests.test_proteus import _START_PATCHES
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -731,7 +732,8 @@ def test_write_without_overrides_matches_the_live_config(tmp_path):
     """Config.write() with no overrides writes fields verbatim, except an
     aragog step cap left at its 0.0 default, which is omitted so a reload
     resolves it to the same schema default rather than to the -1.0 disabled
-    sentinel, the actual grid-writer scenario.
+    sentinel, the actual grid-writer scenario. An unset setting whose default
+    follows other settings is omitted too (test_config_record.py).
     """
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
 
@@ -918,7 +920,9 @@ def test_read_config_object_omitted_step_cap_resolves_to_schema_default():
     assert cfg.interior_energetics.aragog.phi_step_cap == pytest.approx(0.0)
 
 
-def _run_start_and_read_written_config(cfg, tmp_path):
+def _run_start_and_read_written_config(
+    cfg, tmp_path, config_path=PROTEUS_ROOT / 'input' / 'minimal.toml', none_warning=''
+):
     """Run the real Proteus.start init-time step-cap write against a config, return the result.
 
     Drives the actual production code path (proteus.py's module=='aragog' guard
@@ -933,7 +937,8 @@ def _run_start_and_read_written_config(cfg, tmp_path):
 
     proteus = object.__new__(Proteus)
     proteus.config = cfg
-    proteus.config_path = str(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    proteus.config_path = str(config_path)
+    proteus.none_warning = none_warning
     proteus.directories = {
         'output': str(outdir),
         'output/data': str(outdir / 'data'),
@@ -3571,17 +3576,14 @@ PLANET_PATHS = sorted((PROTEUS_ROOT / 'input' / 'planets').glob('*.toml'))
 
 
 @pytest.mark.unit
-def test_no_shipped_config_needs_the_low_temperature_entropy_tables():
-    """The PALEOS extension below 300 K is not in the data that PROTEUS downloads,
-    so a shipped config with ``lowt_extension = true`` stops at start-up."""
+def test_no_shipped_config_holds_a_retired_key():
+    """The loader refuses a key that PROTEUS no longer reads, so a shipped config
+    with one stops at start-up."""
     paths = sorted((PROTEUS_ROOT / 'input').rglob('*.toml'))
     assert 'tutorial_fo2_start' in {path.stem for path in paths}
 
-    def asks(path):
-        zalmoxis = read_config(path).get('interior_struct', {}).get('zalmoxis')
-        return (zalmoxis or {}).get('lowt_extension', False)
-
-    assert [str(path) for path in paths if asks(path)] == []
+    found = {str(path): find_key_problems(read_config(path))[0] for path in paths}
+    assert {path: keys for path, keys in found.items() if RETIRED_KEYS.keys() & keys} == {}
 
 
 @pytest.mark.unit
@@ -3593,6 +3595,8 @@ def test_planet_config_directory_is_populated():
     a rename moves this test rather than leaving it vacuously true."""
     assert len(PLANET_PATHS) > 0
     assert 'toi561b' in {path.stem for path in PLANET_PATHS}
+    # The check of the SPIDER start entropy below needs cases too
+    assert {'mercury', 'toi561b'} <= {case.id for case in _spider_planet_configs()}
 
 
 def _planet_configs_with_a_migration_block():
@@ -3638,6 +3642,60 @@ def test_planet_config_parses_on_the_current_schema(path):
     assert parameterized.migration in ('none', 'instant', 'sigmoid', 'high_ecc')
     assert parameterized.time_migration > 0.0
     assert parameterized.tau_migration > 0.0
+
+
+# Entropy range [J/kg/K] of the Wolf and Bower (2018) melt table, which SPIDER reads with its
+# own structure. Above the top, SPIDER keeps the temperature of the table edge.
+SPIDER_MELT_ENTROPY = (445.98, 3236.04)
+
+_ABOVE_THE_TABLE = pytest.mark.xfail(
+    strict=True, reason='ini_entropy 4000 J/kg/K lies above the melt table (top 3236 J/kg/K)'
+)
+
+
+def _spider_planet_configs():
+    """Planet configs that give SPIDER its start entropy directly, as parametrize cases."""
+    cases = []
+    for path in PLANET_PATHS:
+        raw = read_config(path)
+        if raw['interior_energetics']['module'] != 'spider':
+            continue
+        if raw['planet'].get('temperature_mode') == 'isentropic':
+            marks = [_ABOVE_THE_TABLE] if path.stem == 'toi561b' else []
+            cases.append(pytest.param(path, id=path.stem, marks=marks))
+    return cases
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('path', _spider_planet_configs())
+def test_spider_starts_inside_its_melt_table(path):
+    """The start entropy of a planet config lies inside the melt table of SPIDER.
+
+    Above the table SPIDER holds the temperature of the edge until the entropy falls below it,
+    so a run starts with a magma ocean that does not cool."""
+    raw = read_config(path)
+    # Another structure module can give SPIDER other tables, with another range
+    assert raw['interior_struct']['module'] == 'spider'
+    bottom, top = SPIDER_MELT_ENTROPY
+    assert bottom < raw['planet']['ini_entropy'] < top
+
+
+@pytest.mark.unit
+def test_the_melt_table_range_is_that_of_the_data():
+    """The range used above is the entropy range of the fetched table."""
+    import numpy as np
+
+    from proteus.utils.data import find_lookup_table_dir
+
+    folder = find_lookup_table_dir()
+    if folder is None:
+        pytest.skip('the Wolf and Bower (2018) tables are not in FWL_DATA')
+    table = folder / 'temperature_melt.dat'
+    with table.open() as lines:
+        header = [next(lines) for _ in range(5)]
+    entropy = np.loadtxt(table, usecols=1) * float(header[4].split()[2])
+    assert entropy.min() == pytest.approx(SPIDER_MELT_ENTROPY[0], abs=0.01)
+    assert entropy.max() == pytest.approx(SPIDER_MELT_ENTROPY[1], abs=0.01)
 
 
 @pytest.mark.unit

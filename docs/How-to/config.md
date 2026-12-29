@@ -33,9 +33,8 @@ structure is solved once at the start. Every other parameter is left at its
 default.
 [`minimal_quick.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/minimal_quick.toml)
 runs the same modules with a grey atmosphere in place of AGNI. It takes about
-45 min of CPU time and reaches its stop at about 3.55 Myr, after 122 output
-rows. The wall time of both runs is shorter on a machine with several free
-cores.
+7 min on 1 thread and reaches its stop at about 1.28 Myr, after 122 output
+rows. Both runs are faster on a machine with several free cores.
 Both examples use a [reference solve](../Explanations/fo2_start.md) at IW+2 to set the initial
 oxygen budget, then conserve oxygen apart from losses to space.
 
@@ -54,7 +53,24 @@ is read, with an error that names the parameter.
 the configuration with every parameter resolved, including all the defaults
 that were filled in for the options you did not set. This is the
 fully-expanded configuration the simulation actually used.
-Three escape settings are the exception: `escape.reservoir`, `escape.hill_clamp`, and `escape.zephyrus.tidal` stay `"none"` when the file leaves them unset, because their default follows the escape scheme. The same file records the escape module and scheme. With `escape.module = "zephyrus"` and `escape.zephyrus.scheme = "dispatcher"` they resolve to `pxuv`, no Hill clip, and the tidal factor. Under `el` they resolve to `outgas`, the Hill clip, and no tidal factor. Any other escape module uses `outgas` and the Hill clip, and has no tidal factor.
+A setting whose default comes from the run itself, such as `orbit.axial_period`,
+stays `"none"`.
+
+**Some defaults follow other settings.** When you leave one of these 7 settings unset, its value depends on the settings in the last column. `init_coupler.toml` records the value that the run used.
+
+| Setting | Value when unset | Follows |
+|---|---|---|
+| `escape.reservoir` | `"pxuv"` under the ZEPHYRUS dispatcher, else `"outgas"` | `escape.module`, `escape.zephyrus.scheme` |
+| `escape.hill_clamp` | `false` under the ZEPHYRUS dispatcher, else `true` | `escape.module`, `escape.zephyrus.scheme` |
+| `escape.zephyrus.tidal` | `true` for the scheme `"dispatcher"`, `false` for `"el"` | `escape.zephyrus.scheme` |
+| `accretion.remelt` | `"computed"` with Morrigan, else `"full"` | `accretion.module` |
+| `interior_energetics.aragog.lid_delta_on` | `solid_cond * surface_d / surface_k` | `interior_energetics.solid_cond`, `atmos_clim.surface_d`, `atmos_clim.surface_k` |
+| `outgas.lid_seal.delta_open` | `0.5 * delta_close` | `outgas.lid_seal.delta_close` |
+| `outgas.lid_seal.phi_open` | `phi_close + 0.05` | `outgas.lid_seal.phi_close` |
+
+The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. At the start of a run from a file with `"none"` for any of them, PROTEUS logs one warning with the values it takes. With a saturation skin, an unset `lid_delta_on` has no value, so the warning and the record leave it out.
+
+If you start a new run from a copy of `init_coupler.toml` and change a setting in the last column, remove the settings that follow it. Otherwise they keep the values of the earlier run, or PROTEUS refuses the file: `escape.reservoir = "pxuv"`, for example, needs the dispatcher.
 
 **Some parameters apply to just one module.** The `mors` stellar evolution
 module uses `star.mors.age_now`, which defaults to 4.567 Gyr. The `dummy`
@@ -109,7 +125,7 @@ The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a 
 
 ### Translate a configuration file
 
-Use this command for versions 3.0 through 3.3.
+Use this command for versions 3.0 through 3.3, and for a 3.4 file that PROTEUS refuses because it holds a retired key.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
@@ -121,8 +137,9 @@ For example, a 3.1 file can receive both spectral settings, `planet.fO2_source =
 A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.
 
-The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
+The tool updates `config_version` and removes the keys that are no longer read: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
+It does not change grid files: delete a grid dimension on one of these keys by hand.
 
 !!! warning "Transparent pressure limit in version 3.4"
     The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and gives the smallest limit that loads. It prints the same notice with the reason for a stated limit that is not a valid pressure.

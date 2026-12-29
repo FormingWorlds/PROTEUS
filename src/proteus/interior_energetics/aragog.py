@@ -32,6 +32,7 @@ from aragog.parser import (
 )
 from proteus.utils.install_env import require_aragog_cvode
 from proteus.accretion.common import snap_to_impact
+from proteus.config._config import skin_lid_onset
 from proteus.atmos_clim.common import (
     lid_acts,
     lid_flux_cap,
@@ -558,12 +559,8 @@ def lid_delta_on_of(config) -> float:
         A loaded config refuses the lid on a saturation skin; this guards a config built
         without the loader.
     """
-    atm, ie = config.atmos_clim, config.interior_energetics
-    # the skin validator makes surface_d and surface_k both numbers or both 'saturation'
-    skin = None
-    if not isinstance(atm.surface_d, str):
-        skin = float(ie.solid_cond) * float(atm.surface_d) / float(atm.surface_k)
-    explicit = ie.aragog.lid_delta_on
+    skin = skin_lid_onset(config)
+    explicit = config.interior_energetics.aragog.lid_delta_on
     if explicit is None:
         if skin is None:
             raise ValueError(
@@ -3282,14 +3279,12 @@ class AragogRunner:
             'F_cmb': out.F_cmb,
             'Q_radio_W': out.Q_radio_total,
             'Q_tidal_W': out.Q_tidal_total,
-            # Per-call energy increments [J] integrated over the CVODE trajectory
-            # in the live-density frame shared with state-side entropy heat.
+            # Per-call energy increments [J] integrated over the CVODE trajectory.
             'step_dE_F_int_J': out.step_dE_F_int_J,
             'step_dE_F_cmb_J': out.step_dE_F_cmb_J,
             'step_dE_Q_radio_J': out.step_dE_Q_radio_J,
             'step_dE_Q_tidal_J': out.step_dE_Q_tidal_J,
-            # Frozen-mass source integrals retained as Lagrangian diagnostic.
-            # Not summed into conservation residual; solver_residual_J tracks residual.
+            # Equal to the 2 columns above; not summed into the conservation residual.
             'step_dE_Q_radio_cons_J': out.step_dE_Q_radio_cons_J,
             'step_dE_Q_tidal_cons_J': out.step_dE_Q_tidal_cons_J,
             # Per-call entropy-equation residual [J]. Telescoping discrete flux
@@ -3300,14 +3295,8 @@ class AragogRunner:
             # conservation residual is built from the entropy-transported
             # heat below, not from an enthalpy-plus-compression prediction.
             'step_dE_compression_J': out.step_dE_compression_J,
-            # Per-call entropy-transported heat content change [J], the
-            # Lagrangian heat the entropy ODE moves (rho*T weighting). Its
-            # cumulative sum is the state side of the conservation residual
-            # in the coupler; the boundary-flux+source sum is the predicted
-            # side. Both integrate the same entropy-transported heat, so the
-            # residual closes to about a percent of the cooling (the floor is
-            # the table-vs-phase density difference); machine-precision
-            # conservation is the separate solver-residual column.
+            # Per-call heat content change [J], cell mass times the integral of T dS:
+            # the state side of the residual in coupler._populate_energy_residual.
             'step_dE_state_heat_J': out.step_dE_state_heat_J,
             # Giant-impact re-melt heat [J]. Initialized to zero and populated
             # by the accretion handler on impact iterations.

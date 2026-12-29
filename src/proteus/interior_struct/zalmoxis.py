@@ -5,7 +5,6 @@ import copy
 import functools
 import hashlib
 import importlib.util
-import inspect
 import logging
 import os
 import re
@@ -34,6 +33,7 @@ from proteus.data import (
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
+from proteus.outgas.trapping import remelted_fraction
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -54,7 +54,6 @@ from proteus.utils.helper import (
     format_subyear_time,
     generates_paleos_tables,
     is_mgsio3,
-    lowt_extension_unsupported,
     paleos_companion_keys,
     snapshot_path_for_time,
     twophase_registry_key,
@@ -81,9 +80,6 @@ _SUPERLIQ_DEFAULT_MUSHY = 0.8  # fallback solidus = factor * liquidus
 
 # Entries kept in each super-liquidus memo before the least recently used goes.
 _SUPERLIQ_CACHE_MAXSIZE = 64
-
-#: Low-temperature extension of the PALEOS MgSiO3 solid table, kept next to that table.
-LOWT_EXTENSION_FILE = 'paleos_mgsio3_tables_pt_proteus_solid_lowT.dat'
 
 
 class _LRUDict(OrderedDict):
@@ -471,13 +467,24 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     idealization for standalone Zalmoxis runs with no chemistry coupled;
     it is deliberately not used here.
 
+    In a time step the structure solve runs after the interior and before the outgassing, so
+    the masses of melt and solid belong to the melt fraction of the row before,
+    ``_Phi_global_prev``. The volatile mass of each phase is divided by ``M_mantle`` times the
+    larger of the share of that phase then and now, so a phase that shrank keeps its mass
+    fraction, and an absent phase holds nothing. Rock that melted in the step gives the melt its
+    volatiles in proportion to its mass, so a remelt (e.g. a giant impact) keeps the inventory,
+    up to the cap of 0.95 on the volatile fraction of a phase; the trapping of the step releases
+    from the burial history instead. Melt that froze gives nothing to the solid: the trapping of
+    the step does that.
+
     Parameters
     ----------
     hf_row : dict
-        Current helpfile row with volatile mass keys (e.g. ``H2O_kg_liquid``,
-        ``H2O_kg_solid``) and mantle mass keys: ``M_mantle`` with
-        ``Phi_global`` (preferred, structural), or ``M_mantle_liquid`` and
-        ``M_mantle_solid`` as a fallback.
+        Current helpfile row with volatile masses [kg] (e.g. ``H2O_kg_liquid``,
+        ``H2O_kg_solid``) and the mantle split: ``M_mantle`` [kg] with ``Phi_global``
+        and ``_Phi_global_prev`` [1] (preferred, structural), or ``M_mantle_liquid`` and
+        ``M_mantle_solid`` [kg] as a fallback. A row without ``_Phi_global_prev`` (the
+        start-up equilibration, which solves outgassing first) takes ``Phi_global`` for it.
     mantle_eos : str
         Primary mantle EOS identifier (e.g. ``'PALEOS:MgSiO3'``).
 
@@ -485,24 +492,27 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     -------
     VolatileProfile or None
         Profile with per-phase fractions, or None if not applicable.
+
+    Raises
+    ------
+    ValueError
+        If ``M_mantle`` is positive and one of the melt fractions is not finite.
     """
     from zalmoxis.mixing import VolatileProfile
 
-    # Denominators: the melt concentration must be taken against the same
-    # reservoir the chemistry used and the structure carries. CALLIOPE
-    # dissolves into M_mantle * Phi_global, and the structure integrates
-    # the (structural) mantle mass, so split the structural M_mantle by
-    # Phi_global. Aragog's M_mantle_liquid/M_mantle_solid use its PALEOS
-    # EOS cell masses instead, ~7% denser than the wet structural mantle,
-    # which diluted w_liquid and lost the same fraction of dissolved
-    # water from the structure. Fall back to the per-phase masses when
-    # the structural fields are absent (e.g. minimal test rows).
+    # CALLIOPE dissolves into M_mantle * Phi_global. The per-phase masses of Aragog use its own
+    # EOS (~7 % denser than the wet mantle), so they serve only without the structural fields.
     M_mantle = float(hf_row.get('M_mantle', 0.0))
-    Phi_global = float(hf_row.get('Phi_global', float('nan')))
-    if M_mantle > 0 and np.isfinite(Phi_global):
-        Phi_global = min(max(Phi_global, 0.0), 1.0)
-        M_liq = Phi_global * M_mantle
-        M_sol = (1.0 - Phi_global) * M_mantle
+    remelted = 0.0  # share of the solid of the row before that melted in this step [1]
+    if M_mantle > 0 and 'Phi_global' in hf_row:
+        phi_now = float(hf_row['Phi_global'])
+        phi_prev = float(hf_row.get('_Phi_global_prev', phi_now))
+        if not (np.isfinite(phi_now) and np.isfinite(phi_prev)):
+            raise ValueError(f'melt fraction not finite: {phi_now!r}, row before {phi_prev!r}')
+        phi_now, phi_prev = min(max(phi_now, 0.0), 1.0), min(max(phi_prev, 0.0), 1.0)
+        M_liq = max(phi_prev, phi_now) * M_mantle if phi_now > 0 else 0.0
+        M_sol = (1.0 - min(phi_prev, phi_now)) * M_mantle if phi_now < 1 else 0.0
+        remelted = remelted_fraction(phi_prev, phi_now)
     else:
         M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
         M_sol = float(hf_row.get('M_mantle_solid', 0.0))
@@ -524,7 +534,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
             continue
 
         # Mass fraction in liquid phase
-        w_l = kg_liq / M_liq if M_liq > 0 else 0.0
+        w_l = (kg_liq + remelted * kg_sol) / M_liq if M_liq > 0 else 0.0
         # Mass fraction in solid phase
         w_s = kg_sol / M_sol if M_sol > 0 else 0.0
 
@@ -2159,12 +2169,6 @@ def require_paleos_tables(config: Config, outdir: str) -> None:
         mat_dicts,
         paleos_companions=not kept or config.interior_energetics.module == 'aragog',
     )
-    if (
-        zc.lowt_extension is True
-        and not kept
-        and generates_paleos_tables(config.interior_struct)
-    ):
-        _require_lowt_extension(zc.mantle_eos, mat_dicts)
     components = eos_components(zc.mantle_eos)
     mixture = len(set(components)) > 1
     if all(is_mgsio3(c) for c in components):
@@ -2191,34 +2195,6 @@ def require_paleos_tables(config: Config, outdir: str) -> None:
             else 'the structure uses its density, while '
         )
         log.warning('mantle_eos=%s: %s%s', zc.mantle_eos, head, '; '.join(uses))
-
-
-def _require_lowt_extension(mantle_eos: str, mat_dicts: dict) -> None:
-    """Stop the run before any solve when the low-temperature extension cannot be built.
-
-    Raises
-    ------
-    RuntimeError
-        If the installed Zalmoxis table generator has no ``solid_lowt_file``.
-    ZalmoxisMissingEOSFilesError
-        If the extension file next to the PALEOS solid table is missing.
-    """
-    import zalmoxis
-    from zalmoxis.eos_export import generate_spider_eos_tables
-
-    if 'solid_lowt_file' not in inspect.signature(generate_spider_eos_tables).parameters:
-        raise RuntimeError(
-            'lowt_extension needs a Zalmoxis whose generate_spider_eos_tables takes '
-            f'solid_lowt_file; the installed Zalmoxis {getattr(zalmoxis, "__version__", "?")} '
-            f'({os.path.dirname(zalmoxis.__file__)}) has none'
-        )
-    solid, _ = resolve_2phase_mgsio3_paths(mantle_eos, mat_dicts)
-    lowt = os.path.join(os.path.dirname(solid or ''), LOWT_EXTENSION_FILE)
-    if not (solid and os.path.isfile(lowt)):
-        raise ZalmoxisMissingEOSFilesError(
-            f'lowt_extension is on but the low-temperature solid extension {lowt} is missing; '
-            'write it with tools/converters/paleos_lowt_extension.py of Zalmoxis'
-        )
 
 
 def resolve_2phase_mgsio3_paths(mantle_eos: str, mat_dicts: dict, required: bool = False):
@@ -2723,7 +2699,6 @@ def _ps_cache_key(
     solid_eos: str | None,
     liquid_eos: str | None,
     generator: str | None = None,
-    lowt_file: str | None = None,
 ) -> str:
     """Build the identity string for a generated P-S EOS table set.
 
@@ -2755,10 +2730,6 @@ def _ps_cache_key(
         Identity of the Zalmoxis table generator; defaults to
         :func:`_ps_generator_identity`, so tables built by a different
         Zalmoxis release or source land on a distinct key.
-    lowt_file : str or None
-        Low-temperature solid extension; its path, a digest of its data lines
-        and a digest of the data lines of ``solid_eos`` (header lines left out)
-        enter the key. None leaves the key as it is without an extension.
 
     Returns
     -------
@@ -2766,9 +2737,6 @@ def _ps_cache_key(
         Deterministic cache-identity string.
     """
     eos_identity = '|'.join(str(p) for p in (mantle_eos, eos_file, solid_eos, liquid_eos))
-    if lowt_file is not None:
-        eos_identity += f'|lowt={lowt_file}:{_data_digest(lowt_file)}'
-        eos_identity += f'|solid={_data_digest(solid_eos)}'
     eos_digest = hashlib.sha1(eos_identity.encode()).hexdigest()[:12]
     eos_name = re.sub(r'[^A-Za-z0-9]+', '-', str(mantle_eos)).strip('-')
     if generator is None:
@@ -2780,31 +2748,14 @@ def _ps_cache_key(
     )
 
 
-def _data_digest(path: str) -> str:
-    """SHA-1 of the data lines of a table file; lines that start with '#' are left out.
-
-    The digest is kept per (path, device, inode, modification and status change times, size),
-    so an unchanged file is read once and a replaced or rewritten one is read again.
-    """
-    st = os.stat(path)
-    stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
-    return _data_digest_of(str(Path(path).resolve()), stamp)
-
-
-@functools.lru_cache(maxsize=16)
-def _data_digest_of(path: str, stamp: tuple) -> str:
-    """SHA-1 of the data lines of ``path`` as it is at the file status ``stamp``."""
-    data = (ln for ln in Path(path).read_bytes().splitlines() if not ln.startswith(b'#'))
-    return hashlib.sha1(b'\n'.join(data)).hexdigest()
-
-
 @functools.lru_cache(maxsize=1)
 def _ps_generator_identity() -> str:
     """Identity of the Zalmoxis code that generates the P-S tables.
 
     The installed Zalmoxis version plus a digest of the table generator
-    (``zalmoxis.eos_export``) and the melting curves it reads
-    (``zalmoxis.melting_curves``). The digest covers editable installs, whose
+    (``zalmoxis.eos_export``), the melting curves it reads (``zalmoxis.melting_curves``) and
+    the corrections of the PALEOS tables (``zalmoxis.eos.paleos_overlay`` and
+    ``zalmoxis.eos.melt_overlay``). The digest covers editable installs, whose
     version metadata is fixed at install time while the source moves on.
 
     Returns
@@ -2816,11 +2767,17 @@ def _ps_generator_identity() -> str:
     import zalmoxis
     import zalmoxis.eos_export
     import zalmoxis.melting_curves
+    from zalmoxis.eos import melt_overlay, paleos_overlay
 
     version = str(getattr(zalmoxis, '__version__', 'unknown'))
     h = hashlib.sha1()
     try:
-        for mod in (zalmoxis.eos_export, zalmoxis.melting_curves):
+        for mod in (
+            zalmoxis.eos_export,
+            zalmoxis.melting_curves,
+            paleos_overlay,
+            melt_overlay,
+        ):
             h.update(Path(mod.__file__).read_bytes())
     except (OSError, TypeError):
         return version
@@ -2855,16 +2812,12 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
     Returns
     -------
     tuple
-        ``(eos_file, solid_eos, liquid_eos, is_twophase, P_max, lowt_file,
-        cache_key)``; ``lowt_file`` is None unless ``lowt_extension`` is on.
+        ``(eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key)``.
 
     Raises
     ------
     _NoPSTables
         When the mantle EOS is not PALEOS or its files are missing.
-    ZalmoxisMissingEOSFilesError
-        When ``lowt_extension`` is on and the extension file is not next to the
-        solid table.
     """
     # PALEOS-API live tabulation: materialise cached .dat paths in place so the
     # downstream format / eos_file lookups see concrete paths. No-op for
@@ -2927,15 +2880,6 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
             f'PALEOS-2phase entry {mantle_eos} is missing its solid or liquid file'
         )
 
-    lowt_file = None
-    if config.interior_struct.zalmoxis.lowt_extension is True:
-        lowt_file = os.path.join(os.path.dirname(solid_eos or ''), LOWT_EXTENSION_FILE)
-        if not (solid_eos and liquid_eos and os.path.isfile(lowt_file)):
-            raise ZalmoxisMissingEOSFilesError(
-                f'lowt_extension is on but the low-temperature solid extension {lowt_file} '
-                f'or the two-phase tables of {mantle_eos} are missing'
-            )
-
     P_max = _ps_p_max(config)
 
     # Table resolution from config
@@ -2954,10 +2898,9 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         eos_file=eos_file,
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
-        lowt_file=lowt_file,
     )
 
-    return eos_file, solid_eos, liquid_eos, is_twophase, P_max, lowt_file, cache_key
+    return eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key
 
 
 def _ps_resume_key(
@@ -3022,13 +2965,7 @@ def generate_spider_tables(config: Config, outdir: str):
     Raises
     ------
     ZalmoxisMissingEOSFilesError
-        When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing, or when
-        ``lowt_extension`` is on and its extension file is missing.
-    ValueError
-        When ``lowt_extension`` is on and the energetics key of the mantle EOS is
-        PALEOS-API or ``-highres`` (raised before any table is resolved or built).
-    RuntimeError
-        When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``.
+        When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3054,20 +2991,11 @@ def generate_spider_tables(config: Config, outdir: str):
         if resumed is not None:
             return resumed
 
-    lowt_on = config.interior_struct.zalmoxis.lowt_extension is True
-    if lowt_on and lowt_extension_unsupported(key):
-        raise ValueError(
-            f'lowt_extension does not support the mantle EOS {key}: the extension continues the '
-            'grid of the standard PALEOS solid table'
-        )
-    lowt_msg = 'lowt_extension = true has no effect: mantle EOS %s has no PALEOS P-S tables'
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:
         log.info(
             'Mantle EOS %s has no PALEOS table set; using pre-existing SPIDER tables.',
             mantle_eos,
         )
-        if lowt_on:
-            log.warning(lowt_msg, mantle_eos)
         return None
     if paleos_companion_keys(mantle_eos):
         check_zalmoxis_eos_files({'mantle': mantle_eos}, mat_dicts, paleos_companions=True)
@@ -3075,17 +3003,8 @@ def generate_spider_tables(config: Config, outdir: str):
         inputs = _ps_table_inputs(config, key, eos_entry, mat_dicts)
     except _NoPSTables as exc:
         log.log(exc.level, 'No PALEOS P-S tables: %s; using pre-existing SPIDER tables.', exc)
-        if lowt_on:
-            log.warning(lowt_msg, mantle_eos)
         return None
-    eos_file, solid_eos, liquid_eos, is_twophase, P_max, lowt_file, cache_key = inputs
-    if (
-        lowt_file
-        and 'solid_lowt_file' not in inspect.signature(generate_spider_eos_tables).parameters
-    ):
-        raise RuntimeError(
-            'lowt_extension needs a Zalmoxis whose generate_spider_eos_tables takes solid_lowt_file'
-        )
+    eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key = inputs
     if solid_eos and liquid_eos:
         log.info('Using PALEOS-2phase tables for entropy-IC table generation')
     nP = config.interior_struct.zalmoxis.lookup_nP
@@ -3206,7 +3125,6 @@ def generate_spider_tables(config: Config, outdir: str):
             nP,
             nS,
         )
-        lowt_kw = {} if lowt_file is None else {'solid_lowt_file': lowt_file}
         generate_spider_eos_tables(
             eos_file=eos_file,
             solidus_func=solidus_func,
@@ -3217,7 +3135,6 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
-            **lowt_kw,
         )
 
         # Publish staged tables into the shared cache with atomic renames.

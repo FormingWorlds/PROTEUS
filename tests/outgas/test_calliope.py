@@ -616,9 +616,8 @@ def test_from_o_budget_solve_gets_the_same_fixed_seed():
         ('user_constant', 'equilibrium_atmosphere'),
     ],
 )
-def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
-    """Both CALLIOPE solve paths get the IW buffer name as fO2_model; without it CALLIOPE takes its
-    own default buffer, which gives the same fO2 at 1 bar, so only the name tells the two apart."""
+def test_each_solve_path_sets_the_iw_buffer_and_melt_oxygen(source, solver, tmp_path):
+    """Both solves use the PROTEUS IW buffer and the full gas and melt oxygen sum."""
     config = _cold_start_config()
     config.planet.fO2_source = source
     with (
@@ -627,6 +626,7 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
     assert solve.call_args.kwargs.get('fO2_model') == 'sastre27'
+    assert solve.call_args.args[1].get('melt_oxygen') == 'none'
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
@@ -660,8 +660,8 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
     T_magma (above the 700 K floor). 9000 K lies above 8148 K, where the
     fcc-hcp boundary of Hirschmann (2021) Eq 18, evaluated at T unheld, falls
     below 1 bar: a 1 bar buffer on the hcp branch there is 47.6 dex below
-    CALLIOPE's. Guard: the Fischer buffer, CALLIOPE's default before 26.11.8,
-    misses by 0.48 dex at 900 K, 0.21 dex at 3500 K and 1.36 dex at 9000 K."""
+    CALLIOPE's. Guard: the Fischer buffer misses by 0.98 dex at 900 K,
+    0.29 dex at 3500 K and 0.86 dex at 9000 K."""
     from calliope.oxygen_fugacity import OxygenFugacity
 
     from proteus.interior_chem import redox
@@ -855,6 +855,7 @@ def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
     solve.assert_called_once()
     assert solve.call_args.kwargs['nguess'] == cfg.outgas.calliope.nguess
     assert row['P_surf'].hex() == first.hex()
+    assert row['outgas_converged'] == (-1 if fallback else 1)
     warn.assert_not_called()
 
 
@@ -923,6 +924,7 @@ def test_retry_reports_fallback():
     ):
         calc_surface_pressures({}, _cold_start_config(), row)
     assert row['P_surf'] == pytest.approx(85.25)
+    assert row['outgas_converged'] == -1
     assert solve.call_count == 2
     assert 'fallback' in warn.call_args.args[0]
     assert warn.call_args.args[1] == 1000

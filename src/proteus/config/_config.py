@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
+from functools import reduce
+from operator import attrgetter
 
 import tomlkit
 from attrs import asdict, define, field
@@ -693,45 +696,6 @@ def saturation_skin_warns_without_condensates(instance, attribute, value):
         )
 
 
-def lowt_extension_requires_aragog(instance, attribute, value):
-    """The low-temperature solid extension is run only with the Aragog interior."""
-    interior = instance.interior_energetics.module
-    if instance.interior_struct.zalmoxis.lowt_extension is True and interior != 'aragog':
-        why = (
-            'the extension gives the solid P-S table more entropy nodes than the melt table'
-            if interior == 'spider'
-            else f'the "{interior}" interior reads no P-S tables, so the extension has no effect'
-        )
-        raise ValueError(
-            'interior_struct.zalmoxis.lowt_extension = true requires '
-            f'interior_energetics.module = "aragog", not "{interior}": {why}.'
-        )
-
-
-def lowt_extension_requires_ps_tables(instance, attribute, value):
-    """The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy
-    structures build from the standard PALEOS solid table."""
-    from proteus.utils.helper import energetics_eos_key, lowt_extension_unsupported
-
-    struct = instance.interior_struct
-    zalmoxis = struct.zalmoxis
-    if zalmoxis.lowt_extension is not True:
-        return
-    if struct.module not in ('zalmoxis', 'dummy'):
-        raise ValueError(
-            'interior_struct.zalmoxis.lowt_extension = true requires interior_struct.module = '
-            f'"zalmoxis" or "dummy", not "{struct.module}": only these structures build the P-S '
-            'tables the extension acts on.'
-        )
-    key = energetics_eos_key(zalmoxis.mantle_eos)
-    if lowt_extension_unsupported(key):
-        raise ValueError(
-            'interior_struct.zalmoxis.lowt_extension = true does not support the mantle EOS '
-            f'{key} (mantle_eos = "{zalmoxis.mantle_eos}"): the extension continues the grid of '
-            'the standard PALEOS solid table.'
-        )
-
-
 def observe_resolved_atmosphere(instance, attribute, value):
     """Synthetic observations require a spatially resolved atmosphere (not dummy)."""
     if (instance.observe.module is not None) and (instance.atmos_clim.module == 'dummy'):
@@ -1067,6 +1031,20 @@ def spider_struct_needs_mass_from_interior(instance, attribute, value):
         )
 
 
+def skin_lid_onset(config) -> float | None:
+    """Default onset thickness [m] of the Aragog sub-grid lid, None for a saturation skin.
+
+    ``solid_cond * surface_d / surface_k``: a linear lid of the solid conductivity has at
+    this thickness the conductance of the skin. A saturation skin has no fixed thickness.
+    """
+    atm = config.atmos_clim
+    # the skin validator makes surface_d and surface_k both numbers or both 'saturation'
+    if isinstance(atm.surface_d, str):
+        return None
+    solid_cond = float(config.interior_energetics.solid_cond)
+    return solid_cond * float(atm.surface_d) / float(atm.surface_k)
+
+
 @define
 class Config:
     """Root config parameters.
@@ -1141,8 +1119,6 @@ class Config:
             nur_rheology_requires_aragog_paleos,
             tides_need_elastic_moduli,
             two_phase_tides_need_nur_moduli,
-            lowt_extension_requires_aragog,
-            lowt_extension_requires_ps_tables,
             spider_struct_needs_mass_from_interior,
         ),
     )
@@ -1179,6 +1155,32 @@ class Config:
             parameterized_excludes_accretion,
         ),
     )
+
+    def linked_defaults(self) -> dict[str, bool | float | str | None]:
+        """Value in use of each unset setting whose default follows other settings.
+
+        Returns
+        -------
+        dict
+            The value by dotted key. None for a thickness that the setting would refuse: a
+            saturation skin has no lid onset thickness, and an extreme input can give 0 or
+            infinity. A setting with a given value is absent.
+        """
+        lid_seal = self.outgas.lid_seal
+        in_use = {
+            'accretion.remelt': self.accretion.remelt_mode,
+            'escape.hill_clamp': self.escape.effective_hill_clamp,
+            'escape.reservoir': self.escape.effective_reservoir,
+            'escape.zephyrus.tidal': self.escape.zephyrus.effective_tidal,
+            'interior_energetics.aragog.lid_delta_on': skin_lid_onset(self),
+            'outgas.lid_seal.delta_open': lid_seal.delta_open_value,
+            'outgas.lid_seal.phi_open': lid_seal.phi_open_value,
+        }
+        return {
+            key: None if isinstance(v, float) and not 0.0 < v < math.inf else v
+            for key, v in in_use.items()
+            if attrgetter(key)(self) is None
+        }
 
     def write(self, out: str, overrides: dict | None = None):
         """
@@ -1247,6 +1249,14 @@ class Config:
                 for field_name in _STEP_CAP_FIELDS:
                     if aragog.get(field_name) == 0.0:
                         del aragog[field_name]
+
+        # A setting whose default follows other settings is left out while it is unset, so
+        # the file keeps the default and loads without the warning for the text "none".
+        for dotted_key in self.linked_defaults():
+            *parents, leaf = dotted_key.split('.')
+            table = reduce(dict.get, parents, cfg)
+            if table[leaf] == 'none':
+                del table[leaf]
 
         # Write a temporary file next to out and move it into place, so a write that stops
         # part-way (a full disk) leaves the previous file whole.
