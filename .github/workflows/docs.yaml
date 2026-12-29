@@ -29,6 +29,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e '.[develop,docs]'
+      - run: bash .github/install-zephyrus.sh
       # Restore the previous deploy's badges so a badge that cannot be
       # refreshed this run keeps its last-good SVG instead of a placeholder.
       # A fresh checkout has no docs/badges/ (it is gitignored), so without

@@ -15,3 +15,8 @@ reason = "The Miniforge installer is interactive and a runner has no terminal; c
 match = "git clone https://github.com/FormingWorlds/PROTEUS.git"
 replace = 'git clone "https://github.com/$GITHUB_REPOSITORY.git" PROTEUS && git -C PROTEUS checkout -q "$GITHUB_SHA"'
 reason = "The job tests the commit under test over HTTPS, not the default branch."
+
+[[substitution]]
+match = "proteus start --offline -c input/dummy.toml"
+replace = "bash .github/install-zephyrus.sh && proteus start --offline -c input/dummy.toml"
+reason = "This job uses the same ZEPHYRUS commit as the unit and smoke tests."

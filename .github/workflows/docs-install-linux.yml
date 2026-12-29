@@ -15,6 +15,7 @@ on:
       - tools/_get_common.sh
       - tools/get_*.sh
       - .github/docs-install-linux-substitutions.toml
+      - .github/install-zephyrus.sh
       - .github/workflows/docs-install-linux.yml
 
 concurrency:

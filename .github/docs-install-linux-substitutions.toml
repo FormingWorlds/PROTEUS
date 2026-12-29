@@ -20,3 +20,8 @@ reason = "The Julia installer asks its questions on a terminal, which a runner d
 match = "git clone https://github.com/FormingWorlds/PROTEUS.git"
 replace = 'git clone "$GITHUB_WORKSPACE" PROTEUS'
 reason = "The job tests the checked-out commit, not the default branch."
+
+[[substitution]]
+match = "proteus start --offline -c input/dummy.toml"
+replace = "bash .github/install-zephyrus.sh && proteus start --offline -c input/dummy.toml"
+reason = "This job uses the same ZEPHYRUS commit as the unit and smoke tests."

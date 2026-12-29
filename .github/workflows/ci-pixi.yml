@@ -39,6 +39,7 @@ jobs:
 
       - name: Run the installer
         run: pixi run bash install.sh --no-data
+      - run: pixi run bash .github/install-zephyrus.sh
 
       - name: Check the prebuilt CVODE wrapper imports
         run: pixi run python -c "from aragog.solver.cvode import available; raise SystemExit(not available())"

@@ -692,6 +692,7 @@ jobs:
       # The docs extra carries the pinned site generator.
       - name: Install documentation dependencies
         run: pip install -e '.[docs]'
+      - run: bash .github/install-zephyrus.sh
 
       - name: Confirm broken links and anchors fail the build
         run: |
@@ -743,6 +744,7 @@ jobs:
 
       - name: Install PROTEUS (PyPI fall-back path)
         run: pip install -e ".[develop]"
+      - run: bash .github/install-zephyrus.sh
 
       - name: Run editable setup scripts
         run: |
