@@ -122,11 +122,10 @@ def test_spider_follows_a_melting_curve_until_the_melt_table_ends(tables, valida
             cp = (Sl - Ss) * (Ts + Tl) / 2 / (Tl - Ts)
         cp[(cp <= 0) | (cp > 3e5)] = np.nan
         published = np.interp(fine * 1e9, *file)
-        used = fine < end
-        np.testing.assert_allclose(Tl[used], published[used], rtol=ROUNDING, atol=0)
-        # Rounding differs per platform, so the plot shows it as 0.
+        # Differences within ROUNDING change per platform and count as 0; below ``end`` all must.
         same = np.isclose(Tl, published, rtol=ROUNDING, atol=0)
         line = np.where(same, 0.0, Tl - published)
+        np.testing.assert_array_equal(line[fine < end], 0.0)
         shown = np.isclose(P % 150, 0)
         positive = np.where(
             np.abs(rows['cp_midpoint'] - 5e4) < 5e4, rows['cp_midpoint'], np.nan
