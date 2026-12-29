@@ -445,26 +445,40 @@ def _rheology_run(folder, enabled):
     return out
 
 
-@pytest.mark.parametrize('stored', [False, None])
-def test_resume_refuses_to_turn_the_rheology_on(tmp_path, stored):
-    """A record with the rheology off, or with no rheology table, refuses a resume with it on."""
+@pytest.mark.parametrize('stored', [False, None, True])
+def test_resume_hint_restores_the_complete_rheology_table(tmp_path, stored):
+    """Apply the suggested edit to a file that switches between constant and activated viscosity."""
     out = _rheology_run(tmp_path, stored)
-    text = MINIMAL.read_text() + '\n[interior_energetics.aragog.rheology]\n    enabled = true\n'
+    record = out / 'init_coupler.toml'
+    saved = tomlkit.parse(record.read_text())
+    table = '[interior_energetics.aragog.rheology]'
     path = tmp_path / 'user.toml'
-    path.write_text(text)
+    if stored:
+        saved['interior_energetics']['aragog']['rheology']['activation_energy'] = 300000
+        record.write_text(tomlkit.dumps(saved))
+        path.write_text(MINIMAL.read_text())
+    else:
+        path.write_text(
+            MINIMAL.read_text() + f'\n{table}\nenabled = true\nactivation_energy = 300000\n'
+            'activation_volume = 1e-6\nactivation_volume_decay_pressure = 5e10\n'
+        )
     with pytest.raises(ResumeSeparationLawError, match='rheology.enabled') as err:
         check_resume_separation_laws(read_config_object(path), path, out)
-    assert 'allow_resume_law_change' in str(err.value)
-
-
-def test_resume_refuses_to_turn_the_rheology_off(tmp_path):
-    """A run written with the rheology on keeps it at a resume."""
-    out = _rheology_run(tmp_path, True)
-    config, path = _user_config(tmp_path)
-    with pytest.raises(ResumeSeparationLawError, match='rheology.enabled') as err:
-        check_resume_separation_laws(config, path, out)
-    assert 'written with True' in str(err.value)
-    assert 'set it to true to keep the law' in str(err.value)
+    message = str(err.value)
+    assert 'allow_resume_law_change' in message
+    assert 'set it to false' not in message
+    if stored is None:
+        assert f'omit {table} from {path}' in message
+        path.write_text(path.read_text().split(table)[0])
+    else:
+        assert f'restore the complete {table} table from {record} in {path}' in message
+        recorded = saved['interior_energetics']['aragog']['rheology']
+        path.write_text(
+            path.read_text().split(table)[0] + f'\n{table}\n' + tomlkit.dumps(recorded)
+        )
+    restored = read_config_object(path)
+    assert restored.interior_energetics.aragog.rheology.enabled is bool(stored)
+    assert check_resume_separation_laws(restored, path, out) == []
 
 
 def test_resume_keeps_an_unchanged_rheology(tmp_path, caplog):
@@ -1139,23 +1153,22 @@ def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivit
 
 
 @pytest.mark.parametrize(
-    'field,value',
+    'field,value,volume',
     [
-        ('activation_energy', 300000),
-        ('activation_volume', 4.5e-6),
-        ('activation_volume_decay_pressure', 50e9),
+        ('activation_energy', 300000, 0),
+        ('activation_volume', 4.5e-6, 0),
+        ('activation_volume_decay_pressure', 50e9, 0),
+        ('activation_volume_decay_pressure', 50e9, 1e-6),
     ],
 )
 @pytest.mark.parametrize('reverse', [False, True])
-def test_activation_change_on_resume(tmp_path, caplog, field, value, reverse):
-    """A change in either direction requires explicit permission, including an absent energy."""
+def test_activation_change_on_resume(tmp_path, caplog, field, value, volume, reverse):
+    """Compare every setting in both directions, even the decay pressure at zero volume."""
     from tests.interior_energetics.test_aragog_top_slope import _config
 
-    base = {'enabled': 'true'}
+    base = {'enabled': 'true', 'activation_volume': volume}
     if field != 'activation_energy':
         base['activation_energy'] = 300000
-    if field == 'activation_volume_decay_pressure':
-        base['activation_volume'] = 1e-6
     changed = {**base, field: value}
     stored, new = (changed, base) if reverse else (base, changed)
     record = tmp_path / 'init_coupler.toml'

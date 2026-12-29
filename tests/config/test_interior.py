@@ -174,17 +174,25 @@ def test_activation_volume_requires_energy_at_load(tmp_path, key, value):
         _config(tmp_path, settings)
 
 
-def test_activation_energy_requires_enabled_rheology(tmp_path, monkeypatch):
-    """Reject energy for constant viscosity before the solver validates its parameters."""
+@pytest.mark.parametrize(
+    'key,value',
+    [
+        ('activation_energy', 300000),
+        ('activation_volume', 1e-6),
+        ('activation_volume_decay_pressure', 50e9),
+    ],
+)
+def test_activation_requires_enabled_rheology(tmp_path, monkeypatch, key, value):
+    """Reject each activation setting for constant viscosity before importing the solver."""
     import sys
 
     from tests.interior_energetics.test_aragog_top_slope import _config
 
-    valid = _config(tmp_path, {'enabled': 'true', 'activation_energy': 300000})
-    assert valid.interior_energetics.aragog.rheology.activation_energy == 300000
+    valid = _config(tmp_path, {'enabled': 'true', 'activation_energy': 300000, key: value})
+    assert getattr(valid.interior_energetics.aragog.rheology, key) == value
     monkeypatch.setitem(sys.modules, 'aragog.rheology', None)
-    with pytest.raises(ValueError, match='activation_energy.*enabled'):
-        _config(tmp_path, {'activation_energy': 300000})
+    with pytest.raises(ValueError, match=r'rheology\.enabled = true'):
+        _config(tmp_path, {key: value})
 
 
 @pytest.mark.parametrize(
