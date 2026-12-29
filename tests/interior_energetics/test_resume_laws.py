@@ -229,7 +229,8 @@ def test_a_change_from_a_record_that_names_no_module_is_refused(tmp_path):
 
 def test_the_recorded_laws_of_a_record_that_names_no_module_resume_quietly(tmp_path, caplog):
     """The same record and the laws it holds resume with no switch; its Aragog table holds no
-    cell fields, so the only notes are one per cell field that the snapshot radii decide."""
+    cell fields, so the only warnings are one per cell field that the snapshot radii decide.
+    The record holds no viscosity value either: the log names the 6 values of the phase tables."""
     out = _record_without_module(tmp_path)
     config, path = _user_config(
         tmp_path,
@@ -240,8 +241,12 @@ def test_the_recorded_laws_of_a_record_that_names_no_module_resume_quietly(tmp_p
     )
     with caplog.at_level(logging.DEBUG, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == []
-    noted = [r.getMessage() for r in caplog.records if r.name == LOGGER]
-    assert len(noted) == 2 and all('radii of the interior snapshot' in m for m in noted)
+    records = [r for r in caplog.records if r.name == LOGGER]
+    warned = [r.getMessage() for r in records if r.levelno == logging.WARNING]
+    assert len(warned) == 2 and all('radii of the interior snapshot' in m for m in warned)
+    noted = [r.getMessage() for r in records if r.levelno == logging.INFO]
+    assert len(noted) == len(records) - 2 == 6
+    assert all('is not recorded for this run' in m for m in noted)
 
 
 def test_a_refused_resume_logs_no_note_for_a_law_the_config_file_sets(tmp_path, caplog):
@@ -1426,3 +1431,46 @@ def test_resume_cannot_infer_a_mantle_law_from_another_model(tmp_path, caplog, s
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, tmp_path) == []
     assert 'interior_energetics.solid_log10visc is not recorded' in caplog.text
+
+
+@pytest.mark.parametrize('stored_module, refused', [('dummy', True), ('boundary', False)])
+def test_resume_compares_the_melt_only_with_a_surface_that_used_it(
+    tmp_path, caplog, stored_module, refused
+):
+    """A dummy interior can carry a convective surface layer. The boundary module cannot."""
+    config, path = _user_config(tmp_path)
+    config.interior_energetics.module = 'dummy'
+    config.atmos_clim.surf_state = 'skin'
+    config.atmos_clim.surface_d = 'convection'
+    config.write(
+        tmp_path / 'init_coupler.toml',
+        {
+            'interior_energetics.module': stored_module,
+            'interior_energetics.melt_log10visc': -2.0,
+        },
+    )
+    if refused:
+        with pytest.raises(ResumeSeparationLawError, match='written with -2.0'):
+            check_resume_separation_laws(config, path, tmp_path)
+    else:
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            assert check_resume_separation_laws(config, path, tmp_path) == []
+        assert 'interior_energetics.melt_log10visc is not recorded' in caplog.text
+
+
+@pytest.mark.parametrize('constant', [False, True])
+def test_a_damaged_spider_table_stops_only_a_law_that_reads_it(tmp_path, constant):
+    """Constant properties need no smoothing width, so the damaged entry does not matter."""
+    config, path = _user_config(tmp_path)
+    config.interior_energetics.const_properties = constant
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record)
+    doc = tomlkit.parse(record.read_text())
+    doc['interior_energetics']['spider'] = 1
+    record.write_text(tomlkit.dumps(doc))
+    if constant:
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    else:
+        with pytest.raises(ResumeSeparationLawError) as err:
+            check_resume_separation_laws(config, path, tmp_path)
+        assert f'Invalid interior_energetics.spider table in {record}' in str(err.value)
