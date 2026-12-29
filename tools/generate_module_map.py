@@ -117,14 +117,18 @@ DISPATCH_SITES = [
             'aragog': (
                 'interior_energetics/aragog.py',
                 'AragogRunner',
-                'T-P formalism (Python)',
+                'T-S formalism (Python)',
             ),
             'boundary': (
                 'interior_energetics/boundary.py',
                 'BoundaryRunner',
                 'Boundary-layer energy balance',
             ),
-            'dummy': ('interior_energetics/dummy.py', 'run_dummy_int', 'Prescribed cooling'),
+            'dummy': (
+                'interior_energetics/dummy.py',
+                'run_dummy_int',
+                'Energy balance at one mantle temperature',
+            ),
         },
     },
     {
@@ -183,7 +187,7 @@ DISPATCH_SITES = [
             'dummy': (
                 'outgas/dummy.py',
                 'calc_surface_pressures_dummy',
-                'Prescribed pressures',
+                'Volatile split by melt fraction, no chemistry',
             ),
         },
     },
@@ -239,7 +243,7 @@ SUB_DISPATCHES = [
         '`orbit.star_planet_model != none`',
         'orbit/orbit.py',
         'evolve_orbit_star',
-        'evolves the star-planet orbit (sp0d/sp1d) each iteration',
+        'evolves the star-planet orbit (sp0d/sp1d/parameterized) each iteration',
     ),
     (
         'Orbit and tides',

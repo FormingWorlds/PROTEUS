@@ -51,9 +51,9 @@ listed below its table.
 
 | Option | Entry point | Role |
 |---|---|---|
-| `"aragog"` | `interior_energetics/aragog.py:AragogRunner` | T-P formalism (Python) |
+| `"aragog"` | `interior_energetics/aragog.py:AragogRunner` | T-S formalism (Python) |
 | `"boundary"` | `interior_energetics/boundary.py:BoundaryRunner` | Boundary-layer energy balance |
-| `"dummy"` | `interior_energetics/dummy.py:run_dummy_int` | Prescribed cooling |
+| `"dummy"` | `interior_energetics/dummy.py:run_dummy_int` | Energy balance at one mantle temperature |
 | `"spider"` | `interior_energetics/spider.py:RunSPIDER` | T-S formalism (C, PETSc) |
 
 ## Interior structure (`interior_struct.module`)
@@ -74,7 +74,7 @@ listed below its table.
 | `"obliqua"` | `orbit/obliqua.py:run_obliqua` | Multi-phase tidal response (Julia) |
 | `none` | not applicable | Tides disabled; Im(k2) set to zero |
 
-- `orbit.star_planet_model != none`: evolves the star-planet orbit (sp0d/sp1d) each iteration (`orbit/orbit.py:evolve_orbit_star`).
+- `orbit.star_planet_model != none`: evolves the star-planet orbit (sp0d/sp1d/parameterized) each iteration (`orbit/orbit.py:evolve_orbit_star`).
 - `orbit.planet_satellite_model != none`: evolves the planet-satellite orbit (ps0d/ps1d/ps1d_evec) each iteration (`orbit/satellite.py:evolve_orbit_satellite`).
 
 ## Outgassing (`outgas.module`)
@@ -83,7 +83,7 @@ listed below its table.
 |---|---|---|
 | `"atmodeller"` | `outgas/atmodeller.py:calc_surface_pressures_atmodeller` | Equilibrium chemistry (atmodeller) |
 | `"calliope"` | `outgas/calliope.py:calc_surface_pressures` | fO2-buffered equilibrium (CALLIOPE) |
-| `"dummy"` | `outgas/dummy.py:calc_surface_pressures_dummy` | Prescribed pressures |
+| `"dummy"` | `outgas/dummy.py:calc_surface_pressures_dummy` | Volatile split by melt fraction, no chemistry |
 
 - `outgas.vapourise = true`: adds rock-vapour equilibrium (LavAtmos) after the outgassing solve (`outgas/lavatmos.py:run_vapourisation`).
 - `outgas.h2_binodal = true`: applies the H2-silicate binodal miscibility limit (`outgas/binodal.py:apply_binodal_h2`).
