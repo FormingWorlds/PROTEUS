@@ -98,7 +98,7 @@ Need the full picture? See the [get started guide](getting_started.md).
 
 ## Citation and credit
 
-For PROTEUS, cite the [JOSS paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026] and include an [acknowledgement](Community/CONTRIBUTING.md#how-to-cite-proteus). Cite the papers for the modules you used (see the [bibliography](Reference/bibliography.md)). State the version number you used and, for [releases archived on Zenodo](https://doi.org/10.5281/zenodo.21358380), cite the DOI for that release.
+For PROTEUS, cite the [JOSS paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026] and include an [acknowledgement](Community/CONTRIBUTING.md#how-to-cite-proteus). For the modules you used, cite any papers their authors recommend (see the [guidance in the bibliography](Reference/bibliography.md)). State the PROTEUS version you used and, if [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists it, cite the DOI for that specific release.
 
 ## License
 
