@@ -800,10 +800,10 @@ def lid_open_slope(
 def lid_open_fields(
     hf_row: dict, slope: float, T_other: float | None = None
 ) -> tuple[dict, int]:
-    """Fields of the call balance for the open part of a live lid.
+    """Atmosphere tangent and skin conductance for a step with the lid model.
 
     ``L`` and ``G_l`` are per lid area, ``G`` per area of the open skin and ``F'`` per total
-    area.
+    area. On bare melt both lid terms are zero. The open skin still carries heat.
 
     Parameters
     ----------
@@ -822,8 +822,11 @@ def lid_open_fields(
     """
     F_p, code = lid_open_slope(hf_row, slope, T_other)
     G = _lid_skin_conductance(hf_row)
-    G_l = min(float(hf_row['lid_conductance']), G)
-    L = G_l * (float(hf_row['lid_T_base']) - float(hf_row['T_surf']))
+    if lid_acts(hf_row):
+        G_l = min(float(hf_row['lid_conductance']), G)
+        L = G_l * (float(hf_row['lid_T_base']) - float(hf_row['T_surf']))
+    else:
+        G_l = L = 0.0
     return {
         'open_lid_flux': L,
         'open_surface_slope': F_p,

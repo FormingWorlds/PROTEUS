@@ -34,7 +34,6 @@ from proteus.utils.install_env import require_aragog_cvode
 from proteus.accretion.common import snap_to_impact
 from proteus.config._config import skin_lid_onset
 from proteus.atmos_clim.common import (
-    lid_acts,
     lid_flux_cap,
     LID_SLOPE_GUARD_CONSTANT,
     LID_SLOPE_GUARD_FALLBACK,
@@ -2358,13 +2357,14 @@ class AragogRunner:
         # Update boundary conditions (F_atm from atmosphere module, per total area); the lid is
         # also checked against the solver, since a resume can turn it off
         bc = solver.parameters.boundary_conditions
-        live = getattr(bc, 'subgrid_lid', False) and lid_acts(hf_row)
         bc.outer_boundary_value = hf_row['F_atm']
         bc.surface_temperature = _surface_temperature_of_row(hf_row)
-        # in flux mode with the mush base the open part of a live lid follows its node in the
-        # step, as a total-area term at the in-step lid weight
+        # A lid can close during a step that starts with bare melt.
         open_part = (
-            live and bc.outer_boundary_condition == 4 and getattr(bc, 'lid_mush_base', False)
+            getattr(bc, 'subgrid_lid', False)
+            and bc.outer_boundary_condition == 4
+            and bc.lid_mush_base
+            and bc.surface_temperature is not None
         )
         slope, T_other = lid_flux_secant(hf_all, hf_row)
         fallback = 0
@@ -2383,7 +2383,7 @@ class AragogRunner:
                     '' if rows_back == 1 else 's',
                 )
         fields, code = lid_open_fields(hf_row, slope, T_other) if open_part else ({}, 0)
-        for name in OPEN_PART_FIELDS:  # None without a live lid
+        for name in OPEN_PART_FIELDS:
             setattr(bc, name, fields.get(name))
         _set_lid_surface(bc, hf_row, fields.get('open_surface_slope', slope))  # one cut slope
         if fallback == LID_SLOPE_GUARD_FALLBACK and code == LID_SLOPE_GUARD_SIZE:
