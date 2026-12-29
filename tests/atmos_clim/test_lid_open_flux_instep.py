@@ -1,10 +1,4 @@
-"""Open part of the Aragog lid surface: solidus floor, start value and in-step response.
-
-The open part of the surface (weight ``1 - w``) sits on melt held at least at the lid base,
-``T_m = max(T_node, T_b)``. Its start value ``(F_atm - w L) / (1 - w)``, with the signed lid
-flux ``L`` of the call, closes the weighted sum to ``F_atm``; inside the step it follows ``T_m``
-with ``G_eff = G F' / (F' + w G_l' + (1 - w) G)`` per open area.
-"""
+"""Atmosphere diagnostics and the response of the shared surface at fixed lid cover."""
 
 from __future__ import annotations
 
@@ -48,9 +42,7 @@ def _row(w, G=4.0, T_b=1400.0, T_node=1500.0, **kw):
 
 
 def _g_eff(row, slope, T_other=None):
-    """Response ``G_eff`` per open area and the guard code along the run path: the fields of
-    ``lid_open_fields`` passed to Aragog's ``open_conductance``; ``(None, 0)`` without a live
-    lid."""
+    """Evaluate the analytical net response per open area [W/m²/K] and its slope guard."""
     if not lid_acts(row):
         return None, 0
     f, code = lid_open_fields(row, slope, T_other)
@@ -395,9 +387,13 @@ def test_the_open_flux_stop_writes_the_atmosphere_status():
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_response_is_the_change_of_the_shared_surface(validation_plot):
-    """Validation: at 3 slopes F' of the atmosphere and 19 lid weights, ``(1 - w) G_eff``
-    equals ``F' dT_s/dT_m``, the change of the atmosphere flux at the shared surface of the call
-    when the open node warms (central difference of the surface balance); relative 1e-7."""
+    """Differentiate the common surface balance at fixed lid cover.
+
+    The open and covered fluxes respond separately to the temperature of the melt.
+    Their sum must follow the atmosphere at the shared surface to relative 1e-7.
+    """
+    from aragog.lid_balance import SurfaceLaw, at_cover
+
     G_l = 7.27
     weights = np.linspace(0.05, 0.95, 19)
     slopes = (0.05, 0.306, 3.0)
@@ -405,15 +401,37 @@ def test_the_response_is_the_change_of_the_shared_surface(validation_plot):
     for F_p in slopes:
         got, want = [], []
         for w in weights:
-            row = _row(w, G=G_l, T_node=1600.0, T_surf=900.0, d=0.01, k=2.0, F_atm=1.0)
-            G_eff, code = _g_eff(row, F_p)
+            row = _row(w, G=G_l, T_node=1600.0, T_surf=900.0, F_atm=10.0)
+            fields, code = lid_open_fields(row, F_p)
             assert code == 0
+            law = SurfaceLaw(
+                flux=row['F_atm'],
+                slope=fields['open_surface_slope'],
+                skin=fields['open_skin_conductance'],
+                offset=row['lid_T_base'] - row['T_surf'],
+                excess=row['lid_T_node'] - row['lid_T_base'],
+                basal=0.0,
+                floor=1.0,
+                onset=200.0,
+            )
             h = 1e-3
+            lo, hi = (
+                at_cover(
+                    law._replace(excess=law.excess + shift), fields['open_lid_conductance'], w
+                )
+                for shift in (-h, h)
+            )
             dT_s = (
                 _shared_surface(row, F_p, 1600.0 + h) - _shared_surface(row, F_p, 1600.0 - h)
             ) / (2.0 * h)
-            got.append((1.0 - w) * G_eff)
+            # The lid cools less as the common surface warms.
+            covered = w * (hi.lid - lo.lid) / (2.0 * h)
+            exposed = (hi.open - lo.open) / (2.0 * h)
+            assert covered == pytest.approx(-w * G_l * dT_s, rel=1e-7)
+            assert exposed == pytest.approx((F_p + w * G_l) * dT_s, rel=1e-7)
+            got.append((hi.net - lo.net) / (2.0 * h))
             want.append(F_p * dT_s)
+            assert covered + exposed == pytest.approx(want[-1], rel=1e-7)
         got, want = np.array(got), np.array(want)
         np.testing.assert_allclose(got, want, rtol=1e-7)
         rows[F_p] = (got, want)
@@ -430,18 +448,11 @@ def test_the_response_is_the_change_of_the_shared_surface(validation_plot):
             got, want = rows[F_p]
             line = ax.plot(weights, want / F_p, label=f"F' = {F_p:g}")[0]
             ax.plot(weights, got / F_p, mk, ms=4, mfc='none', color=line.get_color())
-        ax.set(xlabel='Lid weight w', ylabel="(1 - w) G_eff / F'")
-        ax.legend(fontsize=8)
-        # the difference is round-off: text, its value depends on the platform
-        err = max(np.max(np.abs(got / want - 1.0)) for got, want in rows.values()) / 1e-7
-        ax.text(
-            0.03,
-            0.08,
-            f'max difference / tolerance\n= {err:.1e}',
-            transform=ax.transAxes,
-            fontsize=8,
-        )
+        ax.set(xlabel='Lid weight w', ylabel="Net flux response / F'")
+        key = ax.legend(loc='center left', bbox_to_anchor=(1.0, 0.5))
         fig.tight_layout()
+        fig.canvas.draw()
+        assert not key.get_window_extent().overlaps(ax.bbox)
         return fig
 
     validation_plot(figure, 'atmos_clim_lid_open_response')

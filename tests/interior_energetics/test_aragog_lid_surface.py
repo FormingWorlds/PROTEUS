@@ -55,8 +55,7 @@ def test_the_exposed_surface_books_the_heat_of_the_step():
     slope, skin, rise = 0.06, 200.0, 0.1
     row = {'F_atm': 2.2, 'Time': 100.0, 'lid_weight': 0.0}
     loss = row['F_atm'] + rise / (1.0 / slope + 1.0 / skin)
-    out = _lid_out_row(lid_weight=0.0, F_step=loss)
-    out.lid_delta, out.lid_weight_max = 0.01, 0.0
+    out = _lid_out_row(lid_weight=0.0, F_step=loss, depth=0.01)
     got = _surface_flux_of_step(out, row, 'flux', 125.0)
     assert got == pytest.approx(loss, rel=1e-12)
     assert got != pytest.approx(row['F_atm'])
@@ -393,26 +392,58 @@ def test_update_solver_passes_the_surface_temperature_in_every_mode(obc, lid):
     assert bc.surface_temperature is None
 
 
-def _lid_out_row(lid_weight=0.37, F_step=15500.0, dt=25.0):
-    """A solver output with distinct lid values and a step that loses ``F_step`` [W/m^2]."""
-    from unittest.mock import MagicMock
+def _lid_out_row(lid_weight=0.37, F_step=15500.0, dt=25.0, depth=None):
+    """Return a mantle state with a mean loss of F_step [W/m²] over dt [yr]."""
+    from proteus.utils.constants import secs_per_year
 
-    out = MagicMock()
-    out.T_core = 3800.0
-    out.T_basic = np.array([4100.0, 3900.0, 3500.0, 1589.0])
-    out.r_basic = np.array([3.5e6, 4.5e6, 5.5e6, 6.4e6])
-    out.mass_stag = np.ones(3)
-    out.T_magma = 1600.0
-    out.jconv_b = out.jcond_b = np.zeros(4)
-    out.lid_weight = lid_weight
-    if lid_weight > 0.0:
-        out.lid_conductance, out.lid_delta, out.lid_weight_max = 21.9, 0.18, 0.52
-        out.lid_T_surface, out.lid_T_base = 727.0, 1440.0
-    else:
-        out.lid_conductance = out.lid_delta = out.lid_weight_max = 0.0
-        out.lid_T_surface = out.lid_T_base = float('nan')
+    if depth is None:
+        depth = 0.18 if lid_weight > 0 else 0.0
+    out = SimpleNamespace(
+        status=1,
+        dt_actual=dt,
+        cmb_melt_level=float('nan'),
+        T_core=3800.0,
+        T_magma=1600.0,
+        T_basic=np.array([4100.0, 3900.0, 3500.0, 1589.0]),
+        r_basic=np.array([3.5e6, 4.5e6, 5.5e6, 6.4e6]),
+        T_stag=np.array([4000.0, 3700.0, 2200.0]),
+        P_stag=np.array([1e11, 5e10, 1e10]),
+        phi_stag=np.full(3, 0.5),
+        visc_stag=np.ones(3),
+        rho_stag=np.full(3, 4500.0),
+        mass_stag=np.array([1.0, 1.5, 1.5]) * 1e24,
+        jconv_b=np.zeros(4),
+        jcond_b=np.zeros(4),
+        M_mantle=4e24,
+        M_mantle_solid=2e24,
+        M_mantle_liquid=2e24,
+        Phi_global=0.5,
+        Phi_global_vol=0.5,
+        RF_depth=0.5,
+        Cp_eff=1200.0,
+        E_th=1.5e31,
+        E_state=1.5e31,
+        E_state_cons=1.5e31,
+        Q_radio_total=0.0,
+        Q_tidal_total=0.0,
+        F_cmb=0.0,
+        step_dE_Q_radio_J=0.0,
+        step_dE_Q_tidal_J=0.0,
+        step_dE_F_cmb_J=0.0,
+        step_dE_Q_radio_cons_J=0.0,
+        step_dE_Q_tidal_cons_J=0.0,
+        step_solver_residual_J=0.0,
+        step_dE_compression_J=0.0,
+        lid_weight=lid_weight,
+        lid_delta=depth,
+        lid_weight_max=max(0.52, lid_weight) if lid_weight > 0 else 0.0,
+        lid_conductance=21.9 if depth else 0.0,
+        lid_T_surface=727.0 if depth else float('nan'),
+        lid_T_base=1440.0 if depth else float('nan'),
+    )
     area = 4.0 * np.pi * 6.4e6**2
-    out.step_dE_F_int_J = -F_step * area * dt * 3.15576e7
+    out.step_dE_F_int_J = -F_step * area * dt * secs_per_year
+    out.step_dE_state_heat_J = out.step_dE_F_int_J
     return out
 
 
@@ -433,6 +464,7 @@ def test_step_heat_with_a_variable_surface_flux(
     follows, depth, peak, start, end, expected, difference
 ):
     """The mean loss is 900 W/m² against 1000 W/m² at the start. Only a lid has a lid residual."""
+    # Only the mesh radius of 6.4e6 m gives the area of the heat integral.
     row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': start, 'R_int': 6.6e6}
     out = _lid_out_row(lid_weight=end, F_step=900.0)
     out.lid_delta, out.lid_weight_max = depth, peak
@@ -453,10 +485,7 @@ def test_run_solver_uses_the_heat_of_the_completed_interval(weight, depth, mean,
     """After 25 of 50 yr even a layer with zero cover uses the heat integral."""
     from proteus.config._interior import Aragog, Interior
 
-    out = _lid_out_row(lid_weight=weight, F_step=900.0, dt=25.0)
-    out.lid_delta = depth
-    out.dt_actual = 25.0
-    out.cmb_melt_level = float('nan')
+    out = _lid_out_row(lid_weight=weight, F_step=900.0, depth=depth)
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = SimpleNamespace(
@@ -469,6 +498,7 @@ def test_run_solver_uses_the_heat_of_the_completed_interval(weight, depth, mean,
         parameters=SimpleNamespace(solver=SimpleNamespace(end_time=150.0)),
     )
     interior = SimpleNamespace(aragog_solver=solver)
+    # The heat integral uses the solver radius of 6.4e6 m, which differs from R_int.
     row = {'Time': 100.0, 'F_atm': 1000.0, 'boundary_layer_thickness': 0.01, 'R_int': 6.6e6}
 
     time, result = runner.run_solver(row, interior, {}, write_data=False)
@@ -482,23 +512,18 @@ def test_run_solver_uses_the_heat_of_the_completed_interval(weight, depth, mean,
 def test_helpfile_carries_each_lid_column_from_its_field():
     """Each lid column of the helpfile comes from its own solver field, F_int is the flux of the
     step integral under a live lid, and lid_F_diff is F_int less the F_atm of the row."""
-    from unittest.mock import patch
-
     out = _lid_out_row()
     row = {'F_atm': 15000.0, 'Time': 30000.0}
-    with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
-        res = AragogRunner._build_helpfile_output(
-            out, row, surface_bc_mode='flux', t_end=30025.0
-        )
-        bc = SimpleNamespace(subgrid_lid=True, lid_delta_on=0.0213)
-        solver = SimpleNamespace(parameters=SimpleNamespace(boundary_conditions=bc))
-        with_solver = AragogRunner._build_helpfile_output(
-            out,
-            row,
-            SimpleNamespace(aragog_solver=solver),
-            surface_bc_mode='flux',
-            t_end=30025.0,
-        )
+    res = AragogRunner._build_helpfile_output(out, row, surface_bc_mode='flux', t_end=30025.0)
+    bc = SimpleNamespace(subgrid_lid=True, lid_delta_on=0.0213)
+    solver = SimpleNamespace(parameters=SimpleNamespace(boundary_conditions=bc))
+    with_solver = AragogRunner._build_helpfile_output(
+        out,
+        row,
+        SimpleNamespace(aragog_solver=solver),
+        surface_bc_mode='flux',
+        t_end=30025.0,
+    )
     assert res['lid_delta_on'] == 0.0
     assert with_solver['lid_delta_on'] == pytest.approx(bc.lid_delta_on, rel=1e-15)
     want = dict(
@@ -518,17 +543,13 @@ def test_helpfile_carries_each_lid_column_from_its_field():
 @pytest.mark.parametrize('follows', [False, True])
 @pytest.mark.physics_invariant
 def test_lid_flux_difference_is_zero_without_a_lid_in_grey_body_mode(follows):
-    """In grey_body mode F_int is the surface node flux and lid_F_diff reads 0: the column
-    records the lid booking of the flux mode only."""
-    from unittest.mock import patch
-
+    """The grey boundary always uses the node, even if a caller sets follows by mistake."""
     out = _lid_out_row(lid_weight=float('nan'))
     out.heat_flux = np.array([90.0, 80.0, 500.0])
     row = {'F_atm': 2000.0, 'Time': 30000.0}
-    with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
-        res = AragogRunner._build_helpfile_output(
-            out, row, surface_bc_mode='grey_body', t_end=30025.0, follows=follows
-        )
+    res = AragogRunner._build_helpfile_output(
+        out, row, surface_bc_mode='grey_body', t_end=30025.0, follows=follows
+    )
     assert res['F_int'] == pytest.approx(500.0, rel=1e-15)
     assert res['lid_weight'] == pytest.approx(0.0, abs=1e-300)
     assert res['lid_F_diff'] == pytest.approx(0.0, abs=1e-300)
@@ -645,6 +666,20 @@ def _corrector(T_end, F_end, tangent=0.0, flux_at=True):
     )
     interior_o = SimpleNamespace(aragog_solver=solver)
     return runner, solver, interior_o, seen
+
+
+def test_no_repeat_on_exposed_melt_without_a_cap():
+    """A warmer endpoint alone does not trigger a repeat at zero initial cover."""
+    runner, solver, io, seen = _corrector([730.0, 731.0], 16000.0)
+    bc = solver.parameters.boundary_conditions
+    bc.lid_surface_flux_cap = None
+    bc.open_surface_slope = 0.0
+    snap = _call_start(solver)
+    out = runner._solve_with_retry({}, io, 'S0')
+    row = {'F_atm': 15000.0, 'T_surf': bc.surface_temperature}
+    assert AragogRunner._correct_lid_cap(runner, row, io, 'S0', out, snap) is out
+    assert len(seen) == 1
+    assert bc.open_surface_slope == 0.0
 
 
 @pytest.mark.parametrize('T_end', [690.0, 700.0])
