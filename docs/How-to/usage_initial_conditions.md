@@ -46,36 +46,25 @@ An **adiabat** is a profile along which the specific entropy stays constant.
 | `liquidus_super` (default) | Find the coolest adiabat that clears the liquidus by the requested temperature margin throughout the mantle | `delta_T_super` |
 | `adiabatic_from_cmb` | Set the temperature of the adiabat at the core-mantle boundary (CMB) | `tcmb_init` |
 | `adiabatic` | Set the temperature of the adiabat at the surface | `tsurf_init` |
-| `isothermal` | Same surface anchor as `adiabatic`. The first structure solve uses a uniform temperature | `tsurf_init` |
-| `linear` | Same surface anchor as `adiabatic`. Only the first structure solve uses a temperature linear in radius | `tsurf_init`, `tcenter_init` |
-| `accretion` | Use the surface temperature from the energy retained during accretion and core formation, White & Li (2025)[^cite-white2025] | `f_accretion`, `f_differentiation` |
+| `isothermal` | Same surface anchor as `adiabatic`. Zalmoxis normally starts with a uniform temperature | `tsurf_init` |
+| `linear` | Same surface anchor as `adiabatic`. Zalmoxis starts with a temperature linear in radius | `tsurf_init`, `tcenter_init` |
+| `accretion` | Use the surface temperature from the energy retained during accretion and core formation in Zalmoxis, White & Li (2025)[^cite-white2025]. Without this temperature, use `tsurf_init` | `f_accretion`, `f_differentiation` |
 | `isentropic` | Take the specific entropy directly | `ini_entropy` |
 
 Both solvers then add the radial entropy gradient `ini_dsdr` in **every** mode.
 
 ### Why three modes share a curve
 
-At a given `tsurf_init`, `isothermal` and `linear` change the first structure solve.
+At a given `tsurf_init`, `isothermal` and `linear` change the temperature profile that Zalmoxis uses for the first structure solve.
 Aragog and SPIDER start from the same surface adiabat as in `adiabatic`.
 The temperature rises with pressure even when the structure solver starts with a uniform temperature.
 For an example, see the [giant impact tutorial](../Tutorials/giant_impact_remelt.md#step-2-write-the-configurations).
 
-In `linear`, Zalmoxis puts `tcenter_init` at the centre of the planet.
-The dummy structure puts it at the base of the mantle.
-For `isothermal`, SPIDER with a WolfBower2018 or RTPress100TPa mantle in Zalmoxis uses an adiabatic structure instead.
-The boundary module starts both the mantle potential temperature and the surface temperature at `tsurf_init`.
+The choice of modules matters for the first structure.
 
-### How the first update changes the radius
-
-In the example below, the first `isothermal` and `linear` structures have a colder deep mantle than the one Aragog starts with.
-When Zalmoxis uses the Aragog temperatures, the mantle expands.
-In the coupled `isothermal` run, the radius grows by 3.49% at 2 years.
-The pressure at the core boundary falls by 13%, and the core boundary cools by about 200 K as the core expands.
-This cooling does not require heat to flow out of the core.
-
-With `liquidus_super`, Zalmoxis already uses the initial adiabat.
-PROTEUS skips this first update and keeps the initial radius.
-If your result depends on the radius in the first few years, use `liquidus_super` or, for a prescribed surface temperature, `adiabatic`.
+- In `linear`, Zalmoxis puts `tcenter_init` at the centre of the planet. The dummy structure puts it at the base of the mantle.
+- In `isothermal`, SPIDER with a WolfBower2018 or RTPress100TPa mantle uses an adiabat for the first Zalmoxis call. The default equilibration (`equilibrate_init = true`) then uses the uniform temperature.
+- The boundary module starts both the mantle potential temperature and the surface temperature at `tsurf_init`.
 
 <figure markdown="span">
   ![Aragog mantle temperature and melt fraction against pressure for seven starts. The three modes with a 3000 K surface anchor share a curve.](../assets/start_options.avif#only-light){ width="100%" }
@@ -85,23 +74,46 @@ If your result depends on the radius in the first few years, use `liquidus_super
   (a) Aragog cell temperatures with the solidus and liquidus in grey.
   (b) Melt fraction, from 0 (solid) to 1 (liquid).
   The <code>adiabatic</code> curve represents the three starts with a surface temperature of 3000 K.
-  They share an entropy anchor, but their pressure grids differ.
+  They share an entropy anchor. The deepest cell lies at 130 GPa for <code>adiabatic</code>, 139 GPa for <code>linear</code> and 144 GPa for <code>isothermal</code>.
   The first <code>linear</code> structure uses 6000 K at the centre.
+  For <code>isentropic</code> and <code>accretion</code>, Zalmoxis starts with a 4000 K surface adiabat.
+  This sets the base pressure of about 117 GPa even for the colder <code>isentropic</code> profile.
   At the first update, the radius grows by 3.49% in the coupled <code>isothermal</code> run.
   Separate structure calculations with the initial Aragog temperatures give increases of 2.4% for <code>linear</code> and 0.6% for <code>adiabatic</code>.
   The configured planet mass stays the same.
-  The interior mass in the output changes by less than 0.1% at the update.
+  The interior mass in the output changes by less than 0.1% in each radius comparison.
   The default radial entropy gradient of −4.698 × 10<sup>−6</sup> J/(kg K m) raises cell temperatures in all seven starts.
   At the same pressures, the largest increase over the corresponding adiabat is about 12 K for the three surface starts.
   It is 13 K for <code>isentropic</code>, 42 K for <code>adiabatic_from_cmb</code>, 44 K for <code>liquidus_super</code> and 57 K for <code>accretion</code>.</figcaption>
 </figure>
 
 The `liquidus_super`, `adiabatic_from_cmb` and `accretion` curves coincide at a melt fraction of 1 in panel (b).
-The other starts have a partially molten lower mantle.
+The first partially molten cells below the surface lie at about 6 GPa for `isentropic` and 20 GPa for the three surface starts.
 The default `liquidus_super` adiabat comes closest to the liquidus at about 95 GPa, where the difference is 500 K.
 After Aragog adds the gradient, the smallest difference on the cell grid is about 531 K at 72 GPa.
 
 Run `python -m tools.figures.start_options` from the repository root with the PALEOS tables in `FWL_DATA` to reproduce the figure.
+
+### How the first update changes the radius
+
+The first `isothermal` and `linear` structures in this example have a colder deep mantle than the one Aragog starts with.
+To reproduce the coupled example, set `temperature_mode = "isothermal"` and `tsurf_init = 3000` (K) under `[planet]` in `input/minimal.toml`.
+Keep `update_interval = 0`.
+When Zalmoxis first uses the Aragog temperatures, both the core and the mantle expand.
+The radius grows by 3.49% at 2 years and the pressure at the core boundary falls by 13%.
+
+Aragog uses the new mesh in the next step, which ends at 32 years.
+At the lower pressure, the base of the mantle is about 200 K cooler.
+The interior mass in the output increases by 0.12% in this step.
+With `core_bc = "energy_balance"`, the core boundary temperature follows the mantle temperature there.
+PROTEUS records the change in core heat content due to the new structure in [`step_dE_struct_core_J`](../Explanations/model.md#limits-of-the-core-temperature-table).
+The heat transferred across the boundary is too small to account for the temperature drop.
+
+With Aragog and `liquidus_super`, Zalmoxis already uses the initial adiabat.
+PROTEUS skips this first update and keeps the initial radius.
+With SPIDER it requests an update even for `liquidus_super`.
+If your result depends on the radius in the first few years, use `liquidus_super` with Aragog.
+For a prescribed surface temperature, use `adiabatic` (a 0.6% increase in the separate structure calculation).
 
 ### Set the superheat
 

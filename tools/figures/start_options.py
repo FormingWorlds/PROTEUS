@@ -9,8 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import matplotlib as mpl
 import numpy as np
-from scipy.constants import Stefan_Boltzmann
+from scipy.constants import Stefan_Boltzmann, bar
 
 from proteus.config import read_config_object
 from proteus.interior_energetics.common import Interior_t
@@ -24,6 +25,7 @@ from proteus.interior_struct.zalmoxis import _density_cache
 from proteus.utils.coupler import ZeroHelpfileRow
 
 ROOT = Path(__file__).resolve().parents[2]
+SURFACE_PRESSURE_PA = bar  # Surface anchor in compute_initial_entropy.
 SURFACE = ('isothermal', 'linear', 'adiabatic')
 MODES = (*SURFACE, 'liquidus_super', 'adiabatic_from_cmb', 'accretion', 'isentropic')
 
@@ -52,6 +54,7 @@ def start(mode, directory):
     structure = config.interior_struct
     assert planet.mass_tot == 1 and structure.core_frac_mode == 'mass'
     assert structure.core_frac == 0.325 and structure.zalmoxis.mantle_eos == 'PALEOS:MgSiO3'
+    assert planet.tsurf_init == 4000
     assert planet.ini_dsdr == -4.698e-6 and planet.ini_entropy == 3900
     assert planet.tcenter_init == planet.tcmb_init == 6000 and planet.delta_T_super == 500
     assert planet.f_accretion == 0.04 and planet.f_differentiation == 0.50
@@ -68,7 +71,6 @@ def start(mode, directory):
     # These are independent starts of the same mass, which otherwise share a density seed.
     _density_cache.clear()
     solve_structure(dirs, config, None, row, str(directory), thermal_solve=False)
-    initial_radius = row['R_int']
     interior = Interior_t(get_nlevb(config), eos_dir=config.interior_struct.eos_dir)
     interior.ic = 1
     run_interior(dirs, config, None, row, interior, write_data=False)
@@ -90,7 +92,10 @@ def start(mode, directory):
     if mode == 'isentropic':
         np.testing.assert_allclose(anchor, planet.ini_entropy)
     elif mode != 'liquidus_super':
-        pressure, target = 1e5, row['T_surf_accr'] if mode == 'accretion' else planet.tsurf_init
+        pressure, target = (
+            SURFACE_PRESSURE_PA,
+            row['T_surf_accr'] if mode == 'accretion' else planet.tsurf_init,
+        )
         if mode == 'adiabatic_from_cmb':
             pressure, target = row['P_cmb'], planet.tcmb_init
         np.testing.assert_allclose(eos.temperature(pressure, anchor[0]), target, atol=1)
@@ -110,15 +115,41 @@ def start(mode, directory):
             f'Minimum cell superheat {margin.min():.2f} K at {p[margin.argmin()] / 1e9:.2f} GPa'
         )
         assert np.all(phi == 1)
-    if mode in ('isothermal', 'linear'):
-        row.update(struct_ref_T_magma=row['T_magma'], struct_ref_Phi=row['Phi_global'])
-        update_structure_from_interior(dirs, config, row, interior, force=True)
-        assert not interior.structure_stale
-        change = 100 * (row['R_int'] / initial_radius - 1)
-        print(f'{mode}: radius {initial_radius:.1f} to {row["R_int"]:.1f} m ({change:+.3f}%)')
+    print(f'{mode}: deepest cell {p.max() / 1e9:.2f} GPa')
+    if mode in SURFACE:
+        report_structure_update(dirs, config, row, interior)
     return (p, t, phi, anchor[0]), eos
 
 
+def report_structure_update(dirs, config, row, interior):
+    """Report the forced change in radius [m] and interior mass [%] at zero time.
+
+    Parameters
+    ----------
+    dirs : dict
+        Output paths for the structure calculation.
+    config : Config
+        Inputs for the initial profile.
+    row : dict
+        Initial state, updated in place.
+    interior : Interior_t
+        Aragog state before the first cooling step.
+    """
+    mode = config.planet.temperature_mode
+    initial_radius, initial_mass = row['R_int'], row['M_int']
+    row.update(struct_ref_T_magma=row['T_magma'], struct_ref_Phi=row['Phi_global'])
+    update_structure_from_interior(dirs, config, row, interior, force=True)
+    assert not interior.structure_stale
+    change = 100 * (row['R_int'] / initial_radius - 1)
+    mass_change = 100 * (row['M_int'] / initial_mass - 1)
+    assert abs(mass_change) < 0.1
+    print(f'{mode}: radius {initial_radius:.1f} to {row["R_int"]:.1f} m ({change:+.3f}%)')
+    print(
+        f'{mode}: mass {mass_change:+.4f}%, core table excess {row["struct_core_T_excess"]:.5f}'
+    )
+
+
+@mpl.rc_context()
 def draw(profiles, eos, variant):
     """Plot cell temperatures [K] and melt fractions against pressure [GPa].
 
@@ -131,15 +162,19 @@ def draw(profiles, eos, variant):
     variant : str
         Light or dark documentation style.
     """
-    import matplotlib.pyplot as plt
     import proteus_mpl
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
     from PIL import Image
     from tools._figure_geometry import measure
 
     from proteus.utils.plot import style_neutral
 
+    suffix = {'light': '', 'dark': '_dark'}[variant]
     proteus_mpl.use(variant)
-    fig, (temp, melt) = plt.subplots(1, 2, sharey=True, figsize=(10, 7.6), dpi=180)
+    fig = Figure(figsize=(10, 7.6), dpi=180)
+    canvas = FigureCanvasAgg(fig)
+    temp, melt = fig.subplots(1, 2, sharey=True)
     fig.subplots_adjust(bottom=0.39, top=0.92, left=0.10, right=0.97, wspace=0.10)
     labels = {
         'liquidus_super': 'liquidus_super\ndelta_T_super = 500 K',
@@ -159,7 +194,7 @@ def draw(profiles, eos, variant):
                 markersize=5,
                 markevery=(index * 3, 16),
             )
-    pressure = np.linspace(1e5, max(profiles[k][0].max() for k in labels), 500)
+    pressure = np.linspace(SURFACE_PRESSURE_PA, max(profiles[k][0].max() for k in labels), 500)
     for name, entropy, ls in [
         ('Solidus', eos.solidus_entropy, ':'),
         ('Liquidus', eos.liquidus_entropy, '--'),
@@ -187,19 +222,18 @@ def draw(profiles, eos, variant):
         columnspacing=2,
         labelspacing=0.65,
     )
-    geometry = measure(fig)
+    geometry = measure(fig, bbox_inches='standard')
     for ax in (temp, melt):
         assert ax.xaxis.label.get_window_extent().y0 > legend.get_window_extent().y1
     print(variant, geometry)
-    assert not any(
-        geometry[k] for k in ('cut_off', 'tick_overlaps', 'tick_crowding', 'covered')
-    )
-    suffix = '_dark' if variant == 'dark' else ''
+    for key in ('cut_off', 'tick_overlaps', 'tick_crowding', 'covered'):
+        assert not geometry[key], geometry[key]
     target = ROOT / 'docs/assets' / f'start_options{suffix}.avif'
-    Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert('RGB').save(
-        target, quality=80
-    )
-    plt.close(fig)
+    image = Image.fromarray(np.asarray(canvas.buffer_rgba())).convert('RGB')
+    with TemporaryDirectory(dir=target.parent) as work:
+        staged = Path(work) / target.name
+        image.save(staged, quality=80)
+        staged.replace(target)
 
 
 def main():

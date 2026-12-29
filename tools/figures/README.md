@@ -1,5 +1,13 @@
 # Documentation figure sources
 
+## Initial mantle profiles
+
+Run `python -m tools.figures.start_options` from the repository root with the
+PALEOS tables in `FWL_DATA`. The script writes `docs/assets/start_options.avif`
+and `docs/assets/start_options_dark.avif`. It also reports the change in radius
+and interior mass when Zalmoxis uses the initial Aragog temperatures at zero time.
+The coupled example in the guide requires a separate run.
+
 ## Code-architecture diagram
 
 `docs/assets/proteus_architecture.svg` and its dark counterpart are generated
