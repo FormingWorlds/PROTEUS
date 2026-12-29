@@ -237,11 +237,12 @@ def _viscosity_settings(config, table, stored_path):
     skin = config.atmos_clim.surface_d == 'convection'
     rheology = ie.aragog.rheology.enabled
     now = _viscosities_in_use(ie.module, ie.const_properties, rheology, ie.melt_viscosity, skin)
-    if 'module' in table or 'aragog' in table:
-        stored_rheology = _aragog_table(table)[1].get('rheology')
+    module, stored = _aragog_table(table)
+    if module or stored:
+        stored_rheology = stored.get('rheology')
         rheology = isinstance(stored_rheology, dict) and stored_rheology.get('enabled', False)
     before = _viscosities_in_use(
-        table.get('module', ie.module),
+        module or ie.module,
         table.get('const_properties', ie.const_properties),
         rheology,
         table.get('melt_viscosity', 'constant'),
