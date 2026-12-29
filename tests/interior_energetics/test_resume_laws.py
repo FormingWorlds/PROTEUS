@@ -445,39 +445,89 @@ def _rheology_run(folder, enabled):
     return out
 
 
-@pytest.mark.parametrize('stored', [False, None, True])
-def test_resume_hint_restores_the_complete_rheology_table(tmp_path, stored):
-    """Apply the suggested edit to a file that switches between constant and activated viscosity."""
-    out = _rheology_run(tmp_path, stored)
-    record = out / 'init_coupler.toml'
-    saved = tomlkit.parse(record.read_text())
-    table = '[interior_energetics.aragog.rheology]'
-    path = tmp_path / 'user.toml'
-    if stored:
-        saved['interior_energetics']['aragog']['rheology']['activation_energy'] = 300000
-        record.write_text(tomlkit.dumps(saved))
-        path.write_text(MINIMAL.read_text())
-    else:
-        path.write_text(
-            MINIMAL.read_text() + f'\n{table}\nenabled = true\nactivation_energy = 300000\n'
-            'activation_volume = 1e-6\nactivation_volume_decay_pressure = 5e10\n'
-        )
+@pytest.fixture(params=['table', 'dotted'])
+def rheology_file(tmp_path, request):
+    """Write the requested law with a table header or with dotted keys."""
+
+    def write(enabled):
+        """Keep an unrelated setting beside the rheology keys."""
+        values = {'enabled': enabled}
+        if enabled:
+            values.update(
+                activation_energy=300000,
+                activation_volume=1e-6,
+                activation_volume_decay_pressure=5e10,
+            )
+        text = MINIMAL.read_text() + '\n[interior_energetics.aragog]\nbackend = "numpy"\n'
+        if request.param == 'table':
+            text += '[interior_energetics.aragog.rheology]\n'
+        else:
+            values = {f'rheology.{key}': value for key, value in values.items()}
+        path = tmp_path / 'user.toml'
+        text += ''.join(f'{k} = {tomlkit.item(v).as_string()}\n' for k, v in values.items())
+        path.write_text(text)
+        return path
+
+    return write
+
+
+def _check_rheology_hint(path, out, stored, hint):
+    """Require the recorded switch and the complete action before removing the settings."""
     with pytest.raises(ResumeSeparationLawError, match='rheology.enabled') as err:
         check_resume_separation_laws(read_config_object(path), path, out)
     message = str(err.value)
     assert 'allow_resume_law_change' in message
-    assert 'set it to false' not in message
-    if stored is None:
-        assert f'omit {table} from {path}' in message
-        path.write_text(path.read_text().split(table)[0])
-    else:
-        assert f'restore the complete {table} table from {record} in {path}' in message
-        recorded = saved['interior_energetics']['aragog']['rheology']
-        path.write_text(
-            path.read_text().split(table)[0] + f'\n{table}\n' + tomlkit.dumps(recorded)
+    assert f'written with {stored}; {hint} to keep the law' in message
+    assert 'enabled = true' not in message and 'set it to' not in message
+    doc = tomlkit.parse(path.read_text())
+    del doc['interior_energetics']['aragog']['rheology']
+    assert doc['interior_energetics']['aragog']['backend'] == 'numpy'
+    return doc
+
+
+@pytest.mark.parametrize('stored,partial', [(True, False), (False, False), (False, True)])
+def test_resume_hint_replaces_all_rheology_settings(tmp_path, rheology_file, stored, partial):
+    """Replace even the keys missing from the record when the rheology switch differs."""
+    out = _rheology_run(tmp_path, stored)
+    record = out / 'init_coupler.toml'
+    saved = tomlkit.parse(record.read_text())
+    rheology = saved['interior_energetics']['aragog']['rheology']
+    if stored:
+        rheology.update(
+            activation_energy=300000,
+            activation_volume=1e-6,
+            activation_volume_decay_pressure=5e10,
         )
+    if partial:
+        for key in (
+            'activation_energy',
+            'activation_volume',
+            'activation_volume_decay_pressure',
+        ):
+            del rheology[key]
+    record.write_text(tomlkit.dumps(saved))
+    path = rheology_file(not stored)
+    hint = (
+        f'replace all rheology settings in {path}, including dotted keys, '
+        f'with the [interior_energetics.aragog.rheology] table from {record}'
+    )
+    doc = _check_rheology_hint(path, out, stored, hint)
+    doc['interior_energetics']['aragog']['rheology'] = rheology
+    path.write_text(tomlkit.dumps(doc))
     restored = read_config_object(path)
-    assert restored.interior_energetics.aragog.rheology.enabled is bool(stored)
+    assert restored.interior_energetics.aragog.rheology.enabled is stored
+    assert check_resume_separation_laws(restored, path, out) == []
+
+
+def test_resume_hint_removes_all_rheology_settings(tmp_path, rheology_file):
+    """Remove all rheology settings if the run has no recorded table."""
+    out = _rheology_run(tmp_path, None)
+    path = rheology_file(True)
+    hint = f'remove all rheology settings from {path}, including dotted keys'
+    doc = _check_rheology_hint(path, out, False, hint)
+    path.write_text(tomlkit.dumps(doc))
+    restored = read_config_object(path)
+    assert not restored.interior_energetics.aragog.rheology.enabled
     assert check_resume_separation_laws(restored, path, out) == []
 
 
