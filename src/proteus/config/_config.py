@@ -140,8 +140,9 @@ def orbit_requires_tides(instance, attribute, value):
     """sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua
     tidal-response module: all three read the full per-mode spectrum in
     ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads the scalar
-    ``Imk2`` and ``ps0d`` the tidal power ``F_tidal`` instead (``dummy`` provides
-    both), so they are unrestricted here; see "Compatibility between orbit models and tidal
+    ``Imk2``, and ``ps0d`` the tidal heat flux ``F_tidal`` that the interior computes
+    from the heating rates. ``dummy`` provides ``Imk2`` and the heating rates, so these 2
+    models also work with it; see "Compatibility between orbit models and tidal
     modules" in docs/Explanations/orbit.md.
     """
     needs_full_spectrum = instance.orbit.star_planet_model == 'sp1d' or (

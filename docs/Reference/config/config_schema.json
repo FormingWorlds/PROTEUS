@@ -1399,7 +1399,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Path to a custom stellar spectrum file. If 'none', spectrum_source decides: 'phoenix' makes a synthetic spectrum, 'solar' and 'muscles' look for the file of star_name (required for both, also with a custom path).",
+      "description": "Path to a custom stellar spectrum file. If 'none', spectrum_source decides: 'phoenix' makes a synthetic spectrum, 'solar' and 'muscles' look for the file of star_name, and 'none' looks for it in the MUSCLES, solar and Named data, in that order. 'solar' and 'muscles' need star_name, also with a custom path.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1431,7 +1431,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Rotation period [days] at age_now. To use it, set rot_pcntle = 'none'. Only the Spada tracks read these 2 settings.",
+      "description": "Rotation period [days] at age_now. To use it, set rot_pcntle = 'none': a config needs exactly one of the 2. Only the Spada tracks use them, but the Baraffe tracks need one set too.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2009,7 +2009,7 @@
           "value": 0.4
         }
       ],
-      "description": "Moment of inertia factor of the satellite, C / (M R^2) [dimensionless]: 0.4 for a uniform sphere, less with a dense core.",
+      "description": "Moment of inertia factor of the satellite, C / (M R^2) [dimensionless], with C its moment of inertia, M its mass and R its radius: 0.4 for a uniform sphere, less with a dense core.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2536,7 +2536,7 @@
           "value": 0.0
         }
       ],
-      "description": "Largest tidal heating rate of a layer [W kg-1]. Where the melt fraction phi satisfies Phi_tide, the rate is H_tide * (1 - phi / q) for '<q' and H_tide * (phi - q) / (1 - q) for '>q'; elsewhere it is 0.",
+      "description": "Largest tidal heating rate of a layer [W kg-1]. Phi_tide has the form '<q' or '>q', with q a melt fraction. Where the melt fraction phi of a layer satisfies it, the rate is H_tide * (1 - phi / q) for '<q' and H_tide * (phi - q) / (1 - q) for '>q'. Elsewhere it is 0.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14466,7 +14466,7 @@
         "orbit.planet_satellite_model",
         "orbit.star_planet_model"
       ],
-      "doc": "sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads the scalar ``Imk2`` and ``ps0d`` the tidal power ``F_tidal`` instead (``dummy`` provides both), so they are unrestricted here; see \"Compatibility between orbit models and tidal modules\" in docs/Explanations/orbit.md."
+      "doc": "sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads the scalar ``Imk2``, and ``ps0d`` the tidal heat flux ``F_tidal`` that the interior computes from the heating rates. ``dummy`` provides ``Imk2`` and the heating rates, so these 2 models also work with it; see \"Compatibility between orbit models and tidal modules\" in docs/Explanations/orbit.md."
     },
     {
       "validator": "parameterized_excludes_accretion",

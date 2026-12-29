@@ -31,7 +31,7 @@ class Dummy:
     Attributes
     ----------
     H_tide: float
-        Largest tidal heating rate of a layer [W kg-1]. Where the melt fraction phi satisfies Phi_tide, the rate is H_tide * (1 - phi / q) for '<q' and H_tide * (phi - q) / (1 - q) for '>q'; elsewhere it is 0.
+        Largest tidal heating rate of a layer [W kg-1]. Phi_tide has the form '<q' or '>q', with q a melt fraction. Where the melt fraction phi of a layer satisfies it, the rate is H_tide * (1 - phi / q) for '<q' and H_tide * (phi - q) / (1 - q) for '>q'. Elsewhere it is 0.
     Phi_tide: str
         Inequality which, if locally true, determines in which regions tides are applied.
     Imk2: float
@@ -328,7 +328,7 @@ class Satellite:
     evection_angle: float
         Satellite evection angle [deg].
     c_factor_sat: float
-        Moment of inertia factor of the satellite, C / (M R^2) [dimensionless]: 0.4 for a uniform sphere, less with a dense core.
+        Moment of inertia factor of the satellite, C / (M R^2) [dimensionless], with C its moment of inertia, M its mass and R its radius: 0.4 for a uniform sphere, less with a dense core.
     love_number_sat: str | None
         Satellite love number spectrum, provide absolute path to netCDF file containing forcing
         frequencies and complex Lovenumbers, and corresponding tidal degree in nmk format.

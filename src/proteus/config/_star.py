@@ -49,7 +49,7 @@ class Mors:
     rot_pcntle: float
         Rotation, as percentile of stellar population.
     rot_period: float
-        Rotation period [days] at age_now. To use it, set rot_pcntle = 'none'. Only the Spada tracks read these 2 settings.
+        Rotation period [days] at age_now. To use it, set rot_pcntle = 'none': a config needs exactly one of the 2. Only the Spada tracks use them, but the Baraffe tracks need one set too.
     tracks: str
         Stellar evolution track to be used. Choices: 'spada', 'baraffe'.
     age_now: float
@@ -57,7 +57,7 @@ class Mors:
     star_name: str
         Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).
     star_path: str
-        Path to a custom stellar spectrum file. If 'none', spectrum_source decides: 'phoenix' makes a synthetic spectrum, 'solar' and 'muscles' look for the file of star_name (required for both, also with a custom path).
+        Path to a custom stellar spectrum file. If 'none', spectrum_source decides: 'phoenix' makes a synthetic spectrum, 'solar' and 'muscles' look for the file of star_name, and 'none' looks for it in the MUSCLES, solar and Named data, in that order. 'solar' and 'muscles' need star_name, also with a custom path.
     spectrum_source: str
         Source of stellar spectra. Choices: 'solar', 'muscles', 'phoenix', 'none'.
     phoenix_FeH: float
