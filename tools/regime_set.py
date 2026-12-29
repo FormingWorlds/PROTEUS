@@ -591,8 +591,6 @@ def data_paths(cfg):
 
 def missing_data(cfg):
     """List what PROTEUS reads for a case but the data directory lacks, as paths or messages."""
-    from mors.data import phoenix_composition
-
     from proteus.data import (
         STELLAR_SPECTRA_MUSCLES,
         STELLAR_SPECTRA_PHOENIX,
@@ -605,6 +603,8 @@ def missing_data(cfg):
         return [os.environ['FWL_DATA']]
     star = cfg.star.mors
     if star.spectrum_source == 'phoenix':
+        from mors.data import phoenix_composition
+
         composition = phoenix_composition(star.phoenix_FeH, star.phoenix_alpha)
         spectrum = dataset_dir(STELLAR_SPECTRA_PHOENIX) / composition
     else:
