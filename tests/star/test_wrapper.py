@@ -869,3 +869,29 @@ def test_flux_weighted_distance_names_a_missing_semimajor_axis():
     assert flux_weighted_distance({'semimajorax': 1.0 * AU, 'eccentricity': 0.0}) == (
         pytest.approx(1.0 * AU, rel=1e-12)
     )
+
+
+def test_init_star_solar_filename_case(tmp_path, monkeypatch):
+    """Load the 2.4 Ga solar file with its exact name even on case-insensitive disks."""
+    from unittest.mock import Mock
+
+    from tests.star.test_stellar_spectra import (
+        _install_fake_mors,
+        _make_handler_for_init_star,
+        _solar_dir,
+        _write_spectrum_file,
+    )
+
+    mors = _install_fake_mors(monkeypatch)
+    load = Mock(wraps=mors.ModernSpectrumLoad)
+    monkeypatch.setattr(mors, 'ModernSpectrumLoad', load)
+    handler = _make_handler_for_init_star(
+        tmp_path, spectrum_source='solar', star_name='Sun2.4Ga'
+    )
+    solar = _solar_dir(tmp_path) / 'Sun2.4Ga.txt'
+    _write_spectrum_file(solar, fl=(10.0, 20.0))
+
+    star_wrapper.init_star(handler)
+
+    assert load.call_args.args[0] == str(solar)
+    np.testing.assert_array_equal(handler.star_modern_fl, [10.0, 20.0])

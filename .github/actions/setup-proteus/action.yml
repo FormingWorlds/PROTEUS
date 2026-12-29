@@ -748,9 +748,7 @@ runs:
 
     - name: Install the fwl-io commit under test
       shell: bash -el {0}
-      run: |
-        pip install --no-deps "fwl-io @ git+https://github.com/FormingWorlds/fwl-io@52622a64c5659e1d45a442289e0c245c56850d4a"
-        python -c "import fwl_io, fwl_io.fetch as f; print(fwl_io.__version__, f._no_connection)"
+      run: python -m pip install --no-deps --force-reinstall "fwl-io @ git+https://github.com/FormingWorlds/fwl-io@38d7762293be2fdc256847cf2bb7cbee9eb8b1b6"
 
     - name: Read the shared, MORS and PROTEUS data pins
       id: data-key
