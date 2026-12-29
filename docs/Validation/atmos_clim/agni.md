@@ -187,7 +187,7 @@ The option is of use for a surface pressure below about 100 bar near the balance
 
 ??? info "Test details"
     - Reference: the same column with 200 levels and `surf_level_density = 5.5`.
-    - Tolerance: $|F_{72} / F_{200} - 1| \le 0.15$, $|F_{72} - F_{200}| < 0.2\,|F_{50} - F_{200}|$, and $0 < F_{50} < 0.5\,F_{200}$ for the even grid.
+    - Tolerance: $|F_{72} / F_{200} - 1| \le 0.15$, $|F_{72} - F_{200}| < 0.2\,|F_{50} - F_{200}|$, and $0 < F_{50} < 0.5\,F_{200}$ for the even grid. The 3 solves match the stored ones: heat loss to 10 W m$^{-2}$, temperature to 1 K and pressure relative to the surface to $10^{-5}$.
     - Test id: `tests/integration/test_slow_agni_surface_levels.py::test_levels_at_the_surface_give_the_heat_loss_of_the_finest_grid`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_surface_levels.py --validation-plots`
     - Tier: slow, timeout 3600 s.

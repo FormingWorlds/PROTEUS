@@ -27,7 +27,7 @@ The run ends at its first row after 1000 yr (`params.stop.time.minimum`).
     surf_state         = "fixed"     # the ground has the temperature of the magma
 ```
 
-With `surf_level_density = 5.5` the levels next to the ground are 5.5 times as dense in the logarithm of pressure as those at the top.
+With `surf_level_density = 5.5` the levels just above the ground are 5.5 times as dense in the logarithm of pressure as those at the top. The 2 lowest layers are thinner still, with every setting.
 The 22 extra levels keep the upper atmosphere as fine as with 50 even levels.
 
 ## Step 2: run the planet
@@ -37,7 +37,7 @@ proteus start -c input/tutorials/tutorial_surface_levels.toml
 ```
 
 The output goes to `output/tutorial_surface_levels/`.
-The configuration allows 2 iterations and asks for 1000 yr, so the log repeats "Maximum number of iterations reached" and "Minimum integration time has not been reached" until the run gets there. These warnings are expected.
+The configuration allows 2 iterations and asks for 1000 yr, so the log repeats the message "Maximum number of iterations reached" and the warning "Minimum integration time has not been reached" until the run gets there. Both are expected.
 
 ## Step 3: run the same planet with even levels
 
@@ -95,7 +95,7 @@ The grid makes the difference. Between 0.8 and 0.998 of the ground pressure, the
 The dense run has 2 more levels there, and they show that the gas cools fastest next to the ground.
 
 The heat loss sets how fast the magma cools. In the last row of each output table, at 1062 yr, the ground is 4.2 K cooler than at the start with the dense levels, and 2.7 K with the even ones.
-At 1 yr, where both grounds have the same temperature, the heat losses differ by about 1000 W m$^{-2}$. This is large next to the net loss only because the planet is near the balance with its star.
+At 1 yr, where both grounds have the same temperature, the heat losses differ by about 1000 W m$^{-2}$. This is large next to the net loss because the planet is near the balance with its star.
 
 ## Where to go next
 
