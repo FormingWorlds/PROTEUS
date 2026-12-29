@@ -611,13 +611,14 @@ class Rheology:
             or self.activation_volume != 0
             or self.activation_volume_decay_pressure != math.inf
         ):
-            from aragog.rheology import SolidRheologyParams
-
             if not self.enabled:
                 raise ValueError(
                     'activation_energy and its volume parameters require '
                     'interior_energetics.aragog.rheology.enabled = true'
                 )
+
+            from aragog.rheology import SolidRheologyParams
+
             SolidRheologyParams(**asdict(self))
         if self.enabled:
             return
