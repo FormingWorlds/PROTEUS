@@ -42,7 +42,7 @@ def _out(weight, dE=-1.0e24, r=6.4e6, flux_top=7.0):
 
 
 def test_flux_mode_without_a_lid_books_the_flux_of_the_atmosphere():
-    """In flux mode a step with no lid at its start or end books the F_atm of the row."""
+    """A held flux without a lid gives the atmosphere flux of the initial row."""
     hf = {'F_atm': 42.0, 'Time': 100.0}
     out = _out(float('nan'))
     assert _surface_flux_of_step(out, hf, 'flux', 110.0) == pytest.approx(42.0, rel=1e-15)
@@ -402,9 +402,15 @@ def _lid_out_row(lid_weight=0.37, F_step=15500.0, dt=25.0):
     out.T_basic = np.array([4100.0, 3900.0, 3500.0, 1589.0])
     out.r_basic = np.array([3.5e6, 4.5e6, 5.5e6, 6.4e6])
     out.mass_stag = np.ones(3)
-    out.lid_weight, out.lid_conductance, out.lid_delta = lid_weight, 21.9, 0.18
-    out.lid_weight_max = 0.52
-    out.lid_T_surface, out.lid_T_base = 727.0, 1440.0
+    out.T_magma = 1600.0
+    out.jconv_b = out.jcond_b = np.zeros(4)
+    out.lid_weight = lid_weight
+    if lid_weight > 0.0:
+        out.lid_conductance, out.lid_delta, out.lid_weight_max = 21.9, 0.18, 0.52
+        out.lid_T_surface, out.lid_T_base = 727.0, 1440.0
+    else:
+        out.lid_conductance = out.lid_delta = out.lid_weight_max = 0.0
+        out.lid_T_surface = out.lid_T_base = float('nan')
     area = 4.0 * np.pi * 6.4e6**2
     out.step_dE_F_int_J = -F_step * area * dt * 3.15576e7
     return out
@@ -427,16 +433,14 @@ def test_step_heat_with_a_variable_surface_flux(
     follows, depth, peak, start, end, expected, difference
 ):
     """The mean loss is 900 W/m² against 1000 W/m² at the start. Only a lid has a lid residual."""
-    row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': start}
+    row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': start, 'R_int': 6.6e6}
     out = _lid_out_row(lid_weight=end, F_step=900.0)
     out.lid_delta, out.lid_weight_max = depth, peak
-    out.lid_conductance = 0.0
-    out.T_magma = 1600.0
-    out.jconv_b = out.jcond_b = np.zeros(4)
     got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=follows)
     assert got['F_int'] == pytest.approx(expected, rel=1e-12)
     assert got['lid_F_diff'] == pytest.approx(difference, abs=1e-9)
-    assert _surface_flux_of_step(out, row, 'flux', row['Time'], follows) == row['F_atm']
+    for end_time in (None, row['Time']):
+        assert _surface_flux_of_step(out, row, 'flux', end_time, follows) == row['F_atm']
 
 
 @pytest.mark.parametrize(
@@ -447,22 +451,21 @@ def test_step_heat_with_a_variable_surface_flux(
 @pytest.mark.physics_invariant
 def test_run_solver_uses_the_heat_of_the_completed_interval(weight, mean, residual):
     """The solver stops after 25 of 50 yr. Only the lid case uses the heat integral."""
+    from proteus.config._interior import Aragog, Interior
+
     out = _lid_out_row(lid_weight=weight, F_step=900.0, dt=25.0)
     out.dt_actual = 25.0
-    out.T_magma = 1600.0
-    out.jconv_b = out.jcond_b = np.zeros(4)
+    out.cmb_melt_level = float('nan')
     runner = AragogRunner.__new__(AragogRunner)
     runner._use_jax = False
     runner._config = SimpleNamespace(
-        interior_energetics=SimpleNamespace(
-            surface_bc_mode='flux',
-            surface_flux_law='held',
-            aragog=SimpleNamespace(core_bc='bower2018'),
-        )
+        interior_energetics=Interior(aragog=Aragog(core_bc='bower2018'))
     )
     runner._solve_with_retry = lambda *args: out
     solver = SimpleNamespace(
-        _S0=np.zeros(3), parameters=SimpleNamespace(solver=SimpleNamespace(end_time=150.0))
+        _S0=np.zeros(3),
+        entropy_eos=None,
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=150.0)),
     )
     interior = SimpleNamespace(aragog_solver=solver)
     row = {'Time': 100.0, 'F_atm': 1000.0, 'boundary_layer_thickness': 0.01, 'R_int': 6.6e6}
@@ -510,7 +513,9 @@ def test_helpfile_carries_each_lid_column_from_its_field():
     assert res['lid_F_diff'] == pytest.approx(500.0, rel=1e-9)
 
 
-def test_lid_flux_difference_is_zero_without_a_lid_in_grey_body_mode():
+@pytest.mark.parametrize('follows', [False, True])
+@pytest.mark.physics_invariant
+def test_lid_flux_difference_is_zero_without_a_lid_in_grey_body_mode(follows):
     """In grey_body mode F_int is the surface node flux and lid_F_diff reads 0: the column
     records the lid booking of the flux mode only."""
     from unittest.mock import patch
@@ -520,7 +525,7 @@ def test_lid_flux_difference_is_zero_without_a_lid_in_grey_body_mode():
     row = {'F_atm': 2000.0, 'Time': 30000.0}
     with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
         res = AragogRunner._build_helpfile_output(
-            out, row, surface_bc_mode='grey_body', t_end=30025.0
+            out, row, surface_bc_mode='grey_body', t_end=30025.0, follows=follows
         )
     assert res['F_int'] == pytest.approx(500.0, rel=1e-15)
     assert res['lid_weight'] == pytest.approx(0.0, abs=1e-300)
@@ -536,7 +541,6 @@ def test_a_step_that_starts_with_a_lid_books_its_integral_when_the_lid_ends(end_
     row = {'F_atm': 15000.0, 'Time': 30000.0, 'lid_weight': 1.0}
     got = _surface_flux_of_step(out, row, 'flux', 30025.0)
     assert got == pytest.approx(15500.0, rel=1e-12)
-    out.lid_delta = out.lid_weight_max = 0.0
     no_lid = {'F_atm': 15000.0, 'Time': 30000.0, 'lid_weight': 0.0}
     assert _surface_flux_of_step(out, no_lid, 'flux', 30025.0) == pytest.approx(
         15000.0, rel=1e-15
