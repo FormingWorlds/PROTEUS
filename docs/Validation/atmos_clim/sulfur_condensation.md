@@ -50,6 +50,7 @@ All tests are in `tests/atmos_clim/test_slow_s2_saturation.py`.
 ??? info "Test details"
     - Reference: JANAF tables S-012 (S$_2$ gas) and S-004 (liquid sulfur); 6 values that we derived from the constants of Tables 1 and 2 of Rau et al. (1973), with the total pressure of Peng & Zhao (2001)[^cite-peng2001] Eq. 11 and the fugacity coefficient of the Peng-Robinson equation; Braune et al. (1951) Table 4; the fitted line of Poulis et al. (1962). Values: `tests/validation/data/s2_saturation/s2_over_liquid_sulfur.csv`.
     - Tolerance: relative 0.03 for JANAF at 700 K, where the older data hold, 0.005 for JANAF from 800 to 1200 K, 0.30 for the 16 other values.
+    - Last compared: 29 December 2026.
     - Test id: `tests/atmos_clim/test_slow_s2_saturation.py::test_s2_curve_agrees_with_published_pressures`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`
 
@@ -77,6 +78,7 @@ The heat loss also depends on how the air near the ground takes up heat: another
     - Tolerance: net flux 1 W m$^{-2}$, 2 times the absolute solver tolerance of 0.5 W m$^{-2}$; every layer temperature 0.5 K; S$_2$ pressure at most 1e-6 relative above saturation; all 49 solves converge at attempt 1.
     - Control: with a version of AGNI where S$_2$ condenses only up to 717.15 K, the solver finds no solution in 3 attempts at point 6 of the 25, at a surface temperature of 1671.87 K.
     - Surface exchange: AGNI uses the exchange coefficient $(k/\ln(h/z_0))^2$ of a neutral surface layer. Here $k = 0.4$ is the von Kármán constant, $h$ the height of the centre of the lowest layer (19 m here), and $z_0$ = 1 mm the roughness length. With $k^2/\ln(h/z_0)$, which is 10 times larger here, this column loses 13.39 instead of 13.53 W m$^{-2}$.
+    - Last compared: 29 December 2026.
     - Test id: `tests/atmos_clim/test_slow_s2_saturation.py::test_layer_passes_the_end_of_the_s2_data_there_and_back`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`
 
@@ -98,6 +100,7 @@ The heat loss also depends on how the air near the ground takes up heat: another
 ??? info "Test details"
     - Reference: the 2 solves with the condensation held on and held off, which contradict the rule.
     - Tolerance: exact: with 717.15 K each of the 3 attempts ends at the maximum number of steps, with 1313 K the first attempt succeeds.
+    - Last compared: 29 December 2026.
     - Test id: `tests/atmos_clim/test_slow_s2_saturation.py::test_column_has_no_solution_when_s2_stops_to_condense_at_717_K`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`
 
@@ -123,6 +126,7 @@ The heat loss also depends on how the air near the ground takes up heat: another
     - Tolerance: net flux changes by less than 1 W m$^{-2}$ per step of 2 K; each value within 1 W m$^{-2}$ and 0.5 K of its stored value. The 5 starts agree to 1 W m$^{-2}$, and to 0.5 K in every layer.
     - Control: with a version of AGNI where S$_2$ condenses only up to 717.15 K, the net flux differs by less than 0.2 W m$^{-2}$, but the layer is 2.3 to 3.8 K hotter. The layer temperature therefore shows whether hot S$_2$ condenses.
     - Crosses: from a version of AGNI with the earlier exchange coefficient (see the case of 717 K). The 2 coefficients give circles that differ by at most 0.02 W m$^{-2}$.
+    - Last compared: 29 December 2026.
     - Test id: `tests/atmos_clim/test_slow_s2_saturation.py::test_layer_passes_the_critical_temperature_of_sulfur`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`
     - Start far from the solution: a second test starts the solve at 1498 K from another upper atmosphere. At pressures below 0.05 mbar, its layers start between 17 K colder and 44 K hotter than in the series. The other layers differ by less than 4 K.
@@ -146,7 +150,7 @@ The heat loss also depends on how the air near the ground takes up heat: another
 
 **How to read the plot.** Both x-axes fall from left to right. Left: the net flux at the top in W m$^{-2}$ against the surface temperature. Right: the S$_2$ share of the layer (mole fraction) against its temperature, with a dotted line at 1263 K. The circles are stored values with the fade, and the crosses are a control with condensation only up to 1263 K. A pass means a smooth fall, with at least 5 circles between 1263 and 1313 K that hold less S$_2$ than the gas below. The net flux must change by less than 0.25 W m$^{-2}$ per K of the surface; the largest change is 0.17 W m$^{-2}$ per K.
 
-**Known limit.** At a surface temperature of 1418 K, the solver sometimes uses all its steps in 3 attempts and finds no solution. Round-off decides if this happens: 2 series can end differently when their first columns, at 1446 K, differ by 1 part in 10$^{12}$. In a check with 5 starts, 4 completed the series and 1 ended at 1418 K. We do not know the cause yet.
+**Known limit.** At a surface temperature of 1418 K, the solver sometimes uses all its steps in 3 attempts and finds no solution. Round-off decides if this happens: 2 series can end differently when their first columns, at 1446 K, differ by 1 part in 10$^{12}$. In a check with 13 starts that differ in this way, 12 completed the series and 1 ended at 1418 K. The same start completed it on another type of processor. We do not know the cause yet.
 
 **Second known limit.** The rain of the sulfur cloud can evaporate only in layers [colder than 1263 K](../../Explanations/sulfur_condensation.md#the-fade-between-1263-and-1313-k), and this rule starts abruptly. We solved 2 more columns of this planet, with 250 and 600 bar of gas, at surface temperatures where a layer below the cloud passes 1263 K. Its S$_2$ share then changes by 0.005 at 250 bar and by 0.003 at 600 bar. The heat loss changes by 0.13 W m$^{-2}$ at 250 bar, and by about 0.03 W m$^{-2}$ at 600 bar. At 600 bar, the solver found no solution at 1 of 7 surface temperatures, 1641.85 K, where the layer is 0.01 K below 1263 K. No test covers these 2 columns.
 
@@ -155,6 +159,7 @@ The heat loss also depends on how the air near the ground takes up heat: another
     - Tolerance: net flux changes by less than 0.25 W m$^{-2}$ per K; each value within 1 W m$^{-2}$, 0.5 K and 0.01 in the S$_2$ share of its stored value.
     - Series that end early: the test prints the number of solutions from each of the 3 starts. A series can end only at 1418 K, and only when all 3 attempts reach the maximum number of steps. The solutions before that must agree with the stored values, and have the cloud and the slope as above. At least 1 start must complete all 11 solves. At each surface, the net fluxes from the starts agree to 1 W m$^{-2}$.
     - Control: with condensation up to 1263 K only, the layer keeps its full S$_2$ share of 0.322 down to 1264.4 K, at a surface temperature of 1426 K, so the test fails. At 1422 K, the next surface temperature, the solver finds no solution from 2 different starts.
+    - Last compared: 29 December 2026.
     - Test id: `tests/atmos_clim/test_slow_s2_saturation.py::test_layer_loses_its_sulfur_gradually_in_the_fade`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/atmos_clim/test_slow_s2_saturation.py --validation-plots`
 
