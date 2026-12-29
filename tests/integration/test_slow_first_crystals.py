@@ -71,6 +71,9 @@ def test_first_crystals_follow_the_equilibrium_solidus(planet):
     assert settings['liquidus_curve'] == 'exact'
     energy = solver.parameters.energy
     assert energy.gravitational_separation and energy.separation_subcell
+    mixed = solver.parameters.phase_mixed
+    assert mixed.rheological_transition_melt_fraction == pytest.approx(0.36)
+    assert mixed.rheological_transition_width == pytest.approx(0.05)
     solid = solver.parameters.phase_solid
     law = solid.rheology
     assert law.enabled and solid.viscosity == pytest.approx(1.0e18)

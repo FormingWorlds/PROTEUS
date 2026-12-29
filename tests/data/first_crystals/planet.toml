@@ -52,7 +52,7 @@ semimajoraxis = 0.04504825
 [planet]
 mass_tot = 6.708862
 temperature_mode   = "liquidus_super"
-delta_T_super = 927.0
+delta_T_super = 1001.0
 volatile_reservoir = "mantle"
 fO2_source         = "from_O_budget"
 
@@ -99,6 +99,9 @@ update_interval   = 1e+09
 [interior_energetics]
 melt_viscosity = "constant"
 surface_flux_law = "follow"
+rfront_wid = 0.05
+rfront_loc = 0.36
+solid_log10visc = 18.0
 radio_Th = 0.124
 radio_U = 0.031
 radio_K = 310.0
@@ -108,12 +111,9 @@ eddy_diffusivity_thermal = 1.0
 mixing_length = "constant"
 solid_cond = 4.0
 melt_cond = 4.0
-solid_log10visc = 18.0
 trans_grav_sep = true
 grain_size = 0.001
 kappah_floor = 10.0
-rfront_wid = 0.2
-rfront_loc = 0.4
 num_levels = 160
 melt_log10visc = -1.0
 trans_mixing = false
@@ -195,19 +195,19 @@ efficiency  = 0.1
 T_exo       = 1000.0
 
 [interior_energetics.aragog.rheology]
-enabled = true
-g_homologous = 13.18
-t_sol_0 = 1464.8
 arrhenius_t_ref = 1464.8
+t_sol_0 = 1464.8
+g_homologous = 13.18
+enabled = true
 
 [params.stop.clock]
 maximum = 4320000.0
 enabled = true
 
 [interior_energetics.aragog.core_module]
-t_m2 = -9.514743e-26
-t_m1 = 1.123535e-12
-t_m0 = 5.364080e+03
+t_m2 = -9.524758e-26
+t_m1 = 1.124047e-12
+t_m0 = 5.362943e+03
 melting_curve = "quadratic"
 adiabat_mode = "power_law"
 
