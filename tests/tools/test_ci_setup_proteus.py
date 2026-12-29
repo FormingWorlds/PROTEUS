@@ -73,6 +73,14 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
     } <= names, names
 
 
+def test_setup_runs_installed_packages_as_released():
+    """No step rewrites the source of an installed package: a new release would break the edit."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    rewrite = re.compile(r"""open\([^)]*__file__[^)]*,\s*['"][wa]""")
+    assert rewrite.search("open(f.__file__, 'w').write(text)")
+    assert [s['name'] for s in steps if rewrite.search(s.get('run', ''))] == []
+
+
 def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
     """Each workflow step that uses setup-proteus has the timeout of its full-data input."""
     found, bad, text_calls = [], [], 0
