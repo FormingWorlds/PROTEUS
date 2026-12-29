@@ -1227,6 +1227,22 @@ def test_compute_manifest(tmp_path, monkeypatch):
     }
 
 
+@pytest.mark.parametrize(('case', 'filename'), [(1, 'sun.txt'), (7, 'trappist-1.txt')])
+def test_observed_spectrum_without_phoenix_helper(tmp_path, monkeypatch, case, filename):
+    """Check the observed spectrum even when MORS lacks the PHOENIX path helper."""
+    monkeypatch.setenv('FWL_DATA', str(tmp_path))
+    monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', tmp_path)
+    monkeypatch.setattr('mors.data.FWL_DATA_DIR', tmp_path)
+    monkeypatch.delattr('mors.data.phoenix_composition', raising=False)
+    cfg = read_config_object(CASES[case])
+    missing = set(suite.missing_data(cfg))
+    (spectrum,) = [Path(p) for p in missing if Path(p).name == filename]
+    assert spectrum.is_relative_to(tmp_path)
+    spectrum.parent.mkdir(parents=True)
+    spectrum.touch()
+    assert set(suite.missing_data(cfg)) == missing - {str(spectrum)}
+
+
 def test_phoenix_composition(tmp_path, monkeypatch):
     """Only a spectrum at the composition of the star satisfies the data check."""
     from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
@@ -1240,12 +1256,12 @@ def test_phoenix_composition(tmp_path, monkeypatch):
     root = dataset_dir(STELLAR_SPECTRA_PHOENIX)
     solar = root / 'FeH-0.0_alpha+0.0'
     solar.mkdir(parents=True)
-    (solar / 'LTE.txt').touch()
+    (solar / 'LTE_T05000_g4.5.txt').touch()
     target = root / 'FeH-0.5_alpha+0.2'
     missing = set(suite.missing_data(cfg))
     assert str(target) in missing
     target.mkdir()
-    (target / 'LTE.txt').touch()
+    (target / 'LTE_T05000_g4.5.txt').touch()
     assert set(suite.missing_data(cfg)) == missing - {str(target)}
 
 
