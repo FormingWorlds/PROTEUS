@@ -410,6 +410,35 @@ def _lid_out_row(lid_weight=0.37, F_step=15500.0, dt=25.0):
     return out
 
 
+@pytest.mark.parametrize(
+    ('follows', 'depth', 'peak', 'start', 'end', 'expected', 'difference'),
+    [
+        (True, 0, 0, 0, 0, 900, 0),
+        (False, 0, 0, 0, 0, 1000, 0),
+        (False, 0.01, 0, 0, 0, 900, -100),
+        (False, 0, 0.5, 0, 0, 900, -100),
+        (False, 0, 0, 0.5, 0, 900, -100),
+        (False, 0, 0, 0, 0.5, 900, -100),
+    ],
+    ids=['follow', 'held', 'bare-layer', 'during-step', 'at-start', 'at-end'],
+)
+@pytest.mark.physics_invariant
+def test_step_heat_with_a_variable_surface_flux(
+    follows, depth, peak, start, end, expected, difference
+):
+    """The mean loss is 900 W/m² against 1000 W/m² at the start. Only a lid has a lid residual."""
+    row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': start}
+    out = _lid_out_row(lid_weight=end, F_step=900.0)
+    out.lid_delta, out.lid_weight_max = depth, peak
+    out.lid_conductance = 0.0
+    out.T_magma = 1600.0
+    out.jconv_b = out.jcond_b = np.zeros(4)
+    got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=follows)
+    assert got['F_int'] == pytest.approx(expected, rel=1e-12)
+    assert got['lid_F_diff'] == pytest.approx(difference, abs=1e-9)
+    assert _surface_flux_of_step(out, row, 'flux', row['Time'], follows) == row['F_atm']
+
+
 def test_helpfile_carries_each_lid_column_from_its_field():
     """Each lid column of the helpfile comes from its own solver field, F_int is the flux of the
     step integral under a live lid, and lid_F_diff is F_int less the F_atm of the row."""
