@@ -48,7 +48,7 @@ An **adiabat** is a profile along which the specific entropy stays constant.
 | `adiabatic` | Set the temperature of the adiabat at the surface | `tsurf_init` |
 | `isothermal` | Same surface anchor as `adiabatic`. Zalmoxis normally starts with a uniform temperature | `tsurf_init` |
 | `linear` | Same surface anchor as `adiabatic`. Zalmoxis starts with a temperature linear in radius | `tsurf_init`, `tcenter_init` |
-| `accretion` | Use the surface temperature from the energy retained during accretion and core formation in Zalmoxis, White & Li (2025)[^cite-white2025]. Without this temperature, use `tsurf_init` | `f_accretion`, `f_differentiation` |
+| `accretion` | Zalmoxis uses the model of White & Li (2025)[^cite-white2025] to calculate the surface temperature from the energy retained during accretion and core formation. Without this temperature, use `tsurf_init` | `f_accretion`, `f_differentiation` |
 | `isentropic` | Take the specific entropy directly | `ini_entropy` |
 
 Both solvers then add the radial entropy gradient `ini_dsdr` in **every** mode.

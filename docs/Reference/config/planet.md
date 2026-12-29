@@ -41,7 +41,7 @@ See the [initial mantle profiles](../../How-to/usage_initial_conditions.md#how-t
 | `adiabatic` | `tsurf_init` | Adiabat from the surface for both structure and entropy |
 | `adiabatic_from_cmb` | `tcmb_init` | Adiabat anchored at the CMB at a fixed temperature, integrated upward |
 | `liquidus_super` | `delta_T_super` | Solves for the coolest fully molten adiabat with at least $\Delta T_\mathrm{super}$ of superheat above the configured liquidus (by default the MgSiO$_3$ curve of Fei et al. (2021)[^cite-fei2021]) at its most-constraining depth. Mass-robust and independent of the liquidus parameterisation; clamps to the largest achievable superheat and warns if the superheat cannot be reached within the EOS table, and raises if no fully molten adiabat exists within the table. $\Delta T_\mathrm{super} = 0$ makes the mantle marginally molten. |
-| `accretion` | `f_accretion`, `f_differentiation` | Surface temperature from the energy retained during accretion and core formation in Zalmoxis, White & Li (2025)[^cite-white2025], otherwise `tsurf_init` |
+| `accretion` | `f_accretion`, `f_differentiation` | Use the surface temperature that Zalmoxis calculates with the model of White & Li (2025)[^cite-white2025] if available, otherwise `tsurf_init` |
 | `isentropic` | `ini_entropy` | The interior solver uses the specified entropy to find the temperature at each pressure. |
 
 ### Redox state
