@@ -224,8 +224,9 @@ class Spider:
         ``_PhaseMixedParameters``.
     tolerance_struct: float
         Absolute tolerance [m] on the change between successive radius estimates
-        in the secant search. The search also uses interior_energetics.rtol.
-        Used only with interior_struct.module = 'spider'.
+        in the secant search. The relative tolerance is interior_energetics.rtol.
+        Only interior_struct.module = 'spider' uses this search, and a positive
+        planet.R_int_override bypasses it.
     log_output: bool
         Write SPIDER solver log output.
     """
@@ -779,8 +780,9 @@ class Aragog:
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute tolerance [m] on the change between successive radius estimates
-    in the secant search. The search also uses interior_energetics.rtol.
-    Used only with interior_struct.module = 'spider'."""
+    in the secant search. The relative tolerance is interior_energetics.rtol.
+    Only interior_struct.module = 'spider' uses this search, and a positive
+    planet.R_int_override bypasses it."""
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
     """Limit the coupling time step by the top-cell radiative drain time tau_drain

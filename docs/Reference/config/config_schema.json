@@ -5560,7 +5560,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance [m] on the change between successive radius estimates in the secant search. The search also uses interior_energetics.rtol. Used only with interior_struct.module = 'spider'.",
+      "description": "Absolute tolerance [m] on the change between successive radius estimates in the secant search. The relative tolerance is interior_energetics.rtol. Only interior_struct.module = 'spider' uses this search, and a positive planet.R_int_override bypasses it.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6450,7 +6450,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance [m] on the change between successive radius estimates in the secant search. The search also uses interior_energetics.rtol. Used only with interior_struct.module = 'spider'.",
+      "description": "Absolute tolerance [m] on the change between successive radius estimates in the secant search. The relative tolerance is interior_energetics.rtol. Only interior_struct.module = 'spider' uses this search, and a positive planet.R_int_override bypasses it.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
