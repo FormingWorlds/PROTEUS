@@ -62,10 +62,20 @@ def test_the_slope_field_is_cut_at_the_grey_secant():
     assert row['lid_slope_guard'] == 2
 
 
-@pytest.mark.parametrize(('w', 'lid'), [(0.0, True), (0.4, False)])
-def test_without_a_live_lid_the_fields_are_none(w, lid):
-    """Without a live lid (no weight, or a solver without the lid) the 4 fields are None and the
-    outer value is F_atm."""
-    bc, row = _update(w, lid=lid)
+def test_bare_melt_receives_the_measured_tangent_and_no_lid_flux():
+    """The atmosphere and the exposed skin still exchange heat at zero cover."""
+    bc, row = _update(0.0)
+    assert bc.outer_boundary_value == row['F_atm']
+    assert bc.surface_temperature == row['T_surf']
+    assert bc.open_surface_slope == pytest.approx(50.0, rel=1e-12)
+    assert bc.open_skin_conductance == pytest.approx(2.0 / 0.01, rel=1e-14)
+    assert bc.open_lid_conductance == bc.open_lid_flux == 0.0
+    assert row['lid_slope_guard'] == 0
+
+
+@pytest.mark.parametrize('w', [0.0, 0.4])
+def test_a_solver_without_the_lid_receives_only_the_atmosphere_flux(w):
+    """The four fields stay empty even if the row contains a nonzero lid weight."""
+    bc, row = _update(w, lid=False)
     assert bc.outer_boundary_value == row['F_atm']
     assert all(getattr(bc, f, UNSET) is None for f in FIELDS)
