@@ -1323,7 +1323,7 @@ def test_other_mantles_do_not_acquire_a_phase_law_on_resume(tmp_path, caplog, mo
             assert not notes
         else:
             assert len(notes) == 1 and notes[0].levelno == logging.INFO
-            assert 'mantle and surface' in notes[0].getMessage()
+            assert 'surface laws of the resume do not use it' in notes[0].getMessage()
 
 
 @settings(
@@ -1430,7 +1430,7 @@ def test_resume_cannot_infer_a_mantle_law_from_another_model(tmp_path, caplog, s
     )
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, tmp_path) == []
-    assert 'interior_energetics.solid_log10visc is not recorded' in caplog.text
+    assert 'the mantle and surface laws of the run did not use it' in caplog.text
 
 
 @pytest.mark.parametrize('stored_module, refused', [('dummy', True), ('boundary', False)])
@@ -1455,7 +1455,7 @@ def test_resume_compares_the_melt_only_with_a_surface_that_used_it(
     else:
         with caplog.at_level(logging.INFO, logger=LOGGER):
             assert check_resume_separation_laws(config, path, tmp_path) == []
-        assert 'interior_energetics.melt_log10visc is not recorded' in caplog.text
+        assert 'the mantle and surface laws of the run did not use it' in caplog.text
 
 
 @pytest.mark.parametrize('constant', [False, True])
@@ -1474,3 +1474,54 @@ def test_a_damaged_spider_table_stops_only_a_law_that_reads_it(tmp_path, constan
         with pytest.raises(ResumeSeparationLawError) as err:
             check_resume_separation_laws(config, path, tmp_path)
         assert f'Invalid interior_energetics.spider table in {record}' in str(err.value)
+
+
+@pytest.mark.parametrize(
+    'selector, old, new, field',
+    [
+        ('melt_viscosity', 'mgsio3', 'constant', 'melt_log10visc'),
+        ('const_properties', True, False, 'solid_log10visc'),
+        ('const_properties', False, True, 'const_log10visc'),
+        ('aragog.rheology.enabled', False, True, 'solid_log10visc'),
+    ],
+)
+def test_a_refusal_names_no_value_that_the_run_did_not_use(
+    tmp_path, caplog, selector, old, new, field
+):
+    """A change of the law stops the resume. A value that only the new law reads is no law of
+    the run, so the refusal does not ask for it back and the allowed switch only logs it."""
+    config, path = _user_config(tmp_path)
+    ie = config.interior_energetics
+    if selector == 'aragog.rheology.enabled':
+        ie.const_properties = True
+        ie.aragog.rheology.enabled = new
+    else:
+        setattr(ie, selector, new)
+    prefix = 'interior_energetics.'
+    config.write(tmp_path / 'init_coupler.toml', {prefix + selector: old, prefix + field: 1.5})
+    with pytest.raises(ResumeSeparationLawError) as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    assert f'{prefix}{selector} is {new!r}' in str(err.value)
+    assert field not in str(err.value)
+    ie.aragog.allow_resume_law_change = True
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        changes = check_resume_separation_laws(config, path, tmp_path)
+    assert changes == [(selector.removeprefix('aragog.'), old, new)]
+    notes = [r for r in caplog.records if f'{prefix}{field} changes from 1.5' in r.getMessage()]
+    assert len(notes) == 1 and notes[0].levelno == logging.INFO
+    assert 'laws of the run did not use it' in notes[0].getMessage()
+
+
+def test_a_record_without_a_named_model_keeps_the_solid_viscosity(tmp_path):
+    """Without a module or an Aragog table the rheology of the run is unknown. The values that
+    the record holds are then compared under the law of the resume."""
+    config, path = _user_config(tmp_path)
+    ie = config.interior_energetics
+    ie.const_properties = True
+    ie.aragog.rheology.enabled = True
+    (tmp_path / 'init_coupler.toml').write_text(
+        '[interior_energetics]\nmixing_length = "constant"\nsolid_log10visc = 18.0\n'
+    )
+    with pytest.raises(ResumeSeparationLawError, match='solid_log10visc is 22.0') as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    assert 'written with 18.0' in str(err.value)
