@@ -27,7 +27,7 @@ The run ends at its first row after 1000 yr (`params.stop.time.minimum`).
     surf_state         = "fixed"     # the ground has the temperature of the magma
 ```
 
-`surf_level_density = 5.5` puts 5.5 times as many levels into a decade of pressure at the surface as at the top.
+With `surf_level_density = 5.5` the levels next to the ground are 5.5 times as dense in the logarithm of pressure as those at the top.
 The 22 extra levels keep the upper atmosphere as fine as with 50 even levels.
 
 ## Step 2: run the planet
@@ -37,18 +37,22 @@ proteus start -c input/tutorials/tutorial_surface_levels.toml
 ```
 
 The output goes to `output/tutorial_surface_levels/`.
+The configuration allows 2 iterations and asks for 1000 yr, so the log repeats "Maximum number of iterations reached" and "Minimum integration time has not been reached" until the run gets there. These warnings are expected.
 
 ## Step 3: run the same planet with even levels
 
 This script writes a copy of the configuration with 50 even levels and its own output folder. Run it with Python, then start the second run.
 
 ```python
+from pathlib import Path
+
 import tomlkit
 
-cfg = tomlkit.parse(open('input/tutorials/tutorial_surface_levels.toml').read())
+folder = Path('input/tutorials')
+cfg = tomlkit.parse((folder / 'tutorial_surface_levels.toml').read_text())
 cfg['params']['out']['path'] = 'tutorial_surface_levels_even'
 cfg['atmos_clim'].update(num_levels=50, surf_level_density=1.0)
-open('input/tutorials/tutorial_surface_levels_even.toml', 'w').write(tomlkit.dumps(cfg))
+(folder / 'tutorial_surface_levels_even.toml').write_text(tomlkit.dumps(cfg))
 ```
 
 ```console
@@ -70,11 +74,7 @@ for name in ('tutorial_surface_levels', 'tutorial_surface_levels_even'):
     run = Path('output') / name
     rows = pd.read_csv(run / 'runtime_helpfile.csv', sep=r'\s+')
     row = rows[rows['Time'] >= 1].iloc[0]  # the start rows before it have the time 0
-    snapshot = min(
-        (run / 'data').glob('*_atm.nc'),
-        key=lambda f: float(f.name.split('_')[0].replace('p', '.')),
-    )
-    with netCDF4.Dataset(snapshot) as ds:
+    with netCDF4.Dataset(run / 'data' / '1p000_atm.nc') as ds:  # the atmosphere at 1 yr
         x, t = ds['pl'][:] / ds['pl'][-1], ds['tmpl'][:]
     print(f'{name}: ground {row["T_surf"]:.0f} K, heat loss {row["F_atm"]:.0f} W m-2')
     print('  pressure / ground:', ' '.join(f'{v:7.3f}' for v in x[x > 0.4]))
@@ -95,7 +95,7 @@ The grid makes the difference. Between 0.8 and 0.998 of the ground pressure, the
 The dense run has 2 more levels there, and they show that the gas cools fastest next to the ground.
 
 The heat loss sets how fast the magma cools. In the last row of each output table, at 1062 yr, the ground is 4.2 K cooler than at the start with the dense levels, and 2.7 K with the even ones.
-The gap in heat loss is about 1000 W m$^{-2}$ here. It is large next to the net loss only near the balance with the star. For a planet that loses 100,000 W m$^{-2}$ it would be 1 %.
+At 1 yr, where both grounds have the same temperature, the heat losses differ by about 1000 W m$^{-2}$. This is large next to the net loss only because the planet is near the balance with its star.
 
 ## Where to go next
 
