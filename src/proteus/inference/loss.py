@@ -352,7 +352,8 @@ def _validate_targets(observables: dict, sigma) -> None:
         if abs(v) < LOG_CLIP:
             raise ValueError(
                 f"The target of '{k}' must have magnitude at least {LOG_CLIP:g} "
-                f'without [sigma], got {v!r}'
+                f'without [sigma], got {v!r}. The default objective with [sigma] takes any '
+                'finite target of a linear observable'
             )
 
 

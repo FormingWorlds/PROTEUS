@@ -458,6 +458,11 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
 
     validate_reference_config(config['ref_config'], config['parameters'], spectral_cache)
 
+    # Checked before [sigma], because validate_sigma would ask for one that this score refuses
+    published = config.get('objective') == 'nicholls2026'
+    if published:
+        config['loss'] = validate_objective('nicholls2026', config, config.get('sigma'))
+
     # Optional uncertainty of each observable, in the observable's own units
     config['sigma'] = validate_sigma(
         config['observables'], config.get('sigma'), config.get('upper_limits')
@@ -468,9 +473,10 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
         config['observables'], config['sigma'], observable_correlation(config)
     )
 
-    config['loss'] = validate_objective(
-        config.get('objective'), config, config['sigma'], config['correlation']
-    )
+    if not published:
+        config['loss'] = validate_objective(
+            config.get('objective'), config, config['sigma'], config['correlation']
+        )
 
     # Optional Gaussian noise on the observables, as in real data
     apply_noise(config)
