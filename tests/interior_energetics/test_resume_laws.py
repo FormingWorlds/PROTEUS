@@ -13,6 +13,7 @@ another interior module, resume only when the new config file sets the field.
 from __future__ import annotations
 
 import logging
+from operator import attrgetter
 from pathlib import Path
 
 import pytest
@@ -1249,11 +1250,7 @@ def test_resume_compares_the_viscosities_of_the_mantle(tmp_path, caplog, module,
     with pytest.raises(ResumeSeparationLawError) as err:
         check_resume_separation_laws(config, path, tmp_path)
     for field, old in active.items():
-        new = (
-            ie.spider.matprop_smooth_width
-            if field.startswith('spider.')
-            else getattr(ie, field)
-        )
+        new = attrgetter(field)(ie)
         assert f'{prefix}{field} is {new!r}' in str(err.value)
         assert f'written with {old!r}' in str(err.value)
 
@@ -1303,15 +1300,25 @@ def test_resume_compares_the_constant_melt_used_by_the_surface(tmp_path, caplog,
 
 
 @pytest.mark.parametrize('module', ['boundary', 'dummy'])
-def test_other_mantles_do_not_acquire_a_phase_law_on_resume(tmp_path, module):
-    """The shared mantle settings do not constrain the boundary and dummy interiors."""
+def test_other_mantles_do_not_acquire_a_phase_law_on_resume(tmp_path, caplog, module):
+    """The dummy interior logs unused values. The boundary module has a separate law."""
     config, path = _user_config(tmp_path)
-    config.interior_energetics.module = module
+    ie = config.interior_energetics
+    ie.module = module
     config.write(tmp_path / 'init_coupler.toml')
-    config.interior_energetics.solid_log10visc = 17.0
-    config.interior_energetics.melt_log10visc = -1.0
-    assert check_resume_separation_laws(config, path, tmp_path) == []
-    assert config.interior_energetics.module == module
+    ie.const_properties = True
+    ie.const_log10visc = 4.0
+    ie.solid_log10visc = 17.0
+    ie.melt_log10visc = -1.0
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    for field in ('const_properties', 'const_log10visc', 'solid_log10visc', 'melt_log10visc'):
+        notes = [r for r in caplog.records if f'interior_energetics.{field} ' in r.getMessage()]
+        if module == 'boundary':
+            assert not notes
+        else:
+            assert len(notes) == 1 and notes[0].levelno == logging.INFO
+            assert 'mantle and surface' in notes[0].getMessage()
 
 
 @settings(
@@ -1365,3 +1372,57 @@ def test_constant_melt_compares_numbers_without_coercion(tmp_path, old):
         with pytest.raises(ResumeSeparationLawError, match=key) as err:
             check_resume_separation_laws(config, path, tmp_path)
         assert f'written with {old!r}' in str(err.value)
+
+
+def test_resume_notes_only_unrecorded_parameters_of_the_active_law(tmp_path, caplog):
+    """Missing values cannot establish a change, so the log names the values in use."""
+    config, path = _user_config(tmp_path)
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record)
+    doc = tomlkit.parse(record.read_text())
+    table = doc['interior_energetics']
+    for field in ('const_log10visc', 'solid_log10visc', 'const_properties'):
+        del table[field]
+    del table['spider']['matprop_smooth_width']
+    record.write_text(tomlkit.dumps(doc))
+    config.interior_energetics.solid_log10visc = 17.0
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    for field in ('solid_log10visc', 'const_properties', 'spider.matprop_smooth_width'):
+        assert f'interior_energetics.{field} is not recorded' in caplog.text
+    assert '17.0' in caplog.text
+    assert 'const_log10visc' not in caplog.text
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_resume_cannot_enable_constant_properties_silently(tmp_path, module):
+    """The selector matters whichever law the run requests."""
+    config, path = _user_config(tmp_path)
+    ie = config.interior_energetics
+    ie.module = module
+    config.write(tmp_path / 'init_coupler.toml')
+    ie.const_properties = True
+    with pytest.raises(ResumeSeparationLawError, match='const_properties is True') as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    assert 'written with False' in str(err.value)
+
+
+@pytest.mark.parametrize('stored_module', ['dummy', 'boundary'])
+def test_resume_cannot_infer_a_mantle_law_from_another_model(tmp_path, caplog, stored_module):
+    """A record without a mixing-length mantle gives no reference for its solid viscosity."""
+    config, path = _user_config(
+        tmp_path,
+        mixing_length='constant',
+        separation_viscosity='mixture',
+        separation_buoyancy='mixture',
+    )
+    config.write(
+        tmp_path / 'init_coupler.toml',
+        {
+            'interior_energetics.module': stored_module,
+            'interior_energetics.solid_log10visc': 18.0,
+        },
+    )
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    assert 'interior_energetics.solid_log10visc is not recorded' in caplog.text

@@ -479,6 +479,8 @@ def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, ver
         ('escape = 1', 'escape '),
         ('[escape]\nzephyrus = [1]', 'escape.zephyrus '),
         ('orbit = 1', 'orbit '),
+        ('[outgas]\nlid_seal = true', 'outgas.lid_seal '),
+        ('[outgas]\ncalliope = true', 'outgas.calliope '),
         ('outgas = 1', 'outgas '),
         ('[orbit]\nobliqua = 1', 'orbit.obliqua '),
         ('[orbit.obliqua]\nsolid = false', 'orbit.obliqua.solid '),
@@ -604,16 +606,6 @@ def test_migration_reports_the_oxygen_choice_for_a_sealed_lid(
         assert read_config_object(dst).outgas.lid_seal.enabled is seal
 
 
-@pytest.mark.parametrize('bad', ['lid_seal', 'calliope'])
-def test_migration_rejects_a_scalar_in_place_of_a_lid_table(tmp_path, capsys, bad):
-    """Malformed tables give a named error before the tool writes a file."""
-    path = _write(tmp_path, f'config_version = "3.3"\n[outgas]\n{bad} = true\n')
-    dst = tmp_path / 'new.toml'
-    assert mig.main([str(path), '-o', str(dst)]) == 1
-    assert f'outgas.{bad} must be a [section]' in capsys.readouterr().err
-    assert not dst.exists()
-
-
 def test_grid_leaves_the_lid_choice_to_the_reference_config(tmp_path, capsys):
     """A grid can refer to a file that sets the melt oxygen choice."""
     src = _write(
@@ -625,3 +617,15 @@ def test_grid_leaves_the_lid_choice_to_the_reference_config(tmp_path, capsys):
     assert mig.main([str(src), '-o', str(dst)]) == 0
     assert 'melt_oxygen' not in capsys.readouterr().out
     assert tomlkit.parse(dst.read_text())['ref_config'] == 'planet.toml'
+
+
+@pytest.mark.parametrize('enabled, warn', [('true', True), ('1', False), ('"true"', False)])
+def test_migration_recognises_only_a_boolean_seal_in_older_files(
+    tmp_path, capsys, enabled, warn
+):
+    """The notice also applies to a file that needs more than one version step."""
+    src = _write(tmp_path, f'config_version = "3.2"\n[outgas.lid_seal]\nenabled = {enabled}\n')
+    dst = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(dst)]) == 0
+    assert ('outgas.calliope.melt_oxygen = "none"' in capsys.readouterr().out) is warn
+    assert 'melt_oxygen' not in dst.read_text()
