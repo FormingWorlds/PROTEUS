@@ -122,7 +122,10 @@ def start(mode, directory):
 
 
 def report_structure_update(dirs, config, row, interior):
-    """Report the forced change in radius [m] and interior mass [%] at zero time.
+    """Report the radius [m], changes in radius and interior mass [%] at zero time.
+
+    The core table excess is the largest pressure excursion beyond the
+    table as a fraction of its pressure range.
 
     Parameters
     ----------
@@ -140,10 +143,12 @@ def report_structure_update(dirs, config, row, interior):
     row.update(struct_ref_T_magma=row['T_magma'], struct_ref_Phi=row['Phi_global'])
     update_structure_from_interior(dirs, config, row, interior, force=True)
     assert not interior.structure_stale
-    change = 100 * (row['R_int'] / initial_radius - 1)
+    radius_change = 100 * (row['R_int'] / initial_radius - 1)
     mass_change = 100 * (row['M_int'] / initial_mass - 1)
-    assert abs(mass_change) < 0.1
-    print(f'{mode}: radius {initial_radius:.1f} to {row["R_int"]:.1f} m ({change:+.3f}%)')
+    assert abs(mass_change) < 0.1, f'{mode}: mass change {mass_change:+.4f}%'
+    print(
+        f'{mode}: radius {initial_radius:.1f} to {row["R_int"]:.1f} m ({radius_change:+.3f}%)'
+    )
     print(
         f'{mode}: mass {mass_change:+.4f}%, core table excess {row["struct_core_T_excess"]:.5f}'
     )
@@ -227,7 +232,7 @@ def draw(profiles, eos, variant):
         assert ax.xaxis.label.get_window_extent().y0 > legend.get_window_extent().y1
     print(variant, geometry)
     for key in ('cut_off', 'tick_overlaps', 'tick_crowding', 'covered'):
-        assert not geometry[key], geometry[key]
+        assert not geometry[key], f'{key}: {geometry[key]}'
     target = ROOT / 'docs/assets' / f'start_options{suffix}.avif'
     image = Image.fromarray(np.asarray(canvas.buffer_rgba())).convert('RGB')
     with TemporaryDirectory(dir=target.parent) as work:

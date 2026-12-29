@@ -4,8 +4,9 @@
 
 Run `python -m tools.figures.start_options` from the repository root with the
 PALEOS tables in `FWL_DATA`. The script writes `docs/assets/start_options.avif`
-and `docs/assets/start_options_dark.avif`. It also reports the change in radius
-and interior mass when Zalmoxis uses the initial Aragog temperatures at zero time.
+and `docs/assets/start_options_dark.avif`. For the three starts at 3000 K
+(`isothermal`, `linear` and `adiabatic`), the script also reports the changes in
+radius and interior mass when Zalmoxis uses the initial Aragog temperatures at zero time.
 The coupled example in the guide requires a separate run.
 
 ## Code-architecture diagram

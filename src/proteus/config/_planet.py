@@ -398,7 +398,8 @@ class Planet:
     temperature_mode: str
         Initial thermal state of the mantle. For 'adiabatic', 'isothermal'
         and 'linear', Aragog and SPIDER start from the same adiabat at a
-        given tsurf_init. The modes differ in the first Zalmoxis solve.
+        given tsurf_init. The modes differ during the initial Zalmoxis
+        solves, including equilibration.
         'adiabatic' follows an adiabat from the surface. 'isothermal'
         sets a uniform temperature, except that SPIDER with a WolfBower2018
         or RTPress100TPa mantle uses 'adiabatic' for the first Zalmoxis
@@ -411,9 +412,11 @@ class Planet:
         'adiabatic_from_cmb' sets the entropy of the adiabat from tcmb_init
         at the core-mantle boundary pressure. The mantle starts fully molten
         only if the resulting temperatures reach the liquidus at every depth.
-        'accretion' uses the surface temperature that Zalmoxis calculates
-        from the energy retained during accretion and core formation,
-        White & Li (2025)[^cite-white2025]. Without it, the anchor is tsurf_init.
+        'accretion' anchors the adiabat at the surface temperature that
+        Zalmoxis calculates from the energy retained during accretion and
+        core formation with the model of White & Li (2025)[^cite-white2025].
+        With the dummy structure the anchor is tsurf_init. The SPIDER
+        structure rejects this mode.
         'isentropic' sets the specific entropy at the surface directly with
         ini_entropy. In every mode, Aragog and SPIDER add the radial entropy
         gradient ini_dsdr to the initial adiabat.

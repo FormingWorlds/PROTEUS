@@ -48,21 +48,21 @@ An **adiabat** is a profile along which the specific entropy stays constant.
 | `adiabatic` | Set the temperature of the adiabat at the surface | `tsurf_init` |
 | `isothermal` | Same surface anchor as `adiabatic`. Zalmoxis normally starts with a uniform temperature | `tsurf_init` |
 | `linear` | Same surface anchor as `adiabatic`. Zalmoxis starts with a temperature linear in radius | `tsurf_init`, `tcenter_init` |
-| `accretion` | Zalmoxis uses the model of White & Li (2025)[^cite-white2025] to calculate the surface temperature from the energy retained during accretion and core formation. Without this temperature, use `tsurf_init` | `f_accretion`, `f_differentiation` |
+| `accretion` | Anchor the adiabat at the surface temperature that Zalmoxis calculates with the model of White & Li (2025)[^cite-white2025] from the energy retained during accretion and core formation. With the dummy structure the anchor is `tsurf_init`. The SPIDER structure rejects this mode. | `f_accretion`, `f_differentiation` |
 | `isentropic` | Take the specific entropy directly | `ini_entropy` |
 
 Both solvers then add the radial entropy gradient `ini_dsdr` in **every** mode.
 
 ### Why three modes share a curve
 
-At a given `tsurf_init`, `isothermal` and `linear` change the temperature profile that Zalmoxis uses for the first structure solve.
+At a given `tsurf_init`, `isothermal` and `linear` change the temperature profile that Zalmoxis uses to set the initial structure, including during equilibration.
 Aragog and SPIDER start from the same surface adiabat as in `adiabatic`.
 The temperature rises with pressure even when the structure solver starts with a uniform temperature.
 For an example, see the [giant impact tutorial](../Tutorials/giant_impact_remelt.md#step-2-write-the-configurations).
 
-The choice of modules matters for the first structure.
+The modules use these temperatures in different ways.
 
-- In `linear`, Zalmoxis puts `tcenter_init` at the centre of the planet. The dummy structure puts it at the base of the mantle.
+- In `linear`, Zalmoxis puts `tcenter_init` at the centre of the planet. The dummy structure puts it at the base of the mantle. Its radius does not depend on the temperature profile.
 - In `isothermal`, SPIDER with a WolfBower2018 or RTPress100TPa mantle uses an adiabat for the first Zalmoxis call. The default equilibration (`equilibrate_init = true`) then uses the uniform temperature.
 - The boundary module starts both the mantle potential temperature and the surface temperature at `tsurf_init`.
 
@@ -98,18 +98,25 @@ Run `python -m tools.figures.start_options` from the repository root with the PA
 
 The first `isothermal` and `linear` structures in this example have a colder deep mantle than the one Aragog starts with.
 To reproduce the coupled example, set `temperature_mode = "isothermal"` and `tsurf_init = 3000` (K) under `[planet]` in `input/minimal.toml`.
-Keep `update_interval = 0`.
-When Zalmoxis first uses the Aragog temperatures, both the core and the mantle expand.
-The radius grows by 3.49% at 2 years and the pressure at the core boundary falls by 13%.
+Keep `update_interval = 0` under `[interior_struct.zalmoxis]`.
+The initial structure has a uniform temperature of 3000 K, including the core.
 
-Aragog uses the new mesh in the next step, which ends at 32 years.
-At the lower pressure, the base of the mantle is about 200 K cooler.
-The interior mass in the output increases by 0.12% in this step.
+1. Zalmoxis takes the mantle temperatures from Aragog and the core temperatures from a [separate core adiabat](../Explanations/model.md#the-core-temperature-in-the-structure-solve).
+   Both the core and the mantle expand.
+   The radius grows by 3.49% at 2 years and the pressure at the core boundary falls by 13%.
+2. Aragog uses the new mesh in the next step, which ends at 32 years.
+   The radius stays the same.
+   At the lower pressure, the base of the mantle is about 200 K cooler.
+
+At 2 years, `M_int` gives the interior mass that Zalmoxis calculated.
+At 32 years, it gives the sum of the core mass and the mantle mass that Aragog calculated on the new mesh.
+The second value is 0.12% larger. The planet accretes no rock in this run.
+
 With `core_bc = "energy_balance"`, the core boundary temperature follows the mantle temperature there.
 PROTEUS records the change in core heat content due to the new structure in [`step_dE_struct_core_J`](../Explanations/model.md#limits-of-the-core-temperature-table).
 The heat transferred across the boundary is too small to account for the temperature drop.
 
-With Aragog and `liquidus_super`, Zalmoxis already uses the initial adiabat.
+With Aragog and `liquidus_super`, Zalmoxis starts from the superheated adiabat before Aragog adds `ini_dsdr`.
 PROTEUS skips this first update and keeps the initial radius.
 With SPIDER it requests an update even for `liquidus_super`.
 If your result depends on the radius in the first few years, use `liquidus_super` with Aragog.
@@ -148,7 +155,7 @@ is negative. Its other uses depend on the mode:
 |------|-----------------|------------------------------|
 | `isothermal`, `linear`, `adiabatic` | surface temperature of the Zalmoxis solve and of the dummy structure | initial magma surface temperature; the Aragog re-melt after an impact takes it again in the melted share of the mantle |
 | `isentropic` | surface temperature of the Zalmoxis solve and of the dummy structure | not used (except the Aragog cross-check below); they start from `ini_entropy` |
-| `accretion` | surface temperature of the Zalmoxis solve; not used by the dummy structure | the accretion thermal state that the Zalmoxis solve writes; `tsurf_init` when that state is absent |
+| `accretion` | surface temperature for the initial Zalmoxis solve. The dummy structure ignores it. The SPIDER structure rejects this mode. | the surface temperature from the Zalmoxis accretion state, or `tsurf_init` with the dummy structure |
 | `adiabatic_from_cmb` | Zalmoxis: surface end of the first-guess profile, temperature of zero-pressure nodes, and temperature of the structure nodes below the CMB; not used by the dummy structure | not used (except the Aragog cross-check below); the entropy comes from `tcmb_init` at the CMB |
 | `liquidus_super` | Zalmoxis takes the surface and CMB temperatures of the solved super-liquidus adiabat in the `adiabatic_from_cmb` roles, see below for `tsurf_init`; not used by the dummy structure | not used; they start on the solved adiabat |
 
