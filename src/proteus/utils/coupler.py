@@ -1217,7 +1217,7 @@ def GetHelpfileKeys():
         'lid_T_node',       # top basic node of the Aragog mesh [K]
         'lid_F_open',       # start flux of the open part 1 - w, per open area [W m-2]
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
-        'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode [W m-2]
+        'lid_F_diff',       # F_int minus the initial F_atm for a lid step, zero otherwise [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
         'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
