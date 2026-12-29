@@ -963,7 +963,12 @@ class AragogRunner:
                         )
                     # The stored lid first: a new solver otherwise starts the phantom lid, which
                     # refuses a top cell below the full floor gap or in the heat-jump band.
-                    restore_lid_start(solver, dirs['output'], hf_row['Time'])
+                    restore_lid_start(
+                        solver,
+                        dirs['output'],
+                        hf_row['Time'],
+                        cover=hf_row.get('lid_weight', 0.0),
+                    )
                     solver.set_initial_entropy(S_snap)
                     log.info(
                         'Restored entropy IC from snapshot: S_mean=%.1f J/kg/K',
@@ -3703,7 +3708,7 @@ def lid_snapshot_fields(out) -> list[tuple[str, float, str]]:
     return fields
 
 
-def restore_lid_start(solver, output_dir: str, time: float) -> None:
+def restore_lid_start(solver, output_dir: str, time: float, *, cover: float = 0.0) -> None:
     """Hand the sub-grid lid of the snapshot at ``time`` to the solver on resume.
 
     A solver with the lid off takes nothing. A snapshot without a finite lid
@@ -3719,13 +3724,16 @@ def restore_lid_start(solver, output_dir: str, time: float) -> None:
         Run output directory.
     time : float
         Time of the snapshot [yr].
+    cover : float
+        Final lid area fraction [0, 1] from the matching row. This selects the
+        stable surface of a live lid when the balance has two stable roots.
 
     Raises
     ------
     ValueError
         For a stored lid that ``set_initial_lid`` refuses: a thickness at or
         below 0 other than the handed-over ``(0, 0)``, a negative hand-over
-        time, or a hand-over time with a live lid.
+        time, a hand-over time with a live lid or an invalid area fraction.
     """
     if not getattr(solver, '_n_lid', 0):
         return
@@ -3741,7 +3749,9 @@ def restore_lid_start(solver, output_dir: str, time: float) -> None:
         return
     t_ho, _ = _snapshot_scalar(output_dir, time, 'lid_handover_time_state')
     try:
-        solver.set_initial_lid(delta, E_lid, float('nan') if t_ho is None else t_ho)
+        solver.set_initial_lid(
+            delta, E_lid, float('nan') if t_ho is None else t_ho, cover=cover
+        )
     except ValueError as e:
         raise ValueError(
             f'Resume: the lid of the snapshot at t = {time} yr is refused: {e}'
