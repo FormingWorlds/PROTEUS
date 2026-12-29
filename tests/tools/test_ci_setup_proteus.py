@@ -7,13 +7,11 @@ Every mamba or conda solve step of .github/actions/setup-proteus/action.yml sets
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
-import socket
 import subprocess
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -74,6 +72,15 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
         'Set up miniforge + proteus env',
         'Install conda dependencies (macOS)',
     } <= names, names
+
+
+def test_setup_runs_installed_packages_as_released():
+    """No step of setup-proteus finds a module by __file__ and writes: a release breaks the edit."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    readers = [s for s in steps if '__file__' in s.get('run', '')]
+    assert readers, 'the checks of the CVODE and VULCAN modules print __file__'
+    write = re.compile(r'\.write(?:_text|_bytes|lines)?\(|sed -i')
+    assert [s.get('name') for s in readers if write.search(s['run'])] == []
 
 
 def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
@@ -291,112 +298,3 @@ def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path)
         out = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
         assert out.returncode == code, branch
         assert out.stdout.split()[1:] == found
-
-
-@pytest.fixture(scope='module')
-def patched_fetch(tmp_path_factory):
-    """Run the data step on a private copy and return the path of the patched module."""
-    import fwl_io.fetch
-
-    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
-    names = [s.get('name') for s in steps]
-    ask = names.index('Ask DataverseNL before Zenodo for the reference data')
-    assert ask < names.index('Read the shared, MORS and PROTEUS data pins')
-    assert ask < names.index('Download smoke data')
-    assert not any('pip install' in s.get('run', '') for s in steps[ask:])
-
-    (script,) = re.findall(r"<<'PY'[^\n]*\n(.*?)^PY$", steps[ask]['run'], re.S | re.M)
-    fetch = tmp_path_factory.mktemp('mirrors') / 'fetch.py'
-    # CI runs the action before pytest. Restore the released loop in the copy.
-    text = Path(fwl_io.fetch.__file__).read_text().partition('\n_ci_zenodo_first = False')[0]
-    text = text.replace('        mirrors = _ci_mirrors(self.mirrors)\n', '')
-    fetch.write_text(text.replace('for mirror in mirrors:', 'for mirror in self.mirrors:'))
-    assert fetch.read_text().count('for mirror in self.mirrors:') == 1
-
-    with patch.object(fwl_io.fetch, '__file__', str(fetch)):
-        exec(script, {})
-        with pytest.raises(AssertionError):
-            exec(script, {})
-    return fetch
-
-
-def _load_fetch(path):
-    """Load the copy with fresh module state for each sequence of downloads."""
-    spec = importlib.util.spec_from_file_location('test_fetch', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-ZENODO = 'doi:10.5281/zenodo.1/'
-DATAVERSE = 'doi:10.34894/ABCDEF/'
-
-
-def _mirror_order(module, connect, files):
-    """Record both attempts for each file, with a new fetcher for the last file."""
-    calls = []
-
-    def retrieve(self, mirror, *args):
-        """Force a fallback so the test observes the order of both mirrors."""
-        calls.append(mirror)
-        raise ValueError('absent')
-
-    with (
-        patch.object(socket, 'create_connection', connect),
-        patch.object(module.Fetcher, '_retrieve_once', retrieve),
-    ):
-        for index in range(files):
-            if index in (0, files - 1):
-                fetcher = module.Fetcher(
-                    'data',
-                    {str(i): 'md5:0' for i in range(files)},
-                    zenodo='10.5281/zenodo.1',
-                    dataverse='10.34894/ABCDEF',
-                    data_root=Path(module.__file__).parent,
-                )
-            with pytest.raises(module.DownloadError):
-                fetcher._retrieve_from_mirrors(str(index), 'md5:0', None)
-    return calls
-
-
-def test_dataversenl_store_closes_between_files(patched_fetch):
-    """A closed port puts Zenodo first for this file and the next fetcher."""
-    connect = socket.create_connection
-    probes = []
-    with socket.socket() as store:
-        store.bind(('127.0.0.1', 0))
-        store.listen()
-        endpoint = store.getsockname()
-
-        def probe(address, timeout):
-            """Send only the store probe to the local port and close it after one connection."""
-            probes.append((address, timeout))
-            if len(probes) == 1:
-                client = connect(endpoint, timeout)
-                store.accept()[0].close()
-                store.close()
-                return client
-            return connect(endpoint, timeout)
-
-        calls = _mirror_order(_load_fetch(patched_fetch), probe, 3)
-    assert calls == [DATAVERSE, ZENODO, ZENODO, DATAVERSE, ZENODO, DATAVERSE]
-    assert probes == [(('objectstore.surf.nl', 443), 3)] * 2
-
-
-def test_first_failed_probe_decides_the_rest_of_the_process(patched_fetch):
-    """No later file probes the store after a timeout, even if it recovers."""
-    st = pytest.importorskip('hypothesis.strategies')
-    from hypothesis import given
-
-    @given(st.lists(st.booleans(), min_size=1, max_size=8))
-    def check(reachable):
-        """Compare every file with the order at the first failure."""
-        probes = Mock(side_effect=[Mock() if ok else TimeoutError() for ok in reachable])
-        calls = _mirror_order(_load_fetch(patched_fetch), probes, len(reachable))
-        successes = reachable.index(False) if False in reachable else len(reachable)
-        assert calls == [DATAVERSE, ZENODO] * successes + [ZENODO, DATAVERSE] * (
-            len(reachable) - successes
-        )
-        assert probes.call_count == min(successes + 1, len(reachable))
-
-    check()
