@@ -752,46 +752,6 @@ runs:
     # 9. FWL_DATA cache + smoke / full data download
     # ------------------------------------------------------------------
 
-    - name: Ask DataverseNL before Zenodo for the reference data
-      shell: bash -el {0}
-      run: |
-        python - <<'PY'
-        from pathlib import Path
-        import fwl_io.fetch as f
-
-        path = Path(f.__file__)
-        text = path.read_text()
-        rounds = '        rounds = (0.0, *_RETRY_BACKOFF_S)'
-        loop = 'for mirror in self.mirrors:'
-        if text.count(rounds) != 1 or text.count(loop) != 1:
-            raise AssertionError('Unexpected mirror loop in fwl_io.fetch')
-        text = text.replace(rounds, '        mirrors = _ci_mirrors(self.mirrors)\n' + rounds)
-        text = text.replace(loop, 'for mirror in mirrors:')
-        text += """
-
-        _ci_zenodo_first = False
-
-
-        def _ci_mirrors(mirrors):
-            '''Choose the mirror order once per file, before any retries.'''
-            import socket
-
-            global _ci_zenodo_first
-            # The two DOI mirrors follow any direct URLs, with Zenodo first.
-            if _ci_zenodo_first or len(mirrors) < 2 or not mirrors[-2].startswith('doi:10.5281/zenodo.'):
-                return mirrors
-            try:
-                socket.create_connection(('objectstore.surf.nl', 443), timeout=3).close()
-            except OSError:
-                _ci_zenodo_first = True
-                return mirrors
-            return [*mirrors[:-2], mirrors[-1], mirrors[-2]]
-        """
-        compile(text, str(path), 'exec')
-        path.write_text(text)
-        print(path)
-        PY
-
     - name: Read the shared, MORS and PROTEUS data pins
       id: data-key
       shell: bash -el {0}
