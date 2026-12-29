@@ -705,24 +705,27 @@ def _surface_flux_of_step(
     hf_row : dict
         Row at the start of the step, with ``F_atm``, ``Time`` [yr] and ``lid_weight``.
     surface_bc_mode : str
-        ``'grey_body'`` books the surface node; ``'flux'`` books ``F_atm``, unless a lid acts
-        at the start or at the end of the step.
+        ``'grey_body'`` uses the surface node. In ``'flux'`` mode the atmosphere
+        sets the flux unless the sub-grid surface has its own energy balance.
     t_end : float or None
         End of the step [yr]; None for a state with no step.
 
     Returns
     -------
     float
-        With a live lid at the start or the end of the step in flux mode, the flux of the step
-        integral ``-step_dE_F_int_J / (A dt)``: the lid sets its own surface flux from the
-        temperature of the atmosphere, and it differs from ``F_atm`` inside the step. The test
-        reads the weight alone, not :func:`lid_acts`: the step integral is the loss of the step
-        in any case, so a weight without a conductance books it too.
+        The mean outward flux of a sub-grid surface, ``-step_dE_F_int_J / (A dt)``.
+        A layer of positive thickness can have zero cover. Its exposed melt still
+        follows the atmosphere tangent as the surface temperature changes.
     """
     if surface_bc_mode == 'grey_body':
         return float(out.heat_flux[-1])
     dt_yr = 0.0 if t_end is None else float(t_end) - float(hf_row['Time'])
-    lid = _lid_out(out, 'lid_weight') > 0.0 or float(hf_row.get('lid_weight', 0.0)) > 0.0
+    lid = (
+        _lid_out(out, 'lid_delta') > 0.0
+        or _lid_out(out, 'lid_weight_max') > 0.0
+        or _lid_out(out, 'lid_weight') > 0.0
+        or float(hf_row.get('lid_weight', 0.0)) > 0.0
+    )
     if not lid or dt_yr <= 0.0:
         return float(hf_row['F_atm'])
     area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
@@ -3247,13 +3250,7 @@ class AragogRunner:
             'lid_F_diff': F_int - hf_row['F_atm'] if surface_bc_mode == 'flux' else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
-            # In flux mode Aragog is driven by F_atm, so its integrated
-            # surface flux equals F_atm. In grey_body mode Aragog computes
-            # its own surface flux from emissivity*sigma*(T_surf^4 - T_eqm^4);
-            # report the surface basic-node heat flux it actually integrated
-            # so this column reflects the interior solver rather than the
-            # atmosphere. out.heat_flux is positive-outward (W/m^2), the same
-            # sign convention as F_atm.
+            # The interior and atmosphere both count outward flux as positive [W/m²].
             'F_int': F_int,
             'M_mantle_liquid': out.M_mantle_liquid,
             'M_mantle_solid': out.M_mantle_solid,
