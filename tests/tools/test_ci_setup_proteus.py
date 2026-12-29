@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -383,13 +382,66 @@ def test_branch_saves_data_only_after_a_complete_miss(path, job, cache):
     )
 
 
-def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(tmp_path):
-    """AGNI and FWL-IO use one connection check before they download data."""
-    import fwl_io
+_FETCH = """class Fetcher:
+    def order(self):
+        for mirror in self.mirrors:
+            yield mirror
+"""
+_ASK = 'Ask DataverseNL before Zenodo for the reference data'
+
+
+@pytest.fixture
+def mirror_step(tmp_path):
+    """Run the action with a local fwl-io package and a known version."""
+    package = tmp_path / 'fwl_io'
+    package.mkdir()
+    (package / '__init__.py').touch()
+    fetch = package / 'fetch.py'
+    fetch.write_text(_FETCH)
+    metadata = tmp_path / 'fwl_io-1.2.3.dist-info'
+    metadata.mkdir()
+    (metadata / 'METADATA').write_text('Name: fwl-io\nVersion: 1.2.3\n')
+    python = Path(sys.executable).parent
+    env = dict(os.environ, PYTHONPATH=str(tmp_path), PATH=f'{python}:{os.environ["PATH"]}')
+    env['GITHUB_OUTPUT'] = str(tmp_path / 'output')
+
+    def run(*command):
+        """Run a probe or the setup step in the package directory."""
+        return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
 
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    return steps, fetch, run
+
+
+@pytest.mark.parametrize(
+    'source',
+    [
+        _FETCH.replace('self.mirrors', 'reversed(self.mirrors)'),
+        _FETCH + _FETCH,
+        '# for mirror in self.mirrors:\n',
+    ],
+    ids=['different-loop', 'two-loops', 'comment'],
+)
+def test_dataversenl_warns_and_preserves_unrecognised_loops(mirror_step, source):
+    """A change in fwl-io must not stop the download or alter fetch.py."""
+    steps, fetch, run = mirror_step
+    fetch.write_text(source)
+    step = next(s for s in steps if s.get('name') == _ASK)
+    result = run('bash', '-e', '-c', step['run'])
+    assert result.returncode == 0, result.stderr
+    assert fetch.read_bytes() == source.encode()
+    (warning,) = result.stdout.splitlines()
+    assert warning.startswith('::warning::')
+    assert 'fwl-io 1.2.3' in warning
+
+
+def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(
+    tmp_path, mirror_step
+):
+    """AGNI and FWL-IO use one connection check before they download data."""
+    steps, fetch, run = mirror_step
     names = [s.get('name') for s in steps]
-    ask = names.index('Ask DataverseNL before Zenodo for the reference data')
+    ask = names.index(_ASK)
     (probe,) = (s for s in steps if 'socket.create_connection' in s.get('run', ''))
     agni = names.index('Check and install AGNI inputs')
     assert steps.index(probe) < agni < ask
@@ -399,39 +451,18 @@ def test_dataversenl_step_patches_the_released_fwl_io_before_the_first_download(
     assert ask < names.index('Read the shared, MORS and PROTEUS data pins')
     assert ask < names.index('Download smoke data')
     assert not any('pip install' in s.get('run', '') for s in steps[ask:])
-    ((old, new),) = re.findall(r"old = '(.*)'\nassert .*\nnew = \"(.*)\"", steps[ask]['run'])
-
-    shutil.copytree(Path(fwl_io.__file__).parent, tmp_path / 'fwl_io')
-    fetch = tmp_path / 'fwl_io/fetch.py'
-    # A runner has run the step on the installed package, so put the released loop back.
-    fetch.write_text(fetch.read_text().replace(new, old))
-    python = Path(sys.executable).parent
-    env = dict(os.environ, PYTHONPATH=str(tmp_path), PATH=f'{python}:{os.environ["PATH"]}')
     output = tmp_path / 'output'
-    env['GITHUB_OUTPUT'] = str(output)
     site = tmp_path / 'sitecustomize.py'
     connect = (
         'import socket\ndef connect(address, timeout):\n    print(*address, timeout)\n    {}\n'
     )
     connect += 'socket.create_connection = connect\n'
 
-    def run(*command):
-        return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
-
     asked = """
-from fwl_io.fetch import DownloadError, Fetcher
-import fwl_io.fetch
-fwl_io.fetch._RETRY_BACKOFF_S = ()
-calls = []
-class Probe:
-    mirrors = ['doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/']
-    def _retrieve_once(self, mirror, *args):
-        calls.append(mirror)
-        raise ValueError('absent')
-try:
-    Fetcher._retrieve_from_mirrors(Probe(), 'f', 'md5:0', None)
-except DownloadError:
-    print(*calls)
+from fwl_io.fetch import Fetcher
+probe = Fetcher()
+probe.mirrors = ['doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/']
+print(*probe.order())
 """
     zenodo, dataverse = 'doi:10.5281/zenodo.1/', 'doi:10.34894/ABCDEF/'
     assert run(sys.executable, '-c', asked).stdout.split() == [zenodo, dataverse]
@@ -452,4 +483,10 @@ except DownloadError:
     assert first.returncode == 0, first.stderr
     assert first.stdout.strip() == str(fetch)
     assert run(sys.executable, '-c', asked).stdout.split() == [dataverse, zenodo]
-    assert run('bash', '-e', '-c', steps[ask]['run']).returncode != 0
+    patched = fetch.read_bytes()
+    repeat = run('bash', '-e', '-c', steps[ask]['run'])
+    assert repeat.returncode == 0, repeat.stderr
+    assert fetch.read_bytes() == patched
+    (warning,) = repeat.stdout.splitlines()
+    assert warning.startswith('::warning::')
+    assert 'fwl-io 1.2.3' in warning
