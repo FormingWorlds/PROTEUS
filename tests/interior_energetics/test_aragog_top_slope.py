@@ -13,7 +13,9 @@ heat, and a config file without the fields gives the result of the Aragog defaul
 
 from __future__ import annotations
 
+import copy
 import math
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -110,25 +112,28 @@ def test_both_values_of_a_config_file_are_at_the_solver(tmp_path, backend):
     """The solver built from a file with both fields holds them: in the evaluator of the NumPy
     right-hand side and in the callback that the JAX path gives to CVODE. The defaults, which a
     dropped field leaves in place, differ in both."""
-    from aragog.jax.nondim import NonDimScales
-
     config = _config(tmp_path, {'enabled': 'true', **PAIR}, backend)
     solver = _solver(tmp_path, config)
     assert _held(solver.state.phase_basic._rheology) == list(PAIR.values())
     if backend == 'numpy':
         assert solver._jax_cvode_factory is None
     else:
-        size = N_LEVELS  # N_LEVELS - 1 cells and the entropy gradient at the CMB
-        scales = NonDimScales(state_scale=np.ones(size), t_ref=1.0, rhs_scale=np.ones(size))
-        rhs, _ = solver._jax_cvode_factory(scales, 'energy_balance')
+        rhs, _ = solver._jax_cvode_factory(_unit_scales(), 'energy_balance')
         assert _held(rhs.rheology) == list(PAIR.values())
     assert all(a != b for a, b in zip(PAIR.values(), _held(SolidRheologyParams()), strict=True))
 
 
-def _cold_top(folder, rheology):
+def _unit_scales():
+    """Scales of 1 for the state of the solver: N_LEVELS - 1 cells and the CMB gradient."""
+    from aragog.jax.nondim import NonDimScales
+
+    return NonDimScales(state_scale=np.ones(N_LEVELS), t_ref=1.0, rhs_scale=np.ones(N_LEVELS))
+
+
+def _cold_top(folder, rheology, backend='numpy'):
     """The solver of a config file with the ``rheology`` table, on a solid mantle with a cold top."""
     folder.mkdir()
-    solver = _solver(folder, _config(folder, {'enabled': 'true', **rheology}))
+    solver = _solver(folder, _config(folder, {'enabled': 'true', **rheology}, backend))
     entropy = np.linspace(1900.0, 1700.0, N_LEVELS - 1)
     entropy[-3:] = (1600.0, 1300.0, 1000.0)
     solver.set_initial_entropy(entropy)
@@ -137,32 +142,35 @@ def _cold_top(folder, rheology):
 
 
 @pytest.mark.physics_invariant
-def test_the_convective_flux_follows_the_law_of_the_configured_pair(tmp_path):
+@pytest.mark.parametrize('pair', [(0.22, 0.5), (0.3, 0.5), (0.3, 0.0)])
+def test_the_convective_flux_follows_the_law_of_the_configured_pair(tmp_path, pair):
     """The viscous convective flux scales as the 4th power of the mixing length, so where the
-    top slope sets the length the pair (0.22, 0.5) changes the flux of the default pair by the
-    4th power of the ratio of the 2 slopes. The deep mantle, where the bottom slope sets the
-    length, keeps its flux. The 3rd power and the pair with its values swapped miss the ratio."""
+    top slope sets the length a pair changes the flux of the default pair by the 4th power of
+    the ratio of the 2 slopes, each at the theta of its own lid. With c_theta = 0 the slope is
+    1. The deep mantle, where the bottom slope sets the length, keeps its flux. The 3rd power
+    and the pair with its values swapped miss the ratio."""
     default = _cold_top(tmp_path / 'default', {}).state
-    state = _cold_top(tmp_path / 'fitted', {'s_top_inf': 0.22, 'c_theta': 0.5}).state
-    theta = float(state.lid_state['theta'])
-    assert theta == float(default.lid_state['theta']) and 15.0 < theta < 25.0
+    state = _cold_top(tmp_path / 'pair', dict(zip(FIELDS, pair, strict=True))).state
 
-    def slope(s_top_inf, c_theta):
+    def slope(lid, s_top_inf, c_theta):
+        theta = float(lid['theta'])
+        assert 15.0 < theta < 25.0
         return s_top_inf + (1.0 - s_top_inf) * math.exp(-c_theta * theta)
 
     ratio = np.ravel(state._jconv)[1:-1] / np.ravel(default._jconv)[1:-1]
-    want = (slope(0.22, 0.5) / slope(0.22, 0.15)) ** 4
-    np.testing.assert_allclose(ratio[-10:], want, rtol=1e-9)
+    slope_ratio = slope(state.lid_state, *pair) / slope(default.lid_state, 0.22, 0.15)
+    np.testing.assert_allclose(ratio[-10:], slope_ratio**4, rtol=1e-9)
     np.testing.assert_allclose(ratio[:10], 1.0, rtol=1e-12)
-    assert abs((slope(0.22, 0.5) / slope(0.22, 0.15)) ** 3 - want) > 0.05
-    assert abs((slope(0.5, 0.22) / slope(0.22, 0.15)) ** 4 - want) > 0.05
+    swapped = slope(state.lid_state, *pair[::-1]) / slope(default.lid_state, 0.22, 0.15)
+    for wrong in (slope_ratio**3, swapped**4):
+        assert abs(wrong - slope_ratio**4) > 0.05 * slope_ratio**4
 
 
 @pytest.mark.physics_invariant
 def test_one_solver_call_reads_the_pair_and_keeps_the_default(tmp_path):
-    """In one call of 1 kyr less heat reaches the cell below the cold top with the pair
-    (0.22, 0.5) than with the default pair. A file without the fields gives the bytes of a
-    solver that gets ``SolidRheologyParams(enabled=True)``."""
+    """In one call of 1 kyr less heat reaches the cell below the cold top with the faster decay
+    0.5 than with the default pair, and more with the larger end value 0.3. A file without the
+    fields gives the bytes of a solver that gets ``SolidRheologyParams(enabled=True)``."""
     from proteus.interior_energetics import aragog
 
     def gain(name, rheology):
@@ -175,8 +183,36 @@ def test_one_solver_call_reads_the_pair_and_keeps_the_default(tmp_path):
     default = {'rheology': SolidRheologyParams(enabled=True)}
     with patch.object(aragog, 'solid_rheology_kwargs', return_value=default):
         assert gain('direct', {}).tobytes() == absent.tobytes()
-    fitted = gain('fitted', {'s_top_inf': 0.22, 'c_theta': 0.5})
-    assert 0.0 < fitted[-3] < 0.9 * absent[-3]
+    assert 0.0 < gain('decay', {'c_theta': 0.5})[-3] < 0.9 * absent[-3]
+    assert gain('end_value', {'s_top_inf': 0.3})[-3] > 1.1 * absent[-3]
+
+
+@pytest.mark.physics_invariant
+def test_the_jax_right_hand_side_equals_numpy_and_keeps_the_default(tmp_path):
+    """The JAX callback of CVODE gives the entropy change of the NumPy right-hand side for a
+    pair and for the defaults, and the pair changes it. Without the fields it gives the bytes
+    of a callback that gets ``SolidRheologyParams(enabled=True)``."""
+    from proteus.interior_energetics import aragog, aragog_phase
+
+    def change(name, rheology):
+        solver = _cold_top(tmp_path / name, rheology, 'jax')
+        rhs, _ = solver._jax_cvode_factory(_unit_scales(), 'energy_balance')
+        state = np.append(np.ravel(solver.state.entropy_staggered), 0.0)
+        out = np.empty(N_LEVELS)
+        assert rhs(0.0, state, out) == 0
+        return out, np.ravel(solver._dSdt_single(0.0, state))
+
+    absent, absent_numpy = change('absent', {})
+    pair, pair_numpy = change('pair', PAIR)
+    np.testing.assert_allclose(absent, absent_numpy, rtol=0, atol=1e-10 * np.ptp(absent))
+    np.testing.assert_allclose(pair, pair_numpy, rtol=0, atol=1e-10 * np.ptp(pair))
+    assert np.max(np.abs(pair - absent)) > 1e-6 * np.ptp(absent)
+    default = {'rheology': SolidRheologyParams(enabled=True)}
+    with (
+        patch.object(aragog, 'solid_rheology_kwargs', return_value=default),
+        patch.object(aragog_phase, 'solid_rheology_kwargs', return_value=default),
+    ):
+        assert change('direct', {})[0].tobytes() == absent.tobytes()
 
 
 def test_the_proteus_defaults_are_the_aragog_defaults():
@@ -221,7 +257,9 @@ def test_a_value_that_is_not_a_finite_number_is_refused(name, value):
 
 
 @pytest.mark.parametrize('name', FIELDS)
-@pytest.mark.parametrize('value', ['true', '"0.5"', '[0.5]', 'nan', 'inf', '-0.5'])
+@pytest.mark.parametrize(
+    'value', ['true', 'false', '"0.5"', '"none"', '[0.5]', 'nan', 'inf', '-inf', '-0.5']
+)
 def test_a_config_file_refuses_a_bad_value(tmp_path, name, value):
     """A TOML bool, string, array, NaN, infinity or a negative number stops the load with the
     name of the field; the same file with a number loads."""
@@ -248,6 +286,8 @@ def test_a_value_with_the_rheology_off_is_refused(tmp_path, name):
     with pytest.raises(ValueError, match=rf'rheology\.{name} = {PAIR[name]} needs') as err:
         _config(tmp_path, {name: PAIR[name]})
     assert 'enabled = true' in str(err.value)
+    with pytest.raises(ValueError, match=f'{name} must be'):  # the limits come first
+        Rheology(enabled=False, **{name: -0.5})
     default = getattr(SolidRheologyParams(), name)
     config = _config(tmp_path, {'enabled': 'false', name: default})
     assert solid_rheology_kwargs(config) == {}
@@ -258,7 +298,18 @@ def test_every_pair_reaches_both_paths_unchanged(s_top_inf, c_theta, slope):
     """The configured values reach the keyword of the NumPy solid phase and the JAX PhaseParams
     bit for bit, each in its own place, and the rest keep the Aragog defaults."""
     law = dict(s_top_inf=s_top_inf, c_theta=c_theta, mlt_bottom_slope=slope)
-    CONFIG.interior_energetics.aragog.rheology = Rheology(enabled=True, **law)
+    config = copy.deepcopy(CONFIG)
+    config.interior_energetics.aragog.rheology = Rheology(enabled=True, **law)
     want = SolidRheologyParams(enabled=True, **law)
-    assert solid_rheology_kwargs(CONFIG)['rheology'] == want
-    assert build_jax_phase_params(CONFIG).rheology == want
+    assert solid_rheology_kwargs(config)['rheology'] == want
+    assert build_jax_phase_params(config).rheology == want
+
+
+def test_the_default_table_loads_without_an_import_of_aragog(monkeypatch):
+    """A config with the default pair, given or not, needs no Aragog; another value asks it for
+    the limits."""
+    monkeypatch.setitem(sys.modules, 'aragog.rheology', None)  # an import then fails
+    assert _held(Rheology()) == _held(Rheology(enabled=True, s_top_inf=0.22, c_theta=0.15))
+    for name, value in PAIR.items():
+        with pytest.raises(ImportError, match='aragog.rheology'):
+            Rheology(enabled=True, **{name: value})

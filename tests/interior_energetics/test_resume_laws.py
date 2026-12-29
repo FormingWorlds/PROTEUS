@@ -665,7 +665,8 @@ RHEOLOGY_LAWS = {
 
 
 def _rheology_case(folder, field, stored, new, allow=False):
-    """A rheology-on run recording ``field = stored`` (None: no such field) and its resume."""
+    """A rheology-on run recording ``field = stored`` and its resume with ``field = new`` (None:
+    no such field)."""
     out = Path(folder) / 'run'
     out.mkdir()
     config, _ = _user_config(out)
@@ -678,8 +679,10 @@ def _rheology_case(folder, field, stored, new, allow=False):
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
     text = MINIMAL.read_text() + (
         f'\n[interior_energetics.aragog]\n    allow_resume_law_change = {str(allow).lower()}\n'
-        f'[interior_energetics.aragog.rheology]\n    enabled = true\n    {field} = {new}\n'
+        '[interior_energetics.aragog.rheology]\n    enabled = true\n'
     )
+    if new is not None:
+        text += f'    {field} = {new}\n'
     path = Path(folder) / 'user.toml'
     path.write_text(text)
     return read_config_object(path), path, out
@@ -701,6 +704,17 @@ def test_a_changed_rheology_law_refuses_the_resume(tmp_path, field, case):
         check_resume_separation_laws(config, path, out)
     assert f'interior_energetics.aragog.rheology.{field}' in str(err.value)
     assert f'written with {default if stored is None else stored!r}' in str(err.value)
+
+
+@pytest.mark.parametrize('field', RHEOLOGY_LAWS)
+def test_a_resume_file_without_the_rheology_law_of_the_run_is_refused(tmp_path, field):
+    """The run recorded another value than the default and the resume file does not hold the
+    field: the refusal says that the value comes from the default, and gives the recorded one."""
+    default, other = RHEOLOGY_LAWS[field]
+    config, path, out = _rheology_case(tmp_path, field, other, None)
+    with pytest.raises(ResumeSeparationLawError, match=f'written with {other}') as err:
+        check_resume_separation_laws(config, path, out)
+    assert f'{field} is {default} (the default; {path} does not set it)' in str(err.value)
 
 
 @pytest.mark.parametrize('field', RHEOLOGY_LAWS)
