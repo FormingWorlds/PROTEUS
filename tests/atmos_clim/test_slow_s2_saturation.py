@@ -26,6 +26,7 @@ import re
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import matplotlib.pyplot as plt
@@ -143,9 +144,7 @@ def _column(setup, row, case):
 def _solve(setup, atmos, row):
     """Solve a column for a row from the profile on the struct.
 
-    Return whether it converged (`ok`), the end of each of its `attempts`, the net flux at the
-    top `flux` [W m-2], and per layer the pressure `p` [Pa], the radius `r` [m], the temperature
-    `tmp` [K], the heat it takes up or gives off `flux_dif` [W m-2] and the S2 mixing ratio `x_S2`.
+    Return the solve with the keys and units of `tests/helpers/_sulfur_column.py`.
     """
     cfg, dirs = setup
     agni_mod.update_agni_atmos(atmos, row, dirs, cfg)
@@ -158,6 +157,7 @@ def _solve(setup, atmos, row):
     finally:
         agni_mod.log.removeHandler(attempts)
         agni_mod.log.setLevel(level)
+    vmr = {str(gas): np.array(atmos.gas_vmr[gas], copy=True) for gas in atmos.gas_names}
     return {
         'ok': ok,
         'attempts': attempts.ends,
@@ -166,7 +166,8 @@ def _solve(setup, atmos, row):
         'r': np.array(atmos.r, copy=True),
         'tmp': np.array(atmos.tmp, copy=True),
         'flux_dif': np.array(atmos.flux_dif, copy=True),
-        'x_S2': np.array(atmos.gas_vmr['S2'], copy=True),
+        'vmr': vmr,
+        'x_S2': vmr['S2'],
     }
 
 
@@ -371,7 +372,15 @@ def test_an_exception_after_the_iteration_limit_is_an_error(monkeypatch):
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda folder: log_lines)
     monkeypatch.setattr(agni_mod, 'update_agni_atmos', Mock())
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
-    atmos = Mock(flux_tot=[22.6], p=[1e5], tmp=[T_CRIT], gas_vmr={'S2': [0.3]})
+    atmos = SimpleNamespace(
+        flux_tot=[22.6],
+        flux_dif=[0.0],
+        p=[1e5],
+        r=[7.8e6],
+        tmp=[T_CRIT],
+        gas_names=['S2'],
+        gas_vmr={'S2': [0.3]},
+    )
 
     solve = _solve((cfg, {'output': ''}), atmos, ZeroHelpfileRow())
     assert solver.solve_energy_b.call_count == 3
@@ -388,8 +397,7 @@ def test_far_start_converges_to_the_same_column_or_reports_that_it_does_not(setu
     The far start differs from that of the series by up to 44 K in the layers at less than 5 Pa,
     and by less than 4 K in the others. Its solve has the default 200 steps per attempt. It is an
     expected failure only if all 3 attempts reach that limit with a finite state. If it
-    converges, `check_same_column` compares the net flux, the temperature of each layer at 10 Pa
-    or more, the heat of the thinner layers and the height of all layers.
+    converges, `check_same_column` compares the 2 columns.
     """
     right = _first_solve(setup, 'end')
     assert converged(right)
