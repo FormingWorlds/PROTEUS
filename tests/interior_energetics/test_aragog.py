@@ -5424,7 +5424,7 @@ def test_core_module_resumed_solver_matches_continuous_frozen_profile(tmp_path):
 
 
 class _MeshCarrier(EntropySolver):
-    """Run the solver's mesh reset and entropy transfer on two prescribed meshes.
+    """Run the solver's mesh reset and entropy transfer on prescribed meshes.
 
     The enthalpy in J/kg depends on both pressure and entropy. Compression work
     therefore distinguishes the carried entropy from the initial profile.
@@ -5556,11 +5556,36 @@ def test_reset_without_a_solution_clears_the_work_of_the_replayed_contraction():
     assert 1.0e30 < solver._last_compression_J < 2.0e30
     assert solver.solution is None
 
-    solver.next_mesh = (_P_OLD, *solver.next_mesh[1:])
+    # A return to the initial pressures would also give zero for a stale snapshot.
+    expanded = [105.0e9, 54.0e9, 9.5e9]
+    solver.next_mesh = (expanded, *solver.next_mesh[1:])
     solver.reset()
 
-    assert solver._P_stag_flat == pytest.approx(_P_OLD)
+    assert solver._P_stag_flat == pytest.approx(expanded)
     assert solver._last_compression_J == pytest.approx(0.0, abs=1e-30)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_second_reset_uses_the_latest_solution_and_mesh():
+    """Expansion work [J] uses the final entropy and cell masses of the contracted mesh."""
+    contracted = [135.0e9, 66.0e9, 10.5e9]
+    expanded = [105.0e9, 54.0e9, 9.5e9]
+    solver = _replay_on_carrier(contracted)
+    entropy = np.array([7330.0, 7200.0, 7140.0])
+    solver._solution = _two_column_solution([*entropy, -6.2e-9])
+    solver._solution.t += 100.0
+    _, density, volume, radii = solver.next_mesh
+    solver.next_mesh = (expanded, density, 1.1 * volume, radii)
+    solver.reset()
+
+    # The contraction multiplies density by 1.1 and volume by 0.8.
+    mass = 0.88 * np.array(_MASS_OLD)
+    dP = np.array(expanded) - np.array(contracted)
+    expected = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * entropy)))
+    assert solver._last_compression_J == pytest.approx(expected, rel=1e-12)
+    assert -3.0e30 < solver._last_compression_J < -2.0e30
+    assert abs(solver._last_compression_J / (expected / 0.88) - 1.0) > 0.1
 
 
 @pytest.mark.unit
