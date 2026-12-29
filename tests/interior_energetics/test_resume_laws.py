@@ -1462,38 +1462,45 @@ def test_resume_compares_the_melt_only_with_a_surface_that_used_it(
         assert 'the mantle and surface laws of the run did not use it' in caplog.text
 
 
+@pytest.mark.parametrize('stored_constant', [False, True])
 @pytest.mark.parametrize('constant', [False, True])
-def test_a_damaged_spider_table_stops_only_a_law_that_reads_it(tmp_path, constant):
+def test_a_damaged_spider_table_stops_only_a_law_that_reads_it(
+    tmp_path, constant, stored_constant
+):
     """Constant properties need no smoothing width, so the damaged entry does not matter."""
     config, path = _user_config(tmp_path)
     config.interior_energetics.const_properties = constant
     record = tmp_path / 'init_coupler.toml'
-    config.write(record)
+    config.write(record, {'interior_energetics.const_properties': stored_constant})
     doc = tomlkit.parse(record.read_text())
     doc['interior_energetics']['spider'] = 1
     record.write_text(tomlkit.dumps(doc))
-    if constant:
+    if constant and stored_constant:
         assert check_resume_separation_laws(config, path, tmp_path) == []
-    else:
-        with pytest.raises(ResumeSeparationLawError) as err:
-            check_resume_separation_laws(config, path, tmp_path)
-        assert f'Invalid interior_energetics.spider table in {record}' in str(err.value)
+        return
+    with pytest.raises(ResumeSeparationLawError) as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    damaged = f'Invalid interior_energetics.spider table in {record}'
+    assert (damaged in str(err.value)) is not constant
+    assert ('const_properties is True' in str(err.value)) is constant
 
 
 @pytest.mark.parametrize(
-    'selector, old, new, field',
+    'selector, old, new, field, unused_by',
     [
-        ('melt_viscosity', 'mgsio3', 'constant', 'melt_log10visc'),
-        ('const_properties', True, False, 'solid_log10visc'),
-        ('const_properties', False, True, 'const_log10visc'),
-        ('aragog.rheology.enabled', False, True, 'solid_log10visc'),
+        ('melt_viscosity', 'mgsio3', 'constant', 'melt_log10visc', 'run did'),
+        ('melt_viscosity', 'constant', 'mgsio3', 'melt_log10visc', 'resume do'),
+        ('const_properties', True, False, 'solid_log10visc', 'run did'),
+        ('const_properties', False, True, 'const_log10visc', 'run did'),
+        ('const_properties', False, True, 'rfront_loc', 'resume do'),
+        ('aragog.rheology.enabled', False, True, 'solid_log10visc', 'run did'),
     ],
 )
-def test_a_refusal_names_no_value_that_the_run_did_not_use(
-    tmp_path, caplog, selector, old, new, field
+def test_a_refusal_names_no_value_that_only_one_law_reads(
+    tmp_path, caplog, selector, old, new, field, unused_by
 ):
-    """A change of the law stops the resume. A value that only the new law reads is no law of
-    the run, so the refusal does not ask for it back and the allowed switch only logs it."""
+    """A change of the law stops the resume. The refusal does not ask for a value back that
+    only the old or only the new law reads, and the allowed switch logs it."""
     config, path = _user_config(tmp_path)
     ie = config.interior_energetics
     if selector == 'aragog.rheology.enabled':
@@ -1502,7 +1509,7 @@ def test_a_refusal_names_no_value_that_the_run_did_not_use(
     else:
         setattr(ie, selector, new)
     prefix = 'interior_energetics.'
-    config.write(tmp_path / 'init_coupler.toml', {prefix + selector: old, prefix + field: 1.5})
+    config.write(tmp_path / 'init_coupler.toml', {prefix + selector: old, prefix + field: 0.5})
     with pytest.raises(ResumeSeparationLawError) as err:
         check_resume_separation_laws(config, path, tmp_path)
     assert f'{prefix}{selector} is {new!r}' in str(err.value)
@@ -1511,21 +1518,39 @@ def test_a_refusal_names_no_value_that_the_run_did_not_use(
     with caplog.at_level(logging.INFO, logger=LOGGER):
         changes = check_resume_separation_laws(config, path, tmp_path)
     assert changes == [(selector.removeprefix('aragog.'), old, new)]
-    notes = [r for r in caplog.records if f'{prefix}{field} changes from 1.5' in r.getMessage()]
+    notes = [r for r in caplog.records if f'{prefix}{field} changes from 0.5' in r.getMessage()]
     assert len(notes) == 1 and notes[0].levelno == logging.INFO
-    assert 'laws of the run did not use it' in notes[0].getMessage()
+    assert f'laws of the {unused_by} not use it' in notes[0].getMessage()
 
 
-def test_a_record_without_a_named_model_keeps_the_solid_viscosity(tmp_path):
-    """Without a module or an Aragog table the rheology of the run is unknown. The values that
-    the record holds are then compared under the law of the resume."""
+@pytest.mark.parametrize(
+    'record, constant, rheology, field, refused',
+    [
+        ('', False, False, 'solid_log10visc', True),
+        ('', False, False, 'melt_log10visc', True),
+        ('', True, False, 'const_log10visc', True),
+        ('', True, True, 'solid_log10visc', True),
+        ('module = "aragog"', True, True, 'solid_log10visc', False),
+        ('[interior_energetics.aragog]', True, True, 'solid_log10visc', True),
+        ('aragog = {lid_mush_base = false}', True, True, 'solid_log10visc', False),
+        ('[interior_energetics.aragog.rheology]', True, True, 'solid_log10visc', False),
+    ],
+)
+def test_an_incomplete_record_still_shows_which_values_the_run_used(
+    tmp_path, record, constant, rheology, field, refused
+):
+    """An unknown module or property switch counts as that of the resume, an absent melt law
+    as the constant. A record that names a module or an Aragog law ran without the rheology
+    unless it holds the switch."""
     config, path = _user_config(tmp_path)
     ie = config.interior_energetics
-    ie.const_properties = True
-    ie.aragog.rheology.enabled = True
+    ie.const_properties = constant
+    ie.aragog.rheology.enabled = rheology
     (tmp_path / 'init_coupler.toml').write_text(
-        '[interior_energetics]\nmixing_length = "constant"\nsolid_log10visc = 18.0\n'
+        f'[interior_energetics]\nmixing_length = "constant"\n{field} = 0.5\n{record}\n'
     )
-    with pytest.raises(ResumeSeparationLawError, match='solid_log10visc is 22.0') as err:
+    with pytest.raises(ResumeSeparationLawError) as err:
         check_resume_separation_laws(config, path, tmp_path)
-    assert 'written with 18.0' in str(err.value)
+    asked = f'{field} is {getattr(ie, field)!r}'
+    assert (asked in str(err.value) and 'written with 0.5' in str(err.value)) is refused
+    assert ('rheology.enabled is True' in str(err.value)) is not refused
