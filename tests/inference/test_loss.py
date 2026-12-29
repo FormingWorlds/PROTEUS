@@ -749,7 +749,10 @@ def test_nicholls2026_requires_raw_observables():
 
 
 def test_nicholls2026_regularises_the_transformed_target_away_from_zero():
-    """At 0.1 bar the log target is negative. At 1 bar the offset alone sets the scale."""
+    """Check the sign at 0.1 bar and the offset at 1 bar.
+
+    A direct eval_obj call clips a zero pressure target. Study validation refuses it.
+    """
     loss = validate_objective('nicholls2026', {}, None)
     below = loss_mod.eval_obj({'P_surf': 0.01}, {'P_surf': 0.1}, loss=loss)
     absent = loss_mod.eval_obj({'P_surf': 0.0}, {'P_surf': 1.0}, loss=loss)
@@ -808,7 +811,7 @@ def test_the_published_runs_scored_again(validation_plot):
             ax.plot(old[new == 1], [1], mark, mfc='none', ms=12, color=line.get_color())
         ax.set_xscale('log')
         ax.set_yscale('log')
-        ax.set_xlabel('Rank with Eq. 1 of the paper')
+        ax.set_xlabel('Rank with the archived score')
         ax.set_ylabel('Rank with ln(sim/true)')
         ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncols=2)
         fig.tight_layout()
