@@ -464,6 +464,7 @@ def test_resume_refuses_to_turn_the_rheology_off(tmp_path):
     with pytest.raises(ResumeSeparationLawError, match='rheology.enabled') as err:
         check_resume_separation_laws(config, path, out)
     assert 'written with True' in str(err.value)
+    assert 'set it to true to keep the law' in str(err.value)
 
 
 def test_resume_keeps_an_unchanged_rheology(tmp_path, caplog):
@@ -522,6 +523,8 @@ def test_resume_refuses_to_switch_the_lid(tmp_path, stored, new):
     with pytest.raises(ResumeSeparationLawError, match='lid_mush_base') as err:
         check_resume_separation_laws(config, path, out)
     assert f'written with {bool(stored)!r}' in str(err.value)
+    hint = str(err.value).split('set it to ')[1].split(' to keep')[0]
+    assert tomlkit.parse(f'lid_mush_base = {hint}')['lid_mush_base'] is bool(stored)
 
 
 def test_the_allow_switch_lets_the_lid_switch_and_reports_it(tmp_path, caplog):
@@ -1151,6 +1154,8 @@ def test_activation_change_on_resume(tmp_path, caplog, field, value, reverse):
     base = {'enabled': 'true'}
     if field != 'activation_energy':
         base['activation_energy'] = 300000
+    if field == 'activation_volume_decay_pressure':
+        base['activation_volume'] = 1e-6
     changed = {**base, field: value}
     stored, new = (changed, base) if reverse else (base, changed)
     record = tmp_path / 'init_coupler.toml'

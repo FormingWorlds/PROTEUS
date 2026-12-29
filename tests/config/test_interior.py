@@ -202,6 +202,11 @@ def test_activation_wrong_toml_value(tmp_path, key, value):
 @pytest.mark.parametrize(
     'key,value',
     [
+        ('activation_energy', 0),
+        ('activation_energy', -1),
+        ('activation_energy', float('nan')),
+        ('activation_energy', float('inf')),
+        ('activation_energy', 10**400),
         ('activation_volume', -1),
         ('activation_volume_decay_pressure', 0),
         ('activation_volume_decay_pressure', float('nan')),
