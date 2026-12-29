@@ -15,7 +15,7 @@ state using the petitRADTRANS forward model.
 | `reference_pressure` | float | `10` | Reference pressure for synthetic spectrum generation \[bar\]. Must be > 0. |
 | `source` | str | `"all"` | Composition source selection: 'all', 'outgas', 'profile', or 'offchem'. Choices: `"all"`, `"outgas"`, `"profile"`, `"offchem"`. |
 | `spectrum_type` | str | `"both"` | Synthetic spectrum products to compute: 'both', 'transit', or 'eclipse'. Choices: `"both"`, `"transit"`, `"eclipse"`. |
-| `remove_one_gas` | bool | `true` | If True, generate additional leave-one-out spectra with each gas removed. |
+| `remove_one_gas` | bool | `true` | If True, also compute one spectrum per gas without the opacity of that gas. Needs a mixture of at least 2 gases. |
 | `stellar_spectrum` | str or none | `none` | Spectrum that continues the run's stellar spectrum past its end for the eclipse depth and the telescope noise: wavelength \[nm\] and flux \[erg s-1 cm-2 nm-1\] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature. |
 | `noise` | str or none | `none` | Telescope noise model applied to the synthetic spectra: 'none' or 'pandexo'. Choices: `none`, `"pandexo"`. |
 <!-- END GENERATED: config-table [observe] -->
@@ -42,11 +42,12 @@ Available source modes:
 |--------|-------------|
 | `outgas` | Constant VMR with height from the outgassing module (helpfile `*_vmr` columns) |
 | `profile` | Full vertical VMR profile from the climate module NetCDF output (`*_vmr` arrays) |
-| `offchem` | Photochemical composition from the offline chemistry module (`atmos_chem.module`) at the time of the snapshot |
+| `offchem` | Composition from the offline chemistry module (`atmos_chem.module`) at the time of the snapshot, which `atmos_chem.times` must include |
 
-When `observe.source = "all"`, `offchem` is skipped when `atmos_chem.module` is
-`none`. Synthetic spectra of any source need a resolved atmosphere: a config with
-`atmos_clim.module = "dummy"` and `observe.module = "petitRADTRANS"` does not load.
+With `observe.source = "all"`, PROTEUS skips `offchem` if `atmos_chem.module` is
+`none`. Synthetic spectra of any source need an atmosphere with vertical profiles. A
+config with `atmos_clim.module = "dummy"` and `observe.module = "petitRADTRANS"` does
+not load: use `agni` or `janus`.
 
 When `observe.source` is set explicitly to `profile` or `offchem`, PROTEUS
 raises an error if the required upstream module is unavailable.
@@ -60,20 +61,23 @@ The spectrum product set is controlled by `observe.spectrum_type`:
 #### Stellar spectrum of the eclipse depth
 
 The eclipse depth and the JWST noise use the latest `data/<time>.sflux` file of
-the run, continued past its end with `observe.stellar_spectrum` or a Planck curve.
-The eclipse depth rescales it to the current instellation; PandExo scales it to the
-magnitude `star_mag`. The
+the run. Past the longest wavelength of the file, they continue it with
+`observe.stellar_spectrum` or a Planck curve. The eclipse depth rescales the spectrum
+to the current instellation. PandExo scales it to the magnitude
+`observe.pandexo.star_mag`. The
 [synthetic observations page](../../How-to/usage_observations.md#the-stellar-spectrum)
 explains when this matters and how to prepare a spectrum file.
 
 #### Supported line species
 
-The mixture for petitRADTRANS holds the gases of `prt_gases` in
-`proteus.utils.constants` whose mixing ratio reaches `clip_vmr`. A gas adds line
-opacity only when its directory exists under
-`input_data/opacities/lines/correlated_k/`. `H2` adds no lines, only Rayleigh
-scattering and collision-induced absorption. `N2` is not in `prt_gases`, so the
-mixture has none.
+The mixture for petitRADTRANS holds each of these gases whose mixing ratio reaches
+`observe.clip_vmr`:
+`C2H2`, `C2H4`, `CH4`, `CO`, `CO2`, `H2`, `H2O`, `H2S`, `HCN`, `NH3`, `O`, `O2`,
+`O3`, `OH`, `SH`, `Si`, `Si_+`, `SiO`, `SiO2`, `SO2`
+(`prt_gases` in `proteus.utils.constants`). A gas adds line opacity only when its
+directory exists under `input_data/opacities/lines/correlated_k/`. `H2` adds no
+lines, only Rayleigh scattering and collision-induced absorption. `N2` is not in the
+list, so the mixture has none.
 
 The species whose opacity file has the broadest wavelength coverage is moved
 to the front of the line-species list before calling petitRADTRANS. This helps
@@ -97,12 +101,11 @@ it is reversed to ascending order before interpolation.
 
 #### Leave-one-out species spectra
 
-After computing the baseline spectrum (all species present), PROTEUS can
-optionally re-run petitRADTRANS once per gas of a mixture of at least 2 gases,
-each time without the opacity of that gas: lines, Rayleigh scattering and
-collision-induced absorption. The composition stays the same. This produces
-additional spectrum columns in the output CSV that show the contribution of each
-individual gas to the total signal.
+After the baseline spectrum (all species present), PROTEUS can run petitRADTRANS
+again, once for each gas. Each run leaves out the opacity of that gas: lines, Rayleigh
+scattering and collision-induced absorption. The composition stays the same. This
+needs a mixture of at least 2 gases. The extra columns in the output CSV show the
+contribution of each gas to the total signal.
 
 This behaviour is controlled by `observe.remove_one_gas`.
 Set it to `false` to write baseline-only spectra.

@@ -13712,7 +13712,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "If True, generate additional leave-one-out spectra with each gas removed.",
+      "description": "If True, also compute one spectrum per gas without the opacity of that gas. Needs a mixture of at least 2 gases.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
