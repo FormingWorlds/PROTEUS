@@ -400,3 +400,4 @@ def test_a_lid_step_needs_a_skin_even_when_it_starts_bare(covered):
     row = _row(float(covered), d=0.0, Time=1.0, T_surf=1200.0, F_atm=2.0, T_eqm=255.0)
     with pytest.raises(ValueError, match='needs a skin'):
         AragogRunner.update_solver(1.0, row, interior, hf_all=None)
+    assert 'lid_slope_guard' not in row
