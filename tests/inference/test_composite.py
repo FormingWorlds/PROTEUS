@@ -84,6 +84,18 @@ def test_observable_objective_reproduces_eval_obj(sigma, correlation, loss):
     torch.testing.assert_close(objective(rows.reshape(2, 2, 1, 3))[..., 0].reshape(-1), got)
 
 
+@pytest.mark.physics_invariant
+def test_observable_objective_without_sigma_takes_the_log_of_each_ratio():
+    """Without sigma, a pressure and an element ratio enter as ln(sim/true) and a radius as
+    sim/true - 1, as in eval_obj."""
+    tru = {'P_surf': 1.013, 'C/O_atm': 0.87, 'R_obs': 6.4e6}
+    sim = {'P_surf': 3.0, 'C/O_atm': 0.2, 'R_obs': 7.0e6}
+    got = comp.ObservableObjective(tru)(observable_row(sim, tru)).item()
+    chi2 = math.log(3.0 / 1.013) ** 2 + math.log(0.2 / 0.87) ** 2 + (0.6 / 6.4) ** 2
+    assert got == pytest.approx(-math.log10(chi2), rel=1e-9)
+    assert got == pytest.approx(eval_obj(sim, tru).item(), rel=1e-12)
+
+
 def test_observable_objective_compares_dex_observables_in_log():
     """o3, with a sigma in dex, enters through its log10: comparing it linearly instead moves
     J by far more than round-off at a point 0.1 dex off the target."""
