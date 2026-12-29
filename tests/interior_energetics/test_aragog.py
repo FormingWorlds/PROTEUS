@@ -5563,6 +5563,22 @@ def test_replay_books_the_compression_work_of_the_pending_update(P_new, sign):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_reset_without_a_solution_clears_the_work_of_the_replayed_contraction():
+    """A replay supplies the snapshot for one contraction. A second reset without a
+    solution must record zero work [J], even if the mesh expands."""
+    solver = _replay_on_carrier([135.0e9, 66.0e9, 10.5e9])
+    assert 1.0e30 < solver._last_compression_J < 2.0e30
+    assert solver.solution is None
+
+    solver.next_mesh = (_P_OLD, *solver.next_mesh[1:])
+    solver.reset()
+
+    assert solver._P_stag_flat == pytest.approx(_P_OLD)
+    assert solver._last_compression_J == pytest.approx(0.0, abs=1e-30)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_without_the_replay_a_new_solver_books_no_compression_work():
     """A solver without a solution has no earlier state to measure from, so the
     bare update books 0 J for a contraction that the replay books at 1.4e30 J.
