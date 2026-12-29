@@ -131,8 +131,8 @@ See [Output format](../../Reference/output.md) for the CSV column layout.
 
 ### JWST noise with PandExo `[observe.pandexo]`
 
-With `observe.noise = "pandexo"`, [PandExo](https://natashabatalha.github.io/PandExo/)
-(Batalha et al. 2017 [^cite-batalha2017]) turns each synthetic spectrum into the
+With `observe.noise = "pandexo"`, [PandExo](https://natashabatalha.github.io/PandExo/),
+described by Batalha et al. (2017)[^cite-batalha2017], turns each synthetic spectrum into the
 spectrum a JWST mode would record: binned to the mode, with its 1-sigma error
 and one noisy draw. It runs the STScI Pandeia engine, so it needs the
 `pandexo` extra and the Pandeia data; the
@@ -162,7 +162,7 @@ Cross-field constraints enforced when the config file loads:
 - Synthetic observations require a spatially resolved atmosphere (not dummy).
 <!-- END GENERATED: config-constraints observe -->
 
-[^cite-batalha2017]: Batalha, N.E., Mandell, A., Pontoppidan, K., et al., *[PandExo: A Community Tool for Transiting Exoplanet Science with JWST & HST](https://doi.org/10.1088/1538-3873/aa65b0)*, Publications of the Astronomical Society of the Pacific, 129, 064501, 2017.
+[^cite-batalha2017]: N. E. Batalha, A. Mandell, K. Pontoppidan, K. B. Stevenson, N. K. Lewis, J. Kalirai, N. Earl, T. Greene, L. Albert, L. D. Nielsen, *[PandExo: A Community Tool for Transiting Exoplanet Science with JWST & HST](https://doi.org/10.1088/1538-3873/aa65b0)*, Publications of the Astronomical Society of the Pacific, 129, 064501, 2017. [SciX](https://scixplorer.org/abs/2017PASP..129f4501B/abstract).
 
 ---
 
