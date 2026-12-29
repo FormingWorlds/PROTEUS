@@ -38,20 +38,45 @@ $c_p M_\mathrm{mantle}$, with `"whole"`. With a uniform density the molten
 mass above the front is $\phi M_\mathrm{mantle}$, so the latent term is
 $L M_\mathrm{mantle}\,\mathrm{d}\phi/\mathrm{d}T_p$.
 
-The boundary model uses one heat of melting $L$ for all depths, a mean over the
-mantle mass. The default of `interior_energetics.latent_heat_of_fusion` is
-$4 \times 10^6$ J/kg. Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13, which
-is close to the value at the surface.
+The boundary model uses one heat of melting $L$ for the whole mantle.
+Its default, `interior_energetics.latent_heat_of_fusion`, is $4 \times 10^6$ J/kg.
+Schaefer et al. (2016) use $4 \times 10^5$ J/kg in Eq. 13.
+Their value is close to our estimate of $T\Delta s$ at 1 bar.
 
-We computed the heat of melting from the PALEOS v2 tables for MgSiO$_3$, with both
-phases at the temperature halfway between the solidus and the liquidus. The heat is this
-temperature times the entropy difference of the 2 phases at the same pressure. It is
-$0.5 \times 10^6$ J/kg at the surface and $6.3 \times 10^6$ J/kg at 135 GPa, the
-pressure at the base of the mantle of the Earth. The mean over the mass of that
-mantle is about $4.3 \times 10^6$ J/kg. The enthalpy difference of the 2 phases at the same
-temperature and pressure is larger, $7.3 \times 10^6$ J/kg at 135 GPa and
-$5.3 \times 10^6$ J/kg in the mean. The 2 quantities are equal only where both phases
-have the same Gibbs energy.
+### How much heat does the mantle release as it freezes?
+
+The result depends on the temperature at which we compare the phases.
+We use the PALEOS tables for MgSiO$_3$ in Zalmoxis 26.12.28.
+At each pressure we compare liquid and solid at the same temperature $T$, halfway between the solidus and liquidus.
+Here $\Delta s$ and $\Delta h$ are the specific entropy and specific enthalpy of the liquid minus those of the solid.
+
+| Heat per unit mass (MJ/kg) | 1 bar | 135 GPa | Mantle mean |
+|---|---|---|---|
+| Temperature times the entropy difference, $T\Delta s$ | 0.47 | 5.63 | 3.83 |
+| Enthalpy difference, $\Delta h$ | 0.53 | 7.21 | 5.26 |
+
+The difference $\Delta h - T\Delta s$ is the specific Gibbs energy difference.
+It vanishes where the phases coexist in equilibrium on the melting curve.
+The midpoint of the melting interval need not lie on this curve.
+
+Aragog 26.12.28 computes the heat released by a cell of mass $m$ at pressure $P$ as its entropy falls from $s_1$ to $s_2$.
+The solver uses $m\int_{s_2}^{s_1} T(P,s)\,\mathrm{d}s$ (`aragog/solver/entropy_solver.py`, lines 7615 to 7631).
+From liquidus to solidus this gives 5.45 MJ/kg for the mantle mean, including sensible heat.
+At constant net heat loss, the latent heat alone takes 27 % less time to escape for 3.83 MJ/kg than for 5.26 MJ/kg.
+The total time to freeze also depends on the sensible heat and the evolution of the surface flux.
+
+??? info "How we calculated the mantle means"
+
+    We sampled 1 bar and every 1 GPa from 1 to 135 GPa.
+    We used the nearest pressure in the pressure-temperature table, with a relative difference below 0.8 %.
+    We interpolated the solid properties at $T$ and the liquid properties at 1.01 times the liquidus temperature.
+    Where the liquid table did not reach this temperature, we used its nearest endpoint.
+    We then brought the liquid to $T$ at constant pressure with its specific heat capacity held constant.
+
+    We weighted 500 spherical shells by mass, with a surface radius of 6371 km and constant gravity of 9.9 m s$^{-2}$.
+    We used the solid density at the solidus to convert pressure increments to shell thicknesses.
+
+### How much of the mantle loses sensible heat?
 
 With `sensible_heat = "molten"`, the molten mass fraction of the linear model falls
 from 1 at the liquidus $T_\mathrm{liq}$ to 0 at the solidus $T_\mathrm{sol}$, so its

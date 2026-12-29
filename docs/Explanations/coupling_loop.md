@@ -177,7 +177,7 @@ At the start of a run the method is not used: PROTEUS requests 1 yr while the si
 - **Mushy zone.** With `params.dt.mushy_maximum` above 0 (default 0, which means off), the step is at most this value while the melt fraction is between `params.stop.solid.phi_crit` and `params.dt.mushy_upper`. This resolves the rapid solidification.
 - **Top cell.** Aragog runs can add the [top-cell drain cap](#how-much-may-the-top-cell-cool-in-1-step).
 
-### How much may the top cell cool in 1 step?
+## How much may the top cell cool in 1 step?
 
 With `interior_energetics.aragog.top_cell_dt_limit = true` (default `false`, Aragog only), PROTEUS limits the step to the drain time $\tau_\mathrm{drain}$. This is the estimated time in which the surface flux alone changes the temperature of the top cell by an allowance $\Delta T_\mathrm{allow}$. The top cell is the outermost shell of the mantle mesh.
 
@@ -187,7 +187,7 @@ $$\tau_\mathrm{drain} = \frac{\rho\, c_p\, \Delta r\, \Delta T_\mathrm{allow}}{\
 
 - $\rho$ (kg m$^{-3}$) and $c_p$ (J kg$^{-1}$ K$^{-1}$) are the density and the heat capacity of the top cell.
 - $\Delta r$ (m) is the volume of the top cell divided by the area of the planet surface.
-- $F_\mathrm{atm}$ is in W m$^{-2}$. A flux with a size below 1 W m$^{-2}$ counts as 1 W m$^{-2}$, which keeps the time finite; the cell then changes by less.
+- $F_\mathrm{atm}$ is in W m$^{-2}$. The formula uses the magnitude of the flux. A magnitude below 1 W m$^{-2}$ counts as 1 W m$^{-2}$ to keep the time finite.
 - $T_\mathrm{surf}$ (K) is the surface temperature.
 - $\eta$ (no unit) is `top_cell_dt_rel_dT` (default 0.08) in a cell that is at least 40 % molten. Below 40 % it changes linearly to `top_cell_dt_rel_dT_solid` (default 0.08) in a solid cell. Both keys are in `[interior_energetics.aragog]`, and a value of `top_cell_dt_rel_dT` below 0.08 needs a value of `top_cell_dt_rel_dT_solid` at or below it.
 
@@ -198,7 +198,7 @@ The formula gives seconds, and PROTEUS converts them to years. The allowance is 
 1. In a cell at most 60 % molten, $c_p$ is the smaller of the table value and the value of the solid. In a cell with more melt it is the table value.
 2. In every cell, a look-ahead then takes the entropy that the cell would have after the allowed cooling, $S_\mathrm{trial} = \max(S_\mathrm{top} - c_p\,\Delta T_\mathrm{allow}/T_\mathrm{top},\, S_{\min} + 300\ \mathrm{J\,kg^{-1}\,K^{-1}})$, and reads the temperature $T_\mathrm{trial}$ at this entropy from the table. Here $T_\mathrm{top}$ and $S_\mathrm{top}$ are the temperature and the entropy of the cell, and $S_{\min}$ is the lowest entropy of the table. If $T_\mathrm{trial}$ is more than $\Delta T_\mathrm{allow}$ below $T_\mathrm{top}$, $c_p$ is the smaller of the value of stage 1 and the heat capacity between these 2 states, $T_\mathrm{top}(S_\mathrm{top} - S_\mathrm{trial})/(T_\mathrm{top} - T_\mathrm{trial})$.
 
-#### How the drain cap interacts with other limits
+### How the drain cap interacts with other limits
 
 PROTEUS also has a **clip on warming**. After an interior step it limits the rise of `T_magma` and `T_surf` to `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. When it acts on `T_magma`, it also keeps the last `Phi_global`.
 
@@ -206,19 +206,21 @@ PROTEUS also has a **clip on warming**. After an interior step it limits the ris
 - On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step, and in a run without the drain cap, the clip is active.
 - The first interior step after an impact has no clip.
 - With a live [sub-grid lid](lid_coupling.md), the run stops where the clip would act on `T_magma`.
-- `planet.prevent_warming` still limits `T_magma`, `T_surf`, `Phi_global` and `F_int`. In the first interior step after an impact it only keeps `F_int` above 0.
+- `planet.prevent_warming` limits `T_magma`, `T_surf`, `Phi_global` and `F_int`. In the first interior step after an impact, only the lower limit of $10^{-8}$ W m$^{-2}$ on `F_int` applies.
 - The option is refused with `interior_energetics.surface_bc_mode = "grey_body"`.
 
-#### What the drain cap does not limit
+### What the drain cap does not limit
 
 The cap estimates how much the top cell cools when no heat arrives from below. In the runs below, the output `T_surf` changes by more than $\Delta T_\mathrm{allow}$ for 2 reasons:
 
 - **Extrapolation to the surface.** With `atmos_clim.surf_state = "fixed"`, `T_surf` is the temperature of the outer face of the mesh, unless a clip changes it. Aragog extrapolates the entropy of this face from the 2 outermost cells, with the weights 1.5 and -0.5 on a uniform mesh. When the top cell cools and the cell below does not, the entropy of the face falls 1.5 times as much as that of the cell, so the face can cool more than the cell.
 - **Re-melting from below.** Heat from the deeper mantle can melt a frozen top cell again within a step. The cap uses the flux at the surface only, so it does not limit this heating.
 
-#### How large are the steps in a coupled run?
+### What does the cap do in a coupled run?
 
-We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, with `atmos_clim.surf_state = "fixed"`. We ran it at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0, each with and without the drain cap. `top_cell_dt_rel_dT` and `top_cell_dt_rel_dT_solid` were both 0.08. We used Aragog 26.12.22 and Zalmoxis 26.12.10 with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`. `params.dt.initial` is 100 yr (default 30 yr), the same as `params.dt.minimum` (default 100 yr). The mantle starts on an adiabat with 6000 K at the core-mantle boundary, and its viscosity changes from melt-like to solid-like around a melt fraction of 0.9 (`interior_energetics.rfront_loc`, default 0.4). The dummy atmosphere is transparent (`atmos_clim.dummy.gamma = 0`, default 0.5), and the planetary albedo is 0.1 (`atmos_clim.albedo_pl`, default 0). The block lists all settings. The numbers can differ for other settings and for other versions of the modules.
+At 0.5 au the cap reduces the largest drop in surface temperature from 9.35 to 1.44 times the allowance. The top cell itself cools by at most 1.08 times the allowance. The cap does not limit warming: `T_surf` rises by up to 11.6 times the allowance in 1 step, because heat from below melts the frozen top cell again.
+
+We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dummy atmosphere for 25 kyr, with `atmos_clim.surf_state = "fixed"`. We ran it at 0.5 au with a surface albedo of 0.2 and at 0.7 au with an albedo of 0, each with and without the drain cap. Further runs at 0.5 au use AGNI in place of the dummy atmosphere. `top_cell_dt_rel_dT` and `top_cell_dt_rel_dT_solid` were both 0.08. We used the PyPI releases of Aragog, Zalmoxis and CALLIOPE (all 26.12.28) with the defaults `mixing_length = "constant"` and `separation_viscosity = "mixture"`. `params.dt.initial` is 100 yr (default 30 yr), the same as `params.dt.minimum` (default 100 yr). The mantle starts on an adiabat with 6000 K at the core-mantle boundary, and its viscosity changes from melt-like to solid-like around a melt fraction of 0.9 (`interior_energetics.rfront_loc`, default 0.4). The dummy atmosphere is transparent (`atmos_clim.dummy.gamma = 0`, default 0.5), and the planetary albedo is 0.1 (`atmos_clim.albedo_pl`, default 0). The block below lists the changes to `input/dummy.toml`. The numbers can differ for other settings and for other versions of the modules.
 
 ??? info "Settings of these runs"
 
@@ -288,42 +290,51 @@ We ran a planet of 1 Earth mass with a PALEOS mantle, the dummy star and the dum
     | AGNI | `atmos_clim.module = "agni"`, `atmos_clim.p_top = 1e-6`, `atmos_clim.spectral_group = "Honeyside"`, `atmos_clim.spectral_bands = "48"`, `atmos_clim.agni.conduction = false`, `atmos_clim.agni.ls_default = 2`, `atmos_clim.agni.psurf_thresh = 0.1`, `atmos_clim.agni.solution_rtol = 0.15` |
     | AGNI with a skin | the keys of the AGNI run, and `atmos_clim.surf_state = "skin"`, `atmos_clim.surf_greyalbedo = 0.1`, `atmos_clim.albedo_pl = 0.0`, `atmos_clim.p_obs = "none"`, `atmos_clim.rayleigh = true`, `atmos_clim.agni.dx_max = 200.0`, `atmos_clim.agni.hydrograv_steps = 4096` |
 
-    On 1 CPU core and with the dummy atmosphere, the first row came after 8 minutes on a Linux cluster (4 minutes on a Mac), because PROTEUS first solves the structure and makes the entropy tables. The run at 0.5 au with the cap took 38 minutes, and its AGNI version 98 minutes (129 minutes with a skin).
+    The capped run at 0.5 au took about 45 minutes on 1 CPU core of a Linux cluster with the dummy atmosphere. This includes the initial structure calculation.
 
-The last 4 columns give the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step. A value above 1 is a change larger than the allowance. The top-cell columns use only steps with a saved profile at both ends. The profile at 1 yr is absent.
+### How large are the changes in 1 step?
+
+The table shows the runs with the dummy atmosphere. The last 4 columns give the largest change in 1 step, divided by $\Delta T_\mathrm{allow} = 0.08\,T_\mathrm{surf}$ at the start of the step. A value above 1 is a change larger than the allowance. The top-cell columns use only steps with a saved profile at both ends. The profile at 1 yr is absent.
 
 | Orbit | Cap | Rows | `T_surf` cools | `T_surf` warms | Top cell cools | Top cell warms |
 |---|---|---|---|---|---|---|
-| 0.5 au | on | 988 | 1.13 | 10.1 | 0.80 | 4.82 |
-| 0.5 au | off | 120 | 10.8 | 1.07 | 10.8 | 57.1 |
-| 0.7 au | on | 996 | 1.13 | 10.7 | 0.80 | 5.06 |
-| 0.7 au | off | 117 | 10.8 | 1.07 | 10.8 | 57.7 |
+| 0.5 au | on | 923 | 1.44 | 11.6 | 1.08 | 5.67 |
+| 0.5 au | off | 130 | 9.35 | 1.01 | 7.60 | 51.8 |
+| 0.7 au | on | 931 | 1.44 | 12.2 | 1.05 | 6.04 |
+| 0.7 au | off | 125 | 9.26 | 1.00 | 7.47 | 50.2 |
 
-At 0.5 au without the cap, `T_surf` falls from 2182 K to 305 K in 1 step of 25 yr. PROTEUS requested 100 yr for this step, and each of 2 solver retries halved it. The top cell melts again by 302 yr. The clip on warming then lets `T_surf` rise by only 26 to 42 K per step. In units of the allowance this limit falls from 1.07 to 0.48, because the limit, 20 K + 0.02 $\times$ `T_magma`, grows more slowly than the allowance. The clip also holds `Phi_global` at 0.776 until 2702 yr.
+### What happens without the cap?
 
-With the cap, the clip never acts, and `Phi_global` is 0.745 at 1000 yr. `T_surf` can then warm by 10 times the allowance when the top cell melts again. The top cell cools by at most about 0.80 of the allowance, and the extrapolation lets `T_surf` fall by up to 13 % more than the allowance.
+At 0.5 au the largest drop relative to the allowance occurs from 77 to 102 yr. The solver tries 100 yr, then 50 yr and accepts 25 yr. The surface cools from 1298 K to 327 K, the lowest surface temperature in the run.
 
-With AGNI in place of the dummy atmosphere at 0.5 au, `T_surf` cools by at most 0.65 and warms by at most 0.52 times the allowance with the cap.
-Without the cap it cools by 7.6 times the allowance in 1 step.
+The temperature depends on the equation of state. In a separate comparison at 102 yr, the surface reached 649 K with Zalmoxis 26.12.10 and 327 K with 26.12.28. Extending the solid table down to 100 K alone gave 648.5 K. The surface stayed above the lower limit of the table in all 3 runs.
 
-The cap acts in the same way with `atmos_clim.surf_state = "skin"`, the default. $\Delta T_\mathrm{allow}$ then uses the temperature on top of the skin, which is lower than that of the mantle below. With AGNI and a skin at 0.5 au, the top cell cools by at most 0.44 times the allowance in 1 step with the cap, and by 3.1 times without it.
+In the next step, from 102 to 202 yr, the top cell melts again. Its temperature rises from 785 K to 2140 K. The allowance is only 26.2 K, so the cell warms by 51.8 times the allowance.
 
-#### Why does the top cell melt again?
+The clip on warming limits the rise of `T_surf` to 20 K plus 2 % of the last `T_magma`. The surface therefore reaches only 353 K at 202 yr. The clip holds `Phi_global` at 0.780 through 2502 yr.
 
-Heat from the layer below melts it. At 0.5 au with the dummy atmosphere and the cap, the top cell is frozen from 174 to 268 yr.
-The layer below it warms and is fully molten from 195 yr until the top cell melts again.
-At 277 yr this layer is at 2135 K. The top cell is at 1528 K and 3.5 % molten.
-In the next step of 6.2 yr the top cell melts in full, and `T_surf` rises from 1053 K to 1908 K.
+### What changes with the cap?
+
+At 0.5 au with the dummy atmosphere, the clip never acts and `Phi_global` is 0.744 at 1000 yr. The largest drop is 1.08 times the allowance in the top cell and 1.44 times the allowance at the surface. These maxima occur in different steps.
+
+The same formula applies with `atmos_clim.surf_state = "skin"`, the default. The allowance then uses the temperature at the top of the skin.
+
+### Why does the top cell melt again?
+
+At 0.5 au the top cell freezes while the layer below it stays hot.
+
+At 243 yr the top cell is solid at 1501 K. The cell below it is fully molten at 2142 K.
+In the next 7.3 yr, heat from below melts the top cell in full. The surface warms from 1003 K to 1935 K.
 
 Smaller steps also show this rise.
-With both allowances at 0.04, `T_surf` jumps to 1892 K in a step of 2.1 yr that ends at 284 yr.
-With both at 0.02, it jumps to 1868 K in a step of 1.2 yr that ends at 285 yr.
-The melt fraction of the mantle at 500 yr is 0.755 in all 3 runs.
-In 5 runs with a round-off change to the initial state, the largest rise is 10.14 to 10.15 times the allowance.
+With both allowances at 0.04, `T_surf` rises to 1889 K in a step of 3.5 yr that ends at 251 yr.
+With both at 0.02, it rises to 1910 K in a step of 1.0 yr that ends at 253 yr.
+At 500 yr the mantle melt fraction rounds to 0.756 in all 3 runs.
+In the 5 round-off runs, which have an allowance of 0.08 and change the initial temperature at the core-mantle boundary by 1 to 5 parts in $10^{13}$, the largest rise in `T_surf` is 11.61 to 11.62 times the allowance.
 
-#### How exact is the drain time?
+### How exact is the drain time?
 
-The estimate takes the whole step energy at the temperature at the start of the step. Let $q$ be the step energy per unit mass. The linear estimate uses the entropy change $\Delta S = q/T_\mathrm{top}$. The exact value solves $\int T\,\mathrm{d}S = q$ at constant pressure. We compared both on the PALEOS v2 tables of the runs above, with $S_{\min}$ = 106 J kg$^{-1}$ K$^{-1}$, over these ranges:
+The estimate takes the whole step energy at the temperature at the start of the step. Let $q$ be the step energy per unit mass. The linear estimate uses the entropy change $\Delta S = q/T_\mathrm{top}$. The exact value solves $\int T\,\mathrm{d}S = q$ at constant pressure. We compared both on the PALEOS v2 tables of the runs above, with $S_{\min}$ = 30.7 J kg$^{-1}$ K$^{-1}$, over these ranges:
 
 - pressure: 0.49 and 0.51 GPa, the range of the top-cell pressure in the runs above;
 - entropy of the top cell: $S_{\min}$ + 300 to 6000 J kg$^{-1}$ K$^{-1}$ in steps of 5;
@@ -333,10 +344,10 @@ The table gives the largest cooling of a cell without heat from below, divided b
 
 | $\eta$ | Linear estimate | Exact enthalpy |
 |---|---|---|
-| 0.08 | 1.000 | 1.046 |
-| 0.15 (largest allowed value) | 1.002 | 1.094 |
+| 0.08 | 1.002 | 1.048 |
+| 0.15 (largest allowed value) | 1.005 | 1.100 |
 
-The largest values belong to a liquid between 5150 and 5400 K. Between 700 and 4500 K at $\eta = 0.08$ and $T_\mathrm{surf} = T_\mathrm{top}$, the exact ratio is at most 1.01, and the look-ahead does not change $c_p$. In a partly molten cell the table value of $c_p$ is a mean of the solid and the liquid value, weighted by the melt fraction. It is 0.45 to 0.71 of $T\,\mathrm{d}S/\mathrm{d}T$, so the cell cools by less than the allowance there.
+The largest ratios occur in solid cells at about 185 K, at the lowest initial entropy in the scan. The look-ahead reduces $c_p$ in some hot liquid cells near 5000 to 5400 K. At $\eta = 0.08$ it also acts in some cold solid cells. It does not reduce $c_p$ in any trial step that crosses the liquidus in this scan.
 
 **Where this is checked.** The tests `test_estimate_tau_drain_*` in `tests/interior_energetics/test_timestep.py` check the drain time, the 2 stages of $c_p$ and the allowance $\eta$. The coupled runs and the table scan on this page are not part of the test suite.
 
