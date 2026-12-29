@@ -166,6 +166,16 @@ from a sample of 8 snapshots.
     The config sets Proudspire with 64 bands and keeps the continuum, the PROTEUS defaults, so a run of it gives
     numbers and figures that differ from those below.
 
+!!! warning "When tidal heating first falls below the runaway-greenhouse limit"
+    In the [reference run](https://github.com/FormingWorlds/PROTEUS/pull/1086), tidal heating first falls below 280 W m<sup>-2</sup> at about **89,000 yr**.
+    Two repeats with the reference settings above both give **6,430 yr** for the first output below this limit.
+    In both repeats the flux rises above the limit again.
+
+    The reference installation requires CALLIOPE 26.11.8 or later.
+    The repeats use CALLIOPE 26.12.28 and different revisions of AGNI, Obliqua and the PROTEUS orbit code.
+    In both repeats, SPIDER gives a much lower entropy in the deepest mantle layer than in the layer above or at the core boundary.
+    The comparison does not isolate the cause of the difference.
+
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time
 (status: *Completed (target time)*), with the mantle still around 7%
