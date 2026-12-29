@@ -373,7 +373,6 @@ core_eos = "PALEOS:iron"
 mantle_eos = "PALEOS:MgSiO3"
 ice_layer_eos = "none"
 mushy_zone_factor = 0.8
-lowt_extension = false
 mantle_mass_fraction = 0
 num_levels = 150
 outer_solver = "newton"
@@ -522,7 +521,6 @@ T_min = 1500.0
 melt_comp_name = "BSE_palm"
 P_melt = 0.01
 xatol = 1e-5
-fO2_buffer_model = "oneill"
 
 [outgas.lid_seal]
 enabled = false

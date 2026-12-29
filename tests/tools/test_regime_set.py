@@ -1379,7 +1379,6 @@ def test_each_missing_table(path, eos_files):
         ('core_eos', 'Seager2007:iron', 'eos_seager07_iron.txt'),
         ('mantle_eos', 'PALEOS-2phase:MgSiO3-highres', 'solid_highres.dat'),
         ('ice_layer_eos', 'PALEOS:H2O', WATER),
-        ('lowt_extension', True, 'solid_lowT.dat'),
     ],
 )
 def test_table_of_another_option(tmp_path, monkeypatch, eos_files, option, value, name):
@@ -1391,11 +1390,8 @@ def test_table_of_another_option(tmp_path, monkeypatch, eos_files, option, value
     target.write_text(suite.toml.dumps(options))
     monkeypatch.setenv('PROTEUS_DIR', str(tmp_path / 'target'))
     _, cfg = suite.effective_config(CASES[0], True)
-    (solid,) = (f for f in eos_files if f.name == PAIR[0])
-    extension = solid.with_name(solid.stem + '_lowT.dat')
-    extension.touch()
     assert not absent_tables(cfg)
-    (file,) = (f for f in (*eos_files, extension) if f.name.endswith(name))
+    (file,) = (f for f in eos_files if f.name.endswith(name))
     file.unlink()
     assert absent_tables(cfg) == {file.name}
 
