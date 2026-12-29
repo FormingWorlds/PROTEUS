@@ -3212,11 +3212,9 @@ class AragogRunner:
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
-            Interior surface boundary condition. In ``'flux'`` mode Aragog
-            is driven by ``F_atm``, so its integrated surface flux equals
-            ``F_atm``. In ``'grey_body'`` mode Aragog computes its own
-            surface flux, so ``F_int`` is taken from the surface heat-flux
-            node instead.
+            In ``'flux'`` mode, ``F_int`` is the mean loss through the sub-grid
+            surface when present and ``F_atm`` otherwise. In ``'grey_body'`` mode,
+            the outer heat flux node gives ``F_int`` [W/m²].
         t_end : float, optional
             End of the step [yr] for the mean surface flux through a lid.
             Omit for a state without a step.
