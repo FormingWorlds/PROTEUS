@@ -49,7 +49,7 @@ def test_the_cooling_time_does_not_depend_on_the_melt_step(validation_plot):
         melt, follow, heat = _errors(case, 'follow', step, end)
         assert np.all(np.abs(follow) < 0.5), (planet, step, np.abs(follow).max())
         assert np.abs(follow).max() == pytest.approx(peak, abs=0.00005)
-        if step == 0.02:
+        if step <= 0.02:
             assert abs(heat) < 1.0
         held = _errors(case, 'last_solve', step, end)[1]
         shown[planet, step] = melt, follow, held
