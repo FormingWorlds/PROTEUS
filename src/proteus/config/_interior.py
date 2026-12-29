@@ -534,20 +534,22 @@ class Rheology:
         parameter that is not a field here. False uses the constant ``solid_log10visc``.
     mlt_bottom_slope : float
         Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in
-        (0, 1]. The default 1.0 is the slope with which ``s_top_inf`` and ``c_theta`` were
-        fitted. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of
+        (0, 1]. ``s_top_inf``, ``c_theta`` and the default 1.0 are model defaults of Aragog.
+        Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of
         Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1
         is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``.
     s_top_inf : float
         End value [1] of the slope of the viscous-branch mixing length below the surface, l =
         s_top (r_surf - r), in (0, 1], with s_top = s_top_inf + (1 - s_top_inf) exp(-c_theta
         theta). Here theta >= 0 is the temperature drop from the convecting interior to the
-        surface over the rheological temperature scale. Another value than the default needs
-        ``enabled``.
+        surface over the rheological temperature scale; near conduction, Aragog blends it with
+        its value at the lowest interior node. The default is a model default of Aragog, not a
+        fit to named data. Another value than the default needs ``enabled``.
     c_theta : float
         Decay [1] of that slope with theta, 0 or more. With 0 the slope is 1 at every theta, not
         ``s_top_inf``; a slope of ``s_top_inf`` at every theta above 0 needs a large value.
-        Another value than the default needs ``enabled``.
+        The default is a model default of Aragog, not a fit to named data. Another value
+        than the default needs ``enabled``.
     """
 
     enabled: bool = field(default=False, validator=_valid_bool)
