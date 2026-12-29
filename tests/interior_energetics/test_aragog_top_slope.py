@@ -62,14 +62,17 @@ def _config(folder, rheology, backend='numpy'):
     return read_config_object(path)
 
 
-def _write_tables(folder):
-    """Write P-S tables with T = (1464.8 K + 15 K/GPa P) S / S_SOL, linear in P and in S."""
-    p, s = np.meshgrid(np.linspace(0.0, 4.0e11, 5), np.linspace(500.0, 4000.0, 8))
+def _write_tables(folder, solidus=None):
+    """Write P-S tables with T = T_sol(P) S / S_SOL for a solidus in K on 0 to 400 GPa."""
+    if solidus is None:
+        solidus = 1464.8 + 1.5e-8 * np.linspace(0.0, 4e11, 5)
+    pressure = np.linspace(0.0, 4e11, len(solidus))
+    p, s = np.meshgrid(pressure, np.linspace(500.0, 4000.0, 8))
     values = {
-        'temperature': (1464.8 + 1.5e-8 * p) * s / S_SOL,
+        'temperature': solidus * s / S_SOL,
         'density': np.full(p.shape, 4500.0),
         'heat_capacity': np.full(p.shape, 1200.0),
-        'adiabat_temp_grad': 1.5e-8 * s / S_SOL,  # dT/dP at constant entropy [K/Pa]
+        'adiabat_temp_grad': np.gradient(solidus, pressure) * s / S_SOL,  # K/Pa
     }
     folder.mkdir()
     for name, value in values.items():
@@ -83,12 +86,12 @@ def _write_tables(folder):
         np.savetxt(folder / f'{name}_P-S.dat', rows, header=header, fmt='%.17g')
 
 
-def _solver(folder, config):
+def _solver(folder, config, solidus=None):
     """Return the initialised Aragog solver that ``AragogRunner`` builds from ``config``."""
     from tests.interior_energetics.test_aragog import _seed_lookup_tables
 
     tables = folder / 'tables'
-    _write_tables(tables)
+    _write_tables(tables, solidus)
     _seed_lookup_tables(folder)
     hf_row = {
         'R_int': 6.371e6, 'R_core': 3.48e6, 'M_core': 1.9e24, 'gravity': 9.81,

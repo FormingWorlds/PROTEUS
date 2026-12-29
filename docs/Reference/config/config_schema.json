@@ -5835,6 +5835,59 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.aragog.rheology.activation_energy",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Activation energy for diffusion creep at zero pressure [J/mol]. A finite positive value selects the activation energy law and requires ``enabled = true``. With ``\"none\"`` the viscosity depends on the ratio of the local solidus to temperature.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.rheology.activation_volume",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Activation volume for diffusion creep at zero pressure [m^3/mol]. It must be finite and non-negative. A positive volume requires ``activation_energy``.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.rheology.activation_volume_decay_pressure",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "float",
+      "accepts_none": false,
+      "default": "inf",
+      "choices": null,
+      "bounds": null,
+      "description": "Characteristic pressure scale [Pa] for exponential decay of activation volume. A finite value must be positive and requires ``activation_energy``. With ``inf`` the volume is constant.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.aragog.rheology.mlt_bottom_slope",
       "toml_section": "interior_energetics.aragog.rheology",
       "class": "Rheology",

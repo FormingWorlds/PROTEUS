@@ -535,6 +535,17 @@ class Rheology:
         Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid
         closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every
         parameter that is not a field here. False uses the constant ``solid_log10visc``.
+    activation_energy : float or none
+        Activation energy for diffusion creep at zero pressure [J/mol]. A finite positive
+        value selects the activation energy law and requires ``enabled = true``. With
+        ``"none"`` the viscosity depends on the ratio of the local solidus to temperature.
+    activation_volume : float
+        Activation volume for diffusion creep at zero pressure [m^3/mol]. It must be
+        finite and non-negative. A positive volume requires ``activation_energy``.
+    activation_volume_decay_pressure : float
+        Characteristic pressure scale [Pa] for exponential decay of activation volume.
+        A finite value must be positive and requires ``activation_energy``. With ``inf``
+        the volume is constant.
     mlt_bottom_slope : float
         Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in
         (0, 1]. ``s_top_inf``, ``c_theta`` and the default 1.0 are model defaults of Aragog.
@@ -556,6 +567,15 @@ class Rheology:
     """
 
     enabled: bool = field(default=False, validator=_valid_bool)
+    activation_energy: float | str | None = field(
+        default=None, converter=none_if_none, validator=optional((_finite_number, gt(0)))
+    )
+    activation_volume: float = field(
+        default=0.0, converter=_number_as_float, validator=_finite_number
+    )
+    activation_volume_decay_pressure: float = field(
+        default=math.inf, converter=_number_as_float, validator=_valid_number
+    )
     mlt_bottom_slope: float | int = field(default=1.0, validator=(_valid_number, gt(0), le(1)))
     s_top_inf: float = field(
         default=0.22,
@@ -569,6 +589,21 @@ class Rheology:
     )
 
     def __attrs_post_init__(self):
+        if (
+            self.activation_energy is not None
+            or self.activation_volume != 0
+            or self.activation_volume_decay_pressure != math.inf
+        ):
+            from aragog.rheology import SolidRheologyParams
+
+            SolidRheologyParams(
+                enabled=self.enabled,
+                activation_energy=self.activation_energy,
+                activation_volume=self.activation_volume,
+                activation_volume_decay_pressure=self.activation_volume_decay_pressure,
+            )
+            if not self.enabled:
+                raise ValueError('activation_energy requires aragog.rheology.enabled = true')
         if self.enabled:
             return
         own = fields(Rheology)

@@ -55,6 +55,9 @@ UNRECORDED_RA_CRIT = 450.0
 CORE_KEY = 'interior_energetics.aragog.core_module'
 # The rheology values a record without the field ran under.
 UNRECORDED_RHEOLOGY = {
+    'activation_energy': None,
+    'activation_volume': 0.0,
+    'activation_volume_decay_pressure': float('inf'),
     'mlt_bottom_slope': 1.0,
     's_top_inf': 0.22,
     'c_theta': 0.15,
@@ -284,6 +287,8 @@ def check_resume_separation_laws(
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):
         for field, unrecorded in UNRECORDED_RHEOLOGY.items():
             old, new = rheology.get(field, unrecorded), getattr(aragog.rheology, field)
+            if field == 'activation_energy' and old == 'none':
+                old = None
             if old != new:
                 key = f'interior_energetics.aragog.rheology.{field}'
                 switch(f'rheology.{field}', key, old, new)

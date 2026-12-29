@@ -867,6 +867,7 @@ def test_activation_parameters_in_solver(tmp_path, backend, explicit):
     assert [getattr(params, key) for key in values] == expected
 
 
+@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('backend', ['numpy', 'jax'])
 @pytest.mark.parametrize('volume,decay', [(0.0, np.inf), (1e-6, np.inf), (1e-6, 50e9)])
@@ -874,8 +875,8 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
     """Integrate V(P) in m^3/mol over pressure in Pa to obtain the work in J/mol.
 
     Use the Monteux-600 solidus in K at 0, 25 and 100 GPa (r15728138, solidus.dat).
-    The test EOS gives T = (1464.8 K + P * 15 K/GPa) S / S_SOL. Its inverse
-    sets the entropy at each target temperature, independently of the viscosity law.
+    The table samples the solidus every 25 GPa. In the solid, T / T_sol = S / S_SOL.
+    The viscosity reference is 10^18 Pa s at zero pressure and 1600 K.
     """
     import math
 
@@ -893,11 +894,33 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
         ),
         backend,
     )
-    solver = _solver(tmp_path, config)
+    solidus = np.array(
+        [
+            1382.1,
+            2094.2408605431806,
+            2657.4283752203214,
+            3148.17089165555,
+            3589.7802965600686,
+            3995.16490102647,
+            4372.373976909417,
+            4726.834248521885,
+            5062.413154014183,
+            5381.983989935707,
+            5687.751768153573,
+            5981.453177438459,
+            6264.485495420319,
+            6537.993097286677,
+            6802.927473987182,
+            7060.090058045517,
+            7310.163525144327,
+        ]
+    )
+    solver = _solver(tmp_path, config, solidus)
     p = np.tile([0.0, 25e9, 100e9], 3)
-    solidus = np.array([1382.1, 2094.2408605431806, 3589.7802965600686])
-    t = np.concatenate([fraction * solidus for fraction in (1, 0.8, 0.5)])
-    entropy = S_SOL * t / (1464.8 + 1.5e-8 * p)
+    t_sol = np.tile(solidus[[0, 1, 4]], 3)
+    fractions = np.repeat([1.0, 0.8, 0.5], 3)
+    t = fractions * t_sol
+    entropy = S_SOL * fractions
     if backend == 'numpy':
         phase = solver.state.phase_basic
         phase.set_pressure(p)
@@ -916,6 +939,10 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
             jnp.asarray(entropy),
         )
         temperature, eta = phase.temperature, phase.eta_diff
+    actual_solidus = phase.solidus_temperature
+    if backend == 'numpy':
+        actual_solidus = actual_solidus()
+    np.testing.assert_allclose(actual_solidus, t_sol, rtol=1e-13)
     np.testing.assert_allclose(temperature, t, rtol=1e-13)
     expected = []
     for pressure, temp in zip(p, t, strict=True):
@@ -925,4 +952,6 @@ def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, de
         expected.append(1e18 * math.exp(((300000 + work) / temp - 300000 / 1600) / R_GAS))
     assert max(expected) < 1e38  # Below the smooth ceiling at 10^40 Pa s.
     np.testing.assert_allclose(eta, expected, rtol=1e-12, atol=1e-30)
-    assert not np.allclose(eta, 1e18, rtol=1e-12, atol=1e-30)
+    # The homologous law gives one viscosity at all three solidus points.
+    assert eta[0] > eta[1] > eta[2] > 0
+    assert not np.isclose(eta[0], eta[2], rtol=1e-12, atol=1e-30)
