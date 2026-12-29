@@ -694,7 +694,7 @@ def _restore_call_start(solver, snap: dict, interior_o=None) -> None:
 
 
 def _surface_flux_of_step(
-    out, hf_row: dict, surface_bc_mode: str, t_end: float | None
+    out, hf_row: dict, surface_bc_mode: str, t_end: float | None, follows: bool = False
 ) -> float:
     """Surface flux [W/m^2] of a step that the row books as ``F_int``.
 
@@ -706,16 +706,18 @@ def _surface_flux_of_step(
         Row at the start of the step, with ``F_atm``, ``Time`` [yr] and ``lid_weight``.
     surface_bc_mode : str
         ``'grey_body'`` uses the surface node. In ``'flux'`` mode the atmosphere
-        sets the flux unless the sub-grid surface has its own energy balance.
+        sets the initial flux.
     t_end : float or None
-        End of the step [yr]; None for a state with no step.
+        End of the step [yr], or None for a state without a step.
+    follows : bool
+        True when the flux followed the surface temperature inside the step.
 
     Returns
     -------
     float
-        The mean outward flux of a sub-grid surface, ``-step_dE_F_int_J / (A dt)``.
-        A layer of positive thickness can have zero cover. Its exposed melt still
-        follows the atmosphere tangent as the surface temperature changes.
+        For a lid or a flux that follows the surface, the mean outward flux
+        ``-step_dE_F_int_J / (A dt)``. A layer can have zero cover and still
+        exchange heat through exposed melt. A held flux gives ``F_atm``.
     """
     if surface_bc_mode == 'grey_body':
         return float(out.heat_flux[-1])
@@ -726,7 +728,7 @@ def _surface_flux_of_step(
         or _lid_out(out, 'lid_weight') > 0.0
         or float(hf_row.get('lid_weight', 0.0)) > 0.0
     )
-    if not lid or dt_yr <= 0.0:
+    if not (lid or follows) or dt_yr <= 0.0:
         return float(hf_row['F_atm'])
     area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
     return -float(out.step_dE_F_int_J) / (area * dt_yr * secs_per_year)
@@ -3198,6 +3200,7 @@ class AragogRunner:
         surface_d: float = 0.0,
         surface_bc_mode: str = 'flux',
         t_end: float | None = None,
+        follows: bool = False,
     ) -> dict:
         """Build the PROTEUS helpfile dict from SolverOutput.
 
@@ -3212,12 +3215,12 @@ class AragogRunner:
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
-            In ``'flux'`` mode, ``F_int`` is the mean loss through the sub-grid
-            surface when present and ``F_atm`` otherwise. In ``'grey_body'`` mode,
-            the outer heat flux node gives ``F_int`` [W/m²].
+            In ``'flux'`` mode, ``F_int`` gives the mean loss over the step.
+            In ``'grey_body'`` mode it gives the outer heat flux node [W/m²].
         t_end : float, optional
-            End of the step [yr] for the mean surface flux through a lid.
-            Omit for a state without a step.
+            End of the step [yr]. Omit for a state without a step.
+        follows : bool, optional
+            True when the flux followed the surface temperature inside the step.
         """
         log.info(
             'Aragog entropy: T_surf=%.0f K, T_cmb=%.0f K, Phi=%.3f, status=%d',
@@ -3230,7 +3233,8 @@ class AragogRunner:
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
         F_radio = out.Q_radio_total / area_surf
         F_tidal = out.Q_tidal_total / area_surf
-        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
+        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end, follows)
+        lid_can_act = surface_bc_mode == 'flux' and not follows
 
         return {
             'M_mantle': out.M_mantle,
@@ -3244,8 +3248,7 @@ class AragogRunner:
             'lid_T_base': _lid_out(out, 'lid_T_base'),
             'lid_T_node': float(out.T_basic[-1]),
             'lid_weight_max': _lid_out(out, 'lid_weight_max'),
-            # the lid booking exists only in flux mode; grey_body books the surface node
-            'lid_F_diff': F_int - hf_row['F_atm'] if surface_bc_mode == 'flux' else 0.0,
+            'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
             # The interior and atmosphere both count outward flux as positive [W/m²].
