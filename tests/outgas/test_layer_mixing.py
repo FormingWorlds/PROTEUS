@@ -158,7 +158,11 @@ def test_a_legendre_mode_decays_under_a_diffusivity_that_falls_with_height(valid
     def figure():
         import matplotlib.pyplot as plt
 
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9, 3.6))
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9, 4.5))
+        for ax in (ax1, ax2):
+            ax.set_xticks([0, 0.5, 1], ['0', '0.5', '1'])
+        ax1.set_yticks([-0.2, 0, 0.2, 0.4])
+        ax2.set_yticks([-0.01, 0], ['−0.01', '0'])
         for k, t in enumerate(times):
             ax1.plot(z[::5], exact[k][::5], '-', color=f'C{k}', label=f't = {t:g} t_d')
             ax1.plot(z[4::15], profiles[k][4::15], 'o', mfc='none', color=f'C{k}')
