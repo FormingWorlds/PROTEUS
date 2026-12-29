@@ -14040,7 +14040,7 @@
       "touches": [
         "module"
       ],
-      "doc": "The Morrigan module requires as many embryo masses as planets, all positive, and a valid selector value when the selector is a semi-major axis or planet id."
+      "doc": "The Morrigan module takes one positive mass per embryo in `masses`, or `mass_equal` for all with an empty list, and needs a valid selector value when the selector is a semi-major axis or planet id."
     },
     {
       "validator": "valid_escape_bc",

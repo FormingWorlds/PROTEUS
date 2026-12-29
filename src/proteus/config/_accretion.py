@@ -54,7 +54,7 @@ def _as_finite_float(val: object) -> float | None:
 
 
 def valid_morrigan(instance, attribute, value):
-    """The Morrigan module requires as many embryo masses as planets, all positive, and a valid selector value when the selector is a semi-major axis or planet id.
+    """The Morrigan module takes one positive mass per embryo in `masses`, or `mass_equal` for all with an empty list, and needs a valid selector value when the selector is a semi-major axis or planet id.
 
     Validate Morrigan configuration and check selector constraints.
     """
