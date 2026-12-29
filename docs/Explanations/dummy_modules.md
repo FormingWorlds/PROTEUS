@@ -154,7 +154,8 @@ $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 
 `atmos_clim.surf_state` sets how the code finds the surface temperature
 $T_\mathrm{surf}$ (K). The dummy atmosphere accepts the 2 values below. The third
-value, `"mixed_layer"`, stops the run with an error, except in fixed-flux mode (see below).
+value, `"mixed_layer"`, needs a previous atmosphere row. With the dummy interior
+a new run lacks this row, even in fixed-flux mode.
 
 - `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
   finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,
@@ -166,12 +167,14 @@ value, `"mixed_layer"`, stops the run with an error, except in fixed-flux mode (
   `interior_energetics.module = "boundary"` it is the surface temperature of that
   module.
 
-**Skin from condensates.** With `surface_d = "saturation"` and
+**Skin from condensates.** Use `surf_state = "skin"` with `outgas.module = "atmodeller"`
+and `outgas.atmodeller.include_condensates = true` to form condensates.
+With `surface_d = "saturation"` and
 `surface_k = "saturation"`, $k$ and $d$ come from the layers of condensate, for example
 graphite, that float on the melt. While no such layer exists, or its resistance $d/k$ is
 below $10^{-5}$ m$^2$ K W$^{-1}$, the surface counts as `"fixed"`.
 
-#### Other rules
+#### Flux limit, albedo and transit radius
 
 - With `planet.prevent_warming`, the net flux is held at
   $10^{-8}\,\mathrm{W\,m^{-2}}$ or above.
@@ -181,7 +184,9 @@ below $10^{-5}$ m$^2$ K W$^{-1}$, the surface counts as `"fixed"`.
 The transit radius lies `atmos_clim.dummy.height_factor` scale heights (default 3)
 above the surface.
 
-**Fixed-flux mode** (`atmos_clim.dummy.fixed_flux > 0`) skips the grey-body
+#### Fixed-flux mode
+
+A positive `atmos_clim.dummy.fixed_flux` skips the grey-body
 calculation and returns a constant atmospheric flux. The surface temperature is then
 the magma temperature, and the reported albedo is 0. The transit radius, and the
 gravity at that radius, follow as in the grey-body mode. This mode is useful for

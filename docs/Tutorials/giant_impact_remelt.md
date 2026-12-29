@@ -29,16 +29,15 @@ Four names on this page belong to the same quantity:
 - `tomlkit` for Step 2; it comes with `pip install -e ".[develop]"`.
 
 Run the Python blocks from the PROTEUS folder in one Python session, in the order of the steps.
-Steps 4 and 6 use `out`, `runs` and `write_config` from Steps 1 and 2, and Steps 5 and 6 use `tables` from Step 4, so keep the session open during Step 3.
+Steps 4 and 6 use `out`, `t_impact`, `runs` and `write_config` from Steps 1 and 2, and Steps 5 and 6 use `tables` from Step 4, so keep the session open during Step 3.
 Run the commands of Step 3 in a second terminal, with the same environment and from the PROTEUS folder.
-The 4 runs took 23 minutes in total on 1 core of a Linux cluster.
+The time for the 4 runs depends on whether they share entropy tables (Step 3).
 
 ## Step 1: write an impact timeline with a melt fraction
 
 The `timeline` accretion module reads its impacts from a file with one row per impact.
 At 4100 yr an impactor of 0.1 Earth masses hits a planet of 1 Earth mass.
-At 1000 yr the outer 30 % of the mantle mass is entirely liquid.
-We choose 4100 yr because a partial re-melt then melts some solid, so all 3 runs give different mantle melt fractions.
+By 4100 yr some of the outer 30 % of the mantle has frozen, so the 3 re-melt choices give different mantle melt fractions (Step 5).
 The columns are, in order:
 
 | Column | Meaning | Unit |
@@ -132,9 +131,13 @@ Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the m
 
 **The structure and the tables.** The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
-The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short). The solid table also gets [more entropy points](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis) below 300 K.
-The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set, and the dummy structure generates none.
-Aragog then reads the melting curves from the PALEOS EOS table and not from this folder, and the run prints a warning that you can ignore.
+Even with a dummy structure, set the mantle EOS in `[interior_struct.zalmoxis]`.
+Here `lookup_nP` and `lookup_nS` give Aragog a grid of 150 pressures and 60 entropies to keep the runs short.
+The solid table gets [more entropy points](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis) below 300 K.
+
+**The melting curves.** The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set.
+The dummy structure generates none, so set the folder here.
+Aragog warns that it reads the melting curves from the PALEOS table instead. This is expected.
 
 **The mesh.** Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; [Next steps](#next-steps) compares the two.
 
@@ -201,8 +204,12 @@ proteus start --offline -c output/tutorial_remelt/dummy_f03.toml
 cat output/tutorial_remelt/*/status
 ```
 
-On 1 core of a Linux cluster the full re-melt took 7 minutes, the partial re-melt 6 minutes and the run without re-melt 7 minutes.
-The dummy run took 3 minutes. The Aragog runs reused the initial entropy tables from a preliminary run.
+Our 4 runs took 23 minutes in total on 1 core of a Linux cluster, including startup.
+The full re-melt took 7 minutes, the partial re-melt 6 minutes, the run without re-melt 7 minutes and the dummy run 3 minutes.
+The Aragog runs shared a cache of entropy tables. All 3 reused the initial tables.
+We ran `f00` first to build the tables for the larger planet. Both `full` and `f03` reused those tables.
+Allow more time if each run builds its own tables.
+
 Each Aragog run warns that an isothermal initial condition is not guaranteed to be fully molten.
 Only `planet.temperature_mode = "liquidus_super"` starts above the liquidus, the temperature above which the mantle is fully molten, for any mantle.
 Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises before the impact (0.704 at 4083 yr).
@@ -228,7 +235,7 @@ import pandas as pd
 cols = ['Time', 'f_remelt', 'Phi_global', 'T_magma', 'T_cmb', 'step_dE_impact_J']
 tables = {}
 for name in runs:
-    tables[name] = pd.read_csv(os.path.join(out, name, 'runtime_helpfile.csv'), sep=r'\s+')
+    tables[name] = pd.read_csv(os.path.join(out, name, 'runtime_helpfile.csv'), sep='\t')
 for name in ('full', 'f03', 'f00'):
     t = tables[name]
     i = int(t.index[t['Time'] == t_impact][0])
@@ -278,9 +285,22 @@ We used Aragog and Zalmoxis 26.12.28. CALLIOPE 26.12.28 was installed, but these
 
 `T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs, because the deeper mantle keeps its entropy.
 In the next step, `T_cmb` rises by 60 K over 13.8 yr with $f = 0.3$ and by 57 K over 27.6 yr with $f = 0$.
-The rise also occurs without re-melt. These runs do not establish its cause.
-The partial re-melt targets 30 % of the mantle mass and adds 27 % of the heat of the full re-melt.
+The impact row uses the mantle mesh from before the impact.
+In the next step Aragog transfers the entropy profile to the mesh of the larger planet.
+The higher pressure at depth can raise the temperature even at fixed entropy.
+These runs do not separate that effect from heat transport.
+The partial re-melt targets 30 % of the mantle mass before the impact and adds 27 % of the heat of the full re-melt.
 The 2 shares differ because a kilogram near the surface and a kilogram deeper down do not take the same heat. The cell-by-cell check gives the numbers.
+
+![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs.avif#only-light){ width="100%" }
+![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs_dark.avif#only-dark){ width="100%" }
+
+**How to read the plot.** Both panels show time in years on the horizontal axis.
+The solid, dashed and dash-dotted lines show full, partial and no re-melt, respectively.
+The curves coincide until the impact at 4100 yr (dotted line).
+In panel (a), the temperature at the top of the mantle returns to 4000 K for both the full and the partial re-melt.
+Panel (b) shows the liquid mass fraction of the mantle. Only the full re-melt makes the whole mantle liquid.
+Without re-melt, the planet continues to cool.
 
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell from its mass and from its entropy before and after the re-melt; its script is not part of PROTEUS. The sum over the cells agrees with `step_dE_impact_J`.
@@ -291,14 +311,6 @@ The 2 shares differ because a kilogram near the surface and a kilogram deeper do
     |---|---|---|---|---|---|
     | 16 outermost cells | 29.9 % | 27.0 % | 4.06 | 1126 | 3604 |
     | Deeper mantle | 70.1 % | 73.0 % | 4.69 | 923 | 5082 |
-
-![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs.avif#only-light){ width="100%" }
-![Temperature at the top of the mantle and liquid fraction of the mantle for three re-melt fractions](../assets/tutorials/remelt_runs_dark.avif#only-dark){ width="100%" }
-
-**How to read the plot.** The curves coincide until the impact at 4100 yr (dotted line).
-In panel (a), the temperature at the top of the mantle returns to 4000 K for both the full and the partial re-melt.
-Panel (b) distinguishes the two cases. Only the full re-melt makes the whole mantle liquid.
-Without re-melt, the planet continues to cool.
 
 To draw both versions of this figure from your runs, use the second terminal from Step 3.
 The command needs the `develop` extra and writes the images under `output/docs/assets/tutorials/`.
@@ -337,7 +349,8 @@ We ran the same planet with the impact at 1000 yr, when the mantle was still 98.
 On the impact row, `Phi_global` was 0.987728 with $f = 0.3$ and also with $f = 0$.
 At that time the outer 30 % of the mantle was already fully molten, and all the solid was deeper.
 Each cell counts in `Phi_global` with its mass in the structure model. A re-melt does not change this mass, so hotter liquid leaves `Phi_global` as it is.
-The re-melt raised `T_magma` from 3293 K to 4000 K and added $2.2 \times 10^{30}$ J, but there was no solid for it to melt.
+On the impact row, `T_magma` was 3293 K without re-melt and 4000 K with partial re-melt.
+The partial re-melt added $2.2 \times 10^{30}$ J to liquid rock.
 So do not take an unchanged `Phi_global` as a sign that the re-melt failed. Read `f_remelt`, `T_magma` and `step_dE_impact_J` as well.
 
 ## Step 6: other interiors
@@ -401,7 +414,14 @@ The validation cases of the rule are on the [re-melt validation page](../Validat
 
 ## Next steps
 
+- Compare the uniform mesh with the default mesh, which has a 3000 m cell at the core-mantle boundary.
+
+    In a copy of `f03.toml`, remove `cmb_cell_thickness` and set `params.out.path` to `"output/tutorial_remelt/mesh_f03"`.
+    Save the copy as `output/tutorial_remelt/mesh_f03.toml` and run it as in Step 3.
+    This keeps the uniform mesh results for Steps 4 to 6.
+
+    At 4600 yr the default mesh gave `Phi_global` 0.747 (0.745 on the uniform mesh) and a `T_cmb` that is 9 K higher.
+
 - Move the impact to 1000 yr: set `t_impact = 1000.0` in Step 1 and repeat Steps 1 to 5. The $f = 0.3$ and $f = 0$ runs then give the same `Phi_global` on the impact row (Step 5).
-- Repeat the run with $f = 0.3$ on the default mesh, with its 3000 m cell at the core-mantle boundary. Do this after Step 6, because Steps 4 to 6 read the output of the uniform mesh: remove the line with `cmb_cell_thickness` from Step 2, run the block again to write the configurations, and repeat the run of `f03.toml`. With $f = 0.3$, the default mesh gave `Phi_global` 0.747 at 4600 yr (0.745 on the uniform mesh) and a `T_cmb` that is 9 K higher.
 - Run an accretion case with the Morrigan module, which reports $f$ for each merger, instead of a timeline file.
 - Use `planet.temperature_mode = "liquidus_super"`, so that the re-melted cells are fully molten for any mantle.

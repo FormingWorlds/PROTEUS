@@ -2026,9 +2026,8 @@ def test_dT_pdt_excludes_latent_heat_from_a_wholly_molten_mantle(boundary_runner
 def test_default_heat_of_melting_in_the_linear_mantle(mock_config, request):
     """Freezing the mantle releases the mean heat of melting plus sensible heat.
 
-    Integrate the energy balance of Schaefer et al. (2016), Eq. 13, with the
-    configured heat of melting. The molten mass fraction falls linearly from
-    one to zero, so its mean over the temperature interval is one half.
+    Use the midpoint heat capacity for the energy balance of Schaefer et al.
+    (2016), Eq. 13. It gives the exact mean for a linear melt fraction.
     """
     default = Interior(module='boundary').latent_heat_of_fusion  # J/kg
     assert default == pytest.approx(4.0e6, rel=0, abs=0)

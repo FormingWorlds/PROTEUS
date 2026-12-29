@@ -111,6 +111,6 @@ These tests have no plot: each compares a returned number with a closed form or 
 | `tests/accretion/test_wrapper.py::test_a_post_init_dummy_impact_keeps_the_oxygen_drift_in_the_planet_mass` | `M_planet` less its target keeps the O the fO2 buffer moved, across an impact | O moved by -3.03e22 kg before the impact, 1e12 kg | 2026-12-15 |
 
 ## Last verified
-2026-12-27
+2026-12-15
 
 [^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).

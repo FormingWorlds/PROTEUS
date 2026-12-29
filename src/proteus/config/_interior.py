@@ -782,22 +782,16 @@ class Aragog:
     criterion."""
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
-    """Limit the coupling time step by the top-cell radiative drain time tau_drain
-    (down to params.dt.minimum * escape.step_dt_floor_frac)
-    and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog
-    solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where
-    tau_drain is finite and the step does not exceed tau_drain (staying active when the
-    escape step floor or an impact-landing snap-forward places the step above tau_drain);
-    planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active.
-    Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked
-    when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS
-    temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300)
-    and replaces the step-start heat capacity cp_eff with the chord heat capacity
-    cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form
-    whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow
-    and S_top > S_trial). dT_allow is a target and not a strict limit, and T_surf can change by
-    more in a step. See docs/Explanations/coupling_loop.md for the measured run results
-    and EOS evaluations."""
+    """Limit the step to the top-cell drain time tau_drain, down to
+    params.dt.minimum * escape.step_dt_floor_frac. Skip the warming clip when
+    tau_drain is finite and the step does not exceed tau_drain. The floor or
+    an impact can make the step longer. The first step after an impact skips
+    the clip regardless. The separate planet.prevent_warming rule still applies
+    to F_int on this step. Incompatible with surface_bc_mode = 'grey_body'.
+    For a trial drop above dT_allow, use the smaller heat capacity
+    cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form.
+    dT_allow is a target and not a strict limit, and T_surf can change by more in a step.
+    See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
 
     top_cell_dt_rel_dT: float = field(
         default=0.08,
@@ -806,8 +800,8 @@ class Aragog:
     )
     """Relative surface-temperature change allowance eta_T at a top-cell melt fraction
     >= 0.40 (mush and liquid) for the top-cell drain-time step limit; must lie in (0, 0.15].
-    A value below 0.08 also needs top_cell_dt_rel_dT_solid set at or below it; the pair is
-    checked when the config is loaded.
+    The config requires top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.
+    Below 0.08, reduce top_cell_dt_rel_dT_solid from its default as well.
     Sets the allowed temperature scale dT_allow = eta_eff * T_surf for the step energy
     q = cp_chord * dT_allow. dT_allow is a target and not a strict limit, and T_surf can
     change by more in a step (see top_cell_dt_limit). See
@@ -859,8 +853,7 @@ def _warn_ignored_key(path: str, reason: str) -> None:
 class InteriorBoundary:
     """Parameters for the boundary interior model of Schaefer et al. (2016).
 
-    The boundary model uses a mean heat of melting over the mantle mass.
-    Set it with `interior_energetics.latent_heat_of_fusion`.
+    `interior_energetics.latent_heat_of_fusion` sets the mantle mean heat of melting.
 
     The mantle and core masses and radii come from the interior structure
     module, so the mantle and core densities are not set here.
@@ -923,7 +916,8 @@ class InteriorBoundary:
         `solid_log10visc` to `melt_log10visc`, centred on `rfront_loc` with the width
         `phase_transition_width`. With the defaults it is 1e12 Pa s at 40% melt.
         Model 3 uses an Arrhenius law below `rfront_loc` and a Vogel-Fulcher-Tammann
-        law from there up. The keys named here are in `[interior_energetics]`.
+        law above it. At exactly `rfront_loc` the crystal correction divides by zero.
+        The keys named here are in `[interior_energetics]`.
     dynamic_viscosity: float
         Reference dynamic viscosity [Pa s] for Arrhenius solid mantle model.
     activation_energy: float
@@ -1421,7 +1415,9 @@ class Interior:
     latent_heat_of_fusion: float = field(default=4e6, validator=gt(0))
     """Heat of melting per unit mass [J/kg], a mean over the mantle in the boundary
     model. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in Eq. 13. Aragog
-    and SPIDER use their entropy tables for the heat of melting."""
+    and SPIDER use their entropy tables for the heat of melting. See
+    docs/Validation/interior_energetics/boundary.md for a comparison of the
+    default with the PALEOS tables."""
 
     phase_transition_width: float = field(
         default=0.1,
