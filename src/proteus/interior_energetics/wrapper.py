@@ -1309,6 +1309,7 @@ def _build_superliquidus_adiabat_tp(config: Config, hf_row: dict, P_cmb_target: 
         P_clipped = min(max(float(P), P_lo), P_hi)
         return float(np.interp(P_clipped, P_arr, T_arr))
 
+    temperature_function.axis = 'pressure'
     log.info(
         'liquidus_super IC adiabat: surface_T=%.0f K, P span [%.2f, %.1f] GPa, '
         'T span [%.0f, %.0f] K.',
@@ -3208,6 +3209,7 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
         def temperature_function(r, P):
             return float(np.interp(P, p_by_p, t_by_p))
 
+        temperature_function.axis = 'pressure'
         order_r = np.argsort(radius)
         return (
             np.ascontiguousarray(radius[order_r]),
@@ -3228,6 +3230,7 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
             return t_cmb
         return float(np.interp(r, r_asc, T_asc))
 
+    temperature_function.axis = 'radius'
     return r_asc, T_asc, temperature_function
 
 
