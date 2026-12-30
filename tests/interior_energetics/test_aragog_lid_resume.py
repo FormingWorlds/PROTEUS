@@ -335,6 +335,19 @@ def test_a_lid_of_a_snapshot_without_cell_masses_keeps_its_thickness(tmp_path, c
     assert 'mass of the top cell' in caplog.text
 
 
+@pytest.mark.parametrize(('cover', 'want'), [(None, 1.0), (0.0, 0.0), (0.94, 0.94)])
+def test_a_resume_hands_the_cover_of_the_row_to_the_solver(tmp_path, cover, want):
+    """The cover selects the branch of the surface and the check of a lost lid. A live lid whose
+    cover is not known counts as closed."""
+    from proteus.interior_energetics.aragog import restore_lid_start
+
+    solver = _LidSolver()
+    restore_lid_start(solver, _snapshot(tmp_path, LIDS['live']), T_SNAP, cover=cover)
+    assert solver._lid_start_cover == pytest.approx(want, abs=1e-15)
+    assert solver._lid_init == LIDS['live'][:2]
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('mass', [0.0, -1.0e23, float('nan')])
 def test_a_snapshot_with_a_wrong_mass_of_the_top_cell_is_refused(tmp_path, mass):
     """A wrong mass would move the stored lid to the melt-back stop with all its heat."""

@@ -5358,7 +5358,7 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     for key, value in previous.items():
         assert hf_row[key] == pytest.approx(value, rel=1e-15)
     assert hf_row['E_residual_cons_J'] == pytest.approx(-1.0e29, rel=1e-12)
-    assert [hf_row[k] for k in _ARAGOG_CALL_KEYS] == [0.0] * 15
+    assert [hf_row[k] for k in _ARAGOG_CALL_KEYS] == [0.0] * 18
     assert {'step_dE_core_J', 'step_dE_struct_core_J'} <= set(_ARAGOG_CALL_KEYS)
 
 
@@ -5368,12 +5368,13 @@ def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     """A skipped step sets every per-call step_* helpfile column to 0; the rest are impact
     columns the main loop resets on each row (the core ones on Aragog core_module rows),
     so no column carries a previous call's energy into the ledgers. The counters of cold lid
-    remnants are columns of a call too."""
+    remnants, the largest cover, the lid flux miss and the clip flag belong to a call too."""
     from proteus.interior_energetics.wrapper import _skip_aragog_call
     from proteus.utils.coupler import GetHelpfileKeys
 
     reset_per_row = {'step_dE_impact_J', 'step_dE_impact_core_J', 'step_dE_impact_core_refit_J'}
     lid = {'lid_remnant_time', 'lid_remnant_heat', 'lid_lost', 'lid_lost_heat'}
+    lid |= {'lid_weight_max', 'lid_F_diff', 'T_magma_clipped'}
     row = {k: 1.0 for k in GetHelpfileKeys() if k.startswith('step_') or k in lid}
     assert lid < set(row)
     _skip_aragog_call(row)
@@ -9521,7 +9522,8 @@ def test_run_interior_hands_the_config_to_the_rheology():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('history', ['accepted', 'empty', 'absent'])
+@pytest.mark.parametrize('failures', [0, 2])
+@pytest.mark.parametrize('history', ['accepted', 'not saved', 'empty', 'absent'])
 @pytest.mark.parametrize('stop', [None, 15])
 @pytest.mark.parametrize(
     ('name', 'args'),
@@ -9531,10 +9533,11 @@ def test_run_interior_hands_the_config_to_the_rheology():
     ],
 )
 def test_a_fatal_aragog_error_saves_only_accepted_rows(
-    tmp_path, name, args, history, stop, monkeypatch
+    tmp_path, name, args, history, stop, failures, monkeypatch
 ):
-    """A step bound and a lost crust stop the run at the first call, under no retry count. The
-    unsaved rows and the reason for the stop are kept."""
+    """A step bound and a lost crust stop the run at the first call, whatever failed before. The
+    unsaved rows with their lid and the reason for the stop are kept. While an impact is not yet
+    recorded, the file on disk stays as it was."""
     import pandas as pd
 
     from proteus.interior_energetics.wrapper import run_interior
@@ -9547,30 +9550,45 @@ def test_a_fatal_aragog_error_saves_only_accepted_rows(
     error = getattr(solver, name)(*args)
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     _, trial = _make_run_interior_state()
-    accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': t} for t in (80.0, 90.0)])
-    if history == 'accepted':
+    lids = [
+        {'Time': 80.0, 'lid_delta': 9980.0, 'lid_weight': 0.91, 'lid_remnant_heat': 0.0},
+        {'Time': 90.0, 'lid_delta': 9990.0, 'lid_weight': 0.94, 'lid_remnant_heat': 2.0e7},
+    ]
+    accepted = pd.DataFrame([ZeroHelpfileRow() | lid for lid in lids])
+    table = tmp_path / 'runtime_helpfile.csv'
+    if history in ('accepted', 'not saved'):
         WriteHelpfileToCSV(str(tmp_path), accepted.iloc[:1])
+        before = table.read_bytes()
     else:
         accepted = None if history == 'absent' else accepted.iloc[:0]
     interior = _mock_interior_o()
-    interior.aragog_fail_count = 2
+    interior.aragog_fail_count = failures
     with (
         patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
         patch('proteus.interior_energetics.timestep.next_step') as retry,
         pytest.raises(type(error)) as caught,
     ):
         runner.return_value.run_solver.side_effect = error
-        run_interior({'output': str(tmp_path)}, config, accepted, trial, interior)
+        run_interior(
+            {'output': str(tmp_path)},
+            config,
+            accepted,
+            trial,
+            interior,
+            save_history_on_error=history != 'not saved',
+        )
     assert caught.value is error
     retry.assert_not_called()
-    assert interior.aragog_fail_count == 2
+    assert interior.aragog_fail_count == failures
     expected = ['25', CommentFromStatus(25)] if stop else ['21', str(error)]
     assert (tmp_path / 'status').read_text().splitlines() == expected
-    if history != 'accepted':
-        assert not (tmp_path / 'runtime_helpfile.csv').exists()
-        return
-    saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
-    assert saved.Time.tolist() == [80.0, 90.0]
+    if history == 'not saved':
+        assert table.read_bytes() == before
+    elif history != 'accepted':
+        assert not table.exists()
+    else:
+        saved = pd.read_csv(table, sep='\t')
+        pd.testing.assert_frame_equal(saved[list(lids[0])], pd.DataFrame(lids))
 
 
 @pytest.mark.unit

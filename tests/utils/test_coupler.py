@@ -6109,6 +6109,22 @@ def test_core_columns_of_a_run_without_the_core_module_stay_zero(tmp_path, caplo
 
 
 @pytest.mark.unit
+def test_a_refused_lid_at_a_structure_update_is_no_change_of_0_in_the_helpfile(
+    tmp_path, caplog
+):
+    """NaN says that a structure has no surface for the lid. Both columns keep it in the CSV and
+    in the reader, without the warning of a value that is set to zero."""
+    row = ZeroHelpfileRow() | {'Time': 1.0, 'lid_struct_dP': np.nan, 'lid_struct_dF': np.nan}
+    with caplog.at_level('WARNING', logger='fwl.proteus.utils.coupler'):
+        hf = ExtendHelpfile(pd.DataFrame(columns=GetHelpfileKeys()), row)
+    assert not any('is NaN' in r.getMessage() for r in caplog.records)
+    WriteHelpfileToCSV(str(tmp_path), hf)
+    back = ReadHelpfileFromCSV(str(tmp_path))
+    assert back[['lid_struct_dP', 'lid_struct_dF']].isna().all(axis=None)
+    assert back.drop(columns=['lid_struct_dP', 'lid_struct_dF']).notna().all(axis=None)
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('booked', [True, False], ids=['booked', 'booking_removed'])
 @pytest.mark.parametrize(

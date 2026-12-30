@@ -218,14 +218,28 @@ def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, n
         ((1.0e8,), (3.0e11,), 6.4e6, True),
         ((3.1e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.336e6), True),
         ((3.0e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.528e6), False),
+        ((1.0e8, 8.2e8, 0.0), (-3.0e11,) * 3, (6.6e6, 6.2e6, 6.6e6), False),
+        ((1.0e8, 7.7e8, 0.0), (-3.0e11,) * 3, (6.2e6, 6.6e6, 6.2e6), True),
+        ((1.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), True),
+        ((0.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), False),
     ],
-    ids=['warming after a remnant', 'net gain', 'planet shrinks', 'planet grows'],
+    ids=[
+        'warming after a remnant',
+        'net gain',
+        'planet shrinks',
+        'planet grows',
+        'smaller between',
+        'larger between',
+        'remnant without a radius',
+        'no remnant and no radius',
+    ],
 )
 def test_the_remnant_limit_counts_each_row_at_its_own_area_and_only_a_net_loss(
     heat, loss, radius, stops
 ):
     """A step that warms the planet lowers the loss of the run, and a planet that gained heat lost
-    none. The heat of a row belongs to the surface of that row, not to the present one."""
+    none. The heat of a row belongs to the surface of that row, not to the present or the first
+    one, and a remnant whose area is not known stops the run."""
     steps = _steps(heat, loss, radius)
     row = steps.iloc[-1].to_dict() | {'Time': 9.7e6}
     before = steps.iloc[:-1] if len(steps) > 1 else None  # no rows before the first step

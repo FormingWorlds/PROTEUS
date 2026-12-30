@@ -1837,7 +1837,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
             assert stored == [] and len(written) == (error is not None and not in_columns)
             assert not any(path.exists() for path in written)
             assert list(solver._solution.t) == [202.0]
-            assert solver._solution.lid_cover == hf_row['lid_weight'] == 0.94
+            assert solver._solution.lid_cover == hf_row['lid_weight'] == pytest.approx(0.94)
             assert balance.commit_core_call.call_count == 0
             expected = (3100.0, -2.2e-4, 5100.0)
         else:
