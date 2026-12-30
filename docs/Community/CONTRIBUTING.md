@@ -37,9 +37,27 @@ For PROTEUS, cite the [Journal of Open Source Software (JOSS) paper](https://jos
 
 > We thank the contributors to PROTEUS and its modules for their support. We used PROTEUS version XX.XX.XX (https://github.com/FormingWorlds/PROTEUS).
 
+## Before your first pull request
+
+PROTEUS is a research code. We build it to understand how planets evolve, and many of us learn the science while we work on it. Pull requests are welcome from anyone with an interest in the science or the methods behind PROTEUS. You can be new to the field.
+
+If you do not know any of the PROTEUS maintainers or current developers in person, please introduce yourself first. Why? We receive a growing number of AI-generated pull requests from people we have never met, reviewing them takes a lot of time, and code that its author does not understand is hard to maintain. We prefer to spend that time with people who want to work and learn with us.
+
+1. Write a short post in the [Introductions](https://github.com/orgs/FormingWorlds/discussions/1295) topic: who you are, what brings you to PROTEUS, and what you would like to change and why. You do not need a paper or an institute, but we want to know that there is a real person with an interest in the science.
+2. Wait until one of the maintainers has agreed with you on the change.
+3. Open the pull request and link your introduction in the description.
+
+We close pull requests that skip these steps. Please don't take this as a judgement on you or your code: introduce yourself, and we can open it again.
+
+AI tools are fine, but the pull request is yours. You need to understand every line, know why it is needed, and answer the review yourself.
+
+Bug reports, questions and ideas need no introduction: open an [issue](https://github.com/FormingWorlds/PROTEUS/issues) or a [discussion](https://github.com/orgs/FormingWorlds/discussions). What you do in your own fork is up to you, within the license.
+
+This applies to PROTEUS and to its modules in the FormingWorlds organisation. The maintainers decide in each case.
+
 ## How do I contribute?
 
-Contributing to PROTEUS is relatively straightforward. We use Git to manage the source code, and GitHub to host it online. Here is a simple workflow:
+We use Git to manage the source code, and GitHub to host it online. If you are new to PROTEUS, start with [the steps above](#before-your-first-pull-request). Then follow this workflow:
 
 1. Download the code and make sure that it runs on your machine
 2. Create a new 'branch' called `MY_BRANCH` using Git: `git checkout -b MY_BRANCH`
@@ -53,7 +71,7 @@ Contributing to PROTEUS is relatively straightforward. We use Git to manage the 
 
 A series of 'hooks' will check the syntax and validity of your code when committing. With a significant number of people contributing to the codebase, automatic checks are important for preventing programming errors, bugs, stylistic problems, and large files from being committed to the repositories [[ref]](https://en.wikipedia.org/wiki/Lint_(software)).
 
-Currently, the Maintainers of the code are: Harrison Nicholls and Tim Lichtenberg.
+Currently, the Maintainers of the code are: Mara Attia, Patrick Bos, Tim Lichtenberg, Harrison Nicholls and Karen Stuitje.
 
 ## Development rules
 
@@ -79,9 +97,9 @@ Large files should **not** be committed to the repository. This means that model
 
 You can make files/folders invisible to Git by prepending `nogit_` to their names. For example, anything in a folder called `nogit_analysis/` will be ignored by Git. Large files could then be safely placed in this folder. Model outputs are generated in the `output/` folder, which is also ignored by Git.
 
-PROTEUS relies on input data files that can be potentially large. These are stored outside the Git repository in [Zenodo](https://zenodo.org/communities/proteus_framework/), and mirrored on [DataverseNL](https://dataverse.nl/dataverse/Proteus_Fr). When running PROTEUS, it will automatically download the necessary input data and store it locally inside your FWL data folder defined by the `FWL_DATA` environment variable in your shell. Placing large files in this folder allows them to be kept on 'storage' file systems on clusters to avoid reaching your allocation limits.
+PROTEUS relies on input data files that can be potentially large. These are stored outside the Git repository in [Zenodo](https://zenodo.org/communities/proteus_framework/) and, where available, mirrored on [DataverseNL](https://dataverse.nl/dataverse/Proteus_Fr). When running PROTEUS, it will automatically download the necessary input data and store it locally inside your FWL data folder defined by the `FWL_DATA` environment variable in your shell. Placing large files in this folder allows them to be kept on 'storage' file systems on clusters to avoid reaching your allocation limits.
 
-A dataset is provisioned through [fwl-io](https://github.com/FormingWorlds/fwl-io), which pins it to a Zenodo version DOI and its DataverseNL mirror and verifies it against a committed checksum registry. [Reference data](../Reference/data.md) lists the datasets.
+[fwl-io](https://github.com/FormingWorlds/fwl-io) pins each dataset to a Zenodo version DOI and verifies it against a committed checksum registry. If a download from Zenodo fails, fwl-io can try the DataverseNL mirror for datasets that have one. [Reference data](../Reference/data.md) lists the datasets.
 
 If you want to add new input data you can either update a Zenodo record or create a new one.
 
