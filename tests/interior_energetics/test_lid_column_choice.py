@@ -1,0 +1,243 @@
+"""Surface flux response at the first interior step and on a continuous trajectory."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from proteus.atmos_clim import flux_slope, wrapper
+from proteus.interior_energetics import aragog
+from tests.atmos_clim.test_common import _row
+from tests.interior_energetics.test_lid_open_flux_guards import _runner_bc
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+
+def _case(slope, share, gap=2.0):
+    """Return a live lid with a 2 W/m²/K secant and the specified column fields."""
+    bc, interior = _runner_bc()
+    row = _row(
+        1.0,
+        T_surf=1400.0,
+        T_b=1440.0,
+        F_atm=10.0,
+        Time=50.0,
+        T_eqm=255.0,
+        lid_F_open=0.0,
+        atm_converged=1.0,
+        F_atm_slope=slope,
+        lid_surface_share=share,
+    )
+    history = pd.DataFrame(
+        [dict(row, Time=20.0, T_surf=1400.0 - gap, F_atm=10.0 - 2 * gap), row]
+    )
+    return bc, interior, row, history
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('share', [-0.001, -1.0e-9, -1.0e-10, 1.001, 1.000000002])
+def test_unphysical_jacobian_retains_both_raw_values(monkeypatch, share):
+    """Invalid finite response values must remain visible for diagnosis."""
+    c = SimpleNamespace(transparent=False, skin_d=0.01, skin_k=2.0)
+    a = SimpleNamespace(
+        solve_energy=True, latent_heat=False, convection=True, sens_heat=True, conduction=True
+    )
+    monkeypatch.setattr(flux_slope, '_surface_share', lambda: lambda *args, **kwargs: share)
+    m, u = flux_slope.lid_column_tangent(c, a, {})
+    assert u == pytest.approx(share, rel=1e-14)
+    assert m == pytest.approx(200 * (1 - share), rel=1e-12)
+    assert m != 0.0
+
+
+@pytest.mark.parametrize('m,u', [(0.0, 0.0), (-0.02, 0.5), (1.0, 1.001), (1.0, -0.01)])
+def test_bad_column_holds_flux_once_per_age(caplog, m, u):
+    """A positive secular slope cannot stand in for the AGNI derivative."""
+    bc, interior, row, hist = _case(m, u)
+    for age in [50.0, 50.0, 51.0]:
+        row['Time'] = age
+        aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
+        assert bc.open_surface_slope == bc.lid_surface_flux_slope == 0.0
+        assert (row['F_atm_slope'], row['lid_surface_share']) == (m, u)
+        assert row['lid_slope_guard'] == 6 and row['lid_slope_source'] == 3
+    assert sum('Lid slope' in r.getMessage() for r in caplog.records) == 2
+
+
+@pytest.mark.parametrize(
+    'restart,module,expected',
+    [(True, 'dummy', 0.0), (False, 'dummy', 2.0), (False, 'agni', 0.0), (True, 'agni', 0.0)],
+)
+def test_secant_needs_continuous_history(monkeypatch, restart, module, expected):
+    """Use exactly 1 K of continuous change for a model without derivatives."""
+    import numpy as np
+
+    bc, interior, row, hist = _case(0.0, 0.0, 1.0)
+    monkeypatch.setattr(aragog, 'read_last_Sfield', lambda *args: np.ones(3))
+    monkeypatch.setattr(aragog, '_snapshot_scalar', lambda *args: (0.0, 'ok'))
+    monkeypatch.setattr(aragog.aragog_core, 'snapshot_shell', lambda *args: None)
+    monkeypatch.setattr(aragog.aragog_core, 'restore_frozen_profile', lambda *args: None)
+    interior.aragog_solver.parameters.mesh = SimpleNamespace(eos_method=2)
+    aragog.AragogRunner.update_solver(
+        10.0, row, interior, 'state' if restart else None, hist, atmosphere=module
+    )
+    assert bc.open_surface_slope == pytest.approx(expected)
+    assert row['lid_slope_source'] == (2 if expected else 3)
+    assert row['lid_slope_applied'] == pytest.approx(expected)
+    if restart:
+        row['T_surf'] = 0.0
+        del interior._lid_restart_age
+        aragog.AragogRunner.update_solver(10.0, row, interior, 'state', hist, atmosphere=module)
+        row['T_surf'] = 1400.0
+        aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere=module)
+        assert bc.open_surface_slope == 0.0
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=40, deadline=None)
+@given(gap=st.floats(1.0, 10.0), m=st.sampled_from([0.0, 0.02]))
+def test_valid_column_includes_measured_zero(gap, m):
+    """A measured zero slope is distinct from an absent matrix."""
+    bc, interior, row, hist = _case(m, 1.0 if m == 0.0 else 0.8, gap)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
+    assert bc.open_surface_slope == pytest.approx(m / row['lid_surface_share'])
+    assert row['lid_slope_source'] == 1
+    assert row['lid_slope_guard'] == (1 if m == 0 else 0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('actual,count', [(1.75, 0), (1.6, 1), (2.0, 1), (-2.0, 1)])
+def test_signed_flux_error_at_next_converged_column(caplog, actual, count):
+    """The predicted top flux is 1.8 W/m², independent of the mean heat loss."""
+    a = SimpleNamespace()
+    row = dict(
+        Time=30.0,
+        F_atm=actual,
+        atm_converged=1.0,
+        atm_fluxes_carried=0.0,
+        lid_F_predicted=1.8,
+        lid_slope_source=1,
+    )
+    for _ in range(2):
+        wrapper._check_lid_prediction(a, row)
+        assert row['lid_F_error'] == pytest.approx(1.8 - actual)
+        assert row['lid_F_compared'] == 1
+    assert len(caplog.records) == count
+    row['atm_fluxes_carried'] = 1.0
+    wrapper._check_lid_prediction(a, row)
+    assert row['lid_F_compared'] == row['lid_F_error'] == 0.0
+    assert len(caplog.records) == count
+
+
+@pytest.mark.parametrize('share', [1.0 + 1.0e-10, 1.0 + 1.0e-9])
+def test_roundoff_in_the_share_gives_a_measured_zero(share, monkeypatch):
+    """The upper allowance applies to the share before forming the derivative."""
+    c = SimpleNamespace(transparent=False, skin_d=0.01, skin_k=2.0)
+    a = SimpleNamespace(
+        solve_energy=True, latent_heat=False, convection=True, sens_heat=True, conduction=True
+    )
+    monkeypatch.setattr(flux_slope, '_surface_share', lambda: lambda *args, **kwargs: share)
+    m, u = flux_slope.lid_column_tangent(c, a, {})
+    assert m == 0.0
+    assert u == pytest.approx(1.0, rel=1.0e-14)
+
+
+@pytest.mark.parametrize('bad,source,expected', [(False, 4, 0.025), (True, 3, 0.0)])
+def test_saved_derivative_and_invalid_current_response(bad, source, expected, caplog):
+    """An invalid value prevents reuse of an earlier valid slope."""
+    bc, interior, row, hist = _case(-0.02 if bad else 0.0, 0.8 if bad else 0.0)
+    hist.loc[0, 'F_atm_slope'] = 0.02
+    hist.loc[0, 'lid_surface_share'] = 0.8
+    for _ in range(2):
+        aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
+    assert bc.open_surface_slope == pytest.approx(expected)
+    assert row['lid_slope_source'] == source
+    assert sum('Lid slope' in r.getMessage() for r in caplog.records) == 1
+
+
+@pytest.mark.physics_invariant
+def test_prediction_uses_endpoint_and_applied_slope():
+    """For a fall of 10 K the surface loses 0.25 W/m² less at the endpoint."""
+    row = dict(F_atm=2.0, T_surf=1400.0, lid_slope_applied=0.025, lid_slope_source=1)
+    assert aragog._lid_prediction(row, 1390.0) == pytest.approx(1.75)
+    row['lid_slope_source'] = 3
+    row['lid_slope_applied'] = 0.0
+    assert aragog._lid_prediction(row, 1390.0) == pytest.approx(2.0)
+    row['lid_slope_source'] = 0
+    assert aragog._lid_prediction(row, 1390.0) == 0.0
+
+
+def test_unknown_atmosphere_cannot_supply_a_secant():
+    """A caller must identify the atmosphere before it can request a secant."""
+    bc, interior, row, hist = _case(0.0, 0.0)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist)
+    assert bc.open_surface_slope == 0.0
+    assert row['lid_slope_source'] == 3
+
+
+@pytest.mark.parametrize('module', ['janus', 'dummy'])
+@pytest.mark.parametrize('m,u', [(-0.02, 0.8), (1.0, 1.001), (1.0, -0.01)])
+def test_invalid_response_cannot_supply_a_secant(module, m, u, caplog):
+    """A negative derivative or invalid share invalidates an otherwise usable secant."""
+    bc, interior, row, hist = _case(m, u)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere=module)
+    assert bc.open_surface_slope == bc.lid_surface_flux_slope == 0.0
+    assert row['lid_slope_source'] == 3
+    assert (row['F_atm_slope'], row['lid_surface_share']) == (m, u)
+    assert sum('Lid slope' in r.getMessage() for r in caplog.records) == 1
+
+
+@pytest.mark.parametrize('gap,expected', [(0.99, 0.0), (1.0, 2.0), (1.01, 2.0)])
+def test_janus_needs_a_full_kelvin(gap, expected):
+    """A continuous JANUS step needs a change of at least 1 K."""
+    bc, interior, row, hist = _case(0.0, 0.0, gap)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='janus')
+    assert bc.open_surface_slope == pytest.approx(expected)
+    assert row['lid_slope_source'] == (2 if expected else 3)
+
+
+@pytest.mark.parametrize('bad', ['rejected', 'carried', 'invalid', 'outside', 'zero'])
+def test_unusable_previous_response_holds_the_flux(bad):
+    """No earlier derivative applies through an invalid response or outside its temperature range."""
+    bc, interior, row, hist = _case(0.0, 0.0)
+    hist.loc[0, 'F_atm_slope'] = 0.02
+    hist.loc[0, 'lid_surface_share'] = 0.8
+    if bad == 'invalid':
+        hist = pd.concat(
+            [
+                hist.iloc[:1],
+                pd.DataFrame([dict(row, Time=40.0, F_atm_slope=-1.0, lid_surface_share=0.8)]),
+                hist.iloc[1:],
+            ],
+            ignore_index=True,
+        )
+    elif bad == 'outside':
+        hist.loc[0, 'T_surf'] = 1500.0
+    elif bad == 'zero':
+        row['lid_surface_share'] = 0.5
+    elif bad == 'carried':
+        row['atm_fluxes_carried'] = 1.0
+    else:
+        row['atm_converged'] = -1.0
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
+    assert bc.open_surface_slope == 0.0
+    assert row['lid_slope_source'] == 3
+
+
+@pytest.mark.parametrize('source', [float('nan'), -1, 5, 0])
+def test_unrecognised_source_cannot_trigger_a_comparison(source):
+    """Only a recorded prediction can give a signed error."""
+    row = dict(
+        Time=30.0,
+        F_atm=2.0,
+        atm_converged=1.0,
+        atm_fluxes_carried=0.0,
+        lid_F_predicted=1.8,
+        lid_slope_source=source,
+    )
+    wrapper._check_lid_prediction(SimpleNamespace(), row)
+    assert row['lid_F_compared'] == row['lid_F_error'] == 0.0

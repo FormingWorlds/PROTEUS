@@ -152,7 +152,7 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
     rows = object()
     got_rows = []
 
-    def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None):
+    def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None, atmosphere=None):
         got_rows.append(hf_all)
         interior_o._last_entropy = np.linspace(3100.0, 3000.0, 6)
 
@@ -274,7 +274,7 @@ def test_a_resume_on_another_mesh_stops_before_the_restore(tmp_path):
     def _setup(config, hf_row, interior_o, outdir, **kw):
         interior_o.aragog_solver = solver
 
-    def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None):
+    def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None, atmosphere=None):
         interior_o._last_entropy = np.linspace(3100.0, 3000.0, 6)
 
     config = MagicMock()

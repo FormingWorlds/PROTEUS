@@ -43,7 +43,7 @@ def test_the_lid_uses_the_matrix_of_the_solved_column(monkeypatch):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize('bad', [0.0, -0.02, math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize('bad', [0.0, math.nan, math.inf, -math.inf])
 def test_an_unusable_matrix_has_no_surface_share(monkeypatch, bad):
     """An unavailable derivative cannot represent a measured zero slope."""
     column = SimpleNamespace(transparent=False, skin_d=0.01, skin_k=2.0)
@@ -64,7 +64,12 @@ def test_only_finite_derivatives_reach_the_lid(share, slope):
     """The surface share must lie in (0, 1] and both slopes must be finite and nonnegative."""
     row = dict(atm_converged=1.0, F_atm_slope=slope, lid_surface_share=share)
     result = lid_column_slope(row)
-    if 0 < share <= 1 and 0 <= slope < math.inf and math.isfinite(slope / share):
+    if (
+        0 < share <= 1
+        and 0 <= slope < math.inf
+        and (slope or share == 1.0)
+        and math.isfinite(slope / share)
+    ):
         assert result == slope / share
     else:
         assert result is None

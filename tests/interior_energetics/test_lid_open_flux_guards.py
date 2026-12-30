@@ -57,7 +57,7 @@ def test_update_solver_passes_the_open_conductance_of_a_live_lid(w, lid):
     hf_all = pd.DataFrame(
         {'Time': [29975.0, 30000.0], 'T_surf': [717.3, 727.3], 'F_atm': [6500.0, 7000.0]}
     )
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     assert not hasattr(bc, 'lid_surface_temperature')
     assert bc.surface_temperature == row['T_surf']
     if lid:
@@ -99,7 +99,7 @@ def test_update_solver_cuts_the_slope_at_the_grey_secant_of_the_last_2_rows(T_pr
     secant = const_sigma * (T_s**4 - T_prev**4) / (T_s - T_prev)
     tangent = 4.0 * const_sigma * T_s**3
     assert min(secant, tangent) < slope < max(secant, tangent)
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     cut = slope > secant
     assert row['lid_slope_guard'] == (LID_SLOPE_GUARD_SIZE if cut else 0)
     want = secant * (1.0 - 1e-12) if cut else slope
@@ -117,8 +117,8 @@ def test_update_solver_cuts_the_slope_with_the_end_of_its_own_secant():
     row = _row(0.4, G=21.9, T_b=1440.0, T_surf=T_s, F_atm=7000.0, lid_F_open=165000.0)
     row.update(Time=30000.0, T_eqm=255.0)
     secant = const_sigma * (T_s**4 - T_o**4) / (T_s - T_o)
-    with patch('proteus.interior_energetics.aragog.lid_flux_secant', return_value=(70.0, T_o)):
-        AragogRunner.update_solver(25.0, row, interior_o, hf_all=None)
+    with patch('proteus.atmos_clim.common.lid_flux_secant', return_value=(70.0, T_o)):
+        AragogRunner.update_solver(25.0, row, interior_o, hf_all=None, atmosphere='dummy')
     assert row['lid_slope_guard'] == LID_SLOPE_GUARD_SIZE
     assert bc.open_surface_slope == pytest.approx(
         lid_open_slope(row, secant * (1.0 - 1e-12), T_o)[0], rel=1e-9
@@ -540,7 +540,7 @@ def test_only_a_flux_lid_with_the_mush_base_gets_an_open_response(obc, mush):
     hf_all = pd.DataFrame(
         {'Time': [29975.0, 30000.0], 'T_surf': [717.3, 727.3], 'F_atm': [6500.0, 7000.0]}
     )
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     if obc == 4 and mush:
         assert bc.open_surface_slope > 0.0
     else:

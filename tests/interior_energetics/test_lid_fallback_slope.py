@@ -33,7 +33,9 @@ def _update(T, F, w=1.0, mush=True, **column):
     row.update(
         **column, Time=float(hf_all['Time'].iloc[-1]), T_eqm=255.0, lid_F_open=float(F[-1])
     )
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(
+        25.0, row, interior_o, hf_all=hf_all, atmosphere='agni' if column else 'dummy'
+    )
     return bc, row
 
 
@@ -105,11 +107,11 @@ def test_column_takes_precedence_over_a_usable_secant(w, p):
     ],
 )
 def test_invalid_or_carried_columns_do_not_set_the_derivative(overrides):
-    """The last temperature interval of exactly 1 K provides a usable fallback."""
+    """The 1 K secular change cannot replace an invalid AGNI response."""
     column = dict(atm_converged=1.0, lid_surface_share=0.5, F_atm_slope=10.95)
     column.update(overrides)
     bc, _ = _update([1169.0, 1170.0], [100.0, 102.0], **column)
-    assert bc.open_surface_slope == pytest.approx(2.0)
+    assert bc.open_surface_slope == 0.0
     assert bc.lid_surface_flux_slope == bc.open_surface_slope
 
 

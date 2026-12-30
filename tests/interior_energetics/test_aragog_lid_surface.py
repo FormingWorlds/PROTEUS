@@ -176,7 +176,15 @@ def test_a_run_stored_without_the_lid_columns_resumes_as_no_lid(tmp_path):
     from proteus.utils.coupler import RESUMABLE_ZERO_FILL_KEYS, GetHelpfileKeys
 
     lid_keys = [k for k in GetHelpfileKeys() if k.startswith('lid_')]
-    assert len(lid_keys) == 19 and 'lid_surface_share' in lid_keys
+    assert len(lid_keys) == 24
+    assert {
+        'lid_surface_share',
+        'lid_slope_applied',
+        'lid_slope_source',
+        'lid_F_predicted',
+        'lid_F_error',
+        'lid_F_compared',
+    } <= set(lid_keys)
     lid_keys.append('F_atm_slope')
     assert set(lid_keys) <= RESUMABLE_ZERO_FILL_KEYS
     hf = _resumed_row(tmp_path, lid_keys)
@@ -798,10 +806,9 @@ def test_no_resolve_where_the_lid_ends_at_or_below_the_held_surface(T_end):
     assert getattr(io, 'lid_cap_resolves', 0) == 0
 
 
-@pytest.mark.parametrize(('dT', 'resolves'), [(0.5e-6, False), (2.0e-6, True)])
+@pytest.mark.parametrize(('dT', 'resolves'), [(0.999, False), (1.0, True)])
 def test_the_cap_acts_only_above_its_activation_margin(dT, resolves):
-    """The re-solve starts only where the lid surface ends more than LID_CAP_DT_ACT = 1e-6 K
-    above the held one: half the margin keeps the first solve, twice the margin solves again."""
+    """The dummy flux secant needs a separation of at least 1 K."""
     runner, solver, io, seen = _corrector([700.0 + dT] * 2, 15000.0 + 2000.0 * dT)
     snap = _call_start(solver)
     out = runner._solve_with_retry({}, io, 'S0')
@@ -942,7 +949,7 @@ def test_update_solver_passes_the_slope_of_the_last_two_rows():
     hf_all = pd.DataFrame(
         {'Time': [29975.0, 30000.0], 'T_surf': [717.3, 727.3], 'F_atm': [6500.0, 7000.0]}
     )
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     assert lid_flux_secant(hf_all, row)[0] == pytest.approx(50.0, rel=1e-12)
     assert bc.lid_surface_flux_slope == pytest.approx(50.0, rel=1e-12)
 
@@ -1142,3 +1149,26 @@ def test_the_resolve_sets_no_open_response_where_the_step_had_none():
     assert len(seen) == 2 and seen[1][0] == pytest.approx(87.0, rel=1e-12)
     assert bc.open_surface_slope is None
     assert 'lid_slope_guard' not in row
+
+
+@pytest.mark.parametrize('bad,restart', [(True, False), (False, True)])
+def test_cap_cannot_override_a_rejected_response_or_restart(bad, restart):
+    """The cap corrector cannot supply a secant when the step needs held flux."""
+    runner, solver, io, seen = _corrector([710.0, 710.0], 16000.0)
+    row = dict(Time=22.0, F_atm=15000.0, F_atm_slope=-1.0 if bad else 0.0)
+    if restart:
+        io._lid_restart_age = row['Time']
+    snap = _call_start(solver)
+    out = runner._solve_with_retry(row, io, 'S0')
+    assert AragogRunner._correct_lid_cap(runner, row, io, 'S0', out, snap) is out
+    assert len(seen) == 1
+
+
+def test_cap_cannot_override_a_previous_agni_response():
+    """A flux provider must not replace an earlier column response with a secant."""
+    runner, solver, io, seen = _corrector([710.0, 710.0], 16000.0)
+    row = dict(Time=22.0, F_atm=15000.0, lid_slope_source=4, lid_slope_applied=0.025)
+    snap = _call_start(solver)
+    out = runner._solve_with_retry(row, io, 'S0')
+    assert AragogRunner._correct_lid_cap(runner, row, io, 'S0', out, snap) is out
+    assert len(seen) == 1

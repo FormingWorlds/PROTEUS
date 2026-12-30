@@ -4079,13 +4079,16 @@ def test_resume_restores_the_cmb_entropy_gradient(core_bc, stored, status, caplo
     def _setup(config, hf_row, interior_o, outdir):
         interior_o.aragog_solver = solver
 
-    def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None):
+    def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None, *, atmosphere):
+        """Check which module supplies the flux at the restart."""
+        assert atmosphere == 'agni'
         interior_o._last_entropy = S_snap
         interior_o._last_dSdr_cmb = stored
         interior_o._last_dSdr_cmb_status = status
 
     config = MagicMock()
     config.params.resume = True
+    config.atmos_clim.module = 'agni'
     config.interior_energetics.aragog.core_bc = core_bc
     with (
         patch.object(AragogRunner, 'setup_solver', side_effect=_setup),
