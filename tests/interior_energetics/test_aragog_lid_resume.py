@@ -186,7 +186,7 @@ def _raw_fields(draw, st):
     """Lid variables of a snapshot: each absent, NaN, infinite, or a value in or out of range."""
     value = st.one_of(
         st.just(float('nan')),
-        st.sampled_from([float('inf'), -float('inf'), 0.0, -1.0e-9, -0.5, 0.99e-5, 1.0e-5]),
+        st.sampled_from([float('inf'), -float('inf'), 0.0, -1.0e-9, -0.5, 4.9e-6, 5.1e-6]),
         st.floats(min_value=-1.0e9, max_value=1.0e9, allow_nan=False),
     )
     raw = {}
@@ -207,7 +207,7 @@ def _expected(raw):
         return 'refuse'
     if d == 0.0 and E == 0.0:
         return ((0.0, 0.0), t_ho)
-    if d < 1.0e-5 or not math.isnan(t_ho):  # the conduction floor of the lid [m]
+    if d < 5.0e-6 or not math.isnan(t_ho):  # half the conduction floor of the lid [m]
         return 'refuse'
     return ((d, E), float('nan'))
 
