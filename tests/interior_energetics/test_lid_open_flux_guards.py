@@ -173,6 +173,14 @@ def test_a_row_without_lid_columns_counts_the_clip():
     assert status.call_count == 0
 
 
+def _steps(heat, loss, radius=6.4e6):
+    """Rows with a remnant heat [J/m²] and a surface heat [J/m²] on a planet of ``radius`` [m]."""
+    rows = pd.DataFrame({'lid_remnant_heat': heat, 'R_int': radius}, dtype=float)
+    return rows.assign(
+        step_dE_F_int_J=4.0 * np.pi * rows.R_int**2 * np.array(loss, dtype=float)
+    )
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('before', 'now', 'stops'),
@@ -182,32 +190,52 @@ def test_a_row_without_lid_columns_counts_the_clip():
         ((), 3.1e8, True),
         ((4.0e8, 4.0e8), 0.9e8, False),
         ((4.0e8, 4.0e8), 1.1e8, True),
-        ((9.0e8,), 0.0, False),
-        ((9.0e8,), math.nan, False),
+        ((5.0e8,), 0.0, False),
+        ((5.0e8,), math.nan, False),
         ((math.nan, 8.0e8), 2.0e8, True),
     ],
 )
 def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, now, stops):
     """Each step loses 3e11 J/m2, so the limit is 3e8 J/m2 of remnant heat per step of the run.
     The heat of every row counts, not that of the last one alone."""
-    area = 4.0 * np.pi * 6.4e6**2
-    steps = pd.DataFrame(
-        {'lid_remnant_heat': before, 'step_dE_F_int_J': [-3.0e11 * area] * len(before)}
-    )
-    row = {
-        'Time': 9.7e6,
-        'R_int': 6.4e6,
-        'lid_remnant_heat': now,
-        'step_dE_F_int_J': -3.0e11 * area,
-    }
+    steps, row = _steps(before, [-3.0e11] * len(before)), _steps([now], [-3.0e11])
+    row = row.iloc[0].to_dict() | {'Time': 9.7e6}
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
         if stops:
             with pytest.raises(RuntimeError, match='cold lid below open melt'):
-                guard_lid_remnant({}, steps, row)
+                guard_lid_remnant({}, steps, row, save_history=False)
             assert [c.args[1] for c in status.call_args_list] == [21]
         else:
             guard_lid_remnant({}, steps, row)
             status.assert_not_called()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('heat', 'loss', 'radius', 'stops'),
+    [
+        ((2.9e8, 0.0), (-3.0e11, 1.0e11), 6.4e6, True),
+        ((1.0e8,), (3.0e11,), 6.4e6, True),
+        ((3.1e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.336e6), True),
+        ((3.0e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.528e6), False),
+    ],
+    ids=['warming after a remnant', 'net gain', 'planet shrinks', 'planet grows'],
+)
+def test_the_remnant_limit_counts_each_row_at_its_own_area_and_only_a_net_loss(
+    heat, loss, radius, stops
+):
+    """A step that warms the planet lowers the loss of the run, and a planet that gained heat lost
+    none. The heat of a row belongs to the surface of that row, not to the present one."""
+    steps = _steps(heat, loss, radius)
+    row = steps.iloc[-1].to_dict() | {'Time': 9.7e6}
+    before = steps.iloc[:-1] if len(steps) > 1 else None  # no rows before the first step
+    with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+        if stops:
+            with pytest.raises(RuntimeError, match='cold lid below open melt'):
+                guard_lid_remnant({}, before, row, save_history=False)
+        else:
+            guard_lid_remnant({}, before, row, save_history=False)
+    assert status.call_count == stops
 
 
 @pytest.mark.parametrize('row', [{}, {'R_int': 6.4e6, 'step_dE_F_int_J': 0.0}])

@@ -1820,6 +1820,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
         'T_cmb': 5000.0,
         'F_atm': 1.0e3,
         'T_eqm': 255.0,
+        'lid_weight': 0.94,
     }
     dirs = {'output': str(tmp_path)}
     in_columns = entry == 'columns'
@@ -1836,6 +1837,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
             assert stored == [] and len(written) == (error is not None and not in_columns)
             assert not any(path.exists() for path in written)
             assert list(solver._solution.t) == [202.0]
+            assert solver._solution.lid_cover == hf_row['lid_weight'] == 0.94
             assert balance.commit_core_call.call_count == 0
             expected = (3100.0, -2.2e-4, 5100.0)
         else:
@@ -5503,7 +5505,7 @@ def _replay_on_carrier(P_new, *, with_replay=True):
         patch.object(AragogRunner, 'update_solver'),
         patch.object(AragogRunner, '_refresh_entropy_eos'),
     ):
-        update(config, {'Time': 322.0}, interior_o, 1.0)
+        update(config, {'Time': 322.0, 'lid_weight': 0.94}, interior_o, 1.0)
     return solver
 
 
@@ -5534,6 +5536,7 @@ def test_replay_books_the_compression_work_of_the_pending_update(P_new, sign):
     # afterwards the solver has none again.
     assert solver.seen_solution.y[:, 0] == pytest.approx([*_S_SNAP, -6.2e-9])
     assert solver.seen_solution.t == pytest.approx([322.0])
+    assert solver.seen_solution.lid_cover == pytest.approx(0.94, rel=1e-15)
     assert solver._solution is None
     # The update handed the entropy over on the new mass grid by parcel, linear in the
     # mass fraction between the end nodes, which both grids share: the middle node
@@ -5669,7 +5672,8 @@ def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(core
             assert solver._solution is None
             assert interior_o.remelt_pending_reset is True
             return
-        AragogRunner._apply_structure_update(config, {'Time': 322.0}, interior_o, 1.0)
+        row = {'Time': 322.0, 'lid_weight': 0.03}  # the lid of the re-melted state
+        AragogRunner._apply_structure_update(config, row, interior_o, 1.0)
 
     dP = np.array(P_new) - np.array(_P_OLD)
     mass = np.array(_MASS_OLD)
@@ -5680,6 +5684,7 @@ def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(core
     at_solved = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * np.array(_S_SNAP))))
     assert abs(solver._last_compression_J - at_solved) > 1.0e-2 * at_solved
     assert solver.seen_solution.y[:3, 0] == pytest.approx(S_remelt)
+    assert solver.seen_solution.lid_cover == pytest.approx(0.03, rel=1e-15)
     assert solver._solution is None
     assert interior_o.remelt_pending_reset is False
     # The refit sees the booked work and the solver without the stand-in solution.

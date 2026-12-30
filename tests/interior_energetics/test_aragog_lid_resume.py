@@ -36,7 +36,7 @@ def _output(lid=None, n=6):
         rho_stag=np.linspace(5000.0, 3000.0, n),
         heat_flux=np.full(n + 1, 1.0e4),
         heating=np.zeros(n),
-        mass_stag=np.full(n, 1.0e23),
+        mass_stag=1.0e22 * np.arange(5.0, 5.0 + n),  # the top cell has 1e23 kg
         Phi_global=1.0,
     )
     if lid is not None:
@@ -78,8 +78,8 @@ class _LidSolver:
     def _n_core_state(self):
         return self._n_stag
 
-    def set_initial_lid(self, delta, E_lid=None, handover_time=float('nan'), *, cover=0.0):
-        self._real(self, delta, E_lid, handover_time, cover=cover)
+    def set_initial_lid(self, delta, E_lid=None, handover_time=float('nan'), **kw):
+        self._real(self, delta, E_lid, handover_time, **kw)
         self.seen.append((self._lid_init, self._lid_handover_time))
         self.calls.append('lid')
 
@@ -94,11 +94,10 @@ class _LidSolver:
         self.calls.append('entropy')
 
 
-def _top_cell(r_b, mass=1.0e23):
+def _top_cell(r_b):
     """Density [kg/m3] and surface area [m2] of the top cell of a mesh with the radii r_b [m]."""
-    return mass / (4.0 / 3.0 * np.pi * (r_b[-1] ** 3 - r_b[-2] ** 3)), 4.0 * np.pi * r_b[
-        -1
-    ] ** 2
+    volume = 4.0 / 3.0 * np.pi * (r_b[-1] ** 3 - r_b[-2] ** 3)
+    return 1.0e23 / volume, 4.0 * np.pi * r_b[-1] ** 2  # the top cell mass of _output
 
 
 def _same(a, b):
@@ -186,7 +185,7 @@ def _raw_fields(draw, st):
     """Lid variables of a snapshot: each absent, NaN, infinite, or a value in or out of range."""
     value = st.one_of(
         st.just(float('nan')),
-        st.sampled_from([float('inf'), -float('inf'), 0.0, -1.0e-9, -0.5]),
+        st.sampled_from([float('inf'), -float('inf'), 0.0, -1.0e-9, -0.5, 0.99e-5, 1.0e-5]),
         st.floats(min_value=-1.0e9, max_value=1.0e9, allow_nan=False),
     )
     raw = {}
@@ -207,7 +206,7 @@ def _expected(raw):
         return 'refuse'
     if d == 0.0 and E == 0.0:
         return ((0.0, 0.0), t_ho)
-    if d <= 0.0 or not math.isnan(t_ho):
+    if d < 1.0e-5 or not math.isnan(t_ho):  # the conduction floor of the lid [m]
         return 'refuse'
     return ((d, E), float('nan'))
 
@@ -334,3 +333,18 @@ def test_a_lid_of_a_snapshot_without_cell_masses_keeps_its_thickness(tmp_path, c
         restore_lid_start(solver, out, T_SNAP, cover=0.97)
     assert solver._lid_init == LIDS['live'][:2]
     assert 'mass of the top cell' in caplog.text
+
+
+@pytest.mark.parametrize('mass', [0.0, -1.0e23, float('nan')])
+def test_a_snapshot_with_a_wrong_mass_of_the_top_cell_is_refused(tmp_path, mass):
+    """A wrong mass would move the stored lid to the melt-back stop with all its heat."""
+    from proteus.interior_energetics.aragog import restore_lid_start
+    from proteus.utils.helper import snapshot_path_for_time
+
+    out = _snapshot(tmp_path, LIDS['live'])
+    with nc.Dataset(snapshot_path_for_time(out + '/data', T_SNAP, '_int.nc'), mode='a') as ds:
+        ds['mass_s'][-1] = mass
+    solver = _LidSolver()
+    with pytest.raises(ValueError, match=r'Resume: the lid of the snapshot at t = .* refused'):
+        restore_lid_start(solver, out, T_SNAP, cover=0.97)
+    assert solver._lid_init is None and solver.seen == []
