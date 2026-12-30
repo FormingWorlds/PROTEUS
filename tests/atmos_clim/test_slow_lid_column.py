@@ -37,6 +37,14 @@ function (planck, every)
 end
 """
 
+_EVEN_IN_KELVIN = """
+function (planck)
+    for k in 0:planck.n_deg_fit
+        planck.theta_planck_tbl[k] = (25.0 + 5.0 * k) / planck.t_ref_planck
+    end
+end
+"""
+
 
 def _column(tmp):
     """Set up a 100 bar nitrogen atmosphere under a 3000 K star."""
@@ -179,5 +187,17 @@ def test_lid_derivative_near_a_node_of_the_planck_table(every, reach, tol):
                 half = (nodes[i + 1] - nodes[i]) / (nodes[i + 1] + nodes[i])
                 assert step == pytest.approx(half, rel=1e-6)
             assert ratio == pytest.approx({'node': 1.0, 'middle': 1.0}, abs=tol)
+            # A table with a node every 5 K: the step depends on the temperature
+            jl.seval(_EVEN_IN_KELVIN)(atmos.spectrum.Planck)
+            for temperature, half in (
+                (10.0, 2.5 / 27.5),
+                (502.0, 2.5 / 502.5),
+                (9e3, 2.5 / 5997.5),
+            ):
+                step = jl.ProteusFluxSlope.half_node(atmos.spectrum.Planck, temperature)
+                assert step == pytest.approx(half, rel=1e-9)
+            atmos.spectrum.Planck.l_planck_tbl = False  # a file with a polynomial has no nodes
+            step = jl.ProteusFluxSlope.half_node(atmos.spectrum.Planck, 502.0)
+            assert step == pytest.approx(math.tanh(math.log(240.0) / 2390.0), rel=0.005)
         finally:
             agni.deallocate_atmos(atmos)
