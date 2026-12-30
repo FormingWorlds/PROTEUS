@@ -164,7 +164,7 @@ def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
     AGNI stops a solve when ``runtime > max_runtime``, so a clock that jumps by J at the start
     of a solve acts as a limit that is J shorter; the wrapper below shortens the limit by J.
     A finite limit then ends every attempt on its first step. The last solve shows that this
-    stand-in reaches AGNI: with a limit of 900 s, the same jump ends each of the 3 attempts
+    stand-in reaches AGNI: with a limit of 900 s, the same jump ends each of the 4 attempts
     without an exception, unconverged.
     """
     runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
@@ -219,4 +219,4 @@ def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
     assert np.all(still[2] > 0.0)
 
     timed = _solve(1e6, limit=900.0)
-    assert timed[:2] == (False, [False] * 3)
+    assert timed[:2] == (False, [False] * 4)
