@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import tempfile
 from copy import deepcopy
@@ -119,5 +120,40 @@ def test_lid_derivative_at_fixed_composition_and_starlight():
                 assert max(errors) < 0.02 * min(abs(f - middle['F_atm']) for f in flux)
                 assert p == pytest.approx(difference, rel=0.05)
                 assert abs(slope - difference) > 0.05 * abs(difference)
+        finally:
+            agni.deallocate_atmos(atmos)
+
+
+@pytest.mark.skipif(
+    os.environ.get('PROTEUS_CI_NIGHTLY') != '1', reason='Requires AGNI and SOCRATES'
+)
+@pytest.mark.physics_invariant
+def test_lid_derivative_near_a_node_of_the_planck_table():
+    """The slope of the surface does not depend on the place between 2 table temperatures."""
+    from proteus.atmos_clim import agni
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg, dirs, row, atmos = _column(tmp)
+        try:
+            _, first = agni.run_agni(atmos, 0, dirs, cfg, row, write_data=False)
+            assert first['agni_converged'] and not first['atm_nonphysical']
+            cfg.atmos_clim.agni.solution_atol = 0.01
+            cfg.atmos_clim.agni.solution_rtol = 1e-6
+            cfg.atmos_clim.surf_state = 'fixed'
+            # AGNI tabulates the Planck function at 1196 temperatures from 25 to 6000 K
+            nodes = np.geomspace(25.0, 6000.0, 1196)
+            i = int(np.searchsorted(nodes, first['T_surf']))
+            place = {'node': nodes[i], 'middle': math.sqrt(nodes[i] * nodes[i + 1])}
+            ratio = {}
+            for name, temperature in place.items():
+                out, _ = _solve(atmos, cfg, dirs, row, temperature)
+                slope, q = lid_column_tangent(atmos, cfg.atmos_clim.agni, out)
+                flux = [
+                    _solve(atmos, cfg, dirs, row, temperature + d)[0]['F_atm']
+                    for d in (-20.0, 20.0)
+                ]
+                ratio[name] = slope / q / ((flux[1] - flux[0]) / 40.0)
+            print('Slope of the matrix over the slope between 2 columns', ratio)
+            assert ratio == pytest.approx({'node': 1.0, 'middle': 1.0}, abs=0.003)
         finally:
             agni.deallocate_atmos(atmos)
