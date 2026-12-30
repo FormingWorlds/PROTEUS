@@ -209,6 +209,8 @@ $$
 
 The Jacobian comes from central differences. SOCRATES takes the Planck function from a table in the spectral file and interpolates linearly in temperature between its entries. The entries of AGNI are evenly spaced in $\log T$, 6.8 K apart at 1490 K. The step of the difference is half this distance to each side, so its two ends lie at the same relative place in neighbouring intervals, and the leading interpolation errors cancel. A small error remains, because the width of the intervals and the curvature of the Planck function change with temperature. With a much smaller step near an entry of the table, the slope can be too large by a factor of 2. PROTEUS reads the distance at the surface temperature from the spectral file in use.
 
+We compared this slope with the slope between separate solves for 13 columns of coupled runs, with surfaces from 1455 to 1548 K. In 11 columns it is 0.95 to 1.06 times the reference, inside the limit of 8 %. The other 2, both at 1474.6 K, have no reference: the solves beside them did not reach a residual of $10^{-6}$ W m$^{-2}$.
+
 The row stores $q$ in `lid_surface_share` and $G(1-q)$ in `F_atm_slope`. The lid divides the latter by $q$ to obtain $F'$. It uses the conductance of the atmosphere solve even if the mesh changes before the next interior step. For a transparent column the surface derivative is $4F_\mathrm{olr}/T_\mathrm{surf}$, with $F_\mathrm{olr}$ the outgoing thermal flux in W m$^{-2}$.
 
 - A share above one gives a negative response, which is not usable. The flux is held. A share above one by at most $10^{-9}$ is round-off and counts as one.
