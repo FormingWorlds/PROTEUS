@@ -1025,6 +1025,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
         # zero is a row with the fluxes of its own solve
         'atm_fluxes_carried',
+        # zero is no recorded ratio, read as a thin shell
+        'atm_mass_ratio',
         # zero is no column since the last converged solve that could not set the energy balance
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
@@ -1074,6 +1076,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_weight',
         'lid_weight_max',
         'M_accreted_rock',
+        # zero is no recorded column
+        'M_atm_column',
         'M_core_solve',
         'M_core_target',
         'M_desiccated',
@@ -1335,6 +1339,8 @@ def GetHelpfileKeys():
         # Atmospheric composition from outgassing
         'M_ele',            # total mass of volatile and noble elements; rock vapour excluded [kg]
         'M_atm',            # total mass of atmosphere [kg]
+        'M_atm_column',     # gas mass of the solved AGNI column below its top and the Hill radius; 0 with another atmosphere module [kg]
+        'atm_mass_ratio',   # M_atm over the mass 4 pi R_int^2 P_surf / g of a thin shell, as used by the outgassing; 1 is a thin shell, and 0 a row without a record [1]
         'P_surf',           # total surface pressure [bar]
         'P_vap',            # rock vapour surface pressure [bar]
         'P_vol',            # volatiles surface pressure [bar]

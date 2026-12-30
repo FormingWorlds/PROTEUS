@@ -8253,6 +8253,25 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.surface_pressure",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"thin\"",
+      "choices": [
+        "thin",
+        "column"
+      ],
+      "bounds": null,
+      "description": "Relation of the surface pressure to the mass of the atmosphere. With `'thin'`, `P_surf = M_atm g / (4 pi R_int^2)`, the relation of an atmosphere much thinner than the planet's radius. With `'column'`, `P_surf` is the pressure at which the AGNI column, up to its top or the Hill radius, holds `M_atm`. An envelope of 1% of the planet's mass can then have a surface pressure lower by a quarter. `'column'` needs `outgas.module = 'calliope'` and `atmos_clim.module = 'agni'`. With `'thin'`, a warning says when the column holds more than 1.1 times `M_atm`.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.prevent_desaturation",
       "toml_section": "outgas",
       "class": "Outgas",
@@ -14330,6 +14349,24 @@
         "atmos_clim.module"
       ],
       "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
+    },
+    {
+      "validator": "column_pressure_requirements",
+      "module": "_config.py",
+      "attached_to": [
+        "outgas"
+      ],
+      "touches": [
+        "atmos_clim.module",
+        "interior_struct.zalmoxis.global_miscibility",
+        "outgas.h2_binodal",
+        "outgas.module",
+        "outgas.surface_pressure",
+        "outgas.vapourise",
+        "params.stop.solid.freeze_volatiles",
+        "planet.volatile_mode"
+      ],
+      "doc": "``outgas.surface_pressure = 'column'`` solves CALLIOPE on the AGNI column; the steps that set a pressure from a thin shell themselves are refused."
     },
     {
       "validator": "dummy_struct_mantle_eos",

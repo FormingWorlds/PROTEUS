@@ -3658,10 +3658,49 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "interior_energetics",
         "outgas",
         "plot",
         "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "M_atm_column",
+      "unit": "kg",
+      "description": "gas mass of the solved AGNI column below its top and the Hill radius; 0 with another atmosphere module",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/agni.py",
+          "condition": "atmos_clim.module = \"agni\""
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_ratio",
+      "unit": "1",
+      "description": "M_atm over the mass 4 pi R_int^2 P_surf / g of a thin shell, as used by the outgassing; 1 is a thin shell, and 0 a row without a record",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/column_pressure.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
       ],
       "consumers_possible": []
     },

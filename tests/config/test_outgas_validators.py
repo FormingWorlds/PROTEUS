@@ -445,3 +445,69 @@ def test_atmodeller_solver_mode_is_ignored_with_a_warning():
         Atmodeller()
         Atmodeller(solver_mode='none')
     assert seen == []
+
+
+def _column_config(**changes):
+    """Fields that the validator of ``outgas.surface_pressure`` reads, with ``changes``."""
+    from types import SimpleNamespace as NS
+
+    v = {
+        'option': 'column',
+        'outgas': 'calliope',
+        'atmos_clim': 'agni',
+        'volatile_mode': 'elements',
+        'vapourise': False,
+        'h2_binodal': False,
+        'lid_seal': False,
+        'global_miscibility': False,
+        'freeze_volatiles': False,
+    } | changes
+    return NS(
+        outgas=NS(
+            surface_pressure=v['option'],
+            module=v['outgas'],
+            vapourise=v['vapourise'],
+            h2_binodal=v['h2_binodal'],
+            lid_seal=NS(enabled=v['lid_seal']),
+        ),
+        atmos_clim=NS(module=v['atmos_clim']),
+        planet=NS(volatile_mode=v['volatile_mode']),
+        interior_struct=NS(zalmoxis=NS(global_miscibility=v['global_miscibility'])),
+        params=NS(stop=NS(solid=NS(freeze_volatiles=v['freeze_volatiles']))),
+    )
+
+
+@pytest.mark.parametrize(
+    ('change', 'setting'),
+    [
+        ({'outgas': 'atmodeller'}, 'outgas.module = "calliope"'),
+        ({'outgas': 'dummy'}, 'outgas.module = "calliope"'),
+        ({'atmos_clim': 'janus'}, 'atmos_clim.module = "agni"'),
+        ({'volatile_mode': 'gas_prs'}, 'planet.volatile_mode = "elements"'),
+        ({'vapourise': True}, 'outgas.vapourise = false'),
+        ({'h2_binodal': True}, 'outgas.h2_binodal = false'),
+        ({'lid_seal': True}, 'outgas.lid_seal.enabled = false'),
+        ({'global_miscibility': True}, 'interior_struct.zalmoxis.global_miscibility = false'),
+        ({'freeze_volatiles': True}, 'params.stop.solid.freeze_volatiles = false'),
+    ],
+    ids=lambda x: '-'.join(f'{k}' for k in x) if isinstance(x, dict) else None,
+)
+def test_the_column_pressure_refuses_what_sets_a_thin_pressure(change, setting):
+    """Each refused setting is named, alone, and the same setting passes with the thin relation."""
+    from proteus.config._config import column_pressure_requirements
+
+    with pytest.raises(ValueError, match='outgas.surface_pressure = "column" requires') as err:
+        column_pressure_requirements(_column_config(**change), None, None)
+    assert str(err.value).endswith(f'requires {setting}')
+    column_pressure_requirements(_column_config(**change, option='thin'), None, None)
+    column_pressure_requirements(_column_config(), None, None)
+
+
+def test_the_surface_pressure_option_defaults_to_the_thin_relation():
+    """Two values are valid, the default is the thin shell, and another value is refused."""
+    from proteus.config._outgas import Outgas
+
+    assert Outgas().surface_pressure == 'thin'
+    assert Outgas(surface_pressure='column').surface_pressure == 'column'
+    with pytest.raises(ValueError, match='surface_pressure'):
+        Outgas(surface_pressure='shell')

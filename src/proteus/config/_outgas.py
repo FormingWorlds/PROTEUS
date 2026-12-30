@@ -483,6 +483,14 @@ class Outgas:
         forms condensates: with another backend, or with atmodeller and its
         condensates off, the flag holds nothing, and a warning at config load says
         so.
+    surface_pressure: str
+        Relation of the surface pressure to the mass of the atmosphere. With `'thin'`,
+        `P_surf = M_atm g / (4 pi R_int^2)`, the relation of an atmosphere much thinner
+        than the planet's radius. With `'column'`, `P_surf` is the pressure at which the AGNI
+        column, up to its top or the Hill radius, holds `M_atm`. An envelope of 1% of the
+        planet's mass can then have a surface pressure lower by a quarter. `'column'` needs
+        `outgas.module = 'calliope'` and `atmos_clim.module = 'agni'`. With `'thin'`,
+        a warning says when the column holds more than 1.1 times `M_atm`.
     solver_rtol: float
         Relative tolerance [1] of the CALLIOPE and atmodeller equilibrium
         solvers. It is also the relative tolerance of the per-element mass
@@ -588,6 +596,8 @@ class Outgas:
     T_floor: float = field(default=700.0, validator=validators.gt(0.0))
     solver_rtol: float = field(default=1e-4, validator=validators.gt(0.0))
     solver_atol: float = field(default=1e-6, validator=validators.gt(0.0))
+
+    surface_pressure: str = field(default='thin', validator=validators.in_(('thin', 'column')))
 
     # Condensed mass removed from the chemistry once formed, so it cannot re-vapourise
     prevent_desaturation: bool = field(default=False)

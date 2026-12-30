@@ -92,6 +92,8 @@ _REVIEWED_NEUTRAL = frozenset(
         # prevent_desaturation defaults to false: condensates re-equilibrate each
         # solve, as before the flag existed, so behaviour is unchanged.
         'outgas.prevent_desaturation',
+        # surface_pressure defaults to the thin shell, the only relation of 2.0.
+        'outgas.surface_pressure',
         # The lid seal defaults to off; its parameters are read only when it is on.
         'outgas.lid_seal.chi_d',
         'outgas.lid_seal.crust_rate',

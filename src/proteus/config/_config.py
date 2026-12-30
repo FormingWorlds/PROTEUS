@@ -661,6 +661,33 @@ def lid_seal_requirements(instance, attribute, value):
         )
 
 
+def column_pressure_requirements(instance, attribute, value):
+    """``outgas.surface_pressure = 'column'`` solves CALLIOPE on the AGNI column; the steps that
+    set a pressure from a thin shell themselves are refused."""
+    if instance.outgas.surface_pressure != 'column':
+        return
+    seal = getattr(instance.outgas, 'lid_seal', None)
+    refused = (
+        (instance.outgas.module != 'calliope', 'outgas.module = "calliope"'),
+        (instance.atmos_clim.module != 'agni', 'atmos_clim.module = "agni"'),
+        (instance.planet.volatile_mode != 'elements', 'planet.volatile_mode = "elements"'),
+        (instance.outgas.vapourise, 'outgas.vapourise = false'),
+        (instance.outgas.h2_binodal, 'outgas.h2_binodal = false'),
+        (getattr(seal, 'enabled', False), 'outgas.lid_seal.enabled = false'),
+        (
+            instance.interior_struct.zalmoxis.global_miscibility,
+            'interior_struct.zalmoxis.global_miscibility = false',
+        ),
+        (
+            instance.params.stop.solid.freeze_volatiles,
+            'params.stop.solid.freeze_volatiles = false',
+        ),
+    )
+    needed = [setting for wrong, setting in refused if wrong]
+    if needed:
+        raise ValueError('outgas.surface_pressure = "column" requires ' + ', '.join(needed))
+
+
 def prevent_desaturation_warns_without_condensates(instance, attribute, value):
     """prevent_desaturation holds nothing unless atmodeller forms condensates."""
     outgas = instance.outgas
@@ -1129,6 +1156,7 @@ class Config:
         validator=(
             trapping_requires_aragog,
             lid_seal_requirements,
+            column_pressure_requirements,
             prevent_desaturation_warns_without_condensates,
         ),
     )
