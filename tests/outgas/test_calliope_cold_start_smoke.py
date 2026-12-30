@@ -22,6 +22,7 @@ pytest.importorskip('calliope')
 
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.calliope import calc_surface_pressures
+from proteus.utils.constants import gas_list
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _cold_start_config,
     _restore_global_rng,
@@ -245,3 +246,30 @@ def test_oxygen_budget_out_of_range_stops_after_one_solve(monkeypatch, tmp_path)
     assert limits == [cfg.outgas.calliope.nguess]
     assert (tmp_path / 'status').read_text().split()[0] == '27'
     assert row == before
+
+
+@pytest.mark.physics_invariant
+def test_a_column_ratio_scales_the_gas_mass_and_not_the_pressure_at_the_melt(tmp_path):
+    """With ``atm_mass_ratio`` = 2.5 a pressure holds 2.5 times the gas of a thin shell.
+
+    A mantle with 1 % melt leaves most of the water in the gas. The gas mass is
+    ratio x 4 pi R^2 P / g, and the dissolved water follows its law, a square root of the
+    partial pressure of the row (Sossi et al. 2023). A solubility evaluated at 2.5 times
+    that pressure would leave the dissolved mass of the thin shell.
+    """
+    rows = {}
+    for ratio in (0.0, 2.5):
+        row = _surface_pressure_hf_row()
+        row.update(atm_mass_ratio=ratio, Phi_global=0.01)
+        config = _cold_start_config()
+        config.outgas.surface_pressure = 'column'
+        calc_surface_pressures({'output': str(tmp_path)}, config, row)
+        rows[ratio] = row
+    thin, wide = rows[0.0], rows[2.5]
+    for ratio, row in ((1.0, thin), (2.5, wide)):
+        gas = sum(row[f'{s}_kg_atm'] for s in gas_list if f'{s}_kg_atm' in row)
+        shell = 4.0 * np.pi * row['R_int'] ** 2 * row['P_surf'] * 1e5 / row['gravity']
+        assert gas == pytest.approx(ratio * shell, rel=1e-3)
+    dissolved = wide['H2O_kg_liquid'] / thin['H2O_kg_liquid']
+    assert dissolved == pytest.approx((wide['H2O_bar'] / thin['H2O_bar']) ** 0.5, rel=2e-3)
+    assert dissolved < 0.9

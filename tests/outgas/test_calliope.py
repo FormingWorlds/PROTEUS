@@ -307,6 +307,18 @@ def test_resolve_noble_unknown_mode_raises():
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('option', 'factor'), [('column', 2.5), ('thin', 1.0)])
+def test_construct_options_divides_the_gravity_by_the_column_ratio(option, factor):
+    """CALLIOPE converts pressures to masses with 4 pi R^2 / g, so a column that holds 2.5 times
+    a thin shell takes g / 2.5. The thin relation ignores a stored ratio."""
+    config = _element_mode_config({})
+    config.outgas.surface_pressure = option
+    opts = construct_options({}, config, dict(_HF_ROW, atm_mass_ratio=2.5))
+    assert opts['gravity'] == pytest.approx(_HF_ROW['gravity'] / factor, rel=1e-15)
+    assert opts['radius'] == pytest.approx(_HF_ROW['R_int'], rel=1e-15)
+
+
 def test_construct_options_includes_noble_gas_with_budget():
     """A noble gas that is switched on and carries a positive budget reaches
     the CALLIOPE options as an inclusion flag and a ppmw budget relative to
