@@ -81,6 +81,7 @@ nav:
       - Atmosphere climate:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
+          - Mass of the AGNI column (column_mass.py): Validation/atmos_clim/column_mass.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Starlight that the surface keeps (dummy.py): Validation/atmos_clim/dummy.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
@@ -121,6 +122,7 @@ nav:
           - Rock-vapour molar masses (lavatmos.py): Validation/outgas/lavatmos.md
           - Melt drainage across the freezing front (compaction.py): Validation/outgas/compaction.md
           - Escape from a frozen atmosphere (fractionated_debit.py): Validation/outgas/fractionated_debit.md
+          - Surface pressure of a column (column_pressure.py): Validation/outgas/column_pressure.md
           - Burial ledger for remelting (burial_ledger.py): Validation/outgas/burial_ledger.md
           - Solid-phase volatile trapping (trapping.py): Validation/outgas/trapping.md
           - Pore-melt drainage of the layer scheme (layer_drainage.py): Validation/outgas/layer_drainage.md

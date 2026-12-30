@@ -98,6 +98,35 @@ You can also set an O budget, with `planet.elements.O_mode` set to `"kg"`, `"ppm
 
 **Where this is checked.** No Validation case covers the order of the steps. After each outgassing step, a runtime check tests the mass budget; see [Mass conservation](coupling_loop.md#mass-conservation).
 
+## Surface pressure of an extended atmosphere
+
+**Question.** How does the code turn the mass of the atmosphere into a surface pressure?
+
+**Short answer.** By default it treats the atmosphere as a thin shell. This is accurate for a rocky planet with a compact atmosphere. A hydrogen envelope can extend to several planet radii. For such a planet, set `outgas.surface_pressure = "column"`.
+
+With `outgas.surface_pressure = "thin"`, the default, the surface pressure is
+
+$$P_\mathrm{surf} = \frac{M_\mathrm{atm}\, g}{4 \pi R_\mathrm{int}^2},$$
+
+where $g$ is the surface gravity and $R_\mathrm{int}$ the radius of the surface. This holds if all the gas lies close to the surface. Higher up, the gravity is weaker and the area is larger, so the same pressure holds more gas. The column that AGNI solves then contains more gas than `M_atm`. The code writes the mass of that column to `M_atm_column`, and warns once if it is more than 1.1 times `M_atm`.
+
+With `outgas.surface_pressure = "column"`, the code looks for the pressure at which the AGNI column holds `M_atm`:
+
+1. It guesses the ratio between the mass of the column and the mass of a thin shell at the same pressure (`atm_mass_ratio`).
+2. CALLIOPE receives the gravity divided by this ratio. Its partial pressures are then the pressures at the melt surface, also for the solubility laws.
+3. AGNI integrates the column upward at this pressure and composition, with its own gas densities and the gravity of the gas itself. This takes no radiative transfer.
+4. The code compares the masses, corrects the ratio, and repeats until they agree to 0.01 %.
+
+The mass counts up to the top of the column, or up to the Hill radius if that is lower. The mass of the column rises with the surface pressure, so there is one solution. The temperatures are those of the last converged solve. The solve that follows changes them, so `M_atm_column` can differ a little from `M_atm` at the end of a step.
+
+**The first row.** The first iteration of a run has no column yet and uses a thin shell. The first row of the helpfile therefore shows the pressure and the radius of that thin start, with `atm_mass_ratio` equal to 0. Leave it out of plots. The other iterations of the initialisation stage use the column, and they also set the oxygen budget again at its pressure when `planet.elements.O_mode = "ic_chemistry"`. If AGNI has no converged column at the end of that stage, the run stops. An atmosphere below `atmos_clim.agni.psurf_thresh` is transparent and has no column: it keeps the last ratio.
+
+The size of the effect depends on the ratio of the scale height $H$ to the radius. For a small ratio the pressure falls by about $4 H / R_\mathrm{int}$: 1 % for a CO$_2$ atmosphere like that of Venus, and 4 % for 300 bar of steam at 1500 K on a planet of 1 Earth mass. Hydrogen has a large scale height, so the effect does not need a thick envelope: 1 bar of hydrogen and helium at 1700 K on a planet of 1 Earth mass holds 1.4 times the gas of a thin shell. For an envelope of hydrogen and helium with 1 % of the mass of a 5 Earth-mass planet and a temperature of 2000 K, the pressure falls by about a quarter. A cooler envelope changes less.
+
+**Limits.** Gas that rains out leaves the column, so `M_atm_column` does not contain it. AGNI limits the thickness of a layer to `atmos_clim.agni.hydrograv_maxdr`. In a very hot and extended atmosphere the mass then depends on this limit, and a warning says so. The option needs `outgas.module = "calliope"` and `atmos_clim.module = "agni"`. The configuration is refused with the settings that compute a pressure from a thin shell on their own: `outgas.vapourise`, `outgas.h2_binodal`, `outgas.lid_seal.enabled`, `interior_struct.zalmoxis.global_miscibility`, `params.stop.solid.freeze_volatiles`, and `planet.volatile_mode = "gas_prs"`.
+
+**Where this is checked.** [Surface pressure of a column](../Validation/outgas/column_pressure.md) and [Mass of the AGNI column](../Validation/atmos_clim/column_mass.md).
+
 ## What escape does to the element totals
 
 The escape step lowers the element totals. The sections below explain the mass that the escape floor removes on top of escape, how escape is credited, and the case of the oxygen budget under `planet.fO2_source = "from_O_budget"`. They use these terms:
