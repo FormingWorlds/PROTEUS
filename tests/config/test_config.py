@@ -1094,7 +1094,9 @@ def test_start_rejects_unsupported_phase_boundary_max_step_yr_before_output(tmp_
 
     with (
         patch('proteus.interior_energetics.aragog._EnergyParameters', old_energy),
-        pytest.raises(ValueError, match='Aragog.*phase_boundary_max_step_yr'),
+        pytest.raises(
+            ValueError, match=r'Aragog.*phase_boundary_max_step_yr = 1000(?:\.0)? yr'
+        ),
     ):
         _run_start_and_read_written_config(cfg, tmp_path, resume=resume)
     assert len(files) == 3

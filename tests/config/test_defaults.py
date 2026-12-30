@@ -420,7 +420,7 @@ def test_aragog_phase_boundary_max_step_yr_numbers(tmp_path, years):
     cfg.interior_energetics.aragog.phase_boundary_max_step_yr = years
     path = tmp_path / 'case.toml'
     cfg.write(str(path))
-    assert path.is_file()
+    assert isinstance(cfg.interior_energetics.aragog.phase_boundary_max_step_yr, float)
     assert (
         read_config_object(path).interior_energetics.aragog.phase_boundary_max_step_yr == years
     )

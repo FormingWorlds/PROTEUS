@@ -52,6 +52,7 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     aragog = config.interior_energetics.aragog
     aragog.separation_viscosity = aragog.separation_buoyancy = 'mixture'
     aragog.allow_resume_law_change = False
+    aragog.phase_boundary_max_step_yr = 100.0
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
     aragog.lid_mush_base = False  # and without the lid
     aragog.core_module.adiabat_mode = 'exact'  # and with constant core expansivity
@@ -3483,6 +3484,7 @@ def test_the_per_step_core_impact_heat_starts_every_row_at_zero(tmp_path, module
     )
     p.config.interior_energetics.module = module
     p.config.interior_energetics.aragog.core_bc = core_bc
+    p.config.interior_energetics.aragog.phase_boundary_max_step_yr = 100.0
     rows, incoming = [], []
 
     keys = ('step_dE_impact_core_J', 'step_dE_impact_core_refit_J')
