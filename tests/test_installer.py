@@ -4939,7 +4939,9 @@ class TestFurtherModulesPhase:
         py_log = scratch / 'python.log'
         py_log.write_text('')
         stub_py = stubs / 'python3'
-        stub_py.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(py_log))}\nexit 0\n')
+        stub_py.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(py_log))}\nexit 0\n'
+        )
         stub_py.chmod(0o755)
         env = {
             **_env_without_log_state(),
