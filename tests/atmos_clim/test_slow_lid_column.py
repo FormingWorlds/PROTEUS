@@ -174,6 +174,10 @@ def test_lid_derivative_near_a_node_of_the_planck_table(every, reach, tol):
                 ]
                 ratio[name] = slope / q / ((flux[1] - flux[0]) / (2.0 * reach))
             print('Slope of the matrix over the slope between 2 columns', ratio)
+            for temperature in place.values():
+                step = jl.ProteusFluxSlope.half_node(atmos.spectrum.Planck, temperature)
+                half = (nodes[i + 1] - nodes[i]) / (nodes[i + 1] + nodes[i])
+                assert step == pytest.approx(half, rel=1e-6)
             assert ratio == pytest.approx({'node': 1.0, 'middle': 1.0}, abs=tol)
         finally:
             agni.deallocate_atmos(atmos)
