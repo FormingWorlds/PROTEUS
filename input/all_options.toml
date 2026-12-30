@@ -549,7 +549,7 @@ config_version = "3.4"
         # it. The fixed policy then limits every step to 1 yr, which can stall a run.
         phase_boundary_entropy_margin = 200.0    # phase-boundary max_step band [J/kg/K]
         phase_boundary_cap            = "rate"     # phase-boundary max_step policy: "rate" (default) | "fixed"
-        phase_boundary_max_step_yr    = 100.0      # rate limit with melt present [yr], 100 to 10000
+        phase_boundary_max_step_yr    = 100.0      # longest step for "rate" with melt present [yr], 100 to 10000
         rheology.enabled              = false    # temperature- and pressure-dependent solid viscosity; Aragog only
         rheology.mlt_bottom_slope     = 1.0      # viscous mixing length above the CMB, l = slope (r - r_cmb); in (0, 1]
         lid_mush_base                 = false    # sub-grid lid with its base at the solidus; needs rheology.enabled and the skin surface of AGNI or the dummy (not fixed_flux), not with prevent_warming

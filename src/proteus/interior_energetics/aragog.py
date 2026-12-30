@@ -337,7 +337,8 @@ def _unsupported_energy_fields() -> set[str]:
     to Aragog defaults. The config snapshot calls this too, so it records a
     not-applied marker for a dropped step cap and the fixed policy for a dropped
     phase-boundary cap. The margin has no such marker, so a dropped non-default
-    margin is reported through a setup warning instead.
+    margin is reported through a setup warning instead. If the upper rate limit
+    is unsupported, ``_check_energy_fields`` rejects any change to its default.
     """
     accepted = set(inspect.signature(_EnergyParameters).parameters)
     return set(_OPTIONAL_ENERGY_FIELDS) - accepted
@@ -352,8 +353,9 @@ def _check_energy_fields(config: Config) -> set[str]:
         and max_step_yr != PHASE_BOUNDARY_MAX_STEP_YR
     ):
         raise ValueError(
-            f'Installed Aragog does not support phase_boundary_max_step_yr = {max_step_yr}. '
-            f'Update Aragog or use the default of {PHASE_BOUNDARY_MAX_STEP_YR:g} yr.'
+            f'Installed Aragog does not support phase_boundary_max_step_yr = {max_step_yr} yr. '
+            f'Use the default of {PHASE_BOUNDARY_MAX_STEP_YR:g} yr or an Aragog version '
+            'that accepts this option.'
         )
     return unsupported
 
