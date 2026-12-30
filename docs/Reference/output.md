@@ -236,6 +236,11 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `lid_T_node` | `K` | temperature at the top basic node of the Aragog mesh | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
 | `lid_F_open` | `W m-2` | start flux of the open part 1 - w, per open area | `atmos_clim/wrapper.py` | always |   |
 | `lid_F_resid` | `W m-2` | residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning | `atmos_clim/wrapper.py` | always | atmos_clim |
+| `lid_F_compared` | `1` | 1 for a prediction compared with a converged column | `atmos_clim/wrapper.py` | always |   |
+| `lid_F_error` | `W m-2` | predicted minus converged top flux, 0 without a comparison | `atmos_clim/wrapper.py` | always |   |
+| `lid_F_predicted` | `W m-2` | predicted top flux at the final lid temperature | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | atmos_clim |
+| `lid_slope_applied` | `W m-2 K-1` | surface derivative used by the interior | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | interior_energetics |
+| `lid_slope_source` | `1` | 0 inactive, 1 column, 2 secant, 3 held flux, 4 earlier column | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | atmos_clim, interior_energetics |
 | `lid_F_diff` | `W m-2` | F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
 | `lid_weight_max` | `1` | largest weight of the Aragog sub-grid lid over the accepted states of the step | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
 | `lid_remnant_time` | `yr` | time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
