@@ -557,6 +557,9 @@ class _FakeAtmosphere:
         self.tmpl = [295.0, 305.0]
         self.pl = [1e4, 1e5]
         self.p_toa = self.pl[0]
+        # Layer edges from the top [m] and layer density [kg m-3], for the column mass
+        self.rl = [6.40e6, 6.37e6]
+        setattr(self, 'layer_ρ', [0.5])
         self.p_boa = 1e5
         self.p_oboa = 1e5
         self.tmp_surf = 1500.0
@@ -2747,6 +2750,7 @@ def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
         'R_xuv': 6.5e6,
         'p_xuv': 1e-3,
         'gravity': 9.8,
+        'M_atm': 3.0e14,
         'Time': 0.0,
     }
     for g in ['H2O', 'CO2']:
@@ -2773,6 +2777,8 @@ def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     assert output['T_obs'] == pytest.approx(atmos.tmp_surf, rel=1e-12)
     # Opaque branch would give transspec_r = 6.4e6; pin the difference
     assert abs(output['R_obs'] - 6.4e6) > 1e3
+    # A collapsed column has no mass of its own and reports that of the atmosphere
+    assert output['M_atm_column'] == pytest.approx(3.0e14, rel=1e-12)
     assert output['agni_converged'] is True
 
 
@@ -3008,6 +3014,10 @@ def test_run_agni_opaque_gobs_inverse_square_of_robs(monkeypatch):
 
     # Discrimination guard: rules out a pass-through of the surface gravity
     assert output['g_obs'] != pytest.approx(g_surf, rel=1e-3)
+
+    # One layer of 0.5 kg m-3 between 6.37e6 and 6.40e6 m
+    shell = 4.0 / 3.0 * np.pi * 0.5 * (6.40e6**3 - 6.37e6**3)
+    assert output['M_atm_column'] == pytest.approx(shell, rel=1e-9)
 
 
 @pytest.mark.physics_invariant

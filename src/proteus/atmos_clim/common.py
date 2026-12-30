@@ -99,6 +99,10 @@ class Atmos_t:
         # base to top; see atmos_clim.escape_profile. Transient.
         self.escape_profile: dict | None = None
 
+        # p [Pa] and T [K] of the last converged AGNI column, for the surface pressure of
+        # `outgas.surface_pressure = 'column'`. Transient.
+        self.column_profile: tuple[list, list] | None = None
+
         # Whether escape_profile comes from the most recent solve.
         self.escape_profile_current: bool = False
 

@@ -146,6 +146,7 @@ def _config(surf_state='skin', surface_d=D_SKIN):
             surface_k=K_SKIN,
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
     )
 
 
@@ -396,6 +397,40 @@ def test_run_atmosphere_carries_over_a_filled_column_that_converged(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
     assert hf_row['atm_converged'] == -1
     assert atmos_o.converged is False
+
+
+@pytest.mark.parametrize('option', ['column', 'thin'])
+def test_run_atmosphere_keeps_the_profile_of_the_last_physical_solve(tmp_path, option):
+    """For ``outgas.surface_pressure = 'column'`` the temperatures of a converged physical column
+    are stored, and a filled column that converged does not replace them. The thin relation
+    stores none."""
+    atmos_o, hf_row = _atmos(), _row()
+    config = _config()
+    config.outgas.surface_pressure = option
+    column = SimpleNamespace(
+        p=[1.0, 1.0e5], tmp=[900.0, 2000.0], transparent=False, hill_radius=1.0e9,
+        hydrograv_maxdr=6.4e6, r=[7.1e6], rl=[7.2e6, 7.0e6], **{'layer_ρ': [1.0]},
+    )  # fmt: skip
+
+    def run(out, temperature):
+        column.tmp = [temperature, 2000.0]
+        atmos_o._atm = column
+        with (
+            patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_: a),
+            patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, dict(out))),
+            patch.object(atmos_wrapper, 'clip_radius_to_hill', side_effect=lambda c, r, x: x),
+        ):
+            atmos_wrapper.run_atmosphere(
+                atmos_o, config, {'output': str(tmp_path)}, {'total': 5},
+                [1.0], [1.0], False, None, hf_row,
+            )  # fmt: skip
+
+    run(_solve(243.93), 900.0)
+    expected = ([1.0, 1.0e5], [900.0, 2000.0]) if option == 'column' else None
+    assert atmos_o.column_profile == expected
+    run(_solve(-130.0, True, FILLED, F_olr=64.0), 300.0)
+    assert atmos_o.converged is False
+    assert atmos_o.column_profile == expected
 
 
 def test_run_atmosphere_keeps_the_escape_column_of_the_last_physical_solve(tmp_path):

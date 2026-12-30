@@ -13,6 +13,7 @@ from juliacall import convert
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
 
+from proteus.atmos_clim.column_mass import column_mass
 from proteus.atmos_clim.common import (
     clip_radius_to_hill,
     get_oarr_from_parr,
@@ -1235,6 +1236,59 @@ def _apply_surface_pressure(atmos, p_surf: float):
         )
 
 
+def _set_composition_and_geometry(atmos, hf_row: dict, dirs: dict, config: Config):
+    """Write the gas mixing ratios, interior geometry, spin rate and Hill radius of the row."""
+    vol_dict = _construct_voldict(config, hf_row, dirs)
+    for g in vol_dict.keys():
+        atmos.gas_vmr[g][:] = vol_dict[g]
+        atmos.gas_ovmr[g][:] = vol_dict[g]
+
+    atmos.grav_surf = float(hf_row['gravity'])
+    atmos.rp = float(hf_row['R_int'])
+    atmos.interior_mass = float(hf_row['M_int'])
+    atmos.hill_radius = max(float(hf_row['hill_radius']), float(hf_row['R_int']))
+    atmos.axial_period = float(hf_row['axial_period'])
+    atmos.col_lon = float(hf_row['longitude'])
+    atmos.col_lat = float(hf_row['latitude'])
+
+
+def _regrid_profile(atmos, p_old: list, t_old: list, p_surf: float, T_magma: float):
+    """Lay the pressure grid down to ``p_surf`` [bar] and interpolate T [K] of ``p_old`` [Pa].
+
+    The temperature is constant beyond both ends of ``p_old``, and at most
+    ``max(1000 K, T_magma)``.
+    """
+    #    extend to lower pressures
+    p_old = [p_old[0] / 1.1] + p_old
+    t_old = [t_old[0]] + t_old
+
+    #    extend to higher pressures
+    p_old = p_old + [max(np.amax(p_old) * 1.1, p_surf * 1e5)]
+    t_old = t_old + [t_old[-1]]
+
+    #    create interpolator
+    itp = PchipInterpolator(np.log10(p_old), t_old)
+
+    # Update surface pressure and generate new grid
+    _apply_surface_pressure(atmos, p_surf)
+
+    # Set temperatures at all levels
+    tmp_max = max(1000, float(T_magma))
+    for i in range(len(atmos.p)):
+        atmos.tmp[i] = float(min(tmp_max, itp(np.log10(atmos.p[i]))))
+        atmos.tmpl[i] = float(min(tmp_max, itp(np.log10(atmos.pl[i]))))
+    atmos.tmpl[-1] = float(min(tmp_max, itp(np.log10(atmos.pl[-1]))))
+
+
+def set_agni_column(
+    atmos, config: Config, dirs: dict, hf_row: dict, p_old: list, t_old: list, *, p_surf: float
+):
+    """Set the composition and geometry of the row and the profile ``p_old`` [Pa], ``t_old`` [K]
+    on the grid that ends at ``p_surf`` [bar], as `update_agni_atmos` does before a solve."""
+    _set_composition_and_geometry(atmos, hf_row, dirs, config)
+    _regrid_profile(atmos, p_old, t_old, p_surf, hf_row['T_magma'])
+
+
 def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     """Update atmosphere struct.
 
@@ -1264,21 +1318,8 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     setfield(atmos, jl.Symbol('albedo_b'), float(hf_row['albedo_pl']))
 
     # ---------------------
-    # Update compositions
-    vol_dict = _construct_voldict(config, hf_row, dirs)
-    for g in vol_dict.keys():
-        atmos.gas_vmr[g][:] = vol_dict[g]
-        atmos.gas_ovmr[g][:] = vol_dict[g]
-
-    # ---------------------
-    # Update interior geometry, spin rate, and hill radius
-    atmos.grav_surf = float(hf_row['gravity'])
-    atmos.rp = float(hf_row['R_int'])
-    atmos.interior_mass = float(hf_row['M_int'])
-    atmos.hill_radius = max(float(hf_row['hill_radius']), float(hf_row['R_int']))
-    atmos.axial_period = float(hf_row['axial_period'])
-    atmos.col_lon = float(hf_row['longitude'])
-    atmos.col_lat = float(hf_row['latitude'])
+    # Update composition and geometry
+    _set_composition_and_geometry(atmos, hf_row, dirs, config)
 
     # ---------------------
     # Update surface temperature(s)
@@ -1312,30 +1353,9 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     if not usable:
         return _rebuild_agni_profile(atmos, hf_row, dirs, config, reason)
 
-    nlev_c = len(p_old)
-
-    #    extend to lower pressures
-    p_old = [p_old[0] / 1.1] + p_old
-    t_old = [t_old[0]] + t_old
-
-    #    extend to higher pressures
-    p_old = p_old + [max(np.amax(p_old) * 1.1, hf_row['P_surf'] * 1e5)]
-    t_old = t_old + [t_old[-1]]
-
-    #    create interpolator
-    itp = PchipInterpolator(np.log10(p_old), t_old)
-
     # ---------------------
-    # Update surface pressure and generate new grid
-    _apply_surface_pressure(atmos, hf_row['P_surf'])
-
-    # ---------------------
-    # Set temperatures at all levels
-    tmp_max = max(1000, float(hf_row['T_magma']))
-    for i in range(nlev_c):
-        atmos.tmp[i] = float(min(tmp_max, itp(np.log10(atmos.p[i]))))
-        atmos.tmpl[i] = float(min(tmp_max, itp(np.log10(atmos.pl[i]))))
-    atmos.tmpl[-1] = float(min(tmp_max, itp(np.log10(atmos.pl[-1]))))
+    # Update surface pressure, grid, and temperatures at all levels
+    _regrid_profile(atmos, p_old, t_old, hf_row['P_surf'], hf_row['T_magma'])
 
     return atmos
 
@@ -1881,6 +1901,11 @@ def run_agni(
     output['ocean_areacov'] = float(atmos.ocean_areacov)
     output['ocean_maxdepth'] = float(atmos.ocean_maxdepth)
     output['P_surf_clim'] = float(atmos.p_boa) / 1e5  # Calculated Psurf [bar]
+    # A transparent column is collapsed and has no mass of its own
+    if bool(atmos.transparent):
+        output['M_atm_column'] = float(hf_row.get('M_atm', 0.0))
+    else:
+        output['M_atm_column'] = column_mass(atmos, float(atmos.hill_radius))  # [kg]
     output['longitude'] = float(atmos.col_lon)
     output['latitude'] = float(atmos.col_lat)
 

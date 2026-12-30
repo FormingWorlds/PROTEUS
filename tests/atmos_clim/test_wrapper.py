@@ -459,6 +459,7 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
     )
     hf_row = {
         'T_magma': 1800.0,
@@ -521,6 +522,7 @@ def _janus_lid_call(tmp_path, F_atm, janus=None, **cols):
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
     )
     hf_row = {
         'T_magma': 1450.0,
@@ -663,6 +665,7 @@ def test_run_atmosphere_janus_stops_with_status_20_on_a_missing_spectral_file(tm
         ),
         params=SimpleNamespace(resume=False),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
     )
     dirs = {'output': str(tmp_path / 'out'), 'fwl': str(tmp_path / 'fwl')}
     with (
@@ -740,6 +743,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             agni=SimpleNamespace(verbosity=0, psurf_thresh=limit),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
         params=SimpleNamespace(resume=resume),
     )
     hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
@@ -1067,6 +1071,7 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
     )
     hf_row = {
         'T_magma': 1800.0,
@@ -1173,6 +1178,7 @@ def test_run_atmosphere_takes_the_resume_fallback_from_the_last_committed_row():
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
     )
     hf_row = {
         'T_magma': 1800.0,
@@ -1363,6 +1369,7 @@ def test_run_atmosphere_clips_a_carried_radius_from_an_unclipped_row():
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
         escape=SimpleNamespace(effective_hill_clamp=True, hill_clamp_frac=1.0),
     )
     hf_row = {
@@ -1469,6 +1476,7 @@ def test_run_atmosphere_does_not_place_gravity_from_a_radius_that_is_not_a_numbe
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
         escape=SimpleNamespace(effective_hill_clamp=hill_clamp, hill_clamp_frac=1.0),
     )
     hf_row = {
@@ -1571,6 +1579,7 @@ def test_run_atmosphere_keeps_a_level_the_bound_does_not_move():
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
         escape=SimpleNamespace(effective_hill_clamp=True, hill_clamp_frac=1.0),
     )
     hf_row = {
@@ -1738,6 +1747,7 @@ def test_run_atmosphere_fixes_the_surface_until_a_saturation_skin_forms(thicknes
             surface_k='saturation',
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
+        outgas=SimpleNamespace(surface_pressure='thin'),
     )
     hf_row = {
         'T_magma': 1800.0,  # K

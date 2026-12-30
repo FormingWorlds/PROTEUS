@@ -4792,7 +4792,7 @@ def test_the_dry_gravity_warning_is_checked_until_it_is_logged_once(tmp_path, mo
     warned = []
     outgas = MagicMock()
 
-    def _outgas(dirs, config, row, first_iter):
+    def _outgas(dirs, config, row, first_iter, column_mass=None):
         row['M_int'] = 6e24
         row['H_kg_liquid'] = 3e23 if outgas.call_count == 3 else 0.0
 
@@ -4810,6 +4810,18 @@ def test_the_dry_gravity_warning_is_checked_until_it_is_logged_once(tmp_path, mo
         _run_main_loop_capturing_plots(p, stop_at_loop=6)
     assert outgas.call_count > 3  # the loop went on after the warning
     assert warned == [False, False, True]
+
+
+def test_the_thin_shell_warning_is_checked_until_it_is_logged_once(tmp_path):
+    """The main loop checks each solved column until the first warning, and not after it."""
+    answers = iter([False, False, True])
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    with patch('proteus.proteus.warn_thin_shell', side_effect=lambda *_: next(answers)) as warn:
+        _run_main_loop_capturing_plots(p, stop_at_loop=6)
+    assert warn.call_count == 3
+    assert warn.call_args.args[0] is p.config
+    assert 'M_atm_column' in warn.call_args.args[1]
+    assert p.thin_shell_warned is True
 
 
 def test_a_resumed_run_checks_the_dry_gravity_warning(tmp_path):
@@ -5167,7 +5179,7 @@ def _run_main_loop_recording_mass(
             appended.append((p.init_stage, dict(row)))
         return _FakeHelpfile(row)
 
-    def _fake_outgas(_dirs, _config, hf_row, first_iter):
+    def _fake_outgas(_dirs, _config, hf_row, first_iter, column_mass=None):
         if flags is not None:
             flags.append((first_iter, p.init_stage))
         rows.append(dict(row_writer(hf_row, len(rows))))
@@ -5816,7 +5828,7 @@ def test_a_resumed_run_outgasses_with_first_iter_false(tmp_path):
     p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
     flags = []
 
-    def _fake_outgas(_dirs, _config, _hf_row, first_iter):
+    def _fake_outgas(_dirs, _config, _hf_row, first_iter, column_mass=None):
         flags.append((first_iter, p.init_stage))
 
     def _stop_on_second(*args, **kwargs):
@@ -5854,7 +5866,7 @@ def test_saturation_skin_is_set_from_this_iterations_condensates_before_the_atmo
     def _fake_interior(*args, **kwargs):
         args[3]['boundary_layer_thickness'] = 123.0  # m, a stale interior value
 
-    def _fake_outgas(_dirs, _config, hf_row, first_iter):
+    def _fake_outgas(_dirs, _config, hf_row, first_iter, column_mass=None):
         hf_row['C_cd_kg'] = 1.0e18
         hf_row['C_cd_activity'] = 1.0
 
@@ -7527,7 +7539,9 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     outgas, target, check = MagicMock(), MagicMock(), MagicMock()
     stages, trial, after, seeds = [], [], [], []
 
-    def _solve(dirs, config, row, initial):  # makes a new seed when the row holds none
+    def _solve(
+        dirs, config, row, initial, column_mass=None
+    ):  # makes a new seed when the row holds none
         row['O_kg_seed'] = row.get('O_kg_seed', 0.0) or 1.0e21 * outgas.call_count
         seeds.append(row['O_kg_seed'])
 
@@ -7569,6 +7583,55 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     assert stages == [(True, nodes, True)] * rows
     assert check.call_count == rows
     assert target.call_count >= 2 * rows
+
+
+@pytest.mark.parametrize('struct', ['spider', 'dummy'])
+@pytest.mark.parametrize('option', ['thin', 'column'])
+def test_a_column_run_seeds_oxygen_on_each_init_row(tmp_path, option, struct):
+    """The first init row has no column, so its O seed belongs to the pressure of a thin shell.
+    With the column relation each later init row seeds again, and the seed of the last one
+    stays after the init stage; with the thin relation the first seed stays. The inventory
+    calls of the dummy structure also get the column and seed again."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    p.config.interior_struct.module = struct
+    p.config.interior_energetics.module = 'dummy'
+    p.config.outgas.surface_pressure = option
+    seen, passed = [], []
+
+    def _outgas(dirs, config, row, first_iter, column_mass=None):
+        row['O_kg_seed'] = row.get('O_kg_seed', 0.0) or 1.0e21 * (len(seen) + 1)
+        seen.append((p.init_stage, row['O_kg_seed']))
+        passed.append(column_mass)
+
+    solver = MagicMock(side_effect=lambda *args, init_stage: f'column-{init_stage}')
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', side_effect=_outgas),
+        patch('proteus.atmos_clim.column_mass.column_mass_solver', solver),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+        patch(
+            'proteus.interior_struct.dummy.equilibrate_dummy_structure',
+            side_effect=lambda config, row, out, inventory, **kwargs: inventory(),
+        ),
+        patch('proteus.interior_struct.dummy.check_planet_mass'),
+        patch('proteus.interior_struct.dummy.rescale_mantle_split'),
+        patch('proteus.orbit.wrapper.refresh_mass_dependent_orbit'),
+        stop_at_loop=7,
+    )
+    n_init = (p.loops['init_loops'] + 1) * (2 if struct == 'dummy' else 1)
+    seeds = [seed for _, seed in seen]
+    assert [init for init, _ in seen] == [True] * n_init + [False] * (len(seen) - n_init)
+    assert len(seen) > n_init
+    if option == 'thin':
+        # The trials of the first row of a dummy structure seed anew; its last seed stays
+        first = 1 if struct == 'dummy' else 0
+        assert set(seeds[first:]) == {1.0e21 * (first + 1)}
+        assert passed == [None] * len(seen)
+        assert solver.call_count == 0
+    else:
+        assert seeds[:n_init] == [1.0e21 * (i + 1) for i in range(n_init)]
+        assert set(seeds[n_init:]) == {seeds[n_init - 1]}
+        assert passed == [f'column-{init}' for init, _ in seen]
 
 
 @pytest.mark.parametrize(
@@ -7790,7 +7853,7 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, s
 
     p.config.orbit.module = 'obliqua'
 
-    def exhaust_oxygen(*args):
+    def exhaust_oxygen(*args, **_kwargs):
         """Mark the discarded trial with a different heating rate and spectrum."""
         p.interior_o.phi = np.array([0.5])
         p.interior_o.tides = np.array([1e-7])

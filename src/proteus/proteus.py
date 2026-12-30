@@ -32,6 +32,7 @@ from proteus.config import (
 )
 from proteus.grid.summarise import status_category
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
+from proteus.outgas.column_pressure import warn_thin_shell
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
     CleanDir,
@@ -314,6 +315,7 @@ class Proteus:
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
         self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
+        self.thin_shell_warned = False  # warn_thin_shell has logged its warning
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -619,6 +621,29 @@ class Proteus:
             modern_fl=self.star_modern_fl,
         )
         return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
+
+    def _column_mass_solver(self):
+        """Column mass [kg] of a row for the outgassing step, or None for a thin shell."""
+        if self.config.outgas.surface_pressure != 'column':
+            return None
+        from proteus.atmos_clim.column_mass import column_mass_solver
+
+        return column_mass_solver(
+            self.atmos_o,
+            self.config,
+            self.directories,
+            self.hf_row,
+            self.hf_all,
+            init_stage=self.init_stage,
+        )
+
+    def _seed_oxygen_anew(self) -> bool:
+        """Whether this init iteration drops the O seed of the one before.
+
+        The first iteration has no column and seeds at the pressure of a thin shell, so each
+        later one seeds again at the pressure of the column.
+        """
+        return self.loops['total'] > 0 and self.config.outgas.surface_pressure == 'column'
 
     def _run_escape_step(self) -> bool:
         """Run escape and record the element mass it removed for the whole-planet structure target.
@@ -930,6 +955,7 @@ class Proteus:
         self.init_stage = True
         self._baseline_structure_done = False
         self.dry_gravity_warned = False
+        self.thin_shell_warned = False
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.
@@ -1589,6 +1615,8 @@ class Proteus:
             # Recalculate mass targets during init phase, since these will be adjusted
             #    depending on the true melt fraction and T_magma found by SPIDER at runtime.
             if self.init_stage:
+                if self._seed_oxygen_anew():
+                    self.hf_row['O_kg_seed'] = 0.0
                 calc_target_elemental_inventories(self.directories, self.config, self.hf_row)
 
             else:
@@ -1629,7 +1657,11 @@ class Proteus:
 
                 else:
                     run_outgassing_and_vapourisation(
-                        self.directories, self.config, self.hf_row, first_iter
+                        self.directories,
+                        self.config,
+                        self.hf_row,
+                        first_iter,
+                        column_mass=self._column_mass_solver(),
                     )
 
                     # Issue #677: once, at the first outgas call, compare the user O budget with the
@@ -1648,13 +1680,18 @@ class Proteus:
                 import proteus.interior_struct.dummy as dummy_struct
 
                 def _inventory():
-                    if self.loops['total'] == 0:  # seed O anew with each trial of row 0 only
+                    # Seed O anew with each trial of row 0, and of each init row of a column
+                    if self.loops['total'] == 0 or self._seed_oxygen_anew():
                         self.hf_row['O_kg_seed'] = 0.0
                     calc_target_elemental_inventories(
                         self.directories, self.config, self.hf_row
                     )
                     run_outgassing_and_vapourisation(
-                        self.directories, self.config, self.hf_row, True
+                        self.directories,
+                        self.config,
+                        self.hf_row,
+                        True,
+                        column_mass=self._column_mass_solver(),
                     )
 
                 spider = self.config.interior_energetics.module == 'spider'
@@ -1780,6 +1817,9 @@ class Proteus:
             # deadlock detector cannot fire yet, so count the failure but do
             # not abort.
             self._check_atmosphere_deadlock()
+
+            if not self.thin_shell_warned:
+                self.thin_shell_warned = warn_thin_shell(self.config, self.hf_row)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['atmos'] = time.perf_counter() - _t0_atmos

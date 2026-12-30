@@ -12,6 +12,7 @@ from numpy import pi, unique
 if TYPE_CHECKING:
     from proteus.config import Config
 
+from proteus.atmos_clim.column_mass import store_column_profile, warn_capped_column
 from proteus.atmos_clim.common import (
     LID_RESID_WARN,
     Atmos_t,
@@ -422,6 +423,52 @@ def lid_or_stop(dirs: dict, fn, hf_row: dict):
         raise
 
 
+def prepare_agni_struct(
+    atmos_o: Atmos_t,
+    config: Config,
+    dirs: dict,
+    hf_row: dict,
+    hf_all: pd.DataFrame | None,
+    renew: bool,
+) -> None:
+    """Set up the AGNI struct where there is none, or again with ``renew``.
+
+    A new struct starts from the profile of the newest helpfile row that has a file, else
+    from the guess profile.
+    """
+    from proteus.atmos_clim.agni import activate_julia, deallocate_atmos, init_agni_atmos
+
+    no_atm = bool(atmos_o._atm is None)
+    if not (no_atm or renew):
+        return
+    log.debug('Initialise new atmosphere struct')
+
+    # first run?
+    if no_atm:
+        activate_julia(dirs, config.atmos_clim.agni.verbosity)
+        if not config.params.resume:
+            hf_row['T_surf'] = hf_row['T_magma']
+    else:
+        deallocate_atmos(atmos_o._atm)
+
+    # The spectrum of the last update, not the newest file: a resumed run keeps
+    # the files of the rows it dropped. Only the first build can use the cache.
+    star_file = os.path.join(dirs['output'], 'data', '%d.sflux' % hf_row['star_spec_time'])
+    atmos_o._atm = init_agni_atmos(
+        dirs,
+        config,
+        hf_row,
+        use_cache=no_atm,
+        star_file=star_file,
+        row_times=None if hf_all is None else hf_all['Time'],
+    )
+
+    # Check allocation was ok
+    if not bool(atmos_o._atm.is_alloc):
+        UpdateStatusfile(dirs, 22)
+        raise RuntimeError('Atmosphere struct not allocated')
+
+
 def run_atmosphere(
     atmos_o: Atmos_t,
     config: Config,
@@ -536,52 +583,18 @@ def run_atmosphere(
 
     elif config.atmos_clim.module == 'agni':
         # Import
-        from proteus.atmos_clim.agni import (
-            activate_julia,
-            deallocate_atmos,
-            init_agni_atmos,
-            run_agni,
-            update_agni_atmos,
-        )
+        from proteus.atmos_clim.agni import run_agni, update_agni_atmos
 
         # Run AGNI
-        # Initialise atmosphere struct
-        no_atm = bool(atmos_o._atm is None)
         # AGNI disables gas opacity on a transparent column. Allocate it again
         # when the surface pressure returns to the full regime.
         restore_column = (
             getattr(atmos_o._atm, 'transparent', False)
             and hf_row['P_surf'] >= config.atmos_clim.agni.psurf_thresh
         )
-        if no_atm or update_stellar_spectrum or restore_column:
-            log.debug('Initialise new atmosphere struct')
-
-            # first run?
-            if no_atm:
-                activate_julia(dirs, config.atmos_clim.agni.verbosity)
-                if not config.params.resume:
-                    hf_row['T_surf'] = hf_row['T_magma']
-            else:
-                deallocate_atmos(atmos_o._atm)
-
-            # The spectrum of the last update, not the newest file: a resumed run keeps
-            # the files of the rows it dropped. Only the first build can use the cache.
-            star_file = os.path.join(
-                dirs['output'], 'data', '%d.sflux' % hf_row['star_spec_time']
-            )
-            atmos_o._atm = init_agni_atmos(
-                dirs,
-                config,
-                hf_row,
-                use_cache=no_atm,
-                star_file=star_file,
-                row_times=None if hf_all is None else hf_all['Time'],
-            )
-
-            # Check allocation was ok
-            if not bool(atmos_o._atm.is_alloc):
-                UpdateStatusfile(dirs, 22)
-                raise RuntimeError('Atmosphere struct not allocated')
+        prepare_agni_struct(
+            atmos_o, config, dirs, hf_row, hf_all, update_stellar_spectrum or restore_column
+        )
 
         # Update profile
         atmos_o._atm = update_agni_atmos(atmos_o._atm, hf_row, dirs, config)
@@ -611,6 +624,10 @@ def run_atmosphere(
         atmos_o, atm_output, hf_row, hf_all, config, dirs, atm_output.pop('atm_nonphysical', '')
     )
     store_escape_profile(atmos_o, config, hf_row)
+    # After the flux check, which marks a converged but unusable column as not converged
+    if config.atmos_clim.module == 'agni' and config.outgas.surface_pressure == 'column':
+        store_column_profile(atmos_o)
+        warn_capped_column(atmos_o._atm)
 
     # Store variables common to `hf_row` and `atm_output`
     for key in atm_output.keys():

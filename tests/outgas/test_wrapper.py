@@ -2561,7 +2561,7 @@ def test_run_outgassing_and_vapourisation_runs_vapour_step_above_phi_crit():
     ):
         run_outgassing_and_vapourisation(dirs, config, hf_row, first_iter=True)
 
-    mock_outgas.assert_called_once_with(dirs, config, hf_row, initial=True)
+    mock_outgas.assert_called_once_with(dirs, config, hf_row, initial=True, column_mass=None)
     mock_vap.assert_called_once_with(dirs, config, hf_row, True)
     # Reset happened before the (mocked, no-op) vapourisation step.
     assert hf_row['M_vaps'] == 0.0
@@ -2587,7 +2587,7 @@ def test_run_outgassing_and_vapourisation_skips_vapour_step_below_phi_crit():
     ):
         run_outgassing_and_vapourisation(dirs, config, hf_row, first_iter=False)
 
-    mock_outgas.assert_called_once_with(dirs, config, hf_row, initial=False)
+    mock_outgas.assert_called_once_with(dirs, config, hf_row, initial=False, column_mass=None)
     mock_vap.assert_not_called()
     assert hf_row['M_vaps'] == 0.0
 
@@ -2610,7 +2610,7 @@ def test_run_outgassing_and_vapourisation_skips_vapour_step_when_disabled():
     ):
         run_outgassing_and_vapourisation(dirs, config, hf_row, first_iter=True)
 
-    mock_outgas.assert_called_once_with(dirs, config, hf_row, initial=True)
+    mock_outgas.assert_called_once_with(dirs, config, hf_row, initial=True, column_mass=None)
     mock_vap.assert_not_called()
     assert hf_row['M_vaps'] == 0.0
 
@@ -3271,3 +3271,52 @@ def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
             run_desiccated({'output': str(tmp_path)}, config, hf, False)
     assert not solve.called
     assert hf['O_kg_total'] <= 5.0e5
+
+
+def _column_row_and_solve(p_thin=1.0e3):
+    """Config, row and a chemistry stand-in whose pressure falls with ``atm_mass_ratio``."""
+    config = MagicMock()
+    config.outgas.module = 'calliope'
+    config.planet.fO2_source = 'user_constant'
+    config.outgas.prevent_desaturation = False
+    hf_row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
+    hf_row.update(P_surf=0.0, atm_kg_per_mol=0.018, atm_mass_ratio=0.0)
+
+    def chemistry(dirs, config, row, *, initial):
+        ratio = row['atm_mass_ratio'] or 1.0
+        row.update(H2O_kg_atm=2.0e22, H2O_vmr=1.0, P_surf=p_thin / ratio)
+
+    return config, hf_row, chemistry
+
+
+@pytest.mark.physics_invariant
+def test_run_outgassing_matches_the_column_to_the_atmosphere(tmp_path):
+    """With a column mass, the outgassing step ends at the pressure where the column, here 1.6
+    times a thin shell at every pressure, holds the gas; without one it keeps the thin shell."""
+    config, hf_row, chemistry = _column_row_and_solve()
+
+    def column(row):
+        return 1.6 * 2.0e22 * row['P_surf'] / 1.0e3
+
+    with patch('proteus.outgas.wrapper._solve_chemistry', side_effect=chemistry):
+        run_outgassing({}, config, hf_row, initial=False, column_mass=column)
+        assert hf_row['P_surf'] == pytest.approx(1.0e3 / 1.6, rel=2e-4)
+        assert hf_row['P_vol'] == pytest.approx(hf_row['P_surf'], rel=1e-15)
+        assert column(hf_row) == pytest.approx(hf_row['M_atm'], rel=2e-4)
+
+        config, hf_row, _ = _column_row_and_solve()
+        run_outgassing({}, config, hf_row, initial=False)
+    assert hf_row['P_surf'] == pytest.approx(1.0e3, rel=1e-15)
+
+
+def test_a_failed_pressure_solve_stops_with_the_outgassing_status(tmp_path):
+    """A column that no pressure fits raises and writes status 27, the outgassing failure."""
+    config, hf_row, chemistry = _column_row_and_solve()
+    with (
+        patch('proteus.outgas.wrapper._solve_chemistry', side_effect=chemistry),
+        patch('proteus.outgas.wrapper.UpdateStatusfile') as status,
+        pytest.raises(RuntimeError, match='Cannot match a column'),
+    ):
+        run_outgassing({}, config, hf_row, initial=False, column_mass=lambda row: 0.0)
+    status.assert_called_once_with({}, 27)
+    assert hf_row['P_surf'] > 0.0

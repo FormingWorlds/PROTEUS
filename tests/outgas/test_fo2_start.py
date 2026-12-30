@@ -466,6 +466,27 @@ def test_seed_call_output_equals_the_buffered_call():
         assert (a == b) or (np.isnan(a) and np.isnan(b)), k
 
 
+def test_the_seed_call_solves_for_the_pressure_of_the_column():
+    """With a column mass the seed belongs to the pressure at which the column, here twice a thin
+    shell, holds the gas. A seed at the thin pressure would be 100 bar high."""
+    config, row, seen = _config(source='from_O_budget'), _row(T_magma=3000.0), []
+    config.outgas.surface_pressure = 'column'
+    config.planet.elements.O_seed_at = 'start'
+
+    def chem(dirs, config, hf_row, *, initial):
+        hf_row.update(H2O_kg_atm=1.0e21, P_surf=200.0 / hf_row['atm_mass_ratio'])
+        hf_row['O_kg_total'] = O_SEED * hf_row['P_surf']
+        seen.append(hf_row['P_surf'])
+
+    with patch('proteus.outgas.wrapper._solve_chemistry', chem):
+        run_outgassing(
+            {}, config, row, initial=True, column_mass=lambda r: 1.0e19 * r['P_surf']
+        )
+    assert len(seen) > 1
+    assert row['O_kg_seed'] == pytest.approx(100.0 * O_SEED, rel=2e-4)
+    assert row['O_kg_seed'] < 0.6 * O_SEED * seen[0]
+
+
 @pytest.mark.parametrize(
     ('source', 'seed'),
     [

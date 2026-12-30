@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -10,6 +11,7 @@ import numpy as np
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
 from proteus.outgas import fo2_start
+from proteus.outgas.column_pressure import solve_column_pressure
 from proteus.outgas.common import (
     EMPTY_ATMOSPHERE_KEPT_KEYS,
     expected_keys,
@@ -502,7 +504,14 @@ def outgassing_derives_o_kg_total(config: Config) -> bool:
     )
 
 
-def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
+def run_outgassing(
+    dirs: dict,
+    config: Config,
+    hf_row: dict,
+    *,
+    initial: bool,
+    column_mass: Callable[[dict], float] | None = None,
+):
     """
     Run outgassing model to get new volatile surface pressures
 
@@ -517,6 +526,10 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     initial : bool
         Whether this is an init-stage iteration, where the dummy outgassing
         derives an empty O budget from the outgassed species.
+    column_mass : callable, optional
+        Gas mass [kg] of the atmosphere column of a row, for
+        ``outgas.surface_pressure = 'column'``. Without it, the surface pressure follows
+        from ``atm_mass_ratio`` of the row, which is 1 for a thin shell.
     """
 
     log.info('Calculating volatile outgassing at surface')
@@ -560,6 +573,25 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     # CALLIOPE writes -1 for a fallback, atmodeller 0 where it does not solve
     hf_row['outgas_converged'] = 1.0
 
+    if config.outgas.surface_pressure != 'column':
+        hf_row['atm_mass_ratio'] = (
+            1.0  # a thin shell, also after a resume from another relation
+        )
+
+    def solve(row: dict) -> None:
+        if column_mass is None:
+            _solve_chemistry(dirs, config, row, initial=initial)
+            return
+        try:
+            solve_column_pressure(
+                row,
+                lambda: _solve_chemistry(dirs, config, row, initial=initial),
+                column_mass,
+            )
+        except RuntimeError:
+            UpdateStatusfile(dirs, 27)
+            raise
+
     # The solve rewrites every `_kg_solid` column, so trapped and kept condensed mass
     # are withheld and put back; with the layer scheme it sees the ocean melt alone.
     with (
@@ -574,9 +606,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             )
         if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
             status = ReadStatus(dirs['output']) if dirs else STATUS_MISSING
-            o_kg = fo2_start.seed_call(
-                config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
-            )
+            o_kg = fo2_start.seed_call(config, hf_row, solve)
             if hf_row['O_kg_seed'] <= config.outgas.mass_thresh:
                 log.warning(
                     'The initial oxygen budget (%.3e kg) is at or below outgas.mass_thresh '
@@ -589,7 +619,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             if status != STATUS_MISSING and ReadStatus(dirs['output']) != status:
                 UpdateStatusfile(dirs, status)  # a failed solve the fallback recovered
         else:
-            _solve_chemistry(dirs, config, hf_row, initial=initial)
+            solve(hf_row)
     solved = hf_row['outgas_called'] == 1.0
     if solved and o_kg is not None and fo2_start.seeds_o_budget(config):
         # A reference seed moves the offset off the start offset by design; a fallback does not.
@@ -905,7 +935,11 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
 
 
 def run_outgassing_and_vapourisation(
-    dirs: dict, config: Config, hf_row: dict, first_iter: bool
+    dirs: dict,
+    config: Config,
+    hf_row: dict,
+    first_iter: bool,
+    column_mass: Callable[[dict], float] | None = None,
 ):
     """Runs volatile outgassing and rock vapourisation together and combines the results.
 
@@ -927,6 +961,8 @@ def run_outgassing_and_vapourisation(
     first_iter : bool
         Whether the run is in its init stage; the dummy outgassing derives an
         empty O budget only then.
+    column_mass : callable, optional
+        Gas mass [kg] of the atmosphere column of a row, see :func:`run_outgassing`.
     """
 
     # reset all rock-vapour masses to zero:
@@ -949,7 +985,7 @@ def run_outgassing_and_vapourisation(
         hf_row[e + '_kg_total'] = 0.0
 
     # Volatile outgassing
-    run_outgassing(dirs, config, hf_row, initial=first_iter)
+    run_outgassing(dirs, config, hf_row, initial=first_iter, column_mass=column_mass)
 
     # Vapourisation of refractories
     if config.outgas.vapourise:
