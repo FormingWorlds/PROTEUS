@@ -804,7 +804,7 @@ def test_solid_rheology_kwargs_refuses_an_aragog_without_the_wiring():
 
 def _subcell_config(value):
     """A config namespace that holds only the sub-cell switch of the separation flux."""
-    aragog = SimpleNamespace(separation_subcell=value)
+    aragog = SimpleNamespace(separation_subcell=value, separation_follows_temperature=False)
     return SimpleNamespace(interior_energetics=SimpleNamespace(aragog=aragog))
 
 
@@ -898,3 +898,28 @@ def test_cvode_factory_builds_the_lid_parameters_at_each_call(tmp_path, lid):
     got = [c.kwargs['lid_params'] for c in build.call_args_list[-2:]]
     assert got == (['lid call 1', 'lid call 2'] if lid else [None, None])
     assert solver.jax_lid_params.call_count == (2 if lid else 0)
+
+
+@pytest.mark.parametrize('subcell', [True, False])
+@pytest.mark.parametrize('limited', [True, False])
+def test_independent_separation_keywords(subcell, limited):
+    """Each option passes only when selected, and an unavailable law fails by name."""
+    from proteus.interior_energetics.aragog_phase import separation_subcell_kwargs
+
+    def energy(separation_subcell=False, separation_follows_temperature=False):
+        """Energy parameters with both options."""
+
+    config = _subcell_config(subcell)
+    config.interior_energetics.aragog.separation_follows_temperature = limited
+    name = 'proteus.interior_energetics.aragog_phase._EnergyParameters'
+    with patch(name, energy):
+        kw = separation_subcell_kwargs(config)
+    assert kw.get('separation_subcell', False) is subcell
+    assert kw.get('separation_follows_temperature', False) is limited
+    assert len(kw) == int(subcell) + int(limited)
+    with patch(name, _energy_with_subcell):
+        if limited:
+            with pytest.raises(RuntimeError, match='separation_follows_temperature'):
+                separation_subcell_kwargs(config)
+        else:
+            assert separation_subcell_kwargs(config) == kw

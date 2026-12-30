@@ -899,6 +899,9 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.aragog.separation_subcell = 'separation_subcell' in {
         f.name for f in dataclasses.fields(PhaseParams)
     }  # only in some Aragog versions
+    ie.aragog.separation_follows_temperature = 'separation_follows_temperature' in {
+        f.name for f in dataclasses.fields(PhaseParams)
+    }
     kw, jax_params = _numpy_and_jax_params(tmp_path, config)
     energy, solid, liquid, mixed = (
         kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
@@ -994,6 +997,13 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     if ie.aragog.separation_subcell:
         assert energy.separation_subcell is jax_params.separation_subcell is True
         handled |= {'separation_subcell'}
+    if ie.aragog.separation_follows_temperature:
+        assert (
+            energy.separation_follows_temperature
+            is jax_params.separation_follows_temperature
+            is True
+        )
+        handled |= {'separation_follows_temperature'}
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []

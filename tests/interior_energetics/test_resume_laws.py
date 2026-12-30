@@ -1217,3 +1217,66 @@ def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content
     with pytest.raises(ResumeSeparationLawError, match='init_coupler.toml'):
         check_resume_separation_laws(config, path, out)
     assert record.read_text() == content
+
+
+@pytest.mark.parametrize('stored', [None, False, True])
+@pytest.mark.parametrize('new', [None, False, True])
+@pytest.mark.parametrize('allow', [False, True])
+def test_resume_temperature_law(tmp_path, caplog, stored, new, allow):
+    """Treat an omitted law as false in either file and record only the selected law."""
+    field = 'separation_follows_temperature'
+    out = _stored_run(
+        tmp_path, drop=(field,) if stored is None else (), **{field: bool(stored)}
+    )
+    source = {} if new is None else {field: new}
+    cfg, path = _user_config(tmp_path, allow_resume_law_change=allow, **source)
+    original = (out / 'init_coupler.toml').read_bytes()
+    assert cfg.interior_energetics.aragog.separation_follows_temperature is bool(new)
+    changed = bool(stored) != bool(new)
+    if changed and not allow:
+        with pytest.raises(ResumeSeparationLawError, match=field) as err:
+            check_resume_separation_laws(cfg, path, out)
+        assert str(path) in str(err.value)
+        assert (out / 'init_coupler.toml').read_bytes() == original
+        return
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        changes = check_resume_separation_laws(cfg, path, out)
+    assert changes == ([(field, bool(stored), bool(new))] if changed else [])
+    assert sum(field in r.getMessage() for r in caplog.records) == int(changed)
+    cfg.write(out / 'init_coupler.toml', overrides=RECORD_OVERRIDES)
+    record = tomlkit.parse((out / 'init_coupler.toml').read_text())['interior_energetics'][
+        'aragog'
+    ]
+    assert record[field] is bool(new)
+    assert record['allow_resume_law_change'] is False
+
+
+@settings(
+    max_examples=15, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(
+    invalid=st.one_of(
+        st.integers(-(2**63), 2**63 - 1),
+        st.floats(),
+        st.sampled_from(['false', 'true', 0, 1, -1, float('nan'), float('inf')]),
+    )
+)
+def test_invalid_temperature_law(tmp_path, invalid):
+    """Refuse invalid laws in a new file and in a record even with permission to switch."""
+    from tempfile import TemporaryDirectory
+
+    field = 'separation_follows_temperature'
+    with TemporaryDirectory(dir=tmp_path) as folder:
+        root = Path(folder)
+        with pytest.raises(ValueError, match=field):
+            _user_config(root, **{field: invalid})
+        out = _stored_run(root)
+        path = out / 'init_coupler.toml'
+        record = tomlkit.parse(path.read_text())
+        record['interior_energetics']['aragog'][field] = invalid
+        path.write_text(tomlkit.dumps(record))
+        before = path.read_bytes()
+        cfg, src = _user_config(root, allow_resume_law_change=True)
+        with pytest.raises(ResumeSeparationLawError, match=field):
+            check_resume_separation_laws(cfg, src, out)
+        assert path.read_bytes() == before
