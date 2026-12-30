@@ -843,27 +843,26 @@ def test_aragog_top_cell_dt_limit_defaults_and_validators():
         'cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form'
         in interior_md
     )
-    assert (
-        "bounding the linearized unresupplied top-cell drop under the step's linearization "
-        'dS = q / T_top with q = cp_chord * dT_allow. A lookahead trial that reaches or spans '
-        'the flat part of the PALEOS solid table (T held at T_sol from the last node below '
-        'S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice '
-        'states, and no step of the coupled runs exceeded dT_allow.' in interior_md
+    # One table row per option, so a match in another row does not count.
+    limit_row, rel_row = (
+        next(row for row in interior_md.splitlines() if row.startswith(f'| `{name}`'))
+        for name in ('top_cell_dt_limit', 'top_cell_dt_rel_dT')
     )
+    assert 'and the step does not exceed tau_drain' in limit_row
+    assert 'S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300)' in limit_row
+    assert 'planet.prevent_warming limits the interior result' in limit_row
     assert (
-        'Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord '
-        'by the fraction (T_top - T_trial) / (2 * T_top)' in interior_md
+        'On the first interior step after an impact, only the F_int floor applies' in limit_row
     )
-    assert (
-        'bounding the linearized unresupplied top-cell temperature drop '
-        'T_top - T(P_top, S_top - q / T_top) <= dT_allow' in interior_md
+    assert 'AGNI and the dummy atmosphere can then raise T_surf' in limit_row
+    assert 'JANUS caps T_surf at the previous value' in limit_row
+    target = (
+        'dT_allow is a target and not a strict limit, and T_surf can change by more in a step'
     )
-    assert (
-        'in the T_top form. A lookahead trial that reaches or spans the flat part of the '
-        'PALEOS solid table (T held at T_sol from the last node below S_sol) can give a step '
-        'that exceeds dT_allow; this is shown on constructed slice states, and no step of the '
-        'coupled runs exceeded dT_allow.' in interior_md
-    )
+    assert f'{target}. See docs/Explanations/coupling_loop.md' in limit_row
+    assert f'{target} (see top_cell_dt_limit).' in rel_row
+    assert '<= dT_allow' not in interior_md
+    assert 'exceeded dT_allow' not in interior_md
     assert 'low-entropy clamp at P_top can give' not in interior_md
     assert 'except when' not in interior_md
     assert 'must lie in (0, 0.15\\]' in interior_md

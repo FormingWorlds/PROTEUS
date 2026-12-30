@@ -785,29 +785,26 @@ class Aragog:
     planet.R_int_override bypasses it."""
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
-    """Limit the coupling time step by the top-cell radiative drain time tau_drain
-    (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum)
-    and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog
-    solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where
-    tau_drain is finite and the step does not exceed tau_drain (staying active when the
-    escape step floor or an impact-landing snap-forward places the step above tau_drain);
-    planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active.
-    Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked
-    when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS
-    temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300)
-    and replaces the step-start heat capacity cp_eff with the chord heat capacity
-    cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form
-    whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow
-    and S_top > S_trial), bounding the linearized unresupplied top-cell drop under the step's
-    linearization dS = q / T_top with q = cp_chord * dT_allow. A lookahead trial that reaches
-    or spans the flat part of the PALEOS solid table (T held at T_sol from the last node below
-    S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice states, and
-    no step of the coupled runs exceeded dT_allow. On an energy basis (integral of T dS = q at
-    constant P_top) the drop also exceeds dT_allow in the liquid, because the exact entropy step
-    is larger than q / T_top: the PALEOS slice scans give at most 1.106 dT_allow at
-    top_cell_dt_rel_dT = 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110
-    and 1.211 at 1.05. Using T_mean = 0.5 * (T_top + T_trial) in
-    the chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top).
+    """Limit the step to the top-cell drain time tau_drain, down to
+    params.dt.minimum * escape.step_dt_floor_frac. Skip the warming clip when
+    tau_drain is finite and the step does not exceed tau_drain. The floor or
+    an impact can make the step longer than tau_drain. The first step after an
+    impact skips the clip regardless. On ordinary evolution steps,
+    planet.prevent_warming limits the interior result even with the drain cap.
+    It prevents increases in T_magma, T_surf, Phi_global and F_int during the
+    interior step. On the first interior step after an impact, only the F_int floor applies.
+    With a skin, AGNI and the dummy atmosphere can then raise T_surf.
+    At positive times, JANUS caps T_surf at the previous value if that value
+    exceeds the minimum temperature of the atmosphere model.
+    Incompatible with surface_bc_mode = 'grey_body'.
+    For a target temperature drop dT_allow [K], estimate the trial entropy as
+    S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) [J/kg/K].
+    S_top and T_top are the top-cell entropy [J/kg/K] and temperature [K].
+    S_min is the lowest tabulated entropy and cp_eff the effective specific
+    heat capacity [J/kg/K] before the trial. Read T_trial [K] at S_trial and
+    the top-cell pressure. If T_top - T_trial exceeds dT_allow, use
+    cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form.
+    dT_allow is a target and not a strict limit, and T_surf can change by more in a step.
     See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
 
     top_cell_dt_rel_dT: float = field(
@@ -817,18 +814,11 @@ class Aragog:
     )
     """Relative surface-temperature change allowance eta_T at a top-cell melt fraction
     >= 0.40 (mush and liquid) for the top-cell drain-time step limit; must lie in (0, 0.15].
-    A value below 0.08 also needs top_cell_dt_rel_dT_solid set at or below it; the pair is
-    checked when the config is loaded.
+    The config requires top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.
+    Below 0.08, reduce top_cell_dt_rel_dT_solid from its default as well.
     Sets the allowed temperature scale dT_allow = eta_eff * T_surf for the step energy
-    q = cp_chord * dT_allow, bounding the linearized unresupplied top-cell temperature drop
-    T_top - T(P_top, S_top - q / T_top) <= dT_allow under the step's linearization
-    dS = q / T_top with the chord heat capacity cp_chord in the T_top form. A lookahead trial
-    that reaches or spans the flat part of the PALEOS solid table (T held at T_sol from the last
-    node below S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice
-    states, and no step of the coupled runs exceeded dT_allow. On an energy basis (integral of
-    T dS = q at constant P_top) the drop also exceeds dT_allow in the liquid: at most 1.106
-    dT_allow at 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110 and 1.211
-    at 1.05. See
+    q = cp_chord * dT_allow. dT_allow is a target and not a strict limit, and T_surf can
+    change by more in a step (see top_cell_dt_limit). See
     docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
 
     top_cell_dt_rel_dT_solid: float = field(
@@ -875,7 +865,9 @@ def _warn_ignored_key(path: str, reason: str) -> None:
 
 @define
 class InteriorBoundary:
-    """Parameters for Boundary interior module. Default values taken from Schaefer et al. 2016 (https://iopscience.iop.org/article/10.3847/0004-637X/829/2/63/pdf).
+    """Parameters for the boundary interior model of Schaefer et al. (2016).
+
+    `interior_energetics.latent_heat_of_fusion` sets the mantle mean heat of melting.
 
     The mantle and core masses and radii come from the interior structure
     module, so the mantle and core densities are not set here.
@@ -933,7 +925,15 @@ class InteriorBoundary:
     thermal_expansivity: float
         Thermal expansivity [1/K].
     viscosity_model: int
-        Viscosity parameterisation model. Choices: 1 (constant), 2 (aggregate smooth transition), 3 (Arrhenius temperature-dependent).
+        Model 1 keeps the viscosity constant (`const_log10visc`). Model 2 (default)
+        varies the logarithm of viscosity smoothly with melt fraction, from
+        `solid_log10visc` to `melt_log10visc`, centred on `rfront_loc` with the width
+        `phase_transition_width`. With the defaults it is 1e12 Pa s at 40% melt.
+        Model 3 uses an Arrhenius law below `rfront_loc` and a Vogel-Fulcher-Tammann
+        law at and above it. The factor for suspended crystals increases the
+        liquid viscosity without bound as the melt fraction approaches
+        `rfront_loc` from above. At equality the denominator is zero.
+        The keys named here are in `[interior_energetics]`.
     dynamic_viscosity: float
         Reference dynamic viscosity [Pa s] for Arrhenius solid mantle model.
     activation_energy: float
@@ -1433,9 +1433,12 @@ class Interior:
 
     # Phase transition thermodynamics.
     latent_heat_of_fusion: float = field(default=4e6, validator=gt(0))
-    """Latent heat of fusion of silicate [J/kg] in the 'boundary' interior. It has no
-    effect with Aragog and SPIDER: both derive the latent heat at each pressure from the
-    entropies of the solidus and the liquidus in their EOS tables."""
+    """Latent heat of fusion of silicate [J/kg], averaged over the mantle in the
+    boundary model. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in
+    Eq. 13. Aragog and SPIDER use the solidus and liquidus entropies at each
+    pressure in their EOS tables and ignore this scalar. See
+    docs/Validation/interior_energetics/boundary.md for a comparison of the
+    default with the PALEOS tables."""
 
     phase_transition_width: float = field(
         default=0.1,
