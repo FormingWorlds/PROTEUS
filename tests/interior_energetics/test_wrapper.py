@@ -37,7 +37,7 @@ from proteus.interior_energetics import wrapper
 from proteus.interior_energetics.aragog import RetryLadderExhaustedError
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.wrapper import (
-    _ARAGOG_CALL_ENERGY_KEYS,
+    _ARAGOG_CALL_KEYS,
     _clear_jax_caches_after_resolve,
     _commit_structure_refs,
     _eos_grid_extent_up_step,
@@ -5329,12 +5329,12 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     residual again."""
     import pandas as pd
 
-    from proteus.interior_energetics.wrapper import _ARAGOG_CALL_ENERGY_KEYS, run_interior
+    from proteus.interior_energetics.wrapper import _ARAGOG_CALL_KEYS, run_interior
     from proteus.utils.coupler import _populate_energy_residual
 
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
-    carried = {key: 1.0e27 * (i + 1) for i, key in enumerate(_ARAGOG_CALL_ENERGY_KEYS)}
+    carried = {key: 1.0e27 * (i + 1) for i, key in enumerate(_ARAGOG_CALL_KEYS)}
     hf_row.update(carried, step_dE_Q_tidal_cons_J=np.nan, E_state_cons_J=-3.0e31)
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -5358,8 +5358,8 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     for key, value in previous.items():
         assert hf_row[key] == pytest.approx(value, rel=1e-15)
     assert hf_row['E_residual_cons_J'] == pytest.approx(-1.0e29, rel=1e-12)
-    assert [hf_row[k] for k in _ARAGOG_CALL_ENERGY_KEYS] == [0.0] * 11
-    assert {'step_dE_core_J', 'step_dE_struct_core_J'} <= set(_ARAGOG_CALL_ENERGY_KEYS)
+    assert [hf_row[k] for k in _ARAGOG_CALL_KEYS] == [0.0] * 15
+    assert {'step_dE_core_J', 'step_dE_struct_core_J'} <= set(_ARAGOG_CALL_KEYS)
 
 
 @pytest.mark.unit
@@ -5369,14 +5369,14 @@ def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     columns the main loop resets on each row (the core ones on Aragog core_module rows),
     so no column carries a previous call's energy into the ledgers. The counters of cold lid
     remnants are columns of a call too."""
-    from proteus.interior_energetics.wrapper import _skip_aragog_call_energy
+    from proteus.interior_energetics.wrapper import _skip_aragog_call
     from proteus.utils.coupler import GetHelpfileKeys
 
     reset_per_row = {'step_dE_impact_J', 'step_dE_impact_core_J', 'step_dE_impact_core_refit_J'}
     lid = {'lid_remnant_time', 'lid_remnant_heat', 'lid_lost', 'lid_lost_heat'}
     row = {k: 1.0 for k in GetHelpfileKeys() if k.startswith('step_') or k in lid}
     assert lid < set(row)
-    _skip_aragog_call_energy(row)
+    _skip_aragog_call(row)
     zeroed = {k for k, v in row.items() if v == 0.0}
     assert set(row) - zeroed == reset_per_row
     assert {'step_dE_core_J', 'step_solver_residual_J', 'step_dE_F_cmb_J'} <= zeroed
@@ -5474,7 +5474,7 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
     keeps the interior state of the row before and the carry columns of its atmosphere step."""
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
-    hf_row.update(dict.fromkeys(_ARAGOG_CALL_ENERGY_KEYS, 1.0e27))
+    hf_row.update(dict.fromkeys(_ARAGOG_CALL_KEYS, 1.0e27))
     hf_row.update(atm_converged=-1, atm_fluxes_carried=1, atm_nonphysical_iters=2, F_atm=310.5)
     before = {k: hf_row[k] for k in ('T_magma', 'Phi_global', 'F_int', 'F_atm')}
     before.update((k, hf_row[k]) for k in hf_row if k.startswith('atm_'))
@@ -5493,7 +5493,7 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
     assert str(error) in caplog.messages[0]
     assert interior_o.aragog_fail_count == 1
     assert interior_o.dt == 42.0
-    assert all(hf_row[k] == 0.0 for k in _ARAGOG_CALL_ENERGY_KEYS)
+    assert all(hf_row[k] == 0.0 for k in _ARAGOG_CALL_KEYS)
     assert {k: hf_row[k] for k in before} == before
 
 

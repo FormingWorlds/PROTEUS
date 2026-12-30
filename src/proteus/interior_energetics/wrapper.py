@@ -117,8 +117,8 @@ _ARAGOG_MAX_CONSECUTIVE_FAILS = 3
 # a call, and a lost closed lid with too much cold heat.
 _ARAGOG_STOPS = ('AragogStepBoundError', 'LostLidError')
 
-# Per-call energy columns that a skipped Aragog step sets to 0.
-_ARAGOG_CALL_ENERGY_KEYS = (
+# Per-call energy and lid remnant columns that a skipped Aragog step sets to 0.
+_ARAGOG_CALL_KEYS = (
     'step_dE_F_int_J',
     'step_dE_F_cmb_J',
     'step_dE_Q_radio_J',
@@ -130,10 +130,11 @@ _ARAGOG_CALL_ENERGY_KEYS = (
     'step_dE_state_heat_J',
     'step_dE_core_J',
     'step_dE_struct_core_J',
+    'lid_remnant_time',
+    'lid_remnant_heat',
+    'lid_lost',
+    'lid_lost_heat',
 )
-
-# Per-call counters of cold lid remnants, also 0 on a skipped Aragog step.
-_ARAGOG_CALL_LID_KEYS = ('lid_remnant_time', 'lid_remnant_heat', 'lid_lost', 'lid_lost_heat')
 
 # Physical band for retained impact kinetic energy in giant-impact re-melts.
 # Values outside this range indicate initial conditions dominate collision energy.
@@ -2220,15 +2221,18 @@ def guard_lid_remnant(
         Where the sum of the heat over all rows, each at its own surface area, exceeds
         ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none.
     """
-    past = pd.DataFrame() if hf_all is None else hf_all
 
-    def column(key):
+    def with_now(before, now):
         """A column of the run with this step at its end; a missing or NaN value counts as 0."""
-        before = past.get(key, np.zeros(len(past)))
-        return np.nan_to_num(np.append(before, hf_row.get(key, 0.0)).astype(float))
+        return np.nan_to_num(np.append(before, now).astype(float))
 
-    held = float(np.sum(4.0 * np.pi * column('R_int') ** 2 * column('lid_remnant_heat')))
-    lost = max(-float(np.sum(column('step_dE_F_int_J'))), 0.0)
+    past = pd.DataFrame() if hf_all is None else hf_all
+    none = np.zeros(len(past))
+    radius = with_now(past.get('R_int', none), hf_row.get('R_int', 0.0))
+    heat = with_now(past.get('lid_remnant_heat', none), hf_row.get('lid_remnant_heat', 0.0))
+    flow = with_now(past.get('step_dE_F_int_J', none), hf_row.get('step_dE_F_int_J', 0.0))
+    held = float(np.sum(4.0 * np.pi * radius**2 * heat))
+    lost = max(-float(np.sum(flow)), 0.0)
     if held > LID_REMNANT_SHARE * lost:
         reason = (
             f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J in '
@@ -2471,13 +2475,13 @@ def _aragog_failure_cause(error: RuntimeError) -> str:
     return f'Aragog call failed ({type(error).__name__})'
 
 
-def _skip_aragog_call_energy(hf_row: dict) -> None:
+def _skip_aragog_call(hf_row: dict) -> None:
     """Set the per-call energy and lid remnant columns of a skipped Aragog step to 0, in place.
 
     A skipped call integrates nothing, so the energy ledgers and the heat limit of the lid
     remnants must not count the previous call's values again.
     """
-    for key in (*_ARAGOG_CALL_ENERGY_KEYS, *_ARAGOG_CALL_LID_KEYS):
+    for key in _ARAGOG_CALL_KEYS:
         hf_row[key] = 0.0
 
 
@@ -2902,7 +2906,7 @@ def run_interior(
                 raise
             # Keep the previous step's hf_row with the call energies at 0; the solver holds
             # the state this call started from, and the other modules advance.
-            _skip_aragog_call_energy(hf_row)
+            _skip_aragog_call(hf_row)
             from proteus.interior_energetics.timestep import next_step
 
             dtswitch = next_step(

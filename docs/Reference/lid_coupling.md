@@ -1,11 +1,12 @@
 # Lid coupling details
 
-This page holds the code paths, the guard codes, the resume fields and the run numbers of the sub-grid lid coupling. The physics and the symbols are explained on [Sub-grid lid and the surface skin](../Explanations/lid_coupling.md); read that page first.
+The sub-grid lid is a thin solid crust on the magma ocean that the interior mesh cannot resolve. It changes how much heat the interior loses to the atmosphere. This page lists the code paths, the guard codes, the resume fields, the checks during a run and the run numbers of this coupling. Use it when a run with a lid stops, warns or resumes in an unexpected way. The physics is explained on [Sub-grid lid and the surface skin](../Explanations/lid_coupling.md); read that page first.
 
 Symbols used here:
 
 - $w$: the lid weight, from 0 to 1;
 - $T_\mathrm{surf}$: the surface temperature of the last atmosphere call, in K; $T_b$: the lid base, in K;
+- $T_m=\max(T_\mathrm{node},T_b)$: the melt temperature under the open part, in K, with $T_\mathrm{node}$ the top basic node of the mesh;
 - $G_\mathrm{skin} = k/d$: the skin conductance, and $G_\mathrm{lid}' = \min(G_\mathrm{lid}, G_\mathrm{skin})$: the capped lid conductance, both in W m$^{-2}$ K$^{-1}$;
 - $C$: the cap, in W m$^{-2}$; $F'$: the slope of `F_atm` with the surface temperature, in W m$^{-2}$ K$^{-1}$.
 
@@ -90,14 +91,41 @@ A helpfile written without the lid columns resumes with them read as zero, which
 
 ## Settings the lid refuses
 
+PROTEUS refuses these settings at load. [Checks during a run](#checks-during-a-run) lists what can stop a run later.
+
 - **Interior settings.** `interior_energetics.aragog.lid_mush_base = true` is refused at load without `interior_energetics.module = "aragog"`, without `interior_energetics.aragog.rheology.enabled = true`, with an `interior_energetics.surface_bc_mode` other than `"flux"`, with `interior_energetics.aragog.core_bc = "gradient"` or `"bower2018"`, with `interior_energetics.param_utbl = true`, with an `interior_energetics.kappah_floor` that is not above 0, and with `interior_energetics.const_properties = true`.
 - **JANUS.** JANUS does not read the lid. With `interior_energetics.module = "aragog"` and `interior_energetics.aragog.lid_mush_base = true`, a config with `atmos_clim.module = "janus"` is refused at load, and so is any `atmos_clim.surf_state` other than `"skin"`. The dummy with `atmos_clim.dummy.fixed_flux > 0` is refused too: it returns its flux without the skin, so the lid does not reach the atmosphere.
-- **T_magma clip.** The large-increase clip of `tmagma_atol` and `tmagma_rtol` in the interior wrapper acts on the row `T_magma`, not on the lid branch of the call. A clip in a step where a lid acts (weight above 0 at the start or the end of the step, or at an accepted state of the solver, column `lid_weight_max`) stops the run with an error that names the clipped value: a clipped lid step does not keep the energy rules. Without a lid the run goes on with the clipped value, and the column `T_magma_clipped` is 1 on each row whose step was clipped, else 0.
-- **Cold remnant.** A lid that opens can leave a cold remnant below open melt that no heat profile of Aragog describes. The column `lid_remnant_time` gives the time of these states in the step in years, and `lid_remnant_heat` the largest heat outside the profile in J m$^{-2}$. The run stops with an error when the heat of all rows together, times the surface area, exceeds 0.1 % of the heat that the planet lost through its surface.
-- **Lost crust.** When a crust that covered more than half of the surface becomes such a remnant, its cold heat can change the temperature of the top Aragog cell by at most 5 K; above that the run stops with an error, and the last saved row still has the crust. Below the limit `lid_lost` counts these crusts, and `lid_lost_heat` gives the sum of their heat in J m$^{-2}$.
-- **Structure update.** A new structure changes the pressure of the top Aragog cell, and with it the solidus at the crust base. `lid_struct_dP` and `lid_struct_dF` give the relative change of that pressure and of the surface flux at an equal atmosphere. Read the first rows under a closed crust: no limit stops a run here, and the log has a warning above 1 %.
 - **prevent_warming.** `planet.prevent_warming = true` is refused with the lid at load: it raises `F_atm` to at least $10^{-8}$ W m$^{-2}$ and keeps `T_magma` from rising, so the two parts of the surface would lose a flux that the atmosphere did not solve.
-- **Saturation skin.** With `atmos_clim.surface_d = "saturation"` the skin is the stack of condensate layers, and it has no thickness while no layer has formed; a condensate layer over the lid is not modelled. A config with the lid and a saturation skin is refused at load. A live lid with a zero skin, as on a resume from a helpfile without `boundary_layer_conductivity`, stops the run with an error, because the open part then has no conductance to blend.
+- **Saturation skin.** With `atmos_clim.surface_d = "saturation"` the skin is the stack of condensate layers, and it has no thickness while no layer has formed; a condensate layer over the lid is not modelled. A config with the lid and a saturation skin is refused at load.
+
+## Checks during a run
+
+A run with a lid can also stop, or warn, after it has started. Each stop writes status 21.
+
+### Clipped magma temperature
+
+The interior wrapper can clip a large increase of the row `T_magma` (`tmagma_atol`, `tmagma_rtol`). The clip does not act on the lid branch of the call, so a clipped lid step does not keep the energy rules. The run stops with an error that names the clipped value if a lid acts in that step: its weight is above 0 at the start, at the end or at an accepted state of the solver (column `lid_weight_max`). Without a lid the run goes on with the clipped value. The column `T_magma_clipped` is 1 on each row whose step was clipped, else 0.
+
+### Live lid with a zero skin
+
+A live lid with a zero skin stops the run with an error, because the open part then has no conductance to blend. One example is a resume from a helpfile without `boundary_layer_conductivity`.
+
+### Cold remnant below open melt
+
+A lid that opens can leave a cold remnant below the open melt. No heat profile of Aragog describes this remnant, so its surface flux is not known.
+
+- `lid_remnant_time`: the time of these states in the step, in years.
+- `lid_remnant_heat`: the largest heat outside the profile in the step, in J m$^{-2}$.
+
+PROTEUS multiplies the heat of each row by the surface area of that row and adds the rows. The run stops with an error when this sum exceeds 0.1 % of the net heat that the planet lost through its surface. A remnant that lives over several steps counts in each of them, so the sum is an upper bound.
+
+### Lost lid
+
+A closed lid, one that covers more than half of the surface, can become such a remnant. Aragog then compares its cold heat with the heat capacity of the top cell. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. Below the limit the run goes on: `lid_lost` counts these lids and `lid_lost_heat` gives the sum of their heat in J m$^{-2}$. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
+
+### Structure update under a lid
+
+A [structure update](../Explanations/coupling_loop.md) changes the pressure of the top Aragog cell, and with it the solidus at the base of the lid. `lid_struct_dP` gives the relative change of that pressure, and `lid_struct_dF` the relative change of the surface flux at an equal atmosphere. No limit stops a run here. The log has a warning when one of the 2 changes is above 1 %, or when the surface temperature changes by more than 1 K. Compare these values with the change of `F_int` over the first rows under a closed lid. A resume that starts from a snapshot of an earlier structure moves the lid without these 2 columns.
 
 ## The lid conductance at the onset
 

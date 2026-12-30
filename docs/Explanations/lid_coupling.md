@@ -172,7 +172,7 @@ The atmosphere wrapper writes `lid_F_open`, `lid_F_resid` and `lid_surface_share
 
 ## Limits
 
-- **Settings.** [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) lists incompatible options and conditions that stop a run.
+- **Settings and stops.** [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) lists incompatible options. [Checks during a run](../Reference/lid_coupling.md#checks-during-a-run) lists what stops a run, such as a cold remnant that an opening lid leaves below the melt.
 - **One column.** The model gives a weight for the crust. It does not predict where the crust lies.
 - **The melt temperature.** The coupling uses $T_m=\max(T_\mathrm{node},T_b)$ even at zero cover. The mesh retains its own temperature. See [What the atmosphere call sees](#what-the-atmosphere-call-sees).
 - **The slope with AGNI.** A tangent can overestimate the heat loss when the atmosphere flux levels off. Only the dummy atmosphere without `fixed_flux` can repeat the step with a new secant, and only with a positive lid flux cap. See [The slope with AGNI](../Reference/lid_coupling.md#the-slope-with-agni).

@@ -1214,6 +1214,8 @@ def GetHelpfileKeys():
         # Temperatures
         'T_surf',           # global surface temperature [K]
         'T_magma',          # global outgassing temperature [K]
+
+        # Sub-grid lid
         'lid_weight',       # weight of the Aragog sub-grid lid [1]
         'lid_conductance',  # conductance of the Aragog sub-grid lid [W m-2 K-1]
         'lid_delta',        # thickness of the Aragog sub-grid lid; 0 without the lid, read with lid_weight [m]
@@ -1225,14 +1227,16 @@ def GetHelpfileKeys():
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
         'lid_F_diff',       # F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
-        'lid_remnant_time',  # time in the step with a cold lid remnant below open melt that no heat profile describes, 0 without one [yr]
-        'lid_remnant_heat',  # largest heat of that remnant outside its profile over the accepted states of the step; the sum over the run stays below 0.1 % of the heat lost, else the run stops [J m-2]
-        'lid_lost',  # closed lids that the step lost to such a remnant, each with at most 5 K of the top cell in its heat, else the run stops [1]
-        'lid_lost_heat',  # sum of the heat outside the profile of these lids at their loss [J m-2]
+        'lid_remnant_time',  # time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one [yr]
+        'lid_remnant_heat',  # largest heat of a cold lid remnant outside the lid profile over the accepted states of the step; the run stops when the sum over all rows, each times its surface area, exceeds 0.1 % of the net heat lost [J m-2]
+        'lid_lost',  # lids covering more than half of the surface that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K [1]
+        'lid_lost_heat',  # sum of the heat outside the lid profile of the lids counted in lid_lost, at their loss [J m-2]
         'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid [1]
-        'lid_struct_dF',  # relative change of the surface flux of the lid by that update at an equal atmosphere [1]
+        'lid_struct_dF',  # relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid [1]
         'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
         'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
+
+        # Temperatures
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
         'T_cmb',           # core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 [K]
         'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification [K]
