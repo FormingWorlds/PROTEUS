@@ -1071,6 +1071,24 @@ def test_start_records_not_applied_marker_when_aragog_lacks_step_caps(tmp_path):
 
 
 @pytest.mark.unit
+def test_start_rejects_unsupported_phase_boundary_max_step_yr_before_snapshot(tmp_path):
+    """An old Aragog must stop before a snapshot can record an unused limit."""
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    cfg.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
+
+    def old_energy(phase_boundary_cap=None):
+        """Represent an installation with only the mode selector."""
+        raise NotImplementedError
+
+    with (
+        patch('proteus.interior_energetics.aragog._EnergyParameters', old_energy),
+        pytest.raises(ValueError, match='Aragog.*phase_boundary_max_step_yr'),
+    ):
+        _run_start_and_read_written_config(cfg, tmp_path)
+    assert not (tmp_path / 'output' / 'init_coupler.toml').exists()
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(('old_aragog', 'expected'), [(True, 'fixed'), (False, 'rate')])
 def test_start_records_the_requested_cap_unless_aragog_drops_it(tmp_path, old_aragog, expected):
     """The snapshot records the requested 'rate' when Aragog accepts the field and 'fixed' when

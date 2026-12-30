@@ -1148,6 +1148,38 @@ def test_find_key_problems_keeps_warning_about_a_schema_it_cannot_read(caplog):
     assert len(warnings) == 2  # one per load, not one for the pair
 
 
+def test_phase_boundary_max_step_yr_round_trip(tmp_path):
+    """Both endpoints and fractional years survive a config write and reload."""
+    import tomllib
+
+    from helpers import PROTEUS_ROOT
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.config import read_config_object
+
+    path = tmp_path / 'case.toml'
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    assert cfg.interior_energetics.aragog.phase_boundary_max_step_yr == pytest.approx(100)
+
+    @settings(max_examples=12, deadline=None)
+    @given(st.floats(100, 10000))
+    @example(100)
+    @example(10000)
+    def check(years):
+        """Check both the saved key and the value passed to the next run."""
+        cfg.interior_energetics.aragog.phase_boundary_max_step_yr = years
+        cfg.write(str(path))
+        raw = tomllib.loads(path.read_text())
+        assert raw['interior_energetics']['aragog']['phase_boundary_max_step_yr'] == years
+        assert (
+            read_config_object(path).interior_energetics.aragog.phase_boundary_max_step_yr
+            == years
+        )
+
+    check()
+
+
 def test_phase_boundary_cap_fixed_in_a_toml_reaches_the_config(tmp_path):
     """all_options.toml declares 'rate'; a TOML that sets 'fixed' resolves to 'fixed'."""
     import tomllib

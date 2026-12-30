@@ -92,6 +92,7 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.aragog.entropy_step_cap = 0.0
     config.interior_energetics.aragog.phase_boundary_entropy_margin = 200.0
     config.interior_energetics.aragog.phase_boundary_cap = 'fixed'
+    config.interior_energetics.aragog.phase_boundary_max_step_yr = 100.0
     config.interior_energetics.aragog.separation_viscosity = 'mixture'
     config.interior_energetics.aragog.separation_buoyancy = 'mixture'
     config.interior_energetics.spider = Spider()
@@ -565,6 +566,7 @@ def _paired_energy_stub(
     entropy_step_cap=None,
     phase_boundary_entropy_margin=None,
     phase_boundary_cap=None,
+    phase_boundary_max_step_yr=None,
     **rest,
 ):
     """Signature of a paired Aragog: it accepts all managed stepping
@@ -705,6 +707,29 @@ def _warned(mock_log, name):
 
 
 @pytest.mark.unit
+def test_setup_solver_passes_phase_boundary_max_step_yr(tmp_path):
+    """A fractional upper limit reaches the energy parameters without a unit change."""
+    config = _make_aragog_config(struct_module='spider')
+    config.interior_energetics.aragog.phase_boundary_cap = 'rate'
+    config.interior_energetics.aragog.phase_boundary_max_step_yr = 1250.5
+    energy, _ = _run_setup_solver(tmp_path, config, _paired_energy_stub)
+    assert energy.call_args.kwargs['phase_boundary_max_step_yr'] == pytest.approx(1250.5)
+    assert energy.call_args.kwargs['phase_boundary_cap'] is None
+
+
+@pytest.mark.unit
+def test_setup_solver_refuses_unsupported_phase_boundary_max_step_yr(tmp_path):
+    """An old module accepts the default but must never silently discard 1000 yr."""
+    config = _make_aragog_config(struct_module='spider')
+    config.interior_energetics.aragog.phase_boundary_cap = 'rate'
+    energy, _ = _run_setup_solver(tmp_path / 'default', config, _caps_only_energy_stub)
+    assert 'phase_boundary_max_step_yr' not in energy.call_args.kwargs
+    config.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
+    with pytest.raises(ValueError, match='Aragog.*phase_boundary_max_step_yr'):
+        _run_setup_solver(tmp_path / 'explicit', config, _caps_only_energy_stub)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize('requested', ['fixed', 'rate'])
 def test_setup_solver_threads_phase_boundary_cap(tmp_path, requested):
     """setup_solver passes 'fixed' verbatim and 'rate', Aragog's default, as unset (None),
@@ -732,6 +757,9 @@ def test_setup_solver_phase_boundary_cap_reaches_real_energy_parameters(tmp_path
         pytest.skip('installed Aragog has no phase_boundary_cap')
     config = _make_aragog_config(struct_module='spider')
     config.interior_energetics.aragog.phase_boundary_cap = requested
+    has_limit = 'phase_boundary_max_step_yr' in _EnergyParameters.__dataclass_fields__
+    if has_limit:
+        config.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
     hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
     with (
         patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
@@ -744,6 +772,8 @@ def test_setup_solver_phase_boundary_cap_reaches_real_energy_parameters(tmp_path
     energy = mock_params.call_args.kwargs['energy']
     assert isinstance(energy, _EnergyParameters)
     assert energy.phase_boundary_cap == ('fixed' if requested == 'fixed' else None)
+    if has_limit:
+        assert energy.phase_boundary_max_step_yr == pytest.approx(1000)
 
 
 def _numpy_and_jax_params(tmp_path, config):

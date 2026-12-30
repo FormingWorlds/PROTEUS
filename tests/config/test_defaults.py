@@ -391,6 +391,26 @@ def test_aragog_core_module_defaults_and_mode_validator():
             AragogCoreModule(ra_crit_cmb=bad)
 
 
+@settings(max_examples=80)
+@given(st.one_of(st.floats(), st.integers(), st.booleans(), st.text(), st.none()))
+@example(100)
+@example(10000)
+@example(1234.5)
+@example(99.999)
+@example(10000.001)
+@example('1000')
+@example(float('nan'))
+@example(float('inf'))
+def test_aragog_phase_boundary_max_step_yr_range(value):
+    """The CVODE rate limit accepts only numbers in the closed interval [100, 10000] yr."""
+    assert Aragog().phase_boundary_max_step_yr == pytest.approx(100)
+    if isinstance(value, (int, float)) and 100 <= value <= 10000:
+        assert Aragog(phase_boundary_max_step_yr=value).phase_boundary_max_step_yr == value
+    else:
+        with pytest.raises((TypeError, ValueError), match='phase_boundary_max_step_yr'):
+            Aragog(phase_boundary_max_step_yr=value)
+
+
 def test_aragog_phase_boundary_cap_defaults_to_rate_and_rejects_other_values():
     """The schema default is 'rate'; 'fixed' is kept; anything else is rejected at load."""
     assert Aragog().phase_boundary_cap == 'rate'
