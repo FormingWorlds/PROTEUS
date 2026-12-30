@@ -134,9 +134,11 @@ def _assert_same_config(run, record):
 
 
 @pytest.mark.parametrize('start', range(STRIDE))
-def test_every_setting_of_a_run_survives_its_record(start, tmp_path):
+def test_every_setting_of_a_run_survives_its_record(start, tmp_path, monkeypatch):
     """The record of a run in which every STRIDE-th setting has another value gives the same
     settings; the settings without an accepted other value are a small part."""
+    from proteus.interior_energetics import aragog
+
     keys = [key for key in sorted(LEAVES)[start::STRIDE] if key not in SET_BY_THE_START]
     changed = {}
     run = _config(changed)
@@ -152,6 +154,9 @@ def test_every_setting_of_a_run_survives_its_record(start, tmp_path):
             changed[key] = value
             break
     assert len(changed) > 0.7 * len(keys), sorted(set(keys) - set(changed))
+    # A run can record a non-default step limit only if Aragog accepts it.
+    unsupported = aragog._unsupported_energy_fields() - {'phase_boundary_max_step_yr'}
+    monkeypatch.setattr(aragog, '_unsupported_energy_fields', lambda: unsupported)
     record = _run_start_and_read_written_config(run, tmp_path)
     assert record.linked_defaults() == {}
     _assert_same_config(run, record)
