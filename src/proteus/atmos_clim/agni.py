@@ -56,6 +56,10 @@ AGNI_LOGFILE_NAME = 'agni_recent.log'
 # Length in bytes of the file name variables of the SOCRATES tools (prep_spec.f90, open_file_in.f)
 SOCRATES_MAX_PATH = 132
 
+# AGNI solver settings of the fourth attempt only: a narrow relative temperature step [1] for the
+# differences of the matrix, and no enlarged solver step where the residual stays flat.
+FOURTH_ATTEMPT = {'fd_rel': 1e-6, 'detect_plateau': False}
+
 # Gases kept out of the condensate set. The noble gases are chemically inert
 # and are tracked as conserved reservoirs, so they never rain out.
 ALWAYS_DRY = ('CO', 'N2', 'H2', *noble_gases)
@@ -1348,6 +1352,12 @@ def _solve_energy(
     AGNI gets no time limit, so a row does not depend on the speed of the machine. The step
     limit ends an attempt that does not converge: `max_steps`, or 200 in the first 3 loops.
 
+    The fourth and last attempt takes the settings of the second with `FOURTH_ATTEMPT`. The flux
+    of dry convection grows with the excess lapse rate to the power 1.5 and is 0 below it. In a
+    dense gas the excess can be smaller than the temperature step that AGNI takes for its matrix
+    (1e-4 of T). The matrix then has a slope that is several times too steep, and the solve stays
+    at a residual above its limit.
+
     Parameters
     ----------
         atmos : AGNI.atmosphere.Atmos_t
@@ -1414,7 +1424,7 @@ def _solve_energy(
         if attempts == 1:
             pass
 
-        elif attempts == 2:
+        elif attempts in (2, 4):
             linesearch = 1
             dx_max *= 2.0
             ls_increase = 1.1
@@ -1461,6 +1471,7 @@ def _solve_energy(
                 conv_atol=float(config.atmos_clim.agni.solution_atol),
                 conv_rtol=float(config.atmos_clim.agni.solution_rtol),
                 fdo=int(config.atmos_clim.agni.fdo),
+                **(FOURTH_ATTEMPT if attempts == 4 else {}),
                 ls_method=int(linesearch),
                 dx_max=float(dx_max),
                 easy_start=easy_start,

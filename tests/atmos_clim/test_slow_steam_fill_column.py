@@ -1,9 +1,9 @@
 """Slow-tier validation: a real AGNI column at the AGNI fill value does not set the energy balance.
 
 The state is pure H2O at 270 bar from the ``input/minimal.toml`` trajectory. A full AGNI solve
-there fails in 3 attempts and takes from about 2 to over 30 minutes, so the test stores the
-column that a failed solve left (temperatures and mixing ratios, ``tests/data/atmos_clim/``)
-and runs ``run_atmosphere`` with the real AGNI, SOCRATES and the Proudspire 64-band file, with
+there fails in the first 3 attempts and takes from about 2 to over 30 minutes, so the test
+stores the column that a failed solve left (temperatures and mixing ratios,
+``tests/data/atmos_clim/``) and runs ``run_atmosphere`` with the real AGNI, SOCRATES and the Proudspire 64-band file, with
 the Newton iteration replaced by that column and 1 radiative-transfer call. With the mixing
 ratios of the failed solve, SOCRATES returns non-finite fluxes and AGNI stores its fill value
 in every band; the same temperatures with the starting mixing ratios give finite fluxes. A
