@@ -122,22 +122,26 @@ The test checks that the full column reaches the surface at 0.0001 bar. A row ju
 
 ### Choose the direction of separation heat
 
-The example uses gravitational separation. To check how to select the [temperature limit](../Explanations/model.md#heat-transfer-by-melt-and-crystals), run this example from the PROTEUS directory with an Aragog version that supports the option.
+Melt and crystals separate in this planet (`trans_grav_sep = true`), and the results below use the default law for their heat. A second run with the [temperature limit](../Explanations/model.md#heat-transfer-by-melt-and-crystals) shows how much this heat changes the cooling of the mantle. Run this Python code in the PROTEUS directory. It writes a second config file with its own output directory.
 
 ```python
 from pathlib import Path
-from proteus.config import read_config_object
-from proteus.interior_energetics.aragog_phase import separation_subcell_kwargs
 
-config = read_config_object(Path("input/tutorials/tutorial_earth.toml"))
-energy = config.interior_energetics
-assert energy.trans_grav_sep
-assert not energy.aragog.separation_follows_temperature
-energy.aragog.separation_follows_temperature = True
-assert separation_subcell_kwargs(config)["separation_follows_temperature"] is True
+import tomlkit
+
+config = tomlkit.parse(Path("input/tutorials/tutorial_earth.toml").read_text())
+config["params"]["out"]["path"] = "tutorial_earth_limited"
+config["interior_energetics"]["aragog"]["separation_follows_temperature"] = True
+Path("tutorial_earth_limited.toml").write_text(tomlkit.dumps(config))
 ```
 
-This checks the parameter passed to Aragog. To run that case, set `separation_follows_temperature = true` in the existing `[interior_energetics.aragog]` table of a copy of the input file. Choose a separate output directory. The results below use the default, with no temperature limit.
+Start the second run:
+
+```console
+proteus start -c tutorial_earth_limited.toml
+```
+
+Compare the column `Phi_global` (the melt fraction of the mantle) of both `runtime_helpfile.csv` files at the same `Time`. If the installed Aragog does not have this option, the second run stops at setup and names it.
 
 ## Results
 

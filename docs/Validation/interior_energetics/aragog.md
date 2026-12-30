@@ -23,7 +23,19 @@ This permission does not override the restriction on the Aragog core boundary.
 
 ### Separation heat
 
-The [closed column in Aragog](https://proteus-framework.org/aragog/Validation/separation_flux.html#thermal-equilibrium-in-a-closed-column) checks the direction of separation heat and the final melt profile against thermal equilibrium. In PROTEUS the [choice of law](../../Explanations/model.md#heat-transfer-by-melt-and-crystals) must reach both solvers and persist on resume. Run `pytest tests/interior_energetics/test_aragog_phase.py tests/interior_energetics/test_resume_laws.py -k 'independent_separation or temperature_law'` to check the two options and the record. A change of law requires explicit permission.
+The setting `interior_energetics.aragog.separation_follows_temperature` stops the heat of melt and crystals where it would flow from [cold to hot rock](../../Explanations/model.md#heat-transfer-by-melt-and-crystals).
+Aragog checks the physics of this limit: a [closed column](https://proteus-framework.org/aragog/Validation/separation_flux.html#thermal-equilibrium-in-a-closed-column) must end at one temperature, with the melt profile that follows from it.
+PROTEUS adds no physics to the limit, so its unit tests check 2 things: the setting reaches both solver paths of Aragog, and a resumed run keeps it.
+
+??? info "Test details"
+    Run the 4 tests with an Aragog that has this setting:
+
+    ```console
+    pytest tests/interior_energetics/test_aragog.py::test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path \
+        tests/interior_energetics/test_aragog_phase.py::test_independent_separation_keywords \
+        tests/interior_energetics/test_resume_laws.py::test_resume_temperature_law \
+        tests/interior_energetics/test_resume_laws.py::test_invalid_temperature_law
+    ```
 
 ## Terms of this page
 

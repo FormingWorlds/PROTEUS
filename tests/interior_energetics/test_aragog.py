@@ -896,12 +896,10 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.aragog.phase_smoothing = 'cubic_hermite'
     law = dict(mlt_bottom_slope=0.42, g_homologous=13.2, t_sol_0=1465.0, arrhenius_t_ref=1490.0)
     ie.aragog.rheology = Rheology(enabled=True, **law)
-    ie.aragog.separation_subcell = 'separation_subcell' in {
-        f.name for f in dataclasses.fields(PhaseParams)
-    }  # only in some Aragog versions
-    ie.aragog.separation_follows_temperature = 'separation_follows_temperature' in {
-        f.name for f in dataclasses.fields(PhaseParams)
-    }
+    phase_fields = {f.name for f in dataclasses.fields(PhaseParams)}
+    switches = {'separation_subcell', 'separation_follows_temperature'} & phase_fields
+    for name in switches:  # only in some Aragog versions
+        setattr(ie.aragog, name, True)
     kw, jax_params = _numpy_and_jax_params(tmp_path, config)
     energy, solid, liquid, mixed = (
         kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
@@ -994,16 +992,9 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         )
         assert jax_params.cmb_from_node_1 is False
         handled |= {'mlt_switch_width', 'cmb_from_node_1'}
-    if ie.aragog.separation_subcell:
-        assert energy.separation_subcell is jax_params.separation_subcell is True
-        handled |= {'separation_subcell'}
-    if ie.aragog.separation_follows_temperature:
-        assert (
-            energy.separation_follows_temperature
-            is jax_params.separation_follows_temperature
-            is True
-        )
-        handled |= {'separation_follows_temperature'}
+    for name in switches:
+        assert getattr(energy, name) is getattr(jax_params, name) is True
+    handled |= switches
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []

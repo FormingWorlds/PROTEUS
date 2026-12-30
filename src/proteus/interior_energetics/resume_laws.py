@@ -12,8 +12,10 @@ snapshot entropy is put back node by node, so other end cells would move every n
 allow switch does not cover them. A record without a cell field does not tell the mesh of
 the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the snapshot. The
 fields of ``UNRECORDED_RHEOLOGY`` are laws like the two above when the rheology is on in the run
-and in the resume. An Aragog table without ``separation_subcell`` uses cell means.
-Without ``separation_follows_temperature`` it applies no temperature limit.
+and in the resume. ``separation_subcell`` is one too; a record without it ran with the cell means.
+``separation_follows_temperature`` is another one; an Aragog record without it ran with no
+temperature limit. After a run with another interior module this law is unknown, and the resume
+logs the requested value.
 
 ``interior_energetics.aragog.core_module.ra_crit_cmb`` is a law of a run with
 ``core_bc = 'core_module'`` on both sides; a record without it ran under 450. The weight of
@@ -285,33 +287,29 @@ def check_resume_separation_laws(
             continue
         if old != new:
             switch(field, key, old, new, f' ({source})')
-    # Absent options in an Aragog record default to false.
+    # A record without the rheology table ran with the rheology off, one without lid_mush_base
+    # or separation_subcell with that switch off; with no Aragog table at all none is known.
     if blank_record:
         note_unrecorded(RHEOLOGY_KEY, aragog.rheology.enabled)
         note_unrecorded(LID_KEY, aragog.lid_mush_base)
         note_unrecorded(SUBCELL_KEY, aragog.separation_subcell)
-        note_unrecorded(TEMPERATURE_KEY, aragog.separation_follows_temperature)
     else:
         rheology = stored.get('rheology')
         old = rheology.get('enabled', False) if isinstance(rheology, dict) else False
         if old != aragog.rheology.enabled:
             switch('rheology.enabled', RHEOLOGY_KEY, old, aragog.rheology.enabled)
-        old = stored.get('separation_follows_temperature', False)
-        if not isinstance(old, bool):
-            refusals.append(
-                f'{TEMPERATURE_KEY} must be a Boolean in {stored_path}, got {old!r}'
-            )
-        elif old != aragog.separation_follows_temperature:
-            switch(
-                'separation_follows_temperature',
-                TEMPERATURE_KEY,
-                old,
-                aragog.separation_follows_temperature,
-            )
         for field, key in (('lid_mush_base', LID_KEY), ('separation_subcell', SUBCELL_KEY)):
             old, new = bool(stored.get(field, False)), getattr(aragog, field)
             if old != new:
                 switch(field, key, old, new)
+    field = 'separation_follows_temperature'
+    old, new = stored.get(field, False), getattr(aragog, field)
+    if blank_record or module not in (None, 'aragog'):
+        note_unrecorded(TEMPERATURE_KEY, new)
+    elif not isinstance(old, bool):
+        refusals.append(f'{TEMPERATURE_KEY} must be a Boolean in {stored_path}, got {old!r}')
+    elif old != new:
+        switch(field, TEMPERATURE_KEY, old, new)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):

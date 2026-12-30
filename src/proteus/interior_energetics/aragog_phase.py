@@ -279,7 +279,7 @@ def solid_rheology_kwargs(config: Config) -> dict:
 
 
 def separation_subcell_kwargs(config: Config) -> dict:
-    """Select the separation options for the energy and JAX phase parameters.
+    """Return the enabled separation options as keywords of the energy and JAX phase parameters.
 
     Parameters
     ----------
@@ -289,7 +289,9 @@ def separation_subcell_kwargs(config: Config) -> dict:
     Returns
     -------
     dict
-        Only enabled options. Aragog needs no keyword for an inactive law.
+        ``{name: True}`` for each enabled option of ``separation_subcell`` and
+        ``separation_follows_temperature``. Empty with both off, so that an aragog without
+        these settings runs too.
 
     Raises
     ------

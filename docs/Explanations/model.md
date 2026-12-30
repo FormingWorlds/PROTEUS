@@ -131,9 +131,16 @@ Config section: `[interior_energetics]`. Reference: [Interior configuration](../
 
 ### Heat transfer by melt and crystals
 
-When melt moves past crystals it transports latent heat. The direction in which melt moves depends on its density relative to the crystals. A layer that receives melt can be warmer than the layer that supplies it.
+Melt and crystals in the mantle move past each other, because they have different densities. The melt carries latent heat with it. The densities alone set the direction of this flow, so melt can move into a layer that is warmer than the layer it leaves. Heat then goes from cold to hot rock.
 
-With `trans_grav_sep = true`, Aragog can [limit this heat transfer](https://proteus-framework.org/aragog/Explanations/separation_flux.html#direction-of-the-heat-flux). Set `separation_follows_temperature = true` in `[interior_energetics.aragog]`. The limit stops transfer towards hotter rock and reduces it for small temperature drops. It applies to both the mass flux and its heat flux. The default is false. See the [Earth example](../Tutorials/earth_analogue.md#choose-the-direction-of-separation-heat) and the [resume check](../How-to/troubleshooting.md).
+With `trans_grav_sep = true`, the setting `separation_follows_temperature = true` in `[interior_energetics.aragog]` prevents this. At the face between 2 mantle cells, Aragog compares the temperature of the cell that the melt leaves with the temperature of the cell that it enters:
+
+- **The next cell is as warm or warmer.** No melt and no crystals cross the face, so this process carries no heat there.
+- **The next cell is colder.** Aragog compares the temperature drop with the drop along the melting curves at the mean melt fraction of the 2 cells. If the temperature drop is as large or larger, the full flux passes. If it is smaller, only that fraction of the flux passes: a drop of 1 K against 4 K along the melting curves lets a quarter through.
+
+The default is `false`: the temperatures of the 2 cells then do not limit the flux. The limit works with both values of `separation_subcell`. It does not act on the [melt drainage of volatile trapping](outgas.md#melt-drainage-across-the-freezing-front), which has its own flux. The Aragog page gives [the formula](https://proteus-framework.org/aragog/Explanations/separation_flux.html#direction-of-the-heat-flux). The [Earth tutorial](../Tutorials/earth_analogue.md#choose-the-direction-of-separation-heat) shows how to compare a run with and without the limit. A resumed run [keeps the choice](../How-to/troubleshooting.md#resume-stops-on-a-separation-law).
+
+**Where this is checked.** [Aragog heat fluxes](../Validation/interior_energetics/aragog.md#separation-heat).
 
 ### The rheological transition
 
