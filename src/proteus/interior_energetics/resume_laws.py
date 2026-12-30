@@ -42,6 +42,7 @@ config file of the resume; the allow switch does not stand in for a missing reco
 from __future__ import annotations
 
 import logging
+import math
 import os
 import tomllib
 from operator import attrgetter
@@ -76,6 +77,14 @@ class ResumeSeparationLawError(RuntimeError):
     """A resume would change a separation law the run was written with."""
 
 
+def _record_error(detail: str) -> ResumeSeparationLawError:
+    """Explain how to recover a file that cannot supply a valid law."""
+    return ResumeSeparationLawError(
+        f'{detail}. Restore a valid copy of the file from the same run. '
+        'Use allow_resume_law_change only to change a known value.'
+    )
+
+
 def _interior_table(path) -> dict:
     """Return the ``interior_energetics`` table of the TOML file at ``path``.
 
@@ -88,10 +97,10 @@ def _interior_table(path) -> dict:
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as error:
-        raise ResumeSeparationLawError(f'Cannot read {path}: {error}') from error
+        raise _record_error(f'Cannot read {path}: {error}') from error
     interior = raw.get('interior_energetics', {})
     if not isinstance(interior, dict):
-        raise ResumeSeparationLawError(f'Invalid interior_energetics table in {path}')
+        raise _record_error(f'Invalid interior_energetics table in {path}')
     return interior
 
 
@@ -177,6 +186,34 @@ def _has_settings(table: dict) -> bool:
     return any(not isinstance(value, dict) or _has_settings(value) for value in table.values())
 
 
+def _check_recorded_laws(table, stored, core, stored_path):
+    """Reject malformed laws before inferring defaults from an incomplete table.
+
+    Notes
+    -----
+    An empty subtable contains no settings, but an empty table in place of a
+    switch or a law name is an invalid value.
+    """
+    if not isinstance(table.get('aragog', {}), dict):
+        raise _record_error(f'Invalid interior_energetics.aragog table in {stored_path}')
+    if table.get('melt_viscosity', 'constant') not in ('constant', 'mgsio3'):
+        raise _record_error(f'Invalid {MELT_VISCOSITY_KEY} in {stored_path}')
+    if core.get('adiabat_mode', 'exact') not in ('exact', 'power_law'):
+        raise _record_error(f'Invalid {CORE_KEY}.adiabat_mode in {stored_path}')
+    rheology = stored.get('rheology', {})
+    if not isinstance(rheology, dict):
+        raise _record_error(
+            f'Invalid interior_energetics.aragog.rheology table in {stored_path}'
+        )
+    for key, value in (
+        (RHEOLOGY_KEY, rheology.get('enabled', False)),
+        (LID_KEY, stored.get('lid_mush_base', False)),
+        (SUBCELL_KEY, stored.get('separation_subcell', False)),
+    ):
+        if not isinstance(value, bool):
+            raise _record_error(f'Invalid {key} in {stored_path}')
+
+
 def _viscosity_settings(table, resume_module, stored_path):
     """Return recorded viscosity settings, with None for each absent value.
 
@@ -188,19 +225,28 @@ def _viscosity_settings(table, resume_module, stored_path):
     Raises
     ------
     ResumeSeparationLawError
-        If the SPIDER entry is not a table.
+        If the SPIDER entry or a recorded viscosity setting has the wrong type or value.
     """
     spider = table.get('spider', {})
     if not isinstance(spider, dict):
-        raise ResumeSeparationLawError(
-            f'Invalid interior_energetics.spider table in {stored_path}'
-        )
+        raise _record_error(f'Invalid interior_energetics.spider table in {stored_path}')
     keys = ('const_log10visc', 'solid_log10visc', 'melt_log10visc', 'rfront_loc', 'rfront_wid')
     values = {field: table.get(field) for field in keys}
     # Aragog also reads the smoothing width from the SPIDER table.
     values['spider.matprop_smooth_width'] = spider.get('matprop_smooth_width')
     if resume_module in MLT_MODULES:
         values['const_properties'] = table.get('const_properties')
+    for field, value in values.items():
+        if value is None:
+            continue
+        if field == 'const_properties':
+            valid = isinstance(value, bool)
+        else:
+            valid = type(value) is int or (type(value) is float and math.isfinite(value))
+        if not valid:
+            raise _record_error(
+                f'Invalid interior_energetics.{field} in {stored_path}: written with {value!r}'
+            )
     return values
 
 
@@ -235,10 +281,11 @@ def check_resume_separation_laws(
     stored_path = os.path.join(output_dir, 'init_coupler.toml')
     table = _interior_table(stored_path)
     module, stored = _aragog_table(table)
-    blank_record = module is None and not _has_settings(stored)
     # Kept for a record of any module, because a Zalmoxis structure reads it for each of them.
     core = stored.get('core_module')
     recorded_core = core if isinstance(core, dict) else {}
+    _check_recorded_laws(table, stored, recorded_core, stored_path)
+    blank_record = module is None and not _has_settings(stored)
     if module not in (None, 'aragog'):  # a record of another module holds no Aragog law
         stored = {}
     aragog = config.interior_energetics.aragog
@@ -278,8 +325,8 @@ def check_resume_separation_laws(
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     ie = config.interior_energetics
     new = ie.melt_viscosity
-    # Any interior setting can identify an older record. An explicit law always counts.
-    if 'melt_viscosity' not in table and not _has_settings(table):
+    # Any interior setting can identify an older record, including one outside Aragog.
+    if not _has_settings(table):
         note_unrecorded(MELT_VISCOSITY_KEY, new)
     elif (old := table.get('melt_viscosity', 'constant')) != new:
         switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')
@@ -288,8 +335,7 @@ def check_resume_separation_laws(
         new = attrgetter(field)(ie)
         if old is None:
             note_unrecorded(key, new)
-        # TOML booleans are distinct from the numbers 0 and 1.
-        elif old != new or isinstance(old, bool) != isinstance(new, bool):
+        elif old != new:
             switch(field, key, old, new, f' ({stored_path})')
     if config.interior_energetics.module not in MLT_MODULES:
         return _finish(switches, refusals, notes)
@@ -336,12 +382,11 @@ def check_resume_separation_laws(
         note_unrecorded(LID_KEY, aragog.lid_mush_base)
         note_unrecorded(SUBCELL_KEY, aragog.separation_subcell)
     else:
-        rheology = stored.get('rheology')
-        old = rheology.get('enabled', False) if isinstance(rheology, dict) else False
+        old = stored.get('rheology', {}).get('enabled', False)
         if old != aragog.rheology.enabled:
             switch('rheology.enabled', RHEOLOGY_KEY, old, aragog.rheology.enabled)
         for field, key in (('lid_mush_base', LID_KEY), ('separation_subcell', SUBCELL_KEY)):
-            old, new = bool(stored.get(field, False)), getattr(aragog, field)
+            old, new = stored.get(field, False), getattr(aragog, field)
             if old != new:
                 switch(field, key, old, new)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)

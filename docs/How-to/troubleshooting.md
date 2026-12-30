@@ -23,7 +23,8 @@ step-by-step guide or the advice below,
 | `ReadError: ... data.tar lost data at byte ...`, `... data.tar is cut inside ...`, or `Kept ... data.tar` | [Resume stops: the archive lost data](#resume-stops-the-archive-lost-data) |
 | `Resume: ... which holds the melt-redox state, is damaged` | [The melt redox state is damaged](#resume-stops-the-melt-redox-state-is-damaged) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
-| `Resume refused:` followed by a law, a viscosity parameter or a mesh size | [Resume stops on a changed law or setting](#resume-stops-on-a-separation-law) |
+| `Resume refused:` with `but the run was written with` or `is not recorded in` | [Resume stops on a changed law or setting](#resume-stops-on-a-separation-law) |
+| `Resume refused:` with `holds a mesh of` or `holds N levels` | [Mesh of the run](#resume-stops-on-the-mesh) |
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
@@ -296,21 +297,25 @@ A structure solve rewrites `data/zalmoxis_output.dat` at once, while the helpfil
 
 ### Resume stops on a changed law or setting {#resume-stops-on-a-separation-law}
 
-`proteus start --resume` stops with status 20 when a recorded law of the run changes. For an Aragog run the message is, for example:
+By default, `proteus start --resume` stops with status 20 if a checked setting differs from the run record. For example, a change in the separation law alters how melt drains from the mantle. For an Aragog run the message is, for example:
 
 ```console
 Resume refused:
   interior_energetics.aragog.separation_buoyancy is 'mixture' in run.toml, but the run was written with 'solid' (output/run/init_coupler.toml); set it to 'solid' to keep the law, or set interior_energetics.aragog.allow_resume_law_change = true to switch it at the resume
 ```
 
-A change to the separation law would alter melt drainage from the first resumed step. PROTEUS checks your input against `init_coupler.toml` in the run directory. Keep that record intact. If you edit it and use it as the input file, PROTEUS compares the file with itself.
+PROTEUS checks your input against `init_coupler.toml` in the run directory. Keep that record intact. If you edit it and use it as the input file, PROTEUS compares the file with itself.
 
 - To keep the law, set the field in your input file to the recorded value.
 - To accept a change to a recorded setting, set `interior_energetics.aragog.allow_resume_law_change = true`. The log gives one warning for each change. Remove the permission from your input file afterwards.
 
 A refused attempt writes its own `proteus_NN.log` and status 20. A resume writes the new record with permission off only after its first interior step and the mesh check. If the run then stops before the first new row, a return to the previous law also needs permission.
 
-**Missing or damaged records.** If the record is absent, set both separation laws explicitly for Aragog. If PROTEUS cannot read an existing record, restore a readable copy from the same run. Permission to change a law cannot bypass this check.
+**Missing record.** If `init_coupler.toml` is absent, give the values from the original run in your input file. For Aragog and SPIDER, set `mixing_length` under `[interior_energetics]`. For Aragog, also set `separation_viscosity` and `separation_buoyancy` under `[interior_energetics.aragog]`.
+
+If an Aragog run did not record `separation_buoyancy`, find the Aragog version in the run's `proteus_NN.log`. Use `'solid'` for versions below 26.10.22 and `'mixture'` from 26.10.22 onwards.
+
+**Damaged record.** If PROTEUS cannot read an existing record or reports an invalid setting, restore a readable copy from the same run. Permission to change a law cannot bypass this check.
 
 See [Which laws can change on resume?](../Reference/config/interior.md#which-laws-can-change-on-resume) for the viscosity parameters, the other laws and the defaults for incomplete records.
 
@@ -328,6 +333,8 @@ Aragog rejects this value when `core_bc` is `'energy_balance'` or `'gradient'`.
 For either condition, start a new run with `mixing_length = 'constant'` or explicitly change the law at the resume row.
 To change the law at that row, set `mixing_length = 'constant'` and `interior_energetics.aragog.allow_resume_law_change = true`.
 This permission also applies to SPIDER.
+
+#### Mesh of the run {#resume-stops-on-the-mesh}
 
 A resumed Aragog run must also build the mesh of the run, because the snapshot entropy is put back node by node. In its first interior step the resume compares the node radii it builds with the `radius_b` of the interior snapshot, and stops with status 20 and a message such as:
 
@@ -364,7 +371,7 @@ With the Aragog sub-grid lid on (`interior_energetics.aragog.lid_mush_base = tru
 Snapshot lid thickness is absent and lid energy is absent; the sub-grid lid restarts as the phantom lid at lid_delta_lo.
 ```
 
-The lid then starts at `lid_delta_lo` with a linear temperature profile, and the resumed run differs from the uninterrupted one. A run written without the lid and resumed with it stops before this at the check of [Resume stops on a separation law](#resume-stops-on-a-separation-law), unless `allow_resume_law_change` is true. A stored lid that Aragog refuses stops the resume with `Resume: the lid of the snapshot at t = ... yr is refused`: a thickness at or below 0 other than the handed-over lid (thickness and energy both 0), a negative hand-over time, or a hand-over time with a live lid. A stored live lid over a top cell that Aragog does not accept at a start stops the run with `lid_mush_base: the top cell starts at ...`: below the floor of the step check ($S_\mathrm{sol}$ + 0.5 J/kg/K), or where the heat jump of the lid base is below 1000 J/kg (up to about $S_\mathrm{sol} + 1000/T_\mathrm{sol}$ J/kg/K). For a solidus below 2000 K that band reaches above the floor of the step check, so a top cell the step check accepted at the end of a step can still be refused at the next start. The check runs at every live start of the solver, and PROTEUS starts the solver at every coupling step, not only on a resume. The phantom lid of a snapshot without a lid needs the top cell 1 J/kg/K above $S_\mathrm{sol}$ and stops the run with the same message below it. Run the configuration again from t = 0.
+The lid then starts at `lid_delta_lo` with a linear temperature profile, and the resumed run differs from the uninterrupted one. A run written without the lid and resumed with it stops before this at the check of [Resume stops on a changed law or setting](#resume-stops-on-a-separation-law), unless `allow_resume_law_change` is true. A stored lid that Aragog refuses stops the resume with `Resume: the lid of the snapshot at t = ... yr is refused`: a thickness at or below 0 other than the handed-over lid (thickness and energy both 0), a negative hand-over time, or a hand-over time with a live lid. A stored live lid over a top cell that Aragog does not accept at a start stops the run with `lid_mush_base: the top cell starts at ...`: below the floor of the step check ($S_\mathrm{sol}$ + 0.5 J/kg/K), or where the heat jump of the lid base is below 1000 J/kg (up to about $S_\mathrm{sol} + 1000/T_\mathrm{sol}$ J/kg/K). For a solidus below 2000 K that band reaches above the floor of the step check, so a top cell the step check accepted at the end of a step can still be refused at the next start. The check runs at every live start of the solver, and PROTEUS starts the solver at every coupling step, not only on a resume. The phantom lid of a snapshot without a lid needs the top cell 1 J/kg/K above $S_\mathrm{sol}$ and stops the run with the same message below it. Run the configuration again from t = 0.
 
 ### Cannot clone module, or Permission denied (publickey) {#cannot-clone-module-or-permission-denied-publickey}
 

@@ -35,9 +35,7 @@ The full column reference is in the [Output format](../Reference/output.md) page
 
 ## Execution order per iteration
 
-Within each iteration, modules execute in a fixed order. This order matters
-for coupling stability: each module sees the most recent output from all
-upstream modules.
+Within each iteration, the modules run in a fixed order. A module can still read a value from the previous step if the current step has yet to update it.
 
 1. **Interior energetics** (`run_interior`): Evolves the mantle temperature,
    melt fraction, and heat flux using the chosen solver (Aragog, SPIDER,
@@ -109,9 +107,9 @@ upstream modules.
 7. **Atmospheric escape** (`run_escape`): Computes mass loss rates for each element (H, C, N, S, O) based on the XUV flux, planet mass, and current atmospheric composition. Escape precedes the climate solve. When the default ZEPHYRUS dispatcher uses a converged column, that column comes from an earlier step. Updates element inventories by debiting the escaped mass. Only active after the initialisation stage.
 
    In runs with Aragog and Zalmoxis, escape reads the new radius after a structure update but uses the mass and interior flux from before the update.
-   Across 246 stored steps with a change of radius, the relative change in power at fixed flux, $|(R_{\rm new}/R_{\rm old})^2-1|$, reached 1.008%.
-   None of these steps selected boil-off or overflow. This power difference does not measure a change in escape rate.
-   In the 3 energy-limited steps, the updated mass changed the calculated rate by up to 0.051% at fixed planetary and absorption radii, with the Hill radius and tidal factor recalculated.
+   Across 246 stored steps with a change of radius, the change in surface area at fixed flux changed the inferred interior power by up to 1.008%.
+   None selected boil-off or overflow. This power difference does not measure a change in escape rate.
+   In the 3 energy-limited steps, the updated mass changed the calculated rate by up to 0.051% at fixed planet and XUV radii, with the Hill radius and tidal factor recalculated. The rate comparison covers only these 3 steps.
 
 8. **Outgassing** (`run_outgassing_and_vapourisation`): Given the updated
    element inventories, mantle temperature, and melt fraction, computes the thermodynamic

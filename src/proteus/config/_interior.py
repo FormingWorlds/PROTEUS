@@ -716,7 +716,8 @@ class Aragog:
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Allow changes to the recorded laws and six viscosity values listed under
     "Which laws can change on resume?". The log names each change. The permission
-    covers only changes to known values. The run records false in init_coupler.toml.
+    does not cover the mesh, a damaged record or a required value missing from both
+    files. The run records false in init_coupler.toml.
     Remove the permission from your input file after the change or it applies again."""
     solver_method: str = field(
         default='cvode',

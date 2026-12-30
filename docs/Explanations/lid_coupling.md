@@ -164,7 +164,7 @@ For the defaults ($k_\mathrm{lid} = 4$ W m$^{-1}$ K$^{-1}$, $d = 0.01$ m, $k = 2
 
 Each interior snapshot of a run with the lid stores the lid thickness, the lid energy and the time of a hand-over. On `proteus start -r`, PROTEUS restores the lid of the snapshot first and then its entropy profile. A stored lid that is absent or not finite restarts, with a warning, as the phantom lid of Aragog at `lid_delta_lo`: by the Aragog default half of `lid_delta_on`. A stored lid that Aragog refuses stops the resume with an error. [Resume of a run with the lid](../Reference/lid_coupling.md#resume-of-a-run-with-the-lid) gives the snapshot fields and every case.
 
-A resume that changes `lid_mush_base` from the value in the run's `init_coupler.toml` stops with status 20, unless `interior_energetics.aragog.allow_resume_law_change` is true; see [Resume stops on a separation law](../How-to/troubleshooting.md#resume-stops-on-a-separation-law).
+A resume that changes `lid_mush_base` from the value in the run's `init_coupler.toml` stops with status 20, unless `interior_energetics.aragog.allow_resume_law_change` is true; see [Resume stops on a changed law or setting](../How-to/troubleshooting.md#resume-stops-on-a-separation-law).
 
 ## Helpfile columns
 
