@@ -117,7 +117,7 @@ _ARAGOG_MAX_CONSECUTIVE_FAILS = 3
 # a call, and a lost closed lid with too much cold heat.
 _ARAGOG_STOPS = ('AragogStepBoundError', 'LostLidError')
 
-# Per-call energy and lid remnant columns that a skipped Aragog step sets to 0.
+# Per-call energy, lid and clip columns that a skipped Aragog step sets to 0.
 _ARAGOG_CALL_KEYS = (
     'step_dE_F_int_J',
     'step_dE_F_cmb_J',
@@ -134,6 +134,9 @@ _ARAGOG_CALL_KEYS = (
     'lid_remnant_heat',
     'lid_lost',
     'lid_lost_heat',
+    'lid_weight_max',
+    'lid_F_diff',
+    'T_magma_clipped',
 )
 
 # Physical band for retained impact kinetic energy in giant-impact re-melts.
@@ -2184,7 +2187,7 @@ def guard_t_magma_clip(
 LID_REMNANT_SHARE = 1.0e-3
 
 
-def _stop_with_history(dirs: dict, hf_all, reason: str, save_history: bool) -> None:
+def _record_stop(dirs: dict, hf_all, reason: str, save_history: bool) -> None:
     """Write status 21 with ``reason`` and, with ``save_history``, the accepted rows ``hf_all``."""
     from proteus.utils.coupler import WriteHelpfileToCSV
 
@@ -2219,27 +2222,29 @@ def guard_lid_remnant(
     ------
     RuntimeError
         Where the sum of the heat over all rows, each at its own surface area, exceeds
-        ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none.
+        ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none, and a
+        remnant in a row without a radius stops the run.
     """
 
     def with_now(before, now):
-        """A column of the run with this step at its end; a missing or NaN value counts as 0."""
-        return np.nan_to_num(np.append(before, now).astype(float))
+        """A column of the run with this step at its end."""
+        return np.append(before, now).astype(float)
 
     past = pd.DataFrame() if hf_all is None else hf_all
     none = np.zeros(len(past))
     radius = with_now(past.get('R_int', none), hf_row.get('R_int', 0.0))
     heat = with_now(past.get('lid_remnant_heat', none), hf_row.get('lid_remnant_heat', 0.0))
     flow = with_now(past.get('step_dE_F_int_J', none), hf_row.get('step_dE_F_int_J', 0.0))
-    held = float(np.sum(4.0 * np.pi * radius**2 * heat))
-    lost = max(-float(np.sum(flow)), 0.0)
-    if held > LID_REMNANT_SHARE * lost:
+    heat = np.nan_to_num(heat)
+    held = float(np.sum(4.0 * np.pi * radius[heat > 0.0] ** 2 * heat[heat > 0.0]))
+    lost = max(0.0, -float(np.nansum(flow)))
+    if not held <= LID_REMNANT_SHARE * lost:
         reason = (
-            f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J in '
-            f'the step from t = {float(hf_row["Time"]):.6e} yr, above {LID_REMNANT_SHARE:g} of '
-            f'the {lost:.4g} J that the planet lost'
+            f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J at '
+            f'the step from t = {float(hf_row["Time"]):.6e} yr ({heat[-1]:.4g} J m-2 in this '
+            f'step), above {LID_REMNANT_SHARE:g} of the {lost:.4g} J that the planet lost'
         )
-        _stop_with_history(dirs, hf_all, reason, save_history)
+        _record_stop(dirs, hf_all, reason, save_history)
         raise RuntimeError(reason)
 
 
@@ -2878,7 +2883,7 @@ def run_interior(
             for name in _ARAGOG_STOPS
             if hasattr(entropy_solver, name)
         ) as exc:
-            _stop_with_history(dirs, hf_all, str(exc), save_history_on_error)
+            _record_stop(dirs, hf_all, str(exc), save_history_on_error)
             raise
         except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
             # Zero progress across successful steps, or an accepted state outside the EOS tables
