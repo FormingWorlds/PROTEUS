@@ -2221,7 +2221,7 @@ def guard_lid_remnant(
     Raises
     ------
     RuntimeError
-        Where the sum of the heat over all rows, each at its own surface area, exceeds
+        Where the sum of the heat over all steps, each at its own surface area, exceeds
         ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none, and a
         remnant in a row without a radius stops the run.
     """
@@ -2235,6 +2235,8 @@ def guard_lid_remnant(
     radius = with_now(past.get('R_int', none), hf_row.get('R_int', 0.0))
     heat = with_now(past.get('lid_remnant_heat', none), hf_row.get('lid_remnant_heat', 0.0))
     flow = with_now(past.get('step_dE_F_int_J', none), hf_row.get('step_dE_F_int_J', 0.0))
+    # The structure update of a step comes after it: the step ran on the radius of the row before.
+    radius = np.r_[radius[:1], radius[:-1]]
     heat = np.nan_to_num(heat)
     held = float(np.sum(4.0 * np.pi * radius[heat > 0.0] ** 2 * heat[heat > 0.0]))
     lost = max(0.0, -float(np.nansum(flow)))

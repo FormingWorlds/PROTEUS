@@ -1228,7 +1228,7 @@ def GetHelpfileKeys():
         'lid_F_diff',       # F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_remnant_time',  # time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one [yr]
-        'lid_remnant_heat',  # largest heat of a cold lid remnant outside the lid profile over the accepted states of the step; the run stops when the sum over all rows, each times its surface area, exceeds 0.1 % of the net heat lost [J m-2]
+        'lid_remnant_heat',  # largest heat of a cold lid remnant outside the lid profile over the accepted states of the step; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost [J m-2]
         'lid_lost',  # number of lids covering more than half of the surface that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K [1]
         'lid_lost_heat',  # sum of the heat outside the lid profile of the lids counted in lid_lost, at their loss [J m-2]
         'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid [1]

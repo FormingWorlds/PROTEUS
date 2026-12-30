@@ -124,7 +124,7 @@ A lid that opens can leave a cold remnant below the open melt. No heat profile o
 - `lid_remnant_time`: the time of these states in the step, in years.
 - `lid_remnant_heat`: the largest heat outside the profile in the step, in J m$^{-2}$.
 
-PROTEUS multiplies the heat of each row by the surface area of that row and adds the rows. The run stops with an error when this sum exceeds 0.1 % of the net heat that the planet lost through its surface. A remnant that lives over several steps counts in each of them, so the sum is an upper bound. A structure update can move the radius of a row by a small part after its check.
+PROTEUS multiplies the heat of each step by the surface area that the step ran on and adds the steps. The run stops with an error when this sum exceeds 0.1 % of the net heat that the planet lost through its surface. A remnant that lives over several steps counts in each of them, so the sum is an upper bound.
 
 Every step compares the sum of all rows. The run can therefore stop in a step without a remnant, when the planet gains heat and its net loss falls. A planet that gained heat over the run counts as having lost none, and any remnant then stops the run. No setting changes the limit.
 

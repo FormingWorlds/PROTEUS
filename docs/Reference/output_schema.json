@@ -1441,7 +1441,7 @@
     {
       "name": "lid_remnant_heat",
       "unit": "J m-2",
-      "description": "largest heat of a cold lid remnant outside the lid profile over the accepted states of the step; the run stops when the sum over all rows, each times its surface area, exceeds 0.1 % of the net heat lost",
+      "description": "largest heat of a cold lid remnant outside the lid profile over the accepted states of the step; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
