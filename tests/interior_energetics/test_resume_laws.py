@@ -19,7 +19,7 @@ import pytest
 import tomlkit
 
 pytest.importorskip('hypothesis')
-from hypothesis import HealthCheck, given, settings  # noqa: E402
+from hypothesis import HealthCheck, example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.config import read_config_object  # noqa: E402
@@ -336,11 +336,16 @@ def test_a_resume_that_does_not_use_aragog_is_not_checked(tmp_path):
 
 
 @pytest.mark.parametrize('stored_module', ['dummy', 'spider'])
-def test_a_record_of_another_interior_module_holds_no_aragog_law(tmp_path, stored_module):
+@pytest.mark.parametrize('limited', [False, True])
+def test_a_record_of_another_interior_module_holds_no_aragog_law(
+    tmp_path, caplog, stored_module, limited
+):
     """An Aragog resume of a record written under another interior module, such as a dummy
     resume between two Aragog segments, takes both laws as unrecorded: the config file
     must set them, and the aragog values in that record are not compared."""
-    out = _stored_run(tmp_path, separation_buoyancy='solid')
+    out = _stored_run(
+        tmp_path, separation_buoyancy='solid', separation_follows_temperature=True
+    )
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     doc['interior_energetics']['module'] = stored_module
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
@@ -356,8 +361,16 @@ def test_a_record_of_another_interior_module_holds_no_aragog_law(tmp_path, store
         mixing_length='constant',
         separation_viscosity='mixture',
         separation_buoyancy='mixture',
+        separation_follows_temperature=limited,
     )
-    assert check_resume_separation_laws(config, path, out) == []
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    notes = [
+        r.getMessage()
+        for r in caplog.records
+        if 'separation_follows_temperature' in r.getMessage()
+    ]
+    assert len(notes) == 1 and 'not recorded' in notes[0] and str(limited) in notes[0]
 
 
 def test_an_allowed_switch_recorded_by_a_real_write_resumes_under_the_new_law(tmp_path):
@@ -591,6 +604,7 @@ def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
         '[interior_energetics.aragog]\n'
         "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
         '    lid_mush_base = true\n    separation_subcell = true\n'
+        '    separation_follows_temperature = true\n'
         '[interior_energetics.aragog.rheology]\n    enabled = true\n'
     )
     path = tmp_path / 'user.toml'
@@ -599,7 +613,12 @@ def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == []
     noted = [r.getMessage() for r in caplog.records if r.name == LOGGER]
-    for key in ('rheology.enabled', 'lid_mush_base', 'separation_subcell'):
+    for key in (
+        'rheology.enabled',
+        'lid_mush_base',
+        'separation_subcell',
+        'separation_follows_temperature',
+    ):
         mine = [m for m in noted if key in m]
         assert len(mine) == 1 and 'not recorded' in mine[0] and 'True' in mine[0]
 
@@ -1261,6 +1280,8 @@ def test_resume_temperature_law(tmp_path, caplog, stored, new, allow):
         st.sampled_from(['false', 'true', 0, 1, -1, float('nan'), float('inf')]),
     )
 )
+@example(invalid='false')
+@example(invalid=1)
 def test_invalid_temperature_law(tmp_path, invalid):
     """Refuse invalid laws in a new file and in a record even with permission to switch."""
     from tempfile import TemporaryDirectory

@@ -829,16 +829,23 @@ def test_resume_escape_limit(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'buoyancy, limited, expected',
+    [
+        ('solid', False, "separation_buoyancy is 'mixture'"),
+        ('mixture', True, 'separation_follows_temperature is True'),
+    ],
+)
 def test_a_resume_that_changes_the_separation_law_stops_before_init_coupler_is_written(
-    tmp_path,
+    tmp_path, buoyancy, limited, expected
 ):
-    """An aragog resume under another separation_buoyancy than the run recorded stops with
-    status 20 before start() writes init_coupler.toml, so a second attempt stops as well."""
-    p, stored_text = _resumable_run_with_buoyancy(tmp_path, 'solid')
+    """Refuse a change of law with status 20 and preserve the record for a second attempt."""
+    p, stored_text = _resumable_run_with_buoyancy(tmp_path, buoyancy)
+    p.config.interior_energetics.aragog.separation_follows_temperature = limited
     for _ in range(2):
         err = _resume_to_init_star(p)
         assert isinstance(err, RuntimeError), repr(err)
-        assert "separation_buoyancy is 'mixture'" in str(err)
+        assert expected in str(err)
         assert (tmp_path / 'status').read_text().split()[0] == '20'
         assert (tmp_path / 'init_coupler.toml').read_text() == stored_text
     p.config.write.assert_not_called()
