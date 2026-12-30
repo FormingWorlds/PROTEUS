@@ -71,9 +71,9 @@ Use your run configuration to identify the modules you used. For example, a run 
 | [CALLIOPE](https://github.com/FormingWorlds/CALLIOPE) | Equilibrium between the melt and atmosphere | [Bower et al. (2019)](https://doi.org/10.1051/0004-6361/201935710), [Bower et al. (2022)](https://doi.org/10.3847/PSJ/ac5fb1), [Shorttle et al. (2024)](https://doi.org/10.3847/2041-8213/ad206e), [Nicholls et al. (2024)](https://doi.org/10.1029/2024JE008576), [Nicholls et al. (2026), NatAs](https://doi.org/10.1038/s41550-026-02815-8) |
 | [atmodeller](https://github.com/FormingWorlds/atmodeller) | Chemical equilibrium and volatile partitioning | [Bower et al. (2025)](https://doi.org/10.3847/1538-4357/ae1479)<br>For the coupling, [Lichtenberg et al. (2026), arXiv](https://doi.org/10.48550/arXiv.2609.23091)<br>For version 2, also cite the second paper in the [README](https://github.com/FormingWorlds/atmodeller/blob/main/README.md#citation). |
 | [LavAtmos](https://github.com/FormingWorlds/LavAtmos) | Rock vapour above a silicate melt | [van Buchem et al. (2023)](https://doi.org/10.1111/maps.13994), [van Buchem et al. (2025)](https://doi.org/10.1051/0004-6361/202450992) |
-| [Obliqua](https://github.com/FormingWorlds/Obliqua) | Tides in solid, partially molten and fluid layers | [van Dijk et al. (2026), PSJ](https://doi.org/10.3847/PSJ/ae5928), [van Dijk et al. (2026), arXiv](https://doi.org/10.48550/arXiv.2612.21882) |
+| [Obliqua](https://github.com/FormingWorlds/Obliqua) | Tides in solid, partially molten and fluid layers | [van Dijk et al. (2026a)](https://doi.org/10.3847/PSJ/ae5928), [van Dijk et al. (2026b)](https://doi.org/10.48550/arXiv.2612.21882) |
 | [LovePy](https://github.com/nichollsh/LovePy) | Tides in a viscoelastic interior | [Hay & Matsuyama (2019)](https://doi.org/10.3847/1538-4357/ab0c21), [Nicholls et al. (2025b), MNRAS](https://doi.org/10.1093/mnras/staf1167) |
-| [PROTEUS orbits](../Explanations/orbit.md) | Changes in orbital elements and spin | [van Dijk et al. (2026), arXiv](https://doi.org/10.48550/arXiv.2612.21882) |
+| [PROTEUS orbits](../Explanations/orbit.md) | Changes in orbital elements and spin | [van Dijk et al. (2026b)](https://doi.org/10.48550/arXiv.2612.21882) |
 | [Morrigan](https://github.com/FormingWorlds/Morrigan) | Accretion through giant impacts | [Kimura et al. (2025)](https://doi.org/10.3847/1538-4357/ade992) |
 | [Impact timeline](config/accretion.md) | Impacts at times supplied in a file | [Lichtenberg et al. (2026), JOSS](https://doi.org/10.21105/joss.09917) |
 | [petitRADTRANS](https://petitradtrans.readthedocs.io/) | Transit and emission spectra | [Mollière et al. (2019)](https://doi.org/10.1051/0004-6361/201935470), for version 3 and later [Blain et al. (2024)](https://doi.org/10.21105/joss.07028) |
@@ -194,7 +194,7 @@ For `interior_struct.melting_dir`, cite the curve that the solver reads. When Za
 | Accretion<br>`[accretion]` | `atmloss_law`<br>= `roche2026` | Atmospheric erosion by impacts<br>[Roche et al. (2026)](https://doi.org/10.3847/2041-8213/aeb26a) |
 | Accretion<br>`[accretion]` | `atmloss_law`<br>= `kegerreis2020` | Atmospheric erosion by impacts<br>[Kegerreis et al. (2020)](https://doi.org/10.3847/2041-8213/abb5fb) |
 | Obliqua<br>`[orbit.obliqua]` | `module_solid`<br>= `solid1d` | Radial integration of the solid tide<br>[Hay et al. (2025)](https://doi.org/10.1098/rspa.2025.0607) |
-| Tides | `orbit.module`<br>= `dummy` | Prescribed tidal heat<br>[van Dijk et al. (2026), PSJ](https://doi.org/10.3847/PSJ/ae5928) |
+| Tides | `orbit.module`<br>= `dummy` | Prescribed tidal heat<br>[van Dijk et al. (2026a)](https://doi.org/10.3847/PSJ/ae5928) |
 | Orbit<br>`[orbit]` | `star_planet_model`<br>= `sp0d` | Tides with synchronous rotation<br>[Driscoll & Barnes (2015)](https://doi.org/10.1089/ast.2015.1325) |
 | Orbit<br>`[orbit]` | `star_planet_model`<br>= `sp1d` | Vectorial tidal evolution<br>[Correia & Valente (2022)](https://doi.org/10.1007/s10569-022-10079-3) |
 | Orbit<br>`[orbit]` | `star_planet_model`<br>= `parameterized` | Prescribed migration<br>[Postolec et al. (2026), arXiv](https://doi.org/10.48550/arXiv.2609.03144) |
@@ -205,7 +205,7 @@ For `interior_struct.melting_dir`, cite the curve that the solver reads. When Za
 ## Works that describe or further develop PROTEUS
 
 * Lichtenberg et al. (2026, _Journal of Open Source Software_, 11(128), 9917). The PROTEUS framework and its modules. [doi:10.21105/joss.09917](https://doi.org/10.21105/joss.09917) | [PDF](https://joss.theoj.org/papers/10.21105/joss.09917.pdf)
-* van Dijk et al. (2026, _arXiv e-prints_). Obliqua couples multiphase tides to the evolution of the Earth and Moon. [doi:10.48550/arXiv.2612.21882](https://doi.org/10.48550/arXiv.2612.21882) | [arXiv PDF](https://arxiv.org/pdf/2612.21882)
+* van Dijk et al. (2026b, _arXiv e-prints_). Obliqua couples multiphase tides to the evolution of the Earth and Moon. [doi:10.48550/arXiv.2612.21882](https://doi.org/10.48550/arXiv.2612.21882) | [arXiv PDF](https://arxiv.org/pdf/2612.21882)
 * Lichtenberg et al. (2026, _arXiv e-prints_). A coupled model of how super-Earths contract as their mantles crystallise. [doi:10.48550/arXiv.2609.23091](https://doi.org/10.48550/arXiv.2609.23091) | [arXiv PDF](https://arxiv.org/pdf/2609.23091)
 * Sastre et al. (2026, _Astronomy and Astrophysics_). Melting curves that depend on oxygen fugacity. [doi:10.1051/0004-6361/202660017](https://doi.org/10.1051/0004-6361/202660017) | [arXiv PDF](https://arxiv.org/pdf/2606.20249)
 * Nicholls et al. (2026, _arXiv e-prints_). Asynchronous Bayesian optimisation for inference from planetary lifetimes. [doi:10.48550/arXiv.2607.25845](https://doi.org/10.48550/arXiv.2607.25845) | [arXiv PDF](https://arxiv.org/pdf/2607.25845)
@@ -226,5 +226,5 @@ For `interior_struct.melting_dir`, cite the curve that the solver reads. When Za
 * Calder et al. (2026, _Monthly Notices of the Royal Astronomical Society_). The boundary between molten and solid gas dwarfs. [doi:10.1093/mnras/stag1007](https://doi.org/10.1093/mnras/stag1007) | [arXiv PDF](https://arxiv.org/pdf/2512.05816)
 * Nicholls et al. (2026, _Nature Astronomy_). The volatile inventory of L 98-59 d. [doi:10.1038/s41550-026-02815-8](https://doi.org/10.1038/s41550-026-02815-8) | [arXiv PDF](https://arxiv.org/pdf/2507.02656)
 * Lichtenberg et al. (2026, _The Planetary Science Journal_). The CHILI protocol for comparing magma ocean models. [doi:10.3847/PSJ/ae593b](https://doi.org/10.3847/PSJ/ae593b) | [arXiv PDF](https://arxiv.org/pdf/2511.16142)
-* van Dijk et al. (2026, _The Planetary Science Journal_). Tidal and greenhouse feedbacks on the early Earth. [doi:10.3847/PSJ/ae5928](https://doi.org/10.3847/PSJ/ae5928) | [arXiv PDF](https://arxiv.org/pdf/2511.00952)
+* van Dijk et al. (2026a, _The Planetary Science Journal_). Tidal and greenhouse feedbacks on the early Earth. [doi:10.3847/PSJ/ae5928](https://doi.org/10.3847/PSJ/ae5928) | [arXiv PDF](https://arxiv.org/pdf/2511.00952)
 * Nicholls et al. (2025b, _Monthly Notices of the Royal Astronomical Society_). Self-limited tidal heating in the L 98-59 system. [doi:10.1093/mnras/staf1167](https://doi.org/10.1093/mnras/staf1167) | [arXiv PDF](https://arxiv.org/pdf/2505.03604)
