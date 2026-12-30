@@ -631,33 +631,34 @@ def lid_response_absent(row):
 
 
 def _previous_lid_slope(row, history):
-    """Return a recent valid column response [W m-2 K-1] within its surface range."""
+    """Return the slope [W m-2 K-1] of the last column with a derivative and the rest of its range.
+
+    That column and every row since must have converged, and the surface must lie within half of
+    ``LID_SURFACE_RANGE`` around it. The rest is the largest cooling and warming relative to the
+    surface of ``row`` [1] up to the limits of that column. None without such a column.
+    """
     if row.get('atm_converged') != 1.0 or row.get('atm_fluxes_carried', 0.0) != 0.0:
         return None
     earlier = _earlier_rows(history, row)
-    if earlier is None:
-        return None
-    from aragog.solver.lid_events import surface_range_margin
-
-    for i in range(len(earlier) - 1, -1, -1):
+    for i in reversed(range(0 if earlier is None else len(earlier))):
         old = earlier.iloc[i]
-        if old['Time'] >= row['Time']:
+        if not old['Time'] < row['Time']:
             continue
         if old.get('atm_converged') != 1.0 or old.get('atm_fluxes_carried', 0.0) != 0.0:
             return None
-        temperature = old['T_surf']
-        if not (
-            0.0 < temperature < math.inf
-            and surface_range_margin(row['T_surf'], temperature, LID_SURFACE_RANGE) >= 0.0
-        ):
+        if lid_response_absent(old):
+            continue
+        slope = lid_column_slope(old)
+        change = row['T_surf'] / old['T_surf'] - 1.0
+        cold, warm = LID_SURFACE_RANGE
+        if slope is None or not -0.5 * cold <= change <= 0.5 * warm:
             return None
-        if not lid_response_absent(old):
-            return lid_column_slope(old)
+        return slope, ((cold + change) / (1.0 + change), (warm - change) / (1.0 + change))
     return None
 
 
 def lid_response(row, history, atmosphere, restart):
-    """Select the surface derivative [W m-2 K-1], secant endpoint [K] and source.
+    """Select the surface derivative [W m-2 K-1], secant endpoint [K], source and surface range [1].
 
     A pair of rows includes changes in gas composition and incident flux.
     Only a model without a column derivative can use that pair. An invalid
@@ -666,17 +667,15 @@ def lid_response(row, history, atmosphere, restart):
     if atmosphere == 'agni':
         slope = lid_column_slope(row)
         if slope is not None:
-            return slope, None, LID_COLUMN
-        if lid_response_absent(row):
-            slope = _previous_lid_slope(row, history)
-            if slope is not None:
-                return slope, None, LID_PREVIOUS
-        return 0.0, None, LID_HELD
-    if not restart and lid_response_absent(row) and atmosphere in ('dummy', 'janus'):
+            return slope, None, LID_COLUMN, LID_SURFACE_RANGE
+        previous = _previous_lid_slope(row, history) if lid_response_absent(row) else None
+        if previous is not None:
+            return previous[0], None, LID_PREVIOUS, previous[1]
+    elif atmosphere == 'dummy' and not restart and lid_response_absent(row):
         slope, other = lid_flux_secant(history, row)
         if slope > 0.0:
-            return slope, other, LID_SECANT
-    return 0.0, None, LID_HELD
+            return slope, other, LID_SECANT, LID_SURFACE_RANGE
+    return 0.0, None, LID_HELD, LID_SURFACE_RANGE
 
 
 def lid_flux_cap(hf_row: dict) -> float | None:

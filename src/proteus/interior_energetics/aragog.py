@@ -40,7 +40,6 @@ from proteus.atmos_clim.common import (
     LID_PREVIOUS,
     LID_SECANT,
     LID_SLOPE_DT_MIN,
-    LID_SURFACE_RANGE,
     lid_response,
     lid_response_absent,
     lid_open_fields,
@@ -2340,7 +2339,7 @@ class AragogRunner:
     ):
         """Set the flux and its surface derivative for the next entropy step.
 
-        AGNI supplies a column derivative. Other modules can use a positive
+        AGNI supplies a column derivative. The dummy atmosphere can use a positive
         secant over at least 1 K after the first step of a restart.
         """
         solver = interior_o.aragog_solver
@@ -2407,13 +2406,13 @@ class AragogRunner:
             and bc.lid_mush_base
             and bc.surface_temperature is not None
         )
-        fields, code, source, slope = {}, 0, 0, None
+        fields, code, source, slope, limits = {}, 0, 0, None, None
         age = hf_row['Time']
         if output_dir is not None:
             interior_o._lid_restart_age = age
         if open_part:
             restart = getattr(interior_o, '_lid_restart_age', None) == age
-            slope, other, source = lid_response(hf_row, hf_all, atmosphere, restart)
+            slope, other, source, limits = lid_response(hf_row, hf_all, atmosphere, restart)
             fields, code = lid_open_fields(hf_row, slope, other)
             slope = fields['open_surface_slope']
             if source == LID_HELD:
@@ -2435,7 +2434,7 @@ class AragogRunner:
                     )
         for name in OPEN_PART_FIELDS:
             setattr(bc, name, fields.get(name))
-        bc.open_surface_range = LID_SURFACE_RANGE if fields else None
+        bc.open_surface_range = limits if fields else None
         _set_lid_surface(bc, hf_row, slope)
         hf_row['lid_slope_guard'] = code
         hf_row['lid_slope_source'] = source
@@ -3295,6 +3294,8 @@ class AragogRunner:
         F_tidal = out.Q_tidal_total / area_surf
         F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end, follows)
         lid_can_act = surface_bc_mode == 'flux' and not follows
+        # a lid that is handed over to the mesh has no surface of its own
+        live = lid_can_act and _lid_out(out, 'lid_delta') > 0.0
 
         return {
             'M_mantle': out.M_mantle,
@@ -3314,9 +3315,8 @@ class AragogRunner:
             'lid_lost': _lid_out(out, 'lid_lost'),
             'lid_lost_heat': _lid_out(out, 'lid_lost_heat'),
             'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
-            'lid_F_predicted': _lid_prediction(hf_row, _lid_out(out, 'lid_T_surface'))
-            if lid_can_act
-            else 0.0,
+            'lid_F_predicted': _lid_prediction(hf_row, out.lid_T_surface) if live else 0.0,
+            'lid_slope_source': hf_row.get('lid_slope_source', 0) if live else 0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
             # The interior and atmosphere both count outward flux as positive [W/m²].

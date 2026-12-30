@@ -135,6 +135,9 @@ _ARAGOG_CALL_KEYS = (
     'lid_lost_heat',
     'lid_weight_max',
     'lid_F_diff',
+    'lid_F_predicted',
+    'lid_slope_applied',
+    'lid_slope_source',
     'T_magma_clipped',
 )
 
