@@ -441,7 +441,7 @@ The six viscosity values in the second row count even when the selected law does
 
 To accept a change, set `interior_energetics.aragog.allow_resume_law_change = true` in the input file for any interior module. The log gives one warning per change. Remove the permission after the resume. PROTEUS saves `false` in the run record but leaves a separate input file unchanged. The permission does not cover the mesh, an unreadable record or a required value missing from both files.
 
-**Invalid record.** Restore the record if it is unreadable or has invalid TOML. The `aragog`, `aragog.rheology` and `spider` entries must be tables if present. The six viscosity values must be finite numbers. The melt law, core temperature law and boolean switches must have valid names or types.
+**Invalid record.** Restore the record if it is unreadable or has invalid TOML. The `aragog`, `aragog.rheology` and `spider` entries must be tables if present. The six viscosity values must be finite numbers. The melt and core temperature laws must have valid names. Switches must be booleans. Only Aragog and SPIDER check `const_properties`.
 
 **Values you must supply.** Give the original `mixing_length` for Aragog or SPIDER if the record lacks it or names a module outside that pair. For Aragog, set each missing separation law explicitly, except for the `separation_viscosity` default below. A record of a different module supplies neither separation law. See [Resume stops on a changed law or setting](../../How-to/troubleshooting.md#resume-stops-on-a-separation-law) for the buoyancy rule.
 

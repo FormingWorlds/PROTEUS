@@ -77,15 +77,18 @@ class ResumeSeparationLawError(RuntimeError):
     """A resume would change a separation law the run was written with."""
 
 
-def _record_error(detail: str) -> ResumeSeparationLawError:
+_RESTORE_RECORD = 'Restore a valid copy of the file from the same run.'
+_REPAIR_INPUT = 'Repair or restore the input file.'
+
+
+def _record_error(detail: str, recovery: str = _RESTORE_RECORD) -> ResumeSeparationLawError:
     """Explain how to recover a file that cannot supply a valid law."""
     return ResumeSeparationLawError(
-        f'{detail}. Restore a valid copy of the file from the same run. '
-        'Use allow_resume_law_change only to change a known value.'
+        f'{detail}. {recovery} Use allow_resume_law_change only to change a known value.'
     )
 
 
-def _interior_table(path) -> dict:
+def _interior_table(path, *, recovery: str = _REPAIR_INPUT) -> dict:
     """Return the ``interior_energetics`` table of the TOML file at ``path``.
 
     An absent file or table gives {}. A file that cannot be read or parsed, or an entry that
@@ -97,10 +100,10 @@ def _interior_table(path) -> dict:
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as error:
-        raise _record_error(f'Cannot read {path}: {error}') from error
+        raise _record_error(f'Cannot read {path}: {error}', recovery) from error
     interior = raw.get('interior_energetics', {})
     if not isinstance(interior, dict):
-        raise _record_error(f'Invalid interior_energetics table in {path}')
+        raise _record_error(f'Invalid interior_energetics table in {path}', recovery)
     return interior
 
 
@@ -279,7 +282,7 @@ def check_resume_separation_laws(
         record a law and the config file does not set it. Nothing is logged then.
     """
     stored_path = os.path.join(output_dir, 'init_coupler.toml')
-    table = _interior_table(stored_path)
+    table = _interior_table(stored_path, recovery=_RESTORE_RECORD)
     module, stored = _aragog_table(table)
     # Kept for a record of any module, because a Zalmoxis structure reads it for each of them.
     core = stored.get('core_module')

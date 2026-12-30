@@ -1221,10 +1221,14 @@ def test_a_missing_record_notes_the_melt_viscosity_law(tmp_path, caplog):
 
 
 @pytest.mark.parametrize(
-    'content',
-    ["[interior_energetics]\nmixing_length = 'constant'\n", '[broken', '\x00 not toml ['],
+    'content, invalid_toml',
+    [
+        ("[interior_energetics]\nmixing_length = 'constant'\n", False),
+        ('[broken', True),
+        ('\x00 not toml [', True),
+    ],
 )
-def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content):
+def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content, invalid_toml):
     """A legacy table implies the constant. A damaged record cannot identify the law."""
     config, path, out = _melt_case(tmp_path, None, 'mgsio3', module='dummy')
     record = out / 'init_coupler.toml'
@@ -1232,6 +1236,8 @@ def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content
     with pytest.raises(ResumeSeparationLawError, match='init_coupler.toml') as err:
         check_resume_separation_laws(config, path, out)
     assert 'allow_resume_law_change' in str(err.value)
+    if invalid_toml:
+        assert 'Restore a valid copy of the file from the same run.' in str(err.value)
     assert record.read_text() == content
 
 
