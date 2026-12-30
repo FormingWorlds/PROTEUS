@@ -635,7 +635,7 @@ def _previous_lid_slope(row, history):
     if row.get('atm_converged') != 1.0 or row.get('atm_fluxes_carried', 0.0) != 0.0:
         return None
     earlier = _earlier_rows(history, row)
-    if earlier is None or 'lid_surface_share' not in earlier:
+    if earlier is None:
         return None
     from aragog.solver.lid_events import surface_range_margin
 

@@ -269,3 +269,57 @@ def test_the_interior_gets_the_range_with_the_open_part():
     row['T_surf'] = 0.0  # no surface: no open part
     aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
     assert bc.open_surface_slope is None and bc.open_surface_range is None
+
+
+@pytest.mark.parametrize(
+    ('case', 'expected'),
+    [
+        ('one row', 0.0),
+        ('no share column', 0.0),
+        ('same age', 0.025),
+        ('later age', 0.025),
+        ('rejected age', 0.0),
+    ],
+)
+def test_the_history_before_the_row_supplies_the_earlier_derivative(case, expected):
+    """Without an earlier row or its share, or after a rejected column, the flux is held; a row
+    of the same or a later age with a slope of 0.0625 W/m²/K is no earlier one."""
+    row = dict(Time=20.0, T_surf=1499.0, F_atm=2.0, F_atm_slope=0.0, lid_surface_share=0.0)
+    row.update(atm_converged=1.0, atm_fluxes_carried=0.0)
+    old = dict(row, Time=10.0, T_surf=1500.0, F_atm_slope=0.02, lid_surface_share=0.8)
+    other = dict(old, Time=20.0 if case == 'same age' else 30.0, F_atm_slope=0.05)
+    if case == 'rejected age':  # the atmosphere step stores no slope of a rejected column
+        other = dict(row, Time=15.0, atm_converged=-1.0)
+    history = pd.DataFrame([old, other, row] if 'age' in case else [old, row])
+    if case == 'one row':
+        history = history.iloc[1:]
+    elif case == 'no share column':
+        history = history.drop(columns='lid_surface_share')
+    slope, _, source = lid_response(row, history, 'agni', False)
+    assert source == (LID_PREVIOUS if expected else LID_HELD)
+    assert slope == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@settings(deadline=None)
+@given(
+    temperature=st.floats(max_value=0.0) | st.sampled_from([float('nan'), float('inf')]),
+    flux=st.sampled_from([float('nan'), float('inf'), float('-inf')]),
+)
+def test_a_prediction_needs_a_surface_above_zero_kelvin_and_a_finite_flux(temperature, flux):
+    """An endpoint at or below 0 K and a flux that is not finite stop the interior step."""
+    row = dict(F_atm=2.0, T_surf=1400.0, lid_slope_applied=0.025, lid_slope_source=1)
+    with pytest.raises(ValueError, match='finite positive surface temperature'):
+        aragog._lid_prediction(row, temperature)
+    with pytest.raises(ValueError, match='Nonfinite atmosphere flux prediction'):
+        aragog._lid_prediction(dict(row, F_atm=flux), 1390.0)
+
+
+@pytest.mark.parametrize('predicted', [float('nan'), float('inf'), float('-inf')])
+def test_a_nonfinite_flux_difference_stops_and_is_not_recorded(predicted):
+    """The row counts no comparison when the predicted flux in W/m² is not finite."""
+    row = dict(Time=30.0, F_atm=2.0, atm_converged=1.0, atm_fluxes_carried=0.0)
+    row.update(lid_F_predicted=predicted, lid_slope_source=1)
+    with pytest.raises(ValueError, match='Nonfinite lid flux difference'):
+        wrapper._check_lid_prediction(SimpleNamespace(), row)
+    assert row['lid_F_compared'] == row['lid_F_error'] == 0.0
