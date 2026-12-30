@@ -82,7 +82,7 @@ interior heat flux. The `fastchem_*` parameters apply when
 | `oceans` | bool | `true` | Enable volatile ocean formation at the surface. |
 | `latent_heat` | bool | `false` | Account for latent heat from condense/evap when solving temperature profile. Requires `condensation=true`. |
 | `real_gas` | bool | `false` | Use real gas equations of state in atmosphere, where possible. |
-| `helium_table` | bool | `false` | Take the density of helium from the table of Chabrier et al. (2019) instead of the Van der Waals equation. Needs ``real_gas`` and a ``He.nc`` file with the table. |
+| `helium_table` | bool | `false` | Take the density of helium from the table of Chabrier et al. (2019)[^cite-chabrier2019] instead of the Van der Waals equation. Needs ``real_gas`` and a ``He.nc`` file with the table. |
 | `thermo_functions` | bool | `true` | Use temperature-dependent thermodynamic properties. |
 | `chemistry` | str or none | `none` | Atmospheric chemistry treatment. Choices: `none`, `"eq"`. |
 | `mlt_criterion` | str | `"s"` | Convection criterion. Options: (l)edoux, (s)chwarzschild. Choices: `"l"`, `"s"`. |
@@ -289,5 +289,6 @@ Cross-field constraints enforced when the config file loads:
 
 **See also:** [Atmosphere modules](../../Explanations/model.md#atmosphere-climate-agni-janus) | [Surface layer of the magma ocean](../../Explanations/surface_layer.md) | [Earth analogue tutorial](../../Tutorials/earth_analogue.md)
 
+[^cite-chabrier2019]: G. Chabrier, S. Mazevet, F. Soubiran, *[A New Equation of State for Dense Hydrogen-Helium Mixtures](https://doi.org/10.3847/1538-4357/aaf99f)*, The Astrophysical Journal, 872, 51, 2019.
 [^cite-hammond2024]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable Detections of Atmospheres on Rocky Exoplanets with Photometric JWST Phase Curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025. Preprint (2024) [arXiv:2409.04386](https://arxiv.org/abs/2409.04386). PROTEUS downloads the surface spectra from [Zenodo record 15880455](https://zenodo.org/records/15880455). [SciX](https://scixplorer.org/abs/2025ApJ...978L..40H/abstract).
 [^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.

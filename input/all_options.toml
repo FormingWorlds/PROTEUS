@@ -804,6 +804,7 @@ config_version = "3.4"
         grey_opacity_lw       = 10.0         # grey longwave opacity [m2/kg] (spectral_file = "greygas")
         grey_opacity_sw       = 1e-4         # grey shortwave opacity [m2/kg] (spectral_file = "greygas")
         real_gas              = false        # real-gas EOS where available
+        helium_table          = false        # tabulated helium density (needs real_gas and a table in He.nc)
         chemistry             = "none"       # atmospheric chemistry: none | eq (FastChem)
         mlt_criterion         = "s"          # convection criterion: s (Schwarzschild) | l (Ledoux)
 

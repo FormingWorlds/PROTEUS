@@ -878,7 +878,7 @@ def test_init_agni_atmos_forwards_switches(
     config = _build_greygas_config()
     config.atmos_clim.agni.chemistry = chemistry
     config.atmos_clim.agni.load_all_opacities = requested
-    config.atmos_clim.agni.helium_table = requested
+    config.atmos_clim.agni.helium_table = not requested
     config.atmos_clim.continua = continua
     hf_row = {
         'boundary_layer_thickness': 0.01,  # m, written by the skin step
@@ -905,7 +905,7 @@ def test_init_agni_atmos_forwards_switches(
     # A Python bool converts to a Julia Bool; a string 'false' would be refused by setup!.
     assert type(kwargs['load_all_opacities']) is bool
     assert kwargs['load_all_opacities'] is requested
-    assert kwargs['helium_table'] is requested
+    assert kwargs['helium_table'] is not requested
     assert kwargs['flag_gcontinuum'] is continua
     assert kwargs['use_all_gases'] is (chemistry == 'eq')
 
