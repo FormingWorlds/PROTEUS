@@ -2198,15 +2198,16 @@ def guard_lid_remnant(dirs: dict, hf_all: pd.DataFrame, hf_row: dict) -> None:
         Where the sum of the heat over all rows exceeds ``LID_REMNANT_SHARE`` of the net loss.
     """
 
-    def total(key):
+    def total(before, now):
         """Sum of a column over the run, this step included."""
-        before = np.asarray(hf_all.get(key, 0.0), dtype=float)
-        return float(np.nansum(before) + np.nan_to_num(hf_row.get(key, 0.0)))
+        return float(np.nansum(np.asarray(before, dtype=float)) + np.nan_to_num(now))
 
-    if not np.nan_to_num(hf_row.get('lid_remnant_heat', 0.0)):
+    heat = hf_row.get('lid_remnant_heat', 0.0)
+    if not np.nan_to_num(heat):
         return
-    held = 4.0 * np.pi * float(hf_row['R_int']) ** 2 * total('lid_remnant_heat')
-    lost = abs(total('step_dE_F_int_J'))
+    area = 4.0 * np.pi * float(hf_row['R_int']) ** 2
+    held = area * total(hf_all.get('lid_remnant_heat', 0.0), heat)
+    lost = abs(total(hf_all.get('step_dE_F_int_J', 0.0), hf_row.get('step_dE_F_int_J', 0.0)))
     if held > LID_REMNANT_SHARE * lost:
         UpdateStatusfile(dirs, 21)
         raise RuntimeError(

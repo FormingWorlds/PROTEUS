@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 pytest.importorskip('hypothesis')
-from aragog.surface_lid import open_conductance  # noqa: E402
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
@@ -46,13 +45,9 @@ def _g_eff(row, slope, T_other=None):
     if not lid_acts(row):
         return None, 0
     f, code = lid_open_fields(row, slope, T_other)
-    G_eff = open_conductance(
-        float(row['lid_weight']),
-        f['open_surface_slope'],
-        f['open_skin_conductance'],
-        f['open_lid_conductance'],
-    )
-    return G_eff, code
+    w, G = float(row['lid_weight']), f['open_skin_conductance']
+    Fp, G_l = f['open_surface_slope'], f['open_lid_conductance']
+    return G * Fp / (Fp + w * G_l + (1.0 - w) * G) if Fp else 0.0, code
 
 
 def _balanced(row, gap=1.0):

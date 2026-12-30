@@ -2957,6 +2957,7 @@
         }
       ],
       "consumers": [
+        "interior_energetics",
         "utils"
       ],
       "consumers_possible": []
@@ -31692,18 +31693,6 @@
       "kind": "read",
       "reason": "dynamic key f'{element}{key}'",
       "function": "reservoir_mass"
-    },
-    {
-      "file": "src/proteus/interior_energetics/wrapper.py",
-      "kind": "read",
-      "reason": "dynamic key key",
-      "function": "total"
-    },
-    {
-      "file": "src/proteus/interior_energetics/wrapper.py",
-      "kind": "read",
-      "reason": "dynamic key key",
-      "function": "total"
     },
     {
       "file": "src/proteus/interior_struct/common.py",

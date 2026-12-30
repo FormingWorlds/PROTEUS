@@ -305,7 +305,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `E_state_cons_J` | `J` | equal to E_state_J (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | utils |
 | `Q_radio_W` | `W` | instantaneous radiogenic power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 | `Q_tidal_W` | `W` | instantaneous tidal power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
-| `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
+| `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | interior_energetics, utils |
 | `step_dE_F_cmb_J` | `J` | per-call ∫ +F_cmb*A_cmb dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_radio_J` | `J` | per-call ∫ +Q_radio dt (predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_tidal_J` | `J` | per-call ∫ +Q_tidal dt (predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
@@ -1353,7 +1353,6 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/atmos_clim/agni.py::_validate_surface_state`: `dynamic key name` (touches T_surf, T_magma, P_surf)
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
-- `src/proteus/interior_energetics/wrapper.py::total` (2 sites): `dynamic key key`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/orbit/resume.py::_coordinate_error`: `dynamic key key`
