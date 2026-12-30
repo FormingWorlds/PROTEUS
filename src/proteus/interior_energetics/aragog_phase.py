@@ -279,7 +279,7 @@ def solid_rheology_kwargs(config: Config) -> dict:
 
 
 def separation_subcell_kwargs(config: Config) -> dict:
-    """Return the sub-cell keyword of the aragog energy and JAX phase parameters.
+    """Select the separation options for the energy and JAX phase parameters.
 
     Parameters
     ----------
@@ -289,22 +289,24 @@ def separation_subcell_kwargs(config: Config) -> dict:
     Returns
     -------
     dict
-        Empty when ``interior_energetics.aragog.separation_subcell`` is off, so that an aragog
-        without the setting runs too; otherwise ``{'separation_subcell': True}``.
+        Only enabled options. Aragog needs no keyword for an inactive law.
 
     Raises
     ------
     RuntimeError
-        If the setting is on and the installed aragog does not have it.
+        If the installed Aragog lacks an option that the run requests.
     """
-    if config.interior_energetics.aragog.separation_subcell is not True:
-        return {}
-    if 'separation_subcell' not in inspect.signature(_EnergyParameters).parameters:
-        raise RuntimeError(
-            'interior_energetics.aragog.separation_subcell = true needs an aragog with this '
-            'setting; the installed aragog does not have it'
-        )
-    return {'separation_subcell': True}
+    aragog = config.interior_energetics.aragog
+    options = {}
+    for name in ('separation_subcell', 'separation_follows_temperature'):
+        if getattr(aragog, name) is not True:
+            continue
+        if name not in inspect.signature(_EnergyParameters).parameters:
+            raise RuntimeError(
+                f'interior_energetics.aragog.{name} = true needs an aragog with this setting'
+            )
+        options[name] = True
+    return options
 
 
 def build_jax_phase_params(config: Config) -> PhaseParams:

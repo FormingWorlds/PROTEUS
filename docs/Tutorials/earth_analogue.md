@@ -120,6 +120,25 @@ PROTEUS_CI_NIGHTLY=1 pytest -q tests/integration/test_integration_agni_transpare
 
 The test checks that the full column reaches the surface at 0.0001 bar. A row just below this pressure uses a transparent column. To see the effect on heat loss, compare the [paired columns](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit).
 
+### Choose the direction of separation heat
+
+The example uses gravitational separation. To check how to select the [temperature limit](../Explanations/model.md#heat-transfer-by-melt-and-crystals), run this example from the PROTEUS directory with an Aragog version that supports the option.
+
+```python
+from pathlib import Path
+from proteus.config import read_config_object
+from proteus.interior_energetics.aragog_phase import separation_subcell_kwargs
+
+config = read_config_object(Path("input/tutorials/tutorial_earth.toml"))
+energy = config.interior_energetics
+assert energy.trans_grav_sep
+assert not energy.aragog.separation_follows_temperature
+energy.aragog.separation_follows_temperature = True
+assert separation_subcell_kwargs(config)["separation_follows_temperature"] is True
+```
+
+This checks the parameter passed to Aragog. To run that case, set `separation_follows_temperature = true` in the existing `[interior_energetics.aragog]` table of a copy of the input file. Choose a separate output directory. The results below use the default, with no temperature limit.
+
 ## Results
 
 ### Check the radiogenic power

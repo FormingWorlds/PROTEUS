@@ -21,6 +21,10 @@ The same field selects the SPIDER mixing length (`-mixing_length 1` for `nearest
 For either solver, a change at resume requires `interior_energetics.aragog.allow_resume_law_change = true`.
 This permission does not override the restriction on the Aragog core boundary.
 
+### Separation heat
+
+The [closed column in Aragog](https://proteus-framework.org/aragog/Validation/separation_flux.html#thermal-equilibrium-in-a-closed-column) checks the direction of separation heat and the final melt profile against thermal equilibrium. In PROTEUS the [choice of law](../../Explanations/model.md#heat-transfer-by-melt-and-crystals) must reach both solvers and persist on resume. Run `pytest tests/interior_energetics/test_aragog_phase.py tests/interior_energetics/test_resume_laws.py -k 'independent_separation or temperature_law'` to check the two options and the record. A change of law requires explicit permission.
+
 ## Terms of this page
 
 - CMB: the core-mantle boundary.

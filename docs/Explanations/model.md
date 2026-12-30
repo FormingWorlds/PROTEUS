@@ -129,6 +129,12 @@ By default the core below the Aragog mantle is a heat reservoir of fixed heat ca
 
 Config section: `[interior_energetics]`. Reference: [Interior configuration](../Reference/config/interior.md).
 
+### Heat transfer by melt and crystals
+
+When melt moves past crystals it transports latent heat. The direction in which melt moves depends on its density relative to the crystals. A layer that receives melt can be warmer than the layer that supplies it.
+
+With `trans_grav_sep = true`, Aragog can [limit this heat transfer](https://proteus-framework.org/aragog/Explanations/separation_flux.html#direction-of-the-heat-flux). Set `separation_follows_temperature = true` in `[interior_energetics.aragog]`. The limit stops transfer towards hotter rock and reduces it for small temperature drops. It applies to both the mass flux and its heat flux. The default is false. See the [Earth example](../Tutorials/earth_analogue.md#choose-the-direction-of-separation-heat) and the [resume check](../How-to/troubleshooting.md).
+
 ### The rheological transition
 
 How does the viscosity change between solid and molten mantle? The viscosity falls by many orders of magnitude through the partly molten zone. Aragog and SPIDER blend the logarithms of the solid viscosity $\eta_s$ (`interior_energetics.solid_log10visc`) and the melt viscosity $\eta_l$ ([next section](#the-viscosity-of-the-melt)):

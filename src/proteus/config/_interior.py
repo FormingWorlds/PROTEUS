@@ -713,15 +713,22 @@ class Aragog:
     the 2 cells, so the error of the flux is proportional to the cell size. True takes the
     profile inside the cells, with the height of a freezing front in its cell. It needs an
     Aragog with this setting; the run stops at setup without it."""
+    separation_follows_temperature: bool = field(default=False, validator=_valid_bool)
+    """Limit the separation flux so that latent heat moves towards colder rock.
+    With trans_grav_sep on, the temperature drop between cells sets the permitted
+    fraction of the flux. This applies with either value of separation_subcell.
+    False leaves the flux unchanged. True requires an Aragog with this option."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Allow a change of a recorded law on resume and log each change. False stops the
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
     mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
-    separation_subcell, rheology.enabled and lid_mush_base for Aragog. It covers
+    separation_subcell, separation_follows_temperature, rheology.enabled and lid_mush_base
+    for Aragog. It covers
     the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb
     with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
     exponent and pressure shift of a power law. A nonempty interior table without
-    melt_viscosity means 'constant', an Aragog table without separation_subcell means false.
+    melt_viscosity means 'constant'. An Aragog table without separation_subcell or
+    separation_follows_temperature gives false for each absent option.
     An absent or empty table leaves these laws unchecked. An unreadable or malformed
     init_coupler.toml stops the resume. The run records false in init_coupler.toml."""
     solver_method: str = field(
