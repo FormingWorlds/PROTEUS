@@ -96,7 +96,9 @@ class _LidSolver:
 
 def _top_cell(r_b, mass=1.0e23):
     """Density [kg/m3] and surface area [m2] of the top cell of a mesh with the radii r_b [m]."""
-    return mass / (4.0 / 3.0 * np.pi * (r_b[-1] ** 3 - r_b[-2] ** 3)), 4.0 * np.pi * r_b[-1] ** 2
+    return mass / (4.0 / 3.0 * np.pi * (r_b[-1] ** 3 - r_b[-2] ** 3)), 4.0 * np.pi * r_b[
+        -1
+    ] ** 2
 
 
 def _same(a, b):

@@ -3707,13 +3707,27 @@ def lid_snapshot_fields(out) -> list[tuple[str, float, str]]:
     return fields
 
 
+def _snapshot_top_cell(output_dir: str, time: float) -> tuple[float, float] | None:
+    """Density [kg/m3] and surface area [m2] of the top cell of the snapshot at ``time``, or None
+    where it holds no cell masses or radii."""
+    fpath = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
+    with nc.Dataset(fpath) as ds:
+        if 'mass_s' not in ds.variables or 'radius_b' not in ds.variables:
+            return None
+        mass, r = float(ds['mass_s'][-1]), np.asarray(ds['radius_b'][-2:], dtype=float) * 1e3
+    volume = 4.0 / 3.0 * np.pi * (r[1] ** 3 - r[0] ** 3)
+    return mass / volume, 4.0 * np.pi * r[1] ** 2
+
+
 def restore_lid_start(solver, output_dir: str, time: float, *, cover: float = 0.0) -> None:
     """Hand the sub-grid lid of the snapshot at ``time`` to the solver on resume.
 
     A solver with the lid off takes nothing. A snapshot without a finite lid
     thickness and energy starts the phantom lid at ``lid_delta_lo`` and says
     so at WARNING. Call it before ``set_initial_entropy``, which builds the
-    lid start of a new solver from the set lid.
+    lid start of a new solver from the set lid. On another structure than that
+    of the snapshot the lid keeps its total mass and heat, as in an update
+    inside a run.
 
     Parameters
     ----------
@@ -3746,6 +3760,12 @@ def restore_lid_start(solver, output_dir: str, time: float, *, cover: float = 0.
             status_e,
         )
         return
+    cell = _snapshot_top_cell(output_dir, time)
+    if cell is None:
+        log.warning('The snapshot holds no mass of the top cell; the lid keeps its thickness.')
+    elif not np.allclose(cell, (solver._lid_rho, solver._lid_area), rtol=1e-9, atol=0.0):
+        delta, E_lid = map(float, solver._lid_from_cell((delta, E_lid), *cell))
+        log.info('Resume: lid on the new top cell: %.9g m, %.9g J m-2', delta, E_lid)
     t_ho, _ = _snapshot_scalar(output_dir, time, 'lid_handover_time_state')
     try:
         solver.set_initial_lid(
