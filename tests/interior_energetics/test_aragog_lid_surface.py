@@ -654,6 +654,22 @@ def test_helpfile_carries_each_lid_column_from_its_field():
     assert res['lid_F_diff'] == pytest.approx(500.0, rel=1e-9)
 
 
+@pytest.mark.parametrize('depth', [0.18, 0.0])
+@pytest.mark.physics_invariant
+def test_the_prediction_uses_the_lid_surface_and_ends_with_the_lid(depth):
+    """A lid surface 5 K colder than the column loses 0.125 W/m² less, whatever the temperature
+    of the magma. A lid that was handed over to the mesh has no surface and no prediction."""
+    out = _lid_out_row(depth=depth)
+    if not depth:
+        out.lid_T_surface = float('nan')
+    assert out.T_magma > 1000.0
+    row = {'F_atm': 2.0, 'Time': 100.0, 'T_surf': 732.0}
+    row.update(lid_slope_source=1, lid_slope_applied=0.025)
+    res = AragogRunner._build_helpfile_output(out, row, t_end=125.0)
+    assert res['lid_F_predicted'] == pytest.approx(1.875 if depth else 0.0, rel=1e-12)
+    assert res['lid_slope_source'] == (1 if depth else 0)
+
+
 @pytest.mark.parametrize('follows', [False, True])
 @pytest.mark.physics_invariant
 def test_lid_flux_difference_is_zero_without_a_lid_in_grey_body_mode(follows):
@@ -1088,6 +1104,7 @@ def test_the_resolve_gives_the_open_part_the_secant_too():
     assert seen_G == [G_tan, pytest.approx(G_sec, rel=1e-12)]
     assert G_sec != pytest.approx(G_tan, rel=1e-3)
     assert row.get('lid_slope_guard') == code
+    assert row['lid_slope_applied'] == bc.open_surface_slope and row['lid_slope_source'] == 2
 
 
 def test_the_resolve_records_the_guard_of_its_secant():

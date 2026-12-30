@@ -128,9 +128,10 @@ def test_signed_flux_error_at_next_converged_column(caplog, actual, count):
         assert row['lid_F_error'] == pytest.approx(1.8 - actual)
         assert row['lid_F_compared'] == 1
     assert len(caplog.records) == count
-    row['atm_fluxes_carried'] = 1.0
-    wrapper._check_lid_prediction(a, row)
-    assert row['lid_F_compared'] == row['lid_F_error'] == 0.0
+    for rejected in ({'atm_fluxes_carried': 1.0}, {'atm_converged': -1.0}):
+        other = dict(row, **rejected)
+        wrapper._check_lid_prediction(a, other)
+        assert other['lid_F_compared'] == other['lid_F_error'] == 0.0
     assert len(caplog.records) == count
 
 
@@ -172,20 +173,20 @@ def test_prediction_uses_endpoint_and_applied_slope():
     assert aragog._lid_prediction(row, 1390.0) == 0.0
 
 
-def test_unknown_atmosphere_cannot_supply_a_secant():
-    """A caller must identify the atmosphere before it can request a secant."""
+@pytest.mark.parametrize('module', [None, 'janus'])
+def test_an_atmosphere_that_does_not_read_the_lid_supplies_no_secant(module):
+    """Only the dummy atmosphere uses the secant; the config refuses a lid under JANUS."""
     bc, interior, row, hist = _case(0.0, 0.0)
-    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere=module)
     assert bc.open_surface_slope == 0.0
     assert row['lid_slope_source'] == 3
 
 
-@pytest.mark.parametrize('module', ['janus', 'dummy'])
 @pytest.mark.parametrize('m,u', [(-0.02, 0.8), (1.0, 1.001), (1.0, -0.01)])
-def test_invalid_response_cannot_supply_a_secant(module, m, u, caplog):
+def test_invalid_response_cannot_supply_a_secant(m, u, caplog):
     """A negative derivative or invalid share invalidates an otherwise usable secant."""
     bc, interior, row, hist = _case(m, u)
-    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere=module)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='dummy')
     assert bc.open_surface_slope == bc.lid_surface_flux_slope == 0.0
     assert row['lid_slope_source'] == 3
     assert (row['F_atm_slope'], row['lid_surface_share']) == (m, u)
@@ -193,10 +194,10 @@ def test_invalid_response_cannot_supply_a_secant(module, m, u, caplog):
 
 
 @pytest.mark.parametrize('gap,expected', [(0.99, 0.0), (1.0, 2.0), (1.01, 2.0)])
-def test_janus_needs_a_full_kelvin(gap, expected):
-    """A continuous JANUS step needs a change of at least 1 K."""
+def test_the_dummy_secant_needs_a_full_kelvin(gap, expected):
+    """A continuous step with the dummy atmosphere needs a change of at least 1 K."""
     bc, interior, row, hist = _case(0.0, 0.0, gap)
-    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='janus')
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='dummy')
     assert bc.open_surface_slope == pytest.approx(expected)
     assert row['lid_slope_source'] == (2 if expected else 3)
 
@@ -244,20 +245,27 @@ def test_unrecognised_source_cannot_trigger_a_comparison(source):
     assert row['lid_F_compared'] == row['lid_F_error'] == 0.0
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('change', 'used'), [(-0.012, True), (-0.013, False), (0.005, True), (0.007, False)]
+    ('change', 'used'), [(-0.0062, True), (-0.0063, False), (0.0029, True), (0.0031, False)]
 )
-def test_an_earlier_derivative_reaches_less_far_to_a_warmer_surface(change, used):
-    """An earlier column serves a ground up to 1.25 percent colder and 0.6 percent warmer."""
+def test_an_earlier_derivative_serves_half_of_the_range_and_keeps_its_limits(change, used):
+    """A column at 1500 K gives its slope to a ground up to 0.625 percent colder and 0.3 percent
+    warmer. The step then still ends at 1481.25 K or 1509 K, the limits of that column."""
     old = dict(Time=10.0, T_surf=1500.0, F_atm=2.0, F_atm_slope=0.02, lid_surface_share=0.8)
     old.update(atm_converged=1.0, atm_fluxes_carried=0.0)
     row = dict(
         old, Time=20.0, T_surf=1500.0 * (1.0 + change), F_atm_slope=0.0, lid_surface_share=0.0
     )
-    slope, other, source = lid_response(row, pd.DataFrame([old, row]), 'agni', False)
+    slope, other, source, (cold, warm) = lid_response(
+        row, pd.DataFrame([old, row]), 'agni', False
+    )
     assert other is None
     assert source == (LID_PREVIOUS if used else LID_HELD)
     assert slope == pytest.approx(0.025 if used else 0.0, rel=1e-12)
+    reference = 1500.0 if used else row['T_surf']
+    assert row['T_surf'] * (1.0 - cold) == pytest.approx(0.9875 * reference, rel=1e-14)
+    assert row['T_surf'] * (1.0 + warm) == pytest.approx(1.006 * reference, rel=1e-14)
 
 
 def test_the_interior_gets_the_range_with_the_open_part():
@@ -266,6 +274,11 @@ def test_the_interior_gets_the_range_with_the_open_part():
     aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
     assert bc.open_surface_slope == pytest.approx(0.025, rel=1e-12)
     assert bc.open_surface_range == (0.0125, 0.006)
+    hist.loc[0, ['T_surf', 'F_atm_slope', 'lid_surface_share']] = 1402.0, 0.02, 0.8
+    row.update(F_atm_slope=0.0, lid_surface_share=0.0)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
+    assert row['lid_slope_source'] == LID_PREVIOUS
+    assert 1400.0 * (1.0 - bc.open_surface_range[0]) == pytest.approx(0.9875 * 1402.0)
     row['T_surf'] = 0.0  # no surface: no open part
     aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
     assert bc.open_surface_slope is None and bc.open_surface_range is None
@@ -279,23 +292,30 @@ def test_the_interior_gets_the_range_with_the_open_part():
         ('same age', 0.025),
         ('later age', 0.025),
         ('rejected age', 0.0),
+        ('warmer age', 0.025),
+        ('nan age', 0.025),
     ],
 )
 def test_the_history_before_the_row_supplies_the_earlier_derivative(case, expected):
     """Without an earlier row or its share, or after a rejected column, the flux is held; a row
-    of the same or a later age with a slope of 0.0625 W/m²/K is no earlier one."""
+    of the same or a later age, or without an age, with a slope of 0.0625 W/m²/K is no earlier
+    one. A column between them without a slope counts for nothing, also at 1520 K."""
     row = dict(Time=20.0, T_surf=1499.0, F_atm=2.0, F_atm_slope=0.0, lid_surface_share=0.0)
     row.update(atm_converged=1.0, atm_fluxes_carried=0.0)
     old = dict(row, Time=10.0, T_surf=1500.0, F_atm_slope=0.02, lid_surface_share=0.8)
     other = dict(old, Time=20.0 if case == 'same age' else 30.0, F_atm_slope=0.05)
     if case == 'rejected age':  # the atmosphere step stores no slope of a rejected column
         other = dict(row, Time=15.0, atm_converged=-1.0)
+    elif case == 'warmer age':
+        other = dict(row, Time=15.0, T_surf=1520.0)
+    elif case == 'nan age':
+        other['Time'] = float('nan')
     history = pd.DataFrame([old, other, row] if 'age' in case else [old, row])
     if case == 'one row':
         history = history.iloc[1:]
     elif case == 'no share column':
         history = history.drop(columns='lid_surface_share')
-    slope, _, source = lid_response(row, history, 'agni', False)
+    slope, _, source, _ = lid_response(row, history, 'agni', False)
     assert source == (LID_PREVIOUS if expected else LID_HELD)
     assert slope == pytest.approx(expected, rel=1e-12)
 
